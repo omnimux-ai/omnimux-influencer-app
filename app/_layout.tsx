@@ -52,7 +52,13 @@ export default function RootLayout() {
       const incoming = parseShareDeepLink(url);
       if (!incoming) return;
       const wb = useWorkbenchStore.getState();
-      if (incoming.kind === 'video') {
+      if (incoming.kind === 'extract_link') {
+        useToastStore.getState().show(`已识别${incoming.platformLabel}链接，正在提取视频`, 'info');
+        router.push({
+          pathname: '/extract',
+          params: { url: incoming.url, autoExtract: '1' },
+        });
+      } else if (incoming.kind === 'video') {
         wb.prepareRemake({
           video: {
             uri: incoming.uri,

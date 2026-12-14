@@ -15,6 +15,7 @@ import {
   type GatewayCapabilities,
   type LivePricingConfig,
 } from '@/domain/influencer/live-adapters';
+import { isDirectHttpMediaUrl, isOwnedGatewayReferenceUrl } from '@/domain/influencer/media-save';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import { quoteCharacterCredits, quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
@@ -22,10 +23,17 @@ import {
   buildMotionReferencePlan,
   compileRemakePrompt,
   countIdentityShots,
-  parseExtractLink,
   resolveRemakeMotionMode,
   type MotionStyleRefInput,
 } from '@/domain/influencer/remake-recipe';
+import {
+  RESEARCH_PLATFORM_META,
+  buildSafeVideoUploadFileName,
+  classifyExtractUrl,
+  formatResearchGatewayError,
+  normalizeGatewayResearchVideo,
+  validateExtractedVideoForRemake,
+} from '@/domain/influencer/research-video';
 import { createIdempotentRequestId } from '@/domain/influencer/request-id';
 import type {
   ExtractedVideoInfo,
@@ -46,6 +54,10 @@ import {
   resolveLocalFileMeta,
 } from '@/services/api/media-probe';
 import { uploadLocalMediaToGateway } from '@/services/api/media-upload';
+import {
+  downloadExtractedVideoToCache,
+  type CachedExtractedVideo,
+} from '@/services/api/research-media-service';
 import {
   EXTRACT_COVERS,
   HERO_TEMPLATES,
@@ -110,6 +122,7 @@ interface WorkbenchState {
   localVideoMetaByTaskId: Record<string, { title: string; cover?: string | number }>;
 
   extractedVideo: ExtractedVideoInfo | null;
+  extracting: boolean;
 
   worksFilter: WorksFilter;
   works: InfluencerTask[];
@@ -141,7 +154,13 @@ interface WorkbenchState {
   clearCustomRefImages: () => void;
   submitRemakeGeneration: () => Promise<boolean>;
 
-  extractVideoFromUrl: (rawUrl: string) => { ok: true; info: ExtractedVideoInfo } | { ok: false; reason: string };
+  extractVideoFromUrl: (
+    rawUrl: string,
+    opts?: { quality?: string },
+  ) => Promise<{ ok: true; info: ExtractedVideoInfo } | { ok: false; reason: string }>;
+  selectExtractedVariant: (spec: string) => void;
+  ensureExtractedVideoCached: () => Promise<CachedExtractedVideo>;
+  handoffExtractedToRemake: () => Promise<{ ok: true } | { ok: false; reason: string }>;
   markExtractedSaved: (silent?: boolean) => void;
   clearExtractedVideo: () => void;
 
@@ -205,6 +224,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   localVideoMetaByTaskId: {},
 
   extractedVideo: null,
+  extracting: false,
 
   worksFilter: 'all',
   works: INITIAL_STARMIR_WORKS,
@@ -260,12 +280,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const existingWorks = get().works;
     const onlyDemoWorks =
       existingWorks.length > 0 && existingWorks.every((w) => DEMO_WORK_IDS.has(w.task_id));
+    const currExtracted = get().extractedVideo;
 
     set({
       identities: liveIdentities,
       defaultIdentityId: defId,
       selectedIdentityId: selId,
       refVideo: cleanRefVideo,
+      extractedVideo: currExtracted?.isMock ? null : currExtracted,
       works: onlyDemoWorks ? [] : existingWorks,
     });
 
@@ -853,22 +875,67 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         set({ customRefImages: nextCustomRefs });
       }
 
-      let videoUrl = state.refVideo.uri;
-      if (!videoUrl.startsWith('https://')) {
-        const videoMeta = await resolveLocalFileMeta({
-          uri: videoUrl,
-          knownBytes: state.refVideo.bytes,
-          knownMime: state.refVideo.mimeType,
-          fallbackMime: state.refVideo.container === 'mov' ? 'video/quicktime' : 'video/mp4',
-        });
-        const uploadedVid = await uploadLocalMediaToGateway({
-          token: auth.token,
-          localUri: videoUrl,
-          fileName: state.refVideo.fileName,
-          mimeType: videoMeta.mimeType,
-          fileSize: videoMeta.bytes > 0 ? videoMeta.bytes : undefined,
-        });
-        videoUrl = uploadedVid.fileUrl;
+      let videoUrl = state.refVideo.uploadedGatewayUrl ?? '';
+      if (!videoUrl) {
+        if (
+          state.refVideo.sourceKind === 'explore' ||
+          state.refVideo.sourceKind === 'work' ||
+          isOwnedGatewayReferenceUrl(state.refVideo.uri, getApiBaseUrl())
+        ) {
+          videoUrl = state.refVideo.uri;
+        } else {
+          let localVideoUri = state.refVideo.uri;
+          let knownBytes = state.refVideo.bytes;
+          let knownMime = state.refVideo.mimeType;
+
+          if (isDirectHttpMediaUrl(localVideoUri)) {
+            const downloaded = await downloadExtractedVideoToCache({
+              downloadUrl: state.refVideo.downloadUrl || localVideoUri,
+              expiresAt: state.refVideo.mediaExpiresAt,
+              container: state.refVideo.container === 'mov' ? 'mov' : 'mp4',
+              cacheKey: state.refVideo.sourcePlatform ?? 'ref',
+            });
+            localVideoUri = downloaded.localUri;
+            knownBytes = downloaded.bytes;
+            knownMime = downloaded.mimeType;
+          }
+
+          const videoMeta = await resolveLocalFileMeta({
+            uri: localVideoUri,
+            knownBytes,
+            knownMime,
+            fallbackMime: state.refVideo.container === 'mov' ? 'video/quicktime' : 'video/mp4',
+          });
+          if (videoMeta.bytes <= 0) {
+            throw new GatewayError('无法读取参考视频文件，请重新提取或选取');
+          }
+          const safeFileName = buildSafeVideoUploadFileName(
+            state.refVideo.fileName,
+            state.refVideo.container === 'mov' ? 'mov' : 'mp4',
+            state.refVideo.sourcePlatform,
+          );
+          const uploadedVid = await uploadLocalMediaToGateway({
+            token: auth.token,
+            localUri: localVideoUri,
+            fileName: safeFileName,
+            mimeType: videoMeta.mimeType,
+            fileSize: videoMeta.bytes,
+          });
+          videoUrl = uploadedVid.fileUrl;
+
+          const latestRef = get().refVideo;
+          if (latestRef && latestRef.uri === state.refVideo.uri) {
+            set({
+              refVideo: {
+                ...latestRef,
+                uri: localVideoUri,
+                bytes: videoMeta.bytes,
+                mimeType: videoMeta.mimeType,
+                uploadedGatewayUrl: videoUrl,
+              },
+            });
+          }
+        }
       }
 
       const finalMotionPrompt = compileRemakePrompt(
@@ -901,6 +968,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
 
       await get().syncLiveTasks();
+      void auth.refreshProfile();
       useToastStore.getState().show('已提交深度复刻任务', 'success');
       return true;
     } catch (err) {
@@ -917,22 +985,260 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
   },
 
-  extractVideoFromUrl(rawUrl) {
-    const parsed = parseExtractLink(rawUrl);
-    if (!parsed.ok) {
-      return parsed;
+  async extractVideoFromUrl(rawUrl, opts) {
+    const classified = classifyExtractUrl(rawUrl);
+    if (!classified.ok) {
+      return { ok: false, reason: classified.reason };
     }
-    const info: ExtractedVideoInfo = {
-      url: rawUrl.trim(),
-      platform: parsed.platform,
-      title: parsed.title,
-      durationSec: parsed.durationSec,
-      coverAsset: EXTRACT_COVERS[parsed.presetKey],
-      savedToAlbum: false,
-    };
-    set({ extractedVideo: info });
-    useToastStore.getState().show('已提取无水印视频', 'success');
-    return { ok: true, info };
+
+    const auth = useAuthStore.getState();
+
+    if (classified.kind === 'direct') {
+      const meta = RESEARCH_PLATFORM_META.direct;
+      const info: ExtractedVideoInfo = {
+        id: `direct_${Date.now()}`,
+        url: classified.url,
+        canonicalUrl: classified.url,
+        platformKey: 'direct',
+        platform: meta.label,
+        title: meta.mockTitle,
+        durationSec: null,
+        coverAsset: EXTRACT_COVERS[classified.presetKey],
+        streamUrl: classified.url,
+        downloadUrl: classified.url,
+        selectedQuality: 'default',
+        variants: [
+          {
+            spec: 'default',
+            streamUrl: classified.url,
+            downloadUrl: classified.url,
+          },
+        ],
+        warnings: [],
+        cachedLocalUris: {},
+        savedToAlbum: false,
+        isMock: false,
+      };
+      set({ extractedVideo: info });
+      useToastStore.getState().show('已识别直链视频', 'success');
+      return { ok: true, info };
+    }
+
+    if (auth.dataMode === 'mock') {
+      const meta = RESEARCH_PLATFORM_META[classified.platform];
+      const info: ExtractedVideoInfo = {
+        id: `mock_${classified.platform}_${Date.now()}`,
+        url: classified.url,
+        canonicalUrl: classified.url,
+        platformKey: classified.platform,
+        platform: meta.label,
+        title: meta.mockTitle,
+        durationSec: meta.mockDurationSec,
+        width: 1080,
+        height: 1920,
+        codec: 'h264',
+        coverAsset: EXTRACT_COVERS[classified.presetKey],
+        selectedQuality: '1080p',
+        variants: [
+          {
+            spec: '1080p',
+            width: 1080,
+            height: 1920,
+            codec: 'h264',
+            streamUrl: `mock://extracted-${classified.platform}-1080p.mp4`,
+            downloadUrl: `mock://extracted-${classified.platform}-1080p.mp4`,
+          },
+          {
+            spec: '720p',
+            width: 720,
+            height: 1280,
+            codec: 'h264',
+            streamUrl: `mock://extracted-${classified.platform}-720p.mp4`,
+            downloadUrl: `mock://extracted-${classified.platform}-720p.mp4`,
+          },
+        ],
+        warnings: [],
+        cachedLocalUris: {},
+        savedToAlbum: false,
+        isMock: true,
+      };
+      set({ extractedVideo: info });
+      useToastStore.getState().show('已提取无水印视频', 'success');
+      return { ok: true, info };
+    }
+
+    if (auth.isGuest || !auth.token) {
+      auth.openLoginGate(() => {
+        void get().extractVideoFromUrl(rawUrl, opts);
+      });
+      return { ok: false, reason: '' };
+    }
+
+    set({ extracting: true });
+    try {
+      const dto = await gatewayApi.extractResearchVideo(auth.token, {
+        url: classified.url,
+        quality: opts?.quality ?? 'highest',
+      });
+      const info = normalizeGatewayResearchVideo(
+        dto,
+        getApiBaseUrl(),
+        classified.url,
+        EXTRACT_COVERS[classified.presetKey],
+      );
+      set({ extractedVideo: info });
+      void auth.refreshProfile();
+      useToastStore.getState().show('已提取无水印视频', 'success');
+      return { ok: true, info };
+    } catch (err) {
+      if (err instanceof GatewayError && err.isInsufficientCredits) {
+        auth.openPaywall(1, async () => {
+          await get().extractVideoFromUrl(rawUrl, opts);
+        });
+        return { ok: false, reason: '' };
+      }
+      const reason =
+        err instanceof GatewayError
+          ? formatResearchGatewayError(err)
+          : err instanceof Error && err.message
+            ? err.message
+            : '视频提取失败，请稍后重试';
+      useToastStore.getState().show(reason, 'error');
+      return { ok: false, reason };
+    } finally {
+      set({ extracting: false });
+    }
+  },
+
+  selectExtractedVariant(spec) {
+    const curr = get().extractedVideo;
+    if (!curr || curr.selectedQuality === spec) return;
+    const hit = curr.variants.find((v) => v.spec === spec);
+    if (!hit) return;
+    set({
+      extractedVideo: {
+        ...curr,
+        selectedQuality: hit.spec,
+        width: hit.width ?? curr.width,
+        height: hit.height ?? curr.height,
+        codec: hit.codec ?? curr.codec,
+        bitrateKbps: hit.bitrateKbps ?? curr.bitrateKbps,
+        fileSizeBytes: hit.fileSizeBytes ?? curr.fileSizeBytes,
+        streamUrl: hit.streamUrl,
+        downloadUrl: hit.downloadUrl,
+        savedToAlbum: false,
+      },
+    });
+  },
+
+  async ensureExtractedVideoCached() {
+    const curr = get().extractedVideo;
+    if (!curr) {
+      throw new Error('请先提取视频');
+    }
+    if (curr.isMock) {
+      throw new Error('演示模式暂无真实视频文件');
+    }
+    const spec = curr.selectedQuality || 'default';
+    const existingUri = curr.cachedLocalUris?.[spec];
+    const targetUrl = curr.downloadUrl || curr.streamUrl;
+    if (!targetUrl) {
+      throw new Error('视频下载地址不可用');
+    }
+    const container: 'mp4' | 'mov' =
+      curr.platformKey === 'direct' && /\.mov(\?|#|$)/i.test(targetUrl) ? 'mov' : 'mp4';
+
+    const cached = await downloadExtractedVideoToCache({
+      downloadUrl: targetUrl,
+      expiresAt: curr.platformKey === 'direct' ? undefined : curr.expiresAt,
+      existingLocalUri: existingUri,
+      container,
+      cacheKey: `${curr.platformKey}-${curr.id}-${spec}`,
+    });
+
+    const latest = get().extractedVideo;
+    if (latest && latest.id === curr.id) {
+      set({
+        extractedVideo: {
+          ...latest,
+          cachedLocalUris: {
+            ...(latest.cachedLocalUris ?? {}),
+            [spec]: cached.localUri,
+          },
+        },
+      });
+    }
+    return cached;
+  },
+
+  async handoffExtractedToRemake() {
+    const curr = get().extractedVideo;
+    if (!curr) {
+      return { ok: false, reason: '请先提取视频' };
+    }
+    const auth = useAuthStore.getState();
+    const validation = validateExtractedVideoForRemake(curr, auth.dataMode);
+    if (!validation.ok) {
+      useToastStore.getState().show(validation.reason, 'error');
+      return { ok: false, reason: validation.reason };
+    }
+
+    if (curr.isMock || auth.dataMode === 'mock') {
+      get().prepareRemake({
+        video: {
+          uri: `mock://extracted-${curr.platformKey}-${curr.id}.mp4`,
+          fileName: curr.title,
+          container: 'mp4',
+          durationSec: validation.effectiveDurationSec,
+          rawDurationSec: curr.durationSec ?? validation.effectiveDurationSec,
+          width: validation.effectiveWidth,
+          height: validation.effectiveHeight,
+          cover: curr.coverAsset,
+          sourceUrl: curr.canonicalUrl,
+          sourcePlatform: curr.platformKey,
+          sourcePlatformLabel: curr.platform,
+          sourceKind: 'mock',
+        },
+      });
+      if (validation.needsTrimNotice) {
+        useToastStore.getState().show('已截取前 30 秒参考片段进入爆款复刻', 'info');
+      } else {
+        useToastStore.getState().show('已将提取视频加入爆款复刻', 'success');
+      }
+      return { ok: true };
+    }
+
+    try {
+      const cached = await get().ensureExtractedVideoCached();
+      const container: 'mp4' | 'mov' = cached.mimeType === 'video/quicktime' ? 'mov' : 'mp4';
+      get().prepareRemake({
+        video: {
+          uri: cached.localUri,
+          fileName: curr.title,
+          container,
+          codec: curr.codec,
+          durationSec: validation.effectiveDurationSec,
+          rawDurationSec: curr.durationSec ?? validation.effectiveDurationSec,
+          width: validation.effectiveWidth,
+          height: validation.effectiveHeight,
+          bytes: cached.bytes,
+          mimeType: cached.mimeType,
+          cover: curr.coverUrl ?? curr.coverAsset,
+          sourceUrl: curr.canonicalUrl,
+          sourcePlatform: curr.platformKey,
+          sourcePlatformLabel: curr.platform,
+          downloadUrl: curr.downloadUrl,
+          mediaExpiresAt: curr.expiresAt,
+          sourceKind: 'extract',
+        },
+      });
+      useToastStore.getState().show('已将提取视频加入爆款复刻', 'success');
+      return { ok: true };
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : '准备参考视频失败，请重试';
+      useToastStore.getState().show(reason, 'error');
+      return { ok: false, reason };
+    }
   },
 
   markExtractedSaved(silent = false) {

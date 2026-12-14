@@ -1,23 +1,43 @@
 import { getApiBaseUrl } from '@/config/env';
 import type { GatewayExploreSnapshot } from '@/domain/influencer/explore-adapter';
+import type {
+  ResearchVideoGatewayDto,
+  ResearchVideoVariantDto,
+} from '@/domain/influencer/research-video';
 import type { CharacterTier, InfluencerTask, MotionMode, Selection } from '@/domain/influencer/types';
+
+export type { ResearchVideoGatewayDto as ResearchVideoResponseDto, ResearchVideoVariantDto };
 
 export class GatewayError extends Error {
   code: string;
   status: number;
+  retryable?: boolean;
+  retryAfterSec?: number;
 
-  constructor(message: string, code: string = 'gateway_error', status: number = 400) {
+  constructor(
+    message: string,
+    code: string = 'gateway_error',
+    status: number = 400,
+    extra?: { retryable?: boolean; retryAfterSec?: number },
+  ) {
     super(message);
     this.code = code;
     this.status = status;
+    this.retryable = extra?.retryable;
+    this.retryAfterSec = extra?.retryAfterSec;
   }
 
   get isInsufficientCredits(): boolean {
     return (
       this.status === 402 ||
       this.code === 'insufficient_user_quota' ||
+      this.code === 'insufficient_balance' ||
       this.code === 'insufficient_credits'
     );
+  }
+
+  get isAuthOrScopeError(): boolean {
+    return this.status === 401 || this.status === 403;
   }
 }
 
@@ -25,6 +45,7 @@ async function requestJson<T>(
   path: string,
   token: string | null,
   init: RequestInit = {},
+  opts?: { timeoutMs?: number },
 ): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -34,16 +55,35 @@ async function requestJson<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${getApiBaseUrl()}${path}`, {
-    ...init,
-    headers,
-  });
+  const controller = opts?.timeoutMs ? new AbortController() : null;
+  const timer =
+    controller && opts?.timeoutMs
+      ? setTimeout(() => controller.abort(), opts.timeoutMs)
+      : null;
+
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBaseUrl()}${path}`, {
+      ...init,
+      headers,
+      ...(controller ? { signal: init.signal ?? controller.signal } : {}),
+    });
+  } catch (err) {
+    if (controller?.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+      throw new GatewayError('请求超时，请稍后重试', 'request_timeout', 408, { retryable: true });
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 
   const body = (await res.json().catch(() => ({}))) as {
     success?: boolean;
     code?: string;
     message?: string;
     msg?: string;
+    retryable?: boolean;
+    retry_after_sec?: number;
     error?: { code?: string; message?: string };
     data?: T;
   };
@@ -51,7 +91,10 @@ async function requestJson<T>(
   if (!res.ok || body.success === false) {
     const code = body.code ?? body.error?.code ?? `http_${res.status}`;
     const msg = body.message ?? body.msg ?? body.error?.message ?? '请求失败，请稍后重试';
-    throw new GatewayError(msg, code, res.status);
+    throw new GatewayError(msg, code, res.status, {
+      retryable: body.retryable,
+      retryAfterSec: typeof body.retry_after_sec === 'number' ? body.retry_after_sec : undefined,
+    });
   }
 
   return (body.data !== undefined ? body.data : (body as unknown as T));
@@ -187,6 +230,21 @@ export const gatewayApi = {
     return requestJson<InfluencerTask>(
       `/api/influencer/v1/requests/${encodeURIComponent(requestId)}`,
       token,
+    );
+  },
+
+  extractResearchVideo(
+    token: string,
+    payload: { url: string; quality?: string; dry_run?: boolean },
+  ) {
+    return requestJson<ResearchVideoGatewayDto>(
+      '/api/research/v1/video',
+      token,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { timeoutMs: 60_000 },
     );
   },
 };
