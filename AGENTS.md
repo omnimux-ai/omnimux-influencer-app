@@ -2,12 +2,16 @@
 
 Repository instructions for AI agents and contributors working in `omnimux-influencer-app` (Starmiro / 星镜拍).
 
+- **Single authority**: This file is the authoritative repository rulebook. `CLAUDE.md` is an entry pointer (`@AGENTS.md`) only — always edit `AGENTS.md` and keep referenced paths and commands accurate. Keep machine-local personal overrides in `AGENTS.local.md` (git-excluded via `.git/info/exclude`).
+
 ## Public Repository Red Lines
 
-This is a **public repository**: every commit, PR, and issue comment is immediately visible worldwide.
+This is a **public repository**: every commit, PR, issue, and comment is immediately visible worldwide.
 
-- **MUST NOT commit**: `.env` or `.env.*` (except `.env.example`), API keys, OAuth tokens, cookies, internal/staging endpoints, SSH hosts, private deployment scripts, personal absolute paths (such as user home directories), or large unrequested marketing assets.
-- Keep local-only overrides in `AGENTS.local.md` (excluded locally via `.git/info/exclude`).
+- **MUST NOT commit**: `.env` or `.env.*` (except `.env.example`), API keys, OAuth tokens, cookies, internal/staging endpoints, SSH hosts, private deployment or ops scripts, personal absolute paths (such as user home directories), or large unrequested marketing assets.
+- **Keep private ops material out**: Internal deployment tooling, pricing ledgers, and private operational scripts belong outside this repository; document external dependencies in the PR instead of copying private material here.
+- **Public-audience hygiene for PRs & comments**: Before pushing a commit or posting a PR description, issue, or comment, verify it is safe for the entire internet to read. Public verification records should contain only verifiable technical evidence (check names, commands, counts, pass/fail outcomes) — never local paths, usernames, backup locations, session UUIDs, local ports, account identifiers, or credential locations.
+- **Subprocess environment & scratch cwd**: Do not run watcher/daemon scripts or ad-hoc CLIs with `cwd` at the repo root where they can drop untracked state directories (e.g. `.local/`); run them from `/tmp` or a directory outside the repo. When spawning subprocesses, inherit full `process.env` before overriding specific keys (or explicitly preserve `HOME`, `PATH`, `USER`, and keyring variables when pruning, since macOS `gh` depends on `HOME` for keychain access).
 - Before committing or pushing, verify changes pass `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner`.
 
 ## Architecture & Directory Boundaries
@@ -22,33 +26,107 @@ This is a **public repository**: every commit, PR, and issue comment is immediat
   - `app/works.tsx` — generation queue, result preview, and 360° multiview derivation.
   - `app/me.tsx` & `app/recharge.tsx` — account session, Mock/Live mode toggle, and credit packs.
 - **Domain (`src/domain/influencer/`)**: pure business rules, pricing formulas, media/R2 validation, request IDs, look-ownership invariants, remake recipe compiler, and unit tests (`__tests__/`).
-- **Services (`src/services/`)**: OmniMux Gateway API client (`/api/influencer/v1/*`), media upload, RFC 8628 secure session (`expo-secure-store`), and offline Mock adapter.
+- **Services (`src/services/`)**: OmniMux Gateway API client (`/api/influencer/v1/*`), media upload, media save, RFC 8628 secure session (`expo-secure-store`), and offline Mock adapter.
 - **State (`src/stores/`)**: Zustand stores (`workbench-store.ts`, `auth-store.ts`, `toast-store.ts`).
-- **Theme & UI (`src/theme/tokens.ts`, `src/components/ui/`)**: darkroom palette and reusable components.
+- **Theme & UI (`src/theme/tokens.ts`, `src/components/ui/`)**: darkroom palette, semantic tokens, and reusable UI primitives.
+
+## Requirements-to-Delivery Autonomy
+
+Once the user confirms the problem, expected outcome, and boundaries:
+
+- **Evidence first**: Research existing codebase patterns, contracts, prior art, and real runtime behavior before choosing a design. Verify key claims against primary evidence (source code, schemas, real command output); narrow conclusions when evidence is missing.
+- **Observable acceptance**: Translate confirmed goals into concrete, observable acceptance criteria and proactively cover in-scope edge cases.
+- **Autonomous execution through merge**: Execute in-scope technical design, UI changes, implementation, fixes, verification, PR creation, review, and PR merge autonomously — do not stop mid-flight for routine confirmation.
+- **When to pause for user input**: Only stop and ask concrete questions when changing confirmed goals, scope, or acceptance criteria, when an action requires out-of-scope authorization (such as a formal release), or when hitting a decision point the user explicitly reserved.
+
+## Engineering & UI Contracts
+
+1. **Gateway & Domain Single Source of Truth**:
+   - OmniMux Gateway `/api/influencer/v1/*` contracts are the single source of truth. Keep Mock (`src/services/api/mock-adapter.ts`) and Live (`src/services/api/gateway-client.ts`) schemas strictly aligned.
+   - Never fabricate default values, infer undocumented field names, fake ready states, or silently fall back when upstream data is missing or unrecognized — degrade explicitly or surface an actionable error.
+   - Keep pure business rules, pricing, validation, and recipe compilation centralized in `src/domain/influencer/` so UI routes and service adapters share the same invariants.
+2. **Visual & Design System Single Source of Truth**:
+   - Consume shared primitives from `src/components/ui/` and semantic colors, spacing, and typography tokens from `src/theme/tokens.ts`. If a reusable token or component role is missing, extend `src/theme/tokens.ts` or `src/components/ui/` first instead of scattering ad-hoc hex/rgba values or cloning component styles.
+   - UI copy must never promise unshipped capabilities or make exaggerated claims.
+3. **UI Interaction & Feedback Contract**:
+   - Transient operation feedback (save, copy, export, error) uses the overlay toast (`src/stores/toast-store.ts` / `src/components/ui/ToastHost.tsx`) rather than inserting banners into normal layout flow and causing layout shift.
+   - Slow or async content preserves geometric placeholders and provides recoverable error states (never leave known failures spinning in infinite loading). Non-modal filters and selectors must not add redundant confirmation modals.
+   - Real UI checks must cover opened overlays/sheets/modals, hit targets and geometry, safe-area and narrow mobile viewports (e.g. 390px), and text legibility.
+   - **Show, Don't Tell (no redundant status announcements)**: When a state toggle, auto-routing, recipe/parameter adjustment, or view change is already visible directly in the UI controls or screen, do not fire a Toast, banner, or inline notice repeating it.
+   - **No test-only UI copy**: Automated tests must assert real control state, values, or accessibility/component props — never inject status copy into the UI solely to ease test assertions.
+   - **Strict Toast scope**: Limit Toasts/alerts to (a) failures or blocking errors, (b) exceptions requiring user remediation (e.g. insufficient credits, expired session, unavailable route), and (c) actions with no obvious visual change in place (e.g. copied to clipboard, saved to Photos).
+   - Avoid using middle dot (`·`) as a UI copy separator and avoid redundant explanatory sub-copy that clutters the layout.
+4. **Documentation Reviewed with Code**:
+   - Any PR that changes routes, architecture, gateway contracts, environment variables, build/ops scripts, or release boundaries must review and update affected docs (`README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `.env.example`, or `docs/`) in the same PR.
+   - Documentation must clearly distinguish currently implemented behavior from planned or future items.
 
 ## Worktree & Branch Discipline
 
-- Keep the primary checkout on `main` as a clean read-only mirror of `origin/main`, enforced by `.githooks/pre-commit`, `.githooks/pre-push`, `.agents/hooks.json`, and local DSH hooks (`bun run hooks:install`).
-- Do product and ops work inside isolated worktrees under `.worktrees/<task>`:
+- Keep the primary checkout on `main` as a clean read-only mirror of `origin/main`, enforced by `.githooks/pre-commit`, `.githooks/pre-push`, `.agents/hooks.json`, and local hooks (`bun run hooks:install`).
+- Do all product, docs, and ops work inside isolated worktrees under `.worktrees/<task>`:
   - `./scripts/ops/worktree.sh new <task> [--type feat|fix|chore|docs|refactor]` — create an isolated worktree off latest `origin/main`.
-  - `./scripts/ops/worktree.sh merge <task>` — verify clean tree, conflict-free `merge-tree`, required CI checks (`pr-wait.mjs`), SHA-bound squash merge, primary `main` fast-forward sync, and worktree cleanup.
+  - `./scripts/ops/worktree.sh merge <task>` — verify clean worktree and primary `main`, conflict-free `merge-tree`, required CI checks (`scripts/ops/pr-wait.mjs`), SHA-bound squash merge, primary `main` fast-forward sync, and worktree cleanup.
   - `./scripts/ops/worktree.sh sync` / `ship <task> --pr <num>` / `rescue-primary` / `clean` / `audit` — lifecycle sync, rescue, and sweep utilities.
-- Do not push directly to or force-push `main`, and never alter unrelated active worktrees under `.worktrees/`.
+- Do not commit directly on primary checkout, do not push directly to or force-push `main`, and never alter unrelated active worktrees under `.worktrees/`.
+- **Unexpected dirty primary checkout (`rescue-primary` fail-closed triage)**: If sync or merge encounters unexpected dirty or untracked files in the primary checkout, never discard them blindly or edit in place on `main`. Run `./scripts/ops/worktree.sh rescue-primary` to atomically migrate them into `.worktrees/rescue-primary-*` (double-verified by diff/SHA-256 before cleaning primary and fast-forwarding `main`), then triage fail-closed (anything not 100% certain to be Category 0 or 1 defaults to Category 2 and stops for human review):
+  - **Category 0 (Already merged / redundant)**: Byte-identical to `origin/main` or provably superseded by an already-merged PR → remove rescue worktree with PR evidence.
+  - **Category 1 (Deterministic low-risk)**: Clear, complete docs/typo/single-point fix or test not touching lockfiles, dependencies, CI/ops guards, contracts, or UI design → land via standard PR, CI, and `worktree.sh merge`.
+  - **Category 2 (Human review required)**: High-impact product/UI changes, work-in-progress, unclear intent, or conflicts with `origin/main` → keep local rescue worktree unpushed and report diff summary for confirmation.
+  - **Category 3 (Contaminated / sensitive)**: Contains secrets, internal endpoints, local paths, or unignored logs/caches → never push or open a PR; keep isolated and request confirmation to discard.
 
-## Contracts & UI Standards
+## Verification Matrix & Regression Discipline
 
-- Keep Mock (`src/services/api/mock-adapter.ts`) and Live (`src/services/api/gateway-client.ts`) schemas aligned with OmniMux Gateway `/api/influencer/v1/*` contracts.
-- Consume semantic colors, spacing, and typography tokens from `src/theme/tokens.ts` instead of scattering ad-hoc hex values.
-- Avoid using middle dot (`·`) as a UI copy separator and avoid redundant explanatory sub-copy that clutters the layout.
-
-## Minimum Verification Matrix
-
-Run only what matches the change boundary, and always report exact observed command outputs:
+- **Reuse existing dependencies**: Only run `bun install --frozen-lockfile` when `package.json` or `bun.lock` changed or local `node_modules` is missing/broken; otherwise reuse existing dependencies.
+- **No over-verification inertia**: Match verification strictly to the change boundary. Do not reflexively run heavy checks (`bun run export:ios`, native prebuild, or unrelated suites) on docs-only or localized changes. Report only commands actually executed and their exact observed outputs; CI runs the full matrix.
 
 | Change Scope | Required Verification |
 | --- | --- |
-| Docs / Markdown / config comments only | `git diff --check`, verify referenced paths and links exist |
-| TypeScript / App / Domain / Store / UI code | `bun run typecheck`, `bun run lint`, `bun test` |
+| Docs / Markdown / config comments only (no runtime behavior change) | `git diff --check`, verify referenced paths, commands, and links exist; mark runtime/build E2E as N/A and do not reinstall dependencies or run app builds |
+| TypeScript / App / Domain / Store / UI code | `bun run typecheck`, `bun run lint`, `bun test` (plus targeted runtime UI verification when screens/interactions change) |
 | Worktree / Git hook / ops scripts (`scripts/ops/`) | Above checks + `bun run test:ops` |
-| Bundling / Expo config / Native plugin / Asset changes | Above checks + `bun run export:ios` |
+| Bundling / Expo config (`app.config.ts`, `eas.json`) / Native plugin (`src/native/`) / Asset changes | Above checks + `bun run export:ios` |
 | Any pre-push / PR gate | `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner` |
+
+### One Bug, One Regression Test
+
+- For `fix` changes touching product code or ops scripts, add a regression test in `src/domain/influencer/__tests__/` or `scripts/ops/*.test.mjs` that fails without the fix and passes with it.
+- **Sibling-path sweep**: Before fixing a single call site, grep for sibling paths (other routes, Mock vs. Live adapters, `motion`/`replace`/`recreate` modes, or peer ops commands) sharing the same root cause, and fix and test them together.
+- **Coverage boundary & explicit exemption**: When a defect depends on native hardware, OS permissions, or third-party timing that cannot be stably unit-tested, retain any deterministic guard tests, document what automated tests cover vs. what real-device conditions remain, and include `No-Regression-Test: <reason and alternative verification>` in the PR body when no automated regression test is feasible.
+
+### Build & Packaging Preflight
+
+- Changes touching Metro bundling, `app.config.ts`, `eas.json`, `src/native/`, or `.github/workflows/` must be preflight-verified locally (`bun run export:ios` and/or `bun run test:ops`) from a consistent dependency state before merge.
+
+## PR Auto-Merge, Review & Closeout
+
+1. **Pre-Merge Verification**:
+   - Verify all in-scope changes inside `.worktrees/<task>` against the Verification Matrix and observable acceptance criteria.
+   - For UI/navigation changes, verify actual rendered states, overlays, geometry/hit targets, and sequential user flows on the candidate commit.
+   - Whenever the PR head commit changes (new commits or rebase), re-verify affected paths before merging. Never merge with failing checks or missing required evidence.
+2. **Automatic PR Merge (No Extra User Authorization Required)**:
+   - Once verification passes — and unless the user explicitly specified "local only", "PR / draft only", or "pause for approval before merge" — the agent **MUST** execute the entire landing workflow autonomously **without stopping to ask the user whether to open or merge the PR**:
+     1. Commit clean scoped changes inside `.worktrees/<task>` and push (`git push -u origin <branch>`).
+     2. Open the PR (`gh pr create --base main --head <branch>`) with a public-safe summary, exact verification commands/results, and evidence tier.
+     3. Perform an independent pre-merge review against the final head SHA (diff correctness, contract alignment, public-repo red lines, and verification evidence; record the review verdict bound to that head SHA on the PR, and re-review if additional commits are pushed).
+     4. Run `./scripts/ops/worktree.sh merge <task>` to verify clean worktree and primary `main`, verify conflict-free `git merge-tree` against `origin/main`, wait for all branch-protection required CI checks on the exact head SHA (`scripts/ops/pr-wait.mjs --required --head <sha>`), execute a SHA-bound squash merge (`--match-head-commit`), fast-forward primary `main`, and remove the merged worktree and local branch.
+   - **Conflicts & `BEHIND` handling**: `worktree.sh merge` verifies `git merge-tree --write-tree origin/main <head>` before waiting/merging. If `DIRTY` (true conflict), or if GitHub branch protection rejects a `BEHIND` branch due to strict up-to-date status checks, rebase/update the branch onto latest `origin/main`, re-run affected verification, push, wait for fresh required checks on the new head SHA, and merge. Never pass `--skip-checks` to bypass required CI, never force-push `main`, and do not retry endlessly on non-transient CI failures — stop and report exact failure diagnostics if blocked outside scope.
+3. **Post-Merge Sync & Verification**:
+   - Confirm PR state is `MERGED`, record the PR number, final PR head SHA, and merge commit SHA, and verify primary `main` is fast-forwarded to `origin/main` (handled automatically by `worktree.sh merge`, or via `./scripts/ops/worktree.sh sync`).
+   - Re-verify the merged state on `main` proportional to scope (for docs-only changes, verify the merged file and links on `main`; for product/UI changes, verify key paths on the merged commit).
+4. **Failure Handling**:
+   - Fixable failures in local verification, review, or CI are diagnosed, fixed, and re-verified autonomously: update the open PR before merge, or open a follow-up fix PR off latest `origin/main` after merge, adding the missed scenario to regression coverage.
+   - Stop for user input only when fixing requires changing confirmed requirements/acceptance criteria or acquiring out-of-scope permissions.
+5. **Cleanup & Resource Verification**:
+   - Use `./scripts/ops/worktree.sh merge <task>` (or `./scripts/ops/worktree.sh ship <task> --pr <num>` if already merged) so removal is strictly gated on a clean worktree, exact PR head match, `MERGED` state, and merge commit ancestry in `origin/main`.
+   - If verifying/cleaning manually after a squash merge, confirm the local branch points to the merged PR head SHA and account for any tree difference against `<merge>^1` (via `git merge-tree --write-tree <merge>^1 <pr-head>`) before removing the worktree and branch; never blindly run `git branch -D` on unverified branches.
+   - After cleanup, run `./scripts/ops/worktree.sh list` to confirm the task's worktree directory, Git worktree registration, and local task branch are removed without altering unrelated active worktrees. Report any retained resource and why.
+
+## Delivery Reporting & Release Authorization
+
+- **Evidence-Tiered Reporting**: Final delivery reports must explicitly separate observed status across applicable tiers (mark unexecuted tiers as **Not run**; offline Mock tests or HTTP 200 must never masquerade as live gateway or end-to-end verification):
+  1. **CI / Static Gates**: `typecheck`, `lint`, `gitleaks`, and required GitHub checks.
+  2. **Local Build & Unit Tests**: `bun test`, `bun run test:ops`, `bun run export:ios` (when applicable).
+  3. **Worktree Runtime Verification**: Expo Simulator / Web / device verification (explicitly noting Mock vs. Live mode).
+  4. **Live Gateway / Real Model Calls**: Verified against real OmniMux Gateway `/api/influencer/v1/*` endpoints.
+  5. **Human Visual Sign-off**: Reported for visibility only — does **not** block automatic PR merge unless the user explicitly requested pre-merge review.
+- **Formal Release Requires Explicit Authorization**: Automatic merging applies to landing reviewed PRs onto `main`. Public Git tags, GitHub Releases, EAS production / TestFlight / App Store / Play Store builds and submissions, and external distribution pushes always require explicit user authorization and must only be built from reviewed commits already merged on `main`.
