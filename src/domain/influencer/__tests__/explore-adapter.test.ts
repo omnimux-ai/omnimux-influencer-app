@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { mapExploreSnapshotToTemplates } from '../explore-adapter';
+import {
+  extractExploreCategories,
+  filterTemplatesByCategory,
+  getExploreCategoryLabel,
+  mapExploreSnapshotToTemplates,
+  shouldAutoLoadExplore,
+} from '../explore-adapter';
 
 describe('explore catalog adapter', () => {
   it('maps surface=app motion items, keeps hero order, resolves relative paths, and filters invalid clips', () => {
@@ -106,5 +112,65 @@ describe('explore catalog adapter', () => {
 
     expect(result.heroTemplates).toHaveLength(1);
     expect(result.heroTemplates[0].id).toBe('c1');
+  });
+
+  it('extracts ordered category pills with 全部 first and filters templates accurately', () => {
+    expect(getExploreCategoryLabel('guofeng')).toBe('国风');
+    expect(getExploreCategoryLabel('gesture')).toBe('手势舞');
+    expect(getExploreCategoryLabel('jazz')).toBe('爵士');
+    expect(getExploreCategoryLabel('kpop')).toBe('女团');
+    expect(getExploreCategoryLabel('street')).toBe('street');
+
+    expect(extractExploreCategories([{ id: '1' }, { id: '2', category: '  ' }, { id: '3', category: 'all' }])).toEqual([]);
+
+    const sample = [
+      { id: '1', category: 'kpop' },
+      { id: '2', category: 'jazz' },
+      { id: '3', category: 'street' },
+      { id: '4', category: 'guofeng' },
+      { id: '5', category: 'gesture' },
+      { id: '6', category: 'jazz' },
+      { id: '7', category: 'all' },
+    ];
+
+    expect(extractExploreCategories(sample)).toEqual([
+      { id: 'all', label: '全部' },
+      { id: 'guofeng', label: '国风' },
+      { id: 'gesture', label: '手势舞' },
+      { id: 'jazz', label: '爵士' },
+      { id: 'kpop', label: '女团' },
+      { id: 'street', label: 'street' },
+    ]);
+
+    expect(filterTemplatesByCategory(sample, 'all').map((t) => t.id)).toEqual([
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+      '6',
+      '7',
+    ]);
+    expect(filterTemplatesByCategory(sample, 'jazz').map((t) => t.id)).toEqual(['2', '6']);
+    expect(filterTemplatesByCategory(sample, 'unknown')).toEqual([]);
+  });
+
+  it('halts focus auto-load after an explore fetch error until manual retry clears it', () => {
+    const base = {
+      focused: true,
+      dataMode: 'live' as const,
+      exploreLoaded: false,
+      loadingExplore: false,
+      exploreError: false,
+      templateCount: 0,
+    };
+
+    expect(shouldAutoLoadExplore(base)).toBe(true);
+    expect(shouldAutoLoadExplore({ ...base, exploreError: true })).toBe(false);
+    expect(shouldAutoLoadExplore({ ...base, loadingExplore: true })).toBe(false);
+    expect(shouldAutoLoadExplore({ ...base, exploreLoaded: true })).toBe(false);
+    expect(shouldAutoLoadExplore({ ...base, templateCount: 1 })).toBe(false);
+    expect(shouldAutoLoadExplore({ ...base, dataMode: 'mock' })).toBe(false);
+    expect(shouldAutoLoadExplore({ ...base, focused: false })).toBe(false);
   });
 });

@@ -127,6 +127,7 @@ interface WorkbenchState {
   liveExploreTemplates: HeroTemplateItem[];
   loadingExplore: boolean;
   exploreLoaded: boolean;
+  exploreError: boolean;
   gatewayCapabilities: GatewayCapabilities;
   localVideoMetaByTaskId: Record<string, { title: string; cover?: string | number }>;
 
@@ -229,6 +230,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   liveExploreTemplates: [],
   loadingExplore: false,
   exploreLoaded: false,
+  exploreError: false,
   gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
   localVideoMetaByTaskId: {},
 
@@ -267,6 +269,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         refVideo: get().refVideo ?? getDefaultRefVideo(),
         works: get().works.length > 0 ? get().works : INITIAL_STARMIR_WORKS,
         pricingConfig: DEFAULT_PRICING_CONFIG,
+        exploreError: false,
         gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
         pendingMultiviewTaskIds: {},
       });
@@ -309,7 +312,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   async loadLiveExplore() {
     if (get().loadingExplore) return;
-    set({ loadingExplore: true });
+    set({ loadingExplore: true, exploreError: false });
     try {
       const token = useAuthStore.getState().token;
       const snapshot = await gatewayApi.fetchExplore('app', token);
@@ -321,9 +324,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         liveExploreHero: heroTemplates,
         liveExploreTemplates: allTemplates,
         exploreLoaded: true,
+        exploreError: false,
       });
     } catch {
-      // Keep local fallback when explore endpoint is temporarily unavailable.
+      set({ exploreError: true });
     } finally {
       set({ loadingExplore: false });
     }

@@ -49,6 +49,90 @@ export interface ExploreCatalogTemplate {
   mode?: MotionMode;
 }
 
+export interface ExploreCategoryOption {
+  id: string;
+  label: string;
+}
+
+export const EXPLORE_CATEGORY_ORDER = ['guofeng', 'gesture', 'jazz', 'kpop'] as const;
+
+const EXPLORE_CATEGORY_LABELS: Record<string, string> = {
+  all: '全部',
+  guofeng: '国风',
+  gesture: '手势舞',
+  jazz: '爵士',
+  kpop: '女团',
+};
+
+export function getExploreCategoryLabel(category: string): string {
+  const key = category.trim();
+  if (!key) return '';
+  return EXPLORE_CATEGORY_LABELS[key] ?? key;
+}
+
+export interface ExploreAutoLoadState {
+  focused: boolean;
+  dataMode: 'mock' | 'live';
+  exploreLoaded: boolean;
+  loadingExplore: boolean;
+  exploreError: boolean;
+  templateCount: number;
+}
+
+export function shouldAutoLoadExplore(state: ExploreAutoLoadState): boolean {
+  return (
+    state.focused &&
+    state.dataMode === 'live' &&
+    !state.exploreLoaded &&
+    !state.loadingExplore &&
+    !state.exploreError &&
+    state.templateCount === 0
+  );
+}
+
+export function extractExploreCategories<T extends { category?: string }>(
+  templates: T[],
+): ExploreCategoryOption[] {
+  const seen: string[] = [];
+  const seenSet = new Set<string>();
+
+  for (const item of templates) {
+    const key = typeof item?.category === 'string' ? item.category.trim() : '';
+    if (!key || key === 'all' || seenSet.has(key)) continue;
+    seenSet.add(key);
+    seen.push(key);
+  }
+
+  if (seen.length === 0) return [];
+
+  const ordered: string[] = [];
+  for (const known of EXPLORE_CATEGORY_ORDER) {
+    if (seenSet.has(known)) {
+      ordered.push(known);
+    }
+  }
+  const knownSet = new Set<string>(EXPLORE_CATEGORY_ORDER);
+  for (const key of seen) {
+    if (!knownSet.has(key)) {
+      ordered.push(key);
+    }
+  }
+
+  return [
+    { id: 'all', label: getExploreCategoryLabel('all') },
+    ...ordered.map((id) => ({ id, label: getExploreCategoryLabel(id) })),
+  ];
+}
+
+export function filterTemplatesByCategory<T extends { category?: string }>(
+  templates: T[],
+  categoryId: string,
+): T[] {
+  const target = categoryId.trim();
+  if (!target || target === 'all') return templates;
+  return templates.filter((item) => (item.category ?? '').trim() === target);
+}
+
 function resolveHttpsMediaUrl(raw: string | undefined, apiBaseUrl: string): string | null {
   const trimmed = typeof raw === 'string' ? raw.trim() : '';
   if (!trimmed) return null;
