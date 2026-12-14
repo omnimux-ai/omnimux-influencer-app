@@ -14,9 +14,20 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
   return (
     <VideoView
       player={player}
-      style={StyleSheet.absoluteFill}
+      style={styles.player}
       contentFit="contain"
       nativeControls
+      playsInline
     />
   );
 }
+
+const styles = StyleSheet.create({
+  player: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: '100%',
+    height: '100%',
+  },
+});
