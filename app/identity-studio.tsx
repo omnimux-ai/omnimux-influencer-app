@@ -1,60 +1,229 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { useIsFocused, useRouter } from 'expo-router';
-import { Camera } from 'lucide-react-native';
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useRouter } from 'expo-router';
 import {
+  AlertCircle,
+  Camera,
+  Check,
+  Maximize2,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react-native';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Ellipse, Path } from 'react-native-svg';
-import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import Svg, { Circle, Ellipse, Path, Rect } from 'react-native-svg';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import {
+  DEFAULT_IDENTITY_VIEW_MODE,
+  IDENTITY_FRAMINGS,
+  IDENTITY_PORTRAIT_RATIOS,
+  IDENTITY_PROMPT_PRESETS,
+  IDENTITY_RESOLUTION_LABELS,
+  IDENTITY_VIEW_MODES,
+  appendPromptChip,
+  countCapturedShots,
+  getIdentityModelMeta,
+  getViewModeSpec,
+  isIdentityDesignReady,
+  pickDefaultIdentityModel,
+  quoteIdentityGenerationCredits,
+  resolveDefaultResolutionForSelection,
+  resolveSelectableIdentityModels,
+  suggestIdentityName,
+} from '@/domain/influencer/identity-design';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
-import { quoteCharacterCredits } from '@/domain/influencer/pricing';
-import type { IdentityShots, PolishLevel, ShotSlotId } from '@/domain/influencer/types';
+import type {
+  IdentityAspectRatio,
+  IdentityFraming,
+  IdentityKind,
+  IdentityResolution,
+  IdentityShots,
+  IdentityViewMode,
+  ShotSlotId,
+} from '@/domain/influencer/types';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
-import { POLISH_MODES, SHOT_SLOTS, STUDIO_MAKEUPS } from '@/services/api/starmiro-catalog';
+import { SHOT_SLOTS } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII } from '@/theme/tokens';
+import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+
+function formatCredits(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return Number.isInteger(rounded)
+    ? String(rounded)
+    : rounded.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+function ratioToNumeric(ratio: IdentityAspectRatio): number {
+  if (ratio === '9:16') return 9 / 16;
+  if (ratio === '3:4') return 3 / 4;
+  if (ratio === '1:1') return 1;
+  return 16 / 9;
+}
 
 function ShotGuideSvg(props: { slotId: ShotSlotId; size?: number; color?: string }) {
-  const size = props.size ?? 54;
+  const size = props.size ?? 52;
   const color = props.color ?? 'rgba(255, 255, 255, 0.44)';
   if (props.slotId === 'front') {
     return (
       <Svg width={size} height={size * 1.15} viewBox="0 0 80 100">
-        <Ellipse cx="40" cy="48" rx="24" ry="31" fill="none" stroke={color} strokeWidth={2} strokeDasharray="5 4" />
-        <Path d="M18 90c4-11 14-15 22-15s18 4 22 15" fill="none" stroke={color} strokeWidth={1.8} strokeDasharray="4 4" strokeLinecap="round" />
+        <Ellipse
+          cx="40"
+          cy="48"
+          rx="23"
+          ry="30"
+          fill="none"
+          stroke={color}
+          strokeWidth={2}
+          strokeDasharray="5 4"
+        />
+        <Path
+          d="M18 90c4-11 14-15 22-15s18 4 22 15"
+          fill="none"
+          stroke={color}
+          strokeWidth={1.8}
+          strokeDasharray="4 4"
+          strokeLinecap="round"
+        />
       </Svg>
     );
   }
   if (props.slotId === 'half') {
     return (
       <Svg width={size} height={size * 1.15} viewBox="0 0 80 100">
-        <Circle cx="40" cy="30" r="14" fill="none" stroke={color} strokeWidth={2} strokeDasharray="5 4" />
-        <Path d="M14 92c3-24 12-34 26-34s23 10 26 34" fill="none" stroke={color} strokeWidth={2} strokeDasharray="5 4" strokeLinecap="round" />
+        <Circle
+          cx="40"
+          cy="30"
+          r="14"
+          fill="none"
+          stroke={color}
+          strokeWidth={2}
+          strokeDasharray="5 4"
+        />
+        <Path
+          d="M14 92c3-24 12-34 26-34s23 10 26 34"
+          fill="none"
+          stroke={color}
+          strokeWidth={2}
+          strokeDasharray="5 4"
+          strokeLinecap="round"
+        />
+      </Svg>
+    );
+  }
+  if (props.slotId === 'side_full') {
+    return (
+      <Svg width={size} height={size * 1.15} viewBox="0 0 80 100">
+        <Path
+          d="M42 10c6 0 11 4 11 9s-2 7-5 8l3 2c4 1 6 5 6 10l-1 18-5 2v32H34V61l-5-4V36c0-6 4-10 8-11-3-2-4-5-4-8 0-4 4-7 9-7Z"
+          fill="none"
+          stroke={color}
+          strokeWidth={1.9}
+          strokeDasharray="4 3"
+          strokeLinejoin="round"
+        />
       </Svg>
     );
   }
   return (
     <Svg width={size} height={size * 1.15} viewBox="0 0 80 100">
-      <Circle cx="40" cy="16" r="9" fill="none" stroke={color} strokeWidth={1.9} strokeDasharray="4 3" />
-      <Path d="M27 32c0-4 6-6 13-6s13 2 13 6l3 24-7 2 2 34H29l2-34-7-2 3-24Z" fill="none" stroke={color} strokeWidth={1.9} strokeDasharray="4 3" strokeLinejoin="round" />
+      <Circle
+        cx="40"
+        cy="16"
+        r="9"
+        fill="none"
+        stroke={color}
+        strokeWidth={1.9}
+        strokeDasharray="4 3"
+      />
+      <Path
+        d="M27 32c0-4 6-6 13-6s13 2 13 6l3 24-7 2 2 34H29l2-34-7-2 3-24Z"
+        fill="none"
+        stroke={color}
+        strokeWidth={1.9}
+        strokeDasharray="4 3"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function ViewModeWireframeSvg(props: {
+  mode: IdentityViewMode;
+  active?: boolean;
+  width?: number;
+  height?: number;
+}) {
+  const w = props.width ?? 48;
+  const h = props.height ?? 28;
+  const stroke = props.active ? COLORS.brandRose : 'rgba(255, 255, 255, 0.5)';
+  const fill = props.active ? 'rgba(244, 162, 184, 0.14)' : 'rgba(255, 255, 255, 0.05)';
+
+  if (props.mode === 'dual_sheet') {
+    return (
+      <Svg width={w} height={h} viewBox="0 0 48 28">
+        <Rect x={2} y={2} width={20} height={24} rx={3} fill={fill} stroke={stroke} strokeWidth={1.4} />
+        <Rect x={26} y={2} width={20} height={24} rx={3} fill={fill} stroke={stroke} strokeWidth={1.4} />
+      </Svg>
+    );
+  }
+  if (props.mode === 'portrait') {
+    return (
+      <Svg width={w} height={h} viewBox="0 0 48 28">
+        <Rect x={14} y={2} width={20} height={24} rx={3} fill={fill} stroke={stroke} strokeWidth={1.4} />
+        <Circle cx={24} cy={10} r={3.5} fill="none" stroke={stroke} strokeWidth={1.2} />
+        <Path d="M18 22c1-4 3.5-5.5 6-5.5s5 1.5 6 5.5" fill="none" stroke={stroke} strokeWidth={1.2} />
+      </Svg>
+    );
+  }
+  if (props.mode === 'turnaround_3') {
+    return (
+      <Svg width={w} height={h} viewBox="0 0 48 28">
+        <Rect x={2} y={2} width={13} height={24} rx={2.5} fill={fill} stroke={stroke} strokeWidth={1.3} />
+        <Rect x={17.5} y={2} width={13} height={24} rx={2.5} fill={fill} stroke={stroke} strokeWidth={1.3} />
+        <Rect x={33} y={2} width={13} height={24} rx={2.5} fill={fill} stroke={stroke} strokeWidth={1.3} />
+      </Svg>
+    );
+  }
+  if (props.mode === 'expression_4') {
+    return (
+      <Svg width={w} height={h} viewBox="0 0 48 28">
+        <Rect x={11} y={2} width={12} height={11} rx={2} fill={fill} stroke={stroke} strokeWidth={1.3} />
+        <Rect x={25} y={2} width={12} height={11} rx={2} fill={fill} stroke={stroke} strokeWidth={1.3} />
+        <Rect x={11} y={15} width={12} height={11} rx={2} fill={fill} stroke={stroke} strokeWidth={1.3} />
+        <Rect x={25} y={15} width={12} height={11} rx={2} fill={fill} stroke={stroke} strokeWidth={1.3} />
+      </Svg>
+    );
+  }
+  return (
+    <Svg width={w} height={h} viewBox="0 0 48 28">
+      <Rect x={2} y={2} width={9.5} height={11} rx={2} fill={fill} stroke={stroke} strokeWidth={1.2} />
+      <Rect x={13.5} y={2} width={9.5} height={11} rx={2} fill={fill} stroke={stroke} strokeWidth={1.2} />
+      <Rect x={25} y={2} width={9.5} height={11} rx={2} fill={fill} stroke={stroke} strokeWidth={1.2} />
+      <Rect x={36.5} y={2} width={9.5} height={11} rx={2} fill={fill} stroke={stroke} strokeWidth={1.2} />
+      <Rect x={2} y={15} width={9.5} height={11} rx={2} fill={fill} stroke={stroke} strokeWidth={1.2} />
+      <Rect x={13.5} y={15} width={9.5} height={11} rx={2} fill={fill} stroke={stroke} strokeWidth={1.2} />
+      <Rect x={25} y={15} width={9.5} height={11} rx={2} fill={fill} stroke={stroke} strokeWidth={1.2} />
+      <Rect x={36.5} y={15} width={9.5} height={11} rx={2} fill={fill} stroke={stroke} strokeWidth={1.2} />
     </Svg>
   );
 }
@@ -62,106 +231,219 @@ function ShotGuideSvg(props: { slotId: ShotSlotId; size?: number; color?: string
 export default function IdentityStudioModalScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const focused = useIsFocused();
   const showToast = useToastStore((s) => s.show);
 
   const dataMode = useAuthStore((s) => s.dataMode);
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
   const studioEntryMode = useWorkbenchStore((s) => s.studioEntryMode);
+  const studioPrefillIdentityId = useWorkbenchStore((s) => s.studioPrefillIdentityId);
+  const studioGeneration = useWorkbenchStore((s) => s.studioGeneration);
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
+  const imageModelPricesUsd = useWorkbenchStore((s) => s.imageModelPricesUsd);
   const gatewayCapabilities = useWorkbenchStore((s) => s.gatewayCapabilities);
   const submitting = useWorkbenchStore((s) => s.submitting);
+
+  const clearStudioGeneration = useWorkbenchStore((s) => s.clearStudioGeneration);
+  const generateIdentityPreview = useWorkbenchStore((s) => s.generateIdentityPreview);
+  const commitGeneratedIdentity = useWorkbenchStore((s) => s.commitGeneratedIdentity);
   const saveNewIdentity = useWorkbenchStore((s) => s.saveNewIdentity);
 
   const prefillIdentity = useMemo(() => {
     if (studioEntryMode !== 'prefill') return null;
-    return identities.find((x) => x.id === defaultIdentityId) ?? identities[0] ?? null;
-  }, [studioEntryMode, identities, defaultIdentityId]);
+    const targetId = studioPrefillIdentityId ?? defaultIdentityId;
+    return identities.find((x) => x.id === targetId) ?? identities[0] ?? null;
+  }, [studioEntryMode, studioPrefillIdentityId, identities, defaultIdentityId]);
 
-  const [shots, setShots] = useState<IdentityShots>(() => {
-    if (studioEntryMode !== 'prefill') return {};
-    if (prefillIdentity?.shots?.front) {
-      return { ...prefillIdentity.shots };
-    }
-    if (dataMode === 'live') return {};
-    return {
-      front: MEDIA_ASSETS.starmiroModelBase as number,
-      half: MEDIA_ASSETS.starmiroHomeKnit as number,
-      full: MEDIA_ASSETS.starmiroStreetOotd as number,
-    };
-  });
+  const [viewMode, setViewMode] = useState<IdentityViewMode>(() =>
+    studioEntryMode === 'prefill'
+      ? (prefillIdentity?.viewMode ?? DEFAULT_IDENTITY_VIEW_MODE)
+      : DEFAULT_IDENTITY_VIEW_MODE,
+  );
+  const [portraitRatio, setPortraitRatio] = useState<IdentityAspectRatio>(() =>
+    studioEntryMode === 'prefill' && prefillIdentity?.viewMode === 'portrait' && prefillIdentity.aspectRatio
+      ? prefillIdentity.aspectRatio
+      : '3:4',
+  );
+  const [framing, setFraming] = useState<IdentityFraming>(() =>
+    studioEntryMode === 'prefill' && prefillIdentity?.framing
+      ? prefillIdentity.framing
+      : 'half_body',
+  );
+  const [prompt, setPrompt] = useState<string>(() =>
+    studioEntryMode === 'prefill' ? (prefillIdentity?.prompt ?? '') : '',
+  );
+  const [shots, setShots] = useState<IdentityShots>(() =>
+    studioEntryMode === 'prefill' && prefillIdentity?.shots
+      ? { ...prefillIdentity.shots }
+      : {},
+  );
+  const [remoteShots, setRemoteShots] = useState<Partial<Record<ShotSlotId, string>>>(() =>
+    studioEntryMode === 'prefill' && prefillIdentity?.remoteShots
+      ? { ...prefillIdentity.remoteShots }
+      : {},
+  );
   const [shotMeta, setShotMeta] = useState<
     Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>
-  >({});
-  const [polishLevel, setPolishLevel] = useState<PolishLevel>(
-    () => (studioEntryMode === 'prefill' ? (prefillIdentity?.polishLevel ?? 'studio') : 'studio'),
+  >(() =>
+    studioEntryMode === 'prefill' && prefillIdentity?.shotMeta
+      ? { ...prefillIdentity.shotMeta }
+      : {},
   );
-  const [makeupId, setMakeupId] = useState<string>(
-    () => (studioEntryMode === 'prefill' ? (prefillIdentity?.makeupId ?? 'knit') : 'knit'),
+  const [identityLock, setIdentityLock] = useState<boolean>(() =>
+    studioEntryMode === 'prefill' && typeof prefillIdentity?.identityLock === 'boolean'
+      ? prefillIdentity.identityLock
+      : true,
   );
-  const [compareRaw, setCompareRaw] = useState(false);
-  const [enable360, setEnable360] = useState(true);
-  const [setAsDefault, setSetAsDefault] = useState(true);
-  const [nameInput, setNameInput] = useState<string>(
-    () => (studioEntryMode === 'prefill' ? (prefillIdentity ? `${prefillIdentity.name}微调` : '开播新妆造') : '纯欲开播妆'),
+  const [modelId, setModelId] = useState<string>(() =>
+    studioEntryMode === 'prefill' && prefillIdentity?.modelId
+      ? prefillIdentity.modelId
+      : 'nano-banana-3',
   );
-  const [nameTouched, setNameTouched] = useState(false);
+  const [resolution, setResolution] = useState<IdentityResolution>(() =>
+    studioEntryMode === 'prefill' && prefillIdentity?.resolution
+      ? prefillIdentity.resolution
+      : getViewModeSpec(
+          studioEntryMode === 'prefill'
+            ? (prefillIdentity?.viewMode ?? DEFAULT_IDENTITY_VIEW_MODE)
+            : DEFAULT_IDENTITY_VIEW_MODE,
+        ).defaultResolution,
+  );
+  const [kind, setKind] = useState<IdentityKind>(() =>
+    studioEntryMode === 'prefill' && prefillIdentity?.kind ? prefillIdentity.kind : 'self',
+  );
+  const [nameInput, setNameInput] = useState<string>(() =>
+    studioEntryMode === 'prefill' && prefillIdentity
+      ? `${prefillIdentity.name}微调`
+      : '',
+  );
   const [captureSlotId, setCaptureSlotId] = useState<ShotSlotId | null>(null);
-
-  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const polishPanelYRef = useRef(0);
+  const [fullscreenPreviewOpen, setFullscreenPreviewOpen] = useState(false);
 
   useEffect(() => {
-    if (!focused || studioEntryMode !== 'prefill') return;
-    const timer = setTimeout(() => {
-      if (polishPanelYRef.current > 0) {
-        scrollRef.current?.scrollTo({ y: Math.max(0, polishPanelYRef.current - 12), animated: true });
-      }
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [focused, studioEntryMode]);
+    return () => {
+      clearStudioGeneration();
+    };
+  }, [clearStudioGeneration]);
 
-  const allShotsFilled = useMemo(
-    () => SHOT_SLOTS.every((s) => Boolean(shots[s.id])),
-    [shots],
+  const refCount = useMemo(() => countCapturedShots(shots), [shots]);
+
+  const selectableModels = useMemo(
+    () =>
+      resolveSelectableIdentityModels({
+        gatewayModels: gatewayCapabilities.identityModels,
+        refCount,
+        viewMode,
+      }),
+    [gatewayCapabilities.identityModels, refCount, viewMode],
   );
-  const activePolish = useMemo(
-    () => POLISH_MODES.find((p) => p.value === polishLevel) ?? POLISH_MODES[1],
-    [polishLevel],
+
+  const selectedModel = useMemo(
+    () => pickDefaultIdentityModel(selectableModels, modelId),
+    [selectableModels, modelId],
   );
-  const activeMakeup = useMemo(
-    () => STUDIO_MAKEUPS.find((m) => m.id === makeupId) ?? STUDIO_MAKEUPS[0],
-    [makeupId],
+  const effectiveModelId = selectedModel?.id ?? modelId;
+
+  const activeViewSpec = useMemo(() => getViewModeSpec(viewMode), [viewMode]);
+  const activeAspectRatio: IdentityAspectRatio =
+    viewMode === 'portrait' ? portraitRatio : activeViewSpec.defaultRatio;
+
+  const availableResolutions = useMemo(() => {
+    const base = selectedModel?.resolutions ?? ['1K', '2K'];
+    return base.length > 0 ? base : (['1K', '2K'] as IdentityResolution[]);
+  }, [selectedModel]);
+
+  const effectiveResolution = useMemo<IdentityResolution>(
+    () =>
+      availableResolutions.includes(resolution)
+        ? resolution
+        : resolveDefaultResolutionForSelection(viewMode, selectedModel),
+    [availableResolutions, resolution, viewMode, selectedModel],
   );
+
+  const visiblePromptPresets = useMemo(
+    () =>
+      IDENTITY_PROMPT_PRESETS.filter(
+        (preset) => preset.kind === 'persona' || viewMode === 'portrait',
+      ),
+    [viewMode],
+  );
+
+  const generationCredits = useMemo(
+    () =>
+      quoteIdentityGenerationCredits({
+        modelId: effectiveModelId,
+        resolution: effectiveResolution,
+        groupRatio: pricingConfig.groupRatio,
+        imageModelPricesUsd,
+        characterUnitPriceUsd: pricingConfig.characterUnitPriceUsd,
+      }),
+    [
+      effectiveModelId,
+      effectiveResolution,
+      pricingConfig.groupRatio,
+      imageModelPricesUsd,
+      pricingConfig.characterUnitPriceUsd,
+    ],
+  );
+
+  const namePlaceholder = useMemo(
+    () =>
+      suggestIdentityName({
+        viewMode,
+        prompt,
+        identityLock,
+        hasRefs: refCount > 0,
+      }),
+    [viewMode, prompt, identityLock, refCount],
+  );
+
+  const canGenerate =
+    isIdentityDesignReady({ prompt, shots }) && Boolean(selectedModel?.eligible);
+  const allShotsFilled = useMemo(() => SHOT_SLOTS.every((s) => Boolean(shots[s.id])), [shots]);
   const activeCaptureSlot = useMemo(
     () => SHOT_SLOTS.find((s) => s.id === captureSlotId) ?? null,
     [captureSlotId],
   );
+  const hasFrontShot = Boolean(shots.front);
+  const isBusy =
+    submitting ||
+    studioGeneration?.status === 'uploading' ||
+    studioGeneration?.status === 'generating';
+  const hasSucceededPreview =
+    studioGeneration?.status === 'succeeded' && Boolean(studioGeneration.imageUri);
 
-  const toggleDemoShots = () => {
+  const handleSelectViewMode = (nextMode: IdentityViewMode) => {
     void Haptics.selectionAsync().catch(() => undefined);
-    if (dataMode === 'live') {
-      showToast('Live 模式请拍摄或从相册选取本人照片', 'info');
-      return;
+    if (studioGeneration) {
+      clearStudioGeneration();
     }
-    if (allShotsFilled) {
-      setShots({});
-      setShotMeta({});
-    } else {
-      const filled: IdentityShots = {};
-      SHOT_SLOTS.forEach((s) => {
-        filled[s.id] = s.demoAsset;
-      });
-      setShots(filled);
-      setShotMeta({});
+    setViewMode(nextMode);
+    const nextModels = resolveSelectableIdentityModels({
+      gatewayModels: gatewayCapabilities.identityModels,
+      refCount,
+      viewMode: nextMode,
+    });
+    const nextModel = pickDefaultIdentityModel(nextModels, modelId);
+    if (nextModel && nextModel.id !== modelId) {
+      setModelId(nextModel.id);
+    }
+    setResolution(resolveDefaultResolutionForSelection(nextMode, nextModel));
+  };
+
+  const handleSelectModel = (nextModelId: string) => {
+    const target = selectableModels.find((m) => m.id === nextModelId);
+    if (!target || !target.eligible) return;
+    void Haptics.selectionAsync().catch(() => undefined);
+    setModelId(target.id);
+    if (!target.resolutions.includes(effectiveResolution)) {
+      setResolution(resolveDefaultResolutionForSelection(viewMode, target));
     }
   };
 
   const applyPickedPhotoAsset = async (
     slotId: ShotSlotId,
     asset: { uri: string; fileSize?: number; mimeType?: string },
-    successText: string,
   ) => {
     const slotMetaInfo = await resolveLocalFileMeta({
       uri: asset.uri,
@@ -177,6 +459,11 @@ export default function IdentityStudioModalScreen() {
       }
     }
     setShots((prev) => ({ ...prev, [slotId]: asset.uri }));
+    setRemoteShots((prev) => {
+      const next = { ...prev };
+      delete next[slotId];
+      return next;
+    });
     setShotMeta((prev) => ({
       ...prev,
       [slotId]: {
@@ -185,11 +472,10 @@ export default function IdentityStudioModalScreen() {
       },
     }));
     setCaptureSlotId(null);
-    showToast(successText, 'success');
   };
 
   const handleAlbumPick = async (slotId: ShotSlotId) => {
-    const slotMeta = SHOT_SLOTS.find((s) => s.id === slotId) ?? SHOT_SLOTS[0];
+    const slotMetaInfo = SHOT_SLOTS.find((s) => s.id === slotId) ?? SHOT_SLOTS[0];
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -197,23 +483,32 @@ export default function IdentityStudioModalScreen() {
         quality: 0.9,
       });
       if (!res.canceled && res.assets[0]) {
-        await applyPickedPhotoAsset(slotId, res.assets[0], `已选取${slotMeta.label}照`);
+        await applyPickedPhotoAsset(slotId, res.assets[0]);
         return;
       }
     } catch {
-      // Fallback to demo asset when native picker unavailable
+      // Fallback handled below
     }
     if (dataMode === 'live') {
       showToast('Live 模式请在系统相册选取真实照片', 'info');
       return;
     }
-    setShots((prev) => ({ ...prev, [slotId]: slotMeta.demoAsset }));
+    setShots((prev) => ({ ...prev, [slotId]: slotMetaInfo.demoAsset }));
+    setRemoteShots((prev) => {
+      const next = { ...prev };
+      delete next[slotId];
+      return next;
+    });
+    setShotMeta((prev) => {
+      const next = { ...prev };
+      delete next[slotId];
+      return next;
+    });
     setCaptureSlotId(null);
-    showToast(`已选取${slotMeta.label}示例照`, 'info');
   };
 
   const handleCameraShot = async (slotId: ShotSlotId) => {
-    const slotMeta = SHOT_SLOTS.find((s) => s.id === slotId) ?? SHOT_SLOTS[0];
+    const slotMetaInfo = SHOT_SLOTS.find((s) => s.id === slotId) ?? SHOT_SLOTS[0];
     try {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (perm.granted) {
@@ -222,53 +517,90 @@ export default function IdentityStudioModalScreen() {
           quality: 0.9,
         });
         if (!res.canceled && res.assets[0]) {
-          await applyPickedPhotoAsset(slotId, res.assets[0], `已拍摄${slotMeta.label}照`);
+          await applyPickedPhotoAsset(slotId, res.assets[0]);
           return;
         }
       }
     } catch {
-      // Simulator or missing hardware camera fallback
+      // Simulator fallback below
     }
     if (dataMode === 'live') {
       showToast('相机不可用，请在真机拍照或改用相册选取', 'error');
       return;
     }
-    setShots((prev) => ({ ...prev, [slotId]: slotMeta.demoAsset }));
+    setShots((prev) => ({ ...prev, [slotId]: slotMetaInfo.demoAsset }));
+    setRemoteShots((prev) => {
+      const next = { ...prev };
+      delete next[slotId];
+      return next;
+    });
+    setShotMeta((prev) => {
+      const next = { ...prev };
+      delete next[slotId];
+      return next;
+    });
     setCaptureSlotId(null);
-    showToast(`已拍摄${slotMeta.label}照`, 'success');
   };
 
-  const cloud360Available =
-    dataMode === 'mock' ||
-    (gatewayCapabilities.characterAvailable !== false &&
-      gatewayCapabilities.referenceImageAvailable !== false &&
-      gatewayCapabilities.multiviewAvailable !== false);
-  const effectiveEnable360 = cloud360Available && enable360;
+  const toggleDemoShots = () => {
+    void Haptics.selectionAsync().catch(() => undefined);
+    if (dataMode === 'live') {
+      showToast('Live 模式请拍摄或从相册选取本人照片', 'info');
+      return;
+    }
+    if (allShotsFilled) {
+      setShots({});
+      setRemoteShots({});
+      setShotMeta({});
+    } else {
+      const filled: IdentityShots = {};
+      SHOT_SLOTS.forEach((s) => {
+        filled[s.id] = s.demoAsset;
+      });
+      setShots(filled);
+      setRemoteShots({});
+      setShotMeta({});
+    }
+  };
 
-  const handleSave = async () => {
+  const handleGenerate = async () => {
+    await generateIdentityPreview({
+      viewMode,
+      modelId: effectiveModelId,
+      prompt,
+      aspectRatio: activeAspectRatio,
+      ...(viewMode === 'portrait' ? { framing } : {}),
+      resolution: effectiveResolution,
+      identityLock,
+      shots,
+      remoteShots,
+      shotMeta,
+    });
+  };
+
+  const handleCommitGenerated = () => {
+    const saved = commitGeneratedIdentity({
+      name: nameInput.trim() || namePlaceholder,
+      kind,
+      setAsDefault: true,
+    });
+    if (saved) {
+      router.replace('/identities');
+    }
+  };
+
+  const handleDirectPhotoSave = async () => {
     const ok = await saveNewIdentity({
       name: nameInput,
+      kind,
       shots,
       shotMeta,
-      polishLevel,
-      makeupId,
-      enable360: effectiveEnable360,
-      setAsDefault,
+      setAsDefault: true,
     });
     if (ok) {
       router.replace('/identities');
     }
   };
-
-  const unitCharCredits = Math.round(
-    quoteCharacterCredits(pricingConfig.characterUnitPriceUsd, pricingConfig.groupRatio)?.credits ?? 4,
-  );
-  const cost = effectiveEnable360 ? unitCharCredits : 0;
-  const previewSource = compareRaw
-    ? shots.front
-    : makeupId === 'raw'
-      ? shots.front
-      : activeMakeup.asset;
 
   return (
     <KeyboardAvoidingView
@@ -277,301 +609,572 @@ export default function IdentityStudioModalScreen() {
     >
       <OverlayHeader
         title="形象设计"
-        leftKind="close"
-        onLeftPress={() => router.back()}
+        leftKind="back"
+        onLeftPress={() => {
+          clearStudioGeneration();
+          router.back();
+        }}
         showCredits
         onCreditsPress={() => router.push('/recharge')}
       />
 
       <ScrollView
-        ref={scrollRef}
-        style={styles.scroll}
+        style={{ flex: 1 }}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Step 1: Capture Own Photos */}
-        <View style={styles.panelCard}>
-          <View style={styles.panelHead}>
-            <Text style={styles.panelTitle}>采集照片</Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={toggleDemoShots}
-              style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
+        {/* Top Stage: Blueprint / Generation Progress / Rendered Preview */}
+        <View style={styles.stagePanel}>
+          <View style={styles.stageFrame}>
+            <View
+              style={[
+                styles.stageCanvas,
+                ratioToNumeric(activeAspectRatio) >= 1.5
+                  ? styles.stageCanvasWide
+                  : styles.stageCanvasTall,
+                { aspectRatio: ratioToNumeric(activeAspectRatio) },
+              ]}
             >
-              <Text style={styles.headChipText}>{allShotsFilled ? '清空照片' : '示例照片'}</Text>
-            </Pressable>
+              {hasSucceededPreview && studioGeneration?.imageUri ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="放大查看生成形象"
+                  onPress={() => setFullscreenPreviewOpen(true)}
+                  style={StyleSheet.absoluteFill}
+                >
+                  <Image
+                    source={studioGeneration.imageUri}
+                    style={StyleSheet.absoluteFill}
+                    contentFit="cover"
+                    contentPosition="top"
+                  />
+                  <View style={styles.zoomBadge}>
+                    <Maximize2 size={13} color={COLORS.textPrimary} />
+                    <Text style={styles.zoomBadgeText}>点击放大</Text>
+                  </View>
+                </Pressable>
+              ) : isBusy ? (
+                <View style={styles.stageOverlayContent}>
+                  <ActivityIndicator size="small" color={COLORS.brandRose} />
+                  <Text style={styles.stageStatusText}>
+                    {studioGeneration?.status === 'uploading'
+                      ? '上传参考照中'
+                      : `生成形象中 ${studioGeneration?.progress ?? 20}%`}
+                  </Text>
+                  <View style={styles.progressTrack}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${Math.max(12, studioGeneration?.progress ?? 12)}%` },
+                      ]}
+                    />
+                  </View>
+                </View>
+              ) : studioGeneration?.status === 'failed' ? (
+                <View style={styles.stageOverlayContent}>
+                  <AlertCircle size={22} color={COLORS.error} />
+                  <Text style={styles.stageErrorText} numberOfLines={2}>
+                    {studioGeneration.error || '生成未完成'}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void handleGenerate()}
+                    style={styles.retryPill}
+                  >
+                    <RotateCcw size={13} color={COLORS.textPrimary} />
+                    <Text style={styles.retryPillText}>重试</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <View style={styles.stageOverlayContent}>
+                  <ViewModeWireframeSvg mode={viewMode} active width={72} height={42} />
+                  <Text style={styles.stageBlueprintTitle}>{activeViewSpec.label}</Text>
+                </View>
+              )}
+            </View>
           </View>
 
-          <View style={styles.captureGrid}>
-            {SHOT_SLOTS.map((slot) => {
-              const filledVal = shots[slot.id];
-              const isFilled = Boolean(filledVal);
-              const isReq = slot.id === 'front';
-              return (
-                <Pressable
-                  key={slot.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${isFilled ? '重拍' : '采集'}${slot.label}`}
-                  onPress={() => setCaptureSlotId(slot.id)}
-                  style={({ pressed }) => [
-                    styles.shotSlot,
-                    isFilled && styles.shotSlotFilled,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  {isFilled && filledVal ? (
-                    <Image
-                      source={filledVal}
-                      style={StyleSheet.absoluteFill}
-                      contentFit="cover"
-                      contentPosition="top"
-                    />
-                  ) : (
-                    <View style={styles.shotGuideCenter}>
-                      <ShotGuideSvg slotId={slot.id} size={42} />
-                      <Text style={styles.shotSlotTitle}>{slot.label}</Text>
-                    </View>
-                  )}
-
-                  <View
-                    style={[
-                      styles.shotTagPill,
-                      isReq && !isFilled && styles.shotTagPillRequired,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.shotTagText,
-                        isReq && !isFilled && { color: COLORS.brandRose },
-                      ]}
-                    >
-                      {slot.tag}
-                    </Text>
-                  </View>
-
-                  {isFilled ? (
-                    <View style={styles.shotFilledFooter}>
-                      <Text style={styles.shotFilledText}>{slot.label}</Text>
-                      <Text style={styles.shotFilledText}>重拍</Text>
-                    </View>
-                  ) : null}
-                </Pressable>
-              );
-            })}
+          <View style={styles.stageMetaBar}>
+            <View style={styles.stageMetaChip}>
+              <Text style={styles.stageMetaText}>
+                {activeViewSpec.label} {activeAspectRatio}
+              </Text>
+            </View>
+            <View style={styles.stageMetaChip}>
+              <Text style={styles.stageMetaText}>
+                {selectedModel?.label ?? getIdentityModelMeta(effectiveModelId).label}
+              </Text>
+            </View>
+            <View style={styles.stageMetaChip}>
+              <Text style={styles.stageMetaText}>{effectiveResolution}</Text>
+            </View>
           </View>
         </View>
 
-        {/* Step 2: Retouch & Makeup Styling */}
-        <View
-          onLayout={(e) => {
-            polishPanelYRef.current = e.nativeEvent.layout.y;
-          }}
-          style={styles.panelCard}
-        >
+        {/* Section 1: Identity Prompt */}
+        <View style={styles.panelCard}>
           <View style={styles.panelHead}>
-            <Text style={styles.panelTitle}>精修妆造</Text>
-            <Text style={styles.panelHint}>{activePolish.label}</Text>
+            <Text style={styles.panelTitle}>形象描述</Text>
+            {prompt.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="清空描述"
+                onPress={() => setPrompt('')}
+                style={styles.clearLink}
+              >
+                <Text style={styles.clearLinkText}>清空</Text>
+              </Pressable>
+            ) : null}
           </View>
 
-          <View style={styles.previewBox}>
-            {shots.front && previewSource ? (
-              <>
-                <Image
-                  source={previewSource}
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  contentPosition="top"
-                />
-                {!compareRaw && polishLevel === 'porcelain' ? (
-                  <View pointerEvents="none" style={styles.porcelainTint} />
-                ) : null}
-                <View style={styles.previewBadgeTopLeft}>
-                  <Text style={styles.previewBadgeText}>
-                    {compareRaw ? '原始照片' : `精修效果 ${activePolish.label}`}
-                  </Text>
-                </View>
+          <TextInput
+            value={prompt}
+            onChangeText={setPrompt}
+            placeholder="描述外貌气质、发型穿搭或设定风格"
+            placeholderTextColor={COLORS.textMuted}
+            multiline
+            numberOfLines={3}
+            maxLength={4000}
+            textAlignVertical="top"
+            style={styles.promptInput}
+          />
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsRow}
+          >
+            {visiblePromptPresets.map((preset) => {
+              const active = prompt.includes(preset.snippet);
+              return (
                 <Pressable
+                  key={preset.id}
                   accessibilityRole="button"
-                  onPress={() => setCompareRaw((v) => !v)}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    setPrompt((prev) => appendPromptChip(prev, preset.snippet));
+                  }}
                   style={({ pressed }) => [
-                    styles.compareBtn,
-                    compareRaw && styles.compareBtnActive,
+                    styles.presetChip,
+                    active && styles.presetChipActive,
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Text style={[styles.compareBtnText, compareRaw && styles.compareBtnTextActive]}>
-                    对比原图
+                  <Text
+                    style={[
+                      styles.presetChipText,
+                      active && styles.presetChipTextActive,
+                    ]}
+                  >
+                    {preset.label}
                   </Text>
                 </Pressable>
-              </>
-            ) : (
-              <View style={styles.previewEmpty}>
-                <Camera size={28} color={COLORS.textMuted} />
-                <Text style={styles.panelHint}>请先采集正脸照片</Text>
-              </View>
-            )}
-          </View>
+              );
+            })}
+          </ScrollView>
+        </View>
 
-          <SegmentedTrack<PolishLevel>
-            value={polishLevel}
-            onChange={(next) => {
-              setPolishLevel(next);
-              setCompareRaw(false);
-            }}
-            options={POLISH_MODES}
-          />
+        {/* Section 2: 5 View Modes */}
+        <View style={styles.panelCard}>
+          <View style={styles.panelHead}>
+            <Text style={styles.panelTitle}>视图模式</Text>
+            <Text style={styles.panelRightMeta}>{activeAspectRatio}</Text>
+          </View>
 
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.hStrip}
           >
-            {STUDIO_MAKEUPS.map((m) => {
-              const selected = m.id === makeupId;
+            {IDENTITY_VIEW_MODES.map((mode) => {
+              const selected = mode.id === viewMode;
               return (
                 <Pressable
-                  key={m.id}
+                  key={mode.id}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => undefined);
-                    setMakeupId(m.id);
-                    setCompareRaw(false);
-                    if (!nameTouched) {
-                      setNameInput(m.suggestName);
-                    }
-                  }}
+                  onPress={() => handleSelectViewMode(mode.id)}
                   style={({ pressed }) => [
-                    styles.makeupCard,
-                    selected && styles.makeupCardSelected,
+                    styles.viewModeCard,
+                    selected && styles.viewModeCardSelected,
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Image
-                    source={m.asset}
-                    style={styles.makeupImg}
-                    contentFit="cover"
-                    contentPosition="top"
-                  />
-                  <Text style={styles.makeupName} numberOfLines={1}>
-                    {m.name}
+                  <ViewModeWireframeSvg mode={mode.id} active={selected} />
+                  <Text
+                    style={[
+                      styles.viewModeLabel,
+                      selected && styles.viewModeLabelSelected,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {mode.label}
                   </Text>
+                  <Text style={styles.viewModeRatio}>{mode.ratioTag}</Text>
                 </Pressable>
               );
             })}
           </ScrollView>
 
-          <View style={[styles.panelHead, { paddingTop: 4 }]}>
-            <View style={styles.lockTitleRow}>
-              <Text style={styles.panelTitle}>360° 锁脸定妆</Text>
-              <View style={styles.rosePill}>
-                <Text style={styles.rosePillText}>
-                  {cloud360Available ? `✦ ${unitCharCredits}` : '暂不可用'}
-                </Text>
-              </View>
-            </View>
-            <Switch
-              accessibilityLabel="360° 锁脸定妆"
-              value={effectiveEnable360}
-              disabled={!cloud360Available}
-              onValueChange={setEnable360}
-              trackColor={{ false: '#2B2B33', true: COLORS.brand }}
-              thumbColor="#FFFFFF"
-            />
-          </View>
-
-          {effectiveEnable360 ? (
-            <View style={styles.multiviewBox}>
-              <Image
-                source={MEDIA_ASSETS.starmiroMultiview360 as number}
-                style={StyleSheet.absoluteFill}
-                contentFit="contain"
+          {viewMode === 'portrait' ? (
+            <View style={styles.portraitControls}>
+              <SegmentedTrack<IdentityAspectRatio>
+                value={portraitRatio}
+                onChange={(nextRatio) => {
+                  if (studioGeneration) clearStudioGeneration();
+                  setPortraitRatio(nextRatio);
+                }}
+                options={IDENTITY_PORTRAIT_RATIOS.map((r) => ({
+                  value: r.value,
+                  label: r.label,
+                }))}
+              />
+              <SegmentedTrack<IdentityFraming>
+                value={framing}
+                onChange={setFraming}
+                options={IDENTITY_FRAMINGS.map((f) => ({
+                  value: f.value,
+                  label: f.label,
+                }))}
               />
             </View>
           ) : null}
         </View>
 
-        {/* Step 3: Name & Default Identity */}
+        {/* Section 3: Optional 4-Angle Photo Reference / Real Photo Capture */}
         <View style={styles.panelCard}>
-          <Text style={styles.panelTitle}>形象名称</Text>
+          <View style={styles.panelHead}>
+            <Text style={styles.panelTitle}>采集照片</Text>
+            <View style={styles.headRightRow}>
+              <Text style={styles.panelRightMeta}>{refCount}/4 视角</Text>
+              {dataMode === 'mock' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={toggleDemoShots}
+                  style={styles.demoLink}
+                >
+                  <Text style={styles.demoLinkText}>
+                    {allShotsFilled ? '清空' : '填入示例'}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+
+          <View style={styles.shotRowsWrap}>
+            {[SHOT_SLOTS.slice(0, 2), SHOT_SLOTS.slice(2, 4)].map((row, rowIdx) => (
+              <View key={rowIdx} style={styles.shotRow}>
+                {row.map((slot) => {
+                  const captured = shots[slot.id];
+                  return (
+                    <Pressable
+                      key={slot.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`采集${slot.label}`}
+                      onPress={() => setCaptureSlotId(slot.id)}
+                      style={({ pressed }) => [
+                        styles.shotCard,
+                        captured ? styles.shotCardFilled : null,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      {captured ? (
+                        <Image
+                          source={captured}
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                          contentPosition="top"
+                        />
+                      ) : (
+                        <ShotGuideSvg slotId={slot.id} />
+                      )}
+
+                      <View style={styles.shotTopRow}>
+                        <View
+                          style={[
+                            styles.shotBadge,
+                            Boolean(captured) && styles.shotBadgeDone,
+                          ]}
+                        >
+                          {captured ? (
+                            <Check size={11} color={COLORS.textOnBrand} />
+                          ) : (
+                            <Camera size={11} color={COLORS.textSecondary} />
+                          )}
+                        </View>
+                      </View>
+
+                      <View style={styles.shotBottomBar}>
+                        <Text style={styles.shotLabel}>{slot.label}</Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+
+          {refCount > 0 ? (
+            <SegmentedTrack<'lock' | 'style'>
+              value={identityLock ? 'lock' : 'style'}
+              onChange={(val) => setIdentityLock(val === 'lock')}
+              options={[
+                { value: 'lock', label: '锁本人脸' },
+                { value: 'style', label: '仅参考风格' },
+              ]}
+            />
+          ) : null}
+        </View>
+
+        {/* Section 4: Image Model & Resolution */}
+        <View style={styles.panelCard}>
+          <View style={styles.panelHead}>
+            <Text style={styles.panelTitle}>生图模型</Text>
+            <View style={styles.rosePill}>
+              <Text style={styles.rosePillText}>✦ {formatCredits(generationCredits)}</Text>
+            </View>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.hStrip}
+          >
+            {selectableModels.map((item) => {
+              const selected = item.id === effectiveModelId;
+              const priceCredits = quoteIdentityGenerationCredits({
+                modelId: item.id,
+                resolution: item.resolutions.includes(effectiveResolution)
+                  ? effectiveResolution
+                  : item.defaultResolution,
+                groupRatio: pricingConfig.groupRatio,
+                imageModelPricesUsd,
+                characterUnitPriceUsd: pricingConfig.characterUnitPriceUsd,
+              });
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected, disabled: !item.eligible }}
+                  disabled={!item.eligible}
+                  onPress={() => handleSelectModel(item.id)}
+                  style={({ pressed }) => [
+                    styles.modelCard,
+                    selected && styles.modelCardSelected,
+                    !item.eligible && styles.modelCardDisabled,
+                    pressed && item.eligible && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.modelTopRow}>
+                    <Text
+                      style={[
+                        styles.modelLabel,
+                        selected && styles.modelLabelSelected,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {item.label}
+                    </Text>
+                  </View>
+                  <View style={styles.modelBottomRow}>
+                    <Text style={styles.modelTag} numberOfLines={1}>
+                      {!item.eligible ? item.disabledReason || '不可用' : item.tag}
+                    </Text>
+                    <Text style={styles.modelPrice}>✦ {formatCredits(priceCredits)}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          {availableResolutions.length > 1 ? (
+            <SegmentedTrack<IdentityResolution>
+              value={effectiveResolution}
+              onChange={setResolution}
+              options={availableResolutions.map((res) => ({
+                value: res,
+                label: IDENTITY_RESOLUTION_LABELS[res],
+              }))}
+            />
+          ) : null}
+        </View>
+
+        {/* Section 5: Archive Meta */}
+        <View style={styles.panelCard}>
+          <Text style={styles.panelTitle}>形象归档</Text>
+          <SegmentedTrack<IdentityKind>
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: 'self', label: '本人形象' },
+              { value: 'virtual', label: '虚拟分身' },
+            ]}
+          />
           <TextInput
             value={nameInput}
-            onChangeText={(txt) => {
-              setNameTouched(true);
-              setNameInput(txt);
-            }}
-            maxLength={16}
-            placeholder="输入形象名称"
+            onChangeText={setNameInput}
+            placeholder={namePlaceholder}
             placeholderTextColor={COLORS.textMuted}
             style={styles.textInput}
+            maxLength={24}
           />
-          <View style={styles.panelHead}>
-            <Text style={styles.panelTitle}>设为默认形象</Text>
-            <Switch
-              accessibilityLabel="设为默认形象"
-              value={setAsDefault}
-              onValueChange={setSetAsDefault}
-              trackColor={{ false: '#2B2B33', true: COLORS.brand }}
-              thumbColor="#FFFFFF"
-            />
-          </View>
         </View>
       </ScrollView>
 
+      {/* Dual-Track Footer */}
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
-        <InkButton
-          label="存入形象库"
-          trailingLabel={cost > 0 ? `✦ ${cost}` : '免费'}
-          disabled={!shots.front}
-          loading={submitting}
-          onPress={() => void handleSave()}
-          style={{ flex: 1 }}
-        />
+        {hasSucceededPreview ? (
+          <>
+            <InkButton
+              label="换一版"
+              trailingLabel={`✦ ${formatCredits(generationCredits)}`}
+              variant="secondary"
+              disabled={isBusy || !canGenerate}
+              onPress={() => void handleGenerate()}
+              style={{ flex: 1 }}
+            />
+            <InkButton
+              label="存入形象库"
+              trailingLabel="免费"
+              variant="primary"
+              disabled={isBusy}
+              onPress={handleCommitGenerated}
+              style={{ flex: 1.25 }}
+            />
+          </>
+        ) : hasFrontShot ? (
+          <>
+            <InkButton
+              label="仅存实拍"
+              trailingLabel="免费"
+              variant="secondary"
+              disabled={isBusy}
+              onPress={() => void handleDirectPhotoSave()}
+              style={{ flex: 1 }}
+            />
+            <InkButton
+              label="生成形象"
+              trailingLabel={`✦ ${formatCredits(generationCredits)}`}
+              icon={<Sparkles size={14} color={COLORS.textOnInk} />}
+              variant="primary"
+              loading={isBusy}
+              disabled={!canGenerate}
+              onPress={() => void handleGenerate()}
+              style={{ flex: 1.3 }}
+            />
+          </>
+        ) : (
+          <InkButton
+            label="生成形象"
+            trailingLabel={`✦ ${formatCredits(generationCredits)}`}
+            icon={<Sparkles size={15} color={COLORS.textOnInk} />}
+            variant="primary"
+            loading={isBusy}
+            disabled={!canGenerate}
+            onPress={() => void handleGenerate()}
+            style={{ flex: 1 }}
+          />
+        )}
       </View>
 
-      {/* Viewfinder Capture Sheet */}
+      {/* Shot Capture Sheet */}
       <BottomSheetModal
         visible={activeCaptureSlot !== null}
-        title={activeCaptureSlot ? `拍摄${activeCaptureSlot.label}` : ''}
+        title={activeCaptureSlot ? `采集${activeCaptureSlot.label}照` : '采集参考照'}
         onClose={() => setCaptureSlotId(null)}
-        footer={
-          activeCaptureSlot ? (
-            <>
-              <InkButton
-                label="相册选取"
-                variant="secondary"
-                onPress={() => void handleAlbumPick(activeCaptureSlot.id)}
-                style={{ flex: 1 }}
-              />
-              <InkButton
-                label="立即拍照"
-                onPress={() => void handleCameraShot(activeCaptureSlot.id)}
-                style={{ flex: 1 }}
-              />
-            </>
-          ) : undefined
-        }
       >
         {activeCaptureSlot ? (
-          <View style={styles.viewfinderBox}>
-            <Image
-              source={activeCaptureSlot.demoAsset}
-              style={[StyleSheet.absoluteFill, { opacity: 0.42 }]}
-              contentFit="cover"
-              contentPosition="top"
-            />
-            <ShotGuideSvg
-              slotId={activeCaptureSlot.id}
-              size={156}
-              color="rgba(255, 255, 255, 0.85)"
-            />
-            <View style={styles.viewfinderHint}>
-              <Text style={styles.viewfinderHintText}>{activeCaptureSlot.hint}</Text>
+          <View style={styles.captureBody}>
+            <View style={styles.viewfinderBox}>
+              {shots[activeCaptureSlot.id] ? (
+                <Image
+                  source={shots[activeCaptureSlot.id]}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="cover"
+                  contentPosition="top"
+                />
+              ) : (
+                <ShotGuideSvg
+                  slotId={activeCaptureSlot.id}
+                  size={132}
+                  color={COLORS.brandRose}
+                />
+              )}
+              <View style={styles.viewfinderHint}>
+                <Text style={styles.viewfinderHintText}>{activeCaptureSlot.hint}</Text>
+              </View>
+            </View>
+
+            <View style={styles.captureActions}>
+              <InkButton
+                label="立即拍照"
+                icon={<Camera size={16} color={COLORS.textOnInk} />}
+                onPress={() => void handleCameraShot(activeCaptureSlot.id)}
+              />
+              <InkButton
+                label="从相册选取"
+                variant="secondary"
+                onPress={() => void handleAlbumPick(activeCaptureSlot.id)}
+              />
+              {shots[activeCaptureSlot.id] ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    const targetSlot = activeCaptureSlot.id;
+                    setShots((prev) => {
+                      const next = { ...prev };
+                      delete next[targetSlot];
+                      return next;
+                    });
+                    setRemoteShots((prev) => {
+                      const next = { ...prev };
+                      delete next[targetSlot];
+                      return next;
+                    });
+                    setShotMeta((prev) => {
+                      const next = { ...prev };
+                      delete next[targetSlot];
+                      return next;
+                    });
+                    setCaptureSlotId(null);
+                  }}
+                  style={styles.removeBtn}
+                >
+                  <Trash2 size={14} color={COLORS.error} />
+                  <Text style={styles.removeBtnText}>移除此视角</Text>
+                </Pressable>
+              ) : null}
             </View>
           </View>
         ) : null}
       </BottomSheetModal>
+
+      {/* Fullscreen Generated Preview Modal */}
+      <Modal
+        visible={fullscreenPreviewOpen && hasSucceededPreview}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setFullscreenPreviewOpen(false)}
+      >
+        <View style={styles.fullscreenModalBg}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="关闭全屏预览"
+            onPress={() => setFullscreenPreviewOpen(false)}
+            style={[styles.fullscreenCloseBtn, { top: Math.max(insets.top + 10, 20) }]}
+          >
+            <X size={22} color={COLORS.textPrimary} />
+          </Pressable>
+          {studioGeneration?.imageUri ? (
+            <Image
+              source={studioGeneration.imageUri}
+              style={styles.fullscreenImage}
+              contentFit="contain"
+            />
+          ) : null}
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -581,13 +1184,133 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bgApp,
   },
-  scroll: {
-    flex: 1,
-  },
   scrollContent: {
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 24,
     gap: 12,
-    paddingBottom: 28,
+  },
+  stagePanel: {
+    padding: 12,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    gap: 10,
+  },
+  stageFrame: {
+    height: 214,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.bgApp,
+    borderRadius: 14,
+    padding: 10,
+  },
+  stageCanvas: {
+    maxWidth: '100%',
+    maxHeight: '100%',
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#101014',
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stageCanvasWide: {
+    width: '100%',
+  },
+  stageCanvasTall: {
+    height: '100%',
+  },
+  stageOverlayContent: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    gap: 8,
+  },
+  stageBlueprintTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  stageStatusText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  progressTrack: {
+    width: 140,
+    height: 4,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.brand,
+  },
+  stageErrorText: {
+    fontSize: 12,
+    color: COLORS.error,
+    textAlign: 'center',
+  },
+  retryPill: {
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  retryPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  zoomBadge: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    height: 26,
+    paddingHorizontal: 9,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(9, 9, 11, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  zoomBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  stageMetaBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  stageMetaChip: {
+    height: 24,
+    paddingHorizontal: 10,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    justifyContent: 'center',
+  },
+  stageMetaText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   panelCard: {
     padding: 14,
@@ -595,7 +1318,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
-    gap: 10,
+    gap: 12,
   },
   panelHead: {
     flexDirection: 'row',
@@ -608,185 +1331,165 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  panelHint: {
-    fontSize: 13,
+  panelRightMeta: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  headRightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  clearLink: {
+    minHeight: 28,
+    paddingHorizontal: 8,
+    justifyContent: 'center',
+  },
+  clearLinkText: {
+    fontSize: 12,
+    fontWeight: '600',
     color: COLORS.textMuted,
   },
-  headChipBtn: {
-    minHeight: 32,
+  promptInput: {
+    minHeight: 82,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    backgroundColor: COLORS.surfaceSoft,
+    color: COLORS.textPrimary,
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  chipsRow: {
+    gap: 8,
+  },
+  presetChip: {
+    height: 32,
     paddingHorizontal: 12,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.borderLight,
     justifyContent: 'center',
   },
-  headChipText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textPrimary,
-  },
-  captureGrid: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  shotSlot: {
-    flex: 1,
-    aspectRatio: 3 / 4,
-    borderRadius: 14,
-    overflow: 'hidden',
-    backgroundColor: '#101116',
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: COLORS.borderStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shotSlotFilled: {
-    borderStyle: 'solid',
+  presetChipActive: {
+    backgroundColor: COLORS.brandRoseBg,
     borderColor: COLORS.brandRoseBorder,
   },
-  shotGuideCenter: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  shotSlotTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  shotTagPill: {
-    position: 'absolute',
-    top: 6,
-    left: 6,
-    height: 20,
-    paddingHorizontal: 7,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.78)',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    justifyContent: 'center',
-  },
-  shotTagPillRequired: {
-    borderColor: COLORS.brandRoseBorder,
-  },
-  shotTagText: {
-    fontSize: 11,
+  presetChipText: {
+    fontSize: 12,
     fontWeight: '600',
     color: COLORS.textSecondary,
   },
-  shotFilledFooter: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingHorizontal: 8,
-    paddingVertical: 7,
-    backgroundColor: 'rgba(9, 9, 11, 0.68)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  shotFilledText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  previewBox: {
-    height: 216,
-    borderRadius: RADII.card,
-    overflow: 'hidden',
-    backgroundColor: '#0B0C11',
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  porcelainTint: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(255, 245, 250, 0.08)',
-  },
-  previewEmpty: {
-    alignItems: 'center',
-    gap: 8,
-  },
-  previewBadgeTopLeft: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
-    height: 26,
-    paddingHorizontal: 10,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-  },
-  previewBadgeText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: COLORS.textPrimary,
-  },
-  compareBtn: {
-    position: 'absolute',
-    right: 10,
-    bottom: 10,
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(18, 20, 26, 0.76)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.24)',
-    justifyContent: 'center',
-  },
-  compareBtnActive: {
-    backgroundColor: COLORS.surfaceInk,
-    borderColor: 'transparent',
-  },
-  compareBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  compareBtnTextActive: {
-    color: COLORS.textOnInk,
+  presetChipTextActive: {
+    color: COLORS.brandRose,
   },
   hStrip: {
     gap: 10,
-    paddingBottom: 2,
   },
-  makeupCard: {
-    width: 82,
+  viewModeCard: {
+    width: 86,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
     borderRadius: 12,
-    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
-    backgroundColor: COLORS.surfaceSoft,
     alignItems: 'center',
+    gap: 5,
   },
-  makeupCardSelected: {
+  viewModeCardSelected: {
+    backgroundColor: COLORS.brandRoseBg,
     borderColor: COLORS.brandRose,
   },
-  makeupImg: {
-    width: 82,
-    height: 98,
-  },
-  makeupName: {
-    paddingVertical: 6,
-    paddingHorizontal: 4,
+  viewModeLabel: {
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  lockTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  viewModeLabelSelected: {
+    color: COLORS.brandRose,
+  },
+  viewModeRatio: {
+    fontSize: 11,
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  portraitControls: {
     gap: 8,
+  },
+  demoLink: {
+    minHeight: 28,
+    paddingHorizontal: 10,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.brandRoseBg,
+    borderWidth: 1,
+    borderColor: COLORS.brandRoseBorder,
+    justifyContent: 'center',
+  },
+  demoLinkText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.brandRose,
+  },
+  shotRowsWrap: {
+    gap: 10,
+  },
+  shotRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  shotCard: {
+    flex: 1,
+    aspectRatio: 4 / 5,
+    paddingBottom: 24,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shotCardFilled: {
+    borderStyle: 'solid',
+    borderColor: COLORS.brandRoseBorder,
+  },
+  shotTopRow: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+  },
+  shotBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(9, 9, 11, 0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shotBadgeDone: {
+    backgroundColor: COLORS.brandRose,
+  },
+  shotBottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    backgroundColor: 'rgba(9, 9, 11, 0.72)',
+    alignItems: 'center',
+  },
+  shotLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
   },
   rosePill: {
     height: 22,
@@ -803,13 +1506,50 @@ const styles = StyleSheet.create({
     color: COLORS.brandRose,
     fontVariant: ['tabular-nums'],
   },
-  multiviewBox: {
-    height: 188,
-    borderRadius: 14,
-    overflow: 'hidden',
-    backgroundColor: COLORS.bgApp,
+  modelCard: {
+    minWidth: 132,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
+    gap: 6,
+  },
+  modelCardSelected: {
+    backgroundColor: COLORS.brandRoseBg,
+    borderColor: COLORS.brandRose,
+  },
+  modelCardDisabled: {
+    opacity: 0.45,
+  },
+  modelTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  modelLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  modelLabelSelected: {
+    color: COLORS.brandRose,
+  },
+  modelBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  modelTag: {
+    fontSize: 11,
+    color: COLORS.textMuted,
+  },
+  modelPrice: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.brandRose,
+    fontVariant: ['tabular-nums'],
   },
   textInput: {
     minHeight: 44,
@@ -819,7 +1559,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderLight,
     backgroundColor: COLORS.surfaceSoft,
     color: COLORS.textPrimary,
-    fontSize: 16,
+    fontSize: 15,
   },
   footer: {
     paddingHorizontal: 16,
@@ -828,12 +1568,16 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.borderLight,
     backgroundColor: COLORS.surfaceCard,
     flexDirection: 'row',
+    gap: 10,
+  },
+  captureBody: {
+    gap: 12,
   },
   viewfinderBox: {
     height: 248,
     borderRadius: 18,
     overflow: 'hidden',
-    backgroundColor: '#090A0F',
+    backgroundColor: COLORS.bgApp,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     alignItems: 'center',
@@ -854,6 +1598,47 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     color: COLORS.textPrimary,
+  },
+  captureActions: {
+    gap: 10,
+  },
+  removeBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.35)',
+    backgroundColor: 'rgba(248, 113, 113, 0.08)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  removeBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.error,
+  },
+  fullscreenModalBg: {
+    flex: 1,
+    backgroundColor: 'rgba(9, 9, 11, 0.96)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  fullscreenCloseBtn: {
+    position: 'absolute',
+    right: 16,
+    zIndex: 10,
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.glassButton,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullscreenImage: {
+    width: '100%',
+    height: '82%',
   },
   pressed: {
     transform: [{ scale: 0.96 }],

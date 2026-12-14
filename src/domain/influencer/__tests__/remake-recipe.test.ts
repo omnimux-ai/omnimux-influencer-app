@@ -101,10 +101,73 @@ describe('converged motion MVP remake recipe', () => {
     expect(plan[9].imageIndex).toBe(10);
   });
 
-  it('counts captured streamer angles across front, half, and full slots', () => {
+  it('counts captured streamer angles across front, half, full, and side_full slots', () => {
     expect(countIdentityShots({})).toBe(0);
     expect(countIdentityShots({ front: 'file://front.jpg' })).toBe(1);
-    expect(countIdentityShots({ front: 'file://a.jpg', half: 12, full: 'file://b.jpg' })).toBe(3);
+    expect(
+      countIdentityShots({
+        front: 'file://a.jpg',
+        half: 12,
+        full: 'file://b.jpg',
+        side_full: 'file://c.jpg',
+      }),
+    ).toBe(4);
+  });
+
+  it('includes side_full 4th shot, prioritizes generated preview, and adds anti-split-screen guidance for multi-panel view modes', () => {
+    const plan = buildMotionReferencePlan({
+      identity: {
+        id: 'id_gen_mv',
+        sourceType: 'generated',
+        viewMode: 'turnaround_3',
+        previewAsset: 'https://files.omnimux.ai/turnaround-3.png',
+        shots: {
+          front: 'https://files.omnimux.ai/front.jpg',
+          half: 'https://files.omnimux.ai/half.jpg',
+          full: 'https://files.omnimux.ai/full.jpg',
+          side_full: 'https://files.omnimux.ai/side-full.jpg',
+        },
+        remoteShots: {
+          front: 'https://files.omnimux.ai/front.jpg',
+          half: 'https://files.omnimux.ai/half.jpg',
+          full: 'https://files.omnimux.ai/full.jpg',
+          side_full: 'https://files.omnimux.ai/side-full.jpg',
+        },
+      },
+    });
+
+    expect(plan).toHaveLength(5);
+    expect(plan[0]).toMatchObject({
+      imageIndex: 1,
+      remoteUrl: 'https://files.omnimux.ai/turnaround-3.png',
+      roleLabel: '主出镜形象',
+    });
+    expect(plan[4]).toMatchObject({
+      imageIndex: 5,
+      slot: 'side_full',
+      roleLabel: '人物多视角参考',
+      detail: '侧全身',
+    });
+
+    const prompt = compileRemakePrompt(
+      {
+        name: '三视图女主',
+        polishLabel: '三视图',
+        makeupLabel: 'Nano Banana 3',
+        has360: false,
+        viewMode: 'turnaround_3',
+      },
+      DEFAULT_STYLE_OVERRIDES,
+      {},
+      plan,
+    );
+
+    expect(prompt).toContain('人物多视角参考 @图片5（侧全身）');
+    expect(prompt).toContain('禁止分屏或白底拼接布局');
+    expect(prompt).not.toContain('·');
+    for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
+      expect(prompt).not.toContain(word);
+    }
   });
 
   it('parses all 8 platforms, share text, direct URLs, and rejects empty input', () => {

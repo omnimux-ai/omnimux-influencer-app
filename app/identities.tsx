@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { Download } from 'lucide-react-native';
+import { Download, Sparkles } from 'lucide-react-native';
 import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +9,11 @@ import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import {
+  getIdentityModelMeta,
+  getViewModeSpec,
+  isMultiPanelViewMode,
+} from '@/domain/influencer/identity-design';
 import { resolveIdentitySaveTarget } from '@/domain/influencer/media-save';
 import type { IdentityKind, StreamerIdentity } from '@/domain/influencer/types';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
@@ -91,8 +96,17 @@ export default function IdentitiesLibraryScreen() {
         }
         renderItem={({ item }) => {
           const isDef = item.id === defaultIdentityId;
+          const cardBadge = item.viewMode
+            ? getViewModeSpec(item.viewMode).badge
+            : item.has360
+              ? '360°'
+              : null;
           const metaText =
-            item.kind === 'self' ? `${item.shotsCount} 视角 ${item.polishLabel}` : item.polishLabel;
+            item.sourceType === 'generated'
+              ? item.makeupLabel
+              : item.kind === 'self'
+                ? `${item.shotsCount} 视角 ${item.polishLabel}`
+                : item.polishLabel;
           return (
             <View style={[styles.card, isDef && styles.cardDefault]}>
               <Pressable
@@ -118,9 +132,9 @@ export default function IdentitiesLibraryScreen() {
                   ) : (
                     <View />
                   )}
-                  {item.has360 ? (
+                  {cardBadge ? (
                     <View style={styles.badge360}>
-                      <Text style={styles.badge360Text}>360°</Text>
+                      <Text style={styles.badge360Text}>{cardBadge}</Text>
                     </View>
                   ) : null}
                 </View>
@@ -220,17 +234,71 @@ export default function IdentitiesLibraryScreen() {
                     : previewIdentity.previewAsset
                 }
                 style={StyleSheet.absoluteFill}
-                contentFit={showingMultiView ? 'contain' : 'cover'}
+                contentFit={
+                  showingMultiView || isMultiPanelViewMode(previewIdentity.viewMode)
+                    ? 'contain'
+                    : 'cover'
+                }
                 contentPosition="top"
               />
             </View>
-            {previewIdentity.multiviewAsset ? (
-              <InkButton
-                label={showingMultiView ? '查看主图' : '360° 定妆图'}
-                variant="secondary"
-                onPress={() => setShowingMultiView((v) => !v)}
-              />
+            <View style={styles.previewTagsRow}>
+              {previewIdentity.viewMode ? (
+                <View style={styles.previewTagChip}>
+                  <Text style={styles.previewTagText}>
+                    {getViewModeSpec(previewIdentity.viewMode).label}
+                  </Text>
+                </View>
+              ) : null}
+              {previewIdentity.modelId ? (
+                <View style={styles.previewTagChip}>
+                  <Text style={styles.previewTagText}>
+                    {getIdentityModelMeta(previewIdentity.modelId).label}
+                  </Text>
+                </View>
+              ) : null}
+              {previewIdentity.resolution ? (
+                <View style={styles.previewTagChip}>
+                  <Text style={styles.previewTagText}>{previewIdentity.resolution}</Text>
+                </View>
+              ) : null}
+              {previewIdentity.shotsCount > 0 ? (
+                <View style={styles.previewTagChip}>
+                  <Text style={styles.previewTagText}>{previewIdentity.shotsCount} 视角</Text>
+                </View>
+              ) : null}
+            </View>
+            {previewIdentity.prompt ? (
+              <View style={styles.promptBox}>
+                <Text style={styles.promptBoxLabel}>生成描述</Text>
+                <Text selectable style={styles.promptBoxText}>
+                  {previewIdentity.prompt}
+                </Text>
+              </View>
             ) : null}
+            <View style={styles.previewActionsInline}>
+              <InkButton
+                label="微调重绘"
+                icon={<Sparkles size={15} color={COLORS.textPrimary} />}
+                variant="secondary"
+                disabled={savingMedia}
+                onPress={() => {
+                  const targetId = previewIdentity.id;
+                  setPreviewIdentity(null);
+                  prepareStudio('prefill', targetId);
+                  router.push('/identity-studio');
+                }}
+                style={{ flex: 1 }}
+              />
+              {previewIdentity.multiviewAsset ? (
+                <InkButton
+                  label={showingMultiView ? '查看主图' : '360° 定妆图'}
+                  variant="secondary"
+                  onPress={() => setShowingMultiView((v) => !v)}
+                  style={{ flex: 1 }}
+                />
+              ) : null}
+            </View>
           </View>
         ) : null}
       </BottomSheetModal>
@@ -398,5 +466,46 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bgApp,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
+  },
+  previewTagsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  previewActionsInline: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  previewTagChip: {
+    height: 26,
+    paddingHorizontal: 10,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    justifyContent: 'center',
+  },
+  previewTagText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  promptBox: {
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    gap: 6,
+  },
+  promptBoxLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.textMuted,
+  },
+  promptBoxText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: COLORS.textPrimary,
   },
 });

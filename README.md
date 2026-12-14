@@ -22,7 +22,7 @@
 - **爆款复刻与链接拆解（`app/remake.tsx` & `app/extract.tsx`）**：
   - 支持外部链接分享拆解（`extract.tsx`）及 4–30 秒参考视频导入与时长裁剪、1–10 张参考图片锁脸管理。
   - 基于配方编译层（`src/domain/influencer/remake-recipe.ts`）自动路由至 `动作迁移`、`主体替换` 或 `爆款复刻` 三大模式。
-- **我的分身与形象设计（`app/identities.tsx` & `app/identity-studio.tsx`）**：基于特征分类锁定（`LookLocks`）与风格参考图构建可复用的专属出镜分身或萌宠替身。
+- **我的分身与形象设计（`app/identities.tsx` & `app/identity-studio.tsx`）**：支持 Prompt 描述 + 多生图模型（`Nano Banana 3` / `GPT Image 2.6` / `Nano Banana 2` / `Nano Banana Pro` / `Seedream 5.5`）+ 五种输出视图模式（`双图建档`、`单人写真`、`标准三视`、`表情四格`、`全景定妆`），可选采集四视角（`正脸` / `半身` / `全身` / `侧全身`）参考锁脸或直接免费保存四视角实拍形象。
 - **作品中心（`app/works.tsx`）**：统一管理排队/拆解/生成中异步任务进度、成片预览与系统分享导出、由角色主图一键派生多视角定妆照（`360° 侧颜防崩定妆`）及失败自动退还额度提示。
 - **账户与星钻充值（`app/me.tsx`、`app/recharge.tsx` & `PaywallModal.tsx`）**：支持游客态免登录浏览与草稿暂存、账号授权登录、按次消耗额度计费、余额不足自动拦截与充值后任务无缝续传、成片推送开关。
 
@@ -38,7 +38,7 @@ omnimux-influencer-app/
 │   ├── remake.tsx              # 爆款复刻工作台（配方选择与任务提交）
 │   ├── extract.tsx             # 分享链接拆解与参考视频导入
 │   ├── identities.tsx          # 分身资产列表与管理
-│   ├── identity-studio.tsx     # 分身形象设计与特征锁定
+│   ├── identity-studio.tsx     # Prompt 多模型形象设计与四视角采集
 │   ├── works.tsx               # 作品队列、成片预览与多视角派生
 │   ├── me.tsx                  # 账户中心、Mock/Live 数据源切换
 │   └── recharge.tsx            # 星钻充值套餐页

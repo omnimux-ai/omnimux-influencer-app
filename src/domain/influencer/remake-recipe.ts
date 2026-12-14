@@ -1,3 +1,8 @@
+import {
+  countCapturedShots,
+  isMultiPanelViewMode,
+  SHOT_SLOT_ORDER,
+} from './identity-design';
 import { MAX_REFERENCE_IMAGES } from './media-validation';
 import {
   RESEARCH_PLATFORM_META,
@@ -89,11 +94,7 @@ export function hasCustomStyleOverrides(overrides: StyleOverrides): boolean {
 }
 
 export function countIdentityShots(shots: IdentityShots): number {
-  let count = 0;
-  if (shots.front) count += 1;
-  if (shots.half) count += 1;
-  if (shots.full) count += 1;
-  return count;
+  return countCapturedShots(shots);
 }
 
 /**
@@ -153,7 +154,10 @@ export interface MotionStyleRefInput {
 }
 
 export function buildMotionReferencePlan(params: {
-  identity: Pick<StreamerIdentity, 'id' | 'shots' | 'remoteShots' | 'shotMeta' | 'previewAsset'>;
+  identity: Pick<
+    StreamerIdentity,
+    'id' | 'shots' | 'remoteShots' | 'shotMeta' | 'previewAsset' | 'sourceType' | 'viewMode'
+  >;
   styleRefs?: MotionStyleRefInput[];
   customRefs?: Pick<RefImageItem, 'id' | 'label' | 'uri' | 'remoteUrl' | 'bytes' | 'mimeType'>[];
   maxImages?: number;
@@ -184,7 +188,38 @@ export function buildMotionReferencePlan(params: {
     });
   };
 
-  for (const slot of ['front', 'half', 'full'] as ShotSlotId[]) {
+  if (params.identity.sourceType === 'generated') {
+    const preview = params.identity.previewAsset;
+    if (typeof preview === 'string' && preview) {
+      if (preview.startsWith('http')) {
+        pushIfRoom({
+          kind: 'identity',
+          roleLabel: '主出镜形象',
+          slot: 'front',
+          remoteUrl: preview,
+          fileName: `${params.identity.id}-generated`,
+        });
+      } else if (!preview.startsWith('mock://')) {
+        pushIfRoom({
+          kind: 'identity',
+          roleLabel: '主出镜形象',
+          slot: 'front',
+          localUri: preview,
+          fileName: `${params.identity.id}-generated`,
+        });
+      }
+    } else if (typeof preview === 'number') {
+      pushIfRoom({
+        kind: 'identity',
+        roleLabel: '主出镜形象',
+        slot: 'front',
+        assetModule: preview,
+        fileName: `${params.identity.id}-generated`,
+      });
+    }
+  }
+
+  for (const slot of SHOT_SLOT_ORDER) {
     const cachedRemote = params.identity.remoteShots?.[slot];
     const rawShot = params.identity.shots[slot];
     const remoteUrl =
@@ -203,6 +238,7 @@ export function buildMotionReferencePlan(params: {
     pushIfRoom({
       kind: 'identity',
       roleLabel: isPrimary ? '主出镜形象' : '人物多视角参考',
+      ...(slot === 'side_full' && !isPrimary ? { detail: '侧全身' } : {}),
       slot,
       remoteUrl,
       localUri,
@@ -270,7 +306,7 @@ export function buildMotionReferencePlan(params: {
 }
 
 export function compileRemakePrompt(
-  identity: Pick<StreamerIdentity, 'name' | 'polishLabel' | 'makeupLabel' | 'has360'>,
+  identity: Pick<StreamerIdentity, 'name' | 'polishLabel' | 'makeupLabel' | 'has360' | 'viewMode'>,
   overrides: StyleOverrides,
   presetLabels: Partial<Record<StyleDimensionId, string>>,
   imageRefs?: Pick<MotionImageRefPlanItem, 'imageIndex' | 'kind' | 'roleLabel' | 'detail'>[],
@@ -284,14 +320,13 @@ export function compileRemakePrompt(
   if (identity.has360) {
     parts.push('人物面部与骨相保持 360° 一致性');
   }
+  if (isMultiPanelViewMode(identity.viewMode)) {
+    parts.push('仅提取 @图片1 中人物的外貌与穿搭，输出单一连续实拍镜头，禁止分屏或白底拼接布局');
+  }
 
   for (const ref of imageRefs ?? []) {
     if (ref.imageIndex <= 1) continue;
     const role = ref.roleLabel.includes('参考') ? ref.roleLabel : `${ref.roleLabel}参考`;
-    if (ref.kind === 'identity') {
-      parts.push(`${role} @图片${ref.imageIndex}`);
-      continue;
-    }
     const detail = ref.detail ? `（${ref.detail}）` : '';
     parts.push(`${role} @图片${ref.imageIndex}${detail}`);
   }
