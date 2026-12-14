@@ -1,8 +1,9 @@
-export const HERO_BASE_HEIGHT = 416;
+export const HERO_BASE_HEIGHT = 304;
+export const HERO_COMPACT_HEIGHT = 264;
 
 const COMPACT_WINDOW_HEIGHT_THRESHOLD = 760;
 const BASE_SAFE_TOP = 20;
-const MAX_SAFE_TOP_EXTRA = 42;
+const MAX_SAFE_TOP_EXTRA = 36;
 const TALL_PORTRAIT_MIN_RATIO = 1.55;
 const STANDARD_PORTRAIT_MIN_RATIO = 1.15;
 
@@ -19,7 +20,8 @@ export interface HeroContentPosition {
 
 /**
  * Computes responsive hero height that compensates for Dynamic Island / notch
- * top insets on tall phones while keeping compact screens at the 416pt baseline.
+ * top insets on tall phones while keeping compact screens at 264pt so actions
+ * and reference templates appear cleanly on the opening viewport.
  */
 export function resolveHeroHeight(insetsTop: number, windowHeight?: number): number {
   if (
@@ -28,7 +30,7 @@ export function resolveHeroHeight(insetsTop: number, windowHeight?: number): num
     windowHeight > 0 &&
     windowHeight < COMPACT_WINDOW_HEIGHT_THRESHOLD
   ) {
-    return HERO_BASE_HEIGHT;
+    return HERO_COMPACT_HEIGHT;
   }
 
   const safeTop = Number.isFinite(insetsTop) ? insetsTop : 0;

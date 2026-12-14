@@ -30,12 +30,12 @@ export const HERO_TEMPLATES: HeroTemplateItem[] = [
 ];
 
 export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
-  { id: 'vt_gala', title: '财阀千金晚宴回眸', duration: 12, coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
-  { id: 'vt_knit', title: '纯欲针织手势舞', duration: 10, coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
-  { id: 'vt_kpop', title: '韩系女团卡点热舞', duration: 15, coverAsset: MEDIA_ASSETS.starmiroKpopStage as number },
-  { id: 'vt_beach', title: '落日海岛吊带漫步', duration: 12, coverAsset: MEDIA_ASSETS.starmiroSunsetBeach as number },
-  { id: 'vt_cn', title: '清冷新中式回眸', duration: 14, coverAsset: MEDIA_ASSETS.starmiroChineseStyle as number },
-  { id: 'vt_street', title: '松弛街拍穿搭秀', duration: 10, coverAsset: MEDIA_ASSETS.starmiroStreetOotd as number },
+  { id: 'vt_gala', title: '财阀千金晚宴回眸', duration: 12, category: 'jazz', coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+  { id: 'vt_knit', title: '纯欲针织手势舞', duration: 10, category: 'gesture', coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
+  { id: 'vt_kpop', title: '韩系女团卡点热舞', duration: 15, category: 'kpop', coverAsset: MEDIA_ASSETS.starmiroKpopStage as number },
+  { id: 'vt_beach', title: '落日海岛吊带漫步', duration: 12, category: 'jazz', coverAsset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+  { id: 'vt_cn', title: '清冷新中式回眸', duration: 14, category: 'guofeng', coverAsset: MEDIA_ASSETS.starmiroChineseStyle as number },
+  { id: 'vt_street', title: '松弛街拍穿搭秀', duration: 10, category: 'kpop', coverAsset: MEDIA_ASSETS.starmiroStreetOotd as number },
 ];
 
 export const DEMO_VIDEOS: { title: string; duration: number; coverAsset: number }[] = [

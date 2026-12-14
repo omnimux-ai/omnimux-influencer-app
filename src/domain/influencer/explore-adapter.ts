@@ -1,5 +1,5 @@
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS } from './pricing';
-import type { MotionMode } from './types';
+import type { MediaVideoMeta, MotionMode } from './types';
 
 export interface GatewayExploreVideoMetadata {
   duration?: number;
@@ -131,6 +131,60 @@ export function filterTemplatesByCategory<T extends { category?: string }>(
   const target = categoryId.trim();
   if (!target || target === 'all') return templates;
   return templates.filter((item) => (item.category ?? '').trim() === target);
+}
+
+/**
+ * Groups items into fixed-size rows for multi-column grids while preserving order.
+ */
+export function chunkTemplateRows<T>(items: T[], columns: number = 2): T[][] {
+  const width = Number.isFinite(columns) ? Math.max(1, Math.floor(columns)) : 1;
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += width) {
+    rows.push(items.slice(i, i + width));
+  }
+  return rows;
+}
+
+/**
+ * Converts an Explore or Mock catalog template into a Remake `MediaVideoMeta`
+ * input, returning `null` in Live mode when a valid HTTPS remote video URL is absent.
+ */
+export function buildTemplateRefVideo(
+  template: ExploreCatalogTemplate,
+  dataMode: 'mock' | 'live',
+): MediaVideoMeta | null {
+  if (dataMode === 'live') {
+    const remoteUrl = typeof template.remoteVideoUrl === 'string' ? template.remoteVideoUrl.trim() : '';
+    if (!remoteUrl.startsWith('https://')) {
+      return null;
+    }
+    const isMov = /\.mov(\?|#|$)/i.test(remoteUrl);
+    return {
+      uri: remoteUrl,
+      fileName: template.title,
+      container: isMov ? 'mov' : 'mp4',
+      durationSec: template.duration,
+      rawDurationSec: template.duration,
+      width: template.width ?? 1080,
+      height: template.height ?? 1920,
+      fps: template.fps ?? 30,
+      cover: template.coverAsset,
+      sourceKind: 'explore',
+    };
+  }
+
+  return {
+    uri: `mock://${template.id}.mp4`,
+    fileName: template.title,
+    container: 'mp4',
+    durationSec: template.duration,
+    rawDurationSec: template.duration,
+    width: template.width ?? 1080,
+    height: template.height ?? 1920,
+    fps: template.fps ?? 30,
+    cover: template.coverAsset,
+    sourceKind: 'mock',
+  };
 }
 
 function resolveHttpsMediaUrl(raw: string | undefined, apiBaseUrl: string): string | null {
