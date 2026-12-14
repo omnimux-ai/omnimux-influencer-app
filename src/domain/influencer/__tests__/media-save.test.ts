@@ -18,8 +18,9 @@ describe('media save domain helpers', () => {
     expect(inferSaveFileExtension('https://files.omnimux.ai/img/portrait', 'image')).toBe('jpg');
   });
 
-  it('attaches Bearer auth only on matching gateway origin', () => {
+  it('attaches Bearer auth only on matching gateway origin without capability access token', () => {
     expect(shouldAttachGatewayAuth('https://omnimux.ai/api/influencer/presets/1/asset/preview', 'https://omnimux.ai')).toBe(true);
+    expect(shouldAttachGatewayAuth('https://omnimux.ai/v1/tasks/t1/artifacts/video/content?access=signed', 'https://omnimux.ai')).toBe(false);
     expect(shouldAttachGatewayAuth('https://account.r2.cloudflarestorage.com/bucket/video.mp4', 'https://omnimux.ai')).toBe(false);
     expect(shouldAttachGatewayAuth('https://files.omnimux.ai/media/render.mp4', 'https://omnimux.ai')).toBe(false);
     expect(shouldAttachGatewayAuth('not-a-url', 'https://omnimux.ai')).toBe(false);

@@ -1,23 +1,30 @@
 import * as Crypto from 'expo-crypto';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import type { DataMode } from '@/config/env';
+import { getApiBaseUrl, type DataMode } from '@/config/env';
+import { mapExploreSnapshotToTemplates } from '@/domain/influencer/explore-adapter';
 import {
   DEFAULT_PRICING_CONFIG,
   buildStreamerCharacterSelection,
   extractGatewayPricing,
+  hydrateMultiviewTasks,
   mergeGatewayCharactersIntoIdentities,
+  mergeLocalVideoTaskMetadata,
   normalizeGatewayTask,
+  parseGatewayCapabilities,
+  type GatewayCapabilities,
   type LivePricingConfig,
 } from '@/domain/influencer/live-adapters';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import { quoteCharacterCredits, quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
   DEFAULT_STYLE_OVERRIDES,
+  buildMotionReferencePlan,
   compileRemakePrompt,
   countIdentityShots,
   parseExtractLink,
   resolveRemakeMotionMode,
+  type MotionStyleRefInput,
 } from '@/domain/influencer/remake-recipe';
 import { createIdempotentRequestId } from '@/domain/influencer/request-id';
 import type {
@@ -27,13 +34,17 @@ import type {
   InfluencerTask,
   MediaVideoMeta,
   PolishLevel,
+  RefImageItem,
   ShotSlotId,
   StreamerIdentity,
   StyleDimensionId,
   StyleOverrides,
 } from '@/domain/influencer/types';
 import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
-import { resolveLocalFileMeta } from '@/services/api/media-probe';
+import {
+  resolveBundledAssetToLocalFile,
+  resolveLocalFileMeta,
+} from '@/services/api/media-probe';
 import { uploadLocalMediaToGateway } from '@/services/api/media-upload';
 import {
   EXTRACT_COVERS,
@@ -43,6 +54,7 @@ import {
   STUDIO_MAKEUPS,
   STYLE_PRESETS,
   createInitialIdentities,
+  type HeroTemplateItem,
 } from '@/services/api/starmiro-catalog';
 import {
   loadPersistedIdentities,
@@ -57,6 +69,8 @@ export type RemakeScrollTarget = 'top' | 'style' | null;
 
 const LOCK_360_CREDITS_FALLBACK = 4;
 const DEMO_WORK_IDS = new Set(['w1', 'w2', 'w3', 'w4']);
+const MAX_CUSTOM_REF_IMAGES = 3;
+const uploadedStyleAssetUrlCache = new Map<number, string>();
 
 export interface SaveIdentityInput {
   name: string;
@@ -85,7 +99,15 @@ interface WorkbenchState {
   refVideo: MediaVideoMeta | null;
   activeStyleDim: StyleDimensionId;
   styleOverrides: StyleOverrides;
+  customRefImages: RefImageItem[];
   remakeScrollTarget: RemakeScrollTarget;
+
+  liveExploreHero: HeroTemplateItem[];
+  liveExploreTemplates: HeroTemplateItem[];
+  loadingExplore: boolean;
+  exploreLoaded: boolean;
+  gatewayCapabilities: GatewayCapabilities;
+  localVideoMetaByTaskId: Record<string, { title: string; cover?: string | number }>;
 
   extractedVideo: ExtractedVideoInfo | null;
 
@@ -98,6 +120,7 @@ interface WorkbenchState {
   pendingMultiviewTaskIds: Record<string, boolean>;
 
   hydrateForSession: (mode: DataMode, token: string | null) => Promise<void>;
+  loadLiveExplore: () => Promise<void>;
   refreshLivePricing: () => Promise<void>;
 
   setDefaultIdentity: (id: string) => void;
@@ -113,6 +136,9 @@ interface WorkbenchState {
   setActiveStyleDim: (dim: StyleDimensionId) => void;
   setStyleOverride: (dim: StyleDimensionId, presetId: string) => void;
   resetStyleOverrides: () => void;
+  addCustomRefImage: (item: RefImageItem) => void;
+  removeCustomRefImage: (id: string) => void;
+  clearCustomRefImages: () => void;
   submitRemakeGeneration: () => Promise<boolean>;
 
   extractVideoFromUrl: (rawUrl: string) => { ok: true; info: ExtractedVideoInfo } | { ok: false; reason: string };
@@ -168,7 +194,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   refVideo: getDefaultRefVideo(),
   activeStyleDim: 'outfit',
   styleOverrides: { ...DEFAULT_STYLE_OVERRIDES },
+  customRefImages: [],
   remakeScrollTarget: null,
+
+  liveExploreHero: [],
+  liveExploreTemplates: [],
+  loadingExplore: false,
+  exploreLoaded: false,
+  gatewayCapabilities: { creationEnabled: null, video1080pAvailable: null },
+  localVideoMetaByTaskId: {},
 
   extractedVideo: null,
 
@@ -204,6 +238,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         refVideo: get().refVideo ?? getDefaultRefVideo(),
         works: get().works.length > 0 ? get().works : INITIAL_STARMIR_WORKS,
         pricingConfig: DEFAULT_PRICING_CONFIG,
+        gatewayCapabilities: { creationEnabled: null, video1080pAvailable: null },
         pendingMultiviewTaskIds: {},
       });
       return;
@@ -234,8 +269,32 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       works: onlyDemoWorks ? [] : existingWorks,
     });
 
+    const jobs: Promise<void>[] = [get().loadLiveExplore()];
     if (token) {
-      await Promise.all([get().refreshLivePricing(), get().syncLiveTasks()]);
+      jobs.push(get().refreshLivePricing(), get().syncLiveTasks());
+    }
+    await Promise.all(jobs);
+  },
+
+  async loadLiveExplore() {
+    if (get().loadingExplore) return;
+    set({ loadingExplore: true });
+    try {
+      const token = useAuthStore.getState().token;
+      const snapshot = await gatewayApi.fetchExplore('app', token);
+      const { heroTemplates, allTemplates } = mapExploreSnapshotToTemplates(
+        snapshot,
+        getApiBaseUrl(),
+      );
+      set({
+        liveExploreHero: heroTemplates,
+        liveExploreTemplates: allTemplates,
+        exploreLoaded: true,
+      });
+    } catch {
+      // Keep local fallback when explore endpoint is temporarily unavailable.
+    } finally {
+      set({ loadingExplore: false });
     }
   },
 
@@ -251,7 +310,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const pricingData = pricingRes.status === 'fulfilled' ? pricingRes.value : null;
       const groupsData = groupsRes.status === 'fulfilled' ? groupsRes.value : null;
       const optionsData = optionsRes.status === 'fulfilled' ? optionsRes.value : null;
-      set({ pricingConfig: extractGatewayPricing(pricingData, groupsData, optionsData) });
+      set({
+        pricingConfig: extractGatewayPricing(pricingData, groupsData, optionsData),
+        gatewayCapabilities: parseGatewayCapabilities(optionsData),
+      });
     } catch {
       // Keep safe defaults when pricing endpoints are temporarily unreachable.
     }
@@ -544,6 +606,24 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     useToastStore.getState().show('已重置为跟随原片', 'info');
   },
 
+  addCustomRefImage(item) {
+    const current = get().customRefImages;
+    if (current.length >= MAX_CUSTOM_REF_IMAGES) {
+      useToastStore.getState().show(`最多添加 ${MAX_CUSTOM_REF_IMAGES} 张自定义参考图`, 'info');
+      return;
+    }
+    set({ customRefImages: [...current, item] });
+    useToastStore.getState().show('已添加参考图', 'success');
+  },
+
+  removeCustomRefImage(id) {
+    set({ customRefImages: get().customRefImages.filter((x) => x.id !== id) });
+  },
+
+  clearCustomRefImages() {
+    set({ customRefImages: [] });
+  },
+
   async submitRemakeGeneration() {
     const auth = useAuthStore.getState();
     if (auth.isGuest) {
@@ -574,18 +654,29 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       pricing.videoPricePerSecUsd,
       pricing.groupRatio,
     );
-    const needed = Math.round(quote?.credits ?? 35);
+    const needed = Math.round(quote?.credits ?? 11);
     const resolvedMode = resolveRemakeMotionMode(state.styleOverrides);
 
     const presetLabels: Partial<Record<StyleDimensionId, string>> = {};
-    (Object.keys(STYLE_PRESETS) as StyleDimensionId[]).forEach((dim) => {
+    const styleRefs: MotionStyleRefInput[] = [];
+    (['outfit', 'scene', 'hair', 'style'] as StyleDimensionId[]).forEach((dim) => {
       const val = state.styleOverrides[dim];
       if (val && val !== 'follow') {
         const hit = STYLE_PRESETS[dim].find((x) => x.id === val);
-        if (hit) presetLabels[dim] = hit.name;
+        if (hit) {
+          presetLabels[dim] = hit.name;
+          if (typeof hit.asset === 'number') {
+            styleRefs.push({ dim, label: hit.name, asset: hit.asset });
+          }
+        }
       }
     });
-    const compiledPrompt = compileRemakePrompt(activeIdentity, state.styleOverrides, presetLabels);
+
+    const refPlan = buildMotionReferencePlan({
+      identity: activeIdentity,
+      styleRefs,
+      customRefs: state.customRefImages,
+    });
 
     if (auth.dataMode === 'mock') {
       if (auth.credits < needed) {
@@ -615,17 +706,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const newTask: InfluencerTask = {
         task_id: taskId,
         kind: 'video',
-        status: resolvedMode === 'recreate' ? 'analyzing' : 'running',
+        status: 'running',
         progress: 25,
         title: cleanTitle,
         mode: resolvedMode,
         duration_sec: state.refVideo.durationSec,
         image_uri: cover,
-        params: [activeIdentity.name, '1080p', `${state.refVideo.durationSec} 秒`],
+        params: [activeIdentity.name, '深度动捕', '1080p', `${state.refVideo.durationSec} 秒`],
       };
 
       set({ works: [newTask, ...state.works] });
-      useToastStore.getState().show('已加入生成队列', 'success');
+      useToastStore.getState().show('已加入深度复刻队列', 'success');
 
       const tick = () => {
         const current = get().works.find((w) => w.task_id === taskId);
@@ -638,7 +729,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
               ? {
                   ...w,
                   progress: nextProg,
-                  status: done ? 'succeeded' : w.status === 'analyzing' && nextProg > 55 ? 'running' : w.status,
+                  status: done ? 'succeeded' : w.status,
                 }
               : w,
           ),
@@ -661,62 +752,88 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return false;
     }
 
+    if (state.gatewayCapabilities.creationEnabled === false) {
+      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
+      return false;
+    }
+
     if (state.refVideo.uri.startsWith('mock://')) {
-      useToastStore.getState().show('Live 模式请从相册选取真实参考视频', 'error');
+      useToastStore.getState().show('Live 模式请选取在线模板或相册参考视频', 'error');
       return false;
     }
 
     set({ submitting: true });
     try {
       const uploadedImgs: string[] = [];
+      const uploadedRefs: { imageIndex: number; kind: 'identity' | 'style' | 'custom'; roleLabel: string; detail?: string }[] = [];
       const cachedRemoteShots: Partial<Record<ShotSlotId, string>> = {
         ...(activeIdentity.remoteShots ?? {}),
       };
-      let updatedCache = false;
+      let updatedIdentityCache = false;
+      let nextCustomRefs = [...state.customRefImages];
+      let updatedCustomRefs = false;
 
-      for (const slot of ['front', 'half', 'full'] as ShotSlotId[]) {
-        const cachedUrl = cachedRemoteShots[slot];
-        if (cachedUrl && cachedUrl.startsWith('http')) {
-          uploadedImgs.push(cachedUrl);
-          continue;
-        }
-        const localSrc = activeIdentity.shots[slot];
-        if (typeof localSrc !== 'string' || !localSrc) continue;
-        if (localSrc.startsWith('http')) {
-          cachedRemoteShots[slot] = localSrc;
-          uploadedImgs.push(localSrc);
-          continue;
-        }
-        if (localSrc.startsWith('mock://')) continue;
+      for (const planItem of refPlan) {
+        let resolvedUrl = planItem.remoteUrl;
 
-        const meta = await resolveLocalFileMeta({
-          uri: localSrc,
-          knownBytes: activeIdentity.shotMeta?.[slot]?.bytes,
-          knownMime: activeIdentity.shotMeta?.[slot]?.mimeType,
-          fallbackMime: 'image/jpeg',
-        });
-        if (meta.bytes > 0) {
-          const check = validateImageCandidate(meta);
-          if (!check.ok) {
-            throw new GatewayError(check.reason || '形象图片校验失败');
+        if (!resolvedUrl && planItem.assetModule !== undefined) {
+          resolvedUrl = uploadedStyleAssetUrlCache.get(planItem.assetModule);
+          if (!resolvedUrl) {
+            const bundled = await resolveBundledAssetToLocalFile(
+              planItem.assetModule,
+              planItem.fileName,
+            );
+            const uploaded = await uploadLocalMediaToGateway({
+              token: auth.token,
+              localUri: bundled.localUri,
+              fileName: bundled.fileName,
+              mimeType: bundled.mimeType,
+            });
+            resolvedUrl = uploaded.fileUrl;
+            uploadedStyleAssetUrlCache.set(planItem.assetModule, resolvedUrl);
+          }
+        } else if (!resolvedUrl && planItem.localUri) {
+          const meta = await resolveLocalFileMeta({
+            uri: planItem.localUri,
+            knownBytes: planItem.bytes,
+            knownMime: planItem.mimeType,
+            fallbackMime: 'image/jpeg',
+          });
+          if (meta.bytes > 0) {
+            const check = validateImageCandidate(meta);
+            if (!check.ok) {
+              throw new GatewayError(check.reason || '参考图片校验失败');
+            }
+          }
+          const ext = meta.mimeType === 'image/png' ? 'png' : meta.mimeType === 'image/webp' ? 'webp' : 'jpg';
+          const uploaded = await uploadLocalMediaToGateway({
+            token: auth.token,
+            localUri: planItem.localUri,
+            fileName: `${planItem.fileName}.${ext}`,
+            mimeType: meta.mimeType,
+            fileSize: meta.bytes > 0 ? meta.bytes : undefined,
+          });
+          resolvedUrl = uploaded.fileUrl;
+
+          if (planItem.kind === 'identity' && planItem.slot) {
+            cachedRemoteShots[planItem.slot] = resolvedUrl;
+            updatedIdentityCache = true;
+          } else if (planItem.kind === 'custom') {
+            nextCustomRefs = nextCustomRefs.map((c) =>
+              c.uri === planItem.localUri ? { ...c, remoteUrl: resolvedUrl } : c,
+            );
+            updatedCustomRefs = true;
           }
         }
-        const ext = meta.mimeType === 'image/png' ? 'png' : meta.mimeType === 'image/webp' ? 'webp' : 'jpg';
-        const uploaded = await uploadLocalMediaToGateway({
-          token: auth.token,
-          localUri: localSrc,
-          fileName: `${activeIdentity.id}-${slot}.${ext}`,
-          mimeType: meta.mimeType,
-          fileSize: meta.bytes > 0 ? meta.bytes : 1,
-        });
-        cachedRemoteShots[slot] = uploaded.fileUrl;
-        uploadedImgs.push(uploaded.fileUrl);
-        updatedCache = true;
-      }
 
-      if (uploadedImgs.length === 0 && typeof activeIdentity.previewAsset === 'string') {
-        if (activeIdentity.previewAsset.startsWith('http')) {
-          uploadedImgs.push(activeIdentity.previewAsset);
+        if (resolvedUrl) {
+          uploadedImgs.push(resolvedUrl);
+          uploadedRefs.push({
+            imageIndex: uploadedImgs.length,
+            kind: planItem.kind,
+            roleLabel: planItem.roleLabel,
+            detail: planItem.detail,
+          });
         }
       }
 
@@ -724,7 +841,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         throw new GatewayError('Live 网关模式需先采集或建档真实本人形象');
       }
 
-      if (updatedCache) {
+      if (updatedIdentityCache) {
         const nextIdentities = get().identities.map((x) =>
           x.id === activeIdentity.id ? { ...x, remoteShots: cachedRemoteShots } : x,
         );
@@ -732,8 +849,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         void savePersistedIdentities(nextIdentities, get().defaultIdentityId);
       }
 
+      if (updatedCustomRefs) {
+        set({ customRefImages: nextCustomRefs });
+      }
+
       let videoUrl = state.refVideo.uri;
-      if (!videoUrl.startsWith('http')) {
+      if (!videoUrl.startsWith('https://')) {
         const videoMeta = await resolveLocalFileMeta({
           uri: videoUrl,
           knownBytes: state.refVideo.bytes,
@@ -745,55 +866,42 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           localUri: videoUrl,
           fileName: state.refVideo.fileName,
           mimeType: videoMeta.mimeType,
-          fileSize: videoMeta.bytes > 0 ? videoMeta.bytes : 1,
-          purpose: 'influencer_reference_video',
+          fileSize: videoMeta.bytes > 0 ? videoMeta.bytes : undefined,
         });
         videoUrl = uploadedVid.fileUrl;
       }
 
-      if (resolvedMode === 'recreate') {
-        const analysis = await gatewayApi.startRecreateAnalysis(auth.token, {
-          video_url: videoUrl,
-          image_urls: uploadedImgs,
-          prompt: compiledPrompt,
-          resolution: '1080p',
-        });
-        let finalPrompt = compiledPrompt;
-        let durationSec = state.refVideo.durationSec;
-        for (let i = 0; i < 30; i += 1) {
-          await new Promise((r) => setTimeout(r, 1500));
-          const polled = await gatewayApi.pollRecreateAnalysis(auth.token, analysis.task_id);
-          if (polled.status === 'success' && polled.prompt) {
-            finalPrompt = `${polled.prompt}\n${compiledPrompt}`;
-            durationSec = polled.duration_sec ?? durationSec;
-            break;
-          }
-          if (polled.status === 'failed') {
-            throw new GatewayError(polled.message || '参考视频拆解失败');
-          }
-        }
-        await gatewayApi.createVideo(auth.token, {
-          request_id: createIdempotentRequestId('vid', makeHexToken()),
-          mode: 'recreate',
-          image_urls: uploadedImgs,
-          prompt: finalPrompt,
-          duration_sec: durationSec,
-          resolution: '1080p',
-        });
-      } else {
-        await gatewayApi.createVideo(auth.token, {
-          request_id: createIdempotentRequestId('vid', makeHexToken()),
-          mode: resolvedMode,
-          image_urls: uploadedImgs,
-          video_url: videoUrl,
-          resolution: '1080p',
-          prompt: compiledPrompt,
-          duration_sec: state.refVideo.durationSec,
+      const finalMotionPrompt = compileRemakePrompt(
+        activeIdentity,
+        state.styleOverrides,
+        presetLabels,
+        uploadedRefs,
+      );
+
+      const created = await gatewayApi.createVideo(auth.token, {
+        request_id: createIdempotentRequestId('vid', makeHexToken()),
+        mode: resolvedMode,
+        image_urls: uploadedImgs,
+        video_url: videoUrl,
+        resolution: '1080p',
+        prompt: finalMotionPrompt,
+      });
+
+      const cleanTitle = state.refVideo.fileName.replace(/\.[^.]+$/, '') || activeIdentity.name;
+      if (created?.task_id) {
+        set({
+          localVideoMetaByTaskId: {
+            ...get().localVideoMetaByTaskId,
+            [created.task_id]: {
+              title: cleanTitle,
+              cover: state.refVideo.cover ?? activeIdentity.previewAsset,
+            },
+          },
         });
       }
 
       await get().syncLiveTasks();
-      useToastStore.getState().show('已提交至网关队列', 'success');
+      useToastStore.getState().show('已提交深度复刻任务', 'success');
       return true;
     } catch (err) {
       if (err instanceof GatewayError && err.isInsufficientCredits) {
@@ -925,7 +1033,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ syncingTasks: true });
     try {
       const res = await gatewayApi.listTasks(auth.token, 1, 30);
-      const normalized = (res.items ?? []).map(normalizeGatewayTask);
+      const rawNormalized = (res.items ?? []).map(normalizeGatewayTask);
+      const withMultiview = hydrateMultiviewTasks(rawNormalized);
+      const normalized = mergeLocalVideoTaskMetadata(
+        withMultiview,
+        get().localVideoMetaByTaskId,
+      );
 
       const mergedIdentities = mergeGatewayCharactersIntoIdentities(get().identities, normalized);
       const nextDefaultId =

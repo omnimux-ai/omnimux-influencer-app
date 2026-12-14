@@ -1,6 +1,7 @@
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import type {
   InfluencerTask,
+  MotionMode,
   PolishLevel,
   ShotSlotId,
   StreamerIdentity,
@@ -11,7 +12,13 @@ export interface HeroTemplateItem {
   id: string;
   title: string;
   duration: number;
-  coverAsset: number;
+  coverAsset: string | number;
+  remoteVideoUrl?: string;
+  width?: number;
+  height?: number;
+  fps?: number;
+  category?: string;
+  mode?: MotionMode;
 }
 
 export const HERO_TEMPLATES: HeroTemplateItem[] = [
@@ -34,7 +41,11 @@ export interface RecentReelItem {
   id: string;
   name: string;
   duration: number;
-  coverAsset: number;
+  coverAsset: string | number;
+  remoteVideoUrl?: string;
+  width?: number;
+  height?: number;
+  fps?: number;
 }
 
 export const RECENT_REEL: RecentReelItem[] = [

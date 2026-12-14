@@ -92,6 +92,7 @@ export default function WorksScreen() {
         width: 1080,
         height: 1920,
         cover: item.image_uri ?? (MEDIA_ASSETS.starmiroHomeKnit as number),
+        sourceKind: candidateUri ? 'work' : 'mock',
       },
     });
     router.push('/remake');
@@ -197,9 +198,13 @@ export default function WorksScreen() {
             const label =
               item.status === 'analyzing'
                 ? `拆解中 ${item.progress}%`
-                : item.status === 'queued' || item.status === 'waiting'
-                  ? '排队中'
-                  : `生成中 ${item.progress}%`;
+                : item.status === 'submitting'
+                  ? `深度解析 ${item.progress}%`
+                  : item.status === 'reconciling'
+                    ? `结果核对 ${item.progress}%`
+                    : item.status === 'queued' || item.status === 'waiting'
+                      ? '排队中'
+                      : `生成中 ${item.progress}%`;
             return (
               <View style={styles.card}>
                 {item.image_uri ? (
@@ -283,6 +288,8 @@ export default function WorksScreen() {
                   contentFit="cover"
                   contentPosition="top"
                 />
+              ) : item.kind === 'video' ? (
+                <Play size={26} color={COLORS.textSecondary} />
               ) : null}
               <GradientScrim
                 stops={[

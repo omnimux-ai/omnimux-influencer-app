@@ -97,6 +97,7 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
   }, [index]);
 
   const count = props.items.length;
+  const safeIndex = count > 0 ? index % count : 0;
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -111,7 +112,7 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
     [count],
   );
 
-  const current = props.items[index] ?? props.items[0];
+  const current = props.items[safeIndex] ?? props.items[0];
   if (!current) return null;
 
   return (
@@ -169,21 +170,29 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
         </View>
       </View>
 
-      <View style={styles.dots}>
-        {props.items.map((item, idx) => {
-          const active = idx === index;
-          return (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
-              accessibilityLabel={`模板 ${idx + 1}`}
-              onPress={() => setIndex(idx)}
-              hitSlop={8}
-              style={[styles.dot, active && styles.dotActive]}
-            />
-          );
-        })}
-      </View>
+      {props.items.length > 8 ? (
+        <View style={styles.counterPill}>
+          <Text style={styles.counterText}>
+            {safeIndex + 1} / {props.items.length}
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.dots}>
+          {props.items.map((item, idx) => {
+            const active = idx === safeIndex;
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityLabel={`模板 ${idx + 1}`}
+                onPress={() => setIndex(idx)}
+                hitSlop={8}
+                style={[styles.dot, active && styles.dotActive]}
+              />
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 }
@@ -267,6 +276,21 @@ const styles = StyleSheet.create({
   },
   dotActive: {
     backgroundColor: '#FFFFFF',
+  },
+  counterPill: {
+    height: 22,
+    paddingHorizontal: 10,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.glassBorder,
+    justifyContent: 'center',
+  },
+  counterText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   pressed: {
     transform: [{ scale: 0.92 }],

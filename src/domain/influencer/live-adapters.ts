@@ -13,10 +13,33 @@ export interface LivePricingConfig {
 }
 
 export const DEFAULT_PRICING_CONFIG: LivePricingConfig = {
-  videoPricePerSecUsd: 0.35,
+  videoPricePerSecUsd: 0.11,
   characterUnitPriceUsd: 0.4,
   groupRatio: 1,
   isLiveSynced: false,
+};
+
+export interface GatewayCapabilities {
+  creationEnabled: boolean | null;
+  video1080pAvailable: boolean | null;
+}
+
+const DEFAULT_PROGRESS_BY_STATUS: Record<string, number> = {
+  waiting: 12,
+  submitting: 28,
+  queued: 38,
+  analyzing: 45,
+  running: 68,
+  reconciling: 82,
+  succeeded: 100,
+  failed: 0,
+  failed_credits: 0,
+};
+
+const MODE_LABELS: Record<string, string> = {
+  motion: '深度动捕',
+  replace: '对象替换',
+  recreate: '爆款复刻',
 };
 
 const ACTIVE_STATUSES = new Set<string>([
@@ -47,8 +70,43 @@ export function buildStreamerCharacterSelection(
   };
 }
 
+export function parseGatewayCapabilities(
+  optionsPayload: Record<string, unknown> | null | undefined,
+): GatewayCapabilities {
+  if (!optionsPayload || typeof optionsPayload !== 'object') {
+    return { creationEnabled: null, video1080pAvailable: null };
+  }
+  const creationEnabled =
+    typeof optionsPayload.creation_enabled === 'boolean'
+      ? optionsPayload.creation_enabled
+      : null;
+
+  const videoObj = optionsPayload.video;
+  const resolutions =
+    videoObj && typeof videoObj === 'object'
+      ? (videoObj as Record<string, unknown>).resolutions
+      : undefined;
+  const res1080 =
+    resolutions && typeof resolutions === 'object'
+      ? (resolutions as Record<string, unknown>)['1080p']
+      : undefined;
+  const video1080pAvailable =
+    res1080 && typeof res1080 === 'object' && typeof (res1080 as Record<string, unknown>).available === 'boolean'
+      ? ((res1080 as Record<string, unknown>).available as boolean)
+      : null;
+
+  return { creationEnabled, video1080pAvailable };
+}
+
 export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
   const artifacts = Array.isArray(task.artifacts) ? task.artifacts : [];
+  const input = task.input && typeof task.input === 'object' ? task.input : undefined;
+
+  const mode = task.mode ?? input?.mode;
+  const durationSec = task.duration_sec ?? input?.duration_sec;
+  const tier = task.tier ?? input?.tier;
+  const parentTaskId = task.parent_task_id ?? input?.parent_task_id;
+  const resolution = input?.resolution;
 
   let videoUri = task.video_uri;
   let imageUri = task.image_uri;
@@ -84,15 +142,120 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
     }
   }
 
+  let params = task.params;
+  if (!params || params.length === 0) {
+    if (task.kind === 'video') {
+      params = [
+        (mode && MODE_LABELS[mode]) || '视频复刻',
+        resolution || '1080p',
+        typeof durationSec === 'number' && durationSec > 0 ? `${durationSec} 秒` : '',
+      ].filter(Boolean);
+    } else if (task.kind === 'character') {
+      params = [
+        tier || 'normal',
+        multiviewStatus === 'succeeded' ? '360° 锁脸' : '',
+      ].filter(Boolean);
+    }
+  }
+
+  const fallbackTitle =
+    task.kind === 'character'
+      ? '专属形象'
+      : task.kind === 'multiview'
+        ? '360° 定妆图'
+        : '爆款成片';
+
+  const progress =
+    typeof task.progress === 'number'
+      ? task.progress
+      : (DEFAULT_PROGRESS_BY_STATUS[task.status] ?? 0);
+
   return {
     ...task,
-    title: task.title || (task.kind === 'character' ? '专属形象' : '爆款成片'),
-    progress: typeof task.progress === 'number' ? task.progress : task.status === 'succeeded' ? 100 : 0,
+    title: task.title || fallbackTitle,
+    progress,
+    ...(mode !== undefined ? { mode } : {}),
+    ...(durationSec !== undefined ? { duration_sec: durationSec } : {}),
+    ...(tier !== undefined ? { tier } : {}),
+    ...(parentTaskId !== undefined ? { parent_task_id: parentTaskId } : {}),
+    ...(params !== undefined ? { params } : {}),
     ...(imageUri !== undefined ? { image_uri: imageUri } : {}),
     ...(videoUri !== undefined ? { video_uri: videoUri } : {}),
     ...(multiviewUri !== undefined ? { multiview_uri: multiviewUri } : {}),
     ...(multiviewStatus !== undefined ? { multiview_status: multiviewStatus } : {}),
   };
+}
+
+export function hydrateMultiviewTasks(tasks: InfluencerTask[]): InfluencerTask[] {
+  const mvByParent = new Map<string, InfluencerTask>();
+  for (const task of tasks) {
+    if (task.kind !== 'multiview' || !task.parent_task_id) continue;
+    if (!mvByParent.has(task.parent_task_id)) {
+      mvByParent.set(task.parent_task_id, task);
+    }
+  }
+
+  return tasks.map((task) => {
+    if (task.kind !== 'character') return task;
+    const mv = mvByParent.get(task.task_id);
+    if (!mv) return task;
+
+    if (mv.status === 'succeeded' && mv.image_uri && !task.multiview_uri) {
+      const nextParams = Array.isArray(task.params) ? [...task.params] : [];
+      if (!nextParams.includes('360° 锁脸')) nextParams.push('360° 锁脸');
+      return {
+        ...task,
+        multiview_uri: mv.image_uri,
+        multiview_status: 'succeeded',
+        params: nextParams,
+      };
+    }
+
+    if (
+      ACTIVE_STATUSES.has(mv.status) &&
+      task.multiview_status !== 'succeeded'
+    ) {
+      return {
+        ...task,
+        multiview_status: 'running',
+      };
+    }
+
+    if (
+      mv.status === 'failed' &&
+      !task.multiview_uri &&
+      task.multiview_status !== 'running'
+    ) {
+      return {
+        ...task,
+        multiview_status: 'failed',
+      };
+    }
+
+    return task;
+  });
+}
+
+export function mergeLocalVideoTaskMetadata(
+  tasks: InfluencerTask[],
+  metaByTaskId: Record<string, { title: string; cover?: string | number }>,
+): InfluencerTask[] {
+  if (!metaByTaskId || Object.keys(metaByTaskId).length === 0) {
+    return tasks;
+  }
+  return tasks.map((task) => {
+    const localMeta = metaByTaskId[task.task_id];
+    if (!localMeta) return task;
+    const shouldReplaceTitle =
+      !task.title || task.title === '爆款成片' || task.title === '专属形象';
+    return {
+      ...task,
+      title: shouldReplaceTitle && localMeta.title ? localMeta.title : task.title,
+      ...(task.image_uri === undefined && localMeta.cover !== undefined
+        ? { image_uri: localMeta.cover }
+        : {}),
+    };
+  });
 }
 
 export function hasActiveGatewayTasks(tasks: InfluencerTask[]): boolean {
@@ -375,7 +538,8 @@ export function extractGatewayPricing(
       const quoteVideoUsd = readVideoBillingQuoteUsd(bq);
       if (quoteVideoUsd !== null) {
         let priority = 0;
-        if (explicitVideoModel && modelId === explicitVideoModel) priority = 4;
+        if (explicitVideoModel && modelId === explicitVideoModel) priority = 5;
+        else if (modelId === 'magi-2') priority = 4;
         else if (modelId === 'seedance-2-0') priority = 3;
         else if (modelId === 'seedance-2-5') priority = 1;
 
@@ -389,8 +553,10 @@ export function extractGatewayPricing(
       const quoteImgUsd = readImageBillingQuoteUsd(bq);
       if (quoteImgUsd !== null) {
         let priority = 0;
-        if (explicitCharModel && modelId === explicitCharModel) priority = 4;
+        if (explicitCharModel && modelId === explicitCharModel) priority = 5;
+        else if (modelId === 'gpt-image-2.5-sunburst' || modelId === 'gpt-image-2.5') priority = 4;
         else if (modelId === 'nano-banana-2-1') priority = 3;
+        else if (modelId === 'gpt-image-2.6') priority = 2;
         else if (modelId === 'nano-banana-2-lite') priority = 1;
 
         if (priority > matchedCharPriority) {

@@ -47,6 +47,24 @@ export default function HomeScreen() {
 
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
+  const liveExploreHero = useWorkbenchStore((s) => s.liveExploreHero);
+  const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
+
+  const heroList =
+    dataMode === 'live' && liveExploreHero.length > 0 ? liveExploreHero : HERO_TEMPLATES;
+  const recentList: RecentReelItem[] =
+    dataMode === 'live' && liveExploreTemplates.length > 0
+      ? liveExploreTemplates.slice(0, 4).map((t) => ({
+          id: t.id,
+          name: t.title,
+          duration: t.duration,
+          coverAsset: t.coverAsset,
+          remoteVideoUrl: t.remoteVideoUrl,
+          width: t.width,
+          height: t.height,
+          fps: t.fps,
+        }))
+      : RECENT_REEL;
 
   const [heroIndex, setHeroIndex] = useState(0);
   const [previewItem, setPreviewItem] = useState<RecentReelItem | null>(null);
@@ -110,16 +128,36 @@ export default function HomeScreen() {
       elapsedRef.current += 500;
       if (elapsedRef.current >= HERO_SLIDE_MS) {
         elapsedRef.current = 0;
-        setHeroIndex((prev) => (prev + 1) % HERO_TEMPLATES.length);
+        setHeroIndex((prev) => (prev + 1) % heroList.length);
       }
     }, 500);
     return () => clearInterval(timer);
-  }, [focused, previewItem]);
+  }, [focused, previewItem, heroList.length]);
 
-  const currentHero = HERO_TEMPLATES[heroIndex] ?? HERO_TEMPLATES[0];
+  const safeHeroIndex = heroList.length > 0 ? heroIndex % heroList.length : 0;
+  const currentHero = heroList[safeHeroIndex] ?? heroList[0];
 
   const handleOpenHeroTemplate = () => {
     if (dataMode === 'live') {
+      if (currentHero.remoteVideoUrl) {
+        prepareRemake({
+          video: {
+            uri: currentHero.remoteVideoUrl,
+            fileName: currentHero.title,
+            container: 'mp4',
+            durationSec: currentHero.duration,
+            rawDurationSec: currentHero.duration,
+            width: currentHero.width ?? 1080,
+            height: currentHero.height ?? 1920,
+            fps: currentHero.fps ?? 30,
+            cover: currentHero.coverAsset,
+            sourceKind: 'explore',
+          },
+        });
+        showToast(`已将「${currentHero.title}」加入参考视频`, 'success');
+        router.push('/remake');
+        return;
+      }
       prepareRemake();
       showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
       router.push('/remake');
@@ -135,6 +173,7 @@ export default function HomeScreen() {
         width: 1080,
         height: 1920,
         cover: currentHero.coverAsset,
+        sourceKind: 'mock',
       },
     });
     showToast(`已将「${currentHero.title}」加入参考视频`, 'success');
@@ -180,8 +219,8 @@ export default function HomeScreen() {
           />
 
           <View style={styles.heroDots}>
-            {HERO_TEMPLATES.map((item, idx) => {
-              const active = idx === heroIndex;
+            {heroList.map((item, idx) => {
+              const active = idx === safeHeroIndex;
               return (
                 <Pressable
                   key={item.id}
@@ -331,7 +370,7 @@ export default function HomeScreen() {
             </View>
 
             <View style={styles.recentGrid}>
-              {RECENT_REEL.map((item) => (
+              {recentList.map((item) => (
                 <Pressable
                   key={item.id}
                   accessibilityRole="button"
@@ -381,6 +420,25 @@ export default function HomeScreen() {
                 const target = previewItem;
                 setPreviewItem(null);
                 if (dataMode === 'live') {
+                  if (target?.remoteVideoUrl) {
+                    prepareRemake({
+                      video: {
+                        uri: target.remoteVideoUrl,
+                        fileName: target.name,
+                        container: 'mp4',
+                        durationSec: target.duration,
+                        rawDurationSec: target.duration,
+                        width: target.width ?? 1080,
+                        height: target.height ?? 1920,
+                        fps: target.fps ?? 30,
+                        cover: target.coverAsset,
+                        sourceKind: 'explore',
+                      },
+                    });
+                    showToast(`已将「${target.name}」加入参考视频`, 'success');
+                    router.push('/remake');
+                    return;
+                  }
                   prepareRemake();
                   showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
                   router.push('/remake');
@@ -397,6 +455,7 @@ export default function HomeScreen() {
                       width: 1080,
                       height: 1920,
                       cover: target.coverAsset,
+                      sourceKind: 'mock',
                     },
                   });
                 }

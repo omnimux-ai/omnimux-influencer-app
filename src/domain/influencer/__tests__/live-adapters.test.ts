@@ -4,8 +4,11 @@ import {
   buildStreamerCharacterSelection,
   extractGatewayPricing,
   hasActiveGatewayTasks,
+  hydrateMultiviewTasks,
   mergeGatewayCharactersIntoIdentities,
+  mergeLocalVideoTaskMetadata,
   normalizeGatewayTask,
+  parseGatewayCapabilities,
 } from '../live-adapters';
 import { TAXONOMY_CATEGORIES } from '../taxonomy-data';
 import type { InfluencerTask, PolishLevel, StreamerIdentity } from '../types';
@@ -235,5 +238,105 @@ describe('live gateway domain adapters', () => {
       groupRatio: 1,
       isLiveSynced: true,
     });
+  });
+
+  it('extracts magi-2 pricing over legacy seedance models, parses capabilities, and hydrates tasks', () => {
+    const pricingRows = [
+      {
+        model_name: 'seedance-2-0',
+        model_price: 0,
+        billing_quote: {
+          kind: 'tiered',
+          unit: 'second',
+          tiers: [
+            { tier: '1080p_input', when: { input_media: 'with_input', resolution: '1080p' }, base_usd: 0.317311 },
+          ],
+        },
+      },
+      {
+        model_name: 'magi-2',
+        model_price: 0,
+        billing_quote: {
+          kind: 'linear',
+          unit: 'second',
+          base_usd: 0.11,
+          groups: {
+            default: { ratio: 1, unit_usd: 0.11 },
+          },
+        },
+      },
+      {
+        model_name: 'gpt-image-2.5-sunburst',
+        model_price: 0,
+        billing_quote: {
+          kind: 'linear',
+          unit: 'image',
+          base_usd: 0.08,
+        },
+      },
+    ];
+
+    expect(extractGatewayPricing(pricingRows, { default: { ratio: 1 } })).toEqual({
+      videoPricePerSecUsd: 0.11,
+      characterUnitPriceUsd: 0.08,
+      groupRatio: 1,
+      isLiveSynced: true,
+    });
+
+    expect(
+      parseGatewayCapabilities({
+        creation_enabled: true,
+        video: { resolutions: { '1080p': { available: true } } },
+      }),
+    ).toEqual({
+      creationEnabled: true,
+      video1080pAvailable: true,
+    });
+
+    const rawVideoTask = {
+      task_id: 'task_v1',
+      kind: 'video',
+      status: 'running',
+      title: '',
+      input: {
+        mode: 'motion',
+        resolution: '1080p',
+        duration_sec: 14,
+      },
+    } as unknown as InfluencerTask;
+
+    const normVideo = normalizeGatewayTask(rawVideoTask);
+    expect(normVideo.mode).toBe('motion');
+    expect(normVideo.duration_sec).toBe(14);
+    expect(normVideo.progress).toBe(68);
+    expect(normVideo.params).toEqual(['深度动捕', '1080p', '14 秒']);
+
+    const withMeta = mergeLocalVideoTaskMetadata([normVideo], {
+      task_v1: { title: '莲花旋红袖国风舞', cover: 'https://files.omnimux.ai/thumb.webp' },
+    });
+    expect(withMeta[0].title).toBe('莲花旋红袖国风舞');
+    expect(withMeta[0].image_uri).toBe('https://files.omnimux.ai/thumb.webp');
+
+    const hydrated = hydrateMultiviewTasks([
+      normalizeGatewayTask({
+        task_id: 'char_1',
+        kind: 'character',
+        status: 'succeeded',
+        progress: 100,
+        title: '主形象',
+        artifacts: [{ key: 'image', type: 'image', content_url: 'https://files.omnimux.ai/c.png' }],
+      }),
+      normalizeGatewayTask({
+        task_id: 'mv_1',
+        kind: 'multiview',
+        status: 'succeeded',
+        progress: 100,
+        title: '',
+        input: { parent_task_id: 'char_1' },
+        artifacts: [{ key: 'image', type: 'image', content_url: 'https://files.omnimux.ai/mv.png' }],
+      }),
+    ]);
+    expect(hydrated[0].multiview_uri).toBe('https://files.omnimux.ai/mv.png');
+    expect(hydrated[0].multiview_status).toBe('succeeded');
   });
 });

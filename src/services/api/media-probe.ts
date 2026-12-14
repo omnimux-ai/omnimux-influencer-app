@@ -1,4 +1,6 @@
+import { Asset as ExpoAsset } from 'expo-asset';
 import { File } from 'expo-file-system';
+import { normalizeUploadMimeType } from '@/domain/influencer/media-validation';
 
 export function inferMimeFromUri(uri: string, fallback: string): string {
   const clean = uri.split('?')[0].split('#')[0].toLowerCase();
@@ -8,6 +10,34 @@ export function inferMimeFromUri(uri: string, fallback: string): string {
   if (clean.endsWith('.mov')) return 'video/quicktime';
   if (clean.endsWith('.mp4')) return 'video/mp4';
   return fallback;
+}
+
+export async function resolveBundledAssetToLocalFile(
+  assetModule: number,
+  baseName: string,
+): Promise<{ localUri: string; fileName: string; mimeType: string }> {
+  const asset = ExpoAsset.fromModule(assetModule);
+  await asset.downloadAsync();
+  const localUri = asset.localUri ?? asset.uri;
+  if (!localUri) {
+    throw new Error('参考图片资源加载失败');
+  }
+  const rawType = asset.type?.trim().toLowerCase() ?? '';
+  const inferred = inferMimeFromUri(localUri, rawType ? `image/${rawType === 'jpg' ? 'jpeg' : rawType}` : 'image/webp');
+  const ext =
+    inferred === 'image/png'
+      ? 'png'
+      : inferred === 'image/jpeg'
+        ? 'jpg'
+        : inferred === 'image/webp'
+          ? 'webp'
+          : rawType || 'webp';
+  const fileName = `${baseName}.${ext}`;
+  return {
+    localUri,
+    fileName,
+    mimeType: normalizeUploadMimeType(inferred, fileName),
+  };
 }
 
 export async function resolveLocalFileMeta(params: {

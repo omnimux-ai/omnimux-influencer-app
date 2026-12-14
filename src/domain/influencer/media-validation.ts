@@ -67,6 +67,26 @@ export function validateVideoCandidate(input: VideoCandidateInput): VideoValidat
   return { status: 'valid' };
 }
 
+export function normalizeUploadMimeType(
+  rawMime: string | undefined,
+  fileName: string,
+): string {
+  const stripped = (rawMime ?? '').split(';')[0].trim().toLowerCase();
+  if (stripped === 'image/jpg') return 'image/jpeg';
+  if (stripped === 'video/x-quicktime') return 'video/quicktime';
+  if (stripped && stripped !== 'application/octet-stream') {
+    return stripped;
+  }
+
+  const cleanName = fileName.split('?')[0].split('#')[0].toLowerCase();
+  if (cleanName.endsWith('.png')) return 'image/png';
+  if (cleanName.endsWith('.webp')) return 'image/webp';
+  if (cleanName.endsWith('.jpg') || cleanName.endsWith('.jpeg')) return 'image/jpeg';
+  if (cleanName.endsWith('.mov')) return 'video/quicktime';
+  if (cleanName.endsWith('.mp4')) return 'video/mp4';
+  return 'application/octet-stream';
+}
+
 export function validateImageCandidate(input: {
   bytes: number;
   mimeType: string;

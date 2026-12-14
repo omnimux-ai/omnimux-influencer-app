@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  normalizeUploadMimeType,
   validateImageCandidate,
   validatePresignUploadTarget,
   validateVideoCandidate,
@@ -50,5 +51,12 @@ describe('media validation and R2 presign guard', () => {
         Authorization: 'Bearer secret',
       }).ok,
     ).toBe(false);
+  });
+
+  it('normalizes mime types and resolves octet-stream from filenames', () => {
+    expect(normalizeUploadMimeType('image/jpg; charset=utf-8', 'photo.jpg')).toBe('image/jpeg');
+    expect(normalizeUploadMimeType('video/x-quicktime', 'clip.mov')).toBe('video/quicktime');
+    expect(normalizeUploadMimeType('application/octet-stream', 'look.webp')).toBe('image/webp');
+    expect(normalizeUploadMimeType(undefined, 'clip.MP4')).toBe('video/mp4');
   });
 });
