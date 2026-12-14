@@ -24,23 +24,22 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
-import { InkButton } from '@/components/ui/InkButton';
-import { TaskVideoPlayer } from '@/components/ui/TaskVideoPlayer';
+import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
+import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
 import {
   HERO_BASE_HEIGHT,
   resolveHeroContentPosition,
   resolveHeroHeight,
 } from '@/domain/influencer/hero-framing';
 import { selectRecentCompletedVideos } from '@/domain/influencer/live-adapters';
-import type { InfluencerTask } from '@/domain/influencer/types';
+import { resolveWorkCardMedia } from '@/domain/influencer/work-preview';
 import { useAuthStore } from '@/stores/auth-store';
-import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 const HERO_POSTER_FRAMING = { width: 1080, height: 1440 } as const;
+const MAX_HOME_AUTOPLAY_CARDS = 4;
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -49,7 +48,6 @@ export default function HomeScreen() {
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
-  const showToast = useToastStore((s) => s.show);
 
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
@@ -58,7 +56,10 @@ export default function HomeScreen() {
 
   const recentWorks = selectRecentCompletedVideos(works, 8);
 
-  const [previewWork, setPreviewWork] = useState<InfluencerTask | null>(null);
+  const [previewWorkId, setPreviewWorkId] = useState<string | null>(null);
+  const previewWork = previewWorkId
+    ? works.find((w) => w.task_id === previewWorkId) ?? null
+    : null;
   const [reduceMotion, setReduceMotion] = useState(false);
 
   const [scaleAnim] = useState(() => new Animated.Value(1));
@@ -248,28 +249,41 @@ export default function HomeScreen() {
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.recentScrollContent}
               >
-                {recentWorks.map((item) => (
-                  <Pressable
-                    key={item.task_id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`预览成片 ${item.title}`}
-                    onPress={() => setPreviewWork(item)}
-                    style={({ pressed }) => [styles.recentCard, pressed && styles.pressed]}
-                  >
-                    {item.image_uri ? (
-                      <Image
-                        source={item.image_uri}
-                        style={StyleSheet.absoluteFill}
-                        contentFit="cover"
-                        contentPosition="top"
-                      />
-                    ) : (
-                      <View style={styles.recentPlaceholder}>
-                        <Play size={20} color={COLORS.textSecondary} />
-                      </View>
-                    )}
-                  </Pressable>
-                ))}
+                {recentWorks.map((item, index) => {
+                  const media = resolveWorkCardMedia(item);
+                  const previewMode =
+                    reduceMotion || index >= MAX_HOME_AUTOPLAY_CARDS ? 'thumbnail' : 'autoplay';
+                  return (
+                    <Pressable
+                      key={item.task_id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`预览成片 ${item.title}`}
+                      onPress={() => setPreviewWorkId(item.task_id)}
+                      style={({ pressed }) => [styles.recentCard, pressed && styles.pressed]}
+                    >
+                      {media.posterSource !== null ? (
+                        <Image
+                          source={media.posterSource}
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                          contentPosition="top"
+                        />
+                      ) : (
+                        <View style={styles.recentPlaceholder}>
+                          <Play size={20} color={COLORS.textSecondary} />
+                        </View>
+                      )}
+                      {media.videoPreviewUri ? (
+                        <VideoCardPreview
+                          key={media.videoPreviewUri}
+                          uri={media.videoPreviewUri}
+                          mode={previewMode}
+                          active={focused && previewWork === null && previewMode === 'autoplay'}
+                        />
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
               </ScrollView>
 
               <View pointerEvents="none" style={styles.recentFadeMask}>
@@ -340,75 +354,7 @@ export default function HomeScreen() {
       </ScrollView>
 
       {/* Work Preview Sheet */}
-      <BottomSheetModal
-        visible={previewWork !== null}
-        title={previewWork?.title ?? ''}
-        onClose={() => setPreviewWork(null)}
-        footer={
-          <>
-            <InkButton
-              label="关闭"
-              variant="secondary"
-              onPress={() => setPreviewWork(null)}
-              style={{ flex: 1 }}
-            />
-            <InkButton
-              label="拍同款"
-              icon={<Play size={15} color={COLORS.textOnInk} fill={COLORS.textOnInk} />}
-              onPress={() => {
-                const target = previewWork;
-                setPreviewWork(null);
-                const candidateUri =
-                  target?.video_uri && !target.video_uri.startsWith('mock://')
-                    ? target.video_uri
-                    : typeof target?.image_uri === 'string' &&
-                        target.image_uri.startsWith('http') &&
-                        target.kind === 'video'
-                      ? target.image_uri
-                      : '';
-                if (dataMode === 'live' && !candidateUri) {
-                  prepareRemake();
-                  showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
-                  router.push('/remake');
-                  return;
-                }
-                if (target) {
-                  prepareRemake({
-                    video: {
-                      uri: candidateUri || `mock://work-${target.task_id}.mp4`,
-                      fileName: target.title,
-                      container: 'mp4',
-                      durationSec: target.duration_sec ?? 10,
-                      rawDurationSec: target.duration_sec ?? 10,
-                      width: 1080,
-                      height: 1920,
-                      cover: target.image_uri ?? (MEDIA_ASSETS.starmiroHomeKnit as number),
-                      sourceKind: candidateUri ? 'work' : 'mock',
-                    },
-                  });
-                }
-                router.push('/remake');
-              }}
-              style={{ flex: 1 }}
-            />
-          </>
-        }
-      >
-        {previewWork ? (
-          <View style={styles.previewBox}>
-            {previewWork.video_uri && !previewWork.video_uri.startsWith('mock://') ? (
-              <TaskVideoPlayer uri={previewWork.video_uri} />
-            ) : (
-              <Image
-                source={previewWork.image_uri ?? (MEDIA_ASSETS.starmiroHomeKnit as number)}
-                style={StyleSheet.absoluteFill}
-                contentFit="cover"
-                contentPosition="top"
-              />
-            )}
-          </View>
-        ) : null}
-      </BottomSheetModal>
+      <WorkPreviewModal task={previewWork} onClose={() => setPreviewWorkId(null)} />
     </View>
   );
 }
@@ -687,12 +633,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
     flexShrink: 1,
-  },
-  previewBox: {
-    height: 340,
-    borderRadius: RADII.card,
-    overflow: 'hidden',
-    backgroundColor: COLORS.surfaceMedia,
   },
   pressed: {
     transform: [{ scale: 0.96 }],

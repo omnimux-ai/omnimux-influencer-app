@@ -1,29 +1,30 @@
 import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
-import { AlertCircle, Download, Play, Share2, Trash2 } from 'lucide-react-native';
+import { AlertCircle, Play } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, Share, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
-import { TaskVideoPlayer } from '@/components/ui/TaskVideoPlayer';
+import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
+import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
 import { hasActiveGatewayTasks } from '@/domain/influencer/live-adapters';
-import { resolveTaskSaveTarget } from '@/domain/influencer/media-save';
 import type { InfluencerTask } from '@/domain/influencer/types';
-import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
+import {
+  resolveRemakeFromTaskPlan,
+  resolveWorkCardMedia,
+} from '@/domain/influencer/work-preview';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore, type WorksFilter } from '@/stores/workbench-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII } from '@/theme/tokens';
 
 export default function WorksScreen() {
   const router = useRouter();
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
-  const token = useAuthStore((s) => s.token);
   const isGuest = useAuthStore((s) => s.isGuest);
   const openPaywall = useAuthStore((s) => s.openPaywall);
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
@@ -36,13 +37,11 @@ export default function WorksScreen() {
   const pendingMultiviewTaskIds = useWorkbenchStore((s) => s.pendingMultiviewTaskIds);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
-  const generateMultiViewForTask = useWorkbenchStore((s) => s.generateMultiViewForTask);
-  const deleteWork = useWorkbenchStore((s) => s.deleteWork);
 
-  const [previewTask, setPreviewTask] = useState<InfluencerTask | null>(null);
-  const [showingMultiView, setShowingMultiView] = useState(false);
-  const [savingMedia, setSavingMedia] = useState(false);
-  const [confirmDeleteTask, setConfirmDeleteTask] = useState<InfluencerTask | null>(null);
+  const [previewTaskId, setPreviewTaskId] = useState<string | null>(null);
+  const previewTask = previewTaskId
+    ? works.find((w) => w.task_id === previewTaskId) ?? null
+    : null;
 
   const hasActiveTasks =
     hasActiveGatewayTasks(works) || Object.keys(pendingMultiviewTaskIds).length > 0;
@@ -70,66 +69,19 @@ export default function WorksScreen() {
   });
 
   const handleRemakeFromWork = (item: InfluencerTask) => {
-    const candidateUri =
-      item.video_uri && !item.video_uri.startsWith('mock://')
-        ? item.video_uri
-        : typeof item.image_uri === 'string' && item.image_uri.startsWith('http') && item.kind === 'video'
-          ? item.image_uri
-          : '';
-    if (dataMode === 'live' && !candidateUri) {
+    const plan = resolveRemakeFromTaskPlan(
+      item,
+      dataMode,
+      MEDIA_ASSETS.starmiroHomeKnit as number,
+    );
+    if (plan.needsLiveVideoPicker) {
       prepareRemake();
       showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
       router.push('/remake');
       return;
     }
-    prepareRemake({
-      video: {
-        uri: candidateUri || `mock://work-${item.task_id}.mp4`,
-        fileName: item.title,
-        container: 'mp4',
-        durationSec: item.duration_sec ?? 10,
-        rawDurationSec: item.duration_sec ?? 10,
-        width: 1080,
-        height: 1920,
-        cover: item.image_uri ?? (MEDIA_ASSETS.starmiroHomeKnit as number),
-        sourceKind: candidateUri ? 'work' : 'mock',
-      },
-    });
+    prepareRemake({ video: plan.video });
     router.push('/remake');
-  };
-
-  const canPlayVideoPreview = Boolean(
-    previewTask &&
-      previewTask.kind === 'video' &&
-      previewTask.video_uri &&
-      !previewTask.video_uri.startsWith('mock://'),
-  );
-
-  const handleSavePreviewMedia = async () => {
-    if (!previewTask || savingMedia) return;
-    const target = resolveTaskSaveTarget(previewTask, showingMultiView);
-    if (!target) {
-      showToast('暂无可保存的媒体文件', 'error');
-      return;
-    }
-    setSavingMedia(true);
-    try {
-      await saveMediaToPhotoLibrary({
-        source: target.source,
-        mediaKind: target.mediaKind,
-        token,
-      });
-      showToast(
-        target.isFallbackCover
-          ? '演示视频已将封面图保存至系统相册'
-          : `已将${target.label}保存至系统相册`,
-        'success',
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
-    } finally {
-      setSavingMedia(false);
-    }
   };
 
   return (
@@ -254,10 +206,7 @@ export default function WorksScreen() {
             return (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => {
-                  setShowingMultiView(false);
-                  setPreviewTask(item);
-                }}
+                onPress={() => setPreviewTaskId(item.task_id)}
                 style={styles.card}
               >
                 <View style={styles.statusPill}>
@@ -271,25 +220,32 @@ export default function WorksScreen() {
             );
           }
 
+          const media = resolveWorkCardMedia(item);
+
           return (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`查看作品 ${item.title}`}
-              onPress={() => {
-                setShowingMultiView(false);
-                setPreviewTask(item);
-              }}
+              onPress={() => setPreviewTaskId(item.task_id)}
               style={styles.card}
             >
-              {item.image_uri ? (
+              {media.posterSource !== null ? (
                 <Image
-                  source={item.image_uri}
+                  source={media.posterSource}
                   style={StyleSheet.absoluteFill}
                   contentFit="cover"
                   contentPosition="top"
                 />
               ) : item.kind === 'video' ? (
                 <Play size={26} color={COLORS.textSecondary} />
+              ) : null}
+              {media.posterSource === null && media.videoPreviewUri ? (
+                <VideoCardPreview
+                  key={media.videoPreviewUri}
+                  uri={media.videoPreviewUri}
+                  mode="thumbnail"
+                  active={false}
+                />
               ) : null}
               <GradientScrim
                 stops={[
@@ -326,177 +282,8 @@ export default function WorksScreen() {
         }}
       />
 
-      {/* Fullscreen / Failure Preview Modal */}
-      <BottomSheetModal
-        visible={previewTask !== null}
-        title={previewTask?.title ?? ''}
-        fullscreen={previewTask?.status !== 'failed'}
-        onClose={() => setPreviewTask(null)}
-        footer={
-          previewTask ? (
-            previewTask.status === 'failed' ? (
-              <>
-                <InkButton
-                  label="删除作品"
-                  variant="danger"
-                  onPress={() => {
-                    setConfirmDeleteTask(previewTask);
-                    setPreviewTask(null);
-                  }}
-                  style={{ flex: 1 }}
-                />
-                <InkButton
-                  label="重新生成"
-                  onPress={() => {
-                    setPreviewTask(null);
-                    prepareRemake();
-                    router.push('/remake');
-                  }}
-                  style={{ flex: 1 }}
-                />
-              </>
-            ) : (
-              <>
-                <InkButton
-                  label="保存相册"
-                  icon={<Download size={15} color={COLORS.textOnInk} />}
-                  loading={savingMedia}
-                  onPress={() => void handleSavePreviewMedia()}
-                  style={{ flex: 1, paddingHorizontal: 14 }}
-                />
-                <InkButton
-                  label="拍同款"
-                  variant="secondary"
-                  disabled={savingMedia}
-                  onPress={() => {
-                    const target = previewTask;
-                    setPreviewTask(null);
-                    handleRemakeFromWork(target);
-                  }}
-                  style={{ flex: 1, paddingHorizontal: 14 }}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="分享"
-                  onPress={() => {
-                    const shareUrl = previewTask.video_uri ?? '';
-                    void Share.share({
-                      message: shareUrl ? `星镜拍成片 ${previewTask.title} ${shareUrl}` : `星镜拍成片 ${previewTask.title}`,
-                    });
-                  }}
-                  style={({ pressed }) => [styles.shareIconBtn, pressed && styles.pressed]}
-                >
-                  <Share2 size={18} color={COLORS.textPrimary} />
-                </Pressable>
-              </>
-            )
-          ) : undefined
-        }
-      >
-        {previewTask ? (
-          previewTask.status === 'failed' ? (
-            <View style={styles.failDetailCard}>
-              <Text style={styles.failReason}>
-                {previewTask.fail_reason || '生成超时，系统已自动退回星钻。'}
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.previewBody}>
-              <View style={styles.previewMediaBox}>
-                {canPlayVideoPreview && previewTask.video_uri ? (
-                  <TaskVideoPlayer uri={previewTask.video_uri} />
-                ) : (
-                  <Image
-                    source={
-                      showingMultiView && previewTask.multiview_uri
-                        ? previewTask.multiview_uri
-                        : previewTask.image_uri ?? (MEDIA_ASSETS.starmiroHomeKnit as number)
-                    }
-                    style={StyleSheet.absoluteFill}
-                    contentFit={showingMultiView ? 'contain' : 'cover'}
-                  />
-                )}
-              </View>
-
-              {previewTask.kind === 'character' ? (
-                <View style={styles.mvActionRow}>
-                  {previewTask.multiview_uri ? (
-                    <InkButton
-                      label={showingMultiView ? '查看主图' : '360° 定妆图'}
-                      variant="secondary"
-                      onPress={() => setShowingMultiView((v) => !v)}
-                      style={{ flex: 1 }}
-                    />
-                  ) : (
-                    <InkButton
-                      label="生成 360° 定妆"
-                      trailingLabel="✦ 4"
-                      variant="secondary"
-                      onPress={() => {
-                        void generateMultiViewForTask(previewTask.task_id);
-                        setPreviewTask(null);
-                      }}
-                      style={{ flex: 1 }}
-                    />
-                  )}
-                </View>
-              ) : null}
-
-              {previewTask.params?.length ? (
-                <View style={styles.paramTagsRow}>
-                  {previewTask.params.map((p) => (
-                    <View key={p} style={styles.paramChip}>
-                      <Text style={styles.paramText}>{p}</Text>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setConfirmDeleteTask(previewTask);
-                  setPreviewTask(null);
-                }}
-                style={styles.deleteLink}
-              >
-                <Trash2 size={15} color={COLORS.error} />
-                <Text style={styles.deleteLinkText}>删除该作品</Text>
-              </Pressable>
-            </View>
-          )
-        ) : null}
-      </BottomSheetModal>
-
-      {/* Delete Confirmation Sheet */}
-      <BottomSheetModal
-        visible={confirmDeleteTask !== null}
-        title="确认删除作品"
-        onClose={() => setConfirmDeleteTask(null)}
-        footer={
-          <>
-            <InkButton
-              label="取消"
-              variant="secondary"
-              onPress={() => setConfirmDeleteTask(null)}
-              style={{ flex: 1 }}
-            />
-            <InkButton
-              label="确认删除"
-              variant="danger"
-              onPress={() => {
-                if (confirmDeleteTask) deleteWork(confirmDeleteTask.task_id);
-                setConfirmDeleteTask(null);
-              }}
-              style={{ flex: 1 }}
-            />
-          </>
-        }
-      >
-        <Text style={styles.confirmDesc}>
-          删除后将从本地作品列表移除「{confirmDeleteTask?.title}」。
-        </Text>
-      </BottomSheetModal>
+      {/* Unified Work Preview & Delete Modal */}
+      <WorkPreviewModal task={previewTask} onClose={() => setPreviewTaskId(null)} />
     </View>
   );
 }
@@ -637,78 +424,5 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 15,
     color: COLORS.textSecondary,
-  },
-  failDetailCard: {
-    padding: 14,
-    borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-  },
-  failReason: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: COLORS.textPrimary,
-  },
-  previewBody: {
-    gap: 12,
-  },
-  previewMediaBox: {
-    height: 400,
-    borderRadius: RADII.card,
-    overflow: 'hidden',
-    backgroundColor: COLORS.bgApp,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-  },
-  mvActionRow: {
-    flexDirection: 'row',
-  },
-  paramTagsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  paramChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-  },
-  paramText: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-  },
-  deleteLink: {
-    minHeight: TOUCH_TARGET_MIN,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  deleteLinkText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.error,
-  },
-  confirmDesc: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: COLORS.textSecondary,
-  },
-  shareIconBtn: {
-    width: TOUCH_TARGET_MIN,
-    height: TOUCH_TARGET_MIN,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pressed: {
-    transform: [{ scale: 0.96 }],
   },
 });
