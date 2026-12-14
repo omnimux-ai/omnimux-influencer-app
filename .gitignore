@@ -31,10 +31,20 @@ yarn-error.*
 *.pem
 
 # local env files
-.env*.local
+.env
+.env.*
+!.env.example
 
 # typescript
 *.tsbuildinfo
+
+# agent & workspace artifacts
+.worktrees/
+.agent-reports/
+.scratch/
+coverage/
+*.log
+leaks.json
 
 # generated native folders
 /ios

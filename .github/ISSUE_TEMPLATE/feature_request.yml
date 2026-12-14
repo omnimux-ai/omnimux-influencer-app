@@ -1,0 +1,48 @@
+name: Feature Request
+description: Propose a new feature or UX improvement for Starmiro
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to improve Starmiro's remake workflow, identity studio, or gateway integration? Share it below.
+        For open-ended Q&A or brainstorming, consider starting a thread in [GitHub Discussions](https://github.com/omnimux-ai/omnimux-influencer-app/discussions).
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Inspiration Feed & Templates
+        - Remake Recipe & Video Workbench
+        - Identity Studio & Look Locks
+        - Works Queue & Export
+        - Auth, Credits & Recharge Flow
+        - Native Extensions (Share Intake / Video Trimming)
+        - Documentation / Developer Experience
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or workflow gap
+      description: What task are you trying to accomplish, and what is currently missing or difficult?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you would like this to work.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or context (optional)
+      description: Any workarounds, design references, or screenshots that illustrate the request.

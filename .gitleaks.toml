@@ -1,0 +1,15 @@
+# Source-publication scan: gitleaks defaults plus narrow exclusions for
+# local untracked dependency, build, and worktree directories.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Local dependency, Expo build, and isolated worktree directories"
+paths = [
+  '''^\.worktrees/''',
+  '''^node_modules/''',
+  '''^\.expo/''',
+  '''^dist/''',
+  '''^web-build/''',
+]

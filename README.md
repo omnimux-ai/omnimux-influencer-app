@@ -18,12 +18,13 @@
 
 ### 核心功能模块
 
-- **灵感流（`app/(tabs)/index.tsx`）**：全屏沉浸式上下滑爆款趋势与显美动作模板流，支持一键 `拍同款` 自动带入参考视频与模式参数，以及浏览预设分身与多视角定妆图。
-- **创作台（`app/(tabs)/create.tsx`）**：
-  - **动态视频**：支持 `动作迁移`、`主体替换`、`爆款复刻` 三大模式，涵盖 4–30 秒参考视频导入与时长裁剪、1–10 张参考图片锁脸管理、高美商画面/妆造风格配方选择与 `@参考` 标注。
-  - **角色/分身设计**：基于特征分类锁定（`LookLocks`）与风格参考图构建可复用的专属出镜分身或萌宠替身。
-- **作品中心（`app/(tabs)/works.tsx`）**：统一管理排队/拆解/生成中异步任务进度、成片预览与系统分享导出、由角色主图一键派生多视角定妆照（`360° 侧颜防崩定妆`）及失败自动退还额度提示。
-- **账户与星钻钱包（`app/(tabs)/me.tsx` & `PaywallModal.tsx`）**：支持游客态免登录浏览与草稿暂存、账号授权登录、按次消耗额度计费、余额不足自动拦截与充值后任务无缝续传、成片推送开关。
+- **灵感首页（`app/index.tsx`）**：全屏沉浸式上下滑爆款趋势与显美动作模板流，支持一键 `拍同款` 自动带入参考视频与配方参数，以及浏览预设分身与参考模板轮播。
+- **爆款复刻与链接拆解（`app/remake.tsx` & `app/extract.tsx`）**：
+  - 支持外部链接分享拆解（`extract.tsx`）及 4–30 秒参考视频导入与时长裁剪、1–10 张参考图片锁脸管理。
+  - 基于配方编译层（`src/domain/influencer/remake-recipe.ts`）自动路由至 `动作迁移`、`主体替换` 或 `爆款复刻` 三大模式。
+- **我的分身与形象设计（`app/identities.tsx` & `app/identity-studio.tsx`）**：基于特征分类锁定（`LookLocks`）与风格参考图构建可复用的专属出镜分身或萌宠替身。
+- **作品中心（`app/works.tsx`）**：统一管理排队/拆解/生成中异步任务进度、成片预览与系统分享导出、由角色主图一键派生多视角定妆照（`360° 侧颜防崩定妆`）及失败自动退还额度提示。
+- **账户与星钻充值（`app/me.tsx`、`app/recharge.tsx` & `PaywallModal.tsx`）**：支持游客态免登录浏览与草稿暂存、账号授权登录、按次消耗额度计费、余额不足自动拦截与充值后任务无缝续传、成片推送开关。
 
 ---
 
@@ -31,20 +32,29 @@
 
 ```text
 omnimux-influencer-app/
-├── app/                        # Expo Router 页面路由
-│   ├── _layout.tsx             # 全局根布局、主题与登录/充值弹窗挂载
-│   └── (tabs)/                 # 底部四栏导航（灵感 / 创作 / 作品 / 我的）
+├── app/                        # Expo Router 页面路由（平铺 Stack 导航）
+│   ├── _layout.tsx             # 全局根布局、分享链接接收与登录/充值弹窗挂载
+│   ├── index.tsx               # 灵感首页（全屏爆款模板流）
+│   ├── remake.tsx              # 爆款复刻工作台（配方选择与任务提交）
+│   ├── extract.tsx             # 分享链接拆解与参考视频导入
+│   ├── identities.tsx          # 分身资产列表与管理
+│   ├── identity-studio.tsx     # 分身形象设计与特征锁定
+│   ├── works.tsx               # 作品队列、成片预览与多视角派生
+│   ├── me.tsx                  # 账户中心、Mock/Live 数据源切换
+│   └── recharge.tsx            # 星钻充值套餐页
 ├── docs/
+│   ├── home-prototype/         # 首页交互原型 HTML
 │   └── market-research-and-brand-positioning.md  # 市场研究、品牌定位与运营白皮书
 ├── src/
 │   ├── assets/                 # 本地内置示例封面、角色与预设媒体映射
-│   ├── components/ui/          # 暗房视觉通用 UI 组件（InkButton, BottomSheetModal, PaywallModal 等）
+│   ├── components/ui/          # 暗房视觉通用 UI 组件（InkButton, OverlayHeader, PaywallModal 等）
 │   ├── config/                 # 环境变量与数据源模式读取
-│   ├── domain/influencer/      # 领域模型、计费公式、素材校验、角色特征锁定与单元测试
+│   ├── domain/influencer/      # 领域模型、计费公式、配方编译、素材校验与单元测试
 │   ├── native/                 # 系统分享导入（Share Intake）与视频裁剪原生桥接封装
 │   ├── services/               # OmniMux 网关 API 客户端、媒体上传、安全会话与离线 Mock 适配器
 │   ├── stores/                 # Zustand 状态管理（workbench-store, auth-store, toast-store）
 │   └── theme/                  # 视觉设计 Token（色彩、间距、圆角、触控热区）
+├── AGENTS.md                   # 仓库工程规范与 AI Agent 协作约定
 └── app.config.ts               # Expo 应用身份、权限说明与原生插件配置
 ```
 
@@ -77,4 +87,11 @@ bun install
 - **原生扩展构建**：涉及 iOS Share Extension（从抖音/快手等外部分享导入参考视频）与原生视频裁剪的 `expo prebuild`，需本地安装 CocoaPods（`brew install cocoapods`）或通过 EAS Build 构建。
 
 ---
+
+## 5. 开源协议与社区协作
+
+- **开源许可证**：本项目采用 [`AGPL-3.0`](./LICENSE) 协议开源。
+- **参与贡献**：提交改动与本地验证要求见 [`CONTRIBUTING.md`](./CONTRIBUTING.md)。
+- **安全漏洞上报**：请勿在公开 Issue 中提交安全问题或凭据，详见 [`SECURITY.md`](./SECURITY.md)。
+- **行为准则**：社区协作请遵循 [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)。
 
