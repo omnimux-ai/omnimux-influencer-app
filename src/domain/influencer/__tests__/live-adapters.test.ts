@@ -5,10 +5,12 @@ import {
   extractGatewayPricing,
   hasActiveGatewayTasks,
   hydrateMultiviewTasks,
+  isCharacterRouteUnavailableError,
   mergeGatewayCharactersIntoIdentities,
   mergeLocalVideoTaskMetadata,
   normalizeGatewayTask,
   parseGatewayCapabilities,
+  shouldUseDirectPhotoIdentityFallback,
 } from '../live-adapters';
 import { TAXONOMY_CATEGORIES } from '../taxonomy-data';
 import type { InfluencerTask, PolishLevel, StreamerIdentity } from '../types';
@@ -286,12 +288,41 @@ describe('live gateway domain adapters', () => {
     expect(
       parseGatewayCapabilities({
         creation_enabled: true,
+        availability: { character: false, reference_image: false, multiview: false },
         video: { resolutions: { '1080p': { available: true } } },
       }),
     ).toEqual({
       creationEnabled: true,
       video1080pAvailable: true,
+      characterAvailable: false,
+      referenceImageAvailable: false,
+      multiviewAvailable: false,
     });
+
+    expect(
+      shouldUseDirectPhotoIdentityFallback({
+        creationEnabled: true,
+        video1080pAvailable: true,
+        characterAvailable: false,
+        referenceImageAvailable: true,
+        multiviewAvailable: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldUseDirectPhotoIdentityFallback({
+        creationEnabled: true,
+        video1080pAvailable: true,
+        characterAvailable: true,
+        referenceImageAvailable: true,
+        multiviewAvailable: true,
+      }),
+    ).toBe(false);
+
+    expect(isCharacterRouteUnavailableError({ status: 503, code: 'creation_route_unavailable' })).toBe(true);
+    expect(isCharacterRouteUnavailableError({ status: 400, code: 'reference_route_unavailable' })).toBe(true);
+    expect(isCharacterRouteUnavailableError({ status: 402, code: 'insufficient_credits' })).toBe(false);
+    expect(isCharacterRouteUnavailableError({ status: 400, code: 'invalid_request' })).toBe(false);
 
     const rawVideoTask = {
       task_id: 'task_v1',

@@ -70,6 +70,7 @@ export default function IdentityStudioModalScreen() {
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
   const studioEntryMode = useWorkbenchStore((s) => s.studioEntryMode);
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
+  const gatewayCapabilities = useWorkbenchStore((s) => s.gatewayCapabilities);
   const submitting = useWorkbenchStore((s) => s.submitting);
   const saveNewIdentity = useWorkbenchStore((s) => s.saveNewIdentity);
 
@@ -237,6 +238,13 @@ export default function IdentityStudioModalScreen() {
     showToast(`已拍摄${slotMeta.label}照`, 'success');
   };
 
+  const cloud360Available =
+    dataMode === 'mock' ||
+    (gatewayCapabilities.characterAvailable !== false &&
+      gatewayCapabilities.referenceImageAvailable !== false &&
+      gatewayCapabilities.multiviewAvailable !== false);
+  const effectiveEnable360 = cloud360Available && enable360;
+
   const handleSave = async () => {
     const ok = await saveNewIdentity({
       name: nameInput,
@@ -244,7 +252,7 @@ export default function IdentityStudioModalScreen() {
       shotMeta,
       polishLevel,
       makeupId,
-      enable360,
+      enable360: effectiveEnable360,
       setAsDefault,
     });
     if (ok) {
@@ -255,7 +263,7 @@ export default function IdentityStudioModalScreen() {
   const unitCharCredits = Math.round(
     quoteCharacterCredits(pricingConfig.characterUnitPriceUsd, pricingConfig.groupRatio)?.credits ?? 4,
   );
-  const cost = enable360 ? unitCharCredits : 0;
+  const cost = effectiveEnable360 ? unitCharCredits : 0;
   const previewSource = compareRaw
     ? shots.front
     : makeupId === 'raw'
@@ -458,19 +466,22 @@ export default function IdentityStudioModalScreen() {
             <View style={styles.lockTitleRow}>
               <Text style={styles.panelTitle}>360° 锁脸定妆</Text>
               <View style={styles.rosePill}>
-                <Text style={styles.rosePillText}>✦ {unitCharCredits}</Text>
+                <Text style={styles.rosePillText}>
+                  {cloud360Available ? `✦ ${unitCharCredits}` : '暂不可用'}
+                </Text>
               </View>
             </View>
             <Switch
               accessibilityLabel="360° 锁脸定妆"
-              value={enable360}
+              value={effectiveEnable360}
+              disabled={!cloud360Available}
               onValueChange={setEnable360}
               trackColor={{ false: '#2B2B33', true: COLORS.brand }}
               thumbColor="#FFFFFF"
             />
           </View>
 
-          {enable360 ? (
+          {effectiveEnable360 ? (
             <View style={styles.multiviewBox}>
               <Image
                 source={MEDIA_ASSETS.starmiroMultiview360 as number}

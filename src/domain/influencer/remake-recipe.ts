@@ -252,12 +252,13 @@ export function compileRemakePrompt(
 
   for (const ref of imageRefs ?? []) {
     if (ref.imageIndex <= 1) continue;
+    const role = ref.roleLabel.includes('参考') ? ref.roleLabel : `${ref.roleLabel}参考`;
     if (ref.kind === 'identity') {
-      parts.push(`${ref.roleLabel}参考 @图片${ref.imageIndex}`);
+      parts.push(`${role} @图片${ref.imageIndex}`);
       continue;
     }
     const detail = ref.detail ? `（${ref.detail}）` : '';
-    parts.push(`${ref.roleLabel}参考 @图片${ref.imageIndex}${detail}`);
+    parts.push(`${role} @图片${ref.imageIndex}${detail}`);
   }
 
   (Object.keys(DIM_LABELS) as StyleDimensionId[]).forEach((dim) => {

@@ -22,6 +22,30 @@ export const DEFAULT_PRICING_CONFIG: LivePricingConfig = {
 export interface GatewayCapabilities {
   creationEnabled: boolean | null;
   video1080pAvailable: boolean | null;
+  characterAvailable: boolean | null;
+  referenceImageAvailable: boolean | null;
+  multiviewAvailable: boolean | null;
+}
+
+const CHARACTER_ROUTE_UNAVAILABLE_CODES = new Set([
+  'creation_route_unavailable',
+  'generation_route_unavailable',
+  'reference_route_unavailable',
+  'influencer_creation_disabled',
+]);
+
+export function shouldUseDirectPhotoIdentityFallback(caps: GatewayCapabilities): boolean {
+  return caps.characterAvailable === false || caps.referenceImageAvailable === false;
+}
+
+export function isCharacterRouteUnavailableError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const candidate = err as { status?: unknown; code?: unknown };
+  if (candidate.status === 503) return true;
+  return (
+    typeof candidate.code === 'string' &&
+    CHARACTER_ROUTE_UNAVAILABLE_CODES.has(candidate.code)
+  );
 }
 
 const DEFAULT_PROGRESS_BY_STATUS: Record<string, number> = {
@@ -74,7 +98,13 @@ export function parseGatewayCapabilities(
   optionsPayload: Record<string, unknown> | null | undefined,
 ): GatewayCapabilities {
   if (!optionsPayload || typeof optionsPayload !== 'object') {
-    return { creationEnabled: null, video1080pAvailable: null };
+    return {
+      creationEnabled: null,
+      video1080pAvailable: null,
+      characterAvailable: null,
+      referenceImageAvailable: null,
+      multiviewAvailable: null,
+    };
   }
   const creationEnabled =
     typeof optionsPayload.creation_enabled === 'boolean'
@@ -95,7 +125,30 @@ export function parseGatewayCapabilities(
       ? ((res1080 as Record<string, unknown>).available as boolean)
       : null;
 
-  return { creationEnabled, video1080pAvailable };
+  const availabilityObj =
+    optionsPayload.availability && typeof optionsPayload.availability === 'object'
+      ? (optionsPayload.availability as Record<string, unknown>)
+      : null;
+  const characterAvailable =
+    availabilityObj && typeof availabilityObj.character === 'boolean'
+      ? availabilityObj.character
+      : null;
+  const referenceImageAvailable =
+    availabilityObj && typeof availabilityObj.reference_image === 'boolean'
+      ? availabilityObj.reference_image
+      : null;
+  const multiviewAvailable =
+    availabilityObj && typeof availabilityObj.multiview === 'boolean'
+      ? availabilityObj.multiview
+      : null;
+
+  return {
+    creationEnabled,
+    video1080pAvailable,
+    characterAvailable,
+    referenceImageAvailable,
+    multiviewAvailable,
+  };
 }
 
 export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {

@@ -60,12 +60,14 @@ describe('converged motion MVP remake recipe', () => {
     );
 
     expect(prompt).toContain('@图片1');
-    expect(prompt).toContain('@图片3（丝绒礼服）');
-    expect(prompt).toContain('@图片4（晚宴大厅）');
-    expect(prompt).toContain('@图片5（定制发饰）');
+    expect(prompt).toContain('人物多视角参考 @图片2');
+    expect(prompt).toContain('服装参考 @图片3（丝绒礼服）');
+    expect(prompt).toContain('场景参考 @图片4（晚宴大厅）');
+    expect(prompt).toContain('自定义参考图 @图片5（定制发饰）');
     expect(prompt).toContain('360° 一致性');
     expect(prompt).toContain('服装采用 丝绒礼服');
     expect(prompt).toContain('场景采用 晚宴大厅');
+    expect(prompt).not.toContain('参考参考');
     expect(prompt).not.toContain('·');
     for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
       expect(prompt).not.toContain(word);

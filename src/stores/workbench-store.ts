@@ -8,10 +8,12 @@ import {
   buildStreamerCharacterSelection,
   extractGatewayPricing,
   hydrateMultiviewTasks,
+  isCharacterRouteUnavailableError,
   mergeGatewayCharactersIntoIdentities,
   mergeLocalVideoTaskMetadata,
   normalizeGatewayTask,
   parseGatewayCapabilities,
+  shouldUseDirectPhotoIdentityFallback,
   type GatewayCapabilities,
   type LivePricingConfig,
 } from '@/domain/influencer/live-adapters';
@@ -80,6 +82,13 @@ export type StudioEntryMode = 'fresh' | 'prefill';
 export type RemakeScrollTarget = 'top' | 'style' | null;
 
 const LOCK_360_CREDITS_FALLBACK = 4;
+const DEFAULT_GATEWAY_CAPABILITIES: GatewayCapabilities = {
+  creationEnabled: null,
+  video1080pAvailable: null,
+  characterAvailable: null,
+  referenceImageAvailable: null,
+  multiviewAvailable: null,
+};
 const DEMO_WORK_IDS = new Set(['w1', 'w2', 'w3', 'w4']);
 const MAX_CUSTOM_REF_IMAGES = 3;
 const uploadedStyleAssetUrlCache = new Map<number, string>();
@@ -220,7 +229,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   liveExploreTemplates: [],
   loadingExplore: false,
   exploreLoaded: false,
-  gatewayCapabilities: { creationEnabled: null, video1080pAvailable: null },
+  gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
   localVideoMetaByTaskId: {},
 
   extractedVideo: null,
@@ -258,7 +267,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         refVideo: get().refVideo ?? getDefaultRefVideo(),
         works: get().works.length > 0 ? get().works : INITIAL_STARMIR_WORKS,
         pricingConfig: DEFAULT_PRICING_CONFIG,
-        gatewayCapabilities: { creationEnabled: null, video1080pAvailable: null },
+        gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
         pendingMultiviewTaskIds: {},
       });
       return;
@@ -494,7 +503,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           localUri: uri,
           fileName: `${slot}-${Date.now()}.${ext}`,
           mimeType: meta.mimeType,
-          fileSize: meta.bytes > 0 ? meta.bytes : 1,
+          fileSize: meta.bytes > 0 ? meta.bytes : undefined,
         });
         remoteShots[slot] = uploaded.fileUrl;
       }
@@ -504,17 +513,36 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         throw new GatewayError('Live 模式请上传真实正脸照片');
       }
 
-      const charTask = await gatewayApi.createCharacter(auth.token, {
-        request_id: createIdempotentRequestId('char', makeHexToken()),
-        tier: 'normal',
-        selection: buildStreamerCharacterSelection(input.polishLevel, input.makeupId),
-        brief: '',
-        image_url: frontUrl,
-      });
+      const caps = get().gatewayCapabilities;
+      let charTask: InfluencerTask | null = null;
+      let usedDirectPhotoFallback = shouldUseDirectPhotoIdentityFallback(caps);
+
+      if (!usedDirectPhotoFallback) {
+        try {
+          charTask = await gatewayApi.createCharacter(auth.token, {
+            request_id: createIdempotentRequestId('char', makeHexToken()),
+            tier: 'normal',
+            selection: buildStreamerCharacterSelection(input.polishLevel, input.makeupId),
+            brief: '',
+            image_url: frontUrl,
+          });
+        } catch (charErr) {
+          if (isCharacterRouteUnavailableError(charErr)) {
+            usedDirectPhotoFallback = true;
+          } else {
+            throw charErr;
+          }
+        }
+      }
 
       let triggeredMultiviewNow = false;
       const nextPendingMultiview = { ...get().pendingMultiviewTaskIds };
-      if (input.enable360 && charTask.task_id) {
+      if (
+        !usedDirectPhotoFallback &&
+        input.enable360 &&
+        caps.multiviewAvailable !== false &&
+        charTask?.task_id
+      ) {
         if (charTask.status === 'succeeded') {
           await gatewayApi.createMultiView(
             auth.token,
@@ -527,14 +555,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         }
       }
 
-      const newId = charTask.task_id ? `gw_${charTask.task_id}` : `id_${Date.now()}`;
+      const newId = charTask?.task_id ? `gw_${charTask.task_id}` : `id_${Date.now()}`;
       const newIdentity: StreamerIdentity = {
         id: newId,
-        gatewayTaskId: charTask.task_id,
+        ...(charTask?.task_id ? { gatewayTaskId: charTask.task_id } : {}),
         kind: 'self',
         name: finalName,
         shotsCount,
-        has360: input.enable360 && triggeredMultiviewNow,
+        has360: !usedDirectPhotoFallback && input.enable360 && triggeredMultiviewNow,
         polishLevel: polish.value,
         polishLabel: polish.label,
         makeupId: makeup.id,
@@ -558,9 +586,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       });
 
       void savePersistedIdentities(nextIdentities, nextDefaultId);
-      await get().syncLiveTasks();
+      if (!usedDirectPhotoFallback) {
+        await get().syncLiveTasks();
+      }
 
-      if (input.enable360 && !triggeredMultiviewNow) {
+      if (usedDirectPhotoFallback) {
+        useToastStore
+          .getState()
+          .show(
+            input.enable360
+              ? '已保存实拍形象，云端定妆暂不可用'
+              : input.setAsDefault
+                ? '已存入形象库并设为默认'
+                : '已存入我的形象库',
+            'success',
+          );
+      } else if (input.enable360 && !triggeredMultiviewNow) {
         useToastStore.getState().show('角色建档已提交，完成后自动生成 360° 定妆', 'success');
       } else {
         useToastStore
