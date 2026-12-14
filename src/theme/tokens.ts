@@ -12,6 +12,7 @@ export const COLORS = {
   surfaceInk: '#FFFFFF',
   surfaceInkHover: '#F0F0F2',
   textOnInk: '#0C0F17',
+  textOnInkMuted: 'rgba(12, 15, 23, 0.56)',
 
   textPrimary: '#FFFFFF',
   textSecondary: 'rgba(255, 255, 255, 0.72)',

@@ -6,7 +6,6 @@ import {
   Gem,
   Play,
   Plus,
-  Shirt,
   Sparkles,
   User,
   UserCheck,
@@ -180,8 +179,8 @@ export default function HomeScreen() {
 
         {/* Home Body Overlapping Hero Fade */}
         <View style={styles.body}>
-          {/* Dual Primary White Action Cards */}
-          <View style={styles.primaryDuoRow}>
+          {/* 1 + 3 Action Hierarchy: Full-Width Primary Remake CTA + 3 Quick Studio Tools */}
+          <View style={styles.actionGroup}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="爆款复刻"
@@ -189,85 +188,59 @@ export default function HomeScreen() {
                 prepareRemake();
                 router.push('/remake');
               }}
-              style={({ pressed }) => [styles.whiteCard, pressed && styles.whiteCardPressed]}
+              style={({ pressed }) => [styles.primaryAction, pressed && styles.primaryActionPressed]}
             >
-              <View style={styles.whiteCardIconBox}>
-                <Plus size={18} color="#FFFFFF" strokeWidth={2.3} />
+              <View style={styles.primaryActionLead}>
+                <View style={styles.primaryIconBox}>
+                  <Plus size={20} color={COLORS.surfaceInk} strokeWidth={2.4} />
+                </View>
+                <Text style={styles.primaryActionLabel} numberOfLines={1}>
+                  爆款复刻
+                </Text>
               </View>
-              <Text style={styles.whiteCardLabel}>爆款复刻</Text>
+              <ChevronRight size={18} color={COLORS.textOnInkMuted} strokeWidth={2.1} />
             </Pressable>
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="形象设计"
-              onPress={() => {
-                prepareStudio('fresh');
-                router.push('/identity-studio');
-              }}
-              style={({ pressed }) => [styles.whiteCard, pressed && styles.whiteCardPressed]}
-            >
-              <View style={styles.whiteCardIconBox}>
-                <Sparkles size={18} color="#FFFFFF" strokeWidth={2} />
-              </View>
-              <Text style={styles.whiteCardLabel}>形象设计</Text>
-            </Pressable>
-          </View>
+            <View style={styles.toolsRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="形象设计"
+                onPress={() => {
+                  prepareStudio('fresh');
+                  router.push('/identity-studio');
+                }}
+                style={({ pressed }) => [styles.toolTile, pressed && styles.toolTilePressed]}
+              >
+                <Sparkles size={22} color={COLORS.textPrimary} strokeWidth={1.85} />
+                <Text style={styles.toolLabel} numberOfLines={1}>
+                  形象设计
+                </Text>
+              </Pressable>
 
-          {/* 4 Quick Streamer Tools */}
-          <View style={styles.toolsRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="我的形象"
-              onPress={() => router.push('/identities')}
-              style={({ pressed }) => [styles.toolTile, pressed && styles.pressed]}
-            >
-              <UserCheck size={22} color={COLORS.textPrimary} strokeWidth={1.8} />
-              <Text style={styles.toolLabel} numberOfLines={1}>
-                我的形象
-              </Text>
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="我的形象"
+                onPress={() => router.push('/identities')}
+                style={({ pressed }) => [styles.toolTile, pressed && styles.toolTilePressed]}
+              >
+                <UserCheck size={22} color={COLORS.textPrimary} strokeWidth={1.85} />
+                <Text style={styles.toolLabel} numberOfLines={1}>
+                  我的形象
+                </Text>
+              </Pressable>
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="视频提取"
-              onPress={() => router.push('/extract')}
-              style={({ pressed }) => [styles.toolTile, pressed && styles.pressed]}
-            >
-              <Download size={22} color={COLORS.textPrimary} strokeWidth={1.8} />
-              <Text style={styles.toolLabel} numberOfLines={1}>
-                视频提取
-              </Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="妆造精修"
-              onPress={() => {
-                prepareStudio('prefill');
-                router.push('/identity-studio');
-              }}
-              style={({ pressed }) => [styles.toolTile, pressed && styles.pressed]}
-            >
-              <Sparkles size={22} color={COLORS.textPrimary} strokeWidth={1.8} />
-              <Text style={styles.toolLabel} numberOfLines={1}>
-                妆造精修
-              </Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="高定换装"
-              onPress={() => {
-                prepareRemake({ styleDim: 'outfit', scrollToStyle: true });
-                router.push('/remake');
-              }}
-              style={({ pressed }) => [styles.toolTile, pressed && styles.pressed]}
-            >
-              <Shirt size={22} color={COLORS.textPrimary} strokeWidth={1.8} />
-              <Text style={styles.toolLabel} numberOfLines={1}>
-                高定换装
-              </Text>
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="视频提取"
+                onPress={() => router.push('/extract')}
+                style={({ pressed }) => [styles.toolTile, pressed && styles.toolTilePressed]}
+              >
+                <Download size={22} color={COLORS.textPrimary} strokeWidth={1.85} />
+                <Text style={styles.toolLabel} numberOfLines={1}>
+                  视频提取
+                </Text>
+              </Pressable>
+            </View>
           </View>
 
           {/* Recent Reel Strip */}
@@ -456,21 +429,22 @@ const styles = StyleSheet.create({
     borderColor: COLORS.brandRoseBorder,
   },
   body: {
-    marginTop: -44,
+    marginTop: -36,
     paddingHorizontal: 16,
-    gap: 14,
+    gap: 20,
   },
-  primaryDuoRow: {
-    flexDirection: 'row',
+  actionGroup: {
     gap: 10,
   },
-  whiteCard: {
-    flex: 1,
-    height: 104,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
+  primaryAction: {
+    minHeight: 60,
+    paddingVertical: 10,
+    paddingLeft: 10,
+    paddingRight: 14,
     borderRadius: RADII.media,
     backgroundColor: COLORS.surfaceInk,
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 10 },
@@ -478,32 +452,41 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     elevation: 6,
   },
-  whiteCardPressed: {
+  primaryActionPressed: {
     backgroundColor: COLORS.surfaceInkHover,
     transform: [{ scale: 0.97 }],
   },
-  whiteCardIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: '#121216',
+  primaryActionLead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  primaryIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: RADII.track,
+    backgroundColor: COLORS.textOnInk,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  whiteCardLabel: {
+  primaryActionLabel: {
     fontSize: 16,
     fontWeight: '700',
+    letterSpacing: 0.2,
     color: COLORS.textOnInk,
+    flexShrink: 1,
   },
   toolsRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
   },
   toolTile: {
     flex: 1,
-    height: 76,
-    paddingHorizontal: 4,
-    borderRadius: 14,
+    minHeight: 76,
+    paddingVertical: 14,
+    paddingHorizontal: 8,
+    borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceTile,
     borderWidth: 1,
     borderColor: COLORS.surfaceTileBorder,
@@ -511,10 +494,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
+  toolTilePressed: {
+    backgroundColor: COLORS.surfaceSoft,
+    borderColor: COLORS.borderStrong,
+    transform: [{ scale: 0.96 }],
+  },
   toolLabel: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '500',
-    color: 'rgba(255, 255, 255, 0.92)',
+    color: COLORS.textPrimary,
   },
   section: {
     gap: 10,
