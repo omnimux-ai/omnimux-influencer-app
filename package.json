@@ -44,6 +44,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "test": "bun test",
+    "test:ops": "node --test scripts/ops/*.test.mjs",
+    "worktree": "bash scripts/ops/worktree.sh",
+    "hooks:install": "bash scripts/ops/install-hooks.sh",
     "export:ios": "npx expo export --platform ios"
   },
   "private": true

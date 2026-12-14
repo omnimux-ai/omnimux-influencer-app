@@ -28,9 +28,12 @@ This is a **public repository**: every commit, PR, and issue comment is immediat
 
 ## Worktree & Branch Discipline
 
-- Do product feature work in isolated branches or worktrees under `.worktrees/<task>` and keep `main` clean.
-- Merge via pull requests; do not push directly to or force-push `main`.
-- Never alter unrelated active worktrees under `.worktrees/`.
+- Keep the primary checkout on `main` as a clean read-only mirror of `origin/main`, enforced by `.githooks/pre-commit`, `.githooks/pre-push`, `.agents/hooks.json`, and local DSH hooks (`bun run hooks:install`).
+- Do product and ops work inside isolated worktrees under `.worktrees/<task>`:
+  - `./scripts/ops/worktree.sh new <task> [--type feat|fix|chore|docs|refactor]` — create an isolated worktree off latest `origin/main`.
+  - `./scripts/ops/worktree.sh merge <task>` — verify clean tree, conflict-free `merge-tree`, required CI checks (`pr-wait.mjs`), SHA-bound squash merge, primary `main` fast-forward sync, and worktree cleanup.
+  - `./scripts/ops/worktree.sh sync` / `ship <task> --pr <num>` / `rescue-primary` / `clean` / `audit` — lifecycle sync, rescue, and sweep utilities.
+- Do not push directly to or force-push `main`, and never alter unrelated active worktrees under `.worktrees/`.
 
 ## Contracts & UI Standards
 
@@ -46,5 +49,6 @@ Run only what matches the change boundary, and always report exact observed comm
 | --- | --- |
 | Docs / Markdown / config comments only | `git diff --check`, verify referenced paths and links exist |
 | TypeScript / App / Domain / Store / UI code | `bun run typecheck`, `bun run lint`, `bun test` |
+| Worktree / Git hook / ops scripts (`scripts/ops/`) | Above checks + `bun run test:ops` |
 | Bundling / Expo config / Native plugin / Asset changes | Above checks + `bun run export:ios` |
 | Any pre-push / PR gate | `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner` |

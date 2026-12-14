@@ -1,0 +1,16 @@
+{
+  "worktree-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../scripts/ops/guard-worktree.mjs",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

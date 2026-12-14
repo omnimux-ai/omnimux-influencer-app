@@ -21,15 +21,18 @@ By default, `.env.example` sets `EXPO_PUBLIC_DATA_MODE=mock` so you can exercise
 
 ## Development Workflow
 
-1. Create a focused branch from `main` (or an isolated worktree under `.worktrees/<task>`). Never push directly to `main`.
+1. Enable local Git and agent guards once on primary checkout (`bun run hooks:install`), then create an isolated worktree via `./scripts/ops/worktree.sh new <task> --type feat`. Never edit tracked files or push directly on `main`.
 2. Keep changes scoped and preserve existing code style and strict TypeScript types.
-3. Run the local verification suite before opening a pull request:
+3. Run the local verification suite before pushing:
 
 ```bash
 bun run typecheck
 bun run lint
 bun test
+bun run test:ops
 ```
+
+4. Push your task branch, open a PR (`gh pr create`), and close out with `./scripts/ops/worktree.sh merge <task>` once checks are green.
 
 4. If your changes affect bundling, routes, or native plugins (`app.config.ts`), also verify Metro export:
 

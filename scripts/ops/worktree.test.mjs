@@ -1,0 +1,291 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const SOURCE_WORKTREE_SH = fileURLToPath(new URL('./worktree.sh', import.meta.url));
+const SOURCE_PR_WAIT = fileURLToPath(new URL('./pr-wait.mjs', import.meta.url));
+const SOURCE_REQ_CHECKS = fileURLToPath(new URL('./required-pr-checks.mjs', import.meta.url));
+const SOURCE_PRE_COMMIT = fileURLToPath(new URL('../../.githooks/pre-commit', import.meta.url));
+const SOURCE_PRE_PUSH = fileURLToPath(new URL('../../.githooks/pre-push', import.meta.url));
+
+function git(cwd, ...args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+}
+
+function createMockGh(binDir, statePath) {
+  const ghPath = join(binDir, 'mock-gh');
+  writeFileSync(
+    ghPath,
+    `#!/usr/bin/env node
+const { readFileSync, writeFileSync } = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const args = process.argv.slice(2);
+const state = JSON.parse(readFileSync(${JSON.stringify(statePath)}, 'utf8'));
+
+if (args[0] === 'api') {
+  const endpoint = args[args.length - 1];
+  if (endpoint.includes('/branches/') && endpoint.includes('/protection')) {
+    process.stdout.write(JSON.stringify({ required_status_checks: { contexts: ['CI / check'], checks: [{ context: 'CI / check', app_id: null }] } }));
+    process.exit(0);
+  }
+  if (endpoint.includes('/rules/branches/')) {
+    process.stdout.write(JSON.stringify([[]]));
+    process.exit(0);
+  }
+  process.stderr.write('unexpected gh api: ' + args.join(' ') + '\\n');
+  process.exit(2);
+}
+
+if (args[0] === 'pr' && args[1] === 'list') {
+  let head = '';
+  for (let i = 2; i < args.length; i++) {
+    if (args[i] === '--head') head = args[++i];
+  }
+  const openPr = Object.values(state.prs).find((p) => p.state === 'OPEN' && p.headRefName === head);
+  process.stdout.write((openPr ? String(openPr.number) : '') + '\\n');
+  process.exit(0);
+}
+
+if (args[0] === 'pr' && args[1] === 'view') {
+  const num = String(args[2]);
+  const pr = state.prs[num];
+  if (!pr) {
+    process.stderr.write('PR not found: ' + num + '\\n');
+    process.exit(1);
+  }
+  if (args.includes('--json') && args[args.indexOf('--json') + 1].includes('statusCheckRollup')) {
+    process.stdout.write(JSON.stringify(pr) + '\\n');
+  } else {
+    process.stdout.write([pr.state, pr.headRefName, pr.headRefOid, pr.baseRefName, (pr.mergeCommit && pr.mergeCommit.oid) || ''].join('\\t') + '\\n');
+  }
+  process.exit(0);
+}
+
+if (args[0] === 'pr' && args[1] === 'merge') {
+  const num = String(args[2]);
+  const pr = state.prs[num];
+  if (!pr || pr.state !== 'OPEN') {
+    process.stderr.write('cannot merge PR #' + num + '\\n');
+    process.exit(1);
+  }
+  const matchIdx = args.indexOf('--match-head-commit');
+  if (matchIdx === -1 || args[matchIdx + 1] !== pr.headRefOid) {
+    process.stderr.write('head mismatch on --match-head-commit\\n');
+    process.exit(1);
+  }
+  const merger = state.mergerDir;
+  execFileSync('git', ['fetch', 'origin', '--prune'], { cwd: merger, encoding: 'utf8' });
+  execFileSync('git', ['checkout', 'main'], { cwd: merger, encoding: 'utf8' });
+  execFileSync('git', ['pull', '--ff-only', 'origin', 'main'], { cwd: merger, encoding: 'utf8' });
+  execFileSync('git', ['merge', '--squash', 'origin/' + pr.headRefName], { cwd: merger, encoding: 'utf8' });
+  execFileSync('git', ['commit', '-m', 'squash merge PR #' + num], { cwd: merger, encoding: 'utf8' });
+  execFileSync('git', ['push', 'origin', 'main'], { cwd: merger, encoding: 'utf8' });
+  execFileSync('git', ['push', 'origin', '--delete', pr.headRefName], { cwd: merger, encoding: 'utf8' });
+  const mergeSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: merger, encoding: 'utf8' }).trim();
+  pr.state = 'MERGED';
+  pr.mergedAt = new Date().toISOString();
+  pr.mergeCommit = { oid: mergeSha };
+  writeFileSync(${JSON.stringify(statePath)}, JSON.stringify(state));
+  process.exit(0);
+}
+
+process.stderr.write('unexpected gh command: ' + args.join(' ') + '\\n');
+process.exit(2);
+`,
+  );
+  chmodSync(ghPath, 0o755);
+  return ghPath;
+}
+
+function setupRepo() {
+  const root = mkdtempSync(join(tmpdir(), 'starmiro-wt-test-'));
+  const bare = join(root, 'origin.git');
+  const primary = join(root, 'repo');
+  const merger = join(root, 'merger');
+  const statePath = join(root, 'gh-state.json');
+
+  execFileSync('git', ['init', '--bare', bare], { encoding: 'utf8' });
+  execFileSync('git', ['clone', bare, primary], { encoding: 'utf8' });
+  git(primary, 'config', 'user.name', 'Test User');
+  git(primary, 'config', 'user.email', 'test@example.com');
+  git(primary, 'checkout', '-b', 'main');
+
+  mkdirSync(join(primary, 'scripts/ops'), { recursive: true });
+  mkdirSync(join(primary, '.githooks'), { recursive: true });
+  writeFileSync(join(primary, 'scripts/ops/worktree.sh'), readFileSync(SOURCE_WORKTREE_SH, 'utf8'));
+  writeFileSync(join(primary, 'scripts/ops/pr-wait.mjs'), readFileSync(SOURCE_PR_WAIT, 'utf8'));
+  writeFileSync(join(primary, 'scripts/ops/required-pr-checks.mjs'), readFileSync(SOURCE_REQ_CHECKS, 'utf8'));
+  writeFileSync(join(primary, '.githooks/pre-commit'), readFileSync(SOURCE_PRE_COMMIT, 'utf8'));
+  writeFileSync(join(primary, '.githooks/pre-push'), readFileSync(SOURCE_PRE_PUSH, 'utf8'));
+  chmodSync(join(primary, 'scripts/ops/worktree.sh'), 0o755);
+  chmodSync(join(primary, '.githooks/pre-commit'), 0o755);
+  chmodSync(join(primary, '.githooks/pre-push'), 0o755);
+
+  writeFileSync(join(primary, '.gitignore'), '.worktrees/\nnode_modules/\n');
+  writeFileSync(join(primary, 'README.md'), 'base\n');
+  writeFileSync(join(primary, 'NOTE.md'), 'move me\n');
+  git(
+    primary,
+    'add',
+    '.gitignore',
+    'README.md',
+    'NOTE.md',
+    'scripts/ops/worktree.sh',
+    'scripts/ops/pr-wait.mjs',
+    'scripts/ops/required-pr-checks.mjs',
+    '.githooks/pre-commit',
+    '.githooks/pre-push',
+  );
+  git(primary, 'commit', '-m', 'init');
+  git(primary, 'push', '-u', 'origin', 'main');
+
+  execFileSync('git', ['clone', '-b', 'main', bare, merger], { encoding: 'utf8' });
+  git(merger, 'config', 'user.name', 'Merger Bot');
+  git(merger, 'config', 'user.email', 'merger@example.com');
+
+  writeFileSync(statePath, JSON.stringify({ mergerDir: merger, prs: {} }));
+  const ghBin = createMockGh(root, statePath);
+  return { root, bare, primary, merger, statePath, ghBin };
+}
+
+function runWt(primary, ghBin, args, cwd = primary) {
+  return spawnSync('/bin/bash', [join(primary, 'scripts/ops/worktree.sh'), ...args], {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      OMNIMUX_GH_BIN: ghBin,
+      OMNIMUX_PR_REPO: 'example/repo',
+    },
+  });
+}
+
+test('new, audit, sync, and merge end-to-end auto-squash PR, sync main, and clean ignored node_modules', () => {
+  const { root, primary, merger, statePath, ghBin } = setupRepo();
+  try {
+    // Verify sync fast-forwards primary when remote advances.
+    writeFileSync(join(merger, 'CHANGELOG.md'), 'v1\n');
+    git(merger, 'add', 'CHANGELOG.md');
+    git(merger, 'commit', '-m', 'docs: changelog');
+    git(merger, 'push', 'origin', 'main');
+    const remoteMain1 = git(merger, 'rev-parse', 'HEAD');
+
+    const syncRes = runWt(primary, ghBin, ['sync']);
+    assert.equal(syncRes.status, 0, syncRes.stderr);
+    assert.equal(git(primary, 'rev-parse', 'HEAD'), remoteMain1);
+
+    // Create task worktree, add untracked gitignored node_modules inside worktree, and push commit.
+    const mk = runWt(primary, ghBin, ['new', 'auto-ship', '--type', 'feat']);
+    assert.equal(mk.status, 0, mk.stderr);
+    const wt = join(primary, '.worktrees/auto-ship');
+    mkdirSync(join(wt, 'node_modules/foo'), { recursive: true });
+    writeFileSync(join(wt, 'node_modules/foo/index.js'), 'module.exports = 1;\n');
+    writeFileSync(join(wt, 'README.md'), 'base\nshipped via pr\n');
+    git(wt, 'add', 'README.md');
+    git(wt, 'commit', '-m', 'feat: auto ship');
+    git(wt, 'push', '-u', 'origin', 'feat/auto-ship');
+    const headSha = git(wt, 'rev-parse', 'HEAD');
+
+    const auditRes = runWt(primary, ghBin, ['audit']);
+    assert.equal(auditRes.status, 0, auditRes.stderr);
+    assert.match(auditRes.stdout, /feat\/auto-ship/);
+    assert.match(auditRes.stdout, /unmerged/);
+
+    // Register open PR #12 with green required check.
+    const st = JSON.parse(readFileSync(statePath, 'utf8'));
+    st.prs['12'] = {
+      number: 12,
+      url: 'https://github.com/example/repo/pull/12',
+      state: 'OPEN',
+      headRefName: 'feat/auto-ship',
+      headRefOid: headSha,
+      baseRefName: 'main',
+      statusCheckRollup: [{ name: 'CI / check', status: 'COMPLETED', conclusion: 'SUCCESS' }],
+      mergedAt: null,
+      mergeCommit: null,
+    };
+    writeFileSync(statePath, JSON.stringify(st));
+
+    // `merge` without explicit --pr resolves PR #12, verifies checks, squash-merges with SHA lock, syncs main, removes worktree (even with node_modules) and deletes feat/auto-ship!
+    const mergeRes = runWt(primary, ghBin, ['merge', 'auto-ship']);
+    assert.equal(mergeRes.status, 0, mergeRes.stderr);
+    assert.equal(existsSync(wt), false);
+    assert.equal(git(primary, 'branch', '--list', 'feat/auto-ship'), '');
+    assert.equal(readFileSync(join(primary, 'README.md'), 'utf8'), 'base\nshipped via pr\n');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('rescue-primary moves tracked and untracked dirty files into chore/* worktree and syncs main', () => {
+  const { root, primary, merger, ghBin } = setupRepo();
+  try {
+    writeFileSync(join(merger, 'REMOTE.md'), 'remote\n');
+    git(merger, 'add', 'REMOTE.md');
+    git(merger, 'commit', '-m', 'docs: remote');
+    git(merger, 'push', 'origin', 'main');
+    const remoteSha = git(merger, 'rev-parse', 'HEAD');
+
+    writeFileSync(join(primary, 'README.md'), 'base\nlocal dirty\n');
+    git(primary, 'mv', 'NOTE.md', 'NOTE-renamed.md');
+    mkdirSync(join(primary, 'nested'), { recursive: true });
+    writeFileSync(join(primary, 'nested/notes.txt'), 'untracked content\n');
+
+    const rescued = runWt(primary, ghBin, ['rescue-primary', '--task', 'rescue-demo']);
+    assert.equal(rescued.status, 0, rescued.stderr);
+    assert.match(rescued.stdout, /RESCUE_BRANCH=chore\/rescue-demo/);
+    assert.match(rescued.stdout, new RegExp(`PRIMARY_HEAD=${remoteSha}`));
+    assert.equal(git(primary, 'status', '--porcelain', '--', '.', ':!.worktrees'), '');
+    assert.equal(git(primary, 'rev-parse', 'HEAD'), remoteSha);
+
+    const rescueWt = join(primary, '.worktrees/rescue-demo');
+    assert.equal(readFileSync(join(rescueWt, 'README.md'), 'utf8'), 'base\nlocal dirty\n');
+    assert.equal(existsSync(join(rescueWt, 'NOTE.md')), false);
+    assert.equal(readFileSync(join(rescueWt, 'NOTE-renamed.md'), 'utf8'), 'move me\n');
+    assert.equal(readFileSync(join(rescueWt, 'nested/notes.txt'), 'utf8'), 'untracked content\n');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('native git pre-commit and pre-push hooks enforce primary and main protections', () => {
+  const { root, primary, ghBin } = setupRepo();
+  try {
+    git(primary, 'config', 'core.hooksPath', '.githooks');
+
+    // Primary commit must be rejected by pre-commit hook.
+    writeFileSync(join(primary, 'README.md'), 'dirty in primary\n');
+    git(primary, 'add', 'README.md');
+    const badCommit = spawnSync('git', ['commit', '-m', 'bad'], { cwd: primary, encoding: 'utf8' });
+    assert.notEqual(badCommit.status, 0);
+    assert.match(badCommit.stderr, /primary checkout/i);
+    git(primary, 'reset', '--hard', 'HEAD');
+
+    // Worktree feature commit succeeds, while pushing to main is blocked by pre-push hook.
+    assert.equal(runWt(primary, ghBin, ['new', 'hook-check', '--type', 'fix']).status, 0);
+    const wt = join(primary, '.worktrees/hook-check');
+    writeFileSync(join(wt, 'README.md'), 'fixed in worktree\n');
+    git(wt, 'add', 'README.md');
+    const okCommit = spawnSync('git', ['commit', '-m', 'fix: worktree commit'], { cwd: wt, encoding: 'utf8' });
+    assert.equal(okCommit.status, 0, okCommit.stderr);
+
+    const badPushMain = spawnSync('git', ['push', 'origin', 'HEAD:refs/heads/main'], {
+      cwd: wt,
+      encoding: 'utf8',
+    });
+    assert.notEqual(badPushMain.status, 0);
+    assert.match(badPushMain.stderr, /protected branch/i);
+
+    const okPushFeat = spawnSync('git', ['push', '-u', 'origin', 'fix/hook-check'], {
+      cwd: wt,
+      encoding: 'utf8',
+    });
+    assert.equal(okPushFeat.status, 0, okPushFeat.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
