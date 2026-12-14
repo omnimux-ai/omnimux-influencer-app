@@ -654,9 +654,9 @@ const styles = StyleSheet.create({
     height: 22,
     paddingHorizontal: 8,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(154, 136, 250, 0.15)',
+    backgroundColor: COLORS.brandGlow,
     borderWidth: 1,
-    borderColor: 'rgba(154, 136, 250, 0.32)',
+    borderColor: COLORS.brandRoseBorder,
     justifyContent: 'center',
   },
   violetPillText: {

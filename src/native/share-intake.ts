@@ -8,7 +8,7 @@ export interface IncomingSharedMedia {
 
 /**
  * Parses deep links sent by iOS Share Extension / Android Intent filter:
- * omnimux-influencer://share?uri=...&kind=video
+ * xingjingpai://share?uri=...&kind=video
  */
 export function parseShareDeepLink(url: string): IncomingSharedMedia | null {
   try {

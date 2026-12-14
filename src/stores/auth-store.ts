@@ -219,7 +219,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   async openWebWallet() {
     set({ paywallAwaiting: true });
-    await WebBrowser.openBrowserAsync(`${getApiBaseUrl()}/wallet`);
+    if (get().dataMode === 'live') {
+      await WebBrowser.openBrowserAsync(`${getApiBaseUrl()}/wallet`);
+    }
   },
 
   async simulateMockTopup(addedCredits = 100) {

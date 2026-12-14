@@ -221,7 +221,7 @@ export default function WorksScreen() {
                   }}
                   style={styles.actionChip}
                 >
-                  <Play size={11} color={COLORS.textPrimary} fill={COLORS.textPrimary} />
+                  <Play size={11} color={COLORS.textOnBrand} fill={COLORS.textOnBrand} />
                   <Text style={styles.actionChipText}>拍同款</Text>
                 </Pressable>
               </View>
@@ -513,7 +513,7 @@ const styles = StyleSheet.create({
   actionChipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: COLORS.textPrimary,
+    color: COLORS.textOnBrand,
   },
   emptyBox: {
     paddingTop: 72,
