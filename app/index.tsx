@@ -313,11 +313,6 @@ export default function HomeScreen() {
                         { offset: '100%', color: '#09090B', opacity: 0.84 },
                       ]}
                     />
-                    {item.duration_sec ? (
-                      <View style={styles.recentDurWrap}>
-                        <Text style={styles.recentDur}>{item.duration_sec}s</Text>
-                      </View>
-                    ) : null}
                   </Pressable>
                 ))}
                 {Array.from({ length: Math.max(0, 4 - recentWorks.length) }).map((_, idx) => (
@@ -584,18 +579,6 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: COLORS.textSecondary,
     textAlign: 'center',
-  },
-  recentDurWrap: {
-    position: 'absolute',
-    left: 6,
-    right: 6,
-    bottom: 6,
-  },
-  recentDur: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-    fontVariant: ['tabular-nums'],
   },
   previewBox: {
     height: 340,
