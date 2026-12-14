@@ -5,6 +5,7 @@ import { useIsFocused, useRouter } from 'expo-router';
 import { Film, Plus, Upload, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +19,7 @@ import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCarousel';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { validateImageCandidate, validateVideoCandidate } from '@/domain/influencer/media-validation';
+import { shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, quoteVideoCredits } from '@/domain/influencer/pricing';
 import { hasCustomStyleOverrides } from '@/domain/influencer/remake-recipe';
 import type { StyleDimensionId } from '@/domain/influencer/types';
@@ -64,6 +66,10 @@ export default function RemakeModalScreen() {
   const addCustomRefImage = useWorkbenchStore((s) => s.addCustomRefImage);
   const removeCustomRefImage = useWorkbenchStore((s) => s.removeCustomRefImage);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
+  const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
+  const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
+  const exploreError = useWorkbenchStore((s) => s.exploreError);
+  const loadLiveExplore = useWorkbenchStore((s) => s.loadLiveExplore);
 
   const remakeScrollTarget = useWorkbenchStore((s) => s.remakeScrollTarget);
   const clearRemakeScrollTarget = useWorkbenchStore((s) => s.clearRemakeScrollTarget);
@@ -103,6 +109,29 @@ export default function RemakeModalScreen() {
     return () => clearTimeout(timer);
   }, [focused, remakeScrollTarget, clearRemakeScrollTarget]);
 
+  useEffect(() => {
+    if (
+      shouldAutoLoadExplore({
+        focused,
+        dataMode,
+        exploreLoaded,
+        loadingExplore,
+        exploreError,
+        templateCount: liveExploreTemplates.length,
+      })
+    ) {
+      void loadLiveExplore();
+    }
+  }, [
+    focused,
+    dataMode,
+    exploreLoaded,
+    loadingExplore,
+    exploreError,
+    liveExploreTemplates.length,
+    loadLiveExplore,
+  ]);
+
   const quote = refVideo
     ? quoteVideoCredits(
         refVideo.durationSec,
@@ -118,10 +147,7 @@ export default function RemakeModalScreen() {
   const cost = Math.round(quote?.credits ?? fallbackQuote?.credits ?? 11);
   const canSubmit = Boolean(refVideo && activeIdentity);
   const hasStyleCustomized = hasCustomStyleOverrides(styleOverrides);
-  const templateItems =
-    dataMode === 'live' && liveExploreTemplates.length > 0
-      ? liveExploreTemplates.slice(0, 12)
-      : VIDEO_REF_TEMPLATES;
+  const templateItems = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
 
   const activePresets = STYLE_PRESETS[activeStyleDim] ?? [];
   const selectedPresetId = styleOverrides[activeStyleDim];
@@ -148,10 +174,11 @@ export default function RemakeModalScreen() {
   const handleApplyTemplate = (tpl: HeroTemplateItem) => {
     if (dataMode === 'live') {
       if (tpl.remoteVideoUrl) {
+        const isMov = /\.mov(\?|#|$)/i.test(tpl.remoteVideoUrl);
         setRefVideo({
           uri: tpl.remoteVideoUrl,
           fileName: tpl.title,
-          container: 'mp4',
+          container: isMov ? 'mov' : 'mp4',
           durationSec: tpl.duration,
           rawDurationSec: tpl.duration,
           width: tpl.width ?? 1080,
@@ -327,11 +354,38 @@ export default function RemakeModalScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <ReferenceTemplateCarousel
-          items={templateItems}
-          active={focused && !pickerOpen}
-          onApply={handleApplyTemplate}
-        />
+        {dataMode === 'live' && templateItems.length === 0 ? (
+          <View style={styles.carouselPlaceholderWrap}>
+            <View style={styles.carouselPlaceholderCard}>
+              {loadingExplore || (!exploreLoaded && !exploreError) ? (
+                <>
+                  <ActivityIndicator color={COLORS.textSecondary} />
+                  <Text style={styles.carouselPlaceholderText}>加载灵感模板</Text>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.carouselPlaceholderText}>
+                    {exploreError ? '灵感模板加载失败' : '暂无可用灵感模板'}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="重试加载灵感模板"
+                    onPress={() => void loadLiveExplore()}
+                    style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.headChipText}>重试</Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
+          </View>
+        ) : (
+          <ReferenceTemplateCarousel
+            items={templateItems}
+            active={focused && !pickerOpen}
+            onApply={handleApplyTemplate}
+          />
+        )}
 
         {/* Active Identity Section */}
         <View style={styles.panelCard}>
@@ -749,6 +803,27 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
     paddingBottom: 28,
+  },
+  carouselPlaceholderWrap: {
+    alignItems: 'center',
+    marginBottom: 2,
+  },
+  carouselPlaceholderCard: {
+    width: 248,
+    height: 314,
+    borderRadius: RADII.media,
+    backgroundColor: '#14161B',
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+  },
+  carouselPlaceholderText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
   },
   panelCard: {
     padding: 14,
