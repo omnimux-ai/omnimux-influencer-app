@@ -5,11 +5,13 @@
 useDefault = true
 
 [[allowlists]]
-description = "Local dependency, Expo build, and isolated worktree directories"
+description = "Local dependency, Expo build, generated native, and isolated worktree directories"
 paths = [
   '''^\.worktrees/''',
   '''^node_modules/''',
   '''^\.expo/''',
   '''^dist/''',
   '''^web-build/''',
+  '''^ios/''',
+  '''^android/''',
 ]
