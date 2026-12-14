@@ -43,6 +43,9 @@ jobs:
       - name: Run unit tests
         run: bun test
 
+      - name: Run ops workflow tests
+        run: bun run test:ops
+
   privacy:
     name: Privacy Scan
     runs-on: ubuntu-latest
