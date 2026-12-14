@@ -96,6 +96,41 @@ export function countIdentityShots(shots: IdentityShots): number {
   return count;
 }
 
+/**
+ * Resolves the active remake identity while honoring explicit user removal (`null`).
+ */
+export function resolveActiveRemakeIdentity<T extends { id: string }>(
+  identities: readonly T[],
+  selectedIdentityId: string | null,
+  defaultIdentityId: string,
+): T | null {
+  if (selectedIdentityId === null) {
+    return null;
+  }
+  return (
+    identities.find((x) => x.id === selectedIdentityId) ??
+    identities.find((x) => x.id === defaultIdentityId) ??
+    identities[0] ??
+    null
+  );
+}
+
+/**
+ * Preserves explicit removal (`null`) across background syncs and re-validates stale IDs.
+ */
+export function resolveNextSelectedIdentityId<T extends { id: string }>(
+  identities: readonly T[],
+  currentSelectedId: string | null,
+  defaultIdentityId: string,
+): string | null {
+  if (currentSelectedId === null) {
+    return null;
+  }
+  return identities.some((x) => x.id === currentSelectedId)
+    ? currentSelectedId
+    : defaultIdentityId;
+}
+
 export interface MotionImageRefPlanItem {
   imageIndex: number;
   kind: 'identity' | 'style' | 'custom';

@@ -25,6 +25,8 @@ import {
   buildMotionReferencePlan,
   compileRemakePrompt,
   countIdentityShots,
+  resolveActiveRemakeIdentity,
+  resolveNextSelectedIdentityId,
   resolveRemakeMotionMode,
   type MotionStyleRefInput,
 } from '@/domain/influencer/remake-recipe';
@@ -113,7 +115,7 @@ interface PrepareRemakeOpts {
 interface WorkbenchState {
   identities: StreamerIdentity[];
   defaultIdentityId: string;
-  selectedIdentityId: string;
+  selectedIdentityId: string | null;
   identityLibTab: IdentityKind;
   studioEntryMode: StudioEntryMode;
 
@@ -147,7 +149,7 @@ interface WorkbenchState {
   refreshLivePricing: () => Promise<void>;
 
   setDefaultIdentity: (id: string) => void;
-  selectIdentityForRemake: (id: string) => void;
+  selectIdentityForRemake: (id: string | null) => void;
   setIdentityLibTab: (tab: IdentityKind) => void;
   prepareStudio: (mode: StudioEntryMode) => void;
   saveNewIdentity: (input: SaveIdentityInput) => Promise<boolean>;
@@ -259,8 +261,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         persisted.defaultIdentityId && merged.some((x) => x.id === persisted.defaultIdentityId)
           ? persisted.defaultIdentityId
           : 'id_knit';
-      const currSel = get().selectedIdentityId;
-      const selId = merged.some((x) => x.id === currSel) ? currSel : defId;
+      const selId = resolveNextSelectedIdentityId(merged, get().selectedIdentityId, defId);
 
       set({
         identities: merged,
@@ -282,8 +283,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       persisted.defaultIdentityId && liveIdentities.some((x) => x.id === persisted.defaultIdentityId)
         ? persisted.defaultIdentityId
         : liveIdentities[0]?.id ?? '';
-    const currSel = get().selectedIdentityId;
-    const selId = liveIdentities.some((x) => x.id === currSel) ? currSel : defId;
+    const selId = resolveNextSelectedIdentityId(liveIdentities, get().selectedIdentityId, defId);
 
     const currRefVideo = get().refVideo;
     const cleanRefVideo =
@@ -454,7 +454,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       set({
         identities: nextIdentities,
         defaultIdentityId: nextDefaultId,
-        selectedIdentityId: input.setAsDefault ? newId : get().selectedIdentityId,
+        selectedIdentityId:
+          input.setAsDefault || !get().selectedIdentityId ? newId : get().selectedIdentityId,
         identityLibTab: 'self',
         works: nextWorks,
       });
@@ -585,7 +586,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       set({
         identities: nextIdentities,
         defaultIdentityId: nextDefaultId,
-        selectedIdentityId: input.setAsDefault ? newId : get().selectedIdentityId || newId,
+        selectedIdentityId:
+          input.setAsDefault || !get().selectedIdentityId ? newId : get().selectedIdentityId,
         identityLibTab: 'self',
         pendingMultiviewTaskIds: nextPendingMultiview,
       });
@@ -630,10 +632,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   prepareRemake(opts = {}) {
     const state = get();
-    const targetIdentityId = opts.identityId
-      ?? (state.identities.some((x) => x.id === state.selectedIdentityId)
-        ? state.selectedIdentityId
-        : state.defaultIdentityId);
+    const targetIdentityId =
+      opts.identityId ??
+      resolveNextSelectedIdentityId(
+        state.identities,
+        state.selectedIdentityId,
+        state.defaultIdentityId,
+      );
     set({
       selectedIdentityId: targetIdentityId,
       ...(opts.video ? { refVideo: opts.video } : {}),
@@ -702,10 +707,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
 
     const state = get();
-    const activeIdentity =
-      state.identities.find((x) => x.id === state.selectedIdentityId) ??
-      state.identities.find((x) => x.id === state.defaultIdentityId) ??
-      state.identities[0];
+    const activeIdentity = resolveActiveRemakeIdentity(
+      state.identities,
+      state.selectedIdentityId,
+      state.defaultIdentityId,
+    );
 
     if (!activeIdentity) {
       useToastStore.getState().show('请先创建或选择出镜形象', 'error');
@@ -1397,10 +1403,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         get().defaultIdentityId && mergedIdentities.some((x) => x.id === get().defaultIdentityId)
           ? get().defaultIdentityId
           : mergedIdentities[0]?.id ?? '';
-      const nextSelectedId =
-        get().selectedIdentityId && mergedIdentities.some((x) => x.id === get().selectedIdentityId)
-          ? get().selectedIdentityId
-          : nextDefaultId;
+      const nextSelectedId = resolveNextSelectedIdentityId(
+        mergedIdentities,
+        get().selectedIdentityId,
+        nextDefaultId,
+      );
 
       const pendingMap = { ...get().pendingMultiviewTaskIds };
       const readyForMultiview: string[] = [];

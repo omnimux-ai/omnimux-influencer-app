@@ -21,7 +21,10 @@ import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { validateImageCandidate, validateVideoCandidate } from '@/domain/influencer/media-validation';
 import { shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, quoteVideoCredits } from '@/domain/influencer/pricing';
-import { hasCustomStyleOverrides } from '@/domain/influencer/remake-recipe';
+import {
+  hasCustomStyleOverrides,
+  resolveActiveRemakeIdentity,
+} from '@/domain/influencer/remake-recipe';
 import type { StyleDimensionId } from '@/domain/influencer/types';
 import { clampTrimDuration } from '@/native/video-trimmer';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
@@ -36,8 +39,6 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII } from '@/theme/tokens';
-
-const TRIM_OPTIONS = [4, 10, 12, 15, 30];
 
 export default function RemakeModalScreen() {
   const insets = useSafeAreaInsets();
@@ -55,7 +56,6 @@ export default function RemakeModalScreen() {
 
   const refVideo = useWorkbenchStore((s) => s.refVideo);
   const setRefVideo = useWorkbenchStore((s) => s.setRefVideo);
-  const updateRefVideoDuration = useWorkbenchStore((s) => s.updateRefVideoDuration);
 
   const activeStyleDim = useWorkbenchStore((s) => s.activeStyleDim);
   const setActiveStyleDim = useWorkbenchStore((s) => s.setActiveStyleDim);
@@ -80,7 +80,6 @@ export default function RemakeModalScreen() {
   const stylePanelYRef = useRef(0);
 
   const [highlightRefCard, setHighlightRefCard] = useState(false);
-  const [trimOpen, setTrimOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [failedRefCoverKey, setFailedRefCoverKey] = useState<string | null>(null);
 
@@ -88,11 +87,7 @@ export default function RemakeModalScreen() {
   const refCoverFailed = Boolean(activeRefCoverKey && failedRefCoverKey === activeRefCoverKey);
 
   const activeIdentity = useMemo(
-    () =>
-      identities.find((x) => x.id === selectedIdentityId) ??
-      identities.find((x) => x.id === defaultIdentityId) ??
-      identities[0] ??
-      null,
+    () => resolveActiveRemakeIdentity(identities, selectedIdentityId, defaultIdentityId),
     [identities, selectedIdentityId, defaultIdentityId],
   );
 
@@ -303,9 +298,7 @@ export default function RemakeModalScreen() {
           cover: VIDEO_REF_TEMPLATES[0].coverAsset,
         });
         if (rawSec > MAX_VIDEO_SECONDS) {
-          setTrimOpen(true);
-        } else {
-          showToast(`已导入 ${clamped} 秒参考视频`, 'success');
+          showToast('已截取前 30 秒参考片段', 'info');
         }
         return;
       }
@@ -328,7 +321,6 @@ export default function RemakeModalScreen() {
       height: 1920,
       cover: next.coverAsset,
     });
-    showToast(`已切换示例视频「${next.title}」`, 'info');
   };
 
   const handleSubmit = async () => {
@@ -387,187 +379,101 @@ export default function RemakeModalScreen() {
           />
         )}
 
-        {/* Active Identity Section */}
+        {/* Single-Select Identity & Reference Video Slots */}
         <View style={styles.panelCard}>
-          <View style={styles.panelHead}>
-            <Text style={styles.panelTitle}>出镜形象</Text>
-            {activeIdentity ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="切换形象"
-                onPress={() => setPickerOpen(true)}
-                style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
-              >
-                <Text style={styles.headChipText}>切换形象</Text>
-              </Pressable>
-            ) : null}
-          </View>
-
-          {activeIdentity ? (
-            <View style={styles.activeIdentityRow}>
-              <Image
-                source={activeIdentity.previewAsset}
-                style={styles.identityThumb}
-                contentFit="cover"
-                contentPosition="top"
-              />
-              <View style={styles.identityMetaCol}>
-                <Text style={styles.identityName} numberOfLines={1}>
-                  {activeIdentity.name}
-                </Text>
-                <View style={styles.badgesRow}>
-                  {activeIdentity.id === defaultIdentityId ? (
-                    <View style={styles.rosePill}>
-                      <Text style={styles.rosePillText}>默认</Text>
-                    </View>
-                  ) : null}
-                  <View style={styles.violetPill}>
-                    <Text style={styles.violetPillText}>
-                      {activeIdentity.has360 ? '360° 锁脸' : '基础锁脸'}
-                    </Text>
-                  </View>
-                  <Text style={styles.panelHint}>
-                    {activeIdentity.kind === 'self' ? `${activeIdentity.shotsCount} 视角` : '虚拟分身'}
+          <View style={styles.dualSlotRow}>
+            <View style={styles.slotCol}>
+              <Text style={styles.panelTitle}>出镜形象</Text>
+              {activeIdentity ? (
+                <View style={styles.mediaSlotFilled}>
+                  <Image
+                    source={activeIdentity.previewAsset}
+                    style={styles.mediaSlotImage}
+                    contentFit="contain"
+                    contentPosition="center"
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="移除出镜形象"
+                    hitSlop={10}
+                    onPress={() => selectIdentityForRemake(null)}
+                    style={({ pressed }) => [styles.slotRemoveBtn, pressed && styles.pressed]}
+                  >
+                    <X size={14} color={COLORS.textPrimary} />
+                  </Pressable>
+                </View>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={identities.length > 0 ? '选择出镜形象' : '创建出镜形象'}
+                  onPress={() => {
+                    if (identities.length > 0) {
+                      setPickerOpen(true);
+                    } else {
+                      prepareStudio('fresh');
+                      router.push('/identity-studio');
+                    }
+                  }}
+                  style={({ pressed }) => [styles.mediaSlotEmpty, pressed && styles.pressed]}
+                >
+                  <Plus size={22} color={COLORS.textSecondary} />
+                  <Text style={styles.emptySlotLabel}>
+                    {identities.length > 0 ? '选择形象' : '创建形象'}
                   </Text>
-                </View>
-              </View>
+                </Pressable>
+              )}
             </View>
-          ) : (
-            <View style={styles.emptyIdentityRow}>
-              <Text style={styles.panelHint}>暂无可用出镜形象</Text>
-              <InkButton
-                label="创建形象"
-                onPress={() => {
-                  prepareStudio('fresh');
-                  router.push('/identity-studio');
-                }}
-                style={{ minHeight: 38, paddingHorizontal: 14 }}
-              />
-            </View>
-          )}
-        </View>
 
-        {/* Reference Video Section */}
-        <View style={[styles.panelCard, highlightRefCard && styles.panelCardHighlight]}>
-          <View style={styles.panelHead}>
-            <Text style={styles.panelTitle}>参考视频</Text>
-            <Text style={styles.panelHint}>支持 4 至 30 秒</Text>
-          </View>
-
-          {refVideo ? (
-            <View style={styles.videoSlotFilled}>
-              <Image
-                source={
-                  !refCoverFailed && refVideo.cover
-                    ? typeof refVideo.cover === 'string'
-                      ? { uri: refVideo.cover }
-                      : refVideo.cover
-                    : VIDEO_REF_TEMPLATES[0].coverAsset
-                }
-                onError={() => setFailedRefCoverKey(activeRefCoverKey)}
-                style={StyleSheet.absoluteFill}
-                contentFit="cover"
-                contentPosition="top"
-              />
-              <View style={styles.videoSlotOverlay}>
-                <View style={styles.slotRow}>
-                  <View style={styles.slotBadges}>
-                    {refVideo.sourcePlatformLabel ? (
-                      <View style={styles.glassBadge}>
-                        <Text style={styles.glassBadgeText}>{refVideo.sourcePlatformLabel}</Text>
-                      </View>
-                    ) : null}
-                    <View style={styles.glassBadge}>
-                      <Text style={styles.glassBadgeText}>{refVideo.durationSec}s</Text>
-                    </View>
-                    <View style={[styles.glassBadge, { maxWidth: 168 }]}>
-                      <Text style={styles.glassBadgeText} numberOfLines={1}>
-                        {refVideo.fileName}
-                      </Text>
-                    </View>
-                  </View>
+            <View style={styles.slotCol}>
+              <Text style={styles.panelTitle}>参考视频</Text>
+              {refVideo ? (
+                <View style={[styles.mediaSlotFilled, highlightRefCard && styles.mediaSlotHighlight]}>
+                  <Image
+                    source={
+                      !refCoverFailed && refVideo.cover
+                        ? typeof refVideo.cover === 'string'
+                          ? { uri: refVideo.cover }
+                          : refVideo.cover
+                        : VIDEO_REF_TEMPLATES[0].coverAsset
+                    }
+                    onError={() => setFailedRefCoverKey(activeRefCoverKey)}
+                    style={styles.mediaSlotImage}
+                    contentFit="contain"
+                    contentPosition="center"
+                  />
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="清除参考视频"
-                    onPress={() => {
-                      setRefVideo(null);
-                      setTrimOpen(false);
-                    }}
-                    style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
+                    accessibilityLabel="移除参考视频"
+                    hitSlop={10}
+                    onPress={() => setRefVideo(null)}
+                    style={({ pressed }) => [styles.slotRemoveBtn, pressed && styles.pressed]}
                   >
-                    <Text style={styles.slotChipText}>清除</Text>
+                    <X size={14} color={COLORS.textPrimary} />
                   </Pressable>
                 </View>
-
-                <View style={styles.slotActionGroup}>
-                  {dataMode === 'mock' ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => setTrimOpen((o) => !o)}
-                      style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
-                    >
-                      <Text style={styles.slotChipText}>裁剪时长</Text>
-                    </Pressable>
-                  ) : null}
+              ) : (
+                <View style={[styles.mediaSlotEmpty, highlightRefCard && styles.mediaSlotHighlight]}>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel="选取参考视频"
                     onPress={() => void handlePickVideo()}
-                    style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
+                    style={({ pressed }) => [styles.emptySlotBtn, pressed && styles.pressed]}
                   >
-                    <Text style={styles.slotChipText}>更换视频</Text>
+                    <Upload size={14} color={COLORS.textPrimary} />
+                    <Text style={styles.emptySlotBtnText}>选取视频</Text>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel="链接提取参考视频"
                     onPress={() => router.push({ pathname: '/extract', params: { from: 'remake' } })}
-                    style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
+                    style={({ pressed }) => [styles.emptySlotBtn, pressed && styles.pressed]}
                   >
-                    <Text style={styles.slotChipText}>链接提取</Text>
+                    <Text style={styles.emptySlotBtnText}>链接提取</Text>
                   </Pressable>
                 </View>
-              </View>
+              )}
             </View>
-          ) : (
-            <View style={styles.videoSlotEmpty}>
-              <Upload size={22} color={COLORS.textSecondary} />
-              <View style={styles.emptyActionRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => void handlePickVideo()}
-                  style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
-                >
-                  <Text style={styles.slotChipText}>选取视频</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => router.push({ pathname: '/extract', params: { from: 'remake' } })}
-                  style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
-                >
-                  <Text style={styles.slotChipText}>链接提取</Text>
-                </Pressable>
-              </View>
-            </View>
-          )}
-
-          {dataMode === 'mock' && refVideo && trimOpen ? (
-            <View style={styles.trimRow}>
-              {TRIM_OPTIONS.map((sec) => {
-                const active = refVideo.durationSec === sec;
-                return (
-                  <Pressable
-                    key={sec}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      void Haptics.selectionAsync().catch(() => undefined);
-                      updateRefVideoDuration(sec);
-                    }}
-                    style={[styles.trimBtn, active && styles.trimBtnActive]}
-                  >
-                    <Text style={[styles.trimText, active && styles.trimTextActive]}>{sec}s</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
+          </View>
         </View>
 
         {/* 4-Dimension Modular Style Reference Templates */}
@@ -752,15 +658,14 @@ export default function RemakeModalScreen() {
                 onPress={() => {
                   selectIdentityForRemake(item.id);
                   setPickerOpen(false);
-                  showToast(`已切换形象「${item.name}」`, 'success');
                 }}
                 style={[styles.pickerItem, selected && styles.pickerItemSelected]}
               >
                 <Image
                   source={item.previewAsset}
                   style={styles.identityThumb}
-                  contentFit="cover"
-                  contentPosition="top"
+                  contentFit="contain"
+                  contentPosition="center"
                 />
                 <View style={styles.identityMetaCol}>
                   <Text style={styles.identityName} numberOfLines={1}>
@@ -833,8 +738,79 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderLight,
     gap: 10,
   },
-  panelCardHighlight: {
+  dualSlotRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  slotCol: {
+    flex: 1,
+    gap: 8,
+  },
+  mediaSlotFilled: {
+    height: 196,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    backgroundColor: COLORS.surfaceMedia,
+  },
+  mediaSlotHighlight: {
     borderColor: COLORS.brandRose,
+  },
+  mediaSlotImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: '100%',
+    height: '100%',
+  },
+  slotRemoveBtn: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(9, 9, 11, 0.78)',
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mediaSlotEmpty: {
+    height: 196,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceMedia,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+  },
+  emptySlotLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  emptySlotBtn: {
+    width: '100%',
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  emptySlotBtnText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
   },
   panelHead: {
     flexDirection: 'row',
@@ -866,34 +842,6 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.textPrimary,
   },
-  activeIdentityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  identityThumb: {
-    width: 52,
-    height: 66,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceMedia,
-  },
-  identityMetaCol: {
-    flex: 1,
-    gap: 6,
-  },
-  identityName: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  badgesRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
   rosePill: {
     height: 22,
     paddingHorizontal: 8,
@@ -921,116 +869,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: COLORS.brandLight,
-  },
-  emptyIdentityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  videoSlotFilled: {
-    height: 136,
-    borderRadius: 14,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    backgroundColor: COLORS.surfaceMedia,
-  },
-  videoSlotOverlay: {
-    flex: 1,
-    padding: 10,
-    backgroundColor: 'rgba(9, 9, 11, 0.36)',
-    justifyContent: 'space-between',
-  },
-  slotRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  slotBadges: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flex: 1,
-  },
-  glassBadge: {
-    height: 26,
-    paddingHorizontal: 10,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.68)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-  },
-  glassBadgeText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: COLORS.textPrimary,
-    fontVariant: ['tabular-nums'],
-  },
-  slotActionGroup: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  slotChipBtn: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(20, 20, 22, 0.88)',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    justifyContent: 'center',
-  },
-  slotChipText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textPrimary,
-  },
-  videoSlotEmpty: {
-    minHeight: 112,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: COLORS.borderStrong,
-    backgroundColor: '#0B0D12',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    padding: 12,
-  },
-  emptyActionRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  trimRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  trimBtn: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    justifyContent: 'center',
-  },
-  trimBtnActive: {
-    backgroundColor: COLORS.surfaceInk,
-    borderColor: 'transparent',
-  },
-  trimText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-  trimTextActive: {
-    color: COLORS.textOnInk,
-    fontWeight: '600',
   },
   hStrip: {
     gap: 10,
@@ -1152,6 +990,29 @@ const styles = StyleSheet.create({
   pickerItemSelected: {
     backgroundColor: '#1C1720',
     borderColor: COLORS.brandRose,
+  },
+  identityThumb: {
+    width: 52,
+    height: 66,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceMedia,
+  },
+  identityMetaCol: {
+    flex: 1,
+    gap: 6,
+  },
+  identityName: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  badgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
   },
   pressed: {
     transform: [{ scale: 0.96 }],
