@@ -216,15 +216,15 @@ export default function HomeScreen() {
   const heroHeight = resolveHeroHeight(insets.top, windowHeight);
   const heroContentPosition = resolveHeroContentPosition(HERO_POSTER_FRAMING);
 
-  const renderAllWorksButton = (railPositionStyle?: typeof styles.recentAllRailDocked) => (
+  const renderAllWorksButton = (docked: boolean) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="全部作品"
       onPress={() => router.push('/works')}
       style={({ pressed }) => [
-        styles.recentAllRail,
-        railPositionStyle,
-        pressed && styles.recentAllRailPressed,
+        styles.recentAllZone,
+        docked && styles.recentAllZoneDocked,
+        pressed && styles.recentAllZonePressed,
       ]}
     >
       <View style={styles.recentAllChars}>
@@ -338,12 +338,13 @@ export default function HomeScreen() {
             </Pressable>
           </View>
 
-          {/* Row 2: Recent Works Portrait Strip (No Section Title, Docked Vertical 全部 Button) */}
+          {/* Row 2: Unified Recent Works Card (Scrollable Portrait Items + Right-Edge 全部) */}
           {recentWorks.length > 0 ? (
-            <View style={styles.recentStripWrap}>
+            <View style={styles.recentUnifiedCard}>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
+                style={styles.recentScroll}
                 contentContainerStyle={styles.recentScrollContent}
               >
                 {recentWorks.map((item, index) => {
@@ -392,24 +393,25 @@ export default function HomeScreen() {
                 <GradientScrim
                   direction="horizontal"
                   stops={[
-                    { offset: '0%', color: COLORS.bgApp, opacity: 0 },
-                    { offset: '46%', color: COLORS.bgApp, opacity: 0.86 },
-                    { offset: '70%', color: COLORS.bgApp, opacity: 1 },
-                    { offset: '100%', color: COLORS.bgApp, opacity: 1 },
+                    { offset: '0%', color: COLORS.surfaceSoft, opacity: 0 },
+                    { offset: '28%', color: COLORS.surfaceSoft, opacity: 0.85 },
+                    { offset: '34%', color: COLORS.surfaceSoft, opacity: 1 },
+                    { offset: '100%', color: COLORS.surfaceSoft, opacity: 1 },
                   ]}
                 />
               </View>
 
-              {renderAllWorksButton(styles.recentAllRailDocked)}
+              {renderAllWorksButton(true)}
             </View>
           ) : (
-            <View style={styles.recentEmptyRow}>
-              <View style={styles.recentEmptyBox}>
+            <View style={[styles.recentUnifiedCard, styles.recentUnifiedEmpty]}>
+              <View style={styles.recentEmptyBody}>
                 <Text style={styles.recentEmptyText}>
                   生成结果会保存到近期成片，开始第一次创作吧～
                 </Text>
               </View>
-              {renderAllWorksButton()}
+              <View style={styles.recentEmptyDivider} />
+              {renderAllWorksButton(false)}
             </View>
           )}
 
@@ -706,14 +708,26 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  recentStripWrap: {
-    height: 92,
-    marginHorizontal: -16,
+  recentUnifiedCard: {
+    height: 104,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceTileBorder,
+    overflow: 'hidden',
     position: 'relative',
   },
+  recentUnifiedEmpty: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  recentScroll: {
+    flex: 1,
+  },
   recentScrollContent: {
-    paddingLeft: 16,
-    paddingRight: 70,
+    paddingLeft: 6,
+    paddingRight: 58,
+    paddingVertical: 6,
     gap: 7,
     alignItems: 'center',
   },
@@ -724,7 +738,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
-    borderColor: COLORS.surfaceTileBorder,
+    borderColor: COLORS.borderLight,
   },
   recentPlaceholder: {
     flex: 1,
@@ -736,27 +750,23 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     right: 0,
-    width: 86,
+    width: 72,
   },
-  recentAllRail: {
-    width: 44,
-    height: 92,
-    borderRadius: 12,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.surfaceTileBorder,
+  recentAllZone: {
+    width: 48,
+    height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
-  recentAllRailDocked: {
+  recentAllZoneDocked: {
     position: 'absolute',
     top: 0,
-    right: 16,
+    bottom: 0,
+    right: 0,
   },
-  recentAllRailPressed: {
+  recentAllZonePressed: {
     backgroundColor: COLORS.surfaceHistory,
-    transform: [{ scale: 0.96 }],
   },
   recentAllChars: {
     alignItems: 'center',
@@ -775,21 +785,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  recentEmptyRow: {
-    flexDirection: 'row',
-    gap: 8,
-    height: 92,
-  },
-  recentEmptyBox: {
+  recentEmptyBody: {
     flex: 1,
-    height: 92,
     paddingHorizontal: 14,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  recentEmptyDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: '56%',
+    backgroundColor: COLORS.borderLight,
   },
   recentEmptyText: {
     fontSize: 13,
