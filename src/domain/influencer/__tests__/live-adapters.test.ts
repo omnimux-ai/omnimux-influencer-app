@@ -435,6 +435,28 @@ describe('live gateway domain adapters', () => {
           },
         },
         {
+          model_name: 'nano-banana-2-lite',
+          billing_quote: {
+            unit: 'image',
+            kind: 'linear',
+            base_usd: 0.0336,
+            groups: {
+              default: { ratio: 1, unit_usd: 0.0336 },
+            },
+          },
+        },
+        {
+          model_name: 'nano-banana-2-1',
+          billing_quote: {
+            unit: 'image',
+            kind: 'tiered',
+            tiers: [
+              { when: { resolution: '1K' }, base_usd: 0.034 },
+              { when: { resolution: '2K' }, base_usd: 0.051 },
+            ],
+          },
+        },
+        {
           model_name: 'seedream-5-5',
           billing_quote: {
             unit: 'image',
@@ -457,6 +479,27 @@ describe('live gateway domain adapters', () => {
       defaultUsd: 0.04,
       byResolution: { '1K': 0.04, '2K': 0.08 },
     });
+    expect(prices['nano-banana-2-lite']).toEqual({ defaultUsd: 0.0336 });
+    expect(
+      quoteIdentityGenerationCredits({
+        modelId: 'nano-banana-2-lite',
+        resolution: '1K',
+        groupRatio: 1,
+        imageModelPricesUsd: prices,
+      }),
+    ).toBe(0.34);
+    expect(prices['nano-banana-2-1']).toEqual({
+      defaultUsd: 0.034,
+      byResolution: { '1K': 0.034, '2K': 0.051 },
+    });
+    expect(
+      quoteIdentityGenerationCredits({
+        modelId: 'nano-banana-2-1',
+        resolution: '2K',
+        groupRatio: 1,
+        imageModelPricesUsd: prices,
+      }),
+    ).toBe(0.51);
     expect(prices['nano-banana-2']?.defaultUsd).toBe(0.04);
     expect(
       quoteIdentityGenerationCredits({
@@ -476,12 +519,21 @@ describe('live gateway domain adapters', () => {
         view_modes: ['dual_sheet', 'portrait', 'turnaround_3', 'expression_4', 'multiview_8'],
         models: [
           {
-            id: 'nano-banana-3',
+            id: 'nano-banana-2-lite',
             available: true,
             supports_reference: true,
             max_reference_images: 4,
-            resolutions: ['1K', '2K'],
+            resolutions: ['1K'],
             default_resolution: '1K',
+            aspect_ratios: ['16:9', '3:4', '9:16', '1:1'],
+          },
+          {
+            id: 'nano-banana-2-1',
+            available: true,
+            supports_reference: false,
+            max_reference_images: 0,
+            resolutions: ['1K', '2K'],
+            default_resolution: '2K',
             aspect_ratios: ['16:9', '3:4', '9:16', '1:1'],
           },
           {
@@ -497,12 +549,45 @@ describe('live gateway domain adapters', () => {
       },
     });
     expect(caps.supportsIdentityDesign).toBe(true);
-    expect(caps.identityModels).toHaveLength(2);
+    expect(caps.identityModels).toHaveLength(3);
+    expect(caps.identityModels?.[0]).toMatchObject({
+      id: 'nano-banana-2-lite',
+      label: 'Nano Banana 2 Lite',
+      tag: '轻量锁脸',
+      supportsReference: true,
+      resolutions: ['1K'],
+      defaultResolution: '1K',
+    });
     expect(caps.identityModels?.[1]).toMatchObject({
+      id: 'nano-banana-2-1',
+      label: 'Nano Banana 2.1',
+      tag: '高清文生',
+      supportsReference: false,
+      maxReferenceImages: 0,
+      resolutions: ['1K', '2K'],
+      defaultResolution: '2K',
+    });
+    expect(caps.identityModels?.[2]).toMatchObject({
       id: 'seedream-5-5',
       supportsReference: false,
       maxReferenceImages: 0,
     });
+
+    const nbLiteTask = normalizeGatewayTask({
+      task_id: 'char_nb_lite_1',
+      kind: 'character',
+      status: 'succeeded',
+      progress: 100,
+      title: '甜妹双图',
+      input: {
+        view_mode: 'dual_sheet',
+        model: 'nano-banana-2-lite',
+        resolution: '1K',
+        aspect_ratio: '16:9',
+      },
+      artifacts: [{ key: 'image', type: 'image', content_url: 'https://files.omnimux.ai/nb-lite.png' }],
+    });
+    expect(nbLiteTask.params).toEqual(['双图建档', 'Nano Banana 2 Lite', '1K']);
 
     const designTask = normalizeGatewayTask({
       task_id: 'char_design_1',
@@ -512,21 +597,21 @@ describe('live gateway domain adapters', () => {
       title: '清冷御姐',
       input: {
         view_mode: 'multiview_8',
-        model: 'nano-banana-3',
+        model: 'nano-banana-2-1',
         prompt: '高颅顶清冷御姐，黑色廓形西装',
         resolution: '2K',
         aspect_ratio: '16:9',
-        identity_lock: true,
+        identity_lock: false,
       },
       artifacts: [{ key: 'image', type: 'image', content_url: 'https://files.omnimux.ai/mv8.png' }],
     });
-    expect(designTask.params).toEqual(['全景定妆', 'Nano Banana 3', '2K']);
+    expect(designTask.params).toEqual(['全景定妆', 'Nano Banana 2.1', '2K']);
 
     const merged = mergeGatewayCharactersIntoIdentities([], [designTask]);
     expect(merged[0]).toMatchObject({
       sourceType: 'generated',
       viewMode: 'multiview_8',
-      modelId: 'nano-banana-3',
+      modelId: 'nano-banana-2-1',
       prompt: '高颅顶清冷御姐，黑色廓形西装',
       resolution: '2K',
       has360: true,

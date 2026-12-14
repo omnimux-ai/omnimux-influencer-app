@@ -97,6 +97,89 @@ describe('identity-design domain rules', () => {
     const sunburstExpr = withSunburst.find((m) => m.id === 'gpt-image-2.5-sunburst');
     expect(sunburstExpr?.eligible).toBe(false);
     expect(sunburstExpr?.disabledReason).toBe('仅双图建档');
+
+    // Hides unavailable legacy/unconfigured models when live gateway provides available ones
+    const liveMix = resolveSelectableIdentityModels({
+      gatewayModels: [
+        {
+          id: 'nano-banana-3',
+          label: 'Nano Banana 3',
+          tag: '旗舰均衡',
+          available: false,
+          supportsReference: true,
+          maxReferenceImages: 4,
+          resolutions: ['1K', '2K'],
+          defaultResolution: '1K',
+          aspectRatios: ['16:9', '3:4', '9:16', '1:1'],
+        },
+        {
+          id: 'nano-banana-2-lite',
+          label: 'Nano Banana 2 Lite',
+          tag: '轻量锁脸',
+          available: true,
+          supportsReference: true,
+          maxReferenceImages: 4,
+          resolutions: ['1K'],
+          defaultResolution: '1K',
+          aspectRatios: ['16:9', '3:4', '9:16', '1:1'],
+        },
+        {
+          id: 'nano-banana-2-1',
+          label: 'Nano Banana 2.1',
+          tag: '高清文生',
+          available: true,
+          supportsReference: false,
+          maxReferenceImages: 0,
+          resolutions: ['1K', '2K'],
+          defaultResolution: '2K',
+          aspectRatios: ['16:9', '3:4', '9:16', '1:1'],
+        },
+      ],
+      refCount: 2,
+      viewMode: 'dual_sheet',
+    });
+    expect(liveMix.map((m) => m.id)).toEqual(['nano-banana-2-lite', 'nano-banana-2-1']);
+    expect(liveMix[0].eligible).toBe(true);
+    expect(liveMix[1].eligible).toBe(false);
+    expect(liveMix[1].disabledReason).toBe('仅纯描述生图');
+    expect(pickDefaultIdentityModel(liveMix, 'nano-banana-3')?.id).toBe('nano-banana-2-lite');
+    expect(pickDefaultIdentityModel(liveMix, 'nano-banana-2-1')?.id).toBe('nano-banana-2-lite');
+
+    // Keeps disabled models visible with reason if zero models are available
+    const allUnavailable = resolveSelectableIdentityModels({
+      gatewayModels: liveMix.map((m) => ({ ...m, available: false })),
+      refCount: 0,
+      viewMode: 'dual_sheet',
+    });
+    expect(allUnavailable).toHaveLength(2);
+    expect(allUnavailable.every((m) => !m.eligible && m.disabledReason === '当前不可用')).toBe(true);
+  });
+
+  it('supports nano-banana-2-lite (1K with refs) and nano-banana-2-1 (1K/2K text-only) resolution & credit quotes', () => {
+    const models = resolveSelectableIdentityModels({ refCount: 0, viewMode: 'turnaround_3' });
+    const lite = models.find((m) => m.id === 'nano-banana-2-lite')!;
+    const nb21 = models.find((m) => m.id === 'nano-banana-2-1')!;
+    expect(lite.label).toBe('Nano Banana 2 Lite');
+    expect(lite.tag).toBe('轻量锁脸');
+    expect(lite.supportsReference).toBe(true);
+    expect(lite.maxReferenceImages).toBe(4);
+    expect(resolveDefaultResolutionForSelection('turnaround_3', lite)).toBe('1K');
+
+    expect(nb21.label).toBe('Nano Banana 2.1');
+    expect(nb21.tag).toBe('高清文生');
+    expect(nb21.supportsReference).toBe(false);
+    expect(nb21.maxReferenceImages).toBe(0);
+    expect(resolveDefaultResolutionForSelection('turnaround_3', nb21)).toBe('2K');
+
+    expect(
+      quoteIdentityGenerationCredits({ modelId: 'nano-banana-2-lite', resolution: '1K' }),
+    ).toBe(0.34);
+    expect(
+      quoteIdentityGenerationCredits({ modelId: 'nano-banana-2-1', resolution: '1K' }),
+    ).toBe(0.34);
+    expect(
+      quoteIdentityGenerationCredits({ modelId: 'nano-banana-2-1', resolution: '2K' }),
+    ).toBe(0.51);
   });
 
   it('enforces supportsReference flag even if maxReferenceImages is non-zero', () => {

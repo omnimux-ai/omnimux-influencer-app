@@ -189,6 +189,16 @@ const MODEL_META_BY_ID: Record<
     tag: '强排版',
     fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
   },
+  'nano-banana-2-lite': {
+    label: 'Nano Banana 2 Lite',
+    tag: '轻量锁脸',
+    fallbackUsd: { default: 0.0336, '1K': 0.0336 },
+  },
+  'nano-banana-2-1': {
+    label: 'Nano Banana 2.1',
+    tag: '高清文生',
+    fallbackUsd: { default: 0.034, '1K': 0.034, '2K': 0.051 },
+  },
   'nano-banana-2': {
     label: 'Nano Banana 2',
     tag: '快速试妆',
@@ -232,6 +242,28 @@ export const DEFAULT_IDENTITY_MODELS: readonly IdentityModelOption[] = [
     maxReferenceImages: 4,
     resolutions: ['1K', '2K'],
     defaultResolution: '1K',
+    aspectRatios: ['16:9', '3:4', '9:16', '1:1'],
+  },
+  {
+    id: 'nano-banana-2-lite',
+    label: 'Nano Banana 2 Lite',
+    tag: '轻量锁脸',
+    available: true,
+    supportsReference: true,
+    maxReferenceImages: 4,
+    resolutions: ['1K'],
+    defaultResolution: '1K',
+    aspectRatios: ['16:9', '3:4', '9:16', '1:1'],
+  },
+  {
+    id: 'nano-banana-2-1',
+    label: 'Nano Banana 2.1',
+    tag: '高清文生',
+    available: true,
+    supportsReference: false,
+    maxReferenceImages: 0,
+    resolutions: ['1K', '2K'],
+    defaultResolution: '2K',
     aspectRatios: ['16:9', '3:4', '9:16', '1:1'],
   },
   {
@@ -315,13 +347,8 @@ export function resolveSelectableIdentityModels(params: {
       ? params.gatewayModels
       : [...DEFAULT_IDENTITY_MODELS];
 
-  const hasModernAvailable = source.some(
-    (m) => m.id !== 'gpt-image-2.5-sunburst' && m.available,
-  );
-
-  const filtered = source.filter(
-    (m) => m.id !== 'gpt-image-2.5-sunburst' || !hasModernAvailable || m.available,
-  );
+  const hasAnyAvailable = source.some((m) => m.available);
+  const filtered = hasAnyAvailable ? source.filter((m) => m.available) : source;
 
   return filtered.map((model) => {
     if (!model.available) {
