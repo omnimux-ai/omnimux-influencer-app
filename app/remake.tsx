@@ -1,0 +1,861 @@
+import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import { useIsFocused, useRouter } from 'expo-router';
+import { Film, Upload, X } from 'lucide-react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { InkButton } from '@/components/ui/InkButton';
+import { OverlayHeader } from '@/components/ui/OverlayHeader';
+import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCarousel';
+import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, quoteVideoCredits } from '@/domain/influencer/pricing';
+import { hasCustomStyleOverrides } from '@/domain/influencer/remake-recipe';
+import type { StyleDimensionId } from '@/domain/influencer/types';
+import { clampTrimDuration } from '@/native/video-trimmer';
+import {
+  DEMO_VIDEOS,
+  STYLE_DIMS,
+  STYLE_PRESETS,
+  VIDEO_REF_TEMPLATES,
+  type HeroTemplateItem,
+} from '@/services/api/starmiro-catalog';
+import { useToastStore } from '@/stores/toast-store';
+import { useWorkbenchStore } from '@/stores/workbench-store';
+import { COLORS, RADII } from '@/theme/tokens';
+
+const TRIM_OPTIONS = [4, 10, 12, 15, 30];
+
+export default function RemakeModalScreen() {
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const focused = useIsFocused();
+  const showToast = useToastStore((s) => s.show);
+
+  const identities = useWorkbenchStore((s) => s.identities);
+  const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
+  const selectedIdentityId = useWorkbenchStore((s) => s.selectedIdentityId);
+  const selectIdentityForRemake = useWorkbenchStore((s) => s.selectIdentityForRemake);
+  const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
+
+  const refVideo = useWorkbenchStore((s) => s.refVideo);
+  const setRefVideo = useWorkbenchStore((s) => s.setRefVideo);
+  const updateRefVideoDuration = useWorkbenchStore((s) => s.updateRefVideoDuration);
+
+  const activeStyleDim = useWorkbenchStore((s) => s.activeStyleDim);
+  const setActiveStyleDim = useWorkbenchStore((s) => s.setActiveStyleDim);
+  const styleOverrides = useWorkbenchStore((s) => s.styleOverrides);
+  const setStyleOverride = useWorkbenchStore((s) => s.setStyleOverride);
+  const resetStyleOverrides = useWorkbenchStore((s) => s.resetStyleOverrides);
+
+  const remakeScrollTarget = useWorkbenchStore((s) => s.remakeScrollTarget);
+  const clearRemakeScrollTarget = useWorkbenchStore((s) => s.clearRemakeScrollTarget);
+  const submitting = useWorkbenchStore((s) => s.submitting);
+  const submitRemakeGeneration = useWorkbenchStore((s) => s.submitRemakeGeneration);
+
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const stylePanelYRef = useRef(0);
+
+  const [highlightRefCard, setHighlightRefCard] = useState(false);
+  const [trimOpen, setTrimOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const activeIdentity = useMemo(
+    () =>
+      identities.find((x) => x.id === selectedIdentityId) ??
+      identities.find((x) => x.id === defaultIdentityId) ??
+      identities[0] ??
+      null,
+    [identities, selectedIdentityId, defaultIdentityId],
+  );
+
+  useEffect(() => {
+    if (!focused || !remakeScrollTarget) return;
+    const timer = setTimeout(() => {
+      if (remakeScrollTarget === 'style' && stylePanelYRef.current > 0) {
+        scrollRef.current?.scrollTo({ y: Math.max(0, stylePanelYRef.current - 12), animated: true });
+      } else if (remakeScrollTarget === 'top') {
+        scrollRef.current?.scrollTo({ y: 0, animated: false });
+      }
+      clearRemakeScrollTarget();
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [focused, remakeScrollTarget, clearRemakeScrollTarget]);
+
+  const quote = refVideo ? quoteVideoCredits(refVideo.durationSec, 0.35, 1) : null;
+  const cost = Math.round(quote?.credits ?? 35);
+  const canSubmit = Boolean(refVideo && activeIdentity);
+  const hasStyleCustomized = hasCustomStyleOverrides(styleOverrides);
+
+  const activePresets = STYLE_PRESETS[activeStyleDim] ?? [];
+  const selectedPresetId = styleOverrides[activeStyleDim];
+
+  const overrideChips = useMemo(() => {
+    const list: { dimId: StyleDimensionId; dimLabel: string; presetName: string }[] = [];
+    STYLE_DIMS.forEach((d) => {
+      const val = styleOverrides[d.id];
+      if (val !== 'follow') {
+        const preset = STYLE_PRESETS[d.id].find((p) => p.id === val);
+        if (preset) {
+          list.push({ dimId: d.id, dimLabel: d.label, presetName: preset.name });
+        }
+      }
+    });
+    return list;
+  }, [styleOverrides]);
+
+  const triggerRefHighlight = () => {
+    setHighlightRefCard(true);
+    setTimeout(() => setHighlightRefCard(false), 1400);
+  };
+
+  const handleApplyTemplate = (tpl: HeroTemplateItem) => {
+    setRefVideo({
+      uri: `mock://${tpl.id}.mp4`,
+      fileName: tpl.title,
+      container: 'mp4',
+      durationSec: tpl.duration,
+      rawDurationSec: tpl.duration,
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      cover: tpl.coverAsset,
+    });
+    triggerRefHighlight();
+    showToast(`已将「${tpl.title}」加入参考视频`, 'success');
+  };
+
+  const handlePickVideo = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['videos'],
+        allowsEditing: false,
+        quality: 1,
+      });
+      if (!result.canceled && result.assets[0]) {
+        const asset = result.assets[0];
+        const rawSec = Math.max(MIN_VIDEO_SECONDS, Math.round((asset.duration ?? 10_000) / 1000));
+        const clamped = clampTrimDuration(rawSec);
+        setRefVideo({
+          uri: asset.uri,
+          fileName: asset.fileName ?? '相册参考视频.mp4',
+          container: asset.uri.toLowerCase().endsWith('.mov') ? 'mov' : 'mp4',
+          durationSec: clamped,
+          rawDurationSec: rawSec,
+          width: asset.width ?? 1080,
+          height: asset.height ?? 1920,
+          cover: VIDEO_REF_TEMPLATES[0].coverAsset,
+        });
+        if (rawSec > MAX_VIDEO_SECONDS) {
+          setTrimOpen(true);
+        } else {
+          showToast(`已导入 ${clamped} 秒参考视频`, 'success');
+        }
+        return;
+      }
+    } catch {
+      // Fallback to cycling built-in demo video when simulator library is unavailable
+    }
+    const currIdx = DEMO_VIDEOS.findIndex((v) => v.title === refVideo?.fileName);
+    const next = DEMO_VIDEOS[(currIdx + 1) % DEMO_VIDEOS.length];
+    setRefVideo({
+      uri: `mock://demo-${next.title}.mp4`,
+      fileName: next.title,
+      container: 'mp4',
+      durationSec: next.duration,
+      rawDurationSec: next.duration,
+      width: 1080,
+      height: 1920,
+      cover: next.coverAsset,
+    });
+    showToast(`已切换示例视频「${next.title}」`, 'info');
+  };
+
+  const handleSubmit = async () => {
+    const ok = await submitRemakeGeneration();
+    if (ok) {
+      router.replace('/works');
+    }
+  };
+
+  return (
+    <View style={styles.root}>
+      <OverlayHeader
+        title="爆款复刻"
+        leftKind="close"
+        onLeftPress={() => router.back()}
+        showCredits
+        onCreditsPress={() => router.push('/recharge')}
+      />
+
+      <ScrollView
+        ref={scrollRef}
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <ReferenceTemplateCarousel
+          items={VIDEO_REF_TEMPLATES}
+          active={focused && !pickerOpen}
+          onApply={handleApplyTemplate}
+        />
+
+        {/* Active Identity Section */}
+        <View style={styles.panelCard}>
+          <View style={styles.panelHead}>
+            <Text style={styles.panelTitle}>出镜形象</Text>
+            {activeIdentity ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="切换形象"
+                onPress={() => setPickerOpen(true)}
+                style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.headChipText}>切换形象</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {activeIdentity ? (
+            <View style={styles.activeIdentityRow}>
+              <Image
+                source={activeIdentity.previewAsset}
+                style={styles.identityThumb}
+                contentFit="cover"
+                contentPosition="top"
+              />
+              <View style={styles.identityMetaCol}>
+                <Text style={styles.identityName} numberOfLines={1}>
+                  {activeIdentity.name}
+                </Text>
+                <View style={styles.badgesRow}>
+                  {activeIdentity.id === defaultIdentityId ? (
+                    <View style={styles.rosePill}>
+                      <Text style={styles.rosePillText}>默认</Text>
+                    </View>
+                  ) : null}
+                  <View style={styles.violetPill}>
+                    <Text style={styles.violetPillText}>
+                      {activeIdentity.has360 ? '360° 锁脸' : '基础锁脸'}
+                    </Text>
+                  </View>
+                  <Text style={styles.panelHint}>
+                    {activeIdentity.kind === 'self' ? `${activeIdentity.shotsCount} 视角` : '虚拟分身'}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.emptyIdentityRow}>
+              <Text style={styles.panelHint}>暂无可用出镜形象</Text>
+              <InkButton
+                label="创建形象"
+                onPress={() => {
+                  prepareStudio('fresh');
+                  router.push('/identity-studio');
+                }}
+                style={{ minHeight: 38, paddingHorizontal: 14 }}
+              />
+            </View>
+          )}
+        </View>
+
+        {/* Reference Video Section */}
+        <View style={[styles.panelCard, highlightRefCard && styles.panelCardHighlight]}>
+          <View style={styles.panelHead}>
+            <Text style={styles.panelTitle}>参考视频</Text>
+            <Text style={styles.panelHint}>支持 4 至 30 秒</Text>
+          </View>
+
+          {refVideo ? (
+            <View style={styles.videoSlotFilled}>
+              <Image
+                source={refVideo.cover ?? VIDEO_REF_TEMPLATES[0].coverAsset}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                contentPosition="top"
+              />
+              <View style={styles.videoSlotOverlay}>
+                <View style={styles.slotRow}>
+                  <View style={styles.slotBadges}>
+                    <View style={styles.glassBadge}>
+                      <Text style={styles.glassBadgeText}>{refVideo.durationSec}s</Text>
+                    </View>
+                    <View style={[styles.glassBadge, { maxWidth: 168 }]}>
+                      <Text style={styles.glassBadgeText} numberOfLines={1}>
+                        {refVideo.fileName}
+                      </Text>
+                    </View>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="清除参考视频"
+                    onPress={() => {
+                      setRefVideo(null);
+                      setTrimOpen(false);
+                    }}
+                    style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.slotChipText}>清除</Text>
+                  </Pressable>
+                </View>
+
+                <View style={styles.slotActionGroup}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setTrimOpen((o) => !o)}
+                    style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.slotChipText}>裁剪时长</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void handlePickVideo()}
+                    style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.slotChipText}>更换视频</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => router.push('/extract')}
+                    style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.slotChipText}>链接提取</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.videoSlotEmpty}>
+              <Upload size={22} color={COLORS.textSecondary} />
+              <View style={styles.emptyActionRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void handlePickVideo()}
+                  style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.slotChipText}>选取视频</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => router.push('/extract')}
+                  style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.slotChipText}>链接提取</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+
+          {refVideo && trimOpen ? (
+            <View style={styles.trimRow}>
+              {TRIM_OPTIONS.map((sec) => {
+                const active = refVideo.durationSec === sec;
+                return (
+                  <Pressable
+                    key={sec}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      void Haptics.selectionAsync().catch(() => undefined);
+                      updateRefVideoDuration(sec);
+                    }}
+                    style={[styles.trimBtn, active && styles.trimBtnActive]}
+                  >
+                    <Text style={[styles.trimText, active && styles.trimTextActive]}>{sec}s</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+
+        {/* 4-Dimension Modular Style Reference Templates */}
+        <View
+          onLayout={(e) => {
+            stylePanelYRef.current = e.nativeEvent.layout.y;
+          }}
+          style={styles.panelCard}
+        >
+          <View style={styles.panelHead}>
+            <Text style={styles.panelTitle}>造型参考</Text>
+            {hasStyleCustomized ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="重置原片"
+                onPress={resetStyleOverrides}
+                style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.headChipText}>重置原片</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          <SegmentedTrack<StyleDimensionId>
+            value={activeStyleDim}
+            onChange={setActiveStyleDim}
+            options={STYLE_DIMS.map((d) => ({
+              value: d.id,
+              label: d.label,
+              hasDot: styleOverrides[d.id] !== 'follow',
+            }))}
+          />
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.hStrip}
+          >
+            {activePresets.map((item) => {
+              const selected = item.id === selectedPresetId;
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    setStyleOverride(activeStyleDim, item.id);
+                  }}
+                  style={({ pressed }) => [
+                    styles.recipeCard,
+                    selected && styles.recipeCardSelected,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  {item.id === 'follow' || !item.asset ? (
+                    <View style={styles.followBox}>
+                      <Film
+                        size={24}
+                        color={selected ? COLORS.brandRose : COLORS.textSecondary}
+                      />
+                    </View>
+                  ) : (
+                    <Image
+                      source={item.asset}
+                      style={styles.recipeImg}
+                      contentFit="cover"
+                      contentPosition="top"
+                    />
+                  )}
+                  <Text style={styles.recipeName} numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          {overrideChips.length > 0 ? (
+            <View style={styles.overrideChipsRow}>
+              {overrideChips.map((chip) => (
+                <Pressable
+                  key={chip.dimId}
+                  accessibilityRole="button"
+                  accessibilityLabel={`移除${chip.dimLabel} ${chip.presetName}`}
+                  onPress={() => setStyleOverride(chip.dimId, 'follow')}
+                  style={({ pressed }) => [styles.overrideChip, pressed && styles.pressed]}
+                >
+                  <Text style={styles.overrideChipText}>
+                    {chip.dimLabel} {chip.presetName}
+                  </Text>
+                  <X size={12} color={COLORS.brandRose} />
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+        </View>
+      </ScrollView>
+
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
+        <InkButton
+          label="生成视频"
+          trailingLabel={`✦ ${cost}`}
+          disabled={!canSubmit}
+          loading={submitting}
+          onPress={() => void handleSubmit()}
+          style={{ flex: 1 }}
+        />
+      </View>
+
+      {/* Identity Picker Sheet */}
+      <BottomSheetModal
+        visible={pickerOpen}
+        title="选择出镜形象"
+        onClose={() => setPickerOpen(false)}
+        footer={
+          <InkButton
+            label="新建形象"
+            variant="secondary"
+            onPress={() => {
+              setPickerOpen(false);
+              prepareStudio('fresh');
+              router.push('/identity-studio');
+            }}
+            style={{ flex: 1 }}
+          />
+        }
+      >
+        <View style={styles.pickerList}>
+          {identities.map((item) => {
+            const selected = item.id === activeIdentity?.id;
+            const isDef = item.id === defaultIdentityId;
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                onPress={() => {
+                  selectIdentityForRemake(item.id);
+                  setPickerOpen(false);
+                  showToast(`已切换形象「${item.name}」`, 'success');
+                }}
+                style={[styles.pickerItem, selected && styles.pickerItemSelected]}
+              >
+                <Image
+                  source={item.previewAsset}
+                  style={styles.identityThumb}
+                  contentFit="cover"
+                  contentPosition="top"
+                />
+                <View style={styles.identityMetaCol}>
+                  <Text style={styles.identityName} numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                  <View style={styles.badgesRow}>
+                    {isDef ? (
+                      <View style={styles.rosePill}>
+                        <Text style={styles.rosePillText}>默认</Text>
+                      </View>
+                    ) : null}
+                    <View style={styles.violetPill}>
+                      <Text style={styles.violetPillText}>
+                        {item.has360 ? '360° 锁脸' : '基础锁脸'}
+                      </Text>
+                    </View>
+                    <Text style={styles.panelHint}>
+                      {item.kind === 'self' ? `${item.shotsCount} 视角` : '虚拟分身'}
+                    </Text>
+                  </View>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </BottomSheetModal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: COLORS.bgApp,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 16,
+    gap: 12,
+    paddingBottom: 28,
+  },
+  panelCard: {
+    padding: 14,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    gap: 10,
+  },
+  panelCardHighlight: {
+    borderColor: COLORS.brandRose,
+  },
+  panelHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  panelTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  panelHint: {
+    fontSize: 13,
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  headChipBtn: {
+    minHeight: 32,
+    paddingHorizontal: 12,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    justifyContent: 'center',
+  },
+  headChipText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+  },
+  activeIdentityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  identityThumb: {
+    width: 52,
+    height: 66,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceMedia,
+  },
+  identityMetaCol: {
+    flex: 1,
+    gap: 6,
+  },
+  identityName: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  badgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  rosePill: {
+    height: 22,
+    paddingHorizontal: 8,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.brandRoseBg,
+    borderWidth: 1,
+    borderColor: COLORS.brandRoseBorder,
+    justifyContent: 'center',
+  },
+  rosePillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.brandRose,
+  },
+  violetPill: {
+    height: 22,
+    paddingHorizontal: 8,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(154, 136, 250, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(154, 136, 250, 0.32)',
+    justifyContent: 'center',
+  },
+  violetPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.brandLight,
+  },
+  emptyIdentityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  videoSlotFilled: {
+    height: 136,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    backgroundColor: COLORS.surfaceMedia,
+  },
+  videoSlotOverlay: {
+    flex: 1,
+    padding: 10,
+    backgroundColor: 'rgba(9, 9, 11, 0.36)',
+    justifyContent: 'space-between',
+  },
+  slotRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  slotBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  glassBadge: {
+    height: 26,
+    paddingHorizontal: 10,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(9, 9, 11, 0.68)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    justifyContent: 'center',
+  },
+  glassBadgeText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  slotActionGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  slotChipBtn: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(20, 20, 22, 0.88)',
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    justifyContent: 'center',
+  },
+  slotChipText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+  },
+  videoSlotEmpty: {
+    minHeight: 112,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: COLORS.borderStrong,
+    backgroundColor: '#0B0D12',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    padding: 12,
+  },
+  emptyActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  trimRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  trimBtn: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    justifyContent: 'center',
+  },
+  trimBtnActive: {
+    backgroundColor: COLORS.surfaceInk,
+    borderColor: 'transparent',
+  },
+  trimText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  trimTextActive: {
+    color: COLORS.textOnInk,
+    fontWeight: '600',
+  },
+  hStrip: {
+    gap: 10,
+    paddingBottom: 2,
+  },
+  recipeCard: {
+    width: 82,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    backgroundColor: COLORS.surfaceSoft,
+    alignItems: 'center',
+  },
+  recipeCardSelected: {
+    borderColor: COLORS.brandRose,
+  },
+  followBox: {
+    width: 82,
+    height: 98,
+    backgroundColor: '#1B1B22',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recipeImg: {
+    width: 82,
+    height: 98,
+  },
+  recipeName: {
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+  },
+  overrideChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  overrideChip: {
+    minHeight: 30,
+    paddingHorizontal: 10,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.brandRoseBg,
+    borderWidth: 1,
+    borderColor: COLORS.brandRoseBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  overrideChipText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.brandRose,
+  },
+  footer: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderLight,
+    backgroundColor: COLORS.surfaceCard,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  pickerList: {
+    gap: 8,
+  },
+  pickerItem: {
+    padding: 10,
+    borderRadius: 14,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  pickerItemSelected: {
+    backgroundColor: '#1C1720',
+    borderColor: COLORS.brandRose,
+  },
+  pressed: {
+    transform: [{ scale: 0.96 }],
+  },
+});

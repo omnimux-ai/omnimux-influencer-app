@@ -5,6 +5,7 @@ import { COLORS, RADII } from '@/theme/tokens';
 export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
+  hasDot?: boolean;
 }
 
 interface SegmentedTrackProps<T extends string> {
@@ -35,9 +36,14 @@ export function SegmentedTrack<T extends string>(props: SegmentedTrackProps<T>) 
               pressed && styles.pressed,
             ]}
           >
-            <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1}>
-              {opt.label}
-            </Text>
+            <View style={styles.labelRow}>
+              <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1}>
+                {opt.label}
+              </Text>
+              {opt.hasDot ? (
+                <View style={[styles.dot, active && styles.dotActive]} />
+              ) : null}
+            </View>
           </Pressable>
         );
       })}
@@ -77,5 +83,19 @@ const styles = StyleSheet.create({
   labelActive: {
     color: COLORS.textOnInk,
     fontWeight: '600',
+  },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: COLORS.brandRose,
+  },
+  dotActive: {
+    backgroundColor: COLORS.brand,
   },
 });

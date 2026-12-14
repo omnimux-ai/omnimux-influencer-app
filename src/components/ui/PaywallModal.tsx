@@ -25,7 +25,7 @@ export function GlobalAuthAndPaywallModals() {
     <>
       <BottomSheetModal
         visible={loginGateOpen}
-        title="登录 OmniMux"
+        title="登录星镜拍"
         onClose={closeLoginGate}
         footer={
           <>
@@ -55,7 +55,7 @@ export function GlobalAuthAndPaywallModals() {
 
       <BottomSheetModal
         visible={paywallOpen}
-        title={paywallAwaiting ? '等待网页钱包到账' : '积分不足'}
+        title={paywallAwaiting ? '等待钱包到账' : '星钻不足'}
         onClose={closePaywall}
         footer={
           paywallAwaiting ? (
@@ -89,17 +89,17 @@ export function GlobalAuthAndPaywallModals() {
           {pendingPaywall ? (
             <View style={[styles.chip, styles.warnChip]}>
               <Text style={[styles.chipText, { color: COLORS.warning }]}>
-                本次需要 {pendingPaywall.requiredCredits} 积分
+                本次需要 {pendingPaywall.requiredCredits} 星钻
               </Text>
             </View>
           ) : null}
         </View>
         <View style={styles.card}>
           <Text style={styles.cardTitle}>
-            {paywallAwaiting ? '充值完成切回本页将自动续传' : '按次消耗积分 1 USD = 10 积分'}
+            {paywallAwaiting ? '充值完成切回本页将自动续传' : '按次消耗星钻 失败自动退回'}
           </Text>
           <Text style={styles.cardDesc}>
-            v1 内测版通过网页钱包充值加量包，到账后自动继续本次生成任务。
+            充值到账后将自动继续当前生成任务。
           </Text>
         </View>
       </BottomSheetModal>

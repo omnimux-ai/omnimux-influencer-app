@@ -1,75 +1,101 @@
 import * as Crypto from 'expo-crypto';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import {
-  applyLook,
-  buildCharacterRequestPayload,
-  canSubmitCharacter,
-  pickOption,
-  rollUnlocked,
-  switchTier,
-  type CharacterLookState,
-} from '@/domain/influencer/look-ownership';
-import { MAX_REFERENCE_IMAGES, validateImageCandidate } from '@/domain/influencer/media-validation';
 import { quoteVideoCredits } from '@/domain/influencer/pricing';
+import {
+  DEFAULT_STYLE_OVERRIDES,
+  compileRemakePrompt,
+  countIdentityShots,
+  parseExtractLink,
+  resolveRemakeMotionMode,
+} from '@/domain/influencer/remake-recipe';
 import { createIdempotentRequestId } from '@/domain/influencer/request-id';
 import type {
-  CharacterTier,
+  ExtractedVideoInfo,
+  IdentityKind,
+  IdentityShots,
   InfluencerTask,
   MediaVideoMeta,
-  MotionMode,
-  RefImageItem,
-  Selection,
-  WorkbenchSurface,
+  PolishLevel,
+  StreamerIdentity,
+  StyleDimensionId,
+  StyleOverrides,
 } from '@/domain/influencer/types';
 import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
 import { uploadLocalMediaToGateway } from '@/services/api/media-upload';
-import { INITIAL_MOCK_WORKS } from '@/services/api/mock-adapter';
+import {
+  EXTRACT_COVERS,
+  HERO_TEMPLATES,
+  INITIAL_STARMIR_WORKS,
+  POLISH_MODES,
+  STUDIO_MAKEUPS,
+  STYLE_PRESETS,
+  createInitialIdentities,
+} from '@/services/api/starmiro-catalog';
 import { useAuthStore } from './auth-store';
 import { useToastStore } from './toast-store';
 
 export type WorksFilter = 'all' | 'character' | 'video' | 'running';
+export type StudioEntryMode = 'fresh' | 'prefill';
+export type RemakeScrollTarget = 'top' | 'style' | null;
 
-const CHAR_UNIT_CREDITS = 4;
-const VIDEO_UNIT_PRICE_USD = 0.35; // 3.5 credits/sec display quote in mock mode
+const LOCK_360_CREDITS = 4;
+const VIDEO_UNIT_PRICE_USD = 0.35; // 3.5 credits/sec display quote
+
+export interface SaveIdentityInput {
+  name: string;
+  shots: IdentityShots;
+  polishLevel: PolishLevel;
+  makeupId: string;
+  enable360: boolean;
+  setAsDefault: boolean;
+}
+
+interface PrepareRemakeOpts {
+  identityId?: string;
+  video?: MediaVideoMeta;
+  styleDim?: StyleDimensionId;
+  scrollToStyle?: boolean;
+}
 
 interface WorkbenchState {
-  surface: WorkbenchSurface;
-  motionMode: MotionMode;
-  refVideo: MediaVideoMeta | null;
-  refImages: RefImageItem[];
-  visualStyleId: string;
-  promptEnabled: boolean;
-  promptText: string;
+  identities: StreamerIdentity[];
+  defaultIdentityId: string;
+  selectedIdentityId: string;
+  identityLibTab: IdentityKind;
+  studioEntryMode: StudioEntryMode;
 
-  look: CharacterLookState;
-  activeCategoryId: string;
+  refVideo: MediaVideoMeta | null;
+  activeStyleDim: StyleDimensionId;
+  styleOverrides: StyleOverrides;
+  remakeScrollTarget: RemakeScrollTarget;
+
+  extractedVideo: ExtractedVideoInfo | null;
 
   worksFilter: WorksFilter;
   works: InfluencerTask[];
   submitting: boolean;
 
-  setSurface: (surface: WorkbenchSurface) => void;
-  setMotionMode: (mode: MotionMode) => void;
+  setDefaultIdentity: (id: string) => void;
+  selectIdentityForRemake: (id: string) => void;
+  setIdentityLibTab: (tab: IdentityKind) => void;
+  prepareStudio: (mode: StudioEntryMode) => void;
+  saveNewIdentity: (input: SaveIdentityInput) => Promise<boolean>;
+
+  prepareRemake: (opts?: PrepareRemakeOpts) => void;
+  clearRemakeScrollTarget: () => void;
   setRefVideo: (video: MediaVideoMeta | null) => void;
   updateRefVideoDuration: (durationSec: number) => void;
-  addRefImage: (item: RefImageItem) => void;
-  removeRefImage: (id: string) => void;
-  setVisualStyleId: (styleId: string) => void;
-  togglePrompt: () => void;
-  setPromptText: (text: string) => void;
-  appendMention: (tag: string) => void;
+  setActiveStyleDim: (dim: StyleDimensionId) => void;
+  setStyleOverride: (dim: StyleDimensionId, presetId: string) => void;
+  resetStyleOverrides: () => void;
+  submitRemakeGeneration: () => Promise<boolean>;
 
-  setActiveCategoryId: (catId: string) => void;
-  selectTier: (tier: CharacterTier) => void;
-  pickCharacterOption: (categoryId: string, optionId: string) => void;
-  applyPresetLook: (tier: CharacterTier, selection: Selection) => void;
-  setCharacterStyleRef: (url?: string) => void;
-  resetCharacterFeatures: () => void;
-  rollCharacterFeatures: () => void;
+  extractVideoFromUrl: (rawUrl: string) => { ok: true; info: ExtractedVideoInfo } | { ok: false; reason: string };
+  markExtractedSaved: () => void;
+  clearExtractedVideo: () => void;
 
   setWorksFilter: (filter: WorksFilter) => void;
-  submitCurrentGeneration: () => Promise<boolean>;
   generateMultiViewForTask: (taskId: string) => Promise<void>;
   deleteWork: (taskId: string) => void;
   syncLiveTasks: () => Promise<void>;
@@ -82,53 +108,243 @@ function makeHexToken(): string {
     .join('');
 }
 
-export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
-  surface: 'video',
-  motionMode: 'motion',
-  refVideo: {
-    uri: 'mock://umbrella-transform.mp4',
-    fileName: '雨伞变装运镜.mp4',
+function getDefaultRefVideo(): MediaVideoMeta {
+  const first = HERO_TEMPLATES[0];
+  return {
+    uri: `mock://${first.id}.mp4`,
+    fileName: first.title,
     container: 'mp4',
-    durationSec: 10,
-    rawDurationSec: 10,
+    durationSec: first.duration,
+    rawDurationSec: first.duration,
     width: 1080,
     height: 1920,
     fps: 30,
-    cover: MEDIA_ASSETS.motionUmbrella as number,
-  },
-  refImages: [
-    {
-      id: 'init-char-01',
-      label: '自然女主播 01',
-      uri: 'mock://preset-01.webp',
-      localAsset: MEDIA_ASSETS.preset01 as number,
-    },
-  ],
-  visualStyleId: 'orig',
-  promptEnabled: false,
-  promptText: '',
+    cover: first.coverAsset,
+  };
+}
 
-  look: {
-    tier: 'normal',
-    selection: {
-      gender: ['female'],
-      age: ['adult'],
-      aesthetic: ['casual'],
-    },
-    locks: {},
-  },
-  activeCategoryId: 'gender',
+export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
+  identities: createInitialIdentities(),
+  defaultIdentityId: 'id_knit',
+  selectedIdentityId: 'id_knit',
+  identityLibTab: 'self',
+  studioEntryMode: 'fresh',
+
+  refVideo: getDefaultRefVideo(),
+  activeStyleDim: 'outfit',
+  styleOverrides: { ...DEFAULT_STYLE_OVERRIDES },
+  remakeScrollTarget: null,
+
+  extractedVideo: null,
 
   worksFilter: 'all',
-  works: INITIAL_MOCK_WORKS,
+  works: INITIAL_STARMIR_WORKS,
   submitting: false,
 
-  setSurface(surface) {
-    set({ surface });
+  setDefaultIdentity(id) {
+    const target = get().identities.find((x) => x.id === id);
+    if (!target) return;
+    set({ defaultIdentityId: id, selectedIdentityId: id });
+    useToastStore.getState().show(`已将「${target.name}」设为默认`, 'success');
   },
 
-  setMotionMode(motionMode) {
-    set({ motionMode });
+  selectIdentityForRemake(id) {
+    set({ selectedIdentityId: id });
+  },
+
+  setIdentityLibTab(identityLibTab) {
+    set({ identityLibTab });
+  },
+
+  prepareStudio(studioEntryMode) {
+    set({ studioEntryMode });
+  },
+
+  async saveNewIdentity(input) {
+    if (!input.shots.front) {
+      useToastStore.getState().show('请先采集正脸照片', 'error');
+      return false;
+    }
+
+    const auth = useAuthStore.getState();
+    if (auth.isGuest) {
+      auth.openLoginGate(() => {
+        void get().saveNewIdentity(input);
+      });
+      return false;
+    }
+
+    const cost = input.enable360 ? LOCK_360_CREDITS : 0;
+    const makeup = STUDIO_MAKEUPS.find((m) => m.id === input.makeupId) ?? STUDIO_MAKEUPS[0];
+    const polish = POLISH_MODES.find((p) => p.value === input.polishLevel) ?? POLISH_MODES[1];
+    const finalName = input.name.trim() || makeup.suggestName;
+    const shotsCount = countIdentityShots(input.shots);
+    const previewAsset = input.makeupId === 'raw' ? input.shots.front : makeup.asset;
+
+    if (auth.dataMode === 'mock') {
+      if (cost > 0 && auth.credits < cost) {
+        auth.openPaywall(cost, async () => {
+          await get().saveNewIdentity(input);
+        });
+        return false;
+      }
+      if (cost > 0) {
+        useAuthStore.setState({
+          rawQuota: Math.max(0, auth.rawQuota - cost * 50_000),
+          credits: Math.max(0, Math.round((auth.credits - cost) * 100) / 100),
+        });
+      }
+
+      const newId = `id_${Date.now()}`;
+      const newIdentity: StreamerIdentity = {
+        id: newId,
+        kind: 'self',
+        name: finalName,
+        shotsCount,
+        has360: input.enable360,
+        polishLevel: polish.value,
+        polishLabel: polish.label,
+        makeupId: makeup.id,
+        makeupLabel: makeup.name,
+        previewAsset,
+        shots: { ...input.shots },
+        multiviewAsset: input.enable360 ? (MEDIA_ASSETS.starmiroMultiview360 as number) : undefined,
+      };
+
+      const nextWorks = input.enable360
+        ? [
+            {
+              task_id: createIdempotentRequestId('char', makeHexToken()),
+              kind: 'character' as const,
+              status: 'succeeded' as const,
+              progress: 100,
+              title: `${finalName} 360°`,
+              tier: 'normal' as const,
+              image_uri: previewAsset,
+              multiview_uri: MEDIA_ASSETS.starmiroMultiview360 as number,
+              multiview_status: 'succeeded' as const,
+              params: [polish.label, makeup.name, '360° 锁脸'],
+            },
+            ...get().works,
+          ]
+        : get().works;
+
+      set({
+        identities: [newIdentity, ...get().identities],
+        defaultIdentityId: input.setAsDefault ? newId : get().defaultIdentityId,
+        selectedIdentityId: input.setAsDefault ? newId : get().selectedIdentityId,
+        identityLibTab: 'self',
+        works: nextWorks,
+      });
+
+      useToastStore
+        .getState()
+        .show(input.setAsDefault ? '已存入形象库并设为默认' : '已存入我的形象库', 'success');
+      return true;
+    }
+
+    // Live Gateway Mode
+    if (!auth.token) {
+      auth.openLoginGate(() => {
+        void get().saveNewIdentity(input);
+      });
+      return false;
+    }
+
+    set({ submitting: true });
+    try {
+      let frontUrl: string | undefined;
+      if (typeof input.shots.front === 'string') {
+        if (input.shots.front.startsWith('http')) {
+          frontUrl = input.shots.front;
+        } else if (!input.shots.front.startsWith('mock://')) {
+          const uploaded = await uploadLocalMediaToGateway({
+            token: auth.token,
+            localUri: input.shots.front,
+            fileName: `front-${Date.now()}.jpg`,
+            mimeType: 'image/jpeg',
+            fileSize: 512_000,
+          });
+          frontUrl = uploaded.fileUrl;
+        }
+      }
+
+      const charTask = await gatewayApi.createCharacter(auth.token, {
+        request_id: createIdempotentRequestId('char', makeHexToken()),
+        tier: 'normal',
+        selection: {
+          gender: ['female'],
+          age: ['adult'],
+          aesthetic: [input.makeupId === 'gala' ? 'luxury' : 'casual'],
+        },
+        brief: '',
+        ...(frontUrl ? { image_url: frontUrl } : {}),
+      });
+
+      if (input.enable360 && charTask.task_id) {
+        await gatewayApi.createMultiView(
+          auth.token,
+          charTask.task_id,
+          createIdempotentRequestId('mv', makeHexToken()),
+        );
+      }
+
+      const newId = charTask.task_id || `id_${Date.now()}`;
+      const newIdentity: StreamerIdentity = {
+        id: newId,
+        kind: 'self',
+        name: finalName,
+        shotsCount,
+        has360: input.enable360,
+        polishLevel: polish.value,
+        polishLabel: polish.label,
+        makeupId: makeup.id,
+        makeupLabel: makeup.name,
+        previewAsset,
+        shots: { ...input.shots },
+      };
+
+      set({
+        identities: [newIdentity, ...get().identities],
+        defaultIdentityId: input.setAsDefault ? newId : get().defaultIdentityId,
+        selectedIdentityId: input.setAsDefault ? newId : get().selectedIdentityId,
+        identityLibTab: 'self',
+      });
+      await get().syncLiveTasks();
+      useToastStore
+        .getState()
+        .show(input.setAsDefault ? '已存入形象库并设为默认' : '已存入我的形象库', 'success');
+      return true;
+    } catch (err) {
+      if (err instanceof GatewayError && err.isInsufficientCredits) {
+        auth.openPaywall(Math.max(cost, LOCK_360_CREDITS), async () => {
+          await get().saveNewIdentity(input);
+        });
+        return false;
+      }
+      useToastStore.getState().show(err instanceof Error ? err.message : '保存形象失败', 'error');
+      return false;
+    } finally {
+      set({ submitting: false });
+    }
+  },
+
+  prepareRemake(opts = {}) {
+    const state = get();
+    const targetIdentityId = opts.identityId
+      ?? (state.identities.some((x) => x.id === state.selectedIdentityId)
+        ? state.selectedIdentityId
+        : state.defaultIdentityId);
+    set({
+      selectedIdentityId: targetIdentityId,
+      ...(opts.video ? { refVideo: opts.video } : {}),
+      ...(opts.styleDim ? { activeStyleDim: opts.styleDim } : {}),
+      remakeScrollTarget: opts.scrollToStyle ? 'style' : 'top',
+    });
+  },
+
+  clearRemakeScrollTarget() {
+    set({ remakeScrollTarget: null });
   },
 
   setRefVideo(refVideo) {
@@ -141,183 +357,106 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ refVideo: { ...current, durationSec } });
   },
 
-  addRefImage(item) {
-    const existing = get().refImages;
-    if (existing.length >= MAX_REFERENCE_IMAGES) {
-      useToastStore.getState().show('参考图片最多添加 10 张', 'error');
-      return;
-    }
-    if (existing.some((x) => x.uri === item.uri)) {
-      useToastStore.getState().show('该参考图片已添加', 'info');
-      return;
-    }
-    if (item.bytes != null && item.mimeType) {
-      const check = validateImageCandidate({ bytes: item.bytes, mimeType: item.mimeType });
-      if (!check.ok) {
-        useToastStore.getState().show(check.reason || '图片格式不符合要求', 'error');
-        return;
-      }
-    }
-    set({ refImages: [...existing, item] });
+  setActiveStyleDim(activeStyleDim) {
+    set({ activeStyleDim });
   },
 
-  removeRefImage(id) {
-    set({ refImages: get().refImages.filter((x) => x.id !== id) });
-  },
-
-  setVisualStyleId(visualStyleId) {
-    set({ visualStyleId });
-  },
-
-  togglePrompt() {
-    set({ promptEnabled: !get().promptEnabled });
-  },
-
-  setPromptText(promptText) {
-    set({ promptText });
-  },
-
-  appendMention(tag) {
-    const curr = get().promptText;
-    set({ promptText: curr ? `${curr} ${tag} ` : `${tag} ` });
-  },
-
-  setActiveCategoryId(activeCategoryId) {
-    set({ activeCategoryId });
-  },
-
-  selectTier(nextTier) {
-    const { state, droppedCount } = switchTier(get().look, nextTier);
-    const nextCat = nextTier === 'cats' || nextTier === 'dogs' ? 'animal_breed' : 'gender';
-    set({ look: state, activeCategoryId: nextCat });
-    if (droppedCount > 0) {
-      useToastStore.getState().show(`已移除 ${droppedCount} 项不兼容特征`, 'info');
-    }
-  },
-
-  pickCharacterOption(categoryId, optionId) {
-    set({ look: pickOption(get().look, categoryId, optionId) });
-  },
-
-  applyPresetLook(tier, selection) {
-    const nextLook = applyLook(tier, selection);
-    const nextCat = tier === 'cats' || tier === 'dogs' ? 'animal_breed' : 'gender';
+  setStyleOverride(dim, presetId) {
     set({
-      look: nextLook,
-      activeCategoryId: nextCat,
-      surface: 'character',
-    });
-  },
-
-  setCharacterStyleRef(url) {
-    set({ look: { ...get().look, styleReferenceUrl: url } });
-  },
-
-  resetCharacterFeatures() {
-    set({
-      look: {
-        ...get().look,
-        selection: {},
-        locks: {},
+      styleOverrides: {
+        ...get().styleOverrides,
+        [dim]: presetId,
       },
     });
   },
 
-  rollCharacterFeatures() {
-    const { state, changedCategories } = rollUnlocked(get().look);
-    if (changedCategories === 0) {
-      useToastStore.getState().show('全部特征已锁定', 'info');
-      return;
-    }
-    set({ look: state });
-    useToastStore.getState().show('已随机未锁定特征', 'info');
+  resetStyleOverrides() {
+    set({ styleOverrides: { ...DEFAULT_STYLE_OVERRIDES } });
+    useToastStore.getState().show('已重置为跟随原片', 'info');
   },
 
-  setWorksFilter(worksFilter) {
-    set({ worksFilter });
-  },
-
-  async submitCurrentGeneration() {
+  async submitRemakeGeneration() {
     const auth = useAuthStore.getState();
     if (auth.isGuest) {
       auth.openLoginGate(() => {
-        void get().submitCurrentGeneration();
+        void get().submitRemakeGeneration();
       });
       return false;
     }
 
     const state = get();
-    const isVideo = state.surface === 'video';
-    if (isVideo) {
-      if (!state.refVideo) {
-        useToastStore.getState().show('请先选取参考视频', 'error');
-        return false;
-      }
-      if (state.refImages.length === 0) {
-        useToastStore.getState().show('请至少添加 1 张参考图片', 'error');
-        return false;
-      }
-    } else if (!canSubmitCharacter(state.look)) {
-      useToastStore.getState().show('请至少选择 1 项特征或风格参考图', 'error');
+    const activeIdentity =
+      state.identities.find((x) => x.id === state.selectedIdentityId) ??
+      state.identities.find((x) => x.id === state.defaultIdentityId) ??
+      state.identities[0];
+
+    if (!activeIdentity) {
+      useToastStore.getState().show('请先创建或选择出镜形象', 'error');
+      return false;
+    }
+    if (!state.refVideo) {
+      useToastStore.getState().show('请先选取参考视频', 'error');
       return false;
     }
 
-    const quote = isVideo
-      ? quoteVideoCredits(state.refVideo!.durationSec, VIDEO_UNIT_PRICE_USD, 1)
-      : { usd: CHAR_UNIT_CREDITS / 10, credits: CHAR_UNIT_CREDITS };
-    const needed = Math.round(quote?.credits ?? 40);
+    const quote = quoteVideoCredits(state.refVideo.durationSec, VIDEO_UNIT_PRICE_USD, 1);
+    const needed = Math.round(quote?.credits ?? 35);
+    const resolvedMode = resolveRemakeMotionMode(state.styleOverrides);
+
+    const presetLabels: Partial<Record<StyleDimensionId, string>> = {};
+    (Object.keys(STYLE_PRESETS) as StyleDimensionId[]).forEach((dim) => {
+      const val = state.styleOverrides[dim];
+      if (val && val !== 'follow') {
+        const hit = STYLE_PRESETS[dim].find((x) => x.id === val);
+        if (hit) presetLabels[dim] = hit.name;
+      }
+    });
+    const compiledPrompt = compileRemakePrompt(activeIdentity, state.styleOverrides, presetLabels);
 
     if (auth.dataMode === 'mock') {
       if (auth.credits < needed) {
         auth.openPaywall(needed, async () => {
-          await get().submitCurrentGeneration();
+          await get().submitRemakeGeneration();
         });
         return false;
       }
-      const nextRaw = auth.rawQuota - needed * 50_000;
+
       useAuthStore.setState({
-        rawQuota: nextRaw,
+        rawQuota: Math.max(0, auth.rawQuota - needed * 50_000),
         credits: Math.max(0, Math.round((auth.credits - needed) * 100) / 100),
       });
 
-      const taskId = createIdempotentRequestId(isVideo ? 'vid' : 'char', makeHexToken());
-      const newTask: InfluencerTask = isVideo
-        ? {
-            task_id: taskId,
-            kind: 'video',
-            status: state.motionMode === 'recreate' ? 'analyzing' : 'running',
-            progress: 20,
-            title: state.refVideo!.fileName.replace(/\.[^.]+$/, ''),
-            mode: state.motionMode,
-            duration_sec: state.refVideo!.durationSec,
-            image_uri: state.refVideo!.cover ?? (MEDIA_ASSETS.motionUmbrella as number),
-            params: [state.motionMode, '1080p', `${state.refVideo!.durationSec} 秒`],
-          }
-        : {
-            task_id: taskId,
-            kind: 'character',
-            status: 'running',
-            progress: 25,
-            title: '新定制角色',
-            tier: state.look.tier,
-            image_uri:
-              state.look.tier === 'cats'
-                ? (MEDIA_ASSETS.tierCat as number)
-                : state.look.tier === 'dogs'
-                  ? (MEDIA_ASSETS.tierDog as number)
-                  : (MEDIA_ASSETS.preset36 as number),
-            multiview_status: 'none',
-            params: Object.values(state.look.selection).flat(),
-          };
+      const sceneAsset =
+        state.styleOverrides.scene !== 'follow'
+          ? STYLE_PRESETS.scene.find((x) => x.id === state.styleOverrides.scene)?.asset
+          : undefined;
+      const outfitAsset =
+        state.styleOverrides.outfit !== 'follow'
+          ? STYLE_PRESETS.outfit.find((x) => x.id === state.styleOverrides.outfit)?.asset
+          : undefined;
+      const cover = sceneAsset ?? outfitAsset ?? state.refVideo.cover ?? activeIdentity.previewAsset;
+
+      const taskId = createIdempotentRequestId('vid', makeHexToken());
+      const cleanTitle = state.refVideo.fileName.replace(/\.[^.]+$/, '') || activeIdentity.name;
+      const newTask: InfluencerTask = {
+        task_id: taskId,
+        kind: 'video',
+        status: resolvedMode === 'recreate' ? 'analyzing' : 'running',
+        progress: 25,
+        title: cleanTitle,
+        mode: resolvedMode,
+        duration_sec: state.refVideo.durationSec,
+        image_uri: cover,
+        params: [activeIdentity.name, '1080p', `${state.refVideo.durationSec} 秒`],
+      };
 
       set({ works: [newTask, ...state.works] });
       useToastStore.getState().show('已加入生成队列', 'success');
 
-      // Simulated background progress ticker for offline demonstration
       const tick = () => {
         const current = get().works.find((w) => w.task_id === taskId);
         if (!current || current.status === 'succeeded' || current.status === 'failed') return;
-        const nextProg = Math.min(100, current.progress + 35);
+        const nextProg = Math.min(100, current.progress + 38);
         const done = nextProg >= 100;
         set({
           works: get().works.map((w) =>
@@ -325,7 +464,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
               ? {
                   ...w,
                   progress: nextProg,
-                  status: done ? 'succeeded' : w.status === 'analyzing' && nextProg > 50 ? 'running' : w.status,
+                  status: done ? 'succeeded' : w.status === 'analyzing' && nextProg > 55 ? 'running' : w.status,
                 }
               : w,
           ),
@@ -343,126 +482,167 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     // Live Gateway Mode
     if (!auth.token) {
       auth.openLoginGate(() => {
-        void get().submitCurrentGeneration();
+        void get().submitRemakeGeneration();
       });
       return false;
     }
+
     set({ submitting: true });
     try {
-      if (isVideo) {
-        const uploadedImgs: string[] = [];
-        for (const img of state.refImages) {
-          if (img.remoteUrl) {
-            uploadedImgs.push(img.remoteUrl);
-          } else if (img.uri.startsWith('http')) {
-            uploadedImgs.push(img.uri);
-          } else {
+      const uploadedImgs: string[] = [];
+      const shotCandidates = [
+        activeIdentity.shots.front,
+        activeIdentity.shots.half,
+        activeIdentity.shots.full,
+        activeIdentity.previewAsset,
+      ];
+      for (const candidate of shotCandidates) {
+        if (typeof candidate === 'string') {
+          if (candidate.startsWith('http')) {
+            uploadedImgs.push(candidate);
+          } else if (!candidate.startsWith('mock://')) {
             const uploaded = await uploadLocalMediaToGateway({
               token: auth.token,
-              localUri: img.uri,
-              fileName: `${img.id}.jpg`,
-              mimeType: img.mimeType ?? 'image/jpeg',
-              fileSize: img.bytes ?? 512_000,
+              localUri: candidate,
+              fileName: `identity-${Date.now()}.jpg`,
+              mimeType: 'image/jpeg',
+              fileSize: 512_000,
             });
             uploadedImgs.push(uploaded.fileUrl);
           }
         }
-
-        let videoUrl = state.refVideo!.uri;
-        if (!videoUrl.startsWith('http')) {
-          const uploadedVid = await uploadLocalMediaToGateway({
-            token: auth.token,
-            localUri: videoUrl,
-            fileName: state.refVideo!.fileName,
-            mimeType: state.refVideo!.container === 'mov' ? 'video/quicktime' : 'video/mp4',
-            fileSize: 4_000_000,
-            purpose: 'influencer_reference_video',
-          });
-          videoUrl = uploadedVid.fileUrl;
-        }
-
-        const promptRaw = state.promptEnabled ? state.promptText.trim() : '';
-        if (state.motionMode === 'recreate') {
-          const analysis = await gatewayApi.startRecreateAnalysis(auth.token, {
-            video_url: videoUrl,
-            image_urls: uploadedImgs,
-            prompt: promptRaw,
-            resolution: '1080p',
-          });
-          let compiledPrompt = promptRaw || 'Recreate reference video narrative with subject images.';
-          let durationSec = state.refVideo!.durationSec;
-          for (let i = 0; i < 30; i += 1) {
-            await new Promise((r) => setTimeout(r, 1500));
-            const polled = await gatewayApi.pollRecreateAnalysis(auth.token, analysis.task_id);
-            if (polled.status === 'success' && polled.prompt) {
-              compiledPrompt = polled.prompt;
-              durationSec = polled.duration_sec ?? durationSec;
-              break;
-            }
-            if (polled.status === 'failed') {
-              throw new GatewayError(polled.message || '参考视频拆解失败');
-            }
-          }
-          await gatewayApi.createVideo(auth.token, {
-            request_id: createIdempotentRequestId('vid', makeHexToken()),
-            mode: 'recreate',
-            image_urls: uploadedImgs,
-            prompt: compiledPrompt,
-            duration_sec: durationSec,
-            resolution: '1080p',
-          });
-        } else {
-          await gatewayApi.createVideo(auth.token, {
-            request_id: createIdempotentRequestId('vid', makeHexToken()),
-            mode: state.motionMode,
-            image_urls: uploadedImgs,
-            video_url: videoUrl,
-            resolution: '1080p',
-            prompt: promptRaw,
-          });
-        }
-      } else {
-        const reqId = createIdempotentRequestId('char', makeHexToken());
-        const payload = buildCharacterRequestPayload(reqId, state.look);
-        await gatewayApi.createCharacter(auth.token, payload);
       }
+
+      if (uploadedImgs.length === 0) {
+        throw new GatewayError('Live 网关模式需先从相册或相机采集本人照片');
+      }
+
+      let videoUrl = state.refVideo.uri;
+      if (!videoUrl.startsWith('http')) {
+        if (videoUrl.startsWith('mock://')) {
+          throw new GatewayError('Live 网关模式请从相册选取真实参考视频');
+        }
+        const uploadedVid = await uploadLocalMediaToGateway({
+          token: auth.token,
+          localUri: videoUrl,
+          fileName: state.refVideo.fileName,
+          mimeType: state.refVideo.container === 'mov' ? 'video/quicktime' : 'video/mp4',
+          fileSize: 4_000_000,
+          purpose: 'influencer_reference_video',
+        });
+        videoUrl = uploadedVid.fileUrl;
+      }
+
+      if (resolvedMode === 'recreate') {
+        const analysis = await gatewayApi.startRecreateAnalysis(auth.token, {
+          video_url: videoUrl,
+          image_urls: uploadedImgs,
+          prompt: compiledPrompt,
+          resolution: '1080p',
+        });
+        let finalPrompt = compiledPrompt;
+        let durationSec = state.refVideo.durationSec;
+        for (let i = 0; i < 30; i += 1) {
+          await new Promise((r) => setTimeout(r, 1500));
+          const polled = await gatewayApi.pollRecreateAnalysis(auth.token, analysis.task_id);
+          if (polled.status === 'success' && polled.prompt) {
+            finalPrompt = `${polled.prompt}\n${compiledPrompt}`;
+            durationSec = polled.duration_sec ?? durationSec;
+            break;
+          }
+          if (polled.status === 'failed') {
+            throw new GatewayError(polled.message || '参考视频拆解失败');
+          }
+        }
+        await gatewayApi.createVideo(auth.token, {
+          request_id: createIdempotentRequestId('vid', makeHexToken()),
+          mode: 'recreate',
+          image_urls: uploadedImgs,
+          prompt: finalPrompt,
+          duration_sec: durationSec,
+          resolution: '1080p',
+        });
+      } else {
+        await gatewayApi.createVideo(auth.token, {
+          request_id: createIdempotentRequestId('vid', makeHexToken()),
+          mode: resolvedMode,
+          image_urls: uploadedImgs,
+          video_url: videoUrl,
+          resolution: '1080p',
+          prompt: compiledPrompt,
+          duration_sec: state.refVideo.durationSec,
+        });
+      }
+
       await get().syncLiveTasks();
       useToastStore.getState().show('已提交至网关队列', 'success');
       return true;
     } catch (err) {
       if (err instanceof GatewayError && err.isInsufficientCredits) {
         auth.openPaywall(needed, async () => {
-          await get().submitCurrentGeneration();
+          await get().submitRemakeGeneration();
         });
         return false;
       }
-      const msg = err instanceof Error ? err.message : '提交失败，请重试';
-      useToastStore.getState().show(msg, 'error');
+      useToastStore.getState().show(err instanceof Error ? err.message : '提交失败，请重试', 'error');
       return false;
     } finally {
       set({ submitting: false });
     }
   },
 
+  extractVideoFromUrl(rawUrl) {
+    const parsed = parseExtractLink(rawUrl);
+    if (!parsed.ok) {
+      return parsed;
+    }
+    const info: ExtractedVideoInfo = {
+      url: rawUrl.trim(),
+      platform: parsed.platform,
+      title: parsed.title,
+      durationSec: parsed.durationSec,
+      coverAsset: EXTRACT_COVERS[parsed.presetKey],
+      savedToAlbum: false,
+    };
+    set({ extractedVideo: info });
+    useToastStore.getState().show('已提取无水印视频', 'success');
+    return { ok: true, info };
+  },
+
+  markExtractedSaved() {
+    const curr = get().extractedVideo;
+    if (!curr) return;
+    set({ extractedVideo: { ...curr, savedToAlbum: true } });
+    useToastStore.getState().show('已保存至系统相册', 'success');
+  },
+
+  clearExtractedVideo() {
+    set({ extractedVideo: null });
+  },
+
+  setWorksFilter(worksFilter) {
+    set({ worksFilter });
+  },
+
   async generateMultiViewForTask(taskId) {
     const auth = useAuthStore.getState();
     if (auth.dataMode === 'mock') {
-      if (auth.credits < CHAR_UNIT_CREDITS) {
-        auth.openPaywall(CHAR_UNIT_CREDITS, async () => {
+      if (auth.credits < LOCK_360_CREDITS) {
+        auth.openPaywall(LOCK_360_CREDITS, async () => {
           await get().generateMultiViewForTask(taskId);
         });
         return;
       }
       useAuthStore.setState({
-        credits: auth.credits - CHAR_UNIT_CREDITS,
-        rawQuota: auth.rawQuota - CHAR_UNIT_CREDITS * 50_000,
+        credits: auth.credits - LOCK_360_CREDITS,
+        rawQuota: Math.max(0, auth.rawQuota - LOCK_360_CREDITS * 50_000),
       });
       set({
         works: get().works.map((w) =>
           w.task_id === taskId ? { ...w, multiview_status: 'running' } : w,
         ),
       });
-      useToastStore.getState().show('多视角设定图已加入队列', 'success');
+      useToastStore.getState().show('360° 定妆图已加入队列', 'success');
       setTimeout(() => {
         set({
           works: get().works.map((w) =>
@@ -470,13 +650,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
               ? {
                   ...w,
                   multiview_status: 'succeeded',
-                  multiview_uri: MEDIA_ASSETS.preset01Sheet as number,
+                  multiview_uri: MEDIA_ASSETS.starmiroMultiview360 as number,
                 }
               : w,
           ),
         });
-        useToastStore.getState().show('多视角设定图生成完成', 'success');
-      }, 1800);
+        useToastStore.getState().show('360° 定妆图生成完成', 'success');
+      }, 1500);
       return;
     }
 
@@ -491,22 +671,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         createIdempotentRequestId('mv', makeHexToken()),
       );
       await get().syncLiveTasks();
-      useToastStore.getState().show('多视角设定图已提交', 'success');
+      useToastStore.getState().show('360° 定妆图已提交', 'success');
     } catch (err) {
       if (err instanceof GatewayError && err.isInsufficientCredits) {
-        auth.openPaywall(CHAR_UNIT_CREDITS, async () => {
+        auth.openPaywall(LOCK_360_CREDITS, async () => {
           await get().generateMultiViewForTask(taskId);
         });
         return;
       }
-      useToastStore.getState().show(err instanceof Error ? err.message : '派生失败', 'error');
+      useToastStore.getState().show(err instanceof Error ? err.message : '生成失败', 'error');
     }
   },
 
   deleteWork(taskId) {
     const target = get().works.find((w) => w.task_id === taskId);
     if (target?.multiview_status === 'running') {
-      useToastStore.getState().show('多视角设定图生成中，完成后再删除', 'error');
+      useToastStore.getState().show('定妆图生成中，完成后再删除', 'error');
       return;
     }
     set({ works: get().works.filter((w) => w.task_id !== taskId) });

@@ -6,9 +6,9 @@ import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { GlobalAuthAndPaywallModals } from '@/components/ui/PaywallModal';
 import { ToastHost } from '@/components/ui/ToastHost';
-import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { parseShareDeepLink } from '@/native/share-intake';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -44,28 +44,26 @@ export default function RootLayout() {
       const incoming = parseShareDeepLink(url);
       if (!incoming) return;
       const wb = useWorkbenchStore.getState();
-      wb.setSurface('video');
       if (incoming.kind === 'video') {
-        wb.setMotionMode('recreate');
-        wb.setRefVideo({
-          uri: incoming.uri,
-          fileName: '分享导入视频.mp4',
-          container: 'mp4',
-          durationSec: 12,
-          rawDurationSec: 12,
-          width: 1080,
-          height: 1920,
-          cover: MEDIA_ASSETS.motionSelfie as number,
+        wb.prepareRemake({
+          video: {
+            uri: incoming.uri,
+            fileName: '分享导入视频.mp4',
+            container: 'mp4',
+            durationSec: 12,
+            rawDurationSec: 12,
+            width: 1080,
+            height: 1920,
+            cover: MEDIA_ASSETS.starmiroKpopStage as number,
+          },
         });
         useToastStore.getState().show('已导入参考视频并进入爆款复刻', 'success');
+        router.push('/remake');
       } else {
-        wb.addRefImage({
-          id: `share-${Date.now()}`,
-          label: '分享参考图',
-          uri: incoming.uri,
-        });
+        wb.prepareStudio('fresh');
+        useToastStore.getState().show('已打开形象设计', 'info');
+        router.push('/identity-studio');
       }
-      router.replace('/(tabs)/create');
     };
 
     void Linking.getInitialURL().then(handleUrl);
@@ -79,7 +77,23 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <StatusBar style="light" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.bgApp } }}>
-            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="index" />
+            <Stack.Screen
+              name="remake"
+              options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
+            />
+            <Stack.Screen
+              name="identity-studio"
+              options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
+            />
+            <Stack.Screen
+              name="extract"
+              options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
+            />
+            <Stack.Screen name="identities" />
+            <Stack.Screen name="recharge" />
+            <Stack.Screen name="me" />
+            <Stack.Screen name="works" />
           </Stack>
           <GlobalAuthAndPaywallModals />
           <ToastHost />

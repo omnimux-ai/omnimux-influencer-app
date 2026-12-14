@@ -1,0 +1,4235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>星镜拍 主播形象与爆款复刻原型</title>
+  <style>
+    :root {
+      --bg-stage: #050507;
+      --bg-app: #09090B;
+      --surface-card: #141416;
+      --surface-soft: #18181B;
+      --surface-tile: rgba(255, 255, 255, 0.08);
+      --surface-tile-hover: rgba(255, 255, 255, 0.13);
+      --surface-ink: #FFFFFF;
+      --text-on-ink: #0C0F17;
+
+      --text-primary: #FFFFFF;
+      --text-secondary: rgba(255, 255, 255, 0.74);
+      --text-muted: rgba(255, 255, 255, 0.56);
+      --border-light: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+
+      --brand-violet: #9A88FA;
+      --brand-purple: #7961F2;
+      --brand-rose: #F4A2B8;
+      --brand-pink: #E61CB5;
+      --success: #4ADE80;
+      --warning: #FBBF24;
+
+      --font-sans: "PingFang SC", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg-stage);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    button, input, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    button {
+      border: 0;
+      background: none;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--brand-rose);
+      outline-offset: 2px;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* =========================================================================
+       Desktop Stage & iPhone Frame
+       ========================================================================= */
+    .stage {
+      min-height: 100dvh;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background:
+        radial-gradient(620px 520px at 72% 16%, rgba(158, 43, 255, 0.16), transparent 68%),
+        radial-gradient(540px 480px at 22% 84%, rgba(230, 28, 181, 0.12), transparent 66%),
+        var(--bg-stage);
+    }
+
+    .desktop-dock {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 2px;
+      max-width: 472px;
+      padding: 4px;
+      border-radius: 999px;
+      background: rgba(20, 20, 24, 0.92);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+
+    .dock-btn {
+      min-height: 32px;
+      padding: 0 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+    }
+
+    .dock-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-primary);
+    }
+
+    .dock-btn.is-active {
+      background: var(--surface-ink);
+      color: var(--text-on-ink);
+      font-weight: 600;
+    }
+
+    .dock-btn:active {
+      transform: scale(0.96);
+    }
+
+    .phone-shell {
+      position: relative;
+      width: 390px;
+      height: min(844px, calc(100dvh - 32px));
+      padding: 10px;
+      border-radius: 54px;
+      background: linear-gradient(150deg, #3c3448 0%, #15141a 48%, #2e2030 100%);
+      box-shadow:
+        0 34px 90px rgba(0, 0, 0, 0.78),
+        0 0 0 1px rgba(255, 255, 255, 0.16),
+        inset 0 0 2px 1px rgba(255, 255, 255, 0.14);
+      flex-shrink: 0;
+    }
+
+    .phone-screen {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 44px;
+      overflow: hidden;
+      background: var(--bg-app);
+    }
+
+    .status-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 48px;
+      padding: 0 24px;
+      z-index: 80;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .status-time {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-primary);
+      letter-spacing: 0.01em;
+    }
+
+    .dynamic-island {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 112px;
+      height: 30px;
+      border-radius: 999px;
+      background: #000000;
+    }
+
+    .home-indicator {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 85;
+      width: 132px;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.36);
+      pointer-events: none;
+    }
+
+    /* =========================================================================
+       Main Home View (Full Height, No Bottom Bar)
+       ========================================================================= */
+    .app-shell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-app);
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s ease;
+      transform-origin: center top;
+    }
+
+    .phone-screen.is-overlay-open .app-shell {
+      transform: scale(0.95);
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    .home-scroll {
+      position: absolute;
+      inset: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scrollbar-width: none;
+      background: var(--bg-app);
+    }
+
+    .home-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    .home-hero {
+      position: relative;
+      height: 416px;
+      width: 100%;
+      overflow: hidden;
+      background: #120B16;
+      cursor: pointer;
+    }
+
+    .hero-video-layer {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+
+    .hero-video-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 14%;
+      transform-origin: center 28%;
+      animation: heroKenBurns 6.2s ease-in-out infinite alternate;
+      will-change: transform;
+    }
+
+    .phone-screen.is-overlay-open .hero-video-img {
+      animation-play-state: paused;
+    }
+
+    @keyframes heroKenBurns {
+      0% {
+        transform: scale(1) translate3d(0, 0, 0);
+      }
+      100% {
+        transform: scale(1.08) translate3d(-1.5%, -1.2%, 0);
+      }
+    }
+
+    .home-hero-top-scrim {
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 120px;
+      background: linear-gradient(180deg, rgba(9, 9, 11, 0.62) 0%, rgba(9, 9, 11, 0) 100%);
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .home-hero-fade {
+      position: absolute;
+      inset: auto 0 0 0;
+      height: 196px;
+      background: linear-gradient(180deg, rgba(9, 9, 11, 0) 0%, rgba(9, 9, 11, 0.72) 55%, #09090B 100%);
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .home-navbar {
+      position: absolute;
+      top: 48px;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      padding: 4px 16px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .home-brand-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--text-primary);
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.75);
+    }
+
+    .home-nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .icon-circle-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(14, 14, 18, 0.56);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: var(--text-primary);
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .icon-circle-btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+      border-color: rgba(255, 255, 255, 0.34);
+    }
+
+    .icon-circle-btn:active {
+      transform: scale(0.96);
+    }
+
+    .icon-circle-btn.is-diamond {
+      color: var(--brand-rose);
+      border-color: rgba(244, 162, 184, 0.42);
+      background: rgba(20, 14, 22, 0.62);
+    }
+
+    .hero-dots {
+      position: absolute;
+      left: 50%;
+      bottom: 58px;
+      transform: translateX(-50%);
+      z-index: 8;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hero-dot {
+      width: 6px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.34);
+      transition: width 0.2s ease, background-color 0.2s ease;
+    }
+
+    .hero-dot.is-active {
+      width: 16px;
+      background: rgba(255, 255, 255, 0.92);
+    }
+
+    /* =========================================================================
+       Home Content Body
+       ========================================================================= */
+    .home-body {
+      position: relative;
+      z-index: 8;
+      margin-top: -44px;
+      padding: 0 16px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .primary-duo-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .white-action-card {
+      height: 104px;
+      padding: 14px 16px;
+      border-radius: 20px;
+      background: var(--surface-ink);
+      color: var(--text-on-ink);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: space-between;
+      text-align: left;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .white-action-card:hover {
+      background: #F2F2F5;
+    }
+
+    .white-action-card:active {
+      transform: scale(0.96);
+    }
+
+    .white-card-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: #121216;
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .white-card-label {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text-on-ink);
+    }
+
+    .quick-tools-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .quick-tool-tile {
+      height: 76px;
+      padding: 10px 4px;
+      border-radius: 14px;
+      background: var(--surface-tile);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: var(--text-primary);
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .quick-tool-tile:hover {
+      background: var(--surface-tile-hover);
+      border-color: var(--border-strong);
+    }
+
+    .quick-tool-tile:active {
+      transform: scale(0.96);
+    }
+
+    .quick-tool-label {
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.2;
+      white-space: nowrap;
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 32px;
+    }
+
+    .section-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .section-link {
+      min-height: 44px;
+      padding: 0 4px 0 8px;
+      margin: -8px -4px -8px 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      transition: color 0.15s ease, transform 0.1s ease;
+    }
+
+    .section-link:hover {
+      color: var(--text-primary);
+    }
+
+    .section-link:active {
+      transform: scale(0.96);
+    }
+
+    .recent-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .recent-card {
+      position: relative;
+      aspect-ratio: 9 / 14;
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--surface-card);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      transition: border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .recent-card:hover {
+      border-color: rgba(255, 255, 255, 0.34);
+    }
+
+    .recent-card:active {
+      transform: scale(0.96);
+    }
+
+    .recent-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .recent-card-scrim {
+      position: absolute;
+      inset: auto 0 0 0;
+      height: 48%;
+      background: linear-gradient(180deg, transparent 0%, rgba(9, 9, 11, 0.82) 100%);
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding: 6px;
+    }
+
+    .recent-dur {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* =========================================================================
+       Shared In-App Controls
+       ========================================================================= */
+    .seg-track {
+      display: flex;
+      padding: 4px;
+      gap: 4px;
+      border-radius: 10px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border-light);
+    }
+
+    .seg-btn {
+      position: relative;
+      flex: 1;
+      min-height: 36px;
+      padding: 0 10px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+    }
+
+    .seg-btn.is-active {
+      background: var(--surface-ink);
+      color: var(--text-on-ink);
+      font-weight: 600;
+    }
+
+    .seg-btn:active {
+      transform: scale(0.97);
+    }
+
+    .dim-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--brand-rose);
+      display: none;
+    }
+
+    .seg-btn.has-custom .dim-dot {
+      display: inline-block;
+    }
+
+    .seg-btn.is-active.has-custom .dim-dot {
+      background: var(--brand-purple);
+    }
+
+    .ink-btn {
+      min-height: 44px;
+      padding: 0 18px;
+      border-radius: 999px;
+      background: var(--surface-ink);
+      color: var(--text-on-ink);
+      font-size: 14px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+    }
+
+    .ink-btn:hover:not(:disabled) {
+      background: #F0F0F2;
+    }
+
+    .ink-btn:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    .ink-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    .ink-btn.is-secondary {
+      background: var(--surface-soft);
+      color: var(--text-primary);
+      border: 1px solid var(--border-light);
+    }
+
+    .ink-btn.is-secondary:hover:not(:disabled) {
+      background: #232329;
+    }
+
+    .panel-card {
+      padding: 14px;
+      border-radius: 16px;
+      background: var(--surface-card);
+      border: 1px solid var(--border-light);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .panel-card.is-highlight {
+      border-color: var(--brand-rose);
+      box-shadow: 0 0 0 1px rgba(244, 162, 184, 0.42);
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .panel-hint {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .credit-pill {
+      min-height: 40px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: rgba(20, 20, 22, 0.9);
+      border: 1px solid var(--border-strong);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+      transition: transform 0.1s ease, border-color 0.15s ease;
+    }
+
+    .credit-pill:hover {
+      border-color: var(--brand-rose);
+    }
+
+    .credit-pill:active {
+      transform: scale(0.96);
+    }
+
+    .glass-badge {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(9, 9, 11, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .rose-pill {
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: rgba(244, 162, 184, 0.16);
+      border: 1px solid rgba(244, 162, 184, 0.34);
+      color: var(--brand-rose);
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+    }
+
+    .violet-pill {
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: rgba(154, 136, 250, 0.15);
+      border: 1px solid rgba(154, 136, 250, 0.32);
+      color: var(--brand-violet);
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+    }
+
+    /* =========================================================================
+       Overlay Full-Screen Windows
+       ========================================================================= */
+    .overlay-window {
+      position: absolute;
+      inset: 0;
+      z-index: 50;
+      background: var(--bg-app);
+      display: flex;
+      flex-direction: column;
+      transform: translateY(104%);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.22s ease,
+        visibility 0s linear 0.28s;
+    }
+
+    .overlay-window.is-open {
+      transform: translateY(0);
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition:
+        transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.2s ease,
+        visibility 0s linear 0s;
+    }
+
+    #mePage { z-index: 55; }
+    #worksPage { z-index: 56; }
+    #identityLibPage { z-index: 58; }
+    #createModal { z-index: 60; }
+    #identityStudioModal { z-index: 61; }
+    #extractModal { z-index: 62; }
+    #rechargePage { z-index: 65; }
+
+    .modal-header {
+      padding: 50px 14px 10px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid var(--border-light);
+      background: rgba(9, 9, 11, 0.94);
+    }
+
+    .modal-close-wrap {
+      display: flex;
+      justify-content: flex-start;
+    }
+
+    .modal-close-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .modal-close-btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    .modal-close-btn:active {
+      transform: scale(0.96);
+    }
+
+    .modal-header-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-primary);
+      text-align: center;
+    }
+
+    .modal-balance-wrap {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .modal-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scrollbar-width: none;
+      padding: 14px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .modal-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    .modal-footer {
+      padding: 12px 16px 26px;
+      border-top: 1px solid var(--border-light);
+      background: var(--surface-card);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* =========================================================================
+       Window 1: Remake Modal (Borderless Single Frosted Glass Card + Persona)
+       ========================================================================= */
+    .tpl-carousel-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 2px;
+    }
+
+    .tpl-v-card {
+      position: relative;
+      width: 248px;
+      height: 314px;
+      border-radius: 20px;
+      overflow: hidden;
+      background: #14161B;
+      border: 0;
+      box-shadow: none;
+    }
+
+    .tpl-v-media {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    .tpl-v-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 15%;
+      will-change: transform;
+      animation: heroKenBurns 6.2s ease-in-out infinite alternate;
+    }
+
+    .tpl-mute-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      z-index: 3;
+      width: 40px;
+      height: 40px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+      filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.65));
+      transition: opacity 0.15s ease, transform 0.1s ease;
+    }
+
+    .tpl-mute-btn:active {
+      transform: scale(0.92);
+    }
+
+    .tpl-v-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 4;
+      height: 60px;
+      padding: 0 12px 0 14px;
+      background: rgba(18, 20, 26, 0.44);
+      backdrop-filter: blur(22px) saturate(165%);
+      -webkit-backdrop-filter: blur(22px) saturate(165%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .tpl-v-title {
+      font-size: 15px;
+      font-weight: 500;
+      color: #FFFFFF;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tpl-remake-btn {
+      min-height: 36px;
+      padding: 0 14px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.22);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 500;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .tpl-remake-btn:hover {
+      background: rgba(255, 255, 255, 0.3);
+    }
+
+    .tpl-remake-btn:active {
+      transform: scale(0.96);
+    }
+
+    .tpl-dots {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .tpl-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.32);
+      transition: background-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .tpl-dot.is-active {
+      background: #FFFFFF;
+    }
+
+    /* Active Identity Card */
+    .active-identity-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .identity-thumb-sm {
+      width: 52px;
+      height: 66px;
+      border-radius: 10px;
+      object-fit: cover;
+      object-position: center 14%;
+      border: 1px solid var(--border-strong);
+      flex-shrink: 0;
+      background: #0B0D12;
+    }
+
+    .identity-info-col {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .identity-name {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .identity-badges {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    /* Video Slot */
+    .video-slot-filled {
+      position: relative;
+      height: 136px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border-light);
+      background: #080C14;
+    }
+
+    .video-slot-filled img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .video-slot-overlay {
+      position: relative;
+      z-index: 2;
+      height: 100%;
+      padding: 10px;
+      background: rgba(9, 9, 11, 0.36);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .slot-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .slot-chip-group {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .slot-chip-btn {
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: rgba(20, 20, 22, 0.88);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .slot-chip-btn:hover {
+      background: rgba(34, 34, 40, 0.96);
+    }
+
+    .slot-chip-btn:active {
+      transform: scale(0.96);
+    }
+
+    .video-slot-empty {
+      min-height: 112px;
+      border-radius: 14px;
+      border: 1px dashed var(--border-strong);
+      background: #0B0D12;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 12px;
+    }
+
+    .trim-strip {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .trim-btn {
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border-light);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .trim-btn.is-active {
+      background: var(--surface-ink);
+      color: var(--text-on-ink);
+      border-color: transparent;
+      font-weight: 600;
+    }
+
+    .h-strip {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+
+    .h-strip::-webkit-scrollbar {
+      display: none;
+    }
+
+    .recipe-card {
+      width: 82px;
+      flex-shrink: 0;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border-light);
+      background: var(--surface-soft);
+      text-align: center;
+      transition: border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .recipe-card.is-selected {
+      border-color: var(--brand-rose);
+      box-shadow: 0 0 0 1px var(--brand-rose);
+    }
+
+    .recipe-card:active {
+      transform: scale(0.96);
+    }
+
+    .recipe-card img {
+      width: 82px;
+      height: 98px;
+      object-fit: cover;
+      object-position: center 16%;
+    }
+
+    .recipe-card-follow-box {
+      width: 82px;
+      height: 98px;
+      background: linear-gradient(155deg, #1E1E24 0%, #111115 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
+    }
+
+    .recipe-card.is-selected .recipe-card-follow-box {
+      color: var(--brand-rose);
+    }
+
+    .recipe-card-name {
+      padding: 6px 4px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .active-style-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .override-chip {
+      min-height: 30px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(244, 162, 184, 0.14);
+      border: 1px solid rgba(244, 162, 184, 0.34);
+      color: var(--brand-rose);
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* =========================================================================
+       Window 2: Identity Design Studio (Capture -> Polish -> Save)
+       ========================================================================= */
+    .capture-slots-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .shot-slot {
+      position: relative;
+      aspect-ratio: 3 / 4;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #101116;
+      border: 1px dashed var(--border-strong);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.15s ease, transform 0.1s ease, background-color 0.15s ease;
+    }
+
+    .shot-slot:hover {
+      border-color: var(--brand-rose);
+      background: #16171E;
+    }
+
+    .shot-slot:active {
+      transform: scale(0.97);
+    }
+
+    .shot-slot.is-filled {
+      border-style: solid;
+      border-color: rgba(244, 162, 184, 0.55);
+    }
+
+    .shot-slot img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .shot-guide-icon {
+      color: rgba(255, 255, 255, 0.44);
+    }
+
+    .shot-label-badge {
+      position: relative;
+      z-index: 2;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .shot-tag-pill {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      z-index: 3;
+      height: 20px;
+      padding: 0 7px;
+      border-radius: 999px;
+      background: rgba(9, 9, 11, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .shot-slot.is-required:not(.is-filled) .shot-tag-pill {
+      color: var(--brand-rose);
+      border-color: rgba(244, 162, 184, 0.42);
+    }
+
+    .shot-filled-bar {
+      position: absolute;
+      inset: auto 0 0 0;
+      z-index: 3;
+      padding: 18px 8px 7px;
+      background: linear-gradient(180deg, transparent 0%, rgba(9, 9, 11, 0.88) 100%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: #FFFFFF;
+    }
+
+    .studio-preview-box {
+      position: relative;
+      height: 216px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #0B0C11;
+      border: 1px solid var(--border-light);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .studio-preview-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 15%;
+      transition: filter 0.2s ease;
+    }
+
+    .studio-preview-img.filter-natural {
+      filter: none;
+    }
+
+    .studio-preview-img.filter-studio {
+      filter: contrast(1.04) saturate(1.06) brightness(1.04);
+    }
+
+    .studio-preview-img.filter-porcelain {
+      filter: brightness(1.08) contrast(1.03) saturate(0.95);
+    }
+
+    .studio-compare-btn {
+      position: absolute;
+      right: 10px;
+      bottom: 10px;
+      z-index: 3;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: rgba(18, 20, 26, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-size: 12px;
+      font-weight: 600;
+      color: #FFFFFF;
+    }
+
+    .studio-compare-btn.is-active {
+      background: var(--surface-ink);
+      color: var(--text-on-ink);
+      border-color: transparent;
+    }
+
+    .text-input {
+      width: 100%;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border-light);
+      background: var(--surface-soft);
+      color: var(--text-primary);
+      font-size: 16px;
+    }
+
+    .switch-btn {
+      position: relative;
+      width: 48px;
+      height: 28px;
+      border-radius: 999px;
+      background: #2B2B33;
+      transition: background-color 0.18s ease;
+      flex-shrink: 0;
+    }
+
+    .switch-btn.is-on {
+      background: var(--brand-purple);
+    }
+
+    .switch-knob {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      background: #FFFFFF;
+      transition: transform 0.18s ease;
+    }
+
+    .switch-btn.is-on .switch-knob {
+      transform: translateX(20px);
+    }
+
+    /* =========================================================================
+       Window 3: Identity Library
+       ========================================================================= */
+    .identity-lib-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .identity-card {
+      position: relative;
+      border-radius: 16px;
+      overflow: hidden;
+      background: var(--surface-card);
+      border: 1px solid var(--border-light);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .identity-card.is-default {
+      border-color: var(--brand-rose);
+      box-shadow: 0 0 0 1px rgba(244, 162, 184, 0.32);
+    }
+
+    .identity-card-media {
+      position: relative;
+      aspect-ratio: 3 / 4;
+      background: #0B0D12;
+      overflow: hidden;
+    }
+
+    .identity-card-media img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 14%;
+    }
+
+    .identity-card-top {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      right: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      pointer-events: none;
+    }
+
+    .identity-card-top .rose-pill {
+      background: rgba(9, 9, 11, 0.84);
+      border-color: rgba(244, 162, 184, 0.72);
+      color: var(--brand-rose);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .identity-card-scrim {
+      position: absolute;
+      inset: auto 0 0 0;
+      padding: 28px 10px 8px;
+      background: linear-gradient(180deg, transparent 0%, rgba(9, 9, 11, 0.9) 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .identity-card-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #FFFFFF;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .identity-card-meta {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .identity-card-actions {
+      padding: 8px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--surface-card);
+      border-top: 1px solid var(--border-light);
+    }
+
+    .id-card-btn {
+      min-height: 36px;
+      padding: 0 6px;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface-soft);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-light);
+      white-space: nowrap;
+      transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+    }
+
+    .id-card-btn:hover:not(:disabled) {
+      color: var(--text-primary);
+      background: #23232A;
+    }
+
+    .id-card-btn:disabled {
+      opacity: 0.6;
+      color: var(--brand-rose);
+      border-color: rgba(244, 162, 184, 0.25);
+      cursor: default;
+    }
+
+    .id-card-btn.is-primary {
+      background: var(--surface-ink);
+      color: var(--text-on-ink);
+      border-color: transparent;
+    }
+
+    .id-card-btn.is-primary:hover {
+      background: #F0F0F2;
+      color: var(--text-on-ink);
+    }
+
+    /* =========================================================================
+       Bottom Sheets (Identity Picker & Capture Viewfinder)
+       ========================================================================= */
+    .sheet-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 72;
+      background: rgba(0, 0, 0, 0.72);
+      display: none;
+      align-items: flex-end;
+    }
+
+    .sheet-backdrop.is-open {
+      display: flex;
+    }
+
+    #captureSheet { z-index: 73; }
+    #previewBackdrop { z-index: 70; }
+
+    .bottom-sheet {
+      width: 100%;
+      max-height: 82%;
+      background: var(--surface-card);
+      border-top-left-radius: 24px;
+      border-top-right-radius: 24px;
+      border-top: 1px solid var(--border-strong);
+      padding: 14px 16px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .bottom-sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .picker-list {
+      overflow-y: auto;
+      scrollbar-width: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 360px;
+    }
+
+    .picker-list::-webkit-scrollbar {
+      display: none;
+    }
+
+    .picker-item {
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border-light);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .picker-item.is-selected {
+      background: #1C1720;
+      border-color: var(--brand-rose);
+      box-shadow: 0 0 0 1px var(--brand-rose);
+    }
+
+    /* Camera Viewfinder */
+    .viewfinder-box {
+      position: relative;
+      height: 248px;
+      border-radius: 18px;
+      overflow: hidden;
+      background: #090A0F;
+      border: 1px solid var(--border-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .viewfinder-bg-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 15%;
+      opacity: 0.42;
+    }
+
+    .viewfinder-guide {
+      position: relative;
+      z-index: 2;
+      width: 160px;
+      height: 196px;
+      color: rgba(255, 255, 255, 0.85);
+      pointer-events: none;
+    }
+
+    .viewfinder-flash {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      background: #FFFFFF;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.12s ease;
+    }
+
+    .viewfinder-flash.is-flash {
+      opacity: 0.85;
+    }
+
+    .preview-sheet-img {
+      width: 100%;
+      height: 330px;
+      border-radius: 16px;
+      object-fit: cover;
+      background: #080C14;
+    }
+
+    /* =========================================================================
+       Extract, Recharge, Me & Works Pages
+       ========================================================================= */
+    .prompt-textarea {
+      width: 100%;
+      min-height: 76px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border-light);
+      background: var(--surface-soft);
+      color: var(--text-primary);
+      font-size: 16px;
+      line-height: 1.45;
+      resize: none;
+    }
+
+    .balance-hero {
+      padding: 18px 16px;
+      border-radius: 18px;
+      background: linear-gradient(145deg, #1E1622 0%, #141416 100%);
+      border: 1px solid rgba(244, 162, 184, 0.24);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .balance-val-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .balance-num {
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .pack-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .pack-card {
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: var(--surface-card);
+      border: 1px solid var(--border-light);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .pack-card:hover {
+      border-color: var(--border-strong);
+    }
+
+    .pack-card.is-selected {
+      background: #1C1720;
+      border-color: var(--brand-rose);
+      box-shadow: 0 0 0 1px var(--brand-rose);
+    }
+
+    .pack-card:active {
+      transform: scale(0.98);
+    }
+
+    .pack-left {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .pack-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pack-name {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .pack-tag {
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(244, 162, 184, 0.16);
+      color: var(--brand-rose);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .pack-sub {
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .pack-price {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text-primary);
+      flex-shrink: 0;
+    }
+
+    .account-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .avatar-circle {
+      width: 46px;
+      height: 46px;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--brand-rose);
+      flex-shrink: 0;
+    }
+
+    .avatar-circle img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .works-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .work-card {
+      position: relative;
+      aspect-ratio: 9 / 15;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #1B1B1F;
+      border: 1px solid var(--border-light);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .work-card img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .work-card-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0.25) 0%, transparent 45%, rgba(0, 0, 0, 0.72) 100%);
+    }
+
+    .work-top-pill {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      z-index: 2;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: rgba(9, 9, 11, 0.74);
+      display: inline-flex;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--brand-violet);
+    }
+
+    .work-dur-pill {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      z-index: 2;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: rgba(9, 9, 11, 0.74);
+      display: inline-flex;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .work-bottom-bar {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: 8px;
+      z-index: 2;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .work-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      text-align: left;
+    }
+
+    .work-action-chip {
+      min-height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      background: var(--brand-purple);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .work-progress-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .work-progress-fill {
+      height: 100%;
+      background: var(--brand-violet);
+    }
+
+    /* Toast */
+    .toast-banner {
+      position: absolute;
+      bottom: 92px;
+      left: 50%;
+      z-index: 95;
+      width: max-content;
+      max-width: calc(100% - 32px);
+      padding: 9px 16px;
+      border-radius: 999px;
+      background: rgba(24, 24, 29, 0.96);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-primary);
+      text-align: center;
+      opacity: 0;
+      transform: translate(-50%, 10px);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .toast-banner.is-show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    .is-hidden {
+      display: none !important;
+    }
+
+    /* =========================================================================
+       Mobile Full-Bleed Mode (<= 539px, e.g. 390x844)
+       ========================================================================= */
+    @media (max-width: 539px) {
+      .stage {
+        padding: 0;
+        background: var(--bg-app);
+      }
+
+      .desktop-dock,
+      .status-bar,
+      .home-indicator {
+        display: none;
+      }
+
+      .phone-shell {
+        width: 100%;
+        height: 100dvh;
+        padding: 0;
+        border-radius: 0;
+        background: var(--bg-app);
+        box-shadow: none;
+      }
+
+      .phone-screen {
+        border-radius: 0;
+      }
+
+      .home-navbar {
+        top: max(12px, env(safe-area-inset-top));
+      }
+
+      .modal-header {
+        padding-top: max(12px, env(safe-area-inset-top));
+      }
+
+      .home-body {
+        padding-bottom: max(22px, env(safe-area-inset-bottom));
+      }
+
+      .modal-footer {
+        padding-bottom: max(14px, env(safe-area-inset-bottom));
+      }
+
+      .toast-banner {
+        bottom: calc(max(14px, env(safe-area-inset-bottom)) + 74px);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute;visibility:hidden" aria-hidden="true">
+    <defs>
+      <symbol id="ico-phone-status" viewBox="0 0 54 14">
+        <rect x="0" y="9" width="3" height="4" rx="1" fill="currentColor" />
+        <rect x="5" y="6.5" width="3" height="6.5" rx="1" fill="currentColor" />
+        <rect x="10" y="4" width="3" height="9" rx="1" fill="currentColor" />
+        <rect x="15" y="1.5" width="3" height="11.5" rx="1" fill="currentColor" />
+        <rect x="26" y="2" width="22" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.5" />
+        <rect x="28.5" y="4.2" width="16" height="5.6" rx="1.4" fill="currentColor" />
+        <rect x="49.5" y="4.8" width="2" height="4.4" rx="1" fill="currentColor" />
+      </symbol>
+      <symbol id="ico-star-diamond" viewBox="0 0 24 24">
+        <path d="M6.5 4.5h11l3.5 5-9 11-9-11 3.5-5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M12 7.2 13 9.7l2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1 1-2.5Z" fill="currentColor" />
+      </symbol>
+      <symbol id="ico-user" viewBox="0 0 24 24">
+        <circle cx="12" cy="8.5" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8" />
+        <path d="M5 19.5a7 7 0 0 1 14 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="ico-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+      </symbol>
+      <symbol id="ico-close" viewBox="0 0 24 24">
+        <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+      </symbol>
+      <symbol id="ico-arrow-left" viewBox="0 0 24 24">
+        <path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="ico-sparkle" viewBox="0 0 24 24">
+        <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="ico-play-fill" viewBox="0 0 24 24">
+        <path d="M9 6.5l9.5 5.5L9 17.5V6.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="ico-dress" viewBox="0 0 24 24">
+        <path d="M9 4l3 2 3-2 2 4-2 3 3 9H6l3-9-2-3 2-4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="ico-user-lock" viewBox="0 0 24 24">
+        <circle cx="10" cy="8" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8" />
+        <path d="M4 19a6 6 0 0 1 10-4.4M16.5 14v-1.4a1.9 1.9 0 1 1 3.8 0V14m-4.6 0h5.4v4.8h-5.4V14Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="ico-chevron-right" viewBox="0 0 24 24">
+        <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="ico-upload" viewBox="0 0 24 24">
+        <path d="M12 15V5m0 0-4 4m4-4 4 4M5 16v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="ico-video-extract" viewBox="0 0 24 24">
+        <rect x="4" y="5" width="16" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+        <path d="M12 8.5v6m0 0-2.5-2.5M12 14.5l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="ico-download" viewBox="0 0 24 24">
+        <path d="M12 4v10m0 0-3.5-3.5M12 14l3.5-3.5M5 17v1.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="ico-check" viewBox="0 0 24 24">
+        <path d="M5 12.5l4.5 4.5L19.5 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="ico-volume" viewBox="0 0 24 24">
+        <path d="M11 5.5 6.5 9H3.5v6h3L11 18.5V5.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M15.5 9a4.5 4.5 0 0 1 0 6M18.2 6.8a7.8 7.8 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="ico-volume-off" viewBox="0 0 24 24">
+        <path d="M11 5.5 6.5 9H3.5v6h3L11 18.5V5.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="ico-camera" viewBox="0 0 24 24">
+        <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.4-2h4.2l1.4 2h2A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        <circle cx="12" cy="13" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8" />
+      </symbol>
+      <symbol id="ico-film" viewBox="0 0 24 24">
+        <rect x="4" y="5" width="16" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+        <path d="M8 5v14M16 5v14M4 10h4M4 14h4M16 10h4M16 14h4" fill="none" stroke="currentColor" stroke-width="1.6" />
+      </symbol>
+      <symbol id="ico-guide-front" viewBox="0 0 80 100">
+        <ellipse cx="40" cy="48" rx="24" ry="31" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="5 4" />
+        <path d="M18 90c4-11 14-15 22-15s18 4 22 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="4 4" stroke-linecap="round" />
+      </symbol>
+      <symbol id="ico-guide-half" viewBox="0 0 80 100">
+        <circle cx="40" cy="30" r="14" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="5 4" />
+        <path d="M14 92c3-24 12-34 26-34s23 10 26 34" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round" />
+      </symbol>
+      <symbol id="ico-guide-full" viewBox="0 0 80 100">
+        <circle cx="40" cy="16" r="9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-dasharray="4 3" />
+        <path d="M27 32c0-4 6-6 13-6s13 2 13 6l3 24-7 2 2 34H29l2-34-7-2 3-24Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-dasharray="4 3" stroke-linejoin="round" />
+      </symbol>
+    </defs>
+  </svg>
+
+  <main class="stage">
+    <nav class="desktop-dock" id="desktopDock" aria-label="原型快捷切换">
+      <button type="button" class="dock-btn is-active" id="dockHomeBtn">首页</button>
+      <button type="button" class="dock-btn" id="dockCreateBtn">爆款复刻</button>
+      <button type="button" class="dock-btn" id="dockStudioBtn">形象设计</button>
+      <button type="button" class="dock-btn" id="dockLibBtn">我的形象</button>
+      <button type="button" class="dock-btn" id="dockExtractBtn">视频提取</button>
+      <button type="button" class="dock-btn" id="dockRechargeBtn">充值星钻</button>
+      <button type="button" class="dock-btn" id="dockMeBtn">我的</button>
+      <button type="button" class="dock-btn" id="dockResetBtn">重置</button>
+    </nav>
+
+    <div class="phone-shell">
+      <div class="phone-screen" id="phoneScreen">
+        <div class="status-bar" aria-hidden="true">
+          <span class="status-time tabular">9:41</span>
+          <div class="dynamic-island"></div>
+          <svg width="54" height="14" style="color:#fff"><use href="#ico-phone-status" /></svg>
+        </div>
+
+        <div class="toast-banner" id="toastBanner" role="status" aria-live="polite"></div>
+
+        <!-- =================================================================
+             Home Screen (No Bottom Navigation)
+             ================================================================= -->
+        <div class="app-shell" id="appShell">
+          <div class="home-scroll">
+            <div class="home-hero" id="homeHeroStage" role="button" tabindex="0" aria-label="点击将当前动态灵感模板加入参考视频">
+              <div class="hero-video-layer">
+                <img class="hero-video-img" id="heroVideoImg" src="../xhs-launch-post/assets/look_gala_velvet.png" alt="动态灵感模板视频预览" />
+              </div>
+              <div class="home-hero-top-scrim"></div>
+              <div class="home-hero-fade"></div>
+
+              <div class="home-navbar">
+                <span class="home-brand-title">星镜拍</span>
+                <div class="home-nav-actions">
+                  <button type="button" class="icon-circle-btn is-diamond" id="homeDiamondBtn" aria-label="充值星钻">
+                    <svg width="20" height="20"><use href="#ico-star-diamond" /></svg>
+                  </button>
+                  <button type="button" class="icon-circle-btn" id="homeMeBtn" aria-label="我的">
+                    <svg width="20" height="20"><use href="#ico-user" /></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="hero-dots" id="heroDots"></div>
+            </div>
+
+            <div class="home-body">
+              <div class="primary-duo-grid">
+                <button type="button" class="white-action-card" id="homeCardRemake">
+                  <span class="white-card-icon">
+                    <svg width="18" height="18"><use href="#ico-plus" /></svg>
+                  </span>
+                  <span class="white-card-label">爆款复刻</span>
+                </button>
+                <button type="button" class="white-action-card" id="homeCardDesign">
+                  <span class="white-card-icon">
+                    <svg width="18" height="18"><use href="#ico-sparkle" /></svg>
+                  </span>
+                  <span class="white-card-label">形象设计</span>
+                </button>
+              </div>
+
+              <div class="quick-tools-grid">
+                <button type="button" class="quick-tool-tile" data-home-tool="library">
+                  <svg width="22" height="22"><use href="#ico-user-lock" /></svg>
+                  <span class="quick-tool-label">我的形象</span>
+                </button>
+                <button type="button" class="quick-tool-tile" data-home-tool="extract">
+                  <svg width="22" height="22"><use href="#ico-video-extract" /></svg>
+                  <span class="quick-tool-label">视频提取</span>
+                </button>
+                <button type="button" class="quick-tool-tile" data-home-tool="retouch">
+                  <svg width="22" height="22"><use href="#ico-sparkle" /></svg>
+                  <span class="quick-tool-label">妆造精修</span>
+                </button>
+                <button type="button" class="quick-tool-tile" data-home-tool="outfit">
+                  <svg width="22" height="22"><use href="#ico-dress" /></svg>
+                  <span class="quick-tool-label">高定换装</span>
+                </button>
+              </div>
+
+              <div>
+                <div class="section-head">
+                  <h2 class="section-title">近期成片</h2>
+                  <button type="button" class="section-link" id="homeViewAllWorksBtn">
+                    <span>全部</span>
+                    <svg width="15" height="15"><use href="#ico-chevron-right" /></svg>
+                  </button>
+                </div>
+                <div class="recent-grid" id="recentGrid"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- =================================================================
+             1. Unified Viral Remake Window (Top-Left Close, No Secondary Switcher)
+             ================================================================= -->
+        <section class="overlay-window" id="createModal" role="dialog" aria-modal="true" aria-label="爆款复刻" aria-hidden="true">
+          <header class="modal-header">
+            <div class="modal-close-wrap">
+              <button type="button" class="modal-close-btn" id="createCloseBtn" aria-label="关闭爆款复刻">
+                <svg width="20" height="20"><use href="#ico-close" /></svg>
+              </button>
+            </div>
+
+            <h1 class="modal-header-title">爆款复刻</h1>
+
+            <div class="modal-balance-wrap">
+              <button type="button" class="credit-pill" id="modalCreditBtn" aria-label="充值星钻">
+                <svg width="14" height="14" style="color:var(--brand-rose)"><use href="#ico-star-diamond" /></svg>
+                <span class="tabular" id="modalCreditVal">40</span>
+              </button>
+            </div>
+          </header>
+
+          <div class="modal-scroll" id="createModalScroll">
+            <!-- Borderless Single Frosted-Glass Reference Video Card -->
+            <div class="tpl-carousel-wrap" id="videoTplSection">
+              <div class="tpl-v-card" id="videoTplCard">
+                <div class="tpl-v-media" id="videoTplMedia" role="button" tabindex="0" aria-label="切换下一条参考视频模板">
+                  <img class="tpl-v-img" id="videoTplImg" src="../xhs-launch-post/assets/look_gala_velvet.png" alt="参考视频模板" />
+                  <button type="button" class="tpl-mute-btn" id="videoTplMuteBtn" aria-label="切换声音">
+                    <svg width="20" height="20" id="videoTplMuteIcon"><use href="#ico-volume" /></svg>
+                  </button>
+                </div>
+                <div class="tpl-v-bar">
+                  <span class="tpl-v-title" id="videoTplTitle">财阀千金晚宴回眸</span>
+                  <button type="button" class="tpl-remake-btn" id="videoTplApplyBtn">做同款</button>
+                </div>
+              </div>
+              <div class="tpl-dots" id="videoTplDots"></div>
+            </div>
+
+            <!-- Active Identity (Auto-bound to Default Identity) -->
+            <div class="panel-card" id="activeIdentityCard">
+              <div class="panel-head">
+                <span class="panel-title">出镜形象</span>
+                <button type="button" class="slot-chip-btn" id="openIdentityPickerBtn" style="min-height:32px">切换形象</button>
+              </div>
+              <div id="activeIdentityBody"></div>
+            </div>
+
+            <!-- Reference Video Panel -->
+            <div class="panel-card" id="refVideoPanel">
+              <div class="panel-head">
+                <span class="panel-title">参考视频</span>
+                <span class="panel-hint tabular" id="refVideoHint">支持 4 至 30 秒</span>
+              </div>
+              <div id="videoSlotFilled" class="video-slot-filled">
+                <img id="refVideoImg" src="../xhs-launch-post/assets/look_gala_velvet.png" alt="参考视频封面" style="object-position:center 20%" />
+                <div class="video-slot-overlay">
+                  <div class="slot-row">
+                    <div style="display:flex;align-items:center;gap:6px;min-width:0">
+                      <span class="glass-badge tabular" id="refVideoDurBadge">12s</span>
+                      <span class="glass-badge" id="refVideoNameBadge" style="max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">财阀千金晚宴回眸</span>
+                    </div>
+                    <button type="button" class="slot-chip-btn" id="clearVideoBtn">清除</button>
+                  </div>
+                  <div class="slot-row">
+                    <div class="slot-chip-group">
+                      <button type="button" class="slot-chip-btn" id="toggleTrimBtn">裁剪时长</button>
+                      <button type="button" class="slot-chip-btn" id="swapVideoBtn">更换视频</button>
+                      <button type="button" class="slot-chip-btn" id="openExtractFromCreateBtn">链接提取</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="video-slot-empty is-hidden" id="videoSlotEmpty">
+                <svg width="22" height="22" style="color:var(--text-secondary)"><use href="#ico-upload" /></svg>
+                <div style="display:flex;gap:8px">
+                  <button type="button" class="slot-chip-btn" id="loadDemoVideoBtn">选取视频</button>
+                  <button type="button" class="slot-chip-btn" id="emptyExtractBtn">链接提取</button>
+                </div>
+              </div>
+              <div class="trim-strip is-hidden" id="trimBar">
+                <button type="button" class="trim-btn" data-trim-sec="4">4s</button>
+                <button type="button" class="trim-btn is-active" data-trim-sec="10">10s</button>
+                <button type="button" class="trim-btn" data-trim-sec="12">12s</button>
+                <button type="button" class="trim-btn" data-trim-sec="15">15s</button>
+                <button type="button" class="trim-btn" data-trim-sec="30">30s</button>
+              </div>
+            </div>
+
+            <!-- 4-Dimension Modular Style Reference Templates -->
+            <div class="panel-card" id="styleRefPanel">
+              <div class="panel-head">
+                <span class="panel-title">造型参考</span>
+                <button type="button" class="slot-chip-btn is-hidden" id="resetStyleRefsBtn" style="min-height:32px">重置原片</button>
+              </div>
+              <div class="seg-track" id="styleDimTabs">
+                <button type="button" class="seg-btn is-active" data-style-dim="outfit"><span>服装</span><span class="dim-dot"></span></button>
+                <button type="button" class="seg-btn" data-style-dim="hair"><span>发型</span><span class="dim-dot"></span></button>
+                <button type="button" class="seg-btn" data-style-dim="scene"><span>场景</span><span class="dim-dot"></span></button>
+                <button type="button" class="seg-btn" data-style-dim="style"><span>风格</span><span class="dim-dot"></span></button>
+              </div>
+              <div class="h-strip" id="styleTemplateStrip"></div>
+              <div class="active-style-chips is-hidden" id="activeStyleChips"></div>
+            </div>
+          </div>
+
+          <footer class="modal-footer">
+            <button type="button" class="ink-btn" id="submitRemakeBtn" style="flex:1">
+              <span>生成视频</span>
+              <span class="tabular" id="submitRemakeCost">✦ 42</span>
+            </button>
+          </footer>
+        </section>
+
+        <!-- =================================================================
+             2. Streamer Identity Design Studio (Capture -> Polish -> Save)
+             ================================================================= -->
+        <section class="overlay-window" id="identityStudioModal" role="dialog" aria-modal="true" aria-label="形象设计" aria-hidden="true">
+          <header class="modal-header">
+            <div class="modal-close-wrap">
+              <button type="button" class="modal-close-btn" id="studioCloseBtn" aria-label="关闭形象设计">
+                <svg width="20" height="20"><use href="#ico-close" /></svg>
+              </button>
+            </div>
+            <h1 class="modal-header-title">形象设计</h1>
+            <div class="modal-balance-wrap">
+              <button type="button" class="credit-pill" id="studioCreditBtn" aria-label="充值星钻">
+                <svg width="14" height="14" style="color:var(--brand-rose)"><use href="#ico-star-diamond" /></svg>
+                <span class="tabular" id="studioCreditVal">40</span>
+              </button>
+            </div>
+          </header>
+
+          <div class="modal-scroll" id="studioModalScroll">
+            <!-- Step 1: Capture Own Photos (Front / Half / Full) -->
+            <div class="panel-card" id="capturePanel">
+              <div class="panel-head">
+                <span class="panel-title">采集照片</span>
+                <button type="button" class="slot-chip-btn" id="fillDemoShotsBtn" style="min-height:32px">示例照片</button>
+              </div>
+              <div class="capture-slots-grid" id="captureSlotsGrid"></div>
+            </div>
+
+            <!-- Step 2: Retouch & Makeup Styling -->
+            <div class="panel-card" id="polishPanel">
+              <div class="panel-head">
+                <span class="panel-title">精修妆造</span>
+                <span class="panel-hint" id="studioPolishHint">网感精修</span>
+              </div>
+
+              <div class="studio-preview-box" id="studioPreviewBox"></div>
+
+              <div class="seg-track" id="studioPolishTabs">
+                <button type="button" class="seg-btn" data-polish="natural">自然保真</button>
+                <button type="button" class="seg-btn is-active" data-polish="studio">网感精修</button>
+                <button type="button" class="seg-btn" data-polish="porcelain">冷白通透</button>
+              </div>
+
+              <div class="h-strip" id="studioMakeupStrip"></div>
+
+              <div class="panel-head" style="padding-top:4px">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span class="panel-title">360° 锁脸定妆</span>
+                  <span class="rose-pill tabular">✦ 4</span>
+                </div>
+                <button type="button" class="switch-btn is-on" id="studio360Switch" role="switch" aria-checked="true" aria-label="360° 锁脸定妆">
+                  <span class="switch-knob"></span>
+                </button>
+              </div>
+
+              <div class="video-slot-filled" id="studioMultiviewBox" style="height:188px;background:#09090B">
+                <img src="../xhs-launch-post/assets/look_multiview_360.png" alt="360° 定妆设定图" style="object-fit:contain" />
+              </div>
+            </div>
+
+            <!-- Step 3: Name & Default Setting -->
+            <div class="panel-card" id="saveIdentityPanel">
+              <div class="panel-head">
+                <label class="panel-title" for="identityNameInput">形象名称</label>
+              </div>
+              <input type="text" id="identityNameInput" class="text-input" maxlength="16" placeholder="输入形象名称" />
+              <div class="panel-head" style="padding-top:2px">
+                <span class="panel-title">设为默认形象</span>
+                <button type="button" class="switch-btn is-on" id="studioDefaultSwitch" role="switch" aria-checked="true" aria-label="设为默认形象">
+                  <span class="switch-knob"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <footer class="modal-footer">
+            <button type="button" class="ink-btn" id="saveIdentityBtn" style="flex:1">
+              <span>存入形象库</span>
+              <span class="tabular" id="saveIdentityCost">✦ 4</span>
+            </button>
+          </footer>
+        </section>
+
+        <!-- =================================================================
+             3. Identity Library Page (Own Looks + Virtual Personas)
+             ================================================================= -->
+        <section class="overlay-window" id="identityLibPage" role="dialog" aria-modal="true" aria-label="我的形象" aria-hidden="true">
+          <header class="modal-header">
+            <div class="modal-close-wrap">
+              <button type="button" class="modal-close-btn" id="identityLibCloseBtn" aria-label="返回">
+                <svg width="20" height="20"><use href="#ico-arrow-left" /></svg>
+              </button>
+            </div>
+            <h1 class="modal-header-title">我的形象</h1>
+            <div></div>
+          </header>
+
+          <div style="padding:10px 16px 6px">
+            <div class="seg-track">
+              <button type="button" class="seg-btn is-active" data-lib-tab="self">本人形象</button>
+              <button type="button" class="seg-btn" data-lib-tab="virtual">虚拟分身</button>
+            </div>
+          </div>
+
+          <div class="modal-scroll" style="padding-top:8px">
+            <div class="identity-lib-grid" id="identityLibGrid"></div>
+          </div>
+
+          <footer class="modal-footer">
+            <button type="button" class="ink-btn" id="libNewIdentityBtn" style="flex:1">新建形象</button>
+          </footer>
+        </section>
+
+        <!-- =================================================================
+             4. Video Extract Modal Window
+             ================================================================= -->
+        <section class="overlay-window" id="extractModal" role="dialog" aria-modal="true" aria-label="视频提取" aria-hidden="true">
+          <header class="modal-header">
+            <div class="modal-close-wrap">
+              <button type="button" class="modal-close-btn" id="extractCloseBtn" aria-label="关闭视频提取">
+                <svg width="20" height="20"><use href="#ico-close" /></svg>
+              </button>
+            </div>
+            <h1 class="modal-header-title">视频提取</h1>
+            <div></div>
+          </header>
+
+          <div class="modal-scroll">
+            <div class="panel-card">
+              <div class="panel-head">
+                <label class="panel-title" for="extractInput">视频链接</label>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <button type="button" class="slot-chip-btn is-hidden" id="clearExtractLinkBtn" style="min-height:32px">清空</button>
+                  <button type="button" class="slot-chip-btn" id="pasteDemoLinkBtn" style="min-height:32px">示例链接</button>
+                </div>
+              </div>
+              <textarea class="prompt-textarea" id="extractInput" placeholder="粘贴抖音、小红书或快手视频链接"></textarea>
+              <div class="is-hidden" id="extractError" style="font-size:13px;color:#F87171">请先输入或粘贴视频链接</div>
+              <button type="button" class="ink-btn" id="runExtractBtn">提取视频</button>
+            </div>
+
+            <div class="panel-card is-hidden" id="extractResultCard">
+              <div class="panel-head">
+                <span class="panel-title">提取成片</span>
+                <span class="panel-hint tabular" id="extractMetaHint">抖音 1080p 12s 无水印</span>
+              </div>
+              <div class="video-slot-filled" style="height:192px">
+                <img id="extractResultImg" src="../xhs-launch-post/assets/look_kpop_stage.png" alt="提取视频封面" style="object-position:center 20%" />
+                <div class="video-slot-overlay">
+                  <div class="slot-row">
+                    <span class="glass-badge tabular" id="extractDurBadge">12s</span>
+                    <span class="glass-badge" id="extractPlatformBadge">抖音无水印</span>
+                  </div>
+                  <div class="slot-row">
+                    <span class="work-title" id="extractResultTitle">热点女团卡点参考视频</span>
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;gap:10px">
+                <button type="button" class="ink-btn is-secondary" id="importExtractedBtn" style="flex:1">去拍同款</button>
+                <button type="button" class="ink-btn" id="saveExtractedBtn" style="flex:1">
+                  <svg width="16" height="16" id="saveExtractedIcon"><use href="#ico-download" /></svg>
+                  <span id="saveExtractedLabel">保存到相册</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =================================================================
+             5. Recharge Star-Diamond Page
+             ================================================================= -->
+        <section class="overlay-window" id="rechargePage" role="dialog" aria-modal="true" aria-label="充值星钻" aria-hidden="true">
+          <header class="modal-header">
+            <div class="modal-close-wrap">
+              <button type="button" class="modal-close-btn" id="rechargeCloseBtn" aria-label="返回">
+                <svg width="20" height="20"><use href="#ico-arrow-left" /></svg>
+              </button>
+            </div>
+            <h1 class="modal-header-title">充值星钻</h1>
+            <div></div>
+          </header>
+
+          <div class="modal-scroll">
+            <div class="balance-hero">
+              <span class="panel-hint">当前星钻余额</span>
+              <div class="balance-val-row">
+                <svg width="26" height="26" style="color:var(--brand-rose)"><use href="#ico-star-diamond" /></svg>
+                <span class="balance-num tabular" id="rechargeBalanceNum">40</span>
+              </div>
+              <span class="panel-hint">按次消耗 失败自动退钻</span>
+            </div>
+
+            <div class="pack-list" id="rechargePackList" role="radiogroup" aria-label="星钻充值套餐"></div>
+          </div>
+
+          <footer class="modal-footer">
+            <button type="button" class="ink-btn" id="confirmRechargeBtn" style="flex:1">
+              <span>立即充值</span>
+              <span class="tabular" id="confirmRechargePrice">¥19.9</span>
+            </button>
+          </footer>
+        </section>
+
+        <!-- =================================================================
+             6. Me Page
+             ================================================================= -->
+        <section class="overlay-window" id="mePage" role="dialog" aria-modal="true" aria-label="我的" aria-hidden="true">
+          <header class="modal-header">
+            <div class="modal-close-wrap">
+              <button type="button" class="modal-close-btn" id="meCloseBtn" aria-label="返回首页">
+                <svg width="20" height="20"><use href="#ico-arrow-left" /></svg>
+              </button>
+            </div>
+            <h1 class="modal-header-title">我的</h1>
+            <div></div>
+          </header>
+
+          <div class="modal-scroll">
+            <div class="panel-card">
+              <div class="account-row">
+                <div class="avatar-circle">
+                  <img id="meAvatarImg" src="../xhs-launch-post/assets/look_home_knit.png" alt="主播头像" />
+                </div>
+                <div style="flex:1;min-width:0">
+                  <div class="panel-title">内测体验官</div>
+                  <div class="panel-hint" id="meDefaultIdentityHint">默认形象 开播日常妆</div>
+                </div>
+                <button type="button" class="ink-btn is-secondary" id="meResetCreditsBtn" style="min-height:38px;padding:0 12px">重置额度</button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <span class="panel-title">星钻余额</span>
+                <span class="panel-hint">失败自动退钻</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <svg width="22" height="22" style="color:var(--brand-rose)"><use href="#ico-star-diamond" /></svg>
+                <span class="tabular" id="meCreditsNum" style="font-size:28px;font-weight:600">40</span>
+              </div>
+              <button type="button" class="ink-btn" id="meToRechargeBtn">充值星钻</button>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <span class="panel-title">我的形象</span>
+                <button type="button" class="section-link" id="meToLibBtn" style="margin:0;padding:0 4px">
+                  <span class="tabular" id="meIdentityCountText">3 个</span>
+                  <svg width="15" height="15"><use href="#ico-chevron-right" /></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <span class="panel-title">我的作品</span>
+                <button type="button" class="section-link" id="meToWorksBtn" style="margin:0;padding:0 4px">
+                  <span class="tabular" id="meWorksCountText">4 项</span>
+                  <svg width="15" height="15"><use href="#ico-chevron-right" /></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <span class="panel-title">成片推送通知</span>
+                <button type="button" class="switch-btn is-on" id="mePushSwitch" role="switch" aria-checked="true" aria-label="成片推送通知">
+                  <span class="switch-knob"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <span class="panel-title">数据源模式</span>
+                <span class="panel-hint" id="meModeHint">离线演示</span>
+              </div>
+              <div class="seg-track">
+                <button type="button" class="seg-btn is-active" data-data-mode="mock">Mock 演示</button>
+                <button type="button" class="seg-btn" data-data-mode="live">Live 网关</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =================================================================
+             7. Works Page
+             ================================================================= -->
+        <section class="overlay-window" id="worksPage" role="dialog" aria-modal="true" aria-label="作品" aria-hidden="true">
+          <header class="modal-header">
+            <div class="modal-close-wrap">
+              <button type="button" class="modal-close-btn" id="worksCloseBtn" aria-label="返回">
+                <svg width="20" height="20"><use href="#ico-arrow-left" /></svg>
+              </button>
+            </div>
+            <h1 class="modal-header-title">作品</h1>
+            <div></div>
+          </header>
+
+          <div style="padding:10px 16px 6px">
+            <div class="seg-track">
+              <button type="button" class="seg-btn is-active" data-works-filter="all">全部</button>
+              <button type="button" class="seg-btn" data-works-filter="video">视频</button>
+              <button type="button" class="seg-btn" data-works-filter="character">形象</button>
+              <button type="button" class="seg-btn" data-works-filter="running">进行中</button>
+            </div>
+          </div>
+
+          <div class="modal-scroll" style="padding-top:8px">
+            <div class="works-grid" id="worksGrid"></div>
+          </div>
+        </section>
+
+        <!-- =================================================================
+             Sheets: Identity Picker / Camera Capture / Work Preview
+             ================================================================= -->
+        <div class="sheet-backdrop" id="identityPickerBackdrop">
+          <div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="选择出镜形象">
+            <div class="bottom-sheet-head">
+              <span class="panel-title">选择出镜形象</span>
+              <button type="button" class="modal-close-btn" id="pickerCloseBtn" aria-label="关闭选择" style="width:40px;height:40px">
+                <svg width="18" height="18"><use href="#ico-close" /></svg>
+              </button>
+            </div>
+            <div class="picker-list" id="identityPickerList" role="radiogroup" aria-label="可用形象"></div>
+            <button type="button" class="ink-btn is-secondary" id="pickerNewIdentityBtn">新建形象</button>
+          </div>
+        </div>
+
+        <div class="sheet-backdrop" id="captureSheet">
+          <div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="采集视角照片">
+            <div class="bottom-sheet-head">
+              <span class="panel-title" id="captureSheetTitle">拍摄正脸</span>
+              <button type="button" class="modal-close-btn" id="captureSheetCloseBtn" aria-label="关闭取景" style="width:40px;height:40px">
+                <svg width="18" height="18"><use href="#ico-close" /></svg>
+              </button>
+            </div>
+            <div class="viewfinder-box">
+              <img class="viewfinder-bg-img" id="captureViewfinderBg" src="../xhs-launch-post/assets/model_base.png" alt="取景参考" />
+              <svg class="viewfinder-guide" id="captureGuideSvg" viewBox="0 0 80 100"><use href="#ico-guide-front" /></svg>
+              <span class="glass-badge" id="captureHintBadge" style="position:absolute;bottom:10px;left:50%;transform:translateX(-50%);z-index:3">光线均匀 正对镜头</span>
+              <div class="viewfinder-flash" id="viewfinderFlash"></div>
+            </div>
+            <div style="display:flex;gap:10px">
+              <button type="button" class="ink-btn is-secondary" id="pickAlbumShotBtn" style="flex:1">相册选取</button>
+              <button type="button" class="ink-btn" id="snapShotBtn" style="flex:1">立即拍照</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet-backdrop" id="previewBackdrop">
+          <div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="成片预览">
+            <div class="bottom-sheet-head">
+              <span class="panel-title" id="previewTitle">近期成片</span>
+              <button type="button" class="modal-close-btn" id="previewCloseBtn" aria-label="关闭预览" style="width:40px;height:40px">
+                <svg width="18" height="18"><use href="#ico-close" /></svg>
+              </button>
+            </div>
+            <img class="preview-sheet-img" id="previewImg" src="../xhs-launch-post/assets/look_home_knit.png" alt="成片放大预览" />
+            <div style="display:flex;gap:10px">
+              <button type="button" class="ink-btn is-secondary" id="previewDismissBtn" style="flex:1">关闭</button>
+              <button type="button" class="ink-btn" id="previewRemakeBtn" style="flex:1">
+                <svg width="15" height="15"><use href="#ico-play-fill" /></svg>
+                <span>拍同款</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="home-indicator" aria-hidden="true"></div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const HERO_TEMPLATES = [
+        { id: 'tpl_gala', title: '财阀千金晚宴回眸', duration: 12, img: '../xhs-launch-post/assets/look_gala_velvet.png' },
+        { id: 'tpl_knit', title: '纯欲针织手势舞', duration: 10, img: '../xhs-launch-post/assets/look_home_knit.png' },
+        { id: 'tpl_kpop', title: '韩系女团卡点热舞', duration: 15, img: '../xhs-launch-post/assets/look_kpop_stage.png' },
+        { id: 'tpl_beach', title: '落日海岛吊带漫步', duration: 12, img: '../xhs-launch-post/assets/look_sunset_beach.png' }
+      ];
+
+      const VIDEO_REF_TEMPLATES = [
+        { id: 'vt_gala', title: '财阀千金晚宴回眸', duration: 12, img: '../xhs-launch-post/assets/look_gala_velvet.png' },
+        { id: 'vt_knit', title: '纯欲针织手势舞', duration: 10, img: '../xhs-launch-post/assets/look_home_knit.png' },
+        { id: 'vt_kpop', title: '韩系女团卡点热舞', duration: 15, img: '../xhs-launch-post/assets/look_kpop_stage.png' },
+        { id: 'vt_beach', title: '落日海岛吊带漫步', duration: 12, img: '../xhs-launch-post/assets/look_sunset_beach.png' },
+        { id: 'vt_cn', title: '清冷新中式回眸', duration: 14, img: '../xhs-launch-post/assets/look_chinese_style.png' },
+        { id: 'vt_street', title: '松弛街拍穿搭秀', duration: 10, img: '../xhs-launch-post/assets/look_street_ootd.png' }
+      ];
+
+      const RECENT_REEL = [
+        { id: 'r1', name: '纯欲居家手势舞', duration: 10, img: '../xhs-launch-post/assets/look_home_knit.png' },
+        { id: 'r2', name: '韩系女团打歌', duration: 15, img: '../xhs-launch-post/assets/look_kpop_stage.png' },
+        { id: 'r3', name: '落日海岛吊带', duration: 12, img: '../xhs-launch-post/assets/look_sunset_beach.png' },
+        { id: 'r4', name: '财阀千金晚宴', duration: 12, img: '../xhs-launch-post/assets/look_gala_velvet.png' }
+      ];
+
+      const STYLE_DIMS = [
+        { id: 'outfit', label: '服装' },
+        { id: 'hair', label: '发型' },
+        { id: 'scene', label: '场景' },
+        { id: 'style', label: '风格' }
+      ];
+
+      const STYLE_PRESETS = {
+        outfit: [
+          { id: 'follow', name: '跟随原片' },
+          { id: 'knit', name: '露肩针织', img: '../xhs-launch-post/assets/look_home_knit.png' },
+          { id: 'velvet', name: '丝绒礼服', img: '../xhs-launch-post/assets/look_gala_velvet.png' },
+          { id: 'kpop', name: '女团打歌', img: '../xhs-launch-post/assets/look_kpop_stage.png' },
+          { id: 'silk', name: '真丝吊带', img: '../xhs-launch-post/assets/look_sunset_beach.png' },
+          { id: 'hanfu', name: '宋锦汉服', img: '../xhs-launch-post/assets/look_chinese_style.png' },
+          { id: 'suit', name: '廓形西装', img: '../xhs-launch-post/assets/look_street_ootd.png' }
+        ],
+        hair: [
+          { id: 'follow', name: '跟随原片' },
+          { id: 'wave', name: '法式波浪', img: '../xhs-launch-post/assets/look_gala_velvet.png' },
+          { id: 'straight', name: '原生黑直', img: '../xhs-launch-post/assets/model_base.png' },
+          { id: 'bun', name: '高颅丸子', img: '../xhs-launch-post/assets/look_kpop_stage.png' },
+          { id: 'updo', name: '古典盘发', img: '../xhs-launch-post/assets/look_chinese_style.png' },
+          { id: 'curl', name: '慵懒微卷', img: '../xhs-launch-post/assets/look_sunset_beach.png' }
+        ],
+        scene: [
+          { id: 'follow', name: '跟随原片' },
+          { id: 'warm_home', name: '暖调居家', img: '../xhs-launch-post/assets/look_home_knit.png' },
+          { id: 'gala_hall', name: '晚宴大厅', img: '../xhs-launch-post/assets/look_gala_velvet.png' },
+          { id: 'stage', name: '打歌舞台', img: '../xhs-launch-post/assets/look_kpop_stage.png' },
+          { id: 'beach', name: '落日海岛', img: '../xhs-launch-post/assets/look_sunset_beach.png' },
+          { id: 'garden', name: '中式园林', img: '../xhs-launch-post/assets/look_chinese_style.png' },
+          { id: 'street', name: '都市街头', img: '../xhs-launch-post/assets/look_street_ootd.png' }
+        ],
+        style: [
+          { id: 'follow', name: '跟随原片' },
+          { id: 'cream', name: '奶油柔焦', img: '../xhs-launch-post/assets/look_home_knit.png' },
+          { id: 'porcelain', name: '冷白精修', img: '../xhs-launch-post/assets/look_gala_velvet.png' },
+          { id: 'cool', name: '清冷氛围', img: '../xhs-launch-post/assets/avatar_virtual_cool.png' },
+          { id: 'golden', name: '暖金逆光', img: '../xhs-launch-post/assets/look_sunset_beach.png' },
+          { id: 'ink', name: '国风画意', img: '../xhs-launch-post/assets/look_chinese_style.png' }
+        ]
+      };
+
+      const SHOT_SLOTS = [
+        { id: 'front', label: '正脸', tag: '必填', guide: '#ico-guide-front', hint: '光线均匀 正对镜头', demoImg: '../xhs-launch-post/assets/model_base.png', pos: 'center 14%' },
+        { id: 'half', label: '半身', tag: '推荐', guide: '#ico-guide-half', hint: '头肩居中 肩颈舒展', demoImg: '../xhs-launch-post/assets/look_home_knit.png', pos: 'center 16%' },
+        { id: 'full', label: '全身', tag: '可选', guide: '#ico-guide-full', hint: '全身入画 站姿自然', demoImg: '../xhs-launch-post/assets/look_street_ootd.png', pos: 'center 12%' }
+      ];
+
+      const POLISH_MODES = [
+        { id: 'natural', label: '自然保真' },
+        { id: 'studio', label: '网感精修' },
+        { id: 'porcelain', label: '冷白通透' }
+      ];
+
+      const STUDIO_MAKEUPS = [
+        { id: 'raw', name: '原图妆容', suggestName: '原生日常妆', img: '../xhs-launch-post/assets/model_base.png' },
+        { id: 'knit', name: '纯欲水光', suggestName: '纯欲开播妆', img: '../xhs-launch-post/assets/look_home_knit.png' },
+        { id: 'gala', name: '财阀千金', suggestName: '晚宴千金妆', img: '../xhs-launch-post/assets/look_gala_velvet.png' },
+        { id: 'kpop', name: '韩系女团', suggestName: '女团打歌妆', img: '../xhs-launch-post/assets/look_kpop_stage.png' },
+        { id: 'cn', name: '清冷国风', suggestName: '清冷国风妆', img: '../xhs-launch-post/assets/look_chinese_style.png' },
+        { id: 'beach', name: '落日氛围', suggestName: '落日海岛妆', img: '../xhs-launch-post/assets/look_sunset_beach.png' }
+      ];
+
+      const RECHARGE_PACKS = [
+        { id: 'p_starter', name: '首充尝鲜包', diamonds: 110, price: '¥19.9', sub: '约拍 3 条高清同款', tag: '限购 1 次' },
+        { id: 'p_week', name: '日更吸粉周包', diamonds: 320, price: '¥68', sub: '约拍 9 条大片', tag: '' },
+        { id: 'p_month', name: '人气主播月享包', diamonds: 1050, price: '¥198', sub: '约拍 30 条大片', tag: '赠 15%' },
+        { id: 'p_guild', name: '公会共享星钻池', diamonds: 6000, price: '¥998', sub: '批量产出 170 条', tag: '赠 30%' }
+      ];
+
+      const DEMO_VIDEOS = [
+        { title: '财阀千金晚宴回眸', duration: 12, cover: '../xhs-launch-post/assets/look_gala_velvet.png' },
+        { title: '纯欲针织手势舞', duration: 10, cover: '../xhs-launch-post/assets/look_home_knit.png' },
+        { title: '韩系女团卡点热舞', duration: 15, cover: '../xhs-launch-post/assets/look_kpop_stage.png' }
+      ];
+
+      function initialIdentities() {
+        return [
+          {
+            id: 'id_knit',
+            kind: 'self',
+            name: '开播日常妆',
+            shotsCount: 3,
+            has360: true,
+            polishLabel: '网感精修',
+            makeupLabel: '纯欲水光',
+            img: '../xhs-launch-post/assets/look_home_knit.png',
+            shots: {
+              front: '../xhs-launch-post/assets/model_base.png',
+              half: '../xhs-launch-post/assets/look_home_knit.png',
+              full: '../xhs-launch-post/assets/look_street_ootd.png'
+            }
+          },
+          {
+            id: 'id_gala',
+            kind: 'self',
+            name: '晚宴千金妆',
+            shotsCount: 2,
+            has360: true,
+            polishLabel: '冷白通透',
+            makeupLabel: '财阀千金',
+            img: '../xhs-launch-post/assets/look_gala_velvet.png',
+            shots: {
+              front: '../xhs-launch-post/assets/model_base.png',
+              half: '../xhs-launch-post/assets/look_gala_velvet.png',
+              full: null
+            }
+          },
+          {
+            id: 'id_cn',
+            kind: 'self',
+            name: '清冷国风妆',
+            shotsCount: 1,
+            has360: false,
+            polishLabel: '自然保真',
+            makeupLabel: '清冷国风',
+            img: '../xhs-launch-post/assets/look_chinese_style.png',
+            shots: {
+              front: '../xhs-launch-post/assets/model_base.png',
+              half: null,
+              full: null
+            }
+          },
+          {
+            id: 'id_v_cool',
+            kind: 'virtual',
+            name: '清冷御姐',
+            shotsCount: 1,
+            has360: true,
+            polishLabel: '虚拟高颜',
+            makeupLabel: '御姐氛围',
+            img: '../xhs-launch-post/assets/avatar_virtual_cool.png',
+            shots: {}
+          },
+          {
+            id: 'id_v_cat',
+            kind: 'virtual',
+            name: '软萌猫咪',
+            shotsCount: 1,
+            has360: true,
+            polishLabel: '萌宠替身',
+            makeupLabel: '布偶甜宠',
+            img: '../xhs-launch-post/assets/avatar_pet_cat.png',
+            shots: {}
+          },
+          {
+            id: 'id_v_dog',
+            kind: 'virtual',
+            name: '乖巧狗狗',
+            shotsCount: 1,
+            has360: true,
+            polishLabel: '萌宠替身',
+            makeupLabel: '奶油萌犬',
+            img: '../../assets/influencer/dog.webp',
+            shots: {}
+          }
+        ];
+      }
+
+      const state = {
+        heroIndex: 0,
+        heroElapsedMs: 0,
+        videoTplIndex: 0,
+        videoTplElapsedMs: 0,
+        videoTplMuted: false,
+        openWindows: [],
+        credits: 40,
+        selectedPackId: 'p_starter',
+
+        identities: initialIdentities(),
+        defaultIdentityId: 'id_knit',
+        selectedIdentityId: 'id_knit',
+        libTab: 'self',
+
+        hasVideo: true,
+        refVideoTitle: HERO_TEMPLATES[0].title,
+        refVideoCover: HERO_TEMPLATES[0].img,
+        durationSec: HERO_TEMPLATES[0].duration,
+        trimOpen: false,
+
+        activeStyleDim: 'outfit',
+        styleOverrides: {
+          outfit: 'follow',
+          hair: 'follow',
+          scene: 'follow',
+          style: 'follow'
+        },
+
+        studioShots: { front: null, half: null, full: null },
+        studioPolish: 'studio',
+        studioMakeupId: 'knit',
+        studioCompareRaw: false,
+        studioEnable360: true,
+        studioSetDefault: true,
+        studioNameTouched: false,
+        activeCaptureSlot: 'front',
+
+        worksFilter: 'all',
+        dataMode: 'mock',
+        previewRecipe: null,
+        works: [
+          { id: 'w1', kind: 'video', status: 'running', progress: 45, title: '纯欲针织手势舞', duration: 10, img: '../xhs-launch-post/assets/look_home_knit.png' },
+          { id: 'w2', kind: 'character', status: 'succeeded', progress: 100, title: '开播日常妆 360°', img: '../xhs-launch-post/assets/look_multiview_360.png' },
+          { id: 'w3', kind: 'video', status: 'succeeded', progress: 100, title: '财阀千金晚宴', duration: 12, img: '../xhs-launch-post/assets/look_gala_velvet.png' },
+          { id: 'w4', kind: 'video', status: 'succeeded', progress: 100, title: '韩系女团打歌', duration: 15, img: '../xhs-launch-post/assets/look_kpop_stage.png' }
+        ]
+      };
+
+      const $ = (sel) => document.querySelector(sel);
+      const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = $('#toastBanner');
+        el.textContent = msg;
+        el.classList.add('is-show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('is-show'), 2200);
+      }
+
+      function getActiveIdentity() {
+        return state.identities.find((x) => x.id === state.selectedIdentityId)
+          || state.identities.find((x) => x.id === state.defaultIdentityId)
+          || state.identities[0]
+          || null;
+      }
+
+      function getDefaultIdentity() {
+        return state.identities.find((x) => x.id === state.defaultIdentityId) || state.identities[0] || null;
+      }
+
+      /* =======================================================================
+         Window Stack Management
+         ======================================================================= */
+      function syncOverlayState() {
+        const hasAny = state.openWindows.length > 0;
+        $('#phoneScreen').classList.toggle('is-overlay-open', hasAny);
+        const topId = state.openWindows[state.openWindows.length - 1] || null;
+        $('#dockHomeBtn').classList.toggle('is-active', !topId);
+        $('#dockCreateBtn').classList.toggle('is-active', topId === 'createModal');
+        $('#dockStudioBtn').classList.toggle('is-active', topId === 'identityStudioModal');
+        $('#dockLibBtn').classList.toggle('is-active', topId === 'identityLibPage');
+        $('#dockExtractBtn').classList.toggle('is-active', topId === 'extractModal');
+        $('#dockRechargeBtn').classList.toggle('is-active', topId === 'rechargePage');
+        $('#dockMeBtn').classList.toggle('is-active', topId === 'mePage');
+      }
+
+      function openWindow(id) {
+        if (!state.openWindows.includes(id)) state.openWindows.push(id);
+        const win = document.getElementById(id);
+        win.classList.add('is-open');
+        win.setAttribute('aria-hidden', 'false');
+        syncOverlayState();
+      }
+
+      function closeWindow(id) {
+        state.openWindows = state.openWindows.filter((x) => x !== id);
+        const win = document.getElementById(id);
+        win.classList.remove('is-open');
+        win.setAttribute('aria-hidden', 'true');
+        syncOverlayState();
+      }
+
+      function closeAllWindows() {
+        [...state.openWindows].forEach(closeWindow);
+      }
+
+      /* =======================================================================
+         Home Dynamic Video Hero
+         ======================================================================= */
+      const HERO_SLIDE_MS = 3800;
+
+      function renderHeroStage() {
+        const current = HERO_TEMPLATES[state.heroIndex];
+        const imgEl = $('#heroVideoImg');
+        if (imgEl.getAttribute('src') !== current.img) {
+          imgEl.src = current.img;
+        }
+        const dotsWrap = $('#heroDots');
+        if (dotsWrap.children.length !== HERO_TEMPLATES.length) {
+          dotsWrap.innerHTML = '';
+          HERO_TEMPLATES.forEach((item, idx) => {
+            const dot = document.createElement('button');
+            dot.type = 'button';
+            dot.className = 'hero-dot';
+            dot.setAttribute('aria-label', `灵感模板 ${idx + 1}`);
+            dot.addEventListener('click', (e) => {
+              e.stopPropagation();
+              setHeroIndex(idx);
+            });
+            dotsWrap.appendChild(dot);
+          });
+        }
+        Array.from(dotsWrap.children).forEach((dot, idx) => {
+          dot.classList.toggle('is-active', idx === state.heroIndex);
+        });
+      }
+
+      function setHeroIndex(nextIdx) {
+        state.heroIndex = (nextIdx + HERO_TEMPLATES.length) % HERO_TEMPLATES.length;
+        state.heroElapsedMs = 0;
+        renderHeroStage();
+      }
+
+      setInterval(() => {
+        if (state.openWindows.length > 0 || state.previewRecipe) return;
+        state.heroElapsedMs += 500;
+        if (state.heroElapsedMs >= HERO_SLIDE_MS) {
+          setHeroIndex(state.heroIndex + 1);
+        }
+      }, 500);
+
+      function applyHeroTemplateToCreate() {
+        const tpl = HERO_TEMPLATES[state.heroIndex];
+        openRemakeModal({
+          hasVideo: true,
+          refVideoTitle: tpl.title,
+          refVideoCover: tpl.img,
+          durationSec: tpl.duration,
+          highlightVideo: true
+        });
+        showToast(`已将「${tpl.title}」加入参考视频`);
+      }
+
+      /* =======================================================================
+         Credits & Recharge
+         ======================================================================= */
+      function renderCredits() {
+        $('#modalCreditVal').textContent = state.credits;
+        $('#studioCreditVal').textContent = state.credits;
+        $('#meCreditsNum').textContent = state.credits;
+        $('#rechargeBalanceNum').textContent = state.credits;
+        updateRemakeSubmitBtn();
+        updateStudioSaveBtn();
+      }
+
+      function renderRechargePacks() {
+        const list = $('#rechargePackList');
+        list.innerHTML = '';
+        RECHARGE_PACKS.forEach((p) => {
+          const selected = p.id === state.selectedPackId;
+          const card = document.createElement('div');
+          card.className = `pack-card ${selected ? 'is-selected' : ''}`;
+          card.setAttribute('role', 'radio');
+          card.setAttribute('aria-checked', String(selected));
+          card.setAttribute('tabindex', '0');
+          card.innerHTML = `
+            <div class="pack-left">
+              <div class="pack-title-row">
+                <span class="pack-name">${p.name}</span>
+                ${p.tag ? `<span class="pack-tag">${p.tag}</span>` : ''}
+              </div>
+              <span class="pack-sub tabular">${p.diamonds} 星钻 ${p.sub}</span>
+            </div>
+            <span class="pack-price tabular">${p.price}</span>
+          `;
+          const selectPack = () => {
+            state.selectedPackId = p.id;
+            renderRechargePacks();
+          };
+          card.addEventListener('click', selectPack);
+          card.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              selectPack();
+            }
+          });
+          list.appendChild(card);
+        });
+        const current = RECHARGE_PACKS.find((p) => p.id === state.selectedPackId) || RECHARGE_PACKS[0];
+        $('#confirmRechargePrice').textContent = current.price;
+      }
+
+      /* =======================================================================
+         Window 1: Unified Remake Modal
+         ======================================================================= */
+      const VIDEO_TPL_MS = 4500;
+
+      function openRemakeModal(opts = {}) {
+        if (opts.identityId) state.selectedIdentityId = opts.identityId;
+        else if (!state.identities.some((x) => x.id === state.selectedIdentityId)) {
+          state.selectedIdentityId = state.defaultIdentityId;
+        }
+        if (opts.styleDim) state.activeStyleDim = opts.styleDim;
+        if (typeof opts.durationSec === 'number') state.durationSec = opts.durationSec;
+        if (opts.refVideoTitle) state.refVideoTitle = opts.refVideoTitle;
+        if (opts.refVideoCover) state.refVideoCover = opts.refVideoCover;
+        if (opts.hasVideo === true) state.hasVideo = true;
+
+        renderRemakeModal();
+        openWindow('createModal');
+
+        if (opts.highlightVideo) {
+          const panel = $('#refVideoPanel');
+          panel.classList.add('is-highlight');
+          setTimeout(() => panel.classList.remove('is-highlight'), 1400);
+        }
+
+        if (opts.scrollToStyle) {
+          setTimeout(() => $('#styleRefPanel').scrollIntoView({ behavior: 'smooth', block: 'center' }), 180);
+        } else {
+          $('#createModalScroll').scrollTop = 0;
+        }
+        setTimeout(() => $('#createCloseBtn').focus(), 60);
+      }
+
+      function renderVideoTemplates() {
+        const tpl = VIDEO_REF_TEMPLATES[state.videoTplIndex];
+        $('#videoTplImg').src = tpl.img;
+        $('#videoTplImg').alt = tpl.title;
+        $('#videoTplTitle').textContent = tpl.title;
+        $('#videoTplMuteIcon').innerHTML = `<use href="${state.videoTplMuted ? '#ico-volume-off' : '#ico-volume'}" />`;
+
+        const dotsWrap = $('#videoTplDots');
+        if (dotsWrap.children.length !== VIDEO_REF_TEMPLATES.length) {
+          dotsWrap.innerHTML = '';
+          VIDEO_REF_TEMPLATES.forEach((item, idx) => {
+            const dot = document.createElement('button');
+            dot.type = 'button';
+            dot.className = 'tpl-dot';
+            dot.setAttribute('aria-label', `模板 ${idx + 1}`);
+            dot.addEventListener('click', () => {
+              state.videoTplIndex = idx;
+              state.videoTplElapsedMs = 0;
+              renderVideoTemplates();
+            });
+            dotsWrap.appendChild(dot);
+          });
+        }
+        Array.from(dotsWrap.children).forEach((dot, idx) => {
+          dot.classList.toggle('is-active', idx === state.videoTplIndex);
+        });
+      }
+
+      function applyVideoTemplate(idx) {
+        const tpl = VIDEO_REF_TEMPLATES[idx];
+        if (!tpl) return;
+        state.videoTplIndex = idx;
+        state.videoTplElapsedMs = 0;
+        state.hasVideo = true;
+        state.refVideoTitle = tpl.title;
+        state.refVideoCover = tpl.img;
+        state.durationSec = tpl.duration;
+        renderRemakeModal();
+        const panel = $('#refVideoPanel');
+        panel.classList.add('is-highlight');
+        setTimeout(() => panel.classList.remove('is-highlight'), 1400);
+        showToast(`已将「${tpl.title}」加入参考视频`);
+      }
+
+      let tplSwipeStartX = null;
+      $('#videoTplMedia').addEventListener('pointerdown', (e) => {
+        if (e.target.closest('#videoTplMuteBtn')) return;
+        tplSwipeStartX = e.clientX;
+      });
+      $('#videoTplMedia').addEventListener('pointerup', (e) => {
+        if (e.target.closest('#videoTplMuteBtn')) return;
+        if (tplSwipeStartX === null) return;
+        const dx = e.clientX - tplSwipeStartX;
+        tplSwipeStartX = null;
+        if (Math.abs(dx) >= 36) {
+          state.videoTplIndex = (state.videoTplIndex + (dx < 0 ? 1 : -1) + VIDEO_REF_TEMPLATES.length) % VIDEO_REF_TEMPLATES.length;
+        } else {
+          state.videoTplIndex = (state.videoTplIndex + 1) % VIDEO_REF_TEMPLATES.length;
+        }
+        state.videoTplElapsedMs = 0;
+        renderVideoTemplates();
+      });
+
+      $('#videoTplMuteBtn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.videoTplMuted = !state.videoTplMuted;
+        renderVideoTemplates();
+      });
+
+      $('#videoTplApplyBtn').addEventListener('click', () => {
+        applyVideoTemplate(state.videoTplIndex);
+      });
+
+      setInterval(() => {
+        const topId = state.openWindows[state.openWindows.length - 1];
+        if (topId !== 'createModal') return;
+        state.videoTplElapsedMs += 500;
+        if (state.videoTplElapsedMs >= VIDEO_TPL_MS) {
+          state.videoTplIndex = (state.videoTplIndex + 1) % VIDEO_REF_TEMPLATES.length;
+          state.videoTplElapsedMs = 0;
+          renderVideoTemplates();
+        }
+      }, 500);
+
+      function renderActiveIdentityCard() {
+        const body = $('#activeIdentityBody');
+        const current = getActiveIdentity();
+        if (!current) {
+          $('#openIdentityPickerBtn').classList.add('is-hidden');
+          body.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+              <span class="panel-hint">暂无可用出镜形象</span>
+              <button type="button" class="ink-btn" id="emptyGoCreateIdBtn" style="min-height:38px;padding:0 14px">创建形象</button>
+            </div>
+          `;
+          $('#emptyGoCreateIdBtn').addEventListener('click', () => openStudioModal({ fresh: true }));
+          return;
+        }
+
+        $('#openIdentityPickerBtn').classList.remove('is-hidden');
+        const isDef = current.id === state.defaultIdentityId;
+        const lockLabel = current.has360 ? '360° 锁脸' : '基础锁脸';
+        const shotsTag = current.kind === 'self' ? `${current.shotsCount} 视角` : '虚拟分身';
+        body.innerHTML = `
+          <div class="active-identity-row">
+            <img class="identity-thumb-sm" src="${current.img}" alt="${current.name}" />
+            <div class="identity-info-col">
+              <div class="identity-name">${current.name}</div>
+              <div class="identity-badges">
+                ${isDef ? '<span class="rose-pill">默认</span>' : ''}
+                <span class="violet-pill">${lockLabel}</span>
+                <span class="panel-hint">${shotsTag}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderStyleRefs() {
+        const hasAnyOverride = Object.values(state.styleOverrides).some((v) => v !== 'follow');
+        $('#resetStyleRefsBtn').classList.toggle('is-hidden', !hasAnyOverride);
+
+        $$('[data-style-dim]').forEach((btn) => {
+          const dim = btn.dataset.styleDim;
+          btn.classList.toggle('is-active', dim === state.activeStyleDim);
+          btn.classList.toggle('has-custom', state.styleOverrides[dim] !== 'follow');
+        });
+
+        const strip = $('#styleTemplateStrip');
+        strip.innerHTML = '';
+        const list = STYLE_PRESETS[state.activeStyleDim] || [];
+        const activeVal = state.styleOverrides[state.activeStyleDim];
+
+        list.forEach((item) => {
+          const selected = item.id === activeVal;
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = `recipe-card ${selected ? 'is-selected' : ''}`;
+          if (item.id === 'follow') {
+            card.innerHTML = `
+              <div class="recipe-card-follow-box">
+                <svg width="24" height="24"><use href="#ico-film" /></svg>
+              </div>
+              <div class="recipe-card-name">${item.name}</div>
+            `;
+          } else {
+            card.innerHTML = `
+              <img src="${item.img}" alt="${item.name}" />
+              <div class="recipe-card-name">${item.name}</div>
+            `;
+          }
+          card.addEventListener('click', () => {
+            state.styleOverrides[state.activeStyleDim] = item.id;
+            renderStyleRefs();
+          });
+          strip.appendChild(card);
+        });
+
+        const chipsWrap = $('#activeStyleChips');
+        chipsWrap.innerHTML = '';
+        const overrides = [];
+        STYLE_DIMS.forEach((d) => {
+          const val = state.styleOverrides[d.id];
+          if (val !== 'follow') {
+            const preset = (STYLE_PRESETS[d.id] || []).find((x) => x.id === val);
+            if (preset) overrides.push({ dimId: d.id, dimLabel: d.label, presetName: preset.name });
+          }
+        });
+        chipsWrap.classList.toggle('is-hidden', overrides.length === 0);
+        overrides.forEach((o) => {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'override-chip';
+          chip.innerHTML = `<span>${o.dimLabel} ${o.presetName}</span><svg width="12" height="12"><use href="#ico-close" /></svg>`;
+          chip.addEventListener('click', () => {
+            state.styleOverrides[o.dimId] = 'follow';
+            renderStyleRefs();
+          });
+          chipsWrap.appendChild(chip);
+        });
+      }
+
+      function updateRemakeSubmitBtn() {
+        const cost = Math.round(state.durationSec * 3.5);
+        const activeId = getActiveIdentity();
+        $('#submitRemakeCost').textContent = `✦ ${cost}`;
+        $('#submitRemakeBtn').disabled = !state.hasVideo || !activeId;
+      }
+
+      function renderRemakeModal() {
+        renderVideoTemplates();
+        renderActiveIdentityCard();
+
+        $('#videoSlotFilled').classList.toggle('is-hidden', !state.hasVideo);
+        $('#videoSlotEmpty').classList.toggle('is-hidden', state.hasVideo);
+        $('#trimBar').classList.toggle('is-hidden', !state.hasVideo || !state.trimOpen);
+        if (state.hasVideo) {
+          $('#refVideoImg').src = state.refVideoCover;
+          $('#refVideoDurBadge').textContent = `${state.durationSec}s`;
+          $('#refVideoNameBadge').textContent = state.refVideoTitle;
+          $$('[data-trim-sec]').forEach((b) => b.classList.toggle('is-active', Number(b.dataset.trimSec) === state.durationSec));
+        }
+
+        renderStyleRefs();
+        updateRemakeSubmitBtn();
+      }
+
+      function resolveGatewayVideoRoute() {
+        if (state.styleOverrides.scene !== 'follow') return 'recreate';
+        if (
+          state.styleOverrides.outfit !== 'follow'
+          || state.styleOverrides.hair !== 'follow'
+          || state.styleOverrides.style !== 'follow'
+        ) {
+          return 'motion';
+        }
+        return 'replace';
+      }
+
+      function submitRemakeGeneration() {
+        const activeId = getActiveIdentity();
+        if (!state.hasVideo || !activeId) return;
+        const cost = Math.round(state.durationSec * 3.5);
+        if (state.credits < cost) {
+          showToast(`当前余额不足 ${cost} 星钻，请先充值`);
+          openWindow('rechargePage');
+          return;
+        }
+        const _internalRoute = resolveGatewayVideoRoute();
+        state.credits -= cost;
+
+        const customOutfit = STYLE_PRESETS.outfit.find((x) => x.id === state.styleOverrides.outfit);
+        const customScene = STYLE_PRESETS.scene.find((x) => x.id === state.styleOverrides.scene);
+        const coverImg = (customScene && customScene.img)
+          || (customOutfit && customOutfit.img)
+          || state.refVideoCover
+          || activeId.img;
+
+        const taskId = `work-${Date.now()}`;
+        state.works.unshift({
+          id: taskId,
+          kind: 'video',
+          status: 'running',
+          progress: 25,
+          title: state.refVideoTitle || activeId.name,
+          duration: state.durationSec,
+          img: coverImg,
+          route: _internalRoute
+        });
+
+        renderCredits();
+        renderWorks();
+        closeWindow('createModal');
+        openWindow('worksPage');
+        showToast('已加入生成队列');
+
+        const stepTimer = setInterval(() => {
+          const target = state.works.find((w) => w.id === taskId);
+          if (!target || target.status === 'succeeded') {
+            clearInterval(stepTimer);
+            return;
+          }
+          target.progress = Math.min(100, target.progress + 38);
+          if (target.progress >= 100) {
+            target.status = 'succeeded';
+            clearInterval(stepTimer);
+            showToast(`「${target.title}」已生成完成`);
+          }
+          renderWorks();
+        }, 900);
+      }
+
+      /* Identity Picker Sheet inside Remake */
+      function openIdentityPicker() {
+        renderIdentityPicker();
+        $('#identityPickerBackdrop').classList.add('is-open');
+      }
+
+      function closeIdentityPicker() {
+        $('#identityPickerBackdrop').classList.remove('is-open');
+      }
+
+      function renderIdentityPicker() {
+        const list = $('#identityPickerList');
+        list.innerHTML = '';
+        state.identities.forEach((item) => {
+          const selected = item.id === state.selectedIdentityId;
+          const isDef = item.id === state.defaultIdentityId;
+          const row = document.createElement('div');
+          row.className = `picker-item ${selected ? 'is-selected' : ''}`;
+          row.setAttribute('role', 'radio');
+          row.setAttribute('aria-checked', String(selected));
+          row.setAttribute('tabindex', '0');
+          row.innerHTML = `
+            <img class="identity-thumb-sm" src="${item.img}" alt="${item.name}" />
+            <div class="identity-info-col">
+              <div class="identity-name">${item.name}</div>
+              <div class="identity-badges">
+                ${isDef ? '<span class="rose-pill">默认</span>' : ''}
+                <span class="violet-pill">${item.has360 ? '360° 锁脸' : '基础锁脸'}</span>
+                <span class="panel-hint">${item.kind === 'self' ? `${item.shotsCount} 视角` : '虚拟分身'}</span>
+              </div>
+            </div>
+          `;
+          const pick = () => {
+            state.selectedIdentityId = item.id;
+            closeIdentityPicker();
+            renderActiveIdentityCard();
+            updateRemakeSubmitBtn();
+            showToast(`已切换形象「${item.name}」`);
+          };
+          row.addEventListener('click', pick);
+          row.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              pick();
+            }
+          });
+          list.appendChild(row);
+        });
+      }
+
+      /* =======================================================================
+         Window 2: Streamer Identity Design Studio
+         ======================================================================= */
+      function openStudioModal(opts = {}) {
+        if (opts.fresh) {
+          state.studioShots = { front: null, half: null, full: null };
+          state.studioPolish = 'studio';
+          state.studioMakeupId = 'knit';
+          state.studioCompareRaw = false;
+          state.studioEnable360 = true;
+          state.studioSetDefault = true;
+          state.studioNameTouched = false;
+          const m = STUDIO_MAKEUPS.find((x) => x.id === state.studioMakeupId) || STUDIO_MAKEUPS[0];
+          $('#identityNameInput').value = m.suggestName;
+        } else if (opts.prefillDefault) {
+          const def = getDefaultIdentity();
+          state.studioShots = def && def.shots && def.shots.front
+            ? { ...def.shots }
+            : {
+              front: '../xhs-launch-post/assets/model_base.png',
+              half: '../xhs-launch-post/assets/look_home_knit.png',
+              full: '../xhs-launch-post/assets/look_street_ootd.png'
+            };
+          state.studioCompareRaw = false;
+          state.studioNameTouched = false;
+          $('#identityNameInput').value = def ? `${def.name}微调` : '开播新妆造';
+        }
+
+        renderStudioModal();
+        openWindow('identityStudioModal');
+
+        if (opts.scrollToPolish) {
+          setTimeout(() => $('#polishPanel').scrollIntoView({ behavior: 'smooth', block: 'start' }), 180);
+        } else {
+          $('#studioModalScroll').scrollTop = 0;
+        }
+        setTimeout(() => $('#studioCloseBtn').focus(), 60);
+      }
+
+      function renderCaptureSlots() {
+        const grid = $('#captureSlotsGrid');
+        grid.innerHTML = '';
+        const hasAll = SHOT_SLOTS.every((s) => Boolean(state.studioShots[s.id]));
+        $('#fillDemoShotsBtn').textContent = hasAll ? '清空照片' : '示例照片';
+
+        SHOT_SLOTS.forEach((slot) => {
+          const shotImg = state.studioShots[slot.id];
+          const filled = Boolean(shotImg);
+          const el = document.createElement('div');
+          el.className = `shot-slot ${slot.id === 'front' ? 'is-required' : ''} ${filled ? 'is-filled' : ''}`;
+          el.setAttribute('role', 'button');
+          el.setAttribute('tabindex', '0');
+          el.setAttribute('aria-label', `${filled ? '重拍' : '采集'}${slot.label}`);
+
+          if (filled) {
+            el.innerHTML = `
+              <img src="${shotImg}" alt="${slot.label}" style="object-position:${slot.pos}" />
+              <span class="shot-tag-pill">${slot.tag}</span>
+              <div class="shot-filled-bar">
+                <span>${slot.label}</span>
+                <span>重拍</span>
+              </div>
+            `;
+          } else {
+            el.innerHTML = `
+              <span class="shot-tag-pill">${slot.tag}</span>
+              <svg class="shot-guide-icon" width="44" height="54" viewBox="0 0 80 100"><use href="${slot.guide}" /></svg>
+              <span class="shot-label-badge">${slot.label}</span>
+            `;
+          }
+
+          const openCapture = () => openCaptureSheet(slot.id);
+          el.addEventListener('click', openCapture);
+          el.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openCapture();
+            }
+          });
+          grid.appendChild(el);
+        });
+      }
+
+      function renderStudioPreview() {
+        const box = $('#studioPreviewBox');
+        const frontImg = state.studioShots.front;
+        if (!frontImg) {
+          box.innerHTML = `
+            <svg width="28" height="28" style="color:var(--text-muted)"><use href="#ico-camera" /></svg>
+            <span class="panel-hint">请先采集正脸照片</span>
+          `;
+          return;
+        }
+
+        const makeup = STUDIO_MAKEUPS.find((x) => x.id === state.studioMakeupId) || STUDIO_MAKEUPS[0];
+        const displayImg = state.studioCompareRaw ? frontImg : makeup.img;
+        const filterClass = state.studioCompareRaw ? 'filter-natural' : `filter-${state.studioPolish}`;
+        const badgeText = state.studioCompareRaw ? '原始照片' : '精修效果';
+
+        box.innerHTML = `
+          <img class="studio-preview-img ${filterClass}" src="${displayImg}" alt="妆造效果预览" />
+          <span class="glass-badge" style="position:absolute;top:10px;left:10px;z-index:3">${badgeText}</span>
+          <button type="button" class="studio-compare-btn ${state.studioCompareRaw ? 'is-active' : ''}" id="compareRawBtn">对比原图</button>
+        `;
+        $('#compareRawBtn').addEventListener('click', () => {
+          state.studioCompareRaw = !state.studioCompareRaw;
+          renderStudioPreview();
+        });
+      }
+
+      function renderStudioMakeupStrip() {
+        const strip = $('#studioMakeupStrip');
+        strip.innerHTML = '';
+        STUDIO_MAKEUPS.forEach((m) => {
+          const selected = m.id === state.studioMakeupId;
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = `recipe-card ${selected ? 'is-selected' : ''}`;
+          card.innerHTML = `<img src="${m.img}" alt="${m.name}" /><div class="recipe-card-name">${m.name}</div>`;
+          card.addEventListener('click', () => {
+            state.studioMakeupId = m.id;
+            state.studioCompareRaw = false;
+            if (!state.studioNameTouched) {
+              $('#identityNameInput').value = m.suggestName;
+            }
+            renderStudioMakeupStrip();
+            renderStudioPreview();
+          });
+          strip.appendChild(card);
+        });
+      }
+
+      function updateStudioSaveBtn() {
+        const hasFront = Boolean(state.studioShots.front);
+        const cost = state.studioEnable360 ? 4 : 0;
+        $('#saveIdentityCost').textContent = cost > 0 ? `✦ ${cost}` : '免费';
+        $('#saveIdentityBtn').disabled = !hasFront;
+      }
+
+      function renderStudioModal() {
+        const activePolish = POLISH_MODES.find((p) => p.id === state.studioPolish) || POLISH_MODES[1];
+        $('#studioPolishHint').textContent = activePolish.label;
+        $$('[data-polish]').forEach((btn) => {
+          btn.classList.toggle('is-active', btn.dataset.polish === state.studioPolish);
+        });
+
+        $('#studio360Switch').classList.toggle('is-on', state.studioEnable360);
+        $('#studio360Switch').setAttribute('aria-checked', String(state.studioEnable360));
+        $('#studioMultiviewBox').classList.toggle('is-hidden', !state.studioEnable360);
+
+        $('#studioDefaultSwitch').classList.toggle('is-on', state.studioSetDefault);
+        $('#studioDefaultSwitch').setAttribute('aria-checked', String(state.studioSetDefault));
+
+        renderCaptureSlots();
+        renderStudioPreview();
+        renderStudioMakeupStrip();
+        updateStudioSaveBtn();
+      }
+
+      function openCaptureSheet(slotId) {
+        state.activeCaptureSlot = slotId;
+        const slot = SHOT_SLOTS.find((s) => s.id === slotId) || SHOT_SLOTS[0];
+        $('#captureSheetTitle').textContent = `拍摄${slot.label}`;
+        $('#captureViewfinderBg').src = slot.demoImg;
+        $('#captureGuideSvg').innerHTML = `<use href="${slot.guide}" />`;
+        $('#captureHintBadge').textContent = slot.hint;
+        $('#captureSheet').classList.add('is-open');
+      }
+
+      function closeCaptureSheet() {
+        $('#captureSheet').classList.remove('is-open');
+      }
+
+      function commitCaptureShot(fromCamera) {
+        const slot = SHOT_SLOTS.find((s) => s.id === state.activeCaptureSlot) || SHOT_SLOTS[0];
+        if (fromCamera) {
+          const flash = $('#viewfinderFlash');
+          flash.classList.add('is-flash');
+          setTimeout(() => {
+            flash.classList.remove('is-flash');
+            state.studioShots[slot.id] = slot.demoImg;
+            closeCaptureSheet();
+            renderStudioModal();
+            showToast(`已拍摄${slot.label}照`);
+          }, 160);
+        } else {
+          state.studioShots[slot.id] = slot.demoImg;
+          closeCaptureSheet();
+          renderStudioModal();
+          showToast(`已选取${slot.label}照`);
+        }
+      }
+
+      function saveStudioIdentity() {
+        if (!state.studioShots.front) {
+          showToast('请先采集正脸照片');
+          return;
+        }
+        const cost = state.studioEnable360 ? 4 : 0;
+        if (state.credits < cost) {
+          showToast(`360° 锁脸定妆需 ${cost} 星钻，请先充值`);
+          openWindow('rechargePage');
+          return;
+        }
+        state.credits -= cost;
+
+        const makeup = STUDIO_MAKEUPS.find((x) => x.id === state.studioMakeupId) || STUDIO_MAKEUPS[0];
+        const polish = POLISH_MODES.find((p) => p.id === state.studioPolish) || POLISH_MODES[1];
+        const rawName = $('#identityNameInput').value.trim();
+        const finalName = rawName || makeup.suggestName;
+        const shotsCount = Object.values(state.studioShots).filter(Boolean).length;
+        const newId = `id_${Date.now()}`;
+
+        state.identities.unshift({
+          id: newId,
+          kind: 'self',
+          name: finalName,
+          shotsCount,
+          has360: state.studioEnable360,
+          polishLabel: polish.label,
+          makeupLabel: makeup.name,
+          img: makeup.img,
+          shots: { ...state.studioShots }
+        });
+
+        if (state.studioSetDefault) {
+          state.defaultIdentityId = newId;
+          state.selectedIdentityId = newId;
+        }
+
+        state.libTab = 'self';
+        renderCredits();
+        renderIdentityLib();
+        renderMeMeta();
+        if (state.openWindows.includes('createModal')) {
+          renderActiveIdentityCard();
+        }
+        closeWindow('identityStudioModal');
+        openWindow('identityLibPage');
+        showToast(state.studioSetDefault ? '已存入形象库并设为默认' : '已存入我的形象库');
+      }
+
+      /* =======================================================================
+         Window 3: Identity Library Page
+         ======================================================================= */
+      function renderMeMeta() {
+        const selfCount = state.identities.filter((x) => x.kind === 'self').length;
+        const def = getDefaultIdentity();
+        $('#meIdentityCountText').textContent = `${selfCount} 个`;
+        $('#meDefaultIdentityHint').textContent = def ? `默认形象 ${def.name}` : '未设置默认形象';
+        if (def) $('#meAvatarImg').src = def.img;
+      }
+
+      function renderIdentityLib() {
+        renderMeMeta();
+        $$('[data-lib-tab]').forEach((b) => {
+          b.classList.toggle('is-active', b.dataset.libTab === state.libTab);
+        });
+
+        const grid = $('#identityLibGrid');
+        grid.innerHTML = '';
+        const list = state.identities.filter((x) => x.kind === state.libTab);
+
+        list.forEach((item) => {
+          const isDef = item.id === state.defaultIdentityId;
+          const card = document.createElement('div');
+          card.className = `identity-card ${isDef ? 'is-default' : ''}`;
+          const metaText = item.kind === 'self'
+            ? `${item.shotsCount} 视角 ${item.polishLabel}`
+            : item.polishLabel;
+
+          card.innerHTML = `
+            <div class="identity-card-media">
+              <img src="${item.img}" alt="${item.name}" />
+              <div class="identity-card-top">
+                ${isDef ? '<span class="rose-pill">默认</span>' : '<span></span>'}
+                ${item.has360 ? '<span class="glass-badge" style="height:22px;padding:0 7px;font-size:11px">360°</span>' : ''}
+              </div>
+              <div class="identity-card-scrim">
+                <div class="identity-card-title">${item.name}</div>
+                <div class="identity-card-meta">${metaText}</div>
+              </div>
+            </div>
+            <div class="identity-card-actions">
+              <button type="button" class="id-card-btn" data-set-def="${item.id}" ${isDef ? 'disabled' : ''}>${isDef ? '当前默认' : '设为默认'}</button>
+              <button type="button" class="id-card-btn is-primary" data-use-remake="${item.id}">去复刻</button>
+            </div>
+          `;
+          grid.appendChild(card);
+        });
+
+        $$('[data-set-def]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.setDef;
+            state.defaultIdentityId = id;
+            state.selectedIdentityId = id;
+            const target = state.identities.find((x) => x.id === id);
+            renderIdentityLib();
+            if (state.openWindows.includes('createModal')) renderActiveIdentityCard();
+            showToast(`已将「${target ? target.name : ''}」设为默认`);
+          });
+        });
+
+        $$('[data-use-remake]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.useRemake;
+            closeWindow('identityLibPage');
+            openRemakeModal({ identityId: id, hasVideo: true });
+          });
+        });
+      }
+
+      /* =======================================================================
+         Home Recent Works & Works Page
+         ======================================================================= */
+      function renderRecentHome() {
+        const grid = $('#recentGrid');
+        grid.innerHTML = '';
+        RECENT_REEL.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'recent-card';
+          btn.setAttribute('aria-label', `预览成片 ${item.name}`);
+          btn.innerHTML = `
+            <img src="${item.img}" alt="${item.name}" />
+            <div class="recent-card-scrim">
+              <span class="recent-dur">${item.duration}s</span>
+            </div>
+          `;
+          btn.addEventListener('click', () => openPreviewSheet(item));
+          grid.appendChild(btn);
+        });
+      }
+
+      function openPreviewSheet(item) {
+        state.previewRecipe = item;
+        $('#previewTitle').textContent = item.name;
+        $('#previewImg').src = item.img;
+        $('#previewBackdrop').classList.add('is-open');
+      }
+
+      function closePreviewSheet() {
+        state.previewRecipe = null;
+        $('#previewBackdrop').classList.remove('is-open');
+      }
+
+      function renderWorks() {
+        $('#meWorksCountText').textContent = `${state.works.length} 项`;
+        const filtered = state.works.filter((w) => {
+          if (state.worksFilter === 'all') return true;
+          if (state.worksFilter === 'running') return w.status === 'running';
+          return w.kind === state.worksFilter;
+        });
+
+        $$('[data-works-filter]').forEach((b) => {
+          b.classList.toggle('is-active', b.dataset.worksFilter === state.worksFilter);
+        });
+
+        const grid = $('#worksGrid');
+        grid.innerHTML = '';
+        filtered.forEach((w) => {
+          const card = document.createElement('div');
+          card.className = 'work-card';
+          if (w.status === 'running') {
+            card.innerHTML = `
+              <img src="${w.img}" alt="${w.title}" style="opacity:0.35" />
+              <div class="work-top-pill tabular">生成中 ${w.progress}%</div>
+              <div class="work-title" style="position:relative;z-index:2;padding:0 8px;text-align:center">${w.title}</div>
+              <div class="work-progress-track"><div class="work-progress-fill" style="width:${w.progress}%"></div></div>
+            `;
+          } else {
+            const actionBtn = `<button type="button" class="work-action-chip" data-work-remake="${w.id}">拍同款</button>`;
+            card.innerHTML = `
+              <img src="${w.img}" alt="${w.title}" />
+              <div class="work-card-scrim"></div>
+              ${w.duration ? `<span class="work-dur-pill tabular">${w.duration}s</span>` : ''}
+              <div class="work-bottom-bar">
+                <span class="work-title">${w.title}</span>
+                ${actionBtn}
+              </div>
+            `;
+          }
+          grid.appendChild(card);
+        });
+
+        $$('[data-work-remake]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const w = state.works.find((x) => x.id === btn.dataset.workRemake);
+            closeWindow('worksPage');
+            openRemakeModal({
+              hasVideo: true,
+              refVideoTitle: w?.title || '同款模板',
+              refVideoCover: w?.img || HERO_TEMPLATES[0].img,
+              durationSec: w?.duration || 10
+            });
+          });
+        });
+      }
+
+      /* =======================================================================
+         Wire Events
+         ======================================================================= */
+      $('#homeHeroStage').addEventListener('click', applyHeroTemplateToCreate);
+      $('#homeHeroStage').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          applyHeroTemplateToCreate();
+        }
+      });
+
+      $('#homeDiamondBtn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        openWindow('rechargePage');
+      });
+
+      $('#homeMeBtn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        openWindow('mePage');
+      });
+
+      $('#homeViewAllWorksBtn').addEventListener('click', () => openWindow('worksPage'));
+
+      $('#homeCardRemake').addEventListener('click', () => {
+        openRemakeModal({ hasVideo: true });
+      });
+
+      $('#homeCardDesign').addEventListener('click', () => {
+        openStudioModal({ fresh: true });
+      });
+
+      $$('[data-home-tool]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tool = btn.dataset.homeTool;
+          if (tool === 'library') {
+            renderIdentityLib();
+            openWindow('identityLibPage');
+          } else if (tool === 'extract') {
+            openWindow('extractModal');
+          } else if (tool === 'retouch') {
+            openStudioModal({ prefillDefault: true, scrollToPolish: true });
+          } else if (tool === 'outfit') {
+            openRemakeModal({ hasVideo: true, styleDim: 'outfit', scrollToStyle: true });
+          }
+        });
+      });
+
+      $('#createCloseBtn').addEventListener('click', () => closeWindow('createModal'));
+      $('#studioCloseBtn').addEventListener('click', () => closeWindow('identityStudioModal'));
+      $('#identityLibCloseBtn').addEventListener('click', () => closeWindow('identityLibPage'));
+      $('#extractCloseBtn').addEventListener('click', () => closeWindow('extractModal'));
+      $('#rechargeCloseBtn').addEventListener('click', () => closeWindow('rechargePage'));
+      $('#meCloseBtn').addEventListener('click', () => closeWindow('mePage'));
+      $('#worksCloseBtn').addEventListener('click', () => closeWindow('worksPage'));
+
+      $('#modalCreditBtn').addEventListener('click', () => openWindow('rechargePage'));
+      $('#studioCreditBtn').addEventListener('click', () => openWindow('rechargePage'));
+      $('#meToRechargeBtn').addEventListener('click', () => openWindow('rechargePage'));
+      $('#meToWorksBtn').addEventListener('click', () => openWindow('worksPage'));
+      $('#meToLibBtn').addEventListener('click', () => {
+        renderIdentityLib();
+        openWindow('identityLibPage');
+      });
+
+      /* Remake Window Actions */
+      $('#openIdentityPickerBtn').addEventListener('click', openIdentityPicker);
+      $('#pickerCloseBtn').addEventListener('click', closeIdentityPicker);
+      $('#identityPickerBackdrop').addEventListener('click', (e) => {
+        if (e.target === $('#identityPickerBackdrop')) closeIdentityPicker();
+      });
+      $('#pickerNewIdentityBtn').addEventListener('click', () => {
+        closeIdentityPicker();
+        openStudioModal({ fresh: true });
+      });
+
+      $('#clearVideoBtn').addEventListener('click', () => {
+        state.hasVideo = false;
+        state.trimOpen = false;
+        renderRemakeModal();
+      });
+
+      $('#loadDemoVideoBtn').addEventListener('click', () => {
+        state.hasVideo = true;
+        renderRemakeModal();
+      });
+
+      $('#openExtractFromCreateBtn').addEventListener('click', () => openWindow('extractModal'));
+      $('#emptyExtractBtn').addEventListener('click', () => openWindow('extractModal'));
+
+      $('#swapVideoBtn').addEventListener('click', () => {
+        const idx = (DEMO_VIDEOS.findIndex((v) => v.title === state.refVideoTitle) + 1) % DEMO_VIDEOS.length;
+        const vid = DEMO_VIDEOS[idx];
+        state.refVideoTitle = vid.title;
+        state.refVideoCover = vid.cover;
+        state.durationSec = vid.duration;
+        renderRemakeModal();
+      });
+
+      $('#toggleTrimBtn').addEventListener('click', () => {
+        state.trimOpen = !state.trimOpen;
+        renderRemakeModal();
+      });
+
+      $$('[data-trim-sec]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.durationSec = Number(btn.dataset.trimSec);
+          renderRemakeModal();
+        });
+      });
+
+      $$('[data-style-dim]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.activeStyleDim = btn.dataset.styleDim;
+          renderStyleRefs();
+        });
+      });
+
+      $('#resetStyleRefsBtn').addEventListener('click', () => {
+        state.styleOverrides = { outfit: 'follow', hair: 'follow', scene: 'follow', style: 'follow' };
+        renderStyleRefs();
+        showToast('已重置为跟随原片');
+      });
+
+      $('#submitRemakeBtn').addEventListener('click', submitRemakeGeneration);
+
+      /* Identity Studio Actions */
+      $('#fillDemoShotsBtn').addEventListener('click', () => {
+        const hasAll = SHOT_SLOTS.every((s) => Boolean(state.studioShots[s.id]));
+        if (hasAll) {
+          state.studioShots = { front: null, half: null, full: null };
+        } else {
+          SHOT_SLOTS.forEach((s) => { state.studioShots[s.id] = s.demoImg; });
+        }
+        renderStudioModal();
+      });
+
+      $$('[data-polish]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.studioPolish = btn.dataset.polish;
+          state.studioCompareRaw = false;
+          renderStudioModal();
+        });
+      });
+
+      $('#studio360Switch').addEventListener('click', () => {
+        state.studioEnable360 = !state.studioEnable360;
+        renderStudioModal();
+      });
+
+      $('#studioDefaultSwitch').addEventListener('click', () => {
+        state.studioSetDefault = !state.studioSetDefault;
+        renderStudioModal();
+      });
+
+      $('#identityNameInput').addEventListener('input', () => {
+        state.studioNameTouched = true;
+      });
+
+      $('#captureSheetCloseBtn').addEventListener('click', closeCaptureSheet);
+      $('#captureSheet').addEventListener('click', (e) => {
+        if (e.target === $('#captureSheet')) closeCaptureSheet();
+      });
+      $('#pickAlbumShotBtn').addEventListener('click', () => commitCaptureShot(false));
+      $('#snapShotBtn').addEventListener('click', () => commitCaptureShot(true));
+
+      $('#saveIdentityBtn').addEventListener('click', saveStudioIdentity);
+
+      /* Identity Library Actions */
+      $$('[data-lib-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.libTab = btn.dataset.libTab;
+          renderIdentityLib();
+        });
+      });
+      $('#libNewIdentityBtn').addEventListener('click', () => {
+        closeWindow('identityLibPage');
+        openStudioModal({ fresh: true });
+      });
+
+      /* Video Extract Actions */
+      let currentExtracted = {
+        title: '热点女团卡点参考视频',
+        cover: '../xhs-launch-post/assets/look_kpop_stage.png',
+        duration: 12,
+        saved: false
+      };
+
+      function syncExtractLinkActions() {
+        const hasText = $('#extractInput').value.trim().length > 0;
+        $('#clearExtractLinkBtn').classList.toggle('is-hidden', !hasText);
+        if (hasText) $('#extractError').classList.add('is-hidden');
+      }
+
+      function setSaveAlbumState(saved) {
+        currentExtracted.saved = saved;
+        $('#saveExtractedLabel').textContent = saved ? '已存相册' : '保存到相册';
+        $('#saveExtractedIcon').innerHTML = `<use href="${saved ? '#ico-check' : '#ico-download'}" />`;
+      }
+
+      function parseExtractByUrl(rawUrl) {
+        const lower = rawUrl.toLowerCase();
+        if (lower.includes('xiaohongshu') || lower.includes('xhslink')) {
+          return { platform: '小红书', title: '纯欲居家穿搭同款', cover: '../xhs-launch-post/assets/look_home_knit.png', duration: 10 };
+        }
+        if (lower.includes('kuaishou') || lower.includes('chenzhongtech')) {
+          return { platform: '快手', title: '落日海岛吊带漫步', cover: '../xhs-launch-post/assets/look_sunset_beach.png', duration: 12 };
+        }
+        if (lower.includes('douyin') || lower.includes('iesdouyin')) {
+          return { platform: '抖音', title: '热点女团卡点参考视频', cover: '../xhs-launch-post/assets/look_kpop_stage.png', duration: 12 };
+        }
+        return { platform: '无水印', title: '高清人像参考视频', cover: '../xhs-launch-post/assets/look_gala_velvet.png', duration: 12 };
+      }
+
+      $('#extractInput').addEventListener('input', syncExtractLinkActions);
+
+      $('#clearExtractLinkBtn').addEventListener('click', () => {
+        $('#extractInput').value = '';
+        $('#extractError').classList.add('is-hidden');
+        syncExtractLinkActions();
+        $('#extractInput').focus();
+      });
+
+      $('#pasteDemoLinkBtn').addEventListener('click', () => {
+        $('#extractInput').value = 'https://v.douyin.com/starmiro-demo-kpop12s/';
+        syncExtractLinkActions();
+      });
+
+      $('#runExtractBtn').addEventListener('click', () => {
+        const val = $('#extractInput').value.trim();
+        if (!val) {
+          $('#extractError').classList.remove('is-hidden');
+          $('#extractInput').focus();
+          return;
+        }
+        $('#extractError').classList.add('is-hidden');
+        const btn = $('#runExtractBtn');
+        btn.disabled = true;
+        btn.textContent = '提取中';
+        setTimeout(() => {
+          const parsed = parseExtractByUrl(val);
+          currentExtracted = { ...parsed, saved: false };
+          $('#extractMetaHint').textContent = `${parsed.platform} 1080p ${parsed.duration}s 无水印`;
+          $('#extractDurBadge').textContent = `${parsed.duration}s`;
+          $('#extractPlatformBadge').textContent = parsed.platform === '无水印' ? '无水印原片' : `${parsed.platform}无水印`;
+          $('#extractResultTitle').textContent = parsed.title;
+          $('#extractResultImg').src = parsed.cover;
+          setSaveAlbumState(false);
+          $('#extractResultCard').classList.remove('is-hidden');
+          btn.disabled = false;
+          btn.textContent = '提取视频';
+          showToast('已提取无水印视频');
+        }, 320);
+      });
+
+      $('#saveExtractedBtn').addEventListener('click', () => {
+        setSaveAlbumState(true);
+        showToast('已保存至系统相册');
+      });
+
+      $('#importExtractedBtn').addEventListener('click', () => {
+        closeWindow('extractModal');
+        openRemakeModal({
+          hasVideo: true,
+          refVideoTitle: currentExtracted.title,
+          refVideoCover: currentExtracted.cover,
+          durationSec: currentExtracted.duration,
+          highlightVideo: true
+        });
+        showToast('已导入参考视频');
+      });
+
+      /* Recharge, Me, Preview, Works & Dock Actions */
+      $('#confirmRechargeBtn').addEventListener('click', () => {
+        const pack = RECHARGE_PACKS.find((p) => p.id === state.selectedPackId) || RECHARGE_PACKS[0];
+        state.credits += pack.diamonds;
+        renderCredits();
+        closeWindow('rechargePage');
+        showToast(`已到账 ${pack.diamonds} 星钻`);
+      });
+
+      $('#previewCloseBtn').addEventListener('click', closePreviewSheet);
+      $('#previewDismissBtn').addEventListener('click', closePreviewSheet);
+      $('#previewBackdrop').addEventListener('click', (e) => {
+        if (e.target === $('#previewBackdrop')) closePreviewSheet();
+      });
+      $('#previewRemakeBtn').addEventListener('click', () => {
+        const r = state.previewRecipe;
+        closePreviewSheet();
+        openRemakeModal({
+          hasVideo: true,
+          refVideoTitle: r?.name || '热门同款',
+          refVideoCover: r?.img || HERO_TEMPLATES[0].img,
+          durationSec: r?.duration || 10
+        });
+      });
+
+      $$('[data-works-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.worksFilter = btn.dataset.worksFilter;
+          renderWorks();
+        });
+      });
+
+      $('#meResetCreditsBtn').addEventListener('click', () => {
+        state.credits = 40;
+        renderCredits();
+        showToast('已重置为 40 星钻');
+      });
+
+      $('#mePushSwitch').addEventListener('click', () => {
+        const sw = $('#mePushSwitch');
+        const next = !sw.classList.contains('is-on');
+        sw.classList.toggle('is-on', next);
+        sw.setAttribute('aria-checked', String(next));
+      });
+
+      $$('[data-data-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.dataMode = btn.dataset.dataMode;
+          $$('[data-data-mode]').forEach((b) => b.classList.toggle('is-active', b.dataset.dataMode === state.dataMode));
+          $('#meModeHint').textContent = state.dataMode === 'mock' ? '离线演示' : '真实网关';
+        });
+      });
+
+      $('#dockHomeBtn').addEventListener('click', closeAllWindows);
+      $('#dockCreateBtn').addEventListener('click', () => {
+        closeAllWindows();
+        openRemakeModal({ hasVideo: true });
+      });
+      $('#dockStudioBtn').addEventListener('click', () => {
+        closeAllWindows();
+        openStudioModal({ fresh: true });
+      });
+      $('#dockLibBtn').addEventListener('click', () => {
+        closeAllWindows();
+        renderIdentityLib();
+        openWindow('identityLibPage');
+      });
+      $('#dockExtractBtn').addEventListener('click', () => {
+        closeAllWindows();
+        openWindow('extractModal');
+      });
+      $('#dockRechargeBtn').addEventListener('click', () => {
+        closeAllWindows();
+        openWindow('rechargePage');
+      });
+      $('#dockMeBtn').addEventListener('click', () => {
+        closeAllWindows();
+        openWindow('mePage');
+      });
+      $('#dockResetBtn').addEventListener('click', () => {
+        closeAllWindows();
+        closePreviewSheet();
+        closeIdentityPicker();
+        closeCaptureSheet();
+        state.credits = 40;
+        state.identities = initialIdentities();
+        state.defaultIdentityId = 'id_knit';
+        state.selectedIdentityId = 'id_knit';
+        state.libTab = 'self';
+        state.heroIndex = 0;
+        state.videoTplIndex = 0;
+        state.hasVideo = true;
+        state.refVideoTitle = HERO_TEMPLATES[0].title;
+        state.refVideoCover = HERO_TEMPLATES[0].img;
+        state.durationSec = HERO_TEMPLATES[0].duration;
+        state.trimOpen = false;
+        state.activeStyleDim = 'outfit';
+        state.styleOverrides = { outfit: 'follow', hair: 'follow', scene: 'follow', style: 'follow' };
+        state.studioShots = { front: null, half: null, full: null };
+        state.studioPolish = 'studio';
+        state.studioMakeupId = 'knit';
+        state.studioEnable360 = true;
+        state.studioSetDefault = true;
+        state.studioNameTouched = false;
+        $('#extractInput').value = '';
+        $('#extractResultCard').classList.add('is-hidden');
+        $('#extractError').classList.add('is-hidden');
+        syncExtractLinkActions();
+        setSaveAlbumState(false);
+        renderHeroStage();
+        renderCredits();
+        renderRechargePacks();
+        renderRecentHome();
+        renderIdentityLib();
+        renderWorks();
+        showToast('已重置原型状态');
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if ($('#captureSheet').classList.contains('is-open')) closeCaptureSheet();
+          else if ($('#identityPickerBackdrop').classList.contains('is-open')) closeIdentityPicker();
+          else if (state.previewRecipe) closePreviewSheet();
+          else if (state.openWindows.length > 0) closeWindow(state.openWindows[state.openWindows.length - 1]);
+        }
+      });
+
+      // Boot
+      renderHeroStage();
+      renderCredits();
+      renderRechargePacks();
+      renderRecentHome();
+      renderIdentityLib();
+      renderWorks();
+      syncOverlayState();
+    })();
+  </script>
+</body>
+</html>

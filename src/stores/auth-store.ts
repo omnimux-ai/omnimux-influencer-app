@@ -47,17 +47,18 @@ interface AuthState {
   closePaywall: () => void;
   openWebWallet: () => Promise<void>;
   simulateMockTopup: (addedCredits?: number) => Promise<void>;
+  resetMockCredits: () => void;
   checkWalletResume: () => Promise<boolean>;
 }
 
-const INITIAL_MOCK_CREDITS = 48;
+const INITIAL_MOCK_CREDITS = 40;
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   initialized: false,
   dataMode: getInitialDataMode(),
   token: null,
   isGuest: false,
-  username: 'creator@omnimux.ai',
+  username: '内测体验官',
   rawQuota: INITIAL_MOCK_CREDITS * 50_000,
   credits: INITIAL_MOCK_CREDITS,
   loginGateOpen: false,
@@ -101,7 +102,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (mode === 'mock') {
       set({
         isGuest: false,
-        username: 'creator@omnimux.ai',
+        username: '内测体验官',
         rawQuota: INITIAL_MOCK_CREDITS * 50_000,
         credits: INITIAL_MOCK_CREDITS,
       });
@@ -126,13 +127,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       isGuest: false,
       token: 'demo_mock_session_token',
-      username: 'creator@omnimux.ai',
+      username: '内测体验官',
       rawQuota: INITIAL_MOCK_CREDITS * 50_000,
       credits: INITIAL_MOCK_CREDITS,
       loginGateOpen: false,
       pendingAfterLogin: null,
     });
-    useToastStore.getState().show('已登录测试账户并恢复草稿', 'success');
+    useToastStore.getState().show('已登录体验账户', 'success');
     resume?.();
   },
 
@@ -159,7 +160,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         pendingAfterLogin: null,
         userCodePrompt: null,
       });
-      useToastStore.getState().show('已登录 OmniMux 账户', 'success');
+      useToastStore.getState().show('已登录星镜拍账户', 'success');
       resume?.();
     } catch (err) {
       const msg = err instanceof Error ? err.message : '登录失败，请重试';
@@ -233,11 +234,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       paywallOpen: false,
       paywallAwaiting: false,
     });
-    useToastStore.getState().show(`已到账 ${addedCredits} 积分`, 'success');
+    useToastStore.getState().show(`已到账 ${addedCredits} 星钻`, 'success');
     if (shouldResume && resumeFn) {
       set({ pendingPaywallResumeFn: null });
       await resumeFn();
     }
+  },
+
+  resetMockCredits() {
+    set({
+      rawQuota: INITIAL_MOCK_CREDITS * 50_000,
+      credits: INITIAL_MOCK_CREDITS,
+    });
+    useToastStore.getState().show('已重置为 40 星钻', 'info');
   },
 
   async checkWalletResume() {

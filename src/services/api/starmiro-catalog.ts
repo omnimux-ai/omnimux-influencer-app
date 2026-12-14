@@ -1,0 +1,305 @@
+import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import type {
+  InfluencerTask,
+  PolishLevel,
+  ShotSlotId,
+  StreamerIdentity,
+  StyleDimensionId,
+} from '@/domain/influencer/types';
+
+export interface HeroTemplateItem {
+  id: string;
+  title: string;
+  duration: number;
+  coverAsset: number;
+}
+
+export const HERO_TEMPLATES: HeroTemplateItem[] = [
+  { id: 'tpl_gala', title: '财阀千金晚宴回眸', duration: 12, coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+  { id: 'tpl_knit', title: '纯欲针织手势舞', duration: 10, coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
+  { id: 'tpl_kpop', title: '韩系女团卡点热舞', duration: 15, coverAsset: MEDIA_ASSETS.starmiroKpopStage as number },
+  { id: 'tpl_beach', title: '落日海岛吊带漫步', duration: 12, coverAsset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+];
+
+export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
+  { id: 'vt_gala', title: '财阀千金晚宴回眸', duration: 12, coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+  { id: 'vt_knit', title: '纯欲针织手势舞', duration: 10, coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
+  { id: 'vt_kpop', title: '韩系女团卡点热舞', duration: 15, coverAsset: MEDIA_ASSETS.starmiroKpopStage as number },
+  { id: 'vt_beach', title: '落日海岛吊带漫步', duration: 12, coverAsset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+  { id: 'vt_cn', title: '清冷新中式回眸', duration: 14, coverAsset: MEDIA_ASSETS.starmiroChineseStyle as number },
+  { id: 'vt_street', title: '松弛街拍穿搭秀', duration: 10, coverAsset: MEDIA_ASSETS.starmiroStreetOotd as number },
+];
+
+export interface RecentReelItem {
+  id: string;
+  name: string;
+  duration: number;
+  coverAsset: number;
+}
+
+export const RECENT_REEL: RecentReelItem[] = [
+  { id: 'r1', name: '纯欲居家手势舞', duration: 10, coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
+  { id: 'r2', name: '韩系女团打歌', duration: 15, coverAsset: MEDIA_ASSETS.starmiroKpopStage as number },
+  { id: 'r3', name: '落日海岛吊带', duration: 12, coverAsset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+  { id: 'r4', name: '财阀千金晚宴', duration: 12, coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+];
+
+export const DEMO_VIDEOS: { title: string; duration: number; coverAsset: number }[] = [
+  { title: '财阀千金晚宴回眸', duration: 12, coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+  { title: '纯欲针织手势舞', duration: 10, coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
+  { title: '韩系女团卡点热舞', duration: 15, coverAsset: MEDIA_ASSETS.starmiroKpopStage as number },
+];
+
+export interface StylePresetItem {
+  id: string;
+  name: string;
+  asset?: number;
+}
+
+export const STYLE_DIMS: { id: StyleDimensionId; label: string }[] = [
+  { id: 'outfit', label: '服装' },
+  { id: 'hair', label: '发型' },
+  { id: 'scene', label: '场景' },
+  { id: 'style', label: '风格' },
+];
+
+export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
+  outfit: [
+    { id: 'follow', name: '跟随原片' },
+    { id: 'knit', name: '露肩针织', asset: MEDIA_ASSETS.starmiroHomeKnit as number },
+    { id: 'velvet', name: '丝绒礼服', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+    { id: 'kpop', name: '女团打歌', asset: MEDIA_ASSETS.starmiroKpopStage as number },
+    { id: 'silk', name: '真丝吊带', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+    { id: 'hanfu', name: '宋锦汉服', asset: MEDIA_ASSETS.starmiroChineseStyle as number },
+    { id: 'suit', name: '廓形西装', asset: MEDIA_ASSETS.starmiroStreetOotd as number },
+  ],
+  hair: [
+    { id: 'follow', name: '跟随原片' },
+    { id: 'wave', name: '法式波浪', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+    { id: 'straight', name: '原生黑直', asset: MEDIA_ASSETS.starmiroModelBase as number },
+    { id: 'bun', name: '高颅丸子', asset: MEDIA_ASSETS.starmiroKpopStage as number },
+    { id: 'updo', name: '古典盘发', asset: MEDIA_ASSETS.starmiroChineseStyle as number },
+    { id: 'curl', name: '慵懒微卷', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+  ],
+  scene: [
+    { id: 'follow', name: '跟随原片' },
+    { id: 'warm_home', name: '暖调居家', asset: MEDIA_ASSETS.starmiroHomeKnit as number },
+    { id: 'gala_hall', name: '晚宴大厅', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+    { id: 'stage', name: '打歌舞台', asset: MEDIA_ASSETS.starmiroKpopStage as number },
+    { id: 'beach', name: '落日海岛', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+    { id: 'garden', name: '中式园林', asset: MEDIA_ASSETS.starmiroChineseStyle as number },
+    { id: 'street', name: '都市街头', asset: MEDIA_ASSETS.starmiroStreetOotd as number },
+  ],
+  style: [
+    { id: 'follow', name: '跟随原片' },
+    { id: 'cream', name: '奶油柔焦', asset: MEDIA_ASSETS.starmiroHomeKnit as number },
+    { id: 'porcelain', name: '冷白精修', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+    { id: 'cool', name: '清冷氛围', asset: MEDIA_ASSETS.starmiroVirtualCool as number },
+    { id: 'golden', name: '暖金逆光', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+    { id: 'ink', name: '国风画意', asset: MEDIA_ASSETS.starmiroChineseStyle as number },
+  ],
+};
+
+export interface ShotSlotMeta {
+  id: ShotSlotId;
+  label: string;
+  tag: string;
+  hint: string;
+  demoAsset: number;
+}
+
+export const SHOT_SLOTS: ShotSlotMeta[] = [
+  { id: 'front', label: '正脸', tag: '必填', hint: '光线均匀 正对镜头', demoAsset: MEDIA_ASSETS.starmiroModelBase as number },
+  { id: 'half', label: '半身', tag: '推荐', hint: '头肩居中 肩颈舒展', demoAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
+  { id: 'full', label: '全身', tag: '可选', hint: '全身入画 站姿自然', demoAsset: MEDIA_ASSETS.starmiroStreetOotd as number },
+];
+
+export const POLISH_MODES: { value: PolishLevel; label: string }[] = [
+  { value: 'natural', label: '自然保真' },
+  { value: 'studio', label: '网感精修' },
+  { value: 'porcelain', label: '冷白通透' },
+];
+
+export interface StudioMakeupPreset {
+  id: string;
+  name: string;
+  suggestName: string;
+  asset: number;
+}
+
+export const STUDIO_MAKEUPS: StudioMakeupPreset[] = [
+  { id: 'raw', name: '原图妆容', suggestName: '原生日常妆', asset: MEDIA_ASSETS.starmiroModelBase as number },
+  { id: 'knit', name: '纯欲水光', suggestName: '纯欲开播妆', asset: MEDIA_ASSETS.starmiroHomeKnit as number },
+  { id: 'gala', name: '财阀千金', suggestName: '晚宴千金妆', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+  { id: 'kpop', name: '韩系女团', suggestName: '女团打歌妆', asset: MEDIA_ASSETS.starmiroKpopStage as number },
+  { id: 'cn', name: '清冷国风', suggestName: '清冷国风妆', asset: MEDIA_ASSETS.starmiroChineseStyle as number },
+  { id: 'beach', name: '落日氛围', suggestName: '落日海岛妆', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+];
+
+export interface RechargePackItem {
+  id: string;
+  name: string;
+  diamonds: number;
+  price: string;
+  sub: string;
+  tag: string;
+}
+
+export const RECHARGE_PACKS: RechargePackItem[] = [
+  { id: 'p_starter', name: '首充尝鲜包', diamonds: 110, price: '¥19.9', sub: '约拍 3 条高清同款', tag: '限购 1 次' },
+  { id: 'p_week', name: '日更吸粉周包', diamonds: 320, price: '¥68', sub: '约拍 9 条大片', tag: '' },
+  { id: 'p_month', name: '人气主播月享包', diamonds: 1050, price: '¥198', sub: '约拍 30 条大片', tag: '赠 15%' },
+  { id: 'p_guild', name: '公会共享星钻池', diamonds: 6000, price: '¥998', sub: '批量产出 170 条', tag: '赠 30%' },
+];
+
+export const EXTRACT_COVERS: Record<'kpop' | 'knit' | 'beach' | 'gala', number> = {
+  kpop: MEDIA_ASSETS.starmiroKpopStage as number,
+  knit: MEDIA_ASSETS.starmiroHomeKnit as number,
+  beach: MEDIA_ASSETS.starmiroSunsetBeach as number,
+  gala: MEDIA_ASSETS.starmiroGalaVelvet as number,
+};
+
+export function createInitialIdentities(): StreamerIdentity[] {
+  return [
+    {
+      id: 'id_knit',
+      kind: 'self',
+      name: '开播日常妆',
+      shotsCount: 3,
+      has360: true,
+      polishLevel: 'studio',
+      polishLabel: '网感精修',
+      makeupId: 'knit',
+      makeupLabel: '纯欲水光',
+      previewAsset: MEDIA_ASSETS.starmiroHomeKnit as number,
+      multiviewAsset: MEDIA_ASSETS.starmiroMultiview360 as number,
+      shots: {
+        front: MEDIA_ASSETS.starmiroModelBase as number,
+        half: MEDIA_ASSETS.starmiroHomeKnit as number,
+        full: MEDIA_ASSETS.starmiroStreetOotd as number,
+      },
+    },
+    {
+      id: 'id_gala',
+      kind: 'self',
+      name: '晚宴千金妆',
+      shotsCount: 2,
+      has360: true,
+      polishLevel: 'porcelain',
+      polishLabel: '冷白通透',
+      makeupId: 'gala',
+      makeupLabel: '财阀千金',
+      previewAsset: MEDIA_ASSETS.starmiroGalaVelvet as number,
+      multiviewAsset: MEDIA_ASSETS.starmiroMultiview360 as number,
+      shots: {
+        front: MEDIA_ASSETS.starmiroModelBase as number,
+        half: MEDIA_ASSETS.starmiroGalaVelvet as number,
+      },
+    },
+    {
+      id: 'id_cn',
+      kind: 'self',
+      name: '清冷国风妆',
+      shotsCount: 1,
+      has360: false,
+      polishLevel: 'natural',
+      polishLabel: '自然保真',
+      makeupId: 'cn',
+      makeupLabel: '清冷国风',
+      previewAsset: MEDIA_ASSETS.starmiroChineseStyle as number,
+      shots: {
+        front: MEDIA_ASSETS.starmiroModelBase as number,
+      },
+    },
+    {
+      id: 'id_v_cool',
+      kind: 'virtual',
+      name: '清冷御姐',
+      shotsCount: 1,
+      has360: true,
+      polishLevel: 'studio',
+      polishLabel: '虚拟高颜',
+      makeupId: 'raw',
+      makeupLabel: '御姐氛围',
+      previewAsset: MEDIA_ASSETS.starmiroVirtualCool as number,
+      multiviewAsset: MEDIA_ASSETS.starmiroMultiview360 as number,
+      shots: {},
+    },
+    {
+      id: 'id_v_cat',
+      kind: 'virtual',
+      name: '软萌猫咪',
+      shotsCount: 1,
+      has360: true,
+      polishLevel: 'studio',
+      polishLabel: '萌宠替身',
+      makeupId: 'raw',
+      makeupLabel: '布偶甜宠',
+      previewAsset: MEDIA_ASSETS.starmiroPetCat as number,
+      multiviewAsset: MEDIA_ASSETS.starmiroMultiview360 as number,
+      shots: {},
+    },
+    {
+      id: 'id_v_dog',
+      kind: 'virtual',
+      name: '乖巧狗狗',
+      shotsCount: 1,
+      has360: true,
+      polishLevel: 'studio',
+      polishLabel: '萌宠替身',
+      makeupId: 'raw',
+      makeupLabel: '奶油萌犬',
+      previewAsset: MEDIA_ASSETS.tierDog as number,
+      multiviewAsset: MEDIA_ASSETS.starmiroMultiview360 as number,
+      shots: {},
+    },
+  ];
+}
+
+export const INITIAL_STARMIR_WORKS: InfluencerTask[] = [
+  {
+    task_id: 'w1',
+    kind: 'video',
+    status: 'running',
+    progress: 45,
+    title: '纯欲针织手势舞',
+    mode: 'replace',
+    duration_sec: 10,
+    image_uri: MEDIA_ASSETS.starmiroHomeKnit as number,
+    params: ['爆款复刻', '1080p', '10 秒'],
+  },
+  {
+    task_id: 'w2',
+    kind: 'character',
+    status: 'succeeded',
+    progress: 100,
+    title: '开播日常妆 360°',
+    tier: 'normal',
+    image_uri: MEDIA_ASSETS.starmiroHomeKnit as number,
+    multiview_uri: MEDIA_ASSETS.starmiroMultiview360 as number,
+    multiview_status: 'succeeded',
+    params: ['网感精修', '纯欲水光', '360° 锁脸'],
+  },
+  {
+    task_id: 'w3',
+    kind: 'video',
+    status: 'succeeded',
+    progress: 100,
+    title: '财阀千金晚宴',
+    mode: 'motion',
+    duration_sec: 12,
+    image_uri: MEDIA_ASSETS.starmiroGalaVelvet as number,
+    params: ['爆款复刻', '1080p', '12 秒'],
+  },
+  {
+    task_id: 'w4',
+    kind: 'video',
+    status: 'succeeded',
+    progress: 100,
+    title: '韩系女团打歌',
+    mode: 'recreate',
+    duration_sec: 15,
+    image_uri: MEDIA_ASSETS.starmiroKpopStage as number,
+    params: ['爆款复刻', '1080p', '15 秒'],
+  },
+];

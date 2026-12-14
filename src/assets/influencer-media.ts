@@ -26,4 +26,15 @@ export const MEDIA_ASSETS = {
   bannerMotion: require('../../assets/influencer/motion-transfer-preview.webp') as ImageSourcePropType,
   bannerReplace: require('../../assets/influencer/object-swap-preview.webp') as ImageSourcePropType,
   bannerRecreate: require('../../assets/influencer/recreate-preview.webp') as ImageSourcePropType,
+
+  starmiroModelBase: require('../../assets/starmiro/model_base.webp') as ImageSourcePropType,
+  starmiroGalaVelvet: require('../../assets/starmiro/look_gala_velvet.webp') as ImageSourcePropType,
+  starmiroHomeKnit: require('../../assets/starmiro/look_home_knit.webp') as ImageSourcePropType,
+  starmiroKpopStage: require('../../assets/starmiro/look_kpop_stage.webp') as ImageSourcePropType,
+  starmiroSunsetBeach: require('../../assets/starmiro/look_sunset_beach.webp') as ImageSourcePropType,
+  starmiroChineseStyle: require('../../assets/starmiro/look_chinese_style.webp') as ImageSourcePropType,
+  starmiroStreetOotd: require('../../assets/starmiro/look_street_ootd.webp') as ImageSourcePropType,
+  starmiroMultiview360: require('../../assets/starmiro/look_multiview_360.webp') as ImageSourcePropType,
+  starmiroVirtualCool: require('../../assets/starmiro/avatar_virtual_cool.webp') as ImageSourcePropType,
+  starmiroPetCat: require('../../assets/starmiro/avatar_pet_cat.webp') as ImageSourcePropType,
 } as const;

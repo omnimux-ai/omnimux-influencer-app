@@ -24,7 +24,7 @@ export function ToastHost() {
         : COLORS.textPrimary;
 
   return (
-    <View pointerEvents="none" style={[styles.host, { top: Math.max(insets.top + 8, 16) }]}>
+    <View pointerEvents="none" style={[styles.host, { bottom: Math.max(insets.bottom, 14) + 76 }]}>
       <View style={[styles.pill, { borderColor: toneBorder }]}>
         <Text style={[styles.text, { color: toneText }]} numberOfLines={2}>
           {current.message}

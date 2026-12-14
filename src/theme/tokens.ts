@@ -24,6 +24,15 @@ export const COLORS = {
   brand: '#7961F2',
   brandLight: '#9A88FA',
   brandGlow: 'rgba(121, 97, 242, 0.22)',
+  brandRose: '#F4A2B8',
+  brandRoseBg: 'rgba(244, 162, 184, 0.16)',
+  brandRoseBorder: 'rgba(244, 162, 184, 0.42)',
+
+  surfaceTile: 'rgba(255, 255, 255, 0.08)',
+  surfaceTileBorder: 'rgba(255, 255, 255, 0.11)',
+  glassBar: 'rgba(18, 20, 26, 0.56)',
+  glassButton: 'rgba(255, 255, 255, 0.22)',
+  glassBorder: 'rgba(255, 255, 255, 0.18)',
 
   success: '#4ADE80',
   warning: '#FBBF24',

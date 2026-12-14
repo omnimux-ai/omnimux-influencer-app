@@ -1,7 +1,7 @@
 import type { ExpoConfig } from 'expo/config';
 
 const config: ExpoConfig = {
-  name: 'OmniMux Influencer',
+  name: '星镜拍',
   slug: 'omnimux-influencer',
   version: '1.0.0',
   orientation: 'portrait',
@@ -13,16 +13,16 @@ const config: ExpoConfig = {
     supportsTablet: false,
     bundleIdentifier: 'ai.omnimux.influencer',
     infoPlist: {
-      NSPhotoLibraryUsageDescription: '用于选取角色参考图、商品图与参考视频',
-      NSCameraUsageDescription: '用于拍摄角色参考或商品素材',
-      NSPhotoLibraryAddUsageDescription: '用于保存生成的角色图与视频至系统相册',
+      NSPhotoLibraryUsageDescription: '用于选取本人形象照片与爆款参考视频',
+      NSCameraUsageDescription: '用于拍摄本人正脸、半身与全身定妆照片',
+      NSPhotoLibraryAddUsageDescription: '用于保存生成的定妆照与视频至系统相册',
     },
   },
   android: {
     package: 'ai.omnimux.influencer',
     backgroundColor: '#09090B',
     adaptiveIcon: {
-      backgroundColor: '#09090B',
+      backgroundColor: '#000000',
       foregroundImage: './assets/android-icon-foreground.png',
       backgroundImage: './assets/android-icon-background.png',
       monochromeImage: './assets/android-icon-monochrome.png',
@@ -39,8 +39,8 @@ const config: ExpoConfig = {
     [
       'expo-image-picker',
       {
-        photosPermission: '用于选取角色参考图、商品图与参考视频',
-        cameraPermission: '用于拍摄角色参考或商品素材',
+        photosPermission: '用于选取本人形象照片与爆款参考视频',
+        cameraPermission: '用于拍摄本人正脸、半身与全身定妆照片',
       },
     ],
     [

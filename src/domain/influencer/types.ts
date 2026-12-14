@@ -118,3 +118,39 @@ export interface ExplorePresetItem {
   sheetAsset: number;
   selection: Selection;
 }
+
+export type IdentityKind = 'self' | 'virtual';
+
+export type ShotSlotId = 'front' | 'half' | 'full';
+
+export type IdentityShots = Partial<Record<ShotSlotId, string | number>>;
+
+export type PolishLevel = 'natural' | 'studio' | 'porcelain';
+
+export type StyleDimensionId = 'outfit' | 'hair' | 'scene' | 'style';
+
+export type StyleOverrides = Record<StyleDimensionId, string>;
+
+export interface StreamerIdentity {
+  id: string;
+  kind: IdentityKind;
+  name: string;
+  shotsCount: number;
+  has360: boolean;
+  polishLevel: PolishLevel;
+  polishLabel: string;
+  makeupId: string;
+  makeupLabel: string;
+  previewAsset: string | number;
+  shots: IdentityShots;
+  multiviewAsset?: string | number;
+}
+
+export interface ExtractedVideoInfo {
+  url: string;
+  platform: '抖音' | '小红书' | '快手' | '无水印';
+  title: string;
+  durationSec: number;
+  coverAsset: number;
+  savedToAlbum: boolean;
+}
