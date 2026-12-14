@@ -2,16 +2,16 @@ import type { ExpoConfig } from 'expo/config';
 
 const config: ExpoConfig = {
   name: '星镜拍',
-  slug: 'omnimux-influencer',
+  slug: 'xingjingpai',
   version: '1.0.0',
   orientation: 'portrait',
-  scheme: 'omnimux-influencer',
+  scheme: 'xingjingpai',
   icon: './assets/icon.png',
   userInterfaceStyle: 'dark',
   backgroundColor: '#09090B',
   ios: {
     supportsTablet: false,
-    bundleIdentifier: 'ai.omnimux.influencer',
+    bundleIdentifier: 'app.xingjingpai',
     infoPlist: {
       NSPhotoLibraryUsageDescription: '用于选取本人形象照片与爆款参考视频',
       NSCameraUsageDescription: '用于拍摄本人正脸、半身与全身定妆照片',
@@ -19,7 +19,7 @@ const config: ExpoConfig = {
     },
   },
   android: {
-    package: 'ai.omnimux.influencer',
+    package: 'app.xingjingpai',
     backgroundColor: '#09090B',
     adaptiveIcon: {
       backgroundColor: '#000000',

@@ -26,9 +26,9 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   return (
     <Modal
       visible={props.visible}
-      transparent={!props.fullscreen}
+      transparent
       animationType="slide"
-      presentationStyle={props.fullscreen ? 'fullScreen' : 'overFullScreen'}
+      presentationStyle="overFullScreen"
       onRequestClose={props.onClose}
     >
       <KeyboardAvoidingView

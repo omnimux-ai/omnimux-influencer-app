@@ -1,7 +1,7 @@
 /**
- * DESIGN.md v2.3.0 Neutral Dark Studio tokens for OmniMux Influencer Mobile App.
+ * DESIGN.md v2.3.0 Neutral Dark Studio tokens for 星镜拍 Mobile App.
  * Strictly neutral dark greys (no blue tint); primary CTAs stay monochrome ink/paper;
- * Electric Violet (#7961F2 / #9A88FA) is reserved for AI state, selection/lock, and Turn-to-motion.
+ * Tipsy Rose Gold (#F472B6 / #F7B5CE) is reserved for AI state, selection/lock, and Turn-to-motion.
  */
 export const COLORS = {
   bgApp: '#09090B',
@@ -21,9 +21,10 @@ export const COLORS = {
   borderLight: 'rgba(255, 255, 255, 0.08)',
   borderStrong: 'rgba(255, 255, 255, 0.16)',
 
-  brand: '#7961F2',
-  brandLight: '#9A88FA',
-  brandGlow: 'rgba(121, 97, 242, 0.22)',
+  brand: '#F472B6',
+  brandLight: '#F7B5CE',
+  brandGlow: 'rgba(244, 114, 182, 0.18)',
+  textOnBrand: '#0C0F17',
   brandRose: '#F4A2B8',
   brandRoseBg: 'rgba(244, 162, 184, 0.16)',
   brandRoseBorder: 'rgba(244, 162, 184, 0.42)',

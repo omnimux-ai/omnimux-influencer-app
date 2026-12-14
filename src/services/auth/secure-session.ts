@@ -2,7 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { getApiBaseUrl } from '@/config/env';
 
-const TOKEN_KEY = 'omnimux_influencer_bearer_token';
+const TOKEN_KEY = 'xingjingpai_bearer_token';
 
 const SECURE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
@@ -40,7 +40,7 @@ export async function startDeviceLogin(): Promise<DeviceCodeStart> {
   const res = await fetch(`${getApiBaseUrl()}/api/user/device/code`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ client_name: 'OmniMux Influencer iOS/Android App' }),
+    body: JSON.stringify({ client_name: '星镜拍 iOS/Android App' }),
   });
   const body = (await res.json()) as {
     success?: boolean;
