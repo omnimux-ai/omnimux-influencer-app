@@ -481,8 +481,13 @@ export default function IdentityStudioModalScreen() {
         mediaTypes: ['images'],
         allowsEditing: false,
         quality: 0.9,
+        preferredAssetRepresentationMode:
+          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
       });
-      if (!res.canceled && res.assets[0]) {
+      if (res.canceled) {
+        return;
+      }
+      if (res.assets[0]) {
         await applyPickedPhotoAsset(slotId, res.assets[0]);
         return;
       }

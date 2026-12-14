@@ -4,6 +4,11 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { getApiBaseUrl, type DataMode } from '@/config/env';
 import { mapExploreSnapshotToTemplates } from '@/domain/influencer/explore-adapter';
 import {
+  buildAlbumImportedIdentity,
+  validateAlbumIdentityCandidates,
+  type AlbumPhotoCandidate,
+} from '@/domain/influencer/identity-import';
+import {
   countCapturedShots,
   getIdentityModelMeta,
   getViewModeSpec,
@@ -85,6 +90,7 @@ import {
 } from '@/services/api/starmiro-catalog';
 import {
   loadPersistedIdentities,
+  persistLocalIdentityImages,
   savePersistedIdentities,
 } from '@/services/storage/identity-storage';
 import { useAuthStore } from './auth-store';
@@ -117,6 +123,14 @@ export interface SaveIdentityInput {
   shots: IdentityShots;
   shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
   setAsDefault?: boolean;
+}
+
+export interface ImportAlbumIdentityInput {
+  kind: IdentityKind;
+  name: string;
+  photos: AlbumPhotoCandidate[];
+  setAsDefault: boolean;
+  selectForRemake?: boolean;
 }
 
 export interface StudioGenerationInput {
@@ -211,6 +225,7 @@ interface WorkbenchState {
     setAsDefault?: boolean;
   }) => StreamerIdentity | null;
   saveNewIdentity: (input: SaveIdentityInput) => Promise<boolean>;
+  importAlbumIdentity: (input: ImportAlbumIdentityInput) => Promise<StreamerIdentity | null>;
 
   prepareRemake: (opts?: PrepareRemakeOpts) => void;
   clearRemakeScrollTarget: () => void;
@@ -1044,6 +1059,53 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     } catch (err) {
       useToastStore.getState().show(err instanceof Error ? err.message : '保存实拍形象失败', 'error');
       return false;
+    } finally {
+      set({ submitting: false });
+    }
+  },
+
+  async importAlbumIdentity(input) {
+    const { accepted, firstError } = validateAlbumIdentityCandidates(input.photos);
+    if (accepted.length === 0) {
+      useToastStore.getState().show(firstError || '请先选择有效的照片', 'error');
+      return null;
+    }
+
+    set({ submitting: true });
+    try {
+      const newId = `id_album_${Date.now()}_${makeHexToken().slice(0, 6)}`;
+      const persistedPhotos = await persistLocalIdentityImages(newId, accepted);
+      const newIdentity = buildAlbumImportedIdentity({
+        id: newId,
+        kind: input.kind,
+        name: input.name,
+        existingNames: get().identities.map((x) => x.name),
+        photos: persistedPhotos,
+      });
+
+      const nextIdentities = [newIdentity, ...get().identities];
+      const nextDefaultId =
+        input.setAsDefault || !get().defaultIdentityId ? newId : get().defaultIdentityId;
+      const currSelected = get().selectedIdentityId;
+      const nextSelectedId =
+        input.selectForRemake || input.setAsDefault
+          ? newId
+          : currSelected === null
+            ? null
+            : currSelected || newId;
+
+      set({
+        identities: nextIdentities,
+        defaultIdentityId: nextDefaultId,
+        selectedIdentityId: nextSelectedId,
+        identityLibTab: input.kind,
+      });
+
+      await savePersistedIdentities(nextIdentities, nextDefaultId);
+      return newIdentity;
+    } catch (err) {
+      useToastStore.getState().show(err instanceof Error ? err.message : '导入形象失败', 'error');
+      return null;
     } finally {
       set({ submitting: false });
     }

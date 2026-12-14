@@ -1,9 +1,10 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { Download, Sparkles } from 'lucide-react-native';
+import { Download, ImagePlus, Sparkles } from 'lucide-react-native';
 import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
@@ -14,8 +15,10 @@ import {
   getViewModeSpec,
   isMultiPanelViewMode,
 } from '@/domain/influencer/identity-design';
+import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
 import { resolveIdentitySaveTarget } from '@/domain/influencer/media-save';
 import type { IdentityKind, StreamerIdentity } from '@/domain/influencer/types';
+import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -35,12 +38,38 @@ export default function IdentitiesLibraryScreen() {
   const setDefaultIdentity = useWorkbenchStore((s) => s.setDefaultIdentity);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
+  const submitting = useWorkbenchStore((s) => s.submitting);
+  const importAlbumIdentity = useWorkbenchStore((s) => s.importAlbumIdentity);
 
   const [previewIdentity, setPreviewIdentity] = useState<StreamerIdentity | null>(null);
   const [showingMultiView, setShowingMultiView] = useState(false);
   const [savingMedia, setSavingMedia] = useState(false);
+  const [pickingAlbum, setPickingAlbum] = useState(false);
+  const [importDraftPhotos, setImportDraftPhotos] = useState<AlbumPhotoCandidate[]>([]);
+  const [importSheetOpen, setImportSheetOpen] = useState(false);
 
   const filtered = identities.filter((x) => x.kind === identityLibTab);
+
+  const handleStartAlbumImport = async () => {
+    if (pickingAlbum || submitting) return;
+    setPickingAlbum(true);
+    try {
+      const res = await pickIdentityImagesFromAlbum({ limit: 3 });
+      if (res.status === 'error') {
+        showToast(res.reason, 'error');
+        return;
+      }
+      if (res.status === 'picked') {
+        if (res.skippedCount > 0 && res.firstError) {
+          showToast(`已跳过 ${res.skippedCount} 张不符合要求的图片：${res.firstError}`, 'info');
+        }
+        setImportDraftPhotos(res.images);
+        setImportSheetOpen(true);
+      }
+    } finally {
+      setPickingAlbum(false);
+    }
+  };
 
   const handleSaveIdentity = async () => {
     if (!previewIdentity || savingMedia) return;
@@ -91,7 +120,7 @@ export default function IdentitiesLibraryScreen() {
         columnWrapperStyle={styles.gridRow}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>暂无已建档形象，请点击下方新建</Text>
+            <Text style={styles.emptyText}>暂无形象，可相册导入或新建形象</Text>
           </View>
         }
         renderItem={({ item }) => {
@@ -104,7 +133,7 @@ export default function IdentitiesLibraryScreen() {
           const metaText =
             item.sourceType === 'generated'
               ? item.makeupLabel
-              : item.kind === 'self'
+              : item.kind === 'self' || item.shotsCount > 1
                 ? `${item.shotsCount} 视角 ${item.polishLabel}`
                 : item.polishLabel;
           return (
@@ -184,7 +213,17 @@ export default function IdentitiesLibraryScreen() {
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
         <InkButton
+          label="相册导入"
+          variant="secondary"
+          icon={<ImagePlus size={16} color={COLORS.textPrimary} />}
+          loading={pickingAlbum}
+          disabled={submitting}
+          onPress={() => void handleStartAlbumImport()}
+          style={{ flex: 1 }}
+        />
+        <InkButton
           label="新建形象"
+          disabled={pickingAlbum || submitting}
           onPress={() => {
             prepareStudio('fresh');
             router.push('/identity-studio');
@@ -192,6 +231,22 @@ export default function IdentitiesLibraryScreen() {
           style={{ flex: 1 }}
         />
       </View>
+
+      <AlbumImportSheet
+        visible={importSheetOpen}
+        initialPhotos={importDraftPhotos}
+        initialKind={identityLibTab}
+        defaultSetAsDefault={identities.length === 0}
+        existingNames={identities.map((x) => x.name)}
+        submitting={submitting}
+        onClose={() => setImportSheetOpen(false)}
+        onConfirm={async (payload) => {
+          const created = await importAlbumIdentity(payload);
+          if (created) {
+            setImportSheetOpen(false);
+          }
+        }}
+      />
 
       <BottomSheetModal
         visible={previewIdentity !== null}
@@ -444,6 +499,7 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.borderLight,
     backgroundColor: COLORS.surfaceCard,
     flexDirection: 'row',
+    gap: 10,
   },
   pressed: {
     transform: [{ scale: 0.96 }],

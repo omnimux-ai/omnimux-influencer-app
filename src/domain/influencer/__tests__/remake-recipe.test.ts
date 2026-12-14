@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  ALBUM_IMPORT_MAKEUP_LABEL,
+  ALBUM_IMPORT_POLISH_LABEL,
+} from '../identity-import';
+import {
   DEFAULT_STYLE_OVERRIDES,
   FORBIDDEN_MOTION_EDIT_WORDS,
   buildMotionReferencePlan,
@@ -170,6 +174,45 @@ describe('converged motion MVP remake recipe', () => {
     for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
       expect(prompt).not.toContain(word);
     }
+  });
+
+  it('maps album-imported polish label to natural prompt wording and includes local multi-angle shots', () => {
+    const plan = buildMotionReferencePlan({
+      identity: {
+        id: 'id_album_demo',
+        sourceType: 'photo',
+        shots: {
+          front: 'file:///Documents/starmiro-identities/id_album_demo-front.jpg',
+          half: 'file:///Documents/starmiro-identities/id_album_demo-half.png',
+          full: 'file:///Documents/starmiro-identities/id_album_demo-full.webp',
+        },
+        previewAsset: 'file:///Documents/starmiro-identities/id_album_demo-front.jpg',
+      },
+    });
+
+    expect(plan).toHaveLength(3);
+    expect(plan.map((item) => item.localUri)).toEqual([
+      'file:///Documents/starmiro-identities/id_album_demo-front.jpg',
+      'file:///Documents/starmiro-identities/id_album_demo-half.png',
+      'file:///Documents/starmiro-identities/id_album_demo-full.webp',
+    ]);
+
+    const prompt = compileRemakePrompt(
+      {
+        name: '相册形象 1',
+        polishLabel: ALBUM_IMPORT_POLISH_LABEL,
+        makeupLabel: ALBUM_IMPORT_MAKEUP_LABEL,
+        has360: false,
+      },
+      DEFAULT_STYLE_OVERRIDES,
+      {},
+      plan,
+    );
+
+    expect(prompt).toContain('画面质感保持 原图自然保真');
+    expect(prompt).not.toContain(`精修质感保持 ${ALBUM_IMPORT_POLISH_LABEL}`);
+    expect(prompt).toContain('人物多视角参考 @图片2');
+    expect(prompt).toContain('人物多视角参考 @图片3');
   });
 
   it('parses all 8 platforms, share text, direct URLs, and rejects empty input', () => {
