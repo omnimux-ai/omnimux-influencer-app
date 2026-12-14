@@ -10,16 +10,24 @@ export interface GradientStop {
 
 interface GradientScrimProps {
   stops: GradientStop[];
+  direction?: 'vertical' | 'horizontal';
   style?: ViewStyle;
 }
 
 export function GradientScrim(props: GradientScrimProps) {
   const gradId = useId();
+  const isHorizontal = props.direction === 'horizontal';
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, props.style]}>
       <Svg width="100%" height="100%" preserveAspectRatio="none">
         <Defs>
-          <LinearGradient id={gradId} x1="0%" y1="0%" x2="0%" y2="100%">
+          <LinearGradient
+            id={gradId}
+            x1="0%"
+            y1="0%"
+            x2={isHorizontal ? '100%' : '0%'}
+            y2={isHorizontal ? '0%' : '100%'}
+          >
             {props.stops.map((s) => (
               <Stop
                 key={s.offset}
