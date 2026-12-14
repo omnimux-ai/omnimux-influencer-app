@@ -62,6 +62,9 @@ export function inferSaveFileExtension(sourceUrl: string, mediaKind: MediaSaveKi
 export function shouldAttachGatewayAuth(targetUrl: string, apiBaseUrl: string): boolean {
   try {
     const target = new URL(targetUrl.trim());
+    if (target.searchParams.has('access')) {
+      return false;
+    }
     const base = new URL(apiBaseUrl.trim());
     return target.origin === base.origin;
   } catch {

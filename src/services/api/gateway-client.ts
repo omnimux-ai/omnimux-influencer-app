@@ -1,4 +1,5 @@
 import { getApiBaseUrl } from '@/config/env';
+import type { GatewayExploreSnapshot } from '@/domain/influencer/explore-adapter';
 import type { CharacterTier, InfluencerTask, MotionMode, Selection } from '@/domain/influencer/types';
 
 export class GatewayError extends Error {
@@ -79,6 +80,13 @@ export const gatewayApi = {
     return requestJson<{ items: unknown[] }>('/api/influencer/presets', token);
   },
 
+  fetchExplore(surface: 'app' | 'web' = 'app', token: string | null = null) {
+    return requestJson<GatewayExploreSnapshot>(
+      `/api/influencer/explore?surface=${encodeURIComponent(surface)}`,
+      token,
+    );
+  },
+
   fetchOptions(token: string) {
     return requestJson<Record<string, unknown>>('/api/influencer/v1/options', token);
   },
@@ -154,7 +162,10 @@ export const gatewayApi = {
       mode: MotionMode;
       image_urls: string[];
       video_url?: string;
+      character_task_id?: string;
+      video_task_id?: string;
       resolution: '1080p';
+      aspect_ratio?: string;
       prompt?: string;
       duration_sec?: number;
     },

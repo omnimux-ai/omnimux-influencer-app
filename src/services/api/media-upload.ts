@@ -1,5 +1,8 @@
 import { getApiBaseUrl } from '@/config/env';
-import { validatePresignUploadTarget } from '@/domain/influencer/media-validation';
+import {
+  normalizeUploadMimeType,
+  validatePresignUploadTarget,
+} from '@/domain/influencer/media-validation';
 
 interface UploadGatewayEnvelope {
   success?: boolean;
@@ -33,10 +36,17 @@ export async function uploadLocalMediaToGateway(params: {
   localUri: string;
   fileName: string;
   mimeType: string;
-  fileSize: number;
-  purpose?: 'influencer_reference_video';
+  fileSize?: number;
 }): Promise<{ fileUrl: string }> {
   const baseUrl = getApiBaseUrl();
+  const fileBlobRes = await fetch(params.localUri);
+  const blob = await fileBlobRes.blob();
+  const actualSize = blob.size > 0 ? blob.size : (params.fileSize ?? 0);
+  if (!Number.isFinite(actualSize) || actualSize <= 0) {
+    throw new Error('无法读取本地媒体文件大小，请重新选择');
+  }
+  const normalizedMime = normalizeUploadMimeType(params.mimeType || blob.type, params.fileName);
+
   const presignRes = await fetch(`${baseUrl}/api/v1/files/upload/presign`, {
     method: 'POST',
     headers: {
@@ -45,9 +55,8 @@ export async function uploadLocalMediaToGateway(params: {
     },
     body: JSON.stringify({
       file_name: params.fileName,
-      mime_type: params.mimeType,
-      file_size: params.fileSize,
-      ...(params.purpose ? { purpose: params.purpose } : {}),
+      mime_type: normalizedMime,
+      file_size: actualSize,
     }),
   });
 
@@ -56,9 +65,9 @@ export async function uploadLocalMediaToGateway(params: {
     form.append('file', {
       uri: params.localUri,
       name: params.fileName,
-      type: params.mimeType,
+      type: normalizedMime,
     } as unknown as Blob);
-    if (params.purpose) form.append('purpose', params.purpose);
+    form.append('file_name', params.fileName);
 
     const streamRes = await fetch(`${baseUrl}/api/v1/files/upload/stream`, {
       method: 'POST',
@@ -83,12 +92,15 @@ export async function uploadLocalMediaToGateway(params: {
     throw new Error(check.reason || '上传地址校验失败');
   }
 
-  const fileBlobRes = await fetch(params.localUri);
-  const blob = await fileBlobRes.blob();
+  const putHeaders: Record<string, string> = { ...check.cleanHeaders };
+  const hasContentType = Object.keys(putHeaders).some((k) => k.toLowerCase() === 'content-type');
+  if (!hasContentType) {
+    putHeaders['Content-Type'] = normalizedMime;
+  }
 
   const putRes = await fetch(ticket.upload_url, {
     method: 'PUT',
-    headers: check.cleanHeaders,
+    headers: putHeaders,
     body: blob,
   });
   if (!putRes.ok) {
@@ -103,7 +115,7 @@ export async function uploadLocalMediaToGateway(params: {
     },
     body: JSON.stringify({
       file_id: ticket.file_id,
-      file_size: params.fileSize,
+      file_size: actualSize,
     }),
   });
   const confirmBody = (await confirmRes.json().catch(() => ({}))) as ConfirmEnvelope;

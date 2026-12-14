@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useIsFocused, useRouter } from 'expo-router';
-import { Film, Upload, X } from 'lucide-react-native';
+import { Film, Plus, Upload, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   Pressable,
@@ -17,7 +17,7 @@ import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCarousel';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
-import { validateVideoCandidate } from '@/domain/influencer/media-validation';
+import { validateImageCandidate, validateVideoCandidate } from '@/domain/influencer/media-validation';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, quoteVideoCredits } from '@/domain/influencer/pricing';
 import { hasCustomStyleOverrides } from '@/domain/influencer/remake-recipe';
 import type { StyleDimensionId } from '@/domain/influencer/types';
@@ -60,6 +60,10 @@ export default function RemakeModalScreen() {
   const styleOverrides = useWorkbenchStore((s) => s.styleOverrides);
   const setStyleOverride = useWorkbenchStore((s) => s.setStyleOverride);
   const resetStyleOverrides = useWorkbenchStore((s) => s.resetStyleOverrides);
+  const customRefImages = useWorkbenchStore((s) => s.customRefImages);
+  const addCustomRefImage = useWorkbenchStore((s) => s.addCustomRefImage);
+  const removeCustomRefImage = useWorkbenchStore((s) => s.removeCustomRefImage);
+  const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
 
   const remakeScrollTarget = useWorkbenchStore((s) => s.remakeScrollTarget);
   const clearRemakeScrollTarget = useWorkbenchStore((s) => s.clearRemakeScrollTarget);
@@ -102,9 +106,18 @@ export default function RemakeModalScreen() {
         pricingConfig.groupRatio,
       )
     : null;
-  const cost = Math.round(quote?.credits ?? 35);
+  const fallbackQuote = quoteVideoCredits(
+    10,
+    pricingConfig.videoPricePerSecUsd,
+    pricingConfig.groupRatio,
+  );
+  const cost = Math.round(quote?.credits ?? fallbackQuote?.credits ?? 11);
   const canSubmit = Boolean(refVideo && activeIdentity);
   const hasStyleCustomized = hasCustomStyleOverrides(styleOverrides);
+  const templateItems =
+    dataMode === 'live' && liveExploreTemplates.length > 0
+      ? liveExploreTemplates.slice(0, 12)
+      : VIDEO_REF_TEMPLATES;
 
   const activePresets = STYLE_PRESETS[activeStyleDim] ?? [];
   const selectedPresetId = styleOverrides[activeStyleDim];
@@ -130,6 +143,23 @@ export default function RemakeModalScreen() {
 
   const handleApplyTemplate = (tpl: HeroTemplateItem) => {
     if (dataMode === 'live') {
+      if (tpl.remoteVideoUrl) {
+        setRefVideo({
+          uri: tpl.remoteVideoUrl,
+          fileName: tpl.title,
+          container: 'mp4',
+          durationSec: tpl.duration,
+          rawDurationSec: tpl.duration,
+          width: tpl.width ?? 1080,
+          height: tpl.height ?? 1920,
+          fps: tpl.fps ?? 30,
+          cover: tpl.coverAsset,
+          sourceKind: 'explore',
+        });
+        triggerRefHighlight();
+        showToast(`已将「${tpl.title}」加入参考视频`, 'success');
+        return;
+      }
       triggerRefHighlight();
       showToast('Live 模式请从相册选取真实参考视频', 'info');
       return;
@@ -144,9 +174,48 @@ export default function RemakeModalScreen() {
       height: 1920,
       fps: 30,
       cover: tpl.coverAsset,
+      sourceKind: 'mock',
     });
     triggerRefHighlight();
     showToast(`已将「${tpl.title}」加入参考视频`, 'success');
+  };
+
+  const handlePickCustomRefImage = async () => {
+    if (customRefImages.length >= 3) {
+      showToast('最多添加 3 张自定义参考图', 'info');
+      return;
+    }
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 0.9,
+      });
+      if (res.canceled || !res.assets[0]) return;
+      const asset = res.assets[0];
+      const meta = await resolveLocalFileMeta({
+        uri: asset.uri,
+        knownBytes: asset.fileSize,
+        knownMime: asset.mimeType,
+        fallbackMime: 'image/jpeg',
+      });
+      if (meta.bytes > 0) {
+        const check = validateImageCandidate(meta);
+        if (!check.ok) {
+          showToast(check.reason || '图片格式或大小不符合要求', 'error');
+          return;
+        }
+      }
+      addCustomRefImage({
+        id: `custom_${Date.now()}`,
+        label: `参考图 ${customRefImages.length + 1}`,
+        uri: asset.uri,
+        bytes: meta.bytes > 0 ? meta.bytes : asset.fileSize,
+        mimeType: meta.mimeType,
+      });
+    } catch {
+      showToast('无法读取相册图片，请重试', 'error');
+    }
   };
 
   const handlePickVideo = async () => {
@@ -255,7 +324,7 @@ export default function RemakeModalScreen() {
         showsVerticalScrollIndicator={false}
       >
         <ReferenceTemplateCarousel
-          items={VIDEO_REF_TEMPLATES}
+          items={templateItems}
           active={focused && !pickerOpen}
           onApply={handleApplyTemplate}
         />
@@ -361,13 +430,15 @@ export default function RemakeModalScreen() {
                 </View>
 
                 <View style={styles.slotActionGroup}>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setTrimOpen((o) => !o)}
-                    style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.slotChipText}>裁剪时长</Text>
-                  </Pressable>
+                  {dataMode === 'mock' ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setTrimOpen((o) => !o)}
+                      style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.slotChipText}>裁剪时长</Text>
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => void handlePickVideo()}
@@ -407,7 +478,7 @@ export default function RemakeModalScreen() {
             </View>
           )}
 
-          {refVideo && trimOpen ? (
+          {dataMode === 'mock' && refVideo && trimOpen ? (
             <View style={styles.trimRow}>
               {TRIM_OPTIONS.map((sec) => {
                 const active = refVideo.durationSec === sec;
@@ -523,6 +594,50 @@ export default function RemakeModalScreen() {
               ))}
             </View>
           ) : null}
+
+          <View style={styles.customRefSection}>
+            <View style={styles.panelHead}>
+              <Text style={styles.customRefTitle}>自选参考图</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="添加自定义参考图"
+                onPress={() => void handlePickCustomRefImage()}
+                style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
+              >
+                <View style={styles.addRefBtnInner}>
+                  <Plus size={13} color={COLORS.textPrimary} />
+                  <Text style={styles.headChipText}>添加图片 {customRefImages.length}/3</Text>
+                </View>
+              </Pressable>
+            </View>
+
+            {customRefImages.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.hStrip}
+              >
+                {customRefImages.map((img) => (
+                  <View key={img.id} style={styles.customRefCard}>
+                    <Image
+                      source={img.uri}
+                      style={styles.customRefImg}
+                      contentFit="cover"
+                      contentPosition="top"
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`移除参考图 ${img.label}`}
+                      onPress={() => removeCustomRefImage(img.id)}
+                      style={styles.customRefRemoveBtn}
+                    >
+                      <X size={12} color="#FFFFFF" />
+                    </Pressable>
+                  </View>
+                ))}
+              </ScrollView>
+            ) : null}
+          </View>
         </View>
       </ScrollView>
 
@@ -880,6 +995,46 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     color: COLORS.brandRose,
+  },
+  customRefSection: {
+    paddingTop: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.borderLight,
+    gap: 8,
+  },
+  customRefTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  addRefBtnInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  customRefCard: {
+    width: 68,
+    height: 82,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceSoft,
+  },
+  customRefImg: {
+    width: '100%',
+    height: '100%',
+  },
+  customRefRemoveBtn: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(9, 9, 11, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   footer: {
     paddingHorizontal: 16,

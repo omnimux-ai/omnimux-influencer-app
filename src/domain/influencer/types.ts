@@ -54,6 +54,19 @@ export interface TaskArtifact {
   content_url?: string;
 }
 
+export interface GatewayTaskInput {
+  mode?: MotionMode;
+  prompt?: string;
+  resolution?: string;
+  duration_sec?: number;
+  aspect_ratio?: string;
+  character_task_id?: string;
+  tier?: CharacterTier;
+  brief?: string;
+  parent_task_id?: string;
+  image_url?: string;
+}
+
 export interface InfluencerTask {
   task_id: string;
   request_id?: string;
@@ -73,6 +86,12 @@ export interface InfluencerTask {
   needed_credits?: number;
   params?: string[];
   artifacts?: TaskArtifact[];
+  input?: GatewayTaskInput;
+  credits?: number;
+  artifact_status?: string;
+  raw_status?: string;
+  created_at?: number;
+  finished_at?: number;
 }
 
 export interface MediaVideoMeta {
@@ -88,6 +107,7 @@ export interface MediaVideoMeta {
   cover?: string | number;
   bytes?: number;
   mimeType?: string;
+  sourceKind?: 'explore' | 'album' | 'work' | 'mock';
 }
 
 export interface RefImageItem {

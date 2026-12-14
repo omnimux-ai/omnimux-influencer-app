@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import {
   DEFAULT_STYLE_OVERRIDES,
+  FORBIDDEN_MOTION_EDIT_WORDS,
+  buildMotionReferencePlan,
   compileRemakePrompt,
   countIdentityShots,
   hasCustomStyleOverrides,
@@ -8,40 +10,91 @@ import {
   resolveRemakeMotionMode,
 } from '../remake-recipe';
 
-describe('converged remake recipe', () => {
-  it('routes all-follow overrides to replace, single non-scene overrides to motion, and custom scene to recreate', () => {
-    expect(resolveRemakeMotionMode(DEFAULT_STYLE_OVERRIDES)).toBe('replace');
+describe('converged motion MVP remake recipe', () => {
+  it('converges all remake combinations onto gateway motion mode', () => {
+    expect(resolveRemakeMotionMode(DEFAULT_STYLE_OVERRIDES)).toBe('motion');
     expect(hasCustomStyleOverrides(DEFAULT_STYLE_OVERRIDES)).toBe(false);
 
     const outfitOnly = { ...DEFAULT_STYLE_OVERRIDES, outfit: 'velvet' };
     expect(resolveRemakeMotionMode(outfitOnly)).toBe('motion');
     expect(hasCustomStyleOverrides(outfitOnly)).toBe(true);
 
-    const hairAndStyle = { ...DEFAULT_STYLE_OVERRIDES, hair: 'wave', style: 'porcelain' };
-    expect(resolveRemakeMotionMode(hairAndStyle)).toBe('motion');
-
     const sceneOverride = { ...DEFAULT_STYLE_OVERRIDES, outfit: 'silk', scene: 'beach' };
-    expect(resolveRemakeMotionMode(sceneOverride)).toBe('recreate');
+    expect(resolveRemakeMotionMode(sceneOverride)).toBe('motion');
   });
 
-  it('compiles identity lock and active style overrides cleanly without middle dots', () => {
+  it('compiles @图片1..N references cleanly without forbidden motion edit words or middle dots', () => {
+    const plan = buildMotionReferencePlan({
+      identity: {
+        id: 'id_test',
+        shots: { front: 'https://files.omnimux.ai/front.jpg', half: 'file:///half.jpg' },
+        remoteShots: { front: 'https://files.omnimux.ai/front.jpg' },
+        previewAsset: 'https://files.omnimux.ai/front.jpg',
+      },
+      styleRefs: [
+        { dim: 'outfit', label: '丝绒礼服', asset: 101 },
+        { dim: 'scene', label: '晚宴大厅', asset: 102 },
+      ],
+      customRefs: [
+        { id: 'c1', label: '定制发饰', uri: 'file:///custom.png' },
+      ],
+    });
+
+    expect(plan).toHaveLength(5);
+    expect(plan[0]).toMatchObject({ imageIndex: 1, kind: 'identity', roleLabel: '主出镜形象' });
+    expect(plan[1]).toMatchObject({ imageIndex: 2, kind: 'identity', roleLabel: '人物多视角参考' });
+    expect(plan[2]).toMatchObject({ imageIndex: 3, kind: 'style', roleLabel: '服装参考', detail: '丝绒礼服' });
+    expect(plan[3]).toMatchObject({ imageIndex: 4, kind: 'style', roleLabel: '场景参考', detail: '晚宴大厅' });
+    expect(plan[4]).toMatchObject({ imageIndex: 5, kind: 'custom', roleLabel: '自定义参考图' });
+
     const prompt = compileRemakePrompt(
       {
-        name: '晚宴本尊',
+        name: '替换·晚宴本尊',
         polishLabel: '冷白通透',
         makeupLabel: '财阀千金',
         has360: true,
       },
       { ...DEFAULT_STYLE_OVERRIDES, outfit: 'velvet', scene: 'gala_hall' },
       { outfit: '丝绒礼服', scene: '晚宴大厅' },
+      plan,
     );
 
-    expect(prompt).toContain('晚宴本尊');
-    expect(prompt).toContain('360° 锁脸保真');
-    expect(prompt).toContain('服装替换 丝绒礼服');
-    expect(prompt).toContain('场景替换 晚宴大厅');
-    expect(prompt).not.toContain('头发');
+    expect(prompt).toContain('@图片1');
+    expect(prompt).toContain('@图片3（丝绒礼服）');
+    expect(prompt).toContain('@图片4（晚宴大厅）');
+    expect(prompt).toContain('@图片5（定制发饰）');
+    expect(prompt).toContain('360° 一致性');
+    expect(prompt).toContain('服装采用 丝绒礼服');
+    expect(prompt).toContain('场景采用 晚宴大厅');
     expect(prompt).not.toContain('·');
+    for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
+      expect(prompt).not.toContain(word);
+    }
+  });
+
+  it('deduplicates repeated style assets and enforces the 10-image gateway cap', () => {
+    const customRefs = Array.from({ length: 12 }, (_, idx) => ({
+      id: `c_${idx}`,
+      label: `图${idx}`,
+      uri: `https://files.omnimux.ai/custom-${idx}.jpg`,
+    }));
+
+    const plan = buildMotionReferencePlan({
+      identity: {
+        id: 'id_cap',
+        shots: { front: 'https://files.omnimux.ai/front.jpg' },
+        previewAsset: 'https://files.omnimux.ai/front.jpg',
+      },
+      styleRefs: [
+        { dim: 'outfit', label: '丝绒', asset: 201 },
+        { dim: 'style', label: '同资产风格', asset: 201 },
+      ],
+      customRefs,
+    });
+
+    expect(plan).toHaveLength(10);
+    expect(plan.filter((item) => item.assetModule === 201)).toHaveLength(1);
+    expect(plan[9].imageIndex).toBe(10);
   });
 
   it('counts captured streamer angles across front, half, and full slots', () => {
