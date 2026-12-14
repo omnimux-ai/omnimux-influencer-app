@@ -56,7 +56,7 @@ export default function HomeScreen() {
   const works = useWorkbenchStore((s) => s.works);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
 
-  const recentWorks = selectRecentCompletedVideos(works, 4);
+  const recentWorks = selectRecentCompletedVideos(works, 8);
 
   const [previewWork, setPreviewWork] = useState<InfluencerTask | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -120,6 +120,27 @@ export default function HomeScreen() {
   const heroHeight = resolveHeroHeight(insets.top, windowHeight);
   const heroContentPosition = resolveHeroContentPosition(HERO_POSTER_FRAMING);
 
+  const renderAllWorksButton = (railPositionStyle?: typeof styles.recentAllRailDocked) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="全部作品"
+      onPress={() => router.push('/works')}
+      style={({ pressed }) => [
+        styles.recentAllRail,
+        railPositionStyle,
+        pressed && styles.recentAllRailPressed,
+      ]}
+    >
+      <View style={styles.recentAllChars}>
+        <Text style={styles.recentAllText}>全</Text>
+        <Text style={styles.recentAllText}>部</Text>
+      </View>
+      <View style={styles.recentAllIconCircle}>
+        <ChevronRight size={13} color={COLORS.textPrimary} strokeWidth={2.2} />
+      </View>
+    </Pressable>
+  );
+
   return (
     <View style={styles.root}>
       <ScrollView
@@ -179,8 +200,8 @@ export default function HomeScreen() {
 
         {/* Home Body Overlapping Hero Fade */}
         <View style={styles.body}>
-          {/* 1 + 3 Action Hierarchy: Full-Width Primary Remake CTA + 3 Quick Studio Tools */}
-          <View style={styles.actionGroup}>
+          {/* Row 1: Asymmetric Primary (爆款复刻) vs Secondary (形象设计) Creation Actions */}
+          <View style={styles.heroActionRow}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="爆款复刻"
@@ -188,78 +209,45 @@ export default function HomeScreen() {
                 prepareRemake();
                 router.push('/remake');
               }}
-              style={({ pressed }) => [styles.primaryAction, pressed && styles.primaryActionPressed]}
+              style={({ pressed }) => [styles.primaryCard, pressed && styles.primaryCardPressed]}
             >
-              <View style={styles.primaryActionLead}>
-                <View style={styles.primaryIconBox}>
-                  <Plus size={20} color={COLORS.surfaceInk} strokeWidth={2.4} />
-                </View>
-                <Text style={styles.primaryActionLabel} numberOfLines={1}>
+              <View style={styles.primaryIconBox}>
+                <Plus size={18} color={COLORS.surfaceInk} strokeWidth={2.4} />
+              </View>
+              <View style={styles.primaryCardFoot}>
+                <Text style={styles.primaryCardLabel} numberOfLines={1}>
                   爆款复刻
                 </Text>
+                <ChevronRight size={17} color={COLORS.textOnInkMuted} strokeWidth={2.1} />
               </View>
-              <ChevronRight size={18} color={COLORS.textOnInkMuted} strokeWidth={2.1} />
             </Pressable>
 
-            <View style={styles.toolsRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="形象设计"
-                onPress={() => {
-                  prepareStudio('fresh');
-                  router.push('/identity-studio');
-                }}
-                style={({ pressed }) => [styles.toolTile, pressed && styles.toolTilePressed]}
-              >
-                <Sparkles size={22} color={COLORS.textPrimary} strokeWidth={1.85} />
-                <Text style={styles.toolLabel} numberOfLines={1}>
-                  形象设计
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="我的形象"
-                onPress={() => router.push('/identities')}
-                style={({ pressed }) => [styles.toolTile, pressed && styles.toolTilePressed]}
-              >
-                <UserCheck size={22} color={COLORS.textPrimary} strokeWidth={1.85} />
-                <Text style={styles.toolLabel} numberOfLines={1}>
-                  我的形象
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="视频提取"
-                onPress={() => router.push('/extract')}
-                style={({ pressed }) => [styles.toolTile, pressed && styles.toolTilePressed]}
-              >
-                <Download size={22} color={COLORS.textPrimary} strokeWidth={1.85} />
-                <Text style={styles.toolLabel} numberOfLines={1}>
-                  视频提取
-                </Text>
-              </Pressable>
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="形象设计"
+              onPress={() => {
+                prepareStudio('fresh');
+                router.push('/identity-studio');
+              }}
+              style={({ pressed }) => [styles.secondaryCard, pressed && styles.secondaryCardPressed]}
+            >
+              <View style={styles.secondaryIconBox}>
+                <Sparkles size={17} color={COLORS.textPrimary} strokeWidth={2} />
+              </View>
+              <Text style={styles.secondaryCardLabel} numberOfLines={1}>
+                形象设计
+              </Text>
+            </Pressable>
           </View>
 
-          {/* Recent Reel Strip */}
-          <View style={styles.section}>
-            <View style={styles.sectionHead}>
-              <Text style={styles.sectionTitle}>近期成片</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="全部作品"
-                onPress={() => router.push('/works')}
-                style={({ pressed }) => [styles.sectionLink, pressed && styles.pressed]}
+          {/* Row 2: Recent Works Portrait Strip (No Section Title, Docked Vertical 全部 Button) */}
+          {recentWorks.length > 0 ? (
+            <View style={styles.recentStripWrap}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.recentScrollContent}
               >
-                <Text style={styles.sectionLinkText}>全部</Text>
-                <ChevronRight size={15} color={COLORS.textSecondary} />
-              </Pressable>
-            </View>
-
-            {recentWorks.length > 0 ? (
-              <View style={styles.recentGrid}>
                 {recentWorks.map((item) => (
                   <Pressable
                     key={item.task_id}
@@ -280,25 +268,73 @@ export default function HomeScreen() {
                         <Play size={20} color={COLORS.textSecondary} />
                       </View>
                     )}
-                    <GradientScrim
-                      stops={[
-                        { offset: '50%', color: '#09090B', opacity: 0 },
-                        { offset: '100%', color: '#09090B', opacity: 0.84 },
-                      ]}
-                    />
                   </Pressable>
                 ))}
-                {Array.from({ length: Math.max(0, 4 - recentWorks.length) }).map((_, idx) => (
-                  <View key={`spacer_${idx}`} style={styles.recentSpacer} />
-                ))}
+              </ScrollView>
+
+              <View pointerEvents="none" style={styles.recentFadeMask}>
+                <GradientScrim
+                  direction="horizontal"
+                  stops={[
+                    { offset: '0%', color: COLORS.bgApp, opacity: 0 },
+                    { offset: '46%', color: COLORS.bgApp, opacity: 0.86 },
+                    { offset: '70%', color: COLORS.bgApp, opacity: 1 },
+                    { offset: '100%', color: COLORS.bgApp, opacity: 1 },
+                  ]}
+                />
               </View>
-            ) : (
+
+              {renderAllWorksButton(styles.recentAllRailDocked)}
+            </View>
+          ) : (
+            <View style={styles.recentEmptyRow}>
               <View style={styles.recentEmptyBox}>
                 <Text style={styles.recentEmptyText}>
                   生成结果会保存到近期成片，开始第一次创作吧～
                 </Text>
               </View>
-            )}
+              {renderAllWorksButton()}
+            </View>
+          )}
+
+          {/* Row 3: Popular Tools */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>热门工具</Text>
+            <View style={styles.toolsRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="我的形象"
+                onPress={() => router.push('/identities')}
+                style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
+              >
+                <View style={styles.toolCardLead}>
+                  <View style={styles.toolIconBox}>
+                    <UserCheck size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
+                  </View>
+                  <Text style={styles.toolLabel} numberOfLines={1}>
+                    我的形象
+                  </Text>
+                </View>
+                <ChevronRight size={15} color={COLORS.textMuted} strokeWidth={2} />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="视频提取"
+                onPress={() => router.push('/extract')}
+                style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
+              >
+                <View style={styles.toolCardLead}>
+                  <View style={styles.toolIconBox}>
+                    <Download size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
+                  </View>
+                  <Text style={styles.toolLabel} numberOfLines={1}>
+                    视频提取
+                  </Text>
+                </View>
+                <ChevronRight size={15} color={COLORS.textMuted} strokeWidth={2} />
+              </Pressable>
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -429,22 +465,21 @@ const styles = StyleSheet.create({
     borderColor: COLORS.brandRoseBorder,
   },
   body: {
-    marginTop: -36,
+    marginTop: -40,
     paddingHorizontal: 16,
-    gap: 20,
+    gap: 18,
   },
-  actionGroup: {
+  heroActionRow: {
+    flexDirection: 'row',
     gap: 10,
   },
-  primaryAction: {
-    minHeight: 60,
-    paddingVertical: 10,
-    paddingLeft: 10,
-    paddingRight: 14,
+  primaryCard: {
+    flex: 1.55,
+    minHeight: 84,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
     borderRadius: RADII.media,
     backgroundColor: COLORS.surfaceInk,
-    flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 10 },
@@ -452,110 +487,141 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     elevation: 6,
   },
-  primaryActionPressed: {
+  primaryCardPressed: {
     backgroundColor: COLORS.surfaceInkHover,
     transform: [{ scale: 0.97 }],
   },
-  primaryActionLead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    flex: 1,
-  },
   primaryIconBox: {
-    width: 40,
-    height: 40,
+    width: 34,
+    height: 34,
     borderRadius: RADII.track,
     backgroundColor: COLORS.textOnInk,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryActionLabel: {
-    fontSize: 16,
+  primaryCardFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  primaryCardLabel: {
+    fontSize: 17,
     fontWeight: '700',
     letterSpacing: 0.2,
     color: COLORS.textOnInk,
     flexShrink: 1,
   },
-  toolsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  toolTile: {
+  secondaryCard: {
     flex: 1,
-    minHeight: 76,
-    paddingVertical: 14,
-    paddingHorizontal: 8,
-    borderRadius: RADII.card,
+    minHeight: 84,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: RADII.media,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    justifyContent: 'space-between',
+  },
+  secondaryCardPressed: {
+    backgroundColor: COLORS.surfaceHistory,
+    borderColor: COLORS.glassBorder,
+    transform: [{ scale: 0.97 }],
+  },
+  secondaryIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: RADII.track,
     backgroundColor: COLORS.surfaceTile,
     borderWidth: 1,
-    borderColor: COLORS.surfaceTileBorder,
+    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
   },
-  toolTilePressed: {
-    backgroundColor: COLORS.surfaceSoft,
-    borderColor: COLORS.borderStrong,
-    transform: [{ scale: 0.96 }],
-  },
-  toolLabel: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: COLORS.textPrimary,
-  },
-  section: {
-    gap: 10,
-  },
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 32,
-  },
-  sectionTitle: {
+  secondaryCardLabel: {
     fontSize: 15,
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  sectionLink: {
-    minHeight: TOUCH_TARGET_MIN,
-    paddingLeft: 8,
-    marginVertical: -6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
+  recentStripWrap: {
+    height: 122,
+    marginHorizontal: -16,
+    position: 'relative',
   },
-  sectionLinkText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textSecondary,
-  },
-  recentGrid: {
-    flexDirection: 'row',
+  recentScrollContent: {
+    paddingLeft: 16,
+    paddingRight: 70,
     gap: 8,
+    alignItems: 'center',
   },
   recentCard: {
-    flex: 1,
-    aspectRatio: 9 / 14,
+    width: 82,
+    height: 122,
     borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: COLORS.surfaceTileBorder,
   },
   recentPlaceholder: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  recentSpacer: {
-    flex: 1,
+  recentFadeMask: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    width: 88,
+  },
+  recentAllRail: {
+    width: 44,
+    height: 122,
+    borderRadius: 14,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceTileBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  recentAllRailDocked: {
+    position: 'absolute',
+    top: 0,
+    right: 16,
+  },
+  recentAllRailPressed: {
+    backgroundColor: COLORS.surfaceHistory,
+    transform: [{ scale: 0.96 }],
+  },
+  recentAllChars: {
+    alignItems: 'center',
+  },
+  recentAllText: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 17,
+    color: COLORS.textPrimary,
+  },
+  recentAllIconCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceTile,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recentEmptyRow: {
+    flexDirection: 'row',
+    gap: 8,
+    height: 122,
   },
   recentEmptyBox: {
+    flex: 1,
+    height: 122,
     paddingHorizontal: 16,
-    paddingVertical: 22,
-    borderRadius: RADII.card,
+    borderRadius: 12,
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
@@ -567,6 +633,60 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: COLORS.textSecondary,
     textAlign: 'center',
+  },
+  section: {
+    gap: 10,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  toolsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  toolCard: {
+    flex: 1,
+    minHeight: 54,
+    paddingVertical: 8,
+    paddingLeft: 8,
+    paddingRight: 12,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceTile,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceTileBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  toolCardPressed: {
+    backgroundColor: COLORS.surfaceSoft,
+    borderColor: COLORS.borderStrong,
+    transform: [{ scale: 0.97 }],
+  },
+  toolCardLead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  toolIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: RADII.chip,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toolLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+    flexShrink: 1,
   },
   previewBox: {
     height: 340,
