@@ -82,10 +82,18 @@ Once the user confirms the problem, expected outcome, and boundaries:
 | Change Scope | Required Verification |
 | --- | --- |
 | Docs / Markdown / config comments only (no runtime behavior change) | `git diff --check`, verify referenced paths, commands, and links exist; mark runtime/build E2E as N/A and do not reinstall dependencies or run app builds |
-| TypeScript / App / Domain / Store / UI code | `bun run typecheck`, `bun run lint`, `bun test` (plus targeted runtime UI verification when screens/interactions change) |
-| Worktree / Git hook / ops scripts (`scripts/ops/`) | Above checks + `bun run test:ops` |
+| Pure domain / service / store / unit test code (no screen or UI rendering change) | `bun run typecheck`, `bun run lint`, `bun test` (iOS Simulator verification exempt) |
+| Screens, UI components, theme/styles, navigation, media/modal flows, or state/adapter changes affecting rendered UI (`app/`, `src/components/`, `src/theme/`) | Above checks + mandatory iOS Simulator runtime verification from the active worktree (see `iOS Simulator & Metro Isolation` below) |
+| Worktree / Git hook / ops scripts (`scripts/ops/`) | Above checks + `bun run test:ops` (iOS Simulator verification exempt) |
 | Bundling / Expo config (`app.config.ts`, `eas.json`) / Native plugin (`src/native/`) / Asset changes | Above checks + `bun run export:ios` |
 | Any pre-push / PR gate | `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner` |
+
+### iOS Simulator & Metro Isolation
+
+- **Mandatory trigger vs. exemption**: Any change touching `app/` routes, `src/components/`, `src/theme/`, navigation/modals/sheets, media playback, or store/adapter logic that changes rendered UI MUST be verified on a real iOS Simulator before merge. Pure docs, `scripts/ops/`, CI/hook files, and pure `src/domain/` logic with no UI rendering impact are exempt.
+- **Real Simulator visual verification (no Web/unit substitute)**: Capture and visually inspect screenshots covering the affected screens and interactive states (including opened overlays/modals/sheets, empty/loading/error states, safe areas, and narrow viewports) on the candidate commit. Expo Web and unit tests do not substitute for iOS Simulator verification.
+- **Worktree-isolated Metro port & cleanup**: Start Metro from the active `.worktrees/<task>` directory on a dedicated unused port (do not silently reuse or collide with another worktree's running Metro on default port `8081`), open that worktree's `exp://127.0.0.1:<port>` URL in the Simulator, and stop the temporary Metro process plus remove temporary screenshots once verification finishes. When verifying multiple worktrees concurrently on the same host, target separate booted Simulator UDIDs instead of contending on a single `booted` device.
+- **Environment fallback (fail-explicit)**: When running on a host without Xcode/iOS Simulator (for example Linux or headless CI), do not claim visual sign-off; record `iOS Simulator: Not run (<reason>)` under the Worktree Runtime Verification tier.
 
 ### One Bug, One Regression Test
 
@@ -101,7 +109,7 @@ Once the user confirms the problem, expected outcome, and boundaries:
 
 1. **Pre-Merge Verification**:
    - Verify all in-scope changes inside `.worktrees/<task>` against the Verification Matrix and observable acceptance criteria.
-   - For UI/navigation changes, verify actual rendered states, overlays, geometry/hit targets, and sequential user flows on the candidate commit.
+   - For UI/navigation changes, verify actual rendered states, overlays, geometry/hit targets, and sequential user flows in iOS Simulator on the candidate commit per `iOS Simulator & Metro Isolation` (or explicitly report the host blocker if Simulator is unavailable).
    - Whenever the PR head commit changes (new commits or rebase), re-verify affected paths before merging. Never merge with failing checks or missing required evidence.
 2. **Automatic PR Merge (No Extra User Authorization Required)**:
    - Once verification passes — and unless the user explicitly specified "local only", "PR / draft only", or "pause for approval before merge" — the agent **MUST** execute the entire landing workflow autonomously **without stopping to ask the user whether to open or merge the PR**:
@@ -126,7 +134,7 @@ Once the user confirms the problem, expected outcome, and boundaries:
 - **Evidence-Tiered Reporting**: Final delivery reports must explicitly separate observed status across applicable tiers (mark unexecuted tiers as **Not run**; offline Mock tests or HTTP 200 must never masquerade as live gateway or end-to-end verification):
   1. **CI / Static Gates**: `typecheck`, `lint`, `gitleaks`, and required GitHub checks.
   2. **Local Build & Unit Tests**: `bun test`, `bun run test:ops`, `bun run export:ios` (when applicable).
-  3. **Worktree Runtime Verification**: Expo Simulator / Web / device verification (explicitly noting Mock vs. Live mode).
+  3. **Worktree Runtime Verification**: iOS Simulator (required for UI/screen changes) or device verification from the active worktree, explicitly noting Mock vs. Live mode and verified states (mark **Not run** with reason when exempt or Simulator is unavailable).
   4. **Live Gateway / Real Model Calls**: Verified against real OmniMux Gateway `/api/influencer/v1/*` endpoints.
   5. **Human Visual Sign-off**: Reported for visibility only — does **not** block automatic PR merge unless the user explicitly requested pre-merge review.
 - **Formal Release Requires Explicit Authorization**: Automatic merging applies to landing reviewed PRs onto `main`. Public Git tags, GitHub Releases, EAS production / TestFlight / App Store / Play Store builds and submissions, and external distribution pushes always require explicit user authorization and must only be built from reviewed commits already merged on `main`.
