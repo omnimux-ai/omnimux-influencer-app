@@ -343,7 +343,9 @@ export default function HomeScreen() {
                       { offset: '100%', color: '#09090B', opacity: 0.84 },
                     ]}
                   />
-                  <Text style={styles.recentDur}>{item.duration}s</Text>
+                  <View style={styles.recentDurWrap}>
+                    <Text style={styles.recentDur}>{item.duration}s</Text>
+                  </View>
                 </Pressable>
               ))}
             </View>
@@ -578,8 +580,12 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.14)',
-    justifyContent: 'flex-end',
-    padding: 6,
+  },
+  recentDurWrap: {
+    position: 'absolute',
+    left: 6,
+    right: 6,
+    bottom: 6,
   },
   recentDur: {
     fontSize: 11,
