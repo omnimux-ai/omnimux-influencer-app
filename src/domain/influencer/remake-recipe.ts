@@ -17,9 +17,12 @@ import type {
   RefImageItem,
   ShotSlotId,
   StreamerIdentity,
+  StyleCustomImages,
   StyleDimensionId,
   StyleOverrides,
 } from './types';
+
+export const CUSTOM_STYLE_OVERRIDE_ID = 'custom';
 
 export const DEFAULT_STYLE_OVERRIDES: StyleOverrides = {
   outfit: 'follow',
@@ -94,6 +97,76 @@ export function hasCustomStyleOverrides(overrides: StyleOverrides): boolean {
   );
 }
 
+/**
+ * Sets a per-category custom reference image and activates `custom` override for that category
+ * so it replaces the default "跟随原片" option.
+ */
+export function applyStyleCustomImage(
+  overrides: StyleOverrides,
+  customImages: StyleCustomImages,
+  dim: StyleDimensionId,
+  item: RefImageItem,
+): { styleOverrides: StyleOverrides; styleCustomImages: StyleCustomImages } {
+  return {
+    styleOverrides: {
+      ...overrides,
+      [dim]: CUSTOM_STYLE_OVERRIDE_ID,
+    },
+    styleCustomImages: {
+      ...customImages,
+      [dim]: { ...item, dim },
+    },
+  };
+}
+
+/**
+ * Removes a category's custom reference image and restores "跟随原片" when `custom` was active.
+ */
+export function removeStyleCustomImageState(
+  overrides: StyleOverrides,
+  customImages: StyleCustomImages,
+  dim: StyleDimensionId,
+): { styleOverrides: StyleOverrides; styleCustomImages: StyleCustomImages } {
+  const nextCustomImages = { ...customImages };
+  delete nextCustomImages[dim];
+  const nextOverrides =
+    overrides[dim] === CUSTOM_STYLE_OVERRIDE_ID
+      ? { ...overrides, [dim]: 'follow' }
+      : overrides;
+  return {
+    styleOverrides: nextOverrides,
+    styleCustomImages: nextCustomImages,
+  };
+}
+
+/**
+ * Updates a category's active style override; explicitly returning to "跟随原片" clears any
+ * custom image on that category so "跟随原片" stays visible and consistent.
+ */
+export function applyStyleOverrideState(
+  overrides: StyleOverrides,
+  customImages: StyleCustomImages,
+  dim: StyleDimensionId,
+  presetId: string,
+): { styleOverrides: StyleOverrides; styleCustomImages: StyleCustomImages } {
+  const nextOverrides = {
+    ...overrides,
+    [dim]: presetId,
+  };
+  if (presetId === 'follow' && customImages[dim]) {
+    const nextCustomImages = { ...customImages };
+    delete nextCustomImages[dim];
+    return {
+      styleOverrides: nextOverrides,
+      styleCustomImages: nextCustomImages,
+    };
+  }
+  return {
+    styleOverrides: nextOverrides,
+    styleCustomImages: customImages,
+  };
+}
+
 export function countIdentityShots(shots: IdentityShots): number {
   return countCapturedShots(shots);
 }
@@ -151,7 +224,11 @@ export interface MotionImageRefPlanItem {
 export interface MotionStyleRefInput {
   dim: StyleDimensionId;
   label: string;
-  asset: number;
+  asset?: number;
+  localUri?: string;
+  remoteUrl?: string;
+  bytes?: number;
+  mimeType?: string;
 }
 
 export function buildMotionReferencePlan(params: {
@@ -160,7 +237,10 @@ export function buildMotionReferencePlan(params: {
     'id' | 'shots' | 'remoteShots' | 'shotMeta' | 'previewAsset' | 'sourceType' | 'viewMode'
   >;
   styleRefs?: MotionStyleRefInput[];
-  customRefs?: Pick<RefImageItem, 'id' | 'label' | 'uri' | 'remoteUrl' | 'bytes' | 'mimeType'>[];
+  customRefs?: Pick<
+    RefImageItem,
+    'id' | 'dim' | 'label' | 'uri' | 'remoteUrl' | 'bytes' | 'mimeType'
+  >[];
   maxImages?: number;
 }): MotionImageRefPlanItem[] {
   const maxImages = params.maxImages ?? MAX_REFERENCE_IMAGES;
@@ -271,13 +351,28 @@ export function buildMotionReferencePlan(params: {
   }
 
   for (const styleRef of params.styleRefs ?? []) {
+    const remoteUrl =
+      styleRef.remoteUrl && styleRef.remoteUrl.startsWith('http')
+        ? styleRef.remoteUrl
+        : styleRef.localUri && styleRef.localUri.startsWith('http')
+          ? styleRef.localUri
+          : undefined;
+    const localUri =
+      !remoteUrl && styleRef.localUri && !styleRef.localUri.startsWith('mock://')
+        ? styleRef.localUri
+        : undefined;
+    const isCustom = Boolean(remoteUrl || localUri);
     pushIfRoom({
       kind: 'style',
       roleLabel: STYLE_ROLE_LABELS[styleRef.dim],
       detail: styleRef.label,
       dim: styleRef.dim,
-      assetModule: styleRef.asset,
-      fileName: `style-${styleRef.dim}`,
+      ...(isCustom ? {} : { assetModule: styleRef.asset }),
+      remoteUrl,
+      localUri,
+      bytes: styleRef.bytes,
+      mimeType: styleRef.mimeType,
+      fileName: isCustom ? `style-${styleRef.dim}-custom` : `style-${styleRef.dim}`,
     });
   }
 
@@ -293,13 +388,14 @@ export function buildMotionReferencePlan(params: {
     if (!remoteUrl && !localUri) continue;
     pushIfRoom({
       kind: 'custom',
-      roleLabel: '自定义参考图',
+      roleLabel: custom.dim ? STYLE_ROLE_LABELS[custom.dim] : '自定义参考图',
       detail: custom.label,
+      ...(custom.dim ? { dim: custom.dim } : {}),
       remoteUrl,
       localUri,
       bytes: custom.bytes,
       mimeType: custom.mimeType,
-      fileName: `custom-${custom.id}`,
+      fileName: custom.dim ? `style-${custom.dim}-${custom.id}` : `custom-${custom.id}`,
     });
   }
 
@@ -310,7 +406,7 @@ export function compileRemakePrompt(
   identity: Pick<StreamerIdentity, 'name' | 'polishLabel' | 'makeupLabel' | 'has360' | 'viewMode'>,
   overrides: StyleOverrides,
   presetLabels: Partial<Record<StyleDimensionId, string>>,
-  imageRefs?: Pick<MotionImageRefPlanItem, 'imageIndex' | 'kind' | 'roleLabel' | 'detail'>[],
+  imageRefs?: Pick<MotionImageRefPlanItem, 'imageIndex' | 'kind' | 'roleLabel' | 'detail' | 'dim'>[],
 ): string {
   const safeName = sanitizeMotionPrompt(identity.name) || '主播形象';
   const parts: string[] = [
@@ -336,10 +432,18 @@ export function compileRemakePrompt(
 
   (Object.keys(DIM_LABELS) as StyleDimensionId[]).forEach((dim) => {
     const val = overrides[dim];
-    if (val && val !== 'follow') {
-      const label = presetLabels[dim] || val;
-      parts.push(`${DIM_LABELS[dim]}采用 ${label}`);
+    if (!val || val === 'follow') return;
+    if (val === CUSTOM_STYLE_OVERRIDE_ID) {
+      const matched = (imageRefs ?? []).find((r) => r.dim === dim && r.imageIndex > 1);
+      if (matched) {
+        parts.push(`${DIM_LABELS[dim]}以 @图片${matched.imageIndex} 为准`);
+      } else {
+        parts.push(`${DIM_LABELS[dim]}采用 自选${DIM_LABELS[dim]}`);
+      }
+      return;
     }
+    const label = presetLabels[dim] || val;
+    parts.push(`${DIM_LABELS[dim]}采用 ${label}`);
   });
 
   return sanitizeMotionPrompt(parts.join('，'));

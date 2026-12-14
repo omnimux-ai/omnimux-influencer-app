@@ -35,9 +35,13 @@ import { isDirectHttpMediaUrl, isOwnedGatewayReferenceUrl } from '@/domain/influ
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import { quoteCharacterCredits, quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
+  CUSTOM_STYLE_OVERRIDE_ID,
   DEFAULT_STYLE_OVERRIDES,
+  applyStyleCustomImage,
+  applyStyleOverrideState,
   buildMotionReferencePlan,
   compileRemakePrompt,
+  removeStyleCustomImageState,
   resolveActiveRemakeIdentity,
   resolveNextSelectedIdentityId,
   resolveRemakeMotionMode,
@@ -66,6 +70,7 @@ import type {
   RefImageItem,
   ShotSlotId,
   StreamerIdentity,
+  StyleCustomImages,
   StyleDimensionId,
   StyleOverrides,
 } from '@/domain/influencer/types';
@@ -109,7 +114,6 @@ const DEFAULT_GATEWAY_CAPABILITIES: GatewayCapabilities = {
   multiviewAvailable: null,
 };
 const DEMO_WORK_IDS = new Set(['w1', 'w2', 'w3', 'w4']);
-const MAX_CUSTOM_REF_IMAGES = 3;
 const uploadedStyleAssetUrlCache = new Map<number, string>();
 let studioGenerationNonce = 0;
 
@@ -186,7 +190,7 @@ interface WorkbenchState {
   refVideo: MediaVideoMeta | null;
   activeStyleDim: StyleDimensionId;
   styleOverrides: StyleOverrides;
-  customRefImages: RefImageItem[];
+  styleCustomImages: StyleCustomImages;
   remakeScrollTarget: RemakeScrollTarget;
 
   liveExploreHero: HeroTemplateItem[];
@@ -234,9 +238,8 @@ interface WorkbenchState {
   setActiveStyleDim: (dim: StyleDimensionId) => void;
   setStyleOverride: (dim: StyleDimensionId, presetId: string) => void;
   resetStyleOverrides: () => void;
-  addCustomRefImage: (item: RefImageItem) => void;
-  removeCustomRefImage: (id: string) => void;
-  clearCustomRefImages: () => void;
+  setStyleCustomImage: (dim: StyleDimensionId, item: RefImageItem) => void;
+  removeStyleCustomImage: (dim: StyleDimensionId) => void;
   submitRemakeGeneration: () => Promise<boolean>;
 
   extractVideoFromUrl: (
@@ -365,7 +368,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   refVideo: getDefaultRefVideo(),
   activeStyleDim: 'outfit',
   styleOverrides: { ...DEFAULT_STYLE_OVERRIDES },
-  customRefImages: [],
+  styleCustomImages: {},
   remakeScrollTarget: null,
 
   liveExploreHero: [],
@@ -1147,35 +1150,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   setStyleOverride(dim, presetId) {
-    set({
-      styleOverrides: {
-        ...get().styleOverrides,
-        [dim]: presetId,
-      },
-    });
+    set(applyStyleOverrideState(get().styleOverrides, get().styleCustomImages, dim, presetId));
   },
 
   resetStyleOverrides() {
-    set({ styleOverrides: { ...DEFAULT_STYLE_OVERRIDES } });
-    useToastStore.getState().show('已重置为跟随原片', 'info');
+    set({ styleOverrides: { ...DEFAULT_STYLE_OVERRIDES }, styleCustomImages: {} });
   },
 
-  addCustomRefImage(item) {
-    const current = get().customRefImages;
-    if (current.length >= MAX_CUSTOM_REF_IMAGES) {
-      useToastStore.getState().show(`最多添加 ${MAX_CUSTOM_REF_IMAGES} 张自定义参考图`, 'info');
-      return;
-    }
-    set({ customRefImages: [...current, item] });
-    useToastStore.getState().show('已添加参考图', 'success');
+  setStyleCustomImage(dim, item) {
+    set(applyStyleCustomImage(get().styleOverrides, get().styleCustomImages, dim, item));
   },
 
-  removeCustomRefImage(id) {
-    set({ customRefImages: get().customRefImages.filter((x) => x.id !== id) });
-  },
-
-  clearCustomRefImages() {
-    set({ customRefImages: [] });
+  removeStyleCustomImage(dim) {
+    set(removeStyleCustomImageState(get().styleOverrides, get().styleCustomImages, dim));
   },
 
   async submitRemakeGeneration() {
@@ -1216,13 +1203,27 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const styleRefs: MotionStyleRefInput[] = [];
     (['outfit', 'scene', 'hair', 'style'] as StyleDimensionId[]).forEach((dim) => {
       const val = state.styleOverrides[dim];
-      if (val && val !== 'follow') {
-        const hit = STYLE_PRESETS[dim].find((x) => x.id === val);
-        if (hit) {
-          presetLabels[dim] = hit.name;
-          if (typeof hit.asset === 'number') {
-            styleRefs.push({ dim, label: hit.name, asset: hit.asset });
-          }
+      if (!val || val === 'follow') return;
+      if (val === CUSTOM_STYLE_OVERRIDE_ID) {
+        const customImg = state.styleCustomImages[dim];
+        if (customImg) {
+          presetLabels[dim] = customImg.label;
+          styleRefs.push({
+            dim,
+            label: customImg.label,
+            localUri: customImg.uri,
+            remoteUrl: customImg.remoteUrl,
+            bytes: customImg.bytes,
+            mimeType: customImg.mimeType,
+          });
+        }
+        return;
+      }
+      const hit = STYLE_PRESETS[dim].find((x) => x.id === val);
+      if (hit) {
+        presetLabels[dim] = hit.name;
+        if (typeof hit.asset === 'number') {
+          styleRefs.push({ dim, label: hit.name, asset: hit.asset });
         }
       }
     });
@@ -1230,7 +1231,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const refPlan = buildMotionReferencePlan({
       identity: activeIdentity,
       styleRefs,
-      customRefs: state.customRefImages,
     });
 
     if (auth.dataMode === 'mock') {
@@ -1247,13 +1247,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       });
 
       const sceneAsset =
-        state.styleOverrides.scene !== 'follow'
-          ? STYLE_PRESETS.scene.find((x) => x.id === state.styleOverrides.scene)?.asset
-          : undefined;
+        state.styleOverrides.scene === CUSTOM_STYLE_OVERRIDE_ID
+          ? state.styleCustomImages.scene?.uri
+          : state.styleOverrides.scene !== 'follow'
+            ? STYLE_PRESETS.scene.find((x) => x.id === state.styleOverrides.scene)?.asset
+            : undefined;
       const outfitAsset =
-        state.styleOverrides.outfit !== 'follow'
-          ? STYLE_PRESETS.outfit.find((x) => x.id === state.styleOverrides.outfit)?.asset
-          : undefined;
+        state.styleOverrides.outfit === CUSTOM_STYLE_OVERRIDE_ID
+          ? state.styleCustomImages.outfit?.uri
+          : state.styleOverrides.outfit !== 'follow'
+            ? STYLE_PRESETS.outfit.find((x) => x.id === state.styleOverrides.outfit)?.asset
+            : undefined;
       const cover = sceneAsset ?? outfitAsset ?? state.refVideo.cover ?? activeIdentity.previewAsset;
 
       const taskId = createIdempotentRequestId('vid', makeHexToken());
@@ -1320,13 +1324,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ submitting: true });
     try {
       const uploadedImgs: string[] = [];
-      const uploadedRefs: { imageIndex: number; kind: 'identity' | 'style' | 'custom'; roleLabel: string; detail?: string }[] = [];
+      const uploadedRefs: {
+        imageIndex: number;
+        kind: 'identity' | 'style' | 'custom';
+        roleLabel: string;
+        detail?: string;
+        dim?: StyleDimensionId;
+      }[] = [];
       const cachedRemoteShots: Partial<Record<ShotSlotId, string>> = {
         ...(activeIdentity.remoteShots ?? {}),
       };
       let updatedIdentityCache = false;
-      let nextCustomRefs = [...state.customRefImages];
-      let updatedCustomRefs = false;
+      const nextStyleCustomImages: StyleCustomImages = { ...state.styleCustomImages };
+      let updatedStyleCustomImages = false;
 
       for (const planItem of refPlan) {
         let resolvedUrl = planItem.remoteUrl;
@@ -1373,11 +1383,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           if (planItem.kind === 'identity' && planItem.slot) {
             cachedRemoteShots[planItem.slot] = resolvedUrl;
             updatedIdentityCache = true;
-          } else if (planItem.kind === 'custom') {
-            nextCustomRefs = nextCustomRefs.map((c) =>
-              c.uri === planItem.localUri ? { ...c, remoteUrl: resolvedUrl } : c,
-            );
-            updatedCustomRefs = true;
+          } else if (
+            planItem.kind === 'style' &&
+            planItem.dim &&
+            nextStyleCustomImages[planItem.dim]?.uri === planItem.localUri
+          ) {
+            const existingCustom = nextStyleCustomImages[planItem.dim];
+            if (existingCustom) {
+              nextStyleCustomImages[planItem.dim] = {
+                ...existingCustom,
+                remoteUrl: resolvedUrl,
+              };
+              updatedStyleCustomImages = true;
+            }
           }
         }
 
@@ -1388,6 +1406,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             kind: planItem.kind,
             roleLabel: planItem.roleLabel,
             detail: planItem.detail,
+            ...(planItem.dim ? { dim: planItem.dim } : {}),
           });
         }
       }
@@ -1404,8 +1423,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         void savePersistedIdentities(nextIdentities, get().defaultIdentityId);
       }
 
-      if (updatedCustomRefs) {
-        set({ customRefImages: nextCustomRefs });
+      if (updatedStyleCustomImages) {
+        set({ styleCustomImages: nextStyleCustomImages });
       }
 
       let videoUrl = state.refVideo.uploadedGatewayUrl ?? '';
