@@ -1,0 +1,120 @@
+export type WorkbenchSurface = 'video' | 'character';
+
+export type MotionMode = 'motion' | 'replace' | 'recreate';
+
+export type CharacterTier = 'normal' | 'freak' | 'total' | 'cats' | 'dogs';
+
+export type Selection = Record<string, string[]>;
+
+/**
+ * Only explicit user picks write to LookLocks.
+ * Applying a preset, saved task, or draft clears or preserves existing locks
+ * via applyLook() without turning preset values into locks.
+ */
+export type LookLocks = Record<string, string[]>;
+
+export interface TaxonomyOption {
+  id: string;
+  label: string;
+  visibleIn: CharacterTier[];
+  swatch?: string;
+}
+
+export interface TaxonomyCategory {
+  id: string;
+  label: string;
+  kind: 'media' | 'color' | 'text';
+  max: number;
+  options: TaxonomyOption[];
+}
+
+export interface TierMeta {
+  id: CharacterTier;
+  label: string;
+}
+
+export type TaskKind = 'character' | 'multiview' | 'video';
+
+export type TaskStatus =
+  | 'waiting'
+  | 'submitting'
+  | 'reconciling'
+  | 'queued'
+  | 'analyzing'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'failed_credits';
+
+export interface TaskArtifact {
+  key?: string;
+  type: 'image' | 'video' | string;
+  mime_type?: string;
+  thumbnail_url?: string;
+  content_url?: string;
+}
+
+export interface InfluencerTask {
+  task_id: string;
+  request_id?: string;
+  kind: TaskKind;
+  status: TaskStatus;
+  progress: number;
+  title: string;
+  mode?: MotionMode;
+  duration_sec?: number;
+  tier?: CharacterTier;
+  parent_task_id?: string;
+  image_uri?: string | number;
+  video_uri?: string;
+  multiview_uri?: string | number;
+  multiview_status?: 'none' | 'running' | 'succeeded' | 'failed';
+  fail_reason?: string;
+  needed_credits?: number;
+  params?: string[];
+  artifacts?: TaskArtifact[];
+}
+
+export interface MediaVideoMeta {
+  uri: string;
+  fileName: string;
+  container: 'mp4' | 'mov' | 'other';
+  codec?: string;
+  durationSec: number;
+  rawDurationSec: number;
+  width: number;
+  height: number;
+  fps?: number;
+  cover?: string | number;
+}
+
+export interface RefImageItem {
+  id: string;
+  label: string;
+  uri: string;
+  localAsset?: number;
+  bytes?: number;
+  mimeType?: string;
+  remoteUrl?: string;
+  uploading?: boolean;
+  progress?: number;
+}
+
+export interface ExploreVideoItem {
+  id: string;
+  title: string;
+  mode: MotionMode;
+  duration: number;
+  coverAsset: number;
+  remoteVideoUrl?: string;
+}
+
+export interface ExplorePresetItem {
+  id: string;
+  name: string;
+  tier: CharacterTier;
+  tierLabel: string;
+  previewAsset: number;
+  sheetAsset: number;
+  selection: Selection;
+}

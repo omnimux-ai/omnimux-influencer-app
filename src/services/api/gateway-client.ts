@@ -1,0 +1,181 @@
+import { getApiBaseUrl } from '@/config/env';
+import type { CharacterTier, InfluencerTask, MotionMode, Selection } from '@/domain/influencer/types';
+
+export class GatewayError extends Error {
+  code: string;
+  status: number;
+
+  constructor(message: string, code: string = 'gateway_error', status: number = 400) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+
+  get isInsufficientCredits(): boolean {
+    return (
+      this.status === 402 ||
+      this.code === 'insufficient_user_quota' ||
+      this.code === 'insufficient_credits'
+    );
+  }
+}
+
+async function requestJson<T>(
+  path: string,
+  token: string | null,
+  init: RequestInit = {},
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(init.headers as Record<string, string> | undefined),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${getApiBaseUrl()}${path}`, {
+    ...init,
+    headers,
+  });
+
+  const body = (await res.json().catch(() => ({}))) as {
+    success?: boolean;
+    code?: string;
+    message?: string;
+    msg?: string;
+    error?: { code?: string; message?: string };
+    data?: T;
+  };
+
+  if (!res.ok || body.success === false) {
+    const code = body.code ?? body.error?.code ?? `http_${res.status}`;
+    const msg = body.message ?? body.msg ?? body.error?.message ?? '请求失败，请稍后重试';
+    throw new GatewayError(msg, code, res.status);
+  }
+
+  return (body.data !== undefined ? body.data : (body as unknown as T));
+}
+
+export interface SelfUserInfo {
+  id: number;
+  username: string;
+  display_name?: string;
+  quota: number;
+}
+
+export interface CliTaskListResponse {
+  items: InfluencerTask[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export const gatewayApi = {
+  fetchTaxonomy(token: string | null) {
+    return requestJson<Record<string, unknown>>('/api/influencer/taxonomy', token);
+  },
+
+  fetchPresets(token: string | null) {
+    return requestJson<{ items: unknown[] }>('/api/influencer/presets', token);
+  },
+
+  fetchOptions(token: string) {
+    return requestJson<Record<string, unknown>>('/api/influencer/v1/options', token);
+  },
+
+  fetchSelf(token: string) {
+    return requestJson<SelfUserInfo>('/api/user/self', token);
+  },
+
+  fetchPricing(token: string | null) {
+    return requestJson<Record<string, unknown>>('/api/pricing', token);
+  },
+
+  fetchUserGroups(token: string) {
+    return requestJson<Record<string, { ratio: number; desc?: string }>>('/api/user/self/groups', token);
+  },
+
+  createCharacter(
+    token: string,
+    payload: {
+      request_id: string;
+      tier: CharacterTier;
+      selection: Selection;
+      brief: '';
+      image_url?: string;
+    },
+  ) {
+    return requestJson<InfluencerTask>('/api/influencer/v1/characters', token, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  createMultiView(token: string, parentTaskId: string, requestId: string) {
+    return requestJson<InfluencerTask>(
+      `/api/influencer/v1/characters/${encodeURIComponent(parentTaskId)}/multiview`,
+      token,
+      {
+        method: 'POST',
+        body: JSON.stringify({ request_id: requestId }),
+      },
+    );
+  },
+
+  startRecreateAnalysis(
+    token: string,
+    payload: {
+      video_url: string;
+      image_urls: string[];
+      prompt: string;
+      resolution: '1080p';
+    },
+  ) {
+    return requestJson<{ task_id: string; status: string }>('/api/influencer/v1/recreations/analyze', token, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  pollRecreateAnalysis(token: string, taskId: string) {
+    return requestJson<{
+      task_id: string;
+      status: 'running' | 'success' | 'failed';
+      prompt?: string;
+      duration_sec?: number;
+      message?: string;
+    }>(`/api/influencer/v1/recreations/${encodeURIComponent(taskId)}`, token);
+  },
+
+  createVideo(
+    token: string,
+    payload: {
+      request_id: string;
+      mode: MotionMode;
+      image_urls: string[];
+      video_url?: string;
+      resolution: '1080p';
+      prompt?: string;
+      duration_sec?: number;
+    },
+  ) {
+    return requestJson<InfluencerTask>('/api/influencer/v1/videos', token, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listTasks(token: string, page: number = 1, pageSize: number = 20) {
+    return requestJson<CliTaskListResponse>(
+      `/api/influencer/v1/tasks?page=${page}&page_size=${pageSize}`,
+      token,
+    );
+  },
+
+  getRequestStatus(token: string, requestId: string) {
+    return requestJson<InfluencerTask>(
+      `/api/influencer/v1/requests/${encodeURIComponent(requestId)}`,
+      token,
+    );
+  },
+};

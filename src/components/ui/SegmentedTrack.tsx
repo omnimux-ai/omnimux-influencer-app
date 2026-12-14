@@ -1,0 +1,81 @@
+import * as Haptics from 'expo-haptics';
+import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { COLORS, RADII } from '@/theme/tokens';
+
+export interface SegmentedOption<T extends string> {
+  value: T;
+  label: string;
+}
+
+interface SegmentedTrackProps<T extends string> {
+  value: T;
+  options: SegmentedOption<T>[];
+  onChange: (next: T) => void;
+  style?: ViewStyle;
+}
+
+export function SegmentedTrack<T extends string>(props: SegmentedTrackProps<T>) {
+  return (
+    <View style={[styles.track, props.style]} accessibilityRole="tablist">
+      {props.options.map((opt) => {
+        const active = opt.value === props.value;
+        return (
+          <Pressable
+            key={opt.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => {
+              if (active) return;
+              void Haptics.selectionAsync().catch(() => undefined);
+              props.onChange(opt.value);
+            }}
+            style={({ pressed }) => [
+              styles.btn,
+              active && styles.btnActive,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1}>
+              {opt.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  track: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: RADII.track,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    gap: 4,
+  },
+  btn: {
+    flex: 1,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: RADII.chip,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnActive: {
+    backgroundColor: COLORS.surfaceInk,
+  },
+  pressed: {
+    transform: [{ scale: 0.97 }],
+  },
+  label: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  labelActive: {
+    color: COLORS.textOnInk,
+    fontWeight: '600',
+  },
+});
