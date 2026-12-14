@@ -272,8 +272,10 @@ export default function HomeScreen() {
         </View>
 
         {/* Top Navbar Floating over Hero */}
-        <View style={[styles.navbar, { top: Math.max(insets.top + 6, 14) }]}>
-          <Text style={styles.brandTitle}>星镜拍</Text>
+        <View
+          pointerEvents="box-none"
+          style={[styles.navbar, { top: Math.max(insets.top + 6, 14) }]}
+        >
           <View style={styles.navActions}>
             <Pressable
               accessibilityRole="button"
@@ -604,16 +606,7 @@ const styles = StyleSheet.create({
     zIndex: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  brandTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-    color: COLORS.textPrimary,
-    textShadowColor: 'rgba(0, 0, 0, 0.75)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 8,
+    justifyContent: 'flex-end',
   },
   navActions: {
     flexDirection: 'row',
