@@ -7,6 +7,8 @@ import {
   countIdentityShots,
   hasCustomStyleOverrides,
   parseExtractLink,
+  resolveActiveRemakeIdentity,
+  resolveNextSelectedIdentityId,
   resolveRemakeMotionMode,
 } from '../remake-recipe';
 
@@ -135,5 +137,18 @@ describe('converged motion MVP remake recipe', () => {
 
     const generic = parseExtractLink('https://example.com/video.mp4');
     expect(generic).toMatchObject({ ok: true, platform: '直链', platformKey: 'direct', presetKey: 'gala' });
+  });
+
+  it('honors explicit null removal for single-select remake identity and falls back when stale', () => {
+    const items = [{ id: 'id_a' }, { id: 'id_b' }];
+    expect(resolveActiveRemakeIdentity(items, null, 'id_a')).toBeNull();
+    expect(resolveActiveRemakeIdentity(items, 'id_b', 'id_a')).toEqual({ id: 'id_b' });
+    expect(resolveActiveRemakeIdentity(items, 'id_missing', 'id_b')).toEqual({ id: 'id_b' });
+    expect(resolveActiveRemakeIdentity(items, 'id_missing', 'id_gone')).toEqual({ id: 'id_a' });
+    expect(resolveActiveRemakeIdentity([], 'id_a', 'id_a')).toBeNull();
+
+    expect(resolveNextSelectedIdentityId(items, null, 'id_a')).toBeNull();
+    expect(resolveNextSelectedIdentityId(items, 'id_b', 'id_a')).toBe('id_b');
+    expect(resolveNextSelectedIdentityId(items, 'id_missing', 'id_a')).toBe('id_a');
   });
 });
