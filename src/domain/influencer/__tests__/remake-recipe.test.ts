@@ -6,8 +6,10 @@ import {
   compileRemakePrompt,
   countIdentityShots,
   hasCustomStyleOverrides,
+  isPlayableVideoThumbnailUri,
   parseExtractLink,
   resolveActiveRemakeIdentity,
+  resolveMediaSlotSource,
   resolveNextSelectedIdentityId,
   resolveRemakeMotionMode,
 } from '../remake-recipe';
@@ -213,5 +215,72 @@ describe('converged motion MVP remake recipe', () => {
     expect(resolveNextSelectedIdentityId(items, null, 'id_a')).toBeNull();
     expect(resolveNextSelectedIdentityId(items, 'id_b', 'id_a')).toBe('id_b');
     expect(resolveNextSelectedIdentityId(items, 'id_missing', 'id_a')).toBe('id_a');
+  });
+
+  it('resolves slot visual sources across local assets, remote covers, video thumbnails, and fallbacks', () => {
+    expect(resolveMediaSlotSource({ imageSource: 42 })).toEqual({
+      kind: 'image',
+      source: 42,
+      key: 'img:42',
+      isRemote: false,
+    });
+
+    expect(
+      resolveMediaSlotSource({
+        imageSource: 'https://files.omnimux.ai/cover.jpg',
+        videoUri: 'https://files.omnimux.ai/clip.mp4',
+      }),
+    ).toEqual({
+      kind: 'image',
+      source: 'https://files.omnimux.ai/cover.jpg',
+      key: 'img:https://files.omnimux.ai/cover.jpg',
+      isRemote: true,
+    });
+
+    expect(
+      resolveMediaSlotSource({
+        imageSource: 'https://files.omnimux.ai/cover.jpg',
+        imageFailed: true,
+        videoUri: 'https://files.omnimux.ai/clip.mp4',
+      }),
+    ).toEqual({
+      kind: 'video_thumbnail',
+      uri: 'https://files.omnimux.ai/clip.mp4',
+      key: 'vid:https://files.omnimux.ai/clip.mp4',
+    });
+
+    expect(
+      resolveMediaSlotSource({
+        imageSource: undefined,
+        videoUri: 'file:///var/mobile/clip.mp4',
+      }),
+    ).toEqual({
+      kind: 'video_thumbnail',
+      uri: 'file:///var/mobile/clip.mp4',
+      key: 'vid:file:///var/mobile/clip.mp4',
+    });
+
+    expect(isPlayableVideoThumbnailUri('mock://demo.mp4')).toBe(false);
+    expect(
+      resolveMediaSlotSource({
+        imageSource: undefined,
+        videoUri: 'mock://demo.mp4',
+        fallbackImageSource: 101,
+      }),
+    ).toEqual({
+      kind: 'fallback_image',
+      source: 101,
+      key: 'fb:101',
+      isRemote: false,
+    });
+
+    expect(
+      resolveMediaSlotSource({
+        imageSource: 'https://files.omnimux.ai/broken.jpg',
+        imageFailed: true,
+        videoUri: 'file:///broken.mp4',
+        videoThumbFailed: true,
+      }),
+    ).toEqual({ kind: 'empty' });
   });
 });

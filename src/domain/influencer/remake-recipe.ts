@@ -373,3 +373,79 @@ export function parseExtractLink(rawUrl: string): ParsedExtractResult | ParsedEx
     presetKey: meta.presetKey,
   };
 }
+
+export type MediaSlotVisualSource =
+  | { kind: 'image'; source: string | number; key: string; isRemote: boolean }
+  | { kind: 'video_thumbnail'; uri: string; key: string }
+  | { kind: 'fallback_image'; source: string | number; key: string; isRemote: boolean }
+  | { kind: 'empty' };
+
+const THUMBNAIL_URI_SCHEME_RE = /^(file|ph|assets-library|content|https?):\/\//i;
+const REMOTE_HTTP_URI_RE = /^https?:\/\//i;
+
+/**
+ * Checks whether a video URI can be fed into native first-frame thumbnail extraction.
+ */
+export function isPlayableVideoThumbnailUri(uri: string | null | undefined): uri is string {
+  if (typeof uri !== 'string') return false;
+  const trimmed = uri.trim();
+  return trimmed.length > 0 && THUMBNAIL_URI_SCHEME_RE.test(trimmed);
+}
+
+function normalizeImageSource(value: string | number | null | undefined): string | number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  return null;
+}
+
+function isRemoteHttpSource(value: string | number): boolean {
+  return typeof value === 'string' && REMOTE_HTTP_URI_RE.test(value);
+}
+
+/**
+ * Resolves the prioritized visual source for single-select media slots:
+ * primary cover image -> native video first-frame thumbnail -> fallback image -> empty.
+ */
+export function resolveMediaSlotSource(params: {
+  imageSource?: string | number | null;
+  imageFailed?: boolean;
+  videoUri?: string | null;
+  videoThumbFailed?: boolean;
+  fallbackImageSource?: string | number | null;
+}): MediaSlotVisualSource {
+  const imageSource = normalizeImageSource(params.imageSource);
+  if (imageSource !== null && !params.imageFailed) {
+    return {
+      kind: 'image',
+      source: imageSource,
+      key: `img:${String(imageSource)}`,
+      isRemote: isRemoteHttpSource(imageSource),
+    };
+  }
+
+  if (isPlayableVideoThumbnailUri(params.videoUri) && !params.videoThumbFailed) {
+    const uri = params.videoUri.trim();
+    return {
+      kind: 'video_thumbnail',
+      uri,
+      key: `vid:${uri}`,
+    };
+  }
+
+  const fallback = normalizeImageSource(params.fallbackImageSource);
+  if (fallback !== null) {
+    return {
+      kind: 'fallback_image',
+      source: fallback,
+      key: `fb:${String(fallback)}`,
+      isRemote: isRemoteHttpSource(fallback),
+    };
+  }
+
+  return { kind: 'empty' };
+}
