@@ -11,7 +11,7 @@ import {
   User,
   UserCheck,
 } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -24,6 +24,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
@@ -33,7 +34,6 @@ import {
   resolveHeroHeight,
 } from '@/domain/influencer/hero-framing';
 import {
-  HERO_TEMPLATES,
   RECENT_REEL,
   type RecentReelItem,
 } from '@/services/api/starmiro-catalog';
@@ -42,7 +42,7 @@ import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
-const HERO_SLIDE_MS = 3800;
+const HERO_POSTER_FRAMING = { width: 1080, height: 1440 } as const;
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -54,11 +54,8 @@ export default function HomeScreen() {
 
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
-  const liveExploreHero = useWorkbenchStore((s) => s.liveExploreHero);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
 
-  const heroList =
-    dataMode === 'live' && liveExploreHero.length > 0 ? liveExploreHero : HERO_TEMPLATES;
   const recentList: RecentReelItem[] =
     dataMode === 'live' && liveExploreTemplates.length > 0
       ? liveExploreTemplates.slice(0, 4).map((t) => ({
@@ -73,11 +70,9 @@ export default function HomeScreen() {
         }))
       : RECENT_REEL;
 
-  const [heroIndex, setHeroIndex] = useState(0);
   const [previewItem, setPreviewItem] = useState<RecentReelItem | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
 
-  const elapsedRef = useRef(0);
   const [scaleAnim] = useState(() => new Animated.Value(1));
   const [txAnim] = useState(() => new Animated.Value(0));
 
@@ -129,65 +124,8 @@ export default function HomeScreen() {
     return () => loop.stop();
   }, [focused, previewItem, reduceMotion, scaleAnim, txAnim]);
 
-  useEffect(() => {
-    if (!focused || previewItem) return;
-    const timer = setInterval(() => {
-      elapsedRef.current += 500;
-      if (elapsedRef.current >= HERO_SLIDE_MS) {
-        elapsedRef.current = 0;
-        setHeroIndex((prev) => (prev + 1) % heroList.length);
-      }
-    }, 500);
-    return () => clearInterval(timer);
-  }, [focused, previewItem, heroList.length]);
-
-  const safeHeroIndex = heroList.length > 0 ? heroIndex % heroList.length : 0;
-  const currentHero = heroList[safeHeroIndex] ?? heroList[0];
   const heroHeight = resolveHeroHeight(insets.top, windowHeight);
-  const heroContentPosition = resolveHeroContentPosition(currentHero);
-
-  const handleOpenHeroTemplate = () => {
-    if (dataMode === 'live') {
-      if (currentHero.remoteVideoUrl) {
-        prepareRemake({
-          video: {
-            uri: currentHero.remoteVideoUrl,
-            fileName: currentHero.title,
-            container: 'mp4',
-            durationSec: currentHero.duration,
-            rawDurationSec: currentHero.duration,
-            width: currentHero.width ?? 1080,
-            height: currentHero.height ?? 1920,
-            fps: currentHero.fps ?? 30,
-            cover: currentHero.coverAsset,
-            sourceKind: 'explore',
-          },
-        });
-        showToast(`已将「${currentHero.title}」加入参考视频`, 'success');
-        router.push('/remake');
-        return;
-      }
-      prepareRemake();
-      showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
-      router.push('/remake');
-      return;
-    }
-    prepareRemake({
-      video: {
-        uri: `mock://${currentHero.id}.mp4`,
-        fileName: currentHero.title,
-        container: 'mp4',
-        durationSec: currentHero.duration,
-        rawDurationSec: currentHero.duration,
-        width: 1080,
-        height: 1920,
-        cover: currentHero.coverAsset,
-        sourceKind: 'mock',
-      },
-    });
-    showToast(`已将「${currentHero.title}」加入参考视频`, 'success');
-    router.push('/remake');
-  };
+  const heroContentPosition = resolveHeroContentPosition(HERO_POSTER_FRAMING);
 
   return (
     <View style={styles.root}>
@@ -196,13 +134,8 @@ export default function HomeScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 20, 28) }}
         showsVerticalScrollIndicator={false}
       >
-        {/* Pure Dynamic Hero Showcase */}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="点击将当前动态灵感模板加入参考视频"
-          onPress={handleOpenHeroTemplate}
-          style={[styles.hero, { height: heroHeight }]}
-        >
+        {/* Fixed Influencer Hero Poster */}
+        <View style={[styles.hero, { height: heroHeight }]}>
           <Animated.View
             style={[
               StyleSheet.absoluteFill,
@@ -210,7 +143,7 @@ export default function HomeScreen() {
             ]}
           >
             <Image
-              source={currentHero.coverAsset}
+              source={MEDIA_ASSETS.starmiroGalaVelvet as number}
               style={StyleSheet.absoluteFill}
               contentFit="cover"
               contentPosition={heroContentPosition}
@@ -226,27 +159,7 @@ export default function HomeScreen() {
               { offset: '100%', color: '#09090B', opacity: 1 },
             ]}
           />
-
-          <View style={styles.heroDots}>
-            {heroList.map((item, idx) => {
-              const active = idx === safeHeroIndex;
-              return (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`灵感模板 ${idx + 1}`}
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    elapsedRef.current = 0;
-                    setHeroIndex(idx);
-                  }}
-                  hitSlop={8}
-                  style={[styles.heroDot, active && styles.heroDotActive]}
-                />
-              );
-            })}
-          </View>
-        </Pressable>
+        </View>
 
         {/* Top Navbar Floating over Hero */}
         <View style={[styles.navbar, { top: Math.max(insets.top + 6, 14) }]}>
@@ -540,27 +453,6 @@ const styles = StyleSheet.create({
   diamondBtn: {
     backgroundColor: 'rgba(20, 14, 22, 0.68)',
     borderColor: COLORS.brandRoseBorder,
-  },
-  heroDots: {
-    position: 'absolute',
-    bottom: 58,
-    left: 0,
-    right: 0,
-    zIndex: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  heroDot: {
-    width: 6,
-    height: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.34)',
-  },
-  heroDotActive: {
-    width: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
   },
   body: {
     marginTop: -44,
