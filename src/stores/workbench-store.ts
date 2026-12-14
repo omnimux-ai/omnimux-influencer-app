@@ -300,7 +300,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       selectedIdentityId: selId,
       refVideo: cleanRefVideo,
       extractedVideo: currExtracted?.isMock ? null : currExtracted,
-      works: onlyDemoWorks ? [] : existingWorks,
+      works: !token || onlyDemoWorks ? [] : existingWorks,
+      localVideoMetaByTaskId: !token ? {} : get().localVideoMetaByTaskId,
     });
 
     const jobs: Promise<void>[] = [get().loadLiveExplore()];
