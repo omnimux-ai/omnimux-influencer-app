@@ -21,11 +21,17 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
+import {
+  HERO_BASE_HEIGHT,
+  resolveHeroContentPosition,
+  resolveHeroHeight,
+} from '@/domain/influencer/hero-framing';
 import {
   HERO_TEMPLATES,
   RECENT_REEL,
@@ -40,6 +46,7 @@ const HERO_SLIDE_MS = 3800;
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const router = useRouter();
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -90,13 +97,13 @@ export default function HomeScreen() {
       Animated.sequence([
         Animated.parallel([
           Animated.timing(scaleAnim, {
-            toValue: 1.08,
+            toValue: 1.05,
             duration: 6000,
             easing: Easing.inOut(Easing.ease),
             useNativeDriver: true,
           }),
           Animated.timing(txAnim, {
-            toValue: -5,
+            toValue: -4,
             duration: 6000,
             easing: Easing.inOut(Easing.ease),
             useNativeDriver: true,
@@ -136,6 +143,8 @@ export default function HomeScreen() {
 
   const safeHeroIndex = heroList.length > 0 ? heroIndex % heroList.length : 0;
   const currentHero = heroList[safeHeroIndex] ?? heroList[0];
+  const heroHeight = resolveHeroHeight(insets.top, windowHeight);
+  const heroContentPosition = resolveHeroContentPosition(currentHero);
 
   const handleOpenHeroTemplate = () => {
     if (dataMode === 'live') {
@@ -192,7 +201,7 @@ export default function HomeScreen() {
           accessibilityRole="button"
           accessibilityLabel="点击将当前动态灵感模板加入参考视频"
           onPress={handleOpenHeroTemplate}
-          style={styles.hero}
+          style={[styles.hero, { height: heroHeight }]}
         >
           <Animated.View
             style={[
@@ -204,16 +213,16 @@ export default function HomeScreen() {
               source={currentHero.coverAsset}
               style={StyleSheet.absoluteFill}
               contentFit="cover"
-              contentPosition="top"
+              contentPosition={heroContentPosition}
             />
           </Animated.View>
 
           <GradientScrim
             stops={[
-              { offset: '0%', color: '#09090B', opacity: 0.62 },
-              { offset: '30%', color: '#09090B', opacity: 0 },
-              { offset: '55%', color: '#09090B', opacity: 0 },
-              { offset: '82%', color: '#09090B', opacity: 0.72 },
+              { offset: '0%', color: '#09090B', opacity: 0.58 },
+              { offset: '26%', color: '#09090B', opacity: 0 },
+              { offset: '68%', color: '#09090B', opacity: 0 },
+              { offset: '88%', color: '#09090B', opacity: 0.68 },
               { offset: '100%', color: '#09090B', opacity: 1 },
             ]}
           />
@@ -490,7 +499,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   hero: {
-    height: 416,
+    height: HERO_BASE_HEIGHT,
     width: '100%',
     overflow: 'hidden',
     backgroundColor: '#120B16',
