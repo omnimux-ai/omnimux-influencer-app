@@ -107,7 +107,13 @@ export interface MediaVideoMeta {
   cover?: string | number;
   bytes?: number;
   mimeType?: string;
-  sourceKind?: 'explore' | 'album' | 'work' | 'mock';
+  sourceKind?: 'explore' | 'album' | 'work' | 'extract' | 'mock';
+  uploadedGatewayUrl?: string;
+  sourceUrl?: string;
+  sourcePlatform?: ExtractSourceKind;
+  sourcePlatformLabel?: string;
+  downloadUrl?: string;
+  mediaExpiresAt?: string;
 }
 
 export interface RefImageItem {
@@ -172,11 +178,53 @@ export interface StreamerIdentity {
   isDemo?: boolean;
 }
 
+export type ResearchVideoPlatform =
+  | 'douyin'
+  | 'wechat_channels'
+  | 'xiaohongshu'
+  | 'kuaishou'
+  | 'tiktok'
+  | 'bilibili'
+  | 'instagram'
+  | 'x';
+
+export type ExtractSourceKind = ResearchVideoPlatform | 'direct';
+
+export interface ExtractedVideoVariant {
+  spec: string;
+  width?: number;
+  height?: number;
+  codec?: string;
+  bitrateKbps?: number;
+  fileSizeBytes?: number;
+  streamUrl: string;
+  downloadUrl: string;
+}
+
 export interface ExtractedVideoInfo {
+  id: string;
   url: string;
-  platform: '抖音' | '小红书' | '快手' | '无水印';
+  canonicalUrl: string;
+  platformKey: ExtractSourceKind;
+  platform: string;
   title: string;
-  durationSec: number;
+  authorName?: string;
+  durationSec: number | null;
+  width?: number;
+  height?: number;
+  codec?: string;
+  bitrateKbps?: number;
+  fileSizeBytes?: number;
+  coverUrl?: string;
   coverAsset: number;
+  streamUrl?: string;
+  downloadUrl?: string;
+  expiresAt?: string;
+  selectedQuality: string;
+  variants: ExtractedVideoVariant[];
+  warnings: string[];
+  costUsd?: number;
+  cachedLocalUris?: Record<string, string>;
   savedToAlbum: boolean;
+  isMock: boolean;
 }

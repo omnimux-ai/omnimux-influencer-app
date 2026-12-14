@@ -103,20 +103,35 @@ describe('converged motion MVP remake recipe', () => {
     expect(countIdentityShots({ front: 'file://a.jpg', half: 12, full: 'file://b.jpg' })).toBe(3);
   });
 
-  it('parses Douyin, Xiaohongshu, Kuaishou, generic, and empty share links', () => {
+  it('parses all 8 platforms, share text, direct URLs, and rejects empty input', () => {
     const empty = parseExtractLink('   ');
     expect(empty.ok).toBe(false);
 
-    const dy = parseExtractLink('https://v.douyin.com/starmiro-demo/');
-    expect(dy).toMatchObject({ ok: true, platform: '抖音', presetKey: 'kpop' });
+    const dy = parseExtractLink('复制打开抖音 https://v.douyin.com/starmiro-demo/');
+    expect(dy).toMatchObject({ ok: true, platform: '抖音', platformKey: 'douyin', presetKey: 'kpop' });
+
+    const wx = parseExtractLink('https://weixin.qq.com/sph/APtsHSVBEW');
+    expect(wx).toMatchObject({ ok: true, platform: '视频号', platformKey: 'wechat_channels', presetKey: 'gala' });
 
     const xhs = parseExtractLink('http://xhslink.com/abc123');
-    expect(xhs).toMatchObject({ ok: true, platform: '小红书', presetKey: 'knit' });
+    expect(xhs).toMatchObject({ ok: true, platform: '小红书', platformKey: 'xiaohongshu', presetKey: 'knit' });
 
     const ks = parseExtractLink('https://v.kuaishou.com/demo');
-    expect(ks).toMatchObject({ ok: true, platform: '快手', presetKey: 'beach' });
+    expect(ks).toMatchObject({ ok: true, platform: '快手', platformKey: 'kuaishou', presetKey: 'beach' });
+
+    const tt = parseExtractLink('https://www.tiktok.com/@tiktok/video/7350810998023949599');
+    expect(tt).toMatchObject({ ok: true, platform: 'TikTok', platformKey: 'tiktok', presetKey: 'kpop' });
+
+    const bili = parseExtractLink('https://www.bilibili.com/video/BV1M1421t7hT');
+    expect(bili).toMatchObject({ ok: true, platform: 'B站', platformKey: 'bilibili', presetKey: 'gala' });
+
+    const ig = parseExtractLink('https://www.instagram.com/reel/DgvENhohMuK/');
+    expect(ig).toMatchObject({ ok: true, platform: 'Instagram', platformKey: 'instagram', presetKey: 'beach' });
+
+    const xPost = parseExtractLink('https://x.com/i/status/2132239928612499827');
+    expect(xPost).toMatchObject({ ok: true, platform: 'X', platformKey: 'x', presetKey: 'knit' });
 
     const generic = parseExtractLink('https://example.com/video.mp4');
-    expect(generic).toMatchObject({ ok: true, platform: '无水印', presetKey: 'gala' });
+    expect(generic).toMatchObject({ ok: true, platform: '直链', platformKey: 'direct', presetKey: 'gala' });
   });
 });

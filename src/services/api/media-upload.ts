@@ -3,6 +3,7 @@ import {
   normalizeUploadMimeType,
   validatePresignUploadTarget,
 } from '@/domain/influencer/media-validation';
+import { MAX_EXTRACTED_VIDEO_BYTES } from '@/domain/influencer/research-video';
 
 interface UploadGatewayEnvelope {
   success?: boolean;
@@ -44,6 +45,9 @@ export async function uploadLocalMediaToGateway(params: {
   const actualSize = blob.size > 0 ? blob.size : (params.fileSize ?? 0);
   if (!Number.isFinite(actualSize) || actualSize <= 0) {
     throw new Error('无法读取本地媒体文件大小，请重新选择');
+  }
+  if (actualSize > MAX_EXTRACTED_VIDEO_BYTES) {
+    throw new Error('文件大小超过 200 MB 上限');
   }
   const normalizedMime = normalizeUploadMimeType(params.mimeType || blob.type, params.fileName);
 

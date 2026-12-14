@@ -1,5 +1,11 @@
 import { MAX_REFERENCE_IMAGES } from './media-validation';
+import {
+  RESEARCH_PLATFORM_META,
+  classifyExtractUrl,
+  type ExtractPresetCoverKey,
+} from './research-video';
 import type {
+  ExtractSourceKind,
   IdentityShots,
   MotionMode,
   RefImageItem,
@@ -267,10 +273,12 @@ export function compileRemakePrompt(
 
 export interface ParsedExtractResult {
   ok: true;
-  platform: '抖音' | '小红书' | '快手' | '无水印';
+  platform: string;
+  platformKey: ExtractSourceKind;
+  url: string;
   title: string;
   durationSec: number;
-  presetKey: 'kpop' | 'knit' | 'beach' | 'gala';
+  presetKey: ExtractPresetCoverKey;
 }
 
 export interface ParsedExtractError {
@@ -279,43 +287,18 @@ export interface ParsedExtractError {
 }
 
 export function parseExtractLink(rawUrl: string): ParsedExtractResult | ParsedExtractError {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) {
-    return { ok: false, reason: '请先输入或粘贴视频链接' };
+  const classified = classifyExtractUrl(rawUrl);
+  if (!classified.ok) {
+    return { ok: false, reason: classified.reason };
   }
-  const lower = trimmed.toLowerCase();
-  if (lower.includes('xiaohongshu') || lower.includes('xhslink')) {
-    return {
-      ok: true,
-      platform: '小红书',
-      title: '纯欲居家穿搭同款',
-      durationSec: 10,
-      presetKey: 'knit',
-    };
-  }
-  if (lower.includes('kuaishou') || lower.includes('chenzhongtech')) {
-    return {
-      ok: true,
-      platform: '快手',
-      title: '落日海岛吊带漫步',
-      durationSec: 12,
-      presetKey: 'beach',
-    };
-  }
-  if (lower.includes('douyin') || lower.includes('iesdouyin')) {
-    return {
-      ok: true,
-      platform: '抖音',
-      title: '热点女团卡点参考视频',
-      durationSec: 12,
-      presetKey: 'kpop',
-    };
-  }
+  const meta = RESEARCH_PLATFORM_META[classified.platform];
   return {
     ok: true,
-    platform: '无水印',
-    title: '财阀千金晚宴回眸',
-    durationSec: 12,
-    presetKey: 'gala',
+    platform: meta.label,
+    platformKey: classified.platform,
+    url: classified.url,
+    title: meta.mockTitle,
+    durationSec: meta.mockDurationSec,
+    presetKey: meta.presetKey,
   };
 }

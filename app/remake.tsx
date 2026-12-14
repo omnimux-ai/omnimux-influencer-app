@@ -76,6 +76,10 @@ export default function RemakeModalScreen() {
   const [highlightRefCard, setHighlightRefCard] = useState(false);
   const [trimOpen, setTrimOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [failedRefCoverKey, setFailedRefCoverKey] = useState<string | null>(null);
+
+  const activeRefCoverKey = refVideo ? `${refVideo.uri}:${String(refVideo.cover ?? '')}` : '';
+  const refCoverFailed = Boolean(activeRefCoverKey && failedRefCoverKey === activeRefCoverKey);
 
   const activeIdentity = useMemo(
     () =>
@@ -161,7 +165,7 @@ export default function RemakeModalScreen() {
         return;
       }
       triggerRefHighlight();
-      showToast('Live 模式请从相册选取真实参考视频', 'info');
+      showToast('Live 模式请从相册选取或通过链接提取真实参考视频', 'info');
       return;
     }
     setRefVideo({
@@ -282,7 +286,7 @@ export default function RemakeModalScreen() {
       // Fallback below when simulator photo library cannot open
     }
     if (dataMode === 'live') {
-      showToast('Live 模式请从系统相册选取 MP4 或 MOV 视频', 'info');
+      showToast('Live 模式请从相册选取或通过链接提取 MP4 / MOV 视频', 'info');
       return;
     }
     const currIdx = DEMO_VIDEOS.findIndex((v) => v.title === refVideo?.fileName);
@@ -399,7 +403,14 @@ export default function RemakeModalScreen() {
           {refVideo ? (
             <View style={styles.videoSlotFilled}>
               <Image
-                source={refVideo.cover ?? VIDEO_REF_TEMPLATES[0].coverAsset}
+                source={
+                  !refCoverFailed && refVideo.cover
+                    ? typeof refVideo.cover === 'string'
+                      ? { uri: refVideo.cover }
+                      : refVideo.cover
+                    : VIDEO_REF_TEMPLATES[0].coverAsset
+                }
+                onError={() => setFailedRefCoverKey(activeRefCoverKey)}
                 style={StyleSheet.absoluteFill}
                 contentFit="cover"
                 contentPosition="top"
@@ -407,6 +418,11 @@ export default function RemakeModalScreen() {
               <View style={styles.videoSlotOverlay}>
                 <View style={styles.slotRow}>
                   <View style={styles.slotBadges}>
+                    {refVideo.sourcePlatformLabel ? (
+                      <View style={styles.glassBadge}>
+                        <Text style={styles.glassBadgeText}>{refVideo.sourcePlatformLabel}</Text>
+                      </View>
+                    ) : null}
                     <View style={styles.glassBadge}>
                       <Text style={styles.glassBadgeText}>{refVideo.durationSec}s</Text>
                     </View>
@@ -448,7 +464,7 @@ export default function RemakeModalScreen() {
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => router.push('/extract')}
+                    onPress={() => router.push({ pathname: '/extract', params: { from: 'remake' } })}
                     style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
                   >
                     <Text style={styles.slotChipText}>链接提取</Text>
@@ -469,7 +485,7 @@ export default function RemakeModalScreen() {
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => router.push('/extract')}
+                  onPress={() => router.push({ pathname: '/extract', params: { from: 'remake' } })}
                   style={({ pressed }) => [styles.slotChipBtn, pressed && styles.pressed]}
                 >
                   <Text style={styles.slotChipText}>链接提取</Text>

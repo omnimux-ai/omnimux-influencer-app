@@ -1,3 +1,4 @@
+import { RESEARCH_MEDIA_PATH } from './research-video';
 import type { InfluencerTask, StreamerIdentity } from './types';
 
 export type MediaSaveKind = 'image' | 'video';
@@ -57,7 +58,7 @@ export function inferSaveFileExtension(sourceUrl: string, mediaKind: MediaSaveKi
 
 /**
  * Only sends Bearer authorization to the configured OmniMux gateway origin.
- * Never attaches auth tokens to signed R2 or third-party CDN URLs.
+ * Never attaches auth tokens to signed R2, third-party CDN URLs, or capability-signed /api/research/v1/media links.
  */
 export function shouldAttachGatewayAuth(targetUrl: string, apiBaseUrl: string): boolean {
   try {
@@ -66,7 +67,38 @@ export function shouldAttachGatewayAuth(targetUrl: string, apiBaseUrl: string): 
       return false;
     }
     const base = new URL(apiBaseUrl.trim());
+    if (target.pathname === RESEARCH_MEDIA_PATH) return false;
     return target.origin === base.origin;
+  } catch {
+    return false;
+  }
+}
+
+const GATEWAY_TASK_ARTIFACT_PATH_RE = /\/v1\/tasks\/[^/]+\/artifacts\/[^/]+\/content$/;
+const GATEWAY_EXPLORE_MEDIA_PREFIX = '/api/influencer/explore/media/';
+
+/**
+ * Checks whether a reference video URL is already an owned gateway-hosted file,
+ * explore catalog video, or task artifact (never a transient /api/research/v1/media proxy URL or third-party CDN link).
+ */
+export function isOwnedGatewayReferenceUrl(targetUrl: string, apiBaseUrl: string): boolean {
+  try {
+    const target = new URL(targetUrl.trim());
+    if ((target.protocol !== 'http:' && target.protocol !== 'https:') || target.username !== '' || target.password !== '') {
+      return false;
+    }
+    if (target.pathname === RESEARCH_MEDIA_PATH) {
+      return false;
+    }
+    if (target.protocol === 'https:' && target.hostname.toLowerCase() === 'files.omnimux.ai') {
+      return true;
+    }
+    const base = new URL(apiBaseUrl.trim());
+    return (
+      target.origin === base.origin &&
+      (GATEWAY_TASK_ARTIFACT_PATH_RE.test(target.pathname) ||
+        target.pathname.startsWith(GATEWAY_EXPLORE_MEDIA_PREFIX))
+    );
   } catch {
     return false;
   }

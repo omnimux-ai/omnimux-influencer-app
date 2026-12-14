@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   inferSaveFileExtension,
   isDirectVideoDownloadUrl,
+  isOwnedGatewayReferenceUrl,
   resolveIdentitySaveTarget,
   resolveTaskSaveTarget,
   shouldAttachGatewayAuth,
@@ -18,12 +19,22 @@ describe('media save domain helpers', () => {
     expect(inferSaveFileExtension('https://files.omnimux.ai/img/portrait', 'image')).toBe('jpg');
   });
 
-  it('attaches Bearer auth only on matching gateway origin without capability access token', () => {
+  it('attaches Bearer auth only on matching gateway origin without capability access token or research proxy', () => {
     expect(shouldAttachGatewayAuth('https://omnimux.ai/api/influencer/presets/1/asset/preview', 'https://omnimux.ai')).toBe(true);
     expect(shouldAttachGatewayAuth('https://omnimux.ai/v1/tasks/t1/artifacts/video/content?access=signed', 'https://omnimux.ai')).toBe(false);
+    expect(shouldAttachGatewayAuth('https://omnimux.ai/api/research/v1/media?p=douyin&t=video', 'https://omnimux.ai')).toBe(false);
     expect(shouldAttachGatewayAuth('https://account.r2.cloudflarestorage.com/bucket/video.mp4', 'https://omnimux.ai')).toBe(false);
     expect(shouldAttachGatewayAuth('https://files.omnimux.ai/media/render.mp4', 'https://omnimux.ai')).toBe(false);
     expect(shouldAttachGatewayAuth('not-a-url', 'https://omnimux.ai')).toBe(false);
+  });
+
+  it('recognizes owned gateway files, explore media, and task artifacts while excluding research proxy and third-party URLs', () => {
+    expect(isOwnedGatewayReferenceUrl('https://files.omnimux.ai/influencer-reference/clip.mp4', 'https://omnimux.ai')).toBe(true);
+    expect(isOwnedGatewayReferenceUrl('https://omnimux.ai/v1/tasks/task_1/artifacts/video/content?sig=abc', 'https://omnimux.ai')).toBe(true);
+    expect(isOwnedGatewayReferenceUrl('https://omnimux.ai/api/influencer/explore/media/app/tpl.mp4', 'https://omnimux.ai')).toBe(true);
+    expect(isOwnedGatewayReferenceUrl('https://omnimux.ai/api/research/v1/media?p=douyin&t=video', 'https://omnimux.ai')).toBe(false);
+    expect(isOwnedGatewayReferenceUrl('https://cdn.example.com/clip.mp4', 'https://omnimux.ai')).toBe(false);
+    expect(isOwnedGatewayReferenceUrl('https://user:pass@files.omnimux.ai/clip.mp4', 'https://omnimux.ai')).toBe(false);
   });
 
   it('detects direct MP4/MOV URLs while rejecting short share links', () => {
