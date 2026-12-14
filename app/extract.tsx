@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { TaskVideoPlayer } from '@/components/ui/TaskVideoPlayer';
@@ -31,6 +32,12 @@ const DEMO_SAMPLE_URLS = [
   'https://weixin.qq.com/sph/APtsHSVBEW',
   'http://xhslink.com/starmiro-knit',
   'https://www.bilibili.com/video/BV1M1421t7hT',
+];
+
+const RESULT_SCRIM_STOPS = [
+  { offset: '0%', color: COLORS.bgApp, opacity: 0 },
+  { offset: '55%', color: COLORS.bgApp, opacity: 0 },
+  { offset: '100%', color: COLORS.bgApp, opacity: 0.78 },
 ];
 
 export default function ExtractModalScreen() {
@@ -294,6 +301,8 @@ export default function ExtractModalScreen() {
                   <TaskVideoPlayer uri={playableUri} />
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel="返回封面"
+                    hitSlop={8}
                     onPress={() => setPlayingKey(null)}
                     style={({ pressed }) => [styles.previewBackBtn, pressed && styles.pressed]}
                   >
@@ -305,10 +314,11 @@ export default function ExtractModalScreen() {
                   <Image
                     source={coverSource}
                     onError={() => setFailedCoverKey(activeMediaKey)}
-                    style={StyleSheet.absoluteFill}
-                    contentFit="cover"
-                    contentPosition="top"
+                    style={styles.resultCoverMedia}
+                    contentFit="contain"
+                    contentPosition="center"
                   />
+                  <GradientScrim stops={RESULT_SCRIM_STOPS} />
                   <View style={styles.resultOverlay}>
                     <View style={styles.badgeRow}>
                       {extractedVideo.durationSec != null ? (
@@ -517,10 +527,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderLight,
   },
+  resultCoverMedia: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: '100%',
+    height: '100%',
+  },
   resultOverlay: {
     flex: 1,
     padding: 10,
-    backgroundColor: 'rgba(9, 9, 11, 0.36)',
     justifyContent: 'space-between',
   },
   badgeRow: {
