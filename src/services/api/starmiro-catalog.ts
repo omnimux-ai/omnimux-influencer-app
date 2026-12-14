@@ -37,24 +37,6 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
   { id: 'vt_street', title: '松弛街拍穿搭秀', duration: 10, coverAsset: MEDIA_ASSETS.starmiroStreetOotd as number },
 ];
 
-export interface RecentReelItem {
-  id: string;
-  name: string;
-  duration: number;
-  coverAsset: string | number;
-  remoteVideoUrl?: string;
-  width?: number;
-  height?: number;
-  fps?: number;
-}
-
-export const RECENT_REEL: RecentReelItem[] = [
-  { id: 'r1', name: '纯欲居家手势舞', duration: 10, coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
-  { id: 'r2', name: '韩系女团打歌', duration: 15, coverAsset: MEDIA_ASSETS.starmiroKpopStage as number },
-  { id: 'r3', name: '落日海岛吊带', duration: 12, coverAsset: MEDIA_ASSETS.starmiroSunsetBeach as number },
-  { id: 'r4', name: '财阀千金晚宴', duration: 12, coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
-];
-
 export const DEMO_VIDEOS: { title: string; duration: number; coverAsset: number }[] = [
   { title: '财阀千金晚宴回眸', duration: 12, coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
   { title: '纯欲针织手势舞', duration: 10, coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },

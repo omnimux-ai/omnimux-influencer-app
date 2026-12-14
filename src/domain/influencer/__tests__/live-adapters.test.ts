@@ -10,6 +10,7 @@ import {
   mergeLocalVideoTaskMetadata,
   normalizeGatewayTask,
   parseGatewayCapabilities,
+  selectRecentCompletedVideos,
   shouldUseDirectPhotoIdentityFallback,
 } from '../live-adapters';
 import { TAXONOMY_CATEGORIES } from '../taxonomy-data';
@@ -369,5 +370,27 @@ describe('live gateway domain adapters', () => {
     ]);
     expect(hydrated[0].multiview_uri).toBe('https://files.omnimux.ai/mv.png');
     expect(hydrated[0].multiview_status).toBe('succeeded');
+  });
+
+  it('selects only succeeded video results up to the recent limit', () => {
+    const tasks: InfluencerTask[] = [
+      { task_id: 'c1', kind: 'character', status: 'succeeded', progress: 100, title: '形象' },
+      { task_id: 'v_run', kind: 'video', status: 'running', progress: 68, title: '生成中' },
+      { task_id: 'v1', kind: 'video', status: 'succeeded', progress: 100, title: '成片 1' },
+      { task_id: 'v_fail', kind: 'video', status: 'failed', progress: 0, title: '失败' },
+      { task_id: 'v2', kind: 'video', status: 'succeeded', progress: 100, title: '成片 2' },
+      { task_id: 'v3', kind: 'video', status: 'succeeded', progress: 100, title: '成片 3' },
+      { task_id: 'v4', kind: 'video', status: 'succeeded', progress: 100, title: '成片 4' },
+      { task_id: 'v5', kind: 'video', status: 'succeeded', progress: 100, title: '成片 5' },
+    ];
+
+    expect(selectRecentCompletedVideos([]).length).toBe(0);
+    expect(selectRecentCompletedVideos(tasks).map((t) => t.task_id)).toEqual([
+      'v1',
+      'v2',
+      'v3',
+      'v4',
+    ]);
+    expect(selectRecentCompletedVideos(tasks, 2).map((t) => t.task_id)).toEqual(['v1', 'v2']);
   });
 });

@@ -28,15 +28,14 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
+import { TaskVideoPlayer } from '@/components/ui/TaskVideoPlayer';
 import {
   HERO_BASE_HEIGHT,
   resolveHeroContentPosition,
   resolveHeroHeight,
 } from '@/domain/influencer/hero-framing';
-import {
-  RECENT_REEL,
-  type RecentReelItem,
-} from '@/services/api/starmiro-catalog';
+import { selectRecentCompletedVideos } from '@/domain/influencer/live-adapters';
+import type { InfluencerTask } from '@/domain/influencer/types';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -50,31 +49,26 @@ export default function HomeScreen() {
   const router = useRouter();
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
+  const isGuest = useAuthStore((s) => s.isGuest);
   const showToast = useToastStore((s) => s.show);
 
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
-  const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
+  const works = useWorkbenchStore((s) => s.works);
+  const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
 
-  const recentList: RecentReelItem[] =
-    dataMode === 'live' && liveExploreTemplates.length > 0
-      ? liveExploreTemplates.slice(0, 4).map((t) => ({
-          id: t.id,
-          name: t.title,
-          duration: t.duration,
-          coverAsset: t.coverAsset,
-          remoteVideoUrl: t.remoteVideoUrl,
-          width: t.width,
-          height: t.height,
-          fps: t.fps,
-        }))
-      : RECENT_REEL;
+  const recentWorks = selectRecentCompletedVideos(works, 4);
 
-  const [previewItem, setPreviewItem] = useState<RecentReelItem | null>(null);
+  const [previewWork, setPreviewWork] = useState<InfluencerTask | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
 
   const [scaleAnim] = useState(() => new Animated.Value(1));
   const [txAnim] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!focused || dataMode !== 'live' || isGuest) return;
+    void syncLiveTasks();
+  }, [focused, dataMode, isGuest, syncLiveTasks]);
 
   useEffect(() => {
     void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
@@ -83,7 +77,7 @@ export default function HomeScreen() {
   }, []);
 
   useEffect(() => {
-    if (!focused || previewItem || reduceMotion) {
+    if (!focused || previewWork || reduceMotion) {
       scaleAnim.setValue(1);
       txAnim.setValue(0);
       return;
@@ -122,7 +116,7 @@ export default function HomeScreen() {
     );
     loop.start();
     return () => loop.stop();
-  }, [focused, previewItem, reduceMotion, scaleAnim, txAnim]);
+  }, [focused, previewWork, reduceMotion, scaleAnim, txAnim]);
 
   const heroHeight = resolveHeroHeight(insets.top, windowHeight);
   const heroContentPosition = resolveHeroContentPosition(HERO_POSTER_FRAMING);
@@ -291,76 +285,84 @@ export default function HomeScreen() {
               </Pressable>
             </View>
 
-            <View style={styles.recentGrid}>
-              {recentList.map((item) => (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`预览成片 ${item.name}`}
-                  onPress={() => setPreviewItem(item)}
-                  style={({ pressed }) => [styles.recentCard, pressed && styles.pressed]}
-                >
-                  <Image
-                    source={item.coverAsset}
-                    style={StyleSheet.absoluteFill}
-                    contentFit="cover"
-                    contentPosition="top"
-                  />
-                  <GradientScrim
-                    stops={[
-                      { offset: '50%', color: '#09090B', opacity: 0 },
-                      { offset: '100%', color: '#09090B', opacity: 0.84 },
-                    ]}
-                  />
-                  <View style={styles.recentDurWrap}>
-                    <Text style={styles.recentDur}>{item.duration}s</Text>
-                  </View>
-                </Pressable>
-              ))}
-            </View>
+            {recentWorks.length > 0 ? (
+              <View style={styles.recentGrid}>
+                {recentWorks.map((item) => (
+                  <Pressable
+                    key={item.task_id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`预览成片 ${item.title}`}
+                    onPress={() => setPreviewWork(item)}
+                    style={({ pressed }) => [styles.recentCard, pressed && styles.pressed]}
+                  >
+                    {item.image_uri ? (
+                      <Image
+                        source={item.image_uri}
+                        style={StyleSheet.absoluteFill}
+                        contentFit="cover"
+                        contentPosition="top"
+                      />
+                    ) : (
+                      <View style={styles.recentPlaceholder}>
+                        <Play size={20} color={COLORS.textSecondary} />
+                      </View>
+                    )}
+                    <GradientScrim
+                      stops={[
+                        { offset: '50%', color: '#09090B', opacity: 0 },
+                        { offset: '100%', color: '#09090B', opacity: 0.84 },
+                      ]}
+                    />
+                    {item.duration_sec ? (
+                      <View style={styles.recentDurWrap}>
+                        <Text style={styles.recentDur}>{item.duration_sec}s</Text>
+                      </View>
+                    ) : null}
+                  </Pressable>
+                ))}
+                {Array.from({ length: Math.max(0, 4 - recentWorks.length) }).map((_, idx) => (
+                  <View key={`spacer_${idx}`} style={styles.recentSpacer} />
+                ))}
+              </View>
+            ) : (
+              <View style={styles.recentEmptyBox}>
+                <Text style={styles.recentEmptyText}>
+                  生成结果会保存到近期成片，开始第一次创作吧～
+                </Text>
+              </View>
+            )}
           </View>
         </View>
       </ScrollView>
 
       {/* Work Preview Sheet */}
       <BottomSheetModal
-        visible={previewItem !== null}
-        title={previewItem?.name ?? ''}
-        onClose={() => setPreviewItem(null)}
+        visible={previewWork !== null}
+        title={previewWork?.title ?? ''}
+        onClose={() => setPreviewWork(null)}
         footer={
           <>
             <InkButton
               label="关闭"
               variant="secondary"
-              onPress={() => setPreviewItem(null)}
+              onPress={() => setPreviewWork(null)}
               style={{ flex: 1 }}
             />
             <InkButton
               label="拍同款"
               icon={<Play size={15} color={COLORS.textOnInk} fill={COLORS.textOnInk} />}
               onPress={() => {
-                const target = previewItem;
-                setPreviewItem(null);
-                if (dataMode === 'live') {
-                  if (target?.remoteVideoUrl) {
-                    prepareRemake({
-                      video: {
-                        uri: target.remoteVideoUrl,
-                        fileName: target.name,
-                        container: 'mp4',
-                        durationSec: target.duration,
-                        rawDurationSec: target.duration,
-                        width: target.width ?? 1080,
-                        height: target.height ?? 1920,
-                        fps: target.fps ?? 30,
-                        cover: target.coverAsset,
-                        sourceKind: 'explore',
-                      },
-                    });
-                    showToast(`已将「${target.name}」加入参考视频`, 'success');
-                    router.push('/remake');
-                    return;
-                  }
+                const target = previewWork;
+                setPreviewWork(null);
+                const candidateUri =
+                  target?.video_uri && !target.video_uri.startsWith('mock://')
+                    ? target.video_uri
+                    : typeof target?.image_uri === 'string' &&
+                        target.image_uri.startsWith('http') &&
+                        target.kind === 'video'
+                      ? target.image_uri
+                      : '';
+                if (dataMode === 'live' && !candidateUri) {
                   prepareRemake();
                   showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
                   router.push('/remake');
@@ -369,15 +371,15 @@ export default function HomeScreen() {
                 if (target) {
                   prepareRemake({
                     video: {
-                      uri: `mock://${target.id}.mp4`,
-                      fileName: target.name,
+                      uri: candidateUri || `mock://work-${target.task_id}.mp4`,
+                      fileName: target.title,
                       container: 'mp4',
-                      durationSec: target.duration,
-                      rawDurationSec: target.duration,
+                      durationSec: target.duration_sec ?? 10,
+                      rawDurationSec: target.duration_sec ?? 10,
                       width: 1080,
                       height: 1920,
-                      cover: target.coverAsset,
-                      sourceKind: 'mock',
+                      cover: target.image_uri ?? (MEDIA_ASSETS.starmiroHomeKnit as number),
+                      sourceKind: candidateUri ? 'work' : 'mock',
                     },
                   });
                 }
@@ -388,14 +390,18 @@ export default function HomeScreen() {
           </>
         }
       >
-        {previewItem ? (
+        {previewWork ? (
           <View style={styles.previewBox}>
-            <Image
-              source={previewItem.coverAsset}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-              contentPosition="top"
-            />
+            {previewWork.video_uri && !previewWork.video_uri.startsWith('mock://') ? (
+              <TaskVideoPlayer uri={previewWork.video_uri} />
+            ) : (
+              <Image
+                source={previewWork.image_uri ?? (MEDIA_ASSETS.starmiroHomeKnit as number)}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                contentPosition="top"
+              />
+            )}
           </View>
         ) : null}
       </BottomSheetModal>
@@ -554,6 +560,30 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  recentPlaceholder: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recentSpacer: {
+    flex: 1,
+  },
+  recentEmptyBox: {
+    paddingHorizontal: 16,
+    paddingVertical: 22,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recentEmptyText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
   },
   recentDurWrap: {
     position: 'absolute',

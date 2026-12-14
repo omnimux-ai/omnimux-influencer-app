@@ -628,3 +628,19 @@ export function extractGatewayPricing(
     isLiveSynced: synced,
   };
 }
+
+export function selectRecentCompletedVideos(
+  works: InfluencerTask[],
+  limit: number = 4,
+): InfluencerTask[] {
+  const cap = Math.max(0, limit);
+  if (cap === 0 || !Array.isArray(works)) return [];
+  const result: InfluencerTask[] = [];
+  for (const item of works) {
+    if (item && item.kind === 'video' && item.status === 'succeeded') {
+      result.push(item);
+      if (result.length >= cap) break;
+    }
+  }
+  return result;
+}
