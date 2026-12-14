@@ -13,7 +13,7 @@ const MAX_THUMBNAIL_CACHE = 24;
 
 export const thumbnailCache = new Map<string, VideoThumbnail>();
 
-function cacheThumbnail(uri: string, thumb: VideoThumbnail) {
+export function cacheThumbnail(uri: string, thumb: VideoThumbnail) {
   if (thumbnailCache.has(uri)) {
     thumbnailCache.delete(uri);
   } else if (thumbnailCache.size >= MAX_THUMBNAIL_CACHE) {
@@ -98,7 +98,7 @@ function PlayerVideoSurface({
   );
 }
 
-function NativeThumbnailExtractor({
+export function NativeThumbnailExtractor({
   uri,
   onExtracted,
   onFailed,

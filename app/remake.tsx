@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
+import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCarousel';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
@@ -81,10 +82,6 @@ export default function RemakeModalScreen() {
 
   const [highlightRefCard, setHighlightRefCard] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [failedRefCoverKey, setFailedRefCoverKey] = useState<string | null>(null);
-
-  const activeRefCoverKey = refVideo ? `${refVideo.uri}:${String(refVideo.cover ?? '')}` : '';
-  const refCoverFailed = Boolean(activeRefCoverKey && failedRefCoverKey === activeRefCoverKey);
 
   const activeIdentity = useMemo(
     () => resolveActiveRemakeIdentity(identities, selectedIdentityId, defaultIdentityId),
@@ -266,7 +263,6 @@ export default function RemakeModalScreen() {
           height,
           bytes: videoMetaInfo.bytes > 0 ? videoMetaInfo.bytes : asset.fileSize,
           mimeType: videoMetaInfo.mimeType,
-          cover: VIDEO_REF_TEMPLATES[0].coverAsset,
         });
         if (rawSec > MAX_VIDEO_SECONDS) {
           showToast('已截取前 30 秒参考片段', 'info');
@@ -357,11 +353,9 @@ export default function RemakeModalScreen() {
               <Text style={styles.panelTitle}>出镜形象</Text>
               {activeIdentity ? (
                 <View style={styles.mediaSlotFilled}>
-                  <Image
-                    source={activeIdentity.previewAsset}
-                    style={styles.mediaSlotImage}
-                    contentFit="contain"
-                    contentPosition="center"
+                  <MediaSlotPreview
+                    imageSource={activeIdentity.previewAsset}
+                    emptyKind="image"
                   />
                   <Pressable
                     accessibilityRole="button"
@@ -399,18 +393,13 @@ export default function RemakeModalScreen() {
               <Text style={styles.panelTitle}>参考视频</Text>
               {refVideo ? (
                 <View style={[styles.mediaSlotFilled, highlightRefCard && styles.mediaSlotHighlight]}>
-                  <Image
-                    source={
-                      !refCoverFailed && refVideo.cover
-                        ? typeof refVideo.cover === 'string'
-                          ? { uri: refVideo.cover }
-                          : refVideo.cover
-                        : VIDEO_REF_TEMPLATES[0].coverAsset
+                  <MediaSlotPreview
+                    imageSource={refVideo.cover}
+                    videoUri={refVideo.uri}
+                    fallbackImageSource={
+                      refVideo.sourceKind === 'mock' ? VIDEO_REF_TEMPLATES[0].coverAsset : null
                     }
-                    onError={() => setFailedRefCoverKey(activeRefCoverKey)}
-                    style={styles.mediaSlotImage}
-                    contentFit="contain"
-                    contentPosition="center"
+                    emptyKind="video"
                   />
                   <Pressable
                     accessibilityRole="button"
@@ -637,6 +626,8 @@ export default function RemakeModalScreen() {
                   style={styles.identityThumb}
                   contentFit="contain"
                   contentPosition="center"
+                  cachePolicy="memory-disk"
+                  transition={150}
                 />
                 <View style={styles.identityMetaCol}>
                   <Text style={styles.identityName} numberOfLines={1}>
@@ -718,22 +709,16 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   mediaSlotFilled: {
-    height: 196,
+    width: '100%',
+    aspectRatio: 3 / 4,
     borderRadius: 12,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: COLORS.borderLight,
-    backgroundColor: COLORS.surfaceMedia,
+    backgroundColor: COLORS.surfaceSoft,
   },
   mediaSlotHighlight: {
     borderColor: COLORS.brandRose,
-  },
-  mediaSlotImage: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: '100%',
-    height: '100%',
   },
   slotRemoveBtn: {
     position: 'absolute',
@@ -749,12 +734,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   mediaSlotEmpty: {
-    height: 196,
+    width: '100%',
+    aspectRatio: 3 / 4,
     borderRadius: 12,
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceMedia,
+    backgroundColor: COLORS.surfaceSoft,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
@@ -963,12 +949,12 @@ const styles = StyleSheet.create({
     borderColor: COLORS.brandRose,
   },
   identityThumb: {
-    width: 52,
-    height: 66,
+    width: 51,
+    height: 68,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceMedia,
+    backgroundColor: COLORS.surfaceSoft,
   },
   identityMetaCol: {
     flex: 1,
