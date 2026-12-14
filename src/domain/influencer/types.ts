@@ -174,6 +174,8 @@ export type IdentityResolution = '1K' | '1.5K' | '2K';
 export type IdentityImageModelId =
   | 'nano-banana-3'
   | 'gpt-image-2.6'
+  | 'nano-banana-2-lite'
+  | 'nano-banana-2-1'
   | 'nano-banana-2'
   | 'nano-banana-pro'
   | 'seedream-5-5'
