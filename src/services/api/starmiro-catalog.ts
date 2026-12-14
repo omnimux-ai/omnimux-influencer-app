@@ -173,6 +173,7 @@ export function createInitialIdentities(): StreamerIdentity[] {
       makeupLabel: '纯欲水光',
       previewAsset: MEDIA_ASSETS.starmiroHomeKnit as number,
       multiviewAsset: MEDIA_ASSETS.starmiroMultiview360 as number,
+      isDemo: true,
       shots: {
         front: MEDIA_ASSETS.starmiroModelBase as number,
         half: MEDIA_ASSETS.starmiroHomeKnit as number,
@@ -191,6 +192,7 @@ export function createInitialIdentities(): StreamerIdentity[] {
       makeupLabel: '财阀千金',
       previewAsset: MEDIA_ASSETS.starmiroGalaVelvet as number,
       multiviewAsset: MEDIA_ASSETS.starmiroMultiview360 as number,
+      isDemo: true,
       shots: {
         front: MEDIA_ASSETS.starmiroModelBase as number,
         half: MEDIA_ASSETS.starmiroGalaVelvet as number,
@@ -207,6 +209,7 @@ export function createInitialIdentities(): StreamerIdentity[] {
       makeupId: 'cn',
       makeupLabel: '清冷国风',
       previewAsset: MEDIA_ASSETS.starmiroChineseStyle as number,
+      isDemo: true,
       shots: {
         front: MEDIA_ASSETS.starmiroModelBase as number,
       },
@@ -223,6 +226,7 @@ export function createInitialIdentities(): StreamerIdentity[] {
       makeupLabel: '御姐氛围',
       previewAsset: MEDIA_ASSETS.starmiroVirtualCool as number,
       multiviewAsset: MEDIA_ASSETS.starmiroMultiview360 as number,
+      isDemo: true,
       shots: {},
     },
     {
@@ -237,6 +241,7 @@ export function createInitialIdentities(): StreamerIdentity[] {
       makeupLabel: '布偶甜宠',
       previewAsset: MEDIA_ASSETS.starmiroPetCat as number,
       multiviewAsset: MEDIA_ASSETS.starmiroMultiview360 as number,
+      isDemo: true,
       shots: {},
     },
     {
@@ -251,6 +256,7 @@ export function createInitialIdentities(): StreamerIdentity[] {
       makeupLabel: '奶油萌犬',
       previewAsset: MEDIA_ASSETS.tierDog as number,
       multiviewAsset: MEDIA_ASSETS.starmiroMultiview360 as number,
+      isDemo: true,
       shots: {},
     },
   ];

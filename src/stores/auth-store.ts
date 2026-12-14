@@ -9,7 +9,9 @@ import {
 } from '@/domain/influencer/wallet-recovery';
 import { gatewayApi } from '@/services/api/gateway-client';
 import {
+  checkDeviceLoginTokenOnce,
   clearStoredToken,
+  dismissDeviceLoginBrowser,
   openDeviceLoginBrowser,
   pollDeviceLoginToken,
   readStoredToken,
@@ -17,6 +19,8 @@ import {
   writeStoredToken,
 } from '@/services/auth/secure-session';
 import { useToastStore } from './toast-store';
+
+let activeDevicePollAbort: AbortController | null = null;
 
 interface AuthState {
   initialized: boolean;
@@ -118,7 +122,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   closeLoginGate() {
-    set({ loginGateOpen: false, pendingAfterLogin: null, userCodePrompt: null });
+    activeDevicePollAbort?.abort();
+    activeDevicePollAbort = null;
+    set({ loginGateOpen: false, loginBusy: false, pendingAfterLogin: null, userCodePrompt: null });
   },
 
   async signInDemo() {
@@ -142,17 +148,69 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await get().signInDemo();
       return;
     }
+    activeDevicePollAbort?.abort();
+    const abortController = new AbortController();
+    activeDevicePollAbort = abortController;
     set({ loginBusy: true });
+
     try {
       const start = await startDeviceLogin();
       set({ userCodePrompt: start.user_code });
-      await openDeviceLoginBrowser(start.verification_uri_complete);
-      const token = await pollDeviceLoginToken(start.device_code, start.interval);
-      const me = await gatewayApi.fetchSelf(token);
+
+      type FlowOutcome =
+        | { kind: 'token'; token: string }
+        | { kind: 'error'; error: unknown }
+        | { kind: 'browser_closed' };
+
+      const pollOutcomePromise: Promise<FlowOutcome> = pollDeviceLoginToken(
+        start.device_code,
+        start.interval,
+        180_000,
+        abortController.signal,
+      )
+        .then((token): FlowOutcome => {
+          void dismissDeviceLoginBrowser();
+          return { kind: 'token', token };
+        })
+        .catch((error): FlowOutcome => ({ kind: 'error', error }));
+
+      const browserOutcomePromise: Promise<FlowOutcome> = openDeviceLoginBrowser(
+        start.verification_uri_complete,
+      )
+        .then((): FlowOutcome => ({ kind: 'browser_closed' }))
+        .catch((): FlowOutcome => ({ kind: 'browser_closed' }));
+
+      const firstOutcome = await Promise.race([pollOutcomePromise, browserOutcomePromise]);
+
+      let resolvedToken: string | null = null;
+      if (firstOutcome.kind === 'token') {
+        resolvedToken = firstOutcome.token;
+      } else if (firstOutcome.kind === 'error') {
+        if (firstOutcome.error instanceof Error && firstOutcome.error.message === 'DEVICE_POLL_ABORTED') {
+          return;
+        }
+        throw firstOutcome.error;
+      } else {
+        const finalCheck = await checkDeviceLoginTokenOnce(start.device_code);
+        abortController.abort();
+        if (finalCheck.status === 'approved') {
+          await writeStoredToken(finalCheck.token);
+          resolvedToken = finalCheck.token;
+        } else if (finalCheck.status === 'denied') {
+          throw new Error(finalCheck.message);
+        } else {
+          set({ userCodePrompt: null });
+          useToastStore.getState().show('未检测到网页授权确认，请完成确认后重试', 'info');
+          return;
+        }
+      }
+
+      abortController.abort();
+      const me = await gatewayApi.fetchSelf(resolvedToken);
       const resume = get().pendingAfterLogin;
       set({
         isGuest: false,
-        token,
+        token: resolvedToken,
         username: me.display_name || me.username,
         rawQuota: me.quota,
         credits: rawQuotaToCredits(me.quota),
@@ -163,9 +221,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       useToastStore.getState().show('已登录星镜拍账户', 'success');
       resume?.();
     } catch (err) {
+      abortController.abort();
       const msg = err instanceof Error ? err.message : '登录失败，请重试';
       useToastStore.getState().show(msg, 'error');
     } finally {
+      if (activeDevicePollAbort === abortController) {
+        activeDevicePollAbort = null;
+      }
       set({ loginBusy: false });
     }
   },

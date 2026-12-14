@@ -57,40 +57,90 @@ export async function openDeviceLoginBrowser(verificationUrl: string): Promise<v
   await WebBrowser.openBrowserAsync(verificationUrl);
 }
 
+export async function dismissDeviceLoginBrowser(): Promise<void> {
+  try {
+    await WebBrowser.dismissBrowser();
+  } catch {
+    // Ignore when Safari controller is already closed.
+  }
+}
+
+export type DeviceTokenPollResult =
+  | { status: 'approved'; token: string }
+  | { status: 'pending'; slowDown?: boolean }
+  | { status: 'denied'; message: string };
+
+export async function checkDeviceLoginTokenOnce(deviceCode: string): Promise<DeviceTokenPollResult> {
+  const res = await fetch(`${getApiBaseUrl()}/api/user/device/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      device_code: deviceCode,
+      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+    }),
+  });
+  const body = (await res.json()) as {
+    success?: boolean;
+    code?: string;
+    message?: string;
+    access_token?: string;
+    token?: string;
+    data?: { access_token?: string; token?: string };
+  };
+  const token = body.data?.access_token ?? body.data?.token ?? body.access_token ?? body.token;
+  if (body.success && token) {
+    return { status: 'approved', token };
+  }
+  if (body.code === 'authorization_pending' || body.code === 'slow_down') {
+    return { status: 'pending', slowDown: body.code === 'slow_down' };
+  }
+  if (body.code === 'access_denied' || body.code === 'expired_token') {
+    return { status: 'denied', message: body.message || '授权已取消或超时' };
+  }
+  return { status: 'pending' };
+}
+
+function waitAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new Error('DEVICE_POLL_ABORTED'));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('DEVICE_POLL_ABORTED'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export async function pollDeviceLoginToken(
   deviceCode: string,
   intervalSec: number = 5,
   timeoutMs: number = 120_000,
+  signal?: AbortSignal,
 ): Promise<string> {
   const startedAt = Date.now();
-  const waitMs = Math.max(2000, intervalSec * 1000);
+  let waitMs = Math.max(2000, intervalSec * 1000);
 
   while (Date.now() - startedAt < timeoutMs) {
-    await new Promise((resolve) => setTimeout(resolve, waitMs));
-    const res = await fetch(`${getApiBaseUrl()}/api/user/device/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        device_code: deviceCode,
-        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-      }),
-    });
-    const body = (await res.json()) as {
-      success?: boolean;
-      code?: string;
-      message?: string;
-      data?: { access_token?: string; token?: string };
-    };
-    const token = body.data?.access_token ?? body.data?.token;
-    if (body.success && token) {
-      await writeStoredToken(token);
-      return token;
+    await waitAbortable(waitMs, signal);
+    if (signal?.aborted) {
+      throw new Error('DEVICE_POLL_ABORTED');
     }
-    if (body.code === 'authorization_pending' || body.code === 'slow_down') {
-      continue;
+    const checked = await checkDeviceLoginTokenOnce(deviceCode);
+    if (checked.status === 'approved') {
+      await writeStoredToken(checked.token);
+      return checked.token;
     }
-    if (body.code === 'access_denied' || body.code === 'expired_token') {
-      throw new Error(body.message || '授权已取消或超时');
+    if (checked.status === 'denied') {
+      throw new Error(checked.message);
+    }
+    if (checked.slowDown) {
+      waitMs += 2000;
     }
   }
   throw new Error('登录超时，请重新发起授权');

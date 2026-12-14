@@ -44,6 +44,14 @@ const config: ExpoConfig = {
       },
     ],
     [
+      'expo-media-library',
+      {
+        photosPermission: '用于保存生成的定妆照与视频至系统相册',
+        savePhotosPermission: '用于保存生成的定妆照与视频至系统相册',
+        isAccessMediaLocationEnabled: false,
+      },
+    ],
+    [
       'expo-secure-store',
       {
         configureAndroidBackup: false,

@@ -1,7 +1,17 @@
 import * as Crypto from 'expo-crypto';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { quoteVideoCredits } from '@/domain/influencer/pricing';
+import type { DataMode } from '@/config/env';
+import {
+  DEFAULT_PRICING_CONFIG,
+  buildStreamerCharacterSelection,
+  extractGatewayPricing,
+  mergeGatewayCharactersIntoIdentities,
+  normalizeGatewayTask,
+  type LivePricingConfig,
+} from '@/domain/influencer/live-adapters';
+import { validateImageCandidate } from '@/domain/influencer/media-validation';
+import { quoteCharacterCredits, quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
   DEFAULT_STYLE_OVERRIDES,
   compileRemakePrompt,
@@ -17,11 +27,13 @@ import type {
   InfluencerTask,
   MediaVideoMeta,
   PolishLevel,
+  ShotSlotId,
   StreamerIdentity,
   StyleDimensionId,
   StyleOverrides,
 } from '@/domain/influencer/types';
 import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
+import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { uploadLocalMediaToGateway } from '@/services/api/media-upload';
 import {
   EXTRACT_COVERS,
@@ -32,6 +44,10 @@ import {
   STYLE_PRESETS,
   createInitialIdentities,
 } from '@/services/api/starmiro-catalog';
+import {
+  loadPersistedIdentities,
+  savePersistedIdentities,
+} from '@/services/storage/identity-storage';
 import { useAuthStore } from './auth-store';
 import { useToastStore } from './toast-store';
 
@@ -39,12 +55,13 @@ export type WorksFilter = 'all' | 'character' | 'video' | 'running';
 export type StudioEntryMode = 'fresh' | 'prefill';
 export type RemakeScrollTarget = 'top' | 'style' | null;
 
-const LOCK_360_CREDITS = 4;
-const VIDEO_UNIT_PRICE_USD = 0.35; // 3.5 credits/sec display quote
+const LOCK_360_CREDITS_FALLBACK = 4;
+const DEMO_WORK_IDS = new Set(['w1', 'w2', 'w3', 'w4']);
 
 export interface SaveIdentityInput {
   name: string;
   shots: IdentityShots;
+  shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
   polishLevel: PolishLevel;
   makeupId: string;
   enable360: boolean;
@@ -75,6 +92,13 @@ interface WorkbenchState {
   worksFilter: WorksFilter;
   works: InfluencerTask[];
   submitting: boolean;
+  syncingTasks: boolean;
+
+  pricingConfig: LivePricingConfig;
+  pendingMultiviewTaskIds: Record<string, boolean>;
+
+  hydrateForSession: (mode: DataMode, token: string | null) => Promise<void>;
+  refreshLivePricing: () => Promise<void>;
 
   setDefaultIdentity: (id: string) => void;
   selectIdentityForRemake: (id: string) => void;
@@ -92,7 +116,7 @@ interface WorkbenchState {
   submitRemakeGeneration: () => Promise<boolean>;
 
   extractVideoFromUrl: (rawUrl: string) => { ok: true; info: ExtractedVideoInfo } | { ok: false; reason: string };
-  markExtractedSaved: () => void;
+  markExtractedSaved: (silent?: boolean) => void;
   clearExtractedVideo: () => void;
 
   setWorksFilter: (filter: WorksFilter) => void;
@@ -123,6 +147,17 @@ function getDefaultRefVideo(): MediaVideoMeta {
   };
 }
 
+function dedupeIdentities(list: StreamerIdentity[]): StreamerIdentity[] {
+  const seen = new Set<string>();
+  const result: StreamerIdentity[] = [];
+  for (const item of list) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    result.push(item);
+  }
+  return result;
+}
+
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   identities: createInitialIdentities(),
   defaultIdentityId: 'id_knit',
@@ -140,11 +175,93 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   worksFilter: 'all',
   works: INITIAL_STARMIR_WORKS,
   submitting: false,
+  syncingTasks: false,
+
+  pricingConfig: DEFAULT_PRICING_CONFIG,
+  pendingMultiviewTaskIds: {},
+
+  async hydrateForSession(mode, token) {
+    const persisted = await loadPersistedIdentities();
+    const currentNonDemo = get().identities.filter((x) => !x.isDemo);
+
+    if (mode === 'mock') {
+      const merged = dedupeIdentities([
+        ...persisted.identities,
+        ...currentNonDemo,
+        ...createInitialIdentities(),
+      ]);
+      const defId =
+        persisted.defaultIdentityId && merged.some((x) => x.id === persisted.defaultIdentityId)
+          ? persisted.defaultIdentityId
+          : 'id_knit';
+      const currSel = get().selectedIdentityId;
+      const selId = merged.some((x) => x.id === currSel) ? currSel : defId;
+
+      set({
+        identities: merged,
+        defaultIdentityId: defId,
+        selectedIdentityId: selId,
+        refVideo: get().refVideo ?? getDefaultRefVideo(),
+        works: get().works.length > 0 ? get().works : INITIAL_STARMIR_WORKS,
+        pricingConfig: DEFAULT_PRICING_CONFIG,
+        pendingMultiviewTaskIds: {},
+      });
+      return;
+    }
+
+    // Live Gateway Mode: strip mock:// artifacts and demo identities cleanly.
+    const liveIdentities = dedupeIdentities([...persisted.identities, ...currentNonDemo]);
+    const defId =
+      persisted.defaultIdentityId && liveIdentities.some((x) => x.id === persisted.defaultIdentityId)
+        ? persisted.defaultIdentityId
+        : liveIdentities[0]?.id ?? '';
+    const currSel = get().selectedIdentityId;
+    const selId = liveIdentities.some((x) => x.id === currSel) ? currSel : defId;
+
+    const currRefVideo = get().refVideo;
+    const cleanRefVideo =
+      currRefVideo && !currRefVideo.uri.startsWith('mock://') ? currRefVideo : null;
+
+    const existingWorks = get().works;
+    const onlyDemoWorks =
+      existingWorks.length > 0 && existingWorks.every((w) => DEMO_WORK_IDS.has(w.task_id));
+
+    set({
+      identities: liveIdentities,
+      defaultIdentityId: defId,
+      selectedIdentityId: selId,
+      refVideo: cleanRefVideo,
+      works: onlyDemoWorks ? [] : existingWorks,
+    });
+
+    if (token) {
+      await Promise.all([get().refreshLivePricing(), get().syncLiveTasks()]);
+    }
+  },
+
+  async refreshLivePricing() {
+    const auth = useAuthStore.getState();
+    if (auth.dataMode !== 'live') return;
+    try {
+      const [pricingRes, groupsRes, optionsRes] = await Promise.allSettled([
+        gatewayApi.fetchPricing(auth.token),
+        auth.token ? gatewayApi.fetchUserGroups(auth.token) : Promise.resolve(null),
+        auth.token ? gatewayApi.fetchOptions(auth.token) : Promise.resolve(null),
+      ]);
+      const pricingData = pricingRes.status === 'fulfilled' ? pricingRes.value : null;
+      const groupsData = groupsRes.status === 'fulfilled' ? groupsRes.value : null;
+      const optionsData = optionsRes.status === 'fulfilled' ? optionsRes.value : null;
+      set({ pricingConfig: extractGatewayPricing(pricingData, groupsData, optionsData) });
+    } catch {
+      // Keep safe defaults when pricing endpoints are temporarily unreachable.
+    }
+  },
 
   setDefaultIdentity(id) {
     const target = get().identities.find((x) => x.id === id);
     if (!target) return;
     set({ defaultIdentityId: id, selectedIdentityId: id });
+    void savePersistedIdentities(get().identities, id);
     useToastStore.getState().show(`已将「${target.name}」设为默认`, 'success');
   },
 
@@ -174,7 +291,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return false;
     }
 
-    const cost = input.enable360 ? LOCK_360_CREDITS : 0;
+    const pricing = get().pricingConfig;
+    const charQuote = quoteCharacterCredits(pricing.characterUnitPriceUsd, pricing.groupRatio);
+    const unitCredits = Math.round(charQuote?.credits ?? LOCK_360_CREDITS_FALLBACK);
+    const cost = input.enable360 ? unitCredits : 0;
+
     const makeup = STUDIO_MAKEUPS.find((m) => m.id === input.makeupId) ?? STUDIO_MAKEUPS[0];
     const polish = POLISH_MODES.find((p) => p.value === input.polishLevel) ?? POLISH_MODES[1];
     const finalName = input.name.trim() || makeup.suggestName;
@@ -209,8 +330,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         previewAsset,
         shots: { ...input.shots },
         multiviewAsset: input.enable360 ? (MEDIA_ASSETS.starmiroMultiview360 as number) : undefined,
+        isDemo: false,
       };
 
+      const nextIdentities = [newIdentity, ...get().identities];
+      const nextDefaultId = input.setAsDefault ? newId : get().defaultIdentityId;
       const nextWorks = input.enable360
         ? [
             {
@@ -230,13 +354,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         : get().works;
 
       set({
-        identities: [newIdentity, ...get().identities],
-        defaultIdentityId: input.setAsDefault ? newId : get().defaultIdentityId,
+        identities: nextIdentities,
+        defaultIdentityId: nextDefaultId,
         selectedIdentityId: input.setAsDefault ? newId : get().selectedIdentityId,
         identityLibTab: 'self',
         works: nextWorks,
       });
 
+      void savePersistedIdentities(nextIdentities, nextDefaultId);
       useToastStore
         .getState()
         .show(input.setAsDefault ? '已存入形象库并设为默认' : '已存入我的形象库', 'success');
@@ -251,73 +376,117 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return false;
     }
 
+    if (typeof input.shots.front !== 'string') {
+      useToastStore.getState().show('Live 模式请拍摄或从相册选取真实正脸照', 'error');
+      return false;
+    }
+
     set({ submitting: true });
     try {
-      let frontUrl: string | undefined;
-      if (typeof input.shots.front === 'string') {
-        if (input.shots.front.startsWith('http')) {
-          frontUrl = input.shots.front;
-        } else if (!input.shots.front.startsWith('mock://')) {
-          const uploaded = await uploadLocalMediaToGateway({
-            token: auth.token,
-            localUri: input.shots.front,
-            fileName: `front-${Date.now()}.jpg`,
-            mimeType: 'image/jpeg',
-            fileSize: 512_000,
-          });
-          frontUrl = uploaded.fileUrl;
+      const remoteShots: Partial<Record<ShotSlotId, string>> = {};
+      for (const slot of ['front', 'half', 'full'] as ShotSlotId[]) {
+        const uri = input.shots[slot];
+        if (typeof uri !== 'string' || !uri) continue;
+        if (uri.startsWith('http')) {
+          remoteShots[slot] = uri;
+          continue;
         }
+        if (uri.startsWith('mock://')) continue;
+        const meta = await resolveLocalFileMeta({
+          uri,
+          knownBytes: input.shotMeta?.[slot]?.bytes,
+          knownMime: input.shotMeta?.[slot]?.mimeType,
+          fallbackMime: 'image/jpeg',
+        });
+        if (meta.bytes > 0) {
+          const check = validateImageCandidate(meta);
+          if (!check.ok) {
+            throw new GatewayError(check.reason || '图片校验失败');
+          }
+        }
+        const ext = meta.mimeType === 'image/png' ? 'png' : meta.mimeType === 'image/webp' ? 'webp' : 'jpg';
+        const uploaded = await uploadLocalMediaToGateway({
+          token: auth.token,
+          localUri: uri,
+          fileName: `${slot}-${Date.now()}.${ext}`,
+          mimeType: meta.mimeType,
+          fileSize: meta.bytes > 0 ? meta.bytes : 1,
+        });
+        remoteShots[slot] = uploaded.fileUrl;
+      }
+
+      const frontUrl = remoteShots.front;
+      if (!frontUrl) {
+        throw new GatewayError('Live 模式请上传真实正脸照片');
       }
 
       const charTask = await gatewayApi.createCharacter(auth.token, {
         request_id: createIdempotentRequestId('char', makeHexToken()),
         tier: 'normal',
-        selection: {
-          gender: ['female'],
-          age: ['adult'],
-          aesthetic: [input.makeupId === 'gala' ? 'luxury' : 'casual'],
-        },
+        selection: buildStreamerCharacterSelection(input.polishLevel, input.makeupId),
         brief: '',
-        ...(frontUrl ? { image_url: frontUrl } : {}),
+        image_url: frontUrl,
       });
 
+      let triggeredMultiviewNow = false;
+      const nextPendingMultiview = { ...get().pendingMultiviewTaskIds };
       if (input.enable360 && charTask.task_id) {
-        await gatewayApi.createMultiView(
-          auth.token,
-          charTask.task_id,
-          createIdempotentRequestId('mv', makeHexToken()),
-        );
+        if (charTask.status === 'succeeded') {
+          await gatewayApi.createMultiView(
+            auth.token,
+            charTask.task_id,
+            createIdempotentRequestId('mv', makeHexToken()),
+          );
+          triggeredMultiviewNow = true;
+        } else {
+          nextPendingMultiview[charTask.task_id] = true;
+        }
       }
 
-      const newId = charTask.task_id || `id_${Date.now()}`;
+      const newId = charTask.task_id ? `gw_${charTask.task_id}` : `id_${Date.now()}`;
       const newIdentity: StreamerIdentity = {
         id: newId,
+        gatewayTaskId: charTask.task_id,
         kind: 'self',
         name: finalName,
         shotsCount,
-        has360: input.enable360,
+        has360: input.enable360 && triggeredMultiviewNow,
         polishLevel: polish.value,
         polishLabel: polish.label,
         makeupId: makeup.id,
         makeupLabel: makeup.name,
-        previewAsset,
+        previewAsset: frontUrl,
         shots: { ...input.shots },
+        shotMeta: input.shotMeta,
+        remoteShots,
+        isDemo: false,
       };
 
+      const nextIdentities = [newIdentity, ...get().identities];
+      const nextDefaultId = input.setAsDefault ? newId : get().defaultIdentityId || newId;
+
       set({
-        identities: [newIdentity, ...get().identities],
-        defaultIdentityId: input.setAsDefault ? newId : get().defaultIdentityId,
-        selectedIdentityId: input.setAsDefault ? newId : get().selectedIdentityId,
+        identities: nextIdentities,
+        defaultIdentityId: nextDefaultId,
+        selectedIdentityId: input.setAsDefault ? newId : get().selectedIdentityId || newId,
         identityLibTab: 'self',
+        pendingMultiviewTaskIds: nextPendingMultiview,
       });
+
+      void savePersistedIdentities(nextIdentities, nextDefaultId);
       await get().syncLiveTasks();
-      useToastStore
-        .getState()
-        .show(input.setAsDefault ? '已存入形象库并设为默认' : '已存入我的形象库', 'success');
+
+      if (input.enable360 && !triggeredMultiviewNow) {
+        useToastStore.getState().show('角色建档已提交，完成后自动生成 360° 定妆', 'success');
+      } else {
+        useToastStore
+          .getState()
+          .show(input.setAsDefault ? '已存入形象库并设为默认' : '已存入我的形象库', 'success');
+      }
       return true;
     } catch (err) {
       if (err instanceof GatewayError && err.isInsufficientCredits) {
-        auth.openPaywall(Math.max(cost, LOCK_360_CREDITS), async () => {
+        auth.openPaywall(Math.max(cost, unitCredits), async () => {
           await get().saveNewIdentity(input);
         });
         return false;
@@ -399,7 +568,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return false;
     }
 
-    const quote = quoteVideoCredits(state.refVideo.durationSec, VIDEO_UNIT_PRICE_USD, 1);
+    const pricing = state.pricingConfig;
+    const quote = quoteVideoCredits(
+      state.refVideo.durationSec,
+      pricing.videoPricePerSecUsd,
+      pricing.groupRatio,
+    );
     const needed = Math.round(quote?.credits ?? 35);
     const resolvedMode = resolveRemakeMotionMode(state.styleOverrides);
 
@@ -487,47 +661,91 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return false;
     }
 
+    if (state.refVideo.uri.startsWith('mock://')) {
+      useToastStore.getState().show('Live 模式请从相册选取真实参考视频', 'error');
+      return false;
+    }
+
     set({ submitting: true });
     try {
       const uploadedImgs: string[] = [];
-      const shotCandidates = [
-        activeIdentity.shots.front,
-        activeIdentity.shots.half,
-        activeIdentity.shots.full,
-        activeIdentity.previewAsset,
-      ];
-      for (const candidate of shotCandidates) {
-        if (typeof candidate === 'string') {
-          if (candidate.startsWith('http')) {
-            uploadedImgs.push(candidate);
-          } else if (!candidate.startsWith('mock://')) {
-            const uploaded = await uploadLocalMediaToGateway({
-              token: auth.token,
-              localUri: candidate,
-              fileName: `identity-${Date.now()}.jpg`,
-              mimeType: 'image/jpeg',
-              fileSize: 512_000,
-            });
-            uploadedImgs.push(uploaded.fileUrl);
+      const cachedRemoteShots: Partial<Record<ShotSlotId, string>> = {
+        ...(activeIdentity.remoteShots ?? {}),
+      };
+      let updatedCache = false;
+
+      for (const slot of ['front', 'half', 'full'] as ShotSlotId[]) {
+        const cachedUrl = cachedRemoteShots[slot];
+        if (cachedUrl && cachedUrl.startsWith('http')) {
+          uploadedImgs.push(cachedUrl);
+          continue;
+        }
+        const localSrc = activeIdentity.shots[slot];
+        if (typeof localSrc !== 'string' || !localSrc) continue;
+        if (localSrc.startsWith('http')) {
+          cachedRemoteShots[slot] = localSrc;
+          uploadedImgs.push(localSrc);
+          continue;
+        }
+        if (localSrc.startsWith('mock://')) continue;
+
+        const meta = await resolveLocalFileMeta({
+          uri: localSrc,
+          knownBytes: activeIdentity.shotMeta?.[slot]?.bytes,
+          knownMime: activeIdentity.shotMeta?.[slot]?.mimeType,
+          fallbackMime: 'image/jpeg',
+        });
+        if (meta.bytes > 0) {
+          const check = validateImageCandidate(meta);
+          if (!check.ok) {
+            throw new GatewayError(check.reason || '形象图片校验失败');
           }
+        }
+        const ext = meta.mimeType === 'image/png' ? 'png' : meta.mimeType === 'image/webp' ? 'webp' : 'jpg';
+        const uploaded = await uploadLocalMediaToGateway({
+          token: auth.token,
+          localUri: localSrc,
+          fileName: `${activeIdentity.id}-${slot}.${ext}`,
+          mimeType: meta.mimeType,
+          fileSize: meta.bytes > 0 ? meta.bytes : 1,
+        });
+        cachedRemoteShots[slot] = uploaded.fileUrl;
+        uploadedImgs.push(uploaded.fileUrl);
+        updatedCache = true;
+      }
+
+      if (uploadedImgs.length === 0 && typeof activeIdentity.previewAsset === 'string') {
+        if (activeIdentity.previewAsset.startsWith('http')) {
+          uploadedImgs.push(activeIdentity.previewAsset);
         }
       }
 
       if (uploadedImgs.length === 0) {
-        throw new GatewayError('Live 网关模式需先从相册或相机采集本人照片');
+        throw new GatewayError('Live 网关模式需先采集或建档真实本人形象');
+      }
+
+      if (updatedCache) {
+        const nextIdentities = get().identities.map((x) =>
+          x.id === activeIdentity.id ? { ...x, remoteShots: cachedRemoteShots } : x,
+        );
+        set({ identities: nextIdentities });
+        void savePersistedIdentities(nextIdentities, get().defaultIdentityId);
       }
 
       let videoUrl = state.refVideo.uri;
       if (!videoUrl.startsWith('http')) {
-        if (videoUrl.startsWith('mock://')) {
-          throw new GatewayError('Live 网关模式请从相册选取真实参考视频');
-        }
+        const videoMeta = await resolveLocalFileMeta({
+          uri: videoUrl,
+          knownBytes: state.refVideo.bytes,
+          knownMime: state.refVideo.mimeType,
+          fallbackMime: state.refVideo.container === 'mov' ? 'video/quicktime' : 'video/mp4',
+        });
         const uploadedVid = await uploadLocalMediaToGateway({
           token: auth.token,
           localUri: videoUrl,
           fileName: state.refVideo.fileName,
-          mimeType: state.refVideo.container === 'mov' ? 'video/quicktime' : 'video/mp4',
-          fileSize: 4_000_000,
+          mimeType: videoMeta.mimeType,
+          fileSize: videoMeta.bytes > 0 ? videoMeta.bytes : 1,
           purpose: 'influencer_reference_video',
         });
         videoUrl = uploadedVid.fileUrl;
@@ -609,11 +827,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     return { ok: true, info };
   },
 
-  markExtractedSaved() {
+  markExtractedSaved(silent = false) {
     const curr = get().extractedVideo;
     if (!curr) return;
     set({ extractedVideo: { ...curr, savedToAlbum: true } });
-    useToastStore.getState().show('已保存至系统相册', 'success');
+    if (!silent) {
+      useToastStore.getState().show('已保存至系统相册', 'success');
+    }
   },
 
   clearExtractedVideo() {
@@ -626,16 +846,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   async generateMultiViewForTask(taskId) {
     const auth = useAuthStore.getState();
+    const pricing = get().pricingConfig;
+    const lockCredits = Math.round(
+      quoteCharacterCredits(pricing.characterUnitPriceUsd, pricing.groupRatio)?.credits ??
+        LOCK_360_CREDITS_FALLBACK,
+    );
+
     if (auth.dataMode === 'mock') {
-      if (auth.credits < LOCK_360_CREDITS) {
-        auth.openPaywall(LOCK_360_CREDITS, async () => {
+      if (auth.credits < lockCredits) {
+        auth.openPaywall(lockCredits, async () => {
           await get().generateMultiViewForTask(taskId);
         });
         return;
       }
       useAuthStore.setState({
-        credits: auth.credits - LOCK_360_CREDITS,
-        rawQuota: Math.max(0, auth.rawQuota - LOCK_360_CREDITS * 50_000),
+        credits: auth.credits - lockCredits,
+        rawQuota: Math.max(0, auth.rawQuota - lockCredits * 50_000),
       });
       set({
         works: get().works.map((w) =>
@@ -674,7 +900,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       useToastStore.getState().show('360° 定妆图已提交', 'success');
     } catch (err) {
       if (err instanceof GatewayError && err.isInsufficientCredits) {
-        auth.openPaywall(LOCK_360_CREDITS, async () => {
+        auth.openPaywall(lockCredits, async () => {
           await get().generateMultiViewForTask(taskId);
         });
         return;
@@ -696,11 +922,60 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   async syncLiveTasks() {
     const auth = useAuthStore.getState();
     if (auth.dataMode !== 'live' || !auth.token) return;
+    set({ syncingTasks: true });
     try {
       const res = await gatewayApi.listTasks(auth.token, 1, 30);
-      set({ works: res.items });
+      const normalized = (res.items ?? []).map(normalizeGatewayTask);
+
+      const mergedIdentities = mergeGatewayCharactersIntoIdentities(get().identities, normalized);
+      const nextDefaultId =
+        get().defaultIdentityId && mergedIdentities.some((x) => x.id === get().defaultIdentityId)
+          ? get().defaultIdentityId
+          : mergedIdentities[0]?.id ?? '';
+      const nextSelectedId =
+        get().selectedIdentityId && mergedIdentities.some((x) => x.id === get().selectedIdentityId)
+          ? get().selectedIdentityId
+          : nextDefaultId;
+
+      const pendingMap = { ...get().pendingMultiviewTaskIds };
+      const readyForMultiview: string[] = [];
+      for (const task of normalized) {
+        if (
+          pendingMap[task.task_id] &&
+          task.status === 'succeeded' &&
+          task.multiview_status !== 'running' &&
+          task.multiview_status !== 'succeeded'
+        ) {
+          delete pendingMap[task.task_id];
+          readyForMultiview.push(task.task_id);
+        } else if (pendingMap[task.task_id] && task.status === 'failed') {
+          delete pendingMap[task.task_id];
+        }
+      }
+
+      set({
+        works: normalized,
+        identities: mergedIdentities,
+        defaultIdentityId: nextDefaultId,
+        selectedIdentityId: nextSelectedId,
+        pendingMultiviewTaskIds: pendingMap,
+      });
+
+      void savePersistedIdentities(mergedIdentities, nextDefaultId || null);
+
+      for (const charTaskId of readyForMultiview) {
+        void gatewayApi
+          .createMultiView(auth.token, charTaskId, createIdempotentRequestId('mv', makeHexToken()))
+          .then(() => {
+            useToastStore.getState().show('已自动触发 360° 定妆图生成', 'success');
+            return get().syncLiveTasks();
+          })
+          .catch(() => undefined);
+      }
     } catch {
       // Best-effort polling; errors surface on direct user mutations.
+    } finally {
+      set({ syncingTasks: false });
     }
   },
 }));

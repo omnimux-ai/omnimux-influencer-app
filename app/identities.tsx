@@ -1,18 +1,27 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
+import { Download } from 'lucide-react-native';
+import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
-import type { IdentityKind } from '@/domain/influencer/types';
+import { resolveIdentitySaveTarget } from '@/domain/influencer/media-save';
+import type { IdentityKind, StreamerIdentity } from '@/domain/influencer/types';
+import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
+import { useAuthStore } from '@/stores/auth-store';
+import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII } from '@/theme/tokens';
 
 export default function IdentitiesLibraryScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const token = useAuthStore((s) => s.token);
+  const showToast = useToastStore((s) => s.show);
 
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
@@ -22,7 +31,33 @@ export default function IdentitiesLibraryScreen() {
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
 
+  const [previewIdentity, setPreviewIdentity] = useState<StreamerIdentity | null>(null);
+  const [showingMultiView, setShowingMultiView] = useState(false);
+  const [savingMedia, setSavingMedia] = useState(false);
+
   const filtered = identities.filter((x) => x.kind === identityLibTab);
+
+  const handleSaveIdentity = async () => {
+    if (!previewIdentity || savingMedia) return;
+    const target = resolveIdentitySaveTarget(previewIdentity, showingMultiView);
+    if (!target) {
+      showToast('暂无可保存的形象照片', 'error');
+      return;
+    }
+    setSavingMedia(true);
+    try {
+      await saveMediaToPhotoLibrary({
+        source: target.source,
+        mediaKind: target.mediaKind,
+        token,
+      });
+      showToast(`已将${target.label}保存至系统相册`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
+    } finally {
+      setSavingMedia(false);
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -49,13 +84,26 @@ export default function IdentitiesLibraryScreen() {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.gridContent}
         columnWrapperStyle={styles.gridRow}
+        ListEmptyComponent={
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyText}>暂无已建档形象，请点击下方新建</Text>
+          </View>
+        }
         renderItem={({ item }) => {
           const isDef = item.id === defaultIdentityId;
           const metaText =
             item.kind === 'self' ? `${item.shotsCount} 视角 ${item.polishLabel}` : item.polishLabel;
           return (
             <View style={[styles.card, isDef && styles.cardDefault]}>
-              <View style={styles.mediaBox}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`预览形象 ${item.name}`}
+                onPress={() => {
+                  setShowingMultiView(false);
+                  setPreviewIdentity(item);
+                }}
+                style={styles.mediaBox}
+              >
                 <Image
                   source={item.previewAsset}
                   style={StyleSheet.absoluteFill}
@@ -91,7 +139,7 @@ export default function IdentitiesLibraryScreen() {
                     {metaText}
                   </Text>
                 </View>
-              </View>
+              </Pressable>
 
               <View style={styles.actionsRow}>
                 <Pressable
@@ -130,6 +178,62 @@ export default function IdentitiesLibraryScreen() {
           style={{ flex: 1 }}
         />
       </View>
+
+      <BottomSheetModal
+        visible={previewIdentity !== null}
+        title={previewIdentity?.name ?? ''}
+        fullscreen
+        onClose={() => setPreviewIdentity(null)}
+        footer={
+          previewIdentity ? (
+            <>
+              <InkButton
+                label="保存相册"
+                icon={<Download size={15} color={COLORS.textOnInk} />}
+                loading={savingMedia}
+                onPress={() => void handleSaveIdentity()}
+                style={{ flex: 1 }}
+              />
+              <InkButton
+                label="去复刻"
+                variant="secondary"
+                disabled={savingMedia}
+                onPress={() => {
+                  const targetId = previewIdentity.id;
+                  setPreviewIdentity(null);
+                  prepareRemake({ identityId: targetId });
+                  router.push('/remake');
+                }}
+                style={{ flex: 1 }}
+              />
+            </>
+          ) : undefined
+        }
+      >
+        {previewIdentity ? (
+          <View style={styles.previewBody}>
+            <View style={styles.previewMediaBox}>
+              <Image
+                source={
+                  showingMultiView && previewIdentity.multiviewAsset
+                    ? previewIdentity.multiviewAsset
+                    : previewIdentity.previewAsset
+                }
+                style={StyleSheet.absoluteFill}
+                contentFit={showingMultiView ? 'contain' : 'cover'}
+                contentPosition="top"
+              />
+            </View>
+            {previewIdentity.multiviewAsset ? (
+              <InkButton
+                label={showingMultiView ? '查看主图' : '360° 定妆图'}
+                variant="secondary"
+                onPress={() => setShowingMultiView((v) => !v)}
+              />
+            ) : null}
+          </View>
+        ) : null}
+      </BottomSheetModal>
     </View>
   );
 }
@@ -275,5 +379,24 @@ const styles = StyleSheet.create({
   },
   pressed: {
     transform: [{ scale: 0.96 }],
+  },
+  emptyBox: {
+    paddingTop: 72,
+    alignItems: 'center',
+  },
+  emptyText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  previewBody: {
+    gap: 12,
+  },
+  previewMediaBox: {
+    height: 440,
+    borderRadius: RADII.card,
+    overflow: 'hidden',
+    backgroundColor: COLORS.bgApp,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
   },
 });

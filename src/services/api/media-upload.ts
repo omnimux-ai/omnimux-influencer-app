@@ -1,9 +1,18 @@
 import { getApiBaseUrl } from '@/config/env';
 import { validatePresignUploadTarget } from '@/domain/influencer/media-validation';
 
-interface PresignEnvelope {
+interface UploadGatewayEnvelope {
   success?: boolean;
   msg?: string;
+  message?: string;
+  error?: { message?: string };
+}
+
+function readUploadError(body: UploadGatewayEnvelope | null | undefined, fallback: string): string {
+  return body?.msg || body?.message || body?.error?.message || fallback;
+}
+
+interface PresignEnvelope extends UploadGatewayEnvelope {
   data?: {
     file_id: string;
     upload_url: string;
@@ -12,9 +21,7 @@ interface PresignEnvelope {
   };
 }
 
-interface ConfirmEnvelope {
-  success?: boolean;
-  msg?: string;
+interface ConfirmEnvelope extends UploadGatewayEnvelope {
   data?: {
     file_url?: string;
     expires_at?: string;
@@ -58,17 +65,17 @@ export async function uploadLocalMediaToGateway(params: {
       headers: { Authorization: `Bearer ${params.token}` },
       body: form,
     });
-    const streamBody = (await streamRes.json()) as ConfirmEnvelope;
+    const streamBody = (await streamRes.json().catch(() => ({}))) as ConfirmEnvelope;
     if (!streamRes.ok || streamBody.success === false || !streamBody.data?.file_url) {
-      throw new Error(streamBody.msg || '媒体上传失败，请重试');
+      throw new Error(readUploadError(streamBody, `媒体上传失败 (${streamRes.status})`));
     }
     return { fileUrl: streamBody.data.file_url };
   }
 
-  const presignBody = (await presignRes.json()) as PresignEnvelope;
+  const presignBody = (await presignRes.json().catch(() => ({}))) as PresignEnvelope;
   const ticket = presignBody.data;
   if (!presignRes.ok || presignBody.success === false || !ticket?.upload_url || ticket.upload_method !== 'PUT') {
-    throw new Error(presignBody.msg || '无法获取上传凭证');
+    throw new Error(readUploadError(presignBody, `无法获取上传凭证 (${presignRes.status})`));
   }
 
   const check = validatePresignUploadTarget(ticket.upload_url, ticket.upload_headers);
@@ -99,9 +106,9 @@ export async function uploadLocalMediaToGateway(params: {
       file_size: params.fileSize,
     }),
   });
-  const confirmBody = (await confirmRes.json()) as ConfirmEnvelope;
+  const confirmBody = (await confirmRes.json().catch(() => ({}))) as ConfirmEnvelope;
   if (!confirmRes.ok || confirmBody.success === false || !confirmBody.data?.file_url) {
-    throw new Error(confirmBody.msg || '上传确认失败');
+    throw new Error(readUploadError(confirmBody, `上传确认失败 (${confirmRes.status})`));
   }
   return { fileUrl: confirmBody.data.file_url };
 }

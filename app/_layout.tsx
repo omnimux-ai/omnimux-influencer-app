@@ -20,12 +20,20 @@ const queryClient = new QueryClient();
 export default function RootLayout() {
   const router = useRouter();
   const bootstrap = useAuthStore((s) => s.bootstrap);
+  const initialized = useAuthStore((s) => s.initialized);
+  const dataMode = useAuthStore((s) => s.dataMode);
+  const token = useAuthStore((s) => s.token);
   const checkWalletResume = useAuthStore((s) => s.checkWalletResume);
   const appStateRef = useRef<string>(AppState.currentState ?? 'active');
 
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  useEffect(() => {
+    if (!initialized) return;
+    void useWorkbenchStore.getState().hydrateForSession(dataMode, token);
+  }, [initialized, dataMode, token]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {

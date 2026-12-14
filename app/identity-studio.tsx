@@ -22,8 +22,12 @@ import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { validateImageCandidate } from '@/domain/influencer/media-validation';
+import { quoteCharacterCredits } from '@/domain/influencer/pricing';
 import type { IdentityShots, PolishLevel, ShotSlotId } from '@/domain/influencer/types';
+import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { POLISH_MODES, SHOT_SLOTS, STUDIO_MAKEUPS } from '@/services/api/starmiro-catalog';
+import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII } from '@/theme/tokens';
@@ -61,9 +65,11 @@ export default function IdentityStudioModalScreen() {
   const focused = useIsFocused();
   const showToast = useToastStore((s) => s.show);
 
+  const dataMode = useAuthStore((s) => s.dataMode);
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
   const studioEntryMode = useWorkbenchStore((s) => s.studioEntryMode);
+  const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
   const submitting = useWorkbenchStore((s) => s.submitting);
   const saveNewIdentity = useWorkbenchStore((s) => s.saveNewIdentity);
 
@@ -74,14 +80,19 @@ export default function IdentityStudioModalScreen() {
 
   const [shots, setShots] = useState<IdentityShots>(() => {
     if (studioEntryMode !== 'prefill') return {};
-    return prefillIdentity?.shots?.front
-      ? { ...prefillIdentity.shots }
-      : {
-          front: MEDIA_ASSETS.starmiroModelBase as number,
-          half: MEDIA_ASSETS.starmiroHomeKnit as number,
-          full: MEDIA_ASSETS.starmiroStreetOotd as number,
-        };
+    if (prefillIdentity?.shots?.front) {
+      return { ...prefillIdentity.shots };
+    }
+    if (dataMode === 'live') return {};
+    return {
+      front: MEDIA_ASSETS.starmiroModelBase as number,
+      half: MEDIA_ASSETS.starmiroHomeKnit as number,
+      full: MEDIA_ASSETS.starmiroStreetOotd as number,
+    };
   });
+  const [shotMeta, setShotMeta] = useState<
+    Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>
+  >({});
   const [polishLevel, setPolishLevel] = useState<PolishLevel>(
     () => (studioEntryMode === 'prefill' ? (prefillIdentity?.polishLevel ?? 'studio') : 'studio'),
   );
@@ -129,15 +140,51 @@ export default function IdentityStudioModalScreen() {
 
   const toggleDemoShots = () => {
     void Haptics.selectionAsync().catch(() => undefined);
+    if (dataMode === 'live') {
+      showToast('Live 模式请拍摄或从相册选取本人照片', 'info');
+      return;
+    }
     if (allShotsFilled) {
       setShots({});
+      setShotMeta({});
     } else {
       const filled: IdentityShots = {};
       SHOT_SLOTS.forEach((s) => {
         filled[s.id] = s.demoAsset;
       });
       setShots(filled);
+      setShotMeta({});
     }
+  };
+
+  const applyPickedPhotoAsset = async (
+    slotId: ShotSlotId,
+    asset: { uri: string; fileSize?: number; mimeType?: string },
+    successText: string,
+  ) => {
+    const slotMetaInfo = await resolveLocalFileMeta({
+      uri: asset.uri,
+      knownBytes: asset.fileSize,
+      knownMime: asset.mimeType,
+      fallbackMime: 'image/jpeg',
+    });
+    if (slotMetaInfo.bytes > 0) {
+      const check = validateImageCandidate(slotMetaInfo);
+      if (!check.ok) {
+        showToast(check.reason || '图片格式或大小不符合要求', 'error');
+        return;
+      }
+    }
+    setShots((prev) => ({ ...prev, [slotId]: asset.uri }));
+    setShotMeta((prev) => ({
+      ...prev,
+      [slotId]: {
+        bytes: slotMetaInfo.bytes > 0 ? slotMetaInfo.bytes : asset.fileSize,
+        mimeType: slotMetaInfo.mimeType,
+      },
+    }));
+    setCaptureSlotId(null);
+    showToast(successText, 'success');
   };
 
   const handleAlbumPick = async (slotId: ShotSlotId) => {
@@ -149,13 +196,15 @@ export default function IdentityStudioModalScreen() {
         quality: 0.9,
       });
       if (!res.canceled && res.assets[0]) {
-        setShots((prev) => ({ ...prev, [slotId]: res.assets[0].uri }));
-        setCaptureSlotId(null);
-        showToast(`已选取${slotMeta.label}照`, 'success');
+        await applyPickedPhotoAsset(slotId, res.assets[0], `已选取${slotMeta.label}照`);
         return;
       }
     } catch {
       // Fallback to demo asset when native picker unavailable
+    }
+    if (dataMode === 'live') {
+      showToast('Live 模式请在系统相册选取真实照片', 'info');
+      return;
     }
     setShots((prev) => ({ ...prev, [slotId]: slotMeta.demoAsset }));
     setCaptureSlotId(null);
@@ -172,14 +221,16 @@ export default function IdentityStudioModalScreen() {
           quality: 0.9,
         });
         if (!res.canceled && res.assets[0]) {
-          setShots((prev) => ({ ...prev, [slotId]: res.assets[0].uri }));
-          setCaptureSlotId(null);
-          showToast(`已拍摄${slotMeta.label}照`, 'success');
+          await applyPickedPhotoAsset(slotId, res.assets[0], `已拍摄${slotMeta.label}照`);
           return;
         }
       }
     } catch {
       // Simulator or missing hardware camera fallback
+    }
+    if (dataMode === 'live') {
+      showToast('相机不可用，请在真机拍照或改用相册选取', 'error');
+      return;
     }
     setShots((prev) => ({ ...prev, [slotId]: slotMeta.demoAsset }));
     setCaptureSlotId(null);
@@ -190,6 +241,7 @@ export default function IdentityStudioModalScreen() {
     const ok = await saveNewIdentity({
       name: nameInput,
       shots,
+      shotMeta,
       polishLevel,
       makeupId,
       enable360,
@@ -200,7 +252,10 @@ export default function IdentityStudioModalScreen() {
     }
   };
 
-  const cost = enable360 ? 4 : 0;
+  const unitCharCredits = Math.round(
+    quoteCharacterCredits(pricingConfig.characterUnitPriceUsd, pricingConfig.groupRatio)?.credits ?? 4,
+  );
+  const cost = enable360 ? unitCharCredits : 0;
   const previewSource = compareRaw
     ? shots.front
     : makeupId === 'raw'
@@ -403,7 +458,7 @@ export default function IdentityStudioModalScreen() {
             <View style={styles.lockTitleRow}>
               <Text style={styles.panelTitle}>360° 锁脸定妆</Text>
               <View style={styles.rosePill}>
-                <Text style={styles.rosePillText}>✦ 4</Text>
+                <Text style={styles.rosePillText}>✦ {unitCharCredits}</Text>
               </View>
             </View>
             <Switch

@@ -7,7 +7,7 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
-import type { DataMode } from '@/config/env';
+import { getApiBaseUrl, type DataMode } from '@/config/env';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -139,7 +139,7 @@ export default function MeScreen() {
           <View style={styles.rowBetween}>
             <Text style={styles.rowTitle}>数据源模式</Text>
             <Text style={styles.mutedHint}>
-              {dataMode === 'mock' ? '离线演示' : '真实网关'}
+              {dataMode === 'mock' ? '离线演示' : `真实网关 ${getApiBaseUrl().replace(/^https?:\/\//, '')}`}
             </Text>
           </View>
           <SegmentedTrack<DataMode>
