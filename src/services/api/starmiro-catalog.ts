@@ -1,5 +1,6 @@
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import type {
+  IdentityViewMode,
   InfluencerTask,
   MotionMode,
   PolishLevel,
@@ -105,7 +106,16 @@ export const SHOT_SLOTS: ShotSlotMeta[] = [
   { id: 'front', label: '正脸', tag: '必填', hint: '光线均匀 正对镜头', demoAsset: MEDIA_ASSETS.starmiroModelBase as number },
   { id: 'half', label: '半身', tag: '推荐', hint: '头肩居中 肩颈舒展', demoAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
   { id: 'full', label: '全身', tag: '可选', hint: '全身入画 站姿自然', demoAsset: MEDIA_ASSETS.starmiroStreetOotd as number },
+  { id: 'side_full', label: '侧全身', tag: '可选', hint: '侧身站立 全身入画', demoAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
 ];
+
+export const VIEW_MODE_DEMO_ASSETS: Record<IdentityViewMode, number> = {
+  dual_sheet: MEDIA_ASSETS.starmiroModelBase as number,
+  portrait: MEDIA_ASSETS.starmiroHomeKnit as number,
+  turnaround_3: MEDIA_ASSETS.starmiroStreetOotd as number,
+  expression_4: MEDIA_ASSETS.starmiroGalaVelvet as number,
+  multiview_8: MEDIA_ASSETS.starmiroMultiview360 as number,
+};
 
 export const POLISH_MODES: { value: PolishLevel; label: string }[] = [
   { value: 'natural', label: '自然保真' },
@@ -158,7 +168,7 @@ export function createInitialIdentities(): StreamerIdentity[] {
       id: 'id_knit',
       kind: 'self',
       name: '开播日常妆',
-      shotsCount: 3,
+      shotsCount: 4,
       has360: true,
       polishLevel: 'studio',
       polishLabel: '网感精修',
@@ -171,6 +181,7 @@ export function createInitialIdentities(): StreamerIdentity[] {
         front: MEDIA_ASSETS.starmiroModelBase as number,
         half: MEDIA_ASSETS.starmiroHomeKnit as number,
         full: MEDIA_ASSETS.starmiroStreetOotd as number,
+        side_full: MEDIA_ASSETS.starmiroGalaVelvet as number,
       },
     },
     {

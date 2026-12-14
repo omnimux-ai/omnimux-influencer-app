@@ -65,6 +65,11 @@ export interface GatewayTaskInput {
   brief?: string;
   parent_task_id?: string;
   image_url?: string;
+  model?: string;
+  view_mode?: IdentityViewMode;
+  framing?: IdentityFraming;
+  identity_lock?: boolean;
+  reference_images?: IdentityReferenceUpload[];
 }
 
 export interface InfluencerTask {
@@ -149,9 +154,47 @@ export interface ExplorePresetItem {
 
 export type IdentityKind = 'self' | 'virtual';
 
-export type ShotSlotId = 'front' | 'half' | 'full';
+export type ShotSlotId = 'front' | 'half' | 'full' | 'side_full';
 
 export type IdentityShots = Partial<Record<ShotSlotId, string | number>>;
+
+export type IdentityViewMode =
+  | 'portrait'
+  | 'dual_sheet'
+  | 'turnaround_3'
+  | 'expression_4'
+  | 'multiview_8';
+
+export type IdentityFraming = 'closeup' | 'half_body' | 'full_body';
+
+export type IdentityAspectRatio = '3:4' | '9:16' | '1:1' | '16:9';
+
+export type IdentityResolution = '1K' | '1.5K' | '2K';
+
+export type IdentityImageModelId =
+  | 'nano-banana-3'
+  | 'gpt-image-2.6'
+  | 'nano-banana-2'
+  | 'nano-banana-pro'
+  | 'seedream-5-5'
+  | 'gpt-image-2.5-sunburst';
+
+export interface IdentityReferenceUpload {
+  url: string;
+  slot?: ShotSlotId;
+}
+
+export interface IdentityModelOption {
+  id: IdentityImageModelId | string;
+  label: string;
+  tag: string;
+  available: boolean;
+  supportsReference: boolean;
+  maxReferenceImages: number;
+  resolutions: IdentityResolution[];
+  defaultResolution: IdentityResolution;
+  aspectRatios: IdentityAspectRatio[];
+}
 
 export type PolishLevel = 'natural' | 'studio' | 'porcelain';
 
@@ -175,6 +218,14 @@ export interface StreamerIdentity {
   gatewayTaskId?: string;
   remoteShots?: Partial<Record<ShotSlotId, string>>;
   shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
+  sourceType?: 'generated' | 'photo';
+  viewMode?: IdentityViewMode;
+  modelId?: string;
+  prompt?: string;
+  aspectRatio?: IdentityAspectRatio;
+  framing?: IdentityFraming;
+  resolution?: IdentityResolution;
+  identityLock?: boolean;
   isDemo?: boolean;
 }
 

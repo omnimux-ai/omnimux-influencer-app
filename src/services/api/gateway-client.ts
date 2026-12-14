@@ -4,7 +4,17 @@ import type {
   ResearchVideoGatewayDto,
   ResearchVideoVariantDto,
 } from '@/domain/influencer/research-video';
-import type { CharacterTier, InfluencerTask, MotionMode, Selection } from '@/domain/influencer/types';
+import type {
+  CharacterTier,
+  IdentityAspectRatio,
+  IdentityFraming,
+  IdentityReferenceUpload,
+  IdentityResolution,
+  IdentityViewMode,
+  InfluencerTask,
+  MotionMode,
+  Selection,
+} from '@/domain/influencer/types';
 
 export type { ResearchVideoGatewayDto as ResearchVideoResponseDto, ResearchVideoVariantDto };
 
@@ -148,13 +158,26 @@ export const gatewayApi = {
 
   createCharacter(
     token: string,
-    payload: {
-      request_id: string;
-      tier: CharacterTier;
-      selection: Selection;
-      brief: '';
-      image_url?: string;
-    },
+    payload:
+      | {
+          request_id: string;
+          tier: CharacterTier;
+          selection: Selection;
+          brief: string;
+          image_url?: string;
+        }
+      | {
+          request_id: string;
+          model?: string;
+          view_mode?: IdentityViewMode;
+          prompt?: string;
+          aspect_ratio?: IdentityAspectRatio;
+          framing?: IdentityFraming;
+          resolution?: IdentityResolution;
+          reference_images?: IdentityReferenceUpload[];
+          identity_lock?: boolean;
+          tier?: CharacterTier;
+        },
   ) {
     return requestJson<InfluencerTask>('/api/influencer/v1/characters', token, {
       method: 'POST',

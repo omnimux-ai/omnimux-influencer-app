@@ -1,4 +1,5 @@
 import { File, Paths } from 'expo-file-system';
+import { countCapturedShots, SHOT_SLOT_ORDER } from '@/domain/influencer/identity-design';
 import type { IdentityShots, ShotSlotId, StreamerIdentity } from '@/domain/influencer/types';
 import { STUDIO_MAKEUPS } from '@/services/api/starmiro-catalog';
 
@@ -15,7 +16,7 @@ function getStorageFile(): File {
 
 function sanitizeShotsForStorage(shots: IdentityShots): Partial<Record<ShotSlotId, string>> {
   const out: Partial<Record<ShotSlotId, string>> = {};
-  (['front', 'half', 'full'] as ShotSlotId[]).forEach((slot) => {
+  SHOT_SLOT_ORDER.forEach((slot) => {
     const val = shots[slot];
     if (typeof val === 'string' && val.length > 0) {
       out[slot] = val;
@@ -55,12 +56,18 @@ export async function loadPersistedIdentities(): Promise<PersistedIdentityState>
           typeof obj.previewAsset === 'string' && obj.previewAsset
             ? obj.previewAsset
             : shots.front ?? resolveMakeupPreviewAsset(obj.makeupId ?? 'knit');
+        const measuredCount = countCapturedShots(shots);
 
         items.push({
           id: String(obj.id),
           kind: obj.kind === 'virtual' ? 'virtual' : 'self',
           name: String(obj.name),
-          shotsCount: typeof obj.shotsCount === 'number' ? obj.shotsCount : 1,
+          shotsCount:
+            measuredCount > 0
+              ? measuredCount
+              : typeof obj.shotsCount === 'number'
+                ? obj.shotsCount
+                : 1,
           has360: Boolean(obj.has360),
           polishLevel: obj.polishLevel ?? 'studio',
           polishLabel: obj.polishLabel ?? '网感精修',
@@ -73,6 +80,16 @@ export async function loadPersistedIdentities(): Promise<PersistedIdentityState>
           ...(typeof obj.multiviewAsset === 'string' && obj.multiviewAsset
             ? { multiviewAsset: obj.multiviewAsset }
             : {}),
+          ...(obj.sourceType === 'generated' || obj.sourceType === 'photo'
+            ? { sourceType: obj.sourceType }
+            : {}),
+          ...(obj.viewMode ? { viewMode: obj.viewMode } : {}),
+          ...(obj.modelId ? { modelId: obj.modelId } : {}),
+          ...(obj.prompt ? { prompt: obj.prompt } : {}),
+          ...(obj.aspectRatio ? { aspectRatio: obj.aspectRatio } : {}),
+          ...(obj.framing ? { framing: obj.framing } : {}),
+          ...(obj.resolution ? { resolution: obj.resolution } : {}),
+          ...(typeof obj.identityLock === 'boolean' ? { identityLock: obj.identityLock } : {}),
           isDemo: false,
         });
       }
@@ -108,6 +125,14 @@ export async function savePersistedIdentities(
         remoteShots: item.remoteShots ? sanitizeShotsForStorage(item.remoteShots) : undefined,
         gatewayTaskId: item.gatewayTaskId,
         multiviewAsset: typeof item.multiviewAsset === 'string' ? item.multiviewAsset : undefined,
+        sourceType: item.sourceType,
+        viewMode: item.viewMode,
+        modelId: item.modelId,
+        prompt: item.prompt,
+        aspectRatio: item.aspectRatio,
+        framing: item.framing,
+        resolution: item.resolution,
+        identityLock: item.identityLock,
       }));
 
     const file = getStorageFile();

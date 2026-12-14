@@ -1,4 +1,12 @@
+import {
+  getIdentityModelMeta,
+  getViewModeSpec,
+  type ImageModelPriceEntry,
+} from './identity-design';
 import type {
+  IdentityAspectRatio,
+  IdentityModelOption,
+  IdentityResolution,
   InfluencerTask,
   PolishLevel,
   Selection,
@@ -25,6 +33,8 @@ export interface GatewayCapabilities {
   characterAvailable: boolean | null;
   referenceImageAvailable: boolean | null;
   multiviewAvailable: boolean | null;
+  identityModels?: IdentityModelOption[];
+  supportsIdentityDesign?: boolean;
 }
 
 const CHARACTER_ROUTE_UNAVAILABLE_CODES = new Set([
@@ -142,12 +152,70 @@ export function parseGatewayCapabilities(
       ? availabilityObj.multiview
       : null;
 
+  const charObj =
+    optionsPayload.character && typeof optionsPayload.character === 'object'
+      ? (optionsPayload.character as Record<string, unknown>)
+      : null;
+
+  const hasDesignViewModes =
+    Array.isArray(charObj?.view_modes) && charObj.view_modes.length > 0;
+
+  const rawModels = Array.isArray(charObj?.models) ? charObj.models : [];
+  const identityModels: IdentityModelOption[] = [];
+  for (const row of rawModels) {
+    if (!row || typeof row !== 'object') continue;
+    const obj = row as Record<string, unknown>;
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    if (!id) continue;
+    const meta = getIdentityModelMeta(id);
+    const rawResolutions = Array.isArray(obj.resolutions)
+      ? obj.resolutions.filter(
+          (r): r is IdentityResolution => r === '1K' || r === '1.5K' || r === '2K',
+        )
+      : [];
+    const defaultResRaw = obj.default_resolution;
+    const defaultResolution: IdentityResolution =
+      defaultResRaw === '1K' || defaultResRaw === '1.5K' || defaultResRaw === '2K'
+        ? defaultResRaw
+        : (rawResolutions[0] ?? '1K');
+    const rawAspectRatios = Array.isArray(obj.aspect_ratios)
+      ? obj.aspect_ratios.filter(
+          (a): a is IdentityAspectRatio =>
+            a === '16:9' || a === '3:4' || a === '9:16' || a === '1:1',
+        )
+      : [];
+
+    const supportsReference =
+      typeof obj.supports_reference === 'boolean' ? obj.supports_reference : true;
+    identityModels.push({
+      id,
+      label: meta.label,
+      tag: meta.tag,
+      available: typeof obj.available === 'boolean' ? obj.available : false,
+      supportsReference,
+      maxReferenceImages:
+        typeof obj.max_reference_images === 'number' &&
+        Number.isFinite(obj.max_reference_images) &&
+        obj.max_reference_images >= 0
+          ? obj.max_reference_images
+          : supportsReference
+            ? 4
+            : 0,
+      resolutions: rawResolutions.length > 0 ? rawResolutions : ['1K', '2K'],
+      defaultResolution,
+      aspectRatios:
+        rawAspectRatios.length > 0 ? rawAspectRatios : ['16:9', '3:4', '9:16', '1:1'],
+    });
+  }
+
   return {
     creationEnabled,
     video1080pAvailable,
     characterAvailable,
     referenceImageAvailable,
     multiviewAvailable,
+    ...(identityModels.length > 0 ? { identityModels } : {}),
+    ...(hasDesignViewModes ? { supportsIdentityDesign: true } : {}),
   };
 }
 
@@ -204,10 +272,19 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
         typeof durationSec === 'number' && durationSec > 0 ? `${durationSec} 秒` : '',
       ].filter(Boolean);
     } else if (task.kind === 'character') {
-      params = [
-        tier || 'normal',
-        multiviewStatus === 'succeeded' ? '360° 锁脸' : '',
-      ].filter(Boolean);
+      if (input?.view_mode || input?.model) {
+        params = [
+          input.view_mode ? getViewModeSpec(input.view_mode).label : '形象设计',
+          input.model ? getIdentityModelMeta(input.model).label : '',
+          resolution || '',
+          multiviewStatus === 'succeeded' ? '360° 锁脸' : '',
+        ].filter(Boolean);
+      } else {
+        params = [
+          tier || 'normal',
+          multiviewStatus === 'succeeded' ? '360° 锁脸' : '',
+        ].filter(Boolean);
+      }
     }
   }
 
@@ -332,18 +409,41 @@ export function mergeGatewayCharactersIntoIdentities(
       (item) => item.gatewayTaskId === task.task_id || item.id === `gw_${task.task_id}`,
     );
 
-    const multiviewUrl =
+    const viewMode = task.input?.view_mode;
+    const modelId = task.input?.model;
+    const prompt = task.input?.prompt;
+    const aspectRatio = task.input?.aspect_ratio as IdentityAspectRatio | undefined;
+    const framing = task.input?.framing;
+    const resolution = task.input?.resolution as IdentityResolution | undefined;
+    const identityLock = task.input?.identity_lock;
+
+    const rawMultiviewUrl =
       typeof task.multiview_uri === 'string' && task.multiview_uri
         ? task.multiview_uri
         : undefined;
+    const multiviewUrl =
+      rawMultiviewUrl ??
+      (viewMode === 'multiview_8' && typeof task.image_uri === 'string'
+        ? task.image_uri
+        : undefined);
 
     if (existingIdx >= 0) {
       const curr = next[existingIdx];
       next[existingIdx] = {
         ...curr,
         previewAsset: task.image_uri,
-        has360: Boolean(multiviewUrl ?? curr.has360),
+        has360: Boolean(multiviewUrl ?? curr.has360) || viewMode === 'multiview_8',
         ...(multiviewUrl ? { multiviewAsset: multiviewUrl } : {}),
+        ...(viewMode && !curr.viewMode ? { viewMode } : {}),
+        ...(modelId && !curr.modelId ? { modelId } : {}),
+        ...(prompt && !curr.prompt ? { prompt } : {}),
+        ...(aspectRatio && !curr.aspectRatio ? { aspectRatio } : {}),
+        ...(framing && !curr.framing ? { framing } : {}),
+        ...(resolution && !curr.resolution ? { resolution } : {}),
+        ...(typeof identityLock === 'boolean' && curr.identityLock === undefined
+          ? { identityLock }
+          : {}),
+        ...((viewMode || modelId) && !curr.sourceType ? { sourceType: 'generated' as const } : {}),
         remoteShots: {
           ...curr.remoteShots,
           front: curr.remoteShots?.front ?? task.image_uri,
@@ -354,20 +454,29 @@ export function mergeGatewayCharactersIntoIdentities(
         },
       };
     } else {
+      const viewSpec = viewMode ? getViewModeSpec(viewMode) : null;
       next.push({
         id: `gw_${task.task_id}`,
         gatewayTaskId: task.task_id,
         kind: 'self',
         name: task.title || '专属形象',
         shotsCount: 1,
-        has360: Boolean(multiviewUrl),
+        has360: Boolean(multiviewUrl) || viewMode === 'multiview_8',
         polishLevel: 'studio',
-        polishLabel: '云端形象',
-        makeupId: 'raw',
-        makeupLabel: '已建档',
+        polishLabel: viewSpec ? viewSpec.badge : '云端形象',
+        makeupId: modelId || 'raw',
+        makeupLabel: modelId ? getIdentityModelMeta(modelId).label : '已建档',
         previewAsset: task.image_uri,
         shots: { front: task.image_uri },
         remoteShots: { front: task.image_uri },
+        ...(viewMode || modelId ? { sourceType: 'generated' as const } : {}),
+        ...(viewMode ? { viewMode } : {}),
+        ...(modelId ? { modelId } : {}),
+        ...(prompt ? { prompt } : {}),
+        ...(aspectRatio ? { aspectRatio } : {}),
+        ...(framing ? { framing } : {}),
+        ...(resolution ? { resolution } : {}),
+        ...(typeof identityLock === 'boolean' ? { identityLock } : {}),
         ...(multiviewUrl ? { multiviewAsset: multiviewUrl } : {}),
         isDemo: false,
       });
@@ -483,10 +592,10 @@ function readImageBillingQuoteUsd(billingQuote: unknown): number | null {
   }
 
   if (kind === 'linear') {
-    const fromGroups = readGroupUnitUsd(bq.groups as Record<string, unknown> | undefined);
-    if (fromGroups !== null) return fromGroups;
     const baseUsd = readPositiveNumber(bq.base_usd);
     if (baseUsd !== null) return baseUsd;
+    const fromGroups = readGroupUnitUsd(bq.groups as Record<string, unknown> | undefined);
+    if (fromGroups !== null) return fromGroups;
   }
 
   return null;
@@ -627,6 +736,86 @@ export function extractGatewayPricing(
     groupRatio,
     isLiveSynced: synced,
   };
+}
+
+function normalizeImageResolutionKey(raw: unknown): IdentityResolution | null {
+  const s = String(raw ?? '').trim().toUpperCase();
+  if (s === '1K' || s === '1.5K' || s === '2K') return s as IdentityResolution;
+  return null;
+}
+
+export function extractGatewayImageModelPrices(
+  pricingPayload: Record<string, unknown> | unknown[] | null | undefined,
+): Record<string, ImageModelPriceEntry> {
+  const out: Record<string, ImageModelPriceEntry> = {};
+  if (!pricingPayload || typeof pricingPayload !== 'object') return out;
+
+  const candidates = Array.isArray(pricingPayload)
+    ? pricingPayload
+    : Array.isArray(pricingPayload.data)
+      ? pricingPayload.data
+      : Array.isArray(pricingPayload.models)
+        ? pricingPayload.models
+        : [];
+
+  for (const row of candidates) {
+    if (!row || typeof row !== 'object') continue;
+    const obj = row as Record<string, unknown>;
+    const rawId = String(obj.model_name ?? obj.id ?? obj.name ?? '').trim();
+    if (!rawId) continue;
+    const bq = obj.billing_quote as Record<string, unknown> | undefined;
+    if (!bq || typeof bq !== 'object') continue;
+    if (bq.unit !== 'image' && bq.unit !== 'count') continue;
+
+    const kind = String(bq.kind ?? '').toLowerCase();
+    const byResolution: Partial<Record<IdentityResolution, number>> = {};
+    let defaultUsd: number | null = null;
+
+    if (kind === 'tiered' && Array.isArray(bq.tiers)) {
+      let firstUsd: number | null = null;
+      const lockedPreferred = new Set<IdentityResolution>();
+      for (const t of bq.tiers) {
+        if (!t || typeof t !== 'object') continue;
+        const tierObj = t as Record<string, unknown>;
+        const price = readPositiveNumber(tierObj.base_usd ?? tierObj.unit_usd);
+        if (price === null) continue;
+        if (firstUsd === null) firstUsd = price;
+        const w = (tierObj.when ?? {}) as Record<string, unknown>;
+        const resKey =
+          normalizeImageResolutionKey(w.resolution ?? w.size) ??
+          normalizeImageResolutionKey(tierObj.tier);
+        const preferred = w.version === 'flare' || w.route === 'ext';
+        if (resKey) {
+          if (preferred && !lockedPreferred.has(resKey)) {
+            byResolution[resKey] = price;
+            lockedPreferred.add(resKey);
+          } else if (byResolution[resKey] === undefined) {
+            byResolution[resKey] = price;
+          }
+        }
+      }
+      defaultUsd =
+        byResolution['1K'] ?? byResolution['1.5K'] ?? byResolution['2K'] ?? firstUsd;
+    } else if (kind === 'linear') {
+      defaultUsd =
+        readPositiveNumber(bq.base_usd) ??
+        readGroupUnitUsd(bq.groups as Record<string, unknown> | undefined);
+    }
+
+    if (defaultUsd !== null) {
+      const entry: ImageModelPriceEntry = {
+        defaultUsd,
+        ...(Object.keys(byResolution).length > 0 ? { byResolution } : {}),
+      };
+      out[rawId] = entry;
+      const lower = rawId.toLowerCase();
+      if (lower !== rawId && !(lower in out)) {
+        out[lower] = entry;
+      }
+    }
+  }
+
+  return out;
 }
 
 export function selectRecentCompletedVideos(

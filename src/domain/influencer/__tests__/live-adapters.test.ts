@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test';
+import { quoteIdentityGenerationCredits } from '../identity-design';
 import {
   DEFAULT_PRICING_CONFIG,
   buildStreamerCharacterSelection,
+  extractGatewayImageModelPrices,
   extractGatewayPricing,
   hasActiveGatewayTasks,
   hydrateMultiviewTasks,
@@ -392,5 +394,143 @@ describe('live gateway domain adapters', () => {
       'v4',
     ]);
     expect(selectRecentCompletedVideos(tasks, 2).map((t) => t.task_id)).toEqual(['v1', 'v2']);
+  });
+
+  it('extracts per-image model pricing, capabilities, and design identity metadata', () => {
+    const prices = extractGatewayImageModelPrices({
+      data: [
+        {
+          model_name: 'nano-banana-3',
+          billing_quote: {
+            unit: 'image',
+            kind: 'tiered',
+            tiers: [
+              { when: { resolution: '1K', route: 'official' }, base_usd: 0.06, unit_usd: 0.03 },
+              { when: { resolution: '1K', route: 'ext' }, base_usd: 0.04, unit_usd: 0.02 },
+              { when: { resolution: '2K', route: 'ext' }, base_usd: 0.08, unit_usd: 0.04 },
+            ],
+          },
+        },
+        {
+          model_name: 'nano-banana-2',
+          billing_quote: {
+            unit: 'image',
+            kind: 'linear',
+            base_usd: 0.04,
+            groups: {
+              vip: { ratio: 0.5, unit_usd: 0.02 },
+            },
+          },
+        },
+        {
+          model_name: 'gpt-image-2.6',
+          billing_quote: {
+            unit: 'image',
+            kind: 'tiered',
+            tiers: [
+              { when: { version: 'sunburst', resolution: '1K' }, base_usd: 0.4 },
+              { when: { version: 'flare', resolution: '1K' }, base_usd: 0.04 },
+              { when: { version: 'flare', resolution: '2K' }, base_usd: 0.08 },
+            ],
+          },
+        },
+        {
+          model_name: 'seedream-5-5',
+          billing_quote: {
+            unit: 'image',
+            kind: 'tiered',
+            tiers: [
+              { when: { size: '1K' }, base_usd: 0.02 },
+              { when: { size: '1.5K' }, base_usd: 0.025 },
+              { when: { size: '2K' }, base_usd: 0.035 },
+            ],
+          },
+        },
+      ],
+    });
+
+    expect(prices['nano-banana-3']).toEqual({
+      defaultUsd: 0.04,
+      byResolution: { '1K': 0.04, '2K': 0.08 },
+    });
+    expect(prices['gpt-image-2.6']).toEqual({
+      defaultUsd: 0.04,
+      byResolution: { '1K': 0.04, '2K': 0.08 },
+    });
+    expect(prices['nano-banana-2']?.defaultUsd).toBe(0.04);
+    expect(
+      quoteIdentityGenerationCredits({
+        modelId: 'nano-banana-2',
+        resolution: '1K',
+        groupRatio: 0.5,
+        imageModelPricesUsd: prices,
+      }),
+    ).toBe(0.2);
+    expect(prices['seedream-5-5']?.byResolution?.['1.5K']).toBe(0.025);
+    expect(prices['seedream-5-5']?.byResolution?.['2K']).toBe(0.035);
+
+    const caps = parseGatewayCapabilities({
+      creation_enabled: true,
+      availability: { character: true, reference_image: true, multiview: true },
+      character: {
+        view_modes: ['dual_sheet', 'portrait', 'turnaround_3', 'expression_4', 'multiview_8'],
+        models: [
+          {
+            id: 'nano-banana-3',
+            available: true,
+            supports_reference: true,
+            max_reference_images: 4,
+            resolutions: ['1K', '2K'],
+            default_resolution: '1K',
+            aspect_ratios: ['16:9', '3:4', '9:16', '1:1'],
+          },
+          {
+            id: 'seedream-5-5',
+            available: true,
+            supports_reference: false,
+            max_reference_images: 0,
+            resolutions: ['1K', '1.5K', '2K'],
+            default_resolution: '2K',
+            aspect_ratios: ['16:9', '3:4', '9:16', '1:1'],
+          },
+        ],
+      },
+    });
+    expect(caps.supportsIdentityDesign).toBe(true);
+    expect(caps.identityModels).toHaveLength(2);
+    expect(caps.identityModels?.[1]).toMatchObject({
+      id: 'seedream-5-5',
+      supportsReference: false,
+      maxReferenceImages: 0,
+    });
+
+    const designTask = normalizeGatewayTask({
+      task_id: 'char_design_1',
+      kind: 'character',
+      status: 'succeeded',
+      progress: 100,
+      title: '清冷御姐',
+      input: {
+        view_mode: 'multiview_8',
+        model: 'nano-banana-3',
+        prompt: '高颅顶清冷御姐，黑色廓形西装',
+        resolution: '2K',
+        aspect_ratio: '16:9',
+        identity_lock: true,
+      },
+      artifacts: [{ key: 'image', type: 'image', content_url: 'https://files.omnimux.ai/mv8.png' }],
+    });
+    expect(designTask.params).toEqual(['全景定妆', 'Nano Banana 3', '2K']);
+
+    const merged = mergeGatewayCharactersIntoIdentities([], [designTask]);
+    expect(merged[0]).toMatchObject({
+      sourceType: 'generated',
+      viewMode: 'multiview_8',
+      modelId: 'nano-banana-3',
+      prompt: '高颅顶清冷御姐，黑色廓形西装',
+      resolution: '2K',
+      has360: true,
+      multiviewAsset: 'https://files.omnimux.ai/mv8.png',
+    });
   });
 });
