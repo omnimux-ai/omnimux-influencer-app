@@ -66,6 +66,7 @@ const PROTECTED_ROOT_FILES = new Set([
   'package.json',
   'bun.lock',
   'app.config.ts',
+  'bunfig.toml',
   'tsconfig.json',
   'eslint.config.js',
   '.gitignore',
