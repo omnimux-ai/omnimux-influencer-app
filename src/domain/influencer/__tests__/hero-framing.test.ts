@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
   HERO_BASE_HEIGHT,
+  HERO_COMPACT_HEIGHT,
   resolveHeroContentPosition,
   resolveHeroHeight,
 } from '../hero-framing';
@@ -89,27 +90,27 @@ describe('hero framing helpers', () => {
   });
 
   describe('resolveHeroHeight', () => {
-    it('keeps baseline 416pt height on compact screens', () => {
-      expect(resolveHeroHeight(20, 667)).toBe(HERO_BASE_HEIGHT);
-      expect(resolveHeroHeight(47, 700)).toBe(HERO_BASE_HEIGHT);
+    it('keeps compact screens at 264pt so actions and templates stay visible above the fold', () => {
+      expect(resolveHeroHeight(20, 667)).toBe(HERO_COMPACT_HEIGHT);
+      expect(resolveHeroHeight(47, 700)).toBe(HERO_COMPACT_HEIGHT);
     });
 
     it('compensates for Dynamic Island and notch top safe-area insets on tall phones', () => {
-      expect(resolveHeroHeight(47, 844)).toBe(443);
-      expect(resolveHeroHeight(59, 852)).toBe(455);
-      expect(resolveHeroHeight(62, 874)).toBe(458);
+      expect(resolveHeroHeight(47, 844)).toBe(331);
+      expect(resolveHeroHeight(59, 852)).toBe(340);
+      expect(resolveHeroHeight(62, 874)).toBe(340);
     });
 
-    it('clamps safe-area compensation between 0 and 42pt', () => {
+    it('clamps safe-area compensation between 0 and 36pt', () => {
       expect(resolveHeroHeight(0, 844)).toBe(HERO_BASE_HEIGHT);
       expect(resolveHeroHeight(-10, 844)).toBe(HERO_BASE_HEIGHT);
-      expect(resolveHeroHeight(90, 932)).toBe(HERO_BASE_HEIGHT + 42);
+      expect(resolveHeroHeight(90, 932)).toBe(HERO_BASE_HEIGHT + 36);
       expect(resolveHeroHeight(Number.NaN, 844)).toBe(HERO_BASE_HEIGHT);
     });
 
     it('handles omitted windowHeight', () => {
       expect(resolveHeroHeight(0)).toBe(HERO_BASE_HEIGHT);
-      expect(resolveHeroHeight(59)).toBe(455);
+      expect(resolveHeroHeight(59)).toBe(340);
     });
   });
 });

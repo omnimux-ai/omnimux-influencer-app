@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  buildTemplateRefVideo,
+  chunkTemplateRows,
   extractExploreCategories,
   filterTemplatesByCategory,
   getExploreCategoryLabel,
@@ -172,5 +174,68 @@ describe('explore catalog adapter', () => {
     expect(shouldAutoLoadExplore({ ...base, templateCount: 1 })).toBe(false);
     expect(shouldAutoLoadExplore({ ...base, dataMode: 'mock' })).toBe(false);
     expect(shouldAutoLoadExplore({ ...base, focused: false })).toBe(false);
+  });
+
+  it('chunks template lists into fixed-width grid rows cleanly', () => {
+    expect(chunkTemplateRows([], 2)).toEqual([]);
+    expect(chunkTemplateRows(['a'], 2)).toEqual([['a']]);
+    expect(chunkTemplateRows(['a', 'b', 'c'], 2)).toEqual([['a', 'b'], ['c']]);
+    expect(chunkTemplateRows(['a', 'b', 'c', 'd'], 2)).toEqual([
+      ['a', 'b'],
+      ['c', 'd'],
+    ]);
+  });
+
+  it('builds MediaVideoMeta for Live and Mock templates while guarding missing HTTPS URLs', () => {
+    const baseTemplate = {
+      id: 'tpl_gala',
+      title: '财阀千金晚宴回眸',
+      duration: 12,
+      coverAsset: 'https://omnimux.ai/thumb.webp',
+      remoteVideoUrl: 'https://omnimux.ai/clip.mp4',
+      width: 720,
+      height: 1280,
+      fps: 24,
+      category: 'jazz',
+      mode: 'motion' as const,
+    };
+
+    expect(buildTemplateRefVideo(baseTemplate, 'live')).toEqual({
+      uri: 'https://omnimux.ai/clip.mp4',
+      fileName: '财阀千金晚宴回眸',
+      container: 'mp4',
+      durationSec: 12,
+      rawDurationSec: 12,
+      width: 720,
+      height: 1280,
+      fps: 24,
+      cover: 'https://omnimux.ai/thumb.webp',
+      sourceKind: 'explore',
+    });
+
+    expect(
+      buildTemplateRefVideo(
+        { ...baseTemplate, remoteVideoUrl: 'https://omnimux.ai/clip.MOV?sig=1' },
+        'live',
+      )?.container,
+    ).toBe('mov');
+
+    expect(buildTemplateRefVideo({ ...baseTemplate, remoteVideoUrl: undefined }, 'live')).toBeNull();
+    expect(
+      buildTemplateRefVideo({ ...baseTemplate, remoteVideoUrl: 'http://omnimux.ai/clip.mp4' }, 'live'),
+    ).toBeNull();
+
+    expect(buildTemplateRefVideo(baseTemplate, 'mock')).toEqual({
+      uri: 'mock://tpl_gala.mp4',
+      fileName: '财阀千金晚宴回眸',
+      container: 'mp4',
+      durationSec: 12,
+      rawDurationSec: 12,
+      width: 720,
+      height: 1280,
+      fps: 24,
+      cover: 'https://omnimux.ai/thumb.webp',
+      sourceKind: 'mock',
+    });
   });
 });

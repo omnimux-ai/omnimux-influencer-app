@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
 import {
@@ -10,11 +11,13 @@ import {
   User,
   UserCheck,
 } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
+  ActivityIndicator,
   Animated,
   Easing,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -25,8 +28,16 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { GradientScrim } from '@/components/ui/GradientScrim';
+import { TemplateVideoPreviewModal } from '@/components/ui/TemplateVideoPreviewModal';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
 import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
+import {
+  buildTemplateRefVideo,
+  chunkTemplateRows,
+  extractExploreCategories,
+  filterTemplatesByCategory,
+  shouldAutoLoadExplore,
+} from '@/domain/influencer/explore-adapter';
 import {
   HERO_BASE_HEIGHT,
   resolveHeroContentPosition,
@@ -34,7 +45,9 @@ import {
 } from '@/domain/influencer/hero-framing';
 import { selectRecentCompletedVideos } from '@/domain/influencer/live-adapters';
 import { resolveWorkCardMedia } from '@/domain/influencer/work-preview';
+import { VIDEO_REF_TEMPLATES, type HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
+import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
@@ -48,11 +61,17 @@ export default function HomeScreen() {
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
+  const showToast = useToastStore((s) => s.show);
 
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const works = useWorkbenchStore((s) => s.works);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
+  const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
+  const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
+  const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
+  const exploreError = useWorkbenchStore((s) => s.exploreError);
+  const loadLiveExplore = useWorkbenchStore((s) => s.loadLiveExplore);
 
   const recentWorks = selectRecentCompletedVideos(works, 8);
 
@@ -60,15 +79,43 @@ export default function HomeScreen() {
   const previewWork = previewWorkId
     ? works.find((w) => w.task_id === previewWorkId) ?? null
     : null;
+  const [previewTemplate, setPreviewTemplate] = useState<HeroTemplateItem | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState('all');
   const [reduceMotion, setReduceMotion] = useState(false);
 
   const [scaleAnim] = useState(() => new Animated.Value(1));
   const [txAnim] = useState(() => new Animated.Value(0));
 
+  const pendingRemakeRef = useRef<HeroTemplateItem | null>(null);
+  const pendingNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     if (!focused || dataMode !== 'live' || isGuest) return;
     void syncLiveTasks();
   }, [focused, dataMode, isGuest, syncLiveTasks]);
+
+  useEffect(() => {
+    if (
+      shouldAutoLoadExplore({
+        focused,
+        dataMode,
+        exploreLoaded,
+        loadingExplore,
+        exploreError,
+        templateCount: liveExploreTemplates.length,
+      })
+    ) {
+      void loadLiveExplore();
+    }
+  }, [
+    focused,
+    dataMode,
+    exploreLoaded,
+    loadingExplore,
+    exploreError,
+    liveExploreTemplates.length,
+    loadLiveExplore,
+  ]);
 
   useEffect(() => {
     void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
@@ -77,7 +124,15 @@ export default function HomeScreen() {
   }, []);
 
   useEffect(() => {
-    if (!focused || previewWork || reduceMotion) {
+    return () => {
+      if (pendingNavTimerRef.current) {
+        clearTimeout(pendingNavTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!focused || previewWork || previewTemplate || reduceMotion) {
       scaleAnim.setValue(1);
       txAnim.setValue(0);
       return;
@@ -116,7 +171,46 @@ export default function HomeScreen() {
     );
     loop.start();
     return () => loop.stop();
-  }, [focused, previewWork, reduceMotion, scaleAnim, txAnim]);
+  }, [focused, previewWork, previewTemplate, reduceMotion, scaleAnim, txAnim]);
+
+  const templateItems = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
+  const categories = useMemo(() => extractExploreCategories(templateItems), [templateItems]);
+  const activeCategory = categories.some((c) => c.id === selectedCategory) ? selectedCategory : 'all';
+  const filteredTemplates = useMemo(
+    () => filterTemplatesByCategory(templateItems, activeCategory),
+    [templateItems, activeCategory],
+  );
+  const templateRows = useMemo(() => chunkTemplateRows(filteredTemplates, 2), [filteredTemplates]);
+
+  const flushPendingRemake = useCallback(() => {
+    if (pendingNavTimerRef.current) {
+      clearTimeout(pendingNavTimerRef.current);
+      pendingNavTimerRef.current = null;
+    }
+    const target = pendingRemakeRef.current;
+    if (!target) return;
+    pendingRemakeRef.current = null;
+
+    const video = buildTemplateRefVideo(target, dataMode);
+    if (!video) {
+      prepareRemake();
+      showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
+      router.push('/remake');
+      return;
+    }
+
+    prepareRemake({ video });
+    router.push('/remake');
+  }, [dataMode, prepareRemake, router, showToast]);
+
+  const handleTemplateRemake = (tpl: HeroTemplateItem) => {
+    pendingRemakeRef.current = tpl;
+    setPreviewTemplate(null);
+    if (pendingNavTimerRef.current) {
+      clearTimeout(pendingNavTimerRef.current);
+    }
+    pendingNavTimerRef.current = setTimeout(flushPendingRemake, Platform.OS === 'ios' ? 360 : 60);
+  };
 
   const heroHeight = resolveHeroHeight(insets.top, windowHeight);
   const heroContentPosition = resolveHeroContentPosition(HERO_POSTER_FRAMING);
@@ -167,10 +261,10 @@ export default function HomeScreen() {
 
           <GradientScrim
             stops={[
-              { offset: '0%', color: '#09090B', opacity: 0.58 },
+              { offset: '0%', color: '#09090B', opacity: 0.56 },
               { offset: '26%', color: '#09090B', opacity: 0 },
-              { offset: '68%', color: '#09090B', opacity: 0 },
-              { offset: '88%', color: '#09090B', opacity: 0.68 },
+              { offset: '62%', color: '#09090B', opacity: 0 },
+              { offset: '84%', color: '#09090B', opacity: 0.72 },
               { offset: '100%', color: '#09090B', opacity: 1 },
             ]}
           />
@@ -278,7 +372,12 @@ export default function HomeScreen() {
                           key={media.videoPreviewUri}
                           uri={media.videoPreviewUri}
                           mode={previewMode}
-                          active={focused && previewWork === null && previewMode === 'autoplay'}
+                          active={
+                            focused &&
+                            previewWork === null &&
+                            previewTemplate === null &&
+                            previewMode === 'autoplay'
+                          }
                         />
                       ) : null}
                     </Pressable>
@@ -350,11 +449,135 @@ export default function HomeScreen() {
               </Pressable>
             </View>
           </View>
+
+          {/* Row 4: Reference Video Templates (2-Column Grid) */}
+          <View style={styles.section}>
+            <View style={styles.sectionHead}>
+              <Text style={styles.sectionTitle}>参考视频模板</Text>
+            </View>
+
+            {categories.length > 1 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.categoryBar}
+              >
+                {categories.map((cat) => {
+                  const active = cat.id === activeCategory;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={`分类 ${cat.label}`}
+                      hitSlop={{ top: 6, bottom: 6 }}
+                      onPress={() => {
+                        void Haptics.selectionAsync().catch(() => undefined);
+                        setSelectedCategory(cat.id);
+                      }}
+                      style={({ pressed }) => [
+                        styles.categoryPill,
+                        active && styles.categoryPillActive,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={[styles.categoryText, active && styles.categoryTextActive]}>
+                        {cat.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
+            {dataMode === 'live' && templateItems.length === 0 ? (
+              loadingExplore || (!exploreLoaded && !exploreError) ? (
+                <View style={styles.templateRow}>
+                  <View style={styles.templatePlaceholderCard}>
+                    <ActivityIndicator size="small" color={COLORS.textSecondary} />
+                  </View>
+                  <View style={styles.templatePlaceholderCard} />
+                </View>
+              ) : (
+                <View style={styles.templateStateCard}>
+                  <Text style={styles.templateStateText}>
+                    {exploreError ? '参考模板加载失败' : '暂无可用参考模板'}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={exploreError ? '重试加载参考模板' : '刷新参考模板'}
+                    hitSlop={4}
+                    onPress={() => void loadLiveExplore()}
+                    style={({ pressed }) => [styles.templateRetryBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.templateRetryText}>
+                      {exploreError ? '重试' : '刷新'}
+                    </Text>
+                  </Pressable>
+                </View>
+              )
+            ) : (
+              <View style={styles.templateGrid}>
+                {templateRows.map((row, rowIdx) => (
+                  <View
+                    key={row.map((item) => item.id).join('_') || `row_${rowIdx}`}
+                    style={styles.templateRow}
+                  >
+                    {row.map((item) => (
+                      <Pressable
+                        key={item.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`播放参考视频模板 ${item.title}`}
+                        onPress={() => setPreviewTemplate(item)}
+                        style={({ pressed }) => [
+                          styles.templateCard,
+                          pressed && styles.templateCardPressed,
+                        ]}
+                      >
+                        <Image
+                          source={item.coverAsset}
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                          contentPosition="top"
+                        />
+                        <View pointerEvents="none" style={styles.templatePlayBadge}>
+                          <Play
+                            size={12}
+                            color="#FFFFFF"
+                            fill="#FFFFFF"
+                            style={styles.templatePlayIconOffset}
+                          />
+                        </View>
+                        <GradientScrim
+                          stops={[
+                            { offset: '55%', color: '#09090B', opacity: 0 },
+                            { offset: '100%', color: '#09090B', opacity: 0.82 },
+                          ]}
+                        />
+                        <Text style={styles.templateTitle} numberOfLines={1}>
+                          {item.title}
+                        </Text>
+                      </Pressable>
+                    ))}
+                    {row.length === 1 ? <View style={styles.templateGridSpacer} /> : null}
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
         </View>
       </ScrollView>
 
       {/* Work Preview Sheet */}
       <WorkPreviewModal task={previewWork} onClose={() => setPreviewWorkId(null)} />
+
+      <TemplateVideoPreviewModal
+        template={previewTemplate}
+        active={focused}
+        onClose={() => setPreviewTemplate(null)}
+        onRemake={handleTemplateRemake}
+        onDismiss={flushPendingRemake}
+      />
     </View>
   );
 }
@@ -411,9 +634,9 @@ const styles = StyleSheet.create({
     borderColor: COLORS.brandRoseBorder,
   },
   body: {
-    marginTop: -40,
+    marginTop: -48,
     paddingHorizontal: 16,
-    gap: 18,
+    gap: 14,
   },
   heroActionRow: {
     flexDirection: 'row',
@@ -581,7 +804,13 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   section: {
-    gap: 10,
+    gap: 8,
+  },
+  sectionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 28,
   },
   sectionTitle: {
     fontSize: 15,
@@ -633,6 +862,126 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
     flexShrink: 1,
+  },
+  categoryBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  categoryPill: {
+    minHeight: 32,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  categoryPillActive: {
+    backgroundColor: COLORS.surfaceInk,
+    borderColor: 'transparent',
+  },
+  categoryText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  categoryTextActive: {
+    color: COLORS.textOnInk,
+    fontWeight: '600',
+  },
+  templateGrid: {
+    gap: 10,
+  },
+  templateRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  templateCard: {
+    flex: 1,
+    aspectRatio: 2 / 3,
+    borderRadius: RADII.card,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+  },
+  templateCardPressed: {
+    transform: [{ scale: 0.97 }],
+  },
+  templatePlayBadge: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    zIndex: 3,
+    width: 28,
+    height: 28,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(9, 9, 11, 0.52)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  templatePlayIconOffset: {
+    marginLeft: 1.5,
+  },
+  templateTitle: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    bottom: 10,
+    zIndex: 3,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+    textShadowColor: 'rgba(0, 0, 0, 0.6)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  },
+  templateGridSpacer: {
+    flex: 1,
+  },
+  templatePlaceholderCard: {
+    flex: 1,
+    aspectRatio: 2 / 3,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  templateStateCard: {
+    padding: 20,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  templateStateText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  templateRetryBtn: {
+    minHeight: 36,
+    paddingHorizontal: 16,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  templateRetryText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
   },
   pressed: {
     transform: [{ scale: 0.96 }],

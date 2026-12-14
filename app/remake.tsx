@@ -19,7 +19,7 @@ import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCarousel';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { validateImageCandidate, validateVideoCandidate } from '@/domain/influencer/media-validation';
-import { shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
+import { buildTemplateRefVideo, shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
   hasCustomStyleOverrides,
@@ -167,42 +167,13 @@ export default function RemakeModalScreen() {
   };
 
   const handleApplyTemplate = (tpl: HeroTemplateItem) => {
-    if (dataMode === 'live') {
-      if (tpl.remoteVideoUrl) {
-        const isMov = /\.mov(\?|#|$)/i.test(tpl.remoteVideoUrl);
-        setRefVideo({
-          uri: tpl.remoteVideoUrl,
-          fileName: tpl.title,
-          container: isMov ? 'mov' : 'mp4',
-          durationSec: tpl.duration,
-          rawDurationSec: tpl.duration,
-          width: tpl.width ?? 1080,
-          height: tpl.height ?? 1920,
-          fps: tpl.fps ?? 30,
-          cover: tpl.coverAsset,
-          sourceKind: 'explore',
-        });
-        triggerRefHighlight();
-        showToast(`已将「${tpl.title}」加入参考视频`, 'success');
-        return;
-      }
-      triggerRefHighlight();
+    const video = buildTemplateRefVideo(tpl, dataMode);
+    triggerRefHighlight();
+    if (!video) {
       showToast('Live 模式请从相册选取或通过链接提取真实参考视频', 'info');
       return;
     }
-    setRefVideo({
-      uri: `mock://${tpl.id}.mp4`,
-      fileName: tpl.title,
-      container: 'mp4',
-      durationSec: tpl.duration,
-      rawDurationSec: tpl.duration,
-      width: 1080,
-      height: 1920,
-      fps: 30,
-      cover: tpl.coverAsset,
-      sourceKind: 'mock',
-    });
-    triggerRefHighlight();
+    setRefVideo(video);
     showToast(`已将「${tpl.title}」加入参考视频`, 'success');
   };
 
