@@ -40,6 +40,7 @@ import {
 } from '@/domain/influencer/explore-adapter';
 import {
   HERO_BASE_HEIGHT,
+  HERO_BODY_OVERLAP,
   resolveHeroContentPosition,
   resolveHeroHeight,
 } from '@/domain/influencer/hero-framing';
@@ -231,7 +232,7 @@ export default function HomeScreen() {
         <Text style={styles.recentAllText}>部</Text>
       </View>
       <View style={styles.recentAllIconCircle}>
-        <ChevronRight size={13} color={COLORS.textPrimary} strokeWidth={2.2} />
+        <ChevronRight size={12} color={COLORS.textPrimary} strokeWidth={2.2} />
       </View>
     </Pressable>
   );
@@ -261,7 +262,7 @@ export default function HomeScreen() {
 
           <GradientScrim
             stops={[
-              { offset: '0%', color: '#09090B', opacity: 0.56 },
+              { offset: '0%', color: '#09090B', opacity: 0.54 },
               { offset: '26%', color: '#09090B', opacity: 0 },
               { offset: '62%', color: '#09090B', opacity: 0 },
               { offset: '84%', color: '#09090B', opacity: 0.72 },
@@ -422,7 +423,7 @@ export default function HomeScreen() {
               >
                 <View style={styles.toolCardLead}>
                   <View style={styles.toolIconBox}>
-                    <UserCheck size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
+                    <UserCheck size={17} color={COLORS.textPrimary} strokeWidth={1.9} />
                   </View>
                   <Text style={styles.toolLabel} numberOfLines={1}>
                     我的形象
@@ -439,7 +440,7 @@ export default function HomeScreen() {
               >
                 <View style={styles.toolCardLead}>
                   <View style={styles.toolIconBox}>
-                    <Download size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
+                    <Download size={17} color={COLORS.textPrimary} strokeWidth={1.9} />
                   </View>
                   <Text style={styles.toolLabel} numberOfLines={1}>
                     视频提取
@@ -634,7 +635,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.brandRoseBorder,
   },
   body: {
-    marginTop: -48,
+    marginTop: -HERO_BODY_OVERLAP,
     paddingHorizontal: 16,
     gap: 14,
   },
@@ -644,8 +645,8 @@ const styles = StyleSheet.create({
   },
   primaryCard: {
     flex: 1.55,
-    minHeight: 84,
-    paddingVertical: 12,
+    minHeight: 104,
+    paddingVertical: 14,
     paddingHorizontal: 14,
     borderRadius: RADII.media,
     backgroundColor: COLORS.surfaceInk,
@@ -661,8 +662,8 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.97 }],
   },
   primaryIconBox: {
-    width: 34,
-    height: 34,
+    width: 36,
+    height: 36,
     borderRadius: RADII.track,
     backgroundColor: COLORS.textOnInk,
     alignItems: 'center',
@@ -675,7 +676,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   primaryCardLabel: {
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '700',
     letterSpacing: 0.2,
     color: COLORS.textOnInk,
@@ -683,8 +684,8 @@ const styles = StyleSheet.create({
   },
   secondaryCard: {
     flex: 1,
-    minHeight: 84,
-    paddingVertical: 12,
+    minHeight: 104,
+    paddingVertical: 14,
     paddingHorizontal: 14,
     borderRadius: RADII.media,
     backgroundColor: COLORS.surfaceSoft,
@@ -698,8 +699,8 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.97 }],
   },
   secondaryIconBox: {
-    width: 34,
-    height: 34,
+    width: 36,
+    height: 36,
     borderRadius: RADII.track,
     backgroundColor: COLORS.surfaceTile,
     borderWidth: 1,
@@ -708,25 +709,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   secondaryCardLabel: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
   recentStripWrap: {
-    height: 122,
+    height: 92,
     marginHorizontal: -16,
     position: 'relative',
   },
   recentScrollContent: {
     paddingLeft: 16,
     paddingRight: 70,
-    gap: 8,
+    gap: 7,
     alignItems: 'center',
   },
   recentCard: {
-    width: 82,
-    height: 122,
-    borderRadius: 12,
+    width: 62,
+    height: 92,
+    borderRadius: 10,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
@@ -742,18 +743,18 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     right: 0,
-    width: 88,
+    width: 86,
   },
   recentAllRail: {
     width: 44,
-    height: 122,
-    borderRadius: 14,
+    height: 92,
+    borderRadius: 12,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
     borderColor: COLORS.surfaceTileBorder,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
   },
   recentAllRailDocked: {
     position: 'absolute',
@@ -768,14 +769,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   recentAllText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
-    lineHeight: 17,
+    lineHeight: 15,
     color: COLORS.textPrimary,
   },
   recentAllIconCircle: {
-    width: 22,
-    height: 22,
+    width: 19,
+    height: 19,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceTile,
     alignItems: 'center',
@@ -784,13 +785,13 @@ const styles = StyleSheet.create({
   recentEmptyRow: {
     flexDirection: 'row',
     gap: 8,
-    height: 122,
+    height: 92,
   },
   recentEmptyBox: {
     flex: 1,
-    height: 122,
-    paddingHorizontal: 16,
-    borderRadius: 12,
+    height: 92,
+    paddingHorizontal: 14,
+    borderRadius: 10,
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
@@ -823,9 +824,9 @@ const styles = StyleSheet.create({
   },
   toolCard: {
     flex: 1,
-    minHeight: 54,
-    paddingVertical: 8,
-    paddingLeft: 8,
+    minHeight: 52,
+    paddingVertical: 7,
+    paddingLeft: 7,
     paddingRight: 12,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceTile,
@@ -848,9 +849,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   toolIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: RADII.chip,
+    width: 36,
+    height: 36,
+    borderRadius: 9,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
     borderColor: COLORS.borderLight,

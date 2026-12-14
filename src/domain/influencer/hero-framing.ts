@@ -1,9 +1,12 @@
-export const HERO_BASE_HEIGHT = 304;
-export const HERO_COMPACT_HEIGHT = 264;
+export const HERO_BASE_HEIGHT = 285;
+export const HERO_BODY_OVERLAP = 32;
 
-const COMPACT_WINDOW_HEIGHT_THRESHOLD = 760;
+const HERO_VISIBLE_RATIO = 1 / 3;
+const HERO_MIN_HEIGHT = 256;
+const HERO_MAX_HEIGHT = 360;
+const MIN_PORTRAIT_CLEARANCE_BELOW_SAFE_TOP = 170;
 const BASE_SAFE_TOP = 20;
-const MAX_SAFE_TOP_EXTRA = 36;
+const MAX_SAFE_TOP_EXTRA = 42;
 const TALL_PORTRAIT_MIN_RATIO = 1.55;
 const STANDARD_PORTRAIT_MIN_RATIO = 1.15;
 
@@ -19,21 +22,27 @@ export interface HeroContentPosition {
 }
 
 /**
- * Computes responsive hero height that compensates for Dynamic Island / notch
- * top insets on tall phones while keeping compact screens at 264pt so actions
- * and reference templates appear cleanly on the opening viewport.
+ * Computes responsive hero height so the visible top showcase occupies ~1/3
+ * of the viewport height above the overlapping body (`HERO_BODY_OVERLAP`) while
+ * preserving safe navbar clearance for portrait framing.
  */
 export function resolveHeroHeight(insetsTop: number, windowHeight?: number): number {
+  const safeTop = Number.isFinite(insetsTop) ? Math.max(insetsTop, 0) : 0;
+
   if (
     typeof windowHeight === 'number' &&
     Number.isFinite(windowHeight) &&
-    windowHeight > 0 &&
-    windowHeight < COMPACT_WINDOW_HEIGHT_THRESHOLD
+    windowHeight > 0
   ) {
-    return HERO_COMPACT_HEIGHT;
+    const targetVisible = Math.round(windowHeight * HERO_VISIBLE_RATIO);
+    const minSafeVisible = Math.max(
+      Math.round(safeTop) + MIN_PORTRAIT_CLEARANCE_BELOW_SAFE_TOP,
+      HERO_MIN_HEIGHT - HERO_BODY_OVERLAP,
+    );
+    const rawHeight = Math.max(targetVisible, minSafeVisible) + HERO_BODY_OVERLAP;
+    return Math.min(Math.max(rawHeight, HERO_MIN_HEIGHT), HERO_MAX_HEIGHT);
   }
 
-  const safeTop = Number.isFinite(insetsTop) ? insetsTop : 0;
   const safeTopExtra = Math.min(
     Math.max(Math.round(safeTop) - BASE_SAFE_TOP, 0),
     MAX_SAFE_TOP_EXTRA,
