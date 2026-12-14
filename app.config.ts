@@ -12,7 +12,9 @@ const config: ExpoConfig = {
   ios: {
     supportsTablet: false,
     bundleIdentifier: 'app.xingjingpai',
+    buildNumber: '1',
     infoPlist: {
+      ITSAppUsesNonExemptEncryption: false,
       NSPhotoLibraryUsageDescription: '用于选取本人形象照片与爆款参考视频',
       NSCameraUsageDescription: '用于拍摄本人正脸、半身与全身定妆照片',
       NSPhotoLibraryAddUsageDescription: '用于保存生成的定妆照与视频至系统相册',
