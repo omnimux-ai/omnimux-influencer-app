@@ -14,11 +14,18 @@ import {
 } from 'react-native';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
+import { isDirectVideoDownloadUrl } from '@/domain/influencer/media-save';
+import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
+import { useAuthStore } from '@/stores/auth-store';
+import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII } from '@/theme/tokens';
 
 export default function ExtractModalScreen() {
   const router = useRouter();
+  const dataMode = useAuthStore((s) => s.dataMode);
+  const token = useAuthStore((s) => s.token);
+  const showToast = useToastStore((s) => s.show);
   const extractedVideo = useWorkbenchStore((s) => s.extractedVideo);
   const extractVideoFromUrl = useWorkbenchStore((s) => s.extractVideoFromUrl);
   const markExtractedSaved = useWorkbenchStore((s) => s.markExtractedSaved);
@@ -27,6 +34,7 @@ export default function ExtractModalScreen() {
   const [urlInput, setUrlInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const handleExtract = () => {
     const trimmed = urlInput.trim();
@@ -42,13 +50,45 @@ export default function ExtractModalScreen() {
     }, 220);
   };
 
+  const handleSaveToAlbum = async () => {
+    if (!extractedVideo || saving) return;
+    const raw = extractedVideo.url.trim();
+    const isDirectVideo = isDirectVideoDownloadUrl(raw);
+    if (!isDirectVideo && dataMode === 'live') {
+      showToast('短链解析暂未接入，仅支持直链 MP4 或 MOV 保存', 'info');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      if (isDirectVideo) {
+        await saveMediaToPhotoLibrary({ source: raw, mediaKind: 'video', token });
+        markExtractedSaved(true);
+        showToast('已将视频保存至系统相册', 'success');
+      } else {
+        await saveMediaToPhotoLibrary({
+          source: extractedVideo.coverAsset,
+          mediaKind: 'image',
+        });
+        markExtractedSaved(true);
+        showToast('演示模式已将封面图保存至系统相册', 'success');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleUseForRemake = () => {
     if (!extractedVideo) return;
+    const raw = extractedVideo.url.trim();
+    const isDirectVideoUrl = /^https?:\/\/.+\.(mp4|mov)(\?|#|$)/i.test(raw);
     prepareRemake({
       video: {
-        uri: extractedVideo.url.startsWith('http') ? `mock://extracted-${extractedVideo.title}.mp4` : extractedVideo.url,
+        uri: isDirectVideoUrl ? raw : `mock://extracted-${extractedVideo.title}.mp4`,
         fileName: extractedVideo.title,
-        container: 'mp4',
+        container: /\.mov(\?|#|$)/i.test(raw) ? 'mov' : 'mp4',
         durationSec: extractedVideo.durationSec,
         rawDurationSec: extractedVideo.durationSec,
         width: 1080,
@@ -167,6 +207,7 @@ export default function ExtractModalScreen() {
               />
               <InkButton
                 label={extractedVideo.savedToAlbum ? '已存相册' : '保存到相册'}
+                loading={saving}
                 icon={
                   extractedVideo.savedToAlbum ? (
                     <Check size={16} color={COLORS.textOnInk} />
@@ -174,7 +215,7 @@ export default function ExtractModalScreen() {
                     <Download size={16} color={COLORS.textOnInk} />
                   )
                 }
-                onPress={markExtractedSaved}
+                onPress={() => void handleSaveToAlbum()}
                 style={{ flex: 1 }}
               />
             </View>

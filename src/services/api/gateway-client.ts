@@ -88,7 +88,7 @@ export const gatewayApi = {
   },
 
   fetchPricing(token: string | null) {
-    return requestJson<Record<string, unknown>>('/api/pricing', token);
+    return requestJson<Record<string, unknown> | unknown[]>('/api/pricing', token);
   },
 
   fetchUserGroups(token: string) {

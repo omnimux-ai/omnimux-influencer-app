@@ -1,0 +1,149 @@
+import type { InfluencerTask, StreamerIdentity } from './types';
+
+export type MediaSaveKind = 'image' | 'video';
+
+export interface ResolvedSaveTarget {
+  source: string | number;
+  mediaKind: MediaSaveKind;
+  label: string;
+  isFallbackCover?: boolean;
+}
+
+const VIDEO_EXTS = new Set(['mp4', 'mov', 'm4v']);
+const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic']);
+
+export function isDirectHttpMediaUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}
+
+export function isDirectVideoDownloadUrl(url: string): boolean {
+  return /^https?:\/\/.+\.(mp4|mov)(\?|#|$)/i.test(url.trim());
+}
+
+function extractPathWithoutQuery(sourceUrl: string): string {
+  const trimmed = sourceUrl.trim();
+  if (isDirectHttpMediaUrl(trimmed)) {
+    try {
+      return new URL(trimmed).pathname;
+    } catch {
+      return trimmed.split('?')[0].split('#')[0];
+    }
+  }
+  return trimmed.split('?')[0].split('#')[0];
+}
+
+export function hasSupportedMediaExtension(sourceUrl: string, mediaKind: MediaSaveKind): boolean {
+  const path = extractPathWithoutQuery(sourceUrl).toLowerCase();
+  const dotIdx = path.lastIndexOf('.');
+  if (dotIdx < 0) return false;
+  const ext = path.slice(dotIdx + 1);
+  return mediaKind === 'video' ? VIDEO_EXTS.has(ext) : IMAGE_EXTS.has(ext);
+}
+
+export function inferSaveFileExtension(sourceUrl: string, mediaKind: MediaSaveKind): string {
+  const path = extractPathWithoutQuery(sourceUrl).toLowerCase();
+  const dotIdx = path.lastIndexOf('.');
+  if (dotIdx >= 0) {
+    const ext = path.slice(dotIdx + 1);
+    if (mediaKind === 'video' && VIDEO_EXTS.has(ext)) {
+      return ext;
+    }
+    if (mediaKind === 'image' && IMAGE_EXTS.has(ext)) {
+      return ext === 'jpeg' ? 'jpg' : ext;
+    }
+  }
+  return mediaKind === 'video' ? 'mp4' : 'jpg';
+}
+
+/**
+ * Only sends Bearer authorization to the configured OmniMux gateway origin.
+ * Never attaches auth tokens to signed R2 or third-party CDN URLs.
+ */
+export function shouldAttachGatewayAuth(targetUrl: string, apiBaseUrl: string): boolean {
+  try {
+    const target = new URL(targetUrl.trim());
+    const base = new URL(apiBaseUrl.trim());
+    return target.origin === base.origin;
+  } catch {
+    return false;
+  }
+}
+
+function isUsableSource(val: string | number | undefined): val is string | number {
+  if (typeof val === 'number') return true;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    return trimmed.length > 0 && !trimmed.startsWith('mock://');
+  }
+  return false;
+}
+
+export function resolveTaskSaveTarget(
+  task: InfluencerTask,
+  showingMultiView: boolean,
+): ResolvedSaveTarget | null {
+  if (task.kind === 'video') {
+    if (
+      typeof task.video_uri === 'string' &&
+      (isDirectHttpMediaUrl(task.video_uri) || task.video_uri.trim().startsWith('file://'))
+    ) {
+      return {
+        source: task.video_uri.trim(),
+        mediaKind: 'video',
+        label: '成片视频',
+      };
+    }
+    if (isUsableSource(task.image_uri)) {
+      return {
+        source: typeof task.image_uri === 'string' ? task.image_uri.trim() : task.image_uri,
+        mediaKind: 'image',
+        label: '封面图',
+        isFallbackCover: true,
+      };
+    }
+    return null;
+  }
+
+  if (showingMultiView && isUsableSource(task.multiview_uri)) {
+    return {
+      source: typeof task.multiview_uri === 'string' ? task.multiview_uri.trim() : task.multiview_uri,
+      mediaKind: 'image',
+      label: '360° 定妆图',
+    };
+  }
+  if (isUsableSource(task.image_uri)) {
+    return {
+      source: typeof task.image_uri === 'string' ? task.image_uri.trim() : task.image_uri,
+      mediaKind: 'image',
+      label: '形象主图',
+    };
+  }
+  return null;
+}
+
+export function resolveIdentitySaveTarget(
+  identity: StreamerIdentity,
+  showingMultiView: boolean,
+): ResolvedSaveTarget | null {
+  if (showingMultiView && isUsableSource(identity.multiviewAsset)) {
+    return {
+      source:
+        typeof identity.multiviewAsset === 'string'
+          ? identity.multiviewAsset.trim()
+          : identity.multiviewAsset,
+      mediaKind: 'image',
+      label: '360° 定妆图',
+    };
+  }
+  if (isUsableSource(identity.previewAsset)) {
+    return {
+      source:
+        typeof identity.previewAsset === 'string'
+          ? identity.previewAsset.trim()
+          : identity.previewAsset,
+      mediaKind: 'image',
+      label: '形象照',
+    };
+  }
+  return null;
+}

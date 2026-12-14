@@ -31,6 +31,7 @@ import {
   RECENT_REEL,
   type RecentReelItem,
 } from '@/services/api/starmiro-catalog';
+import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -41,6 +42,7 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const focused = useIsFocused();
+  const dataMode = useAuthStore((s) => s.dataMode);
   const showToast = useToastStore((s) => s.show);
 
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
@@ -117,6 +119,12 @@ export default function HomeScreen() {
   const currentHero = HERO_TEMPLATES[heroIndex] ?? HERO_TEMPLATES[0];
 
   const handleOpenHeroTemplate = () => {
+    if (dataMode === 'live') {
+      prepareRemake();
+      showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
+      router.push('/remake');
+      return;
+    }
     prepareRemake({
       video: {
         uri: `mock://${currentHero.id}.mp4`,
@@ -372,6 +380,12 @@ export default function HomeScreen() {
               onPress={() => {
                 const target = previewItem;
                 setPreviewItem(null);
+                if (dataMode === 'live') {
+                  prepareRemake();
+                  showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
+                  router.push('/remake');
+                  return;
+                }
                 if (target) {
                   prepareRemake({
                     video: {

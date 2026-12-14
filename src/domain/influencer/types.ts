@@ -86,6 +86,8 @@ export interface MediaVideoMeta {
   height: number;
   fps?: number;
   cover?: string | number;
+  bytes?: number;
+  mimeType?: string;
 }
 
 export interface RefImageItem {
@@ -144,6 +146,10 @@ export interface StreamerIdentity {
   previewAsset: string | number;
   shots: IdentityShots;
   multiviewAsset?: string | number;
+  gatewayTaskId?: string;
+  remoteShots?: Partial<Record<ShotSlotId, string>>;
+  shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
+  isDemo?: boolean;
 }
 
 export interface ExtractedVideoInfo {

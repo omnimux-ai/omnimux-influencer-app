@@ -17,10 +17,12 @@ import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCarousel';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { validateVideoCandidate } from '@/domain/influencer/media-validation';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, quoteVideoCredits } from '@/domain/influencer/pricing';
 import { hasCustomStyleOverrides } from '@/domain/influencer/remake-recipe';
 import type { StyleDimensionId } from '@/domain/influencer/types';
 import { clampTrimDuration } from '@/native/video-trimmer';
+import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import {
   DEMO_VIDEOS,
   STYLE_DIMS,
@@ -28,6 +30,7 @@ import {
   VIDEO_REF_TEMPLATES,
   type HeroTemplateItem,
 } from '@/services/api/starmiro-catalog';
+import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII } from '@/theme/tokens';
@@ -38,6 +41,7 @@ export default function RemakeModalScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const focused = useIsFocused();
+  const dataMode = useAuthStore((s) => s.dataMode);
   const showToast = useToastStore((s) => s.show);
 
   const identities = useWorkbenchStore((s) => s.identities);
@@ -45,6 +49,7 @@ export default function RemakeModalScreen() {
   const selectedIdentityId = useWorkbenchStore((s) => s.selectedIdentityId);
   const selectIdentityForRemake = useWorkbenchStore((s) => s.selectIdentityForRemake);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
+  const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
 
   const refVideo = useWorkbenchStore((s) => s.refVideo);
   const setRefVideo = useWorkbenchStore((s) => s.setRefVideo);
@@ -90,7 +95,13 @@ export default function RemakeModalScreen() {
     return () => clearTimeout(timer);
   }, [focused, remakeScrollTarget, clearRemakeScrollTarget]);
 
-  const quote = refVideo ? quoteVideoCredits(refVideo.durationSec, 0.35, 1) : null;
+  const quote = refVideo
+    ? quoteVideoCredits(
+        refVideo.durationSec,
+        pricingConfig.videoPricePerSecUsd,
+        pricingConfig.groupRatio,
+      )
+    : null;
   const cost = Math.round(quote?.credits ?? 35);
   const canSubmit = Boolean(refVideo && activeIdentity);
   const hasStyleCustomized = hasCustomStyleOverrides(styleOverrides);
@@ -118,6 +129,11 @@ export default function RemakeModalScreen() {
   };
 
   const handleApplyTemplate = (tpl: HeroTemplateItem) => {
+    if (dataMode === 'live') {
+      triggerRefHighlight();
+      showToast('Live 模式请从相册选取真实参考视频', 'info');
+      return;
+    }
     setRefVideo({
       uri: `mock://${tpl.id}.mp4`,
       fileName: tpl.title,
@@ -142,16 +158,48 @@ export default function RemakeModalScreen() {
       });
       if (!result.canceled && result.assets[0]) {
         const asset = result.assets[0];
-        const rawSec = Math.max(MIN_VIDEO_SECONDS, Math.round((asset.duration ?? 10_000) / 1000));
-        const clamped = clampTrimDuration(rawSec);
+        const container = asset.uri.toLowerCase().endsWith('.mov')
+          ? 'mov'
+          : asset.uri.toLowerCase().endsWith('.mp4')
+            ? 'mp4'
+            : 'other';
+        const rawSec = Math.max(1, Math.round((asset.duration ?? 10_000) / 1000));
+        const width = asset.width ?? 1080;
+        const height = asset.height ?? 1920;
+
+        const check = validateVideoCandidate({
+          container: container === 'other' && asset.mimeType?.includes('mp4') ? 'mp4' : container,
+          durationSec: rawSec,
+          width,
+          height,
+        });
+        if (check.status === 'invalid') {
+          showToast(check.reason, 'error');
+          return;
+        }
+        if (check.status === 'needs_trim' && dataMode === 'live') {
+          showToast('Live 模式请先在系统相册将视频裁剪至 4 至 30 秒', 'error');
+          return;
+        }
+
+        const clamped = clampTrimDuration(Math.max(MIN_VIDEO_SECONDS, rawSec));
+        const videoMetaInfo = await resolveLocalFileMeta({
+          uri: asset.uri,
+          knownBytes: asset.fileSize,
+          knownMime: asset.mimeType,
+          fallbackMime: container === 'mov' ? 'video/quicktime' : 'video/mp4',
+        });
+
         setRefVideo({
           uri: asset.uri,
           fileName: asset.fileName ?? '相册参考视频.mp4',
-          container: asset.uri.toLowerCase().endsWith('.mov') ? 'mov' : 'mp4',
+          container: container === 'mov' ? 'mov' : 'mp4',
           durationSec: clamped,
           rawDurationSec: rawSec,
-          width: asset.width ?? 1080,
-          height: asset.height ?? 1920,
+          width,
+          height,
+          bytes: videoMetaInfo.bytes > 0 ? videoMetaInfo.bytes : asset.fileSize,
+          mimeType: videoMetaInfo.mimeType,
           cover: VIDEO_REF_TEMPLATES[0].coverAsset,
         });
         if (rawSec > MAX_VIDEO_SECONDS) {
@@ -162,7 +210,11 @@ export default function RemakeModalScreen() {
         return;
       }
     } catch {
-      // Fallback to cycling built-in demo video when simulator library is unavailable
+      // Fallback below when simulator photo library cannot open
+    }
+    if (dataMode === 'live') {
+      showToast('Live 模式请从系统相册选取 MP4 或 MOV 视频', 'info');
+      return;
     }
     const currIdx = DEMO_VIDEOS.findIndex((v) => v.title === refVideo?.fileName);
     const next = DEMO_VIDEOS[(currIdx + 1) % DEMO_VIDEOS.length];
