@@ -123,6 +123,7 @@ export interface MediaVideoMeta {
 
 export interface RefImageItem {
   id: string;
+  dim?: StyleDimensionId;
   label: string;
   uri: string;
   localAsset?: number;
@@ -203,6 +204,8 @@ export type PolishLevel = 'natural' | 'studio' | 'porcelain';
 export type StyleDimensionId = 'outfit' | 'hair' | 'scene' | 'style';
 
 export type StyleOverrides = Record<StyleDimensionId, string>;
+
+export type StyleCustomImages = Partial<Record<StyleDimensionId, RefImageItem>>;
 
 export interface StreamerIdentity {
   id: string;

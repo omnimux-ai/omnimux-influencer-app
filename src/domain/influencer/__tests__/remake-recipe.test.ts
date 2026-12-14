@@ -4,14 +4,18 @@ import {
   ALBUM_IMPORT_POLISH_LABEL,
 } from '../identity-import';
 import {
+  CUSTOM_STYLE_OVERRIDE_ID,
   DEFAULT_STYLE_OVERRIDES,
   FORBIDDEN_MOTION_EDIT_WORDS,
+  applyStyleCustomImage,
+  applyStyleOverrideState,
   buildMotionReferencePlan,
   compileRemakePrompt,
   countIdentityShots,
   hasCustomStyleOverrides,
   isPlayableVideoThumbnailUri,
   parseExtractLink,
+  removeStyleCustomImageState,
   resolveActiveRemakeIdentity,
   resolveMediaSlotSource,
   resolveNextSelectedIdentityId,
@@ -325,5 +329,105 @@ describe('converged motion MVP remake recipe', () => {
         videoThumbFailed: true,
       }),
     ).toEqual({ kind: 'empty' });
+  });
+
+  it('replaces follow-original per category with custom image and tags materials and prompt by category', () => {
+    const outfitCustom = {
+      id: 'style_outfit_1',
+      dim: 'outfit' as const,
+      label: '自选服装',
+      uri: 'file:///outfit-custom.jpg',
+    };
+    const sceneCustom = {
+      id: 'style_scene_2',
+      dim: 'scene' as const,
+      label: '自选场景',
+      uri: 'https://files.omnimux.ai/scene-custom.png',
+    };
+
+    const step1 = applyStyleCustomImage(DEFAULT_STYLE_OVERRIDES, {}, 'outfit', outfitCustom);
+    expect(step1.styleOverrides.outfit).toBe(CUSTOM_STYLE_OVERRIDE_ID);
+    expect(step1.styleCustomImages.outfit).toEqual(outfitCustom);
+
+    const step2 = applyStyleCustomImage(step1.styleOverrides, step1.styleCustomImages, 'scene', sceneCustom);
+    expect(step2.styleOverrides.scene).toBe(CUSTOM_STYLE_OVERRIDE_ID);
+
+    // Switching to a built-in preset preserves the uploaded custom photo in that category
+    const switched = applyStyleOverrideState(step2.styleOverrides, step2.styleCustomImages, 'outfit', 'velvet');
+    expect(switched.styleOverrides.outfit).toBe('velvet');
+    expect(switched.styleCustomImages.outfit).toEqual(outfitCustom);
+
+    // Explicitly selecting "follow" clears the category custom image
+    const clearedToFollow = applyStyleOverrideState(step2.styleOverrides, step2.styleCustomImages, 'outfit', 'follow');
+    expect(clearedToFollow.styleOverrides.outfit).toBe('follow');
+    expect(clearedToFollow.styleCustomImages.outfit).toBeUndefined();
+
+    // Removing the custom image restores "follow" when "custom" was active
+    const removed = removeStyleCustomImageState(step2.styleOverrides, step2.styleCustomImages, 'outfit');
+    expect(removed.styleOverrides.outfit).toBe('follow');
+    expect(removed.styleCustomImages.outfit).toBeUndefined();
+
+    const plan = buildMotionReferencePlan({
+      identity: {
+        id: 'id_cat',
+        shots: { front: 'https://files.omnimux.ai/front.jpg' },
+        previewAsset: 'https://files.omnimux.ai/front.jpg',
+      },
+      styleRefs: [
+        { dim: 'outfit', label: outfitCustom.label, localUri: outfitCustom.uri },
+        { dim: 'hair', label: '法式波浪', asset: 302 },
+        { dim: 'scene', label: sceneCustom.label, remoteUrl: sceneCustom.uri },
+      ],
+    });
+
+    expect(plan).toHaveLength(4);
+    expect(plan[1]).toMatchObject({
+      imageIndex: 2,
+      kind: 'style',
+      dim: 'outfit',
+      roleLabel: '服装参考',
+      detail: '自选服装',
+      localUri: 'file:///outfit-custom.jpg',
+      fileName: 'style-outfit-custom',
+    });
+    expect(plan[2]).toMatchObject({
+      imageIndex: 3,
+      kind: 'style',
+      dim: 'hair',
+      roleLabel: '发型参考',
+      assetModule: 302,
+    });
+    expect(plan[3]).toMatchObject({
+      imageIndex: 4,
+      kind: 'style',
+      dim: 'scene',
+      roleLabel: '场景参考',
+      detail: '自选场景',
+      remoteUrl: 'https://files.omnimux.ai/scene-custom.png',
+      fileName: 'style-scene-custom',
+    });
+
+    const prompt = compileRemakePrompt(
+      {
+        name: '主播A',
+        polishLabel: '冷白通透',
+        makeupLabel: '财阀千金',
+        has360: false,
+      },
+      { ...DEFAULT_STYLE_OVERRIDES, outfit: CUSTOM_STYLE_OVERRIDE_ID, hair: 'wave', scene: CUSTOM_STYLE_OVERRIDE_ID },
+      { outfit: '自选服装', hair: '法式波浪', scene: '自选场景' },
+      plan,
+    );
+
+    expect(prompt).toContain('服装参考 @图片2（自选服装）');
+    expect(prompt).toContain('服装以 @图片2 为准');
+    expect(prompt).toContain('发型参考 @图片3（法式波浪）');
+    expect(prompt).toContain('发型采用 法式波浪');
+    expect(prompt).toContain('场景参考 @图片4（自选场景）');
+    expect(prompt).toContain('场景以 @图片4 为准');
+    expect(prompt).not.toContain('·');
+    for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
+      expect(prompt).not.toContain(word);
+    }
   });
 });

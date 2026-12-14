@@ -26,6 +26,7 @@ import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
 import { validateImageCandidate, validateVideoCandidate } from '@/domain/influencer/media-validation';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
+  CUSTOM_STYLE_OVERRIDE_ID,
   hasCustomStyleOverrides,
   resolveActiveRemakeIdentity,
 } from '@/domain/influencer/remake-recipe';
@@ -68,9 +69,9 @@ export default function RemakeModalScreen() {
   const styleOverrides = useWorkbenchStore((s) => s.styleOverrides);
   const setStyleOverride = useWorkbenchStore((s) => s.setStyleOverride);
   const resetStyleOverrides = useWorkbenchStore((s) => s.resetStyleOverrides);
-  const customRefImages = useWorkbenchStore((s) => s.customRefImages);
-  const addCustomRefImage = useWorkbenchStore((s) => s.addCustomRefImage);
-  const removeCustomRefImage = useWorkbenchStore((s) => s.removeCustomRefImage);
+  const styleCustomImages = useWorkbenchStore((s) => s.styleCustomImages);
+  const setStyleCustomImage = useWorkbenchStore((s) => s.setStyleCustomImage);
+  const removeStyleCustomImage = useWorkbenchStore((s) => s.removeStyleCustomImage);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
   const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
   const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
@@ -146,25 +147,50 @@ export default function RemakeModalScreen() {
   );
   const cost = Math.round(quote?.credits ?? fallbackQuote?.credits ?? 11);
   const canSubmit = Boolean(refVideo && activeIdentity);
-  const hasStyleCustomized = hasCustomStyleOverrides(styleOverrides);
+  const hasStyleCustomized =
+    hasCustomStyleOverrides(styleOverrides) || Object.keys(styleCustomImages).length > 0;
   const templateItems = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
 
-  const activePresets = STYLE_PRESETS[activeStyleDim] ?? [];
+  const activeDimLabel = STYLE_DIMS.find((d) => d.id === activeStyleDim)?.label ?? '造型';
   const selectedPresetId = styleOverrides[activeStyleDim];
+  const activeCustomImage = styleCustomImages[activeStyleDim] ?? null;
+  const nonFollowPresets = useMemo(
+    () => (STYLE_PRESETS[activeStyleDim] ?? []).filter((item) => item.id !== 'follow'),
+    [activeStyleDim],
+  );
 
   const overrideChips = useMemo(() => {
-    const list: { dimId: StyleDimensionId; dimLabel: string; presetName: string }[] = [];
+    const list: {
+      dimId: StyleDimensionId;
+      dimLabel: string;
+      presetName: string;
+      isCustom: boolean;
+    }[] = [];
     STYLE_DIMS.forEach((d) => {
       const val = styleOverrides[d.id];
+      if (val === CUSTOM_STYLE_OVERRIDE_ID && styleCustomImages[d.id]) {
+        list.push({
+          dimId: d.id,
+          dimLabel: d.label,
+          presetName: '自选图',
+          isCustom: true,
+        });
+        return;
+      }
       if (val !== 'follow') {
         const preset = STYLE_PRESETS[d.id].find((p) => p.id === val);
         if (preset) {
-          list.push({ dimId: d.id, dimLabel: d.label, presetName: preset.name });
+          list.push({
+            dimId: d.id,
+            dimLabel: d.label,
+            presetName: preset.name,
+            isCustom: false,
+          });
         }
       }
     });
     return list;
-  }, [styleOverrides]);
+  }, [styleOverrides, styleCustomImages]);
 
   const triggerRefHighlight = () => {
     setHighlightRefCard(true);
@@ -182,11 +208,8 @@ export default function RemakeModalScreen() {
     showToast(`已将「${tpl.title}」加入参考视频`, 'success');
   };
 
-  const handlePickCustomRefImage = async () => {
-    if (customRefImages.length >= 3) {
-      showToast('最多添加 3 张自定义参考图', 'info');
-      return;
-    }
+  const handlePickStyleCustomImage = async (dim: StyleDimensionId) => {
+    const dimLabel = STYLE_DIMS.find((d) => d.id === dim)?.label ?? '造型';
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -210,9 +233,10 @@ export default function RemakeModalScreen() {
           return;
         }
       }
-      addCustomRefImage({
-        id: `custom_${Date.now()}`,
-        label: `参考图 ${customRefImages.length + 1}`,
+      setStyleCustomImage(dim, {
+        id: `style_${dim}_${Date.now()}`,
+        dim,
+        label: `自选${dimLabel}`,
         uri: asset.uri,
         bytes: meta.bytes > 0 ? meta.bytes : asset.fileSize,
         mimeType: meta.mimeType,
@@ -526,7 +550,85 @@ export default function RemakeModalScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.hStrip}
           >
-            {activePresets.map((item) => {
+            {activeCustomImage ? (
+              <View
+                style={[
+                  styles.recipeCard,
+                  selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID && styles.recipeCardSelected,
+                ]}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`选择自选${activeDimLabel}`}
+                  accessibilityState={{ selected: selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID }}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    setStyleOverride(activeStyleDim, CUSTOM_STYLE_OVERRIDE_ID);
+                  }}
+                  style={({ pressed }) => [styles.recipeCardInner, pressed && styles.pressed]}
+                >
+                  <View style={styles.recipeMediaBox}>
+                    <MediaSlotPreview imageSource={activeCustomImage.uri} emptyKind="image" />
+                  </View>
+                  <Text style={styles.recipeName} numberOfLines={1}>
+                    {`自选${activeDimLabel}`}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`移除自选${activeDimLabel}`}
+                  hitSlop={8}
+                  onPress={() => removeStyleCustomImage(activeStyleDim)}
+                  style={({ pressed }) => [styles.recipeRemoveBtn, pressed && styles.pressed]}
+                >
+                  <X size={12} color={COLORS.textPrimary} />
+                </Pressable>
+              </View>
+            ) : (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: selectedPresetId === 'follow' }}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    setStyleOverride(activeStyleDim, 'follow');
+                  }}
+                  style={({ pressed }) => [
+                    styles.recipeCard,
+                    selectedPresetId === 'follow' && styles.recipeCardSelected,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.followBox}>
+                    <Film
+                      size={24}
+                      color={
+                        selectedPresetId === 'follow' ? COLORS.brandRose : COLORS.textSecondary
+                      }
+                    />
+                  </View>
+                  <Text style={styles.recipeName} numberOfLines={1}>
+                    跟随原片
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`添加${activeDimLabel}参考图`}
+                  onPress={() => void handlePickStyleCustomImage(activeStyleDim)}
+                  style={({ pressed }) => [styles.recipeCard, pressed && styles.pressed]}
+                >
+                  <View style={styles.addStyleBox}>
+                    <Plus size={22} color={COLORS.textSecondary} />
+                  </View>
+                  <Text style={styles.recipeName} numberOfLines={1}>
+                    添加图片
+                  </Text>
+                </Pressable>
+              </>
+            )}
+
+            {nonFollowPresets.map((item) => {
               const selected = item.id === selectedPresetId;
               return (
                 <Pressable
@@ -543,21 +645,12 @@ export default function RemakeModalScreen() {
                     pressed && styles.pressed,
                   ]}
                 >
-                  {item.id === 'follow' || !item.asset ? (
-                    <View style={styles.followBox}>
-                      <Film
-                        size={24}
-                        color={selected ? COLORS.brandRose : COLORS.textSecondary}
-                      />
-                    </View>
-                  ) : (
-                    <Image
-                      source={item.asset}
-                      style={styles.recipeImg}
-                      contentFit="cover"
-                      contentPosition="top"
-                    />
-                  )}
+                  <Image
+                    source={item.asset}
+                    style={styles.recipeImg}
+                    contentFit="cover"
+                    contentPosition="top"
+                  />
                   <Text style={styles.recipeName} numberOfLines={1}>
                     {item.name}
                   </Text>
@@ -573,7 +666,13 @@ export default function RemakeModalScreen() {
                   key={chip.dimId}
                   accessibilityRole="button"
                   accessibilityLabel={`移除${chip.dimLabel} ${chip.presetName}`}
-                  onPress={() => setStyleOverride(chip.dimId, 'follow')}
+                  onPress={() => {
+                    if (chip.isCustom) {
+                      removeStyleCustomImage(chip.dimId);
+                    } else {
+                      setStyleOverride(chip.dimId, 'follow');
+                    }
+                  }}
                   style={({ pressed }) => [styles.overrideChip, pressed && styles.pressed]}
                 >
                   <Text style={styles.overrideChipText}>
@@ -584,50 +683,6 @@ export default function RemakeModalScreen() {
               ))}
             </View>
           ) : null}
-
-          <View style={styles.customRefSection}>
-            <View style={styles.panelHead}>
-              <Text style={styles.customRefTitle}>自选参考图</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="添加自定义参考图"
-                onPress={() => void handlePickCustomRefImage()}
-                style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
-              >
-                <View style={styles.addRefBtnInner}>
-                  <Plus size={13} color={COLORS.textPrimary} />
-                  <Text style={styles.headChipText}>添加图片 {customRefImages.length}/3</Text>
-                </View>
-              </Pressable>
-            </View>
-
-            {customRefImages.length > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.hStrip}
-              >
-                {customRefImages.map((img) => (
-                  <View key={img.id} style={styles.customRefCard}>
-                    <Image
-                      source={img.uri}
-                      style={styles.customRefImg}
-                      contentFit="cover"
-                      contentPosition="top"
-                    />
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`移除参考图 ${img.label}`}
-                      onPress={() => removeCustomRefImage(img.id)}
-                      style={styles.customRefRemoveBtn}
-                    >
-                      <X size={12} color="#FFFFFF" />
-                    </Pressable>
-                  </View>
-                ))}
-              </ScrollView>
-            ) : null}
-          </View>
         </View>
       </ScrollView>
 
@@ -927,10 +982,42 @@ const styles = StyleSheet.create({
   recipeCardSelected: {
     borderColor: COLORS.brandRose,
   },
+  recipeCardInner: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  recipeMediaBox: {
+    width: 82,
+    height: 98,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceSoft,
+  },
+  recipeRemoveBtn: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(9, 9, 11, 0.78)',
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   followBox: {
     width: 82,
     height: 98,
     backgroundColor: '#1B1B22',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addStyleBox: {
+    width: 82,
+    height: 98,
+    backgroundColor: COLORS.surfaceSoft,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -965,46 +1052,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     color: COLORS.brandRose,
-  },
-  customRefSection: {
-    paddingTop: 6,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.borderLight,
-    gap: 8,
-  },
-  customRefTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  addRefBtnInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  customRefCard: {
-    width: 68,
-    height: 82,
-    borderRadius: 10,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceSoft,
-  },
-  customRefImg: {
-    width: '100%',
-    height: '100%',
-  },
-  customRefRemoveBtn: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: 'rgba(9, 9, 11, 0.78)',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   footer: {
     paddingHorizontal: 16,
