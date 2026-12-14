@@ -1,5 +1,11 @@
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import { countCapturedShots, SHOT_SLOT_ORDER } from '@/domain/influencer/identity-design';
+import {
+  ALBUM_SHOT_SLOTS,
+  PERSISTED_IDENTITY_DIR_NAME,
+  reanchorPersistedIdentityUri,
+  type AlbumPhotoCandidate,
+} from '@/domain/influencer/identity-import';
 import type { IdentityShots, ShotSlotId, StreamerIdentity } from '@/domain/influencer/types';
 import { STUDIO_MAKEUPS } from '@/services/api/starmiro-catalog';
 
@@ -14,15 +20,93 @@ function getStorageFile(): File {
   return new File(Paths.document, STORAGE_FILE_NAME);
 }
 
-function sanitizeShotsForStorage(shots: IdentityShots): Partial<Record<ShotSlotId, string>> {
+function getIdentityImagesDir(): Directory {
+  return new Directory(Paths.document, PERSISTED_IDENTITY_DIR_NAME);
+}
+
+function inferImageExtension(mimeType: string | undefined, uri: string): 'png' | 'webp' | 'jpg' {
+  const cleanMime = (mimeType ?? '').trim().toLowerCase();
+  const cleanUri = uri.split('?')[0].split('#')[0].toLowerCase();
+  if (cleanMime === 'image/png' || cleanUri.endsWith('.png')) return 'png';
+  if (cleanMime === 'image/webp' || cleanUri.endsWith('.webp')) return 'webp';
+  return 'jpg';
+}
+
+/**
+ * Copies picked local `file://` photos into the persistent app documents folder
+ * so imported identities survive system cache eviction.
+ */
+export async function persistLocalIdentityImages(
+  identityId: string,
+  photos: readonly AlbumPhotoCandidate[],
+): Promise<AlbumPhotoCandidate[]> {
+  const limited = photos.slice(0, ALBUM_SHOT_SLOTS.length);
+  const dir = getIdentityImagesDir();
+
+  try {
+    dir.create({ intermediates: true, idempotent: true });
+  } catch {
+    return limited.map((p) => ({ ...p }));
+  }
+
+  const persisted: AlbumPhotoCandidate[] = [];
+  for (let idx = 0; idx < limited.length; idx += 1) {
+    const photo = limited[idx];
+    const slot = ALBUM_SHOT_SLOTS[idx];
+    if (!slot || !photo.uri.startsWith('file://')) {
+      persisted.push({ ...photo });
+      continue;
+    }
+
+    const ext = inferImageExtension(photo.mimeType, photo.uri);
+    const destFile = new File(dir, `${identityId}-${slot}.${ext}`);
+    try {
+      await new File(photo.uri).copy(destFile, { overwrite: true });
+      persisted.push({ ...photo, uri: destFile.uri });
+    } catch {
+      persisted.push({ ...photo });
+    }
+  }
+
+  return persisted;
+}
+
+function sanitizeShotsForStorage(
+  shots: IdentityShots,
+  reanchorDirUri?: string,
+): Partial<Record<ShotSlotId, string>> {
   const out: Partial<Record<ShotSlotId, string>> = {};
   SHOT_SLOT_ORDER.forEach((slot) => {
     const val = shots[slot];
     if (typeof val === 'string' && val.length > 0) {
-      out[slot] = val;
+      out[slot] = reanchorDirUri ? reanchorPersistedIdentityUri(val, reanchorDirUri) : val;
     }
   });
   return out;
+}
+
+function sanitizeShotMetaForStorage(
+  shotMeta: StreamerIdentity['shotMeta'],
+): StreamerIdentity['shotMeta'] | undefined {
+  if (!shotMeta || typeof shotMeta !== 'object') return undefined;
+  const out: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>> = {};
+  SHOT_SLOT_ORDER.forEach((slot) => {
+    const raw = shotMeta[slot];
+    if (!raw || typeof raw !== 'object') return;
+    const bytes =
+      typeof raw.bytes === 'number' && Number.isFinite(raw.bytes) && raw.bytes > 0
+        ? Math.round(raw.bytes)
+        : undefined;
+    const mimeType =
+      typeof raw.mimeType === 'string' && raw.mimeType.trim() ? raw.mimeType.trim() : undefined;
+    if (bytes !== undefined || mimeType !== undefined) {
+      out[slot] = {
+        ...(bytes !== undefined ? { bytes } : {}),
+        ...(mimeType !== undefined ? { mimeType } : {}),
+      };
+    }
+  });
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function resolveMakeupPreviewAsset(makeupId: string): number {
@@ -44,17 +128,19 @@ export async function loadPersistedIdentities(): Promise<PersistedIdentityState>
       identities?: unknown[];
       defaultIdentityId?: unknown;
     };
+    const currentDirUri = getIdentityImagesDir().uri;
     const items: StreamerIdentity[] = [];
     if (Array.isArray(parsed.identities)) {
       for (const entry of parsed.identities) {
         if (!entry || typeof entry !== 'object') continue;
         const obj = entry as Partial<StreamerIdentity>;
         if (!obj.id || !obj.name) continue;
-        const shots = sanitizeShotsForStorage(obj.shots ?? {});
+        const shots = sanitizeShotsForStorage(obj.shots ?? {}, currentDirUri);
         const remoteShots = sanitizeShotsForStorage(obj.remoteShots ?? {});
+        const shotMeta = sanitizeShotMetaForStorage(obj.shotMeta);
         const previewAsset =
           typeof obj.previewAsset === 'string' && obj.previewAsset
-            ? obj.previewAsset
+            ? reanchorPersistedIdentityUri(obj.previewAsset, currentDirUri)
             : shots.front ?? resolveMakeupPreviewAsset(obj.makeupId ?? 'knit');
         const measuredCount = countCapturedShots(shots);
 
@@ -75,6 +161,7 @@ export async function loadPersistedIdentities(): Promise<PersistedIdentityState>
           makeupLabel: obj.makeupLabel ?? '纯欲水光',
           previewAsset,
           shots,
+          ...(shotMeta ? { shotMeta } : {}),
           ...(Object.keys(remoteShots).length > 0 ? { remoteShots } : {}),
           ...(obj.gatewayTaskId ? { gatewayTaskId: obj.gatewayTaskId } : {}),
           ...(typeof obj.multiviewAsset === 'string' && obj.multiviewAsset
@@ -122,6 +209,7 @@ export async function savePersistedIdentities(
         makeupLabel: item.makeupLabel,
         previewAsset: typeof item.previewAsset === 'string' ? item.previewAsset : undefined,
         shots: sanitizeShotsForStorage(item.shots),
+        shotMeta: sanitizeShotMetaForStorage(item.shotMeta),
         remoteShots: item.remoteShots ? sanitizeShotsForStorage(item.remoteShots) : undefined,
         gatewayTaskId: item.gatewayTaskId,
         multiviewAsset: typeof item.multiviewAsset === 'string' ? item.multiviewAsset : undefined,

@@ -2,10 +2,11 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useIsFocused, useRouter } from 'expo-router';
-import { Film, Plus, Upload, X } from 'lucide-react-native';
+import { Film, ImagePlus, Plus, Upload, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,14 +14,16 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCarousel';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
-import { validateImageCandidate, validateVideoCandidate } from '@/domain/influencer/media-validation';
 import { buildTemplateRefVideo, shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
+import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
+import { validateImageCandidate, validateVideoCandidate } from '@/domain/influencer/media-validation';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
   hasCustomStyleOverrides,
@@ -28,6 +31,7 @@ import {
 } from '@/domain/influencer/remake-recipe';
 import type { StyleDimensionId } from '@/domain/influencer/types';
 import { clampTrimDuration } from '@/native/video-trimmer';
+import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import {
   DEMO_VIDEOS,
@@ -53,6 +57,7 @@ export default function RemakeModalScreen() {
   const selectedIdentityId = useWorkbenchStore((s) => s.selectedIdentityId);
   const selectIdentityForRemake = useWorkbenchStore((s) => s.selectIdentityForRemake);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
+  const importAlbumIdentity = useWorkbenchStore((s) => s.importAlbumIdentity);
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
 
   const refVideo = useWorkbenchStore((s) => s.refVideo);
@@ -82,6 +87,9 @@ export default function RemakeModalScreen() {
 
   const [highlightRefCard, setHighlightRefCard] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickingAlbumIdentity, setPickingAlbumIdentity] = useState(false);
+  const [albumImportDrafts, setAlbumImportDrafts] = useState<AlbumPhotoCandidate[]>([]);
+  const [albumImportOpen, setAlbumImportOpen] = useState(false);
 
   const activeIdentity = useMemo(
     () => resolveActiveRemakeIdentity(identities, selectedIdentityId, defaultIdentityId),
@@ -184,6 +192,8 @@ export default function RemakeModalScreen() {
         mediaTypes: ['images'],
         allowsEditing: false,
         quality: 0.9,
+        preferredAssetRepresentationMode:
+          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
       });
       if (res.canceled || !res.assets[0]) return;
       const asset = res.assets[0];
@@ -290,6 +300,33 @@ export default function RemakeModalScreen() {
     });
   };
 
+  const handleStartAlbumImport = async (fromPickerSheet: boolean) => {
+    if (pickingAlbumIdentity || submitting) return;
+    if (fromPickerSheet) {
+      setPickerOpen(false);
+      if (Platform.OS === 'ios') {
+        await new Promise((resolve) => setTimeout(resolve, 320));
+      }
+    }
+    setPickingAlbumIdentity(true);
+    try {
+      const res = await pickIdentityImagesFromAlbum({ limit: 3 });
+      if (res.status === 'error') {
+        showToast(res.reason, 'error');
+        return;
+      }
+      if (res.status === 'picked') {
+        if (res.skippedCount > 0 && res.firstError) {
+          showToast(`已跳过 ${res.skippedCount} 张不符合要求的图片：${res.firstError}`, 'info');
+        }
+        setAlbumImportDrafts(res.images);
+        setAlbumImportOpen(true);
+      }
+    } finally {
+      setPickingAlbumIdentity(false);
+    }
+  };
+
   const handleSubmit = async () => {
     const ok = await submitRemakeGeneration();
     if (ok) {
@@ -341,7 +378,7 @@ export default function RemakeModalScreen() {
         ) : (
           <ReferenceTemplateCarousel
             items={templateItems}
-            active={focused && !pickerOpen}
+            active={focused && !pickerOpen && !albumImportOpen}
             onApply={handleApplyTemplate}
           />
         )}
@@ -367,25 +404,42 @@ export default function RemakeModalScreen() {
                     <X size={14} color={COLORS.textPrimary} />
                   </Pressable>
                 </View>
-              ) : (
+              ) : identities.length > 0 ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={identities.length > 0 ? '选择出镜形象' : '创建出镜形象'}
-                  onPress={() => {
-                    if (identities.length > 0) {
-                      setPickerOpen(true);
-                    } else {
-                      prepareStudio('fresh');
-                      router.push('/identity-studio');
-                    }
-                  }}
+                  accessibilityLabel="选择出镜形象"
+                  onPress={() => setPickerOpen(true)}
                   style={({ pressed }) => [styles.mediaSlotEmpty, pressed && styles.pressed]}
                 >
                   <Plus size={22} color={COLORS.textSecondary} />
-                  <Text style={styles.emptySlotLabel}>
-                    {identities.length > 0 ? '选择形象' : '创建形象'}
-                  </Text>
+                  <Text style={styles.emptySlotLabel}>选择形象</Text>
                 </Pressable>
+              ) : (
+                <View style={styles.mediaSlotEmpty}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="从相册导入形象"
+                    disabled={pickingAlbumIdentity || submitting}
+                    onPress={() => void handleStartAlbumImport(false)}
+                    style={({ pressed }) => [styles.emptySlotBtn, pressed && styles.pressed]}
+                  >
+                    <ImagePlus size={14} color={COLORS.textPrimary} />
+                    <Text style={styles.emptySlotBtnText}>相册导入</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="创建出镜形象"
+                    disabled={pickingAlbumIdentity || submitting}
+                    onPress={() => {
+                      prepareStudio('fresh');
+                      router.push('/identity-studio');
+                    }}
+                    style={({ pressed }) => [styles.emptySlotBtn, pressed && styles.pressed]}
+                  >
+                    <Plus size={14} color={COLORS.textPrimary} />
+                    <Text style={styles.emptySlotBtnText}>创建形象</Text>
+                  </Pressable>
+                </View>
               )}
             </View>
 
@@ -594,16 +648,27 @@ export default function RemakeModalScreen() {
         title="选择出镜形象"
         onClose={() => setPickerOpen(false)}
         footer={
-          <InkButton
-            label="新建形象"
-            variant="secondary"
-            onPress={() => {
-              setPickerOpen(false);
-              prepareStudio('fresh');
-              router.push('/identity-studio');
-            }}
-            style={{ flex: 1 }}
-          />
+          <>
+            <InkButton
+              label="相册导入"
+              variant="secondary"
+              icon={<ImagePlus size={16} color={COLORS.textPrimary} />}
+              loading={pickingAlbumIdentity}
+              disabled={submitting}
+              onPress={() => void handleStartAlbumImport(true)}
+              style={{ flex: 1 }}
+            />
+            <InkButton
+              label="新建形象"
+              disabled={pickingAlbumIdentity || submitting}
+              onPress={() => {
+                setPickerOpen(false);
+                prepareStudio('fresh');
+                router.push('/identity-studio');
+              }}
+              style={{ flex: 1 }}
+            />
+          </>
         }
       >
         <View style={styles.pickerList}>
@@ -654,6 +719,25 @@ export default function RemakeModalScreen() {
           })}
         </View>
       </BottomSheetModal>
+
+      <AlbumImportSheet
+        visible={albumImportOpen}
+        initialPhotos={albumImportDrafts}
+        initialKind="self"
+        defaultSetAsDefault={identities.length === 0}
+        existingNames={identities.map((x) => x.name)}
+        submitting={submitting}
+        onClose={() => setAlbumImportOpen(false)}
+        onConfirm={async (payload) => {
+          const created = await importAlbumIdentity({
+            ...payload,
+            selectForRemake: true,
+          });
+          if (created) {
+            setAlbumImportOpen(false);
+          }
+        }}
+      />
     </View>
   );
 }
@@ -753,10 +837,10 @@ const styles = StyleSheet.create({
   },
   emptySlotBtn: {
     width: '100%',
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 12,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
+    backgroundColor: COLORS.surfaceTile,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     flexDirection: 'row',

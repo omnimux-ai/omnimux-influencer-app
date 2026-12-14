@@ -1,3 +1,4 @@
+import { ALBUM_IMPORT_POLISH_LABEL } from './identity-import';
 import {
   countCapturedShots,
   isMultiPanelViewMode,
@@ -314,7 +315,9 @@ export function compileRemakePrompt(
   const safeName = sanitizeMotionPrompt(identity.name) || '主播形象';
   const parts: string[] = [
     `主出镜形象严格参考 @图片1（${safeName}）`,
-    `精修质感保持 ${identity.polishLabel}`,
+    identity.polishLabel === ALBUM_IMPORT_POLISH_LABEL
+      ? '画面质感保持 原图自然保真'
+      : `精修质感保持 ${identity.polishLabel}`,
     `妆容风格采用 ${identity.makeupLabel}`,
   ];
   if (identity.has360) {
