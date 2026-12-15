@@ -18,8 +18,11 @@ import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { useVideoNaturalSize } from '@/components/ui/useVideoNaturalSize';
 import {
+  INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
   resolveAmbientOverscan,
   resolveFullscreenMediaFit,
+  resolveTemplateModalPlaybackState,
+  type TemplateModalPlaybackState,
 } from '@/domain/influencer/media-framing';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -154,11 +157,9 @@ function FullscreenVideoStage(props: FullscreenVideoStageProps) {
 
 export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps) {
   const insets = useSafeAreaInsets();
-  const [playbackState, setPlaybackState] = useState<{
-    id: string | null;
-    muted: boolean;
-    paused: boolean;
-  }>({ id: null, muted: false, paused: false });
+  const [playbackState, setPlaybackState] = useState<TemplateModalPlaybackState>(
+    INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
+  );
   const [canvasSize, setCanvasSize] = useState<{ width: number; height: number } | null>(null);
   const [coverSize, setCoverSize] = useState<{ id: string; width: number; height: number } | null>(
     null,
@@ -171,14 +172,21 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
 
   const template = props.template;
   const currentId = template?.id ?? null;
+  const resolvedPlayback = resolveTemplateModalPlaybackState({
+    currentId,
+    prevId: prevTemplateId,
+    state: playbackState,
+  });
   if (currentId !== prevTemplateId) {
     setPrevTemplateId(currentId);
     if (renderedVideoUrl !== null) {
       setRenderedVideoUrl(null);
     }
+    if (resolvedPlayback.shouldResetState) {
+      setPlaybackState(INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE);
+    }
   }
-  const muted = playbackState.id === currentId ? playbackState.muted : false;
-  const paused = playbackState.id === currentId ? playbackState.paused : false;
+  const { muted, paused } = resolvedPlayback;
   const activeCoverSize = coverSize && coverSize.id === currentId ? coverSize : null;
   const activeVideoSize = videoSize && videoSize.id === currentId ? videoSize : null;
   const coverFit = resolveFullscreenMediaFit({
