@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -15,10 +16,13 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  buildDevAuthDeepLink,
+  isAllowedDevAuthOrigin,
   isPidAlive,
   parsePlistWorkspacePath,
   pruneDerivedData,
   shouldReapLease,
+  startDevAuthBroker,
   validateSessionId,
 } from './sim-verify.mjs';
 
@@ -829,6 +833,267 @@ test('ephemeral simulator lifecycle: --create-device, rollback, peer handoff, --
     assert.deepEqual(reapRes.erasedUdid, ['UDID-ROLLBACK']);
     assert.equal(JSON.parse(readFileSync(sb.simStatePath, 'utf8')).devices['UDID-ROLLBACK'].erasedCount, 1);
   } finally {
+    rmSync(sb.root, { recursive: true, force: true });
+  }
+});
+
+test('dev-auth broker enforces nonce validation, CORS allowlist, single-use claim, and lockout', async () => {
+  const validNonce = 'a'.repeat(48);
+  assert.equal(
+    buildDevAuthDeepLink({ scheme: 'exp', metroPort: 8090, brokerPort: 54321, nonce: validNonce }),
+    `exp://127.0.0.1:8090/--/?dev_auth_port=54321&dev_auth_nonce=${validNonce}`,
+  );
+  assert.equal(
+    buildDevAuthDeepLink({ scheme: 'xingjingpai', brokerPort: 54321, nonce: validNonce }),
+    `xingjingpai://?dev_auth_port=54321&dev_auth_nonce=${validNonce}`,
+  );
+  assert.throws(() => buildDevAuthDeepLink({ scheme: 'exp', brokerPort: 54321, nonce: validNonce }));
+
+  assert.equal(isAllowedDevAuthOrigin('http://localhost:8081'), true);
+  assert.equal(isAllowedDevAuthOrigin('http://127.0.0.1:8090'), true);
+  assert.equal(isAllowedDevAuthOrigin('http://localhost'), true);
+  assert.equal(isAllowedDevAuthOrigin('https://evil.example.com'), false);
+  assert.equal(isAllowedDevAuthOrigin('http://localhost.evil.com'), false);
+
+  const broker = await startDevAuthBroker({
+    token: 'dummy_broker_secret_value',
+    timeoutMs: 10_000,
+  });
+  try {
+    const base = `http://127.0.0.1:${broker.port}`;
+
+    const badPath = await fetch(`${base}/other`, { method: 'POST' });
+    assert.equal(badPath.status, 404);
+
+    const badMethod = await fetch(`${base}/claim`, { method: 'GET' });
+    assert.equal(badMethod.status, 405);
+
+    const preflightOk = await fetch(`${base}/claim`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'http://localhost:8081' },
+    });
+    assert.equal(preflightOk.status, 204);
+    assert.equal(preflightOk.headers.get('access-control-allow-origin'), 'http://localhost:8081');
+
+    const preflightDenied = await fetch(`${base}/claim`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example.com' },
+    });
+    assert.equal(preflightDenied.status, 403);
+    assert.equal(preflightDenied.headers.get('access-control-allow-origin'), null);
+
+    const badNonce = await fetch(`${base}/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1:8090' },
+      body: JSON.stringify({ nonce: 'b'.repeat(48) }),
+    });
+    assert.equal(badNonce.status, 403);
+
+    const okClaim = await fetch(`${base}/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:8081' },
+      body: JSON.stringify({ nonce: broker.nonce }),
+    });
+    assert.equal(okClaim.status, 200);
+    assert.equal(okClaim.headers.get('cache-control'), 'no-store');
+    const claimedJson = await okClaim.json();
+    assert.deepEqual(claimedJson, { ok: true, token: 'dummy_broker_secret_value' });
+
+    const settled = await broker.waitForClaim;
+    assert.equal(settled.claimed, true);
+
+    await assert.rejects(() => fetch(`${base}/claim`, { method: 'POST' }));
+  } finally {
+    await broker.close();
+  }
+
+  const lockedBroker = await startDevAuthBroker({
+    token: 'dummy_locked_secret',
+    timeoutMs: 10_000,
+  });
+  // Attach rejection handler immediately so Node does not flag unhandled rejection mid-loop.
+  const lockedWait = lockedBroker.waitForClaim.catch((err) => err);
+  try {
+    for (let i = 0; i < 3; i += 1) {
+      const res = await fetch(`http://127.0.0.1:${lockedBroker.port}/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nonce: 'f'.repeat(48) }),
+      });
+      assert.equal(res.status, 403);
+    }
+    const err = await lockedWait;
+    assert.ok(err instanceof Error);
+    assert.match(err.message, /repeated invalid nonce/);
+  } finally {
+    await lockedBroker.close();
+  }
+});
+
+test('sim-verify auth subcommand supports --token-env, Keychain mock, and refuses raw --token', async () => {
+  const sb = setupSandbox();
+  const trackPids = [];
+  const securityBin = join(sb.root, 'mock-security.cjs');
+  const openurlSimctlBin = join(sb.root, 'mock-auth-simctl.cjs');
+
+  writeFileSync(
+    securityBin,
+    `#!/usr/bin/env node
+const args = process.argv.slice(2);
+const svcIdx = args.indexOf('-s');
+const svc = svcIdx >= 0 ? args[svcIdx + 1] : '';
+if (svc === 'dsh/test/MISSING') {
+  process.stderr.write('SecKeychainSearchCopyNext: item not found\\n');
+  process.exit(44);
+}
+if (svc === 'dsh/test/PRESENT') {
+  process.stdout.write('dummy_keychain_pat_value\\n');
+  process.exit(0);
+}
+process.exit(1);
+`,
+  );
+  chmodSync(securityBin, 0o755);
+
+  const claimCheckPath = join(sb.root, 'claim-check.json');
+  const waitForJsonFile = async (filePath, timeoutMs = 1500) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (existsSync(filePath)) {
+        return JSON.parse(readFileSync(filePath, 'utf8'));
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error(`Timed out waiting for ${filePath}`);
+  };
+
+  writeFileSync(
+    openurlSimctlBin,
+    `#!/usr/bin/env node
+const { spawn, spawnSync } = require('node:child_process');
+const args = process.argv.slice(2);
+if (args[0] === 'openurl') {
+  const url = new URL(args[2]);
+  const port = url.searchParams.get('dev_auth_port');
+  const nonce = url.searchParams.get('dev_auth_nonce');
+  const script = \`
+    const { renameSync, writeFileSync } = require('node:fs');
+    setTimeout(async () => {
+      const res = await fetch('http://127.0.0.1:\${port}/claim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nonce: \${JSON.stringify(nonce)} }),
+      });
+      const body = await res.json();
+      const target = \${JSON.stringify(${JSON.stringify(claimCheckPath)})};
+      const tmp = target + '.tmp';
+      writeFileSync(tmp, JSON.stringify(body));
+      renameSync(tmp, target);
+    }, 30);
+  \`;
+  const child = spawn(process.execPath, ['-e', script], { detached: true, stdio: 'ignore' });
+  child.unref();
+  process.exit(0);
+}
+const fwd = spawnSync(${JSON.stringify(sb.simctlBin)}, args, { encoding: 'utf8', env: process.env });
+process.stdout.write(fwd.stdout || '');
+process.stderr.write(fwd.stderr || '');
+process.exit(fwd.status ?? 0);
+`,
+  );
+  chmodSync(openurlSimctlBin, 0o755);
+
+  const runAuthAsync = (args, extraEnv = {}) =>
+    new Promise((resolveProc, rejectProc) => {
+      const child = spawn(process.execPath, [SIM_VERIFY_PATH, ...args], {
+        env: { ...sb.env, ...extraEnv },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (c) => {
+        stdout += String(c);
+      });
+      child.stderr.on('data', (c) => {
+        stderr += String(c);
+      });
+      child.once('error', rejectProc);
+      child.once('close', (code) => resolveProc({ status: code, stdout, stderr }));
+    });
+
+  try {
+    const up = JSON.parse(
+      runSim(
+        ['up', '--worktree', sb.worktree, '--session', 'auth-sess', '--udid', 'UDID-SHARED', '--json'],
+        sb.env,
+      ).stdout,
+    );
+    trackPids.push(up.metroPid);
+
+    const rawTokenRefused = await runAuthAsync([
+      'auth',
+      '--worktree',
+      sb.worktree,
+      '--token',
+      'should_fail',
+    ]);
+    assert.notEqual(rawTokenRefused.status, 0);
+    assert.match(rawTokenRefused.stderr, /refusing raw --token/);
+
+    const missingKeychain = await runAuthAsync(
+      ['auth', '--worktree', sb.worktree, '--keychain-service', 'dsh/test/MISSING'],
+      { OMNIMUX_SIM_SECURITY_BIN: securityBin },
+    );
+    assert.notEqual(missingKeychain.status, 0);
+    assert.match(missingKeychain.stderr, /security add-generic-password/);
+    assert.match(missingKeychain.stderr, /influencer_creation:write/);
+
+    rmSync(claimCheckPath, { force: true });
+    const envRes = await runAuthAsync(
+      ['auth', '--worktree', sb.worktree, '--token-env', 'TEST_DEV_PAT', '--timeout', '3', '--json'],
+      {
+        OMNIMUX_SIMCTL_BIN: openurlSimctlBin,
+        TEST_DEV_PAT: 'dummy_env_pat_value',
+      },
+    );
+    assert.equal(envRes.status, 0, envRes.stderr);
+    assert.equal(envRes.stdout.includes('dummy_env_pat_value'), false);
+    const envParsed = JSON.parse(envRes.stdout);
+    assert.equal(envParsed.claimed, true);
+    assert.equal(envParsed.udid, 'UDID-SHARED');
+    assert.deepEqual(await waitForJsonFile(claimCheckPath), {
+      ok: true,
+      token: 'dummy_env_pat_value',
+    });
+
+    rmSync(claimCheckPath, { force: true });
+    const keychainRes = await runAuthAsync(
+      [
+        'auth',
+        'auth-sess',
+        '--keychain-service',
+        'dsh/test/PRESENT',
+        '--keychain-account',
+        'qa',
+        '--timeout',
+        '3',
+        '--json',
+      ],
+      {
+        OMNIMUX_SIMCTL_BIN: openurlSimctlBin,
+        OMNIMUX_SIM_SECURITY_BIN: securityBin,
+      },
+    );
+    assert.equal(keychainRes.status, 0, keychainRes.stderr);
+    assert.equal(keychainRes.stdout.includes('dummy_keychain_pat_value'), false);
+    const keychainParsed = JSON.parse(keychainRes.stdout);
+    assert.equal(keychainParsed.claimed, true);
+    assert.deepEqual(await waitForJsonFile(claimCheckPath), {
+      ok: true,
+      token: 'dummy_keychain_pat_value',
+    });
+  } finally {
+    for (const pid of trackPids) forceKillSafe(pid);
     rmSync(sb.root, { recursive: true, force: true });
   }
 });

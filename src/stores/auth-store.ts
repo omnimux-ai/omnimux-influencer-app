@@ -57,6 +57,7 @@ interface AuthState {
   handleSessionExpired: (opts?: { deferGate?: boolean }) => Promise<void>;
   signInDemo: () => Promise<void>;
   signInWithDeviceFlow: () => Promise<void>;
+  applyDevAuthToken: (token: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<number | null>;
   openPaywall: (requiredCredits: number, onResume: () => Promise<void>) => void;
@@ -257,6 +258,47 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       userCodePrompt: null,
     });
     useToastStore.getState().show('已登录体验账户', 'success');
+  },
+
+  async applyDevAuthToken(rawToken) {
+    if (typeof __DEV__ === 'undefined' || !__DEV__) {
+      return false;
+    }
+    const trimmed = rawToken.trim();
+    if (!trimmed) {
+      return false;
+    }
+    const claimEpoch = ++authStateEpoch;
+    activeDevicePollAbort?.abort();
+    activeDevicePollAbort = null;
+    await writeStoredToken(trimmed);
+    if (claimEpoch !== authStateEpoch) {
+      return false;
+    }
+    set({
+      dataMode: 'live',
+      initialized: false,
+      token: null,
+      isGuest: true,
+      username: '',
+      rawQuota: 0,
+      credits: 0,
+      bootstrapError: null,
+      loginGateOpen: false,
+      loginBusy: false,
+      userCodePrompt: null,
+      verificationUrl: null,
+      paywallOpen: false,
+      paywallAwaiting: false,
+      awaitingWalletRefresh: false,
+      pendingPaywall: null,
+      pendingPaywallResumeFn: null,
+    });
+    await get().bootstrap();
+    const next = get();
+    return Boolean(
+      next.dataMode === 'live' && !next.isGuest && next.token && !next.bootstrapError,
+    );
   },
 
   async signInWithDeviceFlow() {
