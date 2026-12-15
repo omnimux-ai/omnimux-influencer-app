@@ -1,8 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiBaseUrl } from '@/config/env';
 import {
-  orderFeaturedStyleAssets,
-  type PublicStyleAsset,
+  buildPublicStyleCards,
   type PublicStyleUsage,
 } from '@/domain/influencer/public-style-assets';
 import { gatewayApi, GatewayError } from './gateway-client';
@@ -51,37 +50,23 @@ export function usePublicStyleCatalog(
   ] as const;
   const featured = useQuery({
     queryKey: featuredKey,
-    enabled: active && !search.trim() && relevant.length > 0,
+    enabled: active && !search.trim() && Boolean(version) && relevant.length > 0,
     staleTime: CATALOG_FRESHNESS_MS,
     retry: false,
     queryFn: ({ signal }) => Promise.all(relevant.map((collection) =>
-      gatewayApi.fetchPublicStyleAssets(usage!, { collection: collection.id, version, signal }),
+      gatewayApi.fetchFeaturedStyleAssets(usage!, collection, version!, signal),
     )),
   });
 
-  const all = new Map<string, PublicStyleAsset>();
-  for (const page of items.data?.pages ?? []) {
-    for (const asset of page.assets) all.set(asset.id, asset);
-  }
-  const featuredById = new Map<string, PublicStyleAsset>();
-  for (const page of featured.data ?? []) {
-    for (const asset of page.assets) featuredById.set(asset.id, asset);
-  }
-  const ordered = new Map<string, { asset: PublicStyleAsset; variant?: string }>();
-  if (usage && !search.trim()) {
-    for (const selection of orderFeaturedStyleAssets([...featuredById.values()], relevant, usage)) {
-      const asset = featuredById.get(selection.ref.asset_id);
-      if (asset && !ordered.has(asset.id)) {
-        ordered.set(asset.id, { asset, variant: selection.ref.variant });
-      }
-    }
-  }
-  for (const asset of all.values()) {
-    if (!ordered.has(asset.id)) ordered.set(asset.id, { asset });
-  }
+  const cards = usage ? buildPublicStyleCards(
+    items.data?.pages.flatMap((page) => page.assets) ?? [],
+    !search.trim() ? featured.data?.flat() ?? [] : [],
+    relevant,
+    usage,
+  ) : [];
 
   return {
-    cards: [...ordered.values()],
+    cards,
     loading: active && items.isPending,
     error: items.isError,
     loadingMore: items.isFetchingNextPage,

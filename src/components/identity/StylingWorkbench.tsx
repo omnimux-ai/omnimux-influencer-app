@@ -715,11 +715,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   }, [activeMenuSpec.slot, dataMode, galleryQuery, taxonomy]);
 
   const displayedGalleryItems: ReferenceTemplateItem[] = dataMode === 'mock' ? mockGalleryItems
-    : publicCatalog.cards.map(({ asset, variant }) => ({
+    : publicCatalog.cards.map(({ asset, variant, title }) => ({
         id: asset.id,
         revision: asset.revision,
         slot: activeMenuSpec.slot ?? '',
-        title: asset.title,
+        title,
         thumb_url: asset.imageUrl,
         default_variant: variant ?? asset.defaultVariant,
         variants: asset.variants.map((entry) => ({
@@ -1578,7 +1578,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               data={displayedGalleryItems}
               numColumns={3}
               scrollEnabled={false}
-              keyExtractor={(item) => item.id}
+              keyExtractor={(item) => `${item.id}@${item.revision ?? ''}/${item.default_variant ?? ''}`}
               columnWrapperStyle={styles.galleryRow}
               contentContainerStyle={styles.galleryList}
               ListEmptyComponent={!publicCatalog.error ? (
@@ -1632,26 +1632,24 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         setCustomUploads(nextDraft.customUploads);
                       }
                       setGallerySheetOpen(false);
-                      if (imgSource) {
-                        setPreviewTarget({
-                          catId: activeCat,
-                          itemId: item.id,
-                          title,
-                          imageSource: rawUrl,
-                          isContain,
-                          isGalleryTemplate: true,
-                          revision: item.revision,
-                          slot: activeSlot,
-                          refUrl: rawUrl,
-                          variants: item.variants?.map((v) => ({
-                            key: v.key,
-                            label: getGalleryVariantLabel(v),
-                            url: v.url,
-                            thumbUrl: v.thumb_url,
-                          })),
-                          activeVariantKey: defaultVar?.key || 'default',
-                        });
-                      }
+                      setPreviewTarget({
+                        catId: activeCat,
+                        itemId: item.id,
+                        title,
+                        imageSource: rawUrl,
+                        isContain,
+                        isGalleryTemplate: true,
+                        revision: item.revision,
+                        slot: activeSlot,
+                        refUrl: rawUrl,
+                        variants: item.variants?.map((v) => ({
+                          key: v.key,
+                          label: getGalleryVariantLabel(v),
+                          url: v.url,
+                          thumbUrl: v.thumb_url,
+                        })),
+                        activeVariantKey: defaultVar?.key || 'default',
+                      });
                     }}
                     style={styles.galleryCard}
                   >

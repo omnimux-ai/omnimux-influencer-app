@@ -6,6 +6,7 @@ import {
   readPublicStyleCollections,
   readPublicStylePage,
   readResolvedPublicStyleUrls,
+  type PublicStyleCollection,
   type PublicStyleReference,
   type PublicStyleUsage,
 } from '@/domain/influencer/public-style-assets';
@@ -156,6 +157,8 @@ export interface CreateStylingPayload {
   prompt?: string;
 }
 
+const PUBLIC_STYLE_PAGE_SIZE = 24;
+
 export const gatewayApi = {
   fetchTaxonomy(token: string | null) {
     return requestJson<Record<string, unknown>>('/api/influencer/taxonomy', token);
@@ -182,7 +185,7 @@ export const gatewayApi = {
       usage,
       media_type: 'image',
       page: String(page),
-      page_size: '24',
+      page_size: String(PUBLIC_STYLE_PAGE_SIZE),
     });
     if (options.version) query.set('version', options.version);
     if (options.collection) query.set('collection', options.collection);
@@ -193,6 +196,24 @@ export const gatewayApi = {
       throw new PublicStyleCatalogError();
     }
     return result;
+  },
+
+  async fetchFeaturedStyleAssets(
+    usage: PublicStyleUsage,
+    collection: PublicStyleCollection,
+    version: string,
+    signal?: AbortSignal,
+  ) {
+    const assets = [];
+    const limit = Math.max(1, Math.ceil(collection.items.length / PUBLIC_STYLE_PAGE_SIZE));
+    for (let page = 1; page <= limit; page++) {
+      const result = await gatewayApi.fetchPublicStyleAssets(usage, {
+        page, version, collection: collection.id, signal,
+      });
+      assets.push(...result.assets);
+      if (!result.hasMore) return assets;
+    }
+    throw new PublicStyleCatalogError();
   },
 
   async fetchPublicStyleCollections(signal?: AbortSignal) {

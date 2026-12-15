@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import {
   PublicStyleCatalogError,
+  buildPublicStyleCards,
   orderFeaturedStyleAssets,
   publicStyleReferenceKey,
   readPublicStyleCollections,
@@ -125,6 +126,64 @@ describe('public style asset catalog for App', () => {
       [robe.id, 'front', '长袍'],
       [costume.id, 'back', '盘扣背面'],
     ]);
+  });
+
+  it('loads over 24 featured items at one revision, preserving labels and multiple variants', async () => {
+    const extra = Array.from({ length: 26 }, (_, index) => ({
+      ...costume, id: 'costume-' + index, title_zh: '服饰 ' + index,
+    }));
+    const assets = [costume, ...extra];
+    const collection = {
+      id: 'app-featured', title: '星镜拍精选', items: [
+        { assetId: extra[25].id, title: '精选 26' },
+        { assetId: costume.id, title: '盘扣背面', variant: 'back' },
+        ...extra.slice(0, -1).map((item) => ({ assetId: item.id })),
+        { assetId: costume.id, title: '盘扣正面', variant: 'front' },
+      ],
+    };
+    const fetch = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      expect(url.searchParams.get('collection')).toBe(collection.id);
+      expect(url.searchParams.get('version')).toBe('release-1');
+      const page = Number(url.searchParams.get('page'));
+      return Response.json({ success: true, data: {
+        version: 'release-1',
+        page,
+        has_more: page === 1,
+        items: assets.slice((page - 1) * 24, page * 24),
+      } });
+    });
+    const fetched = await gatewayApi.fetchFeaturedStyleAssets('costume', collection, 'release-1');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const cards = buildPublicStyleCards(fetched, fetched, [collection], 'costume');
+    expect(cards.map((item) => item.asset.id)).toEqual(collection.items.map((item) => item.assetId));
+    expect(cards.slice(0, 2).map((item) => item.title)).toEqual(['精选 26', '盘扣背面']);
+    const last = cards.at(-1);
+    expect(last).toMatchObject({ title: '盘扣正面', variant: 'front' });
+    expect(cards[1].key).not.toBe(last?.key);
+  });
+
+  it('accepts a canonical alias response and stores it under the original pin', () => {
+    const ref = { ...frontRef, asset_id: 'costume-previous', variant: 'back' };
+    const response = { version: 'release-2', items: [{
+      ...ref,
+      asset_id: costume.id,
+      requested_asset_id: ref.asset_id,
+      url: embeddedPath,
+    }] };
+    const resolved = readResolvedPublicStyleUrls(response, [ref], apiBase);
+    expect(resolved.get(publicStyleReferenceKey(ref))).toBe(apiBase + embeddedPath);
+    expect(resolved.size).toBe(1);
+
+    for (const wrong of [
+      { ...response.items[0], requested_asset_id: 'different-asset' },
+      { ...response.items[0], requested_asset_id: undefined },
+      { ...response.items[0], revision: 'wrong-revision' },
+      { ...response.items[0], variant: 'front' },
+    ]) {
+      expect(() => readResolvedPublicStyleUrls({ ...response, items: [wrong] }, [ref], apiBase))
+        .toThrow(PublicStyleCatalogError);
+    }
   });
 
   it('requires the resolver to preserve the selected asset, variant, revision and request order', () => {

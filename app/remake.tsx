@@ -695,23 +695,25 @@ export default function RemakeModalScreen() {
                 </Pressable>
             </>
 
-            {dataMode === 'live' ? publicCatalog.cards.map(({ asset, variant }) => {
-              const selected = publicStyleSelections[activeStyleDim]?.ref.asset_id === asset.id &&
-                publicStyleSelections[activeStyleDim]?.ref.revision === asset.revision;
-              const viewing = currentPreview?.asset.id === asset.id;
+            {dataMode === 'live' ? publicCatalog.cards.map(({ asset, variant, title, key }) => {
+              const selectedRef = publicStyleSelections[activeStyleDim]?.ref;
+              const selected = selectedRef?.asset_id === asset.id &&
+                selectedRef.revision === asset.revision && (!variant || selectedRef.variant === variant);
+              const viewing = currentPreview?.asset.id === asset.id &&
+                (!variant || currentPreview.variant === variant);
               return (
                 <Pressable
-                  key={asset.id}
+                  key={key}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  accessibilityLabel={asset.title}
+                  accessibilityLabel={title}
                   onPress={() => {
                     void Haptics.selectionAsync().catch(() => undefined);
                     setStylePreview({
                       dim: activeStyleDim,
-                      asset,
-                      variant: selected && publicStyleSelections[activeStyleDim]
-                        ? publicStyleSelections[activeStyleDim].ref.variant
+                      asset: { ...asset, title },
+                      variant: selected
+                        ? selectedRef.variant
                         : variant ?? asset.defaultVariant,
                     });
                   }}
@@ -724,7 +726,7 @@ export default function RemakeModalScreen() {
                   <View style={styles.recipeMediaBox}>
                     <MediaSlotPreview imageSource={asset.imageUrl} emptyKind="image" />
                   </View>
-                  <Text style={styles.recipeName} numberOfLines={1}>{asset.title}</Text>
+                  <Text style={styles.recipeName} numberOfLines={1}>{title}</Text>
                 </Pressable>
               );
             }) : nonFollowPresets.map((item) => {

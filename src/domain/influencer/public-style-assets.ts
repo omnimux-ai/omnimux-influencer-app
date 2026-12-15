@@ -40,6 +40,13 @@ export interface PublicStylePage {
   hasMore: boolean;
 }
 
+export interface PublicStyleCard {
+  asset: PublicStyleAsset;
+  variant?: string;
+  title: string;
+  key: string;
+}
+
 export interface PublicStyleCollection {
   id: string;
   title: string;
@@ -250,6 +257,34 @@ export function orderFeaturedStyleAssets(
   return [...featured.values()];
 }
 
+export function buildPublicStyleCards(
+  assets: readonly PublicStyleAsset[],
+  featuredAssets: readonly PublicStyleAsset[],
+  collections: readonly PublicStyleCollection[],
+  usage: PublicStyleUsage,
+): PublicStyleCard[] {
+  const featuredById = new Map(featuredAssets.map((asset) => [asset.id, asset]));
+  const featuredIds = new Set<string>();
+  const results: PublicStyleCard[] = [];
+  for (const selection of orderFeaturedStyleAssets(featuredAssets, collections, usage)) {
+    const asset = featuredById.get(selection.ref.asset_id);
+    if (!asset) continue;
+    featuredIds.add(asset.id);
+    results.push({
+      asset,
+      variant: selection.ref.variant,
+      title: selection.title,
+      key: publicStyleReferenceKey(selection.ref),
+    });
+  }
+  for (const asset of new Map(assets.map((asset) => [asset.id, asset])).values()) {
+    if (!featuredIds.has(asset.id)) {
+      results.push({ asset, title: asset.title, key: asset.id });
+    }
+  }
+  return results;
+}
+
 export function readResolvedPublicStyleUrls(
   raw: unknown,
   requested: readonly PublicStyleReference[],
@@ -265,8 +300,9 @@ export function readResolvedPublicStyleUrls(
   for (const [index, ref] of requested.entries()) {
     const item = object(items[index]);
     const url = catalogMediaUrl(item?.url, apiBaseUrl);
-    if (!url || item?.asset_id !== ref.asset_id || item.revision !== ref.revision ||
-        item.variant !== ref.variant) {
+    const requestedId = item?.requested_asset_id ?? item?.asset_id;
+    if (!item || !url || requestedId !== ref.asset_id || !isPublicStyleKey(item.asset_id) ||
+        item.revision !== ref.revision || item.variant !== ref.variant) {
       throw new PublicStyleCatalogError();
     }
     const selectionKey = publicStyleReferenceKey(ref);
