@@ -5,6 +5,8 @@ import {
   resolveAmbientOverscan,
   resolveFullscreenMediaFit,
   resolvePreviewBoxDimensions,
+  resolveVideoTrackDimensions,
+  resolveWorkPreviewMeasuredRatio,
 } from '../media-framing';
 import { isGarmentOrDiagramStylingSlot } from '../styling';
 
@@ -318,6 +320,88 @@ describe('media-framing pure framing helpers', () => {
     expect(isGarmentOrDiagramStylingSlot('pose')).toBe(true);
     expect(isGarmentOrDiagramStylingSlot('furniture')).toBe(true);
   });
+
+  it('extracts native video dimensions from active videoTrack or falls back to valid availableVideoTracks', () => {
+    expect(resolveVideoTrackDimensions(null)).toBeNull();
+    expect(
+      resolveVideoTrackDimensions({
+        videoTrack: { size: { width: 1080, height: 1920 } },
+        availableVideoTracks: [{ size: { width: 640, height: 360 } }],
+      }),
+    ).toEqual({ width: 1080, height: 1920 });
+    // Falls back to availableVideoTracks when videoTrack is null or reports 0x0 before decode
+    expect(
+      resolveVideoTrackDimensions({
+        videoTrack: null,
+        availableVideoTracks: [{ size: { width: 1920, height: 1080 } }],
+      }),
+    ).toEqual({ width: 1920, height: 1080 });
+    expect(
+      resolveVideoTrackDimensions({
+        videoTrack: { size: { width: 0, height: 0 } },
+        availableVideoTracks: [
+          { size: { width: Number.NaN, height: 720 } },
+          { size: { width: 1280, height: 720 } },
+        ],
+      }),
+    ).toEqual({ width: 1280, height: 720 });
+    expect(
+      resolveVideoTrackDimensions({
+        videoTrack: { size: { width: 0, height: 0 } },
+        availableVideoTracks: [],
+      }),
+    ).toBeNull();
+  });
+
+  it('reuses cached poster ratios for video previews before video metadata loads without leaking default fallback ratios', () => {
+    const cache = new Map<string | number, number>([
+      ['https://cdn.example/poster-16x9.jpg', 16 / 9],
+      ['https://cdn.example/video-9x16.mp4', 9 / 16],
+      [999, 3 / 4], // fallback placeholder asset
+    ]);
+    const getRatio = (source: string | number | null | undefined) =>
+      source != null ? (cache.get(source) ?? null) : null;
+
+    // Video with measured poster but unmeasured video -> reuses poster ratio (no jump)
+    expect(
+      resolveWorkPreviewMeasuredRatio({
+        playableVideoUri: 'https://cdn.example/unmeasured.mp4',
+        posterSource: 'https://cdn.example/poster-16x9.jpg',
+        activeImageSource: 'https://cdn.example/poster-16x9.jpg',
+        getRatio,
+      }),
+    ).toBeCloseTo(16 / 9, 4);
+
+    // Video with measured video -> video ratio takes precedence over poster
+    expect(
+      resolveWorkPreviewMeasuredRatio({
+        playableVideoUri: 'https://cdn.example/video-9x16.mp4',
+        posterSource: 'https://cdn.example/poster-16x9.jpg',
+        activeImageSource: 'https://cdn.example/poster-16x9.jpg',
+        getRatio,
+      }),
+    ).toBeCloseTo(9 / 16, 4);
+
+    // Video-only task without poster -> returns null instead of fallback placeholder's cached 3:4
+    expect(
+      resolveWorkPreviewMeasuredRatio({
+        playableVideoUri: 'https://cdn.example/unmeasured.mp4',
+        posterSource: null,
+        activeImageSource: 999,
+        getRatio,
+      }),
+    ).toBeNull();
+
+    // Non-video image/360 preview -> reads activeImageSource ratio
+    expect(
+      resolveWorkPreviewMeasuredRatio({
+        playableVideoUri: null,
+        posterSource: null,
+        activeImageSource: 999,
+        getRatio,
+      }),
+    ).toBeCloseTo(3 / 4, 4);
+  });
 });
 
 describe('no-letterbox preview contract across App and H5', () => {
@@ -343,6 +427,18 @@ describe('no-letterbox preview contract across App and H5', () => {
     expect(templateModalSrc).toContain('styles.ambientBackdrop');
     expect(templateModalSrc).toContain("videoFit === 'contain'");
     expect(templateModalSrc).toContain('useVideoNaturalSize');
+    expect(templateModalSrc).toContain('setRenderedVideoUrl(null)');
+
+    const videoSizeHookSrc = await readRepoText('src/components/ui/useVideoNaturalSize.ts');
+    expect(videoSizeHookSrc).toContain('resolveVideoTrackDimensions');
+    expect(videoSizeHookSrc).toContain('readNativePlayerSize');
+
+    const workModalSrc = await readRepoText('src/components/ui/WorkPreviewModal.tsx');
+    expect(workModalSrc).toContain('resolveWorkPreviewMeasuredRatio');
+    expect(workModalSrc).toContain('clampWideCardAspectRatio(effectiveRatio)');
+
+    const videoCardSrc = await readRepoText('src/components/ui/VideoCardPreview.tsx');
+    expect(videoCardSrc).toContain('recyclingKey={props.uri}');
 
     const slotSrc = await readRepoText('src/components/ui/MediaSlotPreview.tsx');
     expect(slotSrc).toContain('fit="ambient-contain"');

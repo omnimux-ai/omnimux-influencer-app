@@ -246,6 +246,7 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <AmbientMediaImage
           source={resolvedThumb}
+          recyclingKey={props.uri}
           fit={contentFit === 'contain' ? 'ambient-contain' : 'cover'}
           contentPosition={contentFit === 'contain' ? 'center' : 'top'}
           blurRadius={12}

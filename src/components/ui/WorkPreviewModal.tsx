@@ -17,6 +17,7 @@ import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import {
   resolveAdaptiveMediaAspectRatio,
   resolvePreviewBoxDimensions,
+  resolveWorkPreviewMeasuredRatio,
 } from '@/domain/influencer/media-framing';
 import {
   formatMediaSaveSuccessMessage,
@@ -73,11 +74,17 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
 
   const playableVideoUri = resolvePlayableTaskVideoUri(task);
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
+  const posterSource = task?.image_uri ?? null;
   const activeImageSource =
     showingMultiView && task?.multiview_uri
       ? task.multiview_uri
-      : task?.image_uri ?? (MEDIA_ASSETS.starmiroHomeKnit as number);
-  const measuredRatio = getRatio(playableVideoUri ?? activeImageSource);
+      : posterSource ?? (MEDIA_ASSETS.starmiroHomeKnit as number);
+  const measuredRatio = resolveWorkPreviewMeasuredRatio({
+    playableVideoUri,
+    posterSource,
+    activeImageSource,
+    getRatio,
+  });
   const resolvedRatio = resolveTaskMediaAspectRatio(task, measuredRatio);
   const effectiveRatio = showingMultiView ? (measuredRatio ?? 16 / 9) : resolvedRatio;
   const useContain = shouldContainTaskImage(task, { showingMultiView, measuredRatio });
@@ -342,7 +349,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                     ? [
                         styles.previewMediaBox,
                         styles.previewMediaBoxWide,
-                        { aspectRatio: clampWideCardAspectRatio(resolvedRatio) },
+                        { aspectRatio: clampWideCardAspectRatio(effectiveRatio) },
                       ]
                     : [
                         styles.previewMediaBox,

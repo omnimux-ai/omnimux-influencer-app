@@ -156,3 +156,58 @@ export function resolvePreviewBoxDimensions(params: {
     height: boundedMaxHeight,
   };
 }
+
+export interface VideoTrackSizeLike {
+  size?: {
+    width?: number;
+    height?: number;
+  } | null;
+}
+
+export interface VideoPlayerTracksLike {
+  videoTrack?: VideoTrackSizeLike | null;
+  availableVideoTracks?: readonly (VideoTrackSizeLike | null | undefined)[] | null;
+}
+
+/**
+ * Extracts valid positive natural dimensions from a native `VideoPlayer`'s active
+ * `videoTrack` or falls back to the first valid entry in `availableVideoTracks`.
+ */
+export function resolveVideoTrackDimensions(
+  playerLike: VideoPlayerTracksLike | null | undefined,
+): MediaSize | null {
+  if (!playerLike) return null;
+  const activeSize = playerLike.videoTrack?.size;
+  if (isPositiveFinite(activeSize?.width) && isPositiveFinite(activeSize?.height)) {
+    return { width: activeSize.width, height: activeSize.height };
+  }
+  const tracks = playerLike.availableVideoTracks;
+  if (Array.isArray(tracks)) {
+    for (const track of tracks) {
+      const size = track?.size;
+      if (isPositiveFinite(size?.width) && isPositiveFinite(size?.height)) {
+        return { width: size.width, height: size.height };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolves the best already-measured aspect ratio for `WorkPreviewModal`:
+ * - For playable videos, prefers the measured video ratio and falls back to the
+ *   task's real poster ratio (avoiding a first-frame resize jump while never
+ *   leaking an unrelated default fallback asset's cached ratio).
+ * - For image/360 previews, uses the active image source's measured ratio.
+ */
+export function resolveWorkPreviewMeasuredRatio(params: {
+  playableVideoUri: string | null;
+  posterSource: string | number | null;
+  activeImageSource: string | number;
+  getRatio: (source: string | number | null | undefined) => number | null;
+}): number | null {
+  if (params.playableVideoUri) {
+    return params.getRatio(params.playableVideoUri) ?? params.getRatio(params.posterSource);
+  }
+  return params.getRatio(params.activeImageSource);
+}
