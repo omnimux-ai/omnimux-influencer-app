@@ -211,3 +211,46 @@ export function resolveWorkPreviewMeasuredRatio(params: {
   }
   return params.getRatio(params.activeImageSource);
 }
+
+export interface TemplateModalPlaybackState {
+  id: string | null;
+  muted: boolean;
+  paused: boolean;
+}
+
+export const INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE: TemplateModalPlaybackState = {
+  id: null,
+  muted: false,
+  paused: false,
+};
+
+/**
+ * Resolves effective mute/pause flags for `TemplateVideoPreviewModal` and signals
+ * whether persisted close/toggle state must reset on template open, close, or switch.
+ */
+export function resolveTemplateModalPlaybackState(params: {
+  currentId: string | null;
+  prevId: string | null;
+  state: TemplateModalPlaybackState;
+}): {
+  muted: boolean;
+  paused: boolean;
+  shouldResetState: boolean;
+} {
+  const { currentId, prevId, state } = params;
+  const changed = currentId !== prevId;
+  const hasPersistedState = state.id !== null || state.muted || state.paused;
+  if (changed) {
+    return {
+      muted: false,
+      paused: false,
+      shouldResetState: hasPersistedState,
+    };
+  }
+  const active = currentId !== null && state.id === currentId;
+  return {
+    muted: active ? state.muted : false,
+    paused: active ? state.paused : false,
+    shouldResetState: false,
+  };
+}

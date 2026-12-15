@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
   resolveAdaptiveMediaAspectRatio,
   resolveAmbientContainForegroundFit,
   resolveAmbientOverscan,
   resolveFullscreenMediaFit,
   resolvePreviewBoxDimensions,
+  resolveTemplateModalPlaybackState,
   resolveVideoTrackDimensions,
   resolveWorkPreviewMeasuredRatio,
 } from '../media-framing';
@@ -402,6 +404,63 @@ describe('media-framing pure framing helpers', () => {
       }),
     ).toBeCloseTo(3 / 4, 4);
   });
+
+  it('resets template modal playback state on close/switch so reopening the same template plays unmuted and unpaused', () => {
+    // 1. User opens template A -> plays unmuted and unpaused
+    expect(
+      resolveTemplateModalPlaybackState({
+        currentId: 'tmpl-a',
+        prevId: null,
+        state: INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
+      }),
+    ).toEqual({ muted: false, paused: false, shouldResetState: false });
+
+    // 2. While open, user toggles mute/pause -> respected for active template
+    expect(
+      resolveTemplateModalPlaybackState({
+        currentId: 'tmpl-a',
+        prevId: 'tmpl-a',
+        state: { id: 'tmpl-a', muted: true, paused: false },
+      }),
+    ).toEqual({ muted: true, paused: false, shouldResetState: false });
+
+    // 3. During close before template clears -> immediately muted & paused to stop audio
+    const closedState = { id: 'tmpl-a', muted: true, paused: true };
+    expect(
+      resolveTemplateModalPlaybackState({
+        currentId: 'tmpl-a',
+        prevId: 'tmpl-a',
+        state: closedState,
+      }),
+    ).toEqual({ muted: true, paused: true, shouldResetState: false });
+
+    // 4. Parent sets template=null -> signals reset of persisted playbackState
+    expect(
+      resolveTemplateModalPlaybackState({
+        currentId: null,
+        prevId: 'tmpl-a',
+        state: closedState,
+      }),
+    ).toEqual({ muted: false, paused: false, shouldResetState: true });
+
+    // 5. Reopening the exact same template A -> starts unmuted and unpaused
+    expect(
+      resolveTemplateModalPlaybackState({
+        currentId: 'tmpl-a',
+        prevId: null,
+        state: INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
+      }),
+    ).toEqual({ muted: false, paused: false, shouldResetState: false });
+
+    // 6. Direct switch from A (muted/paused) to B -> clears persisted state immediately
+    expect(
+      resolveTemplateModalPlaybackState({
+        currentId: 'tmpl-b',
+        prevId: 'tmpl-a',
+        state: closedState,
+      }),
+    ).toEqual({ muted: false, paused: false, shouldResetState: true });
+  });
 });
 
 describe('no-letterbox preview contract across App and H5', () => {
@@ -428,6 +487,8 @@ describe('no-letterbox preview contract across App and H5', () => {
     expect(templateModalSrc).toContain("videoFit === 'contain'");
     expect(templateModalSrc).toContain('useVideoNaturalSize');
     expect(templateModalSrc).toContain('setRenderedVideoUrl(null)');
+    expect(templateModalSrc).toContain('resolveTemplateModalPlaybackState');
+    expect(templateModalSrc).toContain('setPlaybackState(INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE)');
 
     const videoSizeHookSrc = await readRepoText('src/components/ui/useVideoNaturalSize.ts');
     expect(videoSizeHookSrc).toContain('resolveVideoTrackDimensions');
