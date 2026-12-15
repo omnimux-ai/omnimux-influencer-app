@@ -1,7 +1,7 @@
 import { useIsFocused, useRouter } from 'expo-router';
 import { AlertCircle, Play } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { GradientScrim } from '@/components/ui/GradientScrim';
@@ -10,11 +10,16 @@ import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
 import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
+import { useActiveTasksPolling } from '@/components/ui/useActiveTasksPolling';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
-import { hasActiveGatewayTasks } from '@/domain/influencer/live-adapters';
+import {
+  hasActiveGatewayTasks,
+  isActiveTaskStatus,
+} from '@/domain/influencer/live-adapters';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import { isImageTaskKind, isVideoTaskKind } from '@/domain/influencer/upscale';
 import {
+  formatActiveTaskStatusLabel,
   groupAdaptiveGridRows,
   resolveRemakeFromTaskPlan,
   resolveTaskMediaAspectRatio,
@@ -47,6 +52,7 @@ export default function WorksScreen() {
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
 
   const [previewTaskId, setPreviewTaskId] = useState<string | null>(null);
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const previewTask = previewTaskId
     ? works.find((w) => w.task_id === previewTaskId) ?? null
     : null;
@@ -54,18 +60,24 @@ export default function WorksScreen() {
   const hasActiveTasks =
     hasActiveGatewayTasks(works) || Object.keys(pendingMultiviewTaskIds).length > 0;
 
-  useEffect(() => {
-    if (!focused || dataMode !== 'live' || isGuest) return;
-    void syncLiveTasks();
-  }, [focused, dataMode, isGuest, syncLiveTasks]);
+  useActiveTasksPolling({
+    enabled: focused && dataMode === 'live' && !isGuest,
+    hasActiveTasks,
+    onSync: syncLiveTasks,
+  });
 
-  useEffect(() => {
-    if (!focused || dataMode !== 'live' || isGuest || !hasActiveTasks) return;
-    const timer = setInterval(() => {
-      void syncLiveTasks();
-    }, 4500);
-    return () => clearInterval(timer);
-  }, [focused, dataMode, isGuest, hasActiveTasks, syncLiveTasks]);
+  const handleManualRefresh = async () => {
+    if (manualRefreshing) return;
+    if (dataMode !== 'live' || isGuest) {
+      return;
+    }
+    setManualRefreshing(true);
+    try {
+      await Promise.allSettled([syncLiveTasks(), refreshProfile()]);
+    } finally {
+      setManualRefreshing(false);
+    }
+  };
 
   const filtered = works.filter((w) => {
     if (worksFilter === 'character') return isImageTaskKind(w.kind);
@@ -110,25 +122,10 @@ export default function WorksScreen() {
         ? [styles.card, styles.cardWide, { aspectRatio: layout.aspectRatio }]
         : [styles.card, styles.cardPortrait];
 
-    const isRunning =
-      item.status === 'running' ||
-      item.status === 'analyzing' ||
-      item.status === 'queued' ||
-      item.status === 'waiting' ||
-      item.status === 'submitting' ||
-      item.status === 'reconciling';
+    const isRunning = isActiveTaskStatus(item.status);
 
     if (isRunning) {
-      const label =
-        item.status === 'analyzing'
-          ? `拆解中 ${item.progress}%`
-          : item.status === 'submitting'
-            ? `深度解析 ${item.progress}%`
-            : item.status === 'reconciling'
-              ? `结果核对 ${item.progress}%`
-              : item.status === 'queued' || item.status === 'waiting'
-                ? '排队中'
-                : `生成中 ${item.progress}%`;
+      const label = formatActiveTaskStatusLabel(item);
       return (
         <View key={item.task_id} style={cardStyle}>
           {item.image_uri ? (
@@ -284,29 +281,30 @@ export default function WorksScreen() {
         contentContainerStyle={styles.gridContent}
         refreshControl={
           <RefreshControl
-            refreshing={syncingTasks}
+            refreshing={manualRefreshing}
             tintColor={COLORS.brandRose}
-            onRefresh={() => {
-              if (dataMode === 'live' && !isGuest) {
-                void syncLiveTasks();
-                void refreshProfile();
-              }
-            }}
+            onRefresh={() => void handleManualRefresh()}
           />
         }
         ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyTitle}>
-              {dataMode === 'live' ? '暂无云端生成作品' : '暂无匹配作品'}
-            </Text>
-            <InkButton
-              label="去拍同款"
-              onPress={() => {
-                prepareRemake();
-                router.push('/remake');
-              }}
-            />
-          </View>
+          dataMode === 'live' && !isGuest && syncingTasks && works.length === 0 ? (
+            <View style={styles.emptyBox}>
+              <ActivityIndicator size="small" color={COLORS.brandRose} />
+            </View>
+          ) : (
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyTitle}>
+                {dataMode === 'live' ? '暂无云端生成作品' : '暂无匹配作品'}
+              </Text>
+              <InkButton
+                label="去拍同款"
+                onPress={() => {
+                  prepareRemake();
+                  router.push('/remake');
+                }}
+              />
+            </View>
+          )
         }
         renderItem={({ item: row }) => {
           if (row.kind === 'wide') {

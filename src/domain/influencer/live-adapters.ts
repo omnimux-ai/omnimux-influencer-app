@@ -6,6 +6,7 @@ import {
 import type {
   IdentityAspectRatio,
   IdentityFraming,
+  IdentityKind,
   IdentityModelOption,
   IdentityModelVersion,
   IdentityResolution,
@@ -106,6 +107,45 @@ const ACTIVE_STATUSES = new Set<string>([
   'analyzing',
   'running',
 ]);
+
+export function isActiveTaskStatus(status: string | undefined | null): boolean {
+  return typeof status === 'string' && ACTIVE_STATUSES.has(status);
+}
+
+export function prependTaskToWorks(
+  works: InfluencerTask[],
+  task: InfluencerTask,
+): InfluencerTask[] {
+  if (!task.task_id) return works;
+  return [task, ...works.filter((item) => item.task_id !== task.task_id)];
+}
+
+export function areTaskListsEqual(a: InfluencerTask[], b: InfluencerTask[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i];
+    const right = b[i];
+    if (
+      left.task_id !== right.task_id ||
+      left.kind !== right.kind ||
+      left.status !== right.status ||
+      left.progress !== right.progress ||
+      left.title !== right.title ||
+      left.image_uri !== right.image_uri ||
+      left.video_uri !== right.video_uri ||
+      left.multiview_uri !== right.multiview_uri ||
+      left.multiview_status !== right.multiview_status ||
+      left.fail_reason !== right.fail_reason ||
+      left.needed_credits !== right.needed_credits ||
+      left.duration_sec !== right.duration_sec ||
+      left.mode !== right.mode
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /**
  * Maps streamer polish & makeup picks strictly onto valid normal-tier gateway taxonomy IDs.
@@ -572,9 +612,15 @@ export function hydrateMultiviewTasks(tasks: InfluencerTask[]): InfluencerTask[]
   });
 }
 
+export interface LocalTaskMetadata {
+  title: string;
+  cover?: string | number;
+  identityKind?: IdentityKind;
+}
+
 export function mergeLocalVideoTaskMetadata(
   tasks: InfluencerTask[],
-  metaByTaskId: Record<string, { title: string; cover?: string | number }>,
+  metaByTaskId: Record<string, LocalTaskMetadata>,
 ): InfluencerTask[] {
   if (!metaByTaskId || Object.keys(metaByTaskId).length === 0) {
     return tasks;
@@ -586,6 +632,8 @@ export function mergeLocalVideoTaskMetadata(
       !task.title ||
       task.title === '爆款成片' ||
       task.title === '专属形象' ||
+      task.title === '形象妆造' ||
+      task.title === '360° 定妆图' ||
       task.title === '超清视频' ||
       task.title === '超清图片';
     return {
@@ -600,13 +648,14 @@ export function mergeLocalVideoTaskMetadata(
 
 export function hasActiveGatewayTasks(tasks: InfluencerTask[]): boolean {
   return tasks.some(
-    (t) => ACTIVE_STATUSES.has(t.status) || t.multiview_status === 'running',
+    (t) => isActiveTaskStatus(t.status) || t.multiview_status === 'running',
   );
 }
 
 export function mergeGatewayCharactersIntoIdentities(
   localIdentities: StreamerIdentity[],
   gatewayTasks: InfluencerTask[],
+  localMetaByTaskId?: Record<string, LocalTaskMetadata>,
 ): StreamerIdentity[] {
   const next = localIdentities.map((item) => ({ ...item }));
 
@@ -626,6 +675,7 @@ export function mergeGatewayCharactersIntoIdentities(
     const framing = task.input?.framing;
     const resolution = task.input?.resolution as IdentityResolution | undefined;
     const identityLock = task.input?.identity_lock;
+    const localMeta = localMetaByTaskId?.[task.task_id];
 
     const rawMultiviewUrl =
       typeof task.multiview_uri === 'string' && task.multiview_uri
@@ -668,8 +718,8 @@ export function mergeGatewayCharactersIntoIdentities(
       next.push({
         id: `gw_${task.task_id}`,
         gatewayTaskId: task.task_id,
-        kind: 'self',
-        name: task.title || '专属形象',
+        kind: localMeta?.identityKind ?? 'self',
+        name: localMeta?.title || task.title || '专属形象',
         shotsCount: 1,
         has360: Boolean(multiviewUrl) || viewMode === 'multiview_8',
         polishLevel: 'studio',
@@ -1099,4 +1149,23 @@ export function selectRecentCompletedVideos(
     }
   }
   return result;
+}
+
+export function selectHomeRecentWorks(
+  works: InfluencerTask[],
+  limit: number = 8,
+): InfluencerTask[] {
+  const cap = Math.max(0, limit);
+  if (cap === 0 || !Array.isArray(works)) return [];
+  const active: InfluencerTask[] = [];
+  const completed: InfluencerTask[] = [];
+  for (const item of works) {
+    if (!item) continue;
+    if (isActiveTaskStatus(item.status) || item.multiview_status === 'running') {
+      active.push(item);
+    } else if (item.status === 'succeeded') {
+      completed.push(item);
+    }
+  }
+  return [...active, ...completed].slice(0, cap);
 }
