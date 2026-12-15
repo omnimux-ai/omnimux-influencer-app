@@ -504,7 +504,7 @@ const styles = StyleSheet.create({
   },
   cardBtnDisabled: {
     opacity: 0.72,
-    borderColor: 'rgba(244, 162, 184, 0.25)',
+    borderColor: COLORS.brandRoseBorder,
   },
   cardBtnPrimary: {
     backgroundColor: COLORS.surfaceInk,
@@ -528,7 +528,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
-    backgroundColor: COLORS.surfaceCard,
+    backgroundColor: COLORS.bgApp,
     flexDirection: 'row',
     gap: 10,
   },

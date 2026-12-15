@@ -16,11 +16,12 @@
    4. 历史市场研究文档（[`docs/market-research-and-brand-positioning.md`](./docs/market-research-and-brand-positioning.md)）与旧版宣发样式稿。
 3. **当前实现状态与 v3.0 对齐进度（显式区分已落地与待迭代项）**：
 
-| 模块 | 当前已落地状态（v2.3 基线） | v3.0 高定影棚暗房待对齐项（后续专项 PR 实施） |
+| 模块 | 当前已落地状态（v3.0 对齐进度） | v3.0 高定影棚暗房待对齐项（后续专项 PR 实施） |
 | :--- | :--- | :--- |
 | **Token 系统（`src/theme/tokens.ts`）** | 已对齐 v3.0：纯中性暗底 `#09090B` / `#141416` / `#18181B`、新增 `surfaceControl` `#1C1C20`、`surfaceMedia` 归中性 `#0B0B0D`、象牙白主按钮 `#F8F7F4` / `#0B0B0D`、统一柔雾玫瑰粉 `#F29BB5` | 全部核心色彩、边框与热区常量已落地对齐，后续新增组件仅消费现有语义键 |
-| **共享组件（`src/components/ui/`）** | 已落地 `InkButton`、`OverlayHeader`、`BottomSheetModal`、`ToastHost`，`SegmentedTrack` 已对齐 v3.0 深色暗房表面抬升选中态（`#222222` + 高亮边框） | 持续收敛其余子页非交互装饰胶囊与弱对比边界 |
-| **爆款复刻工作台（`app/remake.tsx`）** | 已对齐 v3.0 5 项结构减法：去除双槽及造型区外层描边盒、槽位标签及「换形象 / 导入链接」下沉至人像正下方、移除底部回声胶囊与冗余成功 Toast、采用同心圆角与 16px 链接输入框 | 保持并随其他工作台同步复用该开放式布局标准 |
+| **共享组件（`src/components/ui/` 与 `src/components/identity/`）** | 已对齐 v3.0：`InkButton`、`OverlayHeader`、`BottomSheetModal`、`ToastHost`、`SegmentedTrack` 均已对齐；`PaywallModal` 已由双胶囊转为两栏摘要卡；`AlbumImportSheet` 已去除图片浮层胶囊并将标签下沉至 12pt；`BeforeAfterCompare` 与 `ReferenceTemplateCarousel` 已清除偏色底与顶部标签胶囊；`StylingWorkbench` 已对齐 16px 输入框 | 随新组件开发持续维持纯中性暗房底座与零非交互胶囊标准 |
+| **爆款复刻工作台（`app/remake.tsx`）** | 已对齐 v3.0 5 项结构减法：去除双槽及造型区外层描边盒、槽位标签及「换形象 / 导入链接」下沉至人像正下方、移除底部回声胶囊与选人「默认」胶囊边框、移除冗余成功 Toast、采用同心圆角与 16px 输入框 | 保持并随其他工作台同步复用该开放式布局标准 |
+| **其余页面（`app/index.tsx`、`works.tsx`、`recharge.tsx`、`identities.tsx`、`identity-studio.tsx`、`me.tsx`、`upscale-*.tsx`）** | 已对齐 v3.0 底线：全量页面字体不低于 12pt、全量 `TextInput` 不低于 16px、全面清除紫蓝偏硬编码色值及旧版玫瑰 rgba、`works` 任务卡去除状态胶囊框、吸底操作栏统一为 `COLORS.bgApp` | 可按需继续对各子页次要卡片做结构减法精修 |
 | **品牌图标（`assets/icon.svg`）** | 现行版本为黑底紫红橙三色霓虹发光蝴蝶丝带 | 演化为「暗丝绒底板 + 柔雾玫瑰金椭圆化妆镜环 + 象牙白四芒星快门芯」，取消重高斯外发光 |
 | **宣发物料（长图与宣传页）** | 旧版使用紫偏暗房 `#0D0914`、三色霓虹渐变 CTA 与背景紫红光斑 | 统一为无色偏 `#09090B` 暗房样机、象牙白主 CTA 与克制玫瑰粉选中环，消除三端视觉割裂 |
 

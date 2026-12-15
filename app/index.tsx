@@ -757,7 +757,7 @@ const styles = StyleSheet.create({
     height: HERO_BASE_HEIGHT,
     width: '100%',
     overflow: 'hidden',
-    backgroundColor: '#120B16',
+    backgroundColor: COLORS.bgApp,
   },
   navbar: {
     position: 'absolute',
@@ -779,12 +779,12 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(14, 14, 18, 0.62)',
+    backgroundColor: 'rgba(14, 14, 16, 0.64)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   diamondBtn: {
-    backgroundColor: 'rgba(20, 14, 22, 0.68)',
+    backgroundColor: 'rgba(14, 14, 16, 0.72)',
     borderColor: COLORS.brandRoseBorder,
   },
   body: {

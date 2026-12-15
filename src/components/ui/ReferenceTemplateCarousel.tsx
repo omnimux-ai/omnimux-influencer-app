@@ -265,7 +265,7 @@ const styles = StyleSheet.create({
     height: 314,
     borderRadius: RADII.media,
     overflow: 'hidden',
-    backgroundColor: '#14161B',
+    backgroundColor: COLORS.surfaceCard,
   },
   muteBtn: {
     position: 'absolute',
