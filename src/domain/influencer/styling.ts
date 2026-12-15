@@ -974,23 +974,119 @@ export type StylingCustomUploadMap = Partial<
   Record<StylingRefSlot, { uri: string | number; bytes?: number; mimeType?: string }>
 >;
 
-const VARIANT_LABELS_ZH: Record<string, string> = {
+const VARIANT_ANGLE_LABELS_ZH: Record<string, string> = {
   default: '标准',
+  standard: '标准',
   front: '正面',
   back: '背面',
+  back_view: '背面',
   side: '侧面',
-  three_quarter: '四分之三',
-  mannequin: '人偶',
-  depth: '深度',
+  side_profile: '侧面',
+  diag: '微侧',
+  three_quarter: '微侧',
+  '3/4': '微侧',
+  eye: '平视',
+  eye_level: '平视',
+  above: '俯拍',
+  high_angle: '俯拍',
+  below: '仰拍',
+  low_angle: '仰拍',
 };
 
-export function getGalleryVariantLabel(variant: Pick<ReferenceTemplateVariant, 'key' | 'label' | 'label_key'>): string {
-  if (variant.label?.trim()) return variant.label.trim();
+const VARIANT_MODALITY_LABELS_ZH: Record<string, string> = {
+  clay: '白模',
+  line: '线稿',
+  line_art: '线稿',
+  depth: '深度',
+  depth_map: '深度图',
+  photo: '实拍',
+  mannequin: '人偶',
+};
+
+const VARIANT_LABELS_ZH: Record<string, string> = {
+  ...VARIANT_ANGLE_LABELS_ZH,
+  ...VARIANT_MODALITY_LABELS_ZH,
+};
+
+const MODALITY_KEYS_BY_LEN = Object.keys(VARIANT_MODALITY_LABELS_ZH).sort(
+  (a, b) => b.length - a.length,
+);
+
+function normalizeVariantToken(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+}
+
+function resolveCompoundVariantLabel(token: string): string | undefined {
+  for (const modKey of MODALITY_KEYS_BY_LEN) {
+    if (!token.startsWith(`${modKey}_`)) continue;
+    const angleToken = token.slice(modKey.length + 1);
+    const mod = VARIANT_MODALITY_LABELS_ZH[modKey];
+    const angle = VARIANT_ANGLE_LABELS_ZH[angleToken];
+    if (!mod || !angle) continue;
+    return angleToken === 'default' || angleToken === 'standard' ? mod : `${mod}${angle}`;
+  }
+  return undefined;
+}
+
+function resolveAngleTokenFromLabelKey(labelKey: string | undefined): string | undefined {
+  const trimmed = labelKey?.trim();
+  if (!trimmed) return undefined;
+  const full = normalizeVariantToken(trimmed);
+  if (VARIANT_ANGLE_LABELS_ZH[full]) return full;
+  const dotSuffix = trimmed.split('.').pop()?.trim();
+  if (!dotSuffix) return undefined;
+  const normalizedSuffix = normalizeVariantToken(dotSuffix);
+  return VARIANT_ANGLE_LABELS_ZH[normalizedSuffix] ? normalizedSuffix : undefined;
+}
+
+export function getGalleryVariantLabel(
+  variant: Pick<ReferenceTemplateVariant, 'key' | 'label' | 'label_key' | 'modality' | 'angle'>,
+): string {
+  const explicitLabel = variant.label?.trim();
+  if (explicitLabel) {
+    const normalizedExplicit = normalizeVariantToken(explicitLabel);
+    return (
+      VARIANT_LABELS_ZH[normalizedExplicit] ??
+      resolveCompoundVariantLabel(normalizedExplicit) ??
+      explicitLabel
+    );
+  }
+
   const key = variant.key.trim();
-  if (VARIANT_LABELS_ZH[key]) return VARIANT_LABELS_ZH[key];
-  const suffix = variant.label_key?.split('.').pop()?.trim();
-  if (suffix && VARIANT_LABELS_ZH[suffix]) return VARIANT_LABELS_ZH[suffix];
-  return VARIANT_LABELS_ZH[key] ?? key;
+  const normalizedKey = normalizeVariantToken(key);
+  const modalityToken = variant.modality?.trim() ? normalizeVariantToken(variant.modality) : '';
+  const modZh = modalityToken ? VARIANT_MODALITY_LABELS_ZH[modalityToken] : undefined;
+  const explicitAngleToken = variant.angle?.trim() ? normalizeVariantToken(variant.angle) : '';
+  const fallbackAngleToken =
+    explicitAngleToken ||
+    resolveAngleTokenFromLabelKey(variant.label_key) ||
+    (VARIANT_ANGLE_LABELS_ZH[normalizedKey] ? normalizedKey : '');
+  const angleZh = fallbackAngleToken ? VARIANT_ANGLE_LABELS_ZH[fallbackAngleToken] : undefined;
+  if (modZh && angleZh) {
+    return fallbackAngleToken === 'default' || fallbackAngleToken === 'standard'
+      ? modZh
+      : `${modZh}${angleZh}`;
+  }
+
+  if (VARIANT_LABELS_ZH[normalizedKey]) return VARIANT_LABELS_ZH[normalizedKey];
+
+  const compoundFromKey = resolveCompoundVariantLabel(normalizedKey);
+  if (compoundFromKey) return compoundFromKey;
+
+  const labelKey = variant.label_key?.trim();
+  if (labelKey) {
+    const normalizedLabelKey = normalizeVariantToken(labelKey);
+    if (VARIANT_LABELS_ZH[normalizedLabelKey]) return VARIANT_LABELS_ZH[normalizedLabelKey];
+    const dotSuffix = labelKey.split('.').pop()?.trim();
+    if (dotSuffix) {
+      const normalizedSuffix = normalizeVariantToken(dotSuffix);
+      if (VARIANT_LABELS_ZH[normalizedSuffix]) return VARIANT_LABELS_ZH[normalizedSuffix];
+      const compoundFromSuffix = resolveCompoundVariantLabel(normalizedSuffix);
+      if (compoundFromSuffix) return compoundFromSuffix;
+    }
+  }
+
+  return key;
 }
 
 export function getGalleryTemplateDisplayTitle(
@@ -1209,5 +1305,25 @@ export function buildMultiviewHandoffFromStyling(params: {
     identity_lock: true,
     reference_images: [{ url: params.styledResultUrl, slot: 'front' }],
     ...(params.prompt?.trim() ? { prompt: truncateRunes(params.prompt, 4000) } : {}),
+  };
+}
+
+export function computeCompareSplitCardSize(params: {
+  containerWidth: number;
+  containerHeight: number;
+  gap?: number;
+}): { cardWidth: number; cardHeight: number } {
+  const gap = params.gap ?? 10;
+  const maxCardWidth = Math.max(0, (params.containerWidth - gap) / 2);
+  const maxCardHeight = Math.max(0, params.containerHeight);
+  if (maxCardWidth <= 0 || maxCardHeight <= 0) {
+    return { cardWidth: 0, cardHeight: 0 };
+  }
+  // Keep twin 2:3 portrait cards unclipped regardless of input/output framing differences.
+  const cardWidth = Math.min(maxCardWidth, (maxCardHeight * 2) / 3);
+  const cardHeight = Math.min(maxCardHeight, (cardWidth * 3) / 2);
+  return {
+    cardWidth: Math.floor(cardWidth),
+    cardHeight: Math.floor(cardHeight),
   };
 }

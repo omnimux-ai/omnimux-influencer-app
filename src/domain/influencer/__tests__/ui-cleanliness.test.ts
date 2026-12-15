@@ -224,4 +224,21 @@ describe('ui cleanliness contract', () => {
     expect(slotPreviewSrc).toContain('fit="ambient-contain"');
     expect(slotPreviewSrc).toContain("overflow: 'hidden'");
   });
+
+  it('renders uncropped side-by-side comparison cards in BeforeAfterCompare and scrollable localized variants in StylingWorkbench', async () => {
+    const compareSrc = await readRepoText('src/components/identity/BeforeAfterCompare.tsx');
+    expect(compareSrc).toContain('MediaSlotPreview');
+    expect(compareSrc).toContain('GradientScrim');
+    expect(compareSrc).toContain('computeCompareSplitCardSize');
+    expect(compareSrc).not.toContain('contentFit="cover"');
+    expect(compareSrc).not.toContain('afterClip');
+    expect(compareSrc).not.toContain('MoveHorizontal');
+
+    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(workbenchSrc).toContain('styles.stageBoxSplit');
+    expect(workbenchSrc).toContain('styles.variantScroll');
+    expect(workbenchSrc).toContain('onSelectMode={setCompareMode}');
+    expect(workbenchSrc).toContain('modality: entry.modality');
+    expect(workbenchSrc).toContain('angle: entry.angle');
+  });
 });

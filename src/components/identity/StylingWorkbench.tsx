@@ -852,6 +852,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           key: entry.key,
           label: entry.label,
           label_key: entry.label_key,
+          modality: entry.modality,
+          angle: entry.angle,
           url: entry.imageUrl,
         })),
       }));
@@ -976,7 +978,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       {/* Main Content */}
       <View style={styles.body}>
         {/* Top Protagonist Stage */}
-        <View style={[styles.stageBox, viewModeStage === 'result' && styles.stageBoxTall]}>
+        <View
+          style={[
+            styles.stageBox,
+            viewModeStage === 'result' && styles.stageBoxTall,
+            stageDisplayMode === 'result' && compareMode === 'split' && styles.stageBoxSplit,
+          ]}
+        >
           {stageDisplayMode === 'result' && activeResultEntry ? (
             <BeforeAfterCompare
               beforeSource={activeResultEntry.subjectUri}
@@ -984,6 +992,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               mode={compareMode}
               beforeLabel="原片"
               afterLabel={activeResultEntry.title}
+              onSelectMode={setCompareMode}
             />
           ) : stageDisplayMode === 'preview' && previewTarget ? (
             <View style={StyleSheet.absoluteFill}>
@@ -1059,7 +1068,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   </Pressable>
                 )}
                 {previewTarget.variants && previewTarget.variants.length > 1 ? (
-                  <View style={styles.variantRow}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.variantScroll}
+                    contentContainerStyle={styles.variantRow}
+                  >
                     {previewTarget.variants.map((v) => {
                       const active = previewTarget.activeVariantKey === v.key;
                       return (
@@ -1080,7 +1094,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         </Pressable>
                       );
                     })}
-                  </View>
+                  </ScrollView>
                 ) : previewTarget.catId === 'preset' && subjectUri ? (
                   <Pressable
                     accessibilityRole="button"
@@ -2007,6 +2021,12 @@ const styles = StyleSheet.create({
   stageBoxTall: {
     minHeight: 320,
   },
+  stageBoxSplit: {
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    borderRadius: 0,
+    overflow: 'visible',
+  },
   emptyStage: {
     flex: 1,
     backgroundColor: COLORS.surfaceCard,
@@ -2128,6 +2148,10 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.glassButton,
+  },
+  variantScroll: {
+    flexShrink: 1,
+    flexGrow: 0,
   },
   variantRow: {
     flexDirection: 'row',

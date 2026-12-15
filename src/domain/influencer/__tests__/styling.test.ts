@@ -9,6 +9,7 @@ import {
   applyPresetToStylingDraft,
   buildMultiviewHandoffFromStyling,
   compileStylingRequestPayload,
+  computeCompareSplitCardSize,
   getGalleryTemplateDisplayTitle,
   getGalleryVariantLabel,
   getStylingCategoryLabel,
@@ -23,6 +24,7 @@ import {
   resolveStylingStageDisplayMode,
   resolveStylingTierSpec,
 } from '../styling';
+import { readPublicStylePage } from '../public-style-assets';
 import type { StylingCapabilityOptions } from '../types';
 
 describe('styling domain compiler and presets', () => {
@@ -471,5 +473,115 @@ describe('styling domain compiler and presets', () => {
     expect(resolveStylingPreviewActionLabel({ catId: 'preset', isSelected: true })).toBe('已选用');
     expect(resolveStylingPreviewActionLabel({ catId: 'preset', isSelected: false })).toBe('选用此套装');
     expect(resolveStylingPreviewActionLabel({ catId: 'costume', isSelected: false })).toBe('选用此模板');
+  });
+
+  it('localizes all server angle, modality, and compound gallery variant keys to Chinese without middle dots', () => {
+    const cases: {
+      input: Parameters<typeof getGalleryVariantLabel>[0];
+      expected: string;
+    }[] = [
+      { input: { key: 'default', label_key: 'Standard' }, expected: '标准' },
+      { input: { key: 'front', label_key: 'Front' }, expected: '正面' },
+      { input: { key: 'back', label_key: 'Back view' }, expected: '背面' },
+      { input: { key: 'side', label_key: 'Side profile' }, expected: '侧面' },
+      { input: { key: 'diag', label_key: 'Three-quarter' }, expected: '微侧' },
+      { input: { key: 'three_quarter' }, expected: '微侧' },
+      { input: { key: '3/4' }, expected: '微侧' },
+      { input: { key: 'eye', label_key: 'Eye level' }, expected: '平视' },
+      { input: { key: 'above', label_key: 'High angle' }, expected: '俯拍' },
+      { input: { key: 'below', label_key: 'Low angle' }, expected: '仰拍' },
+      { input: { key: 'mannequin', label_key: 'Mannequin' }, expected: '人偶' },
+      { input: { key: 'depth', label_key: 'Depth map' }, expected: '深度' },
+      {
+        input: { key: 'clay_diag', modality: 'clay', angle: 'diag', label_key: 'Three-quarter' },
+        expected: '白模微侧',
+      },
+      { input: { key: 'line_front', label_key: 'Front' }, expected: '线稿正面' },
+      { input: { key: 'line_art_front' }, expected: '线稿正面' },
+      { input: { key: 'depth_map_diag' }, expected: '深度图微侧' },
+      { input: { key: 'clay_default' }, expected: '白模' },
+      { input: { key: 'v1', modality: 'clay', label_key: 'Front' }, expected: '白模正面' },
+      { input: { key: 'depth_above', label_key: 'High angle' }, expected: '深度俯拍' },
+      { input: { key: 'photo_below', label_key: 'Low angle' }, expected: '实拍仰拍' },
+      { input: { key: 'v_custom', label_key: 'Three-quarter' }, expected: '微侧' },
+      { input: { key: 'diag', label: 'Three-quarter' }, expected: '微侧' },
+      { input: { key: 'diag', label: 'Clay three-quarter' }, expected: '白模微侧' },
+      { input: { key: 'diag', label: '盘扣斜侧' }, expected: '盘扣斜侧' },
+      { input: { key: 'custom_angle' }, expected: 'custom_angle' },
+    ];
+
+    for (const tc of cases) {
+      const actual = getGalleryVariantLabel(tc.input);
+      expect(actual).toBe(tc.expected);
+      expect(actual).not.toContain('·');
+    }
+
+    const parsed = readPublicStylePage(
+      {
+        version: 'release-1',
+        page: 1,
+        has_more: false,
+        items: [
+          {
+            id: 'pose-clay-check',
+            market: 'cn',
+            revision: 'r1',
+            media_type: 'image',
+            title: 'Pose Clay',
+            title_zh: '站姿参考',
+            safety: 'sfw',
+            usages: ['pose'],
+            surfaces: ['app'],
+            default_variant: 'clay_diag',
+            variants: [
+              {
+                key: 'clay_diag',
+                url: 'https://media.example/clay-diag.webp',
+                label_key: 'Three-quarter',
+                modality: 'clay',
+                angle: 'diag',
+              },
+            ],
+          },
+        ],
+      },
+      'pose',
+      'https://gateway.example',
+    );
+    expect(parsed.assets[0]?.variants[0]).toMatchObject({
+      key: 'clay_diag',
+      modality: 'clay',
+      angle: 'diag',
+      label_key: 'Three-quarter',
+    });
+    expect(getGalleryVariantLabel(parsed.assets[0]!.variants[0]!)).toBe('白模微侧');
+  });
+
+  it('sizes twin portrait comparison cards to fit narrow and standard stages without vertical clipping', () => {
+    // 390pt iPhone viewport: container ~358px wide, 320px tall
+    const narrow = computeCompareSplitCardSize({
+      containerWidth: 358,
+      containerHeight: 320,
+      gap: 10,
+    });
+    expect(narrow.cardWidth).toBe(174);
+    expect(narrow.cardHeight).toBe(261);
+    expect(narrow.cardWidth * 2 + 10).toBeLessThanOrEqual(358);
+    expect(narrow.cardHeight).toBeLessThanOrEqual(320);
+
+    // Height-constrained stage clamps width proportionally at 2:3
+    const shortStage = computeCompareSplitCardSize({
+      containerWidth: 408,
+      containerHeight: 240,
+      gap: 10,
+    });
+    expect(shortStage.cardWidth).toBe(160);
+    expect(shortStage.cardHeight).toBe(240);
+
+    // Zero or negative bounds degrade to zero safely
+    expect(computeCompareSplitCardSize({ containerWidth: 0, containerHeight: 300 })).toEqual({
+      cardWidth: 0,
+      cardHeight: 0,
+    });
   });
 });
