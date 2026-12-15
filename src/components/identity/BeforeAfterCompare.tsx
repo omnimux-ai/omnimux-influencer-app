@@ -52,8 +52,18 @@ function SingleCompareStage(props: SingleCompareStageProps) {
         onPressOut={() => setPeekingBefore(false)}
       >
         <MediaSlotPreview imageSource={activeSource} accessibilityLabel={activeLabel} />
-        <View pointerEvents="none" style={[styles.labelPill, showingBefore ? styles.labelLeft : styles.labelRight]}>
-          <Text style={styles.labelText} numberOfLines={1}>
+        <View pointerEvents="none" style={styles.cardFooter}>
+          <GradientScrim
+            stops={[
+              { offset: '0%', color: COLORS.bgApp, opacity: 0 },
+              { offset: '55%', color: COLORS.bgApp, opacity: 0.36 },
+              { offset: '100%', color: COLORS.bgApp, opacity: 0.74 },
+            ]}
+          />
+          <Text
+            style={[styles.cardLabel, !showingBefore && styles.singleLabelRight]}
+            numberOfLines={1}
+          >
             {activeLabel}
           </Text>
         </View>
@@ -216,26 +226,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  labelPill: {
-    position: 'absolute',
-    top: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(12, 12, 16, 0.78)',
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    maxWidth: 148,
-  },
-  labelLeft: {
-    left: 12,
-  },
-  labelRight: {
-    right: 12,
-  },
-  labelText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
+  singleLabelRight: {
+    textAlign: 'right',
   },
 });

@@ -3,6 +3,11 @@ import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { getApiBaseUrl } from '@/config/env';
 import {
+  DEFAULT_READ_TIMEOUT_MS,
+  fetchWithTimeout,
+  isRequestTimeoutError,
+} from '@/domain/influencer/network-resilience';
+import {
   openWebUrl,
   readWebStorage,
   removeWebStorage,
@@ -55,14 +60,26 @@ export interface DeviceCodeStart {
 }
 
 export async function startDeviceLogin(): Promise<DeviceCodeStart> {
-  const res = await fetch(`${getApiBaseUrl()}/api/user/device/code`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      client_name: Platform.OS === 'web' ? '星镜拍 H5' : '星镜拍 iOS/Android App',
-    }),
-  });
-  const body = (await res.json()) as {
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(
+      `${getApiBaseUrl()}/api/user/device/code`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          client_name: Platform.OS === 'web' ? '星镜拍 H5' : '星镜拍 iOS/Android App',
+        }),
+      },
+      15_000,
+    );
+  } catch (error) {
+    if (isRequestTimeoutError(error)) {
+      throw new Error('登录服务连接超时，请稍后重试');
+    }
+    throw error;
+  }
+  const body = (await res.json().catch(() => ({}))) as {
     success?: boolean;
     message?: string;
     data?: DeviceCodeStart;
@@ -100,15 +117,19 @@ export type DeviceTokenPollResult =
   | { status: 'denied'; message: string };
 
 export async function checkDeviceLoginTokenOnce(deviceCode: string): Promise<DeviceTokenPollResult> {
-  const res = await fetch(`${getApiBaseUrl()}/api/user/device/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      device_code: deviceCode,
-      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-    }),
-  });
-  const body = (await res.json()) as {
+  const res = await fetchWithTimeout(
+    `${getApiBaseUrl()}/api/user/device/token`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        device_code: deviceCode,
+        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+      }),
+    },
+    DEFAULT_READ_TIMEOUT_MS,
+  );
+  const body = (await res.json().catch(() => ({}))) as {
     success?: boolean;
     code?: string;
     message?: string;
@@ -125,6 +146,9 @@ export async function checkDeviceLoginTokenOnce(deviceCode: string): Promise<Dev
   }
   if (body.code === 'access_denied' || body.code === 'expired_token') {
     return { status: 'denied', message: body.message || '授权已取消或超时' };
+  }
+  if (res.status >= 500) {
+    throw new Error(`登录服务暂时不可用 (${res.status})`);
   }
   return { status: 'pending' };
 }

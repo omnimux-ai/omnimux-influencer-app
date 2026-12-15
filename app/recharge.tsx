@@ -116,9 +116,9 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
     paddingHorizontal: 16,
     borderRadius: 18,
-    backgroundColor: '#1B151F',
+    backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
-    borderColor: 'rgba(244, 162, 184, 0.24)',
+    borderColor: COLORS.borderLight,
     gap: 8,
   },
   heroHint: {
@@ -152,7 +152,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   packCardSelected: {
-    backgroundColor: '#1C1720',
+    backgroundColor: COLORS.brandRoseBg,
     borderColor: COLORS.brandRose,
   },
   packLeft: {
@@ -180,10 +180,10 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
-    backgroundColor: COLORS.surfaceCard,
+    backgroundColor: COLORS.bgApp,
     flexDirection: 'row',
   },
   pressed: {
-    transform: [{ scale: 0.98 }],
+    transform: [{ scale: 0.96 }],
   },
 });

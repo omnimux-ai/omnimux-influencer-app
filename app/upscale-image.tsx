@@ -241,9 +241,11 @@ export default function UpscaleImageScreen() {
   };
 
   const handleSubmit = async () => {
-    const ok = await submitImageUpscale(normalizedForm);
+    const ok = await submitImageUpscale(normalizedForm, {
+      onRetrySubmitted: () => router.dismissTo('/works'),
+    });
     if (ok) {
-      router.replace('/works');
+      router.dismissTo('/works');
     }
   };
 

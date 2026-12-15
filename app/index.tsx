@@ -33,6 +33,7 @@ import { GradientScrim } from '@/components/ui/GradientScrim';
 import { TemplateVideoPreviewModal } from '@/components/ui/TemplateVideoPreviewModal';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
 import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
+import { useActiveTasksPolling } from '@/components/ui/useActiveTasksPolling';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import {
   buildTemplateRefVideo,
@@ -47,12 +48,18 @@ import {
   resolveHeroContentPosition,
   resolveHeroHeight,
 } from '@/domain/influencer/hero-framing';
-import { selectRecentCompletedVideos } from '@/domain/influencer/live-adapters';
+import {
+  hasActiveGatewayTasks,
+  isActiveTaskStatus,
+  selectHomeRecentWorks,
+} from '@/domain/influencer/live-adapters';
 import {
   clampWideCardAspectRatio,
   classifyMediaOrientation,
+  formatActiveTaskStatusLabel,
   resolveTaskMediaAspectRatio,
   resolveWorkCardMedia,
+  shouldContainTaskImage,
 } from '@/domain/influencer/work-preview';
 import { VIDEO_REF_TEMPLATES, type HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
@@ -77,6 +84,11 @@ export default function HomeScreen() {
   const prepareUpscaleVideo = useWorkbenchStore((s) => s.prepareUpscaleVideo);
   const prepareUpscaleImage = useWorkbenchStore((s) => s.prepareUpscaleImage);
   const works = useWorkbenchStore((s) => s.works);
+  const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
+  const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
+  const tasksSyncError = useWorkbenchStore((s) => s.tasksSyncError);
+  const pendingMultiviewTaskIds = useWorkbenchStore((s) => s.pendingMultiviewTaskIds);
+  const setWorksFilter = useWorkbenchStore((s) => s.setWorksFilter);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
   const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
@@ -84,7 +96,9 @@ export default function HomeScreen() {
   const exploreError = useWorkbenchStore((s) => s.exploreError);
   const loadLiveExplore = useWorkbenchStore((s) => s.loadLiveExplore);
 
-  const recentWorks = selectRecentCompletedVideos(works, 8);
+  const recentWorks = selectHomeRecentWorks(works, 8);
+  const hasActiveTasks =
+    hasActiveGatewayTasks(works) || Object.keys(pendingMultiviewTaskIds).length > 0;
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
 
   const [previewWorkId, setPreviewWorkId] = useState<string | null>(null);
@@ -101,10 +115,11 @@ export default function HomeScreen() {
   const pendingRemakeRef = useRef<HeroTemplateItem | null>(null);
   const pendingNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    if (!focused || dataMode !== 'live' || isGuest) return;
-    void syncLiveTasks();
-  }, [focused, dataMode, isGuest, syncLiveTasks]);
+  useActiveTasksPolling({
+    enabled: focused && dataMode === 'live' && !isGuest,
+    hasActiveTasks,
+    onSync: syncLiveTasks,
+  });
 
   useEffect(() => {
     if (
@@ -358,63 +373,149 @@ export default function HomeScreen() {
                 style={styles.recentScroll}
                 contentContainerStyle={styles.recentScrollContent}
               >
-                {recentWorks.map((item, index) => {
-                  const media = resolveWorkCardMedia(item);
-                  const previewMode =
-                    reduceMotion || index >= MAX_HOME_AUTOPLAY_CARDS ? 'thumbnail' : 'autoplay';
-                  const ratio = resolveTaskMediaAspectRatio(
-                    item,
-                    getRatio(media.posterSource ?? media.videoPreviewUri),
-                  );
-                  const isLandscape = classifyMediaOrientation(ratio) === 'landscape';
-                  const wideWidth = isLandscape
-                    ? Math.min(164, Math.round(92 * clampWideCardAspectRatio(ratio)))
-                    : undefined;
-                  return (
-                    <Pressable
-                      key={item.task_id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`预览成片 ${item.title}`}
-                      onPress={() => setPreviewWorkId(item.task_id)}
-                      style={({ pressed }) => [
-                        styles.recentCard,
-                        wideWidth !== undefined && { width: wideWidth },
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      {media.posterSource !== null ? (
-                        <AmbientMediaImage
-                          source={media.posterSource}
-                          fit={isLandscape ? 'ambient-contain' : 'cover'}
-                          contentPosition={isLandscape ? 'center' : 'top'}
-                          blurRadius={12}
-                          onLoad={onImageLoad(media.posterSource)}
-                        />
-                      ) : (
-                        <View style={styles.recentPlaceholder}>
-                          <Play size={20} color={COLORS.textSecondary} />
-                        </View>
-                      )}
-                      {media.videoPreviewUri ? (
-                        <VideoCardPreview
-                          key={media.videoPreviewUri}
-                          uri={media.videoPreviewUri}
-                          mode={previewMode}
-                          active={
-                            focused &&
-                            previewWork === null &&
-                            previewTemplate === null &&
-                            previewMode === 'autoplay'
-                          }
-                          contentFit={isLandscape ? 'contain' : 'cover'}
-                          onMediaDimensions={(w, h) =>
-                            recordDimensions(media.videoPreviewUri, w, h)
-                          }
-                        />
-                      ) : null}
-                    </Pressable>
-                  );
-                })}
+                {(() => {
+                  let autoplayCount = 0;
+                  return recentWorks.map((item) => {
+                    const media = resolveWorkCardMedia(item);
+                    const ratio = resolveTaskMediaAspectRatio(
+                      item,
+                      getRatio(media.posterSource ?? media.videoPreviewUri),
+                    );
+                    const isLandscape = classifyMediaOrientation(ratio) === 'landscape';
+                    const wideWidth = isLandscape
+                      ? Math.min(164, Math.round(92 * clampWideCardAspectRatio(ratio)))
+                      : undefined;
+                    const hasChildMultiviewRunning = works.some(
+                      (w) =>
+                        w.kind === 'multiview' &&
+                        w.parent_task_id === item.task_id &&
+                        isActiveTaskStatus(w.status),
+                    );
+                    const isRunning =
+                      isActiveTaskStatus(item.status) ||
+                      (item.status === 'succeeded' &&
+                        item.multiview_status === 'running' &&
+                        !hasChildMultiviewRunning);
+
+                    if (isRunning) {
+                      const statusLabel = isActiveTaskStatus(item.status)
+                        ? formatActiveTaskStatusLabel(item, { compact: true })
+                        : '定妆中';
+                      const progressWidth = isActiveTaskStatus(item.status)
+                        ? Math.max(8, Math.min(100, Math.round(item.progress)))
+                        : 45;
+                      const runningWidth = Math.max(92, wideWidth ?? 92);
+                      return (
+                        <Pressable
+                          key={item.task_id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`查看进行中任务 ${item.title} ${statusLabel}`}
+                          onPress={() => {
+                            setWorksFilter('all');
+                            router.push('/works');
+                          }}
+                          style={({ pressed }) => [
+                            styles.recentCard,
+                            styles.recentRunningCard,
+                            { width: runningWidth },
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          {media.posterSource !== null ? (
+                            <AmbientMediaImage
+                              source={media.posterSource}
+                              fit={isLandscape ? 'ambient-contain' : 'cover'}
+                              contentPosition={isLandscape ? 'center' : 'top'}
+                              blurRadius={10}
+                              opacity={0.34}
+                              onLoad={onImageLoad(media.posterSource)}
+                            />
+                          ) : null}
+                          <View pointerEvents="none" style={styles.recentRunningVeil} />
+                          <View style={styles.recentRunningBody}>
+                            <ActivityIndicator size="small" color={COLORS.brandRose} />
+                            <Text
+                              style={styles.recentRunningStatus}
+                              numberOfLines={1}
+                              adjustsFontSizeToFit
+                              minimumFontScale={0.85}
+                            >
+                              {statusLabel}
+                            </Text>
+                            <Text style={styles.recentRunningTitle} numberOfLines={1}>
+                              {item.title}
+                            </Text>
+                          </View>
+                          <View style={styles.recentProgressTrack}>
+                            <View
+                              style={[
+                                styles.recentProgressFill,
+                                { width: `${progressWidth}%` },
+                              ]}
+                            />
+                          </View>
+                        </Pressable>
+                      );
+                    }
+
+                    const shouldAutoplay =
+                      !reduceMotion &&
+                      Boolean(media.videoPreviewUri) &&
+                      autoplayCount < MAX_HOME_AUTOPLAY_CARDS;
+                    if (shouldAutoplay) autoplayCount += 1;
+                    const previewMode = shouldAutoplay ? 'autoplay' : 'thumbnail';
+                    const useContain =
+                      isLandscape ||
+                      shouldContainTaskImage(item, {
+                        measuredRatio: getRatio(media.posterSource ?? media.videoPreviewUri),
+                      });
+
+                    return (
+                      <Pressable
+                        key={item.task_id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`预览作品 ${item.title}`}
+                        onPress={() => setPreviewWorkId(item.task_id)}
+                        style={({ pressed }) => [
+                          styles.recentCard,
+                          wideWidth !== undefined && { width: wideWidth },
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        {media.posterSource !== null ? (
+                          <AmbientMediaImage
+                            source={media.posterSource}
+                            fit={useContain ? 'ambient-contain' : 'cover'}
+                            contentPosition={useContain ? 'center' : 'top'}
+                            blurRadius={12}
+                            onLoad={onImageLoad(media.posterSource)}
+                          />
+                        ) : (
+                          <View style={styles.recentPlaceholder}>
+                            <Play size={20} color={COLORS.textSecondary} />
+                          </View>
+                        )}
+                        {media.videoPreviewUri ? (
+                          <VideoCardPreview
+                            key={media.videoPreviewUri}
+                            uri={media.videoPreviewUri}
+                            mode={previewMode}
+                            active={
+                              focused &&
+                              previewWork === null &&
+                              previewTemplate === null &&
+                              previewMode === 'autoplay'
+                            }
+                            contentFit={useContain ? 'contain' : 'cover'}
+                            onMediaDimensions={(w, h) =>
+                              recordDimensions(media.videoPreviewUri, w, h)
+                            }
+                          />
+                        ) : null}
+                      </Pressable>
+                    );
+                  });
+                })()}
               </ScrollView>
 
               <View pointerEvents="none" style={styles.recentFadeMask}>
@@ -434,14 +535,34 @@ export default function HomeScreen() {
           ) : (
             <View style={[styles.recentUnifiedCard, styles.recentUnifiedEmpty]}>
               <View style={styles.recentEmptyBody}>
-                <Text
-                  style={styles.recentEmptyText}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.85}
-                >
-                  暂无近期成片，开始创作吧
-                </Text>
+                {dataMode === 'live' && !isGuest && !tasksLoadedOnce && syncingTasks ? (
+                  <ActivityIndicator size="small" color={COLORS.textSecondary} />
+                ) : dataMode === 'live' && !isGuest && tasksSyncError ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="重试同步近期作品"
+                    onPress={() => void syncLiveTasks({ fresh: true })}
+                    style={({ pressed }) => [styles.recentRetryBtn, pressed && styles.pressed]}
+                  >
+                    <Text
+                      style={styles.recentRetryText}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
+                    >
+                      同步失败，点此重试
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Text
+                    style={styles.recentEmptyText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
+                  >
+                    暂无近期作品，开始创作吧
+                  </Text>
+                )}
               </View>
               <View style={styles.recentEmptyDivider} />
               {renderAllWorksButton(false)}
@@ -630,7 +751,11 @@ export default function HomeScreen() {
       </ScrollView>
 
       {/* Work Preview Sheet */}
-      <WorkPreviewModal task={previewWork} onClose={() => setPreviewWorkId(null)} />
+      <WorkPreviewModal
+        task={previewWork}
+        onClose={() => setPreviewWorkId(null)}
+        navigateToWorksOnSubmit
+      />
 
       <TemplateVideoPreviewModal
         template={previewTemplate}
@@ -655,7 +780,7 @@ const styles = StyleSheet.create({
     height: HERO_BASE_HEIGHT,
     width: '100%',
     overflow: 'hidden',
-    backgroundColor: '#120B16',
+    backgroundColor: COLORS.bgApp,
   },
   navbar: {
     position: 'absolute',
@@ -677,12 +802,12 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(14, 14, 18, 0.62)',
+    backgroundColor: 'rgba(14, 14, 16, 0.64)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   diamondBtn: {
-    backgroundColor: 'rgba(20, 14, 22, 0.68)',
+    backgroundColor: 'rgba(14, 14, 16, 0.72)',
     borderColor: COLORS.brandRoseBorder,
   },
   body: {
@@ -796,6 +921,52 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderLight,
   },
+  recentRunningCard: {
+    borderColor: COLORS.brandRoseBorder,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  recentRunningVeil: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(9, 9, 11, 0.34)',
+  },
+  recentRunningBody: {
+    zIndex: 2,
+    paddingHorizontal: 6,
+    paddingBottom: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  recentRunningStatus: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.brandLight,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'center',
+  },
+  recentRunningTitle: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  recentProgressTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  recentProgressFill: {
+    height: '100%',
+    backgroundColor: COLORS.brandLight,
+  },
   recentPlaceholder: {
     flex: 1,
     alignItems: 'center',
@@ -858,6 +1029,18 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     textAlign: 'center',
   },
+  recentRetryBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  recentRetryText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.brandRose,
+    textAlign: 'center',
+  },
   section: {
     gap: 8,
   },
@@ -907,8 +1090,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   categoryPill: {
-    minHeight: 32,
-    paddingHorizontal: 14,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 16,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
@@ -1007,8 +1190,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   templateRetryBtn: {
-    minHeight: 36,
-    paddingHorizontal: 16,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 18,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,

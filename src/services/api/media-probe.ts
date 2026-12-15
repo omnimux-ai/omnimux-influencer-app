@@ -2,6 +2,10 @@ import { Asset as ExpoAsset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { normalizeUploadMimeType } from '@/domain/influencer/media-validation';
+import {
+  DEFAULT_MEDIA_PROBE_TIMEOUT_MS,
+  fetchWithTimeout,
+} from '@/domain/influencer/network-resilience';
 
 export function inferMimeFromUri(uri: string, fallback: string): string {
   const clean = uri.split('?')[0].split('#')[0].toLowerCase();
@@ -84,7 +88,7 @@ export async function resolveLocalFileMeta(params: {
   }
 
   try {
-    const res = await fetch(params.uri);
+    const res = await fetchWithTimeout(params.uri, {}, DEFAULT_MEDIA_PROBE_TIMEOUT_MS);
     if (!res.ok) {
       return { bytes: 0, mimeType };
     }

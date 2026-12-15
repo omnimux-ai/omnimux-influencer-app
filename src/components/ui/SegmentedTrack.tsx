@@ -59,22 +59,25 @@ const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
     padding: 4,
-    borderRadius: RADII.track,
-    backgroundColor: COLORS.surfaceSoft,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     gap: 4,
   },
   btn: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 38,
     paddingHorizontal: 10,
     borderRadius: RADII.chip,
+    borderWidth: 1,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
   btnActive: {
-    backgroundColor: COLORS.surfaceInk,
+    backgroundColor: COLORS.surfaceHistory,
+    borderColor: COLORS.borderStrong,
   },
   btnDisabled: {
     opacity: 0.42,
@@ -88,7 +91,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   labelActive: {
-    color: COLORS.textOnInk,
+    color: COLORS.textPrimary,
     fontWeight: '600',
   },
   labelRow: {
@@ -103,6 +106,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.brandRose,
   },
   dotActive: {
-    backgroundColor: COLORS.brand,
+    backgroundColor: COLORS.brandRose,
   },
 });

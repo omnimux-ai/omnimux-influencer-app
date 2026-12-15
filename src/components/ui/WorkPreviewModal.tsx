@@ -50,6 +50,7 @@ import { useMeasuredMediaRatios } from './useMeasuredMediaRatios';
 interface WorkPreviewModalProps {
   task: InfluencerTask | null;
   onClose: () => void;
+  navigateToWorksOnSubmit?: boolean;
 }
 
 export function WorkPreviewModal(props: WorkPreviewModalProps) {
@@ -60,10 +61,13 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const token = useAuthStore((s) => s.token);
   const showToast = useToastStore((s) => s.show);
 
+  const identities = useWorkbenchStore((s) => s.identities);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
+  const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const prepareUpscaleVideo = useWorkbenchStore((s) => s.prepareUpscaleVideo);
   const prepareUpscaleImage = useWorkbenchStore((s) => s.prepareUpscaleImage);
   const generateMultiViewForTask = useWorkbenchStore((s) => s.generateMultiViewForTask);
+  const saveTaskAsIdentity = useWorkbenchStore((s) => s.saveTaskAsIdentity);
   const deleteWork = useWorkbenchStore((s) => s.deleteWork);
 
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
@@ -185,15 +189,16 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       dataMode,
       MEDIA_ASSETS.starmiroHomeKnit as number,
     );
-    closeModal();
-    if (plan.needsLiveVideoPicker) {
-      prepareRemake();
-      showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
+    closeAndRunAfterDismiss(() => {
+      if (plan.needsLiveVideoPicker) {
+        prepareRemake();
+        showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
+        router.push('/remake');
+        return;
+      }
+      prepareRemake({ video: plan.video });
       router.push('/remake');
-      return;
-    }
-    prepareRemake({ video: plan.video });
-    router.push('/remake');
+    });
   };
 
   const handleShare = () => {
@@ -294,7 +299,11 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                 deferGate: true,
               });
               if (res.status === 'submitted') {
-                closeModal();
+                if (props.navigateToWorksOnSubmit) {
+                  closeAndRunAfterDismiss(() => router.push('/works'));
+                } else {
+                  closeModal();
+                }
               } else if (res.status === 'login_required') {
                 closeAndRunAfterDismiss(() =>
                   useAuthStore.getState().openLoginGate(res.reason),
@@ -304,9 +313,12 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   useAuthStore
                     .getState()
                     .openPaywall(res.requiredCredits, async () => {
-                      await useWorkbenchStore
+                      const retried = await useWorkbenchStore
                         .getState()
                         .generateMultiViewForTask(targetTaskId);
+                      if (retried.status === 'submitted' && props.navigateToWorksOnSubmit) {
+                        router.push('/works');
+                      }
                     }),
                 );
               }
@@ -349,6 +361,30 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
           style={{ flex: 1 }}
         />
       );
+    } else if (task.kind === 'styling' && task.status === 'succeeded' && task.image_uri) {
+      const savedAlready = identities.some(
+        (x) => x.gatewayTaskId === task.task_id || x.id === `gw_${task.task_id}`,
+      );
+      const saveIdentityBtn = (
+        <InkButton
+          label={savedAlready ? '已存形象库' : '存为形象'}
+          variant="secondary"
+          disabled={savedAlready || savingMedia || submittingMultiView}
+          onPress={() => {
+            saveTaskAsIdentity(task.task_id);
+          }}
+          style={{ flex: 1 }}
+        />
+      );
+      const imgUpscaleBtn = renderImageUpscaleButton();
+      footerTop = imgUpscaleBtn ? (
+        <>
+          {saveIdentityBtn}
+          {imgUpscaleBtn}
+        </>
+      ) : (
+        saveIdentityBtn
+      );
     } else if (canUpscaleImage) {
       footerTop = renderImageUpscaleButton();
     }
@@ -388,21 +424,22 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
           <InkButton
             label="重新生成"
             onPress={() => {
-              const targetRoute =
-                task.kind === 'video_upscale'
-                  ? '/upscale-video'
-                  : task.kind === 'image_upscale'
-                    ? '/upscale-image'
-                    : '/remake';
-              closeModal();
-              if (targetRoute === '/remake') {
-                prepareRemake();
-              } else if (targetRoute === '/upscale-video') {
-                prepareUpscaleVideo(null);
-              } else {
-                prepareUpscaleImage(null);
-              }
-              router.push(targetRoute);
+              const targetKind = task.kind;
+              closeAndRunAfterDismiss(() => {
+                if (targetKind === 'character' || targetKind === 'styling') {
+                  prepareStudio('fresh');
+                  router.push('/identity-studio');
+                } else if (targetKind === 'video_upscale') {
+                  prepareUpscaleVideo(null);
+                  router.push('/upscale-video');
+                } else if (targetKind === 'image_upscale') {
+                  prepareUpscaleImage(null);
+                  router.push('/upscale-image');
+                } else {
+                  prepareRemake();
+                  router.push('/remake');
+                }
+              });
             }}
             style={{ flex: 1 }}
           />
@@ -469,7 +506,9 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       {task ? (
         confirmingDelete ? (
           <Text style={styles.confirmDesc}>
-            删除后将从本地作品列表移除「{task.title}」。
+            {dataMode === 'live'
+              ? `删除后将从本机作品列表移除「${task.title}」，刷新后也不会重新出现。`
+              : `删除后将从本地作品列表移除「${task.title}」。`}
           </Text>
         ) : task.status === 'failed' ? (
           <View style={styles.failDetailCard}>

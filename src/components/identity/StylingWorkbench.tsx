@@ -864,35 +864,40 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   };
 
   const handleStartGenerate = async () => {
-    if (pendingPreset.current || presetUnavailable) return;
+    if (pendingPreset.current || presetUnavailable || submitting) return;
     if (!subjectUri) {
       setConfirmSheetOpen(false);
       setPhotoSheetOpen(true);
       return;
     }
-    setConfirmSheetOpen(false);
-    setPreviewTarget(null);
     const activePreset = selectedPresetId
       ? STYLING_PRESETS.find((p) => p.id === selectedPresetId)
       : undefined;
     const title = activePreset?.label ?? (activeRecipeTags[0]?.label || '定制妆造');
-    const ok = await generateStylingPreview({
-      subjectUri,
-      remoteSubjectUrl,
-      subjectMeta,
-      tierId,
-      aspectRatio,
-      framing,
-      selection,
-      references,
-      customUploadSlots: customUploads,
-      presetId: selectedPresetId,
-      prompt,
-      title,
-    });
+    const navigateToWorks = () => {
+      setConfirmSheetOpen(false);
+      setPreviewTarget(null);
+      router.dismissTo('/works');
+    };
+    const ok = await generateStylingPreview(
+      {
+        subjectUri,
+        remoteSubjectUrl,
+        subjectMeta,
+        tierId,
+        aspectRatio,
+        framing,
+        selection,
+        references,
+        customUploadSlots: customUploads,
+        presetId: selectedPresetId,
+        prompt,
+        title,
+      },
+      { onRetrySubmitted: navigateToWorks },
+    );
     if (ok) {
-      setSelectedHistoryId(undefined);
-      setStageMode('result');
+      navigateToWorks();
     }
   };
 
@@ -927,11 +932,16 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     if (!activeResultEntry || multiviewInFlightRef.current || submitting) return;
     multiviewInFlightRef.current = true;
     setMultiviewSubmitting(true);
+    const navigateToWorks = () => {
+      setMultiviewSheetOpen(false);
+      router.dismissTo('/works');
+    };
     try {
-      const created = await generateMultiviewFromStylingResult(activeResultEntry);
-      if (created) {
-        setMultiviewSheetOpen(false);
-        router.replace('/identities');
+      const ok = await generateMultiviewFromStylingResult(activeResultEntry, {
+        onRetrySubmitted: navigateToWorks,
+      });
+      if (ok) {
+        navigateToWorks();
       }
     } finally {
       multiviewInFlightRef.current = false;
@@ -1732,14 +1742,18 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         visible={confirmSheetOpen}
         title="确认生成清单"
         presentation="overlay"
-        onClose={() => setConfirmSheetOpen(false)}
+        onClose={() => {
+          if (!submitting && !isGenerating) {
+            setConfirmSheetOpen(false);
+          }
+        }}
         footer={
           <InkButton
             label="开始生成"
             trailingIcon={<Gem size={14} color={COLORS.textOnInk} />}
             trailingLabel={formatCredits(quotedCredits)}
-            loading={isGenerating}
-            disabled={!readinessCheck.ok || isGenerating || Boolean(applyingPresetId)}
+            loading={submitting || isGenerating}
+            disabled={!readinessCheck.ok || submitting || isGenerating || Boolean(applyingPresetId)}
             onPress={() => void handleStartGenerate()}
             style={{ flex: 1 }}
           />
@@ -2078,7 +2092,7 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 12,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(16, 16, 20, 0.82)',
+    backgroundColor: 'rgba(18, 18, 20, 0.82)',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -2161,7 +2175,7 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 12,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(16, 16, 20, 0.82)',
+    backgroundColor: 'rgba(18, 18, 20, 0.82)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2228,7 +2242,7 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 12,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(16, 16, 20, 0.82)',
+    backgroundColor: 'rgba(18, 18, 20, 0.82)',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -2562,7 +2576,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderLight,
     backgroundColor: COLORS.surfaceSoft,
     color: COLORS.textPrimary,
-    fontSize: 14,
+    fontSize: 16,
   },
   previewClose: {
     minWidth: TOUCH_TARGET_MIN,

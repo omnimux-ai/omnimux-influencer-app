@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { resolveLoginGateCopy } from '@/domain/influencer/auth-gate';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAuthStore } from '@/stores/auth-store';
+import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII } from '@/theme/tokens';
 import { BottomSheetModal } from './BottomSheetModal';
 import { InkButton } from './InkButton';
@@ -25,6 +27,36 @@ export function GlobalAuthAndPaywallModals() {
   const openWebWallet = useAuthStore((s) => s.openWebWallet);
   const simulateMockTopup = useAuthStore((s) => s.simulateMockTopup);
   const checkWalletResume = useAuthStore((s) => s.checkWalletResume);
+
+  const [checkingResume, setCheckingResume] = useState(false);
+  const [openingWallet, setOpeningWallet] = useState(false);
+
+  const handleOpenWallet = async () => {
+    if (openingWallet) return;
+    setOpeningWallet(true);
+    try {
+      await openWebWallet();
+    } finally {
+      setOpeningWallet(false);
+    }
+  };
+
+  const handleCheckPaid = async () => {
+    if (checkingResume) return;
+    if (dataMode === 'mock') {
+      await simulateMockTopup(100);
+      return;
+    }
+    setCheckingResume(true);
+    try {
+      const resumed = await checkWalletResume();
+      if (!resumed) {
+        useToastStore.getState().show('星钻暂未到账，请稍后重试', 'info');
+      }
+    } finally {
+      setCheckingResume(false);
+    }
+  };
 
   return (
     <>
@@ -80,10 +112,8 @@ export function GlobalAuthAndPaywallModals() {
               <InkButton label="返回编辑" variant="secondary" onPress={closePaywall} style={{ flex: 1 }} />
               <InkButton
                 label={dataMode === 'mock' ? '模拟支付到账' : '我已完成支付'}
-                onPress={() => {
-                  if (dataMode === 'mock') void simulateMockTopup(100);
-                  else void checkWalletResume();
-                }}
+                loading={checkingResume}
+                onPress={() => void handleCheckPaid()}
                 style={{ flex: 1 }}
               />
             </>
@@ -92,24 +122,32 @@ export function GlobalAuthAndPaywallModals() {
               <InkButton label="暂不充值" variant="secondary" onPress={closePaywall} style={{ flex: 1 }} />
               <InkButton
                 label={dataMode === 'mock' ? '模拟跳转钱包' : '前往网页钱包充值'}
-                onPress={() => void openWebWallet()}
+                loading={openingWallet}
+                onPress={() => void handleOpenWallet()}
                 style={{ flex: 1 }}
               />
             </>
           )
         }
       >
-        <View style={styles.chipRow}>
-          <View style={styles.chip}>
-            <Text style={styles.chipText}>余额 {credits}</Text>
-          </View>
-          {pendingPaywall && pendingPaywall.requiredCredits > 0 ? (
-            <View style={[styles.chip, styles.warnChip]}>
-              <Text style={[styles.chipText, { color: COLORS.warning }]}>
-                需 {pendingPaywall.requiredCredits} 星钻
-              </Text>
+        <View style={styles.summaryCard}>
+          <View style={styles.summaryRow}>
+            <View style={styles.summaryCol}>
+              <Text style={styles.summaryLabel}>当前余额</Text>
+              <Text style={styles.summaryValue}>{credits} 星钻</Text>
             </View>
-          ) : null}
+            {pendingPaywall && pendingPaywall.requiredCredits > 0 ? (
+              <>
+                <View style={styles.summaryDivider} />
+                <View style={styles.summaryCol}>
+                  <Text style={styles.summaryLabel}>本次需要</Text>
+                  <Text style={[styles.summaryValue, styles.summaryValueWarn]}>
+                    {pendingPaywall.requiredCredits} 星钻
+                  </Text>
+                </View>
+              </>
+            ) : null}
+          </View>
         </View>
         {paywallAwaiting ? (
           <View style={styles.card}>
@@ -155,26 +193,38 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     color: COLORS.brandLight,
   },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: RADII.pill,
+  summaryCard: {
     backgroundColor: COLORS.surfaceSoft,
+    borderRadius: RADII.card,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
+    padding: 14,
   },
-  warnChip: {
-    borderColor: 'rgba(251, 191, 36, 0.35)',
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
   },
-  chipText: {
+  summaryCol: {
+    flex: 1,
+    gap: 4,
+  },
+  summaryDivider: {
+    width: 1,
+    alignSelf: 'stretch',
+    backgroundColor: COLORS.borderLight,
+  },
+  summaryLabel: {
     fontSize: 12,
-    fontWeight: '600',
+    color: COLORS.textMuted,
+  },
+  summaryValue: {
+    fontSize: 18,
+    fontWeight: '700',
     color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
+  },
+  summaryValueWarn: {
+    color: COLORS.warning,
   },
 });

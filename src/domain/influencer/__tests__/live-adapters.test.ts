@@ -2,17 +2,21 @@ import { describe, expect, it } from 'bun:test';
 import { quoteIdentityGenerationCredits } from '../identity-design';
 import {
   DEFAULT_PRICING_CONFIG,
+  areTaskListsEqual,
   buildStreamerCharacterSelection,
   extractGatewayImageModelPrices,
   extractGatewayPricing,
   extractGatewayVersionedImagePrices,
   hasActiveGatewayTasks,
   hydrateMultiviewTasks,
+  isActiveTaskStatus,
   isCharacterRouteUnavailableError,
   mergeGatewayCharactersIntoIdentities,
   mergeLocalVideoTaskMetadata,
   normalizeGatewayTask,
   parseGatewayCapabilities,
+  prependTaskToWorks,
+  selectHomeRecentWorks,
   selectRecentCompletedVideos,
   shouldUseDirectPhotoIdentityFallback,
 } from '../live-adapters';
@@ -810,5 +814,99 @@ describe('live gateway domain adapters', () => {
     expect(selectRecentCompletedVideos([upImage, upVideo], 4).map((t) => t.task_id)).toEqual([
       'up_v1',
     ]);
+  });
+
+  it('selects active tasks first and includes character, styling, image, and video works in Home recent strip', () => {
+    const tasks: InfluencerTask[] = [
+      { task_id: 'v_done', kind: 'video', status: 'succeeded', progress: 100, title: '成片视频' },
+      { task_id: 'c_run', kind: 'character', status: 'running', progress: 42, title: '生成中形象' },
+      { task_id: 'c_done', kind: 'character', status: 'succeeded', progress: 100, title: '已完成形象' },
+      { task_id: 's_queue', kind: 'styling', status: 'queued', progress: 10, title: '排队妆造' },
+      { task_id: 's_done', kind: 'styling', status: 'succeeded', progress: 100, title: '已完成妆造' },
+      { task_id: 'mv_run', kind: 'multiview', status: 'submitting', progress: 20, title: '360° 定妆' },
+      { task_id: 'up_img', kind: 'image_upscale', status: 'succeeded', progress: 100, title: '高清图片' },
+      { task_id: 'up_vid_wait', kind: 'video_upscale', status: 'waiting', progress: 12, title: '高清视频' },
+      { task_id: 'v_fail', kind: 'video', status: 'failed', progress: 0, title: '失败任务' },
+      { task_id: 'c_credits', kind: 'character', status: 'failed_credits', progress: 0, title: '星钻不足' },
+      {
+        task_id: 'c_mv_running',
+        kind: 'character',
+        status: 'succeeded',
+        progress: 100,
+        title: '衍生360定妆',
+        multiview_status: 'running',
+      },
+    ];
+
+    expect(selectHomeRecentWorks([]).length).toBe(0);
+    expect(selectHomeRecentWorks(tasks, 0).length).toBe(0);
+    expect(selectHomeRecentWorks(tasks, 10).map((t) => t.task_id)).toEqual([
+      'c_run',
+      's_queue',
+      'mv_run',
+      'up_vid_wait',
+      'c_mv_running',
+      'v_done',
+      'c_done',
+      's_done',
+      'up_img',
+    ]);
+    expect(selectHomeRecentWorks(tasks, 4).map((t) => t.task_id)).toEqual([
+      'c_run',
+      's_queue',
+      'mv_run',
+      'up_vid_wait',
+    ]);
+  });
+
+  it('handles active status detection, work prepending dedupe, equality checks, and identity kind metadata', () => {
+    expect(isActiveTaskStatus('running')).toBe(true);
+    expect(isActiveTaskStatus('queued')).toBe(true);
+    expect(isActiveTaskStatus('waiting')).toBe(true);
+    expect(isActiveTaskStatus('analyzing')).toBe(true);
+    expect(isActiveTaskStatus('submitting')).toBe(true);
+    expect(isActiveTaskStatus('reconciling')).toBe(true);
+    expect(isActiveTaskStatus('succeeded')).toBe(false);
+    expect(isActiveTaskStatus('failed')).toBe(false);
+    expect(isActiveTaskStatus(undefined)).toBe(false);
+
+    const t1: InfluencerTask = { task_id: 't1', kind: 'video', status: 'running', progress: 25, title: '一' };
+    const t2: InfluencerTask = { task_id: 't2', kind: 'character', status: 'succeeded', progress: 100, title: '二' };
+    const t1Updated: InfluencerTask = { ...t1, progress: 68 };
+
+    expect(prependTaskToWorks([t2, t1], t1Updated).map((x) => `${x.task_id}:${x.progress}`)).toEqual([
+      't1:68',
+      't2:100',
+    ]);
+    expect(areTaskListsEqual([t1, t2], [{ ...t1 }, { ...t2 }])).toBe(true);
+    expect(areTaskListsEqual([t1, t2], [t1Updated, t2])).toBe(false);
+
+    const stylingTask = normalizeGatewayTask({
+      task_id: 'styl_meta',
+      kind: 'styling',
+      status: 'running',
+      progress: 20,
+      title: '',
+    });
+    expect(stylingTask.title).toBe('形象妆造');
+    const renamed = mergeLocalVideoTaskMetadata([stylingTask], {
+      styl_meta: { title: '晚宴丝绒妆', cover: 'file://sub.jpg' },
+    });
+    expect(renamed[0]?.title).toBe('晚宴丝绒妆');
+    expect(renamed[0]?.image_uri).toBe('file://sub.jpg');
+
+    const virtualChar = normalizeGatewayTask({
+      task_id: 'char_virt',
+      kind: 'character',
+      status: 'succeeded',
+      progress: 100,
+      title: '专属形象',
+      artifacts: [{ key: 'image', type: 'image', content_url: 'https://cdn.example.com/v.png' }],
+    });
+    const mergedIdentities = mergeGatewayCharactersIntoIdentities([], [virtualChar], {
+      char_virt: { title: '赛博猫娘', identityKind: 'virtual' },
+    });
+    expect(mergedIdentities[0]?.kind).toBe('virtual');
+    expect(mergedIdentities[0]?.name).toBe('赛博猫娘');
   });
 });

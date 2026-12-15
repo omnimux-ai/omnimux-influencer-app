@@ -186,7 +186,7 @@ function ViewModeWireframeSvg(props: {
   const w = props.width ?? 48;
   const h = props.height ?? 28;
   const stroke = props.active ? COLORS.brandRose : 'rgba(255, 255, 255, 0.5)';
-  const fill = props.active ? 'rgba(244, 162, 184, 0.14)' : 'rgba(255, 255, 255, 0.05)';
+  const fill = props.active ? COLORS.brandRoseBg : 'rgba(255, 255, 255, 0.05)';
 
   if (props.mode === 'dual_sheet') {
     return (
@@ -599,19 +599,27 @@ export default function IdentityStudioModalScreen() {
   };
 
   const handleGenerate = async () => {
-    await generateIdentityPreview({
-      viewMode,
-      modelId: effectiveModelId,
-      ...(effectiveModelVersion ? { modelVersion: effectiveModelVersion } : {}),
-      prompt,
-      aspectRatio: activeAspectRatio,
-      ...(viewMode === 'portrait' ? { framing } : {}),
-      resolution: effectiveResolution,
-      identityLock,
-      shots,
-      remoteShots,
-      shotMeta,
-    });
+    const ok = await generateIdentityPreview(
+      {
+        viewMode,
+        modelId: effectiveModelId,
+        ...(effectiveModelVersion ? { modelVersion: effectiveModelVersion } : {}),
+        prompt,
+        aspectRatio: activeAspectRatio,
+        ...(viewMode === 'portrait' ? { framing } : {}),
+        resolution: effectiveResolution,
+        identityLock,
+        shots,
+        remoteShots,
+        shotMeta,
+        title: nameInput.trim() || namePlaceholder,
+        kind,
+      },
+      { onRetrySubmitted: () => router.dismissTo('/works') },
+    );
+    if (ok) {
+      router.dismissTo('/works');
+    }
   };
 
   const handleCommitGenerated = () => {
@@ -1230,7 +1238,7 @@ const styles = StyleSheet.create({
     maxHeight: '100%',
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#101014',
+    backgroundColor: COLORS.surfaceMedia,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     alignItems: 'center',
@@ -1272,8 +1280,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   retryPill: {
-    minHeight: 34,
-    paddingHorizontal: 12,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
@@ -1338,8 +1346,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderLight,
     backgroundColor: COLORS.surfaceSoft,
     color: COLORS.textPrimary,
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: 16,
+    lineHeight: 22,
   },
   presetRail: {
     gap: 10,
@@ -1475,14 +1483,14 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderLight,
     backgroundColor: COLORS.surfaceSoft,
     color: COLORS.textPrimary,
-    fontSize: 15,
+    fontSize: 16,
   },
   footer: {
     paddingHorizontal: 16,
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
-    backgroundColor: COLORS.surfaceCard,
+    backgroundColor: COLORS.bgApp,
     flexDirection: 'row',
     gap: 10,
   },

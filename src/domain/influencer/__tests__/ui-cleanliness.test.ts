@@ -337,4 +337,153 @@ describe('ui cleanliness contract', () => {
       }
     }
   });
+
+  it('enforces Atelier Darkroom v3.0 tokens, SegmentedTrack elevation, and remake structural subtraction', async () => {
+    const [tokensSrc, segmentedSrc, remakeSrc] = await Promise.all([
+      readRepoText('src/theme/tokens.ts'),
+      readRepoText('src/components/ui/SegmentedTrack.tsx'),
+      readRepoText('app/remake.tsx'),
+    ]);
+
+    for (const hex of ['#09090B', '#141416', '#18181B', '#1C1C20', '#0B0B0D', '#F8F7F4', '#F29BB5']) {
+      expect(tokensSrc).toContain(hex);
+    }
+    for (const forbidden of ['#7961F2', '#9E2BFF', '#E61CB5', '#FF2478']) {
+      expect(tokensSrc).not.toContain(forbidden);
+    }
+
+    expect(segmentedSrc).toContain('COLORS.surfaceHistory');
+    expect(segmentedSrc).toContain('COLORS.textPrimary');
+    expect(segmentedSrc).not.toContain('backgroundColor: COLORS.surfaceInk');
+
+    expect(remakeSrc).not.toContain('panelCard');
+    expect(remakeSrc).not.toContain('overrideChipsRow');
+    expect(remakeSrc).not.toContain('加入参考视频');
+    expect(remakeSrc).not.toContain('fontSize: 11');
+    for (const rogueHex of ['#14161B', '#1B1B22', '#1C1720']) {
+      expect(remakeSrc).not.toContain(rogueHex);
+    }
+    expect(remakeSrc).toContain('styles.slotsSection');
+    expect(remakeSrc).toContain('styles.styleSection');
+    expect(remakeSrc).toContain('styles.slotFootRow');
+    expect(remakeSrc).toContain('>换形象<');
+    expect(remakeSrc).toContain('>导入链接<');
+    expect(remakeSrc).toContain('>重置<');
+    expect(remakeSrc).toContain('fontSize: 16');
+  });
+
+  it('redirects generation submissions to /works, avoids binding RefreshControl to polling, and shows active works on Home', async () => {
+    const [
+      worksSrc,
+      homeSrc,
+      studioSrc,
+      stylingSrc,
+      remakeSrc,
+      upscaleVideoSrc,
+      upscaleImageSrc,
+      workPreviewSrc,
+    ] = await Promise.all([
+      readRepoText('app/works.tsx'),
+      readRepoText('app/index.tsx'),
+      readRepoText('app/identity-studio.tsx'),
+      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readRepoText('app/remake.tsx'),
+      readRepoText('app/upscale-video.tsx'),
+      readRepoText('app/upscale-image.tsx'),
+      readRepoText('src/components/ui/WorkPreviewModal.tsx'),
+    ]);
+
+    expect(worksSrc).toContain('refreshing={manualRefreshing}');
+    expect(worksSrc).not.toContain('refreshing={syncingTasks}');
+    expect(worksSrc).toContain('useActiveTasksPolling');
+
+    expect(homeSrc).toContain('selectHomeRecentWorks');
+    expect(homeSrc).toContain('useActiveTasksPolling');
+    expect(homeSrc).toContain('navigateToWorksOnSubmit');
+
+    for (const submitterSrc of [studioSrc, stylingSrc, remakeSrc, upscaleVideoSrc, upscaleImageSrc]) {
+      expect(submitterSrc).toContain("dismissTo('/works')");
+      expect(submitterSrc).toContain('onRetrySubmitted');
+    }
+
+    expect(workPreviewSrc).toContain('navigateToWorksOnSubmit');
+    expect(workPreviewSrc).toContain('saveTaskAsIdentity');
+  });
+
+  it('enforces >= 12pt typography floor, >= 16px TextInput floor, neutral darkroom grounds, and non-interactive pill convergence across all screens', async () => {
+    const files = [
+      ...Array.from(new bunRuntime.Glob('app/**/*.tsx').scanSync({ cwd: REPO_ROOT_PATH })),
+      ...Array.from(new bunRuntime.Glob('src/components/**/*.tsx').scanSync({ cwd: REPO_ROOT_PATH })),
+    ].sort();
+    expect(files.length).toBeGreaterThan(0);
+
+    const forbiddenColors = [
+      '#120B16',
+      '#1B151F',
+      '#1C1720',
+      '#14161B',
+      '#101014',
+      '#2B2B33',
+      'rgba(244, 162, 184',
+      'rgba(20, 14, 22',
+      'rgba(16, 16, 20',
+      'rgba(12, 12, 16',
+    ];
+
+    for (const relPath of files) {
+      const content = await readRepoText(relPath);
+      const fontMatches = content.matchAll(/fontSize:\s*(\d+(?:\.\d+)?)/g);
+      for (const match of fontMatches) {
+        expect(Number(match[1])).toBeGreaterThanOrEqual(12);
+      }
+      for (const badColor of forbiddenColors) {
+        expect(content).not.toContain(badColor);
+      }
+    }
+
+    const [
+      studioSrc,
+      workbenchSrc,
+      upscaleVideoSrc,
+      albumSheetSrc,
+      remakeSrc,
+      paywallSrc,
+      worksSrc,
+      compareSrc,
+    ] = await Promise.all([
+      readRepoText('app/identity-studio.tsx'),
+      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readRepoText('app/upscale-video.tsx'),
+      readRepoText('src/components/identity/AlbumImportSheet.tsx'),
+      readRepoText('app/remake.tsx'),
+      readRepoText('src/components/ui/PaywallModal.tsx'),
+      readRepoText('app/works.tsx'),
+      readRepoText('src/components/identity/BeforeAfterCompare.tsx'),
+    ]);
+
+    expect(studioSrc).toMatch(/promptInput:\s*\{[\s\S]*?fontSize:\s*16/);
+    expect(studioSrc).toMatch(/textInput:\s*\{[\s\S]*?fontSize:\s*16/);
+    expect(workbenchSrc).toMatch(/promptField:\s*\{[\s\S]*?fontSize:\s*16/);
+    expect(upscaleVideoSrc).toMatch(/numInput:\s*\{[\s\S]*?fontSize:\s*16/);
+    expect(albumSheetSrc).toMatch(/textInput:\s*\{[\s\S]*?fontSize:\s*16/);
+    expect(remakeSrc).toMatch(/catalogSearch:\s*\{[\s\S]*?fontSize:\s*16/);
+    expect(remakeSrc).toMatch(/linkInput:\s*\{[\s\S]*?fontSize:\s*16/);
+
+    expect(albumSheetSrc).not.toContain('primaryPill');
+    expect(albumSheetSrc).not.toContain('setPrimaryBar');
+    expect(albumSheetSrc).toContain('photoCaption');
+
+    expect(paywallSrc).not.toContain('chipRow');
+    expect(paywallSrc).not.toContain('warnChip');
+    expect(paywallSrc).toContain('summaryCard');
+    expect(paywallSrc).toContain('pendingPaywall.requiredCredits > 0');
+
+    expect(remakeSrc).not.toContain('rosePill');
+    expect(remakeSrc).toContain('defaultTagText');
+
+    expect(worksSrc).not.toContain('statusPill');
+    expect(worksSrc).toContain('statusHeader');
+
+    expect(compareSrc).not.toContain('labelPill');
+  });
 });
