@@ -112,10 +112,22 @@ export const IDENTITY_RESOLUTION_LABELS: Record<IdentityResolution, string> = {
   '2K': '2K',
 };
 
+export type IdentityPromptPresetAssetKey =
+  | 'starmiroHomeKnit'
+  | 'starmiroVirtualCool'
+  | 'starmiroGalaVelvet'
+  | 'starmiroChineseStyle'
+  | 'starmiroKpopStage'
+  | 'starmiroPetCat'
+  | 'starmiroModelBase'
+  | 'starmiroSunsetBeach'
+  | 'starmiroStreetOotd';
+
 export interface IdentityPromptPreset {
   id: string;
   label: string;
   kind: 'persona' | 'scene';
+  previewAssetKey: IdentityPromptPresetAssetKey;
   snippet: string;
 }
 
@@ -124,54 +136,63 @@ export const IDENTITY_PROMPT_PRESETS: readonly IdentityPromptPreset[] = [
     id: 'sweet_knit',
     label: '纯欲甜妹',
     kind: 'persona',
+    previewAssetKey: 'starmiroHomeKnit',
     snippet: '东亚甜妹主播，冷白通透肤质，碎钻卧蚕与水光裸粉唇，黑长直发丝蓬松，奶油柔雾针织露肩上衣',
   },
   {
     id: 'cool_queen',
     label: '清冷御姐',
     kind: 'persona',
+    previewAssetKey: 'starmiroVirtualCool',
     snippet: '高颅顶清冷御姐，锋利骨相与低饱和清透妆，法式慵懒波浪卷发，剪裁利落的深色廓形西装',
   },
   {
     id: 'gala_velvet',
     label: '晚宴千金',
     kind: 'persona',
+    previewAssetKey: 'starmiroGalaVelvet',
     snippet: '富家千金气质，立体骨相修容与微光缎面红唇，高盘发配细闪耳饰，黑色丝绒修身长裙',
   },
   {
     id: 'new_cn',
     label: '清冷国风',
     kind: 'persona',
+    previewAssetKey: 'starmiroChineseStyle',
     snippet: '新中式清冷美人，微醺古典柳叶眉与柔雾豆沙唇，低挽发髻点缀玉簪，宋锦提花立领盘扣上衣',
   },
   {
     id: 'kpop_idol',
     label: '女团打歌',
     kind: 'persona',
+    previewAssetKey: 'starmiroKpopStage',
     snippet: '韩系女团舞台质感，水光透亮底妆与清透眼妆，高马尾挑染发束，甜辣高腰打歌服配短靴',
   },
   {
     id: 'cute_cat',
     label: '萌宠替身',
     kind: 'persona',
+    previewAssetKey: 'starmiroPetCat',
     snippet: '双足站立拟人化软萌布偶猫角色，毛绒质感细腻自然，佩戴针织小礼帽与蝴蝶结领饰，神态灵动',
   },
   {
     id: 'studio_soft',
     label: '柔光影棚',
     kind: 'scene',
+    previewAssetKey: 'starmiroModelBase',
     snippet: '极简建筑感自然光摄影棚，干净浅灰墙面与柔和主光轮廓',
   },
   {
     id: 'sunset_coast',
     label: '落日海岛',
     kind: 'scene',
+    previewAssetKey: 'starmiroSunsetBeach',
     snippet: '落日黄金时刻海岸线背景，暖金逆光打亮发丝与自然海风动感',
   },
   {
     id: 'dusk_street',
     label: '都市街拍',
     kind: 'scene',
+    previewAssetKey: 'starmiroStreetOotd',
     snippet: '蓝调黄昏都市石板街景，柔和店铺暖光散景与松弛街拍氛围',
   },
 ];
@@ -440,6 +461,54 @@ export function appendPromptChip(currentPrompt: string, snippet: string): string
   if (trimmed.includes(trimmedSnippet)) return currentPrompt;
   const sep = /[，。,.;；\n]$/.test(trimmed) ? ' ' : '，';
   return `${trimmed}${sep}${trimmedSnippet}`;
+}
+
+function normalizePromptText(text: string): string {
+  return text
+    .replace(/[，,；;]\s*[，,；;]+/g, '，')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s，,；;、]+/, '')
+    .replace(/[\s，,；;、]+$/, '');
+}
+
+function removePromptSnippet(text: string, snippet: string): string {
+  const trimmedSnippet = snippet.trim();
+  if (!trimmedSnippet || !text.includes(trimmedSnippet)) {
+    return normalizePromptText(text);
+  }
+  return normalizePromptText(text.split(trimmedSnippet).join(''));
+}
+
+/**
+ * Toggles or switches an identity prompt preset within its kind (`persona` or `scene`).
+ * Selecting a preset replaces any active preset of the same kind while preserving user text
+ * and presets of the opposite kind; tapping the active preset deselects it cleanly.
+ */
+export function applyIdentityPromptPreset(currentPrompt: string, presetId: string): string {
+  const target = IDENTITY_PROMPT_PRESETS.find((preset) => preset.id === presetId);
+  if (!target) return currentPrompt;
+
+  if (currentPrompt.includes(target.snippet)) {
+    return removePromptSnippet(currentPrompt, target.snippet);
+  }
+
+  const sameKindPresets = IDENTITY_PROMPT_PRESETS.filter(
+    (preset) => preset.kind === target.kind && preset.id !== target.id,
+  );
+  const matchedSameKind = sameKindPresets.filter((preset) =>
+    currentPrompt.includes(preset.snippet),
+  );
+
+  if (matchedSameKind.length === 0) {
+    return appendPromptChip(currentPrompt, target.snippet);
+  }
+
+  const [firstMatch, ...extraMatches] = matchedSameKind;
+  let nextPrompt = currentPrompt.replace(firstMatch.snippet, target.snippet);
+  for (const extra of extraMatches) {
+    nextPrompt = removePromptSnippet(nextPrompt, extra.snippet);
+  }
+  return normalizePromptText(nextPrompt);
 }
 
 export function countCapturedShots(shots: IdentityShots): number {

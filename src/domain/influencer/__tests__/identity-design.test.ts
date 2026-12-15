@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import {
   DEFAULT_IDENTITY_VIEW_MODE,
+  IDENTITY_PROMPT_PRESETS,
   IDENTITY_VIEW_MODES,
   SHOT_SLOT_ORDER,
   appendPromptChip,
+  applyIdentityPromptPreset,
   countCapturedShots,
   getViewModeSpec,
   isIdentityDesignReady,
@@ -299,5 +301,76 @@ describe('identity-design domain rules', () => {
         hasRefs: true,
       }),
     ).toBe('锁脸三视图');
+  });
+
+  it('assigns unique previewAssetKey values to all prompt presets and switches presets cleanly', () => {
+    const keys = IDENTITY_PROMPT_PRESETS.map((p) => p.previewAssetKey);
+    expect(keys).toEqual([
+      'starmiroHomeKnit',
+      'starmiroVirtualCool',
+      'starmiroGalaVelvet',
+      'starmiroChineseStyle',
+      'starmiroKpopStage',
+      'starmiroPetCat',
+      'starmiroModelBase',
+      'starmiroSunsetBeach',
+      'starmiroStreetOotd',
+    ]);
+    expect(new Set(keys).size).toBe(IDENTITY_PROMPT_PRESETS.length);
+
+    const sweet = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'sweet_knit')!;
+    const queen = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'cool_queen')!;
+    const gala = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'gala_velvet')!;
+    const studio = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'studio_soft')!;
+    const sunset = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'sunset_coast')!;
+
+    // Empty prompt -> selects persona preset
+    const step1 = applyIdentityPromptPreset('', 'sweet_knit');
+    expect(step1).toBe(sweet.snippet);
+
+    // Selecting another persona replaces previous persona without concatenation
+    const step2 = applyIdentityPromptPreset(step1, 'cool_queen');
+    expect(step2).toBe(queen.snippet);
+    expect(step2.includes(sweet.snippet)).toBe(false);
+    expect(
+      suggestIdentityName({
+        viewMode: 'dual_sheet',
+        prompt: step2,
+        identityLock: true,
+        hasRefs: false,
+      }),
+    ).toBe('清冷御姐');
+
+    // Tapping active persona deselects cleanly
+    expect(applyIdentityPromptPreset(step2, 'cool_queen')).toBe('');
+
+    // Preserves custom user text and opposite-kind scene preset across switches and toggles
+    const withCustomAndScene = applyIdentityPromptPreset(
+      `黑长直齐刘海，${sweet.snippet}，${studio.snippet}，微距特写`,
+      'cool_queen',
+    );
+    expect(withCustomAndScene).toContain('黑长直齐刘海');
+    expect(withCustomAndScene).toContain(queen.snippet);
+    expect(withCustomAndScene).toContain(studio.snippet);
+    expect(withCustomAndScene).toContain('微距特写');
+    expect(withCustomAndScene).not.toContain(sweet.snippet);
+
+    // Switching scene preset replaces only scene while preserving persona and custom text
+    const withNewScene = applyIdentityPromptPreset(withCustomAndScene, 'sunset_coast');
+    expect(withNewScene).toContain(queen.snippet);
+    expect(withNewScene).toContain(sunset.snippet);
+    expect(withNewScene).not.toContain(studio.snippet);
+    expect(withNewScene).toContain('黑长直齐刘海');
+
+    // Tapping active persona leaves custom text & scene without double commas or leading/trailing separators
+    const sceneOnly = applyIdentityPromptPreset(withNewScene, 'cool_queen');
+    expect(sceneOnly).toBe(`黑长直齐刘海，${sunset.snippet}，微距特写`);
+
+    // Legacy prompt with two persona presets is deduplicated when switching to a third
+    const legacyDouble = `${sweet.snippet}，${queen.snippet}`;
+    expect(applyIdentityPromptPreset(legacyDouble, 'gala_velvet')).toBe(gala.snippet);
+
+    // Unknown preset ID returns original prompt unchanged
+    expect(applyIdentityPromptPreset('自定义', 'nonexistent_preset')).toBe('自定义');
   });
 });
