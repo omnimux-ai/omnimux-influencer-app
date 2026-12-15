@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
+import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
@@ -39,6 +40,7 @@ import {
 } from '@/domain/influencer/public-style-assets';
 import { getGalleryVariantLabel } from '@/domain/influencer/styling';
 import type { StyleDimensionId } from '@/domain/influencer/types';
+import { shouldContainIdentityImage } from '@/domain/influencer/work-preview';
 import { clampTrimDuration } from '@/native/video-trimmer';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
@@ -790,12 +792,15 @@ export default function RemakeModalScreen() {
 
           {currentPreview && currentVariant ? (
             <View style={styles.catalogPreview}>
-              <Image
-                source={currentVariant.imageUrl}
-                style={styles.catalogPreviewImage}
-                contentFit="contain"
-                accessibilityLabel={currentPreview.asset.title}
-              />
+              <View style={styles.catalogPreviewImage}>
+                <AmbientMediaImage
+                  source={currentVariant.imageUrl}
+                  fit="ambient-contain"
+                  allowSlightHorizontalCover
+                  blurRadius={16}
+                  accessibilityLabel={currentPreview.asset.title}
+                />
+              </View>
               <Text style={styles.catalogPreviewTitle}>{currentPreview.asset.title}</Text>
               {currentPreview.asset.variants.length > 1 ? (
                 <ScrollView horizontal contentContainerStyle={styles.catalogVariantRow}>
@@ -911,14 +916,16 @@ export default function RemakeModalScreen() {
                 }}
                 style={[styles.pickerItem, selected && styles.pickerItemSelected]}
               >
-                <Image
-                  source={item.previewAsset}
-                  style={styles.identityThumb}
-                  contentFit="contain"
-                  contentPosition="center"
-                  cachePolicy="memory-disk"
-                  transition={150}
-                />
+                <View style={styles.identityThumb}>
+                  <AmbientMediaImage
+                    source={item.previewAsset}
+                    fit={shouldContainIdentityImage(item) ? 'ambient-contain' : 'cover'}
+                    contentPosition={shouldContainIdentityImage(item) ? 'center' : 'top'}
+                    blurRadius={8}
+                    cachePolicy="memory-disk"
+                    transition={150}
+                  />
+                </View>
                 <Text style={styles.identityName} numberOfLines={1}>
                   {item.name}
                 </Text>
@@ -1253,6 +1260,8 @@ const styles = StyleSheet.create({
     minHeight: 160,
     height: 190,
     borderRadius: RADII.card,
+    overflow: 'hidden',
+    position: 'relative',
     backgroundColor: COLORS.surfaceSoft,
   },
   catalogPreviewTitle: {
@@ -1392,6 +1401,8 @@ const styles = StyleSheet.create({
     width: 51,
     height: 68,
     borderRadius: 10,
+    overflow: 'hidden',
+    position: 'relative',
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surfaceSoft,

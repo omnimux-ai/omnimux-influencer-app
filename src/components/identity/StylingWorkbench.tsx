@@ -94,6 +94,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
@@ -986,20 +987,21 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             />
           ) : stageDisplayMode === 'preview' && previewTarget ? (
             <View style={StyleSheet.absoluteFill}>
-              <Image
+              <AmbientMediaImage
                 source={
-                  previewTarget.variants && previewTarget.activeVariantKey
+                  (previewTarget.variants && previewTarget.activeVariantKey
                     ? resolveStylingPreviewSource(
                         previewTarget.variants.find((v) => v.key === previewTarget.activeVariantKey)
                           ?.url ?? previewTarget.imageSource,
                         apiBaseUrl,
                       )
-                    : previewTarget.imageSource
+                    : undefined) ?? previewTarget.imageSource
                 }
                 accessibilityLabel={previewTarget.title}
-                style={StyleSheet.absoluteFill}
-                contentFit={previewTarget.isContain ? 'contain' : 'cover'}
-                contentPosition="top"
+                fit={previewTarget.isContain ? 'ambient-contain' : 'cover'}
+                contentPosition={previewTarget.isContain ? 'center' : 'top'}
+                allowSlightHorizontalCover={previewTarget.isContain}
+                blurRadius={16}
               />
               <View style={styles.stageTopBar}>
                 {subjectUri ? (
@@ -1554,7 +1556,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           ]}
                         >
                           {mockImage ? (
-                            <Image source={mockImage} accessibilityLabel="" style={StyleSheet.absoluteFill} contentFit="cover" />
+                            <AmbientMediaImage
+                              source={mockImage}
+                              accessibilityLabel=""
+                              fit={isGarmentOrDiagramStylingSlot(activeCat) ? 'ambient-contain' : 'cover'}
+                              contentPosition={isGarmentOrDiagramStylingSlot(activeCat) ? 'center' : 'top'}
+                              allowSlightHorizontalCover={isGarmentOrDiagramStylingSlot(activeCat)}
+                              blurRadius={8}
+                            />
                           ) : (
                             <View style={[styles.swatchCardFill, { backgroundColor: opt.swatch ?? COLORS.surfaceSoft }]} />
                           )}
@@ -1732,11 +1741,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               <View key={item.key} style={styles.confirmItem}>
                 <View style={styles.confirmThumb}>
                   {item.source ? (
-                    <Image
+                    <AmbientMediaImage
                       source={item.source}
-                      style={StyleSheet.absoluteFill}
-                      contentFit={item.isContain ? 'contain' : 'cover'}
-                      contentPosition="top"
+                      fit={item.isContain ? 'ambient-contain' : 'cover'}
+                      contentPosition={item.isContain ? 'center' : 'top'}
+                      allowSlightHorizontalCover={item.isContain}
+                      blurRadius={8}
                     />
                   ) : (
                     <View
@@ -1918,12 +1928,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   >
                     <View style={styles.galleryThumb}>
                       {imgSource ? (
-                        <Image
+                        <AmbientMediaImage
                           source={imgSource}
                           accessibilityLabel=""
-                          style={StyleSheet.absoluteFill}
-                          contentFit={isContain ? 'contain' : 'cover'}
-                          contentPosition="top"
+                          fit={isContain ? 'ambient-contain' : 'cover'}
+                          contentPosition={isContain ? 'center' : 'top'}
+                          allowSlightHorizontalCover={isContain}
+                          blurRadius={10}
                         />
                       ) : <MediaSlotPreview emptyKind="image" />}
                     </View>
@@ -2341,13 +2352,13 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   tplCard: {
-    width: 82,
+    width: 80,
     alignItems: 'center',
     gap: 5,
   },
   tplThumb: {
-    width: 82,
-    height: 98,
+    width: 80,
+    height: 104,
     borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,
@@ -2501,18 +2512,19 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   confirmItem: {
-    width: 66,
+    width: 64,
     alignItems: 'center',
     gap: 4,
   },
   confirmThumb: {
-    width: 66,
-    height: 80,
+    width: 64,
+    height: 84,
     borderRadius: 10,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
+    position: 'relative',
   },
   confirmItemLabel: {
     fontSize: 12,

@@ -26,6 +26,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { TemplateVideoPreviewModal } from '@/components/ui/TemplateVideoPreviewModal';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
@@ -378,11 +379,11 @@ export default function HomeScreen() {
                       ]}
                     >
                       {media.posterSource !== null ? (
-                        <Image
+                        <AmbientMediaImage
                           source={media.posterSource}
-                          style={StyleSheet.absoluteFill}
-                          contentFit={isLandscape ? 'contain' : 'cover'}
+                          fit={isLandscape ? 'ambient-contain' : 'cover'}
                           contentPosition={isLandscape ? 'center' : 'top'}
+                          blurRadius={12}
                           onLoad={onImageLoad(media.posterSource)}
                         />
                       ) : (

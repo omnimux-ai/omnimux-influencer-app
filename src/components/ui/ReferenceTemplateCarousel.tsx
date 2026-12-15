@@ -13,6 +13,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { COLORS, RADII } from '@/theme/tokens';
 
@@ -69,9 +70,10 @@ function CarouselVideoOverlay({
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <VideoView
         player={player}
-        style={StyleSheet.absoluteFill}
+        style={FULL_BLEED_VIDEO_STYLE}
         contentFit="cover"
         nativeControls={false}
+        playsInline
       />
     </View>
   );

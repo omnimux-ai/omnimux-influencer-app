@@ -186,7 +186,8 @@ describe('ui cleanliness contract', () => {
     expect(stageStart).toBeGreaterThan(-1);
     expect(stageEnd).toBeGreaterThan(stageStart);
     const stageSlice = studioSrc.slice(stageStart, stageEnd);
-    expect(stageSlice).toContain('contentFit="contain"');
+    expect(stageSlice).toContain('AmbientMediaImage');
+    expect(stageSlice).toContain('fit="ambient-contain"');
     expect(stageSlice).not.toContain('contentFit="cover"');
 
     const captureStart = studioSrc.indexOf('styles.shotRowsWrap');
@@ -219,7 +220,8 @@ describe('ui cleanliness contract', () => {
     expect(albumSheetSrc).not.toContain('contentFit="cover"');
 
     const slotPreviewSrc = await readRepoText('src/components/ui/MediaSlotPreview.tsx');
-    expect(slotPreviewSrc).toContain('contentFit="contain"');
+    expect(slotPreviewSrc).toContain('AmbientMediaImage');
+    expect(slotPreviewSrc).toContain('fit="ambient-contain"');
     expect(slotPreviewSrc).toContain("overflow: 'hidden'");
   });
 });

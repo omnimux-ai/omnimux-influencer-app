@@ -97,6 +97,7 @@ export function BeforeAfterCompare(props: BeforeAfterCompareProps) {
               bottom: 0,
               left: -effectiveAfterLeft,
               width: containerWidth,
+              height: '100%',
             }}
             contentFit="cover"
             contentPosition="top"

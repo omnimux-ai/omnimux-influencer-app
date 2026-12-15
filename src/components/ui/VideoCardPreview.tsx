@@ -1,7 +1,8 @@
-import { Image } from 'expo-image';
 import { VideoView, useVideoPlayer, type VideoThumbnail } from 'expo-video';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
+import { AmbientMediaImage, FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
+import { useVideoNaturalSize } from '@/components/ui/useVideoNaturalSize';
 
 interface VideoCardPreviewProps {
   uri: string;
@@ -32,13 +33,16 @@ function PlayerVideoSurface({
   active,
   loop,
   contentFit = 'cover',
+  onMediaDimensions,
 }: {
   uri: string;
   active: boolean;
   loop: boolean;
   contentFit?: 'cover' | 'contain';
+  onMediaDimensions?: (width: number, height: number) => void;
 }) {
   const [failedUri, setFailedUri] = useState<string | null>(null);
+  const videoViewRef = useRef<VideoView | null>(null);
 
   const player = useVideoPlayer(uri, (instance) => {
     instance.loop = loop;
@@ -53,6 +57,20 @@ function PlayerVideoSurface({
     if (active) {
       instance.play();
     }
+  });
+
+  const handleVideoSize = useCallback(
+    (size: { width: number; height: number }) => {
+      onMediaDimensions?.(size.width, size.height);
+    },
+    [onMediaDimensions],
+  );
+
+  const { handleFirstFrameRender } = useVideoNaturalSize({
+    player,
+    uri,
+    videoViewRef,
+    onVideoSize: handleVideoSize,
   });
 
   useEffect(() => {
@@ -90,13 +108,15 @@ function PlayerVideoSurface({
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <VideoView
+        ref={videoViewRef}
         player={player}
-        style={StyleSheet.absoluteFill}
+        style={FULL_BLEED_VIDEO_STYLE}
         contentFit={contentFit}
         nativeControls={false}
         playsInline
         allowsPictureInPicture={false}
         fullscreenOptions={{ enable: false }}
+        onFirstFrameRender={handleFirstFrameRender}
       />
     </View>
   );
@@ -200,6 +220,10 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
     setFailedUri(targetUri);
   }, []);
 
+  const forwardDimensions = useCallback((width: number, height: number) => {
+    onMediaDimensionsRef.current?.(width, height);
+  }, []);
+
   if (props.mode === 'autoplay') {
     return (
       <PlayerVideoSurface
@@ -207,6 +231,7 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
         active={props.active}
         loop
         contentFit={contentFit}
+        onMediaDimensions={forwardDimensions}
       />
     );
   }
@@ -219,11 +244,11 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
   if (resolvedThumb) {
     return (
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <Image
+        <AmbientMediaImage
           source={resolvedThumb}
-          style={StyleSheet.absoluteFill}
-          contentFit={contentFit}
+          fit={contentFit === 'contain' ? 'ambient-contain' : 'cover'}
           contentPosition={contentFit === 'contain' ? 'center' : 'top'}
+          blurRadius={12}
           onLoad={(e) => {
             if (e.source?.width && e.source?.height) {
               onMediaDimensionsRef.current?.(e.source.width, e.source.height);
@@ -251,6 +276,7 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
       active={false}
       loop={false}
       contentFit={contentFit}
+      onMediaDimensions={forwardDimensions}
     />
   );
 }

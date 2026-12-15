@@ -1,10 +1,18 @@
-import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Download, ImagePlus, Sparkles } from 'lucide-react-native';
 import { useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
+import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
@@ -12,6 +20,10 @@ import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
+import {
+  resolveAdaptiveMediaAspectRatio,
+  resolvePreviewBoxDimensions,
+} from '@/domain/influencer/media-framing';
 import {
   formatMediaSaveSuccessMessage,
   resolveIdentitySaveTarget,
@@ -34,6 +46,7 @@ import { COLORS, RADII } from '@/theme/tokens';
 
 export default function IdentitiesLibraryScreen() {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const router = useRouter();
   const token = useAuthStore((s) => s.token);
   const showToast = useToastStore((s) => s.show);
@@ -52,6 +65,7 @@ export default function IdentitiesLibraryScreen() {
 
   const [previewIdentity, setPreviewIdentity] = useState<StreamerIdentity | null>(null);
   const [showingMultiView, setShowingMultiView] = useState(false);
+  const [previewBodyWidth, setPreviewBodyWidth] = useState(0);
   const [savingMedia, setSavingMedia] = useState(false);
   const [pickingAlbum, setPickingAlbum] = useState(false);
   const [importDraftPhotos, setImportDraftPhotos] = useState<AlbumPhotoCandidate[]>([]);
@@ -74,12 +88,33 @@ export default function IdentitiesLibraryScreen() {
     previewIdentity,
     previewMeasuredRatio,
   );
+  const effectivePreviewRatio = showingMultiView
+    ? (previewMeasuredRatio ?? 16 / 9)
+    : previewResolvedRatio;
   const previewUseContain = shouldContainIdentityImage(previewIdentity, {
     showingMultiView,
     measuredRatio: previewMeasuredRatio,
   });
   const isLandscapePreview =
-    classifyMediaOrientation(previewResolvedRatio) === 'landscape';
+    classifyMediaOrientation(effectivePreviewRatio) === 'landscape';
+  const maxPreviewHeight = Math.round(Math.min(Math.max(windowHeight * 0.56, 320), 480));
+  const adaptivePreviewRatio = resolveAdaptiveMediaAspectRatio({
+    mediaWidth: effectivePreviewRatio ?? undefined,
+    mediaHeight: 1,
+    fallbackRatio: 3 / 4,
+  });
+  const previewBoxDims = resolvePreviewBoxDimensions({
+    availableWidth: previewBodyWidth,
+    maxHeight: maxPreviewHeight,
+    aspectRatio: adaptivePreviewRatio,
+  });
+
+  const handlePreviewBodyLayout = (event: LayoutChangeEvent) => {
+    const nextWidth = event.nativeEvent.layout.width;
+    if (nextWidth > 0 && Math.abs(nextWidth - previewBodyWidth) > 1) {
+      setPreviewBodyWidth(nextWidth);
+    }
+  };
 
   const handleStartAlbumImport = async () => {
     if (pickingAlbum || submitting) return;
@@ -155,11 +190,11 @@ export default function IdentitiesLibraryScreen() {
             isWide && [styles.mediaBoxWide, { aspectRatio: layout.aspectRatio }],
           ]}
         >
-          <Image
+          <AmbientMediaImage
             source={item.previewAsset}
-            style={StyleSheet.absoluteFill}
-            contentFit={useContain ? 'contain' : 'cover'}
+            fit={useContain ? 'ambient-contain' : 'cover'}
             contentPosition={useContain ? 'center' : 'top'}
+            blurRadius={14}
             onLoad={onImageLoad(item.previewAsset)}
           />
 
@@ -319,23 +354,28 @@ export default function IdentitiesLibraryScreen() {
         }
       >
         {previewIdentity && activePreviewSource !== null ? (
-          <View style={styles.previewBody}>
+          <View style={styles.previewBody} onLayout={handlePreviewBodyLayout}>
             <View
               style={
-                isLandscapePreview
+                previewBoxDims
                   ? [
                       styles.previewMediaBox,
-                      styles.previewMediaBoxWide,
-                      { aspectRatio: clampWideCardAspectRatio(previewResolvedRatio) },
+                      { width: previewBoxDims.width, height: previewBoxDims.height },
                     ]
-                  : styles.previewMediaBox
+                  : isLandscapePreview
+                    ? [
+                        styles.previewMediaBox,
+                        styles.previewMediaBoxWide,
+                        { aspectRatio: clampWideCardAspectRatio(effectivePreviewRatio) },
+                      ]
+                    : styles.previewMediaBox
               }
             >
-              <Image
+              <AmbientMediaImage
                 source={activePreviewSource}
-                style={StyleSheet.absoluteFill}
-                contentFit={previewUseContain ? 'contain' : 'cover'}
+                fit={previewUseContain ? 'ambient-contain' : 'cover'}
                 contentPosition={previewUseContain ? 'center' : 'top'}
+                blurRadius={18}
                 onLoad={onImageLoad(activePreviewSource)}
               />
             </View>
@@ -494,10 +534,12 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   previewMediaBox: {
+    alignSelf: 'center',
+    width: '100%',
     height: 440,
     borderRadius: RADII.card,
     overflow: 'hidden',
-    backgroundColor: COLORS.bgApp,
+    backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
   },

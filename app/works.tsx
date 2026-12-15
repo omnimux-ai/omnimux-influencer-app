@@ -1,9 +1,9 @@
-import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
 import { AlertCircle, Play } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
@@ -131,11 +131,12 @@ export default function WorksScreen() {
       return (
         <View key={item.task_id} style={cardStyle}>
           {item.image_uri ? (
-            <Image
+            <AmbientMediaImage
               source={item.image_uri}
-              style={[StyleSheet.absoluteFill, { opacity: 0.35 }]}
-              contentFit={layout.kind === 'wide' ? 'contain' : 'cover'}
+              fit={layout.kind === 'wide' ? 'ambient-contain' : 'cover'}
               contentPosition={layout.kind === 'wide' ? 'center' : 'top'}
+              blurRadius={14}
+              opacity={0.35}
               onLoad={onImageLoad(item.image_uri)}
             />
           ) : null}
@@ -207,11 +208,11 @@ export default function WorksScreen() {
         style={cardStyle}
       >
         {media.posterSource !== null ? (
-          <Image
+          <AmbientMediaImage
             source={media.posterSource}
-            style={StyleSheet.absoluteFill}
-            contentFit={useContain ? 'contain' : 'cover'}
+            fit={useContain ? 'ambient-contain' : 'cover'}
             contentPosition={useContain ? 'center' : 'top'}
+            blurRadius={14}
             onLoad={onImageLoad(media.posterSource)}
           />
         ) : item.kind === 'video' ? (

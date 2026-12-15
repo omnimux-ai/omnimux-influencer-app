@@ -1,11 +1,26 @@
 import { Image } from 'expo-image';
 import { VideoView, useVideoPlayer, type VideoPlayer, type VideoPlayerStatus } from 'expo-video';
 import { Play, Volume2, VolumeX, X } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
+import { useVideoNaturalSize } from '@/components/ui/useVideoNaturalSize';
+import {
+  resolveAmbientOverscan,
+  resolveFullscreenMediaFit,
+} from '@/domain/influencer/media-framing';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
@@ -22,8 +37,14 @@ interface FullscreenVideoStageProps {
   active: boolean;
   paused: boolean;
   muted: boolean;
+  contentFit: 'cover' | 'contain';
+  onVideoSize?: (size: { width: number; height: number }) => void;
+  onFirstFrame?: () => void;
   onTogglePause: () => void;
 }
+
+const BACKDROP_BLUR = 20;
+const BACKDROP_OVERSCAN = resolveAmbientOverscan(BACKDROP_BLUR);
 
 const BOTTOM_SCRIM_STOPS = [
   { offset: '0%', color: '#09090B', opacity: 0 },
@@ -36,6 +57,7 @@ function applyPlayerMute(player: VideoPlayer, muted: boolean) {
 }
 
 function FullscreenVideoStage(props: FullscreenVideoStageProps) {
+  const videoViewRef = useRef<VideoView | null>(null);
   const player = useVideoPlayer(props.uri, (instance) => {
     instance.loop = true;
     instance.muted = props.muted;
@@ -44,6 +66,12 @@ function FullscreenVideoStage(props: FullscreenVideoStageProps) {
     }
   });
   const [status, setStatus] = useState<VideoPlayerStatus>(player.status);
+  const { handleFirstFrameRender } = useVideoNaturalSize({
+    player,
+    uri: props.uri,
+    videoViewRef,
+    onVideoSize: props.onVideoSize,
+  });
 
   useEffect(() => {
     const sub = player.addListener('statusChange', ({ status: nextStatus }) => {
@@ -80,11 +108,16 @@ function FullscreenVideoStage(props: FullscreenVideoStageProps) {
       style={StyleSheet.absoluteFill}
     >
       <VideoView
+        ref={videoViewRef}
         player={player}
-        style={StyleSheet.absoluteFill}
-        contentFit="contain"
+        style={FULL_BLEED_VIDEO_STYLE}
+        contentFit={props.contentFit}
         nativeControls={false}
         playsInline
+        onFirstFrameRender={() => {
+          handleFirstFrameRender();
+          props.onFirstFrame?.();
+        }}
       />
 
       {status === 'loading' && !props.paused ? (
@@ -126,11 +159,43 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
     muted: boolean;
     paused: boolean;
   }>({ id: null, muted: false, paused: false });
+  const [canvasSize, setCanvasSize] = useState<{ width: number; height: number } | null>(null);
+  const [coverSize, setCoverSize] = useState<{ id: string; width: number; height: number } | null>(
+    null,
+  );
+  const [videoSize, setVideoSize] = useState<{ id: string; width: number; height: number } | null>(
+    null,
+  );
+  const [renderedVideoUrl, setRenderedVideoUrl] = useState<string | null>(null);
 
   const template = props.template;
   const currentId = template?.id ?? null;
   const muted = playbackState.id === currentId ? playbackState.muted : false;
   const paused = playbackState.id === currentId ? playbackState.paused : false;
+  const activeCoverSize = coverSize && coverSize.id === currentId ? coverSize : null;
+  const activeVideoSize = videoSize && videoSize.id === currentId ? videoSize : null;
+  const coverFit = resolveFullscreenMediaFit({
+    mediaWidth: activeCoverSize?.width,
+    mediaHeight: activeCoverSize?.height,
+    containerWidth: canvasSize?.width,
+    containerHeight: canvasSize?.height,
+  });
+  const videoFit = resolveFullscreenMediaFit({
+    mediaWidth: activeVideoSize?.width ?? activeCoverSize?.width,
+    mediaHeight: activeVideoSize?.height ?? activeCoverSize?.height,
+    containerWidth: canvasSize?.width,
+    containerHeight: canvasSize?.height,
+  });
+
+  const handleCanvasLayout = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    if (width <= 0 || height <= 0) return;
+    setCanvasSize((prev) =>
+      prev && Math.abs(prev.width - width) < 1 && Math.abs(prev.height - height) < 1
+        ? prev
+        : { width, height },
+    );
+  };
 
   const remoteVideoUrl =
     typeof template?.remoteVideoUrl === 'string' &&
@@ -138,6 +203,8 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
       ? template.remoteVideoUrl.trim()
       : null;
   const hasRemoteVideo = Boolean(remoteVideoUrl);
+  const videoFirstFrameReady = Boolean(remoteVideoUrl && renderedVideoUrl === remoteVideoUrl);
+  const showSharpCover = !(hasRemoteVideo && (videoFit === 'contain' || videoFirstFrameReady));
 
   const handleClose = () => {
     setPlaybackState({ id: currentId, muted: true, paused: true });
@@ -161,15 +228,34 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
       onDismiss={props.onDismiss}
     >
       <View style={styles.webBackdrop}>
-        <View style={styles.canvas}>
+        <View style={styles.canvas} onLayout={handleCanvasLayout}>
         {template ? (
           <>
             <Image
               source={template.coverAsset}
-              style={StyleSheet.absoluteFill}
-              contentFit="contain"
+              accessibilityLabel=""
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+              style={styles.ambientBackdrop}
+              contentFit="cover"
               contentPosition="center"
+              blurRadius={BACKDROP_BLUR}
             />
+            {showSharpCover ? (
+              <Image
+                source={template.coverAsset}
+                style={StyleSheet.absoluteFill}
+                contentFit={coverFit}
+                contentPosition="center"
+                onLoad={(event) => {
+                  const w = event.source?.width;
+                  const h = event.source?.height;
+                  if (w && h && currentId) {
+                    setCoverSize({ id: currentId, width: w, height: h });
+                  }
+                }}
+              />
+            ) : null}
 
             {hasRemoteVideo && remoteVideoUrl ? (
               <FullscreenVideoStage
@@ -178,6 +264,13 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
                 active={props.active}
                 paused={paused}
                 muted={muted}
+                contentFit={videoFit}
+                onVideoSize={(size) => {
+                  if (currentId) {
+                    setVideoSize({ id: currentId, width: size.width, height: size.height });
+                  }
+                }}
+                onFirstFrame={() => setRenderedVideoUrl(remoteVideoUrl)}
                 onTogglePause={() =>
                   setPlaybackState({ id: currentId, muted, paused: !paused })
                 }
@@ -255,7 +348,15 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     maxWidth: Platform.OS === 'web' ? 430 : undefined,
-    backgroundColor: '#000000',
+    backgroundColor: COLORS.bgApp,
+    overflow: 'hidden',
+  },
+  ambientBackdrop: {
+    position: 'absolute',
+    top: -BACKDROP_OVERSCAN,
+    right: -BACKDROP_OVERSCAN,
+    bottom: -BACKDROP_OVERSCAN,
+    left: -BACKDROP_OVERSCAN,
   },
   centerOverlay: {
     position: 'absolute',
