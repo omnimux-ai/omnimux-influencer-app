@@ -147,7 +147,7 @@ const DEFAULT_GATEWAY_CAPABILITIES: GatewayCapabilities = {
   referenceImageAvailable: null,
   multiviewAvailable: null,
 };
-const DEMO_WORK_IDS = new Set(['w1', 'w2', 'w3', 'w4']);
+const DEMO_WORK_IDS = new Set(INITIAL_STARMIR_WORKS.map((w) => w.task_id));
 const uploadedBundledAssetUrls = new Map<number | string, string>();
 let studioGenerationNonce = 0;
 let stylingGenerationNonce = 0;

@@ -10,13 +10,21 @@ import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
-import { isMultiPanelViewMode } from '@/domain/influencer/identity-design';
+import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
 import {
   formatMediaSaveSuccessMessage,
   resolveIdentitySaveTarget,
 } from '@/domain/influencer/media-save';
 import type { IdentityKind, StreamerIdentity } from '@/domain/influencer/types';
+import {
+  clampWideCardAspectRatio,
+  classifyMediaOrientation,
+  groupAdaptiveGridRows,
+  resolveIdentityMediaAspectRatio,
+  shouldContainIdentityImage,
+  type AdaptiveGridRow,
+} from '@/domain/influencer/work-preview';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 import { useAuthStore } from '@/stores/auth-store';
@@ -40,6 +48,8 @@ export default function IdentitiesLibraryScreen() {
   const submitting = useWorkbenchStore((s) => s.submitting);
   const importAlbumIdentity = useWorkbenchStore((s) => s.importAlbumIdentity);
 
+  const { getRatio, onImageLoad } = useMeasuredMediaRatios();
+
   const [previewIdentity, setPreviewIdentity] = useState<StreamerIdentity | null>(null);
   const [showingMultiView, setShowingMultiView] = useState(false);
   const [savingMedia, setSavingMedia] = useState(false);
@@ -48,6 +58,28 @@ export default function IdentitiesLibraryScreen() {
   const [importSheetOpen, setImportSheetOpen] = useState(false);
 
   const filtered = identities.filter((x) => x.kind === identityLibTab);
+  const rows = groupAdaptiveGridRows(filtered, {
+    getKey: (item) => item.id,
+    getAspectRatio: (item) =>
+      resolveIdentityMediaAspectRatio(item, getRatio(item.previewAsset)),
+  });
+
+  const activePreviewSource = previewIdentity
+    ? showingMultiView && previewIdentity.multiviewAsset
+      ? previewIdentity.multiviewAsset
+      : previewIdentity.previewAsset
+    : null;
+  const previewMeasuredRatio = getRatio(activePreviewSource);
+  const previewResolvedRatio = resolveIdentityMediaAspectRatio(
+    previewIdentity,
+    previewMeasuredRatio,
+  );
+  const previewUseContain = shouldContainIdentityImage(previewIdentity, {
+    showingMultiView,
+    measuredRatio: previewMeasuredRatio,
+  });
+  const isLandscapePreview =
+    classifyMediaOrientation(previewResolvedRatio) === 'landscape';
 
   const handleStartAlbumImport = async () => {
     if (pickingAlbum || submitting) return;
@@ -92,6 +124,84 @@ export default function IdentitiesLibraryScreen() {
     }
   };
 
+  const renderIdentityCard = (
+    item: StreamerIdentity,
+    layout: { kind: 'wide'; aspectRatio: number } | { kind: 'portrait' },
+  ) => {
+    const isDef = item.id === defaultIdentityId;
+    const isWide = layout.kind === 'wide';
+    const useContain =
+      isWide ||
+      shouldContainIdentityImage(item, { measuredRatio: getRatio(item.previewAsset) });
+
+    return (
+      <View
+        key={item.id}
+        style={[
+          styles.card,
+          isWide ? styles.cardWide : styles.cardPortrait,
+          isDef && styles.cardDefault,
+        ]}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`预览形象 ${item.name}`}
+          onPress={() => {
+            setShowingMultiView(false);
+            setPreviewIdentity(item);
+          }}
+          style={[
+            styles.mediaBox,
+            isWide && [styles.mediaBoxWide, { aspectRatio: layout.aspectRatio }],
+          ]}
+        >
+          <Image
+            source={item.previewAsset}
+            style={StyleSheet.absoluteFill}
+            contentFit={useContain ? 'contain' : 'cover'}
+            contentPosition={useContain ? 'center' : 'top'}
+            onLoad={onImageLoad(item.previewAsset)}
+          />
+
+          <View style={styles.scrimBox}>
+            <GradientScrim
+              stops={[
+                { offset: '0%', color: '#09090B', opacity: 0 },
+                { offset: '100%', color: '#09090B', opacity: 0.9 },
+              ]}
+            />
+            <Text style={styles.cardTitle} numberOfLines={1}>
+              {item.name}
+            </Text>
+          </View>
+        </Pressable>
+
+        <View style={styles.actionsRow}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={isDef}
+            onPress={() => setDefaultIdentity(item.id)}
+            style={[styles.cardBtn, isDef && styles.cardBtnDisabled]}
+          >
+            <Text style={[styles.cardBtnText, isDef && styles.cardBtnTextDisabled]}>
+              {isDef ? '当前默认' : '设为默认'}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              prepareRemake({ identityId: item.id });
+              router.push('/remake');
+            }}
+            style={({ pressed }) => [styles.cardBtn, styles.cardBtnPrimary, pressed && styles.pressed]}
+          >
+            <Text style={styles.cardBtnPrimaryText}>去复刻</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  };
+
   return (
     <View style={styles.root}>
       <OverlayHeader
@@ -111,72 +221,30 @@ export default function IdentitiesLibraryScreen() {
         />
       </View>
 
-      <FlatList
-        data={filtered}
-        numColumns={2}
-        keyExtractor={(item) => item.id}
+      <FlatList<AdaptiveGridRow<StreamerIdentity>>
+        data={rows}
+        keyExtractor={(row) => row.key}
         contentContainerStyle={styles.gridContent}
-        columnWrapperStyle={styles.gridRow}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
             <Text style={styles.emptyText}>暂无形象，可相册导入或新建形象</Text>
           </View>
         }
-        renderItem={({ item }) => {
-          const isDef = item.id === defaultIdentityId;
+        renderItem={({ item: row }) => {
+          if (row.kind === 'wide') {
+            return renderIdentityCard(row.item, {
+              kind: 'wide',
+              aspectRatio: row.aspectRatio,
+            });
+          }
           return (
-            <View style={[styles.card, isDef && styles.cardDefault]}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`预览形象 ${item.name}`}
-                onPress={() => {
-                  setShowingMultiView(false);
-                  setPreviewIdentity(item);
-                }}
-                style={styles.mediaBox}
-              >
-                <Image
-                  source={item.previewAsset}
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  contentPosition="top"
-                />
-
-                <View style={styles.scrimBox}>
-                  <GradientScrim
-                    stops={[
-                      { offset: '0%', color: '#09090B', opacity: 0 },
-                      { offset: '100%', color: '#09090B', opacity: 0.9 },
-                    ]}
-                  />
-                  <Text style={styles.cardTitle} numberOfLines={1}>
-                    {item.name}
-                  </Text>
-                </View>
-              </Pressable>
-
-              <View style={styles.actionsRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={isDef}
-                  onPress={() => setDefaultIdentity(item.id)}
-                  style={[styles.cardBtn, isDef && styles.cardBtnDisabled]}
-                >
-                  <Text style={[styles.cardBtnText, isDef && styles.cardBtnTextDisabled]}>
-                    {isDef ? '当前默认' : '设为默认'}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    prepareRemake({ identityId: item.id });
-                    router.push('/remake');
-                  }}
-                  style={({ pressed }) => [styles.cardBtn, styles.cardBtnPrimary, pressed && styles.pressed]}
-                >
-                  <Text style={styles.cardBtnPrimaryText}>去复刻</Text>
-                </Pressable>
-              </View>
+            <View style={styles.gridRow}>
+              {renderIdentityCard(row.items[0], { kind: 'portrait' })}
+              {row.items[1] ? (
+                renderIdentityCard(row.items[1], { kind: 'portrait' })
+              ) : (
+                <View style={styles.pairSpacer} />
+              )}
             </View>
           );
         }}
@@ -250,22 +318,25 @@ export default function IdentitiesLibraryScreen() {
           ) : undefined
         }
       >
-        {previewIdentity ? (
+        {previewIdentity && activePreviewSource !== null ? (
           <View style={styles.previewBody}>
-            <View style={styles.previewMediaBox}>
+            <View
+              style={
+                isLandscapePreview
+                  ? [
+                      styles.previewMediaBox,
+                      styles.previewMediaBoxWide,
+                      { aspectRatio: clampWideCardAspectRatio(previewResolvedRatio) },
+                    ]
+                  : styles.previewMediaBox
+              }
+            >
               <Image
-                source={
-                  showingMultiView && previewIdentity.multiviewAsset
-                    ? previewIdentity.multiviewAsset
-                    : previewIdentity.previewAsset
-                }
+                source={activePreviewSource}
                 style={StyleSheet.absoluteFill}
-                contentFit={
-                  showingMultiView || isMultiPanelViewMode(previewIdentity.viewMode)
-                    ? 'contain'
-                    : 'cover'
-                }
-                contentPosition="top"
+                contentFit={previewUseContain ? 'contain' : 'cover'}
+                contentPosition={previewUseContain ? 'center' : 'top'}
+                onLoad={onImageLoad(activePreviewSource)}
               />
             </View>
             <View style={styles.previewActionsInline}>
@@ -315,16 +386,24 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   gridRow: {
+    flexDirection: 'row',
     gap: 10,
   },
-  card: {
+  pairSpacer: {
     flex: 1,
-    maxWidth: '48.8%',
+  },
+  card: {
     borderRadius: RADII.card,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
+  },
+  cardWide: {
+    width: '100%',
+  },
+  cardPortrait: {
+    flex: 1,
   },
   cardDefault: {
     borderColor: COLORS.brandRose,
@@ -333,6 +412,9 @@ const styles = StyleSheet.create({
     aspectRatio: 3 / 4,
     backgroundColor: COLORS.surfaceMedia,
     overflow: 'hidden',
+  },
+  mediaBoxWide: {
+    backgroundColor: COLORS.surfaceCard,
   },
   scrimBox: {
     position: 'absolute',
@@ -418,6 +500,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bgApp,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
+  },
+  previewMediaBoxWide: {
+    height: undefined,
+    width: '100%',
+    backgroundColor: COLORS.surfaceCard,
   },
   previewActionsInline: {
     flexDirection: 'row',

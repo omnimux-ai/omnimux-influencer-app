@@ -1,12 +1,14 @@
 import { Image } from 'expo-image';
 import { VideoView, useVideoPlayer, type VideoThumbnail } from 'expo-video';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
 interface VideoCardPreviewProps {
   uri: string;
   mode: 'autoplay' | 'thumbnail';
   active: boolean;
+  contentFit?: 'cover' | 'contain';
+  onMediaDimensions?: (width: number, height: number) => void;
 }
 
 const MAX_THUMBNAIL_CACHE = 24;
@@ -29,10 +31,12 @@ function PlayerVideoSurface({
   uri,
   active,
   loop,
+  contentFit = 'cover',
 }: {
   uri: string;
   active: boolean;
   loop: boolean;
+  contentFit?: 'cover' | 'contain';
 }) {
   const [failedUri, setFailedUri] = useState<string | null>(null);
 
@@ -88,7 +92,7 @@ function PlayerVideoSurface({
       <VideoView
         player={player}
         style={StyleSheet.absoluteFill}
-        contentFit="cover"
+        contentFit={contentFit}
         nativeControls={false}
         playsInline
         allowsPictureInPicture={false}
@@ -165,16 +169,29 @@ export function NativeThumbnailExtractor({
 }
 
 export function VideoCardPreview(props: VideoCardPreviewProps) {
+  const contentFit = props.contentFit ?? 'cover';
   const [thumbEntry, setThumbEntry] = useState<{
     uri: string;
     thumb: VideoThumbnail;
   } | null>(null);
   const [failedUri, setFailedUri] = useState<string | null>(null);
+  const onMediaDimensionsRef = useRef(props.onMediaDimensions);
+  useEffect(() => {
+    onMediaDimensionsRef.current = props.onMediaDimensions;
+  }, [props.onMediaDimensions]);
 
   const handleExtracted = useCallback(
     (targetUri: string, nextThumb: VideoThumbnail) => {
       cacheThumbnail(targetUri, nextThumb);
       setThumbEntry({ uri: targetUri, thumb: nextThumb });
+      if (
+        typeof nextThumb.width === 'number' &&
+        typeof nextThumb.height === 'number' &&
+        nextThumb.width > 0 &&
+        nextThumb.height > 0
+      ) {
+        onMediaDimensionsRef.current?.(nextThumb.width, nextThumb.height);
+      }
     },
     [],
   );
@@ -184,7 +201,14 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
   }, []);
 
   if (props.mode === 'autoplay') {
-    return <PlayerVideoSurface uri={props.uri} active={props.active} loop />;
+    return (
+      <PlayerVideoSurface
+        uri={props.uri}
+        active={props.active}
+        loop
+        contentFit={contentFit}
+      />
+    );
   }
 
   const resolvedThumb =
@@ -198,8 +222,13 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
         <Image
           source={resolvedThumb}
           style={StyleSheet.absoluteFill}
-          contentFit="cover"
-          contentPosition="top"
+          contentFit={contentFit}
+          contentPosition={contentFit === 'contain' ? 'center' : 'top'}
+          onLoad={(e) => {
+            if (e.source?.width && e.source?.height) {
+              onMediaDimensionsRef.current?.(e.source.width, e.source.height);
+            }
+          }}
         />
       </View>
     );
@@ -216,5 +245,12 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
     );
   }
 
-  return <PlayerVideoSurface uri={props.uri} active={false} loop={false} />;
+  return (
+    <PlayerVideoSurface
+      uri={props.uri}
+      active={false}
+      loop={false}
+      contentFit={contentFit}
+    />
+  );
 }

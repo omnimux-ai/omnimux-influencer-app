@@ -291,6 +291,21 @@ export const INITIAL_STARMIR_WORKS: InfluencerTask[] = [
     params: ['网感精修', '纯欲水光', '360° 锁脸'],
   },
   {
+    task_id: 'w5',
+    kind: 'character',
+    status: 'succeeded',
+    progress: 100,
+    title: '双图建档形象',
+    tier: 'normal',
+    image_uri: MEDIA_ASSETS.preset01Sheet as number,
+    multiview_status: 'none',
+    input: {
+      view_mode: 'dual_sheet',
+      aspect_ratio: '16:9',
+    },
+    params: ['双图建档', '1K'],
+  },
+  {
     task_id: 'w3',
     kind: 'video',
     status: 'succeeded',
