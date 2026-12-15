@@ -196,9 +196,7 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
     >
       <View style={styles.section}>
         <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>
-            已选照片 {photos.length}/{MAX_ALBUM_IDENTITY_SHOTS}
-          </Text>
+          <Text style={styles.sectionTitle}>已选照片</Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="重新选择照片"
@@ -232,15 +230,17 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
                   contentPosition="top"
                 />
 
-                {isPrimary ? (
-                  <View style={styles.primaryPill}>
-                    <Text style={styles.primaryPillText}>主图</Text>
-                  </View>
-                ) : (
-                  <View style={styles.setPrimaryBar}>
-                    <Text style={styles.setPrimaryText}>设为主图</Text>
-                  </View>
-                )}
+                {photos.length > 1 ? (
+                  isPrimary ? (
+                    <View style={styles.primaryPill}>
+                      <Text style={styles.primaryPillText}>主图</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.setPrimaryBar}>
+                      <Text style={styles.setPrimaryText}>设为主图</Text>
+                    </View>
+                  )
+                ) : null}
 
                 <Pressable
                   accessibilityRole="button"

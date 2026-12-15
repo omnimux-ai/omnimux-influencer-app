@@ -1,10 +1,11 @@
 import * as Haptics from 'expo-haptics';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 interface InkButtonProps {
   label: string;
+  trailingIcon?: ReactNode;
   trailingLabel?: string;
   onPress: () => void;
   variant?: 'primary' | 'secondary' | 'danger';
@@ -59,10 +60,15 @@ export function InkButton(props: InkButtonProps) {
           <Text style={[styles.label, textStyle]} numberOfLines={1}>
             {props.label}
           </Text>
-          {props.trailingLabel ? (
-            <Text style={[styles.trailing, textStyle]} numberOfLines={1}>
-              {props.trailingLabel}
-            </Text>
+          {props.trailingIcon || props.trailingLabel ? (
+            <View style={styles.trailingWrap}>
+              {props.trailingIcon}
+              {props.trailingLabel ? (
+                <Text style={[styles.trailing, textStyle]} numberOfLines={1}>
+                  {props.trailingLabel}
+                </Text>
+              ) : null}
+            </View>
           ) : null}
         </>
       )}
@@ -100,6 +106,11 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
     fontWeight: '600',
+  },
+  trailingWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   trailing: {
     fontSize: 14,

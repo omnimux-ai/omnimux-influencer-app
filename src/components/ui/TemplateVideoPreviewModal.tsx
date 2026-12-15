@@ -6,7 +6,6 @@ import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
-import { getExploreCategoryLabel } from '@/domain/influencer/explore-adapter';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
@@ -140,11 +139,6 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
       : null;
   const hasRemoteVideo = Boolean(remoteVideoUrl);
 
-  const categoryLabel =
-    typeof template?.category === 'string' && template.category.trim()
-      ? getExploreCategoryLabel(template.category)
-      : '';
-
   const handleClose = () => {
     setPlaybackState({ id: currentId, muted: true, paused: true });
     props.onClose();
@@ -234,19 +228,6 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
                 <Text style={styles.title} numberOfLines={2}>
                   {template.title}
                 </Text>
-
-                <View style={styles.metaRow}>
-                  {categoryLabel ? (
-                    <View style={styles.metaPill}>
-                      <Text style={styles.metaPillText}>{categoryLabel}</Text>
-                    </View>
-                  ) : null}
-                  <View style={styles.metaPill}>
-                    <Text style={[styles.metaPillText, styles.tabularNum]}>
-                      {template.duration}s
-                    </Text>
-                  </View>
-                </View>
 
                 <InkButton
                   label="做同款"
@@ -355,28 +336,6 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0, 0, 0, 0.65)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 6,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  metaPill: {
-    height: 26,
-    paddingHorizontal: 10,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: COLORS.glassBorder,
-    justifyContent: 'center',
-  },
-  metaPillText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: COLORS.textPrimary,
-  },
-  tabularNum: {
-    fontVariant: ['tabular-nums'],
   },
   pressed: {
     transform: [{ scale: 0.96 }],

@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'bun:test';
+
+interface BunRuntime {
+  file: (u: URL) => { text: () => Promise<string> };
+  fileURLToPath: (u: URL) => string;
+  Glob: new (pattern: string) => {
+    scanSync: (opts: { cwd: string }) => Iterable<string>;
+  };
+}
+
+const bunRuntime = (globalThis as unknown as { Bun: BunRuntime }).Bun;
+const REPO_ROOT_URL = new URL('../../../../', import.meta.url);
+const REPO_ROOT_PATH = bunRuntime.fileURLToPath(REPO_ROOT_URL);
+
+function readRepoText(relPath: string): Promise<string> {
+  return bunRuntime.file(new URL(relPath, REPO_ROOT_URL)).text();
+}
+
+describe('ui cleanliness contract', () => {
+  it('contains no middle dot or stray decorative star symbols in app screens or components', async () => {
+    const files = [
+      ...Array.from(new bunRuntime.Glob('app/**/*.tsx').scanSync({ cwd: REPO_ROOT_PATH })),
+      ...Array.from(new bunRuntime.Glob('src/components/**/*.tsx').scanSync({ cwd: REPO_ROOT_PATH })),
+    ].sort();
+    expect(files.length).toBeGreaterThan(0);
+
+    for (const relPath of files) {
+      const content = await readRepoText(relPath);
+      expect(content).not.toContain('·');
+      expect(content).not.toContain('✦');
+    }
+  });
+
+  it('keeps non-essential badges, stat annotations, and promo subcopy removed across screens', async () => {
+    const meSrc = await readRepoText('app/me.tsx');
+    expect(meSrc).not.toContain('失败自动退钻');
+    expect(meSrc).not.toContain('离线演示');
+
+    const rechargeSrc = await readRepoText('app/recharge.tsx');
+    expect(rechargeSrc).not.toContain('按次消耗');
+    expect(rechargeSrc).not.toContain('失败自动退钻');
+    expect(rechargeSrc).not.toContain('packTag');
+
+    const studioSrc = await readRepoText('app/identity-studio.tsx');
+    expect(studioSrc).not.toContain('stageMetaBar');
+    expect(studioSrc).not.toContain('viewModeRatio');
+    expect(studioSrc).not.toContain('shotTopRow');
+    expect(studioSrc).not.toContain('viewfinderHint');
+    expect(studioSrc).not.toContain('trailingLabel="免费"');
+    expect(studioSrc).not.toContain('panelRightMeta');
+
+    const identitiesSrc = await readRepoText('app/identities.tsx');
+    expect(identitiesSrc).not.toContain('previewTagsRow');
+    expect(identitiesSrc).not.toContain('promptBox');
+    expect(identitiesSrc).not.toContain('defaultBadge');
+    expect(identitiesSrc).not.toContain('badge360');
+
+    const remakeSrc = await readRepoText('app/remake.tsx');
+    expect(remakeSrc).not.toContain('360° 锁脸');
+    expect(remakeSrc).not.toContain('基础锁脸');
+
+    const worksSrc = await readRepoText('app/works.tsx');
+    expect(worksSrc).not.toContain('durPill');
+
+    const carouselSrc = await readRepoText('src/components/ui/ReferenceTemplateCarousel.tsx');
+    expect(carouselSrc).not.toContain('durationPill');
+    expect(carouselSrc).not.toContain('counterPill');
+
+    const workPreviewSrc = await readRepoText('src/components/ui/WorkPreviewModal.tsx');
+    expect(workPreviewSrc).not.toContain('paramTagsRow');
+
+    const templateModalSrc = await readRepoText('src/components/ui/TemplateVideoPreviewModal.tsx');
+    expect(templateModalSrc).not.toContain('metaPill');
+
+    const paywallSrc = await readRepoText('src/components/ui/PaywallModal.tsx');
+    expect(paywallSrc).not.toContain('按次消耗');
+    expect(paywallSrc).toContain('presentation="overlay"');
+
+    const extractSrc = await readRepoText('app/extract.tsx');
+    expect(extractSrc).not.toContain('platformBadge');
+  });
+});

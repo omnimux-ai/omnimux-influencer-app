@@ -10,11 +10,7 @@ import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
-import {
-  getIdentityModelMeta,
-  getViewModeSpec,
-  isMultiPanelViewMode,
-} from '@/domain/influencer/identity-design';
+import { isMultiPanelViewMode } from '@/domain/influencer/identity-design';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
 import { resolveIdentitySaveTarget } from '@/domain/influencer/media-save';
 import type { IdentityKind, StreamerIdentity } from '@/domain/influencer/types';
@@ -125,17 +121,6 @@ export default function IdentitiesLibraryScreen() {
         }
         renderItem={({ item }) => {
           const isDef = item.id === defaultIdentityId;
-          const cardBadge = item.viewMode
-            ? getViewModeSpec(item.viewMode).badge
-            : item.has360
-              ? '360°'
-              : null;
-          const metaText =
-            item.sourceType === 'generated'
-              ? item.makeupLabel
-              : item.kind === 'self' || item.shotsCount > 1
-                ? `${item.shotsCount} 视角 ${item.polishLabel}`
-                : item.polishLabel;
           return (
             <View style={[styles.card, isDef && styles.cardDefault]}>
               <Pressable
@@ -153,20 +138,6 @@ export default function IdentitiesLibraryScreen() {
                   contentFit="cover"
                   contentPosition="top"
                 />
-                <View style={styles.topRow}>
-                  {isDef ? (
-                    <View style={styles.defaultBadge}>
-                      <Text style={styles.defaultBadgeText}>默认</Text>
-                    </View>
-                  ) : (
-                    <View />
-                  )}
-                  {cardBadge ? (
-                    <View style={styles.badge360}>
-                      <Text style={styles.badge360Text}>{cardBadge}</Text>
-                    </View>
-                  ) : null}
-                </View>
 
                 <View style={styles.scrimBox}>
                   <GradientScrim
@@ -177,9 +148,6 @@ export default function IdentitiesLibraryScreen() {
                   />
                   <Text style={styles.cardTitle} numberOfLines={1}>
                     {item.name}
-                  </Text>
-                  <Text style={styles.cardMeta} numberOfLines={1}>
-                    {metaText}
                   </Text>
                 </View>
               </Pressable>
@@ -297,40 +265,6 @@ export default function IdentitiesLibraryScreen() {
                 contentPosition="top"
               />
             </View>
-            <View style={styles.previewTagsRow}>
-              {previewIdentity.viewMode ? (
-                <View style={styles.previewTagChip}>
-                  <Text style={styles.previewTagText}>
-                    {getViewModeSpec(previewIdentity.viewMode).label}
-                  </Text>
-                </View>
-              ) : null}
-              {previewIdentity.modelId ? (
-                <View style={styles.previewTagChip}>
-                  <Text style={styles.previewTagText}>
-                    {getIdentityModelMeta(previewIdentity.modelId).label}
-                  </Text>
-                </View>
-              ) : null}
-              {previewIdentity.resolution ? (
-                <View style={styles.previewTagChip}>
-                  <Text style={styles.previewTagText}>{previewIdentity.resolution}</Text>
-                </View>
-              ) : null}
-              {previewIdentity.shotsCount > 0 ? (
-                <View style={styles.previewTagChip}>
-                  <Text style={styles.previewTagText}>{previewIdentity.shotsCount} 视角</Text>
-                </View>
-              ) : null}
-            </View>
-            {previewIdentity.prompt ? (
-              <View style={styles.promptBox}>
-                <Text style={styles.promptBoxLabel}>生成描述</Text>
-                <Text selectable style={styles.promptBoxText}>
-                  {previewIdentity.prompt}
-                </Text>
-              </View>
-            ) : null}
             <View style={styles.previewActionsInline}>
               <InkButton
                 label="微调重绘"
@@ -397,43 +331,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceMedia,
     overflow: 'hidden',
   },
-  topRow: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    right: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  defaultBadge: {
-    height: 22,
-    paddingHorizontal: 8,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.84)',
-    borderWidth: 1,
-    borderColor: 'rgba(244, 162, 184, 0.72)',
-    justifyContent: 'center',
-  },
-  defaultBadgeText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.brandRose,
-  },
-  badge360: {
-    height: 22,
-    paddingHorizontal: 7,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.74)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-  },
-  badge360Text: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
   scrimBox: {
     position: 'absolute',
     left: 0,
@@ -448,10 +345,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.textPrimary,
-  },
-  cardMeta: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
   },
   actionsRow: {
     padding: 8,
@@ -523,45 +416,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderLight,
   },
-  previewTagsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
   previewActionsInline: {
     flexDirection: 'row',
     gap: 10,
-  },
-  previewTagChip: {
-    height: 26,
-    paddingHorizontal: 10,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    justifyContent: 'center',
-  },
-  previewTagText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  promptBox: {
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    gap: 6,
-  },
-  promptBoxLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.textMuted,
-  },
-  promptBoxText: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: COLORS.textPrimary,
   },
 });

@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useIsFocused, useRouter } from 'expo-router';
-import { Film, ImagePlus, Plus, Upload, X } from 'lucide-react-native';
+import { Film, Gem, ImagePlus, Plus, Upload, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
@@ -689,7 +689,8 @@ export default function RemakeModalScreen() {
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
         <InkButton
           label="生成视频"
-          trailingLabel={`✦ ${cost}`}
+          trailingIcon={<Gem size={13} color={COLORS.textOnInk} />}
+          trailingLabel={String(cost)}
           disabled={!canSubmit}
           loading={submitting}
           onPress={() => void handleSubmit()}
@@ -749,26 +750,14 @@ export default function RemakeModalScreen() {
                   cachePolicy="memory-disk"
                   transition={150}
                 />
-                <View style={styles.identityMetaCol}>
-                  <Text style={styles.identityName} numberOfLines={1}>
-                    {item.name}
-                  </Text>
-                  <View style={styles.badgesRow}>
-                    {isDef ? (
-                      <View style={styles.rosePill}>
-                        <Text style={styles.rosePillText}>默认</Text>
-                      </View>
-                    ) : null}
-                    <View style={styles.violetPill}>
-                      <Text style={styles.violetPillText}>
-                        {item.has360 ? '360° 锁脸' : '基础锁脸'}
-                      </Text>
-                    </View>
-                    <Text style={styles.panelHint}>
-                      {item.kind === 'self' ? `${item.shotsCount} 视角` : '虚拟分身'}
-                    </Text>
+                <Text style={styles.identityName} numberOfLines={1}>
+                  {item.name}
+                </Text>
+                {isDef ? (
+                  <View style={styles.rosePill}>
+                    <Text style={styles.rosePillText}>默认</Text>
                   </View>
-                </View>
+                ) : null}
               </Pressable>
             );
           })}
@@ -919,11 +908,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  panelHint: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    fontVariant: ['tabular-nums'],
-  },
   headChipBtn: {
     minHeight: 32,
     paddingHorizontal: 12,
@@ -951,20 +935,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: COLORS.brandRose,
-  },
-  violetPill: {
-    height: 22,
-    paddingHorizontal: 8,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.brandGlow,
-    borderWidth: 1,
-    borderColor: COLORS.brandRoseBorder,
-    justifyContent: 'center',
-  },
-  violetPillText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.brandLight,
   },
   hStrip: {
     gap: 10,
@@ -1087,20 +1057,11 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surfaceSoft,
   },
-  identityMetaCol: {
-    flex: 1,
-    gap: 6,
-  },
   identityName: {
+    flex: 1,
     fontSize: 15,
     fontWeight: '600',
     color: COLORS.textPrimary,
-  },
-  badgesRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
   },
   pressed: {
     transform: [{ scale: 0.96 }],

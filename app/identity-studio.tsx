@@ -5,7 +5,7 @@ import { useRouter } from 'expo-router';
 import {
   AlertCircle,
   Camera,
-  Check,
+  Gem,
   Maximize2,
   RotateCcw,
   Sparkles,
@@ -40,7 +40,6 @@ import {
   IDENTITY_VIEW_MODES,
   appendPromptChip,
   countCapturedShots,
-  getIdentityModelMeta,
   getViewModeSpec,
   isIdentityDesignReady,
   pickDefaultIdentityModel,
@@ -656,7 +655,6 @@ export default function IdentityStudioModalScreen() {
                   />
                   <View style={styles.zoomBadge}>
                     <Maximize2 size={13} color={COLORS.textPrimary} />
-                    <Text style={styles.zoomBadgeText}>点击放大</Text>
                   </View>
                 </Pressable>
               ) : isBusy ? (
@@ -697,22 +695,6 @@ export default function IdentityStudioModalScreen() {
                   <Text style={styles.stageBlueprintTitle}>{activeViewSpec.label}</Text>
                 </View>
               )}
-            </View>
-          </View>
-
-          <View style={styles.stageMetaBar}>
-            <View style={styles.stageMetaChip}>
-              <Text style={styles.stageMetaText}>
-                {activeViewSpec.label} {activeAspectRatio}
-              </Text>
-            </View>
-            <View style={styles.stageMetaChip}>
-              <Text style={styles.stageMetaText}>
-                {selectedModel?.label ?? getIdentityModelMeta(effectiveModelId).label}
-              </Text>
-            </View>
-            <View style={styles.stageMetaChip}>
-              <Text style={styles.stageMetaText}>{effectiveResolution}</Text>
             </View>
           </View>
         </View>
@@ -782,10 +764,7 @@ export default function IdentityStudioModalScreen() {
 
         {/* Section 2: 5 View Modes */}
         <View style={styles.panelCard}>
-          <View style={styles.panelHead}>
-            <Text style={styles.panelTitle}>视图模式</Text>
-            <Text style={styles.panelRightMeta}>{activeAspectRatio}</Text>
-          </View>
+          <Text style={styles.panelTitle}>视图模式</Text>
 
           <ScrollView
             horizontal
@@ -816,7 +795,6 @@ export default function IdentityStudioModalScreen() {
                   >
                     {mode.label}
                   </Text>
-                  <Text style={styles.viewModeRatio}>{mode.ratioTag}</Text>
                 </Pressable>
               );
             })}
@@ -851,20 +829,17 @@ export default function IdentityStudioModalScreen() {
         <View style={styles.panelCard}>
           <View style={styles.panelHead}>
             <Text style={styles.panelTitle}>采集照片</Text>
-            <View style={styles.headRightRow}>
-              <Text style={styles.panelRightMeta}>{refCount}/4 视角</Text>
-              {dataMode === 'mock' ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={toggleDemoShots}
-                  style={styles.demoLink}
-                >
-                  <Text style={styles.demoLinkText}>
-                    {allShotsFilled ? '清空' : '填入示例'}
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
+            {dataMode === 'mock' ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={toggleDemoShots}
+                style={styles.demoLink}
+              >
+                <Text style={styles.demoLinkText}>
+                  {allShotsFilled ? '清空' : '填入示例'}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
 
           <View style={styles.shotRowsWrap}>
@@ -895,21 +870,6 @@ export default function IdentityStudioModalScreen() {
                         <ShotGuideSvg slotId={slot.id} />
                       )}
 
-                      <View style={styles.shotTopRow}>
-                        <View
-                          style={[
-                            styles.shotBadge,
-                            Boolean(captured) && styles.shotBadgeDone,
-                          ]}
-                        >
-                          {captured ? (
-                            <Check size={11} color={COLORS.textOnBrand} />
-                          ) : (
-                            <Camera size={11} color={COLORS.textSecondary} />
-                          )}
-                        </View>
-                      </View>
-
                       <View style={styles.shotBottomBar}>
                         <Text style={styles.shotLabel}>{slot.label}</Text>
                       </View>
@@ -934,12 +894,7 @@ export default function IdentityStudioModalScreen() {
 
         {/* Section 4: Image Model & Resolution */}
         <View style={styles.panelCard}>
-          <View style={styles.panelHead}>
-            <Text style={styles.panelTitle}>生图模型</Text>
-            <View style={styles.rosePill}>
-              <Text style={styles.rosePillText}>✦ {formatCredits(generationCredits)}</Text>
-            </View>
-          </View>
+          <Text style={styles.panelTitle}>生图模型</Text>
 
           <ScrollView
             horizontal
@@ -983,10 +938,16 @@ export default function IdentityStudioModalScreen() {
                     </Text>
                   </View>
                   <View style={styles.modelBottomRow}>
-                    <Text style={styles.modelTag} numberOfLines={1}>
-                      {!item.eligible ? item.disabledReason || '不可用' : item.tag}
-                    </Text>
-                    <Text style={styles.modelPrice}>✦ {formatCredits(priceCredits)}</Text>
+                    {!item.eligible ? (
+                      <Text style={styles.modelTag} numberOfLines={1}>
+                        {item.disabledReason || '不可用'}
+                      </Text>
+                    ) : (
+                      <View style={styles.modelPriceRow}>
+                        <Gem size={11} color={COLORS.brandRose} />
+                        <Text style={styles.modelPrice}>{formatCredits(priceCredits)}</Text>
+                      </View>
+                    )}
                   </View>
                 </Pressable>
               );
@@ -1033,7 +994,8 @@ export default function IdentityStudioModalScreen() {
           <>
             <InkButton
               label="换一版"
-              trailingLabel={`✦ ${formatCredits(generationCredits)}`}
+              trailingIcon={<Gem size={13} color={COLORS.textPrimary} />}
+              trailingLabel={formatCredits(generationCredits)}
               variant="secondary"
               disabled={isBusy || !canGenerate}
               onPress={() => void handleGenerate()}
@@ -1041,7 +1003,6 @@ export default function IdentityStudioModalScreen() {
             />
             <InkButton
               label="存入形象库"
-              trailingLabel="免费"
               variant="primary"
               disabled={isBusy}
               onPress={handleCommitGenerated}
@@ -1052,7 +1013,6 @@ export default function IdentityStudioModalScreen() {
           <>
             <InkButton
               label="仅存实拍"
-              trailingLabel="免费"
               variant="secondary"
               disabled={isBusy}
               onPress={() => void handleDirectPhotoSave()}
@@ -1060,7 +1020,8 @@ export default function IdentityStudioModalScreen() {
             />
             <InkButton
               label="生成形象"
-              trailingLabel={`✦ ${formatCredits(generationCredits)}`}
+              trailingIcon={<Gem size={13} color={COLORS.textOnInk} />}
+              trailingLabel={formatCredits(generationCredits)}
               icon={<Sparkles size={14} color={COLORS.textOnInk} />}
               variant="primary"
               loading={isBusy}
@@ -1072,7 +1033,8 @@ export default function IdentityStudioModalScreen() {
         ) : (
           <InkButton
             label="生成形象"
-            trailingLabel={`✦ ${formatCredits(generationCredits)}`}
+            trailingIcon={<Gem size={13} color={COLORS.textOnInk} />}
+            trailingLabel={formatCredits(generationCredits)}
             icon={<Sparkles size={15} color={COLORS.textOnInk} />}
             variant="primary"
             loading={isBusy}
@@ -1106,9 +1068,6 @@ export default function IdentityStudioModalScreen() {
                   color={COLORS.brandRose}
                 />
               )}
-              <View style={styles.viewfinderHint}>
-                <Text style={styles.viewfinderHintText}>{activeCaptureSlot.hint}</Text>
-              </View>
             </View>
 
             <View style={styles.captureActions}>
@@ -1282,40 +1241,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 8,
     bottom: 8,
-    height: 26,
-    paddingHorizontal: 9,
+    width: 28,
+    height: 28,
     borderRadius: RADII.pill,
     backgroundColor: 'rgba(9, 9, 11, 0.72)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.2)',
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-  },
-  zoomBadgeText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  stageMetaBar: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  stageMetaChip: {
-    height: 24,
-    paddingHorizontal: 10,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     justifyContent: 'center',
-  },
-  stageMetaText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-    fontVariant: ['tabular-nums'],
   },
   panelCard: {
     padding: 14,
@@ -1335,17 +1268,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.textPrimary,
-  },
-  panelRightMeta: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: COLORS.textMuted,
-    fontVariant: ['tabular-nums'],
-  },
-  headRightRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
   },
   clearLink: {
     minHeight: 28,
@@ -1419,11 +1341,6 @@ const styles = StyleSheet.create({
   viewModeLabelSelected: {
     color: COLORS.brandRose,
   },
-  viewModeRatio: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-    fontVariant: ['tabular-nums'],
-  },
   portraitControls: {
     gap: 8,
   },
@@ -1465,22 +1382,6 @@ const styles = StyleSheet.create({
     borderStyle: 'solid',
     borderColor: COLORS.brandRoseBorder,
   },
-  shotTopRow: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-  },
-  shotBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.72)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shotBadgeDone: {
-    backgroundColor: COLORS.brandRose,
-  },
   shotBottomBar: {
     position: 'absolute',
     left: 0,
@@ -1496,23 +1397,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  rosePill: {
-    height: 22,
-    paddingHorizontal: 8,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.brandRoseBg,
-    borderWidth: 1,
-    borderColor: COLORS.brandRoseBorder,
-    justifyContent: 'center',
-  },
-  rosePillText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.brandRose,
-    fontVariant: ['tabular-nums'],
-  },
   modelCard: {
-    minWidth: 132,
+    minWidth: 118,
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
@@ -1549,6 +1435,11 @@ const styles = StyleSheet.create({
   modelTag: {
     fontSize: 11,
     color: COLORS.textMuted,
+  },
+  modelPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   modelPrice: {
     fontSize: 11,
@@ -1587,22 +1478,6 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  viewfinderHint: {
-    position: 'absolute',
-    bottom: 10,
-    height: 26,
-    paddingHorizontal: 10,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-  },
-  viewfinderHintText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: COLORS.textPrimary,
   },
   captureActions: {
     gap: 10,

@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { Download, Share2, Trash2 } from 'lucide-react-native';
+import { Download, Gem, Share2, Trash2 } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
@@ -256,7 +256,8 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                 ) : (
                   <InkButton
                     label="生成 360° 定妆"
-                    trailingLabel="✦ 4"
+                    trailingIcon={<Gem size={13} color={COLORS.textPrimary} />}
+                    trailingLabel="4"
                     variant="secondary"
                     onPress={() => {
                       void generateMultiViewForTask(task.task_id);
@@ -265,16 +266,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                     style={{ flex: 1 }}
                   />
                 )}
-              </View>
-            ) : null}
-
-            {task.params?.length ? (
-              <View style={styles.paramTagsRow}>
-                {task.params.map((p) => (
-                  <View key={p} style={styles.paramChip}>
-                    <Text style={styles.paramText}>{p}</Text>
-                  </View>
-                ))}
               </View>
             ) : null}
           </View>
@@ -310,23 +301,6 @@ const styles = StyleSheet.create({
   },
   mvActionRow: {
     flexDirection: 'row',
-  },
-  paramTagsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  paramChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-  },
-  paramText: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
   },
   confirmDesc: {
     fontSize: 14,
