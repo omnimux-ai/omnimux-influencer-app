@@ -2,7 +2,7 @@
 
 Repository instructions for AI agents and contributors working in `omnimux-influencer-app` (Starmiro / 星镜拍).
 
-- **Single authority**: This file is the authoritative repository rulebook. `CLAUDE.md` is an entry pointer (`@AGENTS.md`) only — always edit `AGENTS.md` and keep referenced paths and commands accurate. Keep machine-local personal overrides in `AGENTS.local.md` (git-excluded via `.git/info/exclude`).
+- **Single authority**: This file is the authoritative repository rulebook, paired with [`DESIGN.md`](./DESIGN.md) as the single source of truth for brand visuals and UI standards. `CLAUDE.md` is an entry pointer (`@AGENTS.md`) only — always edit `AGENTS.md` (and `DESIGN.md` for visual/UI standards) and keep referenced paths and commands accurate. Keep machine-local personal overrides in `AGENTS.local.md` (git-excluded via `.git/info/exclude`).
 
 ## Public Repository Red Lines
 
@@ -28,7 +28,7 @@ This is a **public repository**: every commit, PR, issue, and comment is immedia
 - **Domain (`src/domain/influencer/`)**: pure business rules, pricing formulas, styling taxonomy/payload compilation (`styling.ts`), video/image upscale contracts (`upscale.ts`), media/R2 validation, request IDs, look-ownership invariants, remake recipe compiler, and unit tests (`__tests__/`).
 - **Services (`src/services/`)**: OmniMux Gateway API client (`/api/influencer/v1/*`), media upload, media save, RFC 8628 secure session (`expo-secure-store`), and offline Mock adapter.
 - **State (`src/stores/`)**: Zustand stores (`workbench-store.ts`, `auth-store.ts`, `toast-store.ts`).
-- **Theme & UI (`src/theme/tokens.ts`, `src/components/ui/`)**: darkroom palette, semantic tokens, and reusable UI primitives.
+- **Theme & UI (`DESIGN.md`, `src/theme/tokens.ts`, `src/components/ui/`)**: Atelier Darkroom v3.0 brand/UI specification (`DESIGN.md`), neutral darkroom tokens, and reusable UI primitives.
 
 ## Requirements-to-Delivery Autonomy
 
@@ -45,9 +45,15 @@ Once the user confirms the problem, expected outcome, and boundaries:
    - OmniMux Gateway `/api/influencer/v1/*` contracts are the single source of truth. Keep Mock (`src/services/api/mock-adapter.ts`) and Live (`src/services/api/gateway-client.ts`) schemas strictly aligned.
    - Never fabricate default values, infer undocumented field names, fake ready states, or silently fall back when upstream data is missing or unrecognized — degrade explicitly or surface an actionable error.
    - Keep pure business rules, pricing, validation, and recipe compilation centralized in `src/domain/influencer/` so UI routes and service adapters share the same invariants.
-2. **Visual & Design System Single Source of Truth**:
-   - Consume shared primitives from `src/components/ui/` and semantic colors, spacing, and typography tokens from `src/theme/tokens.ts`. If a reusable token or component role is missing, extend `src/theme/tokens.ts` or `src/components/ui/` first instead of scattering ad-hoc hex/rgba values or cloning component styles.
-   - UI copy must never promise unshipped capabilities or make exaggerated claims.
+2. **Visual & Design System Single Source of Truth ([`DESIGN.md`](./DESIGN.md))**:
+   - Before designing, modifying, or reviewing any screen (`app/`), component (`src/components/`), theme token (`src/theme/tokens.ts`), UI copy, App Icon (`assets/`), or promotional visual (`docs/`), **MUST read and strictly comply with [`DESIGN.md`](./DESIGN.md)** (**Direction A: Atelier Darkroom / 高定影棚暗房 v3.0**).
+   - Consume shared primitives from `src/components/ui/` and semantic tokens from `src/theme/tokens.ts`. If a reusable token or component role is missing, extend `src/theme/tokens.ts` or `src/components/ui/` first instead of scattering ad-hoc hex/rgba values or cloning component styles.
+   - **Hard Visual & Craft Guardrails (enforced by `DESIGN.md`)**:
+     - Keep pure neutral darkroom grounds (`#09090B` / `#141416` / `#18181B` / `#1C1C20`) and high-contrast monochrome/ivory primary CTAs (`#FFFFFF` -> v3.0 `#F8F7F4`) — never introduce purple/indigo tints, neon gradients, or glowing CTA shadows.
+     - Cap brand rose accent (`#F29BB5` / current `#F4A2B8`) at `<= 8%` visible screen area; reserve it strictly for active focus rings, modified-tab dots, diamond/AI indicators, and lock states.
+     - Enforce `<= 2` border nesting levels (`Space First, Lines Last`), concentric radii (`outer = inner + padding`), `>= 44pt` touch targets (`>= 8pt` spacing), `>= 12pt` CJK floor (`>= 16px` web inputs, `tabular-nums` for credits/durations/counts), and `lucide-react-native` single-family icons (no Emoji UI icons).
+     - Keep portrait/video media frames unobstructed with explicit `aspectRatio` and neutral `1px rgba(255,255,255,0.10)` edges — never overlay non-interactive corner pills or heavy facial-cropping scrims, and eliminate duplicate status echoes and non-interactive pill shells via the pre-delivery subtraction check.
+   - UI copy must follow the controlled glossary in `DESIGN.md` §10, never use middle dot (`·`) separators, never promise unshipped capabilities, and never make exaggerated claims.
 3. **UI Interaction & Feedback Contract**:
    - Transient operation feedback (save, copy, export, error) uses the overlay toast (`src/stores/toast-store.ts` / `src/components/ui/ToastHost.tsx`) rather than inserting banners into normal layout flow and causing layout shift.
    - Slow or async content preserves geometric placeholders and provides recoverable error states (never leave known failures spinning in infinite loading). Non-modal filters and selectors must not add redundant confirmation modals.
@@ -57,7 +63,7 @@ Once the user confirms the problem, expected outcome, and boundaries:
    - **Strict Toast scope**: Limit Toasts/alerts to (a) failures or blocking errors, (b) exceptions requiring user remediation (e.g. insufficient credits, expired session, unavailable route), and (c) actions with no obvious visual change in place (e.g. copied to clipboard, saved to Photos).
    - Avoid using middle dot (`·`) as a UI copy separator and avoid redundant explanatory sub-copy that clutters the layout.
 4. **Documentation Reviewed with Code**:
-   - Any PR that changes routes, architecture, gateway contracts, environment variables, build/ops scripts, or release boundaries must review and update affected docs (`README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `.env.example`, or `docs/`) in the same PR.
+   - Any PR that changes routes, architecture, gateway contracts, UI/visual standards, tokens, components, environment variables, build/ops scripts, or release boundaries must review and update affected docs (`DESIGN.md`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `.env.example`, or `docs/`) in the same PR.
    - Documentation must clearly distinguish currently implemented behavior from planned or future items.
 
 ## Worktree & Branch Discipline
