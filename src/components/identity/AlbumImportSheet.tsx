@@ -1,10 +1,10 @@
 import * as Haptics from 'expo-haptics';
-import { Image } from 'expo-image';
 import { Plus, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
+import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import {
   MAX_ALBUM_IDENTITY_SHOTS,
@@ -223,12 +223,7 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
                   pressed && !isPrimary && styles.pressed,
                 ]}
               >
-                <Image
-                  source={photo.uri}
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  contentPosition="top"
-                />
+                <MediaSlotPreview imageSource={photo.uri} emptyKind="image" />
 
                 {photos.length > 1 ? (
                   isPrimary ? (
@@ -353,7 +348,7 @@ const styles = StyleSheet.create({
     aspectRatio: 3 / 4,
     borderRadius: 14,
     overflow: 'hidden',
-    backgroundColor: COLORS.surfaceMedia,
+    backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
   },

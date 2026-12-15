@@ -31,6 +31,7 @@ import Svg, { Circle, Ellipse, Path, Rect } from 'react-native-svg';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
+import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import {
@@ -741,8 +742,8 @@ export default function IdentityStudioModalScreen() {
                     <Image
                       source={studioGeneration.imageUri}
                       style={StyleSheet.absoluteFill}
-                      contentFit="cover"
-                      contentPosition="top"
+                      contentFit="contain"
+                      contentPosition="center"
                     />
                     <View style={styles.zoomBadge}>
                       <Maximize2 size={13} color={COLORS.textPrimary} />
@@ -820,19 +821,18 @@ export default function IdentityStudioModalScreen() {
                         pressed && styles.pressed,
                       ]}
                     >
-                      {captured ? (
-                        <Image
-                          source={captured}
-                          style={StyleSheet.absoluteFill}
-                          contentFit="cover"
-                          contentPosition="top"
-                        />
-                      ) : (
-                        <ShotGuideSvg slotId={slot.id} />
-                      )}
+                      <View style={styles.shotMediaArea}>
+                        {captured ? (
+                          <MediaSlotPreview imageSource={captured} emptyKind="image" />
+                        ) : (
+                          <ShotGuideSvg slotId={slot.id} />
+                        )}
+                      </View>
 
                       <View style={styles.shotBottomBar}>
-                        <Text style={styles.shotLabel}>{slot.label}</Text>
+                        <Text style={styles.shotLabel} numberOfLines={1}>
+                          {slot.label}
+                        </Text>
                       </View>
                     </Pressable>
                   );
@@ -1176,11 +1176,9 @@ export default function IdentityStudioModalScreen() {
           <View style={styles.captureBody}>
             <View style={styles.viewfinderBox}>
               {shots[activeCaptureSlot.id] ? (
-                <Image
-                  source={shots[activeCaptureSlot.id]}
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  contentPosition="top"
+                <MediaSlotPreview
+                  imageSource={shots[activeCaptureSlot.id]}
+                  emptyKind="image"
                 />
               ) : (
                 <ShotGuideSvg
@@ -1509,25 +1507,28 @@ const styles = StyleSheet.create({
   shotCard: {
     flex: 1,
     aspectRatio: 4 / 5,
-    paddingBottom: 24,
     borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: 'rgba(255, 255, 255, 0.22)',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   shotCardFilled: {
     borderStyle: 'solid',
     borderColor: COLORS.brandRoseBorder,
   },
+  shotMediaArea: {
+    flex: 1,
+    width: '100%',
+    minHeight: 0,
+    position: 'relative',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   shotBottomBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
+    width: '100%',
     paddingVertical: 7,
     paddingHorizontal: 10,
     backgroundColor: 'rgba(9, 9, 11, 0.72)',
