@@ -748,7 +748,7 @@ export default function RemakeModalScreen() {
                 >
                   <Image
                     source={item.asset}
-                    alt=""
+                    accessibilityLabel=""
                     style={styles.recipeImg}
                     contentFit="cover"
                     contentPosition="top"

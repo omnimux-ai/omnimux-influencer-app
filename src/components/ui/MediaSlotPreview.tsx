@@ -99,7 +99,7 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
     <View style={styles.root}>
       <Image
         source={renderSource}
-        alt=""
+        accessibilityLabel=""
         recyclingKey={`bg:${resolved.key}`}
         style={styles.backdropImage}
         contentFit="cover"
@@ -111,7 +111,7 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
       <View pointerEvents="none" style={styles.backdropScrim} />
       <Image
         source={renderSource}
-        alt={props.accessibilityLabel ?? ''}
+        accessibilityLabel={props.accessibilityLabel ?? ''}
         recyclingKey={`fg:${resolved.key}`}
         style={styles.foregroundImage}
         contentFit="contain"

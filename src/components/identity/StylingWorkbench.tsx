@@ -877,7 +877,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       )
                     : previewTarget.imageSource
                 }
-                alt={previewTarget.title}
+                accessibilityLabel={previewTarget.title}
                 style={StyleSheet.absoluteFill}
                 contentFit={previewTarget.isContain ? 'contain' : 'cover'}
                 contentPosition="top"
@@ -1659,7 +1659,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       {imgSource ? (
                         <Image
                           source={imgSource}
-                          alt=""
+                          accessibilityLabel=""
                           style={StyleSheet.absoluteFill}
                           contentFit={isContain ? 'contain' : 'cover'}
                           contentPosition="top"
