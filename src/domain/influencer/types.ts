@@ -33,7 +33,143 @@ export interface TierMeta {
   label: string;
 }
 
-export type TaskKind = 'character' | 'multiview' | 'video' | 'styling';
+export type TaskKind =
+  | 'character'
+  | 'multiview'
+  | 'video'
+  | 'styling'
+  | 'video_upscale'
+  | 'image_upscale';
+
+export type UpscaleMediaType = 'video' | 'image';
+
+export type VideoUpscaleModelId =
+  | 'volc-video-upscale-gen'
+  | 'volc-video-upscale-standard'
+  | 'volc-video-upscale-fast';
+
+export type ImageUpscaleModelId = 'nano-banana-3' | 'volc-image-upscale';
+
+export type VideoUpscaleResolution =
+  | '240p'
+  | '360p'
+  | '480p'
+  | '540p'
+  | '720p'
+  | '1080p'
+  | '2k'
+  | '4k';
+
+export type ImageUpscaleResolution = '2K' | '4K' | '8K';
+
+export type ImageUpscaleOutputFormat = 'png' | 'jpeg';
+
+export type VideoUpscaleBitrateLevel = 'low' | 'medium' | 'high';
+
+export type VideoUpscaleScene = 'common' | 'ugc' | 'short_series' | 'aigc' | 'old_film';
+
+export type VideoUpscaleEnhanceStyle = 'hd' | 'natural';
+
+export interface VideoUpscaleModelOption {
+  id: VideoUpscaleModelId | string;
+  available: boolean;
+  resolutions: string[];
+  defaultResolution?: string;
+  supportsResolutionLimit: boolean;
+  resolutionLimitMin?: number;
+  resolutionLimitMax?: number;
+  fpsMin: number;
+  fpsMax: number;
+  bitrateLevels: string[];
+  bitrateMinKbps: number;
+  bitrateMaxKbps: number;
+  scenes: string[];
+  enhanceStyles: string[];
+  requireSdr: boolean;
+  minShortEdge?: number;
+  maxShortEdge?: number;
+  minLongEdge?: number;
+  maxLongEdge?: number;
+}
+
+export interface VideoUpscaleCapabilityOptions {
+  defaultModel: string;
+  maxInputBytes: number;
+  maxInputSeconds: number;
+  containers: string[];
+  models: VideoUpscaleModelOption[];
+}
+
+export interface ImageUpscaleModelOption {
+  id: ImageUpscaleModelId | string;
+  available: boolean;
+  maxImages: number;
+  resolutions: string[];
+  defaultResolution?: string;
+  outputFormats: string[];
+  formats: string[];
+  maxBytes: number;
+  scaleFactor?: number;
+  minWidth?: number;
+  maxWidth?: number;
+  minHeight?: number;
+  maxHeight?: number;
+}
+
+export interface ImageUpscaleCapabilityOptions {
+  defaultModel: string;
+  models: ImageUpscaleModelOption[];
+}
+
+export type UpscaleVideoSource =
+  | {
+      kind: 'local';
+      uri: string;
+      fileName: string;
+      container: string;
+      durationSec?: number;
+      width?: number;
+      height?: number;
+      bytes?: number;
+      mimeType?: string;
+      cover?: string | number;
+      uploadedGatewayUrl?: string;
+      isMock?: boolean;
+    }
+  | {
+      kind: 'task';
+      taskId: string;
+      title: string;
+      videoUri?: string;
+      cover?: string | number;
+      durationSec?: number;
+      isMock?: boolean;
+    };
+
+export interface UpscaleImageItem {
+  id: string;
+  uri: string | number;
+  fileName: string;
+  bytes?: number;
+  mimeType?: string;
+  width?: number;
+  height?: number;
+  remoteUrl?: string;
+  isMock?: boolean;
+}
+
+export type UpscaleImageSource =
+  | {
+      kind: 'local';
+      items: UpscaleImageItem[];
+    }
+  | {
+      kind: 'task';
+      taskId: string;
+      title: string;
+      imageUri: string | number;
+      isMock?: boolean;
+    };
 
 export type TaskStatus =
   | 'waiting'
@@ -74,6 +210,17 @@ export interface GatewayTaskInput {
   subject_images?: string[];
   references?: StylingReferenceInput[];
   preset_id?: string;
+  media_type?: UpscaleMediaType;
+  source_task_id?: string;
+  video_url?: string;
+  image_urls?: string[];
+  resolution_limit?: number;
+  output_format?: string;
+  fps?: number;
+  bitrate_level?: string;
+  bitrate?: number;
+  scene?: string;
+  enhance_style?: string;
 }
 
 export interface InfluencerTask {

@@ -1,0 +1,798 @@
+import * as Haptics from 'expo-haptics';
+import * as ImagePicker from 'expo-image-picker';
+import { useIsFocused, useRouter } from 'expo-router';
+import { Check, Image as ImageIcon, ImagePlus, Plus, X } from 'lucide-react-native';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { InkButton } from '@/components/ui/InkButton';
+import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
+import { OverlayHeader } from '@/components/ui/OverlayHeader';
+import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import {
+  DEFAULT_IMAGE_UPSCALE_OPTIONS,
+  IMAGE_UPSCALE_MODEL_LABELS,
+  coerceImageUpscaleForm,
+  getUpscaleImageSourceCount,
+  isUpscalableImageTask,
+  resolveActiveImageUpscaleModel,
+  validateUpscaleImageCandidate,
+  type ImageUpscaleFormState,
+} from '@/domain/influencer/upscale';
+import type { UpscaleImageItem } from '@/domain/influencer/types';
+import { resolveLocalFileMeta } from '@/services/api/media-probe';
+import { useAuthStore } from '@/stores/auth-store';
+import { useToastStore } from '@/stores/toast-store';
+import { useWorkbenchStore } from '@/stores/workbench-store';
+import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+
+export default function UpscaleImageScreen() {
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const focused = useIsFocused();
+  const dataMode = useAuthStore((s) => s.dataMode);
+  const isGuest = useAuthStore((s) => s.isGuest);
+  const showToast = useToastStore((s) => s.show);
+
+  const works = useWorkbenchStore((s) => s.works);
+  const gatewayCapabilities = useWorkbenchStore((s) => s.gatewayCapabilities);
+  const refreshLivePricing = useWorkbenchStore((s) => s.refreshLivePricing);
+  const upscaleImageSource = useWorkbenchStore((s) => s.upscaleImageSource);
+  const setUpscaleImageSource = useWorkbenchStore((s) => s.setUpscaleImageSource);
+  const submittingUpscale = useWorkbenchStore((s) => s.submittingUpscale);
+  const submitImageUpscale = useWorkbenchStore((s) => s.submitImageUpscale);
+
+  const [form, setForm] = useState<ImageUpscaleFormState>({
+    modelId: DEFAULT_IMAGE_UPSCALE_OPTIONS.defaultModel,
+    resolution: '2K',
+    outputFormat: 'png',
+  });
+  const [workPickerOpen, setWorkPickerOpen] = useState(false);
+
+  useEffect(() => {
+    if (!focused || dataMode !== 'live' || isGuest) return;
+    if (
+      gatewayCapabilities.imageUpscaleAvailable === undefined ||
+      gatewayCapabilities.imageUpscaleAvailable === null ||
+      !gatewayCapabilities.imageUpscale
+    ) {
+      void refreshLivePricing();
+    }
+  }, [
+    focused,
+    dataMode,
+    isGuest,
+    gatewayCapabilities.imageUpscaleAvailable,
+    gatewayCapabilities.imageUpscale,
+    refreshLivePricing,
+  ]);
+
+  const options = useMemo(() => {
+    if (dataMode === 'live') {
+      return (
+        gatewayCapabilities.imageUpscale ?? {
+          ...DEFAULT_IMAGE_UPSCALE_OPTIONS,
+          models: DEFAULT_IMAGE_UPSCALE_OPTIONS.models.map((m) => ({
+            ...m,
+            available: false,
+          })),
+        }
+      );
+    }
+    return DEFAULT_IMAGE_UPSCALE_OPTIONS;
+  }, [dataMode, gatewayCapabilities.imageUpscale]);
+
+  const activeModel = useMemo(
+    () => resolveActiveImageUpscaleModel(options.models, form.modelId, options.defaultModel),
+    [options.models, options.defaultModel, form.modelId],
+  );
+
+  const normalizedForm = useMemo(
+    () => coerceImageUpscaleForm(form, activeModel),
+    [form, activeModel],
+  );
+
+  const upscalableWorks = useMemo(
+    () => works.filter((w) => isUpscalableImageTask(w, dataMode)),
+    [works, dataMode],
+  );
+
+  const serviceUnavailable =
+    dataMode === 'live' &&
+    !isGuest &&
+    (gatewayCapabilities.creationEnabled === false ||
+      gatewayCapabilities.imageUpscaleAvailable === false ||
+      !activeModel.available);
+
+  const imageCount = getUpscaleImageSourceCount(upscaleImageSource);
+  const canSubmit = Boolean(imageCount > 0 && !serviceUnavailable);
+
+  const handleSelectModel = (modelId: string) => {
+    const nextModel = options.models.find((m) => m.id === modelId) ?? activeModel;
+    setForm((prev) => coerceImageUpscaleForm({ ...prev, modelId: nextModel.id }, nextModel));
+    if (
+      nextModel.maxImages === 1 &&
+      upscaleImageSource?.kind === 'local' &&
+      upscaleImageSource.items.length > 1
+    ) {
+      setUpscaleImageSource({
+        kind: 'local',
+        items: [upscaleImageSource.items[0]],
+      });
+    }
+  };
+
+  const handlePickAlbumImages = async (append: boolean) => {
+    if (submittingUpscale) return;
+    const existingItems =
+      append && upscaleImageSource?.kind === 'local' ? upscaleImageSource.items : [];
+    const remaining = Math.max(1, activeModel.maxImages - existingItems.length);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        allowsMultipleSelection: activeModel.maxImages > 1 && remaining > 1,
+        selectionLimit: remaining,
+        quality: 1,
+        preferredAssetRepresentationMode:
+          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+      });
+      if (!result.canceled && result.assets.length > 0) {
+        const accepted: UpscaleImageItem[] = [];
+        let firstError = '';
+        let skipped = 0;
+
+        for (let i = 0; i < result.assets.length; i += 1) {
+          const asset = result.assets[i];
+          const fileName = asset.fileName ?? `原图_${i + 1}.jpg`;
+          const meta = await resolveLocalFileMeta({
+            uri: asset.uri,
+            knownBytes: asset.fileSize,
+            knownMime: asset.mimeType,
+            fallbackMime: 'image/jpeg',
+          });
+          const check = validateUpscaleImageCandidate(
+            {
+              fileNameOrUri: fileName || asset.uri,
+              mimeType: meta.mimeType,
+              bytes: meta.bytes > 0 ? meta.bytes : asset.fileSize,
+              width: asset.width,
+              height: asset.height,
+            },
+            activeModel,
+          );
+          if (!check.ok) {
+            skipped += 1;
+            if (!firstError) firstError = check.reason;
+            continue;
+          }
+          accepted.push({
+            id: `up_img_${Date.now()}_${i}`,
+            uri: asset.uri,
+            fileName,
+            bytes: meta.bytes > 0 ? meta.bytes : asset.fileSize,
+            mimeType: meta.mimeType,
+            width: asset.width,
+            height: asset.height,
+          });
+        }
+
+        if (skipped > 0 && firstError) {
+          showToast(
+            skipped === result.assets.length ? firstError : `已跳过 ${skipped} 张不符合要求的图片`,
+            accepted.length === 0 ? 'error' : 'info',
+          );
+        }
+        if (accepted.length > 0) {
+          const combined = [...existingItems, ...accepted].slice(0, activeModel.maxImages);
+          setUpscaleImageSource({ kind: 'local', items: combined });
+        }
+        return;
+      }
+      if (!result.canceled) return;
+    } catch {
+      if (dataMode === 'live') {
+        showToast('请从相册选取需要修复的图片', 'info');
+        return;
+      }
+    }
+    if (dataMode === 'mock') {
+      const mockItem: UpscaleImageItem = {
+        id: `mock_img_${Date.now()}`,
+        uri: MEDIA_ASSETS.starmiroGalaVelvet as number,
+        fileName: '高定棚拍主图.png',
+        mimeType: 'image/png',
+        isMock: true,
+      };
+      const combined = [...existingItems, mockItem].slice(0, activeModel.maxImages);
+      setUpscaleImageSource({ kind: 'local', items: combined });
+    }
+  };
+
+  const handleRemoveLocalItem = (id: string) => {
+    if (upscaleImageSource?.kind !== 'local') return;
+    const next = upscaleImageSource.items.filter((x) => x.id !== id);
+    setUpscaleImageSource(next.length > 0 ? { kind: 'local', items: next } : null);
+  };
+
+  const handleSubmit = async () => {
+    const ok = await submitImageUpscale(normalizedForm);
+    if (ok) {
+      router.replace('/works');
+    }
+  };
+
+  return (
+    <View style={styles.root}>
+      <OverlayHeader
+        title="超清图片"
+        leftKind="close"
+        onLeftPress={() => router.back()}
+        showCredits
+        onCreditsPress={() => router.push('/recharge')}
+      />
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {serviceUnavailable ? (
+          <View style={styles.unavailableBanner}>
+            <Text style={styles.unavailableText}>云端图片超清暂未开启</Text>
+            <InkButton
+              label="刷新状态"
+              variant="secondary"
+              onPress={() => void refreshLivePricing()}
+              style={styles.refreshBtn}
+            />
+          </View>
+        ) : null}
+
+        <View style={styles.panelCard}>
+          <View style={styles.panelHead}>
+            <Text style={styles.panelTitle}>原图素材</Text>
+            {upscaleImageSource ? (
+              <View style={styles.panelActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="从作品选图片"
+                  onPress={() => setWorkPickerOpen(true)}
+                  style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.headChipText}>从作品选</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="清空原图"
+                  disabled={submittingUpscale}
+                  onPress={() => setUpscaleImageSource(null)}
+                  style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.headChipText}>清空</Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
+
+          {!upscaleImageSource ? (
+            <View style={styles.emptyBox}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="从相册选取图片"
+                disabled={submittingUpscale}
+                onPress={() => void handlePickAlbumImages(false)}
+                style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
+              >
+                <ImagePlus size={15} color={COLORS.textPrimary} />
+                <Text style={styles.emptyBtnText}>相册选取</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="从作品选图片"
+                disabled={submittingUpscale}
+                onPress={() => setWorkPickerOpen(true)}
+                style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
+              >
+                <ImageIcon size={15} color={COLORS.textPrimary} />
+                <Text style={styles.emptyBtnText}>从作品选</Text>
+              </Pressable>
+            </View>
+          ) : upscaleImageSource.kind === 'task' ? (
+            <View style={styles.filledSingle}>
+              <View style={styles.singleMediaBox}>
+                <MediaSlotPreview
+                  imageSource={upscaleImageSource.imageUri}
+                  emptyKind="image"
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="移除原图"
+                  hitSlop={10}
+                  disabled={submittingUpscale}
+                  onPress={() => setUpscaleImageSource(null)}
+                  style={({ pressed }) => [styles.removeBtn, pressed && styles.pressed]}
+                >
+                  <X size={14} color={COLORS.textPrimary} />
+                </Pressable>
+              </View>
+              <View style={styles.sourceMetaRow}>
+                <Text style={styles.sourceFileName} numberOfLines={1}>
+                  {upscaleImageSource.title}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="更换原图"
+                  disabled={submittingUpscale}
+                  onPress={() => void handlePickAlbumImages(false)}
+                  style={({ pressed }) => [styles.changeBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.changeBtnText}>更换</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : activeModel.maxImages <= 1 ? (
+            <View style={styles.filledSingle}>
+              <View style={styles.singleMediaBox}>
+                <MediaSlotPreview
+                  imageSource={upscaleImageSource.items[0].uri}
+                  emptyKind="image"
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="移除原图"
+                  hitSlop={10}
+                  disabled={submittingUpscale}
+                  onPress={() => setUpscaleImageSource(null)}
+                  style={({ pressed }) => [styles.removeBtn, pressed && styles.pressed]}
+                >
+                  <X size={14} color={COLORS.textPrimary} />
+                </Pressable>
+              </View>
+              <View style={styles.sourceMetaRow}>
+                <Text style={styles.sourceFileName} numberOfLines={1}>
+                  {upscaleImageSource.items[0].fileName}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="更换原图"
+                  disabled={submittingUpscale}
+                  onPress={() => void handlePickAlbumImages(false)}
+                  style={({ pressed }) => [styles.changeBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.changeBtnText}>更换</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.multiWrap}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.multiStrip}
+              >
+                {upscaleImageSource.items.map((item) => (
+                  <View key={item.id} style={styles.multiCard}>
+                    <MediaSlotPreview imageSource={item.uri} emptyKind="image" />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`移除图片 ${item.fileName}`}
+                      hitSlop={8}
+                      disabled={submittingUpscale}
+                      onPress={() => handleRemoveLocalItem(item.id)}
+                      style={({ pressed }) => [styles.multiRemoveBtn, pressed && styles.pressed]}
+                    >
+                      <X size={12} color={COLORS.textPrimary} />
+                    </Pressable>
+                  </View>
+                ))}
+                {upscaleImageSource.items.length < activeModel.maxImages ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="添加图片"
+                    disabled={submittingUpscale}
+                    onPress={() => void handlePickAlbumImages(true)}
+                    style={({ pressed }) => [styles.multiAddCard, pressed && styles.pressed]}
+                  >
+                    <Plus size={20} color={COLORS.textSecondary} />
+                    <Text style={styles.multiAddText}>添加</Text>
+                  </Pressable>
+                ) : null}
+              </ScrollView>
+              <Text style={styles.countNote}>
+                {`已选 ${upscaleImageSource.items.length} 张，最多 ${activeModel.maxImages} 张`}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.panelCard}>
+          <Text style={styles.panelTitle}>修复模式</Text>
+          <SegmentedTrack
+            value={activeModel.id}
+            onChange={handleSelectModel}
+            options={options.models.map((m) => ({
+              value: m.id,
+              label: IMAGE_UPSCALE_MODEL_LABELS[m.id] ?? m.id,
+              disabled: dataMode === 'live' && !isGuest && !m.available,
+            }))}
+          />
+        </View>
+
+        <View style={styles.panelCard}>
+          <Text style={styles.panelTitle}>输出规格</Text>
+          {activeModel.resolutions.length > 0 || activeModel.outputFormats.length > 0 ? (
+            <>
+              {activeModel.resolutions.length > 0 ? (
+                <View style={styles.fieldBlock}>
+                  <Text style={styles.fieldLabel}>目标分辨率</Text>
+                  <SegmentedTrack
+                    value={normalizedForm.resolution}
+                    onChange={(val) => setForm((prev) => ({ ...prev, resolution: val }))}
+                    options={activeModel.resolutions.map((res) => ({
+                      value: res,
+                      label: res.toUpperCase(),
+                    }))}
+                  />
+                </View>
+              ) : null}
+
+              {activeModel.outputFormats.length > 0 ? (
+                <View style={styles.fieldBlock}>
+                  <Text style={styles.fieldLabel}>输出格式</Text>
+                  <SegmentedTrack
+                    value={normalizedForm.outputFormat}
+                    onChange={(val) => setForm((prev) => ({ ...prev, outputFormat: val }))}
+                    options={activeModel.outputFormats.map((fmt) => ({
+                      value: fmt,
+                      label: fmt.toUpperCase(),
+                    }))}
+                  />
+                </View>
+              ) : null}
+            </>
+          ) : (
+            <View style={styles.scaleRow}>
+              <Text style={styles.fieldLabel}>放大倍数</Text>
+              <Text style={styles.scaleValue}>
+                {`${activeModel.scaleFactor ?? 2}x`}
+              </Text>
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
+        <InkButton
+          label="开始修复"
+          disabled={!canSubmit}
+          loading={submittingUpscale}
+          onPress={() => void handleSubmit()}
+          style={{ flex: 1 }}
+        />
+      </View>
+
+      <BottomSheetModal
+        visible={workPickerOpen}
+        title="选择图片作品"
+        onClose={() => setWorkPickerOpen(false)}
+      >
+        {upscalableWorks.length === 0 ? (
+          <View style={styles.pickerEmpty}>
+            <Text style={styles.pickerEmptyText}>暂无已完成图片作品</Text>
+          </View>
+        ) : (
+          <View style={styles.pickerList}>
+            {upscalableWorks.map((item) => {
+              const selected =
+                upscaleImageSource?.kind === 'task' &&
+                upscaleImageSource.taskId === item.task_id;
+              return (
+                <Pressable
+                  key={item.task_id}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected }}
+                  onPress={() => {
+                    if (item.image_uri === undefined || item.image_uri === null) return;
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    setUpscaleImageSource({
+                      kind: 'task',
+                      taskId: item.task_id,
+                      title: item.title,
+                      imageUri: item.image_uri,
+                      isMock: dataMode === 'mock',
+                    });
+                    setWorkPickerOpen(false);
+                  }}
+                  style={({ pressed }) => [
+                    styles.pickerItem,
+                    selected && styles.pickerItemSelected,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.pickerThumb}>
+                    <MediaSlotPreview imageSource={item.image_uri} emptyKind="image" />
+                  </View>
+                  <Text style={styles.pickerTitle} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                  {selected ? <Check size={16} color={COLORS.brandRose} /> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </BottomSheetModal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: COLORS.bgApp,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 16,
+    gap: 14,
+    paddingBottom: 32,
+  },
+  unavailableBanner: {
+    padding: 12,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  unavailableText: {
+    flex: 1,
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  refreshBtn: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+  },
+  panelCard: {
+    padding: 14,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    gap: 12,
+  },
+  panelHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  panelActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  panelTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  headChipBtn: {
+    minHeight: 32,
+    paddingHorizontal: 10,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    justifyContent: 'center',
+  },
+  headChipText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  emptyBox: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  emptyBtn: {
+    flex: 1,
+    minHeight: 88,
+    borderRadius: RADII.track,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  emptyBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  filledSingle: {
+    gap: 10,
+  },
+  singleMediaBox: {
+    width: '100%',
+    height: 204,
+    borderRadius: RADII.track,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    position: 'relative',
+  },
+  removeBtn: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 30,
+    height: 30,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(9, 9, 11, 0.72)',
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sourceMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  sourceFileName: {
+    flex: 1,
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  changeBtn: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    justifyContent: 'center',
+  },
+  changeBtnText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+  },
+  multiWrap: {
+    gap: 8,
+  },
+  multiStrip: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  multiCard: {
+    width: 88,
+    height: 116,
+    borderRadius: RADII.track,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    position: 'relative',
+  },
+  multiRemoveBtn: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 24,
+    height: 24,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(9, 9, 11, 0.72)',
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  multiAddCard: {
+    width: 88,
+    height: 116,
+    borderRadius: RADII.track,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  multiAddText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  countNote: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  fieldBlock: {
+    gap: 8,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  scaleRow: {
+    minHeight: TOUCH_TARGET_MIN,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  scaleValue: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  footer: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderLight,
+    backgroundColor: COLORS.bgApp,
+    flexDirection: 'row',
+  },
+  pickerEmpty: {
+    paddingVertical: 32,
+    alignItems: 'center',
+  },
+  pickerEmptyText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  pickerList: {
+    gap: 8,
+  },
+  pickerItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 8,
+    borderRadius: RADII.track,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+  pickerItemSelected: {
+    borderColor: COLORS.brandRoseBorder,
+    backgroundColor: COLORS.brandRoseBg,
+  },
+  pickerThumb: {
+    width: 48,
+    height: 64,
+    borderRadius: RADII.chip,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceCard,
+  },
+  pickerTitle: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  pressed: {
+    transform: [{ scale: 0.96 }],
+  },
+});

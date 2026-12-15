@@ -733,4 +733,82 @@ describe('live gateway domain adapters', () => {
     expect(stylingTask.image_uri).toBe('https://files.omnimux.ai/styl.png');
     expect(stylingTask.params).toEqual(['真人妆造', 'GPT Image 2.6', 'sunburst', '2K']);
   });
+
+  it('normalizes video_upscale and image_upscale tasks and includes video_upscale in recent completed videos', () => {
+    const caps = parseGatewayCapabilities({
+      availability: {
+        video_upscale: true,
+        image_upscale: false,
+      },
+      upscale: {
+        video: {
+          default_model: 'volc-video-upscale-gen',
+          max_input_bytes: 209715200,
+          max_input_seconds: 600,
+          containers: ['mp4', 'mov'],
+          models: [{ id: 'volc-video-upscale-gen', available: true }],
+        },
+        image: {
+          default_model: 'nano-banana-3',
+          models: [{ id: 'nano-banana-3', available: false }],
+        },
+      },
+    });
+    expect(caps.videoUpscaleAvailable).toBe(true);
+    expect(caps.imageUpscaleAvailable).toBe(false);
+    expect(caps.videoUpscale?.models[0]?.id).toBe('volc-video-upscale-gen');
+
+    const upVideo = normalizeGatewayTask({
+      task_id: 'up_v1',
+      kind: 'video_upscale',
+      status: 'succeeded',
+      progress: 100,
+      title: '',
+      input: {
+        model: 'volc-video-upscale-standard',
+        resolution_limit: 1080,
+        fps: 60,
+        scene: 'ugc',
+        enhance_style: 'hd',
+      },
+      artifacts: [
+        {
+          key: 'video',
+          type: 'video',
+          content_url: 'https://files.omnimux.ai/up.mp4',
+          thumbnail_url: 'https://files.omnimux.ai/up.jpg',
+        },
+      ],
+    });
+    expect(upVideo.title).toBe('超清视频');
+    expect(upVideo.video_uri).toBe('https://files.omnimux.ai/up.mp4');
+    expect(upVideo.image_uri).toBe('https://files.omnimux.ai/up.jpg');
+    expect(upVideo.params).toEqual(['标准超分', '短边 1080px', '60 fps', 'UGC', '高清']);
+
+    const upImage = normalizeGatewayTask({
+      task_id: 'up_i1',
+      kind: 'image_upscale',
+      status: 'succeeded',
+      progress: 100,
+      title: '',
+      input: {
+        model: 'nano-banana-3',
+        resolution: '4K',
+        output_format: 'png',
+      },
+      artifacts: [{ key: 'image', type: 'image', content_url: 'https://files.omnimux.ai/up.png' }],
+    });
+    expect(upImage.title).toBe('超清图片');
+    expect(upImage.image_uri).toBe('https://files.omnimux.ai/up.png');
+    expect(upImage.params).toEqual(['细节重建', '4K', 'PNG']);
+
+    const merged = mergeLocalVideoTaskMetadata([upVideo], {
+      up_v1: { title: '我的原片' },
+    });
+    expect(merged[0]?.title).toBe('我的原片');
+
+    expect(selectRecentCompletedVideos([upImage, upVideo], 4).map((t) => t.task_id)).toEqual([
+      'up_v1',
+    ]);
+  });
 });

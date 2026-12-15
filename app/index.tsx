@@ -3,7 +3,9 @@ import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
 import {
   ChevronRight,
+  Focus,
   Gem,
+  MonitorUp,
   Play,
   Plus,
   Sparkles,
@@ -72,6 +74,8 @@ export default function HomeScreen() {
 
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
+  const prepareUpscaleVideo = useWorkbenchStore((s) => s.prepareUpscaleVideo);
+  const prepareUpscaleImage = useWorkbenchStore((s) => s.prepareUpscaleImage);
   const works = useWorkbenchStore((s) => s.works);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
@@ -454,15 +458,55 @@ export default function HomeScreen() {
                 onPress={() => router.push('/identities')}
                 style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
               >
-                <View style={styles.toolCardLead}>
-                  <View style={styles.toolIconBox}>
-                    <UserCheck size={17} color={COLORS.textPrimary} strokeWidth={1.9} />
-                  </View>
-                  <Text style={styles.toolLabel} numberOfLines={1}>
-                    我的形象
-                  </Text>
-                </View>
-                <ChevronRight size={15} color={COLORS.textMuted} strokeWidth={2} />
+                <UserCheck size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                <Text
+                  style={styles.toolLabel}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  我的形象
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="超清视频"
+                onPress={() => {
+                  prepareUpscaleVideo(null);
+                  router.push('/upscale-video');
+                }}
+                style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
+              >
+                <MonitorUp size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                <Text
+                  style={styles.toolLabel}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  超清视频
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="超清图片"
+                onPress={() => {
+                  prepareUpscaleImage(null);
+                  router.push('/upscale-image');
+                }}
+                style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
+              >
+                <Focus size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                <Text
+                  style={styles.toolLabel}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  超清图片
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -830,21 +874,20 @@ const styles = StyleSheet.create({
   },
   toolsRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
   },
   toolCard: {
     flex: 1,
-    minHeight: 52,
-    paddingVertical: 7,
-    paddingLeft: 7,
-    paddingRight: 12,
+    minHeight: 48,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceTile,
     borderWidth: 1,
     borderColor: COLORS.surfaceTileBorder,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     gap: 6,
   },
   toolCardPressed: {
@@ -852,24 +895,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderStrong,
     transform: [{ scale: 0.97 }],
   },
-  toolCardLead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  toolIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 9,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   toolLabel: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     color: COLORS.textPrimary,
     flexShrink: 1,

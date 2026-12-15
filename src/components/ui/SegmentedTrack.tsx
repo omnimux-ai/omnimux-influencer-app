@@ -6,6 +6,7 @@ export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
   hasDot?: boolean;
+  disabled?: boolean;
 }
 
 interface SegmentedTrackProps<T extends string> {
@@ -20,20 +21,23 @@ export function SegmentedTrack<T extends string>(props: SegmentedTrackProps<T>) 
     <View style={[styles.track, props.style]} accessibilityRole="tablist">
       {props.options.map((opt) => {
         const active = opt.value === props.value;
+        const disabled = Boolean(opt.disabled);
         return (
           <Pressable
             key={opt.value}
             accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
+            accessibilityState={{ selected: active, disabled }}
+            disabled={disabled}
             onPress={() => {
-              if (active) return;
+              if (active || disabled) return;
               void Haptics.selectionAsync().catch(() => undefined);
               props.onChange(opt.value);
             }}
             style={({ pressed }) => [
               styles.btn,
               active && styles.btnActive,
-              pressed && styles.pressed,
+              disabled && styles.btnDisabled,
+              pressed && !disabled && styles.pressed,
             ]}
           >
             <View style={styles.labelRow}>
@@ -71,6 +75,9 @@ const styles = StyleSheet.create({
   },
   btnActive: {
     backgroundColor: COLORS.surfaceInk,
+  },
+  btnDisabled: {
+    opacity: 0.42,
   },
   pressed: {
     transform: [{ scale: 0.97 }],

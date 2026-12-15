@@ -13,6 +13,7 @@ import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import { hasActiveGatewayTasks } from '@/domain/influencer/live-adapters';
 import type { InfluencerTask } from '@/domain/influencer/types';
+import { isImageTaskKind, isVideoTaskKind } from '@/domain/influencer/upscale';
 import {
   groupAdaptiveGridRows,
   resolveRemakeFromTaskPlan,
@@ -67,8 +68,8 @@ export default function WorksScreen() {
   }, [focused, dataMode, isGuest, hasActiveTasks, syncLiveTasks]);
 
   const filtered = works.filter((w) => {
-    if (worksFilter === 'character') return w.kind === 'character' || w.kind === 'styling';
-    if (worksFilter === 'video') return w.kind === 'video';
+    if (worksFilter === 'character') return isImageTaskKind(w.kind);
+    if (worksFilter === 'video') return isVideoTaskKind(w.kind);
     if (worksFilter === 'running') {
       return hasActiveGatewayTasks([w]);
     }
@@ -215,7 +216,7 @@ export default function WorksScreen() {
             blurRadius={14}
             onLoad={onImageLoad(media.posterSource)}
           />
-        ) : item.kind === 'video' ? (
+        ) : isVideoTaskKind(item.kind) ? (
           <Play size={26} color={COLORS.textSecondary} />
         ) : null}
         {media.posterSource === null && media.videoPreviewUri ? (

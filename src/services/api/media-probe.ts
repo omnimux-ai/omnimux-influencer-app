@@ -7,9 +7,16 @@ export function inferMimeFromUri(uri: string, fallback: string): string {
   const clean = uri.split('?')[0].split('#')[0].toLowerCase();
   if (clean.endsWith('.png')) return 'image/png';
   if (clean.endsWith('.webp')) return 'image/webp';
+  if (clean.endsWith('.bmp')) return 'image/bmp';
   if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
   if (clean.endsWith('.mov')) return 'video/quicktime';
   if (clean.endsWith('.mp4')) return 'video/mp4';
+  if (clean.endsWith('.mkv')) return 'video/x-matroska';
+  if (clean.endsWith('.avi')) return 'video/x-msvideo';
+  if (clean.endsWith('.ts')) return 'video/mp2t';
+  if (clean.endsWith('.flv')) return 'video/x-flv';
+  if (clean.endsWith('.wmv')) return 'video/x-ms-wmv';
+  if (clean.endsWith('.m4v')) return 'video/x-m4v';
   return fallback;
 }
 
@@ -42,7 +49,9 @@ export async function resolveBundledAssetToLocalFile(
         ? 'jpg'
         : inferred === 'image/webp'
           ? 'webp'
-          : rawType || 'webp';
+          : inferred === 'image/bmp'
+            ? 'bmp'
+            : rawType || 'webp';
   const fileName = `${baseName}.${ext}`;
   return {
     localUri,

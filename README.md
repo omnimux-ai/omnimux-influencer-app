@@ -23,6 +23,7 @@
   - 支持从相册选取本地视频，或在页内通过「导入链接」弹窗经授权确认后导入参考视频，并支持 4–30 秒参考视频时长裁剪、1–10 张参考图片锁脸管理。
   - 基于配方编译层（`src/domain/influencer/remake-recipe.ts`）自动路由至 `动作迁移`、`主体替换` 或 `爆款复刻` 三大模式。
 - **我的分身与形象设计（`app/identities.tsx` & `app/identity-studio.tsx`）**：支持 Prompt 描述 + 默认 `GPT Image 2.6`（支持标准版 Flare / 精修版 Sunburst 与 `1K` / `2K` 规格）+ 五种输出视图模式（`双图建档`、`单人写真`、`标准三视`、`表情四格`、`全景定妆`），可选采集四视角（`正脸` / `半身` / `全身` / `侧全身`）参考锁脸或直接免费保存四视角实拍形象，也支持在我的形象或爆款复刻中直接从系统相册导入 1–3 张照片建档为本地可复用形象。
+- **超清视频与超清图片（`app/upscale-video.tsx` & `app/upscale-image.tsx`）**：首页「热门工具」支持直接进入或从作品预览一键带入已有成片（`source_task_id` 免重传），对接 `/api/influencer/v1/upscales` 与 `/api/influencer/v1/options` 动态能力门控（当前云端开放视频超分 `volc-video-upscale-gen` / `standard` / `fast`，图片超清随服务端 `availability.image_upscale` 开关自动解锁）。
 - **作品中心（`app/works.tsx`）**：统一管理排队/拆解/生成中异步任务进度、成片预览与系统分享导出、由角色主图一键派生多视角定妆照（`360° 侧颜防崩定妆`）及失败自动退还额度提示。
 - **账户与星钻充值（`app/me.tsx`、`app/recharge.tsx` & `PaywallModal.tsx`）**：支持游客态免登录浏览与草稿暂存、账号授权登录、按次消耗额度计费、余额不足自动拦截与充值后任务无缝续传、成片推送开关。
 
@@ -38,6 +39,8 @@ omnimux-influencer-app/
 │   ├── remake.tsx              # 爆款复刻工作台（含授权链接导入、配方选择与任务提交）
 │   ├── identities.tsx          # 分身资产列表与管理
 │   ├── identity-studio.tsx     # 真人妆造与多视角建模（默认 GPT Image 2.6）
+│   ├── upscale-video.tsx       # 超清视频修复工作台
+│   ├── upscale-image.tsx       # 超清图片修复工作台
 │   ├── works.tsx               # 作品队列、成片预览与多视角派生
 │   ├── me.tsx                  # 账户中心、Mock/Live 数据源切换
 │   └── recharge.tsx            # 星钻充值套餐页

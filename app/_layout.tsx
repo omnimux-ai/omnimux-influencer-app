@@ -111,6 +111,14 @@ export default function RootLayout() {
               name="identity-studio"
               options={{ animation: 'slide_from_bottom' }}
             />
+            <Stack.Screen
+              name="upscale-video"
+              options={{ animation: 'slide_from_bottom' }}
+            />
+            <Stack.Screen
+              name="upscale-image"
+              options={{ animation: 'slide_from_bottom' }}
+            />
             <Stack.Screen name="identities" />
             <Stack.Screen name="recharge" />
             <Stack.Screen name="me" />

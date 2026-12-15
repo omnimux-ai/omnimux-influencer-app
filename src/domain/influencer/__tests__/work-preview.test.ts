@@ -42,6 +42,13 @@ describe('work preview domain helpers', () => {
 
     expect(
       resolvePlayableTaskVideoUri({
+        kind: 'video_upscale',
+        video_uri: 'https://files.omnimux.ai/out/upscaled.mp4',
+      }),
+    ).toBe('https://files.omnimux.ai/out/upscaled.mp4');
+
+    expect(
+      resolvePlayableTaskVideoUri({
         kind: 'video',
         video_uri: 'mock://w3.mp4',
       }),

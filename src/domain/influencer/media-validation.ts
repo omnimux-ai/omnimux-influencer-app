@@ -81,9 +81,16 @@ export function normalizeUploadMimeType(
   const cleanName = fileName.split('?')[0].split('#')[0].toLowerCase();
   if (cleanName.endsWith('.png')) return 'image/png';
   if (cleanName.endsWith('.webp')) return 'image/webp';
+  if (cleanName.endsWith('.bmp')) return 'image/bmp';
   if (cleanName.endsWith('.jpg') || cleanName.endsWith('.jpeg')) return 'image/jpeg';
   if (cleanName.endsWith('.mov')) return 'video/quicktime';
   if (cleanName.endsWith('.mp4')) return 'video/mp4';
+  if (cleanName.endsWith('.mkv')) return 'video/x-matroska';
+  if (cleanName.endsWith('.avi')) return 'video/x-msvideo';
+  if (cleanName.endsWith('.ts')) return 'video/mp2t';
+  if (cleanName.endsWith('.flv')) return 'video/x-flv';
+  if (cleanName.endsWith('.wmv')) return 'video/x-ms-wmv';
+  if (cleanName.endsWith('.m4v')) return 'video/x-m4v';
   return 'application/octet-stream';
 }
 

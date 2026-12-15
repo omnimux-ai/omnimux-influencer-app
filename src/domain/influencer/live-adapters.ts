@@ -9,6 +9,7 @@ import type {
   IdentityModelOption,
   IdentityModelVersion,
   IdentityResolution,
+  ImageUpscaleCapabilityOptions,
   InfluencerTask,
   PolishLevel,
   Selection,
@@ -17,7 +18,16 @@ import type {
   StylingModelOption,
   StylingRefSlot,
   StylingTaxonomyData,
+  VideoUpscaleCapabilityOptions,
 } from './types';
+import {
+  VIDEO_UPSCALE_SCENE_LABELS,
+  VIDEO_UPSCALE_STYLE_LABELS,
+  getImageUpscaleModelLabel,
+  getVideoUpscaleModelLabel,
+  isVideoTaskKind,
+  parseUpscaleCapabilities,
+} from './upscale';
 
 export interface LivePricingConfig {
   videoPricePerSecUsd: number;
@@ -40,9 +50,13 @@ export interface GatewayCapabilities {
   referenceImageAvailable: boolean | null;
   multiviewAvailable: boolean | null;
   stylingAvailable?: boolean | null;
+  videoUpscaleAvailable?: boolean | null;
+  imageUpscaleAvailable?: boolean | null;
   identityModels?: IdentityModelOption[];
   supportsIdentityDesign?: boolean;
   styling?: StylingCapabilityOptions;
+  videoUpscale?: VideoUpscaleCapabilityOptions;
+  imageUpscale?: ImageUpscaleCapabilityOptions;
 }
 
 const CHARACTER_ROUTE_UNAVAILABLE_CODES = new Set([
@@ -355,6 +369,8 @@ export function parseGatewayCapabilities(
     };
   }
 
+  const upscaleCaps = parseUpscaleCapabilities(optionsPayload);
+
   return {
     creationEnabled,
     video1080pAvailable,
@@ -362,9 +378,17 @@ export function parseGatewayCapabilities(
     referenceImageAvailable,
     multiviewAvailable,
     ...(stylingAvailable !== undefined ? { stylingAvailable } : {}),
+    ...(upscaleCaps.videoUpscaleAvailable !== undefined
+      ? { videoUpscaleAvailable: upscaleCaps.videoUpscaleAvailable }
+      : {}),
+    ...(upscaleCaps.imageUpscaleAvailable !== undefined
+      ? { imageUpscaleAvailable: upscaleCaps.imageUpscaleAvailable }
+      : {}),
     ...(identityModels.length > 0 ? { identityModels } : {}),
     ...(hasDesignViewModes ? { supportsIdentityDesign: true } : {}),
     ...(styling ? { styling } : {}),
+    ...(upscaleCaps.videoUpscale ? { videoUpscale: upscaleCaps.videoUpscale } : {}),
+    ...(upscaleCaps.imageUpscale ? { imageUpscale: upscaleCaps.imageUpscale } : {}),
   };
 }
 
@@ -441,6 +465,26 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
         input?.model_version || '',
         resolution || '',
       ].filter(Boolean);
+    } else if (task.kind === 'video_upscale') {
+      params = [
+        input?.model ? getVideoUpscaleModelLabel(input.model) : '超清视频',
+        input?.resolution_limit
+          ? `短边 ${input.resolution_limit}px`
+          : resolution
+            ? resolution.toUpperCase()
+            : '',
+        typeof input?.fps === 'number' && input.fps > 0 ? `${input.fps} fps` : '',
+        input?.scene ? VIDEO_UPSCALE_SCENE_LABELS[input.scene] ?? input.scene : '',
+        input?.enhance_style
+          ? VIDEO_UPSCALE_STYLE_LABELS[input.enhance_style] ?? input.enhance_style
+          : '',
+      ].filter(Boolean);
+    } else if (task.kind === 'image_upscale') {
+      params = [
+        input?.model ? getImageUpscaleModelLabel(input.model) : '超清图片',
+        input?.model === 'volc-image-upscale' ? '2x' : resolution || '',
+        input?.output_format ? input.output_format.toUpperCase() : '',
+      ].filter(Boolean);
     }
   }
 
@@ -451,7 +495,11 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
         ? '形象妆造'
         : task.kind === 'multiview'
           ? '360° 定妆图'
-          : '爆款成片';
+          : task.kind === 'video_upscale'
+            ? '超清视频'
+            : task.kind === 'image_upscale'
+              ? '超清图片'
+              : '爆款成片';
 
   const progress =
     typeof task.progress === 'number'
@@ -535,7 +583,11 @@ export function mergeLocalVideoTaskMetadata(
     const localMeta = metaByTaskId[task.task_id];
     if (!localMeta) return task;
     const shouldReplaceTitle =
-      !task.title || task.title === '爆款成片' || task.title === '专属形象';
+      !task.title ||
+      task.title === '爆款成片' ||
+      task.title === '专属形象' ||
+      task.title === '超清视频' ||
+      task.title === '超清图片';
     return {
       ...task,
       title: shouldReplaceTitle && localMeta.title ? localMeta.title : task.title,
@@ -1041,7 +1093,7 @@ export function selectRecentCompletedVideos(
   if (cap === 0 || !Array.isArray(works)) return [];
   const result: InfluencerTask[] = [];
   for (const item of works) {
-    if (item && item.kind === 'video' && item.status === 'succeeded') {
+    if (item && isVideoTaskKind(item.kind) && item.status === 'succeeded') {
       result.push(item);
       if (result.length >= cap) break;
     }
