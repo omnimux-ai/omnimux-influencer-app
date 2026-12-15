@@ -1,6 +1,7 @@
 import type { VideoPlayer, VideoView } from 'expo-video';
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { Platform } from 'react-native';
+import { resolveVideoTrackDimensions } from '@/domain/influencer/media-framing';
 
 interface WebHtmlVideoLike {
   videoWidth?: number;
@@ -17,7 +18,8 @@ interface WebVideoRefShape {
 
 /**
  * Observes a playing video's natural dimensions across iOS, Android, and Web (H5).
- * - Native: reads `player.videoTrack?.size` and listens to `videoTrackChange` / `sourceLoad`.
+ * - Native: inspects `player.videoTrack?.size` and `player.availableVideoTracks`
+ *   on mount and on first-frame render, plus listens to `videoTrackChange` / `sourceLoad`.
  * - Web (H5): inspects the underlying HTMLVideoElement immediately (catching cached videos
  *   where `loadstart` fired before mount) and subscribes to `loadedmetadata`, `loadeddata`,
  *   and `resize` events directly.
@@ -48,6 +50,17 @@ export function useVideoNaturalSize(params: {
     }
   }, []);
 
+  const readNativePlayerSize = useCallback(() => {
+    try {
+      const size = resolveVideoTrackDimensions(player);
+      if (size) {
+        reportSize(size.width, size.height);
+      }
+    } catch {
+      // Native player may already be released during rapid modal transitions.
+    }
+  }, [player, reportSize]);
+
   const readWebVideoElementSize = useCallback(() => {
     const webVideo = (videoViewRef.current as unknown as WebVideoRefShape | null)?.nativeRef
       ?.current;
@@ -55,19 +68,28 @@ export function useVideoNaturalSize(params: {
     return webVideo ?? null;
   }, [reportSize, videoViewRef]);
 
+  const handleFirstFrameRender = useCallback(() => {
+    if (Platform.OS === 'web') {
+      readWebVideoElementSize();
+      return;
+    }
+    readNativePlayerSize();
+  }, [readNativePlayerSize, readWebVideoElementSize]);
+
   useEffect(() => {
     let trackSub: { remove: () => void } | null = null;
     let loadSub: { remove: () => void } | null = null;
 
+    readNativePlayerSize();
     try {
-      const currentSize = player.videoTrack?.size;
-      reportSize(currentSize?.width, currentSize?.height);
       trackSub = player.addListener('videoTrackChange', ({ videoTrack }) => {
         reportSize(videoTrack?.size?.width, videoTrack?.size?.height);
       });
       loadSub = player.addListener('sourceLoad', ({ availableVideoTracks }) => {
-        const first = availableVideoTracks?.[0];
-        reportSize(first?.size?.width, first?.size?.height);
+        const size = resolveVideoTrackDimensions({ availableVideoTracks });
+        if (size) {
+          reportSize(size.width, size.height);
+        }
       });
     } catch {
       // Native player may already be released during rapid modal transitions.
@@ -103,9 +125,9 @@ export function useVideoNaturalSize(params: {
       webVideo?.removeEventListener?.('loadeddata', handleMeta);
       webVideo?.removeEventListener?.('resize', handleMeta);
     };
-  }, [player, uri, reportSize, readWebVideoElementSize]);
+  }, [player, uri, reportSize, readNativePlayerSize, readWebVideoElementSize]);
 
   return {
-    handleFirstFrameRender: readWebVideoElementSize,
+    handleFirstFrameRender,
   };
 }

@@ -166,10 +166,17 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
   const [videoSize, setVideoSize] = useState<{ id: string; width: number; height: number } | null>(
     null,
   );
+  const [prevTemplateId, setPrevTemplateId] = useState<string | null>(props.template?.id ?? null);
   const [renderedVideoUrl, setRenderedVideoUrl] = useState<string | null>(null);
 
   const template = props.template;
   const currentId = template?.id ?? null;
+  if (currentId !== prevTemplateId) {
+    setPrevTemplateId(currentId);
+    if (renderedVideoUrl !== null) {
+      setRenderedVideoUrl(null);
+    }
+  }
   const muted = playbackState.id === currentId ? playbackState.muted : false;
   const paused = playbackState.id === currentId ? playbackState.paused : false;
   const activeCoverSize = coverSize && coverSize.id === currentId ? coverSize : null;
@@ -208,12 +215,14 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
 
   const handleClose = () => {
     setPlaybackState({ id: currentId, muted: true, paused: true });
+    setRenderedVideoUrl(null);
     props.onClose();
   };
 
   const handleRemake = () => {
     if (!template) return;
     setPlaybackState({ id: currentId, muted: true, paused: true });
+    setRenderedVideoUrl(null);
     props.onRemake(template);
   };
 
