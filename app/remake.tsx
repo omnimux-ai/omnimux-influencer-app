@@ -25,7 +25,12 @@ import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCaro
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { buildTemplateRefVideo, shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
-import { validateImageCandidate, validateVideoCandidate } from '@/domain/influencer/media-validation';
+import {
+  normalizePickedVideoDurationSec,
+  resolvePickedVideoContainer,
+  validateImageCandidate,
+  validateVideoCandidate,
+} from '@/domain/influencer/media-validation';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
@@ -290,17 +295,17 @@ export default function RemakeModalScreen() {
       });
       if (!result.canceled && result.assets[0]) {
         const asset = result.assets[0];
-        const container = asset.uri.toLowerCase().endsWith('.mov')
-          ? 'mov'
-          : asset.uri.toLowerCase().endsWith('.mp4')
-            ? 'mp4'
-            : 'other';
-        const rawSec = Math.max(1, Math.round((asset.duration ?? 10_000) / 1000));
+        const container = resolvePickedVideoContainer({
+          uri: asset.uri,
+          fileName: asset.fileName,
+          mimeType: asset.mimeType,
+        });
+        const rawSec = normalizePickedVideoDurationSec(asset.duration, Platform.OS) ?? 10;
         const width = asset.width ?? 1080;
         const height = asset.height ?? 1920;
 
         const check = validateVideoCandidate({
-          container: container === 'other' && asset.mimeType?.includes('mp4') ? 'mp4' : container,
+          container,
           durationSec: rawSec,
           width,
           height,
@@ -324,7 +329,7 @@ export default function RemakeModalScreen() {
 
         setRefVideo({
           uri: asset.uri,
-          fileName: asset.fileName ?? '相册参考视频.mp4',
+          fileName: asset.fileName ?? (container === 'mov' ? '相册参考视频.mov' : '相册参考视频.mp4'),
           container: container === 'mov' ? 'mov' : 'mp4',
           durationSec: clamped,
           rawDurationSec: rawSec,

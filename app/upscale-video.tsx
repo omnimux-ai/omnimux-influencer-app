@@ -20,6 +20,7 @@ import { InkButton } from '@/components/ui/InkButton';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { normalizePickedVideoDurationSec } from '@/domain/influencer/media-validation';
 import {
   DEFAULT_VIDEO_UPSCALE_OPTIONS,
   VIDEO_UPSCALE_BITRATE_LABELS,
@@ -156,7 +157,7 @@ export default function UpscaleVideoScreen() {
       if (!result.canceled && result.assets[0]) {
         const asset = result.assets[0];
         const fileName = asset.fileName ?? '相册原片视频.mp4';
-        const rawSec = asset.duration ? Math.max(1, Math.round(asset.duration / 1000)) : undefined;
+        const rawSec = normalizePickedVideoDurationSec(asset.duration, Platform.OS);
         const width = asset.width && asset.width > 0 ? asset.width : undefined;
         const height = asset.height && asset.height > 0 ? asset.height : undefined;
         const meta = await resolveLocalFileMeta({

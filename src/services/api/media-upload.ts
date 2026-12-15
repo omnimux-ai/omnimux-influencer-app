@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import { getApiBaseUrl } from '@/config/env';
 import {
-  normalizeUploadMimeType,
+  readValidatedUploadBlob,
   validatePresignUploadTarget,
 } from '@/domain/influencer/media-validation';
 import { MAX_EXTRACTED_VIDEO_BYTES } from '@/domain/influencer/research-video';
@@ -42,16 +42,13 @@ export async function uploadLocalMediaToGateway(params: {
   fileSize?: number;
 }): Promise<{ fileUrl: string }> {
   const baseUrl = getApiBaseUrl();
-  const fileBlobRes = await fetch(params.localUri);
-  const blob = await fileBlobRes.blob();
-  const actualSize = blob.size > 0 ? blob.size : (params.fileSize ?? 0);
-  if (!Number.isFinite(actualSize) || actualSize <= 0) {
-    throw new Error('无法读取本地媒体文件大小，请重新选择');
-  }
-  if (actualSize > MAX_EXTRACTED_VIDEO_BYTES) {
-    throw new Error('文件大小超过 200 MB 上限');
-  }
-  const normalizedMime = normalizeUploadMimeType(params.mimeType || blob.type, params.fileName);
+  const { blob, actualSize, normalizedMime } = await readValidatedUploadBlob({
+    localUri: params.localUri,
+    fileName: params.fileName,
+    mimeType: params.mimeType,
+    fileSize: params.fileSize,
+    maxBytes: MAX_EXTRACTED_VIDEO_BYTES,
+  });
 
   const presignRes = await fetch(`${baseUrl}/api/v1/files/upload/presign`, {
     method: 'POST',

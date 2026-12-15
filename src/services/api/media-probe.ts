@@ -85,6 +85,9 @@ export async function resolveLocalFileMeta(params: {
 
   try {
     const res = await fetch(params.uri);
+    if (!res.ok) {
+      return { bytes: 0, mimeType };
+    }
     const blob = await res.blob();
     if (blob && typeof blob.size === 'number' && blob.size > 0) {
       return { bytes: Math.round(blob.size), mimeType: blob.type || mimeType };
