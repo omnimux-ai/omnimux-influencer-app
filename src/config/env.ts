@@ -24,3 +24,24 @@ export function getInitialDataMode(): DataMode {
 export function getExploreSurface(): 'app' | 'web' {
   return typeof window !== 'undefined' && typeof document !== 'undefined' ? 'web' : 'app';
 }
+
+export function getUpdateCheckUrl(
+  platform: 'ios' | 'android' | 'web' = getExploreSurface() === 'web' ? 'web' : 'ios',
+): string {
+  const override = process.env.EXPO_PUBLIC_UPDATE_CHECK_URL?.trim();
+  if (override) return override;
+  if (
+    platform === 'web' &&
+    typeof window !== 'undefined' &&
+    typeof window.location?.origin === 'string' &&
+    /^https?:\/\//i.test(window.location.origin)
+  ) {
+    return `${window.location.origin.replace(/\/+$/, '')}/version.json`;
+  }
+  return `${getWebOrigin()}/version.json`;
+}
+
+export function getWebBuildId(): string | null {
+  const raw = process.env.EXPO_PUBLIC_WEB_BUILD_ID?.trim();
+  return raw || null;
+}

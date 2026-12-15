@@ -55,6 +55,8 @@ jobs:
           bun run export:web
           test -f dist/index.html
           test -f dist/_redirects
+          test -f dist/version.json
+          test -f dist/_headers
 
   privacy:
     name: Privacy Scan
