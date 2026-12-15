@@ -75,8 +75,5 @@ describe('ui cleanliness contract', () => {
     const paywallSrc = await readRepoText('src/components/ui/PaywallModal.tsx');
     expect(paywallSrc).not.toContain('按次消耗');
     expect(paywallSrc).toContain('presentation="overlay"');
-
-    const extractSrc = await readRepoText('app/extract.tsx');
-    expect(extractSrc).not.toContain('platformBadge');
   });
 });

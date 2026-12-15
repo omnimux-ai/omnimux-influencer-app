@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useIsFocused, useRouter } from 'expo-router';
-import { Film, Gem, ImagePlus, Plus, Upload, X } from 'lucide-react-native';
+import { Check, Film, Gem, ImagePlus, Link2, Plus, Upload, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
@@ -11,6 +11,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -44,7 +45,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII } from '@/theme/tokens';
+import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export default function RemakeModalScreen() {
   const insets = useSafeAreaInsets();
@@ -82,6 +83,7 @@ export default function RemakeModalScreen() {
   const clearRemakeScrollTarget = useWorkbenchStore((s) => s.clearRemakeScrollTarget);
   const submitting = useWorkbenchStore((s) => s.submitting);
   const submitRemakeGeneration = useWorkbenchStore((s) => s.submitRemakeGeneration);
+  const importReferenceLinkToRemake = useWorkbenchStore((s) => s.importReferenceLinkToRemake);
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const stylePanelYRef = useRef(0);
@@ -91,6 +93,11 @@ export default function RemakeModalScreen() {
   const [pickingAlbumIdentity, setPickingAlbumIdentity] = useState(false);
   const [albumImportDrafts, setAlbumImportDrafts] = useState<AlbumPhotoCandidate[]>([]);
   const [albumImportOpen, setAlbumImportOpen] = useState(false);
+  const [linkImportOpen, setLinkImportOpen] = useState(false);
+  const [linkUrlInput, setLinkUrlInput] = useState('');
+  const [linkAuthorized, setLinkAuthorized] = useState(false);
+  const [linkImporting, setLinkImporting] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   const activeIdentity = useMemo(
     () => resolveActiveRemakeIdentity(identities, selectedIdentityId, defaultIdentityId),
@@ -201,7 +208,7 @@ export default function RemakeModalScreen() {
     const video = buildTemplateRefVideo(tpl, dataMode);
     triggerRefHighlight();
     if (!video) {
-      showToast('Live 模式请从相册选取或通过链接提取真实参考视频', 'info');
+      showToast('Live 模式请从相册选取或通过导入链接添加参考视频', 'info');
       return;
     }
     setRefVideo(video);
@@ -307,7 +314,7 @@ export default function RemakeModalScreen() {
       // Fallback below when simulator photo library cannot open
     }
     if (dataMode === 'live') {
-      showToast('Live 模式请从相册选取或通过链接提取 MP4 / MOV 视频', 'info');
+      showToast('Live 模式请从相册选取或通过导入链接添加 MP4 / MOV 视频', 'info');
       return;
     }
     const currIdx = DEMO_VIDEOS.findIndex((v) => v.title === refVideo?.fileName);
@@ -502,11 +509,17 @@ export default function RemakeModalScreen() {
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="链接提取参考视频"
-                    onPress={() => router.push({ pathname: '/extract', params: { from: 'remake' } })}
+                    accessibilityLabel="导入链接"
+                    onPress={() => {
+                      setLinkUrlInput('');
+                      setLinkAuthorized(false);
+                      setLinkError(null);
+                      setLinkImportOpen(true);
+                    }}
                     style={({ pressed }) => [styles.emptySlotBtn, pressed && styles.pressed]}
                   >
-                    <Text style={styles.emptySlotBtnText}>链接提取</Text>
+                    <Link2 size={14} color={COLORS.textPrimary} />
+                    <Text style={styles.emptySlotBtnText}>导入链接</Text>
                   </Pressable>
                 </View>
               )}
@@ -782,6 +795,113 @@ export default function RemakeModalScreen() {
           }
         }}
       />
+
+      <BottomSheetModal
+        visible={linkImportOpen}
+        title="导入链接"
+        presentation="overlay"
+        onClose={() => {
+          if (linkImporting) return;
+          setLinkImportOpen(false);
+          setLinkAuthorized(false);
+          setLinkError(null);
+        }}
+        footer={
+          <>
+            <InkButton
+              label="取消"
+              variant="secondary"
+              disabled={linkImporting}
+              onPress={() => {
+                setLinkImportOpen(false);
+                setLinkAuthorized(false);
+                setLinkError(null);
+              }}
+              style={{ flex: 1 }}
+            />
+            <InkButton
+              label="导入"
+              variant="primary"
+              loading={linkImporting}
+              disabled={linkImporting || !linkAuthorized || !linkUrlInput.trim()}
+              onPress={() => {
+                if (linkImporting || !linkAuthorized || !linkUrlInput.trim()) return;
+                setLinkError(null);
+                setLinkImporting(true);
+                void importReferenceLinkToRemake(linkUrlInput)
+                  .then((res) => {
+                    if (res.ok) {
+                      setLinkImportOpen(false);
+                      setLinkUrlInput('');
+                      setLinkAuthorized(false);
+                      setLinkError(null);
+                      triggerRefHighlight();
+                    } else if (res.reason === '') {
+                      setLinkImportOpen(false);
+                    } else {
+                      setLinkError(res.reason);
+                    }
+                  })
+                  .finally(() => {
+                    setLinkImporting(false);
+                  });
+              }}
+              style={{ flex: 1 }}
+            />
+          </>
+        }
+      >
+        <View style={styles.linkInputWrap}>
+          <TextInput
+            value={linkUrlInput}
+            onChangeText={(txt) => {
+              setLinkUrlInput(txt);
+              if (linkError) setLinkError(null);
+            }}
+            placeholder="支持链接导入"
+            placeholderTextColor={COLORS.textMuted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            multiline
+            textAlignVertical="top"
+            style={styles.linkInput}
+          />
+          {linkUrlInput.trim().length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="清空链接输入"
+              hitSlop={8}
+              onPress={() => {
+                setLinkUrlInput('');
+                setLinkError(null);
+              }}
+              style={({ pressed }) => [styles.linkClearBtn, pressed && styles.pressed]}
+            >
+              <X size={14} color={COLORS.textSecondary} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        {linkError ? <Text style={styles.linkErrorText}>{linkError}</Text> : null}
+
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel="确认已获得链接内容使用授权"
+          accessibilityState={{ checked: linkAuthorized }}
+          onPress={() => {
+            void Haptics.selectionAsync().catch(() => undefined);
+            setLinkAuthorized((prev) => !prev);
+          }}
+          style={({ pressed }) => [styles.consentRow, pressed && styles.pressed]}
+        >
+          <View style={[styles.consentBox, linkAuthorized && styles.consentBoxChecked]}>
+            {linkAuthorized ? <Check size={12} color={COLORS.textOnBrand} strokeWidth={2.8} /> : null}
+          </View>
+          <Text style={styles.consentText}>
+            我已获得使用该链接内容的必要授权，且依法有权对其进行使用。
+          </Text>
+        </Pressable>
+      </BottomSheetModal>
     </View>
   );
 }
@@ -1062,6 +1182,65 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: COLORS.textPrimary,
+  },
+  linkInputWrap: {
+    position: 'relative',
+  },
+  linkInput: {
+    minHeight: 100,
+    padding: 12,
+    paddingRight: 38,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  linkClearBtn: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 24,
+    height: 24,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceTile,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  linkErrorText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: COLORS.error,
+  },
+  consentRow: {
+    minHeight: TOUCH_TARGET_MIN,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingVertical: 4,
+  },
+  consentBox: {
+    width: 18,
+    height: 18,
+    marginTop: 2,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  consentBoxChecked: {
+    backgroundColor: COLORS.brand,
+    borderColor: COLORS.brand,
+  },
+  consentText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 19,
+    color: COLORS.textSecondary,
   },
   pressed: {
     transform: [{ scale: 0.96 }],

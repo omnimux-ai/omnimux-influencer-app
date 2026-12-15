@@ -333,13 +333,13 @@ describe('research video extraction domain', () => {
         message: 'only Instagram video or Reel posts are supported; image posts cannot be extracted as MP4',
       }),
     ).toContain('仅支持视频内容');
-    expect(
-      formatResearchGatewayError({
-        status: 502,
-        code: 'upstream_unavailable',
-        message: 'Bilibili returned DASH-only separated streams without a progressive MP4 stream',
-      }),
-    ).toContain('B站');
+    const dashError = formatResearchGatewayError({
+      status: 502,
+      code: 'upstream_unavailable',
+      message: 'Bilibili returned DASH-only separated streams without a progressive MP4 stream',
+    });
+    expect(dashError).toContain('MP4');
+    expect(dashError).not.toMatch(/B站|抖音|小红书|TikTok/);
     expect(formatResearchGatewayError({ status: 402, code: 'insufficient_balance' })).toContain('余额不足');
     expect(formatResearchGatewayError({ status: 429, code: 'rate_limited', retryAfterSec: 12 })).toContain('12 秒');
     expect(formatResearchGatewayError({ status: 403 })).toContain('重新登录');
@@ -357,7 +357,7 @@ describe('research video extraction domain', () => {
     ]);
 
     expect(layoutSrc).not.toContain('fullScreenModal');
-    expect(layoutSrc).toContain('name="extract"');
+    expect(layoutSrc).not.toContain('name="extract"');
     expect(layoutSrc).toContain('name="remake"');
     expect(layoutSrc).toContain('name="identity-studio"');
     expect(layoutSrc).toContain("animation: 'slide_from_bottom'");
@@ -376,20 +376,26 @@ describe('research video extraction domain', () => {
     expect(toastSrc).toContain('zIndex: 999');
   });
 
-  it('keeps extract result card minimal with only duration badge and title', async () => {
+  it('enforces neutral in-place link import with authorization consent and no standalone downloader', async () => {
     const bunFile = (globalThis as unknown as { Bun: { file: (u: URL) => { text: () => Promise<string> } } }).Bun.file;
-    const extractSrc = await bunFile(
-      new URL('../../../../app/extract.tsx', import.meta.url),
-    ).text();
+    const readRepoFile = (relPath: string) =>
+      bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
+    const [homeSrc, layoutSrc, remakeSrc] = await Promise.all([
+      readRepoFile('app/index.tsx'),
+      readRepoFile('app/_layout.tsx'),
+      readRepoFile('app/remake.tsx'),
+    ]);
 
-    expect(extractSrc).toContain('extractedVideo.durationSec');
-    expect(extractSrc).toContain('extractedVideo.title');
-    expect(extractSrc).not.toContain('metaLine');
-    expect(extractSrc).not.toContain('formatVariantLabel');
-    expect(extractSrc).not.toContain('selectExtractedVariant');
-    expect(extractSrc).not.toContain('无水印');
-    expect(extractSrc).not.toContain('直链原片');
-    expect(extractSrc).not.toContain('variantChip');
-    expect(extractSrc).not.toContain('warningBox');
+    expect(homeSrc).not.toContain('视频提取');
+    expect(homeSrc).not.toContain('/extract');
+    expect(layoutSrc).not.toContain('extract_link');
+    expect(remakeSrc).toContain('导入链接');
+    expect(remakeSrc).toContain('支持链接导入');
+    expect(remakeSrc).toContain('我已获得使用该链接内容的必要授权，且依法有权对其进行使用。');
+    expect(remakeSrc).toContain('accessibilityRole="checkbox"');
+    expect(remakeSrc).not.toContain('/extract');
+    for (const src of [homeSrc, layoutSrc, remakeSrc]) {
+      expect(src).not.toMatch(/无水印|视频提取|链接提取|抖音|小红书|视频号|TikTok|B站|快手/);
+    }
   });
 });

@@ -245,11 +245,16 @@ interface WorkbenchState {
 
   extractVideoFromUrl: (
     rawUrl: string,
-    opts?: { quality?: string },
+    opts?: { quality?: string; silent?: boolean },
   ) => Promise<{ ok: true; info: ExtractedVideoInfo } | { ok: false; reason: string }>;
+  importReferenceLinkToRemake: (
+    rawUrl: string,
+  ) => Promise<{ ok: true } | { ok: false; reason: string }>;
   selectExtractedVariant: (spec: string) => void;
   ensureExtractedVideoCached: () => Promise<CachedExtractedVideo>;
-  handoffExtractedToRemake: () => Promise<{ ok: true } | { ok: false; reason: string }>;
+  handoffExtractedToRemake: (
+    opts?: { silent?: boolean },
+  ) => Promise<{ ok: true } | { ok: false; reason: string }>;
   markExtractedSaved: (silent?: boolean) => void;
   clearExtractedVideo: () => void;
   clearExtractError: () => void;
@@ -1542,10 +1547,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   async extractVideoFromUrl(rawUrl, opts) {
     set({ extractError: null });
+    const silent = opts?.silent ?? false;
     const classified = classifyExtractUrl(rawUrl);
     if (!classified.ok) {
-      set({ extractError: classified.reason });
-      return { ok: false, reason: classified.reason };
+      const neutralReason =
+        classified.code === 'empty'
+          ? '请输入视频链接'
+          : classified.code === 'photo_post'
+            ? '暂不支持图文内容，请输入视频链接'
+            : '暂不支持该链接格式，请检查链接或从相册选取视频';
+      set({ extractError: neutralReason });
+      return { ok: false, reason: neutralReason };
     }
 
     const auth = useAuthStore.getState();
@@ -1577,7 +1589,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         isMock: false,
       };
       set({ extractedVideo: info });
-      useToastStore.getState().show('已识别直链视频', 'success');
+      if (!silent) {
+        useToastStore.getState().show('已导入参考链接', 'success');
+      }
       return { ok: true, info };
     }
 
@@ -1620,13 +1634,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         isMock: true,
       };
       set({ extractedVideo: info });
-      useToastStore.getState().show('已提取无水印视频', 'success');
+      if (!silent) {
+        useToastStore.getState().show('已导入参考链接', 'success');
+      }
       return { ok: true, info };
     }
 
     if (auth.isGuest || !auth.token) {
       auth.openLoginGate(() => {
-        void get().extractVideoFromUrl(rawUrl, opts);
+        void (silent
+          ? get().importReferenceLinkToRemake(rawUrl)
+          : get().extractVideoFromUrl(rawUrl, opts));
       });
       return { ok: false, reason: '' };
     }
@@ -1645,12 +1663,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       );
       set({ extractedVideo: info });
       void auth.refreshProfile();
-      useToastStore.getState().show('已提取无水印视频', 'success');
+      if (!silent) {
+        useToastStore.getState().show('已导入参考链接', 'success');
+      }
       return { ok: true, info };
     } catch (err) {
       if (err instanceof GatewayError && err.isInsufficientCredits) {
         auth.openPaywall(1, async () => {
-          await get().extractVideoFromUrl(rawUrl, opts);
+          if (silent) {
+            await get().importReferenceLinkToRemake(rawUrl);
+          } else {
+            await get().extractVideoFromUrl(rawUrl, opts);
+          }
         });
         return { ok: false, reason: '' };
       }
@@ -1659,13 +1683,28 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           ? formatResearchGatewayError(err)
           : err instanceof Error && err.message
             ? err.message
-            : '视频提取失败，请稍后重试';
+            : '链接导入失败，请稍后重试';
       set({ extractError: reason });
-      useToastStore.getState().show(reason, 'error');
+      if (!silent) {
+        useToastStore.getState().show(reason, 'error');
+      }
       return { ok: false, reason };
     } finally {
       set({ extracting: false });
     }
+  },
+
+  async importReferenceLinkToRemake(rawUrl) {
+    const res = await get().extractVideoFromUrl(rawUrl, { silent: true });
+    if (!res.ok) {
+      return { ok: false, reason: res.reason };
+    }
+    const handoff = await get().handoffExtractedToRemake({ silent: true });
+    set({ extractedVideo: null, extractError: null });
+    if (!handoff.ok) {
+      return { ok: false, reason: handoff.reason };
+    }
+    return { ok: true };
   },
 
   selectExtractedVariant(spec) {
@@ -1692,7 +1731,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   async ensureExtractedVideoCached() {
     const curr = get().extractedVideo;
     if (!curr) {
-      throw new Error('请先提取视频');
+      throw new Error('请先导入视频链接');
     }
     if (curr.isMock) {
       throw new Error('演示模式暂无真实视频文件');
@@ -1701,7 +1740,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const existingUri = curr.cachedLocalUris?.[spec];
     const targetUrl = curr.downloadUrl || curr.streamUrl;
     if (!targetUrl) {
-      throw new Error('视频下载地址不可用');
+      throw new Error('视频资源地址不可用');
     }
     const container: 'mp4' | 'mov' =
       curr.platformKey === 'direct' && /\.mov(\?|#|$)/i.test(targetUrl) ? 'mov' : 'mp4';
@@ -1729,15 +1768,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     return cached;
   },
 
-  async handoffExtractedToRemake() {
+  async handoffExtractedToRemake(opts) {
     const curr = get().extractedVideo;
+    const silent = opts?.silent ?? false;
     if (!curr) {
-      return { ok: false, reason: '请先提取视频' };
+      return { ok: false, reason: '请先导入视频链接' };
     }
     const auth = useAuthStore.getState();
     const validation = validateExtractedVideoForRemake(curr, auth.dataMode);
     if (!validation.ok) {
-      useToastStore.getState().show(validation.reason, 'error');
+      if (!silent) {
+        useToastStore.getState().show(validation.reason, 'error');
+      }
       return { ok: false, reason: validation.reason };
     }
 
@@ -1759,9 +1801,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         },
       });
       if (validation.needsTrimNotice) {
-        useToastStore.getState().show('已截取前 30 秒参考片段进入爆款复刻', 'info');
+        useToastStore.getState().show('已截取前 30 秒参考片段', 'info');
       } else {
-        useToastStore.getState().show('已将提取视频加入爆款复刻', 'success');
+        useToastStore.getState().show('已导入参考视频', 'success');
       }
       return { ok: true };
     }
@@ -1790,11 +1832,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           sourceKind: 'extract',
         },
       });
-      useToastStore.getState().show('已将提取视频加入爆款复刻', 'success');
+      useToastStore.getState().show('已导入参考视频', 'success');
       return { ok: true };
     } catch (err) {
       const reason = err instanceof Error ? err.message : '准备参考视频失败，请重试';
-      useToastStore.getState().show(reason, 'error');
+      if (!silent) {
+        useToastStore.getState().show(reason, 'error');
+      }
       return { ok: false, reason };
     }
   },

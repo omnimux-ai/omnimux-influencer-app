@@ -20,8 +20,7 @@ This is a **public repository**: every commit, PR, issue, and comment is immedia
 - **Routes (`app/`)**:
   - `app/_layout.tsx` — root layout, auth bootstrap, deep-link share intake, and global auth/paywall/toast hosts.
   - `app/index.tsx` — fullscreen inspiration feed & template discovery.
-  - `app/remake.tsx` — remake workbench (motion / replace / recreate routing and high-taste recipe selection).
-  - `app/extract.tsx` — share-link parser and video import flow.
+  - `app/remake.tsx` — remake workbench (motion / replace / recreate routing, authorized reference-link import sheet, and high-taste recipe selection).
   - `app/identities.tsx` & `app/identity-studio.tsx` — creator identity library and look-lock studio.
   - `app/works.tsx` — generation queue, result preview, and 360° multiview derivation.
   - `app/me.tsx` & `app/recharge.tsx` — account session, Mock/Live mode toggle, and credit packs.
