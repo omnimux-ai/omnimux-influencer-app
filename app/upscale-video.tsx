@@ -1,8 +1,8 @@
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { useIsFocused, useRouter } from 'expo-router';
-import { Check, ChevronDown, ChevronUp, Film, Upload, X } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { Check, ChevronDown, ChevronUp, Film, Gem, Upload, X } from 'lucide-react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -30,9 +30,12 @@ import {
   coerceVideoUpscaleForm,
   compileVideoUpscaleRequest,
   extractFileExtension,
+  formatUpscaleCredits,
   getUpscaleVideoSourceLabel,
   isUpscalableVideoTask,
+  quoteVideoUpscaleCredits,
   resolveActiveVideoUpscaleModel,
+  shouldRefreshUpscaleCapabilitiesOnFocus,
   validateUpscaleVideoCandidate,
   type VideoUpscaleFormState,
 } from '@/domain/influencer/upscale';
@@ -72,13 +75,20 @@ export default function UpscaleVideoScreen() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [workPickerOpen, setWorkPickerOpen] = useState(false);
 
+  const refreshedOnFocusRef = useRef(false);
   useEffect(() => {
-    if (!focused || dataMode !== 'live' || isGuest) return;
+    if (!focused) {
+      refreshedOnFocusRef.current = false;
+      return;
+    }
+    if (dataMode !== 'live' || isGuest || refreshedOnFocusRef.current) return;
     if (
-      gatewayCapabilities.videoUpscaleAvailable === undefined ||
-      gatewayCapabilities.videoUpscaleAvailable === null ||
-      !gatewayCapabilities.videoUpscale
+      shouldRefreshUpscaleCapabilitiesOnFocus(
+        gatewayCapabilities.videoUpscaleAvailable,
+        Boolean(gatewayCapabilities.videoUpscale),
+      )
     ) {
+      refreshedOnFocusRef.current = true;
       void refreshLivePricing();
     }
   }, [
@@ -138,6 +148,23 @@ export default function UpscaleVideoScreen() {
 
   const canSubmit = Boolean(
     upscaleVideoSource && !serviceUnavailable && Object.keys(fieldCheck).length === 0,
+  );
+  const upscaleQuote = useMemo(
+    () =>
+      (dataMode === 'live' && isGuest) ||
+      serviceUnavailable ||
+      Object.keys(fieldCheck).length > 0
+        ? null
+        : quoteVideoUpscaleCredits(activeModel, normalizedForm, upscaleVideoSource),
+    [
+      dataMode,
+      isGuest,
+      serviceUnavailable,
+      fieldCheck,
+      activeModel,
+      normalizedForm,
+      upscaleVideoSource,
+    ],
   );
 
   const handleSelectModel = (modelId: string) => {
@@ -550,6 +577,8 @@ export default function UpscaleVideoScreen() {
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
         <InkButton
           label="提升画质"
+          trailingIcon={upscaleQuote ? <Gem size={13} color={COLORS.textOnInk} /> : undefined}
+          trailingLabel={upscaleQuote ? formatUpscaleCredits(upscaleQuote.credits) : undefined}
           disabled={!canSubmit}
           loading={submittingUpscale}
           onPress={() => void handleSubmit()}

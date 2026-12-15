@@ -6,13 +6,17 @@ import {
   coerceVideoUpscaleForm,
   compileImageUpscaleRequest,
   compileVideoUpscaleRequest,
+  formatUpscaleCredits,
   isImageTaskKind,
   isUpscalableImageTask,
   isUpscalableVideoTask,
   isVideoTaskKind,
   parseUpscaleCapabilities,
+  quoteImageUpscaleCredits,
+  quoteVideoUpscaleCredits,
   resolveActiveImageUpscaleModel,
   resolveActiveVideoUpscaleModel,
+  shouldRefreshUpscaleCapabilitiesOnFocus,
   validateUpscaleImageCandidate,
   validateUpscaleVideoCandidate,
 } from '../upscale';
@@ -530,5 +534,291 @@ describe('upscale domain helpers', () => {
         'live',
       ),
     ).toBe(true);
+  });
+
+  it('parses billing_quote from gateway options and ignores dynamic or malformed entries', () => {
+    const payload = structuredClone(SAMPLE_GATEWAY_OPTIONS) as Record<string, unknown>;
+    const upscale = payload.upscale as {
+      image: { models: Record<string, unknown>[] };
+      video: { models: Record<string, unknown>[] };
+    };
+    upscale.image.models[1].available = true;
+    upscale.image.models[1].billing_quote = {
+      kind: 'linear',
+      unit: 'image',
+      quantity_field: 'image_count',
+      base_usd: 0.0008823529411764706,
+      groups: { default: { ratio: 1, unit_usd: 0.0008823529411764706 } },
+    };
+    upscale.video.models[0].billing_quote = {
+      kind: 'tiered',
+      unit: 'second',
+      quantity_field: 'seconds',
+      dimensions: ['fps_tier', 'resolution'],
+      groups: {
+        default: {
+          ratio: 1,
+          tiers: [
+            { tier: '720p_30', when: { resolution: '720p', fps_tier: 'lte30' }, unit_usd: 0.006127 },
+            { tier: '1080p_60', when: { resolution: '1080p', fps_tier: '30_60' }, unit_usd: 0.02451 },
+          ],
+        },
+      },
+    };
+    upscale.video.models[1].billing_quote = { kind: 'dynamic', groups: {} };
+
+    const parsed = parseUpscaleCapabilities(payload);
+    expect(parsed.imageUpscale?.models[1].billingQuote?.kind).toBe('linear');
+    expect(parsed.imageUpscale?.models[1].billingQuote?.groups.default.unit_usd).toBeCloseTo(
+      0.0008823529411764706,
+      12,
+    );
+    expect(parsed.videoUpscale?.models[0].billingQuote?.kind).toBe('tiered');
+    expect(parsed.videoUpscale?.models[1].billingQuote).toBeUndefined();
+  });
+
+  it('quotes image and video upscale credits accurately and never fabricates missing inputs', () => {
+    const volcImg = DEFAULT_IMAGE_UPSCALE_OPTIONS.models[1];
+    const imgQuote = quoteImageUpscaleCredits(
+      volcImg,
+      { resolution: '' },
+      1,
+    );
+    expect(imgQuote).not.toBeNull();
+    expect(formatUpscaleCredits(imgQuote!.credits)).toBe('0.0088');
+    expect(
+      quoteImageUpscaleCredits(DEFAULT_IMAGE_UPSCALE_OPTIONS.models[0], { resolution: '2K' }, 2),
+    ).toBeNull();
+
+    const stdVideo = DEFAULT_VIDEO_UPSCALE_OPTIONS.models[1];
+    const localVideo = {
+      kind: 'local' as const,
+      uri: 'file:///clip.mp4',
+      fileName: 'clip.mp4',
+      container: 'mp4',
+      durationSec: 10,
+      width: 1080,
+      height: 1920,
+    };
+    const q1080 = quoteVideoUpscaleCredits(
+      stdVideo,
+      { resolution: '1080p', resolutionLimit: '', fps: '' },
+      localVideo,
+    );
+    expect(q1080?.credits).toBeCloseTo(0.003676 * 10 * 10, 6);
+    expect(formatUpscaleCredits(q1080!.credits)).toBe('0.3676');
+
+    const qLimit60 = quoteVideoUpscaleCredits(
+      stdVideo,
+      { resolution: '', resolutionLimit: '1440', fps: '60' },
+      localVideo,
+    );
+    expect(qLimit60?.credits).toBeCloseTo(0.014706 * 10 * 10, 6);
+    expect(formatUpscaleCredits(qLimit60!.credits)).toBe('1.47');
+
+    expect(
+      quoteVideoUpscaleCredits(
+        stdVideo,
+        { resolution: '1080p', resolutionLimit: '', fps: '' },
+        { ...localVideo, durationSec: undefined },
+      ),
+    ).toBeNull();
+
+    const fixedImageQuote = quoteImageUpscaleCredits(
+      {
+        ...volcImg,
+        billingQuote: {
+          kind: 'fixed',
+          unit: 'request',
+          base_usd: 0.05,
+          groups: { default: { ratio: 1, unit_usd: 0.05 } },
+        },
+      },
+      { resolution: '' },
+      3,
+    );
+    expect(fixedImageQuote?.usd).toBeCloseTo(0.05, 12);
+    expect(fixedImageQuote?.credits).toBeCloseTo(0.5, 12);
+
+    const fixedVideoQuote = quoteVideoUpscaleCredits(
+      {
+        ...stdVideo,
+        billingQuote: {
+          kind: 'fixed',
+          unit: 'request',
+          base_usd: 0.2,
+          groups: { default: { ratio: 0.5, unit_usd: 0.1 } },
+        },
+      },
+      { resolution: '1080p', resolutionLimit: '', fps: '' },
+      { ...localVideo, durationSec: undefined },
+    );
+    expect(fixedVideoQuote?.usd).toBeCloseTo(0.1, 12);
+    expect(fixedVideoQuote?.credits).toBeCloseTo(1, 12);
+
+    expect(
+      quoteImageUpscaleCredits(
+        {
+          ...DEFAULT_IMAGE_UPSCALE_OPTIONS.models[0],
+          available: true,
+          billingQuote: {
+            kind: 'tiered',
+            unit: 'image',
+            groups: {
+              default: {
+                ratio: 1,
+                tiers: [
+                  { tier: 'ext_2k', when: { resolution: '2K', route: 'ext' }, unit_usd: 0.019 },
+                  { tier: 'official_2k', when: { resolution: '2K', route: 'official' }, unit_usd: 0.06 },
+                ],
+              },
+            },
+          },
+        },
+        { resolution: '2K' },
+        1,
+      ),
+    ).toBeNull();
+
+    expect(
+      quoteVideoUpscaleCredits(
+        {
+          ...stdVideo,
+          billingQuote: {
+            kind: 'tiered',
+            unit: 'second',
+            groups: {
+              default: {
+                ratio: 1,
+                tiers: [
+                  { tier: 'a', when: { resolution: '720p', fps_tier: 'lte30' }, unit_usd: 0.002 },
+                  { tier: 'b', when: { resolution: '720p', fps_tier: 'lte30' }, unit_usd: 0.005 },
+                ],
+              },
+            },
+          },
+        },
+        { resolution: '720p', resolutionLimit: '', fps: '' },
+        localVideo,
+      ),
+    ).toBeNull();
+
+    expect(formatUpscaleCredits(100)).toBe('100');
+    expect(formatUpscaleCredits(110)).toBe('110');
+    expect(formatUpscaleCredits(1000)).toBe('1000');
+    expect(formatUpscaleCredits(1.5)).toBe('1.5');
+    expect(formatUpscaleCredits(99.999)).toBe('100');
+
+    const qLimitPriority = quoteVideoUpscaleCredits(
+      stdVideo,
+      { resolution: '720p', resolutionLimit: '1440', fps: '60' },
+      localVideo,
+    );
+    expect(qLimitPriority?.credits).toBeCloseTo(0.014706 * 10 * 10, 6);
+
+    expect(
+      quoteVideoUpscaleCredits(
+        stdVideo,
+        { resolution: '720p', resolutionLimit: 'abc', fps: '' },
+        localVideo,
+      ),
+    ).toBeNull();
+    expect(
+      quoteVideoUpscaleCredits(
+        stdVideo,
+        { resolution: '720p', resolutionLimit: '', fps: 'abc' },
+        localVideo,
+      ),
+    ).toBeNull();
+    expect(
+      quoteVideoUpscaleCredits(
+        stdVideo,
+        { resolution: '720p', resolutionLimit: '', fps: '240' },
+        localVideo,
+      ),
+    ).toBeNull();
+
+    const ratioOnlyLinear = quoteImageUpscaleCredits(
+      {
+        ...volcImg,
+        billingQuote: {
+          kind: 'linear',
+          unit: 'image',
+          base_usd: 0.2,
+          groups: { vip: { ratio: 0.5 } },
+        },
+      },
+      { resolution: '' },
+      2,
+    );
+    expect(ratioOnlyLinear?.usd).toBeCloseTo(0.2, 12);
+    expect(
+      quoteImageUpscaleCredits(
+        {
+          ...volcImg,
+          billingQuote: {
+            kind: 'linear',
+            unit: 'image',
+            base_usd: 0.2,
+            groups: { free: { ratio: 0, unit_usd: 0 } },
+          },
+        },
+        { resolution: '' },
+        1,
+      ),
+    ).toBeNull();
+    expect(
+      quoteImageUpscaleCredits(
+        {
+          ...volcImg,
+          billingQuote: {
+            kind: 'linear',
+            unit: 'image',
+            base_usd: 0.2,
+            groups: {},
+          },
+        },
+        { resolution: '' },
+        1,
+      ),
+    ).toBeNull();
+    expect(
+      quoteImageUpscaleCredits(
+        {
+          ...DEFAULT_IMAGE_UPSCALE_OPTIONS.models[0],
+          available: true,
+          billingQuote: {
+            kind: 'tiered',
+            unit: 'image',
+            tiers: [{ tier: '2k', when: { resolution: '2K' }, base_usd: 0.05 }],
+            groups: { free: { ratio: 0 } },
+          },
+        },
+        { resolution: '2K' },
+        1,
+      ),
+    ).toBeNull();
+    expect(
+      quoteVideoUpscaleCredits(
+        stdVideo,
+        { resolution: '6k', resolutionLimit: '', fps: '' },
+        localVideo,
+      ),
+    ).toBeNull();
+    expect(
+      quoteVideoUpscaleCredits(
+        stdVideo,
+        { resolution: '', resolutionLimit: '50', fps: '' },
+        localVideo,
+      ),
+    ).toBeNull();
+  });
+
+  it('requires focus refresh when capability is cached false or unset', () => {
+    expect(shouldRefreshUpscaleCapabilitiesOnFocus(false, true)).toBe(true);
+    expect(shouldRefreshUpscaleCapabilitiesOnFocus(undefined, false)).toBe(true);
+    expect(shouldRefreshUpscaleCapabilitiesOnFocus(null, true)).toBe(true);
+    expect(shouldRefreshUpscaleCapabilitiesOnFocus(true, false)).toBe(true);
+    expect(shouldRefreshUpscaleCapabilitiesOnFocus(true, true)).toBe(false);
   });
 });

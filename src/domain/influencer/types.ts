@@ -70,6 +70,34 @@ export type VideoUpscaleScene = 'common' | 'ugc' | 'short_series' | 'aigc' | 'ol
 
 export type VideoUpscaleEnhanceStyle = 'hd' | 'natural';
 
+export interface UpscaleBillingQuoteTier {
+  tier?: string;
+  when: Record<string, unknown>;
+  base_usd: number;
+}
+
+export interface UpscaleBillingQuoteGroupTier {
+  tier?: string;
+  when: Record<string, unknown>;
+  unit_usd: number;
+}
+
+export interface UpscaleBillingQuoteGroup {
+  ratio: number;
+  unit_usd?: number;
+  tiers?: UpscaleBillingQuoteGroupTier[];
+}
+
+export interface UpscaleBillingQuote {
+  kind: 'fixed' | 'linear' | 'tiered' | 'token' | 'dynamic' | string;
+  unit?: string;
+  quantity_field?: string;
+  base_usd?: number;
+  dimensions?: string[];
+  tiers?: UpscaleBillingQuoteTier[];
+  groups: Record<string, UpscaleBillingQuoteGroup>;
+}
+
 export interface VideoUpscaleModelOption {
   id: VideoUpscaleModelId | string;
   available: boolean;
@@ -90,6 +118,7 @@ export interface VideoUpscaleModelOption {
   maxShortEdge?: number;
   minLongEdge?: number;
   maxLongEdge?: number;
+  billingQuote?: UpscaleBillingQuote;
 }
 
 export interface VideoUpscaleCapabilityOptions {
@@ -114,6 +143,7 @@ export interface ImageUpscaleModelOption {
   maxWidth?: number;
   minHeight?: number;
   maxHeight?: number;
+  billingQuote?: UpscaleBillingQuote;
 }
 
 export interface ImageUpscaleCapabilityOptions {
