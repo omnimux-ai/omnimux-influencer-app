@@ -769,13 +769,13 @@ export function validateExtractedVideoForRemake(
     !hasCachedFile &&
     isResearchMediaExpired(video.expiresAt, nowMs)
   ) {
-    return { ok: false, reason: '视频提取链接已过期，请重新提取' };
+    return { ok: false, reason: '参考视频链接已过期，请重新导入' };
   }
 
   if (video.durationSec != null && video.durationSec < MIN_VIDEO_SECONDS) {
     return {
       ok: false,
-      reason: '视频不足 4 秒，暂不支持拍同款，可先保存到相册',
+      reason: '视频不足 4 秒，暂不支持作为参考视频',
     };
   }
 
@@ -785,7 +785,7 @@ export function validateExtractedVideoForRemake(
     if (dataMode === 'live') {
       return {
         ok: false,
-        reason: '参考视频超过 30 秒，请先保存到相册裁剪至 4 至 30 秒后再拍同款',
+        reason: '参考视频超过 30 秒，请从相册选取 4 至 30 秒的视频或使用较短片段',
       };
     }
     effectiveDurationSec = MAX_VIDEO_SECONDS;
@@ -838,16 +838,16 @@ export function formatResearchGatewayError(err: {
     msg.includes('text or image tweets') ||
     msg.includes('only wechat channels video posts')
   ) {
-    return '仅支持视频内容，图文或纯文字暂无法提取';
+    return '仅支持视频内容，图文或纯文字暂无法导入';
   }
   if (msg.includes('dash') || msg.includes('multi-segment') || msg.includes('progressive')) {
-    return '该 B站视频暂未提供单文件 MP4 流，本次未扣费';
+    return '该视频暂未提供可直接导入的 MP4 格式，本次未扣费';
   }
   if (msg.includes('filter reason')) {
-    return '该视频因作者设置或平台限制暂不可提取，本次未扣费';
+    return '该链接内容因访问限制暂不可导入，本次未扣费';
   }
   if (status === 401 || status === 403) {
-    return '登录已过期或缺少提取权限，请重新登录';
+    return '登录已过期或缺少权限，请重新登录';
   }
   if (status === 402 || code === 'insufficient_balance' || code === 'insufficient_user_quota') {
     return '账户余额不足，请充值后重试';
@@ -857,16 +857,16 @@ export function formatResearchGatewayError(err: {
     return `请求过于频繁，请约 ${waitSec} 秒后重试`;
   }
   if (code === 'unsupported_platform') {
-    return '暂不支持该平台链接，支持抖音、视频号、小红书、快手、TikTok、B站、Instagram、X 及直链视频';
+    return '暂不支持该链接格式，请检查链接或从相册选取视频';
   }
   if (code === 'request_timeout' || status === 408) {
-    return '提取响应超时，请稍后重试';
+    return '链接解析超时，请稍后重试';
   }
   if (code === 'upstream_blocked' || code === 'upstream_unavailable' || status >= 500) {
-    return '源站暂不可用，本次未扣费，请稍后重试';
+    return '链接资源暂不可用，本次未扣费，请稍后重试';
   }
   if (code === 'invalid_request' || status === 400) {
     return '视频链接格式有误或暂不可访问，请核对后重试';
   }
-  return err.message?.trim() || '视频提取失败，请稍后重试';
+  return err.message?.trim() || '链接导入失败，请稍后重试';
 }

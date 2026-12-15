@@ -3,7 +3,6 @@ import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
 import {
   ChevronRight,
-  Download,
   Gem,
   Play,
   Plus,
@@ -436,23 +435,6 @@ export default function HomeScreen() {
                   </View>
                   <Text style={styles.toolLabel} numberOfLines={1}>
                     我的形象
-                  </Text>
-                </View>
-                <ChevronRight size={15} color={COLORS.textMuted} strokeWidth={2} />
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="视频提取"
-                onPress={() => router.push('/extract')}
-                style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
-              >
-                <View style={styles.toolCardLead}>
-                  <View style={styles.toolIconBox}>
-                    <Download size={17} color={COLORS.textPrimary} strokeWidth={1.9} />
-                  </View>
-                  <Text style={styles.toolLabel} numberOfLines={1}>
-                    视频提取
                   </Text>
                 </View>
                 <ChevronRight size={15} color={COLORS.textMuted} strokeWidth={2} />
