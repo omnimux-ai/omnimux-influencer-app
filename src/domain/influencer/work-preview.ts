@@ -1,6 +1,7 @@
 import type { DataMode } from '@/config/env';
 import { getViewModeSpec, isMultiPanelViewMode } from './identity-design';
 import type { InfluencerTask, MediaVideoMeta, StreamerIdentity } from './types';
+import { isVideoTaskKind } from './upscale';
 
 export type MediaOrientation = 'landscape' | 'square' | 'portrait';
 
@@ -235,7 +236,7 @@ export function groupAdaptiveGridRows<T>(
 export function resolvePlayableTaskVideoUri(
   task: Pick<InfluencerTask, 'kind' | 'video_uri'> | null | undefined,
 ): string | null {
-  if (!task || task.kind !== 'video' || typeof task.video_uri !== 'string') {
+  if (!task || !isVideoTaskKind(task.kind) || typeof task.video_uri !== 'string') {
     return null;
   }
   const trimmed = task.video_uri.trim();
@@ -284,7 +285,7 @@ export function resolveRemakeFromTaskPlan(
   const candidateUri =
     rawVideo && !rawVideo.toLowerCase().startsWith('mock://')
       ? rawVideo
-      : rawImage && /^https?:\/\//i.test(rawImage) && task.kind === 'video'
+      : rawImage && /^https?:\/\//i.test(rawImage) && isVideoTaskKind(task.kind)
         ? rawImage
         : '';
 

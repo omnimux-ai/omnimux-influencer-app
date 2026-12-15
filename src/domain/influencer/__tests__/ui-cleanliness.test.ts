@@ -278,4 +278,22 @@ describe('ui cleanliness contract', () => {
     expect(storeSrc).toContain('pinDefaultIdentityFirst(');
     expect(storeSrc).toMatch(/setDefaultIdentity\(id\)\s*\{[\s\S]*?pinDefaultIdentityFirst\(get\(\)\.identities,\s*id\)/);
   });
+
+  it('exposes 超清视频 and 超清图片 tools on Home and guards zero-credit chip in PaywallModal', async () => {
+    const [homeSrc, paywallSrc, previewSrc] = await Promise.all([
+      readRepoText('app/index.tsx'),
+      readRepoText('src/components/ui/PaywallModal.tsx'),
+      readRepoText('src/components/ui/WorkPreviewModal.tsx'),
+    ]);
+
+    expect(homeSrc).toContain('热门工具');
+    expect(homeSrc).toContain('我的形象');
+    expect(homeSrc).toContain('超清视频');
+    expect(homeSrc).toContain('超清图片');
+    expect(homeSrc).toContain("router.push('/upscale-video')");
+    expect(homeSrc).toContain("router.push('/upscale-image')");
+
+    expect(paywallSrc).toContain('pendingPaywall.requiredCredits > 0');
+    expect(previewSrc).toContain('超清修复');
+  });
 });

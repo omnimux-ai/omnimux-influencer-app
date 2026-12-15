@@ -103,7 +103,24 @@ import type {
   StyleOverrides,
   StylingRefSlot,
   StylingReferenceInput,
+  UpscaleImageSource,
+  UpscaleVideoSource,
 } from '@/domain/influencer/types';
+import {
+  DEFAULT_IMAGE_UPSCALE_OPTIONS,
+  DEFAULT_VIDEO_UPSCALE_OPTIONS,
+  VIDEO_UPSCALE_SCENE_LABELS,
+  VIDEO_UPSCALE_STYLE_LABELS,
+  compileImageUpscaleRequest,
+  compileVideoUpscaleRequest,
+  getImageUpscaleModelLabel,
+  getVideoUpscaleModelLabel,
+  resolveActiveImageUpscaleModel,
+  resolveActiveVideoUpscaleModel,
+  validateUpscaleImageCandidate,
+  type ImageUpscaleFormState,
+  type VideoUpscaleFormState,
+} from '@/domain/influencer/upscale';
 import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
 import {
   resolveBundledAssetToLocalFile,
@@ -293,7 +310,11 @@ interface WorkbenchState {
   worksFilter: WorksFilter;
   works: InfluencerTask[];
   submitting: boolean;
+  submittingUpscale: boolean;
   syncingTasks: boolean;
+
+  upscaleVideoSource: UpscaleVideoSource | null;
+  upscaleImageSource: UpscaleImageSource | null;
 
   pricingConfig: LivePricingConfig;
   imageModelPricesUsd: Record<string, ImageModelPriceEntry>;
@@ -361,6 +382,12 @@ interface WorkbenchState {
   clearExtractError: () => void;
 
   setWorksFilter: (filter: WorksFilter) => void;
+  prepareUpscaleVideo: (source?: UpscaleVideoSource | null) => void;
+  setUpscaleVideoSource: (source: UpscaleVideoSource | null) => void;
+  submitVideoUpscale: (form: VideoUpscaleFormState) => Promise<boolean>;
+  prepareUpscaleImage: (source?: UpscaleImageSource | null) => void;
+  setUpscaleImageSource: (source: UpscaleImageSource | null) => void;
+  submitImageUpscale: (form: ImageUpscaleFormState) => Promise<boolean>;
   generateMultiViewForTask: (
     taskId: string,
     opts?: { deferGate?: boolean },
@@ -592,7 +619,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   worksFilter: 'all',
   works: INITIAL_STARMIR_WORKS,
   submitting: false,
+  submittingUpscale: false,
   syncingTasks: false,
+
+  upscaleVideoSource: null,
+  upscaleImageSource: null,
 
   pricingConfig: DEFAULT_PRICING_CONFIG,
   imageModelPricesUsd: {},
@@ -663,6 +694,29 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const onlyDemoWorks =
       existingWorks.length > 0 && existingWorks.every((w) => DEMO_WORK_IDS.has(w.task_id));
     const currExtracted = get().extractedVideo;
+    const currUpscaleVideo = get().upscaleVideoSource;
+    const cleanUpscaleVideo =
+      currUpscaleVideo && !currUpscaleVideo.isMock
+        ? currUpscaleVideo.kind === 'local' && currUpscaleVideo.uri.startsWith('mock://')
+          ? null
+          : currUpscaleVideo
+        : null;
+    const currUpscaleImage = get().upscaleImageSource;
+    const cleanUpscaleImage = currUpscaleImage
+      ? currUpscaleImage.kind === 'local'
+        ? {
+            kind: 'local' as const,
+            items: currUpscaleImage.items.filter(
+              (item) =>
+                !item.isMock &&
+                typeof item.uri === 'string' &&
+                !item.uri.startsWith('mock://'),
+            ),
+          }
+        : currUpscaleImage.isMock
+          ? null
+          : currUpscaleImage
+      : null;
 
     set({
       identities: liveIdentities,
@@ -670,6 +724,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       selectedIdentityId: selId,
       refVideo: cleanRefVideo,
       extractedVideo: currExtracted?.isMock ? null : currExtracted,
+      upscaleVideoSource: cleanUpscaleVideo,
+      upscaleImageSource:
+        cleanUpscaleImage?.kind === 'local' && cleanUpscaleImage.items.length === 0
+          ? null
+          : cleanUpscaleImage,
       stylingGeneration: null,
       stylingHistory: get().stylingHistory.filter(
         (h) => typeof h.imageUri === 'string' && !h.imageUri.startsWith('mock://'),
@@ -2662,6 +2721,484 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   setWorksFilter(worksFilter) {
     set({ worksFilter });
+  },
+
+  prepareUpscaleVideo(source) {
+    set({ upscaleVideoSource: source ?? null });
+  },
+
+  setUpscaleVideoSource(upscaleVideoSource) {
+    set({ upscaleVideoSource });
+  },
+
+  prepareUpscaleImage(source) {
+    set({ upscaleImageSource: source ?? null });
+  },
+
+  setUpscaleImageSource(upscaleImageSource) {
+    set({ upscaleImageSource });
+  },
+
+  async submitVideoUpscale(form) {
+    if (get().submittingUpscale) return false;
+    const state = get();
+    const source = state.upscaleVideoSource;
+    if (!source) {
+      useToastStore.getState().show('请先添加需要修复的原片视频', 'error');
+      return false;
+    }
+
+    const auth = useAuthStore.getState();
+    const options =
+      auth.dataMode === 'live'
+        ? (state.gatewayCapabilities.videoUpscale ?? {
+            ...DEFAULT_VIDEO_UPSCALE_OPTIONS,
+            models: DEFAULT_VIDEO_UPSCALE_OPTIONS.models.map((m) => ({ ...m, available: false })),
+          })
+        : DEFAULT_VIDEO_UPSCALE_OPTIONS;
+    const activeModel = resolveActiveVideoUpscaleModel(
+      options.models,
+      form.modelId,
+      options.defaultModel,
+    );
+
+    const validationCompile = compileVideoUpscaleRequest({
+      sourceTaskId: source.kind === 'task' ? source.taskId : undefined,
+      videoUrl: source.kind === 'local' ? source.uri : undefined,
+      model: activeModel,
+      form,
+    });
+    if (!validationCompile.ok) {
+      useToastStore.getState().show(validationCompile.message, 'error');
+      return false;
+    }
+
+    if (requiresLoginForAction(auth)) {
+      auth.openLoginGate('generate');
+      return false;
+    }
+
+    if (auth.dataMode === 'mock') {
+      const taskId = createIdempotentRequestId('up', makeHexToken());
+      const rawTitle = source.kind === 'task' ? source.title : source.fileName;
+      const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || '超清视频';
+      const p = validationCompile.payload;
+      const params = [
+        getVideoUpscaleModelLabel(activeModel.id),
+        p.resolution_limit ? `短边 ${p.resolution_limit}px` : p.resolution ? p.resolution.toUpperCase() : '',
+        p.fps ? `${p.fps} fps` : '',
+        p.scene ? VIDEO_UPSCALE_SCENE_LABELS[p.scene] ?? p.scene : '',
+        p.enhance_style ? VIDEO_UPSCALE_STYLE_LABELS[p.enhance_style] ?? p.enhance_style : '',
+      ].filter(Boolean);
+
+      const newTask: InfluencerTask = {
+        task_id: taskId,
+        kind: 'video_upscale',
+        status: 'running',
+        progress: 25,
+        title: cleanTitle,
+        duration_sec: source.durationSec,
+        image_uri: source.cover ?? (MEDIA_ASSETS.trendUrban as number),
+        video_uri:
+          source.kind === 'task' && source.videoUri
+            ? source.videoUri
+            : source.kind === 'local'
+              ? source.uri
+              : 'mock://upscale-result.mp4',
+        params,
+        input: { ...p },
+      };
+
+      set({ works: [newTask, ...state.works] });
+      useToastStore.getState().show('已加入超清修复队列', 'success');
+
+      const tick = () => {
+        const current = get().works.find((w) => w.task_id === taskId);
+        if (!current || current.status === 'succeeded' || current.status === 'failed') return;
+        const nextProg = Math.min(100, current.progress + 38);
+        const done = nextProg >= 100;
+        set({
+          works: get().works.map((w) =>
+            w.task_id === taskId
+              ? { ...w, progress: nextProg, status: done ? 'succeeded' : w.status }
+              : w,
+          ),
+        });
+        if (done) {
+          useToastStore.getState().show(`「${newTask.title}」超清修复完成`, 'success');
+        } else {
+          setTimeout(tick, 900);
+        }
+      };
+      setTimeout(tick, 900);
+      return true;
+    }
+
+    const activeToken = auth.token;
+    if (!activeToken) {
+      auth.openLoginGate('generate');
+      return false;
+    }
+
+    if (state.gatewayCapabilities.creationEnabled === false) {
+      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
+      return false;
+    }
+    if (state.gatewayCapabilities.videoUpscaleAvailable === false || !activeModel.available) {
+      useToastStore.getState().show('云端视频超清暂不可用', 'error');
+      return false;
+    }
+
+    set({ submittingUpscale: true });
+    try {
+      let sourceTaskId: string | undefined;
+      let videoUrl: string | undefined;
+
+      if (source.kind === 'task') {
+        sourceTaskId = source.taskId;
+      } else {
+        if (source.uri.startsWith('mock://')) {
+          throw new GatewayError('Live 模式请选取真实视频文件');
+        }
+        videoUrl = source.uploadedGatewayUrl;
+        if (!videoUrl) {
+          if (isOwnedGatewayReferenceUrl(source.uri, getApiBaseUrl())) {
+            videoUrl = source.uri;
+          } else {
+            const videoMeta = await resolveLocalFileMeta({
+              uri: source.uri,
+              knownBytes: source.bytes,
+              knownMime: source.mimeType,
+              fallbackMime: source.container === 'mov' ? 'video/quicktime' : 'video/mp4',
+            });
+            if (videoMeta.bytes <= 0) {
+              throw new GatewayError('无法读取所选视频文件，请重新选取');
+            }
+            if (options.maxInputBytes > 0 && videoMeta.bytes > options.maxInputBytes) {
+              const mb = Math.max(1, Math.round(options.maxInputBytes / (1024 * 1024)));
+              throw new GatewayError(`视频大小不能超过 ${mb} MB`);
+            }
+            const safeFileName = buildSafeVideoUploadFileName(
+              source.fileName,
+              source.container === 'mov' ? 'mov' : 'mp4',
+            );
+            const uploaded = await uploadLocalMediaToGateway({
+              token: activeToken,
+              localUri: source.uri,
+              fileName: safeFileName,
+              mimeType: videoMeta.mimeType,
+              fileSize: videoMeta.bytes,
+            });
+            videoUrl = uploaded.fileUrl;
+
+            const latestSource = get().upscaleVideoSource;
+            if (
+              latestSource?.kind === 'local' &&
+              latestSource.uri === source.uri
+            ) {
+              set({
+                upscaleVideoSource: {
+                  ...latestSource,
+                  bytes: videoMeta.bytes,
+                  mimeType: videoMeta.mimeType,
+                  uploadedGatewayUrl: videoUrl,
+                },
+              });
+            }
+          }
+        }
+      }
+
+      const compiled = compileVideoUpscaleRequest({
+        sourceTaskId,
+        videoUrl,
+        model: activeModel,
+        form,
+      });
+      if (!compiled.ok) {
+        throw new GatewayError(compiled.message);
+      }
+
+      const created = await gatewayApi.createUpscale(activeToken, {
+        request_id: createIdempotentRequestId('up', makeHexToken()),
+        ...compiled.payload,
+      });
+
+      const rawTitle = source.kind === 'task' ? source.title : source.fileName;
+      const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || '超清视频';
+      if (created?.task_id) {
+        set({
+          localVideoMetaByTaskId: {
+            ...get().localVideoMetaByTaskId,
+            [created.task_id]: {
+              title: cleanTitle,
+              cover: source.cover,
+            },
+          },
+        });
+      }
+
+      await get().syncLiveTasks();
+      void auth.refreshProfile();
+      useToastStore.getState().show('已提交超清视频任务', 'success');
+      return true;
+    } catch (err) {
+      if (isSessionExpiredError(err)) {
+        await auth.handleSessionExpired();
+        return false;
+      }
+      if (err instanceof GatewayError && err.isInsufficientCredits) {
+        auth.openPaywall(0, async () => {
+          await get().submitVideoUpscale(form);
+        });
+        return false;
+      }
+      useToastStore.getState().show(err instanceof Error ? err.message : '提交失败，请重试', 'error');
+      return false;
+    } finally {
+      set({ submittingUpscale: false });
+    }
+  },
+
+  async submitImageUpscale(form) {
+    if (get().submittingUpscale) return false;
+    const state = get();
+    const source = state.upscaleImageSource;
+    if (!source || (source.kind === 'local' && source.items.length === 0)) {
+      useToastStore.getState().show('请先添加需要修复的原图', 'error');
+      return false;
+    }
+
+    const auth = useAuthStore.getState();
+    const options =
+      auth.dataMode === 'live'
+        ? (state.gatewayCapabilities.imageUpscale ?? {
+            ...DEFAULT_IMAGE_UPSCALE_OPTIONS,
+            models: DEFAULT_IMAGE_UPSCALE_OPTIONS.models.map((m) => ({ ...m, available: false })),
+          })
+        : DEFAULT_IMAGE_UPSCALE_OPTIONS;
+    const activeModel = resolveActiveImageUpscaleModel(
+      options.models,
+      form.modelId,
+      options.defaultModel,
+    );
+
+    const validationCompile = compileImageUpscaleRequest({
+      sourceTaskId: source.kind === 'task' ? source.taskId : undefined,
+      imageUrls:
+        source.kind === 'local'
+          ? source.items.map((item) =>
+              typeof item.uri === 'string' ? item.uri : `mock://asset-${item.id}.png`,
+            )
+          : undefined,
+      model: activeModel,
+      form,
+    });
+    if (!validationCompile.ok) {
+      useToastStore.getState().show(validationCompile.message, 'error');
+      return false;
+    }
+
+    if (requiresLoginForAction(auth)) {
+      auth.openLoginGate('generate');
+      return false;
+    }
+
+    if (auth.dataMode === 'mock') {
+      const taskId = createIdempotentRequestId('up', makeHexToken());
+      const rawTitle =
+        source.kind === 'task'
+          ? source.title
+          : source.items.length > 1
+            ? `批量超清 ${source.items.length} 张`
+            : source.items[0].fileName;
+      const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || '超清图片';
+      const p = validationCompile.payload;
+      const params = [
+        getImageUpscaleModelLabel(activeModel.id),
+        activeModel.id === 'volc-image-upscale' ? '2x' : p.resolution || '',
+        p.output_format ? p.output_format.toUpperCase() : '',
+      ].filter(Boolean);
+
+      const newTask: InfluencerTask = {
+        task_id: taskId,
+        kind: 'image_upscale',
+        status: 'running',
+        progress: 25,
+        title: cleanTitle,
+        image_uri:
+          source.kind === 'task'
+            ? source.imageUri
+            : source.items[0].uri,
+        params,
+        input: { ...p },
+      };
+
+      set({ works: [newTask, ...state.works] });
+      useToastStore.getState().show('已加入超清图片队列', 'success');
+
+      const tick = () => {
+        const current = get().works.find((w) => w.task_id === taskId);
+        if (!current || current.status === 'succeeded' || current.status === 'failed') return;
+        const nextProg = Math.min(100, current.progress + 38);
+        const done = nextProg >= 100;
+        set({
+          works: get().works.map((w) =>
+            w.task_id === taskId
+              ? { ...w, progress: nextProg, status: done ? 'succeeded' : w.status }
+              : w,
+          ),
+        });
+        if (done) {
+          useToastStore.getState().show(`「${newTask.title}」超清修复完成`, 'success');
+        } else {
+          setTimeout(tick, 900);
+        }
+      };
+      setTimeout(tick, 900);
+      return true;
+    }
+
+    const activeToken = auth.token;
+    if (!activeToken) {
+      auth.openLoginGate('generate');
+      return false;
+    }
+
+    if (state.gatewayCapabilities.creationEnabled === false) {
+      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
+      return false;
+    }
+    if (state.gatewayCapabilities.imageUpscaleAvailable === false || !activeModel.available) {
+      useToastStore.getState().show('云端暂未开启图片超清', 'error');
+      return false;
+    }
+
+    set({ submittingUpscale: true });
+    try {
+      let sourceTaskId: string | undefined;
+      let uploadedUrls: string[] | undefined;
+
+      if (source.kind === 'task') {
+        sourceTaskId = source.taskId;
+      } else {
+        const urls: string[] = [];
+        const updatedItems = [...source.items];
+        for (let i = 0; i < updatedItems.length; i += 1) {
+          const item = updatedItems[i];
+          if (item.remoteUrl) {
+            urls.push(item.remoteUrl);
+            continue;
+          }
+          if (typeof item.uri === 'string' && item.uri.startsWith('mock://')) {
+            throw new GatewayError('Live 模式请选取真实图片文件');
+          }
+          if (typeof item.uri === 'string' && item.uri.startsWith('http')) {
+            urls.push(item.uri);
+            updatedItems[i] = { ...item, remoteUrl: item.uri };
+            continue;
+          }
+          if (typeof item.uri !== 'string') {
+            throw new GatewayError('Live 模式请从相册或云端作品选择图片');
+          }
+          const meta = await resolveLocalFileMeta({
+            uri: item.uri,
+            knownBytes: item.bytes,
+            knownMime: item.mimeType,
+            fallbackMime: 'image/jpeg',
+          });
+          const check = validateUpscaleImageCandidate(
+            {
+              fileNameOrUri: item.fileName || item.uri,
+              mimeType: meta.mimeType,
+              bytes: meta.bytes > 0 ? meta.bytes : undefined,
+              width: item.width,
+              height: item.height,
+            },
+            activeModel,
+          );
+          if (!check.ok) {
+            throw new GatewayError(check.reason);
+          }
+          const ext =
+            meta.mimeType === 'image/png'
+              ? 'png'
+              : meta.mimeType === 'image/webp'
+                ? 'webp'
+                : meta.mimeType === 'image/bmp'
+                  ? 'bmp'
+                  : 'jpg';
+          const uploaded = await uploadLocalMediaToGateway({
+            token: activeToken,
+            localUri: item.uri,
+            fileName: `upscale-img-${Date.now()}-${i}.${ext}`,
+            mimeType: meta.mimeType,
+            fileSize: meta.bytes > 0 ? meta.bytes : undefined,
+          });
+          urls.push(uploaded.fileUrl);
+          updatedItems[i] = { ...item, remoteUrl: uploaded.fileUrl };
+        }
+        uploadedUrls = urls;
+        const latestSource = get().upscaleImageSource;
+        if (latestSource?.kind === 'local') {
+          set({ upscaleImageSource: { kind: 'local', items: updatedItems } });
+        }
+      }
+
+      const compiled = compileImageUpscaleRequest({
+        sourceTaskId,
+        imageUrls: uploadedUrls,
+        model: activeModel,
+        form,
+      });
+      if (!compiled.ok) {
+        throw new GatewayError(compiled.message);
+      }
+
+      const created = await gatewayApi.createUpscale(activeToken, {
+        request_id: createIdempotentRequestId('up', makeHexToken()),
+        ...compiled.payload,
+      });
+
+      const rawTitle =
+        source.kind === 'task'
+          ? source.title
+          : source.items.length > 1
+            ? `批量超清 ${source.items.length} 张`
+            : source.items[0].fileName;
+      const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || '超清图片';
+      if (created?.task_id) {
+        set({
+          localVideoMetaByTaskId: {
+            ...get().localVideoMetaByTaskId,
+            [created.task_id]: {
+              title: cleanTitle,
+              cover: source.kind === 'task' ? source.imageUri : source.items[0].uri,
+            },
+          },
+        });
+      }
+
+      await get().syncLiveTasks();
+      void auth.refreshProfile();
+      useToastStore.getState().show('已提交超清图片任务', 'success');
+      return true;
+    } catch (err) {
+      if (isSessionExpiredError(err)) {
+        await auth.handleSessionExpired();
+        return false;
+      }
+      if (err instanceof GatewayError && err.isInsufficientCredits) {
+        auth.openPaywall(0, async () => {
+          await get().submitImageUpscale(form);
+        });
+        return false;
+      }
+      useToastStore.getState().show(err instanceof Error ? err.message : '提交失败，请重试', 'error');
+      return false;
+    } finally {
+      set({ submittingUpscale: false });
+    }
   },
 
   async generateMultiViewForTask(taskId, opts) {

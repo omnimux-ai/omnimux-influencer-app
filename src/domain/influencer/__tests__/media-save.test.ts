@@ -95,6 +95,42 @@ describe('media save domain helpers', () => {
       mediaKind: 'image',
       label: '360° 定妆图',
     });
+
+    expect(
+      resolveTaskSaveTarget(
+        {
+          task_id: 'up_v',
+          kind: 'video_upscale',
+          status: 'succeeded',
+          progress: 100,
+          title: 'upscaled video',
+          video_uri: 'https://files.omnimux.ai/up.mp4',
+        },
+        false,
+      ),
+    ).toEqual({
+      source: 'https://files.omnimux.ai/up.mp4',
+      mediaKind: 'video',
+      label: '超清视频',
+    });
+
+    expect(
+      resolveTaskSaveTarget(
+        {
+          task_id: 'up_i',
+          kind: 'image_upscale',
+          status: 'succeeded',
+          progress: 100,
+          title: 'upscaled image',
+          image_uri: 'https://files.omnimux.ai/up.png',
+        },
+        false,
+      ),
+    ).toEqual({
+      source: 'https://files.omnimux.ai/up.png',
+      mediaKind: 'image',
+      label: '超清图片',
+    });
   });
 
   it('resolves identity portrait and 360 turnaround save targets', () => {

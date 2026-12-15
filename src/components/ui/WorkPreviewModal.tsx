@@ -25,6 +25,11 @@ import {
 } from '@/domain/influencer/media-save';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import {
+  isUpscalableImageTask,
+  isUpscalableVideoTask,
+  isVideoTaskKind,
+} from '@/domain/influencer/upscale';
+import {
   clampWideCardAspectRatio,
   classifyMediaOrientation,
   resolvePlayableTaskVideoUri,
@@ -56,6 +61,8 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const showToast = useToastStore((s) => s.show);
 
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
+  const prepareUpscaleVideo = useWorkbenchStore((s) => s.prepareUpscaleVideo);
+  const prepareUpscaleImage = useWorkbenchStore((s) => s.prepareUpscaleImage);
   const generateMultiViewForTask = useWorkbenchStore((s) => s.generateMultiViewForTask);
   const deleteWork = useWorkbenchStore((s) => s.deleteWork);
 
@@ -228,57 +235,123 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
 
   const isFullscreenPreview = !confirmingDelete && task?.status !== 'failed';
 
-  let footerTop: ReactNode;
-  if (task && isFullscreenPreview && task.kind === 'character') {
-    footerTop = task.multiview_uri ? (
+  const canUpscaleVideo = Boolean(task && isUpscalableVideoTask(task, dataMode));
+  const canUpscaleImage = Boolean(task && isUpscalableImageTask(task, dataMode));
+
+  const renderImageUpscaleButton = () => {
+    if (!task || !canUpscaleImage || task.image_uri === undefined || task.image_uri === null) {
+      return null;
+    }
+    const imageUri = task.image_uri;
+    return (
       <InkButton
-        label={showingMultiView ? '查看主图' : '360° 定妆图'}
+        label="超清修复"
         variant="secondary"
-        onPress={() =>
-          setMultiViewTaskId((curr) => (curr === task.task_id ? null : task.task_id))
-        }
-        style={{ flex: 1 }}
-      />
-    ) : (
-      <InkButton
-        label="生成 360° 定妆"
-        trailingIcon={<Gem size={13} color={COLORS.textPrimary} />}
-        trailingLabel="4"
-        variant="secondary"
-        loading={submittingMultiView}
-        disabled={submittingMultiView || savingMedia}
-        onPress={async () => {
-          if (submittingMultiView || savingMedia) return;
-          const targetTaskId = task.task_id;
-          setSubmittingMultiView(true);
-          try {
-            const res = await generateMultiViewForTask(targetTaskId, {
-              deferGate: true,
+        disabled={savingMedia || submittingMultiView}
+        onPress={() => {
+          closeAndRunAfterDismiss(() => {
+            prepareUpscaleImage({
+              kind: 'task',
+              taskId: task.task_id,
+              title: task.title,
+              imageUri,
+              isMock: dataMode === 'mock',
             });
-            if (res.status === 'submitted') {
-              closeModal();
-            } else if (res.status === 'login_required') {
-              closeAndRunAfterDismiss(() =>
-                useAuthStore.getState().openLoginGate(res.reason),
-              );
-            } else if (res.status === 'paywall_required') {
-              closeAndRunAfterDismiss(() =>
-                useAuthStore
-                  .getState()
-                  .openPaywall(res.requiredCredits, async () => {
-                    await useWorkbenchStore
-                      .getState()
-                      .generateMultiViewForTask(targetTaskId);
-                  }),
-              );
-            }
-          } finally {
-            setSubmittingMultiView(false);
-          }
+            router.push('/upscale-image');
+          });
         }}
         style={{ flex: 1 }}
       />
     );
+  };
+
+  let footerTop: ReactNode;
+  if (task && isFullscreenPreview) {
+    if (task.kind === 'character') {
+      const mvBtn = task.multiview_uri ? (
+        <InkButton
+          label={showingMultiView ? '查看主图' : '360° 定妆图'}
+          variant="secondary"
+          onPress={() =>
+            setMultiViewTaskId((curr) => (curr === task.task_id ? null : task.task_id))
+          }
+          style={{ flex: 1 }}
+        />
+      ) : (
+        <InkButton
+          label="生成 360° 定妆"
+          trailingIcon={<Gem size={13} color={COLORS.textPrimary} />}
+          trailingLabel="4"
+          variant="secondary"
+          loading={submittingMultiView}
+          disabled={submittingMultiView || savingMedia}
+          onPress={async () => {
+            if (submittingMultiView || savingMedia) return;
+            const targetTaskId = task.task_id;
+            setSubmittingMultiView(true);
+            try {
+              const res = await generateMultiViewForTask(targetTaskId, {
+                deferGate: true,
+              });
+              if (res.status === 'submitted') {
+                closeModal();
+              } else if (res.status === 'login_required') {
+                closeAndRunAfterDismiss(() =>
+                  useAuthStore.getState().openLoginGate(res.reason),
+                );
+              } else if (res.status === 'paywall_required') {
+                closeAndRunAfterDismiss(() =>
+                  useAuthStore
+                    .getState()
+                    .openPaywall(res.requiredCredits, async () => {
+                      await useWorkbenchStore
+                        .getState()
+                        .generateMultiViewForTask(targetTaskId);
+                    }),
+                );
+              }
+            } finally {
+              setSubmittingMultiView(false);
+            }
+          }}
+          style={{ flex: 1 }}
+        />
+      );
+      const imgUpscaleBtn = renderImageUpscaleButton();
+      footerTop = imgUpscaleBtn ? (
+        <>
+          {mvBtn}
+          {imgUpscaleBtn}
+        </>
+      ) : (
+        mvBtn
+      );
+    } else if (isVideoTaskKind(task.kind) && canUpscaleVideo) {
+      footerTop = (
+        <InkButton
+          label="超清修复"
+          variant="secondary"
+          disabled={savingMedia || submittingMultiView}
+          onPress={() => {
+            closeAndRunAfterDismiss(() => {
+              prepareUpscaleVideo({
+                kind: 'task',
+                taskId: task.task_id,
+                title: task.title,
+                videoUri: task.video_uri,
+                cover: task.image_uri,
+                durationSec: task.duration_sec,
+                isMock: dataMode === 'mock',
+              });
+              router.push('/upscale-video');
+            });
+          }}
+          style={{ flex: 1 }}
+        />
+      );
+    } else if (canUpscaleImage) {
+      footerTop = renderImageUpscaleButton();
+    }
   }
 
   let footer: ReactNode;
@@ -315,9 +388,21 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
           <InkButton
             label="重新生成"
             onPress={() => {
+              const targetRoute =
+                task.kind === 'video_upscale'
+                  ? '/upscale-video'
+                  : task.kind === 'image_upscale'
+                    ? '/upscale-image'
+                    : '/remake';
               closeModal();
-              prepareRemake();
-              router.push('/remake');
+              if (targetRoute === '/remake') {
+                prepareRemake();
+              } else if (targetRoute === '/upscale-video') {
+                prepareUpscaleVideo(null);
+              } else {
+                prepareUpscaleImage(null);
+              }
+              router.push(targetRoute);
             }}
             style={{ flex: 1 }}
           />

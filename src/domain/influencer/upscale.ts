@@ -1,0 +1,842 @@
+import type { DataMode } from '@/config/env';
+import type {
+  ImageUpscaleCapabilityOptions,
+  ImageUpscaleModelOption,
+  InfluencerTask,
+  TaskKind,
+  UpscaleImageSource,
+  UpscaleVideoSource,
+  VideoUpscaleCapabilityOptions,
+  VideoUpscaleModelOption,
+} from './types';
+
+export const VIDEO_UPSCALE_MODEL_LABELS: Record<string, string> = {
+  'volc-video-upscale-gen': '生成超分',
+  'volc-video-upscale-standard': '标准超分',
+  'volc-video-upscale-fast': '极速超分',
+};
+
+export const IMAGE_UPSCALE_MODEL_LABELS: Record<string, string> = {
+  'nano-banana-3': '细节重建',
+  'volc-image-upscale': '2x 锐化',
+};
+
+export const VIDEO_UPSCALE_SCENE_LABELS: Record<string, string> = {
+  common: '常规',
+  ugc: 'UGC',
+  short_series: '短剧',
+  aigc: 'AIGC',
+  old_film: '老电影',
+};
+
+export const VIDEO_UPSCALE_STYLE_LABELS: Record<string, string> = {
+  hd: '高清',
+  natural: '自然',
+};
+
+export const VIDEO_UPSCALE_BITRATE_LABELS: Record<string, string> = {
+  low: '低',
+  medium: '中',
+  high: '高',
+};
+
+export const DEFAULT_VIDEO_UPSCALE_OPTIONS: VideoUpscaleCapabilityOptions = {
+  defaultModel: 'volc-video-upscale-gen',
+  maxInputBytes: 200 * 1024 * 1024,
+  maxInputSeconds: 600,
+  containers: ['mp4', 'mov', 'mkv', 'avi', 'ts', 'flv', 'wmv', 'm4v'],
+  models: [
+    {
+      id: 'volc-video-upscale-gen',
+      available: true,
+      resolutions: ['720p', '1080p', '2k', '4k'],
+      defaultResolution: '720p',
+      supportsResolutionLimit: false,
+      fpsMin: 15,
+      fpsMax: 120,
+      bitrateLevels: ['low', 'medium', 'high'],
+      bitrateMinKbps: 10,
+      bitrateMaxKbps: 150000,
+      scenes: [],
+      enhanceStyles: [],
+      requireSdr: true,
+      minShortEdge: 360,
+      maxShortEdge: 1080,
+      minLongEdge: 360,
+      maxLongEdge: 1920,
+    },
+    {
+      id: 'volc-video-upscale-standard',
+      available: true,
+      resolutions: ['240p', '360p', '480p', '540p', '720p', '1080p', '2k', '4k'],
+      defaultResolution: '1080p',
+      supportsResolutionLimit: true,
+      resolutionLimitMin: 128,
+      resolutionLimitMax: 2160,
+      fpsMin: 15,
+      fpsMax: 120,
+      bitrateLevels: ['low', 'medium', 'high'],
+      bitrateMinKbps: 10,
+      bitrateMaxKbps: 150000,
+      scenes: ['common', 'ugc', 'short_series', 'aigc', 'old_film'],
+      enhanceStyles: ['hd', 'natural'],
+      requireSdr: false,
+      minShortEdge: 360,
+      maxShortEdge: 1440,
+      minLongEdge: 360,
+      maxLongEdge: 2560,
+    },
+    {
+      id: 'volc-video-upscale-fast',
+      available: true,
+      resolutions: ['240p', '360p', '480p', '540p', '720p', '1080p', '2k', '4k'],
+      defaultResolution: '1080p',
+      supportsResolutionLimit: true,
+      resolutionLimitMin: 128,
+      resolutionLimitMax: 2160,
+      fpsMin: 15,
+      fpsMax: 120,
+      bitrateLevels: ['low', 'medium', 'high'],
+      bitrateMinKbps: 10,
+      bitrateMaxKbps: 150000,
+      scenes: [],
+      enhanceStyles: [],
+      requireSdr: false,
+      minShortEdge: 360,
+      maxShortEdge: 1440,
+      minLongEdge: 360,
+      maxLongEdge: 2560,
+    },
+  ],
+};
+
+export const DEFAULT_IMAGE_UPSCALE_OPTIONS: ImageUpscaleCapabilityOptions = {
+  defaultModel: 'nano-banana-3',
+  models: [
+    {
+      id: 'nano-banana-3',
+      available: true,
+      maxImages: 14,
+      resolutions: ['2K', '4K', '8K'],
+      defaultResolution: '2K',
+      outputFormats: ['png', 'jpeg'],
+      formats: ['png', 'jpg', 'jpeg', 'webp'],
+      maxBytes: 10 * 1024 * 1024,
+    },
+    {
+      id: 'volc-image-upscale',
+      available: true,
+      maxImages: 1,
+      resolutions: [],
+      outputFormats: [],
+      formats: ['jpeg', 'png', 'bmp'],
+      maxBytes: 5 * 1024 * 1024,
+      scaleFactor: 2,
+      minWidth: 50,
+      maxWidth: 2128,
+      minHeight: 50,
+      maxHeight: 4064,
+    },
+  ],
+};
+
+export function getVideoUpscaleModelLabel(id?: string): string {
+  if (!id) return '超清修复';
+  return VIDEO_UPSCALE_MODEL_LABELS[id] ?? id;
+}
+
+export function getImageUpscaleModelLabel(id?: string): string {
+  if (!id) return '超清图片';
+  return IMAGE_UPSCALE_MODEL_LABELS[id] ?? id;
+}
+
+export function isVideoTaskKind(kind?: TaskKind | string | null): boolean {
+  return kind === 'video' || kind === 'video_upscale';
+}
+
+export function isImageTaskKind(kind?: TaskKind | string | null): boolean {
+  return (
+    kind === 'character' ||
+    kind === 'styling' ||
+    kind === 'multiview' ||
+    kind === 'image_upscale'
+  );
+}
+
+export function isUpscalableVideoTask(
+  task: Pick<InfluencerTask, 'task_id' | 'kind' | 'status' | 'video_uri'> | null | undefined,
+  dataMode: DataMode,
+): boolean {
+  if (!task || !isVideoTaskKind(task.kind) || task.status !== 'succeeded') {
+    return false;
+  }
+  if (!task.task_id?.trim()) return false;
+  if (dataMode === 'live') {
+    const raw = typeof task.video_uri === 'string' ? task.video_uri.trim() : '';
+    return raw.length > 0 && /^https?:\/\//i.test(raw);
+  }
+  return true;
+}
+
+export function isUpscalableImageTask(
+  task: Pick<InfluencerTask, 'task_id' | 'kind' | 'status' | 'image_uri'> | null | undefined,
+  dataMode: DataMode,
+): boolean {
+  if (!task || !isImageTaskKind(task.kind) || task.status !== 'succeeded') {
+    return false;
+  }
+  if (!task.task_id?.trim()) return false;
+  if (dataMode === 'live') {
+    const raw = typeof task.image_uri === 'string' ? task.image_uri.trim() : '';
+    return raw.length > 0 && /^https?:\/\//i.test(raw);
+  }
+  return task.image_uri !== undefined && task.image_uri !== null && task.image_uri !== '';
+}
+
+function readNum(val: unknown): number | undefined {
+  return typeof val === 'number' && Number.isFinite(val) ? val : undefined;
+}
+
+function readStrArray(val: unknown): string[] {
+  if (!Array.isArray(val)) return [];
+  return val.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+}
+
+function normalizeImageOutputFormats(raw: unknown): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of readStrArray(raw)) {
+    const lower = item.trim().toLowerCase();
+    const norm = lower === 'jpg' ? 'jpeg' : lower;
+    if ((norm === 'png' || norm === 'jpeg') && !seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+    }
+  }
+  return out;
+}
+
+export function parseUpscaleCapabilities(
+  optionsPayload: Record<string, unknown> | null | undefined,
+): {
+  videoUpscaleAvailable?: boolean;
+  imageUpscaleAvailable?: boolean;
+  videoUpscale?: VideoUpscaleCapabilityOptions;
+  imageUpscale?: ImageUpscaleCapabilityOptions;
+} {
+  if (!optionsPayload || typeof optionsPayload !== 'object') {
+    return {};
+  }
+
+  const availability =
+    optionsPayload.availability && typeof optionsPayload.availability === 'object'
+      ? (optionsPayload.availability as Record<string, unknown>)
+      : null;
+
+  const videoUpscaleAvailable =
+    availability && typeof availability.video_upscale === 'boolean'
+      ? availability.video_upscale
+      : undefined;
+  const imageUpscaleAvailable =
+    availability && typeof availability.image_upscale === 'boolean'
+      ? availability.image_upscale
+      : undefined;
+
+  const upscaleObj =
+    optionsPayload.upscale && typeof optionsPayload.upscale === 'object'
+      ? (optionsPayload.upscale as Record<string, unknown>)
+      : null;
+
+  let videoUpscale: VideoUpscaleCapabilityOptions | undefined;
+  const rawVideo =
+    upscaleObj?.video && typeof upscaleObj.video === 'object'
+      ? (upscaleObj.video as Record<string, unknown>)
+      : null;
+  if (rawVideo) {
+    const rawModels = Array.isArray(rawVideo.models) ? rawVideo.models : [];
+    const models: VideoUpscaleModelOption[] = [];
+    for (const row of rawModels) {
+      if (!row || typeof row !== 'object') continue;
+      const obj = row as Record<string, unknown>;
+      const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+      if (!id) continue;
+      const fallback = DEFAULT_VIDEO_UPSCALE_OPTIONS.models.find((m) => m.id === id);
+      const resolutions = readStrArray(obj.resolutions);
+      const bitrateLevels = readStrArray(obj.bitrate_levels);
+      models.push({
+        id,
+        available: typeof obj.available === 'boolean' ? obj.available : false,
+        resolutions: resolutions.length > 0 ? resolutions : (fallback?.resolutions ?? ['720p', '1080p', '2k', '4k']),
+        defaultResolution:
+          typeof obj.default_resolution === 'string' && obj.default_resolution
+            ? obj.default_resolution
+            : fallback?.defaultResolution,
+        supportsResolutionLimit:
+          typeof obj.supports_resolution_limit === 'boolean'
+            ? obj.supports_resolution_limit
+            : (fallback?.supportsResolutionLimit ?? false),
+        resolutionLimitMin: readNum(obj.resolution_limit_min) ?? fallback?.resolutionLimitMin,
+        resolutionLimitMax: readNum(obj.resolution_limit_max) ?? fallback?.resolutionLimitMax,
+        fpsMin: readNum(obj.fps_min) ?? fallback?.fpsMin ?? 15,
+        fpsMax: readNum(obj.fps_max) ?? fallback?.fpsMax ?? 120,
+        bitrateLevels: bitrateLevels.length > 0 ? bitrateLevels : (fallback?.bitrateLevels ?? ['low', 'medium', 'high']),
+        bitrateMinKbps: readNum(obj.bitrate_min_kbps) ?? fallback?.bitrateMinKbps ?? 10,
+        bitrateMaxKbps: readNum(obj.bitrate_max_kbps) ?? fallback?.bitrateMaxKbps ?? 150000,
+        scenes: readStrArray(obj.scenes),
+        enhanceStyles: readStrArray(obj.enhance_styles),
+        requireSdr: typeof obj.require_sdr === 'boolean' ? obj.require_sdr : (fallback?.requireSdr ?? false),
+        minShortEdge: readNum(obj.min_short_edge) ?? fallback?.minShortEdge,
+        maxShortEdge: readNum(obj.max_short_edge) ?? fallback?.maxShortEdge,
+        minLongEdge: readNum(obj.min_long_edge) ?? fallback?.minLongEdge,
+        maxLongEdge: readNum(obj.max_long_edge) ?? fallback?.maxLongEdge,
+      });
+    }
+    const containers = readStrArray(rawVideo.containers);
+    videoUpscale = {
+      defaultModel:
+        typeof rawVideo.default_model === 'string' && rawVideo.default_model
+          ? rawVideo.default_model
+          : DEFAULT_VIDEO_UPSCALE_OPTIONS.defaultModel,
+      maxInputBytes: readNum(rawVideo.max_input_bytes) ?? DEFAULT_VIDEO_UPSCALE_OPTIONS.maxInputBytes,
+      maxInputSeconds: readNum(rawVideo.max_input_seconds) ?? DEFAULT_VIDEO_UPSCALE_OPTIONS.maxInputSeconds,
+      containers: containers.length > 0 ? containers : DEFAULT_VIDEO_UPSCALE_OPTIONS.containers,
+      models: models.length > 0 ? models : DEFAULT_VIDEO_UPSCALE_OPTIONS.models.map((m) => ({ ...m, available: false })),
+    };
+  }
+
+  let imageUpscale: ImageUpscaleCapabilityOptions | undefined;
+  const rawImage =
+    upscaleObj?.image && typeof upscaleObj.image === 'object'
+      ? (upscaleObj.image as Record<string, unknown>)
+      : null;
+  if (rawImage) {
+    const rawModels = Array.isArray(rawImage.models) ? rawImage.models : [];
+    const models: ImageUpscaleModelOption[] = [];
+    for (const row of rawModels) {
+      if (!row || typeof row !== 'object') continue;
+      const obj = row as Record<string, unknown>;
+      const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+      if (!id) continue;
+      const fallback = DEFAULT_IMAGE_UPSCALE_OPTIONS.models.find((m) => m.id === id);
+      const resolutions = readStrArray(obj.resolutions);
+      const outputFormats = normalizeImageOutputFormats(obj.output_formats);
+      const formats = readStrArray(obj.formats).map((f) => f.toLowerCase());
+      models.push({
+        id,
+        available: typeof obj.available === 'boolean' ? obj.available : false,
+        maxImages: readNum(obj.max_images) ?? fallback?.maxImages ?? 1,
+        resolutions: resolutions.length > 0 ? resolutions : (fallback?.resolutions ?? []),
+        defaultResolution:
+          typeof obj.default_resolution === 'string' && obj.default_resolution
+            ? obj.default_resolution
+            : fallback?.defaultResolution,
+        outputFormats: outputFormats.length > 0 ? outputFormats : (fallback?.outputFormats ?? []),
+        formats: formats.length > 0 ? formats : (fallback?.formats ?? ['png', 'jpeg', 'webp']),
+        maxBytes: readNum(obj.max_bytes) ?? fallback?.maxBytes ?? 10 * 1024 * 1024,
+        scaleFactor: readNum(obj.scale_factor) ?? fallback?.scaleFactor,
+        minWidth: readNum(obj.min_width) ?? fallback?.minWidth,
+        maxWidth: readNum(obj.max_width) ?? fallback?.maxWidth,
+        minHeight: readNum(obj.min_height) ?? fallback?.minHeight,
+        maxHeight: readNum(obj.max_height) ?? fallback?.maxHeight,
+      });
+    }
+    imageUpscale = {
+      defaultModel:
+        typeof rawImage.default_model === 'string' && rawImage.default_model
+          ? rawImage.default_model
+          : DEFAULT_IMAGE_UPSCALE_OPTIONS.defaultModel,
+      models: models.length > 0 ? models : DEFAULT_IMAGE_UPSCALE_OPTIONS.models.map((m) => ({ ...m, available: false })),
+    };
+  }
+
+  return {
+    ...(videoUpscaleAvailable !== undefined ? { videoUpscaleAvailable } : {}),
+    ...(imageUpscaleAvailable !== undefined ? { imageUpscaleAvailable } : {}),
+    ...(videoUpscale ? { videoUpscale } : {}),
+    ...(imageUpscale ? { imageUpscale } : {}),
+  };
+}
+
+export function resolveActiveVideoUpscaleModel(
+  models: readonly VideoUpscaleModelOption[],
+  preferredId?: string,
+  defaultId?: string,
+): VideoUpscaleModelOption {
+  const preferred = preferredId ? models.find((m) => m.id === preferredId) : undefined;
+  if (preferred?.available) return preferred;
+  const def = defaultId ? models.find((m) => m.id === defaultId) : undefined;
+  if (def?.available) return def;
+  const firstAvail = models.find((m) => m.available);
+  return firstAvail ?? preferred ?? def ?? models[0] ?? DEFAULT_VIDEO_UPSCALE_OPTIONS.models[0];
+}
+
+export function resolveActiveImageUpscaleModel(
+  models: readonly ImageUpscaleModelOption[],
+  preferredId?: string,
+  defaultId?: string,
+): ImageUpscaleModelOption {
+  const preferred = preferredId ? models.find((m) => m.id === preferredId) : undefined;
+  if (preferred?.available) return preferred;
+  const def = defaultId ? models.find((m) => m.id === defaultId) : undefined;
+  if (def?.available) return def;
+  const firstAvail = models.find((m) => m.available);
+  return firstAvail ?? preferred ?? def ?? models[0] ?? DEFAULT_IMAGE_UPSCALE_OPTIONS.models[0];
+}
+
+export interface VideoUpscaleFormState {
+  modelId: string;
+  resolution: string;
+  resolutionLimit: string;
+  fps: string;
+  bitrateLevel: string;
+  bitrate: string;
+  scene: string;
+  enhanceStyle: string;
+}
+
+export function coerceVideoUpscaleForm(
+  form: VideoUpscaleFormState,
+  model: VideoUpscaleModelOption,
+): VideoUpscaleFormState {
+  const resolutionLimit = model.supportsResolutionLimit ? form.resolutionLimit : '';
+  const hasLimit = resolutionLimit.trim().length > 0;
+  let resolution = form.resolution;
+  if (!hasLimit) {
+    if (!model.resolutions.includes(resolution)) {
+      resolution = model.defaultResolution ?? model.resolutions[0] ?? '720p';
+    }
+  } else if (resolution && !model.resolutions.includes(resolution)) {
+    resolution = '';
+  }
+  const bitrateLevel = model.bitrateLevels.includes(form.bitrateLevel) ? form.bitrateLevel : '';
+  const scene = model.scenes.includes(form.scene) ? form.scene : '';
+  const enhanceStyle = model.enhanceStyles.includes(form.enhanceStyle) ? form.enhanceStyle : '';
+  return {
+    modelId: model.id,
+    resolution,
+    resolutionLimit,
+    fps: form.fps,
+    bitrateLevel,
+    bitrate: form.bitrate,
+    scene,
+    enhanceStyle,
+  };
+}
+
+export interface ImageUpscaleFormState {
+  modelId: string;
+  resolution: string;
+  outputFormat: string;
+}
+
+export function coerceImageUpscaleForm(
+  form: ImageUpscaleFormState,
+  model: ImageUpscaleModelOption,
+): ImageUpscaleFormState {
+  const resolution =
+    model.resolutions.length > 0
+      ? model.resolutions.includes(form.resolution)
+        ? form.resolution
+        : (model.defaultResolution ?? model.resolutions[0] ?? '')
+      : '';
+  const outputFormat =
+    model.outputFormats.length > 0
+      ? model.outputFormats.includes(form.outputFormat)
+        ? form.outputFormat
+        : (model.outputFormats[0] ?? '')
+      : '';
+  return {
+    modelId: model.id,
+    resolution,
+    outputFormat,
+  };
+}
+
+export function extractFileExtension(fileNameOrUri: string): string {
+  const clean = fileNameOrUri.split('?')[0].split('#')[0];
+  const dotIdx = clean.lastIndexOf('.');
+  if (dotIdx < 0) return '';
+  return clean.slice(dotIdx + 1).trim().toLowerCase();
+}
+
+export function validateUpscaleVideoCandidate(
+  input: {
+    fileNameOrUri: string;
+    mimeType?: string;
+    bytes?: number;
+    durationSec?: number;
+    width?: number;
+    height?: number;
+  },
+  options: VideoUpscaleCapabilityOptions,
+  activeModel: VideoUpscaleModelOption,
+): { ok: true } | { ok: false; reason: string } {
+  const ext = extractFileExtension(input.fileNameOrUri);
+  const allowedContainers = options.containers.map((c) => c.toLowerCase());
+  const mime = (input.mimeType ?? '').toLowerCase();
+  const mimeContainer =
+    mime === 'video/quicktime'
+      ? 'mov'
+      : mime === 'video/mp4'
+        ? 'mp4'
+        : mime === 'video/x-matroska'
+          ? 'mkv'
+          : mime === 'video/x-msvideo'
+            ? 'avi'
+            : mime === 'video/mp2t'
+              ? 'ts'
+              : mime === 'video/x-flv'
+                ? 'flv'
+                : mime === 'video/x-ms-wmv'
+                  ? 'wmv'
+                  : mime === 'video/x-m4v'
+                    ? 'm4v'
+                    : '';
+  const resolvedExt = ext || mimeContainer;
+  if (!resolvedExt || !allowedContainers.includes(resolvedExt)) {
+    return {
+      ok: false,
+      reason: `不支持该视频格式，请选择 ${options.containers.map((c) => c.toUpperCase()).join(' / ')}`,
+    };
+  }
+
+  if (input.bytes !== undefined) {
+    if (!Number.isFinite(input.bytes) || input.bytes <= 0) {
+      return { ok: false, reason: '所选视频文件为空，请重新选择' };
+    }
+    if (options.maxInputBytes > 0 && input.bytes > options.maxInputBytes) {
+      const mb = Math.max(1, Math.round(options.maxInputBytes / (1024 * 1024)));
+      return { ok: false, reason: `视频大小不能超过 ${mb} MB` };
+    }
+  }
+
+  if (
+    input.durationSec !== undefined &&
+    Number.isFinite(input.durationSec) &&
+    input.durationSec > 0 &&
+    options.maxInputSeconds > 0 &&
+    input.durationSec > options.maxInputSeconds
+  ) {
+    return { ok: false, reason: `视频时长不能超过 ${options.maxInputSeconds} 秒` };
+  }
+
+  if (
+    input.width !== undefined &&
+    input.height !== undefined &&
+    Number.isFinite(input.width) &&
+    Number.isFinite(input.height) &&
+    input.width > 0 &&
+    input.height > 0
+  ) {
+    const shortEdge = Math.min(input.width, input.height);
+    const longEdge = Math.max(input.width, input.height);
+    if (
+      (activeModel.minShortEdge !== undefined && shortEdge < activeModel.minShortEdge) ||
+      (activeModel.maxShortEdge !== undefined && shortEdge > activeModel.maxShortEdge) ||
+      (activeModel.minLongEdge !== undefined && longEdge < activeModel.minLongEdge) ||
+      (activeModel.maxLongEdge !== undefined && longEdge > activeModel.maxLongEdge)
+    ) {
+      return {
+        ok: false,
+        reason: `${getVideoUpscaleModelLabel(activeModel.id)}要求输入短边 ${activeModel.minShortEdge ?? 360}–${activeModel.maxShortEdge ?? 1440}px、长边 ${activeModel.minLongEdge ?? 360}–${activeModel.maxLongEdge ?? 2560}px`,
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
+export function validateUpscaleImageCandidate(
+  input: {
+    fileNameOrUri: string;
+    mimeType?: string;
+    bytes?: number;
+    width?: number;
+    height?: number;
+  },
+  activeModel: ImageUpscaleModelOption,
+): { ok: true } | { ok: false; reason: string } {
+  const ext = extractFileExtension(input.fileNameOrUri);
+  const mime = (input.mimeType ?? '').split(';')[0].trim().toLowerCase();
+  const normalizedExt =
+    ext === 'jpg' || ext === 'jpeg' || mime === 'image/jpeg' || mime === 'image/jpg'
+      ? 'jpeg'
+      : ext === 'png' || mime === 'image/png'
+        ? 'png'
+        : ext === 'webp' || mime === 'image/webp'
+          ? 'webp'
+          : ext === 'bmp' || mime === 'image/bmp'
+            ? 'bmp'
+            : ext;
+
+  const allowedFormats = activeModel.formats.map((f) => (f.toLowerCase() === 'jpg' ? 'jpeg' : f.toLowerCase()));
+  if (!normalizedExt || !allowedFormats.includes(normalizedExt)) {
+    return {
+      ok: false,
+      reason:
+        activeModel.id === 'volc-image-upscale'
+          ? '2x 锐化仅支持 PNG、JPEG 或 BMP 格式图片'
+          : '仅支持 PNG、JPEG 或 WebP 格式图片',
+    };
+  }
+
+  if (input.bytes !== undefined) {
+    if (!Number.isFinite(input.bytes) || input.bytes <= 0) {
+      return { ok: false, reason: '所选图片文件为空，请重新选择' };
+    }
+    if (activeModel.maxBytes > 0 && input.bytes > activeModel.maxBytes) {
+      const mb = Math.max(1, Math.round(activeModel.maxBytes / (1024 * 1024)));
+      return { ok: false, reason: `单张图片不能超过 ${mb} MB` };
+    }
+  }
+
+  if (
+    input.width !== undefined &&
+    input.height !== undefined &&
+    Number.isFinite(input.width) &&
+    Number.isFinite(input.height) &&
+    input.width > 0 &&
+    input.height > 0
+  ) {
+    if (
+      (activeModel.minWidth !== undefined && input.width < activeModel.minWidth) ||
+      (activeModel.maxWidth !== undefined && input.width > activeModel.maxWidth) ||
+      (activeModel.minHeight !== undefined && input.height < activeModel.minHeight) ||
+      (activeModel.maxHeight !== undefined && input.height > activeModel.maxHeight)
+    ) {
+      return {
+        ok: false,
+        reason: `图片尺寸需在 ${activeModel.minWidth ?? 50}–${activeModel.maxWidth ?? 2128} × ${activeModel.minHeight ?? 50}–${activeModel.maxHeight ?? 4064} 像素内`,
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
+export interface CompiledVideoUpscalePayload {
+  media_type: 'video';
+  model: string;
+  source_task_id?: string;
+  video_url?: string;
+  resolution?: string;
+  resolution_limit?: number;
+  fps?: number;
+  bitrate_level?: string;
+  bitrate?: number;
+  scene?: string;
+  enhance_style?: string;
+}
+
+export type VideoUpscaleFieldErrorKey = 'resolutionLimit' | 'fps' | 'bitrate';
+
+function parseStrictInt(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^-?\d+$/.test(trimmed)) return Number.NaN;
+  return Number.parseInt(trimmed, 10);
+}
+
+function parseStrictFloat(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number.NaN;
+  const val = Number(trimmed);
+  return Number.isFinite(val) ? val : Number.NaN;
+}
+
+export function compileVideoUpscaleRequest(params: {
+  sourceTaskId?: string;
+  videoUrl?: string;
+  model: VideoUpscaleModelOption;
+  form: VideoUpscaleFormState;
+}):
+  | { ok: true; payload: CompiledVideoUpscalePayload }
+  | { ok: false; message: string; fieldErrors: Partial<Record<VideoUpscaleFieldErrorKey, string>> } {
+  const sourceTaskId = params.sourceTaskId?.trim() || undefined;
+  const videoUrl = params.videoUrl?.trim() || undefined;
+  if (Boolean(sourceTaskId) === Boolean(videoUrl)) {
+    return {
+      ok: false,
+      message: sourceTaskId && videoUrl ? '原片来源冲突，请重新选择' : '请先添加需要修复的原片视频',
+      fieldErrors: {},
+    };
+  }
+
+  const { model, form } = params;
+  const fieldErrors: Partial<Record<VideoUpscaleFieldErrorKey, string>> = {};
+
+  const payload: CompiledVideoUpscalePayload = {
+    media_type: 'video',
+    model: model.id,
+    ...(sourceTaskId ? { source_task_id: sourceTaskId } : { video_url: videoUrl }),
+  };
+
+  const limitRaw = form.resolutionLimit.trim();
+  if (limitRaw !== '') {
+    if (!model.supportsResolutionLimit) {
+      fieldErrors.resolutionLimit = '当前模式不支持自定义短边上限';
+    } else {
+      const parsedLimit = parseStrictInt(limitRaw);
+      const minLim = model.resolutionLimitMin ?? 128;
+      const maxLim = model.resolutionLimitMax ?? 2160;
+      if (parsedLimit === null || Number.isNaN(parsedLimit) || parsedLimit < minLim || parsedLimit > maxLim) {
+        fieldErrors.resolutionLimit = `短边上限需为 ${minLim} 至 ${maxLim} 的整数`;
+      } else {
+        payload.resolution_limit = parsedLimit;
+      }
+    }
+  } else if (form.resolution.trim() !== '') {
+    const res = form.resolution.trim().toLowerCase();
+    if (!model.resolutions.includes(res)) {
+      return {
+        ok: false,
+        message: '当前修复模式不支持所选分辨率',
+        fieldErrors,
+      };
+    }
+    payload.resolution = res;
+  }
+
+  const fpsRaw = form.fps.trim();
+  if (fpsRaw !== '') {
+    const parsedFps = parseStrictFloat(fpsRaw);
+    if (
+      parsedFps === null ||
+      Number.isNaN(parsedFps) ||
+      parsedFps < model.fpsMin ||
+      parsedFps > model.fpsMax
+    ) {
+      fieldErrors.fps = `目标帧率需在 ${model.fpsMin} 至 ${model.fpsMax} 之间`;
+    } else {
+      payload.fps = parsedFps;
+    }
+  }
+
+  const bitrateLevel = form.bitrateLevel.trim().toLowerCase();
+  if (bitrateLevel !== '') {
+    if (!model.bitrateLevels.includes(bitrateLevel)) {
+      return {
+        ok: false,
+        message: '不支持所选码率档位',
+        fieldErrors,
+      };
+    }
+    payload.bitrate_level = bitrateLevel;
+  }
+
+  const bitrateRaw = form.bitrate.trim();
+  if (bitrateRaw !== '') {
+    const parsedBitrate = parseStrictInt(bitrateRaw);
+    if (
+      parsedBitrate === null ||
+      Number.isNaN(parsedBitrate) ||
+      parsedBitrate < model.bitrateMinKbps ||
+      parsedBitrate > model.bitrateMaxKbps
+    ) {
+      fieldErrors.bitrate = `目标码率需在 ${model.bitrateMinKbps} 至 ${model.bitrateMaxKbps} kbps 之间`;
+    } else {
+      payload.bitrate = parsedBitrate;
+    }
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    const firstMsg = fieldErrors.resolutionLimit ?? fieldErrors.fps ?? fieldErrors.bitrate ?? '请检查参数设置';
+    return {
+      ok: false,
+      message: firstMsg,
+      fieldErrors,
+    };
+  }
+
+  const scene = form.scene.trim().toLowerCase();
+  if (scene !== '' && model.scenes.includes(scene)) {
+    payload.scene = scene;
+  }
+
+  const enhanceStyle = form.enhanceStyle.trim().toLowerCase();
+  if (enhanceStyle !== '' && model.enhanceStyles.includes(enhanceStyle)) {
+    payload.enhance_style = enhanceStyle;
+  }
+
+  return { ok: true, payload };
+}
+
+export interface CompiledImageUpscalePayload {
+  media_type: 'image';
+  model: string;
+  source_task_id?: string;
+  image_url?: string;
+  image_urls?: string[];
+  resolution?: string;
+  output_format?: string;
+}
+
+export function compileImageUpscaleRequest(params: {
+  sourceTaskId?: string;
+  imageUrls?: readonly string[];
+  model: ImageUpscaleModelOption;
+  form: ImageUpscaleFormState;
+}): { ok: true; payload: CompiledImageUpscalePayload } | { ok: false; message: string } {
+  const sourceTaskId = params.sourceTaskId?.trim() || undefined;
+  const cleanedUrls = (params.imageUrls ?? []).map((u) => u.trim()).filter(Boolean);
+
+  if (sourceTaskId && cleanedUrls.length > 0) {
+    return { ok: false, message: '原图来源冲突，请重新选择' };
+  }
+  if (!sourceTaskId && cleanedUrls.length === 0) {
+    return { ok: false, message: '请先添加需要修复的原图' };
+  }
+
+  const { model, form } = params;
+  if (cleanedUrls.length > model.maxImages) {
+    return {
+      ok: false,
+      message:
+        model.maxImages <= 1
+          ? `${getImageUpscaleModelLabel(model.id)}每次仅支持 1 张图片`
+          : `最多一次选择 ${model.maxImages} 张图片`,
+    };
+  }
+
+  const payload: CompiledImageUpscalePayload = {
+    media_type: 'image',
+    model: model.id,
+    ...(sourceTaskId
+      ? { source_task_id: sourceTaskId }
+      : cleanedUrls.length === 1
+        ? { image_url: cleanedUrls[0] }
+        : { image_urls: cleanedUrls }),
+  };
+
+  if (model.id !== 'volc-image-upscale') {
+    const res = form.resolution.trim().toUpperCase();
+    if (res && model.resolutions.length > 0) {
+      if (!model.resolutions.includes(res)) {
+        return { ok: false, message: '当前模式不支持所选分辨率' };
+      }
+      payload.resolution = res;
+    }
+
+    const fmtRaw = form.outputFormat.trim().toLowerCase();
+    const fmt = fmtRaw === 'jpg' ? 'jpeg' : fmtRaw;
+    if (fmt && model.outputFormats.length > 0) {
+      if (!model.outputFormats.includes(fmt)) {
+        return { ok: false, message: '当前模式不支持所选输出格式' };
+      }
+      payload.output_format = fmt;
+    }
+  }
+
+  return { ok: true, payload };
+}
+
+export function getUpscaleVideoSourceLabel(source: UpscaleVideoSource | null): string {
+  if (!source) return '';
+  return source.kind === 'task' ? source.title : source.fileName;
+}
+
+export function getUpscaleImageSourceCount(source: UpscaleImageSource | null): number {
+  if (!source) return 0;
+  return source.kind === 'task' ? 1 : source.items.length;
+}

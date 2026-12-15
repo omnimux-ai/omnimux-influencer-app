@@ -163,6 +163,34 @@ export interface CreateStylingPayload {
   prompt?: string;
 }
 
+export interface CreateVideoUpscalePayload {
+  request_id: string;
+  media_type: 'video';
+  model: string;
+  source_task_id?: string;
+  video_url?: string;
+  resolution?: string;
+  resolution_limit?: number;
+  fps?: number;
+  bitrate_level?: string;
+  bitrate?: number;
+  scene?: string;
+  enhance_style?: string;
+}
+
+export interface CreateImageUpscalePayload {
+  request_id: string;
+  media_type: 'image';
+  model: string;
+  source_task_id?: string;
+  image_url?: string;
+  image_urls?: string[];
+  resolution?: string;
+  output_format?: string;
+}
+
+export type CreateUpscalePayload = CreateVideoUpscalePayload | CreateImageUpscalePayload;
+
 const PUBLIC_STYLE_PAGE_SIZE = 24;
 
 export const gatewayApi = {
@@ -384,6 +412,13 @@ export const gatewayApi = {
     },
   ) {
     return requestJson<InfluencerTask>('/api/influencer/v1/videos', token, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  createUpscale(token: string, payload: CreateUpscalePayload) {
+    return requestJson<InfluencerTask>('/api/influencer/v1/upscales', token, {
       method: 'POST',
       body: JSON.stringify(payload),
     });

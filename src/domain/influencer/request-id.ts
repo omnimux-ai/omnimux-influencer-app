@@ -6,7 +6,7 @@ export function isValidRequestId(id: string): boolean {
 }
 
 export function createIdempotentRequestId(
-  prefix: 'char' | 'mv' | 'vid' | 'rec' | 'styl',
+  prefix: 'char' | 'mv' | 'vid' | 'rec' | 'styl' | 'up',
   randomHex: string,
   timestampSec: number = Math.floor(Date.now() / 1000),
 ): string {

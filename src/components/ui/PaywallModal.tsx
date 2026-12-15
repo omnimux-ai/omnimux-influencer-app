@@ -103,7 +103,7 @@ export function GlobalAuthAndPaywallModals() {
           <View style={styles.chip}>
             <Text style={styles.chipText}>余额 {credits}</Text>
           </View>
-          {pendingPaywall ? (
+          {pendingPaywall && pendingPaywall.requiredCredits > 0 ? (
             <View style={[styles.chip, styles.warnChip]}>
               <Text style={[styles.chipText, { color: COLORS.warning }]}>
                 需 {pendingPaywall.requiredCredits} 星钻

@@ -1,5 +1,6 @@
 import { RESEARCH_MEDIA_PATH } from './research-video';
 import type { InfluencerTask, StreamerIdentity } from './types';
+import { isVideoTaskKind } from './upscale';
 
 export type MediaSaveKind = 'image' | 'video';
 export type MediaSaveDelivery = 'photo_library' | 'download' | 'opened_tab';
@@ -137,7 +138,7 @@ export function resolveTaskSaveTarget(
   task: InfluencerTask,
   showingMultiView: boolean,
 ): ResolvedSaveTarget | null {
-  if (task.kind === 'video') {
+  if (isVideoTaskKind(task.kind)) {
     if (
       typeof task.video_uri === 'string' &&
       (isDirectHttpMediaUrl(task.video_uri) || task.video_uri.trim().startsWith('file://'))
@@ -145,7 +146,7 @@ export function resolveTaskSaveTarget(
       return {
         source: task.video_uri.trim(),
         mediaKind: 'video',
-        label: '成片视频',
+        label: task.kind === 'video_upscale' ? '超清视频' : '成片视频',
       };
     }
     if (isUsableSource(task.image_uri)) {
@@ -170,7 +171,7 @@ export function resolveTaskSaveTarget(
     return {
       source: typeof task.image_uri === 'string' ? task.image_uri.trim() : task.image_uri,
       mediaKind: 'image',
-      label: '形象主图',
+      label: task.kind === 'image_upscale' ? '超清图片' : '形象主图',
     };
   }
   return null;
