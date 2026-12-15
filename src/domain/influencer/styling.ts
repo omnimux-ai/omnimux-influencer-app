@@ -1097,6 +1097,27 @@ export function randomizeUnlockedStylingDraft(params: {
   return { selection, references, customUploads };
 }
 
+export function applyStylingOptionToDraft(params: {
+  catId: string;
+  optionId: string;
+  slot?: StylingRefSlot;
+  prevSelection: Selection;
+  prevReferences: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  prevCustomUploads: StylingCustomUploadMap;
+}) {
+  const references = { ...params.prevReferences };
+  const customUploads = { ...params.prevCustomUploads };
+  if (params.slot) {
+    delete references[params.slot];
+    delete customUploads[params.slot];
+  }
+  return {
+    selection: { ...params.prevSelection, [params.catId]: [params.optionId] },
+    references,
+    customUploads,
+  };
+}
+
 export function applyGalleryTemplateToDraft(params: {
   catId: string;
   slot: StylingRefSlot;

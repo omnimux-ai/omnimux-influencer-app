@@ -57,6 +57,7 @@ import {
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
   applyGalleryTemplateToDraft,
+  applyStylingOptionToDraft,
   applyPresetToStylingDraft,
   compileStylingRequestPayload,
   findStylingOption,
@@ -790,20 +791,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       return;
     }
 
-    setSelection((prev) => ({ ...prev, [catId]: [optionId] }));
-    if (slot) {
-      setCustomUploads((prev) => {
-        if (!prev[slot]) return prev;
-        const next = { ...prev };
-        delete next[slot];
-        return next;
-      });
-      setReferences((prev) => {
-        const next = { ...prev };
-        delete next[slot];
-        return next;
-      });
-    }
+    const nextDraft = applyStylingOptionToDraft({
+      catId, optionId, slot, prevSelection: selection,
+      prevReferences: references, prevCustomUploads: customUploads,
+    });
+    setSelection(nextDraft.selection);
+    setReferences(nextDraft.references);
+    setCustomUploads(nextDraft.customUploads);
   };
 
   const randomizeUnlocked = () => {
@@ -1120,8 +1114,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       if (previewTarget.catId === 'preset') {
                         markDraftEdited();
                         void applyPresetSelection(previewTarget.itemId);
-                      } else if (previewTarget.isGalleryTemplate && previewTarget.slot &&
-                          (dataMode === 'mock' || previewTarget.market === APP_PUBLIC_ASSET_MARKET)) {
+                      } else if (previewTarget.market === APP_PUBLIC_ASSET_MARKET && previewTarget.slot) {
                         const slot = previewTarget.slot;
                         if (isPreviewSelected) {
                           markDraftEdited();
@@ -1138,7 +1131,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           (v) => v.key === previewTarget.activeVariantKey,
                         );
                         const nextUrl = activeVar?.url ?? previewTarget.refUrl;
-                        if (!nextUrl && dataMode === 'live') return;
+                        if (!nextUrl) return;
                         markDraftEdited();
                         void Haptics.selectionAsync().catch(() => undefined);
                         setSelectedPresetId(undefined);
@@ -1149,7 +1142,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           market: previewTarget.market,
                           revision: previewTarget.revision,
                           variantKey: activeVar?.key ?? previewTarget.activeVariantKey,
-                          url: nextUrl ?? '',
+                          url: nextUrl,
                           title: previewTarget.title,
                           prevSelection: selection,
                           prevReferences: references,
@@ -1858,21 +1851,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     onPress={() => {
                       if (!activeSlot) return;
                       if (dataMode === 'mock') {
-                        markDraftEdited();
-                        setSelectedPresetId(undefined);
-                        const nextDraft = applyGalleryTemplateToDraft({
-                          catId: activeCat,
-                          slot: activeSlot,
-                          templateId: item.id,
-                          url: '',
-                          title,
-                          prevSelection: selection,
-                          prevReferences: references,
-                          prevCustomUploads: customUploads,
-                        });
-                        setSelection(nextDraft.selection);
-                        setReferences(nextDraft.references);
-                        setCustomUploads(nextDraft.customUploads);
+                        if (selection[activeCat]?.[0] !== item.id) {
+                          toggleTaxonomyOption(activeCat, item.id, activeSlot);
+                        }
                         setGallerySheetOpen(false);
                         if (item.mockImage) {
                           setPreviewTarget({
@@ -1881,9 +1862,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                             title,
                             imageSource: item.mockImage,
                             isContain,
-                            isGalleryTemplate: true,
                             slot: activeSlot,
-                            activeVariantKey: 'default',
                           });
                         }
                         return;

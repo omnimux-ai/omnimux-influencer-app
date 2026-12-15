@@ -5,6 +5,7 @@ import {
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
   applyGalleryTemplateToDraft,
+  applyStylingOptionToDraft,
   applyPresetToStylingDraft,
   buildMultiviewHandoffFromStyling,
   compileStylingRequestPayload,
@@ -172,6 +173,23 @@ describe('styling domain compiler and presets', () => {
       references: applied.references,
       selection: applied.selection,
     })).toBe(false);
+  });
+
+  it('compiles a standalone Mock gallery option as a parameter without a network reference', () => {
+    const draft = applyStylingOptionToDraft({
+      catId: 'costume', optionId: 'smart_casual', slot: 'costume',
+      prevSelection: {}, prevReferences: {}, prevCustomUploads: {},
+    });
+    const compiled = compileStylingRequestPayload({
+      subjectImages: ['https://placeholder.invalid/subject.jpg'],
+      selection: draft.selection,
+      references: draft.references,
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+    });
+    expect(compiled).toMatchObject({ ok: true, payload: { selection: { costume: ['smart_casual'] }, references: [] } });
   });
 
   it('rejects no-op styling submissions and caps nano-banana-2-lite resolution to 1K', () => {
