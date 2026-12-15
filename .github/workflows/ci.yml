@@ -46,6 +46,16 @@ jobs:
       - name: Run ops workflow tests
         run: bun run test:ops
 
+      - name: Verify Web H5 static export
+        env:
+          EXPO_PUBLIC_DATA_MODE: live
+          EXPO_PUBLIC_API_BASE_URL: https://omnimux.ai
+          EXPO_PUBLIC_WEB_ORIGIN: https://app.omnimux.ai
+        run: |
+          bun run export:web
+          test -f dist/index.html
+          test -f dist/_redirects
+
   privacy:
     name: Privacy Scan
     runs-on: ubuntu-latest
