@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { VideoView, useVideoPlayer, type VideoPlayer, type VideoPlayerStatus } from 'expo-video';
 import { Play, Volume2, VolumeX, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
@@ -160,7 +160,8 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
       onRequestClose={handleClose}
       onDismiss={props.onDismiss}
     >
-      <View style={styles.canvas}>
+      <View style={styles.webBackdrop}>
+        <View style={styles.canvas}>
         {template ? (
           <>
             <Image
@@ -238,14 +239,22 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
             </View>
           </>
         ) : null}
+        </View>
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  webBackdrop: {
+    flex: 1,
+    backgroundColor: Platform.OS === 'web' ? '#050507' : '#000000',
+    alignItems: 'center',
+  },
   canvas: {
     flex: 1,
+    width: '100%',
+    maxWidth: Platform.OS === 'web' ? 430 : undefined,
     backgroundColor: '#000000',
   },
   centerOverlay: {

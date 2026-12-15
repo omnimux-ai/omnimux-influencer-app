@@ -47,7 +47,7 @@ export const DEMO_VIDEOS: { title: string; duration: number; coverAsset: number 
 export interface StylePresetItem {
   id: string;
   name: string;
-  asset?: number;
+  asset?: number | string;
 }
 
 export const STYLE_DIMS: { id: StyleDimensionId; label: string }[] = [

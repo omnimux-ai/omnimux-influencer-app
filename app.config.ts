@@ -32,10 +32,22 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: false,
   },
   web: {
+    bundler: 'metro',
+    output: 'single',
     favicon: './assets/favicon.png',
+    name: '星镜拍',
+    shortName: '星镜拍',
+    backgroundColor: '#09090B',
+    themeColor: '#09090B',
+    lang: 'zh-CN',
   },
   plugins: [
-    'expo-router',
+    [
+      'expo-router',
+      {
+        origin: 'https://app.omnimux.ai',
+      },
+    ],
     'expo-image',
     'expo-video',
     [

@@ -648,7 +648,7 @@ export function resolveStylingPreviewSource(
   if (rawUrlOrAsset === undefined || rawUrlOrAsset === '') return undefined;
   if (typeof rawUrlOrAsset === 'number') return rawUrlOrAsset;
   const trimmed = rawUrlOrAsset.trim();
-  if (trimmed.startsWith('/')) {
+  if (trimmed.startsWith('/') && !trimmed.startsWith('/assets/')) {
     const cleanBase = apiBaseUrl.replace(/\/+$/, '');
     return cleanBase ? `${cleanBase}${trimmed}` : trimmed;
   }

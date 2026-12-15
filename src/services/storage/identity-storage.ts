@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { Platform } from 'react-native';
 import { countCapturedShots, SHOT_SLOT_ORDER } from '@/domain/influencer/identity-design';
 import {
   ALBUM_SHOT_SLOTS,
@@ -8,6 +9,7 @@ import {
 } from '@/domain/influencer/identity-import';
 import type { IdentityShots, ShotSlotId, StreamerIdentity } from '@/domain/influencer/types';
 import { STUDIO_MAKEUPS } from '@/services/api/starmiro-catalog';
+import { readWebStorage, writeWebStorage } from '@/services/web/web-storage';
 
 export interface PersistedIdentityState {
   identities: StreamerIdentity[];
@@ -41,6 +43,9 @@ export async function persistLocalIdentityImages(
   photos: readonly AlbumPhotoCandidate[],
 ): Promise<AlbumPhotoCandidate[]> {
   const limited = photos.slice(0, ALBUM_SHOT_SLOTS.length);
+  if (Platform.OS === 'web') {
+    return limited.map((p) => ({ ...p }));
+  }
   const dir = getIdentityImagesDir();
 
   try {
@@ -114,8 +119,80 @@ function resolveMakeupPreviewAsset(makeupId: string): number {
   return (found ?? STUDIO_MAKEUPS[0]).asset;
 }
 
+function parsePersistedIdentityPayload(
+  raw: string,
+  currentDirUri?: string,
+): PersistedIdentityState {
+  const parsed = JSON.parse(raw) as {
+    identities?: unknown[];
+    defaultIdentityId?: unknown;
+  };
+  const items: StreamerIdentity[] = [];
+  if (Array.isArray(parsed.identities)) {
+    for (const entry of parsed.identities) {
+      if (!entry || typeof entry !== 'object') continue;
+      const obj = entry as Partial<StreamerIdentity>;
+      if (!obj.id || !obj.name) continue;
+      const shots = sanitizeShotsForStorage(obj.shots ?? {}, currentDirUri);
+      const remoteShots = sanitizeShotsForStorage(obj.remoteShots ?? {});
+      const shotMeta = sanitizeShotMetaForStorage(obj.shotMeta);
+      const previewAsset =
+        typeof obj.previewAsset === 'string' && obj.previewAsset
+          ? currentDirUri
+            ? reanchorPersistedIdentityUri(obj.previewAsset, currentDirUri)
+            : obj.previewAsset
+          : shots.front ?? resolveMakeupPreviewAsset(obj.makeupId ?? 'knit');
+      const measuredCount = countCapturedShots(shots);
+
+      items.push({
+        id: String(obj.id),
+        kind: obj.kind === 'virtual' ? 'virtual' : 'self',
+        name: String(obj.name),
+        shotsCount:
+          measuredCount > 0
+            ? measuredCount
+            : typeof obj.shotsCount === 'number'
+              ? obj.shotsCount
+              : 1,
+        has360: Boolean(obj.has360),
+        polishLevel: obj.polishLevel ?? 'studio',
+        polishLabel: obj.polishLabel ?? '网感精修',
+        makeupId: obj.makeupId ?? 'knit',
+        makeupLabel: obj.makeupLabel ?? '纯欲水光',
+        previewAsset,
+        shots,
+        ...(shotMeta ? { shotMeta } : {}),
+        ...(Object.keys(remoteShots).length > 0 ? { remoteShots } : {}),
+        ...(obj.gatewayTaskId ? { gatewayTaskId: obj.gatewayTaskId } : {}),
+        ...(typeof obj.multiviewAsset === 'string' && obj.multiviewAsset
+          ? { multiviewAsset: obj.multiviewAsset }
+          : {}),
+        ...(obj.sourceType === 'generated' || obj.sourceType === 'photo'
+          ? { sourceType: obj.sourceType }
+          : {}),
+        ...(obj.viewMode ? { viewMode: obj.viewMode } : {}),
+        ...(obj.modelId ? { modelId: obj.modelId } : {}),
+        ...(obj.prompt ? { prompt: obj.prompt } : {}),
+        ...(obj.aspectRatio ? { aspectRatio: obj.aspectRatio } : {}),
+        ...(obj.framing ? { framing: obj.framing } : {}),
+        ...(obj.resolution ? { resolution: obj.resolution } : {}),
+        ...(typeof obj.identityLock === 'boolean' ? { identityLock: obj.identityLock } : {}),
+        isDemo: false,
+      });
+    }
+  }
+  return {
+    identities: items,
+    defaultIdentityId: typeof parsed.defaultIdentityId === 'string' ? parsed.defaultIdentityId : null,
+  };
+}
+
 export async function loadPersistedIdentities(): Promise<PersistedIdentityState> {
   try {
+    if (Platform.OS === 'web') {
+      const raw = readWebStorage(STORAGE_FILE_NAME);
+      return raw ? parsePersistedIdentityPayload(raw) : { identities: [], defaultIdentityId: null };
+    }
     const file = getStorageFile();
     if (!file.exists) {
       return { identities: [], defaultIdentityId: null };
@@ -124,67 +201,7 @@ export async function loadPersistedIdentities(): Promise<PersistedIdentityState>
     if (!raw) {
       return { identities: [], defaultIdentityId: null };
     }
-    const parsed = JSON.parse(raw) as {
-      identities?: unknown[];
-      defaultIdentityId?: unknown;
-    };
-    const currentDirUri = getIdentityImagesDir().uri;
-    const items: StreamerIdentity[] = [];
-    if (Array.isArray(parsed.identities)) {
-      for (const entry of parsed.identities) {
-        if (!entry || typeof entry !== 'object') continue;
-        const obj = entry as Partial<StreamerIdentity>;
-        if (!obj.id || !obj.name) continue;
-        const shots = sanitizeShotsForStorage(obj.shots ?? {}, currentDirUri);
-        const remoteShots = sanitizeShotsForStorage(obj.remoteShots ?? {});
-        const shotMeta = sanitizeShotMetaForStorage(obj.shotMeta);
-        const previewAsset =
-          typeof obj.previewAsset === 'string' && obj.previewAsset
-            ? reanchorPersistedIdentityUri(obj.previewAsset, currentDirUri)
-            : shots.front ?? resolveMakeupPreviewAsset(obj.makeupId ?? 'knit');
-        const measuredCount = countCapturedShots(shots);
-
-        items.push({
-          id: String(obj.id),
-          kind: obj.kind === 'virtual' ? 'virtual' : 'self',
-          name: String(obj.name),
-          shotsCount:
-            measuredCount > 0
-              ? measuredCount
-              : typeof obj.shotsCount === 'number'
-                ? obj.shotsCount
-                : 1,
-          has360: Boolean(obj.has360),
-          polishLevel: obj.polishLevel ?? 'studio',
-          polishLabel: obj.polishLabel ?? '网感精修',
-          makeupId: obj.makeupId ?? 'knit',
-          makeupLabel: obj.makeupLabel ?? '纯欲水光',
-          previewAsset,
-          shots,
-          ...(shotMeta ? { shotMeta } : {}),
-          ...(Object.keys(remoteShots).length > 0 ? { remoteShots } : {}),
-          ...(obj.gatewayTaskId ? { gatewayTaskId: obj.gatewayTaskId } : {}),
-          ...(typeof obj.multiviewAsset === 'string' && obj.multiviewAsset
-            ? { multiviewAsset: obj.multiviewAsset }
-            : {}),
-          ...(obj.sourceType === 'generated' || obj.sourceType === 'photo'
-            ? { sourceType: obj.sourceType }
-            : {}),
-          ...(obj.viewMode ? { viewMode: obj.viewMode } : {}),
-          ...(obj.modelId ? { modelId: obj.modelId } : {}),
-          ...(obj.prompt ? { prompt: obj.prompt } : {}),
-          ...(obj.aspectRatio ? { aspectRatio: obj.aspectRatio } : {}),
-          ...(obj.framing ? { framing: obj.framing } : {}),
-          ...(obj.resolution ? { resolution: obj.resolution } : {}),
-          ...(typeof obj.identityLock === 'boolean' ? { identityLock: obj.identityLock } : {}),
-          isDemo: false,
-        });
-      }
-    }
-    return {
-      identities: items,
-      defaultIdentityId: typeof parsed.defaultIdentityId === 'string' ? parsed.defaultIdentityId : null,
-    };
+    return parsePersistedIdentityPayload(raw, getIdentityImagesDir().uri);
   } catch {
     return { identities: [], defaultIdentityId: null };
   }
@@ -223,14 +240,19 @@ export async function savePersistedIdentities(
         identityLock: item.identityLock,
       }));
 
+    const payload = JSON.stringify({
+      identities: serializable,
+      defaultIdentityId,
+    });
+
+    if (Platform.OS === 'web') {
+      writeWebStorage(STORAGE_FILE_NAME, payload);
+      return;
+    }
+
     const file = getStorageFile();
     file.create({ intermediates: true, overwrite: true });
-    await file.write(
-      JSON.stringify({
-        identities: serializable,
-        defaultIdentityId,
-      }),
-    );
+    await file.write(payload);
   } catch {
     // Persistence is best-effort so offline/web contexts never crash on file I/O.
   }

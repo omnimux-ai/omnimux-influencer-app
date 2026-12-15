@@ -12,7 +12,10 @@ import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { isMultiPanelViewMode } from '@/domain/influencer/identity-design';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
-import { resolveIdentitySaveTarget } from '@/domain/influencer/media-save';
+import {
+  formatMediaSaveSuccessMessage,
+  resolveIdentitySaveTarget,
+} from '@/domain/influencer/media-save';
 import type { IdentityKind, StreamerIdentity } from '@/domain/influencer/types';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
@@ -76,12 +79,12 @@ export default function IdentitiesLibraryScreen() {
     }
     setSavingMedia(true);
     try {
-      await saveMediaToPhotoLibrary({
+      const delivery = await saveMediaToPhotoLibrary({
         source: target.source,
         mediaKind: target.mediaKind,
         token,
       });
-      showToast(`已将${target.label}保存至系统相册`, 'success');
+      showToast(formatMediaSaveSuccessMessage(target, delivery), 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
     } finally {

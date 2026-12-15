@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { getApiBaseUrl, type DataMode } from '@/config/env';
+import { getApiBaseUrl, getExploreSurface, type DataMode } from '@/config/env';
 import {
   isSessionExpiredError,
   requiresLoginForAction,
@@ -137,7 +137,7 @@ const DEFAULT_GATEWAY_CAPABILITIES: GatewayCapabilities = {
   multiviewAvailable: null,
 };
 const DEMO_WORK_IDS = new Set(['w1', 'w2', 'w3', 'w4']);
-const uploadedStyleAssetUrlCache = new Map<number, string>();
+const uploadedStyleAssetUrlCache = new Map<number | string, string>();
 let studioGenerationNonce = 0;
 let stylingGenerationNonce = 0;
 
@@ -658,7 +658,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ loadingExplore: true, exploreError: false });
     try {
       const token = useAuthStore.getState().token;
-      const snapshot = await gatewayApi.fetchExplore('app', token);
+      const snapshot = await gatewayApi.fetchExplore(getExploreSurface(), token);
       const { heroTemplates, allTemplates } = mapExploreSnapshotToTemplates(
         snapshot,
         getApiBaseUrl(),
@@ -1977,7 +1977,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const hit = STYLE_PRESETS[dim].find((x) => x.id === val);
       if (hit) {
         presetLabels[dim] = hit.name;
-        if (typeof hit.asset === 'number') {
+        if (typeof hit.asset === 'number' || (typeof hit.asset === 'string' && hit.asset.length > 0)) {
           styleRefs.push({ dim, label: hit.name, asset: hit.asset });
         }
       }

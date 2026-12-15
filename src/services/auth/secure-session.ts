@@ -1,6 +1,13 @@
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
+import { Platform } from 'react-native';
 import { getApiBaseUrl } from '@/config/env';
+import {
+  openWebUrl,
+  readWebStorage,
+  removeWebStorage,
+  writeWebStorage,
+} from '@/services/web/web-storage';
 
 const TOKEN_KEY = 'xingjingpai_bearer_token';
 
@@ -9,6 +16,9 @@ const SECURE_OPTIONS: SecureStore.SecureStoreOptions = {
 };
 
 export async function readStoredToken(): Promise<string | null> {
+  if (Platform.OS === 'web') {
+    return readWebStorage(TOKEN_KEY);
+  }
   try {
     return await SecureStore.getItemAsync(TOKEN_KEY, SECURE_OPTIONS);
   } catch {
@@ -17,10 +27,18 @@ export async function readStoredToken(): Promise<string | null> {
 }
 
 export async function writeStoredToken(token: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    writeWebStorage(TOKEN_KEY, token);
+    return;
+  }
   await SecureStore.setItemAsync(TOKEN_KEY, token, SECURE_OPTIONS);
 }
 
 export async function clearStoredToken(): Promise<void> {
+  if (Platform.OS === 'web') {
+    removeWebStorage(TOKEN_KEY);
+    return;
+  }
   try {
     await SecureStore.deleteItemAsync(TOKEN_KEY, SECURE_OPTIONS);
   } catch {
@@ -40,7 +58,9 @@ export async function startDeviceLogin(): Promise<DeviceCodeStart> {
   const res = await fetch(`${getApiBaseUrl()}/api/user/device/code`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ client_name: '星镜拍 iOS/Android App' }),
+    body: JSON.stringify({
+      client_name: Platform.OS === 'web' ? '星镜拍 H5' : '星镜拍 iOS/Android App',
+    }),
   });
   const body = (await res.json()) as {
     success?: boolean;
@@ -56,10 +76,17 @@ export async function startDeviceLogin(): Promise<DeviceCodeStart> {
 export async function openDeviceLoginBrowser(
   verificationUrl: string,
 ): Promise<WebBrowser.WebBrowserResult> {
+  if (Platform.OS === 'web') {
+    openWebUrl(verificationUrl);
+    return { type: 'opened' as WebBrowser.WebBrowserResultType };
+  }
   return await WebBrowser.openBrowserAsync(verificationUrl);
 }
 
 export async function dismissDeviceLoginBrowser(): Promise<void> {
+  if (Platform.OS === 'web') {
+    return;
+  }
   try {
     await WebBrowser.dismissBrowser();
   } catch {

@@ -23,6 +23,7 @@ import {
   startDeviceLogin,
   writeStoredToken,
 } from '@/services/auth/secure-session';
+import { openWebUrl } from '@/services/web/web-storage';
 import { useToastStore } from './toast-store';
 
 let activeDevicePollAbort: AbortController | null = null;
@@ -39,6 +40,7 @@ interface AuthState {
   loginGateReason: LoginGateReason;
   loginBusy: boolean;
   userCodePrompt: string | null;
+  verificationUrl: string | null;
   paywallOpen: boolean;
   paywallAwaiting: boolean;
   pendingPaywall: PendingPaywallSubmission | null;
@@ -75,6 +77,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   loginGateReason: 'generate',
   loginBusy: false,
   userCodePrompt: null,
+  verificationUrl: null,
   paywallOpen: false,
   paywallAwaiting: false,
   pendingPaywall: null,
@@ -124,13 +127,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   openLoginGate(reason) {
-    set({ loginGateOpen: true, loginGateReason: reason ?? 'generate', userCodePrompt: null });
+    set({
+      loginGateOpen: true,
+      loginGateReason: reason ?? 'generate',
+      userCodePrompt: null,
+      verificationUrl: null,
+    });
   },
 
   closeLoginGate() {
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
-    set({ loginGateOpen: false, loginBusy: false, userCodePrompt: null });
+    set({
+      loginGateOpen: false,
+      loginBusy: false,
+      userCodePrompt: null,
+      verificationUrl: null,
+    });
   },
 
   async handleSessionExpired(opts) {
@@ -143,6 +156,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       credits: 0,
       rawQuota: 0,
       userCodePrompt: null,
+      verificationUrl: null,
       ...(opts?.deferGate
         ? {}
         : { loginGateOpen: true, loginGateReason: 'session_expired' as LoginGateReason }),
@@ -175,7 +189,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     try {
       const start = await startDeviceLogin();
-      set({ userCodePrompt: start.user_code });
+      set({
+        userCodePrompt: start.user_code,
+        verificationUrl: start.verification_uri_complete,
+      });
 
       type FlowOutcome =
         | { kind: 'token'; token: string }
@@ -247,10 +264,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         credits: rawQuotaToCredits(me.quota),
         loginGateOpen: false,
         userCodePrompt: null,
+        verificationUrl: null,
       });
       useToastStore.getState().show('已登录星镜拍账户', 'success');
     } catch (err) {
       abortController.abort();
+      set({ userCodePrompt: null, verificationUrl: null });
       const msg = err instanceof Error ? err.message : '登录失败，请重试';
       useToastStore.getState().show(msg, 'error');
     } finally {
@@ -311,7 +330,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   async openWebWallet() {
     set({ paywallAwaiting: true });
     if (get().dataMode === 'live') {
-      await WebBrowser.openBrowserAsync(`${getApiBaseUrl()}/wallet`);
+      const walletUrl = `${getApiBaseUrl()}/wallet`;
+      if (Platform.OS === 'web') {
+        if (!openWebUrl(walletUrl) && typeof window !== 'undefined') {
+          window.location.assign(walletUrl);
+        }
+        return;
+      }
+      await WebBrowser.openBrowserAsync(walletUrl);
     }
   },
 
