@@ -2,6 +2,7 @@ import { getApiBaseUrl } from '@/config/env';
 import type { CompiledStylingRequest } from '@/domain/influencer/styling';
 import type { GatewayExploreSnapshot } from '@/domain/influencer/explore-adapter';
 import {
+  APP_PUBLIC_ASSET_MARKET,
   PublicStyleCatalogError,
   isPublicStyleKey,
   readPublicStyleAssetDetail,
@@ -187,6 +188,7 @@ export const gatewayApi = {
     const page = options.page ?? 1;
     const query = new URLSearchParams({
       surface: 'app',
+      market: APP_PUBLIC_ASSET_MARKET,
       usage,
       media_type: 'image',
       page: String(page),
@@ -222,7 +224,7 @@ export const gatewayApi = {
   },
 
   async fetchPublicStyleCollections(signal?: AbortSignal) {
-    const raw = await requestJson<unknown>('/api/assets/v1/collections?surface=app', null, { signal }, { timeoutMs: 15_000 });
+    const raw = await requestJson<unknown>(`/api/assets/v1/collections?surface=app&market=${APP_PUBLIC_ASSET_MARKET}`, null, { signal }, { timeoutMs: 15_000 });
     return readPublicStyleCollections(raw);
   },
 
@@ -237,7 +239,7 @@ export const gatewayApi = {
       if (!isPublicStyleKey(ref.template_id) || !isPublicStyleKey(ref.variant)) {
         throw new PublicStyleCatalogError();
       }
-      const path = `/api/assets/v1/items/${ref.template_id}?surface=app`;
+      const path = `/api/assets/v1/items/${ref.template_id}?surface=app&market=${APP_PUBLIC_ASSET_MARKET}`;
       const raw = await requestJson<unknown>(path, null, { signal }, { timeoutMs: 15_000 });
       const { version, asset } = readPublicStyleAssetDetail(raw, ref.template_id, ref.slot, apiBaseUrl);
       const selected = selectPublicStyleAsset(asset, ref.slot, ref.variant);
@@ -245,6 +247,7 @@ export const gatewayApi = {
         version,
         reference: {
           slot: ref.slot,
+          market: selected.market,
           template_id: selected.ref.asset_id,
           revision: selected.ref.revision,
           variant: selected.ref.variant,
@@ -262,7 +265,7 @@ export const gatewayApi = {
   async resolvePublicStyleReferences(items: readonly PublicStyleReference[]) {
     if (!items.length) return new Map<string, string>();
     try {
-      const raw = await requestJson<unknown>('/api/assets/v1/resolve', null, {
+      const raw = await requestJson<unknown>(`/api/assets/v1/resolve?market=${APP_PUBLIC_ASSET_MARKET}`, null, {
         method: 'POST',
         body: JSON.stringify({ surface: 'app', items }),
       }, { timeoutMs: 15_000 });

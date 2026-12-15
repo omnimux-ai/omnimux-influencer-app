@@ -1,5 +1,7 @@
 import type { StyleDimensionId, StylingRefSlot } from './types';
 
+export const APP_PUBLIC_ASSET_MARKET = 'cn';
+
 export const PUBLIC_STYLE_USAGE = {
   outfit: 'costume',
   scene: 'scene',
@@ -26,6 +28,8 @@ export interface PublicStyleVariant {
 
 export interface PublicStyleAsset {
   id: string;
+  market: typeof APP_PUBLIC_ASSET_MARKET;
+  usage: PublicStyleUsage;
   aliases?: string[];
   revision: string;
   title: string;
@@ -61,6 +65,7 @@ export interface PublicStyleCollection {
 
 export interface PublicStyleSelection {
   ref: PublicStyleReference;
+  market: typeof APP_PUBLIC_ASSET_MARKET;
   title: string;
   imageUrl: string;
 }
@@ -114,7 +119,7 @@ function parseAsset(
   apiBaseUrl: string,
 ): PublicStyleAsset | undefined {
   const item = object(value);
-  if (item?.media_type !== 'image' ||
+  if (item?.market !== APP_PUBLIC_ASSET_MARKET || item.media_type !== 'image' ||
       item.safety !== 'sfw' ||
       !Array.isArray(item.usages) || !item.usages.includes(usage) ||
       !Array.isArray(item.surfaces) || !item.surfaces.includes('app')) return undefined;
@@ -154,6 +159,8 @@ function parseAsset(
   ];
   return {
     id,
+    market: APP_PUBLIC_ASSET_MARKET,
+    usage,
     ...(aliases.length ? { aliases } : {}),
     revision,
     title,
@@ -240,10 +247,14 @@ export function selectPublicStyleAsset(
   variantKey: string = asset.defaultVariant,
   title: string = asset.title,
 ): PublicStyleSelection {
+  if (asset.market !== APP_PUBLIC_ASSET_MARKET || asset.usage !== usage) {
+    throw new PublicStyleCatalogError();
+  }
   const variant = asset.variants.find((item) => item.key === variantKey);
   if (!variant) throw new PublicStyleCatalogError();
   return {
     ref: { asset_id: asset.id, revision: asset.revision, variant: variant.key, usage },
+    market: APP_PUBLIC_ASSET_MARKET,
     title,
     imageUrl: variant.imageUrl,
   };
@@ -258,9 +269,10 @@ export function orderFeaturedStyleAssets(
   collections: readonly PublicStyleCollection[],
   usage: PublicStyleUsage,
 ): PublicStyleSelection[] {
-  const byId = new Map(assets.map((asset) => [asset.id, asset]));
+  const eligible = assets.filter((asset) => asset.market === APP_PUBLIC_ASSET_MARKET && asset.usage === usage);
+  const byId = new Map(eligible.map((asset) => [asset.id, asset]));
   const byAlias = new Map(
-    assets.flatMap((asset) => (asset.aliases ?? []).map((alias) => [alias, asset] as const)),
+    eligible.flatMap((asset) => (asset.aliases ?? []).map((alias) => [alias, asset] as const)),
   );
   const featured = new Map<string, PublicStyleSelection>();
   for (const collection of collections) {
@@ -284,7 +296,9 @@ export function buildPublicStyleCards(
   collections: readonly PublicStyleCollection[],
   usage: PublicStyleUsage,
 ): PublicStyleCard[] {
-  const featuredById = new Map(featuredAssets.map((asset) => [asset.id, asset]));
+  const featuredById = new Map(featuredAssets
+    .filter((asset) => asset.market === APP_PUBLIC_ASSET_MARKET && asset.usage === usage)
+    .map((asset) => [asset.id, asset]));
   const featuredIds = new Set<string>();
   const results: PublicStyleCard[] = [];
   for (const selection of orderFeaturedStyleAssets(featuredAssets, collections, usage)) {
@@ -299,7 +313,7 @@ export function buildPublicStyleCards(
     });
   }
   for (const asset of new Map(assets.map((asset) => [asset.id, asset])).values()) {
-    if (!featuredIds.has(asset.id)) {
+    if (asset.market === APP_PUBLIC_ASSET_MARKET && asset.usage === usage && !featuredIds.has(asset.id)) {
       results.push({ asset, title: asset.title, key: asset.id });
     }
   }
@@ -322,7 +336,8 @@ export function readResolvedPublicStyleUrls(
     const item = object(items[index]);
     const url = catalogMediaUrl(item?.url, apiBaseUrl);
     const requestedId = item?.requested_asset_id ?? item?.asset_id;
-    if (!item || !url || requestedId !== ref.asset_id || !isPublicStyleKey(item.asset_id) ||
+    if (!item || item.market !== APP_PUBLIC_ASSET_MARKET || item.usage !== ref.usage ||
+        !url || requestedId !== ref.asset_id || !isPublicStyleKey(item.asset_id) ||
         item.revision !== ref.revision || item.variant !== ref.variant) {
       throw new PublicStyleCatalogError();
     }

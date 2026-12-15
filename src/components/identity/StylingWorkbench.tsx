@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
@@ -47,6 +48,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { getApiBaseUrl } from '@/config/env';
+import { APP_PUBLIC_ASSET_MARKET } from '@/domain/influencer/public-style-assets';
 import {
   DEFAULT_STYLING_PRESET,
   FALLBACK_STYLING_TAXONOMY,
@@ -65,7 +67,6 @@ import {
   getStylingOptionLabel,
   isGarmentOrDiagramStylingSlot,
   isStylingPreviewSelected,
-  isTrustedTemplateOrCdnUrl,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
   resolveStylingPresetPreview,
@@ -120,6 +121,7 @@ interface PreviewTargetState {
   variants?: { key: string; label: string; url: string; thumbUrl?: string }[];
   activeVariantKey?: string;
   revision?: string;
+  market?: 'cn';
 }
 
 function formatCredits(value: number): string {
@@ -252,13 +254,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [selection, setSelection] = useState<Selection>(
     () => dataMode === 'mock' ? { ...DEFAULT_STYLING_PRESET.selection } : {},
   );
-  const [references, setReferences] = useState<
-    Partial<Record<StylingRefSlot, StylingReferenceInput>>
-  >(() => dataMode === 'mock' ? { ...DEFAULT_STYLING_PRESET.references } : {});
+  const [draftReferences, setReferences] = useState<Partial<Record<StylingRefSlot, StylingReferenceInput>>>({});
   const [customUploads, setCustomUploads] = useState<StylingCustomUploadMap>({});
   const [locks, setLocks] = useState<Record<string, boolean>>({});
-  const [previewTarget, setPreviewTarget] = useState<PreviewTargetState | null>(() =>
-    buildPresetPreviewTarget(DEFAULT_STYLING_PRESET.id),
+  const [previewDraft, setPreviewTarget] = useState<PreviewTargetState | null>(() =>
+    dataMode === 'mock' ? buildPresetPreviewTarget(DEFAULT_STYLING_PRESET.id) : null,
   );
   const [applyingPresetId, setApplyingPresetId] = useState<string>();
   const pendingPreset = useRef<AbortController | null>(null);
@@ -365,6 +365,27 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     search: galleryQuery,
   });
   const catalogLoadError = publicCatalog.error || publicCatalog.featuredError;
+  const { data: approvedPresetIds, refetch: refreshPresetEligibility } = useQuery({
+    queryKey: ['public-style-preset-eligibility', apiBaseUrl, APP_PUBLIC_ASSET_MARKET],
+    enabled: dataMode === 'live' && props.active,
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+    queryFn: async ({ signal }) => {
+      const approvals = await Promise.allSettled(STYLING_PRESETS.map(async (preset) => {
+        await gatewayApi.fetchStylingPresetReferences(preset.references, {}, signal);
+        return preset.id;
+      }));
+      return approvals.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+    },
+  });
+  const availablePresets = dataMode === 'mock' ? STYLING_PRESETS
+    : STYLING_PRESETS.filter((preset) => approvedPresetIds?.includes(preset.id));
+  const previewTarget = previewDraft?.catId === 'preset' &&
+    !availablePresets.some((preset) => preset.id === previewDraft.itemId) ? null : previewDraft;
+  const presetUnavailable = dataMode === 'live' && Boolean(selectedPresetId && !approvedPresetIds?.includes(selectedPresetId));
+  const references = useMemo<typeof draftReferences>(() => Object.fromEntries(Object.entries(draftReferences).filter(([, ref]) =>
+    ref?.market === APP_PUBLIC_ASSET_MARKET && (!ref.sourcePresetId || approvedPresetIds?.includes(ref.sourcePresetId)),
+  )), [approvedPresetIds, draftReferences]);
 
   const activeCategoryData = useMemo(
     () => (activeCat === 'preset' ? undefined : getStylingCategory(taxonomy, activeCat)),
@@ -384,7 +405,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     for (const catId of ['makeup', 'costume', 'hair', 'scene', 'accessory', 'pose', 'furniture', 'animal']) {
       const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
       const custom = slot ? customUploads[slot] : undefined;
-      const refItem = slot ? references[slot] : undefined;
+      const ref = slot ? references[slot] : undefined;
+      const refItem = ref?.market === APP_PUBLIC_ASSET_MARKET ? ref : undefined;
       if (custom) {
         tags.push({
           catId,
@@ -429,15 +451,16 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         items.push({ key: catId, label: `${getStylingCategoryLabel(catId)}自传`, source: customUploads[slot]!.uri });
         continue;
       }
-      if (slot && references[slot]) {
+      const ref = slot ? references[slot] : undefined;
+      if (ref?.market === APP_PUBLIC_ASSET_MARKET) {
         const pickedId = selection[catId]?.[0];
         const opt = pickedId ? findStylingOption(taxonomy, catId, pickedId) : undefined;
         items.push({
           key: catId,
           label: pickedId
             ? getStylingOptionLabel(pickedId, opt?.label_en)
-            : references[slot]!.title || getStylingCategoryLabel(catId),
-          source: resolveStylingPreviewSource(references[slot]!.url, apiBaseUrl),
+            : ref.title || getStylingCategoryLabel(catId),
+          source: resolveStylingPreviewSource(ref.url, apiBaseUrl),
           isContain: isGarmentOrDiagramStylingSlot(catId),
         });
         continue;
@@ -448,7 +471,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       items.push({
         key: catId,
         label: getStylingOptionLabel(optId, opt?.label_en),
-        source: opt?.imageUrl ? resolveStylingPreviewSource(opt.imageUrl, apiBaseUrl) : undefined,
         swatch: opt?.swatch,
         isContain: isGarmentOrDiagramStylingSlot(catId),
       });
@@ -457,6 +479,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   }, [apiBaseUrl, customUploads, references, selection, subjectUri, taxonomy]);
 
   const readinessCheck = useMemo(() => {
+    if (presetUnavailable) return { ok: false, reason: '套装素材暂不可用，请重试' };
     if (!subjectUri) return { ok: false, reason: '请先上传素颜原片' };
     const placeholderRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
       ...references,
@@ -491,6 +514,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     customUploads,
     framing,
     gatewayCapabilities.styling?.models,
+    presetUnavailable,
     prompt,
     references,
     selectedPresetId,
@@ -646,19 +670,23 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const applyPresetSelection = useCallback(async (presetId: string) => {
     const preset = STYLING_PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
+    if (!preset || (dataMode === 'live' && !approvedPresetIds?.includes(presetId))) return;
     cancelPendingPreset();
-    let presetReferences = preset.references;
+    let presetReferences: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
     if (dataMode === 'live') {
       const request = new AbortController();
       pendingPreset.current = request;
       setApplyingPresetId(presetId);
       try {
-        presetReferences = await gatewayApi.fetchStylingPresetReferences(preset.references, locks, request.signal);
+        const approvedReferences = await gatewayApi.fetchStylingPresetReferences(preset.references, {}, request.signal);
         if (pendingPreset.current !== request || useAuthStore.getState().dataMode !== 'live') return;
+        presetReferences = Object.fromEntries(Object.entries(approvedReferences).map(([slot, ref]) =>
+          [slot, { ...ref, sourcePresetId: presetId }],
+        ));
       } catch {
         if (pendingPreset.current === request) {
           showToast('套装素材暂不可用，请重试', 'error');
+          void refreshPresetEligibility();
         }
         return;
       } finally {
@@ -679,25 +707,24 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setSelection(nextDraft.selection);
     setReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
-  }, [cancelPendingPreset, customUploads, dataMode, locks, references, selection, showToast]);
+  }, [approvedPresetIds, cancelPendingPreset, customUploads, dataMode, locks, references, refreshPresetEligibility, selection, showToast]);
 
   useEffect(() => {
-    if (dataMode !== 'live' || !props.active || hasStartedDefaultPreset.current) return;
+    if (dataMode !== 'live' || !props.active || hasStartedDefaultPreset.current ||
+        !approvedPresetIds?.includes(DEFAULT_STYLING_PRESET.id)) return;
     hasStartedDefaultPreset.current = true;
+    setPreviewTarget(buildPresetPreviewTarget(DEFAULT_STYLING_PRESET.id));
     void applyPresetSelection(DEFAULT_STYLING_PRESET.id);
-  }, [applyPresetSelection, dataMode, props.active]);
+  }, [applyPresetSelection, approvedPresetIds, dataMode, props.active]);
 
   const toggleTaxonomyOption = (
     catId: string,
     optionId: string,
     slot?: StylingRefSlot,
-    refUrl?: string,
-    variant?: string,
   ) => {
     cancelPendingPreset();
     void Haptics.selectionAsync().catch(() => undefined);
     setSelectedPresetId(undefined);
-    const opt = findStylingOption(taxonomy, catId, optionId);
     const currentSelected = selection[catId]?.[0] === optionId;
 
     if (currentSelected) {
@@ -724,24 +751,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         delete next[slot];
         return next;
       });
-      const candidateUrl = refUrl ?? opt?.imageUrl ?? '';
-      if (dataMode === 'mock' && candidateUrl && isTrustedTemplateOrCdnUrl(candidateUrl)) {
-        setReferences((prev) => ({
-          ...prev,
-          [slot]: {
-            slot,
-            url: candidateUrl,
-            title: getStylingOptionLabel(optionId, opt?.label_en),
-            ...(variant ? { variant } : {}),
-          },
-        }));
-      } else {
-        setReferences((prev) => {
-          const next = { ...prev };
-          delete next[slot];
-          return next;
-        });
-      }
+      setReferences((prev) => {
+        const next = { ...prev };
+        delete next[slot];
+        return next;
+      });
     }
   };
 
@@ -755,7 +769,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       prevReferences: references,
       prevCustomUploads: customUploads,
       locks,
-      includeTemplateUrls: dataMode === 'mock',
+      includeTemplateUrls: false,
     });
     setSelection(nextDraft.selection);
     setReferences(nextDraft.references);
@@ -769,7 +783,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     const cat = getStylingCategory(taxonomy, slot);
     const query = galleryQuery.trim().toLowerCase();
     return (cat?.options ?? [])
-      .filter((o) => !o.imageUrl || isTrustedTemplateOrCdnUrl(o.imageUrl))
       .filter((o) => {
         const zh = getStylingOptionLabel(o.id, o.label_en).toLowerCase();
         return !query || zh.includes(query) || o.label_en.toLowerCase().includes(query);
@@ -779,14 +792,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         slot,
         title_zh: getStylingOptionLabel(o.id, o.label_en),
         title: o.label_en,
-        thumb_url: o.imageUrl,
-        variants: o.imageUrl ? [{ key: 'default', label: '标准', url: o.imageUrl }] : undefined,
       }));
   }, [activeMenuSpec.slot, dataMode, galleryQuery, taxonomy]);
 
   const displayedGalleryItems: ReferenceTemplateItem[] = dataMode === 'mock' ? mockGalleryItems
     : publicCatalog.cards.map(({ asset, variant, title }) => ({
         id: asset.id,
+        market: asset.market,
         revision: asset.revision,
         slot: activeMenuSpec.slot ?? '',
         title,
@@ -806,7 +818,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   };
 
   const handleStartGenerate = async () => {
-    if (pendingPreset.current) return;
+    if (pendingPreset.current || presetUnavailable) return;
     if (!subjectUri) {
       setConfirmSheetOpen(false);
       setPhotoSheetOpen(true);
@@ -1059,7 +1071,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     onPress={() => {
                       if (previewTarget.catId === 'preset') {
                         void applyPresetSelection(previewTarget.itemId);
-                      } else if (previewTarget.isGalleryTemplate && previewTarget.slot) {
+                      } else if (previewTarget.market === APP_PUBLIC_ASSET_MARKET && previewTarget.slot) {
                         const slot = previewTarget.slot;
                         if (isPreviewSelected) {
                           cancelPendingPreset();
@@ -1084,6 +1096,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           catId: previewTarget.catId,
                           slot,
                           templateId: previewTarget.itemId,
+                          market: previewTarget.market,
                           revision: previewTarget.revision,
                           variantKey: activeVar?.key ?? previewTarget.activeVariantKey,
                           url: nextUrl,
@@ -1095,17 +1108,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         setSelection(nextDraft.selection);
                         setReferences(nextDraft.references);
                         setCustomUploads(nextDraft.customUploads);
-                      } else {
-                        const activeVar = previewTarget.variants?.find(
-                          (v) => v.key === previewTarget.activeVariantKey,
-                        );
-                        toggleTaxonomyOption(
-                          previewTarget.catId,
-                          previewTarget.itemId,
-                          previewTarget.slot,
-                          activeVar?.url ?? previewTarget.refUrl,
-                          activeVar?.key,
-                        );
                       }
                     }}
                     style={[styles.pickBtn, isPreviewSelected && styles.pickBtnSelected]}
@@ -1403,7 +1405,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               contentContainerStyle={styles.cardsRail}
             >
               {activeCat === 'preset'
-                ? STYLING_PRESETS.map((preset) => {
+                ? availablePresets.map((preset) => {
                     const picked = selectedPresetId === preset.id;
                     const previewing =
                       previewTarget?.catId === 'preset' && previewTarget.itemId === preset.id;
@@ -1451,60 +1453,24 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   })
                 : (activeCategoryData?.options ?? []).map((opt) => {
                     const picked = selection[activeCat]?.[0] === opt.id;
-                    const previewing =
-                      previewTarget?.catId === activeCat && previewTarget.itemId === opt.id;
                     const label = getStylingOptionLabel(opt.id, opt.label_en);
-                    const isContain = isGarmentOrDiagramStylingSlot(activeCat);
-                    const imgSource = resolveStylingPreviewSource(opt.imageUrl, apiBaseUrl);
 
                     return (
                       <Pressable
                         key={opt.id}
                         accessibilityRole="button"
-                        onPress={() => {
-                          if (!imgSource) {
-                            toggleTaxonomyOption(
-                              activeCat,
-                              opt.id,
-                              activeMenuSpec.slot,
-                              opt.imageUrl,
-                            );
-                            return;
-                          }
-                          setPreviewTarget({
-                            catId: activeCat,
-                            itemId: opt.id,
-                            title: label,
-                            imageSource: imgSource,
-                            isContain,
-                            slot: activeMenuSpec.slot,
-                            refUrl: opt.imageUrl,
-                          });
-                        }}
+                        onPress={() => toggleTaxonomyOption(activeCat, opt.id, activeMenuSpec.slot)}
                         style={styles.tplCard}
                       >
                         <View
                           style={[
                             styles.tplThumb,
-                            previewing && styles.tplThumbPreview,
                             picked && styles.tplThumbPicked,
                           ]}
                         >
-                          {imgSource ? (
-                            <Image
-                              source={imgSource}
-                              style={StyleSheet.absoluteFill}
-                              contentFit={isContain ? 'contain' : 'cover'}
-                              contentPosition="top"
-                            />
-                          ) : (
-                            <View
-                              style={[
-                                styles.swatchCardFill,
-                                { backgroundColor: opt.swatch ?? COLORS.surfaceSoft },
-                              ]}
-                            />
-                          )}
+                          <View
+                            style={[styles.swatchCardFill, { backgroundColor: opt.swatch ?? COLORS.surfaceSoft }]}
+                          />
                           {picked ? (
                             <View style={styles.checkBadge}>
                               <Check size={12} color={COLORS.textOnBrand} />
@@ -1798,8 +1764,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               ) : undefined}
               renderItem={({ item }) => {
                 const defaultVar = item.variants?.find((variant) => variant.key === item.default_variant) ?? item.variants?.[0];
-                const rawUrl = defaultVar?.url ?? item.thumb_url;
-                const imgSource = resolveStylingPreviewSource(item.thumb_url, apiBaseUrl);
+                const imgSource = item.market === APP_PUBLIC_ASSET_MARKET
+                  ? resolveStylingPreviewSource(item.thumb_url, apiBaseUrl) : undefined;
                 const title = dataMode === 'live'
                   ? item.title?.trim() || item.id
                   : getGalleryTemplateDisplayTitle(item);
@@ -1811,36 +1777,26 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     accessibilityRole="button"
                     accessibilityLabel={title}
                     onPress={() => {
-                      if (!activeSlot || !rawUrl) return;
-                      void Haptics.selectionAsync().catch(() => undefined);
+                      if (!activeSlot) return;
                       if (dataMode === 'mock') {
-                        setSelectedPresetId(undefined);
-                        const nextDraft = applyGalleryTemplateToDraft({
-                          catId: activeCat,
-                          slot: activeSlot,
-                          templateId: item.id,
-                          variantKey: defaultVar?.key || 'default',
-                          url: rawUrl,
-                          title,
-                          prevSelection: selection,
-                          prevReferences: references,
-                          prevCustomUploads: customUploads,
-                        });
-                        setSelection(nextDraft.selection);
-                        setReferences(nextDraft.references);
-                        setCustomUploads(nextDraft.customUploads);
+                        toggleTaxonomyOption(activeCat, item.id, activeSlot);
+                        setGallerySheetOpen(false);
+                        return;
                       }
+                      if (item.market !== APP_PUBLIC_ASSET_MARKET || !defaultVar?.url) return;
+                      void Haptics.selectionAsync().catch(() => undefined);
                       setGallerySheetOpen(false);
                       setPreviewTarget({
                         catId: activeCat,
                         itemId: item.id,
                         title,
-                        imageSource: rawUrl,
+                        imageSource: defaultVar.url,
                         isContain,
                         isGalleryTemplate: true,
                         revision: item.revision,
+                        market: item.market,
                         slot: activeSlot,
-                        refUrl: rawUrl,
+                        refUrl: defaultVar.url,
                         variants: item.variants?.map((v) => ({
                           key: v.key,
                           label: getGalleryVariantLabel(v),

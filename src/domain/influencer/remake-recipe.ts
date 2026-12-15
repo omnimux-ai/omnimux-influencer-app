@@ -6,6 +6,7 @@ import {
 } from './identity-design';
 import { MAX_REFERENCE_IMAGES } from './media-validation';
 import {
+  APP_PUBLIC_ASSET_MARKET,
   PUBLIC_STYLE_USAGE,
   PublicStyleCatalogError,
   publicStyleReferenceKey,
@@ -283,7 +284,7 @@ export function prepareRemakeStyleReferences(params: {
 
     if (params.mode === 'live') {
       const selected = params.publicSelections?.[dim];
-      if (!selected || selected.ref.usage !== PUBLIC_STYLE_USAGE[dim] ||
+      if (selected?.market !== APP_PUBLIC_ASSET_MARKET || selected.ref.usage !== PUBLIC_STYLE_USAGE[dim] ||
           selectedId !== publicStyleReferenceKey(selected.ref)) {
         unavailableDims.push(dim);
         continue;

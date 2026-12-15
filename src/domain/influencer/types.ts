@@ -200,6 +200,8 @@ export type StylingRefSlot =
 export interface StylingReferenceInput {
   slot: StylingRefSlot;
   url: string;
+  market?: 'cn';
+  sourcePresetId?: string;
   template_id?: string;
   revision?: string;
   variant?: string;
@@ -276,6 +278,7 @@ export interface ReferenceTemplateVariant {
 
 export interface ReferenceTemplateItem {
   id: string;
+  market?: 'cn';
   revision?: string;
   default_variant?: string;
   slot: StylingRefSlot | string;

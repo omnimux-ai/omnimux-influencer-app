@@ -102,4 +102,12 @@ describe('ui cleanliness contract', () => {
       /if \(dataMode === 'mock' && !subjectUri\) \{\s*void applyPresetSelection\(preset\.id\);\s*\}\s*setPreviewTarget\(buildPresetPreviewTarget\(preset\.id\)\);/,
     );
   });
+
+  it('keeps raw taxonomy images outside the public picker and only shows approved Live outfits', async () => {
+    const src = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(src).not.toContain('opt.imageUrl');
+    expect(src).not.toContain('opt?.imageUrl');
+    expect(src).toContain('approvedPresetIds?.includes(preset.id)');
+    expect(src).toContain('availablePresets.map');
+  });
 });

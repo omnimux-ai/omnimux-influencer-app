@@ -1101,6 +1101,7 @@ export function applyGalleryTemplateToDraft(params: {
   catId: string;
   slot: StylingRefSlot;
   templateId: string;
+  market?: StylingReferenceInput['market'];
   revision?: string;
   variantKey?: string;
   url: string;
@@ -1125,6 +1126,7 @@ export function applyGalleryTemplateToDraft(params: {
       slot: params.slot,
       url: params.url,
       template_id: params.templateId,
+      ...(params.market ? { market: params.market } : {}),
       ...(params.revision ? { revision: params.revision } : {}),
       variant: params.variantKey || 'default',
       title: params.title,

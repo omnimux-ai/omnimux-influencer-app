@@ -24,6 +24,7 @@ const apiBase = 'https://gateway.example';
 const embeddedPath = '/api/reference-templates/costume-new-chinese/asset/back';
 const costume = {
   id: 'costume-new-chinese',
+  market: 'cn',
   revision: 'r1',
   media_type: 'image',
   title: 'New-Chinese silk jacket',
@@ -86,6 +87,9 @@ describe('public style asset catalog for App', () => {
         { ...costume, id: 'preview-only', usages: ['preview'] },
         { ...costume, id: 'a-video', media_type: 'video' },
         { ...costume, id: 'pending', safety: 'pending' },
+        { ...costume, id: 'outside-cn', market: 'non-cn' },
+        { ...costume, id: 'unmarked', market: undefined },
+        { ...costume, id: 'invalid-market', market: 'other' },
       ],
     }, 'costume', apiBase);
     expect(parsed).toMatchObject({ version: 'release-1', page: 1, hasMore: true });
@@ -93,11 +97,13 @@ describe('public style asset catalog for App', () => {
     const back = selectPublicStyleAsset(parsed.assets[0], 'costume', 'back');
     expect(back).toEqual({
       title: '新中式盘扣',
+      market: 'cn',
       imageUrl: apiBase + embeddedPath,
       ref: { ...frontRef, variant: 'back' },
     });
     expect(() => selectPublicStyleAsset(parsed.assets[0], 'costume', 'missing'))
       .toThrow(PublicStyleCatalogError);
+    expect(() => selectPublicStyleAsset(parsed.assets[0], 'style', 'front')).toThrow(PublicStyleCatalogError);
     expect(() => readPublicStylePage({ version: 'missing-items' }, 'costume', apiBase))
       .toThrow(PublicStyleCatalogError);
   });
@@ -201,6 +207,7 @@ describe('public style asset catalog for App', () => {
     const ref = { ...frontRef, asset_id: 'costume-previous', variant: 'back' };
     const response = { version: 'release-2', items: [{
       ...ref,
+      market: 'cn',
       asset_id: costume.id,
       requested_asset_id: ref.asset_id,
       url: embeddedPath,
@@ -223,8 +230,8 @@ describe('public style asset catalog for App', () => {
   it('requires the resolver to preserve the selected asset, variant, revision and request order', () => {
     const back = { ...frontRef, variant: 'back' };
     const packed = { version: 'release-2', items: [
-      { ...frontRef, url: 'https://media.example/front.webp' },
-      { ...back, url: embeddedPath },
+      { ...frontRef, market: 'cn', url: 'https://media.example/front.webp' },
+      { ...back, market: 'cn', url: embeddedPath },
     ] };
     const requested = [frontRef, back];
     const urls = readResolvedPublicStyleUrls(packed, requested, apiBase);
@@ -234,6 +241,11 @@ describe('public style asset catalog for App', () => {
       [packed.items[0]],
       [...packed.items].reverse(),
       [{ ...packed.items[0], revision: 'r2' }, packed.items[1]],
+      [{ ...packed.items[0], market: 'non-cn' }, packed.items[1]],
+      [{ ...packed.items[0], market: undefined }, packed.items[1]],
+      [{ ...packed.items[0], market: 'unknown' }, packed.items[1]],
+      [{ ...packed.items[0], usage: 'scene' }, packed.items[1]],
+      [{ ...packed.items[0], usage: undefined }, packed.items[1]],
       [packed.items[0], { ...packed.items[1], url: '//media.example/back.webp' }],
       [packed.items[0], { ...packed.items[1], url: '/api/user/self' }],
       [packed.items[0], { ...packed.items[1], url: 'https://account@media.example/back.webp' }],
@@ -327,10 +339,10 @@ describe('Gateway public style API adapter', () => {
 
     const references = await gatewayApi.fetchStylingPresetReferences({ costume: presetCostume, scene: presetScene }, { costume: true });
     expect(references).toEqual({
-      scene: { slot: 'scene', template_id: scene.id, revision: 'r2', variant: 'back', title: '公园', url: expect.stringMatching(/\/asset\/back$/) },
+      scene: { slot: 'scene', market: 'cn', template_id: scene.id, revision: 'r2', variant: 'back', title: '公园', url: expect.stringMatching(/\/asset\/back$/) },
     });
     const paths = fetch.mock.calls.map(([input]) => new URL(String(input)));
-    expect(paths.map((url) => url.pathname + url.search)).toEqual(['/api/assets/v1/items/old-scene?surface=app']);
+    expect(paths.map((url) => url.pathname + url.search)).toEqual(['/api/assets/v1/items/old-scene?surface=app&market=cn']);
   });
 
   it('rejects missing outfit variants, forbidden assets and mixed releases without falling back to preset URLs', async () => {
@@ -347,6 +359,12 @@ describe('Gateway public style API adapter', () => {
     sceneData = { version: 'release-1', item: { ...scene, surfaces: ['web'] } };
     await expect(gatewayApi.fetchStylingPresetReferences({ scene: presetScene }, {}))
       .rejects.toThrow(PublicStyleCatalogError);
+    for (const market of ['non-cn', 'unknown', undefined]) {
+      const item = { ...scene, market };
+      fetch.mockImplementationOnce(async () => Response.json({ success: true, data: { version: 'release-1', item } }));
+      await expect(gatewayApi.fetchStylingPresetReferences({ scene: presetScene }, {}))
+        .rejects.toThrow(PublicStyleCatalogError);
+    }
     sceneData = { version: 'release-2', item: scene };
     await expect(gatewayApi.fetchStylingPresetReferences({ costume: presetCostume, scene: presetScene }, {}))
       .rejects.toThrow(PublicStyleCatalogError);
@@ -361,7 +379,7 @@ describe('Gateway public style API adapter', () => {
         ? { ...page, page: 2 }
         : url.pathname.endsWith('/collections')
           ? appCollections
-          : { version: 'release-1', items: [{ ...frontRef, url: 'https://media.example/front.webp' }] };
+          : { version: 'release-1', items: [{ ...frontRef, market: 'cn', url: 'https://media.example/front.webp' }] };
       return Response.json({ success: true, data });
     });
     restoreFetch = () => fakeFetch.mockRestore();
@@ -381,10 +399,12 @@ describe('Gateway public style API adapter', () => {
       '/api/assets/v1/items', '/api/assets/v1/collections', '/api/assets/v1/resolve',
     ]);
     expect(Object.fromEntries(calls[0].url.searchParams)).toEqual({
-      surface: 'app', usage: 'costume', media_type: 'image', page: '2',
+      surface: 'app', market: 'cn', usage: 'costume', media_type: 'image', page: '2',
       page_size: '24', version: 'release-1', q: '盘扣', collection: 'curated-app',
     });
     expect(calls[1].url.searchParams.get('surface')).toBe('app');
+    expect(calls[1].url.searchParams.get('market')).toBe('cn');
+    expect(calls[2].url.searchParams.get('market')).toBe('cn');
     expect(JSON.parse(String(calls[2].init?.body))).toEqual({ surface: 'app', items: [frontRef] });
   });
 });

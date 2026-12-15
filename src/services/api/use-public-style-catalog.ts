@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiBaseUrl } from '@/config/env';
 import {
+  APP_PUBLIC_ASSET_MARKET,
   buildPublicStyleCards,
   type PublicStyleUsage,
 } from '@/domain/influencer/public-style-assets';
@@ -16,7 +17,8 @@ export function usePublicStyleCatalog(
   const apiBaseUrl = getApiBaseUrl();
   const active = enabled && Boolean(usage);
   const queryClient = useQueryClient();
-  const itemsKey = ['public-style-assets', apiBaseUrl, usage, search.trim()] as const;
+  const itemsKey = ['public-style-assets', apiBaseUrl, APP_PUBLIC_ASSET_MARKET, usage, search.trim()] as const;
+  const collectionsKey = ['public-style-collections', apiBaseUrl, APP_PUBLIC_ASSET_MARKET] as const;
   const items = useInfiniteQuery({
     queryKey: itemsKey,
     enabled: active,
@@ -35,7 +37,7 @@ export function usePublicStyleCatalog(
   const version = items.data?.pages[0]?.version;
   const includeFeatured = active && Boolean(version) && !search.trim();
   const collections = useQuery({
-    queryKey: ['public-style-collections', apiBaseUrl, version],
+    queryKey: [...collectionsKey, version],
     enabled: includeFeatured,
     staleTime: CATALOG_FRESHNESS_MS,
     refetchInterval: CATALOG_REFRESH_MS,
@@ -48,7 +50,7 @@ export function usePublicStyleCatalog(
       )
     : [];
   const featuredKey = [
-    'public-style-featured', apiBaseUrl, usage, version, relevant.map((collection) => collection.id),
+    'public-style-featured', apiBaseUrl, APP_PUBLIC_ASSET_MARKET, usage, version, relevant.map((collection) => collection.id),
   ] as const;
   const featured = useQuery({
     queryKey: featuredKey,
@@ -76,7 +78,7 @@ export function usePublicStyleCatalog(
     loadingMore: items.isFetchingNextPage,
     hasMore: items.hasNextPage,
     refresh() {
-      void queryClient.invalidateQueries({ queryKey: ['public-style-collections', apiBaseUrl] });
+      void queryClient.invalidateQueries({ queryKey: collectionsKey });
       void queryClient.invalidateQueries({ queryKey: featuredKey });
       void queryClient.resetQueries({ queryKey: itemsKey, exact: true });
     },
@@ -86,7 +88,7 @@ export function usePublicStyleCatalog(
         await items.fetchNextPage({ throwOnError: true, cancelRefetch: false });
       } catch (err) {
         if (err instanceof GatewayError && err.status === 409) {
-          void queryClient.invalidateQueries({ queryKey: ['public-style-collections', apiBaseUrl] });
+          void queryClient.invalidateQueries({ queryKey: collectionsKey });
           await queryClient.resetQueries({ queryKey: itemsKey, exact: true });
         }
       }

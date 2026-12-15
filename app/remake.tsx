@@ -32,6 +32,7 @@ import {
   resolveActiveRemakeIdentity,
 } from '@/domain/influencer/remake-recipe';
 import {
+  APP_PUBLIC_ASSET_MARKET,
   PUBLIC_STYLE_USAGE,
   selectPublicStyleAsset,
   type PublicStyleAsset,
@@ -118,7 +119,8 @@ export default function RemakeModalScreen() {
     search: styleSearch,
   });
   const catalogLoadError = publicCatalog.error || publicCatalog.featuredError;
-  const currentPreview = dataMode === 'live' && stylePreview?.dim === activeStyleDim
+  const currentPreview = dataMode === 'live' && stylePreview?.dim === activeStyleDim &&
+    stylePreview.asset.market === APP_PUBLIC_ASSET_MARKET && stylePreview.asset.usage === usage
     ? stylePreview : null;
   const currentVariant = currentPreview?.asset.variants.find((v) => v.key === currentPreview.variant);
   const [linkError, setLinkError] = useState<string | null>(null);

@@ -41,6 +41,7 @@ import { isDirectHttpMediaUrl, isOwnedGatewayReferenceUrl } from '@/domain/influ
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import { quoteCharacterCredits, quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
+  APP_PUBLIC_ASSET_MARKET,
   PUBLIC_STYLE_USAGE,
   PublicStyleCatalogError,
   publicStyleReferenceKey,
@@ -604,7 +605,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const preset = overrides[dim];
       if (!preset || preset === 'follow' || preset === CUSTOM_STYLE_OVERRIDE_ID) continue;
       const selected = currentStyle.publicStyleSelections[dim];
-      if ((mode === 'live' && (!selected || publicStyleReferenceKey(selected.ref) !== preset)) ||
+      if ((mode === 'live' && (selected?.market !== APP_PUBLIC_ASSET_MARKET || publicStyleReferenceKey(selected.ref) !== preset)) ||
           (mode === 'mock' && selected)) {
         overrides[dim] = 'follow';
       }
@@ -1154,6 +1155,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const auth = useAuthStore.getState();
     if (!input.subjectUri || (auth.dataMode === 'live' && typeof input.subjectUri !== 'string')) {
       useToastStore.getState().show('请先上传素颜原片', 'error');
+      return false;
+    }
+    if (auth.dataMode === 'live' && Object.values(input.references).some((ref) =>
+      ref && (ref.market !== APP_PUBLIC_ASSET_MARKET || !ref.template_id || !ref.revision || !ref.variant),
+    )) {
+      useToastStore.getState().show('参考素材已不可用，请重新选择', 'error');
       return false;
     }
 
@@ -1960,7 +1967,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   setPublicStyleSelection(dim, selection) {
-    if (selection.ref.usage !== PUBLIC_STYLE_USAGE[dim]) return;
+    if (selection.market !== APP_PUBLIC_ASSET_MARKET || selection.ref.usage !== PUBLIC_STYLE_USAGE[dim]) return;
     set((state) => ({
       styleOverrides: { ...state.styleOverrides, [dim]: publicStyleReferenceKey(selection.ref) },
       publicStyleSelections: { ...state.publicStyleSelections, [dim]: selection },
