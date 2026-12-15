@@ -226,6 +226,61 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     closeModal();
   };
 
+  const isFullscreenPreview = !confirmingDelete && task?.status !== 'failed';
+
+  let footerTop: ReactNode;
+  if (task && isFullscreenPreview && task.kind === 'character') {
+    footerTop = task.multiview_uri ? (
+      <InkButton
+        label={showingMultiView ? '查看主图' : '360° 定妆图'}
+        variant="secondary"
+        onPress={() =>
+          setMultiViewTaskId((curr) => (curr === task.task_id ? null : task.task_id))
+        }
+        style={{ flex: 1 }}
+      />
+    ) : (
+      <InkButton
+        label="生成 360° 定妆"
+        trailingIcon={<Gem size={13} color={COLORS.textPrimary} />}
+        trailingLabel="4"
+        variant="secondary"
+        loading={submittingMultiView}
+        disabled={submittingMultiView || savingMedia}
+        onPress={async () => {
+          if (submittingMultiView || savingMedia) return;
+          const targetTaskId = task.task_id;
+          setSubmittingMultiView(true);
+          try {
+            const res = await generateMultiViewForTask(targetTaskId, {
+              deferGate: true,
+            });
+            if (res.status === 'submitted') {
+              closeModal();
+            } else if (res.status === 'login_required') {
+              closeAndRunAfterDismiss(() =>
+                useAuthStore.getState().openLoginGate(res.reason),
+              );
+            } else if (res.status === 'paywall_required') {
+              closeAndRunAfterDismiss(() =>
+                useAuthStore
+                  .getState()
+                  .openPaywall(res.requiredCredits, async () => {
+                    await useWorkbenchStore
+                      .getState()
+                      .generateMultiViewForTask(targetTaskId);
+                  }),
+              );
+            }
+          } finally {
+            setSubmittingMultiView(false);
+          }
+        }}
+        style={{ flex: 1 }}
+      />
+    );
+  }
+
   let footer: ReactNode;
   if (task) {
     if (confirmingDelete) {
@@ -320,9 +375,10 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     <BottomSheetModal
       visible={task !== null}
       title={confirmingDelete ? '确认删除作品' : (task?.title ?? '')}
-      fullscreen={!confirmingDelete && task?.status !== 'failed'}
+      fullscreen={isFullscreenPreview}
       onClose={handleModalClose}
       onDismiss={flushPendingPostDismiss}
+      footerTop={footerTop}
       footer={footer}
     >
       {task ? (
@@ -377,60 +433,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                 />
               )}
             </View>
-
-            {task.kind === 'character' ? (
-              <View style={styles.mvActionRow}>
-                {task.multiview_uri ? (
-                  <InkButton
-                    label={showingMultiView ? '查看主图' : '360° 定妆图'}
-                    variant="secondary"
-                    onPress={() =>
-                      setMultiViewTaskId((curr) => (curr === task.task_id ? null : task.task_id))
-                    }
-                    style={{ flex: 1 }}
-                  />
-                ) : (
-                  <InkButton
-                    label="生成 360° 定妆"
-                    trailingIcon={<Gem size={13} color={COLORS.textPrimary} />}
-                    trailingLabel="4"
-                    variant="secondary"
-                    loading={submittingMultiView}
-                    disabled={submittingMultiView || savingMedia}
-                    onPress={async () => {
-                      if (submittingMultiView || savingMedia) return;
-                      const targetTaskId = task.task_id;
-                      setSubmittingMultiView(true);
-                      try {
-                        const res = await generateMultiViewForTask(targetTaskId, {
-                          deferGate: true,
-                        });
-                        if (res.status === 'submitted') {
-                          closeModal();
-                        } else if (res.status === 'login_required') {
-                          closeAndRunAfterDismiss(() =>
-                            useAuthStore.getState().openLoginGate(res.reason),
-                          );
-                        } else if (res.status === 'paywall_required') {
-                          closeAndRunAfterDismiss(() =>
-                            useAuthStore
-                              .getState()
-                              .openPaywall(res.requiredCredits, async () => {
-                                await useWorkbenchStore
-                                  .getState()
-                                  .generateMultiViewForTask(targetTaskId);
-                              }),
-                          );
-                        }
-                      } finally {
-                        setSubmittingMultiView(false);
-                      }
-                    }}
-                    style={{ flex: 1 }}
-                  />
-                )}
-              </View>
-            ) : null}
           </View>
         )
       ) : null}
@@ -452,7 +454,9 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   previewBody: {
-    gap: 12,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   previewMediaBox: {
     alignSelf: 'center',
@@ -466,9 +470,6 @@ const styles = StyleSheet.create({
     height: undefined,
     width: '100%',
     backgroundColor: COLORS.surfaceCard,
-  },
-  mvActionRow: {
-    flexDirection: 'row',
   },
   confirmDesc: {
     fontSize: 14,

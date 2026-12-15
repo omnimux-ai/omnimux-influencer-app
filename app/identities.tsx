@@ -327,6 +327,33 @@ export default function IdentitiesLibraryScreen() {
         title={previewIdentity?.name ?? ''}
         fullscreen
         onClose={() => setPreviewIdentity(null)}
+        footerTop={
+          previewIdentity ? (
+            <>
+              <InkButton
+                label="微调重绘"
+                icon={<Sparkles size={15} color={COLORS.textPrimary} />}
+                variant="secondary"
+                disabled={savingMedia}
+                onPress={() => {
+                  const targetId = previewIdentity.id;
+                  setPreviewIdentity(null);
+                  prepareStudio('prefill', targetId);
+                  router.push('/identity-studio');
+                }}
+                style={{ flex: 1 }}
+              />
+              {previewIdentity.multiviewAsset ? (
+                <InkButton
+                  label={showingMultiView ? '查看主图' : '360° 定妆图'}
+                  variant="secondary"
+                  onPress={() => setShowingMultiView((v) => !v)}
+                  style={{ flex: 1 }}
+                />
+              ) : null}
+            </>
+          ) : undefined
+        }
         footer={
           previewIdentity ? (
             <>
@@ -378,29 +405,6 @@ export default function IdentitiesLibraryScreen() {
                 blurRadius={18}
                 onLoad={onImageLoad(activePreviewSource)}
               />
-            </View>
-            <View style={styles.previewActionsInline}>
-              <InkButton
-                label="微调重绘"
-                icon={<Sparkles size={15} color={COLORS.textPrimary} />}
-                variant="secondary"
-                disabled={savingMedia}
-                onPress={() => {
-                  const targetId = previewIdentity.id;
-                  setPreviewIdentity(null);
-                  prepareStudio('prefill', targetId);
-                  router.push('/identity-studio');
-                }}
-                style={{ flex: 1 }}
-              />
-              {previewIdentity.multiviewAsset ? (
-                <InkButton
-                  label={showingMultiView ? '查看主图' : '360° 定妆图'}
-                  variant="secondary"
-                  onPress={() => setShowingMultiView((v) => !v)}
-                  style={{ flex: 1 }}
-                />
-              ) : null}
             </View>
           </View>
         ) : null}
@@ -531,7 +535,9 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   previewBody: {
-    gap: 12,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   previewMediaBox: {
     alignSelf: 'center',
@@ -547,9 +553,5 @@ const styles = StyleSheet.create({
     height: undefined,
     width: '100%',
     backgroundColor: COLORS.surfaceCard,
-  },
-  previewActionsInline: {
-    flexDirection: 'row',
-    gap: 10,
   },
 });

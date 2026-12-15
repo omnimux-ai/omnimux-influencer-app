@@ -12,7 +12,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 interface BottomSheetModalProps {
@@ -21,6 +21,7 @@ interface BottomSheetModalProps {
   onClose: () => void;
   onDismiss?: () => void;
   children: ReactNode;
+  footerTop?: ReactNode;
   footer?: ReactNode;
   fullscreen?: boolean;
   presentation?: 'modal' | 'overlay';
@@ -28,6 +29,8 @@ interface BottomSheetModalProps {
 
 export function BottomSheetModal(props: BottomSheetModalProps) {
   const presentation = props.presentation ?? 'modal';
+  const insets = useSafeAreaInsets();
+  const hasFooter = Boolean(props.footerTop || props.footer);
   const onCloseRef = useRef(props.onClose);
   useEffect(() => {
     onCloseRef.current = props.onClose;
@@ -57,7 +60,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
           <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel="关闭弹窗" />
         ) : null}
         <SafeAreaView
-          edges={props.fullscreen ? ['top', 'bottom'] : ['bottom']}
+          edges={props.fullscreen ? (hasFooter ? ['top'] : ['top', 'bottom']) : ['bottom']}
           style={[styles.sheet, props.fullscreen && styles.sheetFull]}
         >
           <View style={styles.header}>
@@ -74,13 +77,25 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
             </Pressable>
           </View>
           <ScrollView
-            style={styles.bodyScroll}
-            contentContainerStyle={styles.bodyContent}
+            style={props.fullscreen ? styles.bodyScrollFull : styles.bodyScroll}
+            contentContainerStyle={
+              props.fullscreen ? styles.bodyContentFull : styles.bodyContent
+            }
             keyboardShouldPersistTaps="handled"
           >
             {props.children}
           </ScrollView>
-          {props.footer ? <View style={styles.footer}>{props.footer}</View> : null}
+          {hasFooter ? (
+            <View
+              style={[
+                styles.footerDock,
+                props.fullscreen && { paddingBottom: Math.max(insets.bottom + 8, 16) },
+              ]}
+            >
+              {props.footerTop ? <View style={styles.footerRow}>{props.footerTop}</View> : null}
+              {props.footer ? <View style={styles.footerRow}>{props.footer}</View> : null}
+            </View>
+          ) : null}
         </SafeAreaView>
       </View>
     </KeyboardAvoidingView>
@@ -178,17 +193,29 @@ const styles = StyleSheet.create({
   bodyScroll: {
     flexGrow: 0,
   },
+  bodyScrollFull: {
+    flex: 1,
+  },
   bodyContent: {
     padding: 16,
     gap: 14,
   },
-  footer: {
-    flexDirection: 'row',
+  bodyContentFull: {
+    padding: 16,
+    gap: 14,
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
+  footerDock: {
     gap: 10,
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
     backgroundColor: COLORS.surfaceCard,
+  },
+  footerRow: {
+    flexDirection: 'row',
+    gap: 10,
   },
 });
