@@ -19,6 +19,7 @@ interface BottomSheetModalProps {
   visible: boolean;
   title: string;
   onClose: () => void;
+  onDismiss?: () => void;
   children: ReactNode;
   footer?: ReactNode;
   fullscreen?: boolean;
@@ -99,6 +100,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
       transparent
       animationType="slide"
       presentationStyle="overFullScreen"
+      onDismiss={props.onDismiss}
       onRequestClose={props.onClose}
     >
       {sheetBody}

@@ -69,7 +69,7 @@ export default function MeScreen() {
             label={isGuest ? '登录' : dataMode === 'mock' ? '重置额度' : '退出登录'}
             variant="secondary"
             onPress={() => {
-              if (isGuest) openLoginGate();
+              if (isGuest) openLoginGate('account');
               else if (dataMode === 'mock') resetMockCredits();
               else void signOut();
             }}

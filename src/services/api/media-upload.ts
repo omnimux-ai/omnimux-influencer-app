@@ -4,6 +4,7 @@ import {
   validatePresignUploadTarget,
 } from '@/domain/influencer/media-validation';
 import { MAX_EXTRACTED_VIDEO_BYTES } from '@/domain/influencer/research-video';
+import { GatewayError } from './gateway-client';
 
 interface UploadGatewayEnvelope {
   success?: boolean;
@@ -80,7 +81,11 @@ export async function uploadLocalMediaToGateway(params: {
     });
     const streamBody = (await streamRes.json().catch(() => ({}))) as ConfirmEnvelope;
     if (!streamRes.ok || streamBody.success === false || !streamBody.data?.file_url) {
-      throw new Error(readUploadError(streamBody, `媒体上传失败 (${streamRes.status})`));
+      throw new GatewayError(
+        readUploadError(streamBody, `媒体上传失败 (${streamRes.status})`),
+        `http_${streamRes.status}`,
+        streamRes.status,
+      );
     }
     return { fileUrl: streamBody.data.file_url };
   }
@@ -88,7 +93,11 @@ export async function uploadLocalMediaToGateway(params: {
   const presignBody = (await presignRes.json().catch(() => ({}))) as PresignEnvelope;
   const ticket = presignBody.data;
   if (!presignRes.ok || presignBody.success === false || !ticket?.upload_url || ticket.upload_method !== 'PUT') {
-    throw new Error(readUploadError(presignBody, `无法获取上传凭证 (${presignRes.status})`));
+    throw new GatewayError(
+      readUploadError(presignBody, `无法获取上传凭证 (${presignRes.status})`),
+      `http_${presignRes.status}`,
+      presignRes.status,
+    );
   }
 
   const check = validatePresignUploadTarget(ticket.upload_url, ticket.upload_headers);
@@ -124,7 +133,11 @@ export async function uploadLocalMediaToGateway(params: {
   });
   const confirmBody = (await confirmRes.json().catch(() => ({}))) as ConfirmEnvelope;
   if (!confirmRes.ok || confirmBody.success === false || !confirmBody.data?.file_url) {
-    throw new Error(readUploadError(confirmBody, `上传确认失败 (${confirmRes.status})`));
+    throw new GatewayError(
+      readUploadError(confirmBody, `上传确认失败 (${confirmRes.status})`),
+      `http_${confirmRes.status}`,
+      confirmRes.status,
+    );
   }
   return { fileUrl: confirmBody.data.file_url };
 }

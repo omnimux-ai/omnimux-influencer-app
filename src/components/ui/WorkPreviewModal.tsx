@@ -2,8 +2,8 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Download, Gem, Share2, Trash2 } from 'lucide-react-native';
-import { useState, type ReactNode } from 'react';
-import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { resolveTaskSaveTarget } from '@/domain/influencer/media-save';
 import type { InfluencerTask } from '@/domain/influencer/types';
@@ -38,7 +38,10 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
 
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
   const [savingTaskId, setSavingTaskId] = useState<string | null>(null);
+  const [submittingMultiView, setSubmittingMultiView] = useState(false);
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
+  const pendingPostDismissRef = useRef<(() => void) | null>(null);
+  const pendingPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const taskId = task?.task_id ?? null;
   const showingMultiView = Boolean(taskId && multiViewTaskId === taskId);
@@ -47,10 +50,43 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
 
   const playableVideoUri = resolvePlayableTaskVideoUri(task);
 
+  const flushPendingPostDismiss = useCallback(() => {
+    if (pendingPostDismissTimerRef.current) {
+      clearTimeout(pendingPostDismissTimerRef.current);
+      pendingPostDismissTimerRef.current = null;
+    }
+    const action = pendingPostDismissRef.current;
+    if (!action) return;
+    pendingPostDismissRef.current = null;
+    action();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pendingPostDismissTimerRef.current) {
+        clearTimeout(pendingPostDismissTimerRef.current);
+        pendingPostDismissTimerRef.current = null;
+      }
+      pendingPostDismissRef.current = null;
+    };
+  }, []);
+
   const closeModal = () => {
     setMultiViewTaskId(null);
     setConfirmDeleteTaskId(null);
     props.onClose();
+  };
+
+  const closeAndRunAfterDismiss = (action: () => void) => {
+    pendingPostDismissRef.current = action;
+    closeModal();
+    if (pendingPostDismissTimerRef.current) {
+      clearTimeout(pendingPostDismissTimerRef.current);
+    }
+    pendingPostDismissTimerRef.current = setTimeout(
+      flushPendingPostDismiss,
+      Platform.OS === 'ios' ? 380 : 60,
+    );
   };
 
   const handleSavePreviewMedia = async () => {
@@ -164,13 +200,14 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
             label="保存相册"
             icon={<Download size={15} color={COLORS.textOnInk} />}
             loading={savingMedia}
+            disabled={submittingMultiView}
             onPress={() => void handleSavePreviewMedia()}
             style={{ flex: 1, paddingHorizontal: 12 }}
           />
           <InkButton
             label="拍同款"
             variant="secondary"
-            disabled={savingMedia}
+            disabled={savingMedia || submittingMultiView}
             onPress={handleRemake}
             style={{ flex: 1, paddingHorizontal: 12 }}
           />
@@ -210,6 +247,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       title={confirmingDelete ? '确认删除作品' : (task?.title ?? '')}
       fullscreen={!confirmingDelete && task?.status !== 'failed'}
       onClose={handleModalClose}
+      onDismiss={flushPendingPostDismiss}
       footer={footer}
     >
       {task ? (
@@ -259,9 +297,36 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                     trailingIcon={<Gem size={13} color={COLORS.textPrimary} />}
                     trailingLabel="4"
                     variant="secondary"
-                    onPress={() => {
-                      void generateMultiViewForTask(task.task_id);
-                      closeModal();
+                    loading={submittingMultiView}
+                    disabled={submittingMultiView || savingMedia}
+                    onPress={async () => {
+                      if (submittingMultiView || savingMedia) return;
+                      const targetTaskId = task.task_id;
+                      setSubmittingMultiView(true);
+                      try {
+                        const res = await generateMultiViewForTask(targetTaskId, {
+                          deferGate: true,
+                        });
+                        if (res.status === 'submitted') {
+                          closeModal();
+                        } else if (res.status === 'login_required') {
+                          closeAndRunAfterDismiss(() =>
+                            useAuthStore.getState().openLoginGate(res.reason),
+                          );
+                        } else if (res.status === 'paywall_required') {
+                          closeAndRunAfterDismiss(() =>
+                            useAuthStore
+                              .getState()
+                              .openPaywall(res.requiredCredits, async () => {
+                                await useWorkbenchStore
+                                  .getState()
+                                  .generateMultiViewForTask(targetTaskId);
+                              }),
+                          );
+                        }
+                      } finally {
+                        setSubmittingMultiView(false);
+                      }
                     }}
                     style={{ flex: 1 }}
                   />

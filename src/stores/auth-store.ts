@@ -1,6 +1,11 @@
 import * as WebBrowser from 'expo-web-browser';
+import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { getApiBaseUrl, getInitialDataMode, type DataMode } from '@/config/env';
+import {
+  classifyDeviceBrowserResult,
+  type LoginGateReason,
+} from '@/domain/influencer/auth-gate';
 import { rawQuotaToCredits } from '@/domain/influencer/pricing';
 import {
   createPendingSubmission,
@@ -31,9 +36,9 @@ interface AuthState {
   rawQuota: number;
   credits: number;
   loginGateOpen: boolean;
+  loginGateReason: LoginGateReason;
   loginBusy: boolean;
   userCodePrompt: string | null;
-  pendingAfterLogin: (() => void) | null;
   paywallOpen: boolean;
   paywallAwaiting: boolean;
   pendingPaywall: PendingPaywallSubmission | null;
@@ -41,8 +46,9 @@ interface AuthState {
 
   bootstrap: () => Promise<void>;
   setDataMode: (mode: DataMode) => void;
-  openLoginGate: (onAuthed?: () => void) => void;
+  openLoginGate: (reason?: LoginGateReason) => void;
   closeLoginGate: () => void;
+  handleSessionExpired: (opts?: { deferGate?: boolean }) => Promise<void>;
   signInDemo: () => Promise<void>;
   signInWithDeviceFlow: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -66,9 +72,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   rawQuota: INITIAL_MOCK_CREDITS * 50_000,
   credits: INITIAL_MOCK_CREDITS,
   loginGateOpen: false,
+  loginGateReason: 'generate',
   loginBusy: false,
   userCodePrompt: null,
-  pendingAfterLogin: null,
   paywallOpen: false,
   paywallAwaiting: false,
   pendingPaywall: null,
@@ -117,18 +123,33 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  openLoginGate(onAuthed) {
-    set({ loginGateOpen: true, pendingAfterLogin: onAuthed ?? null });
+  openLoginGate(reason) {
+    set({ loginGateOpen: true, loginGateReason: reason ?? 'generate', userCodePrompt: null });
   },
 
   closeLoginGate() {
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
-    set({ loginGateOpen: false, loginBusy: false, pendingAfterLogin: null, userCodePrompt: null });
+    set({ loginGateOpen: false, loginBusy: false, userCodePrompt: null });
+  },
+
+  async handleSessionExpired(opts) {
+    activeDevicePollAbort?.abort();
+    activeDevicePollAbort = null;
+    await clearStoredToken();
+    set({
+      isGuest: true,
+      token: null,
+      credits: 0,
+      rawQuota: 0,
+      userCodePrompt: null,
+      ...(opts?.deferGate
+        ? {}
+        : { loginGateOpen: true, loginGateReason: 'session_expired' as LoginGateReason }),
+    });
   },
 
   async signInDemo() {
-    const resume = get().pendingAfterLogin;
     await writeStoredToken('demo_mock_session_token');
     set({
       isGuest: false,
@@ -137,10 +158,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       rawQuota: INITIAL_MOCK_CREDITS * 50_000,
       credits: INITIAL_MOCK_CREDITS,
       loginGateOpen: false,
-      pendingAfterLogin: null,
+      userCodePrompt: null,
     });
     useToastStore.getState().show('已登录体验账户', 'success');
-    resume?.();
   },
 
   async signInWithDeviceFlow() {
@@ -160,7 +180,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       type FlowOutcome =
         | { kind: 'token'; token: string }
         | { kind: 'error'; error: unknown }
-        | { kind: 'browser_closed' };
+        | { kind: 'browser_closed' }
+        | { kind: 'browser_locked' };
 
       const pollOutcomePromise: Promise<FlowOutcome> = pollDeviceLoginToken(
         start.device_code,
@@ -168,24 +189,35 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         180_000,
         abortController.signal,
       )
-        .then((token): FlowOutcome => {
-          void dismissDeviceLoginBrowser();
-          return { kind: 'token', token };
-        })
+        .then((token): FlowOutcome => ({ kind: 'token', token }))
         .catch((error): FlowOutcome => ({ kind: 'error', error }));
 
       const browserOutcomePromise: Promise<FlowOutcome> = openDeviceLoginBrowser(
         start.verification_uri_complete,
       )
-        .then((): FlowOutcome => ({ kind: 'browser_closed' }))
+        .then((result): Promise<FlowOutcome> | FlowOutcome => {
+          const classified = classifyDeviceBrowserResult(result, Platform.OS);
+          if (classified === 'opened_async') {
+            return pollOutcomePromise;
+          }
+          if (classified === 'locked') {
+            return { kind: 'browser_locked' };
+          }
+          return { kind: 'browser_closed' };
+        })
         .catch((): FlowOutcome => ({ kind: 'browser_closed' }));
 
       const firstOutcome = await Promise.race([pollOutcomePromise, browserOutcomePromise]);
 
       let resolvedToken: string | null = null;
       if (firstOutcome.kind === 'token') {
+        await dismissDeviceLoginBrowser();
         resolvedToken = firstOutcome.token;
+      } else if (firstOutcome.kind === 'browser_locked') {
+        abortController.abort();
+        throw new Error('授权浏览器已打开，请先关闭后重试');
       } else if (firstOutcome.kind === 'error') {
+        await dismissDeviceLoginBrowser();
         if (firstOutcome.error instanceof Error && firstOutcome.error.message === 'DEVICE_POLL_ABORTED') {
           return;
         }
@@ -194,7 +226,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         const finalCheck = await checkDeviceLoginTokenOnce(start.device_code);
         abortController.abort();
         if (finalCheck.status === 'approved') {
-          await writeStoredToken(finalCheck.token);
           resolvedToken = finalCheck.token;
         } else if (finalCheck.status === 'denied') {
           throw new Error(finalCheck.message);
@@ -207,7 +238,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       abortController.abort();
       const me = await gatewayApi.fetchSelf(resolvedToken);
-      const resume = get().pendingAfterLogin;
+      await writeStoredToken(resolvedToken);
       set({
         isGuest: false,
         token: resolvedToken,
@@ -215,11 +246,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         rawQuota: me.quota,
         credits: rawQuotaToCredits(me.quota),
         loginGateOpen: false,
-        pendingAfterLogin: null,
         userCodePrompt: null,
       });
       useToastStore.getState().show('已登录星镜拍账户', 'success');
-      resume?.();
     } catch (err) {
       abortController.abort();
       const msg = err instanceof Error ? err.message : '登录失败，请重试';

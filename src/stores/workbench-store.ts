@@ -2,6 +2,11 @@ import * as Crypto from 'expo-crypto';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { getApiBaseUrl, type DataMode } from '@/config/env';
+import {
+  isSessionExpiredError,
+  requiresLoginForAction,
+  type LoginGateReason,
+} from '@/domain/influencer/auth-gate';
 import { mapExploreSnapshotToTemplates } from '@/domain/influencer/explore-adapter';
 import {
   buildAlbumImportedIdentity,
@@ -104,6 +109,11 @@ import { useToastStore } from './toast-store';
 export type WorksFilter = 'all' | 'character' | 'video' | 'running';
 export type StudioEntryMode = 'fresh' | 'prefill';
 export type RemakeScrollTarget = 'top' | 'style' | null;
+export type MultiViewSubmitResult =
+  | { status: 'submitted' }
+  | { status: 'login_required'; reason: LoginGateReason }
+  | { status: 'paywall_required'; requiredCredits: number }
+  | { status: 'failed' };
 
 const LOCK_360_CREDITS_FALLBACK = 4;
 const DEFAULT_GATEWAY_CAPABILITIES: GatewayCapabilities = {
@@ -260,7 +270,10 @@ interface WorkbenchState {
   clearExtractError: () => void;
 
   setWorksFilter: (filter: WorksFilter) => void;
-  generateMultiViewForTask: (taskId: string) => Promise<void>;
+  generateMultiViewForTask: (
+    taskId: string,
+    opts?: { deferGate?: boolean },
+  ) => Promise<MultiViewSubmitResult>;
   deleteWork: (taskId: string) => void;
   syncLiveTasks: () => Promise<void>;
 }
@@ -562,10 +575,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
 
     const auth = useAuthStore.getState();
-    if (auth.isGuest) {
-      auth.openLoginGate(() => {
-        void get().generateIdentityPreview(input);
-      });
+    if (requiresLoginForAction(auth)) {
+      auth.openLoginGate('generate');
       return false;
     }
 
@@ -637,10 +648,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return true;
     }
 
-    if (!auth.token) {
-      auth.openLoginGate(() => {
-        void get().generateIdentityPreview(input);
-      });
+    const activeToken = auth.token;
+    if (!activeToken) {
+      auth.openLoginGate('generate');
       return false;
     }
 
@@ -658,7 +668,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const uploadedRemoteShots =
         refCount > 0
           ? await uploadStudioShotsToGateway({
-              token: auth.token,
+              token: activeToken,
               shots: input.shots,
               remoteShots: input.remoteShots,
               shotMeta: input.shotMeta,
@@ -688,7 +698,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           : s,
       );
 
-      const created = await gatewayApi.createCharacter(auth.token, {
+      const created = await gatewayApi.createCharacter(activeToken, {
         request_id: requestId,
         model: input.modelId,
         view_mode: input.viewMode,
@@ -740,7 +750,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         if (studioGenerationNonce !== nonce) return false;
         polls += 1;
         try {
-          const polled = await gatewayApi.getRequestStatus(auth.token, requestId);
+          const polled = await gatewayApi.getRequestStatus(activeToken, requestId);
           if (studioGenerationNonce !== nonce) return false;
           consecutivePollErrors = 0;
           latestTask = normalizeGatewayTask(polled);
@@ -820,6 +830,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       throw new GatewayError(failMsg);
     } catch (err) {
       if (studioGenerationNonce !== nonce) return false;
+      if (isSessionExpiredError(err)) {
+        set({ studioGeneration: null });
+        await auth.handleSessionExpired();
+        return false;
+      }
       if (err instanceof GatewayError && err.isInsufficientCredits) {
         set((s) =>
           s.studioGeneration
@@ -949,10 +964,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
 
     const auth = useAuthStore.getState();
-    if (auth.isGuest) {
-      auth.openLoginGate(() => {
-        void get().saveNewIdentity(input);
-      });
+    if (requiresLoginForAction(auth)) {
+      auth.openLoginGate('generate');
       return false;
     }
 
@@ -1003,10 +1016,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
 
     // Live Gateway Mode (direct 4-angle real-shot save without calling image generation)
-    if (!auth.token) {
-      auth.openLoginGate(() => {
-        void get().saveNewIdentity(input);
-      });
+    const activeToken = auth.token;
+    if (!activeToken) {
+      auth.openLoginGate('generate');
       return false;
     }
 
@@ -1018,7 +1030,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ submitting: true });
     try {
       const remoteShots = await uploadStudioShotsToGateway({
-        token: auth.token,
+        token: activeToken,
         shots: input.shots,
         shotMeta: input.shotMeta,
       });
@@ -1068,6 +1080,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         .show(`已免费保存 ${shotsCount} 视角实拍形象`, 'success');
       return true;
     } catch (err) {
+      if (isSessionExpiredError(err)) {
+        await auth.handleSessionExpired();
+        return false;
+      }
       useToastStore.getState().show(err instanceof Error ? err.message : '保存实拍形象失败', 'error');
       return false;
     } finally {
@@ -1175,10 +1191,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   async submitRemakeGeneration() {
     const auth = useAuthStore.getState();
-    if (auth.isGuest) {
-      auth.openLoginGate(() => {
-        void get().submitRemakeGeneration();
-      });
+    if (requiresLoginForAction(auth)) {
+      auth.openLoginGate('generate');
       return false;
     }
 
@@ -1312,10 +1326,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
 
     // Live Gateway Mode
-    if (!auth.token) {
-      auth.openLoginGate(() => {
-        void get().submitRemakeGeneration();
-      });
+    const activeToken = auth.token;
+    if (!activeToken) {
+      auth.openLoginGate('generate');
       return false;
     }
 
@@ -1357,7 +1370,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
               planItem.fileName,
             );
             const uploaded = await uploadLocalMediaToGateway({
-              token: auth.token,
+              token: activeToken,
               localUri: bundled.localUri,
               fileName: bundled.fileName,
               mimeType: bundled.mimeType,
@@ -1380,7 +1393,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           }
           const ext = meta.mimeType === 'image/png' ? 'png' : meta.mimeType === 'image/webp' ? 'webp' : 'jpg';
           const uploaded = await uploadLocalMediaToGateway({
-            token: auth.token,
+            token: activeToken,
             localUri: planItem.localUri,
             fileName: `${planItem.fileName}.${ext}`,
             mimeType: meta.mimeType,
@@ -1475,7 +1488,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             state.refVideo.sourcePlatform,
           );
           const uploadedVid = await uploadLocalMediaToGateway({
-            token: auth.token,
+            token: activeToken,
             localUri: localVideoUri,
             fileName: safeFileName,
             mimeType: videoMeta.mimeType,
@@ -1505,7 +1518,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         uploadedRefs,
       );
 
-      const created = await gatewayApi.createVideo(auth.token, {
+      const created = await gatewayApi.createVideo(activeToken, {
         request_id: createIdempotentRequestId('vid', makeHexToken()),
         mode: resolvedMode,
         image_urls: uploadedImgs,
@@ -1532,6 +1545,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       useToastStore.getState().show('已提交深度复刻任务', 'success');
       return true;
     } catch (err) {
+      if (isSessionExpiredError(err)) {
+        await auth.handleSessionExpired();
+        return false;
+      }
       if (err instanceof GatewayError && err.isInsufficientCredits) {
         auth.openPaywall(needed, async () => {
           await get().submitRemakeGeneration();
@@ -1640,12 +1657,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return { ok: true, info };
     }
 
-    if (auth.isGuest || !auth.token) {
-      auth.openLoginGate(() => {
-        void (silent
-          ? get().importReferenceLinkToRemake(rawUrl)
-          : get().extractVideoFromUrl(rawUrl, opts));
-      });
+    if (requiresLoginForAction(auth) || !auth.token) {
+      auth.openLoginGate('generate');
       return { ok: false, reason: '' };
     }
 
@@ -1668,6 +1681,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
       return { ok: true, info };
     } catch (err) {
+      if (isSessionExpiredError(err)) {
+        set({ extractError: null });
+        await auth.handleSessionExpired();
+        return { ok: false, reason: '' };
+      }
       if (err instanceof GatewayError && err.isInsufficientCredits) {
         auth.openPaywall(1, async () => {
           if (silent) {
@@ -1864,8 +1882,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ worksFilter });
   },
 
-  async generateMultiViewForTask(taskId) {
+  async generateMultiViewForTask(taskId, opts) {
     const auth = useAuthStore.getState();
+    if (requiresLoginForAction(auth)) {
+      if (!opts?.deferGate) {
+        auth.openLoginGate('generate');
+      }
+      return { status: 'login_required', reason: 'generate' };
+    }
+
     const pricing = get().pricingConfig;
     const lockCredits = Math.round(
       quoteCharacterCredits(pricing.characterUnitPriceUsd, pricing.groupRatio)?.credits ??
@@ -1874,10 +1899,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     if (auth.dataMode === 'mock') {
       if (auth.credits < lockCredits) {
-        auth.openPaywall(lockCredits, async () => {
-          await get().generateMultiViewForTask(taskId);
-        });
-        return;
+        if (!opts?.deferGate) {
+          auth.openPaywall(lockCredits, async () => {
+            await get().generateMultiViewForTask(taskId);
+          });
+        }
+        return { status: 'paywall_required', requiredCredits: lockCredits };
       }
       useAuthStore.setState({
         credits: auth.credits - lockCredits,
@@ -1903,12 +1930,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         });
         useToastStore.getState().show('360° 定妆图生成完成', 'success');
       }, 1500);
-      return;
+      return { status: 'submitted' };
     }
 
     if (!auth.token) {
-      auth.openLoginGate();
-      return;
+      if (!opts?.deferGate) {
+        auth.openLoginGate('generate');
+      }
+      return { status: 'login_required', reason: 'generate' };
     }
     try {
       await gatewayApi.createMultiView(
@@ -1918,14 +1947,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       );
       await get().syncLiveTasks();
       useToastStore.getState().show('360° 定妆图已提交', 'success');
+      return { status: 'submitted' };
     } catch (err) {
+      if (isSessionExpiredError(err)) {
+        await auth.handleSessionExpired({ deferGate: opts?.deferGate });
+        return { status: 'login_required', reason: 'session_expired' };
+      }
       if (err instanceof GatewayError && err.isInsufficientCredits) {
-        auth.openPaywall(lockCredits, async () => {
-          await get().generateMultiViewForTask(taskId);
-        });
-        return;
+        if (!opts?.deferGate) {
+          auth.openPaywall(lockCredits, async () => {
+            await get().generateMultiViewForTask(taskId);
+          });
+        }
+        return { status: 'paywall_required', requiredCredits: lockCredits };
       }
       useToastStore.getState().show(err instanceof Error ? err.message : '生成失败', 'error');
+      return { status: 'failed' };
     }
   },
 

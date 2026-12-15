@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
+import { resolveLoginGateCopy } from '@/domain/influencer/auth-gate';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII } from '@/theme/tokens';
 import { BottomSheetModal } from './BottomSheetModal';
@@ -8,10 +9,12 @@ export function GlobalAuthAndPaywallModals() {
   const dataMode = useAuthStore((s) => s.dataMode);
   const credits = useAuthStore((s) => s.credits);
   const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
+  const loginGateReason = useAuthStore((s) => s.loginGateReason);
   const loginBusy = useAuthStore((s) => s.loginBusy);
   const userCodePrompt = useAuthStore((s) => s.userCodePrompt);
   const closeLoginGate = useAuthStore((s) => s.closeLoginGate);
   const signInWithDeviceFlow = useAuthStore((s) => s.signInWithDeviceFlow);
+  const loginCopy = resolveLoginGateCopy(loginGateReason);
 
   const paywallOpen = useAuthStore((s) => s.paywallOpen);
   const paywallAwaiting = useAuthStore((s) => s.paywallAwaiting);
@@ -25,7 +28,7 @@ export function GlobalAuthAndPaywallModals() {
     <>
       <BottomSheetModal
         visible={loginGateOpen}
-        title="登录星镜拍"
+        title={loginCopy.title}
         presentation="overlay"
         onClose={closeLoginGate}
         footer={
@@ -47,7 +50,7 @@ export function GlobalAuthAndPaywallModals() {
               <Text style={styles.codeValue}>{userCodePrompt}</Text>
             </View>
           ) : (
-            <Text style={styles.cardDesc}>登录后同步星钻与作品</Text>
+            <Text style={styles.cardDesc}>{loginCopy.cardDesc}</Text>
           )}
         </View>
       </BottomSheetModal>
