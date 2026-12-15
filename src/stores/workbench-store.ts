@@ -2810,7 +2810,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       };
 
       set({ works: [newTask, ...state.works] });
-      useToastStore.getState().show('已加入超清修复队列', 'success');
+      useToastStore.getState().show('已加入超清视频队列', 'success');
 
       const tick = () => {
         const current = get().works.find((w) => w.task_id === taskId);
@@ -2825,7 +2825,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           ),
         });
         if (done) {
-          useToastStore.getState().show(`「${newTask.title}」超清修复完成`, 'success');
+          useToastStore.getState().show(`「${newTask.title}」画质提升完成`, 'success');
         } else {
           setTimeout(tick, 900);
         }
@@ -3016,7 +3016,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const p = validationCompile.payload;
       const params = [
         getImageUpscaleModelLabel(activeModel.id),
-        activeModel.id === 'volc-image-upscale' ? '2x' : p.resolution || '',
+        activeModel.id === 'volc-image-upscale' ? '2 倍' : p.resolution || '',
         p.output_format ? p.output_format.toUpperCase() : '',
       ].filter(Boolean);
 
@@ -3050,7 +3050,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           ),
         });
         if (done) {
-          useToastStore.getState().show(`「${newTask.title}」超清修复完成`, 'success');
+          useToastStore.getState().show(`「${newTask.title}」画质提升完成`, 'success');
         } else {
           setTimeout(tick, 900);
         }

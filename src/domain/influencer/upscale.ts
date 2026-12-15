@@ -11,21 +11,21 @@ import type {
 } from './types';
 
 export const VIDEO_UPSCALE_MODEL_LABELS: Record<string, string> = {
-  'volc-video-upscale-gen': '生成超分',
-  'volc-video-upscale-standard': '标准超分',
-  'volc-video-upscale-fast': '极速超分',
+  'volc-video-upscale-gen': '细节精修',
+  'volc-video-upscale-standard': '标准高清',
+  'volc-video-upscale-fast': '快速高清',
 };
 
 export const IMAGE_UPSCALE_MODEL_LABELS: Record<string, string> = {
-  'nano-banana-3': '细节重建',
-  'volc-image-upscale': '2x 锐化',
+  'nano-banana-3': '细节精修',
+  'volc-image-upscale': '快速高清',
 };
 
 export const VIDEO_UPSCALE_SCENE_LABELS: Record<string, string> = {
-  common: '常规',
-  ugc: 'UGC',
+  common: '通用',
+  ugc: '日常随拍',
   short_series: '短剧',
-  aigc: 'AIGC',
+  aigc: 'AI 视频',
   old_film: '老电影',
 };
 
@@ -35,9 +35,9 @@ export const VIDEO_UPSCALE_STYLE_LABELS: Record<string, string> = {
 };
 
 export const VIDEO_UPSCALE_BITRATE_LABELS: Record<string, string> = {
-  low: '低',
-  medium: '中',
-  high: '高',
+  low: '省空间',
+  medium: '均衡',
+  high: '高画质',
 };
 
 export const DEFAULT_VIDEO_UPSCALE_OPTIONS: VideoUpscaleCapabilityOptions = {
@@ -141,7 +141,7 @@ export const DEFAULT_IMAGE_UPSCALE_OPTIONS: ImageUpscaleCapabilityOptions = {
 };
 
 export function getVideoUpscaleModelLabel(id?: string): string {
-  if (!id) return '超清修复';
+  if (!id) return '超清视频';
   return VIDEO_UPSCALE_MODEL_LABELS[id] ?? id;
 }
 
@@ -538,7 +538,7 @@ export function validateUpscaleVideoCandidate(
     ) {
       return {
         ok: false,
-        reason: `${getVideoUpscaleModelLabel(activeModel.id)}要求输入短边 ${activeModel.minShortEdge ?? 360}–${activeModel.maxShortEdge ?? 1440}px、长边 ${activeModel.minLongEdge ?? 360}–${activeModel.maxLongEdge ?? 2560}px`,
+        reason: `${getVideoUpscaleModelLabel(activeModel.id)}支持原片短边 ${activeModel.minShortEdge ?? 360}–${activeModel.maxShortEdge ?? 1440}px、长边 ${activeModel.minLongEdge ?? 360}–${activeModel.maxLongEdge ?? 2560}px`,
       };
     }
   }
@@ -575,7 +575,7 @@ export function validateUpscaleImageCandidate(
       ok: false,
       reason:
         activeModel.id === 'volc-image-upscale'
-          ? '2x 锐化仅支持 PNG、JPEG 或 BMP 格式图片'
+          ? `${getImageUpscaleModelLabel('volc-image-upscale')}仅支持 PNG、JPEG 或 BMP 格式图片`
           : '仅支持 PNG、JPEG 或 WebP 格式图片',
     };
   }
@@ -658,7 +658,7 @@ export function compileVideoUpscaleRequest(params: {
   if (Boolean(sourceTaskId) === Boolean(videoUrl)) {
     return {
       ok: false,
-      message: sourceTaskId && videoUrl ? '原片来源冲突，请重新选择' : '请先添加需要修复的原片视频',
+      message: sourceTaskId && videoUrl ? '原片来源冲突，请重新选择' : '请先添加需要提升画质的原片视频',
       fieldErrors: {},
     };
   }
@@ -675,13 +675,13 @@ export function compileVideoUpscaleRequest(params: {
   const limitRaw = form.resolutionLimit.trim();
   if (limitRaw !== '') {
     if (!model.supportsResolutionLimit) {
-      fieldErrors.resolutionLimit = '当前模式不支持自定义短边上限';
+      fieldErrors.resolutionLimit = '当前模式不支持自定义短边';
     } else {
       const parsedLimit = parseStrictInt(limitRaw);
       const minLim = model.resolutionLimitMin ?? 128;
       const maxLim = model.resolutionLimitMax ?? 2160;
       if (parsedLimit === null || Number.isNaN(parsedLimit) || parsedLimit < minLim || parsedLimit > maxLim) {
-        fieldErrors.resolutionLimit = `短边上限需为 ${minLim} 至 ${maxLim} 的整数`;
+        fieldErrors.resolutionLimit = `自定义短边需为 ${minLim} 至 ${maxLim} 像素`;
       } else {
         payload.resolution_limit = parsedLimit;
       }
@@ -691,7 +691,7 @@ export function compileVideoUpscaleRequest(params: {
     if (!model.resolutions.includes(res)) {
       return {
         ok: false,
-        message: '当前修复模式不支持所选分辨率',
+        message: '当前画质模式不支持所选清晰度',
         fieldErrors,
       };
     }
@@ -707,7 +707,7 @@ export function compileVideoUpscaleRequest(params: {
       parsedFps < model.fpsMin ||
       parsedFps > model.fpsMax
     ) {
-      fieldErrors.fps = `目标帧率需在 ${model.fpsMin} 至 ${model.fpsMax} 之间`;
+      fieldErrors.fps = `画面帧率需在 ${model.fpsMin} 至 ${model.fpsMax} 之间`;
     } else {
       payload.fps = parsedFps;
     }
@@ -718,7 +718,7 @@ export function compileVideoUpscaleRequest(params: {
     if (!model.bitrateLevels.includes(bitrateLevel)) {
       return {
         ok: false,
-        message: '不支持所选码率档位',
+        message: '不支持所选画质档位',
         fieldErrors,
       };
     }
@@ -734,7 +734,7 @@ export function compileVideoUpscaleRequest(params: {
       parsedBitrate < model.bitrateMinKbps ||
       parsedBitrate > model.bitrateMaxKbps
     ) {
-      fieldErrors.bitrate = `目标码率需在 ${model.bitrateMinKbps} 至 ${model.bitrateMaxKbps} kbps 之间`;
+      fieldErrors.bitrate = `自定义码率需在 ${model.bitrateMinKbps} 至 ${model.bitrateMaxKbps} kbps 之间`;
     } else {
       payload.bitrate = parsedBitrate;
     }
@@ -785,7 +785,7 @@ export function compileImageUpscaleRequest(params: {
     return { ok: false, message: '原图来源冲突，请重新选择' };
   }
   if (!sourceTaskId && cleanedUrls.length === 0) {
-    return { ok: false, message: '请先添加需要修复的原图' };
+    return { ok: false, message: '请先添加需要提升画质的原图' };
   }
 
   const { model, form } = params;
@@ -813,7 +813,7 @@ export function compileImageUpscaleRequest(params: {
     const res = form.resolution.trim().toUpperCase();
     if (res && model.resolutions.length > 0) {
       if (!model.resolutions.includes(res)) {
-        return { ok: false, message: '当前模式不支持所选分辨率' };
+        return { ok: false, message: '当前画质模式不支持所选清晰度' };
       }
       payload.resolution = res;
     }
@@ -822,7 +822,7 @@ export function compileImageUpscaleRequest(params: {
     const fmt = fmtRaw === 'jpg' ? 'jpeg' : fmtRaw;
     if (fmt && model.outputFormats.length > 0) {
       if (!model.outputFormats.includes(fmt)) {
-        return { ok: false, message: '当前模式不支持所选输出格式' };
+        return { ok: false, message: '当前画质模式不支持所选图片格式' };
       }
       payload.output_format = fmt;
     }

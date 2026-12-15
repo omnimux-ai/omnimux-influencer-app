@@ -201,7 +201,7 @@ export default function UpscaleVideoScreen() {
       if (!result.canceled) return;
     } catch {
       if (dataMode === 'live') {
-        showToast('请从相册选取需要修复的视频文件', 'info');
+        showToast('请从相册选取需要提升画质的视频', 'info');
         return;
       }
     }
@@ -344,7 +344,7 @@ export default function UpscaleVideoScreen() {
         </View>
 
         <View style={styles.panelCard}>
-          <Text style={styles.panelTitle}>修复模式</Text>
+          <Text style={styles.panelTitle}>画质模式</Text>
           <SegmentedTrack
             value={activeModel.id}
             onChange={handleSelectModel}
@@ -355,15 +355,15 @@ export default function UpscaleVideoScreen() {
             }))}
           />
           {activeModel.requireSdr ? (
-            <Text style={styles.factNote}>仅支持 SDR 视频，输入不超过 1080p</Text>
+            <Text style={styles.factNote}>暂不支持 HDR 视频，原片不超过 1080P</Text>
           ) : null}
         </View>
 
         <View style={styles.panelCard}>
-          <Text style={styles.panelTitle}>输出规格</Text>
+          <Text style={styles.panelTitle}>导出设置</Text>
 
           <View style={styles.fieldBlock}>
-            <Text style={styles.fieldLabel}>目标分辨率</Text>
+            <Text style={styles.fieldLabel}>清晰度</Text>
             <View style={styles.grid4} accessibilityRole="radiogroup">
               {activeModel.resolutions.map((res) => {
                 const selected =
@@ -401,7 +401,7 @@ export default function UpscaleVideoScreen() {
 
           {activeModel.scenes.length > 0 ? (
             <View style={styles.fieldBlock}>
-              <Text style={styles.fieldLabel}>内容场景</Text>
+              <Text style={styles.fieldLabel}>视频类型</Text>
               <View style={styles.grid3} accessibilityRole="radiogroup">
                 {[{ value: '', label: '自动' }, ...activeModel.scenes.map((sc) => ({
                   value: sc,
@@ -442,7 +442,7 @@ export default function UpscaleVideoScreen() {
 
           {activeModel.enhanceStyles.length > 0 ? (
             <View style={styles.fieldBlock}>
-              <Text style={styles.fieldLabel}>增强风格</Text>
+              <Text style={styles.fieldLabel}>画面风格</Text>
               <SegmentedTrack
                 value={normalizedForm.enhanceStyle}
                 onChange={(val) => setForm((prev) => ({ ...prev, enhanceStyle: val }))}
@@ -478,7 +478,7 @@ export default function UpscaleVideoScreen() {
             <View style={styles.advancedBody}>
               {activeModel.supportsResolutionLimit ? (
                 <View style={styles.fieldBlock}>
-                  <Text style={styles.fieldLabel}>短边上限</Text>
+                  <Text style={styles.fieldLabel}>自定义短边 (px)</Text>
                   <TextInput
                     value={normalizedForm.resolutionLimit}
                     onChangeText={(txt) =>
@@ -499,7 +499,7 @@ export default function UpscaleVideoScreen() {
               ) : null}
 
               <View style={styles.fieldBlock}>
-                <Text style={styles.fieldLabel}>目标帧率</Text>
+                <Text style={styles.fieldLabel}>画面帧率 (fps)</Text>
                 <TextInput
                   value={normalizedForm.fps}
                   onChangeText={(txt) => setForm((prev) => ({ ...prev, fps: txt }))}
@@ -514,7 +514,7 @@ export default function UpscaleVideoScreen() {
               </View>
 
               <View style={styles.fieldBlock}>
-                <Text style={styles.fieldLabel}>码率档位</Text>
+                <Text style={styles.fieldLabel}>画质档位</Text>
                 <SegmentedTrack
                   value={normalizedForm.bitrateLevel}
                   onChange={(val) => setForm((prev) => ({ ...prev, bitrateLevel: val }))}
@@ -529,7 +529,7 @@ export default function UpscaleVideoScreen() {
               </View>
 
               <View style={styles.fieldBlock}>
-                <Text style={styles.fieldLabel}>目标码率 (kbps)</Text>
+                <Text style={styles.fieldLabel}>自定义码率 (kbps)</Text>
                 <TextInput
                   value={normalizedForm.bitrate}
                   onChangeText={(txt) => setForm((prev) => ({ ...prev, bitrate: txt }))}
@@ -549,7 +549,7 @@ export default function UpscaleVideoScreen() {
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
         <InkButton
-          label="开始修复"
+          label="提升画质"
           disabled={!canSubmit}
           loading={submittingUpscale}
           onPress={() => void handleSubmit()}

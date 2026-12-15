@@ -200,7 +200,7 @@ export default function UpscaleImageScreen() {
       if (!result.canceled) return;
     } catch {
       if (dataMode === 'live') {
-        showToast('请从相册选取需要修复的图片', 'info');
+        showToast('请从相册选取需要提升画质的图片', 'info');
         return;
       }
     }
@@ -415,7 +415,7 @@ export default function UpscaleImageScreen() {
         </View>
 
         <View style={styles.panelCard}>
-          <Text style={styles.panelTitle}>修复模式</Text>
+          <Text style={styles.panelTitle}>画质模式</Text>
           <SegmentedTrack
             value={activeModel.id}
             onChange={handleSelectModel}
@@ -428,12 +428,12 @@ export default function UpscaleImageScreen() {
         </View>
 
         <View style={styles.panelCard}>
-          <Text style={styles.panelTitle}>输出规格</Text>
+          <Text style={styles.panelTitle}>导出设置</Text>
           {activeModel.resolutions.length > 0 || activeModel.outputFormats.length > 0 ? (
             <>
               {activeModel.resolutions.length > 0 ? (
                 <View style={styles.fieldBlock}>
-                  <Text style={styles.fieldLabel}>目标分辨率</Text>
+                  <Text style={styles.fieldLabel}>清晰度</Text>
                   <SegmentedTrack
                     value={normalizedForm.resolution}
                     onChange={(val) => setForm((prev) => ({ ...prev, resolution: val }))}
@@ -447,7 +447,7 @@ export default function UpscaleImageScreen() {
 
               {activeModel.outputFormats.length > 0 ? (
                 <View style={styles.fieldBlock}>
-                  <Text style={styles.fieldLabel}>输出格式</Text>
+                  <Text style={styles.fieldLabel}>图片格式</Text>
                   <SegmentedTrack
                     value={normalizedForm.outputFormat}
                     onChange={(val) => setForm((prev) => ({ ...prev, outputFormat: val }))}
@@ -463,7 +463,7 @@ export default function UpscaleImageScreen() {
             <View style={styles.scaleRow}>
               <Text style={styles.fieldLabel}>放大倍数</Text>
               <Text style={styles.scaleValue}>
-                {`${activeModel.scaleFactor ?? 2}x`}
+                {`${activeModel.scaleFactor ?? 2} 倍`}
               </Text>
             </View>
           )}
@@ -472,7 +472,7 @@ export default function UpscaleImageScreen() {
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
         <InkButton
-          label="开始修复"
+          label="提升画质"
           disabled={!canSubmit}
           loading={submittingUpscale}
           onPress={() => void handleSubmit()}

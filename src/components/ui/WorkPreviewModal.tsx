@@ -245,7 +245,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     const imageUri = task.image_uri;
     return (
       <InkButton
-        label="超清修复"
+        label="提升画质"
         variant="secondary"
         disabled={savingMedia || submittingMultiView}
         onPress={() => {
@@ -329,7 +329,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     } else if (isVideoTaskKind(task.kind) && canUpscaleVideo) {
       footerTop = (
         <InkButton
-          label="超清修复"
+          label="提升画质"
           variant="secondary"
           disabled={savingMedia || submittingMultiView}
           onPress={() => {

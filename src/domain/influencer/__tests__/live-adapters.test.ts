@@ -783,7 +783,7 @@ describe('live gateway domain adapters', () => {
     expect(upVideo.title).toBe('超清视频');
     expect(upVideo.video_uri).toBe('https://files.omnimux.ai/up.mp4');
     expect(upVideo.image_uri).toBe('https://files.omnimux.ai/up.jpg');
-    expect(upVideo.params).toEqual(['标准超分', '短边 1080px', '60 fps', 'UGC', '高清']);
+    expect(upVideo.params).toEqual(['标准高清', '短边 1080px', '60 fps', '日常随拍', '高清']);
 
     const upImage = normalizeGatewayTask({
       task_id: 'up_i1',
@@ -800,7 +800,7 @@ describe('live gateway domain adapters', () => {
     });
     expect(upImage.title).toBe('超清图片');
     expect(upImage.image_uri).toBe('https://files.omnimux.ai/up.png');
-    expect(upImage.params).toEqual(['细节重建', '4K', 'PNG']);
+    expect(upImage.params).toEqual(['细节精修', '4K', 'PNG']);
 
     const merged = mergeLocalVideoTaskMetadata([upVideo], {
       up_v1: { title: '我的原片' },

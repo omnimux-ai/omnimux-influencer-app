@@ -294,6 +294,31 @@ describe('ui cleanliness contract', () => {
     expect(homeSrc).toContain("router.push('/upscale-image')");
 
     expect(paywallSrc).toContain('pendingPaywall.requiredCredits > 0');
-    expect(previewSrc).toContain('超清修复');
+    expect(previewSrc).toContain('提升画质');
+  });
+
+  it('uses plain creator terminology without algorithm jargon on upscale surfaces', async () => {
+    const [videoSrc, imageSrc, domainSrc] = await Promise.all([
+      readRepoText('app/upscale-video.tsx'),
+      readRepoText('app/upscale-image.tsx'),
+      readRepoText('src/domain/influencer/upscale.ts'),
+    ]);
+
+    for (const term of ['细节精修', '标准高清', '快速高清', '日常随拍', 'AI 视频']) {
+      expect(domainSrc).toContain(term);
+    }
+
+    for (const screenSrc of [videoSrc, imageSrc]) {
+      expect(screenSrc).toContain('画质模式');
+      expect(screenSrc).toContain('导出设置');
+      expect(screenSrc).toContain('提升画质');
+    }
+    expect(videoSrc).toContain('暂不支持 HDR 视频，原片不超过 1080P');
+
+    for (const src of [videoSrc, imageSrc, domainSrc]) {
+      for (const jargon of ['超分', 'SDR', '2x 锐化', '细节重建', "'UGC'", "'AIGC'", '极速']) {
+        expect(src).not.toContain(jargon);
+      }
+    }
   });
 });
