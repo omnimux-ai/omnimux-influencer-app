@@ -406,8 +406,13 @@ export default function HomeScreen() {
           ) : (
             <View style={[styles.recentUnifiedCard, styles.recentUnifiedEmpty]}>
               <View style={styles.recentEmptyBody}>
-                <Text style={styles.recentEmptyText}>
-                  生成结果会保存到近期成片，开始第一次创作吧～
+                <Text
+                  style={styles.recentEmptyText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  暂无近期成片，开始创作吧
                 </Text>
               </View>
               <View style={styles.recentEmptyDivider} />
