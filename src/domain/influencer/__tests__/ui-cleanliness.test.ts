@@ -94,4 +94,14 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).not.toContain('套组');
     expect(workbenchSrc).toContain('buildPresetPreviewTarget(DEFAULT_STYLING_PRESET.id)');
   });
+
+  it('frames the original photo PiP card full-bleed with GradientScrim and without opaque dark edge bars', async () => {
+    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(workbenchSrc).toContain('GradientScrim');
+    expect(workbenchSrc).toContain('styles.pipMediaFrame');
+    expect(workbenchSrc).toContain('styles.pipInsetBorder');
+    expect(workbenchSrc).toContain('contentFit="cover"');
+    expect(workbenchSrc).not.toContain('pipLabelBar');
+    expect(workbenchSrc).not.toContain("backgroundColor: 'rgba(9, 9, 11, 0.82)'");
+  });
 });

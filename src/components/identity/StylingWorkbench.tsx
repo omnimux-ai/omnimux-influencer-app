@@ -90,6 +90,7 @@ import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { BeforeAfterCompare, type CompareDisplayMode } from './BeforeAfterCompare';
@@ -910,24 +911,34 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     accessibilityRole="button"
                     accessibilityLabel="返回素颜原片"
                     onPress={() => setPreviewTarget(null)}
-                    style={styles.pipButton}
+                    style={({ pressed }) => [styles.pipButton, pressed && styles.pipButtonPressed]}
                   >
-                    {isSubjectImageFailed ? (
-                      <View style={styles.pipFallbackBox}>
-                        <User size={18} color={COLORS.textMuted} />
+                    <View style={styles.pipMediaFrame}>
+                      {isSubjectImageFailed ? (
+                        <View style={styles.pipFallbackBox}>
+                          <User size={22} color={COLORS.textMuted} />
+                        </View>
+                      ) : (
+                        <Image
+                          source={subjectUri}
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                          contentPosition="top"
+                          onLoad={handleSubjectImageLoad}
+                          onError={handleSubjectImageError}
+                        />
+                      )}
+                      <View pointerEvents="none" style={styles.pipLabelScrim}>
+                        <GradientScrim
+                          stops={[
+                            { offset: '0%', color: COLORS.bgApp, opacity: 0 },
+                            { offset: '55%', color: COLORS.bgApp, opacity: 0.34 },
+                            { offset: '100%', color: COLORS.bgApp, opacity: 0.68 },
+                          ]}
+                        />
+                        <Text style={styles.pipLabelText}>原片</Text>
                       </View>
-                    ) : (
-                      <Image
-                        source={subjectUri}
-                        style={StyleSheet.absoluteFill}
-                        contentFit="cover"
-                        contentPosition="top"
-                        onLoad={handleSubjectImageLoad}
-                        onError={handleSubjectImageError}
-                      />
-                    )}
-                    <View style={styles.pipLabelBar}>
-                      <Text style={styles.pipLabelText}>原片</Text>
+                      <View pointerEvents="none" style={styles.pipInsetBorder} />
                     </View>
                   </Pressable>
                 ) : (
@@ -1897,13 +1908,25 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   pipButton: {
-    width: 52,
-    height: 66,
+    width: 72,
+    height: 96,
+    borderRadius: 12,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.28,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  pipButtonPressed: {
+    transform: [{ scale: 0.96 }],
+    opacity: 0.92,
+  },
+  pipMediaFrame: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
     borderRadius: 12,
     overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceCard,
     position: 'relative',
   },
   pipFallbackBox: {
@@ -1912,23 +1935,38 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    paddingBottom: 14,
+    backgroundColor: COLORS.surfaceCard,
+    paddingBottom: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pipLabelBar: {
+  pipLabelScrim: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(9, 9, 11, 0.82)',
-    paddingVertical: 2,
+    paddingTop: 14,
+    paddingBottom: 5,
     alignItems: 'center',
   },
   pipLabelText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: COLORS.textPrimary,
+    letterSpacing: 0.2,
+    textShadowColor: 'rgba(0, 0, 0, 0.45)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
+  },
+  pipInsetBorder: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.glassButton,
   },
   variantRow: {
     flexDirection: 'row',
