@@ -117,4 +117,10 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('自传图');
     expect(workbenchSrc).toContain('打开全库');
   });
+
+  it('uses 多视角建模 instead of 多视建档 for the character mode tab label', async () => {
+    const studioSrc = await readRepoText('app/identity-studio.tsx');
+    expect(studioSrc).toContain('多视角建模');
+    expect(studioSrc).not.toContain('多视建档');
+  });
 });
