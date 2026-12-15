@@ -50,6 +50,7 @@ import { useMeasuredMediaRatios } from './useMeasuredMediaRatios';
 interface WorkPreviewModalProps {
   task: InfluencerTask | null;
   onClose: () => void;
+  navigateToWorksOnSubmit?: boolean;
 }
 
 export function WorkPreviewModal(props: WorkPreviewModalProps) {
@@ -60,10 +61,12 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const token = useAuthStore((s) => s.token);
   const showToast = useToastStore((s) => s.show);
 
+  const identities = useWorkbenchStore((s) => s.identities);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const prepareUpscaleVideo = useWorkbenchStore((s) => s.prepareUpscaleVideo);
   const prepareUpscaleImage = useWorkbenchStore((s) => s.prepareUpscaleImage);
   const generateMultiViewForTask = useWorkbenchStore((s) => s.generateMultiViewForTask);
+  const saveTaskAsIdentity = useWorkbenchStore((s) => s.saveTaskAsIdentity);
   const deleteWork = useWorkbenchStore((s) => s.deleteWork);
 
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
@@ -294,7 +297,11 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                 deferGate: true,
               });
               if (res.status === 'submitted') {
-                closeModal();
+                if (props.navigateToWorksOnSubmit) {
+                  closeAndRunAfterDismiss(() => router.push('/works'));
+                } else {
+                  closeModal();
+                }
               } else if (res.status === 'login_required') {
                 closeAndRunAfterDismiss(() =>
                   useAuthStore.getState().openLoginGate(res.reason),
@@ -304,9 +311,12 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   useAuthStore
                     .getState()
                     .openPaywall(res.requiredCredits, async () => {
-                      await useWorkbenchStore
+                      const retried = await useWorkbenchStore
                         .getState()
                         .generateMultiViewForTask(targetTaskId);
+                      if (retried.status === 'submitted' && props.navigateToWorksOnSubmit) {
+                        router.push('/works');
+                      }
                     }),
                 );
               }
@@ -348,6 +358,30 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
           }}
           style={{ flex: 1 }}
         />
+      );
+    } else if (task.kind === 'styling' && task.status === 'succeeded' && task.image_uri) {
+      const savedAlready = identities.some(
+        (x) => x.gatewayTaskId === task.task_id || x.id === `gw_${task.task_id}`,
+      );
+      const saveIdentityBtn = (
+        <InkButton
+          label={savedAlready ? '已存形象库' : '存为形象'}
+          variant="secondary"
+          disabled={savedAlready || savingMedia || submittingMultiView}
+          onPress={() => {
+            saveTaskAsIdentity(task.task_id);
+          }}
+          style={{ flex: 1 }}
+        />
+      );
+      const imgUpscaleBtn = renderImageUpscaleButton();
+      footerTop = imgUpscaleBtn ? (
+        <>
+          {saveIdentityBtn}
+          {imgUpscaleBtn}
+        </>
+      ) : (
+        saveIdentityBtn
       );
     } else if (canUpscaleImage) {
       footerTop = renderImageUpscaleButton();

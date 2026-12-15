@@ -363,9 +363,11 @@ export default function RemakeModalScreen() {
   };
 
   const handleSubmit = async () => {
-    const ok = await submitRemakeGeneration();
+    const ok = await submitRemakeGeneration({
+      onRetrySubmitted: () => router.dismissTo('/works'),
+    });
     if (ok) {
-      router.replace('/works');
+      router.dismissTo('/works');
     }
   };
 

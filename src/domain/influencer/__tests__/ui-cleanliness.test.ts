@@ -371,4 +371,42 @@ describe('ui cleanliness contract', () => {
     expect(remakeSrc).toContain('>重置<');
     expect(remakeSrc).toContain('fontSize: 16');
   });
+
+  it('redirects generation submissions to /works, avoids binding RefreshControl to polling, and shows active works on Home', async () => {
+    const [
+      worksSrc,
+      homeSrc,
+      studioSrc,
+      stylingSrc,
+      remakeSrc,
+      upscaleVideoSrc,
+      upscaleImageSrc,
+      workPreviewSrc,
+    ] = await Promise.all([
+      readRepoText('app/works.tsx'),
+      readRepoText('app/index.tsx'),
+      readRepoText('app/identity-studio.tsx'),
+      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readRepoText('app/remake.tsx'),
+      readRepoText('app/upscale-video.tsx'),
+      readRepoText('app/upscale-image.tsx'),
+      readRepoText('src/components/ui/WorkPreviewModal.tsx'),
+    ]);
+
+    expect(worksSrc).toContain('refreshing={manualRefreshing}');
+    expect(worksSrc).not.toContain('refreshing={syncingTasks}');
+    expect(worksSrc).toContain('useActiveTasksPolling');
+
+    expect(homeSrc).toContain('selectHomeRecentWorks');
+    expect(homeSrc).toContain('useActiveTasksPolling');
+    expect(homeSrc).toContain('navigateToWorksOnSubmit');
+
+    for (const submitterSrc of [studioSrc, stylingSrc, remakeSrc, upscaleVideoSrc, upscaleImageSrc]) {
+      expect(submitterSrc).toContain("dismissTo('/works')");
+      expect(submitterSrc).toContain('onRetrySubmitted');
+    }
+
+    expect(workPreviewSrc).toContain('navigateToWorksOnSubmit');
+    expect(workPreviewSrc).toContain('saveTaskAsIdentity');
+  });
 });

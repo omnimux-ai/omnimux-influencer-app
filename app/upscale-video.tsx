@@ -222,9 +222,11 @@ export default function UpscaleVideoScreen() {
   };
 
   const handleSubmit = async () => {
-    const ok = await submitVideoUpscale(normalizedForm);
+    const ok = await submitVideoUpscale(normalizedForm, {
+      onRetrySubmitted: () => router.dismissTo('/works'),
+    });
     if (ok) {
-      router.replace('/works');
+      router.dismissTo('/works');
     }
   };
 

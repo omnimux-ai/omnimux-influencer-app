@@ -599,19 +599,27 @@ export default function IdentityStudioModalScreen() {
   };
 
   const handleGenerate = async () => {
-    await generateIdentityPreview({
-      viewMode,
-      modelId: effectiveModelId,
-      ...(effectiveModelVersion ? { modelVersion: effectiveModelVersion } : {}),
-      prompt,
-      aspectRatio: activeAspectRatio,
-      ...(viewMode === 'portrait' ? { framing } : {}),
-      resolution: effectiveResolution,
-      identityLock,
-      shots,
-      remoteShots,
-      shotMeta,
-    });
+    const ok = await generateIdentityPreview(
+      {
+        viewMode,
+        modelId: effectiveModelId,
+        ...(effectiveModelVersion ? { modelVersion: effectiveModelVersion } : {}),
+        prompt,
+        aspectRatio: activeAspectRatio,
+        ...(viewMode === 'portrait' ? { framing } : {}),
+        resolution: effectiveResolution,
+        identityLock,
+        shots,
+        remoteShots,
+        shotMeta,
+        title: nameInput.trim() || namePlaceholder,
+        kind,
+      },
+      { onRetrySubmitted: () => router.dismissTo('/works') },
+    );
+    if (ok) {
+      router.dismissTo('/works');
+    }
   };
 
   const handleCommitGenerated = () => {

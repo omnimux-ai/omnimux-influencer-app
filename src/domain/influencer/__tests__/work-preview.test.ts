@@ -6,6 +6,7 @@ import {
   MIN_WIDE_CARD_RATIO,
   clampWideCardAspectRatio,
   classifyMediaOrientation,
+  formatActiveTaskStatusLabel,
   groupAdaptiveGridRows,
   parseAspectRatioString,
   resolveIdentityMediaAspectRatio,
@@ -325,5 +326,21 @@ describe('work preview domain helpers', () => {
     expect(
       consecutiveWide.map((r) => (r.kind === 'wide' ? r.item.id : r.items.map((x) => x.id))),
     ).toEqual(['w1', 'w2']);
+  });
+
+  it('formats active task status labels cleanly for both full cards and compact home strips', () => {
+    expect(formatActiveTaskStatusLabel({ status: 'queued', progress: 15 })).toBe('排队中');
+    expect(formatActiveTaskStatusLabel({ status: 'waiting', progress: 5 })).toBe('排队中');
+    expect(formatActiveTaskStatusLabel({ status: 'analyzing', progress: 45 })).toBe('拆解中 45%');
+    expect(formatActiveTaskStatusLabel({ status: 'submitting', progress: 28 })).toBe('深度解析 28%');
+    expect(formatActiveTaskStatusLabel({ status: 'submitting', progress: 28 }, { compact: true })).toBe(
+      '解析中 28%',
+    );
+    expect(formatActiveTaskStatusLabel({ status: 'reconciling', progress: 82 })).toBe('结果核对 82%');
+    expect(formatActiveTaskStatusLabel({ status: 'reconciling', progress: 82 }, { compact: true })).toBe(
+      '核对中 82%',
+    );
+    expect(formatActiveTaskStatusLabel({ status: 'running', progress: 140 })).toBe('生成中 100%');
+    expect(formatActiveTaskStatusLabel({ status: 'running', progress: -5 })).toBe('生成中 0%');
   });
 });
