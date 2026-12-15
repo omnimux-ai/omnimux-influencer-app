@@ -298,10 +298,13 @@ describe('ui cleanliness contract', () => {
   });
 
   it('uses plain creator terminology without algorithm jargon on upscale surfaces', async () => {
-    const [videoSrc, imageSrc, domainSrc] = await Promise.all([
+    const [videoSrc, imageSrc, domainSrc, adapterSrc, previewSrc, storeSrc] = await Promise.all([
       readRepoText('app/upscale-video.tsx'),
       readRepoText('app/upscale-image.tsx'),
       readRepoText('src/domain/influencer/upscale.ts'),
+      readRepoText('src/domain/influencer/live-adapters.ts'),
+      readRepoText('src/components/ui/WorkPreviewModal.tsx'),
+      readRepoText('src/stores/workbench-store.ts'),
     ]);
 
     for (const term of ['细节精修', '标准高清', '快速高清', '日常随拍', 'AI 视频']) {
@@ -315,8 +318,21 @@ describe('ui cleanliness contract', () => {
     }
     expect(videoSrc).toContain('暂不支持 HDR 视频，原片不超过 1080P');
 
-    for (const src of [videoSrc, imageSrc, domainSrc]) {
-      for (const jargon of ['超分', 'SDR', '2x 锐化', '细节重建', "'UGC'", "'AIGC'", '极速']) {
+    for (const src of [videoSrc, imageSrc, domainSrc, adapterSrc, previewSrc, storeSrc]) {
+      for (const jargon of [
+        '超分',
+        'SDR',
+        '2x 锐化',
+        '细节重建',
+        "'UGC'",
+        "'AIGC'",
+        '极速',
+        '修复',
+        '输出规格',
+        '目标分辨率',
+        '码率档位',
+        '短边上限',
+      ]) {
         expect(src).not.toContain(jargon);
       }
     }

@@ -2744,7 +2744,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const state = get();
     const source = state.upscaleVideoSource;
     if (!source) {
-      useToastStore.getState().show('请先添加需要修复的原片视频', 'error');
+      useToastStore.getState().show('请先添加需要提升画质的原片视频', 'error');
       return false;
     }
 
@@ -2965,7 +2965,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const state = get();
     const source = state.upscaleImageSource;
     if (!source || (source.kind === 'local' && source.items.length === 0)) {
-      useToastStore.getState().show('请先添加需要修复的原图', 'error');
+      useToastStore.getState().show('请先添加需要提升画质的原图', 'error');
       return false;
     }
 
