@@ -442,10 +442,10 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          {/* Row 4: Reference Video Templates (2-Column Grid) */}
+          {/* Row 4: Viral Templates (2-Column Grid) */}
           <View style={styles.section}>
             <View style={styles.sectionHead}>
-              <Text style={styles.sectionTitle}>参考视频模板</Text>
+              <Text style={styles.sectionTitle}>爆款模板</Text>
             </View>
 
             {categories.length > 1 ? (
@@ -493,11 +493,11 @@ export default function HomeScreen() {
               ) : (
                 <View style={styles.templateStateCard}>
                   <Text style={styles.templateStateText}>
-                    {exploreError ? '参考模板加载失败' : '暂无可用参考模板'}
+                    {exploreError ? '爆款模板加载失败' : '暂无可用爆款模板'}
                   </Text>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={exploreError ? '重试加载参考模板' : '刷新参考模板'}
+                    accessibilityLabel={exploreError ? '重试加载爆款模板' : '刷新爆款模板'}
                     hitSlop={4}
                     onPress={() => void loadLiveExplore()}
                     style={({ pressed }) => [styles.templateRetryBtn, pressed && styles.pressed]}
@@ -519,7 +519,7 @@ export default function HomeScreen() {
                       <Pressable
                         key={item.id}
                         accessibilityRole="button"
-                        accessibilityLabel={`播放参考视频模板 ${item.title}`}
+                        accessibilityLabel={`播放爆款模板 ${item.title}`}
                         onPress={() => setPreviewTemplate(item)}
                         style={({ pressed }) => [
                           styles.templateCard,

@@ -76,4 +76,11 @@ describe('ui cleanliness contract', () => {
     expect(paywallSrc).not.toContain('按次消耗');
     expect(paywallSrc).toContain('presentation="overlay"');
   });
+
+  it('uses 爆款模板 for the home template section heading and states', async () => {
+    const homeSrc = await readRepoText('app/index.tsx');
+    expect(homeSrc).toContain('<Text style={styles.sectionTitle}>爆款模板</Text>');
+    expect(homeSrc).not.toContain('参考视频模板');
+    expect(homeSrc).not.toContain('参考模板');
+  });
 });
