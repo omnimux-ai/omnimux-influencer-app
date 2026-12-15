@@ -7,11 +7,11 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
-import { getApiBaseUrl, type DataMode } from '@/config/env';
+import type { DataMode } from '@/config/env';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII } from '@/theme/tokens';
 
 export default function MeScreen() {
   const router = useRouter();
@@ -27,13 +27,11 @@ export default function MeScreen() {
 
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
-  const works = useWorkbenchStore((s) => s.works);
 
   const [pushEnabled, setPushEnabled] = useState(true);
 
   const defaultIdentity =
     identities.find((x) => x.id === defaultIdentityId) ?? identities[0] ?? null;
-  const selfCount = identities.filter((x) => x.kind === 'self').length;
 
   return (
     <View style={styles.root}>
@@ -80,10 +78,7 @@ export default function MeScreen() {
         </View>
 
         <View style={styles.walletCard}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.walletLabel}>星钻余额</Text>
-            <Text style={styles.mutedHint}>失败自动退钻</Text>
-          </View>
+          <Text style={styles.walletLabel}>星钻余额</Text>
           <View style={styles.walletValueRow}>
             <Gem size={22} color={COLORS.brandRose} />
             <Text style={styles.walletNum}>{isGuest ? 0 : credits}</Text>
@@ -94,33 +89,25 @@ export default function MeScreen() {
           />
         </View>
 
-        <View style={styles.card}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.rowTitle}>我的形象</Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push('/identities')}
-              style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}
-            >
-              <Text style={styles.linkText}>{selfCount} 个</Text>
-              <ChevronRight size={15} color={COLORS.textSecondary} />
-            </Pressable>
-          </View>
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="我的形象"
+          onPress={() => router.push('/identities')}
+          style={({ pressed }) => [styles.navCard, pressed && styles.navCardPressed]}
+        >
+          <Text style={styles.rowTitle}>我的形象</Text>
+          <ChevronRight size={15} color={COLORS.textSecondary} />
+        </Pressable>
 
-        <View style={styles.card}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.rowTitle}>我的作品</Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push('/works')}
-              style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}
-            >
-              <Text style={styles.linkText}>{works.length} 项</Text>
-              <ChevronRight size={15} color={COLORS.textSecondary} />
-            </Pressable>
-          </View>
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="我的作品"
+          onPress={() => router.push('/works')}
+          style={({ pressed }) => [styles.navCard, pressed && styles.navCardPressed]}
+        >
+          <Text style={styles.rowTitle}>我的作品</Text>
+          <ChevronRight size={15} color={COLORS.textSecondary} />
+        </Pressable>
 
         <View style={[styles.card, styles.rowBetween]}>
           <Text style={styles.rowTitle}>成片推送通知</Text>
@@ -136,12 +123,7 @@ export default function MeScreen() {
         </View>
 
         <View style={styles.card}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.rowTitle}>数据源模式</Text>
-            <Text style={styles.mutedHint}>
-              {dataMode === 'mock' ? '离线演示' : `真实网关 ${getApiBaseUrl().replace(/^https?:\/\//, '')}`}
-            </Text>
-          </View>
+          <Text style={styles.rowTitle}>数据源模式</Text>
           <SegmentedTrack<DataMode>
             value={dataMode}
             onChange={setDataMode}
@@ -218,10 +200,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  mutedHint: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-  },
   walletValueRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -252,21 +230,22 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  linkBtn: {
-    minHeight: TOUCH_TARGET_MIN,
-    marginVertical: -10,
-    paddingHorizontal: 4,
+  navCard: {
+    minHeight: 54,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  linkText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-  pressed: {
-    transform: [{ scale: 0.96 }],
+  navCardPressed: {
+    backgroundColor: COLORS.surfaceSoft,
+    borderColor: COLORS.borderStrong,
+    transform: [{ scale: 0.985 }],
   },
 });
