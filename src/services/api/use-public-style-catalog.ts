@@ -8,6 +8,7 @@ import {
 import { gatewayApi, GatewayError } from './gateway-client';
 
 const CATALOG_FRESHNESS_MS = 60_000;
+const CATALOG_REFRESH_MS = 120_000;
 
 export function usePublicStyleCatalog(
   usage: PublicStyleUsage | undefined,
@@ -22,6 +23,7 @@ export function usePublicStyleCatalog(
     enabled: active,
     initialPageParam: { page: 1, version: undefined as string | undefined },
     staleTime: CATALOG_FRESHNESS_MS,
+    refetchInterval: active ? CATALOG_REFRESH_MS : false,
     retry: false,
     queryFn: ({ signal, pageParam }) => gatewayApi.fetchPublicStyleAssets(
       usage!, { ...pageParam, q: search, signal },
