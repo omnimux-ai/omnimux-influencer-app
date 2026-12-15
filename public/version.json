@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "ios": {
     "version": "1.0.0",
-    "buildNumber": "4",
+    "buildNumber": "5",
     "updateUrl": null
   },
   "android": {
@@ -14,5 +14,7 @@
   "web": {
     "version": "1.0.0"
   },
-  "notes": []
+  "notes": [
+    "「我的」新增「关于」页面，支持查看应用简介、版本号与检查更新"
+  ]
 }
