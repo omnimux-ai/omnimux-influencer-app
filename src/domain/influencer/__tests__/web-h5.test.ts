@@ -1,10 +1,35 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { getApiBaseUrl, getExploreSurface, getWebOrigin, normalizeOriginUrl } from '../../../config/env';
-import { readWebStorage, removeWebStorage, writeWebStorage } from '../../../services/web/web-storage';
+import {
+  openWebUrl,
+  readWebStorage,
+  removeWebStorage,
+  writeWebStorage,
+} from '../../../services/web/web-storage';
 import { formatMediaSaveSuccessMessage } from '../media-save';
 import { resolveMediaSlotSource } from '../remake-recipe';
 import { resolveStylingPreviewSource } from '../styling';
 import { resolveWorkCardMedia } from '../work-preview';
+
+function withMockWindow<T>(mockWindow: unknown, fn: () => T): T {
+  const globalTarget = globalThis as { window?: unknown };
+  const hadWindow = Object.prototype.hasOwnProperty.call(globalTarget, 'window');
+  const previousWindow = globalTarget.window;
+  if (mockWindow === undefined) {
+    delete globalTarget.window;
+  } else {
+    globalTarget.window = mockWindow;
+  }
+  try {
+    return fn();
+  } finally {
+    if (hadWindow) {
+      globalTarget.window = previousWindow;
+    } else {
+      delete globalTarget.window;
+    }
+  }
+}
 
 describe('web H5 configuration and storage helpers', () => {
   const originalWebOrigin = process.env.EXPO_PUBLIC_WEB_ORIGIN;
@@ -73,5 +98,54 @@ describe('web H5 configuration and storage helpers', () => {
     expect(resolveStylingPreviewSource('/api/reference-templates/a.webp', 'https://omnimux.ai')).toBe(
       'https://omnimux.ai/api/reference-templates/a.webp',
     );
+  });
+
+  it('opens a new tab without noopener features and detaches popup.opener cleanly', () => {
+    const calls: { url: string; target?: string; features?: string }[] = [];
+    const mockWin: { open?: (url: string, target?: string, features?: string) => { opener: unknown } | null } = {};
+    const popupHandle: { opener: unknown } = { opener: mockWin };
+
+    mockWin.open = (url, target, features) => {
+      calls.push({ url, target, features });
+      // HTML spec: window.open with `noopener` always returns null even when a tab opens.
+      if (features?.includes('noopener')) {
+        return null;
+      }
+      return popupHandle;
+    };
+
+    const opened = withMockWindow(mockWin, () => openWebUrl('https://omnimux.ai/cli/login'));
+    expect(opened).toBe(true);
+    expect(calls).toEqual([{ url: 'https://omnimux.ai/cli/login', target: '_blank', features: undefined }]);
+    expect(popupHandle.opener).toBeNull();
+  });
+
+  it('returns false when window is missing, popup is blocked, or window.open throws', () => {
+    expect(withMockWindow(undefined, () => openWebUrl('https://omnimux.ai/cli/login'))).toBe(false);
+    expect(withMockWindow({ open: () => null }, () => openWebUrl('https://omnimux.ai/cli/login'))).toBe(false);
+    expect(
+      withMockWindow(
+        {
+          open: () => {
+            throw new Error('blocked');
+          },
+        },
+        () => openWebUrl('https://omnimux.ai/cli/login'),
+      ),
+    ).toBe(false);
+  });
+
+  it('still returns true if setting popup.opener throws after opening', () => {
+    const popupHandle = Object.defineProperty({}, 'opener', {
+      set() {
+        throw new Error('read-only opener proxy');
+      },
+      configurable: true,
+    });
+    const opened = withMockWindow(
+      { open: () => popupHandle },
+      () => openWebUrl('https://omnimux.ai/wallet'),
+    );
+    expect(opened).toBe(true);
   });
 });

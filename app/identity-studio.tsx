@@ -682,7 +682,7 @@ export default function IdentityStudioModalScreen() {
           onChange={setStudioMode}
           options={[
             { value: 'styling', label: '真人妆造' },
-            { value: 'character', label: '多视建档' },
+            { value: 'character', label: '多视角建模' },
           ]}
         />
       </View>

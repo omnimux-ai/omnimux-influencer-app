@@ -21,7 +21,7 @@ This is a **public repository**: every commit, PR, issue, and comment is immedia
   - `app/_layout.tsx` — root layout, auth bootstrap, deep-link share intake, and global auth/paywall/toast hosts.
   - `app/index.tsx` — fullscreen inspiration feed & template discovery.
   - `app/remake.tsx` — remake workbench (motion / replace / recreate routing, authorized reference-link import sheet, and high-taste recipe selection).
-  - `app/identities.tsx` & `app/identity-studio.tsx` — creator identity library and dual-mode identity studio (`真人妆造` bare-face styling + `多视建档` 5-view character sheets).
+  - `app/identities.tsx` & `app/identity-studio.tsx` — creator identity library and dual-mode identity studio (`真人妆造` bare-face styling + `多视角建模` 5-view character sheets).
   - `app/works.tsx` — generation queue, result preview, and 360° multiview derivation.
   - `app/me.tsx` & `app/recharge.tsx` — account session, Mock/Live mode toggle, and credit packs.
 - **Domain (`src/domain/influencer/`)**: pure business rules, pricing formulas, styling taxonomy/payload compilation (`styling.ts`), media/R2 validation, request IDs, look-ownership invariants, remake recipe compiler, and unit tests (`__tests__/`).

@@ -115,4 +115,33 @@ describe('ui cleanliness contract', () => {
     const src = await readRepoText('src/components/identity/StylingWorkbench.tsx');
     expect(src).toMatch(/if \(dataMode === 'live' && !opt\.swatch\)[\s\S]*?style=\{\[styles\.subChip, styles\.quickTextChip,[\s\S]*?\[styles\.subChipText, picked && styles\.subChipTextActive\]/);
   });
+
+  it('frames the original photo PiP card full-bleed with GradientScrim and without opaque dark edge bars', async () => {
+    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(workbenchSrc).toContain('GradientScrim');
+    expect(workbenchSrc).toContain('styles.pipMediaFrame');
+    expect(workbenchSrc).toContain('styles.pipInsetBorder');
+    expect(workbenchSrc).toContain('contentFit="cover"');
+    expect(workbenchSrc).not.toContain('pipLabelBar');
+    expect(workbenchSrc).not.toContain("backgroundColor: 'rgba(9, 9, 11, 0.82)'");
+  });
+
+  it('renders styling panel tool buttons icon-only with accessibility labels', async () => {
+    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(workbenchSrc).not.toContain('miniToolText');
+    expect(workbenchSrc).not.toContain('>锁定<');
+    expect(workbenchSrc).not.toContain('>已锁<');
+    expect(workbenchSrc).not.toContain('>自传图<');
+    expect(workbenchSrc).not.toContain('>已传图<');
+    expect(workbenchSrc).not.toContain('>全库<');
+    expect(workbenchSrc).toContain('锁定当前项');
+    expect(workbenchSrc).toContain('自传图');
+    expect(workbenchSrc).toContain('打开全库');
+  });
+
+  it('uses 多视角建模 instead of 多视建档 for the character mode tab label', async () => {
+    const studioSrc = await readRepoText('app/identity-studio.tsx');
+    expect(studioSrc).toContain('多视角建模');
+    expect(studioSrc).not.toContain('多视建档');
+  });
 });

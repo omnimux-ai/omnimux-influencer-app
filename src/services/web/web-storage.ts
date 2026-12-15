@@ -53,8 +53,16 @@ export function openWebUrl(url: string): boolean {
     return false;
   }
   try {
-    const popup = window.open(url, '_blank', 'noopener,noreferrer');
-    return popup !== null;
+    const popup = window.open(url, '_blank');
+    if (!popup) {
+      return false;
+    }
+    try {
+      popup.opener = null;
+    } catch {
+      // Cross-origin or read-only opener proxy; tab is already opened.
+    }
+    return true;
   } catch {
     return false;
   }
