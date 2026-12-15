@@ -337,4 +337,38 @@ describe('ui cleanliness contract', () => {
       }
     }
   });
+
+  it('enforces Atelier Darkroom v3.0 tokens, SegmentedTrack elevation, and remake structural subtraction', async () => {
+    const [tokensSrc, segmentedSrc, remakeSrc] = await Promise.all([
+      readRepoText('src/theme/tokens.ts'),
+      readRepoText('src/components/ui/SegmentedTrack.tsx'),
+      readRepoText('app/remake.tsx'),
+    ]);
+
+    for (const hex of ['#09090B', '#141416', '#18181B', '#1C1C20', '#0B0B0D', '#F8F7F4', '#F29BB5']) {
+      expect(tokensSrc).toContain(hex);
+    }
+    for (const forbidden of ['#7961F2', '#9E2BFF', '#E61CB5', '#FF2478']) {
+      expect(tokensSrc).not.toContain(forbidden);
+    }
+
+    expect(segmentedSrc).toContain('COLORS.surfaceHistory');
+    expect(segmentedSrc).toContain('COLORS.textPrimary');
+    expect(segmentedSrc).not.toContain('backgroundColor: COLORS.surfaceInk');
+
+    expect(remakeSrc).not.toContain('panelCard');
+    expect(remakeSrc).not.toContain('overrideChipsRow');
+    expect(remakeSrc).not.toContain('加入参考视频');
+    expect(remakeSrc).not.toContain('fontSize: 11');
+    for (const rogueHex of ['#14161B', '#1B1B22', '#1C1720']) {
+      expect(remakeSrc).not.toContain(rogueHex);
+    }
+    expect(remakeSrc).toContain('styles.slotsSection');
+    expect(remakeSrc).toContain('styles.styleSection');
+    expect(remakeSrc).toContain('styles.slotFootRow');
+    expect(remakeSrc).toContain('>换形象<');
+    expect(remakeSrc).toContain('>导入链接<');
+    expect(remakeSrc).toContain('>重置<');
+    expect(remakeSrc).toContain('fontSize: 16');
+  });
 });

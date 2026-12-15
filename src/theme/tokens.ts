@@ -1,38 +1,39 @@
 /**
- * DESIGN.md v2.3.0 Neutral Dark Studio tokens for 星镜拍 Mobile App.
- * Strictly neutral dark greys (no blue tint); primary CTAs stay monochrome ink/paper;
- * Tipsy Rose Gold (#F472B6 / #F7B5CE) is reserved for AI state, selection/lock, and Turn-to-motion.
+ * DESIGN.md v3.0 Atelier Darkroom (高定影棚暗房) tokens for 星镜拍 Mobile App.
+ * Strictly neutral darkroom grounds (zero purple/blue tint); anti-glare warm ivory primary CTAs;
+ * soft studio rose (#F29BB5) is reserved <= 8% visible screen area for focus rings, modified tabs, and gem accents.
  */
 export const COLORS = {
   bgApp: '#09090B',
   surfaceCard: '#141416',
   surfaceSoft: '#18181B',
-  surfaceMedia: '#080C14',
+  surfaceControl: '#1C1C20',
+  surfaceMedia: '#0B0B0D',
   surfaceHistory: '#222222',
-  surfaceInk: '#FFFFFF',
-  surfaceInkHover: '#F0F0F2',
-  textOnInk: '#0C0F17',
-  textOnInkMuted: 'rgba(12, 15, 23, 0.56)',
+  surfaceInk: '#F8F7F4',
+  surfaceInkHover: '#ECEAE5',
+  textOnInk: '#0B0B0D',
+  textOnInkMuted: 'rgba(11, 11, 13, 0.58)',
 
   textPrimary: '#FFFFFF',
   textSecondary: 'rgba(255, 255, 255, 0.72)',
   textMuted: 'rgba(255, 255, 255, 0.52)',
   textDisabled: 'rgba(255, 255, 255, 0.30)',
 
-  borderLight: 'rgba(255, 255, 255, 0.08)',
-  borderStrong: 'rgba(255, 255, 255, 0.16)',
+  borderLight: 'rgba(255, 255, 255, 0.10)',
+  borderStrong: 'rgba(255, 255, 255, 0.18)',
 
-  brand: '#F472B6',
-  brandLight: '#F7B5CE',
-  brandGlow: 'rgba(244, 114, 182, 0.18)',
-  textOnBrand: '#0C0F17',
-  brandRose: '#F4A2B8',
-  brandRoseBg: 'rgba(244, 162, 184, 0.16)',
-  brandRoseBorder: 'rgba(244, 162, 184, 0.42)',
+  brand: '#F29BB5',
+  brandLight: '#F8C4D4',
+  brandGlow: 'rgba(242, 155, 181, 0.16)',
+  textOnBrand: '#0B0B0D',
+  brandRose: '#F29BB5',
+  brandRoseBg: 'rgba(242, 155, 181, 0.16)',
+  brandRoseBorder: 'rgba(242, 155, 181, 0.68)',
 
   surfaceTile: 'rgba(255, 255, 255, 0.08)',
   surfaceTileBorder: 'rgba(255, 255, 255, 0.11)',
-  glassBar: 'rgba(18, 20, 26, 0.56)',
+  glassBar: 'rgba(18, 18, 22, 0.56)',
   glassButton: 'rgba(255, 255, 255, 0.22)',
   glassBorder: 'rgba(255, 255, 255, 0.18)',
 
