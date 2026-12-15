@@ -1,4 +1,10 @@
 import { getApiBaseUrl } from '@/config/env';
+import {
+  DEFAULT_MUTATION_TIMEOUT_MS,
+  DEFAULT_READ_TIMEOUT_MS,
+  fetchWithTimeout,
+  isRequestTimeoutError,
+} from '@/domain/influencer/network-resilience';
 import type { CompiledStylingRequest } from '@/domain/influencer/styling';
 import type { GatewayExploreSnapshot } from '@/domain/influencer/explore-adapter';
 import {
@@ -83,32 +89,26 @@ async function requestJson<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const controller = opts?.timeoutMs ? new AbortController() : null;
-  const timer =
-    controller && opts?.timeoutMs
-      ? setTimeout(() => controller.abort(), opts.timeoutMs)
-      : null;
-
-  const requestSignal = init.signal;
-  const abort = () => controller?.abort();
-  if (controller && requestSignal?.aborted) abort();
-  else if (controller) requestSignal?.addEventListener('abort', abort, { once: true });
+  const method = (init.method ?? 'GET').toUpperCase();
+  const timeoutMs =
+    opts?.timeoutMs ??
+    (method === 'GET' || method === 'HEAD' ? DEFAULT_READ_TIMEOUT_MS : DEFAULT_MUTATION_TIMEOUT_MS);
 
   let res: Response;
   try {
-    res = await fetch(`${getApiBaseUrl()}${path}`, {
-      ...init,
-      headers,
-      ...(controller ? { signal: controller.signal } : {}),
-    });
+    res = await fetchWithTimeout(
+      `${getApiBaseUrl()}${path}`,
+      {
+        ...init,
+        headers,
+      },
+      timeoutMs,
+    );
   } catch (err) {
-    if (controller?.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+    if (isRequestTimeoutError(err)) {
       throw new GatewayError('请求超时，请稍后重试', 'request_timeout', 408, { retryable: true });
     }
     throw err;
-  } finally {
-    if (controller) requestSignal?.removeEventListener('abort', abort);
-    if (timer) clearTimeout(timer);
   }
 
   const body = (await res.json().catch(() => ({}))) as {

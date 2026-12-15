@@ -4,6 +4,10 @@ import { Asset as MediaLibraryAsset, requestPermissionsAsync } from 'expo-media-
 import { Platform } from 'react-native';
 import { getApiBaseUrl } from '@/config/env';
 import {
+  DEFAULT_MUTATION_TIMEOUT_MS,
+  fetchWithTimeout,
+} from '@/domain/influencer/network-resilience';
+import {
   hasSupportedMediaExtension,
   inferSaveFileExtension,
   isDirectHttpMediaUrl,
@@ -66,7 +70,11 @@ async function saveMediaOnWeb(params: {
         params.token && isDirectHttpMediaUrl(targetUrl) && shouldAttachGatewayAuth(targetUrl, getApiBaseUrl())
           ? { Authorization: `Bearer ${params.token}` }
           : undefined;
-      const res = await fetch(targetUrl, headers ? { headers } : undefined);
+      const res = await fetchWithTimeout(
+        targetUrl,
+        headers ? { headers } : undefined,
+        DEFAULT_MUTATION_TIMEOUT_MS,
+      );
       if (res.ok) {
         const blob = await res.blob();
         if (blob.size > 0) {

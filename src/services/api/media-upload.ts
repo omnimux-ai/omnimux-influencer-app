@@ -4,8 +4,32 @@ import {
   readValidatedUploadBlob,
   validatePresignUploadTarget,
 } from '@/domain/influencer/media-validation';
+import {
+  DEFAULT_UPLOAD_TIMEOUT_MS,
+  fetchWithTimeout,
+  isRequestTimeoutError,
+} from '@/domain/influencer/network-resilience';
 import { MAX_EXTRACTED_VIDEO_BYTES } from '@/domain/influencer/research-video';
 import { GatewayError } from './gateway-client';
+
+const UPLOAD_CONTROL_TIMEOUT_MS = 15_000;
+
+async function fetchUploadStep(
+  input: RequestInfo | URL,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  try {
+    return await fetchWithTimeout(input, init, timeoutMs);
+  } catch (error) {
+    if (isRequestTimeoutError(error)) {
+      throw new GatewayError('媒体上传超时，请稍后重试', 'request_timeout', 408, {
+        retryable: true,
+      });
+    }
+    throw error;
+  }
+}
 
 interface UploadGatewayEnvelope {
   success?: boolean;
@@ -50,18 +74,22 @@ export async function uploadLocalMediaToGateway(params: {
     maxBytes: MAX_EXTRACTED_VIDEO_BYTES,
   });
 
-  const presignRes = await fetch(`${baseUrl}/api/v1/files/upload/presign`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${params.token}`,
+  const presignRes = await fetchUploadStep(
+    `${baseUrl}/api/v1/files/upload/presign`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.token}`,
+      },
+      body: JSON.stringify({
+        file_name: params.fileName,
+        mime_type: normalizedMime,
+        file_size: actualSize,
+      }),
     },
-    body: JSON.stringify({
-      file_name: params.fileName,
-      mime_type: normalizedMime,
-      file_size: actualSize,
-    }),
-  });
+    UPLOAD_CONTROL_TIMEOUT_MS,
+  );
 
   if (presignRes.status === 501) {
     const form = new FormData();
@@ -76,11 +104,15 @@ export async function uploadLocalMediaToGateway(params: {
     }
     form.append('file_name', params.fileName);
 
-    const streamRes = await fetch(`${baseUrl}/api/v1/files/upload/stream`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${params.token}` },
-      body: form,
-    });
+    const streamRes = await fetchUploadStep(
+      `${baseUrl}/api/v1/files/upload/stream`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${params.token}` },
+        body: form,
+      },
+      DEFAULT_UPLOAD_TIMEOUT_MS,
+    );
     const streamBody = (await streamRes.json().catch(() => ({}))) as ConfirmEnvelope;
     if (!streamRes.ok || streamBody.success === false || !streamBody.data?.file_url) {
       throw new GatewayError(
@@ -113,26 +145,34 @@ export async function uploadLocalMediaToGateway(params: {
     putHeaders['Content-Type'] = normalizedMime;
   }
 
-  const putRes = await fetch(ticket.upload_url, {
-    method: 'PUT',
-    headers: putHeaders,
-    body: blob,
-  });
+  const putRes = await fetchUploadStep(
+    ticket.upload_url,
+    {
+      method: 'PUT',
+      headers: putHeaders,
+      body: blob,
+    },
+    DEFAULT_UPLOAD_TIMEOUT_MS,
+  );
   if (!putRes.ok) {
     throw new Error(`上传文件失败 (${putRes.status})`);
   }
 
-  const confirmRes = await fetch(`${baseUrl}/api/v1/files/upload/confirm`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${params.token}`,
+  const confirmRes = await fetchUploadStep(
+    `${baseUrl}/api/v1/files/upload/confirm`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.token}`,
+      },
+      body: JSON.stringify({
+        file_id: ticket.file_id,
+        file_size: actualSize,
+      }),
     },
-    body: JSON.stringify({
-      file_id: ticket.file_id,
-      file_size: actualSize,
-    }),
-  });
+    UPLOAD_CONTROL_TIMEOUT_MS,
+  );
   const confirmBody = (await confirmRes.json().catch(() => ({}))) as ConfirmEnvelope;
   if (!confirmRes.ok || confirmBody.success === false || !confirmBody.data?.file_url) {
     throw new GatewayError(

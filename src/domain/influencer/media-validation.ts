@@ -1,3 +1,7 @@
+import {
+  DEFAULT_MUTATION_TIMEOUT_MS,
+  fetchWithTimeout,
+} from './network-resilience';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS } from './pricing';
 
 export const MAX_REFERENCE_IMAGES = 10;
@@ -64,7 +68,7 @@ export async function readValidatedUploadBlob(params: {
   fileSize?: number;
   maxBytes: number;
 }): Promise<{ blob: Blob; actualSize: number; normalizedMime: string }> {
-  const fileBlobRes = await fetch(params.localUri);
+  const fileBlobRes = await fetchWithTimeout(params.localUri, {}, DEFAULT_MUTATION_TIMEOUT_MS);
   if (!fileBlobRes.ok) {
     if (fileBlobRes.status === 403 || fileBlobRes.status === 404 || fileBlobRes.status === 410) {
       throw new Error('参考媒体链接已过期，请重新导入或选取');

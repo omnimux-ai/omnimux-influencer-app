@@ -39,6 +39,12 @@ import {
 } from '@/domain/influencer/live-adapters';
 import { isDirectHttpMediaUrl, isOwnedGatewayReferenceUrl } from '@/domain/influencer/media-save';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
+import {
+  DEFAULT_UPLOAD_CONCURRENCY,
+  addHiddenWorkId,
+  filterHiddenTasks,
+  runWithConcurrencyLimit,
+} from '@/domain/influencer/network-resilience';
 import { quoteCharacterCredits, quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
   APP_PUBLIC_ASSET_MARKET,
@@ -141,6 +147,10 @@ import {
   type HeroTemplateItem,
 } from '@/services/api/starmiro-catalog';
 import {
+  loadHiddenWorkIds,
+  saveHiddenWorkIds,
+} from '@/services/storage/hidden-works-storage';
+import {
   loadPersistedIdentities,
   persistLocalIdentityImages,
   savePersistedIdentities,
@@ -169,6 +179,9 @@ const DEMO_WORK_IDS = new Set(INITIAL_STARMIR_WORKS.map((w) => w.task_id));
 const uploadedBundledAssetUrls = new Map<number | string, string>();
 let studioGenerationNonce = 0;
 let stylingGenerationNonce = 0;
+let syncLiveTasksInFlight: Promise<void> | null = null;
+let syncLiveTasksEpoch = 0;
+const generatingMultiViewTaskIds = new Set<string>();
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -309,9 +322,12 @@ interface WorkbenchState {
 
   worksFilter: WorksFilter;
   works: InfluencerTask[];
+  hiddenWorkIds: string[];
   submitting: boolean;
   submittingUpscale: boolean;
   syncingTasks: boolean;
+  tasksSyncError: string | null;
+  tasksLoadedOnce: boolean;
 
   upscaleVideoSource: UpscaleVideoSource | null;
   upscaleImageSource: UpscaleImageSource | null;
@@ -393,7 +409,7 @@ interface WorkbenchState {
     opts?: { deferGate?: boolean },
   ) => Promise<MultiViewSubmitResult>;
   deleteWork: (taskId: string) => void;
-  syncLiveTasks: () => Promise<void>;
+  syncLiveTasks: (opts?: { fresh?: boolean }) => Promise<void>;
 }
 
 function makeHexToken(): string {
@@ -490,19 +506,31 @@ async function uploadStudioShotsToGateway(params: {
     ...(params.remoteShots ?? {}),
   };
 
-  for (const slot of SHOT_SLOT_ORDER) {
+  const pendingSlots = SHOT_SLOT_ORDER.filter((slot) => {
     const existing = result[slot];
     if (typeof existing === 'string' && existing.startsWith('http')) {
-      continue;
+      return false;
     }
     const raw = params.shots[slot];
-    if (raw === undefined || raw === null || raw === '') continue;
-    const uploadedUrl = await uploadLocalOrAssetImageToGateway({
-      token: params.token,
-      source: raw,
-      tag: `studio-${slot}`,
-      knownMeta: params.shotMeta?.[slot],
-    });
+    return raw !== undefined && raw !== null && raw !== '';
+  });
+
+  const uploadedPairs = await runWithConcurrencyLimit(
+    pendingSlots,
+    DEFAULT_UPLOAD_CONCURRENCY,
+    async (slot) => {
+      const raw = params.shots[slot]!;
+      const uploadedUrl = await uploadLocalOrAssetImageToGateway({
+        token: params.token,
+        source: raw,
+        tag: `studio-${slot}`,
+        knownMeta: params.shotMeta?.[slot],
+      });
+      return { slot, uploadedUrl };
+    },
+  );
+
+  for (const { slot, uploadedUrl } of uploadedPairs) {
     if (uploadedUrl) {
       result[slot] = uploadedUrl;
     }
@@ -618,9 +646,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   worksFilter: 'all',
   works: INITIAL_STARMIR_WORKS,
+  hiddenWorkIds: [],
   submitting: false,
   submittingUpscale: false,
   syncingTasks: false,
+  tasksSyncError: null,
+  tasksLoadedOnce: false,
 
   upscaleVideoSource: null,
   upscaleImageSource: null,
@@ -631,6 +662,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   pendingMultiviewTaskIds: {},
 
   async hydrateForSession(mode, token) {
+    syncLiveTasksEpoch += 1;
+    syncLiveTasksInFlight = null;
     const currentStyle = get();
     const overrides = { ...currentStyle.styleOverrides };
     for (const dim of Object.keys(overrides) as StyleDimensionId[]) {
@@ -646,7 +679,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       styleOverrides: overrides,
       ...(mode === 'mock' ? { publicStyleSelections: {} } : {}),
     });
-    const persisted = await loadPersistedIdentities();
+    const [persisted, persistedHiddenIds] = await Promise.all([
+      loadPersistedIdentities(),
+      mode === 'live' ? loadHiddenWorkIds() : Promise.resolve<string[]>([]),
+    ]);
     const currentNonDemo = get().identities.filter((x) => !x.isDemo);
 
     if (mode === 'mock') {
@@ -668,6 +704,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         selectedIdentityId: selId,
         refVideo: get().refVideo ?? getDefaultRefVideo(),
         works: get().works.length > 0 ? get().works : INITIAL_STARMIR_WORKS,
+        hiddenWorkIds: [],
+        tasksSyncError: null,
+        tasksLoadedOnce: false,
         pricingConfig: DEFAULT_PRICING_CONFIG,
         exploreError: false,
         gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
@@ -733,7 +772,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       stylingHistory: get().stylingHistory.filter(
         (h) => typeof h.imageUri === 'string' && !h.imageUri.startsWith('mock://'),
       ),
-      works: !token || onlyDemoWorks ? [] : existingWorks,
+      hiddenWorkIds: persistedHiddenIds,
+      works: !token || onlyDemoWorks ? [] : filterHiddenTasks(existingWorks, persistedHiddenIds),
+      tasksSyncError: null,
+      ...(token ? {} : { tasksLoadedOnce: false }),
       localVideoMetaByTaskId: !token ? {} : get().localVideoMetaByTaskId,
     });
 
@@ -825,6 +867,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   async generateIdentityPreview(input) {
+    const activeStudioStatus = get().studioGeneration?.status;
+    if (activeStudioStatus === 'uploading' || activeStudioStatus === 'generating') {
+      return false;
+    }
     if (!isIdentityDesignReady({ prompt: input.prompt, shots: input.shots })) {
       useToastStore.getState().show('请输入形象描述或先采集参考照', 'error');
       return false;
@@ -1050,7 +1096,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
               }
             : s,
         );
-        void get().syncLiveTasks();
+        void get().syncLiveTasks({ fresh: true });
         void useAuthStore.getState().refreshProfile();
         return true;
       }
@@ -1216,6 +1262,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   async generateStylingPreview(input) {
+    const activeStylingStatus = get().stylingGeneration?.status;
+    if (activeStylingStatus === 'uploading' || activeStylingStatus === 'generating') {
+      return false;
+    }
     const auth = useAuthStore.getState();
     if (!input.subjectUri || (auth.dataMode === 'live' && typeof input.subjectUri !== 'string')) {
       useToastStore.getState().show('请先上传素颜原片', 'error');
@@ -1384,15 +1434,25 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         ...input.references,
       };
       if (input.customUploadSlots) {
-        for (const [slotKey, custom] of Object.entries(input.customUploadSlots)) {
-          const slot = slotKey as StylingRefSlot;
-          if (!custom) continue;
-          const uploadedRefUrl = await uploadLocalOrAssetImageToGateway({
-            token: activeToken,
-            source: custom.uri,
-            tag: `styling-ref-${slot}`,
-            knownMeta: { bytes: custom.bytes, mimeType: custom.mimeType },
-          });
+        const customEntries = Object.entries(input.customUploadSlots).filter(
+          (entry): entry is [string, NonNullable<(typeof input.customUploadSlots)[StylingRefSlot]>] =>
+            Boolean(entry[1]),
+        );
+        const uploadedSlots = await runWithConcurrencyLimit(
+          customEntries,
+          DEFAULT_UPLOAD_CONCURRENCY,
+          async ([slotKey, custom]) => {
+            const slot = slotKey as StylingRefSlot;
+            const uploadedRefUrl = await uploadLocalOrAssetImageToGateway({
+              token: activeToken,
+              source: custom.uri,
+              tag: `styling-ref-${slot}`,
+              knownMeta: { bytes: custom.bytes, mimeType: custom.mimeType },
+            });
+            return { slot, uploadedRefUrl };
+          },
+        );
+        for (const { slot, uploadedRefUrl } of uploadedSlots) {
           if (uploadedRefUrl) {
             resolvedRefs[slot] = {
               slot,
@@ -1511,7 +1571,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             activeHistoryId: entryId,
           },
         }));
-        void get().syncLiveTasks();
+        void get().syncLiveTasks({ fresh: true });
         void useAuthStore.getState().refreshProfile();
         return true;
       }
@@ -2071,6 +2131,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   async submitRemakeGeneration() {
+    if (get().submitting) return false;
     const auth = useAuthStore.getState();
     if (requiresLoginForAction(auth)) {
       auth.openLoginGate('generate');
@@ -2221,59 +2282,90 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const nextStyleCustomImages: StyleCustomImages = { ...state.styleCustomImages };
       let updatedStyleCustomImages = false;
 
-      for (const planItem of refPlan) {
-        let resolvedUrl = planItem.remoteUrl;
+      type ResolvedPlanEntry = {
+        planItem: MotionImageRefPlanItem;
+        resolvedUrl?: string;
+        identityCacheUpdate?: { slot: ShotSlotId; url: string };
+        styleCustomCacheUpdate?: { dim: StyleDimensionId; localUri: string; url: string };
+      };
 
-        const catalogRef = planItem.catalogUses?.[0]?.ref;
-        if (catalogRef) {
-          resolvedUrl = publicUrls.get(publicStyleReferenceKey(catalogRef));
-          if (!resolvedUrl) throw new PublicStyleCatalogError();
-        } else if (!resolvedUrl && planItem.localUri) {
-          const meta = await resolveLocalFileMeta({
-            uri: planItem.localUri,
-            knownBytes: planItem.bytes,
-            knownMime: planItem.mimeType,
-            fallbackMime: 'image/jpeg',
-          });
-          if (meta.bytes > 0) {
-            const check = validateImageCandidate(meta);
-            if (!check.ok) {
-              throw new GatewayError(check.reason || '参考图片校验失败');
+      const resolvedEntries = await runWithConcurrencyLimit(
+        refPlan,
+        DEFAULT_UPLOAD_CONCURRENCY,
+        async (planItem): Promise<ResolvedPlanEntry> => {
+          let resolvedUrl = planItem.remoteUrl;
+          let identityCacheUpdate: ResolvedPlanEntry['identityCacheUpdate'];
+          let styleCustomCacheUpdate: ResolvedPlanEntry['styleCustomCacheUpdate'];
+
+          const catalogRef = planItem.catalogUses?.[0]?.ref;
+          if (catalogRef) {
+            resolvedUrl = publicUrls.get(publicStyleReferenceKey(catalogRef));
+            if (!resolvedUrl) throw new PublicStyleCatalogError();
+          } else if (!resolvedUrl && planItem.localUri) {
+            const meta = await resolveLocalFileMeta({
+              uri: planItem.localUri,
+              knownBytes: planItem.bytes,
+              knownMime: planItem.mimeType,
+              fallbackMime: 'image/jpeg',
+            });
+            if (meta.bytes > 0) {
+              const check = validateImageCandidate(meta);
+              if (!check.ok) {
+                throw new GatewayError(check.reason || '参考图片校验失败');
+              }
+            }
+            const ext = meta.mimeType === 'image/png' ? 'png' : meta.mimeType === 'image/webp' ? 'webp' : 'jpg';
+            const uploaded = await uploadLocalMediaToGateway({
+              token: activeToken,
+              localUri: planItem.localUri,
+              fileName: `${planItem.fileName}.${ext}`,
+              mimeType: meta.mimeType,
+              fileSize: meta.bytes > 0 ? meta.bytes : undefined,
+            });
+            resolvedUrl = uploaded.fileUrl;
+
+            if (planItem.kind === 'identity' && planItem.slot) {
+              identityCacheUpdate = { slot: planItem.slot, url: resolvedUrl };
+            } else if (planItem.kind === 'style' && planItem.dim) {
+              styleCustomCacheUpdate = {
+                dim: planItem.dim,
+                localUri: planItem.localUri,
+                url: resolvedUrl,
+              };
             }
           }
-          const ext = meta.mimeType === 'image/png' ? 'png' : meta.mimeType === 'image/webp' ? 'webp' : 'jpg';
-          const uploaded = await uploadLocalMediaToGateway({
-            token: activeToken,
-            localUri: planItem.localUri,
-            fileName: `${planItem.fileName}.${ext}`,
-            mimeType: meta.mimeType,
-            fileSize: meta.bytes > 0 ? meta.bytes : undefined,
-          });
-          resolvedUrl = uploaded.fileUrl;
 
-          if (planItem.kind === 'identity' && planItem.slot) {
-            cachedRemoteShots[planItem.slot] = resolvedUrl;
-            updatedIdentityCache = true;
-          } else if (
-            planItem.kind === 'style' &&
-            planItem.dim &&
-            nextStyleCustomImages[planItem.dim]?.uri === planItem.localUri
-          ) {
-            const existingCustom = nextStyleCustomImages[planItem.dim];
+          return {
+            planItem,
+            resolvedUrl,
+            identityCacheUpdate,
+            styleCustomCacheUpdate,
+          };
+        },
+      );
+
+      for (const entry of resolvedEntries) {
+        if (entry.identityCacheUpdate) {
+          cachedRemoteShots[entry.identityCacheUpdate.slot] = entry.identityCacheUpdate.url;
+          updatedIdentityCache = true;
+        }
+        if (entry.styleCustomCacheUpdate) {
+          const { dim, localUri, url } = entry.styleCustomCacheUpdate;
+          if (nextStyleCustomImages[dim]?.uri === localUri) {
+            const existingCustom = nextStyleCustomImages[dim];
             if (existingCustom) {
-              nextStyleCustomImages[planItem.dim] = {
+              nextStyleCustomImages[dim] = {
                 ...existingCustom,
-                remoteUrl: resolvedUrl,
+                remoteUrl: url,
               };
               updatedStyleCustomImages = true;
             }
           }
         }
-
-        if (resolvedUrl) {
-          let index = uploadedImgs.indexOf(resolvedUrl);
-          if (index < 0) index = uploadedImgs.push(resolvedUrl) - 1;
-          uploadedRefs.push({ item: planItem, imageIndex: index + 1 });
+        if (entry.resolvedUrl) {
+          let index = uploadedImgs.indexOf(entry.resolvedUrl);
+          if (index < 0) index = uploadedImgs.push(entry.resolvedUrl) - 1;
+          uploadedRefs.push({ item: entry.planItem, imageIndex: index + 1 });
         }
       }
 
@@ -2381,7 +2473,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         });
       }
 
-      await get().syncLiveTasks();
+      await get().syncLiveTasks({ fresh: true });
       void auth.refreshProfile();
       useToastStore.getState().show('已提交深度复刻任务', 'success');
       return true;
@@ -2938,7 +3030,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         });
       }
 
-      await get().syncLiveTasks();
+      await get().syncLiveTasks({ fresh: true });
       void auth.refreshProfile();
       useToastStore.getState().show('已提交超清视频任务', 'success');
       return true;
@@ -3082,66 +3174,72 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if (source.kind === 'task') {
         sourceTaskId = source.taskId;
       } else {
-        const urls: string[] = [];
-        const updatedItems = [...source.items];
-        for (let i = 0; i < updatedItems.length; i += 1) {
-          const item = updatedItems[i];
-          if (item.remoteUrl) {
-            urls.push(item.remoteUrl);
-            continue;
-          }
-          if (typeof item.uri === 'string' && item.uri.startsWith('mock://')) {
-            throw new GatewayError('Live 模式请选取真实图片文件');
-          }
-          if (typeof item.uri === 'string' && item.uri.startsWith('http')) {
-            urls.push(item.uri);
-            updatedItems[i] = { ...item, remoteUrl: item.uri };
-            continue;
-          }
-          if (typeof item.uri !== 'string') {
-            throw new GatewayError('Live 模式请从相册或云端作品选择图片');
-          }
-          const meta = await resolveLocalFileMeta({
-            uri: item.uri,
-            knownBytes: item.bytes,
-            knownMime: item.mimeType,
-            fallbackMime: 'image/jpeg',
-          });
-          const check = validateUpscaleImageCandidate(
-            {
-              fileNameOrUri: item.fileName || item.uri,
+        const uploadBatchStamp = Date.now();
+        const uploadedEntries = await runWithConcurrencyLimit(
+          source.items,
+          DEFAULT_UPLOAD_CONCURRENCY,
+          async (item, index) => {
+            if (item.remoteUrl) {
+              return { url: item.remoteUrl, nextItem: item };
+            }
+            if (typeof item.uri === 'string' && item.uri.startsWith('mock://')) {
+              throw new GatewayError('Live 模式请选取真实图片文件');
+            }
+            if (typeof item.uri === 'string' && item.uri.startsWith('http')) {
+              return { url: item.uri, nextItem: { ...item, remoteUrl: item.uri } };
+            }
+            if (typeof item.uri !== 'string') {
+              throw new GatewayError('Live 模式请从相册或云端作品选择图片');
+            }
+            const meta = await resolveLocalFileMeta({
+              uri: item.uri,
+              knownBytes: item.bytes,
+              knownMime: item.mimeType,
+              fallbackMime: 'image/jpeg',
+            });
+            const check = validateUpscaleImageCandidate(
+              {
+                fileNameOrUri: item.fileName || item.uri,
+                mimeType: meta.mimeType,
+                bytes: meta.bytes > 0 ? meta.bytes : undefined,
+                width: item.width,
+                height: item.height,
+              },
+              activeModel,
+            );
+            if (!check.ok) {
+              throw new GatewayError(check.reason);
+            }
+            const ext =
+              meta.mimeType === 'image/png'
+                ? 'png'
+                : meta.mimeType === 'image/webp'
+                  ? 'webp'
+                  : meta.mimeType === 'image/bmp'
+                    ? 'bmp'
+                    : 'jpg';
+            const uploaded = await uploadLocalMediaToGateway({
+              token: activeToken,
+              localUri: item.uri,
+              fileName: `upscale-img-${uploadBatchStamp}-${index}.${ext}`,
               mimeType: meta.mimeType,
-              bytes: meta.bytes > 0 ? meta.bytes : undefined,
-              width: item.width,
-              height: item.height,
-            },
-            activeModel,
-          );
-          if (!check.ok) {
-            throw new GatewayError(check.reason);
-          }
-          const ext =
-            meta.mimeType === 'image/png'
-              ? 'png'
-              : meta.mimeType === 'image/webp'
-                ? 'webp'
-                : meta.mimeType === 'image/bmp'
-                  ? 'bmp'
-                  : 'jpg';
-          const uploaded = await uploadLocalMediaToGateway({
-            token: activeToken,
-            localUri: item.uri,
-            fileName: `upscale-img-${Date.now()}-${i}.${ext}`,
-            mimeType: meta.mimeType,
-            fileSize: meta.bytes > 0 ? meta.bytes : undefined,
-          });
-          urls.push(uploaded.fileUrl);
-          updatedItems[i] = { ...item, remoteUrl: uploaded.fileUrl };
-        }
-        uploadedUrls = urls;
+              fileSize: meta.bytes > 0 ? meta.bytes : undefined,
+            });
+            return {
+              url: uploaded.fileUrl,
+              nextItem: { ...item, remoteUrl: uploaded.fileUrl },
+            };
+          },
+        );
+        uploadedUrls = uploadedEntries.map((entry) => entry.url);
         const latestSource = get().upscaleImageSource;
         if (latestSource?.kind === 'local') {
-          set({ upscaleImageSource: { kind: 'local', items: updatedItems } });
+          set({
+            upscaleImageSource: {
+              kind: 'local',
+              items: uploadedEntries.map((entry) => entry.nextItem),
+            },
+          });
         }
       }
 
@@ -3179,7 +3277,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         });
       }
 
-      await get().syncLiveTasks();
+      await get().syncLiveTasks({ fresh: true });
       void auth.refreshProfile();
       useToastStore.getState().show('已提交超清图片任务', 'success');
       return true;
@@ -3202,6 +3300,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   async generateMultiViewForTask(taskId, opts) {
+    const existingTarget = get().works.find((w) => w.task_id === taskId);
+    if (
+      generatingMultiViewTaskIds.has(taskId) ||
+      existingTarget?.multiview_status === 'running'
+    ) {
+      return { status: 'failed' };
+    }
     const auth = useAuthStore.getState();
     if (requiresLoginForAction(auth)) {
       if (!opts?.deferGate) {
@@ -3258,13 +3363,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
       return { status: 'login_required', reason: 'generate' };
     }
+    generatingMultiViewTaskIds.add(taskId);
     try {
       await gatewayApi.createMultiView(
         auth.token,
         taskId,
         createIdempotentRequestId('mv', makeHexToken()),
       );
-      await get().syncLiveTasks();
+      await get().syncLiveTasks({ fresh: true });
       useToastStore.getState().show('360° 定妆图已提交', 'success');
       return { status: 'submitted' };
     } catch (err) {
@@ -3282,6 +3388,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
       useToastStore.getState().show(err instanceof Error ? err.message : '生成失败', 'error');
       return { status: 'failed' };
+    } finally {
+      generatingMultiViewTaskIds.delete(taskId);
     }
   },
 
@@ -3291,74 +3399,135 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       useToastStore.getState().show('定妆图生成中，完成后再删除', 'error');
       return;
     }
-    set({ works: get().works.filter((w) => w.task_id !== taskId) });
+    const nextWorks = get().works.filter((w) => w.task_id !== taskId);
+    if (useAuthStore.getState().dataMode === 'live') {
+      const nextHiddenIds = addHiddenWorkId(get().hiddenWorkIds, taskId);
+      set({ works: nextWorks, hiddenWorkIds: nextHiddenIds });
+      void saveHiddenWorkIds(nextHiddenIds);
+    } else {
+      set({ works: nextWorks });
+    }
     useToastStore.getState().show('已删除作品', 'success');
   },
 
-  async syncLiveTasks() {
+  async syncLiveTasks(opts) {
     const auth = useAuthStore.getState();
     if (auth.dataMode !== 'live' || !auth.token) return;
-    set({ syncingTasks: true });
-    try {
-      const res = await gatewayApi.listTasks(auth.token, 1, 30);
-      const rawNormalized = (res.items ?? []).map(normalizeGatewayTask);
-      const withMultiview = hydrateMultiviewTasks(rawNormalized);
-      const normalized = mergeLocalVideoTaskMetadata(
-        withMultiview,
-        get().localVideoMetaByTaskId,
-      );
 
-      const mergedIdentities = mergeGatewayCharactersIntoIdentities(get().identities, normalized);
-      const nextDefaultId =
-        get().defaultIdentityId && mergedIdentities.some((x) => x.id === get().defaultIdentityId)
-          ? get().defaultIdentityId
-          : mergedIdentities[0]?.id ?? '';
-      const orderedIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
-      const nextSelectedId = resolveNextSelectedIdentityId(
-        orderedIdentities,
-        get().selectedIdentityId,
-        nextDefaultId,
-      );
+    if (syncLiveTasksInFlight) {
+      await syncLiveTasksInFlight;
+      if (!opts?.fresh) {
+        return;
+      }
+      const latestAuth = useAuthStore.getState();
+      if (latestAuth.dataMode !== 'live' || !latestAuth.token) {
+        return;
+      }
+    }
 
-      const pendingMap = { ...get().pendingMultiviewTaskIds };
-      const readyForMultiview: string[] = [];
-      for (const task of normalized) {
+    const epoch = syncLiveTasksEpoch;
+    const latestAuth = useAuthStore.getState();
+    const activeToken = latestAuth.token;
+    if (latestAuth.dataMode !== 'live' || !activeToken) {
+      return;
+    }
+
+    const run = (async () => {
+      set({ syncingTasks: true });
+      try {
+        const res = await gatewayApi.listTasks(activeToken, 1, 30);
         if (
-          pendingMap[task.task_id] &&
-          task.status === 'succeeded' &&
-          task.multiview_status !== 'running' &&
-          task.multiview_status !== 'succeeded'
+          epoch !== syncLiveTasksEpoch ||
+          useAuthStore.getState().dataMode !== 'live' ||
+          useAuthStore.getState().token !== activeToken
         ) {
-          delete pendingMap[task.task_id];
-          readyForMultiview.push(task.task_id);
-        } else if (pendingMap[task.task_id] && task.status === 'failed') {
-          delete pendingMap[task.task_id];
+          return;
         }
+        const rawNormalized = (res.items ?? []).map(normalizeGatewayTask);
+        const withMultiview = hydrateMultiviewTasks(rawNormalized);
+        const visibleTasks = filterHiddenTasks(withMultiview, get().hiddenWorkIds);
+        const normalized = mergeLocalVideoTaskMetadata(
+          visibleTasks,
+          get().localVideoMetaByTaskId,
+        );
+
+        const mergedIdentities = mergeGatewayCharactersIntoIdentities(get().identities, normalized);
+        const nextDefaultId =
+          get().defaultIdentityId && mergedIdentities.some((x) => x.id === get().defaultIdentityId)
+            ? get().defaultIdentityId
+            : mergedIdentities[0]?.id ?? '';
+        const orderedIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
+        const nextSelectedId = resolveNextSelectedIdentityId(
+          orderedIdentities,
+          get().selectedIdentityId,
+          nextDefaultId,
+        );
+
+        const pendingMap = { ...get().pendingMultiviewTaskIds };
+        const readyForMultiview: string[] = [];
+        for (const task of normalized) {
+          if (
+            pendingMap[task.task_id] &&
+            task.status === 'succeeded' &&
+            task.multiview_status !== 'running' &&
+            task.multiview_status !== 'succeeded'
+          ) {
+            delete pendingMap[task.task_id];
+            readyForMultiview.push(task.task_id);
+          } else if (pendingMap[task.task_id] && task.status === 'failed') {
+            delete pendingMap[task.task_id];
+          }
+        }
+
+        set({
+          works: normalized,
+          identities: orderedIdentities,
+          defaultIdentityId: nextDefaultId,
+          selectedIdentityId: nextSelectedId,
+          pendingMultiviewTaskIds: pendingMap,
+          tasksSyncError: null,
+          tasksLoadedOnce: true,
+        });
+
+        void savePersistedIdentities(orderedIdentities, nextDefaultId || null);
+
+        for (const charTaskId of readyForMultiview) {
+          void gatewayApi
+            .createMultiView(activeToken, charTaskId, createIdempotentRequestId('mv', makeHexToken()))
+            .then(() => {
+              useToastStore.getState().show('已自动触发 360° 定妆图生成', 'success');
+              return get().syncLiveTasks({ fresh: true });
+            })
+            .catch(() => undefined);
+        }
+      } catch (err) {
+        if (
+          epoch !== syncLiveTasksEpoch ||
+          useAuthStore.getState().dataMode !== 'live' ||
+          useAuthStore.getState().token !== activeToken
+        ) {
+          return;
+        }
+        if (isSessionExpiredError(err)) {
+          await useAuthStore.getState().handleSessionExpired({ deferGate: true });
+          return;
+        }
+        set({
+          tasksSyncError: err instanceof Error ? err.message : '作品同步失败，请下拉或点击重试',
+        });
       }
+    })();
 
-      set({
-        works: normalized,
-        identities: orderedIdentities,
-        defaultIdentityId: nextDefaultId,
-        selectedIdentityId: nextSelectedId,
-        pendingMultiviewTaskIds: pendingMap,
-      });
-
-      void savePersistedIdentities(orderedIdentities, nextDefaultId || null);
-
-      for (const charTaskId of readyForMultiview) {
-        void gatewayApi
-          .createMultiView(auth.token, charTaskId, createIdempotentRequestId('mv', makeHexToken()))
-          .then(() => {
-            useToastStore.getState().show('已自动触发 360° 定妆图生成', 'success');
-            return get().syncLiveTasks();
-          })
-          .catch(() => undefined);
-      }
-    } catch {
-      // Best-effort polling; errors surface on direct user mutations.
+    syncLiveTasksInFlight = run;
+    try {
+      await run;
     } finally {
-      set({ syncingTasks: false });
+      if (syncLiveTasksInFlight === run) {
+        syncLiveTasksInFlight = null;
+      }
+      if (epoch === syncLiveTasksEpoch) {
+        set({ syncingTasks: false });
+      }
     }
   },
 }));
