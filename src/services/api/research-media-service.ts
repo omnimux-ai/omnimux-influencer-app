@@ -1,6 +1,7 @@
 import { File, FileMode, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { hasValidIsoBmffHeader } from '@/domain/influencer/media-validation';
+import { fetchWithTimeout } from '@/domain/influencer/network-resilience';
 import {
   MAX_EXTRACTED_VIDEO_BYTES,
   isResearchMediaExpired,
@@ -94,7 +95,7 @@ export async function downloadExtractedVideoToCache(params: {
   if (Platform.OS === 'web') {
     let bytes = 0;
     try {
-      const head = await fetch(downloadUrl, { method: 'HEAD' });
+      const head = await fetchWithTimeout(downloadUrl, { method: 'HEAD' }, 8_000);
       const rawLen = head.headers.get('content-length');
       const parsed = rawLen ? Number(rawLen) : 0;
       if (Number.isFinite(parsed) && parsed > 0) {

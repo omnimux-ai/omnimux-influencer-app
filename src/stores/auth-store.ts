@@ -6,6 +6,7 @@ import {
   classifyDeviceBrowserResult,
   type LoginGateReason,
 } from '@/domain/influencer/auth-gate';
+import { shouldClearTokenOnBootstrapError } from '@/domain/influencer/network-resilience';
 import { rawQuotaToCredits } from '@/domain/influencer/pricing';
 import {
   createPendingSubmission,
@@ -27,6 +28,7 @@ import { openWebUrl } from '@/services/web/web-storage';
 import { useToastStore } from './toast-store';
 
 let activeDevicePollAbort: AbortController | null = null;
+let authStateEpoch = 0;
 
 interface AuthState {
   initialized: boolean;
@@ -36,6 +38,7 @@ interface AuthState {
   username: string;
   rawQuota: number;
   credits: number;
+  bootstrapError: string | null;
   loginGateOpen: boolean;
   loginGateReason: LoginGateReason;
   loginBusy: boolean;
@@ -43,6 +46,7 @@ interface AuthState {
   verificationUrl: string | null;
   paywallOpen: boolean;
   paywallAwaiting: boolean;
+  awaitingWalletRefresh: boolean;
   pendingPaywall: PendingPaywallSubmission | null;
   pendingPaywallResumeFn: (() => Promise<void>) | null;
 
@@ -64,15 +68,17 @@ interface AuthState {
 }
 
 const INITIAL_MOCK_CREDITS = 40;
+const INITIAL_DATA_MODE = getInitialDataMode();
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   initialized: false,
-  dataMode: getInitialDataMode(),
+  dataMode: INITIAL_DATA_MODE,
   token: null,
-  isGuest: false,
-  username: '内测体验官',
-  rawQuota: INITIAL_MOCK_CREDITS * 50_000,
-  credits: INITIAL_MOCK_CREDITS,
+  isGuest: INITIAL_DATA_MODE === 'live',
+  username: INITIAL_DATA_MODE === 'mock' ? '内测体验官' : '',
+  rawQuota: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS * 50_000 : 0,
+  credits: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS : 0,
+  bootstrapError: null,
   loginGateOpen: false,
   loginGateReason: 'generate',
   loginBusy: false,
@@ -80,22 +86,37 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   verificationUrl: null,
   paywallOpen: false,
   paywallAwaiting: false,
+  awaitingWalletRefresh: false,
   pendingPaywall: null,
   pendingPaywallResumeFn: null,
 
   async bootstrap() {
+    const epoch = ++authStateEpoch;
     const mode = get().dataMode;
     if (mode === 'mock') {
-      set({ initialized: true });
+      set({ initialized: true, bootstrapError: null });
       return;
     }
     const stored = await readStoredToken();
+    if (epoch !== authStateEpoch || get().dataMode !== 'live') {
+      return;
+    }
     if (!stored) {
-      set({ initialized: true, isGuest: true, token: null, credits: 0, rawQuota: 0 });
+      set({
+        initialized: true,
+        isGuest: true,
+        token: null,
+        credits: 0,
+        rawQuota: 0,
+        bootstrapError: null,
+      });
       return;
     }
     try {
       const me = await gatewayApi.fetchSelf(stored);
+      if (epoch !== authStateEpoch || get().dataMode !== 'live') {
+        return;
+      }
       set({
         initialized: true,
         token: stored,
@@ -103,26 +124,82 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         username: me.display_name || me.username,
         rawQuota: me.quota,
         credits: rawQuotaToCredits(me.quota),
+        bootstrapError: null,
       });
-    } catch {
-      await clearStoredToken();
-      set({ initialized: true, isGuest: true, token: null, credits: 0, rawQuota: 0 });
+    } catch (error) {
+      if (epoch !== authStateEpoch || get().dataMode !== 'live') {
+        return;
+      }
+      if (shouldClearTokenOnBootstrapError(error)) {
+        await clearStoredToken();
+        if (epoch !== authStateEpoch || get().dataMode !== 'live') {
+          return;
+        }
+        set({
+          initialized: true,
+          isGuest: true,
+          token: null,
+          credits: 0,
+          rawQuota: 0,
+          bootstrapError: null,
+        });
+        return;
+      }
+      // Preserve credentials on transient network/5xx errors without leaking Mock placeholders.
+      const existingUsername = get().username;
+      set({
+        initialized: true,
+        token: stored,
+        isGuest: false,
+        username:
+          existingUsername && existingUsername !== '内测体验官'
+            ? existingUsername
+            : '星镜拍账户',
+        bootstrapError:
+          error instanceof Error ? error.message : '账户信息暂时无法连接，请稍后重试',
+      });
     }
   },
 
   setDataMode(mode) {
-    set({ dataMode: mode });
+    authStateEpoch += 1;
+    activeDevicePollAbort?.abort();
+    activeDevicePollAbort = null;
     if (mode === 'mock') {
       set({
+        dataMode: 'mock',
+        initialized: true,
+        token: null,
         isGuest: false,
         username: '内测体验官',
         rawQuota: INITIAL_MOCK_CREDITS * 50_000,
         credits: INITIAL_MOCK_CREDITS,
+        bootstrapError: null,
+        loginBusy: false,
+        paywallOpen: false,
+        paywallAwaiting: false,
+        awaitingWalletRefresh: false,
+        pendingPaywall: null,
+        pendingPaywallResumeFn: null,
       });
-      useToastStore.getState().show('已切换至离线 Mock 演示模式', 'info');
     } else {
+      set({
+        dataMode: 'live',
+        initialized: false,
+        token: null,
+        isGuest: true,
+        username: '',
+        rawQuota: 0,
+        credits: 0,
+        bootstrapError: null,
+        loginBusy: false,
+        paywallOpen: false,
+        paywallAwaiting: false,
+        awaitingWalletRefresh: false,
+        pendingPaywall: null,
+        pendingPaywallResumeFn: null,
+      });
       void get().bootstrap();
-      useToastStore.getState().show('已切换至网关 Live 联调模式', 'info');
     }
   },
 
@@ -147,6 +224,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   async handleSessionExpired(opts) {
+    authStateEpoch += 1;
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
     await clearStoredToken();
@@ -155,6 +233,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       token: null,
       credits: 0,
       rawQuota: 0,
+      bootstrapError: null,
+      awaitingWalletRefresh: false,
       userCodePrompt: null,
       verificationUrl: null,
       ...(opts?.deferGate
@@ -164,6 +244,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   async signInDemo() {
+    authStateEpoch += 1;
     await writeStoredToken('demo_mock_session_token');
     set({
       isGuest: false,
@@ -171,6 +252,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       username: '内测体验官',
       rawQuota: INITIAL_MOCK_CREDITS * 50_000,
       credits: INITIAL_MOCK_CREDITS,
+      bootstrapError: null,
       loginGateOpen: false,
       userCodePrompt: null,
     });
@@ -182,6 +264,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await get().signInDemo();
       return;
     }
+    const flowEpoch = ++authStateEpoch;
     activeDevicePollAbort?.abort();
     const abortController = new AbortController();
     activeDevicePollAbort = abortController;
@@ -255,13 +338,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       abortController.abort();
       const me = await gatewayApi.fetchSelf(resolvedToken);
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return;
+      }
       await writeStoredToken(resolvedToken);
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return;
+      }
       set({
         isGuest: false,
         token: resolvedToken,
         username: me.display_name || me.username,
         rawQuota: me.quota,
         credits: rawQuotaToCredits(me.quota),
+        bootstrapError: null,
         loginGateOpen: false,
         userCodePrompt: null,
         verificationUrl: null,
@@ -281,12 +371,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   async signOut() {
+    authStateEpoch += 1;
+    activeDevicePollAbort?.abort();
+    activeDevicePollAbort = null;
     await clearStoredToken();
     set({
       isGuest: true,
       token: null,
       credits: 0,
       rawQuota: 0,
+      bootstrapError: null,
+      awaitingWalletRefresh: false,
     });
     useToastStore.getState().show('已退出登录', 'info');
   },
@@ -297,13 +392,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!token) return null;
     try {
       const me = await gatewayApi.fetchSelf(token);
+      if (get().dataMode !== 'live' || get().token !== token) {
+        return null;
+      }
       set({
         rawQuota: me.quota,
         credits: rawQuotaToCredits(me.quota),
         username: me.display_name || me.username,
+        bootstrapError: null,
       });
       return me.quota;
-    } catch {
+    } catch (error) {
+      if (
+        get().dataMode === 'live' &&
+        get().token === token &&
+        shouldClearTokenOnBootstrapError(error)
+      ) {
+        await get().handleSessionExpired({ deferGate: true });
+      }
       return null;
     }
   },
@@ -328,7 +434,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   async openWebWallet() {
-    set({ paywallAwaiting: true });
+    set({ paywallAwaiting: true, awaitingWalletRefresh: true });
     if (get().dataMode === 'live') {
       const walletUrl = `${getApiBaseUrl()}/wallet`;
       if (Platform.OS === 'web') {
@@ -352,6 +458,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       pendingPaywall: nextPending,
       paywallOpen: false,
       paywallAwaiting: false,
+      awaitingWalletRefresh: false,
     });
     useToastStore.getState().show(`已到账 ${addedCredits} 星钻`, 'success');
     if (shouldResume && resumeFn) {
@@ -369,16 +476,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   async checkWalletResume() {
-    if (!get().paywallOpen || !get().pendingPaywall) return false;
+    const { paywallOpen, pendingPaywall, awaitingWalletRefresh, dataMode, token, rawQuota } = get();
+    if (!paywallOpen || !pendingPaywall) {
+      if (!awaitingWalletRefresh || dataMode !== 'live' || !token) {
+        return false;
+      }
+      set({ awaitingWalletRefresh: false, paywallAwaiting: false });
+      const nextQuota = await get().refreshProfile();
+      if (nextQuota != null && nextQuota > rawQuota) {
+        useToastStore.getState().show('账户星钻余额已更新', 'success');
+        return true;
+      }
+      return false;
+    }
     const nextQuota = await get().refreshProfile();
     if (nextQuota == null) return false;
-    const { shouldResume, nextPending } = evaluateWalletResume(get().pendingPaywall, nextQuota);
+    const { shouldResume, nextPending } = evaluateWalletResume(pendingPaywall, nextQuota);
     if (!shouldResume) return false;
     const resumeFn = get().pendingPaywallResumeFn;
     set({
       pendingPaywall: nextPending,
       paywallOpen: false,
       paywallAwaiting: false,
+      awaitingWalletRefresh: false,
       pendingPaywallResumeFn: null,
     });
     useToastStore.getState().show('充值已到账，正在继续生成', 'success');
