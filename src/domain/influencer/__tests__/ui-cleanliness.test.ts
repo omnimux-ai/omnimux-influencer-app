@@ -165,4 +165,49 @@ describe('ui cleanliness contract', () => {
     expect(modelIdx).toBeGreaterThan(promptIdx);
     expect(archiveIdx).toBeGreaterThan(modelIdx);
   });
+
+  it('displays full uncropped photos inside fixed-aspect capture and import cards', async () => {
+    const studioSrc = await readRepoText('app/identity-studio.tsx');
+
+    const stageStart = studioSrc.indexOf('放大查看生成形象');
+    const stageEnd = studioSrc.indexOf('styles.zoomBadge', stageStart);
+    expect(stageStart).toBeGreaterThan(-1);
+    expect(stageEnd).toBeGreaterThan(stageStart);
+    const stageSlice = studioSrc.slice(stageStart, stageEnd);
+    expect(stageSlice).toContain('contentFit="contain"');
+    expect(stageSlice).not.toContain('contentFit="cover"');
+
+    const captureStart = studioSrc.indexOf('styles.shotRowsWrap');
+    const captureEnd = studioSrc.indexOf('锁本人脸', captureStart);
+    expect(captureStart).toBeGreaterThan(-1);
+    expect(captureEnd).toBeGreaterThan(captureStart);
+    const captureSlice = studioSrc.slice(captureStart, captureEnd);
+    expect(captureSlice).toContain('shotMediaArea');
+    expect(captureSlice).toContain('MediaSlotPreview');
+    expect(captureSlice).not.toContain('contentFit="cover"');
+
+    const viewfinderStart = studioSrc.indexOf('styles.viewfinderBox');
+    const viewfinderEnd = studioSrc.indexOf('styles.captureActions', viewfinderStart);
+    expect(viewfinderStart).toBeGreaterThan(-1);
+    expect(viewfinderEnd).toBeGreaterThan(viewfinderStart);
+    const viewfinderSlice = studioSrc.slice(viewfinderStart, viewfinderEnd);
+    expect(viewfinderSlice).toContain('MediaSlotPreview');
+    expect(viewfinderSlice).not.toContain('contentFit="cover"');
+
+    const shotBottomBarStart = studioSrc.indexOf('shotBottomBar:');
+    const shotLabelStart = studioSrc.indexOf('shotLabel:', shotBottomBarStart);
+    expect(shotBottomBarStart).toBeGreaterThan(-1);
+    expect(shotLabelStart).toBeGreaterThan(shotBottomBarStart);
+    expect(studioSrc.slice(shotBottomBarStart, shotLabelStart)).not.toContain(
+      "position: 'absolute'",
+    );
+
+    const albumSheetSrc = await readRepoText('src/components/identity/AlbumImportSheet.tsx');
+    expect(albumSheetSrc).toContain('MediaSlotPreview');
+    expect(albumSheetSrc).not.toContain('contentFit="cover"');
+
+    const slotPreviewSrc = await readRepoText('src/components/ui/MediaSlotPreview.tsx');
+    expect(slotPreviewSrc).toContain('contentFit="contain"');
+    expect(slotPreviewSrc).toContain("overflow: 'hidden'");
+  });
 });
