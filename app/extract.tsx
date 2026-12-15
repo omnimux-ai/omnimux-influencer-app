@@ -19,7 +19,6 @@ import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { TaskVideoPlayer } from '@/components/ui/TaskVideoPlayer';
 import {
   classifyExtractUrl,
-  formatVariantLabel,
   isResearchMediaExpired,
 } from '@/domain/influencer/research-video';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
@@ -55,7 +54,6 @@ export default function ExtractModalScreen() {
   const extracting = useWorkbenchStore((s) => s.extracting);
   const extractError = useWorkbenchStore((s) => s.extractError);
   const extractVideoFromUrl = useWorkbenchStore((s) => s.extractVideoFromUrl);
-  const selectExtractedVariant = useWorkbenchStore((s) => s.selectExtractedVariant);
   const ensureExtractedVideoCached = useWorkbenchStore((s) => s.ensureExtractedVideoCached);
   const handoffExtractedToRemake = useWorkbenchStore((s) => s.handoffExtractedToRemake);
   const markExtractedSaved = useWorkbenchStore((s) => s.markExtractedSaved);
@@ -154,27 +152,6 @@ export default function ExtractModalScreen() {
     }
     return null;
   }, [extractedVideo, cachedLocalUri]);
-
-  const metaLine = useMemo(() => {
-    if (!extractedVideo) return '';
-    const parts: string[] = [extractedVideo.platform];
-    const shortSide =
-      extractedVideo.width && extractedVideo.height
-        ? Math.min(extractedVideo.width, extractedVideo.height)
-        : null;
-    if (shortSide) {
-      parts.push(shortSide >= 1080 ? '1080p' : `${shortSide}p`);
-    } else if (extractedVideo.isMock) {
-      parts.push('1080p');
-    }
-    if (extractedVideo.durationSec != null) {
-      parts.push(`${extractedVideo.durationSec}s`);
-    }
-    if (extractedVideo.platformKey !== 'direct') {
-      parts.push('无水印');
-    }
-    return parts.join(' ');
-  }, [extractedVideo]);
 
   const handleSaveToAlbum = async () => {
     if (!extractedVideo || saving || preparingRemake) return;
@@ -313,7 +290,6 @@ export default function ExtractModalScreen() {
           <View style={styles.panelCard}>
             <View style={styles.panelHead}>
               <Text style={styles.panelTitle}>提取成片</Text>
-              <Text style={styles.panelHint}>{metaLine}</Text>
             </View>
 
             <View style={styles.resultCoverBox}>
@@ -349,13 +325,6 @@ export default function ExtractModalScreen() {
                       ) : (
                         <View />
                       )}
-                      <View style={styles.glassBadge}>
-                        <Text style={styles.glassBadgeText}>
-                          {extractedVideo.platformKey === 'direct'
-                            ? '直链原片'
-                            : `${extractedVideo.platform}无水印`}
-                        </Text>
-                      </View>
                     </View>
 
                     {playableUri ? (
@@ -378,46 +347,6 @@ export default function ExtractModalScreen() {
                 </>
               )}
             </View>
-
-            {extractedVideo.variants.length > 1 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.variantRow}
-              >
-                {extractedVideo.variants.map((variant) => {
-                  const selected = variant.spec === extractedVideo.selectedQuality;
-                  return (
-                    <Pressable
-                      key={variant.spec}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      onPress={() => selectExtractedVariant(variant.spec)}
-                      style={({ pressed }) => [
-                        styles.variantChip,
-                        selected && styles.variantChipActive,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.variantChipText,
-                          selected && styles.variantChipTextActive,
-                        ]}
-                      >
-                        {formatVariantLabel(variant)}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            ) : null}
-
-            {extractedVideo.warnings.length > 0 ? (
-              <View style={styles.warningBox}>
-                <Text style={styles.warningText}>{extractedVideo.warnings[0]}</Text>
-              </View>
-            ) : null}
 
             <View style={styles.btnRow}>
               <InkButton
@@ -500,11 +429,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  panelHint: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    fontVariant: ['tabular-nums'],
-  },
   headActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -562,7 +486,7 @@ const styles = StyleSheet.create({
   },
   badgeRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     alignItems: 'center',
   },
   glassBadge: {
@@ -610,44 +534,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.textPrimary,
-  },
-  variantRow: {
-    gap: 8,
-  },
-  variantChip: {
-    minHeight: 32,
-    paddingHorizontal: 12,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    justifyContent: 'center',
-  },
-  variantChipActive: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRoseBorder,
-  },
-  variantChipText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: COLORS.textSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-  variantChipTextActive: {
-    color: COLORS.brandRose,
-    fontWeight: '600',
-  },
-  warningBox: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-  },
-  warningText: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
   },
   btnRow: {
     flexDirection: 'row',
