@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
-import { COLORS, RADII } from '@/theme/tokens';
+import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 interface ReferenceTemplateCarouselProps {
   items: HeroTemplateItem[];
@@ -223,7 +223,6 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={muted ? '开启声音' : '静音'}
-          hitSlop={6}
           onPress={() => setMuted((m) => !m)}
           style={({ pressed }) => [styles.muteBtn, pressed && styles.pressed]}
         >
@@ -272,8 +271,8 @@ const styles = StyleSheet.create({
     top: 10,
     right: 10,
     zIndex: 3,
-    width: 34,
-    height: 34,
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     backgroundColor: 'rgba(9, 9, 11, 0.48)',
     borderWidth: StyleSheet.hairlineWidth,
@@ -305,8 +304,8 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   remakeBtn: {
-    minHeight: 36,
-    paddingHorizontal: 14,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 16,
     borderRadius: 10,
     backgroundColor: COLORS.glassButton,
     borderWidth: StyleSheet.hairlineWidth,

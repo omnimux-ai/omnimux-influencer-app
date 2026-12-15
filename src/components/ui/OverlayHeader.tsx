@@ -95,8 +95,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   creditPill: {
-    minHeight: 40,
-    paddingHorizontal: 12,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
     borderRadius: RADII.pill,
     backgroundColor: 'rgba(20, 20, 22, 0.92)',
     borderWidth: 1,

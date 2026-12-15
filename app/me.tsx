@@ -1,37 +1,83 @@
+import Constants from 'expo-constants';
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
-import { ChevronRight, Gem } from 'lucide-react-native';
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useIsFocused, useRouter } from 'expo-router';
+import { AlertCircle, ChevronRight, Gem } from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import type { DataMode } from '@/config/env';
 import { useAuthStore } from '@/stores/auth-store';
-import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII } from '@/theme/tokens';
+import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export default function MeScreen() {
   const router = useRouter();
+  const focused = useIsFocused();
   const isGuest = useAuthStore((s) => s.isGuest);
   const username = useAuthStore((s) => s.username);
   const credits = useAuthStore((s) => s.credits);
   const dataMode = useAuthStore((s) => s.dataMode);
+  const bootstrapError = useAuthStore((s) => s.bootstrapError);
+  const bootstrap = useAuthStore((s) => s.bootstrap);
+  const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const setDataMode = useAuthStore((s) => s.setDataMode);
   const openLoginGate = useAuthStore((s) => s.openLoginGate);
   const signOut = useAuthStore((s) => s.signOut);
   const resetMockCredits = useAuthStore((s) => s.resetMockCredits);
-  const showToast = useToastStore((s) => s.show);
 
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
 
-  const [pushEnabled, setPushEnabled] = useState(true);
+  const [devPanelOpen, setDevPanelOpen] = useState(false);
+  const [retryingAccount, setRetryingAccount] = useState(false);
+  const tapCountRef = useRef(0);
+  const tapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const appVersion = Constants.expoConfig?.version ?? '1.0.0';
   const defaultIdentity =
     identities.find((x) => x.id === defaultIdentityId) ?? identities[0] ?? null;
+
+  useEffect(() => {
+    if (focused && dataMode === 'live' && !isGuest) {
+      void refreshProfile();
+    }
+  }, [focused, dataMode, isGuest, refreshProfile]);
+
+  useEffect(() => {
+    return () => {
+      if (tapResetTimerRef.current) {
+        clearTimeout(tapResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleRetryAccount = async () => {
+    if (retryingAccount) return;
+    setRetryingAccount(true);
+    try {
+      await bootstrap();
+    } finally {
+      setRetryingAccount(false);
+    }
+  };
+
+  const handleVersionTap = () => {
+    tapCountRef.current += 1;
+    if (tapResetTimerRef.current) {
+      clearTimeout(tapResetTimerRef.current);
+    }
+    if (tapCountRef.current >= 5) {
+      tapCountRef.current = 0;
+      setDevPanelOpen((v) => !v);
+      return;
+    }
+    tapResetTimerRef.current = setTimeout(() => {
+      tapCountRef.current = 0;
+    }, 3000);
+  };
 
   return (
     <View style={styles.root}>
@@ -47,7 +93,12 @@ export default function MeScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.accountCard}>
-          <View style={styles.accountLeft}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="我的形象"
+            onPress={() => router.push('/identities')}
+            style={({ pressed }) => [styles.accountLeft, pressed && styles.pressed]}
+          >
             <View style={styles.avatar}>
               <Image
                 source={defaultIdentity?.previewAsset ?? MEDIA_ASSETS.starmiroHomeKnit}
@@ -58,13 +109,13 @@ export default function MeScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.accountName} numberOfLines={1}>
-                {isGuest ? '游客模式' : username}
+                {isGuest ? '游客模式' : username || '星镜拍账户'}
               </Text>
               <Text style={styles.accountSub} numberOfLines={1}>
                 {defaultIdentity ? `默认形象 ${defaultIdentity.name}` : '点击进入个人形象库'}
               </Text>
             </View>
-          </View>
+          </Pressable>
           <InkButton
             label={isGuest ? '登录' : dataMode === 'mock' ? '重置额度' : '退出登录'}
             variant="secondary"
@@ -76,6 +127,26 @@ export default function MeScreen() {
             style={{ paddingHorizontal: 14 }}
           />
         </View>
+
+        {dataMode === 'live' && !isGuest && bootstrapError ? (
+          <View style={styles.errorBanner}>
+            <View style={styles.errorLeft}>
+              <AlertCircle size={16} color={COLORS.error} />
+              <Text style={styles.errorText} numberOfLines={2}>
+                {bootstrapError}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="重试连接账户"
+              disabled={retryingAccount}
+              onPress={() => void handleRetryAccount()}
+              style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.retryText}>{retryingAccount ? '连接中' : '重试'}</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         <View style={styles.walletCard}>
           <Text style={styles.walletLabel}>星钻余额</Text>
@@ -109,30 +180,40 @@ export default function MeScreen() {
           <ChevronRight size={15} color={COLORS.textSecondary} />
         </Pressable>
 
-        <View style={[styles.card, styles.rowBetween]}>
-          <Text style={styles.rowTitle}>成片推送通知</Text>
-          <Switch
-            value={pushEnabled}
-            onValueChange={(next) => {
-              setPushEnabled(next);
-              showToast(next ? '已开启成片推送' : '已关闭成片推送', 'info');
-            }}
-            trackColor={{ false: COLORS.surfaceSoft, true: COLORS.brand }}
-            thumbColor={COLORS.textPrimary}
-          />
-        </View>
+        {devPanelOpen ? (
+          <View style={styles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.rowTitle}>开发者调试</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="收起开发者调试"
+                onPress={() => setDevPanelOpen(false)}
+                style={({ pressed }) => [styles.collapseBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.collapseText}>收起</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.devSubLabel}>数据源模式</Text>
+            <SegmentedTrack<DataMode>
+              value={dataMode}
+              onChange={setDataMode}
+              options={[
+                { value: 'mock', label: 'Mock 演示' },
+                { value: 'live', label: 'Live 网关' },
+              ]}
+            />
+          </View>
+        ) : null}
 
-        <View style={styles.card}>
-          <Text style={styles.rowTitle}>数据源模式</Text>
-          <SegmentedTrack<DataMode>
-            value={dataMode}
-            onChange={setDataMode}
-            options={[
-              { value: 'mock', label: 'Mock 演示' },
-              { value: 'live', label: 'Live 网关' },
-            ]}
-          />
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="版本信息"
+          onPress={handleVersionTap}
+          onLongPress={() => setDevPanelOpen((v) => !v)}
+          style={styles.versionFoot}
+        >
+          <Text style={styles.versionText}>{`星镜拍 ${appVersion}`}</Text>
+        </Pressable>
       </ScrollView>
     </View>
   );
@@ -247,5 +328,70 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceSoft,
     borderColor: COLORS.borderStrong,
     transform: [{ scale: 0.985 }],
+  },
+  errorBanner: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingLeft: 12,
+    paddingRight: 6,
+    paddingVertical: 6,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.35)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  errorLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    color: COLORS.textPrimary,
+  },
+  retryBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  retryText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.brandRose,
+  },
+  collapseBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  collapseText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  devSubLabel: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+  },
+  versionFoot: {
+    minHeight: TOUCH_TARGET_MIN,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  versionText: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  pressed: {
+    transform: [{ scale: 0.97 }],
   },
 });
