@@ -1,8 +1,8 @@
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { useIsFocused, useRouter } from 'expo-router';
-import { Check, Image as ImageIcon, ImagePlus, Plus, X } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { Check, Gem, Image as ImageIcon, ImagePlus, Plus, X } from 'lucide-react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -21,9 +21,12 @@ import {
   DEFAULT_IMAGE_UPSCALE_OPTIONS,
   IMAGE_UPSCALE_MODEL_LABELS,
   coerceImageUpscaleForm,
+  formatUpscaleCredits,
   getUpscaleImageSourceCount,
   isUpscalableImageTask,
+  quoteImageUpscaleCredits,
   resolveActiveImageUpscaleModel,
+  shouldRefreshUpscaleCapabilitiesOnFocus,
   validateUpscaleImageCandidate,
   type ImageUpscaleFormState,
 } from '@/domain/influencer/upscale';
@@ -57,13 +60,20 @@ export default function UpscaleImageScreen() {
   });
   const [workPickerOpen, setWorkPickerOpen] = useState(false);
 
+  const refreshedOnFocusRef = useRef(false);
   useEffect(() => {
-    if (!focused || dataMode !== 'live' || isGuest) return;
+    if (!focused) {
+      refreshedOnFocusRef.current = false;
+      return;
+    }
+    if (dataMode !== 'live' || isGuest || refreshedOnFocusRef.current) return;
     if (
-      gatewayCapabilities.imageUpscaleAvailable === undefined ||
-      gatewayCapabilities.imageUpscaleAvailable === null ||
-      !gatewayCapabilities.imageUpscale
+      shouldRefreshUpscaleCapabilitiesOnFocus(
+        gatewayCapabilities.imageUpscaleAvailable,
+        Boolean(gatewayCapabilities.imageUpscale),
+      )
     ) {
+      refreshedOnFocusRef.current = true;
       void refreshLivePricing();
     }
   }, [
@@ -114,6 +124,13 @@ export default function UpscaleImageScreen() {
 
   const imageCount = getUpscaleImageSourceCount(upscaleImageSource);
   const canSubmit = Boolean(imageCount > 0 && !serviceUnavailable);
+  const upscaleQuote = useMemo(
+    () =>
+      (dataMode === 'live' && isGuest) || serviceUnavailable
+        ? null
+        : quoteImageUpscaleCredits(activeModel, normalizedForm, Math.max(1, imageCount)),
+    [dataMode, isGuest, serviceUnavailable, activeModel, normalizedForm, imageCount],
+  );
 
   const handleSelectModel = (modelId: string) => {
     const nextModel = options.models.find((m) => m.id === modelId) ?? activeModel;
@@ -475,6 +492,8 @@ export default function UpscaleImageScreen() {
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
         <InkButton
           label="提升画质"
+          trailingIcon={upscaleQuote ? <Gem size={13} color={COLORS.textOnInk} /> : undefined}
+          trailingLabel={upscaleQuote ? formatUpscaleCredits(upscaleQuote.credits) : undefined}
           disabled={!canSubmit}
           loading={submittingUpscale}
           onPress={() => void handleSubmit()}

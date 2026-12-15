@@ -1,14 +1,57 @@
 import type { DataMode } from '@/config/env';
+import { CREDITS_PER_USD, type CreditQuote } from './pricing';
 import type {
   ImageUpscaleCapabilityOptions,
   ImageUpscaleModelOption,
   InfluencerTask,
   TaskKind,
+  UpscaleBillingQuote,
+  UpscaleBillingQuoteGroup,
+  UpscaleBillingQuoteGroupTier,
+  UpscaleBillingQuoteTier,
   UpscaleImageSource,
   UpscaleVideoSource,
   VideoUpscaleCapabilityOptions,
   VideoUpscaleModelOption,
 } from './types';
+
+function buildTieredVideoQuoteFixture(rates: Record<string, number>): UpscaleBillingQuote {
+  const specs: { key: string; res: string; fpsTier: string }[] = [
+    { key: '720p_30', res: '720p', fpsTier: 'lte30' },
+    { key: '720p_60', res: '720p', fpsTier: '30_60' },
+    { key: '720p_120', res: '720p', fpsTier: '60_120' },
+    { key: '1080p_30', res: '1080p', fpsTier: 'lte30' },
+    { key: '1080p_60', res: '1080p', fpsTier: '30_60' },
+    { key: '1080p_120', res: '1080p', fpsTier: '60_120' },
+    { key: '2k_30', res: '2k', fpsTier: 'lte30' },
+    { key: '2k_60', res: '2k', fpsTier: '30_60' },
+    { key: '2k_120', res: '2k', fpsTier: '60_120' },
+    { key: '4k_30', res: '4k', fpsTier: 'lte30' },
+    { key: '4k_60', res: '4k', fpsTier: '30_60' },
+    { key: '4k_120', res: '4k', fpsTier: '60_120' },
+  ];
+  return {
+    kind: 'tiered',
+    unit: 'second',
+    quantity_field: 'seconds',
+    dimensions: ['fps_tier', 'resolution'],
+    tiers: specs.map(({ key, res, fpsTier }) => ({
+      tier: key,
+      when: { resolution: res, fps_tier: fpsTier },
+      base_usd: rates[key],
+    })),
+    groups: {
+      default: {
+        ratio: 1,
+        tiers: specs.map(({ key, res, fpsTier }) => ({
+          tier: key,
+          when: { resolution: res, fps_tier: fpsTier },
+          unit_usd: rates[key],
+        })),
+      },
+    },
+  };
+}
 
 export const VIDEO_UPSCALE_MODEL_LABELS: Record<string, string> = {
   'volc-video-upscale-gen': '细节精修',
@@ -64,6 +107,20 @@ export const DEFAULT_VIDEO_UPSCALE_OPTIONS: VideoUpscaleCapabilityOptions = {
       maxShortEdge: 1080,
       minLongEdge: 360,
       maxLongEdge: 1920,
+      billingQuote: buildTieredVideoQuoteFixture({
+        '720p_30': 0.006127,
+        '720p_60': 0.012255,
+        '720p_120': 0.02451,
+        '1080p_30': 0.012255,
+        '1080p_60': 0.02451,
+        '1080p_120': 0.04902,
+        '2k_30': 0.02451,
+        '2k_60': 0.04902,
+        '2k_120': 0.098039,
+        '4k_30': 0.04902,
+        '4k_60': 0.098039,
+        '4k_120': 0.196078,
+      }),
     },
     {
       id: 'volc-video-upscale-standard',
@@ -85,6 +142,20 @@ export const DEFAULT_VIDEO_UPSCALE_OPTIONS: VideoUpscaleCapabilityOptions = {
       maxShortEdge: 1440,
       minLongEdge: 360,
       maxLongEdge: 2560,
+      billingQuote: buildTieredVideoQuoteFixture({
+        '720p_30': 0.001838,
+        '720p_60': 0.003676,
+        '720p_120': 0.007353,
+        '1080p_30': 0.003676,
+        '1080p_60': 0.007353,
+        '1080p_120': 0.014706,
+        '2k_30': 0.007353,
+        '2k_60': 0.014706,
+        '2k_120': 0.029412,
+        '4k_30': 0.014706,
+        '4k_60': 0.029412,
+        '4k_120': 0.058824,
+      }),
     },
     {
       id: 'volc-video-upscale-fast',
@@ -106,6 +177,20 @@ export const DEFAULT_VIDEO_UPSCALE_OPTIONS: VideoUpscaleCapabilityOptions = {
       maxShortEdge: 1440,
       minLongEdge: 360,
       maxLongEdge: 2560,
+      billingQuote: buildTieredVideoQuoteFixture({
+        '720p_30': 0.00049,
+        '720p_60': 0.00098,
+        '720p_120': 0.001961,
+        '1080p_30': 0.00098,
+        '1080p_60': 0.001961,
+        '1080p_120': 0.003922,
+        '2k_30': 0.001961,
+        '2k_60': 0.003922,
+        '2k_120': 0.007843,
+        '4k_30': 0.003922,
+        '4k_60': 0.007843,
+        '4k_120': 0.015686,
+      }),
     },
   ],
 };
@@ -136,6 +221,18 @@ export const DEFAULT_IMAGE_UPSCALE_OPTIONS: ImageUpscaleCapabilityOptions = {
       maxWidth: 2128,
       minHeight: 50,
       maxHeight: 4064,
+      billingQuote: {
+        kind: 'linear',
+        unit: 'image',
+        quantity_field: 'image_count',
+        base_usd: 0.006 / 6.8,
+        groups: {
+          default: {
+            ratio: 1,
+            unit_usd: 0.006 / 6.8,
+          },
+        },
+      },
     },
   ],
 };
@@ -216,6 +313,80 @@ function normalizeImageOutputFormats(raw: unknown): string[] {
   return out;
 }
 
+function parseUpscaleBillingQuote(raw: unknown): UpscaleBillingQuote | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const kind = typeof obj.kind === 'string' ? obj.kind.trim().toLowerCase() : '';
+  if (!kind || kind === 'dynamic') return undefined;
+
+  const groupsRaw = obj.groups;
+  const groups: Record<string, UpscaleBillingQuoteGroup> = {};
+  if (groupsRaw && typeof groupsRaw === 'object' && !Array.isArray(groupsRaw)) {
+    for (const [groupKey, groupVal] of Object.entries(groupsRaw as Record<string, unknown>)) {
+      if (!groupVal || typeof groupVal !== 'object') continue;
+      const gObj = groupVal as Record<string, unknown>;
+      const ratio = readNum(gObj.ratio);
+      if (ratio === undefined || ratio < 0) continue;
+      const unitUsd = readNum(gObj.unit_usd);
+      const parsedTiers: UpscaleBillingQuoteGroupTier[] = [];
+      if (Array.isArray(gObj.tiers)) {
+        for (const t of gObj.tiers) {
+          if (!t || typeof t !== 'object') continue;
+          const tObj = t as Record<string, unknown>;
+          const tUnit = readNum(tObj.unit_usd);
+          const when =
+            tObj.when && typeof tObj.when === 'object' && !Array.isArray(tObj.when)
+              ? (tObj.when as Record<string, unknown>)
+              : {};
+          if (tUnit === undefined || tUnit < 0) continue;
+          parsedTiers.push({
+            ...(typeof tObj.tier === 'string' && tObj.tier ? { tier: tObj.tier } : {}),
+            when,
+            unit_usd: tUnit,
+          });
+        }
+      }
+      groups[groupKey] = {
+        ratio,
+        ...(unitUsd !== undefined && unitUsd >= 0 ? { unit_usd: unitUsd } : {}),
+        ...(parsedTiers.length > 0 ? { tiers: parsedTiers } : {}),
+      };
+    }
+  }
+
+  const topTiers: UpscaleBillingQuoteTier[] = [];
+  if (Array.isArray(obj.tiers)) {
+    for (const t of obj.tiers) {
+      if (!t || typeof t !== 'object') continue;
+      const tObj = t as Record<string, unknown>;
+      const base = readNum(tObj.base_usd);
+      const when =
+        tObj.when && typeof tObj.when === 'object' && !Array.isArray(tObj.when)
+          ? (tObj.when as Record<string, unknown>)
+          : {};
+      if (base === undefined || base < 0) continue;
+      topTiers.push({
+        ...(typeof tObj.tier === 'string' && tObj.tier ? { tier: tObj.tier } : {}),
+        when,
+        base_usd: base,
+      });
+    }
+  }
+
+  const baseUsd = readNum(obj.base_usd);
+  return {
+    kind,
+    ...(typeof obj.unit === 'string' && obj.unit ? { unit: obj.unit } : {}),
+    ...(typeof obj.quantity_field === 'string' && obj.quantity_field
+      ? { quantity_field: obj.quantity_field }
+      : {}),
+    ...(baseUsd !== undefined && baseUsd >= 0 ? { base_usd: baseUsd } : {}),
+    ...(Array.isArray(obj.dimensions) ? { dimensions: readStrArray(obj.dimensions) } : {}),
+    ...(topTiers.length > 0 ? { tiers: topTiers } : {}),
+    groups,
+  };
+}
+
 export function parseUpscaleCapabilities(
   optionsPayload: Record<string, unknown> | null | undefined,
 ): {
@@ -263,6 +434,7 @@ export function parseUpscaleCapabilities(
       const fallback = DEFAULT_VIDEO_UPSCALE_OPTIONS.models.find((m) => m.id === id);
       const resolutions = readStrArray(obj.resolutions);
       const bitrateLevels = readStrArray(obj.bitrate_levels);
+      const billingQuote = parseUpscaleBillingQuote(obj.billing_quote);
       models.push({
         id,
         available: typeof obj.available === 'boolean' ? obj.available : false,
@@ -289,6 +461,7 @@ export function parseUpscaleCapabilities(
         maxShortEdge: readNum(obj.max_short_edge) ?? fallback?.maxShortEdge,
         minLongEdge: readNum(obj.min_long_edge) ?? fallback?.minLongEdge,
         maxLongEdge: readNum(obj.max_long_edge) ?? fallback?.maxLongEdge,
+        ...(billingQuote ? { billingQuote } : {}),
       });
     }
     const containers = readStrArray(rawVideo.containers);
@@ -321,6 +494,7 @@ export function parseUpscaleCapabilities(
       const resolutions = readStrArray(obj.resolutions);
       const outputFormats = normalizeImageOutputFormats(obj.output_formats);
       const formats = readStrArray(obj.formats).map((f) => f.toLowerCase());
+      const billingQuote = parseUpscaleBillingQuote(obj.billing_quote);
       models.push({
         id,
         available: typeof obj.available === 'boolean' ? obj.available : false,
@@ -338,6 +512,7 @@ export function parseUpscaleCapabilities(
         maxWidth: readNum(obj.max_width) ?? fallback?.maxWidth,
         minHeight: readNum(obj.min_height) ?? fallback?.minHeight,
         maxHeight: readNum(obj.max_height) ?? fallback?.maxHeight,
+        ...(billingQuote ? { billingQuote } : {}),
       });
     }
     imageUpscale = {
@@ -839,4 +1014,262 @@ export function getUpscaleVideoSourceLabel(source: UpscaleVideoSource | null): s
 export function getUpscaleImageSourceCount(source: UpscaleImageSource | null): number {
   if (!source) return 0;
   return source.kind === 'task' ? 1 : source.items.length;
+}
+
+export function shouldRefreshUpscaleCapabilitiesOnFocus(
+  available: boolean | null | undefined,
+  hasOptions: boolean,
+): boolean {
+  return available !== true || !hasOptions;
+}
+
+export function formatUpscaleCredits(credits: number): string {
+  if (!Number.isFinite(credits) || credits < 0) return '0';
+  const abs = Math.abs(credits);
+  const maxFractionDigits = abs > 0 && abs < 1 ? 4 : abs < 100 ? 2 : 0;
+  const factor = 10 ** maxFractionDigits;
+  const rounded = Math.round(credits * factor) / factor;
+  if (rounded <= 0 && credits > 0) {
+    return String(Number(credits.toPrecision(2)));
+  }
+  if (maxFractionDigits === 0) {
+    return String(Math.round(rounded));
+  }
+  const fixed = rounded.toFixed(maxFractionDigits);
+  return fixed.includes('.') ? fixed.replace(/\.?0+$/, '') : fixed;
+}
+
+function readPositiveQuoteNum(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function resolveScopedQuoteGroup(billingQuote: UpscaleBillingQuote): UpscaleBillingQuoteGroup | null {
+  const entries = Object.entries(billingQuote.groups ?? {}).filter(
+    ([, entry]) => Boolean(entry && Number.isFinite(entry.ratio) && entry.ratio >= 0),
+  );
+  if (entries.length === 0) return null;
+  if (entries.length === 1) return entries[0][1];
+  return billingQuote.groups.default ?? null;
+}
+
+function resolveScalarUnitUsd(
+  bq: UpscaleBillingQuote,
+  group: UpscaleBillingQuoteGroup | null,
+): number | null {
+  if (group && group.unit_usd != null) {
+    return readPositiveQuoteNum(group.unit_usd);
+  }
+  const base = readPositiveQuoteNum(bq.base_usd);
+  if (base === null) return null;
+  if (group) {
+    return Number.isFinite(group.ratio) && group.ratio > 0 ? base * group.ratio : null;
+  }
+  return base;
+}
+
+function resolveTierUnitUsd(
+  tier: { unit_usd?: number; base_usd?: number },
+  fallbackRatio?: number,
+): number | null {
+  if (tier.unit_usd != null) {
+    return readPositiveQuoteNum(tier.unit_usd);
+  }
+  const base = readPositiveQuoteNum(tier.base_usd);
+  if (base === null) return null;
+  if (fallbackRatio != null && Number.isFinite(fallbackRatio) && fallbackRatio > 0) {
+    return base * fallbackRatio;
+  }
+  return null;
+}
+
+function pickUniqueUpscaleTierUnitUsd(
+  matchedTiers: { unit_usd?: number; base_usd?: number }[],
+  fallbackRatio?: number,
+): number | null {
+  if (matchedTiers.length === 0) return null;
+  let picked: number | null = null;
+  for (const tier of matchedTiers) {
+    const unitUsd = resolveTierUnitUsd(tier, fallbackRatio);
+    if (unitUsd === null) return null;
+    if (picked !== null && Math.abs(picked - unitUsd) > 1e-12) {
+      return null;
+    }
+    picked = unitUsd;
+  }
+  return picked;
+}
+
+export function shortEdgeToBillingTier(shortEdge?: number): string {
+  if (shortEdge == null || !Number.isFinite(shortEdge) || shortEdge <= 0) {
+    return '';
+  }
+  if (shortEdge <= 720) return '720p';
+  if (shortEdge <= 1080) return '1080p';
+  if (shortEdge <= 1440) return '2k';
+  return '4k';
+}
+
+export function resolutionToBillingTier(params: {
+  resolution?: string;
+  resolutionLimit?: string;
+  defaultResolution?: string;
+  sourceShortEdge?: number;
+}): string {
+  const limitRaw = (params.resolutionLimit ?? '').trim();
+  if (limitRaw) {
+    const parsedLimit = Number(limitRaw);
+    if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
+      return '';
+    }
+    return shortEdgeToBillingTier(parsedLimit);
+  }
+  const token = (params.resolution ?? '').trim().toLowerCase();
+  if (token) {
+    if (
+      token === '240p' ||
+      token === '360p' ||
+      token === '480p' ||
+      token === '540p' ||
+      token === '720p'
+    ) {
+      return '720p';
+    }
+    if (token === '1080p' || token === '2k' || token === '4k') return token;
+    return '';
+  }
+  const defToken = (params.defaultResolution ?? '').trim().toLowerCase();
+  if (defToken) {
+    return resolutionToBillingTier({ resolution: defToken });
+  }
+  return shortEdgeToBillingTier(params.sourceShortEdge);
+}
+
+export function fpsToBillingTier(fpsRaw?: string): 'lte30' | '30_60' | '60_120' {
+  const trimmed = (fpsRaw ?? '').trim();
+  if (!trimmed) return 'lte30';
+  const fps = Number(trimmed);
+  if (!Number.isFinite(fps) || fps <= 0 || fps <= 30) return 'lte30';
+  if (fps <= 60) return '30_60';
+  return '60_120';
+}
+
+export function quoteImageUpscaleCredits(
+  model: ImageUpscaleModelOption,
+  form: Pick<ImageUpscaleFormState, 'resolution'>,
+  imageCount: number,
+): CreditQuote | null {
+  const bq = model.billingQuote;
+  if (!model.available || !bq || bq.kind === 'dynamic') return null;
+  const count = Number.isInteger(imageCount) && imageCount > 0 ? imageCount : 1;
+  const group = resolveScopedQuoteGroup(bq);
+  if (!group) return null;
+
+  if (bq.kind === 'fixed') {
+    const unitUsd = resolveScalarUnitUsd(bq, group);
+    if (unitUsd === null) return null;
+    return { usd: unitUsd, credits: unitUsd * CREDITS_PER_USD };
+  }
+
+  if (bq.kind === 'linear') {
+    const unitUsd = resolveScalarUnitUsd(bq, group);
+    if (unitUsd === null) return null;
+    const usd = unitUsd * count;
+    return Number.isFinite(usd) && usd > 0 ? { usd, credits: usd * CREDITS_PER_USD } : null;
+  }
+
+  if (bq.kind === 'tiered') {
+    const resKey = (form.resolution || model.defaultResolution || '').trim().toLowerCase();
+    if (!resKey) return null;
+    const tiers = group?.tiers?.length ? group.tiers : (bq.tiers ?? []);
+    const matched = tiers.filter((t) => {
+      const whenRes = String(t.when?.resolution ?? '').trim().toLowerCase();
+      const tierName = String(t.tier ?? '').trim().toLowerCase();
+      return whenRes === resKey || tierName === resKey;
+    });
+    const unitUsd = pickUniqueUpscaleTierUnitUsd(matched, group?.ratio);
+    if (unitUsd === null) return null;
+    const usd = unitUsd * count;
+    return Number.isFinite(usd) && usd > 0 ? { usd, credits: usd * CREDITS_PER_USD } : null;
+  }
+
+  return null;
+}
+
+export function quoteVideoUpscaleCredits(
+  model: VideoUpscaleModelOption,
+  form: Pick<VideoUpscaleFormState, 'resolution' | 'resolutionLimit' | 'fps'>,
+  source: UpscaleVideoSource | null,
+): CreditQuote | null {
+  const bq = model.billingQuote;
+  if (!model.available || !bq || bq.kind === 'dynamic' || !source) return null;
+
+  const trimmedFps = form.fps.trim();
+  if (trimmedFps !== '') {
+    const parsedFps = parseStrictFloat(trimmedFps);
+    if (
+      parsedFps === null ||
+      Number.isNaN(parsedFps) ||
+      parsedFps < model.fpsMin ||
+      parsedFps > model.fpsMax
+    ) {
+      return null;
+    }
+  }
+
+  const group = resolveScopedQuoteGroup(bq);
+  if (!group) return null;
+  if (bq.kind === 'fixed') {
+    const unitUsd = resolveScalarUnitUsd(bq, group);
+    if (unitUsd === null) return null;
+    return { usd: unitUsd, credits: unitUsd * CREDITS_PER_USD };
+  }
+
+  const durationSec = source.durationSec;
+  if (durationSec == null || !Number.isFinite(durationSec) || durationSec <= 0) {
+    return null;
+  }
+  const sourceShortEdge =
+    source.kind === 'local' && source.width && source.height
+      ? Math.min(source.width, source.height)
+      : undefined;
+
+  if (bq.kind === 'linear') {
+    const unitUsd = resolveScalarUnitUsd(bq, group);
+    if (unitUsd === null) return null;
+    const usd = unitUsd * durationSec;
+    return Number.isFinite(usd) && usd > 0 ? { usd, credits: usd * CREDITS_PER_USD } : null;
+  }
+
+  if (bq.kind === 'tiered') {
+    const limitRaw = form.resolutionLimit.trim();
+    if (limitRaw !== '') {
+      if (!model.supportsResolutionLimit) return null;
+      const parsedLimit = parseStrictInt(limitRaw);
+      const minLim = model.resolutionLimitMin ?? 128;
+      const maxLim = model.resolutionLimitMax ?? 2160;
+      if (parsedLimit === null || parsedLimit < minLim || parsedLimit > maxLim) {
+        return null;
+      }
+    }
+    const resTier = resolutionToBillingTier({
+      resolution: form.resolution,
+      resolutionLimit: form.resolutionLimit,
+      defaultResolution: model.defaultResolution,
+      sourceShortEdge,
+    });
+    if (!resTier) return null;
+    const fpsTier = fpsToBillingTier(form.fps);
+    const tiers = group?.tiers?.length ? group.tiers : (bq.tiers ?? []);
+    const matched = tiers.filter((t) => {
+      const whenRes = String(t.when?.resolution ?? '').trim().toLowerCase();
+      const whenFps = String(t.when?.fps_tier ?? '').trim().toLowerCase();
+      return whenRes === resTier && (!whenFps || whenFps === fpsTier);
+    });
+    const unitUsd = pickUniqueUpscaleTierUnitUsd(matched, group?.ratio);
+    if (unitUsd === null) return null;
+    const usd = unitUsd * durationSec;
+    return Number.isFinite(usd) && usd > 0 ? { usd, credits: usd * CREDITS_PER_USD } : null;
+  }
+
+  return null;
 }
