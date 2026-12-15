@@ -16,7 +16,7 @@ import {
 import type { IdentityKind } from '@/domain/influencer/types';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import { useToastStore } from '@/stores/toast-store';
-import { COLORS, RADII } from '@/theme/tokens';
+import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 interface AlbumImportSheetProps {
   visible: boolean;
@@ -218,50 +218,50 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
                 accessibilityLabel={isPrimary ? '主图照片' : `将第 ${idx + 1} 张照片设为主图`}
                 onPress={() => handlePromote(idx)}
                 style={({ pressed }) => [
-                  styles.photoTile,
-                  isPrimary && styles.photoTilePrimary,
+                  styles.photoCell,
                   pressed && !isPrimary && styles.pressed,
                 ]}
               >
-                <MediaSlotPreview imageSource={photo.uri} emptyKind="image" />
+                <View style={[styles.photoTile, isPrimary && styles.photoTilePrimary]}>
+                  <MediaSlotPreview imageSource={photo.uri} emptyKind="image" />
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`移除第 ${idx + 1} 张照片`}
+                    hitSlop={8}
+                    disabled={busy}
+                    onPress={() => handleRemove(idx)}
+                    style={styles.removeBtn}
+                  >
+                    <X size={13} color={COLORS.textPrimary} />
+                  </Pressable>
+                </View>
 
                 {photos.length > 1 ? (
-                  isPrimary ? (
-                    <View style={styles.primaryPill}>
-                      <Text style={styles.primaryPillText}>主图</Text>
-                    </View>
-                  ) : (
-                    <View style={styles.setPrimaryBar}>
-                      <Text style={styles.setPrimaryText}>设为主图</Text>
-                    </View>
-                  )
+                  <Text
+                    style={[styles.photoCaption, isPrimary && styles.photoCaptionPrimary]}
+                    numberOfLines={1}
+                  >
+                    {isPrimary ? '主图' : '设为主图'}
+                  </Text>
                 ) : null}
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`移除第 ${idx + 1} 张照片`}
-                  hitSlop={8}
-                  disabled={busy}
-                  onPress={() => handleRemove(idx)}
-                  style={styles.removeBtn}
-                >
-                  <X size={13} color={COLORS.textPrimary} />
-                </Pressable>
               </Pressable>
             );
           })}
 
           {canAddMore ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="添加照片"
-              disabled={busy}
-              onPress={() => void handleAddMore()}
-              style={({ pressed }) => [styles.addTile, pressed && !busy && styles.pressed]}
-            >
-              <Plus size={20} color={COLORS.textSecondary} />
-              <Text style={styles.addTileText}>添加照片</Text>
-            </Pressable>
+            <View style={styles.photoCell}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="添加照片"
+                disabled={busy}
+                onPress={() => void handleAddMore()}
+                style={({ pressed }) => [styles.addTile, pressed && !busy && styles.pressed]}
+              >
+                <Plus size={20} color={COLORS.textSecondary} />
+                <Text style={styles.addTileText}>添加照片</Text>
+              </Pressable>
+            </View>
           ) : null}
 
           {Array.from({ length: spacerCount }).map((_, idx) => (
@@ -302,8 +302,8 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
           accessibilityLabel="设为默认形象"
           value={setAsDefault}
           onValueChange={(val) => updateDraft((curr) => ({ ...curr, setAsDefault: val }))}
-          trackColor={{ false: '#2B2B33', true: COLORS.brand }}
-          thumbColor="#FFFFFF"
+          trackColor={{ false: COLORS.surfaceHistory, true: COLORS.brand }}
+          thumbColor={COLORS.textPrimary}
         />
       </View>
     </BottomSheetModal>
@@ -326,8 +326,8 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   chipBtn: {
-    minHeight: 32,
-    paddingHorizontal: 12,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
@@ -341,10 +341,15 @@ const styles = StyleSheet.create({
   },
   photoRow: {
     flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: 8,
   },
-  photoTile: {
+  photoCell: {
     flex: 1,
+    gap: 6,
+  },
+  photoTile: {
+    width: '100%',
     aspectRatio: 3 / 4,
     borderRadius: 14,
     overflow: 'hidden',
@@ -355,36 +360,15 @@ const styles = StyleSheet.create({
   photoTilePrimary: {
     borderColor: COLORS.brandRose,
   },
-  primaryPill: {
-    position: 'absolute',
-    top: 6,
-    left: 6,
-    height: 22,
-    paddingHorizontal: 8,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.84)',
-    borderWidth: 1,
-    borderColor: COLORS.brandRoseBorder,
-    justifyContent: 'center',
+  photoCaption: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+    textAlign: 'center',
   },
-  primaryPillText: {
-    fontSize: 11,
+  photoCaptionPrimary: {
     fontWeight: '600',
     color: COLORS.brandRose,
-  },
-  setPrimaryBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingVertical: 5,
-    backgroundColor: 'rgba(9, 9, 11, 0.72)',
-    alignItems: 'center',
-  },
-  setPrimaryText: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: COLORS.textPrimary,
   },
   removeBtn: {
     position: 'absolute',
@@ -400,7 +384,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   addTile: {
-    flex: 1,
+    width: '100%',
     aspectRatio: 3 / 4,
     borderRadius: 14,
     backgroundColor: COLORS.surfaceSoft,

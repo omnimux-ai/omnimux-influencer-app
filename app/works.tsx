@@ -30,7 +30,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore, type WorksFilter } from '@/stores/workbench-store';
-import { COLORS, RADII } from '@/theme/tokens';
+import { COLORS } from '@/theme/tokens';
 
 export default function WorksScreen() {
   const router = useRouter();
@@ -138,8 +138,10 @@ export default function WorksScreen() {
               onLoad={onImageLoad(item.image_uri)}
             />
           ) : null}
-          <View style={styles.statusPill}>
-            <Text style={[styles.statusText, { color: COLORS.brandLight }]}>{label}</Text>
+          <View style={styles.statusHeader}>
+            <Text style={[styles.statusText, { color: COLORS.brandLight }]} numberOfLines={1}>
+              {label}
+            </Text>
           </View>
           <Text style={styles.runningTitle} numberOfLines={2}>
             {item.title}
@@ -154,8 +156,10 @@ export default function WorksScreen() {
     if (item.status === 'failed_credits') {
       return (
         <View key={item.task_id} style={cardStyle}>
-          <View style={styles.statusPill}>
-            <Text style={[styles.statusText, { color: COLORS.warning }]}>星钻不足</Text>
+          <View style={styles.statusHeader}>
+            <Text style={[styles.statusText, { color: COLORS.warning }]} numberOfLines={1}>
+              星钻不足
+            </Text>
           </View>
           <View style={styles.centerBox}>
             <Text style={styles.needCredits}>需要 {item.needed_credits ?? 35} 星钻</Text>
@@ -166,7 +170,7 @@ export default function WorksScreen() {
                   showToast('充值到账后可重新提交', 'success');
                 })
               }
-              style={{ minHeight: 36, paddingHorizontal: 14 }}
+              style={{ paddingHorizontal: 14 }}
             />
           </View>
         </View>
@@ -181,8 +185,10 @@ export default function WorksScreen() {
           onPress={() => setPreviewTaskId(item.task_id)}
           style={cardStyle}
         >
-          <View style={styles.statusPill}>
-            <Text style={[styles.statusText, { color: COLORS.error }]}>已退回星钻</Text>
+          <View style={styles.statusHeader}>
+            <Text style={[styles.statusText, { color: COLORS.error }]} numberOfLines={1}>
+              已退回星钻
+            </Text>
           </View>
           <View style={styles.centerBox}>
             <AlertCircle size={24} color={COLORS.textMuted} />
@@ -240,6 +246,7 @@ export default function WorksScreen() {
           </Text>
           <Pressable
             accessibilityRole="button"
+            hitSlop={6}
             onPress={(e) => {
               e.stopPropagation();
               handleRemakeFromWork(item);
@@ -368,21 +375,20 @@ const styles = StyleSheet.create({
     flex: 1,
     aspectRatio: 3 / 4,
   },
-  statusPill: {
+  statusHeader: {
     position: 'absolute',
-    top: 8,
-    left: 8,
+    top: 10,
+    left: 10,
+    right: 10,
     zIndex: 2,
-    height: 24,
-    paddingHorizontal: 8,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.76)',
-    justifyContent: 'center',
   },
   statusText: {
     fontSize: 12,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
+    textShadowColor: 'rgba(0, 0, 0, 0.72)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
   runningTitle: {
     paddingHorizontal: 10,

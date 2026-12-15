@@ -99,17 +99,24 @@ export function GlobalAuthAndPaywallModals() {
           )
         }
       >
-        <View style={styles.chipRow}>
-          <View style={styles.chip}>
-            <Text style={styles.chipText}>余额 {credits}</Text>
-          </View>
-          {pendingPaywall && pendingPaywall.requiredCredits > 0 ? (
-            <View style={[styles.chip, styles.warnChip]}>
-              <Text style={[styles.chipText, { color: COLORS.warning }]}>
-                需 {pendingPaywall.requiredCredits} 星钻
-              </Text>
+        <View style={styles.summaryCard}>
+          <View style={styles.summaryRow}>
+            <View style={styles.summaryCol}>
+              <Text style={styles.summaryLabel}>当前余额</Text>
+              <Text style={styles.summaryValue}>{credits} 星钻</Text>
             </View>
-          ) : null}
+            {pendingPaywall && pendingPaywall.requiredCredits > 0 ? (
+              <>
+                <View style={styles.summaryDivider} />
+                <View style={styles.summaryCol}>
+                  <Text style={styles.summaryLabel}>本次需要</Text>
+                  <Text style={[styles.summaryValue, styles.summaryValueWarn]}>
+                    {pendingPaywall.requiredCredits} 星钻
+                  </Text>
+                </View>
+              </>
+            ) : null}
+          </View>
         </View>
         {paywallAwaiting ? (
           <View style={styles.card}>
@@ -155,26 +162,38 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     color: COLORS.brandLight,
   },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: RADII.pill,
+  summaryCard: {
     backgroundColor: COLORS.surfaceSoft,
+    borderRadius: RADII.card,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
+    padding: 14,
   },
-  warnChip: {
-    borderColor: 'rgba(251, 191, 36, 0.35)',
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
   },
-  chipText: {
+  summaryCol: {
+    flex: 1,
+    gap: 4,
+  },
+  summaryDivider: {
+    width: 1,
+    alignSelf: 'stretch',
+    backgroundColor: COLORS.borderLight,
+  },
+  summaryLabel: {
     fontSize: 12,
-    fontWeight: '600',
+    color: COLORS.textMuted,
+  },
+  summaryValue: {
+    fontSize: 18,
+    fontWeight: '700',
     color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
+  },
+  summaryValueWarn: {
+    color: COLORS.warning,
   },
 });

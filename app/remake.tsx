@@ -962,11 +962,7 @@ export default function RemakeModalScreen() {
                 <Text style={styles.identityName} numberOfLines={1}>
                   {item.name}
                 </Text>
-                {isDef ? (
-                  <View style={styles.rosePill}>
-                    <Text style={styles.rosePillText}>默认</Text>
-                  </View>
-                ) : null}
+                {isDef ? <Text style={styles.defaultTagText}>默认</Text> : null}
               </Pressable>
             );
           })}
@@ -1276,16 +1272,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.textPrimary,
   },
-  rosePill: {
-    minHeight: 24,
-    paddingHorizontal: 8,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.brandRoseBg,
-    borderWidth: 1,
-    borderColor: COLORS.brandRoseBorder,
-    justifyContent: 'center',
-  },
-  rosePillText: {
+  defaultTagText: {
     fontSize: 12,
     fontWeight: '600',
     color: COLORS.brandRose,

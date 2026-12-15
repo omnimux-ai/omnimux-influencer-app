@@ -73,7 +73,7 @@ export default function MeScreen() {
               else if (dataMode === 'mock') resetMockCredits();
               else void signOut();
             }}
-            style={{ minHeight: 38, paddingHorizontal: 14 }}
+            style={{ paddingHorizontal: 14 }}
           />
         </View>
 
