@@ -23,6 +23,7 @@ export interface PublicStyleVariant {
   imageUrl: string;
   label?: string;
   label_key?: string;
+  modality?: string;
   angle?: string;
 }
 
@@ -145,6 +146,7 @@ function parseAsset(
       imageUrl,
       label: label(variant?.label),
       label_key: label(variant?.label_key),
+      modality: label(variant?.modality),
       angle: label(variant?.angle),
     });
   }
