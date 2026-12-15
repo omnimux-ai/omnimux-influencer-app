@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  DEFAULT_IDENTITY_MODELS,
+  DEFAULT_IDENTITY_MODEL_ID,
   DEFAULT_IDENTITY_VIEW_MODE,
   IDENTITY_PROMPT_PRESETS,
   IDENTITY_VIEW_MODES,
@@ -75,7 +77,7 @@ describe('identity-design domain rules', () => {
 
     // Fall back away from ineligible model to eligible default
     const fallback = pickDefaultIdentityModel(withRefsModels, 'seedream-5-5');
-    expect(fallback?.id).toBe('nano-banana-3');
+    expect(fallback?.id).toBe('gpt-image-2.6');
 
     // Legacy Sunburst only allowed in dual_sheet
     const withSunburst = resolveSelectableIdentityModels({
@@ -372,5 +374,131 @@ describe('identity-design domain rules', () => {
 
     // Unknown preset ID returns original prompt unchanged
     expect(applyIdentityPromptPreset('自定义', 'nonexistent_preset')).toBe('自定义');
+  });
+
+  it('defaults to gpt-image-2.6 across view modes and refs, with Flare/Sunburst version quotes and live fallback', () => {
+    expect(DEFAULT_IDENTITY_MODEL_ID).toBe('gpt-image-2.6');
+    expect(DEFAULT_IDENTITY_MODELS[0]).toMatchObject({
+      id: 'gpt-image-2.6',
+      versions: ['flare', 'sunburst'],
+      defaultVersion: 'flare',
+      resolutions: ['1K', '2K'],
+    });
+
+    const liveOtherFirst = resolveSelectableIdentityModels({
+      gatewayModels: [
+        {
+          id: 'nano-banana-2-lite',
+          label: 'Nano Banana 2 Lite',
+          tag: '轻量锁脸',
+          available: true,
+          supportsReference: true,
+          maxReferenceImages: 4,
+          resolutions: ['1K'],
+          defaultResolution: '1K',
+          aspectRatios: ['16:9', '3:4', '9:16', '1:1'],
+        },
+        {
+          id: 'nano-banana-3',
+          label: 'Nano Banana 3',
+          tag: '旗舰均衡',
+          available: true,
+          supportsReference: true,
+          maxReferenceImages: 4,
+          resolutions: ['1K', '2K'],
+          defaultResolution: '1K',
+          aspectRatios: ['16:9', '3:4', '9:16', '1:1'],
+        },
+        {
+          id: 'gpt-image-2.6',
+          label: 'GPT Image 2.6',
+          tag: '强排版',
+          available: true,
+          versions: ['flare', 'sunburst'],
+          defaultVersion: 'flare',
+          supportsReference: true,
+          maxReferenceImages: 4,
+          resolutions: ['1K', '2K'],
+          defaultResolution: '1K',
+          aspectRatios: ['16:9', '3:4', '9:16', '1:1'],
+        },
+      ],
+      refCount: 2,
+      viewMode: 'portrait',
+    });
+
+    expect(pickDefaultIdentityModel(liveOtherFirst)?.id).toBe('gpt-image-2.6');
+    expect(pickDefaultIdentityModel(liveOtherFirst, DEFAULT_IDENTITY_MODEL_ID)?.id).toBe(
+      'gpt-image-2.6',
+    );
+
+    const liveWithout26 = liveOtherFirst.filter((m) => m.id !== 'gpt-image-2.6');
+    expect(pickDefaultIdentityModel(liveWithout26, DEFAULT_IDENTITY_MODEL_ID)?.id).toBe(
+      'nano-banana-2-lite',
+    );
+
+    const liveWith26Unavailable = resolveSelectableIdentityModels({
+      gatewayModels: liveOtherFirst.map((m) =>
+        m.id === 'gpt-image-2.6' ? { ...m, available: false } : m,
+      ),
+      refCount: 0,
+      viewMode: 'dual_sheet',
+    });
+    expect(
+      pickDefaultIdentityModel(liveWith26Unavailable, DEFAULT_IDENTITY_MODEL_ID)?.id,
+    ).toBe('nano-banana-2-lite');
+
+    for (const mode of IDENTITY_VIEW_MODES) {
+      for (const refs of [0, 1, 4]) {
+        const models = resolveSelectableIdentityModels({
+          refCount: refs,
+          viewMode: mode.id,
+        });
+        const gpt26 = models.find((m) => m.id === 'gpt-image-2.6');
+        expect(gpt26?.eligible).toBe(true);
+        expect(pickDefaultIdentityModel(models, DEFAULT_IDENTITY_MODEL_ID)?.id).toBe(
+          'gpt-image-2.6',
+        );
+      }
+    }
+
+    const versionPrices = {
+      'gpt-image-2.6': {
+        flare: { '1K': 0.011, '2K': 0.022 },
+        sunburst: { '1K': 0.05, '2K': 0.1 },
+      },
+    };
+    expect(
+      quoteIdentityGenerationCredits({
+        modelId: 'gpt-image-2.6',
+        modelVersion: 'flare',
+        resolution: '1K',
+        imageModelVersionPricesUsd: versionPrices,
+      }),
+    ).toBe(0.11);
+    expect(
+      quoteIdentityGenerationCredits({
+        modelId: 'gpt-image-2.6',
+        modelVersion: 'flare',
+        resolution: '2K',
+        imageModelVersionPricesUsd: versionPrices,
+      }),
+    ).toBe(0.22);
+    expect(
+      quoteIdentityGenerationCredits({
+        modelId: 'gpt-image-2.6',
+        modelVersion: 'sunburst',
+        resolution: '1K',
+        imageModelVersionPricesUsd: versionPrices,
+      }),
+    ).toBe(0.5);
+    expect(
+      quoteIdentityGenerationCredits({
+        modelId: 'gpt-image-2.6',
+        modelVersion: 'sunburst',
+        resolution: '2K',
+        imageModelVersionPricesUsd: versionPrices,
+      }),
+    ).toBe(1);
   });
 });
