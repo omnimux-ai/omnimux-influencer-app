@@ -190,6 +190,16 @@ export default function MeScreen() {
           <ChevronRight size={15} color={COLORS.textSecondary} />
         </Pressable>
 
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="关于"
+          onPress={() => router.push('/about')}
+          style={({ pressed }) => [styles.navCard, pressed && styles.navCardPressed]}
+        >
+          <Text style={styles.rowTitle}>关于</Text>
+          <ChevronRight size={15} color={COLORS.textSecondary} />
+        </Pressable>
+
         {devPanelOpen ? (
           <View style={styles.card}>
             <View style={styles.rowBetween}>

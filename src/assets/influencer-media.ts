@@ -13,6 +13,7 @@ function unwrapBundledAsset(mod: unknown): ImageSourcePropType {
 }
 
 export const MEDIA_ASSETS = {
+  brandIcon: unwrapBundledAsset(require('../../assets/icon.png')),
   preset01: unwrapBundledAsset(require('../../assets/influencer/f57991a7dd53b8c5.webp')),
   preset01Sheet: unwrapBundledAsset(require('../../assets/influencer/30ecbb7cf75fecb8.webp')),
   preset38: unwrapBundledAsset(require('../../assets/influencer/a2008147bba69969.webp')),

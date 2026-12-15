@@ -122,6 +122,7 @@ export default function RootLayout() {
             <Stack.Screen name="identities" />
             <Stack.Screen name="recharge" />
             <Stack.Screen name="me" />
+            <Stack.Screen name="about" />
             <Stack.Screen name="works" />
           </Stack>
           <GlobalAuthAndPaywallModals />
