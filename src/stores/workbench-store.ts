@@ -203,6 +203,7 @@ interface WorkbenchState {
 
   extractedVideo: ExtractedVideoInfo | null;
   extracting: boolean;
+  extractError: string | null;
 
   worksFilter: WorksFilter;
   works: InfluencerTask[];
@@ -251,6 +252,7 @@ interface WorkbenchState {
   handoffExtractedToRemake: () => Promise<{ ok: true } | { ok: false; reason: string }>;
   markExtractedSaved: (silent?: boolean) => void;
   clearExtractedVideo: () => void;
+  clearExtractError: () => void;
 
   setWorksFilter: (filter: WorksFilter) => void;
   generateMultiViewForTask: (taskId: string) => Promise<void>;
@@ -381,6 +383,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   extractedVideo: null,
   extracting: false,
+  extractError: null,
 
   worksFilter: 'all',
   works: INITIAL_STARMIR_WORKS,
@@ -1538,8 +1541,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   async extractVideoFromUrl(rawUrl, opts) {
+    set({ extractError: null });
     const classified = classifyExtractUrl(rawUrl);
     if (!classified.ok) {
+      set({ extractError: classified.reason });
       return { ok: false, reason: classified.reason };
     }
 
@@ -1655,6 +1660,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           : err instanceof Error && err.message
             ? err.message
             : '视频提取失败，请稍后重试';
+      set({ extractError: reason });
       useToastStore.getState().show(reason, 'error');
       return { ok: false, reason };
     } finally {
@@ -1803,7 +1809,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   clearExtractedVideo() {
-    set({ extractedVideo: null });
+    set({ extractedVideo: null, extractError: null });
+  },
+
+  clearExtractError() {
+    set({ extractError: null });
   },
 
   setWorksFilter(worksFilter) {

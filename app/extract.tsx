@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, Download, Play } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -52,11 +53,13 @@ export default function ExtractModalScreen() {
 
   const extractedVideo = useWorkbenchStore((s) => s.extractedVideo);
   const extracting = useWorkbenchStore((s) => s.extracting);
+  const extractError = useWorkbenchStore((s) => s.extractError);
   const extractVideoFromUrl = useWorkbenchStore((s) => s.extractVideoFromUrl);
   const selectExtractedVariant = useWorkbenchStore((s) => s.selectExtractedVariant);
   const ensureExtractedVideoCached = useWorkbenchStore((s) => s.ensureExtractedVideoCached);
   const handoffExtractedToRemake = useWorkbenchStore((s) => s.handoffExtractedToRemake);
   const markExtractedSaved = useWorkbenchStore((s) => s.markExtractedSaved);
+  const clearExtractError = useWorkbenchStore((s) => s.clearExtractError);
 
   const incomingParamUrl = typeof params.url === 'string' ? params.url.trim() : '';
   const [urlDraft, setUrlDraft] = useState<{ base: string; value: string }>(() => ({
@@ -89,12 +92,15 @@ export default function ExtractModalScreen() {
 
   const runExtract = useCallback(
     async (raw: string) => {
+      Keyboard.dismiss();
       const trimmed = raw.trim();
       if (!trimmed) {
+        clearExtractError();
         setErrorMsg('请先输入或粘贴视频链接');
         return;
       }
       setErrorMsg(null);
+      clearExtractError();
       setLocalBusy(true);
       try {
         const res = await extractVideoFromUrl(trimmed);
@@ -105,8 +111,14 @@ export default function ExtractModalScreen() {
         setLocalBusy(false);
       }
     },
-    [extractVideoFromUrl],
+    [extractVideoFromUrl, clearExtractError],
   );
+
+  useEffect(() => {
+    return () => {
+      clearExtractError();
+    };
+  }, [clearExtractError]);
 
   useEffect(() => {
     if (!incomingParamUrl || params.autoExtract !== '1') return;
@@ -199,6 +211,8 @@ export default function ExtractModalScreen() {
         } else {
           router.replace('/remake');
         }
+      } else if (res.reason) {
+        setErrorMsg(res.reason);
       }
     } finally {
       setPreparingRemake(false);
@@ -243,6 +257,7 @@ export default function ExtractModalScreen() {
                   onPress={() => {
                     setUrlInput('');
                     setErrorMsg(null);
+                    clearExtractError();
                   }}
                   style={({ pressed }) => [styles.chipBtn, pressed && styles.pressed]}
                 >
@@ -257,6 +272,7 @@ export default function ExtractModalScreen() {
                     setSampleIdx((i) => i + 1);
                     setUrlInput(nextUrl);
                     setErrorMsg(null);
+                    clearExtractError();
                   }}
                   style={({ pressed }) => [styles.chipBtn, pressed && styles.pressed]}
                 >
@@ -270,7 +286,10 @@ export default function ExtractModalScreen() {
             value={urlInput}
             onChangeText={(txt) => {
               setUrlInput(txt);
-              if (txt.trim().length > 0) setErrorMsg(null);
+              if (txt.trim().length > 0) {
+                setErrorMsg(null);
+                clearExtractError();
+              }
             }}
             placeholder="粘贴抖音、视频号、小红书、TikTok 等链接或分享文案"
             placeholderTextColor={COLORS.textMuted}
@@ -278,7 +297,9 @@ export default function ExtractModalScreen() {
             style={styles.textarea}
           />
 
-          {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+          {errorMsg || extractError ? (
+            <Text style={styles.errorText}>{errorMsg || extractError}</Text>
+          ) : null}
 
           <InkButton
             label={busy ? '提取中' : '提取视频'}

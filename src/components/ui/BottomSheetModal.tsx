@@ -1,6 +1,8 @@
 import { X } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import {
+  BackHandler,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -20,9 +22,77 @@ interface BottomSheetModalProps {
   children: ReactNode;
   footer?: ReactNode;
   fullscreen?: boolean;
+  presentation?: 'modal' | 'overlay';
 }
 
 export function BottomSheetModal(props: BottomSheetModalProps) {
+  const presentation = props.presentation ?? 'modal';
+  const onCloseRef = useRef(props.onClose);
+  useEffect(() => {
+    onCloseRef.current = props.onClose;
+  }, [props.onClose]);
+
+  useEffect(() => {
+    if (presentation !== 'overlay' || !props.visible) return;
+    Keyboard.dismiss();
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onCloseRef.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, [presentation, props.visible]);
+
+  if (presentation === 'overlay' && !props.visible) {
+    return null;
+  }
+
+  const sheetBody = (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={styles.flex}
+    >
+      <View style={[styles.backdrop, props.fullscreen && styles.backdropFull]}>
+        {!props.fullscreen ? (
+          <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel="关闭弹窗" />
+        ) : null}
+        <SafeAreaView
+          edges={props.fullscreen ? ['top', 'bottom'] : ['bottom']}
+          style={[styles.sheet, props.fullscreen && styles.sheetFull]}
+        >
+          <View style={styles.header}>
+            <Text style={styles.title} numberOfLines={1}>
+              {props.title}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="关闭"
+              onPress={props.onClose}
+              style={styles.closeBtn}
+            >
+              <X size={18} color={COLORS.textPrimary} />
+            </Pressable>
+          </View>
+          <ScrollView
+            style={styles.bodyScroll}
+            contentContainerStyle={styles.bodyContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            {props.children}
+          </ScrollView>
+          {props.footer ? <View style={styles.footer}>{props.footer}</View> : null}
+        </SafeAreaView>
+      </View>
+    </KeyboardAvoidingView>
+  );
+
+  if (presentation === 'overlay') {
+    return (
+      <View style={[StyleSheet.absoluteFill, styles.overlayRoot]} accessibilityViewIsModal>
+        {sheetBody}
+      </View>
+    );
+  }
+
   return (
     <Modal
       visible={props.visible}
@@ -31,48 +101,17 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
       presentationStyle="overFullScreen"
       onRequestClose={props.onClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
-      >
-        <View style={[styles.backdrop, props.fullscreen && styles.backdropFull]}>
-          {!props.fullscreen ? (
-            <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel="关闭弹窗" />
-          ) : null}
-          <SafeAreaView
-            edges={props.fullscreen ? ['top', 'bottom'] : ['bottom']}
-            style={[styles.sheet, props.fullscreen && styles.sheetFull]}
-          >
-            <View style={styles.header}>
-              <Text style={styles.title} numberOfLines={1}>
-                {props.title}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="关闭"
-                onPress={props.onClose}
-                style={styles.closeBtn}
-              >
-                <X size={18} color={COLORS.textPrimary} />
-              </Pressable>
-            </View>
-            <ScrollView
-              style={styles.bodyScroll}
-              contentContainerStyle={styles.bodyContent}
-              keyboardShouldPersistTaps="handled"
-            >
-              {props.children}
-            </ScrollView>
-            {props.footer ? <View style={styles.footer}>{props.footer}</View> : null}
-          </SafeAreaView>
-        </View>
-      </KeyboardAvoidingView>
+      {sheetBody}
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  overlayRoot: {
+    zIndex: 900,
+    elevation: 20,
+  },
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',

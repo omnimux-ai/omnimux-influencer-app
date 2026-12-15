@@ -61,6 +61,12 @@ describe('research video extraction domain', () => {
       label: '视频号',
       url: 'https://weixin.qq.com/sph/APtsHSVBEW',
     });
+    expect(classifyExtractUrl('https://weixin.qq.com/sph/A3nyeayCoX')).toMatchObject({
+      ok: true,
+      platform: 'wechat_channels',
+      label: '视频号',
+      url: 'https://weixin.qq.com/sph/A3nyeayCoX',
+    });
     expect(classifyExtractUrl('https://channels.weixin.qq.com/home')).toMatchObject({
       ok: false,
       code: 'invalid_url',
@@ -337,5 +343,36 @@ describe('research video extraction domain', () => {
     expect(formatResearchGatewayError({ status: 402, code: 'insufficient_balance' })).toContain('余额不足');
     expect(formatResearchGatewayError({ status: 429, code: 'rate_limited', retryAfterSec: 12 })).toContain('12 秒');
     expect(formatResearchGatewayError({ status: 403 })).toContain('重新登录');
+  });
+
+  it('keeps slide-up routes out of native fullScreenModal and renders global auth/paywall sheets as overlays above them', async () => {
+    const bunFile = (globalThis as unknown as { Bun: { file: (u: URL) => { text: () => Promise<string> } } }).Bun.file;
+    const readRepoFile = (relPath: string) =>
+      bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
+    const [layoutSrc, paywallSrc, sheetSrc, toastSrc] = await Promise.all([
+      readRepoFile('app/_layout.tsx'),
+      readRepoFile('src/components/ui/PaywallModal.tsx'),
+      readRepoFile('src/components/ui/BottomSheetModal.tsx'),
+      readRepoFile('src/components/ui/ToastHost.tsx'),
+    ]);
+
+    expect(layoutSrc).not.toContain('fullScreenModal');
+    expect(layoutSrc).toContain('name="extract"');
+    expect(layoutSrc).toContain('name="remake"');
+    expect(layoutSrc).toContain('name="identity-studio"');
+    expect(layoutSrc).toContain("animation: 'slide_from_bottom'");
+
+    const stackIdx = layoutSrc.indexOf('</Stack>');
+    const authIdx = layoutSrc.indexOf('<GlobalAuthAndPaywallModals />');
+    const toastIdx = layoutSrc.indexOf('<ToastHost />');
+    expect(stackIdx).toBeGreaterThan(-1);
+    expect(authIdx).toBeGreaterThan(stackIdx);
+    expect(toastIdx).toBeGreaterThan(authIdx);
+
+    const overlayMatches = paywallSrc.match(/presentation="overlay"/g) ?? [];
+    expect(overlayMatches).toHaveLength(2);
+    expect(sheetSrc).toContain("presentation?: 'modal' | 'overlay'");
+    expect(sheetSrc).toContain('Keyboard.dismiss()');
+    expect(toastSrc).toContain('zIndex: 999');
   });
 });
