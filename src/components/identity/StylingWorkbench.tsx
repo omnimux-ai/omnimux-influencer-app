@@ -856,6 +856,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     [previewTarget, references, selectedPresetId, selection],
   );
   const isSubjectImageFailed = subjectUri !== null && failedSubjectUri === subjectUri;
+  const activeCatLocked = Boolean(locks[activeCat]);
+  const activeSlot = activeMenuSpec.slot;
+  const hasCustomSlotUpload = Boolean(activeSlot && customUploads[activeSlot]);
   const stageDisplayMode = resolveStylingStageDisplayMode({
     viewModeStage,
     hasResultEntry: Boolean(activeResultEntry),
@@ -1263,58 +1266,53 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 {activeCat !== 'preset' ? (
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel={activeCatLocked ? '解除锁定' : '锁定当前项'}
+                    accessibilityState={{ selected: activeCatLocked }}
+                    hitSlop={4}
                     onPress={() => setLocks((prev) => ({ ...prev, [activeCat]: !prev[activeCat] }))}
-                    style={[styles.miniToolBtn, locks[activeCat] && styles.miniToolBtnOn]}
+                    style={({ pressed }) => [
+                      styles.miniToolBtn,
+                      activeCatLocked && styles.miniToolBtnOn,
+                      pressed && styles.miniToolBtnPressed,
+                    ]}
                   >
-                    {locks[activeCat] ? (
-                      <Lock size={13} color={COLORS.brandRose} />
+                    {activeCatLocked ? (
+                      <Lock size={16} color={COLORS.brandRose} />
                     ) : (
-                      <Unlock size={13} color={COLORS.textSecondary} />
+                      <Unlock size={16} color={COLORS.textSecondary} />
                     )}
-                    <Text
-                      style={[
-                        styles.miniToolText,
-                        locks[activeCat] && styles.miniToolTextOn,
-                      ]}
-                    >
-                      {locks[activeCat] ? '已锁' : '锁定'}
-                    </Text>
                   </Pressable>
                 ) : null}
-                {activeMenuSpec.slot ? (
+                {activeSlot ? (
                   <>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => void handlePickCustomReference(activeMenuSpec.slot!)}
-                      style={[
+                      accessibilityLabel={hasCustomSlotUpload ? '清除自传图' : '自传图'}
+                      accessibilityState={{ selected: hasCustomSlotUpload }}
+                      hitSlop={4}
+                      onPress={() => void handlePickCustomReference(activeSlot)}
+                      style={({ pressed }) => [
                         styles.miniToolBtn,
-                        customUploads[activeMenuSpec.slot] && styles.miniToolBtnOn,
+                        hasCustomSlotUpload && styles.miniToolBtnOn,
+                        pressed && styles.miniToolBtnPressed,
                       ]}
                     >
                       <Upload
-                        size={13}
-                        color={
-                          customUploads[activeMenuSpec.slot]
-                            ? COLORS.brandRose
-                            : COLORS.textSecondary
-                        }
+                        size={16}
+                        color={hasCustomSlotUpload ? COLORS.brandRose : COLORS.textSecondary}
                       />
-                      <Text
-                        style={[
-                          styles.miniToolText,
-                          customUploads[activeMenuSpec.slot] && styles.miniToolTextOn,
-                        ]}
-                      >
-                        {customUploads[activeMenuSpec.slot] ? '已传图' : '自传图'}
-                      </Text>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => handleOpenGallery(activeMenuSpec.slot!)}
-                      style={styles.miniToolBtn}
+                      accessibilityLabel="打开全库"
+                      hitSlop={4}
+                      onPress={() => handleOpenGallery(activeSlot)}
+                      style={({ pressed }) => [
+                        styles.miniToolBtn,
+                        pressed && styles.miniToolBtnPressed,
+                      ]}
                     >
-                      <Search size={13} color={COLORS.textSecondary} />
-                      <Text style={styles.miniToolText}>全库</Text>
+                      <Search size={16} color={COLORS.textSecondary} />
                     </Pressable>
                   </>
                 ) : null}
@@ -2129,27 +2127,25 @@ const styles = StyleSheet.create({
   panelTools: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   miniToolBtn: {
-    minHeight: 36,
-    paddingHorizontal: 10,
+    width: 36,
+    height: 36,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
-    flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: 'transparent',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
   },
   miniToolBtnOn: {
     backgroundColor: COLORS.brandRoseBg,
+    borderColor: COLORS.brandRoseBorder,
   },
-  miniToolText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  miniToolTextOn: {
-    color: COLORS.brandRose,
+  miniToolBtnPressed: {
+    transform: [{ scale: 0.96 }],
+    opacity: 0.88,
   },
   subStrip: {
     gap: 6,

@@ -104,4 +104,17 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).not.toContain('pipLabelBar');
     expect(workbenchSrc).not.toContain("backgroundColor: 'rgba(9, 9, 11, 0.82)'");
   });
+
+  it('renders styling panel tool buttons icon-only with accessibility labels', async () => {
+    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(workbenchSrc).not.toContain('miniToolText');
+    expect(workbenchSrc).not.toContain('>锁定<');
+    expect(workbenchSrc).not.toContain('>已锁<');
+    expect(workbenchSrc).not.toContain('>自传图<');
+    expect(workbenchSrc).not.toContain('>已传图<');
+    expect(workbenchSrc).not.toContain('>全库<');
+    expect(workbenchSrc).toContain('锁定当前项');
+    expect(workbenchSrc).toContain('自传图');
+    expect(workbenchSrc).toContain('打开全库');
+  });
 });
