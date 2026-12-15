@@ -166,6 +166,7 @@ function runWt(primary, ghBin, args, cwd = primary) {
       OMNIMUX_GH_BIN: ghBin,
       OMNIMUX_PR_REPO: 'example/repo',
       OMNIMUX_SIM_LEASE_DIR: join(dirname(primary), 'sim-leases'),
+      OMNIMUX_XCODE_DERIVED_DATA_DIR: join(dirname(primary), 'derived-data'),
     },
   });
 }
@@ -380,6 +381,93 @@ setInterval(() => {}, 1000);
         // Ignore ESRCH.
       }
     }
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('worktree.sh remove, ship, and clean prune matching Xcode DerivedData while preserving primary and sibling worktrees', () => {
+  const { root, primary, merger, statePath, ghBin } = setupRepo();
+  const ddDir = join(dirname(primary), 'derived-data');
+  mkdirSync(ddDir, { recursive: true });
+
+  const makeDerived = (name, workspacePath) => {
+    const dir = join(ddDir, name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'info.plist'),
+      `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>WorkspacePath</key><string>${workspacePath}</string></dict></plist>
+`,
+      'utf8',
+    );
+    return dir;
+  };
+
+  try {
+    const ddPrimary = makeDerived('app-primary', join(primary, 'ios/app.xcworkspace'));
+
+    // 1. remove --abandon prunes target worktree DerivedData only.
+    assert.equal(runWt(primary, ghBin, ['new', 'dd-remove', '--type', 'chore']).status, 0);
+    const wtRemove = join(primary, '.worktrees/dd-remove');
+    const ddRemove = makeDerived('app-remove', join(wtRemove, 'ios/app.xcworkspace'));
+    assert.equal(runWt(primary, ghBin, ['remove', 'dd-remove', '--abandon']).status, 0);
+    assert.equal(existsSync(ddRemove), false);
+    assert.equal(existsSync(ddPrimary), true);
+
+    // 2. ship (and merge) prunes merged PR worktree DerivedData only.
+    assert.equal(runWt(primary, ghBin, ['new', 'dd-ship', '--type', 'fix']).status, 0);
+    const wtShip = join(primary, '.worktrees/dd-ship');
+    writeFileSync(join(wtShip, 'README.md'), 'ship derived cleanup\n');
+    git(wtShip, 'add', 'README.md');
+    git(wtShip, 'commit', '-m', 'fix: ship derived cleanup');
+    git(wtShip, 'push', '-u', 'origin', 'fix/dd-ship');
+    const shipHead = git(wtShip, 'rev-parse', 'HEAD');
+
+    const st = JSON.parse(readFileSync(statePath, 'utf8'));
+    st.prs['21'] = {
+      number: 21,
+      url: 'https://github.com/example/repo/pull/21',
+      state: 'OPEN',
+      headRefName: 'fix/dd-ship',
+      headRefOid: shipHead,
+      baseRefName: 'main',
+      statusCheckRollup: [{ name: 'CI / check', status: 'COMPLETED', conclusion: 'SUCCESS' }],
+      mergedAt: null,
+      mergeCommit: null,
+    };
+    writeFileSync(statePath, JSON.stringify(st));
+    const ddShip = makeDerived('app-ship', join(wtShip, 'ios/app.xcworkspace'));
+    assert.equal(runWt(primary, ghBin, ['merge', 'dd-ship']).status, 0);
+    assert.equal(existsSync(ddShip), false);
+    assert.equal(existsSync(ddPrimary), true);
+
+    // 3. clean prunes merged branch worktree DerivedData while preserving unmerged worktree & primary DerivedData.
+    assert.equal(runWt(primary, ghBin, ['new', 'dd-merged-clean', '--type', 'chore']).status, 0);
+    const wtCleanMerged = join(primary, '.worktrees/dd-merged-clean');
+    writeFileSync(join(wtCleanMerged, 'NOTE.md'), 'merged via fast-forward\n');
+    git(wtCleanMerged, 'add', 'NOTE.md');
+    git(wtCleanMerged, 'commit', '-m', 'chore: clean derived test');
+    git(wtCleanMerged, 'push', '-u', 'origin', 'chore/dd-merged-clean');
+    execFileSync('git', ['fetch', 'origin'], { cwd: merger, encoding: 'utf8' });
+    execFileSync('git', ['checkout', 'main'], { cwd: merger, encoding: 'utf8' });
+    execFileSync('git', ['merge', '--ff-only', 'origin/chore/dd-merged-clean'], { cwd: merger, encoding: 'utf8' });
+    execFileSync('git', ['push', 'origin', 'main'], { cwd: merger, encoding: 'utf8' });
+    git(primary, 'pull', '--ff-only', 'origin', 'main');
+
+    assert.equal(runWt(primary, ghBin, ['new', 'dd-unmerged', '--type', 'feat']).status, 0);
+    const wtUnmerged = join(primary, '.worktrees/dd-unmerged');
+    writeFileSync(join(wtUnmerged, 'README.md'), 'unmerged work\n');
+    git(wtUnmerged, 'add', 'README.md');
+    git(wtUnmerged, 'commit', '-m', 'feat: unmerged');
+
+    const ddCleanMerged = makeDerived('app-clean-merged', join(wtCleanMerged, 'ios/app.xcworkspace'));
+    const ddUnmerged = makeDerived('app-unmerged', join(wtUnmerged, 'ios/app.xcworkspace'));
+    const cleanRes = runWt(primary, ghBin, ['clean']);
+    assert.equal(cleanRes.status, 0, cleanRes.stderr);
+    assert.equal(existsSync(ddCleanMerged), false);
+    assert.equal(existsSync(ddUnmerged), true);
+    assert.equal(existsSync(ddPrimary), true);
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

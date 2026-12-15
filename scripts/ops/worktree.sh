@@ -180,6 +180,14 @@ cleanup_worktree_processes() {
   fi
 }
 
+cleanup_worktree_derived_data() {
+  local wt="$1"
+  if [ -f "${SCRIPT_DIR}/sim-verify.mjs" ] && command -v node >/dev/null 2>&1; then
+    say "pruning Xcode DerivedData bound to ${wt#${ROOT}/}..."
+    node "${SCRIPT_DIR}/sim-verify.mjs" prune-derived-data --worktree "${wt}"
+  fi
+}
+
 cmd_new() {
   local task="${1:-}"
   shift || true
@@ -527,6 +535,7 @@ cmd_ship() {
   fi
 
   cleanup_worktree_processes "${wt}" || die "failed to stop simulator/Metro processes for ${wt#${ROOT}/}; inspect with: bun run sim:status"
+  cleanup_worktree_derived_data "${wt}" || die "failed to prune Xcode DerivedData for ${wt#${ROOT}/}"
   say "removing clean merged worktree ${wt#${ROOT}/} and branch ${branch}..."
   # Worktree cleanliness and merged PR identity were strictly verified above; --force also clears gitignored node_modules/.expo inside the worktree.
   git -C "${ROOT}" worktree remove --force "${wt}" || die "git worktree remove failed"
@@ -657,6 +666,7 @@ cmd_remove() {
   fi
 
   cleanup_worktree_processes "${wt}" || die "failed to stop simulator/Metro processes for ${wt#${ROOT}/}; inspect with: bun run sim:status"
+  cleanup_worktree_derived_data "${wt}" || die "failed to prune Xcode DerivedData for ${wt#${ROOT}/}"
   [ "${discard}" -eq 1 ] && flags="--force"
   say "git worktree remove ${flags} .worktrees/${task}"
   git -C "${ROOT}" worktree remove ${flags} "${wt}" || die "git worktree remove failed"
@@ -715,6 +725,11 @@ clean_one() {
   fi
   if ! cleanup_worktree_processes "${wt}"; then
     say "skip ${rel}: failed to stop simulator/Metro processes"
+    skipped=$((skipped + 1))
+    return 0
+  fi
+  if ! cleanup_worktree_derived_data "${wt}"; then
+    say "skip ${rel}: failed to prune DerivedData"
     skipped=$((skipped + 1))
     return 0
   fi

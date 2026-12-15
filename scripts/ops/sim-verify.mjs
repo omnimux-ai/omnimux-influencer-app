@@ -4,14 +4,17 @@
  *
  * Subcommands:
  *   sim-verify.mjs up [--worktree <dir>] [--session <id>] [--port <n>] [--udid <uuid>]
- *                     [--gui] [--no-metro] [--clear] [--ttl <sec>] [--startup-timeout <sec>]
- *                     [--no-auto-reap] [--json]
+ *                     [--create-device <name>] [--device-type <id>] [--runtime <id>]
+ *                     [--erase-on-down] [--gui] [--no-metro] [--clear] [--ttl <sec>]
+ *                     [--startup-timeout <sec>] [--no-auto-reap] [--json]
  *   sim-verify.mjs register-gui <sessionId> --pid <pid> [--cmd-match <str>] [--json]
  *   sim-verify.mjs register-proc <sessionId> --pid <pid> [--pgid <pgid>] [--port <n>]
  *                                [--label <str>] [--cmd-match <str>] [--json]
- *   sim-verify.mjs down [<sessionId>] [--worktree <dir>] [--all] [--keep-booted] [--json]
+ *   sim-verify.mjs down [<sessionId>] [--worktree <dir>] [--all] [--keep-booted] [--erase] [--json]
  *   sim-verify.mjs status [--json]
  *   sim-verify.mjs reap [--dry-run] [--json]
+ *   sim-verify.mjs prune-derived-data [--worktree <dir> | --orphans --repo-root <dir>]
+ *                                     [--derived-data-dir <dir>] [--dry-run] [--json]
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -19,6 +22,7 @@ import { randomBytes } from 'node:crypto';
 import {
   closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -30,8 +34,8 @@ import {
 } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
-import { basename, dirname, resolve } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SCRIPT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -426,6 +430,248 @@ function getDeviceState(udid) {
   return found ? found.state : null;
 }
 
+function decodeXmlEntities(text) {
+  return String(text).replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|amp|lt|gt|quot|apos);/g, (m, dec, hex) => {
+    if (dec) return String.fromCodePoint(Number(dec));
+    if (hex) return String.fromCodePoint(Number.parseInt(hex, 16));
+    switch (m) {
+      case '&amp;':
+        return '&';
+      case '&lt;':
+        return '<';
+      case '&gt;':
+        return '>';
+      case '&quot;':
+        return '"';
+      case '&apos;':
+        return "'";
+      default:
+        return m;
+    }
+  });
+}
+
+export function parsePlistWorkspacePath(plistPath) {
+  let st;
+  try {
+    st = lstatSync(plistPath);
+  } catch {
+    return null;
+  }
+  if (st.isSymbolicLink() || !st.isFile()) return null;
+
+  let buf;
+  try {
+    buf = readFileSync(plistPath);
+  } catch {
+    return null;
+  }
+
+  if (buf.subarray(0, 6).toString('ascii') === 'bplist') {
+    const res = spawnSync('plutil', ['-convert', 'json', '-o', '-', plistPath], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    if (res.error || res.status !== 0) return null;
+    try {
+      const parsed = JSON.parse(res.stdout);
+      const val = typeof parsed?.WorkspacePath === 'string' ? parsed.WorkspacePath.trim() : '';
+      return val || null;
+    } catch {
+      return null;
+    }
+  }
+
+  const xml = buf.toString('utf8');
+  const match = xml.match(/<key>\s*WorkspacePath\s*<\/key>\s*<string>([^<]*)<\/string>/);
+  if (!match) return null;
+  const decoded = decodeXmlEntities(match[1]).trim();
+  return decoded || null;
+}
+
+function pathEntryExists(targetPath) {
+  try {
+    lstatSync(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function pruneDerivedData({
+  worktree = '',
+  repoRoot = '',
+  orphans = false,
+  derivedDataDir = '',
+  dryRun = false,
+} = {}) {
+  const hasWorktree = Boolean(worktree);
+  const hasOrphans = Boolean(orphans);
+  const hasRepoRoot = Boolean(repoRoot);
+
+  if (hasWorktree && (hasOrphans || hasRepoRoot)) {
+    throw new Error('--worktree cannot be combined with --orphans or --repo-root');
+  }
+  if (hasOrphans && !hasRepoRoot) {
+    throw new Error('--orphans requires --repo-root <dir>');
+  }
+  if (hasRepoRoot && !hasOrphans) {
+    throw new Error('--repo-root requires --orphans');
+  }
+  if (!hasWorktree && !hasOrphans) {
+    throw new Error('prune-derived-data requires --worktree <dir> or --orphans --repo-root <dir>');
+  }
+
+  const baseDir = resolve(
+    derivedDataDir ||
+      process.env.OMNIMUX_XCODE_DERIVED_DATA_DIR ||
+      join(homedir(), 'Library', 'Developer', 'Xcode', 'DerivedData'),
+  );
+  const mode = hasOrphans ? 'orphans' : 'worktree';
+  const matched = [];
+  const removed = [];
+  const skipped = [];
+  const errors = [];
+
+  if (hasOrphans && !existsSync(resolve(repoRoot))) {
+    throw new Error(`repo root does not exist: ${resolve(repoRoot)}`);
+  }
+
+  if (!existsSync(baseDir)) {
+    return { derivedDataDir: baseDir, dryRun: Boolean(dryRun), mode, matched, removed, skipped, errors };
+  }
+
+  const canonBase = canonicalPath(baseDir).replace(/\/+$/, '');
+  const wtAliases = hasWorktree ? worktreePathAliases(worktree) : [];
+  const repoAliases = hasOrphans ? worktreePathAliases(repoRoot) : [];
+
+  const matchesWorkspace = (workspacePath) => {
+    const wsAliases = worktreePathAliases(workspacePath);
+    if (hasWorktree) {
+      return wsAliases.some((ws) => wtAliases.some((wt) => ws === wt || ws.startsWith(`${wt}/`)));
+    }
+    const repoBase = resolve(repoRoot);
+    for (const ws of wsAliases) {
+      for (const repoAlias of repoAliases) {
+        const prefix = `${repoAlias}/.worktrees/`;
+        if (!ws.startsWith(prefix)) continue;
+        const rest = ws.slice(prefix.length);
+        const task = rest.split('/')[0];
+        if (!task || task === '.' || task === '..') continue;
+        if (!pathEntryExists(join(repoBase, '.worktrees', task))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  for (const entry of readdirSync(baseDir, { withFileTypes: true })) {
+    if (entry.isSymbolicLink() || !entry.isDirectory() || entry.name.endsWith('.noindex')) {
+      continue;
+    }
+    const entryPath = join(baseDir, entry.name);
+    let st;
+    try {
+      st = lstatSync(entryPath);
+    } catch {
+      continue;
+    }
+    if (st.isSymbolicLink() || !st.isDirectory()) continue;
+
+    const canonEntry = canonicalPath(entryPath).replace(/\/+$/, '');
+    if (!canonEntry.startsWith(`${canonBase}/`) || dirname(canonEntry) !== canonBase) {
+      skipped.push({ name: entry.name, path: entryPath, reason: 'outside-derived-data-root' });
+      continue;
+    }
+
+    const workspacePath = parsePlistWorkspacePath(join(entryPath, 'info.plist'));
+    if (!workspacePath) continue;
+    if (!matchesWorkspace(workspacePath)) continue;
+
+    const item = { name: entry.name, path: entryPath, workspacePath };
+    matched.push(item);
+    if (!dryRun) {
+      try {
+        rmSync(entryPath, { recursive: true, force: true });
+        removed.push(item);
+      } catch (err) {
+        errors.push(`${entryPath}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
+  return { derivedDataDir: baseDir, dryRun: Boolean(dryRun), mode, matched, removed, skipped, errors };
+}
+
+function parseVersionTuple(text) {
+  return String(text || '')
+    .split('.')
+    .map((n) => Number.parseInt(n, 10))
+    .filter((n) => Number.isFinite(n));
+}
+
+function compareVersionsDesc(a, b) {
+  const va = parseVersionTuple(a);
+  const vb = parseVersionTuple(b);
+  const len = Math.max(va.length, vb.length);
+  for (let i = 0; i < len; i += 1) {
+    const da = va[i] || 0;
+    const db = vb[i] || 0;
+    if (da !== db) return db - da;
+  }
+  return 0;
+}
+
+function resolveCreateDeviceSpec(deviceTypeFlag, runtimeFlag) {
+  let runtime = runtimeFlag ? String(runtimeFlag).trim() : '';
+  let deviceType = deviceTypeFlag ? String(deviceTypeFlag).trim() : '';
+  let chosenRuntimeObj = null;
+
+  if (!runtime) {
+    const rtRes = runSimctl(['list', 'runtimes', '-j']);
+    const parsed = JSON.parse(rtRes.stdout || '{}');
+    const iosRuntimes = (Array.isArray(parsed.runtimes) ? parsed.runtimes : [])
+      .filter((r) => {
+        if (!r || r.isAvailable === false) return false;
+        const id = String(r.identifier || '');
+        const name = String(r.name || '');
+        return id.includes('.iOS-') || /^iOS\b/i.test(name);
+      })
+      .sort((a, b) => compareVersionsDesc(a.version || a.name, b.version || b.name));
+    if (iosRuntimes.length === 0) {
+      throw new Error('no available iOS simulator runtime found; pass --runtime <identifier>');
+    }
+    chosenRuntimeObj = iosRuntimes[0];
+    runtime = String(chosenRuntimeObj.identifier || '');
+  }
+
+  if (!deviceType) {
+    const supported = Array.isArray(chosenRuntimeObj?.supportedDeviceTypes)
+      ? chosenRuntimeObj.supportedDeviceTypes
+      : [];
+    const iphoneSupported = supported.filter((d) => String(d?.name || d?.identifier || '').includes('iPhone'));
+    if (iphoneSupported.length > 0) {
+      deviceType = String(iphoneSupported[0].identifier || '');
+    } else {
+      const dtRes = runSimctl(['list', 'devicetypes', '-j']);
+      const parsed = JSON.parse(dtRes.stdout || '{}');
+      const candidates = (Array.isArray(parsed.devicetypes) ? parsed.devicetypes : []).filter((d) =>
+        String(d?.name || d?.identifier || '').includes('iPhone'),
+      );
+      if (candidates.length === 0) {
+        throw new Error('no iPhone simulator device type found; pass --device-type <identifier>');
+      }
+      deviceType = String(candidates[candidates.length - 1].identifier || '');
+    }
+  }
+
+  if (!runtime || !deviceType) {
+    throw new Error('failed to resolve simulator deviceType or runtime for --create-device');
+  }
+  return { deviceType, runtime };
+}
+
 function leaseFilePath(leaseDir, sessionId) {
   validateSessionId(sessionId);
   return resolve(leaseDir, `${sessionId}.json`);
@@ -637,17 +883,20 @@ function collectActiveRemainingLeases(leases, excludingIds, leaseDir) {
   return remaining;
 }
 
-async function teardownSingleLease({
+export async function teardownSingleLease({
   lease,
   leasePath,
   remainingActive,
   keepBooted,
+  erase = false,
   warn,
 }) {
   const errors = [];
   const killed = [];
   const handedOff = [];
   const shutdownUdid = [];
+  const deletedUdid = [];
+  const erasedUdid = [];
 
   if (Number.isInteger(lease.metroPid) && lease.metroPid > 0) {
     const res = await terminatePidVerified({
@@ -729,23 +978,64 @@ async function teardownSingleLease({
   if (lease.udid) {
     const peers = remainingActive.filter((item) => item.lease.udid === lease.udid);
     if (peers.length > 0) {
+      const nextOwner = { ...peers[0].lease };
+      let changed = false;
       if (lease.bootedByMe && !peers.some((item) => item.lease.bootedByMe)) {
-        const nextOwner = { ...peers[0].lease, bootedByMe: true };
+        nextOwner.bootedByMe = true;
+        changed = true;
+      }
+      if (lease.createdByMe && !peers.some((item) => item.lease.createdByMe)) {
+        nextOwner.createdByMe = true;
+        changed = true;
+      }
+      if (lease.eraseOnDown && !peers.some((item) => item.lease.eraseOnDown)) {
+        nextOwner.eraseOnDown = true;
+        changed = true;
+      }
+      if (changed) {
         writeLeaseAtomic(peers[0].leasePath, nextOwner);
         peers[0].lease = nextOwner;
         handedOff.push({ udid: lease.udid, toSessionId: nextOwner.sessionId });
       }
     } else {
       runSimctl(['terminate', lease.udid, EXPO_BUNDLE_ID], { allowFail: true });
-      if (lease.bootedByMe && !keepBooted) {
-        const shutRes = runSimctl(['shutdown', lease.udid], { allowFail: true });
-        const postState = getDeviceState(lease.udid);
-        if (postState === 'Booted') {
-          errors.push(
-            `simulator ${lease.udid} remained Booted after simctl shutdown (${shutRes.stderr.trim() || 'no stderr'})`,
-          );
-        } else {
-          shutdownUdid.push(lease.udid);
+      const wantsDelete = Boolean(lease.createdByMe) && !keepBooted;
+      const wantsErase = !wantsDelete && (Boolean(lease.eraseOnDown) || Boolean(erase)) && !keepBooted;
+      const wantsShutdown = (Boolean(lease.bootedByMe) || wantsDelete || wantsErase) && !keepBooted;
+      if (wantsShutdown) {
+        const preState = getDeviceState(lease.udid);
+        let postState = preState;
+        if (preState === 'Booted' || lease.bootedByMe) {
+          const shutRes = runSimctl(['shutdown', lease.udid], { allowFail: true });
+          postState = getDeviceState(lease.udid);
+          if (postState === 'Booted') {
+            errors.push(
+              `simulator ${lease.udid} remained Booted after simctl shutdown (${shutRes.stderr.trim() || 'no stderr'})`,
+            );
+          } else {
+            shutdownUdid.push(lease.udid);
+          }
+        }
+        if (postState !== 'Booted') {
+          if (wantsDelete) {
+            const delRes = runSimctl(['delete', lease.udid], { allowFail: true });
+            if (!delRes.ok) {
+              errors.push(
+                `failed to delete simulator ${lease.udid}: ${(delRes.stderr || delRes.stdout || 'unknown error').trim()}`,
+              );
+            } else {
+              deletedUdid.push(lease.udid);
+            }
+          } else if (wantsErase) {
+            const eraseRes = runSimctl(['erase', lease.udid], { allowFail: true });
+            if (!eraseRes.ok) {
+              errors.push(
+                `failed to erase simulator ${lease.udid}: ${(eraseRes.stderr || eraseRes.stdout || 'unknown error').trim()}`,
+              );
+            } else {
+              erasedUdid.push(lease.udid);
+            }
+          }
         }
       }
     }
@@ -762,6 +1052,8 @@ async function teardownSingleLease({
     killed,
     handedOff,
     shutdownUdid,
+    deletedUdid,
+    erasedUdid,
   };
 }
 
@@ -785,9 +1077,19 @@ export function parseArgs(argv) {
     }
     const key = arg.slice(2);
     if (
-      ['gui', 'no-metro', 'clear', 'no-auto-reap', 'json', 'all', 'keep-booted', 'dry-run'].includes(
-        key,
-      )
+      [
+        'gui',
+        'no-metro',
+        'clear',
+        'no-auto-reap',
+        'json',
+        'all',
+        'keep-booted',
+        'dry-run',
+        'erase-on-down',
+        'erase',
+        'orphans',
+      ].includes(key)
     ) {
       flags[key] = true;
       continue;
@@ -829,6 +1131,8 @@ function buildStatusSummary(leaseDir) {
       metroAlive,
       udid: lease.udid || null,
       bootedByMe: Boolean(lease.bootedByMe),
+      createdByMe: Boolean(lease.createdByMe),
+      eraseOnDown: Boolean(lease.eraseOnDown),
       guiPid: lease.guiPid || null,
       guiAlive,
       extraProcs: extraAlive,
@@ -874,7 +1178,17 @@ async function cmdUp(flags) {
     ? positiveInt(flags['startup-timeout'], '--startup-timeout')
     : DEFAULT_STARTUP_TIMEOUT_SECONDS;
   const host = '127.0.0.1';
-  const udid = flags.udid ? String(flags.udid).trim() : '';
+  const createDeviceName = flags['create-device'] ? String(flags['create-device']).trim() : '';
+  const deviceTypeFlag = flags['device-type'] ? String(flags['device-type']).trim() : '';
+  const runtimeFlag = flags.runtime ? String(flags.runtime).trim() : '';
+  let udid = flags.udid ? String(flags.udid).trim() : '';
+  if (createDeviceName && udid) {
+    throw new Error('--create-device cannot be combined with --udid');
+  }
+  if ((deviceTypeFlag || runtimeFlag) && !createDeviceName) {
+    throw new Error('--device-type and --runtime require --create-device');
+  }
+  const eraseOnDown = Boolean(flags['erase-on-down']);
   const withGui = Boolean(flags.gui);
   const skipMetro = Boolean(flags['no-metro']);
   const clearCache = Boolean(flags.clear);
@@ -920,6 +1234,8 @@ async function cmdUp(flags) {
     metroLogPath: skipMetro ? '' : resolve(leaseDir, `${sessionId}-metro.log`),
     udid,
     bootedByMe: false,
+    createdByMe: false,
+    eraseOnDown,
     guiPid: null,
     guiCmdMatch: 'DeviceHub',
     extraProcs: [],
@@ -929,7 +1245,7 @@ async function cmdUp(flags) {
 
   let createdLease = false;
   const cleanupPartial = async () => {
-    if (!createdLease && !lease.bootedByMe && !lease.metroPid && !lease.guiPid) return;
+    if (!createdLease && !lease.bootedByMe && !lease.createdByMe && !lease.metroPid && !lease.guiPid) return;
     const all = readAllLeases(leaseDir);
     const remainingActive = collectActiveRemainingLeases(all, new Set([sessionId]), leaseDir);
     await teardownSingleLease({
@@ -1001,6 +1317,19 @@ async function cmdUp(flags) {
       }
     }
 
+    if (createDeviceName) {
+      const { deviceType, runtime } = resolveCreateDeviceSpec(deviceTypeFlag, runtimeFlag);
+      const createRes = runSimctl(['create', createDeviceName, deviceType, runtime]);
+      const createdUdid = String(createRes.stdout || '').trim().split(/\s+/)[0] || '';
+      if (!createdUdid) {
+        throw new Error(`simctl create did not return a valid UDID for '${createDeviceName}'`);
+      }
+      udid = createdUdid;
+      lease.udid = udid;
+      lease.createdByMe = true;
+      writeLeaseAtomic(leasePath, lease);
+    }
+
     if (udid) {
       const initialState = getDeviceState(udid);
       const needsBoot = initialState !== 'Booted';
@@ -1029,6 +1358,8 @@ async function cmdUp(flags) {
       metroPgid: lease.metroPgid,
       udid: lease.udid || null,
       bootedByMe: lease.bootedByMe,
+      createdByMe: lease.createdByMe,
+      eraseOnDown: lease.eraseOnDown,
       guiPid: lease.guiPid,
       metroLogPath: lease.metroLogPath || null,
       leasePath,
@@ -1104,7 +1435,11 @@ async function cmdDown(flags, positional) {
   const worktreeFlag = flags.worktree ? resolve(flags.worktree) : '';
   const downAll = Boolean(flags.all);
   const keepBooted = Boolean(flags['keep-booted']);
+  const erase = Boolean(flags.erase);
 
+  if (erase && keepBooted) {
+    throw new Error('--erase cannot be combined with --keep-booted');
+  }
   if (!targetSession && !worktreeFlag && !downAll) {
     throw new Error('down requires <sessionId>, --worktree <dir>, or --all');
   }
@@ -1139,6 +1474,7 @@ async function cmdDown(flags, positional) {
       leasePath,
       remainingActive,
       keepBooted,
+      erase,
       warn,
     });
     results.push(res);
@@ -1175,6 +1511,8 @@ async function cmdDown(flags, positional) {
     killedPids: [...results.flatMap((r) => r.killed), ...strayKilled],
     handedOff: results.flatMap((r) => r.handedOff),
     shutdownUdid: results.flatMap((r) => r.shutdownUdid),
+    deletedUdid: results.flatMap((r) => r.deletedUdid),
+    erasedUdid: results.flatMap((r) => r.erasedUdid),
     warnings,
     errors: allErrors,
   };
@@ -1183,7 +1521,7 @@ async function cmdDown(flags, positional) {
     process.stdout.write(JSON.stringify(summary, null, 2) + '\n');
   } else {
     process.stdout.write(
-      `sim-verify down: sessions=${summary.cleanedSessions.length} killed=${summary.killedPids.length} shutdown=${summary.shutdownUdid.length} errors=${allErrors.length}\n`,
+      `sim-verify down: sessions=${summary.cleanedSessions.length} killed=${summary.killedPids.length} shutdown=${summary.shutdownUdid.length} deleted=${summary.deletedUdid.length} erased=${summary.erasedUdid.length} errors=${allErrors.length}\n`,
     );
     for (const err of allErrors) {
       console.error(`sim-verify error: ${err}`);
@@ -1279,6 +1617,8 @@ async function cmdReap(flags) {
     reaped: results.map((r) => r.sessionId),
     killedPids: results.flatMap((r) => r.killed),
     shutdownUdid: results.flatMap((r) => r.shutdownUdid),
+    deletedUdid: results.flatMap((r) => r.deletedUdid),
+    erasedUdid: results.flatMap((r) => r.erasedUdid),
     warnings,
     errors: allErrors,
   };
@@ -1286,10 +1626,31 @@ async function cmdReap(flags) {
     process.stdout.write(JSON.stringify(out, null, 2) + '\n');
   } else if (!flags.quiet) {
     process.stdout.write(
-      `sim-verify reap: reaped=${out.reaped.length} killed=${out.killedPids.length} shutdown=${out.shutdownUdid.length} errors=${allErrors.length}\n`,
+      `sim-verify reap: reaped=${out.reaped.length} killed=${out.killedPids.length} shutdown=${out.shutdownUdid.length} deleted=${out.deletedUdid.length} erased=${out.erasedUdid.length} errors=${allErrors.length}\n`,
     );
   }
   return allErrors.length === 0 ? 0 : 1;
+}
+
+function cmdPruneDerivedData(flags) {
+  const result = pruneDerivedData({
+    worktree: flags.worktree || '',
+    repoRoot: flags['repo-root'] || '',
+    orphans: Boolean(flags.orphans),
+    derivedDataDir: flags['derived-data-dir'] || '',
+    dryRun: Boolean(flags['dry-run']),
+  });
+  if (flags.json) {
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+  } else {
+    process.stdout.write(
+      `sim-verify prune-derived-data: mode=${result.mode} dryRun=${result.dryRun} matched=${result.matched.length} removed=${result.removed.length} errors=${result.errors.length}\n`,
+    );
+    for (const err of result.errors) {
+      console.error(`sim-verify error: ${err}`);
+    }
+  }
+  return result.errors.length === 0 ? 0 : 1;
 }
 
 function printHelp() {
@@ -1298,12 +1659,13 @@ function printHelp() {
       'sim-verify.mjs — Lease-tracked iOS Simulator, Metro & GUI lifecycle manager',
       '',
       'Usage:',
-      '  node scripts/ops/sim-verify.mjs up [--worktree <dir>] [--session <id>] [--port <n>] [--udid <uuid>] [--gui] [--no-metro] [--clear] [--ttl <sec>] [--startup-timeout <sec>] [--no-auto-reap] [--json]',
+      '  node scripts/ops/sim-verify.mjs up [--worktree <dir>] [--session <id>] [--port <n>] [--udid <uuid>] [--create-device <name>] [--device-type <id>] [--runtime <id>] [--erase-on-down] [--gui] [--no-metro] [--clear] [--ttl <sec>] [--startup-timeout <sec>] [--no-auto-reap] [--json]',
       '  node scripts/ops/sim-verify.mjs register-gui <sessionId> --pid <pid> [--cmd-match <str>] [--json]',
       '  node scripts/ops/sim-verify.mjs register-proc <sessionId> --pid <pid> [--pgid <pgid>] [--port <n>] [--label <str>] [--cmd-match <str>] [--json]',
-      '  node scripts/ops/sim-verify.mjs down [<sessionId>] [--worktree <dir>] [--all] [--keep-booted] [--json]',
+      '  node scripts/ops/sim-verify.mjs down [<sessionId>] [--worktree <dir>] [--all] [--keep-booted] [--erase] [--json]',
       '  node scripts/ops/sim-verify.mjs status [--json]',
       '  node scripts/ops/sim-verify.mjs reap [--dry-run] [--json]',
+      '  node scripts/ops/sim-verify.mjs prune-derived-data [--worktree <dir> | --orphans --repo-root <dir>] [--derived-data-dir <dir>] [--dry-run] [--json]',
     ].join('\n') + '\n',
   );
 }
@@ -1326,6 +1688,8 @@ export async function runCli(argv = process.argv.slice(2)) {
       return cmdStatus(flags);
     case 'reap':
       return await cmdReap(flags);
+    case 'prune-derived-data':
+      return cmdPruneDerivedData(flags);
     default:
       throw new Error(`unknown subcommand: ${subcommand}`);
   }
