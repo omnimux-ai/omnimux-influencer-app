@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import {
   AlertCircle,
   Camera,
+  Check,
   Gem,
   Maximize2,
   RotateCcw,
@@ -12,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -27,6 +28,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Ellipse, Path, Rect } from 'react-native-svg';
+import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
@@ -43,7 +45,7 @@ import {
   IDENTITY_PROMPT_PRESETS,
   IDENTITY_RESOLUTION_LABELS,
   IDENTITY_VIEW_MODES,
-  appendPromptChip,
+  applyIdentityPromptPreset,
   countCapturedShots,
   getViewModeSpec,
   isIdentityDesignReady,
@@ -267,6 +269,7 @@ export default function IdentityStudioModalScreen() {
       : 'styling',
   );
   const stylingWorkbenchRef = useRef<StylingWorkbenchHandle>(null);
+  const characterScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [stylingResultMode, setStylingResultMode] = useState(false);
 
   const [viewMode, setViewMode] = useState<IdentityViewMode>(() =>
@@ -438,12 +441,22 @@ export default function IdentityStudioModalScreen() {
     [captureSlotId],
   );
   const hasFrontShot = Boolean(shots.front);
-  const isBusy =
-    submitting ||
+  const isGeneratingPreview =
     studioGeneration?.status === 'uploading' ||
     studioGeneration?.status === 'generating';
+  const isBusy = submitting || isGeneratingPreview;
   const hasSucceededPreview =
     studioGeneration?.status === 'succeeded' && Boolean(studioGeneration.imageUri);
+  const showGenerationStage =
+    hasSucceededPreview ||
+    isGeneratingPreview ||
+    studioGeneration?.status === 'failed';
+
+  useEffect(() => {
+    if (showGenerationStage && studioMode === 'character') {
+      characterScrollRef.current?.scrollTo({ y: 0, animated: true });
+    }
+  }, [showGenerationStage, studioMode]);
 
   const handleSelectViewMode = (nextMode: IdentityViewMode) => {
     void Haptics.selectionAsync().catch(() => undefined);
@@ -699,143 +712,145 @@ export default function IdentityStudioModalScreen() {
       {studioMode === 'character' ? (
         <>
           <ScrollView
+            ref={characterScrollRef}
             style={{ flex: 1 }}
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-        {/* Top Stage: Blueprint / Generation Progress / Rendered Preview */}
-        <View style={styles.stagePanel}>
-          <View style={styles.stageFrame}>
-            <View
-              style={[
-                styles.stageCanvas,
-                ratioToNumeric(activeAspectRatio) >= 1.5
-                  ? styles.stageCanvasWide
-                  : styles.stageCanvasTall,
-                { aspectRatio: ratioToNumeric(activeAspectRatio) },
-              ]}
-            >
-              {hasSucceededPreview && studioGeneration?.imageUri ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="放大查看生成形象"
-                  onPress={() => setFullscreenPreviewOpen(true)}
-                  style={StyleSheet.absoluteFill}
-                >
-                  <Image
-                    source={studioGeneration.imageUri}
-                    style={StyleSheet.absoluteFill}
-                    contentFit="cover"
-                    contentPosition="top"
-                  />
-                  <View style={styles.zoomBadge}>
-                    <Maximize2 size={13} color={COLORS.textPrimary} />
-                  </View>
-                </Pressable>
-              ) : isBusy ? (
-                <View style={styles.stageOverlayContent}>
-                  <ActivityIndicator size="small" color={COLORS.brandRose} />
-                  <Text style={styles.stageStatusText}>
-                    {studioGeneration?.status === 'uploading'
-                      ? '上传参考照中'
-                      : `生成形象中 ${studioGeneration?.progress ?? 20}%`}
-                  </Text>
-                  <View style={styles.progressTrack}>
-                    <View
-                      style={[
-                        styles.progressFill,
-                        { width: `${Math.max(12, studioGeneration?.progress ?? 12)}%` },
-                      ]}
-                    />
-                  </View>
-                </View>
-              ) : studioGeneration?.status === 'failed' ? (
-                <View style={styles.stageOverlayContent}>
-                  <AlertCircle size={22} color={COLORS.error} />
-                  <Text style={styles.stageErrorText} numberOfLines={2}>
-                    {studioGeneration.error || '生成未完成'}
-                  </Text>
+        {/* Top Stage: Generation Progress / Failure / Rendered Preview */}
+        {showGenerationStage ? (
+          <View style={styles.stagePanel}>
+            <View style={styles.stageFrame}>
+              <View
+                style={[
+                  styles.stageCanvas,
+                  ratioToNumeric(activeAspectRatio) >= 1.5
+                    ? styles.stageCanvasWide
+                    : styles.stageCanvasTall,
+                  { aspectRatio: ratioToNumeric(activeAspectRatio) },
+                ]}
+              >
+                {hasSucceededPreview && studioGeneration?.imageUri ? (
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => void handleGenerate()}
-                    style={styles.retryPill}
+                    accessibilityLabel="放大查看生成形象"
+                    onPress={() => setFullscreenPreviewOpen(true)}
+                    style={StyleSheet.absoluteFill}
                   >
-                    <RotateCcw size={13} color={COLORS.textPrimary} />
-                    <Text style={styles.retryPillText}>重试</Text>
+                    <Image
+                      source={studioGeneration.imageUri}
+                      style={StyleSheet.absoluteFill}
+                      contentFit="cover"
+                      contentPosition="top"
+                    />
+                    <View style={styles.zoomBadge}>
+                      <Maximize2 size={13} color={COLORS.textPrimary} />
+                    </View>
                   </Pressable>
-                </View>
-              ) : (
-                <View style={styles.stageOverlayContent}>
-                  <ViewModeWireframeSvg mode={viewMode} active width={72} height={42} />
-                  <Text style={styles.stageBlueprintTitle}>{activeViewSpec.label}</Text>
-                </View>
-              )}
+                ) : isGeneratingPreview ? (
+                  <View style={styles.stageOverlayContent}>
+                    <ActivityIndicator size="small" color={COLORS.brandRose} />
+                    <Text style={styles.stageStatusText}>
+                      {studioGeneration?.status === 'uploading'
+                        ? '上传参考照中'
+                        : `生成形象中 ${studioGeneration?.progress ?? 20}%`}
+                    </Text>
+                    <View style={styles.progressTrack}>
+                      <View
+                        style={[
+                          styles.progressFill,
+                          { width: `${Math.max(12, studioGeneration?.progress ?? 12)}%` },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.stageOverlayContent}>
+                    <AlertCircle size={22} color={COLORS.error} />
+                    <Text style={styles.stageErrorText} numberOfLines={2}>
+                      {studioGeneration?.error || '生成未完成'}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => void handleGenerate()}
+                      style={styles.retryPill}
+                    >
+                      <RotateCcw size={13} color={COLORS.textPrimary} />
+                      <Text style={styles.retryPillText}>重试</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
             </View>
           </View>
-        </View>
+        ) : null}
 
-        {/* Section 1: Identity Prompt */}
+        {/* Section 1: Optional 4-Angle Photo Reference / Real Photo Capture */}
         <View style={styles.panelCard}>
           <View style={styles.panelHead}>
-            <Text style={styles.panelTitle}>形象描述</Text>
-            {prompt.length > 0 ? (
+            <Text style={styles.panelTitle}>采集照片</Text>
+            {dataMode === 'mock' ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="清空描述"
-                onPress={() => setPrompt('')}
-                style={styles.clearLink}
+                onPress={toggleDemoShots}
+                style={styles.demoLink}
               >
-                <Text style={styles.clearLinkText}>清空</Text>
+                <Text style={styles.demoLinkText}>
+                  {allShotsFilled ? '清空' : '填入示例'}
+                </Text>
               </Pressable>
             ) : null}
           </View>
 
-          <TextInput
-            value={prompt}
-            onChangeText={setPrompt}
-            placeholder="描述外貌气质、发型穿搭或设定风格"
-            placeholderTextColor={COLORS.textMuted}
-            multiline
-            numberOfLines={3}
-            maxLength={4000}
-            textAlignVertical="top"
-            style={styles.promptInput}
-          />
+          <View style={styles.shotRowsWrap}>
+            {[SHOT_SLOTS.slice(0, 2), SHOT_SLOTS.slice(2, 4)].map((row, rowIdx) => (
+              <View key={rowIdx} style={styles.shotRow}>
+                {row.map((slot) => {
+                  const captured = shots[slot.id];
+                  return (
+                    <Pressable
+                      key={slot.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`采集${slot.label}`}
+                      onPress={() => setCaptureSlotId(slot.id)}
+                      style={({ pressed }) => [
+                        styles.shotCard,
+                        captured ? styles.shotCardFilled : null,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      {captured ? (
+                        <Image
+                          source={captured}
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                          contentPosition="top"
+                        />
+                      ) : (
+                        <ShotGuideSvg slotId={slot.id} />
+                      )}
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsRow}
-          >
-            {visiblePromptPresets.map((preset) => {
-              const active = prompt.includes(preset.snippet);
-              return (
-                <Pressable
-                  key={preset.id}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => undefined);
-                    setPrompt((prev) => appendPromptChip(prev, preset.snippet));
-                  }}
-                  style={({ pressed }) => [
-                    styles.presetChip,
-                    active && styles.presetChipActive,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.presetChipText,
-                      active && styles.presetChipTextActive,
-                    ]}
-                  >
-                    {preset.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+                      <View style={styles.shotBottomBar}>
+                        <Text style={styles.shotLabel}>{slot.label}</Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+
+          {refCount > 0 ? (
+            <SegmentedTrack<'lock' | 'style'>
+              value={identityLock ? 'lock' : 'style'}
+              onChange={(val) => setIdentityLock(val === 'lock')}
+              options={[
+                { value: 'lock', label: '锁本人脸' },
+                { value: 'style', label: '仅参考风格' },
+              ]}
+            />
+          ) : null}
         </View>
 
         {/* Section 2: 5 View Modes */}
@@ -901,71 +916,87 @@ export default function IdentityStudioModalScreen() {
           ) : null}
         </View>
 
-        {/* Section 3: Optional 4-Angle Photo Reference / Real Photo Capture */}
+        {/* Section 3: Identity Prompt & Thumbnail Presets */}
         <View style={styles.panelCard}>
           <View style={styles.panelHead}>
-            <Text style={styles.panelTitle}>采集照片</Text>
-            {dataMode === 'mock' ? (
+            <Text style={styles.panelTitle}>形象描述</Text>
+            {prompt.length > 0 ? (
               <Pressable
                 accessibilityRole="button"
-                onPress={toggleDemoShots}
-                style={styles.demoLink}
+                accessibilityLabel="清空描述"
+                onPress={() => setPrompt('')}
+                style={styles.clearLink}
               >
-                <Text style={styles.demoLinkText}>
-                  {allShotsFilled ? '清空' : '填入示例'}
-                </Text>
+                <Text style={styles.clearLinkText}>清空</Text>
               </Pressable>
             ) : null}
           </View>
 
-          <View style={styles.shotRowsWrap}>
-            {[SHOT_SLOTS.slice(0, 2), SHOT_SLOTS.slice(2, 4)].map((row, rowIdx) => (
-              <View key={rowIdx} style={styles.shotRow}>
-                {row.map((slot) => {
-                  const captured = shots[slot.id];
-                  return (
-                    <Pressable
-                      key={slot.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`采集${slot.label}`}
-                      onPress={() => setCaptureSlotId(slot.id)}
-                      style={({ pressed }) => [
-                        styles.shotCard,
-                        captured ? styles.shotCardFilled : null,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      {captured ? (
-                        <Image
-                          source={captured}
-                          style={StyleSheet.absoluteFill}
-                          contentFit="cover"
-                          contentPosition="top"
-                        />
-                      ) : (
-                        <ShotGuideSvg slotId={slot.id} />
-                      )}
+          <TextInput
+            value={prompt}
+            onChangeText={setPrompt}
+            placeholder="描述外貌气质、发型穿搭或设定风格"
+            placeholderTextColor={COLORS.textMuted}
+            multiline
+            numberOfLines={3}
+            maxLength={4000}
+            textAlignVertical="top"
+            style={styles.promptInput}
+          />
 
-                      <View style={styles.shotBottomBar}>
-                        <Text style={styles.shotLabel}>{slot.label}</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.presetRail}
+          >
+            {visiblePromptPresets.map((preset) => {
+              const active = prompt.includes(preset.snippet);
+              return (
+                <Pressable
+                  key={preset.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={preset.label}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    setPrompt((prev) => applyIdentityPromptPreset(prev, preset.id));
+                  }}
+                  style={({ pressed }) => [
+                    styles.presetCard,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.presetThumb,
+                      active && styles.presetThumbSelected,
+                    ]}
+                  >
+                    <Image
+                      source={MEDIA_ASSETS[preset.previewAssetKey] as number}
+                      style={StyleSheet.absoluteFill}
+                      contentFit="cover"
+                      contentPosition="top"
+                    />
+                    {active ? (
+                      <View style={styles.presetCheckBadge}>
+                        <Check size={12} color={COLORS.textOnBrand} />
                       </View>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ))}
-          </View>
-
-          {refCount > 0 ? (
-            <SegmentedTrack<'lock' | 'style'>
-              value={identityLock ? 'lock' : 'style'}
-              onChange={(val) => setIdentityLock(val === 'lock')}
-              options={[
-                { value: 'lock', label: '锁本人脸' },
-                { value: 'style', label: '仅参考风格' },
-              ]}
-            />
-          ) : null}
+                    ) : null}
+                  </View>
+                  <Text
+                    style={[
+                      styles.presetLabel,
+                      active && styles.presetLabelSelected,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {preset.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
 
         {/* Section 4: Image Model & Resolution */}
@@ -1291,11 +1322,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     gap: 8,
   },
-  stageBlueprintTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
   stageStatusText: {
     fontSize: 13,
     fontWeight: '600',
@@ -1389,29 +1415,46 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 21,
   },
-  chipsRow: {
-    gap: 8,
+  presetRail: {
+    gap: 10,
   },
-  presetChip: {
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: RADII.pill,
+  presetCard: {
+    width: 82,
+    alignItems: 'center',
+    gap: 5,
+  },
+  presetThumb: {
+    width: 82,
+    height: 98,
+    borderRadius: 12,
+    overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: COLORS.borderLight,
+    position: 'relative',
+  },
+  presetThumbSelected: {
+    borderColor: COLORS.brand,
+  },
+  presetCheckBadge: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    width: 20,
+    height: 20,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.brand,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  presetChipActive: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRoseBorder,
-  },
-  presetChipText: {
+  presetLabel: {
     fontSize: 12,
-    fontWeight: '600',
     color: COLORS.textSecondary,
+    textAlign: 'center',
   },
-  presetChipTextActive: {
-    color: COLORS.brandRose,
+  presetLabelSelected: {
+    color: COLORS.brandLight,
+    fontWeight: '600',
   },
   hStrip: {
     gap: 10,

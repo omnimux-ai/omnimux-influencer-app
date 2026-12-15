@@ -144,4 +144,25 @@ describe('ui cleanliness contract', () => {
     expect(studioSrc).toContain('多视角建模');
     expect(studioSrc).not.toContain('多视建档');
   });
+
+  it('uses thumbnail preset selector, removes idle wireframe blueprint, and orders character sections', async () => {
+    const studioSrc = await readRepoText('app/identity-studio.tsx');
+    expect(studioSrc).not.toContain('stageBlueprintTitle');
+    expect(studioSrc).not.toContain('presetChip');
+    expect(studioSrc).toContain('{showGenerationStage ? (');
+    expect(studioSrc).toContain('MEDIA_ASSETS[preset.previewAssetKey]');
+    expect(studioSrc).toContain('applyIdentityPromptPreset');
+
+    const captureIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>采集照片</Text>');
+    const viewModeIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>视图模式</Text>');
+    const promptIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>形象描述</Text>');
+    const modelIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>生图模型</Text>');
+    const archiveIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>形象归档</Text>');
+
+    expect(captureIdx).toBeGreaterThan(-1);
+    expect(viewModeIdx).toBeGreaterThan(captureIdx);
+    expect(promptIdx).toBeGreaterThan(viewModeIdx);
+    expect(modelIdx).toBeGreaterThan(promptIdx);
+    expect(archiveIdx).toBeGreaterThan(modelIdx);
+  });
 });
