@@ -156,14 +156,26 @@ describe('ui cleanliness contract', () => {
     const captureIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>采集照片</Text>');
     const viewModeIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>视图模式</Text>');
     const promptIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>形象描述</Text>');
-    const modelIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>生图模型</Text>');
+    const specIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>出图规格</Text>');
     const archiveIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>形象归档</Text>');
 
     expect(captureIdx).toBeGreaterThan(-1);
     expect(viewModeIdx).toBeGreaterThan(captureIdx);
     expect(promptIdx).toBeGreaterThan(viewModeIdx);
-    expect(modelIdx).toBeGreaterThan(promptIdx);
-    expect(archiveIdx).toBeGreaterThan(modelIdx);
+    expect(specIdx).toBeGreaterThan(promptIdx);
+    expect(archiveIdx).toBeGreaterThan(specIdx);
+  });
+
+  it('defaults character studio to gpt-image-2.6 and removes the image model picker strip', async () => {
+    const studioSrc = await readRepoText('app/identity-studio.tsx');
+    expect(studioSrc).toContain('DEFAULT_IDENTITY_MODEL_ID');
+    expect(studioSrc).toContain('<Text style={styles.panelTitle}>出图规格</Text>');
+    expect(studioSrc).toContain('标准版 Flare');
+    expect(studioSrc).toContain('精修版 Sunburst');
+    expect(studioSrc).toContain('availableResolutions');
+    expect(studioSrc).not.toContain('生图模型');
+    expect(studioSrc).not.toContain('handleSelectModel');
+    expect(studioSrc).not.toContain('modelCard');
   });
 
   it('displays full uncropped photos inside fixed-aspect capture and import cards', async () => {

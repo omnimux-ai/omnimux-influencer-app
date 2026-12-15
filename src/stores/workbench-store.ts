@@ -1014,7 +1014,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
       const failMsg =
         latestTask.status === 'failed'
-          ? latestTask.fail_reason || '形象生成失败，请调整描述或换模型重试'
+          ? latestTask.fail_reason || '形象生成失败，请调整描述后重试'
           : '生成超时，可稍后在作品页查看结果';
       throw new GatewayError(failMsg);
     } catch (err) {

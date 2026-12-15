@@ -243,18 +243,9 @@ const MODEL_META_BY_ID: Record<
   },
 };
 
+export const DEFAULT_IDENTITY_MODEL_ID: IdentityImageModelId = 'gpt-image-2.6';
+
 export const DEFAULT_IDENTITY_MODELS: readonly IdentityModelOption[] = [
-  {
-    id: 'nano-banana-3',
-    label: 'Nano Banana 3',
-    tag: '旗舰均衡',
-    available: true,
-    supportsReference: true,
-    maxReferenceImages: 4,
-    resolutions: ['1K', '2K'],
-    defaultResolution: '1K',
-    aspectRatios: ['16:9', '3:4', '9:16', '1:1'],
-  },
   {
     id: 'gpt-image-2.6',
     label: 'GPT Image 2.6',
@@ -262,6 +253,17 @@ export const DEFAULT_IDENTITY_MODELS: readonly IdentityModelOption[] = [
     available: true,
     versions: ['flare', 'sunburst'],
     defaultVersion: 'flare',
+    supportsReference: true,
+    maxReferenceImages: 4,
+    resolutions: ['1K', '2K'],
+    defaultResolution: '1K',
+    aspectRatios: ['16:9', '3:4', '9:16', '1:1'],
+  },
+  {
+    id: 'nano-banana-3',
+    label: 'Nano Banana 3',
+    tag: '旗舰均衡',
+    available: true,
     supportsReference: true,
     maxReferenceImages: 4,
     resolutions: ['1K', '2K'],
@@ -355,7 +357,7 @@ export function getIdentityModelMeta(modelId?: string): {
     return MODEL_META_BY_ID[modelId as IdentityImageModelId];
   }
   return {
-    label: modelId || 'Nano Banana 3',
+    label: modelId || 'GPT Image 2.6',
     tag: '生图模型',
     fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
   };
@@ -403,6 +405,10 @@ export function pickDefaultIdentityModel(
     const current = models.find((m) => m.id === currentModelId && m.eligible);
     if (current) return current;
   }
+  const preferred = models.find(
+    (m) => m.id === DEFAULT_IDENTITY_MODEL_ID && m.eligible,
+  );
+  if (preferred) return preferred;
   return models.find((m) => m.eligible) ?? models[0] ?? null;
 }
 

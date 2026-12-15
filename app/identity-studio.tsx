@@ -40,6 +40,7 @@ import {
 } from '@/components/identity/StylingWorkbench';
 import type { IdentityStudioMode } from '@/domain/influencer/styling';
 import {
+  DEFAULT_IDENTITY_MODEL_ID,
   DEFAULT_IDENTITY_VIEW_MODE,
   IDENTITY_FRAMINGS,
   IDENTITY_PORTRAIT_RATIOS,
@@ -313,11 +314,6 @@ export default function IdentityStudioModalScreen() {
       ? prefillIdentity.identityLock
       : true,
   );
-  const [modelId, setModelId] = useState<string>(() =>
-    studioEntryMode === 'prefill' && prefillIdentity?.modelId
-      ? prefillIdentity.modelId
-      : 'nano-banana-3',
-  );
   const [modelVersion, setModelVersion] = useState<IdentityModelVersion>('flare');
   const [resolution, setResolution] = useState<IdentityResolution>(() =>
     studioEntryMode === 'prefill' && prefillIdentity?.resolution
@@ -358,10 +354,10 @@ export default function IdentityStudioModalScreen() {
   );
 
   const selectedModel = useMemo(
-    () => pickDefaultIdentityModel(selectableModels, modelId),
-    [selectableModels, modelId],
+    () => pickDefaultIdentityModel(selectableModels, DEFAULT_IDENTITY_MODEL_ID),
+    [selectableModels],
   );
-  const effectiveModelId = selectedModel?.id ?? modelId;
+  const effectiveModelId = selectedModel?.id ?? DEFAULT_IDENTITY_MODEL_ID;
   const availableModelVersions = useMemo(() => {
     const versions = selectedModel?.versions ?? [];
     if (versions.length > 0) return versions;
@@ -470,21 +466,8 @@ export default function IdentityStudioModalScreen() {
       refCount,
       viewMode: nextMode,
     });
-    const nextModel = pickDefaultIdentityModel(nextModels, modelId);
-    if (nextModel && nextModel.id !== modelId) {
-      setModelId(nextModel.id);
-    }
+    const nextModel = pickDefaultIdentityModel(nextModels, DEFAULT_IDENTITY_MODEL_ID);
     setResolution(resolveDefaultResolutionForSelection(nextMode, nextModel));
-  };
-
-  const handleSelectModel = (nextModelId: string) => {
-    const target = selectableModels.find((m) => m.id === nextModelId);
-    if (!target || !target.eligible) return;
-    void Haptics.selectionAsync().catch(() => undefined);
-    setModelId(target.id);
-    if (!target.resolutions.includes(effectiveResolution)) {
-      setResolution(resolveDefaultResolutionForSelection(viewMode, target));
-    }
   };
 
   const applyPickedPhotoAsset = async (
@@ -999,92 +982,35 @@ export default function IdentityStudioModalScreen() {
           </ScrollView>
         </View>
 
-        {/* Section 4: Image Model & Resolution */}
-        <View style={styles.panelCard}>
-          <Text style={styles.panelTitle}>生图模型</Text>
+        {/* Section 4: Output Specs (Default GPT Image 2.6) */}
+        {(availableModelVersions.length > 1 && effectiveModelVersion) ||
+        availableResolutions.length > 1 ? (
+          <View style={styles.panelCard}>
+            <Text style={styles.panelTitle}>出图规格</Text>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.hStrip}
-          >
-            {selectableModels.map((item) => {
-              const selected = item.id === effectiveModelId;
-              const priceCredits = quoteIdentityGenerationCredits({
-                modelId: item.id,
-                modelVersion: item.id === effectiveModelId ? effectiveModelVersion : item.defaultVersion,
-                resolution: item.resolutions.includes(effectiveResolution)
-                  ? effectiveResolution
-                  : item.defaultResolution,
-                groupRatio: pricingConfig.groupRatio,
-                imageModelPricesUsd,
-                imageModelVersionPricesUsd,
-                characterUnitPriceUsd: pricingConfig.characterUnitPriceUsd,
-              });
-              return (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected, disabled: !item.eligible }}
-                  disabled={!item.eligible}
-                  onPress={() => handleSelectModel(item.id)}
-                  style={({ pressed }) => [
-                    styles.modelCard,
-                    selected && styles.modelCardSelected,
-                    !item.eligible && styles.modelCardDisabled,
-                    pressed && item.eligible && styles.pressed,
-                  ]}
-                >
-                  <View style={styles.modelTopRow}>
-                    <Text
-                      style={[
-                        styles.modelLabel,
-                        selected && styles.modelLabelSelected,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {item.label}
-                    </Text>
-                  </View>
-                  <View style={styles.modelBottomRow}>
-                    {!item.eligible ? (
-                      <Text style={styles.modelTag} numberOfLines={1}>
-                        {item.disabledReason || '不可用'}
-                      </Text>
-                    ) : (
-                      <View style={styles.modelPriceRow}>
-                        <Gem size={11} color={COLORS.brandRose} />
-                        <Text style={styles.modelPrice}>{formatCredits(priceCredits)}</Text>
-                      </View>
-                    )}
-                  </View>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+            {availableModelVersions.length > 1 && effectiveModelVersion ? (
+              <SegmentedTrack<IdentityModelVersion>
+                value={effectiveModelVersion}
+                onChange={setModelVersion}
+                options={[
+                  { value: 'flare', label: '标准版 Flare' },
+                  { value: 'sunburst', label: '精修版 Sunburst' },
+                ]}
+              />
+            ) : null}
 
-          {availableModelVersions.length > 1 && effectiveModelVersion ? (
-            <SegmentedTrack<IdentityModelVersion>
-              value={effectiveModelVersion}
-              onChange={setModelVersion}
-              options={[
-                { value: 'flare', label: '标准版 Flare' },
-                { value: 'sunburst', label: '精修版 Sunburst' },
-              ]}
-            />
-          ) : null}
-
-          {availableResolutions.length > 1 ? (
-            <SegmentedTrack<IdentityResolution>
-              value={effectiveResolution}
-              onChange={setResolution}
-              options={availableResolutions.map((res) => ({
-                value: res,
-                label: IDENTITY_RESOLUTION_LABELS[res],
-              }))}
-            />
-          ) : null}
-        </View>
+            {availableResolutions.length > 1 ? (
+              <SegmentedTrack<IdentityResolution>
+                value={effectiveResolution}
+                onChange={setResolution}
+                options={availableResolutions.map((res) => ({
+                  value: res,
+                  label: IDENTITY_RESOLUTION_LABELS[res],
+                }))}
+              />
+            ) : null}
+          </View>
+        ) : null}
 
         {/* Section 5: Archive Meta */}
         <View style={styles.panelCard}>
@@ -1538,56 +1464,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: COLORS.textPrimary,
-  },
-  modelCard: {
-    minWidth: 118,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    gap: 6,
-  },
-  modelCardSelected: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRose,
-  },
-  modelCardDisabled: {
-    opacity: 0.45,
-  },
-  modelTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  modelLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  modelLabelSelected: {
-    color: COLORS.brandRose,
-  },
-  modelBottomRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  modelTag: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-  },
-  modelPriceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  modelPrice: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.brandRose,
-    fontVariant: ['tabular-nums'],
   },
   textInput: {
     minHeight: 44,
