@@ -1,3 +1,14 @@
+import type { ImageModelPriceEntry } from './identity-design';
+import type { IdentityResolution } from './types';
+import {
+  extractGatewayImageModelPrices,
+  extractGatewayPricing,
+  extractGatewayVersionedImagePrices,
+  parseGatewayCapabilities,
+  type GatewayCapabilities,
+  type LivePricingConfig,
+} from './live-adapters';
+
 export const DEFAULT_READ_TIMEOUT_MS = 12_000;
 export const DEFAULT_MUTATION_TIMEOUT_MS = 30_000;
 export const DEFAULT_UPLOAD_TIMEOUT_MS = 60_000;
@@ -180,4 +191,53 @@ export function filterHiddenTasks<T extends { task_id: string }>(
   }
   const hiddenSet = new Set(hiddenIds);
   return tasks.filter((task) => !hiddenSet.has(task.task_id));
+}
+
+export interface RefreshedLivePricingState {
+  pricingConfig: LivePricingConfig;
+  imageModelPricesUsd: Record<string, ImageModelPriceEntry>;
+  imageModelVersionPricesUsd: Record<
+    string,
+    Partial<Record<string, Partial<Record<IdentityResolution, number>>>>
+  >;
+  gatewayCapabilities: GatewayCapabilities;
+}
+
+export interface RefreshedLivePricingPayload {
+  pricingData: Record<string, unknown> | unknown[] | null;
+  groupsData: Record<string, { ratio: number; desc?: string }> | null;
+  optionsData: Record<string, unknown> | null;
+  hasToken: boolean;
+}
+
+export interface RefreshedLivePricingResult extends RefreshedLivePricingState {
+  ok: boolean;
+}
+
+/**
+ * Merges refreshed Live pricing and capability payloads into the current store
+ * snapshot, preserving previously valid values across partial or transient
+ * upstream failures instead of resetting to empty/default capabilities.
+ */
+export function mergeRefreshedLivePricing(
+  current: RefreshedLivePricingState,
+  fetched: RefreshedLivePricingPayload,
+): RefreshedLivePricingResult {
+  const hasPricing = fetched.pricingData !== null;
+  const hasOptions = fetched.optionsData !== null;
+  return {
+    ok: fetched.hasToken ? hasOptions : hasPricing,
+    pricingConfig: hasPricing
+      ? extractGatewayPricing(fetched.pricingData, fetched.groupsData, fetched.optionsData)
+      : current.pricingConfig,
+    imageModelPricesUsd: hasPricing
+      ? extractGatewayImageModelPrices(fetched.pricingData)
+      : current.imageModelPricesUsd,
+    imageModelVersionPricesUsd: hasPricing
+      ? extractGatewayVersionedImagePrices(fetched.pricingData)
+      : current.imageModelVersionPricesUsd,
+    gatewayCapabilities: hasOptions
+      ? parseGatewayCapabilities(fetched.optionsData)
+      : current.gatewayCapabilities,
+  };
 }

@@ -27,15 +27,11 @@ import {
 import {
   DEFAULT_PRICING_CONFIG,
   areTaskListsEqual,
-  extractGatewayImageModelPrices,
-  extractGatewayPricing,
-  extractGatewayVersionedImagePrices,
   hasActiveGatewayTasks,
   hydrateMultiviewTasks,
   mergeGatewayCharactersIntoIdentities,
   mergeLocalVideoTaskMetadata,
   normalizeGatewayTask,
-  parseGatewayCapabilities,
   prependTaskToWorks,
   type GatewayCapabilities,
   type LivePricingConfig,
@@ -47,6 +43,7 @@ import {
   DEFAULT_UPLOAD_CONCURRENCY,
   addHiddenWorkId,
   filterHiddenTasks,
+  mergeRefreshedLivePricing,
   runWithConcurrencyLimit,
 } from '@/domain/influencer/network-resilience';
 import { quoteCharacterCredits, quoteVideoCredits } from '@/domain/influencer/pricing';
@@ -183,6 +180,7 @@ const DEMO_WORK_IDS = new Set(INITIAL_STARMIR_WORKS.map((w) => w.task_id));
 const uploadedBundledAssetUrls = new Map<number | string, string>();
 let syncLiveTasksInFlight: Promise<void> | null = null;
 let syncLiveTasksEpoch = 0;
+let pricingRefreshEpoch = 0;
 const generatingMultiViewTaskIds = new Set<string>();
 
 function bumpSyncTasksEpoch(): void {
@@ -351,7 +349,7 @@ interface WorkbenchState {
 
   hydrateForSession: (mode: DataMode, token: string | null) => Promise<void>;
   loadLiveExplore: () => Promise<void>;
-  refreshLivePricing: () => Promise<void>;
+  refreshLivePricing: () => Promise<boolean>;
 
   setDefaultIdentity: (id: string) => void;
   selectIdentityForRemake: (id: string | null) => void;
@@ -753,7 +751,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       localVideoMetaByTaskId: !token ? {} : get().localVideoMetaByTaskId,
     });
 
-    const jobs: Promise<void>[] = [get().loadLiveExplore()];
+    const jobs: Promise<unknown>[] = [get().loadLiveExplore()];
     if (token) {
       jobs.push(get().refreshLivePricing(), get().syncLiveTasks());
     }
@@ -785,24 +783,50 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   async refreshLivePricing() {
     const auth = useAuthStore.getState();
-    if (auth.dataMode !== 'live') return;
+    if (auth.dataMode !== 'live') return false;
+    const startToken = auth.token;
+    const reqEpoch = ++pricingRefreshEpoch;
     try {
       const [pricingRes, groupsRes, optionsRes] = await Promise.allSettled([
-        gatewayApi.fetchPricing(auth.token),
-        auth.token ? gatewayApi.fetchUserGroups(auth.token) : Promise.resolve(null),
-        auth.token ? gatewayApi.fetchOptions(auth.token) : Promise.resolve(null),
+        gatewayApi.fetchPricing(startToken),
+        startToken ? gatewayApi.fetchUserGroups(startToken) : Promise.resolve(null),
+        startToken ? gatewayApi.fetchOptions(startToken) : Promise.resolve(null),
       ]);
+      const latestAuth = useAuthStore.getState();
+      if (
+        reqEpoch !== pricingRefreshEpoch ||
+        latestAuth.dataMode !== 'live' ||
+        latestAuth.token !== startToken
+      ) {
+        return false;
+      }
       const pricingData = pricingRes.status === 'fulfilled' ? pricingRes.value : null;
       const groupsData = groupsRes.status === 'fulfilled' ? groupsRes.value : null;
       const optionsData = optionsRes.status === 'fulfilled' ? optionsRes.value : null;
+      const current = get();
+      const merged = mergeRefreshedLivePricing(
+        {
+          pricingConfig: current.pricingConfig,
+          imageModelPricesUsd: current.imageModelPricesUsd,
+          imageModelVersionPricesUsd: current.imageModelVersionPricesUsd,
+          gatewayCapabilities: current.gatewayCapabilities,
+        },
+        {
+          pricingData,
+          groupsData,
+          optionsData,
+          hasToken: Boolean(startToken),
+        },
+      );
       set({
-        pricingConfig: extractGatewayPricing(pricingData, groupsData, optionsData),
-        imageModelPricesUsd: extractGatewayImageModelPrices(pricingData),
-        imageModelVersionPricesUsd: extractGatewayVersionedImagePrices(pricingData),
-        gatewayCapabilities: parseGatewayCapabilities(optionsData),
+        pricingConfig: merged.pricingConfig,
+        imageModelPricesUsd: merged.imageModelPricesUsd,
+        imageModelVersionPricesUsd: merged.imageModelVersionPricesUsd,
+        gatewayCapabilities: merged.gatewayCapabilities,
       });
+      return merged.ok;
     } catch {
-      // Keep safe defaults when pricing endpoints are temporarily unreachable.
+      return false;
     }
   },
 
