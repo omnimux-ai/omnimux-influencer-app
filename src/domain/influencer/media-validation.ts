@@ -18,6 +18,83 @@ export const VIDEO_MAX_FPS = 60;
 export const VIDEO_MIN_ASPECT = 0.4;
 export const VIDEO_MAX_ASPECT = 2.5;
 
+const VALID_ISOBMFF_BOX_TYPES = new Set(['ftyp', 'moov', 'mdat', 'free', 'wide', 'skip']);
+
+export function hasValidIsoBmffHeader(bytes: Uint8Array): boolean {
+  if (bytes.length < 8) return false;
+  const boxType = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
+  return VALID_ISOBMFF_BOX_TYPES.has(boxType);
+}
+
+export function normalizePickedVideoDurationSec(
+  rawDuration: number | null | undefined,
+  platformOS: string,
+): number | undefined {
+  if (rawDuration == null || !Number.isFinite(rawDuration) || rawDuration <= 0) {
+    return undefined;
+  }
+  const seconds = platformOS === 'web' ? rawDuration : rawDuration / 1000;
+  return Math.max(1, Math.round(seconds));
+}
+
+export function resolvePickedVideoContainer(input: {
+  uri?: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+}): 'mp4' | 'mov' | 'other' {
+  const strippedMime = (input.mimeType ?? '').split(';')[0].trim().toLowerCase();
+  if (strippedMime === 'video/quicktime' || strippedMime === 'video/x-quicktime') {
+    return 'mov';
+  }
+  if (strippedMime === 'video/mp4') {
+    return 'mp4';
+  }
+  for (const candidate of [input.fileName, input.uri]) {
+    const clean = (candidate ?? '').split('?')[0].split('#')[0].trim().toLowerCase();
+    if (clean.endsWith('.mov')) return 'mov';
+    if (clean.endsWith('.mp4')) return 'mp4';
+  }
+  return 'other';
+}
+
+export async function readValidatedUploadBlob(params: {
+  localUri: string;
+  fileName: string;
+  mimeType?: string;
+  fileSize?: number;
+  maxBytes: number;
+}): Promise<{ blob: Blob; actualSize: number; normalizedMime: string }> {
+  const fileBlobRes = await fetch(params.localUri);
+  if (!fileBlobRes.ok) {
+    if (fileBlobRes.status === 403 || fileBlobRes.status === 404 || fileBlobRes.status === 410) {
+      throw new Error('参考媒体链接已过期，请重新导入或选取');
+    }
+    throw new Error(`无法读取待上传媒体文件 (${fileBlobRes.status})`);
+  }
+  const blob = await fileBlobRes.blob();
+  const actualSize = blob.size > 0 ? blob.size : (params.fileSize ?? 0);
+  if (!Number.isFinite(actualSize) || actualSize <= 0) {
+    throw new Error('无法读取本地媒体文件大小，请重新选择');
+  }
+  if (actualSize > params.maxBytes) {
+    throw new Error('文件大小超过 200 MB 上限');
+  }
+  const normalizedMime = normalizeUploadMimeType(params.mimeType || blob.type, params.fileName);
+  if (
+    (normalizedMime === 'video/mp4' || normalizedMime === 'video/quicktime') &&
+    typeof blob.slice === 'function'
+  ) {
+    const headerSlice = blob.slice(0, 12);
+    if (typeof headerSlice.arrayBuffer === 'function') {
+      const headerBuf = await headerSlice.arrayBuffer();
+      if (!hasValidIsoBmffHeader(new Uint8Array(headerBuf))) {
+        throw new Error('视频文件内容损坏或格式不受支持，请重新选取或导入');
+      }
+    }
+  }
+  return { blob, actualSize, normalizedMime };
+}
+
 export interface VideoCandidateInput {
   container: 'mp4' | 'mov' | 'other';
   durationSec: number;

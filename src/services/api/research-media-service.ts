@@ -1,11 +1,10 @@
 import { File, FileMode, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
+import { hasValidIsoBmffHeader } from '@/domain/influencer/media-validation';
 import {
   MAX_EXTRACTED_VIDEO_BYTES,
   isResearchMediaExpired,
 } from '@/domain/influencer/research-video';
-
-const VALID_VIDEO_BOX_TYPES = new Set(['ftyp', 'moov', 'mdat', 'free', 'wide', 'skip']);
 
 export interface CachedExtractedVideo {
   localUri: string;
@@ -14,12 +13,6 @@ export interface CachedExtractedVideo {
 }
 
 const inFlightDownloads = new Map<string, Promise<CachedExtractedVideo>>();
-
-function hasValidIsoBmffHeader(bytes: Uint8Array): boolean {
-  if (bytes.length < 8) return false;
-  const boxType = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
-  return VALID_VIDEO_BOX_TYPES.has(boxType);
-}
 
 async function readVideoHeaderBytes(file: File): Promise<Uint8Array> {
   if (typeof file.open === 'function') {
