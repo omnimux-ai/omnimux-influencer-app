@@ -1501,6 +1501,21 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     const label = getStylingOptionLabel(opt.id, opt.label_en);
                     const mockImage = dataMode === 'mock' ? mockStylingOptionImage(activeCat, opt.id) : undefined;
 
+                    if (dataMode === 'live' && !opt.swatch) {
+                      return (
+                        <Pressable
+                          key={opt.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={label}
+                          accessibilityState={{ selected: picked }}
+                          onPress={() => toggleTaxonomyOption(activeCat, opt.id, activeMenuSpec.slot)}
+                          style={[styles.subChip, styles.quickTextChip, picked && styles.subChipActive]}
+                        >
+                          <Text style={[styles.subChipText, picked && styles.subChipTextActive]}>{label}</Text>
+                        </Pressable>
+                      );
+                    }
+
                     return (
                       <Pressable
                         key={opt.id}
@@ -2264,6 +2279,13 @@ const styles = StyleSheet.create({
   },
   subChipActive: {
     backgroundColor: COLORS.brandRoseBg,
+  },
+  quickTextChip: {
+    minWidth: TOUCH_TARGET_MIN,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
+    alignSelf: 'center',
+    justifyContent: 'center',
   },
   subChipText: {
     fontSize: 12,

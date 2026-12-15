@@ -110,4 +110,9 @@ describe('ui cleanliness contract', () => {
     expect(src).toContain('approvedPresetIds?.includes(preset.id)');
     expect(src).toContain('availablePresets.map');
   });
+
+  it('shows text controls for Live styling options that have no swatch', async () => {
+    const src = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(src).toMatch(/if \(dataMode === 'live' && !opt\.swatch\)[\s\S]*?style=\{\[styles\.subChip, styles\.quickTextChip,[\s\S]*?\[styles\.subChipText, picked && styles\.subChipTextActive\]/);
+  });
 });
