@@ -88,6 +88,7 @@ import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
+import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { BeforeAfterCompare, type CompareDisplayMode } from './BeforeAfterCompare';
 
@@ -1661,7 +1662,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           contentFit={isContain ? 'contain' : 'cover'}
                           contentPosition="top"
                         />
-                      ) : null}
+                      ) : <MediaSlotPreview emptyKind="image" />}
                     </View>
                     <Text style={styles.galleryLabel} numberOfLines={1}>
                       {title}
