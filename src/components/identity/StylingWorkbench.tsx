@@ -46,6 +46,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { getApiBaseUrl } from '@/config/env';
 import {
+  DEFAULT_STYLING_PRESET,
   FALLBACK_STYLING_TAXONOMY,
   STYLING_ASPECT_RATIOS,
   STYLING_FRAMINGS,
@@ -65,7 +66,10 @@ import {
   isTrustedTemplateOrCdnUrl,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
+  resolveStylingPresetPreview,
+  resolveStylingPreviewActionLabel,
   resolveStylingPreviewSource,
+  resolveStylingStageDisplayMode,
   resolveStylingTierSpec,
   type StylingCustomUploadMap,
   type StylingGenerationTierId,
@@ -117,6 +121,18 @@ function formatCredits(value: number): string {
   return Number.isInteger(rounded)
     ? String(rounded)
     : rounded.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+function buildPresetPreviewTarget(presetId: string | undefined): PreviewTargetState | null {
+  const desc = resolveStylingPresetPreview(presetId);
+  if (!desc) return null;
+  return {
+    catId: desc.catId,
+    itemId: desc.itemId,
+    title: desc.title,
+    imageSource: MEDIA_ASSETS[desc.previewAssetKey] as number,
+    isContain: desc.isContain,
+  };
 }
 
 function renderCategoryIcon(catId: string, active: boolean): ReactNode {
@@ -222,20 +238,23 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [subjectMeta, setSubjectMeta] = useState<{ bytes?: number; mimeType?: string } | undefined>(
     initialSubject.meta,
   );
+  const [failedSubjectUri, setFailedSubjectUri] = useState<string | number | null>(null);
 
   const [activeCat, setActiveCat] = useState<string>('preset');
   const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(
-    STYLING_PRESETS[0].id,
+    DEFAULT_STYLING_PRESET.id,
   );
   const [selection, setSelection] = useState<Selection>(() => ({
-    ...STYLING_PRESETS[0].selection,
+    ...DEFAULT_STYLING_PRESET.selection,
   }));
   const [references, setReferences] = useState<
     Partial<Record<StylingRefSlot, StylingReferenceInput>>
-  >(() => ({ ...STYLING_PRESETS[0].references }));
+  >(() => ({ ...DEFAULT_STYLING_PRESET.references }));
   const [customUploads, setCustomUploads] = useState<StylingCustomUploadMap>({});
   const [locks, setLocks] = useState<Record<string, boolean>>({});
-  const [previewTarget, setPreviewTarget] = useState<PreviewTargetState | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<PreviewTargetState | null>(() =>
+    buildPresetPreviewTarget(DEFAULT_STYLING_PRESET.id),
+  );
 
   const [tierId, setTierId] = useState<StylingGenerationTierId>('fast');
   const [aspectRatio, setAspectRatio] = useState<IdentityAspectRatio>('3:4');
@@ -835,6 +854,25 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       }),
     [previewTarget, references, selectedPresetId, selection],
   );
+  const isSubjectImageFailed = subjectUri !== null && failedSubjectUri === subjectUri;
+  const stageDisplayMode = resolveStylingStageDisplayMode({
+    viewModeStage,
+    hasResultEntry: Boolean(activeResultEntry),
+    hasSubject: Boolean(subjectUri),
+    hasPreviewTarget: Boolean(previewTarget),
+  });
+
+  const handleSubjectImageLoad = () => {
+    if (subjectUri !== null && failedSubjectUri === subjectUri) {
+      setFailedSubjectUri(null);
+    }
+  };
+
+  const handleSubjectImageError = () => {
+    if (subjectUri !== null) {
+      setFailedSubjectUri(subjectUri);
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -842,7 +880,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       <View style={styles.body}>
         {/* Top Protagonist Stage */}
         <View style={[styles.stageBox, viewModeStage === 'result' && styles.stageBoxTall]}>
-          {viewModeStage === 'result' && activeResultEntry ? (
+          {stageDisplayMode === 'result' && activeResultEntry ? (
             <BeforeAfterCompare
               beforeSource={activeResultEntry.subjectUri}
               afterSource={activeResultEntry.imageUri}
@@ -850,36 +888,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               beforeLabel="原片"
               afterLabel={activeResultEntry.title}
             />
-          ) : !subjectUri ? (
-            <View style={styles.emptyStage}>
-              <View style={styles.emptyIconCircle}>
-                <Camera size={24} color={COLORS.brandRose} />
-              </View>
-              <Text style={styles.emptyTitle}>上传素颜原片</Text>
-              <View style={styles.emptyBtnsRow}>
-                <InkButton
-                  label="从相册选"
-                  onPress={() => void handlePickSubjectFromAlbum()}
-                  style={{ flex: 1 }}
-                />
-                <InkButton
-                  label="立即拍照"
-                  variant="secondary"
-                  onPress={() => void handleTakeSubjectPhoto()}
-                  style={{ flex: 1 }}
-                />
-              </View>
-              {dataMode === 'mock' ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number)}
-                  style={styles.sampleTextBtn}
-                >
-                  <Text style={styles.sampleTextLabel}>加载示例原片</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : previewTarget ? (
+          ) : stageDisplayMode === 'preview' && previewTarget ? (
             <View style={StyleSheet.absoluteFill}>
               <Image
                 source={
@@ -896,17 +905,41 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 contentPosition="top"
               />
               <View style={styles.stageTopBar}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="返回素颜原片"
-                  onPress={() => setPreviewTarget(null)}
-                  style={styles.pipButton}
-                >
-                  <Image source={subjectUri} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="top" />
-                  <View style={styles.pipLabelBar}>
-                    <Text style={styles.pipLabelText}>原片</Text>
-                  </View>
-                </Pressable>
+                {subjectUri ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="返回素颜原片"
+                    onPress={() => setPreviewTarget(null)}
+                    style={styles.pipButton}
+                  >
+                    {isSubjectImageFailed ? (
+                      <View style={styles.pipFallbackBox}>
+                        <User size={18} color={COLORS.textMuted} />
+                      </View>
+                    ) : (
+                      <Image
+                        source={subjectUri}
+                        style={StyleSheet.absoluteFill}
+                        contentFit="cover"
+                        contentPosition="top"
+                        onLoad={handleSubjectImageLoad}
+                        onError={handleSubjectImageError}
+                      />
+                    )}
+                    <View style={styles.pipLabelBar}>
+                      <Text style={styles.pipLabelText}>原片</Text>
+                    </View>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setPhotoSheetOpen(true)}
+                    style={styles.glassPill}
+                  >
+                    <Upload size={14} color={COLORS.textPrimary} />
+                    <Text style={styles.glassPillText}>上传原片</Text>
+                  </Pressable>
+                )}
                 {previewTarget.variants && previewTarget.variants.length > 1 ? (
                   <View style={styles.variantRow}>
                     {previewTarget.variants.map((v) => {
@@ -929,74 +962,136 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       );
                     })}
                   </View>
+                ) : previewTarget.catId === 'preset' && subjectUri ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={randomizeUnlocked}
+                    style={styles.glassPill}
+                  >
+                    <Shuffle size={14} color={COLORS.textPrimary} />
+                    <Text style={styles.glassPillText}>随机搭配</Text>
+                  </Pressable>
                 ) : null}
               </View>
-              <View style={styles.previewFooter}>
-                <Text style={styles.previewTitle} numberOfLines={1}>
-                  {previewTarget.title}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    if (previewTarget.catId === 'preset') {
-                      applyPresetSelection(previewTarget.itemId);
-                    } else if (previewTarget.isGalleryTemplate && previewTarget.slot) {
-                      const slot = previewTarget.slot;
-                      if (isPreviewSelected) {
+              {previewTarget.catId === 'preset' && isPreviewSelected ? (
+                activeRecipeTags.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.recipeOverlay}
+                    contentContainerStyle={styles.recipeOverlayContent}
+                  >
+                    {activeRecipeTags.map((tag) => (
+                      <Pressable
+                        key={tag.catId}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          setActiveCat(tag.catId);
+                          setPreviewTarget(null);
+                        }}
+                        style={[styles.recipeChip, tag.locked && styles.recipeChipLocked]}
+                      >
+                        {tag.locked ? <Lock size={12} color={COLORS.brandRose} /> : null}
+                        <Text style={styles.recipeChipText}>{tag.label}</Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                ) : null
+              ) : (
+                <View style={styles.previewFooter}>
+                  <Text style={styles.previewTitle} numberOfLines={1}>
+                    {previewTarget.title}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      if (previewTarget.catId === 'preset') {
+                        applyPresetSelection(previewTarget.itemId);
+                      } else if (previewTarget.isGalleryTemplate && previewTarget.slot) {
+                        const slot = previewTarget.slot;
+                        if (isPreviewSelected) {
+                          void Haptics.selectionAsync().catch(() => undefined);
+                          setSelectedPresetId(undefined);
+                          setReferences((prev) => {
+                            const next = { ...prev };
+                            delete next[slot];
+                            return next;
+                          });
+                          return;
+                        }
+                        const activeVar = previewTarget.variants?.find(
+                          (v) => v.key === previewTarget.activeVariantKey,
+                        );
+                        const nextUrl = activeVar?.url ?? previewTarget.refUrl;
+                        if (!nextUrl) return;
                         void Haptics.selectionAsync().catch(() => undefined);
                         setSelectedPresetId(undefined);
-                        setReferences((prev) => {
-                          const next = { ...prev };
-                          delete next[slot];
-                          return next;
+                        const nextDraft = applyGalleryTemplateToDraft({
+                          catId: previewTarget.catId,
+                          slot,
+                          templateId: previewTarget.itemId,
+                          variantKey: activeVar?.key ?? previewTarget.activeVariantKey,
+                          url: nextUrl,
+                          title: previewTarget.title,
+                          prevSelection: selection,
+                          prevReferences: references,
+                          prevCustomUploads: customUploads,
                         });
-                        return;
+                        setSelection(nextDraft.selection);
+                        setReferences(nextDraft.references);
+                        setCustomUploads(nextDraft.customUploads);
+                      } else {
+                        const activeVar = previewTarget.variants?.find(
+                          (v) => v.key === previewTarget.activeVariantKey,
+                        );
+                        toggleTaxonomyOption(
+                          previewTarget.catId,
+                          previewTarget.itemId,
+                          previewTarget.slot,
+                          activeVar?.url ?? previewTarget.refUrl,
+                          activeVar?.key,
+                        );
                       }
-                      const activeVar = previewTarget.variants?.find(
-                        (v) => v.key === previewTarget.activeVariantKey,
-                      );
-                      const nextUrl = activeVar?.url ?? previewTarget.refUrl;
-                      if (!nextUrl) return;
-                      void Haptics.selectionAsync().catch(() => undefined);
-                      setSelectedPresetId(undefined);
-                      const nextDraft = applyGalleryTemplateToDraft({
+                    }}
+                    style={[styles.pickBtn, isPreviewSelected && styles.pickBtnSelected]}
+                  >
+                    <Text style={[styles.pickBtnText, isPreviewSelected && styles.pickBtnTextSelected]}>
+                      {resolveStylingPreviewActionLabel({
                         catId: previewTarget.catId,
-                        slot,
-                        templateId: previewTarget.itemId,
-                        variantKey: activeVar?.key ?? previewTarget.activeVariantKey,
-                        url: nextUrl,
-                        title: previewTarget.title,
-                        prevSelection: selection,
-                        prevReferences: references,
-                        prevCustomUploads: customUploads,
-                      });
-                      setSelection(nextDraft.selection);
-                      setReferences(nextDraft.references);
-                      setCustomUploads(nextDraft.customUploads);
-                    } else {
-                      const activeVar = previewTarget.variants?.find(
-                        (v) => v.key === previewTarget.activeVariantKey,
-                      );
-                      toggleTaxonomyOption(
-                        previewTarget.catId,
-                        previewTarget.itemId,
-                        previewTarget.slot,
-                        activeVar?.url ?? previewTarget.refUrl,
-                        activeVar?.key,
-                      );
-                    }
-                  }}
-                  style={[styles.pickBtn, isPreviewSelected && styles.pickBtnSelected]}
-                >
-                  <Text style={[styles.pickBtnText, isPreviewSelected && styles.pickBtnTextSelected]}>
-                    {isPreviewSelected ? '已选用' : '选用此模板'}
-                  </Text>
-                </Pressable>
-              </View>
+                        isSelected: isPreviewSelected,
+                      })}
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
             </View>
-          ) : (
+          ) : stageDisplayMode === 'subject' && subjectUri ? (
             <View style={StyleSheet.absoluteFill}>
-              <Image source={subjectUri} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="top" />
+              {isSubjectImageFailed ? (
+                <View style={styles.emptyStage}>
+                  <View style={styles.emptyIconCircle}>
+                    <Camera size={24} color={COLORS.textMuted} />
+                  </View>
+                  <Text style={styles.emptyTitle}>原片加载失败</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setPhotoSheetOpen(true)}
+                    style={styles.retryPill}
+                  >
+                    <RotateCcw size={14} color={COLORS.textPrimary} />
+                    <Text style={styles.retryPillText}>重新选取</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <Image
+                  source={subjectUri}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="cover"
+                  contentPosition="top"
+                  onLoad={handleSubjectImageLoad}
+                  onError={handleSubjectImageError}
+                />
+              )}
               <View style={styles.stageTopBar}>
                 <Pressable
                   accessibilityRole="button"
@@ -1037,6 +1132,35 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     </Pressable>
                   ))}
                 </ScrollView>
+              ) : null}
+            </View>
+          ) : (
+            <View style={styles.emptyStage}>
+              <View style={styles.emptyIconCircle}>
+                <Camera size={24} color={COLORS.brandRose} />
+              </View>
+              <Text style={styles.emptyTitle}>上传素颜原片</Text>
+              <View style={styles.emptyBtnsRow}>
+                <InkButton
+                  label="从相册选"
+                  onPress={() => void handlePickSubjectFromAlbum()}
+                  style={{ flex: 1 }}
+                />
+                <InkButton
+                  label="立即拍照"
+                  variant="secondary"
+                  onPress={() => void handleTakeSubjectPhoto()}
+                  style={{ flex: 1 }}
+                />
+              </View>
+              {dataMode === 'mock' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number)}
+                  style={styles.sampleTextBtn}
+                >
+                  <Text style={styles.sampleTextLabel}>加载示例原片</Text>
+                </Pressable>
               ) : null}
             </View>
           )}
@@ -1229,17 +1353,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         key={preset.id}
                         accessibilityRole="button"
                         onPress={() => {
-                          if (!subjectUri) {
-                            applyPresetSelection(preset.id);
-                            return;
-                          }
-                          setPreviewTarget({
-                            catId: 'preset',
-                            itemId: preset.id,
-                            title: preset.label,
-                            imageSource: presetAsset,
-                            isContain: false,
-                          });
+                          applyPresetSelection(preset.id);
+                          setPreviewTarget(buildPresetPreviewTarget(preset.id));
                         }}
                         style={styles.tplCard}
                       >
@@ -1284,7 +1399,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         key={opt.id}
                         accessibilityRole="button"
                         onPress={() => {
-                          if (!imgSource || !subjectUri) {
+                          if (!imgSource) {
                             toggleTaxonomyOption(
                               activeCat,
                               opt.id,
@@ -1406,7 +1521,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   onPress={() => {
                     void Haptics.selectionAsync().catch(() => undefined);
                     setActiveCat(cat.id);
-                    setPreviewTarget(null);
+                    setPreviewTarget(
+                      cat.id === 'preset' ? buildPresetPreviewTarget(selectedPresetId) : null,
+                    );
                   }}
                   style={[styles.catMenuItem, active && styles.catMenuItemActive]}
                 >
@@ -1788,6 +1905,16 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surfaceCard,
     position: 'relative',
+  },
+  pipFallbackBox: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    paddingBottom: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pipLabelBar: {
     position: 'absolute',
