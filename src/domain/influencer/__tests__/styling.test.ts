@@ -128,6 +128,7 @@ describe('styling domain compiler and presets', () => {
       catId: 'costume',
       slot: 'costume' as const,
       templateId: 'costume-new-chinese',
+      market: 'cn' as const,
       revision: 'revision-1',
       variantKey: 'back',
       url: 'https://media.example/coats/back.webp',
@@ -137,14 +138,14 @@ describe('styling domain compiler and presets', () => {
       prevCustomUploads: { costume: { uri: 'file:///sample.jpg' } },
     };
     const applied = applyGalleryTemplateToDraft(ref);
-    expect(applied.references.costume).toMatchObject({ url: ref.url, revision: ref.revision });
+    expect(applied.references.costume).toMatchObject({ url: ref.url, revision: ref.revision, market: 'cn' });
     expect(applied.selection).toEqual({ makeup: ['soft_glam'] });
     expect(applied.customUploads).toEqual({});
     const subject = 'https://images.example/portrait.jpg';
     const payload = compileStylingRequestPayload({
       subjectImages: [subject],
-      selection: applied.selection,
-      references: applied.references,
+      selection: { ...applied.selection, makeup: ['fresh_daily'] },
+      references: { costume: { ...applied.references.costume!, sourcePresetId: DEFAULT_STYLING_PRESET.id } },
       aspectRatio: '3:4',
       framing: 'half_body',
       modelId: 'gpt-image-2.6',
@@ -159,7 +160,10 @@ describe('styling domain compiler and presets', () => {
         }],
       },
     });
-    if (payload.ok) expect(payload.payload.references[0]).not.toHaveProperty('url');
+    if (payload.ok) {
+      expect(payload.payload.references[0]).not.toHaveProperty('url');
+      expect(payload.payload.references[0]).not.toHaveProperty('sourcePresetId');
+    }
     expect(isStylingPreviewSelected({
       previewTarget: {
         catId: 'costume', itemId: ref.templateId, activeVariantKey: 'back',
