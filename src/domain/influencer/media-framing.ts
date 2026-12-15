@@ -1,0 +1,158 @@
+export type MediaFitMode = 'cover' | 'contain';
+
+export interface MediaSize {
+  width: number;
+  height: number;
+}
+
+const DEFAULT_FALLBACK_RATIO = 3 / 4;
+const DEFAULT_MIN_BOX_RATIO = 0.5625;
+const DEFAULT_MAX_BOX_RATIO = 1.9;
+const DEFAULT_MAX_HORIZONTAL_COVER_RATIO = 1.12;
+const DEFAULT_MAX_SYMMETRIC_COVER_RATIO = 1.05;
+
+function isPositiveFinite(value: number | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+/**
+ * Computes negative inset overscan for a blurred ambient backdrop so full 3-sigma
+ * Gaussian blur feathering stays outside the parent overflow clip on iOS and Web CSS.
+ */
+export function resolveAmbientOverscan(blurRadius: number): number {
+  const normalized = Number.isFinite(blurRadius) ? Math.max(0, blurRadius) : 0;
+  return Math.max(24, Math.ceil(normalized * 3));
+}
+
+/**
+ * Chooses foreground fit inside an ambient-backdrop container:
+ * - Keeps uncropped `contain` by default (centered over blurred edge-fill).
+ * - Optionally uses `cover` for single-subject studio assets when:
+ *   1) Aspect ratios nearly match (<= min(1.05, maxHorizontalCoverRatio) in either
+ *      direction), eliminating zoomed-backdrop ghosting on wide studio items; OR
+ *   2) Asset is slightly wider than a portrait container (<= maxHorizontalCoverRatio),
+ *      trimming empty horizontal studio margins while avoiding vertical cropping.
+ */
+export function resolveAmbientContainForegroundFit(params: {
+  mediaWidth?: number;
+  mediaHeight?: number;
+  containerWidth?: number;
+  containerHeight?: number;
+  allowSlightHorizontalCover?: boolean;
+  maxHorizontalCoverRatio?: number;
+}): MediaFitMode {
+  if (!params.allowSlightHorizontalCover) return 'contain';
+  if (
+    !isPositiveFinite(params.mediaWidth) ||
+    !isPositiveFinite(params.mediaHeight) ||
+    !isPositiveFinite(params.containerWidth) ||
+    !isPositiveFinite(params.containerHeight)
+  ) {
+    return 'contain';
+  }
+
+  const mediaRatio = params.mediaWidth / params.mediaHeight;
+  const containerRatio = params.containerWidth / params.containerHeight;
+  const maxRatio = isPositiveFinite(params.maxHorizontalCoverRatio)
+    ? params.maxHorizontalCoverRatio
+    : DEFAULT_MAX_HORIZONTAL_COVER_RATIO;
+
+  const symmetricLimit = Math.min(DEFAULT_MAX_SYMMETRIC_COVER_RATIO, maxRatio);
+  const symmetricDelta = Math.max(mediaRatio / containerRatio, containerRatio / mediaRatio);
+  if (symmetricDelta <= symmetricLimit) {
+    return 'cover';
+  }
+  if (mediaRatio > containerRatio && mediaRatio / containerRatio <= maxRatio) {
+    return 'cover';
+  }
+  return 'contain';
+}
+
+/**
+ * Chooses fullscreen cover/video fit for vertical-first mobile & H5 modals:
+ * - Portrait and square media (`ratio <= 1.05`) render full-bleed (`cover`).
+ * - Genuinely landscape media (`ratio > 1.05`) on portrait viewports (`< 0.95`)
+ *   falls back to `contain` over a blurred ambient backdrop so horizontal scenes
+ *   are preserved without solid black letterbox bars.
+ */
+export function resolveFullscreenMediaFit(params: {
+  mediaWidth?: number;
+  mediaHeight?: number;
+  containerWidth?: number;
+  containerHeight?: number;
+}): MediaFitMode {
+  if (!isPositiveFinite(params.mediaWidth) || !isPositiveFinite(params.mediaHeight)) {
+    return 'cover';
+  }
+  const mediaRatio = params.mediaWidth / params.mediaHeight;
+  const containerRatio =
+    isPositiveFinite(params.containerWidth) && isPositiveFinite(params.containerHeight)
+      ? params.containerWidth / params.containerHeight
+      : 0.5;
+
+  if (mediaRatio > 1.05 && containerRatio < 0.95) {
+    return 'contain';
+  }
+  return 'cover';
+}
+
+/**
+ * Resolves a safely clamped aspect ratio for modal preview containers so
+ * portrait, square, and 16:9 turnaround sheets hug their natural geometry.
+ */
+export function resolveAdaptiveMediaAspectRatio(params: {
+  mediaWidth?: number;
+  mediaHeight?: number;
+  fallbackRatio?: number;
+  minRatio?: number;
+  maxRatio?: number;
+}): number {
+  const minRatio = isPositiveFinite(params.minRatio) ? params.minRatio : DEFAULT_MIN_BOX_RATIO;
+  const maxRatio = isPositiveFinite(params.maxRatio) ? params.maxRatio : DEFAULT_MAX_BOX_RATIO;
+  const effectiveMin = Math.min(minRatio, maxRatio);
+  const effectiveMax = Math.max(minRatio, maxRatio);
+  const fallback = isPositiveFinite(params.fallbackRatio)
+    ? params.fallbackRatio
+    : DEFAULT_FALLBACK_RATIO;
+
+  const raw =
+    isPositiveFinite(params.mediaWidth) && isPositiveFinite(params.mediaHeight)
+      ? params.mediaWidth / params.mediaHeight
+      : fallback;
+
+  return Math.min(effectiveMax, Math.max(effectiveMin, raw));
+}
+
+/**
+ * Fits a media preview frame strictly inside `(availableWidth, maxHeight)` while
+ * matching the target aspect ratio without exposing letterbox or pillarbox bars.
+ */
+export function resolvePreviewBoxDimensions(params: {
+  availableWidth: number;
+  maxHeight: number;
+  aspectRatio: number;
+}): { width: number; height: number } | null {
+  if (
+    !isPositiveFinite(params.availableWidth) ||
+    !isPositiveFinite(params.maxHeight) ||
+    !isPositiveFinite(params.aspectRatio)
+  ) {
+    return null;
+  }
+
+  const boundedWidth = Math.max(1, Math.floor(params.availableWidth));
+  const boundedMaxHeight = Math.max(1, Math.floor(params.maxHeight));
+  const heightAtFullWidth = boundedWidth / params.aspectRatio;
+  if (heightAtFullWidth <= boundedMaxHeight) {
+    return {
+      width: boundedWidth,
+      height: Math.max(1, Math.floor(heightAtFullWidth)),
+    };
+  }
+
+  const widthAtMaxHeight = Math.min(boundedWidth, boundedMaxHeight * params.aspectRatio);
+  return {
+    width: Math.max(1, Math.floor(widthAtMaxHeight)),
+    height: boundedMaxHeight,
+  };
+}

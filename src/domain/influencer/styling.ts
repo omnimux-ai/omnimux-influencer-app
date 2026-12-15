@@ -727,8 +727,7 @@ export function isGarmentOrDiagramStylingSlot(categoryId: string): boolean {
     categoryId === 'costume' ||
     categoryId === 'accessory' ||
     categoryId === 'pose' ||
-    categoryId === 'furniture' ||
-    categoryId === 'body_type'
+    categoryId === 'furniture'
   );
 }
 

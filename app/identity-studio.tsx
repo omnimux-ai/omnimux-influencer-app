@@ -29,6 +29,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Ellipse, Path, Rect } from 'react-native-svg';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
@@ -739,11 +740,10 @@ export default function IdentityStudioModalScreen() {
                     onPress={() => setFullscreenPreviewOpen(true)}
                     style={StyleSheet.absoluteFill}
                   >
-                    <Image
+                    <AmbientMediaImage
                       source={studioGeneration.imageUri}
-                      style={StyleSheet.absoluteFill}
-                      contentFit="contain"
-                      contentPosition="center"
+                      fit="ambient-contain"
+                      blurRadius={16}
                     />
                     <View style={styles.zoomBadge}>
                       <Maximize2 size={13} color={COLORS.textPrimary} />
@@ -1250,11 +1250,13 @@ export default function IdentityStudioModalScreen() {
             <X size={22} color={COLORS.textPrimary} />
           </Pressable>
           {studioGeneration?.imageUri ? (
-            <Image
-              source={studioGeneration.imageUri}
-              style={styles.fullscreenImage}
-              contentFit="contain"
-            />
+            <View style={styles.fullscreenImageFrame}>
+              <AmbientMediaImage
+                source={studioGeneration.imageUri}
+                fit="ambient-contain"
+                blurRadius={20}
+              />
+            </View>
           ) : null}
         </View>
       </Modal>
@@ -1658,9 +1660,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fullscreenImage: {
+  fullscreenImageFrame: {
     width: '100%',
+    ...(Platform.OS === 'web' ? { maxWidth: 430 } : null),
     height: '82%',
+    borderRadius: RADII.media,
+    overflow: 'hidden',
+    position: 'relative',
   },
   modeTrackWrap: {
     paddingHorizontal: 14,

@@ -1,10 +1,23 @@
 import * as Haptics from 'expo-haptics';
-import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Download, Gem, Share2, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
+import {
+  resolveAdaptiveMediaAspectRatio,
+  resolvePreviewBoxDimensions,
+} from '@/domain/influencer/media-framing';
 import {
   formatMediaSaveSuccessMessage,
   resolveTaskSaveTarget,
@@ -36,6 +49,7 @@ interface WorkPreviewModalProps {
 export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const { task } = props;
   const router = useRouter();
+  const { height: windowHeight } = useWindowDimensions();
   const dataMode = useAuthStore((s) => s.dataMode);
   const token = useAuthStore((s) => s.token);
   const showToast = useToastStore((s) => s.show);
@@ -48,6 +62,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const [savingTaskId, setSavingTaskId] = useState<string | null>(null);
   const [submittingMultiView, setSubmittingMultiView] = useState(false);
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
+  const [bodyWidth, setBodyWidth] = useState(0);
   const pendingPostDismissRef = useRef<(() => void) | null>(null);
   const pendingPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -57,16 +72,35 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const confirmingDelete = Boolean(taskId && confirmDeleteTaskId === taskId);
 
   const playableVideoUri = resolvePlayableTaskVideoUri(task);
-  const { getRatio, onImageLoad } = useMeasuredMediaRatios();
+  const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
   const activeImageSource =
     showingMultiView && task?.multiview_uri
       ? task.multiview_uri
       : task?.image_uri ?? (MEDIA_ASSETS.starmiroHomeKnit as number);
-  const measuredRatio = getRatio(activeImageSource);
+  const measuredRatio = getRatio(playableVideoUri ?? activeImageSource);
   const resolvedRatio = resolveTaskMediaAspectRatio(task, measuredRatio);
+  const effectiveRatio = showingMultiView ? (measuredRatio ?? 16 / 9) : resolvedRatio;
   const useContain = shouldContainTaskImage(task, { showingMultiView, measuredRatio });
   const isLandscapeImage =
-    !playableVideoUri && classifyMediaOrientation(resolvedRatio) === 'landscape';
+    !playableVideoUri && classifyMediaOrientation(effectiveRatio) === 'landscape';
+  const maxPreviewHeight = Math.round(Math.min(Math.max(windowHeight * 0.56, 360), 500));
+  const boxAspectRatio = resolveAdaptiveMediaAspectRatio({
+    mediaWidth: effectiveRatio ?? undefined,
+    mediaHeight: 1,
+    fallbackRatio: 3 / 4,
+  });
+  const previewBoxDims = resolvePreviewBoxDimensions({
+    availableWidth: bodyWidth,
+    maxHeight: maxPreviewHeight,
+    aspectRatio: boxAspectRatio,
+  });
+
+  const handlePreviewBodyLayout = (event: LayoutChangeEvent) => {
+    const nextWidth = event.nativeEvent.layout.width;
+    if (nextWidth > 0 && Math.abs(nextWidth - bodyWidth) > 1) {
+      setBodyWidth(nextWidth);
+    }
+  };
 
   const flushPendingPostDismiss = useCallback(() => {
     if (pendingPostDismissTimerRef.current) {
@@ -296,26 +330,42 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
             </Text>
           </View>
         ) : (
-          <View style={styles.previewBody}>
+          <View style={styles.previewBody} onLayout={handlePreviewBodyLayout}>
             <View
               style={
-                isLandscapeImage
+                previewBoxDims
                   ? [
                       styles.previewMediaBox,
-                      styles.previewMediaBoxWide,
-                      { aspectRatio: clampWideCardAspectRatio(resolvedRatio) },
+                      { width: previewBoxDims.width, height: previewBoxDims.height },
                     ]
-                  : styles.previewMediaBox
+                  : isLandscapeImage
+                    ? [
+                        styles.previewMediaBox,
+                        styles.previewMediaBoxWide,
+                        { aspectRatio: clampWideCardAspectRatio(resolvedRatio) },
+                      ]
+                    : [
+                        styles.previewMediaBox,
+                        { width: '100%', height: Math.min(400, maxPreviewHeight) },
+                      ]
               }
             >
               {playableVideoUri ? (
-                <TaskVideoPlayer uri={playableVideoUri} />
+                <TaskVideoPlayer
+                  key={playableVideoUri}
+                  uri={playableVideoUri}
+                  posterSource={task.image_uri ?? null}
+                  contentFit="contain"
+                  onVideoSize={(size) => {
+                    recordDimensions(playableVideoUri, size.width, size.height);
+                  }}
+                />
               ) : (
-                <Image
+                <AmbientMediaImage
                   source={activeImageSource}
-                  style={StyleSheet.absoluteFill}
-                  contentFit={useContain ? 'contain' : 'cover'}
+                  fit={useContain ? 'ambient-contain' : 'cover'}
                   contentPosition={useContain ? 'center' : 'top'}
+                  blurRadius={18}
                   onLoad={onImageLoad(activeImageSource)}
                 />
               )}
@@ -398,10 +448,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   previewMediaBox: {
-    height: 400,
+    alignSelf: 'center',
     borderRadius: RADII.card,
     overflow: 'hidden',
-    backgroundColor: COLORS.bgApp,
+    backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
   },
