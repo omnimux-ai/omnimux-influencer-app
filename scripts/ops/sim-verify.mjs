@@ -7,6 +7,9 @@
  *                     [--create-device <name>] [--device-type <id>] [--runtime <id>]
  *                     [--erase-on-down] [--gui] [--no-metro] [--clear] [--ttl <sec>]
  *                     [--startup-timeout <sec>] [--no-auto-reap] [--json]
+ *   sim-verify.mjs auth [<sessionId>] [--worktree <dir>] [--udid <uuid>] [--port <n>]
+ *                       [--scheme <scheme>] [--keychain-service <svc>] [--keychain-account <acc>]
+ *                       [--token-env <VAR>] [--timeout <sec>] [--no-open] [--json]
  *   sim-verify.mjs register-gui <sessionId> --pid <pid> [--cmd-match <str>] [--json]
  *   sim-verify.mjs register-proc <sessionId> --pid <pid> [--pgid <pgid>] [--port <n>]
  *                                [--label <str>] [--cmd-match <str>] [--json]
@@ -18,7 +21,7 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   closeSync,
   existsSync,
@@ -32,7 +35,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { request as httpRequest } from 'node:http';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -44,6 +47,9 @@ const DEFAULT_PORT_MIN = 8090;
 const DEFAULT_PORT_MAX = 8199;
 const DEFAULT_TTL_SECONDS = 1800;
 const DEFAULT_STARTUP_TIMEOUT_SECONDS = 60;
+const DEFAULT_AUTH_KEYCHAIN_SERVICE = 'dsh/omnimux-influencer-app/LIVE_QA_PAT';
+const DEFAULT_AUTH_TIMEOUT_SECONDS = 20;
+const MAX_DEV_AUTH_BAD_ATTEMPTS = 3;
 const EXPO_BUNDLE_ID = 'host.exp.Exponent';
 
 const DEFAULT_DEVICEHUB_APP = '/Applications/Xcode.app/Contents/Applications/DeviceHub.app';
@@ -1108,6 +1114,7 @@ export function parseArgs(argv) {
         'erase-on-down',
         'erase',
         'orphans',
+        'no-open',
       ].includes(key)
     ) {
       flags[key] = true;
@@ -1686,6 +1693,420 @@ function cmdPruneDerivedData(flags) {
   return result.errors.length === 0 ? 0 : 1;
 }
 
+export function isAllowedDevAuthOrigin(origin) {
+  if (!origin || typeof origin !== 'string') return false;
+  try {
+    const parsed = new URL(origin.trim());
+    return (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function buildDevAuthDeepLink({ scheme = 'exp', metroPort, brokerPort, nonce }) {
+  const cleanScheme = String(scheme || 'exp').trim();
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*$/.test(cleanScheme)) {
+    throw new Error(`invalid scheme '${cleanScheme}'`);
+  }
+  const safeBrokerPort = positiveInt(brokerPort, 'brokerPort');
+  const cleanNonce = String(nonce || '').trim();
+  if (!/^[0-9a-fA-F]{32,128}$/.test(cleanNonce)) {
+    throw new Error('nonce must be 32-128 hex characters');
+  }
+  if (cleanScheme === 'exp') {
+    const safeMetroPort = positiveInt(metroPort, 'metroPort');
+    return `exp://127.0.0.1:${safeMetroPort}/--/?dev_auth_port=${safeBrokerPort}&dev_auth_nonce=${cleanNonce}`;
+  }
+  return `${cleanScheme}://?dev_auth_port=${safeBrokerPort}&dev_auth_nonce=${cleanNonce}`;
+}
+
+export function readKeychainDevAuthToken({ service, account }) {
+  const cleanService = String(service || '').trim();
+  const cleanAccount = String(account || '').trim();
+  const setupHint = [
+    `Keychain item not found or empty for service '${cleanService || DEFAULT_AUTH_KEYCHAIN_SERVICE}' (account '${cleanAccount || '$USER'}').`,
+    'Create a minimal 5-scope Manual PAT in OmniMux (profile:read, influencer_creation:read, influencer_creation:write, files:read, files:write) and save it once via:',
+    `  security add-generic-password -a "$USER" -s "${cleanService || DEFAULT_AUTH_KEYCHAIN_SERVICE}" -T /usr/bin/security -U -w`,
+  ].join('\n');
+
+  if (!cleanService || !cleanAccount) {
+    throw new Error(setupHint);
+  }
+  const securityBin = process.env.OMNIMUX_SIM_SECURITY_BIN || '/usr/bin/security';
+  const res = spawnSync(
+    securityBin,
+    ['find-generic-password', '-a', cleanAccount, '-s', cleanService, '-w'],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  const token = String(res.stdout || '').trim();
+  if (res.error || res.status !== 0 || !token) {
+    throw new Error(setupHint);
+  }
+  return token;
+}
+
+export async function startDevAuthBroker({
+  token,
+  timeoutMs = DEFAULT_AUTH_TIMEOUT_SECONDS * 1000,
+}) {
+  let secretToken = typeof token === 'string' ? token.trim() : '';
+  if (!secretToken) {
+    throw new Error('dev-auth broker requires a non-empty token');
+  }
+  const safeTimeoutMs = Number.isInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : 20_000;
+  const nonce = randomBytes(24).toString('hex');
+  const expectedBuf = Buffer.from(nonce, 'utf8');
+  const startedAt = Date.now();
+
+  let claimed = false;
+  let settled = false;
+  let badAttempts = 0;
+  let timeoutHandle = null;
+  let settleResolve;
+  let settleReject;
+  const waitForClaim = new Promise((resolvePromise, rejectPromise) => {
+    settleResolve = resolvePromise;
+    settleReject = rejectPromise;
+  });
+
+  const finishResolve = (val) => {
+    if (settled) return;
+    settled = true;
+    settleResolve(val);
+  };
+  const finishReject = (err) => {
+    if (settled) return;
+    settled = true;
+    settleReject(err);
+  };
+
+  let server;
+  const close = () =>
+    new Promise((resolveClose) => {
+      secretToken = '';
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
+      if (!server) {
+        resolveClose();
+        return;
+      }
+      const s = server;
+      server = null;
+      s.close(() => resolveClose());
+      if (typeof s.closeAllConnections === 'function') {
+        s.closeAllConnections();
+      }
+    });
+
+  server = createHttpServer((req, res) => {
+    const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    const originAllowed = isAllowedDevAuthOrigin(reqOrigin);
+    const corsHeaders = originAllowed
+      ? {
+          Vary: 'Origin',
+          'Access-Control-Allow-Origin': reqOrigin,
+          'Access-Control-Allow-Methods': 'POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, Accept',
+        }
+      : {};
+
+    const reqPath = String(req.url || '').split('?')[0];
+    if (req.method === 'OPTIONS') {
+      res.writeHead(reqOrigin && !originAllowed ? 403 : 204, {
+        'Cache-Control': 'no-store',
+        ...corsHeaders,
+      });
+      res.end();
+      return;
+    }
+
+    if (reqPath !== '/claim') {
+      res.writeHead(404, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        ...corsHeaders,
+      });
+      res.end(JSON.stringify({ ok: false, error: 'not_found' }));
+      return;
+    }
+
+    if (req.method !== 'POST') {
+      res.writeHead(405, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        ...corsHeaders,
+      });
+      res.end(JSON.stringify({ ok: false, error: 'method_not_allowed' }));
+      return;
+    }
+
+    if (claimed || !secretToken) {
+      res.writeHead(410, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        ...corsHeaders,
+      });
+      res.end(JSON.stringify({ ok: false, error: 'already_claimed' }));
+      return;
+    }
+
+    const chunks = [];
+    let totalBytes = 0;
+    let abortedTooLarge = false;
+    req.on('data', (chunk) => {
+      if (abortedTooLarge) return;
+      totalBytes += chunk.length;
+      if (totalBytes > 1024) {
+        abortedTooLarge = true;
+        res.writeHead(413, {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+          ...corsHeaders,
+        });
+        res.end(JSON.stringify({ ok: false, error: 'payload_too_large' }));
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      if (abortedTooLarge) return;
+      if (claimed || !secretToken) {
+        res.writeHead(410, {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+          ...corsHeaders,
+        });
+        res.end(JSON.stringify({ ok: false, error: 'already_claimed' }));
+        return;
+      }
+
+      let parsedBody = null;
+      try {
+        parsedBody = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch {
+        parsedBody = null;
+      }
+      const receivedNonce =
+        parsedBody && typeof parsedBody.nonce === 'string' ? parsedBody.nonce.trim() : '';
+      const receivedBuf = Buffer.from(receivedNonce, 'utf8');
+      const matches =
+        receivedBuf.length === expectedBuf.length && timingSafeEqual(receivedBuf, expectedBuf);
+
+      if (!matches) {
+        badAttempts += 1;
+        const exhausted = badAttempts >= MAX_DEV_AUTH_BAD_ATTEMPTS;
+        if (exhausted) {
+          secretToken = '';
+        }
+        res.writeHead(403, {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+          ...corsHeaders,
+        });
+        res.end(JSON.stringify({ ok: false, error: 'invalid_nonce' }));
+        if (exhausted) {
+          res.on('finish', () => {
+            void close().then(() =>
+              finishReject(new Error('dev-auth broker closed after repeated invalid nonce attempts')),
+            );
+          });
+        }
+        return;
+      }
+
+      claimed = true;
+      const payload = JSON.stringify({ ok: true, token: secretToken });
+      secretToken = '';
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
+      const elapsedMs = Date.now() - startedAt;
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        ...corsHeaders,
+      });
+      res.end(payload);
+      res.on('finish', () => {
+        void close().then(() => finishResolve({ claimed: true, elapsedMs }));
+      });
+    });
+  });
+
+  await new Promise((resolveListen, rejectListen) => {
+    server.once('error', rejectListen);
+    server.listen(0, '127.0.0.1', () => {
+      server.removeListener('error', rejectListen);
+      resolveListen();
+    });
+  });
+
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+  if (!port) {
+    await close();
+    throw new Error('failed to bind loopback dev-auth broker');
+  }
+
+  timeoutHandle = setTimeout(() => {
+    void close().then(() =>
+      finishReject(new Error(`dev-auth claim timed out after ${Math.round(safeTimeoutMs / 1000)}s`)),
+    );
+  }, safeTimeoutMs);
+
+  return { port, nonce, waitForClaim, close };
+}
+
+function resolveAuthLease({ leaseDir, targetSession, worktreeFlag }) {
+  const allEntries = readAllLeases(leaseDir);
+  if (targetSession) {
+    const validId = validateSessionId(targetSession);
+    const exact = allEntries.find(({ lease }) => lease.sessionId === validId);
+    if (!exact) {
+      throw new Error(`lease not found for session '${validId}'`);
+    }
+    return exact.lease;
+  }
+
+  const now = Date.now();
+  const isEntryActive = ({ lease }) => {
+    const worktreeExists = Boolean(lease.worktree && existsSync(lease.worktree));
+    const metroAlive =
+      Number.isInteger(lease.metroPid) && lease.metroPid > 0
+        ? isPidAlive(lease.metroPid)
+        : true;
+    return !shouldReapLease(lease, now, { worktreeExists, metroAlive }).reap;
+  };
+
+  const activeEntries = allEntries.filter(isEntryActive);
+  if (worktreeFlag) {
+    const worktreeAliases = new Set(worktreePathAliases(worktreeFlag));
+    const matching = activeEntries.filter(({ lease }) =>
+      worktreePathAliases(lease.worktree).some((alias) => worktreeAliases.has(alias)),
+    );
+    if (matching.length === 1) return matching[0].lease;
+    if (matching.length > 1) {
+      throw new Error(
+        `multiple active leases found for worktree '${worktreeFlag}'; pass <sessionId> explicitly (${matching.map((m) => m.lease.sessionId).join(', ')})`,
+      );
+    }
+    return null;
+  }
+
+  if (activeEntries.length === 1) return activeEntries[0].lease;
+  if (activeEntries.length > 1) {
+    throw new Error(
+      `multiple active leases found; pass <sessionId> or --worktree (${activeEntries.map((m) => m.lease.sessionId).join(', ')})`,
+    );
+  }
+  return null;
+}
+
+async function cmdAuth(flags, positional) {
+  if (Object.hasOwn(flags, 'token')) {
+    throw new Error('refusing raw --token flag; use Keychain or --token-env <ENV_VAR>');
+  }
+
+  const leaseDir = getLeaseDir();
+  const targetSession = positional[0] || flags.session || '';
+  const worktreeFlag = flags.worktree ? resolve(flags.worktree) : '';
+  const matchedLease =
+    flags.udid && !targetSession && !worktreeFlag
+      ? null
+      : resolveAuthLease({ leaseDir, targetSession, worktreeFlag });
+
+  if (worktreeFlag && !matchedLease && !flags.udid && !flags['no-open']) {
+    throw new Error(`no active simulator lease found for worktree: ${worktreeFlag}`);
+  }
+
+  const udid = String(flags.udid || matchedLease?.udid || '').trim();
+  const metroPort = flags.port ? positiveInt(flags.port, '--port') : matchedLease?.port || null;
+  const scheme = String(flags.scheme || 'exp').trim();
+  const timeoutSec = flags.timeout
+    ? positiveInt(flags.timeout, '--timeout')
+    : DEFAULT_AUTH_TIMEOUT_SECONDS;
+  const noOpen = Boolean(flags['no-open']);
+
+  if (!noOpen && !udid) {
+    throw new Error(
+      'auth requires an active simulator session, --udid <uuid>, or --no-open',
+    );
+  }
+  if (scheme === 'exp' && !metroPort) {
+    throw new Error('scheme "exp" requires --port <n> or an active simulator lease with Metro');
+  }
+
+  let token = '';
+  if (flags['token-env']) {
+    const varName = String(flags['token-env']).trim();
+    if (!varName) {
+      throw new Error('--token-env requires a non-empty variable name');
+    }
+    token = String(process.env[varName] || '').trim();
+    if (!token) {
+      throw new Error(`environment variable '${varName}' is missing or empty`);
+    }
+  } else {
+    const service = String(flags['keychain-service'] || DEFAULT_AUTH_KEYCHAIN_SERVICE).trim();
+    const account = String(
+      flags['keychain-account'] || process.env.USER || process.env.LOGNAME || '',
+    ).trim();
+    token = readKeychainDevAuthToken({ service, account });
+  }
+
+  const broker = await startDevAuthBroker({
+    token,
+    timeoutMs: timeoutSec * 1000,
+  });
+  token = '';
+
+  const deepLinkUrl = buildDevAuthDeepLink({
+    scheme,
+    metroPort,
+    brokerPort: broker.port,
+    nonce: broker.nonce,
+  });
+
+  try {
+    if (noOpen) {
+      process.stderr.write(
+        `${JSON.stringify({ ok: true, mode: 'manual', url: deepLinkUrl, port: broker.port, timeoutMs: timeoutSec * 1000 })}\n`,
+      );
+    } else {
+      runSimctl(['openurl', udid, deepLinkUrl]);
+    }
+    const result = await broker.waitForClaim;
+    const out = {
+      ok: true,
+      claimed: true,
+      udid: udid || null,
+      scheme,
+      elapsedMs: result.elapsedMs,
+    };
+    if (flags.json) {
+      process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+    } else {
+      process.stdout.write(
+        `sim-verify auth: claimed=true udid=${out.udid ?? '-'} scheme=${out.scheme} elapsedMs=${out.elapsedMs}\n`,
+      );
+    }
+    return 0;
+  } catch (err) {
+    await broker.close();
+    throw err;
+  }
+}
+
 function printHelp() {
   process.stdout.write(
     [
@@ -1693,6 +2114,7 @@ function printHelp() {
       '',
       'Usage:',
       '  node scripts/ops/sim-verify.mjs up [--worktree <dir>] [--session <id>] [--port <n>] [--udid <uuid>] [--create-device <name>] [--device-type <id>] [--runtime <id>] [--erase-on-down] [--gui] [--no-metro] [--clear] [--ttl <sec>] [--startup-timeout <sec>] [--no-auto-reap] [--json]',
+      '  node scripts/ops/sim-verify.mjs auth [<sessionId>] [--worktree <dir>] [--udid <uuid>] [--port <n>] [--scheme <scheme>] [--keychain-service <svc>] [--keychain-account <acc>] [--token-env <VAR>] [--timeout <sec>] [--no-open] [--json]',
       '  node scripts/ops/sim-verify.mjs register-gui <sessionId> --pid <pid> [--cmd-match <str>] [--json]',
       '  node scripts/ops/sim-verify.mjs register-proc <sessionId> --pid <pid> [--pgid <pgid>] [--port <n>] [--label <str>] [--cmd-match <str>] [--json]',
       '  node scripts/ops/sim-verify.mjs down [<sessionId>] [--worktree <dir>] [--all] [--keep-booted] [--erase] [--json]',
@@ -1711,6 +2133,8 @@ export async function runCli(argv = process.argv.slice(2)) {
       return 0;
     case 'up':
       return await cmdUp(flags);
+    case 'auth':
+      return await cmdAuth(flags, positional);
     case 'register-gui':
       return cmdRegisterGui(flags, positional);
     case 'register-proc':

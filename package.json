@@ -46,6 +46,7 @@
     "test": "bun test",
     "test:ops": "node --test scripts/ops/*.test.mjs",
     "sim:up": "node scripts/ops/sim-verify.mjs up",
+    "sim:auth": "node scripts/ops/sim-verify.mjs auth",
     "sim:down": "node scripts/ops/sim-verify.mjs down",
     "sim:status": "node scripts/ops/sim-verify.mjs status",
     "sim:reap": "node scripts/ops/sim-verify.mjs reap",
