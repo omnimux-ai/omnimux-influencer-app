@@ -41,6 +41,7 @@ const styles = StyleSheet.create({
     right: 16,
     alignItems: 'center',
     zIndex: 999,
+    elevation: 30,
   },
   pill: {
     maxWidth: '100%',

@@ -94,15 +94,15 @@ export default function RootLayout() {
             <Stack.Screen name="index" />
             <Stack.Screen
               name="remake"
-              options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
+              options={{ animation: 'slide_from_bottom' }}
             />
             <Stack.Screen
               name="identity-studio"
-              options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
+              options={{ animation: 'slide_from_bottom' }}
             />
             <Stack.Screen
               name="extract"
-              options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
+              options={{ animation: 'slide_from_bottom' }}
             />
             <Stack.Screen name="identities" />
             <Stack.Screen name="recharge" />

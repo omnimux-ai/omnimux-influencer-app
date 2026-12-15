@@ -26,6 +26,7 @@ export function GlobalAuthAndPaywallModals() {
       <BottomSheetModal
         visible={loginGateOpen}
         title="登录星镜拍"
+        presentation="overlay"
         onClose={closeLoginGate}
         footer={
           <>
@@ -56,6 +57,7 @@ export function GlobalAuthAndPaywallModals() {
       <BottomSheetModal
         visible={paywallOpen}
         title={paywallAwaiting ? '等待钱包到账' : '星钻不足'}
+        presentation="overlay"
         onClose={closePaywall}
         footer={
           paywallAwaiting ? (
