@@ -1,4 +1,5 @@
 import { ChevronLeft, Gem, X } from 'lucide-react-native';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/stores/auth-store';
@@ -10,6 +11,7 @@ interface OverlayHeaderProps {
   onLeftPress: () => void;
   showCredits?: boolean;
   onCreditsPress?: () => void;
+  rightAccessory?: ReactNode;
 }
 
 export function OverlayHeader(props: OverlayHeaderProps) {
@@ -39,7 +41,9 @@ export function OverlayHeader(props: OverlayHeaderProps) {
       </Text>
 
       <View style={styles.sideRight}>
-        {props.showCredits && props.onCreditsPress ? (
+        {props.rightAccessory ? (
+          props.rightAccessory
+        ) : props.showCredits && props.onCreditsPress ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="充值星钻"

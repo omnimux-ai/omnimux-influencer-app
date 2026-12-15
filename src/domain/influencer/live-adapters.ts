@@ -5,12 +5,18 @@ import {
 } from './identity-design';
 import type {
   IdentityAspectRatio,
+  IdentityFraming,
   IdentityModelOption,
+  IdentityModelVersion,
   IdentityResolution,
   InfluencerTask,
   PolishLevel,
   Selection,
   StreamerIdentity,
+  StylingCapabilityOptions,
+  StylingModelOption,
+  StylingRefSlot,
+  StylingTaxonomyData,
 } from './types';
 
 export interface LivePricingConfig {
@@ -33,8 +39,10 @@ export interface GatewayCapabilities {
   characterAvailable: boolean | null;
   referenceImageAvailable: boolean | null;
   multiviewAvailable: boolean | null;
+  stylingAvailable?: boolean | null;
   identityModels?: IdentityModelOption[];
   supportsIdentityDesign?: boolean;
+  styling?: StylingCapabilityOptions;
 }
 
 const CHARACTER_ROUTE_UNAVAILABLE_CODES = new Set([
@@ -151,6 +159,23 @@ export function parseGatewayCapabilities(
     availabilityObj && typeof availabilityObj.multiview === 'boolean'
       ? availabilityObj.multiview
       : null;
+  const stylingAvailable =
+    availabilityObj && typeof availabilityObj.styling === 'boolean'
+      ? availabilityObj.styling
+      : undefined;
+
+  const parseVersions = (
+    rawVers: unknown,
+    rawDef: unknown,
+  ): { versions?: IdentityModelVersion[]; defaultVersion?: IdentityModelVersion } => {
+    const versions = Array.isArray(rawVers)
+      ? rawVers.filter((v): v is IdentityModelVersion => v === 'flare' || v === 'sunburst')
+      : [];
+    if (versions.length === 0) return {};
+    const defaultVersion: IdentityModelVersion =
+      rawDef === 'flare' || rawDef === 'sunburst' ? rawDef : versions[0];
+    return { versions, defaultVersion };
+  };
 
   const charObj =
     optionsPayload.character && typeof optionsPayload.character === 'object'
@@ -187,11 +212,13 @@ export function parseGatewayCapabilities(
 
     const supportsReference =
       typeof obj.supports_reference === 'boolean' ? obj.supports_reference : true;
+    const verInfo = parseVersions(obj.versions, obj.default_version);
     identityModels.push({
       id,
       label: meta.label,
       tag: meta.tag,
       available: typeof obj.available === 'boolean' ? obj.available : false,
+      ...(verInfo.versions ? { versions: verInfo.versions, defaultVersion: verInfo.defaultVersion } : {}),
       supportsReference,
       maxReferenceImages:
         typeof obj.max_reference_images === 'number' &&
@@ -208,14 +235,136 @@ export function parseGatewayCapabilities(
     });
   }
 
+  let styling: StylingCapabilityOptions | undefined;
+  const stylingObj =
+    optionsPayload.styling && typeof optionsPayload.styling === 'object'
+      ? (optionsPayload.styling as Record<string, unknown>)
+      : null;
+  if (stylingObj) {
+    const rawStylingModels = Array.isArray(stylingObj.models) ? stylingObj.models : [];
+    const stylingModels: StylingModelOption[] = [];
+    for (const row of rawStylingModels) {
+      if (!row || typeof row !== 'object') continue;
+      const obj = row as Record<string, unknown>;
+      const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+      if (!id) continue;
+      const rawResolutions = Array.isArray(obj.resolutions)
+        ? obj.resolutions.filter(
+            (r): r is IdentityResolution => r === '1K' || r === '1.5K' || r === '2K',
+          )
+        : [];
+      const defaultResRaw = obj.default_resolution;
+      const defaultResolution: IdentityResolution =
+        defaultResRaw === '1K' || defaultResRaw === '1.5K' || defaultResRaw === '2K'
+          ? defaultResRaw
+          : (rawResolutions[0] ?? '1K');
+      const rawAspectRatios = Array.isArray(obj.aspect_ratios)
+        ? obj.aspect_ratios.filter(
+            (a): a is IdentityAspectRatio =>
+              a === '16:9' || a === '3:4' || a === '9:16' || a === '1:1',
+          )
+        : [];
+      const verInfo = parseVersions(obj.versions, obj.default_version);
+      stylingModels.push({
+        id,
+        available: typeof obj.available === 'boolean' ? obj.available : false,
+        ...(verInfo.versions
+          ? { versions: verInfo.versions, defaultVersion: verInfo.defaultVersion }
+          : {}),
+        maxReferenceImages:
+          typeof obj.max_reference_images === 'number' &&
+          Number.isFinite(obj.max_reference_images) &&
+          obj.max_reference_images >= 0
+            ? obj.max_reference_images
+            : 14,
+        resolutions: rawResolutions.length > 0 ? rawResolutions : ['1K', '2K'],
+        defaultResolution,
+        aspectRatios:
+          rawAspectRatios.length > 0 ? rawAspectRatios : ['3:4', '9:16', '1:1', '16:9'],
+      });
+    }
+
+    const validRatios = Array.isArray(stylingObj.aspect_ratios)
+      ? stylingObj.aspect_ratios.filter(
+          (a): a is IdentityAspectRatio =>
+            a === '16:9' || a === '3:4' || a === '9:16' || a === '1:1',
+        )
+      : [];
+    const validFramings = Array.isArray(stylingObj.framings)
+      ? stylingObj.framings.filter(
+          (f): f is IdentityFraming =>
+            f === 'closeup' || f === 'half_body' || f === 'full_body',
+        )
+      : [];
+    const validSlots = Array.isArray(stylingObj.reference_slots)
+      ? stylingObj.reference_slots.filter(
+          (s): s is StylingRefSlot =>
+            s === 'costume' ||
+            s === 'pose' ||
+            s === 'scene' ||
+            s === 'style' ||
+            s === 'accessory' ||
+            s === 'furniture' ||
+            s === 'animal',
+        )
+      : [];
+
+    const rawTax =
+      stylingObj.taxonomy && typeof stylingObj.taxonomy === 'object'
+        ? (stylingObj.taxonomy as StylingTaxonomyData)
+        : undefined;
+
+    styling = {
+      ...(rawTax && Array.isArray(rawTax.categories) ? { taxonomy: rawTax } : {}),
+      ...(typeof stylingObj.taxonomy_etag === 'string' && stylingObj.taxonomy_etag
+        ? { taxonomyEtag: stylingObj.taxonomy_etag }
+        : {}),
+      defaultModel:
+        typeof stylingObj.default_model === 'string' && stylingObj.default_model
+          ? stylingObj.default_model
+          : 'gpt-image-2.6',
+      aspectRatios: validRatios.length > 0 ? validRatios : ['3:4', '9:16', '1:1', '16:9'],
+      defaultAspectRatio:
+        stylingObj.default_aspect_ratio === '9:16' ||
+        stylingObj.default_aspect_ratio === '1:1' ||
+        stylingObj.default_aspect_ratio === '16:9'
+          ? stylingObj.default_aspect_ratio
+          : '3:4',
+      framings: validFramings.length > 0 ? validFramings : ['closeup', 'half_body', 'full_body'],
+      defaultFraming:
+        stylingObj.default_framing === 'closeup' || stylingObj.default_framing === 'full_body'
+          ? stylingObj.default_framing
+          : 'half_body',
+      referenceSlots:
+        validSlots.length > 0
+          ? validSlots
+          : ['costume', 'pose', 'scene', 'style', 'accessory', 'furniture', 'animal'],
+      maxSubjectImages:
+        typeof stylingObj.max_subject_images === 'number' && stylingObj.max_subject_images > 0
+          ? stylingObj.max_subject_images
+          : 3,
+      maxReferenceImages:
+        typeof stylingObj.max_reference_images === 'number' && stylingObj.max_reference_images > 0
+          ? stylingObj.max_reference_images
+          : 7,
+      maxPromptCharacters:
+        typeof stylingObj.max_prompt_characters === 'number' && stylingObj.max_prompt_characters > 0
+          ? stylingObj.max_prompt_characters
+          : 2000,
+      models: stylingModels,
+    };
+  }
+
   return {
     creationEnabled,
     video1080pAvailable,
     characterAvailable,
     referenceImageAvailable,
     multiviewAvailable,
+    ...(stylingAvailable !== undefined ? { stylingAvailable } : {}),
     ...(identityModels.length > 0 ? { identityModels } : {}),
     ...(hasDesignViewModes ? { supportsIdentityDesign: true } : {}),
+    ...(styling ? { styling } : {}),
   };
 }
 
@@ -285,15 +434,24 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
           multiviewStatus === 'succeeded' ? '360° 锁脸' : '',
         ].filter(Boolean);
       }
+    } else if (task.kind === 'styling') {
+      params = [
+        '真人妆造',
+        input?.model ? getIdentityModelMeta(input.model).label : '',
+        input?.model_version || '',
+        resolution || '',
+      ].filter(Boolean);
     }
   }
 
   const fallbackTitle =
     task.kind === 'character'
       ? '专属形象'
-      : task.kind === 'multiview'
-        ? '360° 定妆图'
-        : '爆款成片';
+      : task.kind === 'styling'
+        ? '形象妆造'
+        : task.kind === 'multiview'
+          ? '360° 定妆图'
+          : '爆款成片';
 
   const progress =
     typeof task.progress === 'number'
@@ -811,6 +969,63 @@ export function extractGatewayImageModelPrices(
       const lower = rawId.toLowerCase();
       if (lower !== rawId && !(lower in out)) {
         out[lower] = entry;
+      }
+    }
+  }
+
+  return out;
+}
+
+export function extractGatewayVersionedImagePrices(
+  pricingPayload: Record<string, unknown> | unknown[] | null | undefined,
+): Record<string, Partial<Record<string, Partial<Record<IdentityResolution, number>>>>> {
+  const out: Record<
+    string,
+    Partial<Record<string, Partial<Record<IdentityResolution, number>>>>
+  > = {};
+  if (!pricingPayload || typeof pricingPayload !== 'object') return out;
+
+  const candidates = Array.isArray(pricingPayload)
+    ? pricingPayload
+    : Array.isArray(pricingPayload.data)
+      ? pricingPayload.data
+      : Array.isArray(pricingPayload.models)
+        ? pricingPayload.models
+        : [];
+
+  for (const row of candidates) {
+    if (!row || typeof row !== 'object') continue;
+    const obj = row as Record<string, unknown>;
+    const rawId = String(obj.model_name ?? obj.id ?? obj.name ?? '').trim();
+    if (!rawId) continue;
+    const bq = obj.billing_quote as Record<string, unknown> | undefined;
+    if (!bq || typeof bq !== 'object') continue;
+    if (bq.unit !== 'image' && bq.unit !== 'count') continue;
+    if (String(bq.kind ?? '').toLowerCase() !== 'tiered' || !Array.isArray(bq.tiers)) continue;
+
+    const byVer: Partial<Record<string, Partial<Record<IdentityResolution, number>>>> = {};
+    for (const t of bq.tiers) {
+      if (!t || typeof t !== 'object') continue;
+      const tierObj = t as Record<string, unknown>;
+      const price = readPositiveNumber(tierObj.base_usd ?? tierObj.unit_usd);
+      if (price === null) continue;
+      const w = (tierObj.when ?? {}) as Record<string, unknown>;
+      const ver = typeof w.version === 'string' ? w.version.trim().toLowerCase() : '';
+      const resKey =
+        normalizeImageResolutionKey(w.resolution ?? w.size) ??
+        normalizeImageResolutionKey(tierObj.tier);
+      if (!ver || !resKey) continue;
+      byVer[ver] ??= {};
+      if (byVer[ver]![resKey] === undefined) {
+        byVer[ver]![resKey] = price;
+      }
+    }
+
+    if (Object.keys(byVer).length > 0) {
+      out[rawId] = byVer;
+      const lower = rawId.toLowerCase();
+      if (lower !== rawId && !(lower in out)) {
+        out[lower] = byVer;
       }
     }
   }

@@ -8,12 +8,17 @@ import type {
   CharacterTier,
   IdentityAspectRatio,
   IdentityFraming,
+  IdentityModelVersion,
   IdentityReferenceUpload,
   IdentityResolution,
   IdentityViewMode,
   InfluencerTask,
   MotionMode,
+  ReferenceTemplateCatalog,
   Selection,
+  StylingRefSlot,
+  StylingReferenceInput,
+  TaskKind,
 } from '@/domain/influencer/types';
 
 export type { ResearchVideoGatewayDto as ResearchVideoResponseDto, ResearchVideoVariantDto };
@@ -124,6 +129,20 @@ export interface CliTaskListResponse {
   page_size: number;
 }
 
+export interface CreateStylingPayload {
+  request_id: string;
+  model?: string;
+  model_version?: IdentityModelVersion;
+  resolution?: IdentityResolution;
+  aspect_ratio?: IdentityAspectRatio;
+  framing?: IdentityFraming;
+  subject_images: string[];
+  references?: StylingReferenceInput[];
+  selection?: Selection;
+  preset_id?: string;
+  prompt?: string;
+}
+
 export const gatewayApi = {
   fetchTaxonomy(token: string | null) {
     return requestJson<Record<string, unknown>>('/api/influencer/taxonomy', token);
@@ -142,6 +161,29 @@ export const gatewayApi = {
 
   fetchOptions(token: string) {
     return requestJson<Record<string, unknown>>('/api/influencer/v1/options', token);
+  },
+
+  fetchReferenceTemplates(
+    query: {
+      slot?: StylingRefSlot;
+      q?: string;
+      variant?: string;
+      page?: number;
+      pageSize?: number;
+    } = {},
+    token: string | null = null,
+  ) {
+    const qs = new URLSearchParams();
+    if (query.slot) qs.set('slot', query.slot);
+    if (query.q?.trim()) qs.set('q', query.q.trim());
+    if (query.variant?.trim()) qs.set('variant', query.variant.trim());
+    if (query.page && query.page > 0) qs.set('page', String(query.page));
+    if (query.pageSize && query.pageSize > 0) qs.set('page_size', String(query.pageSize));
+    const suffix = qs.toString();
+    return requestJson<ReferenceTemplateCatalog>(
+      suffix ? `/api/reference-templates?${suffix}` : '/api/reference-templates',
+      token,
+    );
   },
 
   fetchSelf(token: string) {
@@ -169,6 +211,7 @@ export const gatewayApi = {
       | {
           request_id: string;
           model?: string;
+          model_version?: IdentityModelVersion;
           view_mode?: IdentityViewMode;
           prompt?: string;
           aspect_ratio?: IdentityAspectRatio;
@@ -180,6 +223,13 @@ export const gatewayApi = {
         },
   ) {
     return requestJson<InfluencerTask>('/api/influencer/v1/characters', token, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  createStyling(token: string, payload: CreateStylingPayload) {
+    return requestJson<InfluencerTask>('/api/influencer/v1/styling', token, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -242,9 +292,10 @@ export const gatewayApi = {
     });
   },
 
-  listTasks(token: string, page: number = 1, pageSize: number = 20) {
+  listTasks(token: string, page: number = 1, pageSize: number = 20, kind?: TaskKind) {
+    const kindParam = kind ? `&kind=${encodeURIComponent(kind)}` : '';
     return requestJson<CliTaskListResponse>(
-      `/api/influencer/v1/tasks?page=${page}&page_size=${pageSize}`,
+      `/api/influencer/v1/tasks?page=${page}&page_size=${pageSize}${kindParam}`,
       token,
     );
   },

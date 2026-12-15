@@ -33,7 +33,7 @@ export interface TierMeta {
   label: string;
 }
 
-export type TaskKind = 'character' | 'multiview' | 'video';
+export type TaskKind = 'character' | 'multiview' | 'video' | 'styling';
 
 export type TaskStatus =
   | 'waiting'
@@ -66,10 +66,14 @@ export interface GatewayTaskInput {
   parent_task_id?: string;
   image_url?: string;
   model?: string;
+  model_version?: IdentityModelVersion;
   view_mode?: IdentityViewMode;
   framing?: IdentityFraming;
   identity_lock?: boolean;
   reference_images?: IdentityReferenceUpload[];
+  subject_images?: string[];
+  references?: StylingReferenceInput[];
+  preset_id?: string;
 }
 
 export interface InfluencerTask {
@@ -182,6 +186,110 @@ export type IdentityImageModelId =
   | 'seedream-5-5'
   | 'gpt-image-2.5-sunburst';
 
+export type IdentityModelVersion = 'flare' | 'sunburst';
+
+export type StylingRefSlot =
+  | 'costume'
+  | 'pose'
+  | 'scene'
+  | 'style'
+  | 'accessory'
+  | 'furniture'
+  | 'animal';
+
+export interface StylingReferenceInput {
+  slot: StylingRefSlot;
+  url: string;
+  template_id?: string;
+  variant?: string;
+  title?: string;
+}
+
+export interface StylingTaxonomyOption {
+  id: string;
+  label_en: string;
+  fragment?: string;
+  imageUrl?: string;
+  swatch?: string;
+}
+
+export interface StylingTaxonomyFraming {
+  id: IdentityFraming;
+  label_en: string;
+  fragment?: string;
+}
+
+export interface StylingTaxonomyCategory {
+  id: string;
+  label_en: string;
+  kind: 'media' | 'color' | 'text' | string;
+  max: number;
+  default_open: boolean;
+  template_slot?: StylingRefSlot;
+  options: StylingTaxonomyOption[];
+}
+
+export interface StylingTaxonomyData {
+  version: number;
+  aspect_ratios: IdentityAspectRatio[];
+  framings: StylingTaxonomyFraming[];
+  category_priority: string[];
+  categories: StylingTaxonomyCategory[];
+}
+
+export interface StylingModelOption {
+  id: IdentityImageModelId | string;
+  available: boolean;
+  versions?: IdentityModelVersion[];
+  defaultVersion?: IdentityModelVersion;
+  maxReferenceImages: number;
+  resolutions: IdentityResolution[];
+  defaultResolution: IdentityResolution;
+  aspectRatios: IdentityAspectRatio[];
+}
+
+export interface StylingCapabilityOptions {
+  taxonomy?: StylingTaxonomyData;
+  taxonomyEtag?: string;
+  defaultModel: string;
+  aspectRatios: IdentityAspectRatio[];
+  defaultAspectRatio: IdentityAspectRatio;
+  framings: IdentityFraming[];
+  defaultFraming: IdentityFraming;
+  referenceSlots: StylingRefSlot[];
+  maxSubjectImages: number;
+  maxReferenceImages: number;
+  maxPromptCharacters: number;
+  models: StylingModelOption[];
+}
+
+export interface ReferenceTemplateVariant {
+  key: string;
+  label_key?: string;
+  label?: string;
+  thumb_url?: string;
+  url: string;
+  modality?: string;
+  angle?: string;
+}
+
+export interface ReferenceTemplateItem {
+  id: string;
+  slot: StylingRefSlot | string;
+  title_key?: string;
+  title?: string;
+  title_zh?: string;
+  thumb_url?: string;
+  aspect?: string;
+  variants?: ReferenceTemplateVariant[];
+}
+
+export interface ReferenceTemplateCatalog {
+  items: ReferenceTemplateItem[];
+  total: number;
+  etag?: string;
+}
+
 export interface IdentityReferenceUpload {
   url: string;
   slot?: ShotSlotId;
@@ -192,6 +300,8 @@ export interface IdentityModelOption {
   label: string;
   tag: string;
   available: boolean;
+  versions?: IdentityModelVersion[];
+  defaultVersion?: IdentityModelVersion;
   supportsReference: boolean;
   maxReferenceImages: number;
   resolutions: IdentityResolution[];

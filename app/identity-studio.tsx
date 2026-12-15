@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -31,6 +31,11 @@ import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import {
+  StylingWorkbench,
+  type StylingWorkbenchHandle,
+} from '@/components/identity/StylingWorkbench';
+import type { IdentityStudioMode } from '@/domain/influencer/styling';
 import {
   DEFAULT_IDENTITY_VIEW_MODE,
   IDENTITY_FRAMINGS,
@@ -53,6 +58,7 @@ import type {
   IdentityAspectRatio,
   IdentityFraming,
   IdentityKind,
+  IdentityModelVersion,
   IdentityResolution,
   IdentityShots,
   IdentityViewMode,
@@ -240,6 +246,7 @@ export default function IdentityStudioModalScreen() {
   const studioGeneration = useWorkbenchStore((s) => s.studioGeneration);
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
   const imageModelPricesUsd = useWorkbenchStore((s) => s.imageModelPricesUsd);
+  const imageModelVersionPricesUsd = useWorkbenchStore((s) => s.imageModelVersionPricesUsd);
   const gatewayCapabilities = useWorkbenchStore((s) => s.gatewayCapabilities);
   const submitting = useWorkbenchStore((s) => s.submitting);
 
@@ -253,6 +260,14 @@ export default function IdentityStudioModalScreen() {
     const targetId = studioPrefillIdentityId ?? defaultIdentityId;
     return identities.find((x) => x.id === targetId) ?? identities[0] ?? null;
   }, [studioEntryMode, studioPrefillIdentityId, identities, defaultIdentityId]);
+
+  const [studioMode, setStudioMode] = useState<IdentityStudioMode>(() =>
+    studioEntryMode === 'prefill' && prefillIdentity?.viewMode && prefillIdentity.viewMode !== 'portrait'
+      ? 'character'
+      : 'styling',
+  );
+  const stylingWorkbenchRef = useRef<StylingWorkbenchHandle>(null);
+  const [stylingResultMode, setStylingResultMode] = useState(false);
 
   const [viewMode, setViewMode] = useState<IdentityViewMode>(() =>
     studioEntryMode === 'prefill'
@@ -299,6 +314,7 @@ export default function IdentityStudioModalScreen() {
       ? prefillIdentity.modelId
       : 'nano-banana-3',
   );
+  const [modelVersion, setModelVersion] = useState<IdentityModelVersion>('flare');
   const [resolution, setResolution] = useState<IdentityResolution>(() =>
     studioEntryMode === 'prefill' && prefillIdentity?.resolution
       ? prefillIdentity.resolution
@@ -342,6 +358,19 @@ export default function IdentityStudioModalScreen() {
     [selectableModels, modelId],
   );
   const effectiveModelId = selectedModel?.id ?? modelId;
+  const availableModelVersions = useMemo(() => {
+    const versions = selectedModel?.versions ?? [];
+    if (versions.length > 0) return versions;
+    return effectiveModelId === 'gpt-image-2.6'
+      ? (['flare', 'sunburst'] as IdentityModelVersion[])
+      : ([] as IdentityModelVersion[]);
+  }, [effectiveModelId, selectedModel?.versions]);
+  const effectiveModelVersion =
+    availableModelVersions.length > 0
+      ? availableModelVersions.includes(modelVersion)
+        ? modelVersion
+        : (selectedModel?.defaultVersion ?? availableModelVersions[0])
+      : undefined;
 
   const activeViewSpec = useMemo(() => getViewModeSpec(viewMode), [viewMode]);
   const activeAspectRatio: IdentityAspectRatio =
@@ -372,16 +401,20 @@ export default function IdentityStudioModalScreen() {
     () =>
       quoteIdentityGenerationCredits({
         modelId: effectiveModelId,
+        modelVersion: effectiveModelVersion,
         resolution: effectiveResolution,
         groupRatio: pricingConfig.groupRatio,
         imageModelPricesUsd,
+        imageModelVersionPricesUsd,
         characterUnitPriceUsd: pricingConfig.characterUnitPriceUsd,
       }),
     [
       effectiveModelId,
+      effectiveModelVersion,
       effectiveResolution,
       pricingConfig.groupRatio,
       imageModelPricesUsd,
+      imageModelVersionPricesUsd,
       pricingConfig.characterUnitPriceUsd,
     ],
   );
@@ -571,6 +604,7 @@ export default function IdentityStudioModalScreen() {
     await generateIdentityPreview({
       viewMode,
       modelId: effectiveModelId,
+      ...(effectiveModelVersion ? { modelVersion: effectiveModelVersion } : {}),
       prompt,
       aspectRatio: activeAspectRatio,
       ...(viewMode === 'portrait' ? { framing } : {}),
@@ -620,14 +654,54 @@ export default function IdentityStudioModalScreen() {
         }}
         showCredits
         onCreditsPress={() => router.push('/recharge')}
+        rightAccessory={
+          studioMode === 'styling' ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => stylingWorkbenchRef.current?.handleHeaderAction()}
+              style={({ pressed }) => [
+                stylingResultMode ? styles.headerSoftPill : styles.headerInkPill,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text
+                style={
+                  stylingResultMode ? styles.headerSoftPillText : styles.headerInkPillText
+                }
+              >
+                {stylingResultMode ? '继续微调' : '生成'}
+              </Text>
+            </Pressable>
+          ) : undefined
+        }
       />
 
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
+      <View style={styles.modeTrackWrap}>
+        <SegmentedTrack<IdentityStudioMode>
+          value={studioMode}
+          onChange={setStudioMode}
+          options={[
+            { value: 'styling', label: '真人妆造' },
+            { value: 'character', label: '多视建档' },
+          ]}
+        />
+      </View>
+
+      <View style={[styles.flex1, studioMode !== 'styling' && styles.hidden]}>
+        <StylingWorkbench
+          workbenchRef={stylingWorkbenchRef}
+          onResultModeChange={setStylingResultMode}
+        />
+      </View>
+
+      {studioMode === 'character' ? (
+        <>
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
         {/* Top Stage: Blueprint / Generation Progress / Rendered Preview */}
         <View style={styles.stagePanel}>
           <View style={styles.stageFrame}>
@@ -905,11 +979,13 @@ export default function IdentityStudioModalScreen() {
               const selected = item.id === effectiveModelId;
               const priceCredits = quoteIdentityGenerationCredits({
                 modelId: item.id,
+                modelVersion: item.id === effectiveModelId ? effectiveModelVersion : item.defaultVersion,
                 resolution: item.resolutions.includes(effectiveResolution)
                   ? effectiveResolution
                   : item.defaultResolution,
                 groupRatio: pricingConfig.groupRatio,
                 imageModelPricesUsd,
+                imageModelVersionPricesUsd,
                 characterUnitPriceUsd: pricingConfig.characterUnitPriceUsd,
               });
               return (
@@ -953,6 +1029,17 @@ export default function IdentityStudioModalScreen() {
               );
             })}
           </ScrollView>
+
+          {availableModelVersions.length > 1 && effectiveModelVersion ? (
+            <SegmentedTrack<IdentityModelVersion>
+              value={effectiveModelVersion}
+              onChange={setModelVersion}
+              options={[
+                { value: 'flare', label: '标准版 Flare' },
+                { value: 'sunburst', label: '精修版 Sunburst' },
+              ]}
+            />
+          ) : null}
 
           {availableResolutions.length > 1 ? (
             <SegmentedTrack<IdentityResolution>
@@ -1049,6 +1136,7 @@ export default function IdentityStudioModalScreen() {
       <BottomSheetModal
         visible={activeCaptureSlot !== null}
         title={activeCaptureSlot ? `采集${activeCaptureSlot.label}照` : '采集参考照'}
+        presentation="overlay"
         onClose={() => setCaptureSlotId(null)}
       >
         {activeCaptureSlot ? (
@@ -1139,6 +1227,8 @@ export default function IdentityStudioModalScreen() {
           ) : null}
         </View>
       </Modal>
+        </>
+      ) : null}
     </KeyboardAvoidingView>
   );
 }
@@ -1147,6 +1237,12 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: COLORS.bgApp,
+  },
+  flex1: {
+    flex: 1,
+  },
+  hidden: {
+    display: 'none',
   },
   scrollContent: {
     paddingHorizontal: 16,
@@ -1519,6 +1615,40 @@ const styles = StyleSheet.create({
   fullscreenImage: {
     width: '100%',
     height: '82%',
+  },
+  modeTrackWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    paddingBottom: 2,
+    backgroundColor: COLORS.bgApp,
+  },
+  headerInkPill: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 16,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceInk,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerInkPillText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textOnInk,
+  },
+  headerSoftPill: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerSoftPillText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
   },
   pressed: {
     transform: [{ scale: 0.96 }],

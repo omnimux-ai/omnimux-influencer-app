@@ -5,6 +5,7 @@ import {
   buildStreamerCharacterSelection,
   extractGatewayImageModelPrices,
   extractGatewayPricing,
+  extractGatewayVersionedImagePrices,
   hasActiveGatewayTasks,
   hydrateMultiviewTasks,
   isCharacterRouteUnavailableError,
@@ -617,5 +618,119 @@ describe('live gateway domain adapters', () => {
       has360: true,
       multiviewAsset: 'https://files.omnimux.ai/mv8.png',
     });
+  });
+
+  it('parses styling capabilities, model versions, versioned prices, and styling task normalization', () => {
+    const versionPrices = extractGatewayVersionedImagePrices([
+      {
+        model_name: 'gpt-image-2.6',
+        billing_quote: {
+          unit: 'image',
+          kind: 'tiered',
+          tiers: [
+            { when: { version: 'flare', resolution: '1K' }, base_usd: 0.04 },
+            { when: { version: 'flare', resolution: '2K' }, base_usd: 0.08 },
+            { when: { version: 'sunburst', resolution: '1K' }, base_usd: 0.4 },
+            { when: { version: 'sunburst', resolution: '2K' }, base_usd: 0.6 },
+          ],
+        },
+      },
+    ]);
+
+    expect(versionPrices['gpt-image-2.6']).toEqual({
+      flare: { '1K': 0.04, '2K': 0.08 },
+      sunburst: { '1K': 0.4, '2K': 0.6 },
+    });
+
+    expect(
+      quoteIdentityGenerationCredits({
+        modelId: 'gpt-image-2.6',
+        modelVersion: 'sunburst',
+        resolution: '2K',
+        groupRatio: 1,
+        imageModelVersionPricesUsd: versionPrices,
+      }),
+    ).toBe(6);
+
+    const caps = parseGatewayCapabilities({
+      creation_enabled: true,
+      availability: {
+        character: true,
+        reference_image: true,
+        multiview: true,
+        styling: true,
+      },
+      character: {
+        view_modes: ['dual_sheet', 'portrait', 'multiview_8'],
+        models: [
+          {
+            id: 'gpt-image-2.6',
+            available: true,
+            versions: ['flare', 'sunburst'],
+            default_version: 'flare',
+            supports_reference: true,
+            max_reference_images: 4,
+            resolutions: ['1K', '2K'],
+            default_resolution: '1K',
+            aspect_ratios: ['16:9', '3:4', '9:16', '1:1'],
+          },
+        ],
+      },
+      styling: {
+        taxonomy_etag: 'etag-v2',
+        default_model: 'gpt-image-2.6',
+        aspect_ratios: ['3:4', '9:16', '1:1', '16:9'],
+        default_aspect_ratio: '3:4',
+        framings: ['closeup', 'half_body', 'full_body'],
+        default_framing: 'half_body',
+        reference_slots: ['costume', 'pose', 'scene', 'style', 'accessory', 'furniture', 'animal'],
+        max_subject_images: 3,
+        max_reference_images: 7,
+        max_prompt_characters: 2000,
+        models: [
+          {
+            id: 'gpt-image-2.6',
+            available: true,
+            versions: ['flare', 'sunburst'],
+            default_version: 'flare',
+            max_reference_images: 16,
+            resolutions: ['1K', '2K'],
+            default_resolution: '1K',
+            aspect_ratios: ['3:4', '9:16', '1:1'],
+          },
+        ],
+      },
+    });
+
+    expect(caps.stylingAvailable).toBe(true);
+    expect(caps.identityModels?.[0]).toMatchObject({
+      id: 'gpt-image-2.6',
+      versions: ['flare', 'sunburst'],
+      defaultVersion: 'flare',
+    });
+    expect(caps.styling).toMatchObject({
+      taxonomyEtag: 'etag-v2',
+      defaultModel: 'gpt-image-2.6',
+      maxSubjectImages: 3,
+      maxReferenceImages: 7,
+    });
+    expect(caps.styling?.models[0]?.versions).toEqual(['flare', 'sunburst']);
+
+    const stylingTask = normalizeGatewayTask({
+      task_id: 'task_styl_1',
+      kind: 'styling',
+      status: 'succeeded',
+      progress: 100,
+      title: '',
+      input: {
+        model: 'gpt-image-2.6',
+        model_version: 'sunburst',
+        resolution: '2K',
+      },
+      artifacts: [{ key: 'image', type: 'image', content_url: 'https://files.omnimux.ai/styl.png' }],
+    });
+    expect(stylingTask.title).toBe('形象妆造');
+    expect(stylingTask.image_uri).toBe('https://files.omnimux.ai/styl.png');
+    expect(stylingTask.params).toEqual(['真人妆造', 'GPT Image 2.6', 'sunburst', '2K']);
   });
 });
