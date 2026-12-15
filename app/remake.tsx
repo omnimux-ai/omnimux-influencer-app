@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useIsFocused, useRouter } from 'expo-router';
 import { Check, Film, Gem, ImagePlus, Link2, Plus, RefreshCw, Upload, X } from 'lucide-react-native';
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -120,6 +120,42 @@ export default function RemakeModalScreen() {
   const [linkAuthorized, setLinkAuthorized] = useState(false);
   const [linkImporting, setLinkImporting] = useState(false);
   const [styleSearch, setStyleSearch] = useState('');
+  const pickerPostDismissRef = useRef<(() => void) | null>(null);
+  const pickerPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushPickerPostDismiss = useCallback(() => {
+    if (pickerPostDismissTimerRef.current) {
+      clearTimeout(pickerPostDismissTimerRef.current);
+      pickerPostDismissTimerRef.current = null;
+    }
+    const action = pickerPostDismissRef.current;
+    if (!action) return;
+    pickerPostDismissRef.current = null;
+    action();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pickerPostDismissTimerRef.current) {
+        clearTimeout(pickerPostDismissTimerRef.current);
+        pickerPostDismissTimerRef.current = null;
+      }
+      pickerPostDismissRef.current = null;
+    };
+  }, []);
+
+  const closePickerAndRun = (action: () => void) => {
+    setPickerOpen(false);
+    if (Platform.OS === 'web') {
+      action();
+      return;
+    }
+    pickerPostDismissRef.current = action;
+    if (pickerPostDismissTimerRef.current) {
+      clearTimeout(pickerPostDismissTimerRef.current);
+    }
+    pickerPostDismissTimerRef.current = setTimeout(flushPickerPostDismiss, 420);
+  };
   const [stylePreview, setStylePreview] = useState<{
     dim: StyleDimensionId;
     asset: PublicStyleAsset;
@@ -690,7 +726,7 @@ export default function RemakeModalScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`移除自选${activeDimLabel}`}
-                  hitSlop={8}
+                  hitSlop={11}
                   onPress={() => removeStyleCustomImage(activeStyleDim)}
                   style={({ pressed }) => [styles.recipeRemoveBtn, pressed && styles.pressed]}
                 >
@@ -910,6 +946,7 @@ export default function RemakeModalScreen() {
         visible={pickerOpen}
         title="选择出镜形象"
         onClose={() => setPickerOpen(false)}
+        onDismiss={flushPickerPostDismiss}
         footer={
           <>
             <InkButton
@@ -925,9 +962,10 @@ export default function RemakeModalScreen() {
               label="新建形象"
               disabled={pickingAlbumIdentity || submitting}
               onPress={() => {
-                setPickerOpen(false);
-                prepareStudio('fresh');
-                router.push('/identity-studio');
+                closePickerAndRun(() => {
+                  prepareStudio('fresh');
+                  router.push('/identity-studio');
+                });
               }}
               style={{ flex: 1 }}
             />
@@ -1062,7 +1100,7 @@ export default function RemakeModalScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="清空链接输入"
-              hitSlop={8}
+              hitSlop={10}
               onPress={() => {
                 setLinkUrlInput('');
                 setLinkError(null);

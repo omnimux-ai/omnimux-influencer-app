@@ -59,6 +59,16 @@ export default function MeScreen() {
     setRetryingAccount(true);
     try {
       await bootstrap();
+      const nextAuth = useAuthStore.getState();
+      if (
+        nextAuth.dataMode === 'live' &&
+        !nextAuth.isGuest &&
+        !nextAuth.bootstrapError &&
+        nextAuth.token
+      ) {
+        const wb = useWorkbenchStore.getState();
+        void Promise.all([wb.refreshLivePricing(), wb.syncLiveTasks({ fresh: true })]);
+      }
     } finally {
       setRetryingAccount(false);
     }

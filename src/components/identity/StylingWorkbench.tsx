@@ -2331,8 +2331,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   miniToolBtn: {
-    width: 36,
-    height: 36,
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
@@ -2352,8 +2352,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   subChip: {
-    minHeight: 34,
-    paddingHorizontal: 10,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     flexDirection: 'row',

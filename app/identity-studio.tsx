@@ -1328,7 +1328,7 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   clearLink: {
-    minHeight: 28,
+    minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 8,
     justifyContent: 'center',
   },
@@ -1420,8 +1420,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   demoLink: {
-    minHeight: 28,
-    paddingHorizontal: 10,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.brandRoseBg,
     borderWidth: 1,

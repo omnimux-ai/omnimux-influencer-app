@@ -59,6 +59,20 @@ export default function UpscaleImageScreen() {
     outputFormat: 'png',
   });
   const [workPickerOpen, setWorkPickerOpen] = useState(false);
+  const [refreshingStatus, setRefreshingStatus] = useState(false);
+
+  const handleRefreshCapabilities = async () => {
+    if (refreshingStatus) return;
+    setRefreshingStatus(true);
+    try {
+      const ok = await refreshLivePricing();
+      if (!ok) {
+        showToast('刷新失败，请检查网络后重试', 'error');
+      }
+    } finally {
+      setRefreshingStatus(false);
+    }
+  };
 
   const refreshedOnFocusRef = useRef(false);
   useEffect(() => {
@@ -270,7 +284,9 @@ export default function UpscaleImageScreen() {
             <InkButton
               label="刷新状态"
               variant="secondary"
-              onPress={() => void refreshLivePricing()}
+              loading={refreshingStatus}
+              disabled={refreshingStatus}
+              onPress={() => void handleRefreshCapabilities()}
               style={styles.refreshBtn}
             />
           </View>
@@ -404,7 +420,7 @@ export default function UpscaleImageScreen() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`移除图片 ${item.fileName}`}
-                      hitSlop={8}
+                      hitSlop={10}
                       disabled={submittingUpscale}
                       onPress={() => handleRemoveLocalItem(item.id)}
                       style={({ pressed }) => [styles.multiRemoveBtn, pressed && styles.pressed]}
@@ -586,7 +602,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   refreshBtn: {
-    minHeight: 36,
+    minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 14,
   },
   panelCard: {
@@ -612,8 +628,8 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   headChipBtn: {
-    minHeight: 32,
-    paddingHorizontal: 10,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
@@ -683,8 +699,8 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   changeBtn: {
-    minHeight: 36,
-    paddingHorizontal: 12,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
