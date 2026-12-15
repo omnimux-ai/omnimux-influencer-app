@@ -26,6 +26,7 @@ export interface PublicStyleVariant {
 
 export interface PublicStyleAsset {
   id: string;
+  aliases?: string[];
   revision: string;
   title: string;
   imageUrl?: string;
@@ -144,6 +145,7 @@ function parseAsset(
   }
 
   if (!keys.has(defaultVariant)) throw new PublicStyleCatalogError();
+  const aliases = Array.isArray(item.aliases) ? item.aliases.filter(isPublicStyleKey) : [];
   const thumbnail = catalogMediaUrl(item.thumb_url, apiBaseUrl);
   const originals = [
     ...variants.map((variant) => variant.imageUrl),
@@ -152,6 +154,7 @@ function parseAsset(
   ];
   return {
     id,
+    ...(aliases.length ? { aliases } : {}),
     revision,
     title,
     imageUrl: thumbnail && !originals.includes(thumbnail) ? thumbnail : undefined,
@@ -185,6 +188,21 @@ export function readPublicStylePage(
     }
   }
   return { version, assets, page, hasMore };
+}
+
+export function readPublicStyleAssetDetail(
+  raw: unknown,
+  requestedId: string,
+  usage: PublicStyleUsage,
+  apiBaseUrl: string,
+): { version: string; asset: PublicStyleAsset } {
+  const data = object(raw);
+  const version = label(data?.version);
+  const asset = parseAsset(data?.item, usage, apiBaseUrl);
+  if (!version || !asset || (asset.id !== requestedId && !asset.aliases?.includes(requestedId))) {
+    throw new PublicStyleCatalogError();
+  }
+  return { version, asset };
 }
 
 export function readPublicStyleCollections(
@@ -241,11 +259,14 @@ export function orderFeaturedStyleAssets(
   usage: PublicStyleUsage,
 ): PublicStyleSelection[] {
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
+  const byAlias = new Map(
+    assets.flatMap((asset) => (asset.aliases ?? []).map((alias) => [alias, asset] as const)),
+  );
   const featured = new Map<string, PublicStyleSelection>();
   for (const collection of collections) {
     for (const item of collection.items) {
       if (item.usage && item.usage !== usage) continue;
-      const asset = byId.get(item.assetId);
+      const asset = byId.get(item.assetId) ?? byAlias.get(item.assetId);
       if (!asset || (item.variant && !asset.variants.some((variant) => variant.key === item.variant))) {
         continue;
       }

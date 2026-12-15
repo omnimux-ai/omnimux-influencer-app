@@ -117,6 +117,7 @@ export default function RemakeModalScreen() {
     enabled: focused && dataMode === 'live',
     search: styleSearch,
   });
+  const catalogLoadError = publicCatalog.error || publicCatalog.featuredError;
   const currentPreview = dataMode === 'live' && stylePreview?.dim === activeStyleDim
     ? stylePreview : null;
   const currentVariant = currentPreview?.asset.variants.find((v) => v.key === currentPreview.variant);
@@ -770,14 +771,14 @@ export default function RemakeModalScreen() {
             ) : null}
           </ScrollView>
 
-          {dataMode === 'live' && (publicCatalog.loading || publicCatalog.error || !publicCatalog.cards.length) ? (
+          {dataMode === 'live' && (publicCatalog.loading || catalogLoadError || !publicCatalog.cards.length) ? (
             <View style={styles.catalogState}>
               {publicCatalog.loading ? <ActivityIndicator color={COLORS.brandRose} /> : (
                 <>
                   <Text style={styles.catalogStateText}>
-                    {publicCatalog.error ? '素材加载失败' : styleSearch.trim() ? '没有匹配素材' : '暂无公共素材'}
+                    {catalogLoadError ? '素材加载失败' : styleSearch.trim() ? '没有匹配素材' : '暂无公共素材'}
                   </Text>
-                  {publicCatalog.error ? (
+                  {catalogLoadError ? (
                     <InkButton label="重试" variant="secondary" onPress={publicCatalog.refresh} />
                   ) : null}
                 </>

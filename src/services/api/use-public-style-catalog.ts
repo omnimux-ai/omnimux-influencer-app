@@ -33,11 +33,13 @@ export function usePublicStyleCatalog(
   });
 
   const version = items.data?.pages[0]?.version;
+  const includeFeatured = active && Boolean(version) && !search.trim();
   const collections = useQuery({
     queryKey: ['public-style-collections', apiBaseUrl, version],
-    enabled: active && Boolean(version) && !search.trim(),
+    enabled: includeFeatured,
     staleTime: CATALOG_FRESHNESS_MS,
-    retry: false,
+    refetchInterval: CATALOG_REFRESH_MS,
+    retry: 1,
     queryFn: ({ signal }) => gatewayApi.fetchPublicStyleCollections(signal),
   });
   const relevant = collections.data?.version === version && usage
@@ -50,9 +52,10 @@ export function usePublicStyleCatalog(
   ] as const;
   const featured = useQuery({
     queryKey: featuredKey,
-    enabled: active && !search.trim() && Boolean(version) && relevant.length > 0,
+    enabled: includeFeatured && relevant.length > 0,
     staleTime: CATALOG_FRESHNESS_MS,
-    retry: false,
+    refetchInterval: CATALOG_REFRESH_MS,
+    retry: 1,
     queryFn: ({ signal }) => Promise.all(relevant.map((collection) =>
       gatewayApi.fetchFeaturedStyleAssets(usage!, collection, version!, signal),
     )),
@@ -69,6 +72,7 @@ export function usePublicStyleCatalog(
     cards,
     loading: active && items.isPending,
     error: items.isError,
+    featuredError: includeFeatured && (collections.isError || featured.isError),
     loadingMore: items.isFetchingNextPage,
     hasMore: items.hasNextPage,
     refresh() {

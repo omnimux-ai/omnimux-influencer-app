@@ -3,9 +3,12 @@ import type { CompiledStylingRequest } from '@/domain/influencer/styling';
 import type { GatewayExploreSnapshot } from '@/domain/influencer/explore-adapter';
 import {
   PublicStyleCatalogError,
+  isPublicStyleKey,
+  readPublicStyleAssetDetail,
   readPublicStyleCollections,
   readPublicStylePage,
   readResolvedPublicStyleUrls,
+  selectPublicStyleAsset,
   type PublicStyleCollection,
   type PublicStyleReference,
   type PublicStyleUsage,
@@ -25,6 +28,8 @@ import type {
   InfluencerTask,
   MotionMode,
   Selection,
+  StylingReferenceInput,
+  StylingRefSlot,
   TaskKind,
 } from '@/domain/influencer/types';
 
@@ -219,6 +224,39 @@ export const gatewayApi = {
   async fetchPublicStyleCollections(signal?: AbortSignal) {
     const raw = await requestJson<unknown>('/api/assets/v1/collections?surface=app', null, { signal }, { timeoutMs: 15_000 });
     return readPublicStyleCollections(raw);
+  },
+
+  async fetchStylingPresetReferences(
+    references: Partial<Record<StylingRefSlot, StylingReferenceInput>>,
+    locks: Record<string, boolean>,
+    signal?: AbortSignal,
+  ): Promise<Partial<Record<StylingRefSlot, StylingReferenceInput>>> {
+    const unlocked = Object.values(references).filter((ref) => ref && !locks[ref.slot]);
+    const apiBaseUrl = getApiBaseUrl();
+    const refs = await Promise.all(unlocked.map(async (ref) => {
+      if (!isPublicStyleKey(ref.template_id) || !isPublicStyleKey(ref.variant)) {
+        throw new PublicStyleCatalogError();
+      }
+      const path = `/api/assets/v1/items/${ref.template_id}?surface=app`;
+      const raw = await requestJson<unknown>(path, null, { signal }, { timeoutMs: 15_000 });
+      const { version, asset } = readPublicStyleAssetDetail(raw, ref.template_id, ref.slot, apiBaseUrl);
+      const selected = selectPublicStyleAsset(asset, ref.slot, ref.variant);
+      return {
+        version,
+        reference: {
+          slot: ref.slot,
+          template_id: selected.ref.asset_id,
+          revision: selected.ref.revision,
+          variant: selected.ref.variant,
+          title: selected.title,
+          url: selected.imageUrl,
+        },
+      };
+    }));
+    if (refs.some(({ version }) => version !== refs[0]?.version)) {
+      throw new PublicStyleCatalogError();
+    }
+    return Object.fromEntries(refs.map(({ reference }) => [reference.slot, reference]));
   },
 
   async resolvePublicStyleReferences(items: readonly PublicStyleReference[]) {

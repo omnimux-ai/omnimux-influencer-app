@@ -114,6 +114,17 @@ describe('public style asset catalog for App', () => {
       .toBe(apiBase + embeddedPath);
   });
 
+  it('keeps authorized ordinary results when the curated list or its assets are unavailable', () => {
+    const { assets } = readPublicStylePage(page, 'costume', apiBase);
+    const { collections } = readPublicStyleCollections(appCollections);
+    const expected = [
+      { key: costume.id, title: '新中式盘扣' },
+      { key: robe.id, title: '长袍' },
+    ];
+    expect(buildPublicStyleCards(assets, [], [], 'costume')).toMatchObject(expected);
+    expect(buildPublicStyleCards(assets, [], collections, 'costume')).toMatchObject(expected);
+  });
+
   it('uses the collection order, title and explicit variant without exposing other surfaces', () => {
     const { collections } = readPublicStyleCollections(appCollections);
     const { assets } = readPublicStylePage(page, 'costume', apiBase);
@@ -125,6 +136,29 @@ describe('public style asset catalog for App', () => {
     ])).toEqual([
       [robe.id, 'front', '长袍'],
       [costume.id, 'back', '盘扣背面'],
+    ]);
+  });
+
+  it('resolves curated aliases to canonical pins and gives canonical IDs priority', () => {
+    const { assets } = readPublicStylePage({
+      ...page, items: [{ ...costume, aliases: ['old-coat', robe.id, '../invalid'] }, robe],
+    }, 'costume', apiBase);
+    const { collections } = readPublicStyleCollections({
+      ...appCollections,
+      collections: [{
+        ...appCollections.collections[0],
+        items: [
+          { asset_id: 'old-coat', variant: 'back', title: '盘扣背面' },
+          { asset_id: costume.id, variant: 'back', title: '重复条目' },
+          { asset_id: robe.id, variant: 'front' },
+        ],
+      }],
+    });
+
+    expect(assets[0].aliases).toEqual(['old-coat', robe.id]);
+    expect(buildPublicStyleCards(assets, assets, collections, 'costume')).toMatchObject([
+      { asset: { id: costume.id }, key: `${costume.id}@r1/back`, title: '盘扣背面', variant: 'back' },
+      { asset: { id: robe.id }, key: `${robe.id}@r1/front`, title: '长袍', variant: 'front' },
     ]);
   });
 
@@ -277,6 +311,46 @@ describe('public style asset catalog for App', () => {
 describe('Gateway public style API adapter', () => {
   let restoreFetch: (() => void) | undefined;
   afterEach(() => restoreFetch?.());
+
+  const presetCostume = { slot: 'costume', template_id: costume.id, variant: 'back', url: 'https://example.invalid/preset.webp' } as const;
+  const presetScene = { slot: 'scene', template_id: 'old-scene', variant: 'back', url: 'https://example.invalid/scene.webp' } as const;
+  const scene = {
+    ...costume, id: 'scene-park', aliases: ['old-scene'], usages: ['scene'], revision: 'r2', title_zh: '公园',
+  };
+
+  it('pins exact outfit variants from App detail, keeping locked and unopened inputs out of the request', async () => {
+    const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
+      success: true, data: { version: 'release-1', item: scene },
+    }));
+    restoreFetch = () => fetch.mockRestore();
+    fetch.mockClear();
+
+    const references = await gatewayApi.fetchStylingPresetReferences({ costume: presetCostume, scene: presetScene }, { costume: true });
+    expect(references).toEqual({
+      scene: { slot: 'scene', template_id: scene.id, revision: 'r2', variant: 'back', title: '公园', url: expect.stringMatching(/\/asset\/back$/) },
+    });
+    const paths = fetch.mock.calls.map(([input]) => new URL(String(input)));
+    expect(paths.map((url) => url.pathname + url.search)).toEqual(['/api/assets/v1/items/old-scene?surface=app']);
+  });
+
+  it('rejects missing outfit variants, forbidden assets and mixed releases without falling back to preset URLs', async () => {
+    let sceneData = { version: 'release-1', item: scene };
+    const fetch = spyOn(globalThis, 'fetch').mockImplementation(async (input) => Response.json({
+      success: true,
+      data: new URL(String(input)).pathname.endsWith('/old-scene')
+        ? sceneData : { version: 'release-1', item: costume },
+    }));
+    restoreFetch = () => fetch.mockRestore();
+
+    await expect(gatewayApi.fetchStylingPresetReferences({ scene: { ...presetScene, variant: 'missing' } }, {}))
+      .rejects.toThrow(PublicStyleCatalogError);
+    sceneData = { version: 'release-1', item: { ...scene, surfaces: ['web'] } };
+    await expect(gatewayApi.fetchStylingPresetReferences({ scene: presetScene }, {}))
+      .rejects.toThrow(PublicStyleCatalogError);
+    sceneData = { version: 'release-2', item: scene };
+    await expect(gatewayApi.fetchStylingPresetReferences({ costume: presetCostume, scene: presetScene }, {}))
+      .rejects.toThrow(PublicStyleCatalogError);
+  });
 
   it('lists an App image usage with a pinned release and resolves the exact selected revision', async () => {
     const calls: { url: URL; init: RequestInit | undefined }[] = [];

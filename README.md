@@ -85,7 +85,7 @@ bun install
 - **真实网关模式（Live）**：在 **「我的」** 页面切换至 `Live 网关`（或在 `.env` 中配置 `EXPO_PUBLIC_DATA_MODE=live` 与 `EXPO_PUBLIC_API_BASE_URL`），通过 RFC 8628 设备授权流程接入 OmniMux 后端网关。
   - Live 模式下创建角色与视频需确保网关已开启 `INFLUENCER_CLI_CREATION_ENABLED=true`。
   - 爆款复刻的造型参考与形象设计的模板库读取 Gateway 公共素材目录 `/api/assets/v1/items` 和 App 精选 `/api/assets/v1/collections`。跟随原片、自选图片和本人照片继续由各自的入口管理。
-  - 选中的公共素材会保留素材 ID、修订号和图片变体。提交前由 `/api/assets/v1/resolve` 核验。Live 模式在素材不可用时提供重试；包内造型示例供 Mock 模式使用。形象设计的固定引用通过 `POST /api/influencer/v1/styling` 的 App 消费端提交。
+  - 选中的公共素材会保留素材 ID、修订号和图片变体。提交前由 `/api/assets/v1/resolve` 核验。内置套装封面用于展示。Live 用户选用套装后，从 App 目录读取对应参考图的当前修订和指定变体，保留已锁定的输入。任一所需素材不可用时保留原有选择并提供重试。形象设计的固定引用通过 `POST /api/influencer/v1/styling` 的 App 消费端提交。
 - **H5 Live 部署**：导出时将 `EXPO_PUBLIC_API_BASE_URL` 设为 H5 站点的公开源，例如 `https://app.omnimux.ai`，并将 `EXPO_PUBLIC_WEB_ORIGIN` 设为同一源。该站点需将 `/api/assets/v1/*`、`/api/reference-templates/*` 和现有账号、上传、创作接口按原路径转发至 Gateway。API 请求保留既有身份验证和授权规则。静态站点需要同时回退客户端路由至 `index.html`，API 路径须优先于该回退。
   - 素材列表、精选和引用解析只要求公共目录可读。生成仍需用户登录，且网关已启用移动端创建和相关模型路由。
   - 环境变量在导出时写入 H5 构建。如果 H5 发布在 `app.omnimux.ai`，沿用示例中的 `omnimux.ai` 会把 API 请求发往另一源。浏览器需要目标源通过适用的跨域检查，尤其是 JSON 请求触发的预检。使用同源转发避免这项部署依赖。
