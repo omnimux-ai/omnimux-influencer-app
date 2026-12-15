@@ -86,9 +86,12 @@ bun install
   - Live 模式下创建角色与视频需确保网关已开启 `INFLUENCER_CLI_CREATION_ENABLED=true`。
   - 爆款复刻的造型参考与形象设计的模板库读取 Gateway 公共素材目录 `/api/assets/v1/items` 和 App 精选 `/api/assets/v1/collections`。App 固定使用中文目录 `surface=app&market=cn`。素材须明确标记 `cn`，并允许 App 对应的创作用途。跟随原片、自选图片、本人照片和社区灵感沿用各自入口。
   - 选中的公共素材会保留素材 ID、修订号和图片变体。提交前由 `/api/assets/v1/resolve` 核验用途及 `cn` 标记。Live 套装的全部参考图通过同一目录校验后才会出现在套装列表，封面仅供展示。选用套装时解析当前修订和指定变体，保留已锁定的输入。形象设计的快捷选项可用于调整参数，图片参考从公共目录或自选图入口选入。Mock 模式保留包内演示图片。
-- **H5 Live 部署**：导出时将 `EXPO_PUBLIC_API_BASE_URL` 设为 H5 站点的公开源，例如 `https://app.omnimux.ai`，并将 `EXPO_PUBLIC_WEB_ORIGIN` 设为同一源。该站点需将 `/api/assets/v1/*`、`/api/reference-templates/*` 和现有账号、上传、创作接口按原路径转发至 Gateway。API 请求保留既有身份验证和授权规则。静态站点需要同时回退客户端路由至 `index.html`，API 路径须优先于该回退。
-  - 素材列表、精选和引用解析只要求公共目录可读。生成仍需用户登录，且网关已启用移动端创建和相关模型路由。
-  - 环境变量在导出时写入 H5 构建。如果 H5 发布在 `app.omnimux.ai`，沿用示例中的 `omnimux.ai` 会把 API 请求发往另一源。浏览器需要目标源通过适用的跨域检查，尤其是 JSON 请求触发的预检。使用同源转发避免这项部署依赖。
+  - 素材列表、精选和引用解析只要求公共目录可读；生成仍需用户登录，且网关已启用移动端创建和相关模型路由。
+- **H5 Live 部署与自动发布**：
+  - **PR 导出门禁（[`.github/workflows/ci.yml`](./.github/workflows/ci.yml)）**：每次 PR 都会运行 `bun run export:web`（`EXPO_PUBLIC_DATA_MODE=live`），校验 `dist/index.html` 与 SPA 回退配置 `dist/_redirects` 生成正常。
+  - **合入 `main` 自动发布（[`.github/workflows/deploy-h5.yml`](./.github/workflows/deploy-h5.yml)）**：推送至 `main`（或手动触发 `workflow_dispatch`）时自动执行 `bun run export:web` 并通过 `wrangler pages deploy` 发布至 Cloudflare Pages（默认项目 `starmiro-h5`），发布后自动校验 `/` 与 `/remake` 返回 HTTP 200。
+  - **所需 GitHub Actions Secrets / Variables**：在仓库 `Settings -> Secrets and variables -> Actions` 配置 Secrets `CLOUDFLARE_API_TOKEN`（需授予 `Account -> Cloudflare Pages -> Edit` 权限）与 `CLOUDFLARE_ACCOUNT_ID`；可选 Variables 覆盖默认目标：`CLOUDFLARE_PAGES_PROJECT`（默认 `starmiro-h5`）、`H5_API_BASE_URL`（默认 `https://omnimux.ai`）与 `H5_WEB_ORIGIN`（默认 `https://app.omnimux.ai`）。
+  - **跨域与同源转发说明**：环境变量在导出阶段写入静态包。默认静态 Pages 站点 `https://app.omnimux.ai` 跨源调用 `https://omnimux.ai` 时，依赖 Gateway / Cloudflare 为 `https://app.omnimux.ai` 配置 CORS（含 `OPTIONS` 预检与 `Authorization` 请求头放行）及 R2 存储桶 `PUT` CORS。若选择同源网关代理部署，则将 `EXPO_PUBLIC_API_BASE_URL` 与 `EXPO_PUBLIC_WEB_ORIGIN` 设为同一公开源，并将 `/api/assets/v1/*`、`/api/reference-templates/*` 与既有账号、上传、创作接口优先于 `index.html` 回退转发至 Gateway。
 - **原生扩展构建**：涉及 iOS Share Extension（从抖音/快手等外部分享导入参考视频）与原生视频裁剪的 `expo prebuild`，需本地安装 CocoaPods（`brew install cocoapods`）或通过 EAS Build 构建。
 
 ---
