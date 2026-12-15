@@ -4,6 +4,7 @@ import type {
   IdentityFraming,
   IdentityImageModelId,
   IdentityModelOption,
+  IdentityModelVersion,
   IdentityResolution,
   IdentityShots,
   IdentityViewMode,
@@ -238,6 +239,8 @@ export const DEFAULT_IDENTITY_MODELS: readonly IdentityModelOption[] = [
     label: 'GPT Image 2.6',
     tag: '强排版',
     available: true,
+    versions: ['flare', 'sunburst'],
+    defaultVersion: 'flare',
     supportsReference: true,
     maxReferenceImages: 4,
     resolutions: ['1K', '2K'],
@@ -398,9 +401,11 @@ export function resolveDefaultResolutionForSelection(
 
 export function quoteIdentityGenerationCredits(params: {
   modelId: string;
+  modelVersion?: IdentityModelVersion;
   resolution: IdentityResolution;
   groupRatio?: number;
   imageModelPricesUsd?: Record<string, ImageModelPriceEntry>;
+  imageModelVersionPricesUsd?: Record<string, Partial<Record<string, Partial<Record<IdentityResolution, number>>>>>;
   characterUnitPriceUsd?: number;
 }): number {
   const ratio =
@@ -408,8 +413,13 @@ export function quoteIdentityGenerationCredits(params: {
       ? params.groupRatio
       : 1;
   const liveEntry = params.imageModelPricesUsd?.[params.modelId];
+  const versionEntry =
+    params.modelVersion
+      ? params.imageModelVersionPricesUsd?.[params.modelId]?.[params.modelVersion]
+      : undefined;
   const meta = getIdentityModelMeta(params.modelId);
   const unitUsd =
+    versionEntry?.[params.resolution] ??
     liveEntry?.byResolution?.[params.resolution] ??
     liveEntry?.defaultUsd ??
     (params.modelId === 'gpt-image-2.5-sunburst' &&

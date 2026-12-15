@@ -60,7 +60,7 @@ export default function WorksScreen() {
   }, [focused, dataMode, isGuest, hasActiveTasks, syncLiveTasks]);
 
   const filtered = works.filter((w) => {
-    if (worksFilter === 'character') return w.kind === 'character';
+    if (worksFilter === 'character') return w.kind === 'character' || w.kind === 'styling';
     if (worksFilter === 'video') return w.kind === 'video';
     if (worksFilter === 'running') {
       return hasActiveGatewayTasks([w]);
