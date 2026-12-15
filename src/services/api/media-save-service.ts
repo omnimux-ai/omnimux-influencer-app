@@ -1,25 +1,99 @@
 import { Asset as ExpoAsset } from 'expo-asset';
 import { File, Paths } from 'expo-file-system';
 import { Asset as MediaLibraryAsset, requestPermissionsAsync } from 'expo-media-library';
+import { Platform } from 'react-native';
 import { getApiBaseUrl } from '@/config/env';
 import {
   hasSupportedMediaExtension,
   inferSaveFileExtension,
   isDirectHttpMediaUrl,
   shouldAttachGatewayAuth,
+  type MediaSaveDelivery,
   type MediaSaveKind,
 } from '@/domain/influencer/media-save';
+import { openWebUrl } from '@/services/web/web-storage';
 
 function makeTempCacheFile(ext: string): File {
   const token = Math.random().toString(16).slice(2, 8);
   return new File(Paths.cache, `starmiro-save-${Date.now()}-${token}.${ext}`);
 }
 
+async function resolveWebMediaUrl(source: string | number): Promise<string> {
+  if (typeof source === 'number') {
+    const asset = ExpoAsset.fromModule(source);
+    await asset.downloadAsync().catch(() => undefined);
+    const resolved = asset.localUri ?? asset.uri;
+    if (!resolved) {
+      throw new Error('本地素材加载失败，请重试');
+    }
+    return resolved;
+  }
+  if (typeof source === 'string') {
+    const trimmed = source.trim();
+    if (trimmed) return trimmed;
+  }
+  throw new Error('当前素材暂无可保存的真实文件');
+}
+
+function triggerWebBlobDownload(blob: Blob, fileName: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = fileName;
+    anchor.rel = 'noopener noreferrer';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  }
+}
+
+async function saveMediaOnWeb(params: {
+  source: string | number;
+  mediaKind: MediaSaveKind;
+  token?: string | null;
+}): Promise<MediaSaveDelivery> {
+  const targetUrl = await resolveWebMediaUrl(params.source);
+  const ext = inferSaveFileExtension(targetUrl, params.mediaKind);
+  const fileName = `starmiro-${params.mediaKind}-${Date.now()}.${ext}`;
+
+  if (typeof document !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    try {
+      const headers =
+        params.token && isDirectHttpMediaUrl(targetUrl) && shouldAttachGatewayAuth(targetUrl, getApiBaseUrl())
+          ? { Authorization: `Bearer ${params.token}` }
+          : undefined;
+      const res = await fetch(targetUrl, headers ? { headers } : undefined);
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 0) {
+          triggerWebBlobDownload(blob, fileName);
+          return 'download';
+        }
+      }
+    } catch {
+      // Cross-origin CDN URL without CORS headers: fall back to opening in a new tab.
+    }
+  }
+
+  if (openWebUrl(targetUrl)) {
+    return 'opened_tab';
+  }
+  throw new Error('浏览器拦截了下载窗口，请允许弹窗或长按媒体保存');
+}
+
 export async function saveMediaToPhotoLibrary(params: {
   source: string | number;
   mediaKind: MediaSaveKind;
   token?: string | null;
-}): Promise<void> {
+}): Promise<MediaSaveDelivery> {
+  if (Platform.OS === 'web') {
+    return await saveMediaOnWeb(params);
+  }
+
   const perm = await requestPermissionsAsync(true);
   if (!perm.granted) {
     throw new Error('未开启相册写入权限，请在系统设置中允许星镜拍保存照片和视频');
@@ -82,6 +156,7 @@ export async function saveMediaToPhotoLibrary(params: {
     }
 
     await MediaLibraryAsset.create(localUri);
+    return 'photo_library';
   } finally {
     try {
       if (tempFile?.exists) {

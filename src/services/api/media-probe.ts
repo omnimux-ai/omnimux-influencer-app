@@ -1,5 +1,6 @@
 import { Asset as ExpoAsset } from 'expo-asset';
 import { File } from 'expo-file-system';
+import { Platform } from 'react-native';
 import { normalizeUploadMimeType } from '@/domain/influencer/media-validation';
 
 export function inferMimeFromUri(uri: string, fallback: string): string {
@@ -13,16 +14,26 @@ export function inferMimeFromUri(uri: string, fallback: string): string {
 }
 
 export async function resolveBundledAssetToLocalFile(
-  assetModule: number,
+  assetModule: number | string | { uri?: string },
   baseName: string,
 ): Promise<{ localUri: string; fileName: string; mimeType: string }> {
-  const asset = ExpoAsset.fromModule(assetModule);
-  await asset.downloadAsync();
-  const localUri = asset.localUri ?? asset.uri;
+  let localUri = '';
+  let rawType = '';
+
+  if (typeof assetModule === 'string') {
+    localUri = assetModule;
+  } else if (assetModule && typeof assetModule === 'object' && typeof assetModule.uri === 'string') {
+    localUri = assetModule.uri;
+  } else if (typeof assetModule === 'number') {
+    const asset = ExpoAsset.fromModule(assetModule);
+    await asset.downloadAsync();
+    localUri = asset.localUri ?? asset.uri ?? '';
+    rawType = asset.type?.trim().toLowerCase() ?? '';
+  }
+
   if (!localUri) {
     throw new Error('参考图片资源加载失败');
   }
-  const rawType = asset.type?.trim().toLowerCase() ?? '';
   const inferred = inferMimeFromUri(localUri, rawType ? `image/${rawType === 'jpg' ? 'jpeg' : rawType}` : 'image/webp');
   const ext =
     inferred === 'image/png'
@@ -52,13 +63,15 @@ export async function resolveLocalFileMeta(params: {
     return { bytes: Math.round(params.knownBytes), mimeType };
   }
 
-  try {
-    const info = new File(params.uri).info();
-    if (info.exists && typeof info.size === 'number' && info.size > 0) {
-      return { bytes: Math.round(info.size), mimeType };
+  if (Platform.OS !== 'web') {
+    try {
+      const info = new File(params.uri).info();
+      if (info.exists && typeof info.size === 'number' && info.size > 0) {
+        return { bytes: Math.round(info.size), mimeType };
+      }
+    } catch {
+      // Fallback to fetch blob inspection when File.info() cannot read URI directly.
     }
-  } catch {
-    // Fallback to fetch blob inspection when File.info() cannot read URI directly.
   }
 
   try {

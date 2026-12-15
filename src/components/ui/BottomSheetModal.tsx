@@ -34,7 +34,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   }, [props.onClose]);
 
   useEffect(() => {
-    if (presentation !== 'overlay' || !props.visible) return;
+    if (presentation !== 'overlay' || !props.visible || Platform.OS === 'web') return;
     Keyboard.dismiss();
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       onCloseRef.current();
@@ -98,12 +98,14 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
     <Modal
       visible={props.visible}
       transparent
-      animationType="slide"
+      animationType={Platform.OS === 'web' ? 'none' : 'slide'}
       presentationStyle="overFullScreen"
       onDismiss={props.onDismiss}
       onRequestClose={props.onClose}
     >
-      {sheetBody}
+      <View style={Platform.OS === 'web' ? StyleSheet.absoluteFill : styles.flex}>
+        {sheetBody}
+      </View>
     </Modal>
   );
 }
@@ -116,16 +118,21 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     flex: 1,
+    width: '100%',
+    height: '100%',
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(0, 0, 0, 0.72)',
   },
   backdropFull: {
-    backgroundColor: COLORS.bgApp,
+    backgroundColor: Platform.OS === 'web' ? '#050507' : COLORS.bgApp,
   },
   dismissArea: {
     flex: 1,
   },
   sheet: {
+    width: '100%',
+    maxWidth: Platform.OS === 'web' ? 430 : undefined,
+    alignSelf: 'center',
     maxHeight: '88%',
     backgroundColor: COLORS.surfaceCard,
     borderTopLeftRadius: RADII.input,
@@ -135,6 +142,10 @@ const styles = StyleSheet.create({
   },
   sheetFull: {
     flex: 1,
+    width: '100%',
+    height: '100%',
+    maxWidth: Platform.OS === 'web' ? 430 : undefined,
+    alignSelf: 'center',
     maxHeight: '100%',
     borderTopLeftRadius: 0,
     borderTopRightRadius: 0,

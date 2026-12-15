@@ -1,5 +1,6 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { resolveLoginGateCopy } from '@/domain/influencer/auth-gate';
+import { openWebUrl } from '@/services/web/web-storage';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII } from '@/theme/tokens';
 import { BottomSheetModal } from './BottomSheetModal';
@@ -12,6 +13,7 @@ export function GlobalAuthAndPaywallModals() {
   const loginGateReason = useAuthStore((s) => s.loginGateReason);
   const loginBusy = useAuthStore((s) => s.loginBusy);
   const userCodePrompt = useAuthStore((s) => s.userCodePrompt);
+  const verificationUrl = useAuthStore((s) => s.verificationUrl);
   const closeLoginGate = useAuthStore((s) => s.closeLoginGate);
   const signInWithDeviceFlow = useAuthStore((s) => s.signInWithDeviceFlow);
   const loginCopy = resolveLoginGateCopy(loginGateReason);
@@ -34,12 +36,24 @@ export function GlobalAuthAndPaywallModals() {
         footer={
           <>
             <InkButton label="取消" variant="secondary" onPress={closeLoginGate} style={{ flex: 1 }} />
-            <InkButton
-              label={dataMode === 'mock' ? '一键登录测试账户' : '浏览器授权登录'}
-              loading={loginBusy}
-              onPress={() => void signInWithDeviceFlow()}
-              style={{ flex: 1 }}
-            />
+            {Platform.OS === 'web' && userCodePrompt && verificationUrl ? (
+              <InkButton
+                label="打开授权页面"
+                onPress={() => {
+                  if (!openWebUrl(verificationUrl) && typeof window !== 'undefined') {
+                    window.location.assign(verificationUrl);
+                  }
+                }}
+                style={{ flex: 1 }}
+              />
+            ) : (
+              <InkButton
+                label={dataMode === 'mock' ? '一键登录测试账户' : '浏览器授权登录'}
+                loading={loginBusy}
+                onPress={() => void signInWithDeviceFlow()}
+                style={{ flex: 1 }}
+              />
+            )}
           </>
         }
       >

@@ -215,7 +215,7 @@ export interface MotionImageRefPlanItem {
   dim?: StyleDimensionId;
   localUri?: string;
   remoteUrl?: string;
-  assetModule?: number;
+  assetModule?: number | string;
   bytes?: number;
   mimeType?: string;
   fileName: string;
@@ -224,7 +224,7 @@ export interface MotionImageRefPlanItem {
 export interface MotionStyleRefInput {
   dim: StyleDimensionId;
   label: string;
-  asset?: number;
+  asset?: number | string;
   localUri?: string;
   remoteUrl?: string;
   bytes?: number;
@@ -247,7 +247,7 @@ export function buildMotionReferencePlan(params: {
   const plan: MotionImageRefPlanItem[] = [];
   const seenRemoteUrls = new Set<string>();
   const seenLocalUris = new Set<string>();
-  const seenAssetModules = new Set<number>();
+  const seenAssetModules = new Set<number | string>();
 
   const pushIfRoom = (item: Omit<MotionImageRefPlanItem, 'imageIndex'>) => {
     if (plan.length >= maxImages) return;

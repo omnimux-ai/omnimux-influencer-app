@@ -1,4 +1,5 @@
 import { File, FileMode, Paths } from 'expo-file-system';
+import { Platform } from 'react-native';
 import {
   MAX_EXTRACTED_VIDEO_BYTES,
   isResearchMediaExpired,
@@ -95,6 +96,25 @@ export async function downloadExtractedVideoToCache(params: {
   const downloadUrl = params.downloadUrl.trim();
   if (!downloadUrl) {
     throw new Error('视频下载地址不可用');
+  }
+
+  if (Platform.OS === 'web') {
+    let bytes = 0;
+    try {
+      const head = await fetch(downloadUrl, { method: 'HEAD' });
+      const rawLen = head.headers.get('content-length');
+      const parsed = rawLen ? Number(rawLen) : 0;
+      if (Number.isFinite(parsed) && parsed > 0) {
+        bytes = Math.round(parsed);
+      }
+    } catch {
+      // Cross-origin HEAD may be blocked; caller uses direct stream URL on Web.
+    }
+    return {
+      localUri: downloadUrl,
+      bytes,
+      mimeType,
+    };
   }
 
   const existingInFlight = inFlightDownloads.get(downloadUrl);

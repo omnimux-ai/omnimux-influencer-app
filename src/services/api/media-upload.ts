@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { getApiBaseUrl } from '@/config/env';
 import {
   normalizeUploadMimeType,
@@ -67,11 +68,15 @@ export async function uploadLocalMediaToGateway(params: {
 
   if (presignRes.status === 501) {
     const form = new FormData();
-    form.append('file', {
-      uri: params.localUri,
-      name: params.fileName,
-      type: normalizedMime,
-    } as unknown as Blob);
+    if (Platform.OS === 'web') {
+      form.append('file', blob, params.fileName);
+    } else {
+      form.append('file', {
+        uri: params.localUri,
+        name: params.fileName,
+        type: normalizedMime,
+      } as unknown as Blob);
+    }
     form.append('file_name', params.fileName);
 
     const streamRes = await fetch(`${baseUrl}/api/v1/files/upload/stream`, {

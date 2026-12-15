@@ -1,0 +1,61 @@
+const memoryStorage = new Map<string, string>();
+
+function getLocalStorage(): Storage | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // Private mode or restricted iframe access.
+  }
+  return null;
+}
+
+export function readWebStorage(key: string): string | null {
+  const storage = getLocalStorage();
+  if (storage) {
+    try {
+      const value = storage.getItem(key);
+      if (value !== null) {
+        return value;
+      }
+    } catch {
+      // Fall back to in-memory storage.
+    }
+  }
+  return memoryStorage.get(key) ?? null;
+}
+
+export function writeWebStorage(key: string, value: string): void {
+  memoryStorage.set(key, value);
+  const storage = getLocalStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(key, value);
+  } catch {
+    // Best-effort persistence when quota or storage is unavailable.
+  }
+}
+
+export function removeWebStorage(key: string): void {
+  memoryStorage.delete(key);
+  const storage = getLocalStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(key);
+  } catch {
+    // Ignore cleanup failures.
+  }
+}
+
+export function openWebUrl(url: string): boolean {
+  if (typeof window === 'undefined' || typeof window.open !== 'function') {
+    return false;
+  }
+  try {
+    const popup = window.open(url, '_blank', 'noopener,noreferrer');
+    return popup !== null;
+  } catch {
+    return false;
+  }
+}

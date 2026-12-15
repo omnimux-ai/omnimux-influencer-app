@@ -1,0 +1,39 @@
+import { ScrollViewStyleReset } from 'expo-router/html';
+import type { PropsWithChildren } from 'react';
+import { getWebOrigin } from '@/config/env';
+
+const ROOT_CSS = `
+html, body, #root {
+  height: 100%;
+  background-color: #09090B;
+  color: #FAFAFA;
+  margin: 0;
+  padding: 0;
+}
+body {
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+`;
+
+export default function RootHtml({ children }: PropsWithChildren) {
+  const webOrigin = getWebOrigin();
+  return (
+    <html lang="zh-CN">
+      <head>
+        <meta charSet="utf-8" />
+        <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
+        <meta
+          name="viewport"
+          content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+        />
+        <title>星镜拍</title>
+        <meta name="theme-color" content="#09090B" />
+        <link rel="canonical" href={webOrigin} />
+        <ScrollViewStyleReset />
+        <style dangerouslySetInnerHTML={{ __html: ROOT_CSS }} />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}

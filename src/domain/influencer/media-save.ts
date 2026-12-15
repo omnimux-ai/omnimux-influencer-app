@@ -2,12 +2,32 @@ import { RESEARCH_MEDIA_PATH } from './research-video';
 import type { InfluencerTask, StreamerIdentity } from './types';
 
 export type MediaSaveKind = 'image' | 'video';
+export type MediaSaveDelivery = 'photo_library' | 'download' | 'opened_tab';
 
 export interface ResolvedSaveTarget {
   source: string | number;
   mediaKind: MediaSaveKind;
   label: string;
   isFallbackCover?: boolean;
+}
+
+export function formatMediaSaveSuccessMessage(
+  target: Pick<ResolvedSaveTarget, 'label' | 'isFallbackCover'>,
+  delivery: MediaSaveDelivery,
+): string {
+  if (delivery === 'download') {
+    return target.isFallbackCover
+      ? '演示视频已开始下载封面图'
+      : `已开始下载${target.label}`;
+  }
+  if (delivery === 'opened_tab') {
+    return target.isFallbackCover
+      ? '已在新标签页打开封面图，长按或点击下载即可保存'
+      : `已打开${target.label}，请长按或点击下载保存`;
+  }
+  return target.isFallbackCover
+    ? '演示视频已将封面图保存至系统相册'
+    : `已将${target.label}保存至系统相册`;
 }
 
 const VIDEO_EXTS = new Set(['mp4', 'mov', 'm4v']);

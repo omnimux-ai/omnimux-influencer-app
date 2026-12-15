@@ -3,7 +3,7 @@ import * as Linking from 'expo-linking';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
@@ -43,7 +43,24 @@ export default function RootLayout() {
         void checkWalletResume();
       }
     });
-    return () => sub.remove();
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') {
+      return () => sub.remove();
+    }
+    const onFocus = () => {
+      void checkWalletResume();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkWalletResume();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      sub.remove();
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [checkWalletResume]);
 
   useEffect(() => {
@@ -79,7 +96,7 @@ export default function RootLayout() {
     return () => sub.remove();
   }, [router]);
 
-  return (
+  const appShell = (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: COLORS.bgApp }}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
@@ -105,4 +122,29 @@ export default function RootLayout() {
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
+
+  if (Platform.OS === 'web') {
+    return (
+      <View style={styles.webOuter}>
+        <View style={styles.webFrame}>{appShell}</View>
+      </View>
+    );
+  }
+
+  return appShell;
 }
+
+const styles = StyleSheet.create({
+  webOuter: {
+    flex: 1,
+    backgroundColor: '#050507',
+    alignItems: 'center',
+  },
+  webFrame: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 430,
+    backgroundColor: COLORS.bgApp,
+    overflow: 'hidden',
+  },
+});

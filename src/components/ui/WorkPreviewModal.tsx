@@ -5,7 +5,10 @@ import { Download, Gem, Share2, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { resolveTaskSaveTarget } from '@/domain/influencer/media-save';
+import {
+  formatMediaSaveSuccessMessage,
+  resolveTaskSaveTarget,
+} from '@/domain/influencer/media-save';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import {
   resolvePlayableTaskVideoUri,
@@ -99,17 +102,12 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     }
     setSavingTaskId(targetTaskId);
     try {
-      await saveMediaToPhotoLibrary({
+      const delivery = await saveMediaToPhotoLibrary({
         source: target.source,
         mediaKind: target.mediaKind,
         token,
       });
-      showToast(
-        target.isFallbackCover
-          ? '演示视频已将封面图保存至系统相册'
-          : `已将${target.label}保存至系统相册`,
-        'success',
-      );
+      showToast(formatMediaSaveSuccessMessage(target, delivery), 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
     } finally {
@@ -138,9 +136,30 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const handleShare = () => {
     if (!task) return;
     const shareUrl = task.video_uri ?? '';
-    void Share.share({
-      message: shareUrl ? `星镜拍成片 ${task.title} ${shareUrl}` : `星镜拍成片 ${task.title}`,
-    });
+    const message = shareUrl ? `星镜拍成片 ${task.title} ${shareUrl}` : `星镜拍成片 ${task.title}`;
+    if (Platform.OS === 'web') {
+      const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+      if (nav && typeof nav.share === 'function') {
+        void nav
+          .share({
+            title: `星镜拍 ${task.title}`,
+            text: message,
+            ...(shareUrl ? { url: shareUrl } : {}),
+          })
+          .catch(() => undefined);
+        return;
+      }
+      if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
+        void nav.clipboard
+          .writeText(shareUrl || message)
+          .then(() => showToast('已复制作品链接', 'success'))
+          .catch(() => showToast('当前浏览器不支持自动复制', 'info'));
+        return;
+      }
+      showToast('请长按视频或复制地址栏链接分享', 'info');
+      return;
+    }
+    void Share.share({ message });
   };
 
   const handleModalClose = () => {

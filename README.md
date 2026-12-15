@@ -75,6 +75,7 @@ bun install
 - `bun run lint`：运行 ESLint 代码规范检查
 - `bun test`：运行 `src/domain/influencer/__tests__` 领域逻辑单元测试
 - `bun run export:ios`：验证 iOS 生产环境 Metro 打包构建
+- `bun run export:web`：导出生产环境静态 Web/H5 构建产物（`dist/`，可通过 `EXPO_PUBLIC_WEB_ORIGIN` 配置规范域名）
 
 ---
 
