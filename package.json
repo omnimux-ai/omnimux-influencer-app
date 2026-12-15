@@ -51,6 +51,7 @@
     "sim:down": "node scripts/ops/sim-verify.mjs down",
     "sim:status": "node scripts/ops/sim-verify.mjs status",
     "sim:reap": "node scripts/ops/sim-verify.mjs reap",
+    "sim:prune-derived": "node scripts/ops/sim-verify.mjs prune-derived-data",
     "worktree": "bash scripts/ops/worktree.sh",
     "hooks:install": "bash scripts/ops/install-hooks.sh",
     "export:ios": "npx expo export --platform ios",
