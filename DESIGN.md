@@ -22,7 +22,7 @@
 | **共享组件（`src/components/ui/` 与 `src/components/identity/`）** | 已对齐 v3.0：`InkButton`、`OverlayHeader`、`BottomSheetModal`、`ToastHost`、`SegmentedTrack` 均已对齐；`PaywallModal` 已由双胶囊转为两栏摘要卡；`AlbumImportSheet` 已去除图片浮层胶囊并将标签下沉至 12pt；`BeforeAfterCompare` 与 `ReferenceTemplateCarousel` 已清除偏色底与顶部标签胶囊；`StylingWorkbench` 已对齐 16px 输入框 | 随新组件开发持续维持纯中性暗房底座与零非交互胶囊标准 |
 | **爆款复刻工作台（`app/remake.tsx`）** | 已对齐 v3.0 5 项结构减法：去除双槽及造型区外层描边盒、槽位标签及「换形象 / 导入链接」下沉至人像正下方、移除底部回声胶囊与选人「默认」胶囊边框、移除冗余成功 Toast、采用同心圆角与 16px 输入框 | 保持并随其他工作台同步复用该开放式布局标准 |
 | **其余页面（`app/index.tsx`、`works.tsx`、`recharge.tsx`、`identities.tsx`、`identity-studio.tsx`、`me.tsx`、`upscale-*.tsx`）** | 已对齐 v3.0 底线：全量页面字体不低于 12pt、全量 `TextInput` 不低于 16px、全面清除紫蓝偏硬编码色值及旧版玫瑰 rgba、`works` 任务卡去除状态胶囊框、吸底操作栏统一为 `COLORS.bgApp` | 可按需继续对各子页次要卡片做结构减法精修 |
-| **品牌图标（`assets/icon.svg`）** | 现行版本为黑底紫红橙三色霓虹发光蝴蝶丝带 | 演化为「暗丝绒底板 + 柔雾玫瑰金椭圆化妆镜环 + 象牙白四芒星快门芯」，取消重高斯外发光 |
+| **品牌图标（`assets/icon.svg`、`assets/logo.svg`、`assets/icon.png`、`assets/android-icon-*.png`、`assets/favicon.png`）** | 已对齐 v3.0：暗丝绒底板 `#09090B` + 柔雾玫瑰金 `#F29BB5` 椭圆化妆镜环 + 象牙白 `#F8F7F4` 四芒星快门芯（已同步 `app.config.ts` 自适应图标底色与全端 PNG 资产，无高斯模糊发光） | 全部主/自适应/Monochrome/Favicon 图标资产已落地对齐，后续仅随独立发版按需微调 |
 | **宣发物料（长图与宣传页）** | 旧版使用紫偏暗房 `#0D0914`、三色霓虹渐变 CTA 与背景紫红光斑 | 统一为无色偏 `#09090B` 暗房样机、象牙白主 CTA 与克制玫瑰粉选中环，消除三端视觉割裂 |
 
 ---
