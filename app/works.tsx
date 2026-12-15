@@ -2,7 +2,6 @@ import { useIsFocused, useRouter } from 'expo-router';
 import { AlertCircle, Play } from 'lucide-react-native';
 import { useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
@@ -21,7 +20,6 @@ import { isImageTaskKind, isVideoTaskKind } from '@/domain/influencer/upscale';
 import {
   formatActiveTaskStatusLabel,
   groupAdaptiveGridRows,
-  resolveRemakeFromTaskPlan,
   resolveTaskMediaAspectRatio,
   resolveWorkCardMedia,
   shouldContainTaskImage,
@@ -30,13 +28,14 @@ import {
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore, type WorksFilter } from '@/stores/workbench-store';
-import { COLORS } from '@/theme/tokens';
+import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export default function WorksScreen() {
   const router = useRouter();
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
+  const openLoginGate = useAuthStore((s) => s.openLoginGate);
   const openPaywall = useAuthStore((s) => s.openPaywall);
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const showToast = useToastStore((s) => s.show);
@@ -45,6 +44,8 @@ export default function WorksScreen() {
   const worksFilter = useWorkbenchStore((s) => s.worksFilter);
   const setWorksFilter = useWorkbenchStore((s) => s.setWorksFilter);
   const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
+  const tasksSyncError = useWorkbenchStore((s) => s.tasksSyncError);
+  const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
   const pendingMultiviewTaskIds = useWorkbenchStore((s) => s.pendingMultiviewTaskIds);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
@@ -73,7 +74,7 @@ export default function WorksScreen() {
     }
     setManualRefreshing(true);
     try {
-      await Promise.allSettled([syncLiveTasks(), refreshProfile()]);
+      await Promise.allSettled([syncLiveTasks({ fresh: true }), refreshProfile()]);
     } finally {
       setManualRefreshing(false);
     }
@@ -96,22 +97,6 @@ export default function WorksScreen() {
       return resolveTaskMediaAspectRatio(item, getRatio(sourceKey));
     },
   });
-
-  const handleRemakeFromWork = (item: InfluencerTask) => {
-    const plan = resolveRemakeFromTaskPlan(
-      item,
-      dataMode,
-      MEDIA_ASSETS.starmiroHomeKnit as number,
-    );
-    if (plan.needsLiveVideoPicker) {
-      prepareRemake();
-      showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
-      router.push('/remake');
-      return;
-    }
-    prepareRemake({ video: plan.video });
-    router.push('/remake');
-  };
 
   const renderCard = (
     item: InfluencerTask,
@@ -162,6 +147,9 @@ export default function WorksScreen() {
             </Text>
           </View>
           <View style={styles.centerBox}>
+            <Text style={styles.cardFailTitle} numberOfLines={1}>
+              {item.title}
+            </Text>
             <Text style={styles.needCredits}>需要 {item.needed_credits ?? 35} 星钻</Text>
             <InkButton
               label="去充值"
@@ -192,6 +180,9 @@ export default function WorksScreen() {
           </View>
           <View style={styles.centerBox}>
             <AlertCircle size={24} color={COLORS.textMuted} />
+            <Text style={styles.cardFailTitle} numberOfLines={1}>
+              {item.title}
+            </Text>
             <Text style={styles.failHint}>点击查看原因</Text>
           </View>
         </Pressable>
@@ -244,20 +235,70 @@ export default function WorksScreen() {
           <Text style={styles.workTitle} numberOfLines={1}>
             {item.title}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={6}
-            onPress={(e) => {
-              e.stopPropagation();
-              handleRemakeFromWork(item);
-            }}
-            style={styles.actionChip}
-          >
-            <Play size={11} color={COLORS.textOnBrand} fill={COLORS.textOnBrand} />
-            <Text style={styles.actionChipText}>拍同款</Text>
-          </Pressable>
         </View>
       </Pressable>
+    );
+  };
+
+  const showStaleSyncBanner =
+    dataMode === 'live' && !isGuest && Boolean(tasksSyncError) && works.length > 0;
+
+  const renderEmptyState = () => {
+    if (dataMode === 'live' && isGuest) {
+      return (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyTitle}>登录后查看云端作品</Text>
+          <InkButton label="立即登录" onPress={() => openLoginGate('account')} />
+        </View>
+      );
+    }
+    if (dataMode === 'live' && !tasksLoadedOnce && syncingTasks && works.length === 0) {
+      return (
+        <View style={styles.gridRow}>
+          <View style={[styles.card, styles.cardPortrait]}>
+            <ActivityIndicator size="small" color={COLORS.textSecondary} />
+          </View>
+          <View style={[styles.card, styles.cardPortrait]} />
+        </View>
+      );
+    }
+    if (dataMode === 'live' && tasksSyncError && works.length === 0) {
+      return (
+        <View style={styles.emptyBox}>
+          <AlertCircle size={24} color={COLORS.error} />
+          <Text style={styles.emptyTitle}>{tasksSyncError}</Text>
+          <InkButton
+            label="重新加载"
+            onPress={() => void syncLiveTasks({ fresh: true })}
+          />
+        </View>
+      );
+    }
+    if (works.length > 0 && filtered.length === 0) {
+      return (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyTitle}>当前筛选下暂无作品</Text>
+          <InkButton
+            label="查看全部"
+            variant="secondary"
+            onPress={() => setWorksFilter('all')}
+          />
+        </View>
+      );
+    }
+    return (
+      <View style={styles.emptyBox}>
+        <Text style={styles.emptyTitle}>
+          {dataMode === 'live' ? '暂无云端生成作品' : '暂无匹配作品'}
+        </Text>
+        <InkButton
+          label="去拍同款"
+          onPress={() => {
+            prepareRemake();
+            router.push('/remake');
+          }}
+        />
+      </View>
     );
   };
 
@@ -286,6 +327,26 @@ export default function WorksScreen() {
         data={rows}
         keyExtractor={(row) => row.key}
         contentContainerStyle={styles.gridContent}
+        ListHeaderComponent={
+          showStaleSyncBanner ? (
+            <View style={styles.syncErrorBanner}>
+              <View style={styles.syncErrorLeft}>
+                <AlertCircle size={16} color={COLORS.error} />
+                <Text style={styles.syncErrorText} numberOfLines={1}>
+                  同步失败，当前显示缓存作品
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="重试同步作品"
+                onPress={() => void syncLiveTasks({ fresh: true })}
+                style={({ pressed }) => [styles.syncRetryBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.syncRetryText}>重试</Text>
+              </Pressable>
+            </View>
+          ) : undefined
+        }
         refreshControl={
           <RefreshControl
             refreshing={manualRefreshing}
@@ -293,26 +354,7 @@ export default function WorksScreen() {
             onRefresh={() => void handleManualRefresh()}
           />
         }
-        ListEmptyComponent={
-          dataMode === 'live' && !isGuest && syncingTasks && works.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <ActivityIndicator size="small" color={COLORS.brandRose} />
-            </View>
-          ) : (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyTitle}>
-                {dataMode === 'live' ? '暂无云端生成作品' : '暂无匹配作品'}
-              </Text>
-              <InkButton
-                label="去拍同款"
-                onPress={() => {
-                  prepareRemake();
-                  router.push('/remake');
-                }}
-              />
-            </View>
-          )
-        }
+        ListEmptyComponent={renderEmptyState()}
         renderItem={({ item: row }) => {
           if (row.kind === 'wide') {
             return renderCard(row.item, { kind: 'wide', aspectRatio: row.aspectRatio });
@@ -419,20 +461,24 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
+  cardFailTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+    textAlign: 'center',
+  },
   failHint: {
     fontSize: 12,
     color: COLORS.textSecondary,
   },
   bottomBar: {
     position: 'absolute',
-    left: 8,
-    right: 8,
-    bottom: 8,
+    left: 10,
+    right: 10,
+    bottom: 10,
     zIndex: 2,
     flexDirection: 'row',
     alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    gap: 6,
   },
   workTitle: {
     flex: 1,
@@ -440,27 +486,54 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  actionChip: {
-    minHeight: 32,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: COLORS.brand,
+  syncErrorBanner: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingLeft: 12,
+    paddingRight: 6,
+    paddingVertical: 4,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.35)',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  actionChipText: {
-    fontSize: 12,
+  syncErrorLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  syncErrorText: {
+    flex: 1,
+    fontSize: 13,
+    color: COLORS.textPrimary,
+  },
+  syncRetryBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  syncRetryText: {
+    fontSize: 13,
     fontWeight: '600',
-    color: COLORS.textOnBrand,
+    color: COLORS.brandRose,
   },
   emptyBox: {
     paddingTop: 72,
+    paddingHorizontal: 20,
     alignItems: 'center',
     gap: 14,
   },
   emptyTitle: {
     fontSize: 15,
     color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  pressed: {
+    transform: [{ scale: 0.96 }],
   },
 });

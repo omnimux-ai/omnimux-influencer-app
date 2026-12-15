@@ -63,6 +63,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
 
   const identities = useWorkbenchStore((s) => s.identities);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
+  const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const prepareUpscaleVideo = useWorkbenchStore((s) => s.prepareUpscaleVideo);
   const prepareUpscaleImage = useWorkbenchStore((s) => s.prepareUpscaleImage);
   const generateMultiViewForTask = useWorkbenchStore((s) => s.generateMultiViewForTask);
@@ -188,15 +189,16 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       dataMode,
       MEDIA_ASSETS.starmiroHomeKnit as number,
     );
-    closeModal();
-    if (plan.needsLiveVideoPicker) {
-      prepareRemake();
-      showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
+    closeAndRunAfterDismiss(() => {
+      if (plan.needsLiveVideoPicker) {
+        prepareRemake();
+        showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
+        router.push('/remake');
+        return;
+      }
+      prepareRemake({ video: plan.video });
       router.push('/remake');
-      return;
-    }
-    prepareRemake({ video: plan.video });
-    router.push('/remake');
+    });
   };
 
   const handleShare = () => {
@@ -422,21 +424,22 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
           <InkButton
             label="重新生成"
             onPress={() => {
-              const targetRoute =
-                task.kind === 'video_upscale'
-                  ? '/upscale-video'
-                  : task.kind === 'image_upscale'
-                    ? '/upscale-image'
-                    : '/remake';
-              closeModal();
-              if (targetRoute === '/remake') {
-                prepareRemake();
-              } else if (targetRoute === '/upscale-video') {
-                prepareUpscaleVideo(null);
-              } else {
-                prepareUpscaleImage(null);
-              }
-              router.push(targetRoute);
+              const targetKind = task.kind;
+              closeAndRunAfterDismiss(() => {
+                if (targetKind === 'character' || targetKind === 'styling') {
+                  prepareStudio('fresh');
+                  router.push('/identity-studio');
+                } else if (targetKind === 'video_upscale') {
+                  prepareUpscaleVideo(null);
+                  router.push('/upscale-video');
+                } else if (targetKind === 'image_upscale') {
+                  prepareUpscaleImage(null);
+                  router.push('/upscale-image');
+                } else {
+                  prepareRemake();
+                  router.push('/remake');
+                }
+              });
             }}
             style={{ flex: 1 }}
           />
@@ -503,7 +506,9 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       {task ? (
         confirmingDelete ? (
           <Text style={styles.confirmDesc}>
-            删除后将从本地作品列表移除「{task.title}」。
+            {dataMode === 'live'
+              ? `删除后将从本机作品列表移除「${task.title}」，刷新后也不会重新出现。`
+              : `删除后将从本地作品列表移除「${task.title}」。`}
           </Text>
         ) : task.status === 'failed' ? (
           <View style={styles.failDetailCard}>

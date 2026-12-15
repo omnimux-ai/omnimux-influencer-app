@@ -84,6 +84,9 @@ export default function HomeScreen() {
   const prepareUpscaleVideo = useWorkbenchStore((s) => s.prepareUpscaleVideo);
   const prepareUpscaleImage = useWorkbenchStore((s) => s.prepareUpscaleImage);
   const works = useWorkbenchStore((s) => s.works);
+  const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
+  const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
+  const tasksSyncError = useWorkbenchStore((s) => s.tasksSyncError);
   const pendingMultiviewTaskIds = useWorkbenchStore((s) => s.pendingMultiviewTaskIds);
   const setWorksFilter = useWorkbenchStore((s) => s.setWorksFilter);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
@@ -532,14 +535,34 @@ export default function HomeScreen() {
           ) : (
             <View style={[styles.recentUnifiedCard, styles.recentUnifiedEmpty]}>
               <View style={styles.recentEmptyBody}>
-                <Text
-                  style={styles.recentEmptyText}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.85}
-                >
-                  暂无近期作品，开始创作吧
-                </Text>
+                {dataMode === 'live' && !isGuest && !tasksLoadedOnce && syncingTasks ? (
+                  <ActivityIndicator size="small" color={COLORS.textSecondary} />
+                ) : dataMode === 'live' && !isGuest && tasksSyncError ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="重试同步近期作品"
+                    onPress={() => void syncLiveTasks({ fresh: true })}
+                    style={({ pressed }) => [styles.recentRetryBtn, pressed && styles.pressed]}
+                  >
+                    <Text
+                      style={styles.recentRetryText}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
+                    >
+                      同步失败，点此重试
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Text
+                    style={styles.recentEmptyText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
+                  >
+                    暂无近期作品，开始创作吧
+                  </Text>
+                )}
               </View>
               <View style={styles.recentEmptyDivider} />
               {renderAllWorksButton(false)}
@@ -1006,6 +1029,18 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     textAlign: 'center',
   },
+  recentRetryBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  recentRetryText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.brandRose,
+    textAlign: 'center',
+  },
   section: {
     gap: 8,
   },
@@ -1055,8 +1090,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   categoryPill: {
-    minHeight: 32,
-    paddingHorizontal: 14,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 16,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
@@ -1155,8 +1190,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   templateRetryBtn: {
-    minHeight: 36,
-    paddingHorizontal: 16,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 18,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,

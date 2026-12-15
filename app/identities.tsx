@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
 import { Download, ImagePlus, Sparkles } from 'lucide-react-native';
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FlatList,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -43,7 +44,7 @@ import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII } from '@/theme/tokens';
+import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export default function IdentitiesLibraryScreen() {
   const insets = useSafeAreaInsets();
@@ -72,6 +73,41 @@ export default function IdentitiesLibraryScreen() {
   const [pickingAlbum, setPickingAlbum] = useState(false);
   const [importDraftPhotos, setImportDraftPhotos] = useState<AlbumPhotoCandidate[]>([]);
   const [importSheetOpen, setImportSheetOpen] = useState(false);
+  const pendingPostDismissRef = useRef<(() => void) | null>(null);
+  const pendingPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushPendingPostDismiss = useCallback(() => {
+    if (pendingPostDismissTimerRef.current) {
+      clearTimeout(pendingPostDismissTimerRef.current);
+      pendingPostDismissTimerRef.current = null;
+    }
+    const action = pendingPostDismissRef.current;
+    if (!action) return;
+    pendingPostDismissRef.current = null;
+    action();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pendingPostDismissTimerRef.current) {
+        clearTimeout(pendingPostDismissTimerRef.current);
+        pendingPostDismissTimerRef.current = null;
+      }
+      pendingPostDismissRef.current = null;
+    };
+  }, []);
+
+  const closePreviewAndRun = (action: () => void) => {
+    pendingPostDismissRef.current = action;
+    setPreviewIdentity(null);
+    if (pendingPostDismissTimerRef.current) {
+      clearTimeout(pendingPostDismissTimerRef.current);
+    }
+    pendingPostDismissTimerRef.current = setTimeout(
+      flushPendingPostDismiss,
+      Platform.OS === 'ios' ? 380 : 60,
+    );
+  };
 
   const filtered = pinDefaultIdentityFirst(
     identities.filter((x) => x.kind === identityLibTab),
@@ -271,7 +307,11 @@ export default function IdentitiesLibraryScreen() {
         contentContainerStyle={styles.gridContent}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>暂无形象，可相册导入或新建形象</Text>
+            <Text style={styles.emptyText}>
+              {identityLibTab === 'virtual'
+                ? '暂无虚拟分身，可相册导入或新建形象'
+                : '暂无本人形象，可相册导入或新建形象'}
+            </Text>
           </View>
         }
         renderItem={({ item: row }) => {
@@ -336,6 +376,7 @@ export default function IdentitiesLibraryScreen() {
         title={previewIdentity?.name ?? ''}
         fullscreen
         onClose={() => setPreviewIdentity(null)}
+        onDismiss={flushPendingPostDismiss}
         footerTop={
           previewIdentity ? (
             <>
@@ -346,9 +387,10 @@ export default function IdentitiesLibraryScreen() {
                 disabled={savingMedia}
                 onPress={() => {
                   const targetId = previewIdentity.id;
-                  setPreviewIdentity(null);
-                  prepareStudio('prefill', targetId);
-                  router.push('/identity-studio');
+                  closePreviewAndRun(() => {
+                    prepareStudio('prefill', targetId);
+                    router.push('/identity-studio');
+                  });
                 }}
                 style={{ flex: 1 }}
               />
@@ -379,9 +421,10 @@ export default function IdentitiesLibraryScreen() {
                 disabled={savingMedia}
                 onPress={() => {
                   const targetId = previewIdentity.id;
-                  setPreviewIdentity(null);
-                  prepareRemake({ identityId: targetId });
-                  router.push('/remake');
+                  closePreviewAndRun(() => {
+                    prepareRemake({ identityId: targetId });
+                    router.push('/remake');
+                  });
                 }}
                 style={{ flex: 1 }}
               />
@@ -494,7 +537,7 @@ const styles = StyleSheet.create({
   },
   cardBtn: {
     flex: 1,
-    minHeight: 36,
+    minHeight: TOUCH_TARGET_MIN,
     borderRadius: 9,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,

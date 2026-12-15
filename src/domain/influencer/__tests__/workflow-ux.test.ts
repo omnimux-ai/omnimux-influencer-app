@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'bun:test';
+
+interface BunFileReader {
+  file: (u: URL) => { text: () => Promise<string> };
+}
+
+const readRepoFile = (relPath: string) =>
+  (globalThis as unknown as { Bun: BunFileReader }).Bun.file(
+    new URL(`../../../../${relPath}`, import.meta.url),
+  ).text();
+
+describe('Batch 2 workflow ergonomics and recovery contracts', () => {
+  it('surfaces sync errors, skeletons, filter recovery, and clean 44pt cards in app/works.tsx', async () => {
+    const src = await readRepoFile('app/works.tsx');
+
+    expect(src).toContain('refreshing={manualRefreshing}');
+    expect(src).toContain('statusHeader');
+    expect(src).toContain('tasksSyncError');
+    expect(src).toContain('tasksLoadedOnce');
+    expect(src).toContain('syncLiveTasks({ fresh: true })');
+    expect(src).toContain('同步失败，当前显示缓存作品');
+    expect(src).toContain('登录后查看云端作品');
+    expect(src).toContain('当前筛选下暂无作品');
+    expect(src).toContain('查看全部');
+    expect(src).toContain('cardFailTitle');
+    expect(src).toContain('TOUCH_TARGET_MIN');
+    expect(src).not.toContain('actionChip');
+    expect(src).not.toContain('minHeight: 36');
+    expect(src).not.toContain('·');
+    expect(src).not.toContain('✦');
+  });
+
+  it('routes failed character/styling tasks and modal handoffs safely in WorkPreviewModal', async () => {
+    const src = await readRepoFile('src/components/ui/WorkPreviewModal.tsx');
+
+    expect(src).toContain('navigateToWorksOnSubmit');
+    expect(src).toContain('saveTaskAsIdentity');
+    expect(src).toContain('prepareStudio');
+    expect(src).toContain("targetKind === 'character' || targetKind === 'styling'");
+    expect(src).toContain("router.push('/identity-studio')");
+    expect(src).toContain('closeAndRunAfterDismiss');
+    expect(src).toContain('刷新后也不会重新出现');
+    expect(src).not.toContain('·');
+  });
+
+  it('uses 44pt card actions, dismiss-safe navigation, and tab empty copy in app/identities.tsx', async () => {
+    const src = await readRepoFile('app/identities.tsx');
+
+    expect(src).toContain('onDismiss={flushPendingPostDismiss}');
+    expect(src).toContain('closePreviewAndRun');
+    expect(src).toContain('暂无虚拟分身，可相册导入或新建形象');
+    expect(src).toContain('暂无本人形象，可相册导入或新建形象');
+    expect(src).toMatch(/cardBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
+    expect(src).not.toContain('minHeight: 36');
+    expect(src).not.toContain('·');
+  });
+
+  it('hardens home recent-works sync recovery and 44pt pills on #78/#79 darkroom ground', async () => {
+    const src = await readRepoFile('app/index.tsx');
+
+    expect(src).toContain('selectHomeRecentWorks');
+    expect(src).toContain('useActiveTasksPolling');
+    expect(src).toContain('navigateToWorksOnSubmit');
+    expect(src).toContain('tasksSyncError');
+    expect(src).toContain('tasksLoadedOnce');
+    expect(src).toContain('syncLiveTasks({ fresh: true })');
+    expect(src).toContain('同步失败，点此重试');
+    expect(src).toMatch(/categoryPill:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
+    expect(src).toMatch(/templateRetryBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
+    expect(src).toMatch(/recentRetryBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
+  });
+
+  it('provides loading locks and honest feedback in PaywallModal while keeping summaryCard', async () => {
+    const src = await readRepoFile('src/components/ui/PaywallModal.tsx');
+
+    expect(src).toContain('summaryCard');
+    expect(src).toContain('checkingResume');
+    expect(src).toContain('openingWallet');
+    expect(src).toContain('loading={checkingResume}');
+    expect(src).toContain('loading={openingWallet}');
+    expect(src).toContain('星钻暂未到账，请稍后重试');
+  });
+});
