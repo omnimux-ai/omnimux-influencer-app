@@ -15,7 +15,7 @@
  *   - Linked worktree directories (verified against Git metadata + worktree registry)
  *   - Ephemeral/build/native dirs: node_modules, dist, .expo, ios, android, tmp, coverage, *.log
  *   - `.gitignore` / `.git/info/exclude` matched files (including local `.env` & `.dsh/hooks.local.json`)
- *   - Paths outside any Git repository
+ *   - Paths outside any Git repository, or inside an unrelated external Git repository (distinct `--git-common-dir`)
  */
 
 import { spawnSync } from 'node:child_process';
@@ -135,6 +135,27 @@ function gitRoot(cwd, preserveEnvironment = false) {
   const res = git(['rev-parse', '--show-toplevel'], cwd, preserveEnvironment);
   if (gitUnavailable(res) || res.status !== 0) return '';
   return String(res.stdout || '').trim();
+}
+
+function normalizeCommonDir(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  try {
+    return canonicalTarget(trimmed);
+  } catch {
+    return resolve(trimmed);
+  }
+}
+
+function gitCommonDir(cwd) {
+  if (!cwd) return '';
+  const res = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], cwd);
+  if (gitUnavailable(res) || res.status !== 0) return '';
+  return normalizeCommonDir(res.stdout);
+}
+
+function resolveGuardedCommonDir(cwd) {
+  return gitCommonDir(cwd) || gitCommonDir(scriptRepo);
 }
 
 export function isWorktreePath(fullPath) {
@@ -807,54 +828,62 @@ function isMainPushRefspec(spec, currentBranch = '') {
 }
 
 function decideGitMutationOrPush(command, cwd) {
+  const guardedCommon = resolveGuardedCommonDir(cwd);
   for (const { tokens, cwd: segCwd } of commandTokenSegments(command, cwd)) {
     const gitCall = parseGitSegment(tokens, segCwd);
     if (!gitCall || !gitCall.sub) continue;
 
-    if (gitCall.sub === 'push') {
-      const explicitRepos = extractPushRepoFlags(gitCall.args);
-      const positional = collectPositionalArgs(gitCall.args, PUSH_VALUE_FLAGS);
-      const remote = positional[0] || '';
-      const refspecs = explicitRepos.length > 0 ? positional : positional.slice(1);
-      const upstreamCandidate = [...explicitRepos, remote].find(
-        (name) => name === 'upstream' || name.startsWith('upstream/'),
-      );
-      if (upstreamCandidate) {
-        return { decision: 'deny', reason: 'forbidden-upstream-push', target: upstreamCandidate };
-      }
-      if (gitCall.args.some((flag) => flag === '--all' || flag === '--mirror')) {
-        return { decision: 'deny', reason: 'forbidden-main-push', target: '--all/--mirror' };
-      }
+    if (gitCall.sub === 'push' || gitCall.sub === 'commit' || gitCall.sub === 'merge') {
       const ctx = checkoutContext(gitCall.cwd, gitCall.contextFlags);
-      const mainRefspec = refspecs.find((spec) => isMainPushRefspec(spec, ctx.branch));
-      if (mainRefspec) {
-        return { decision: 'deny', reason: 'forbidden-main-push', target: mainRefspec };
+      const targetCommon = normalizeCommonDir(ctx.common);
+      if (guardedCommon && targetCommon && targetCommon !== guardedCommon) {
+        continue;
       }
-      if (refspecs.length === 0 && (ctx.branch === 'main' || ctx.branch === 'master')) {
-        return { decision: 'deny', reason: 'forbidden-main-push', target: ctx.branch };
-      }
-      continue;
-    }
 
-    if (gitCall.sub === 'commit') {
-      if (checkoutContext(gitCall.cwd, gitCall.contextFlags).primary) {
-        return { decision: 'deny', reason: 'forbidden-main-branch-commit' };
+      if (gitCall.sub === 'push') {
+        const explicitRepos = extractPushRepoFlags(gitCall.args);
+        const positional = collectPositionalArgs(gitCall.args, PUSH_VALUE_FLAGS);
+        const remote = positional[0] || '';
+        const refspecs = explicitRepos.length > 0 ? positional : positional.slice(1);
+        const upstreamCandidate = [...explicitRepos, remote].find(
+          (name) => name === 'upstream' || name.startsWith('upstream/'),
+        );
+        if (upstreamCandidate) {
+          return { decision: 'deny', reason: 'forbidden-upstream-push', target: upstreamCandidate };
+        }
+        if (gitCall.args.some((flag) => flag === '--all' || flag === '--mirror')) {
+          return { decision: 'deny', reason: 'forbidden-main-push', target: '--all/--mirror' };
+        }
+        const mainRefspec = refspecs.find((spec) => isMainPushRefspec(spec, ctx.branch));
+        if (mainRefspec) {
+          return { decision: 'deny', reason: 'forbidden-main-push', target: mainRefspec };
+        }
+        if (refspecs.length === 0 && (ctx.branch === 'main' || ctx.branch === 'master')) {
+          return { decision: 'deny', reason: 'forbidden-main-push', target: ctx.branch };
+        }
+        continue;
       }
-      continue;
-    }
 
-    if (gitCall.sub === 'merge') {
-      if (!checkoutContext(gitCall.cwd, gitCall.contextFlags).primary) continue;
-      const refs = collectPositionalArgs(gitCall.args, MERGE_VALUE_FLAGS);
-      const hasFfOnly = gitCall.args.includes('--ff-only');
-      const hasDisallowedFlag = gitCall.args.some((flag) => flag === '--no-ff' || flag === '--squash');
-      const allowsOriginMain =
-        hasFfOnly &&
-        !hasDisallowedFlag &&
-        refs.length > 0 &&
-        refs.every((r) => r === 'origin/main' || r === 'origin/master');
-      if (!allowsOriginMain) {
-        return { decision: 'deny', reason: 'forbidden-main-branch-merge', target: refs.join(' ') || '(merge)' };
+      if (gitCall.sub === 'commit') {
+        if (ctx.primary) {
+          return { decision: 'deny', reason: 'forbidden-main-branch-commit' };
+        }
+        continue;
+      }
+
+      if (gitCall.sub === 'merge') {
+        if (!ctx.primary) continue;
+        const refs = collectPositionalArgs(gitCall.args, MERGE_VALUE_FLAGS);
+        const hasFfOnly = gitCall.args.includes('--ff-only');
+        const hasDisallowedFlag = gitCall.args.some((flag) => flag === '--no-ff' || flag === '--squash');
+        const allowsOriginMain =
+          hasFfOnly &&
+          !hasDisallowedFlag &&
+          refs.length > 0 &&
+          refs.every((r) => r === 'origin/main' || r === 'origin/master');
+        if (!allowsOriginMain) {
+          return { decision: 'deny', reason: 'forbidden-main-branch-merge', target: refs.join(' ') || '(merge)' };
+        }
       }
     }
   }
@@ -918,6 +947,7 @@ export function decideWrite({ filePath, cwd, toolName }) {
   const name = rawName.replace(/^.*:/, '');
   if (!WRITE_TOOL_NAMES.has(name)) return { decision: 'allow' };
 
+  const workspaceCwd = cwd;
   let fullPath = toFullPath(String(filePath || '').trim(), cwd);
   if (!fullPath) return { decision: 'allow' };
   try {
@@ -925,6 +955,12 @@ export function decideWrite({ filePath, cwd, toolName }) {
     cwd = existingDirectory(fullPath);
   } catch {
     return { decision: 'deny', fullPath, reason: 'unresolved-target' };
+  }
+
+  const guardedCommon = resolveGuardedCommonDir(workspaceCwd);
+  const targetCommon = gitCommonDir(cwd);
+  if (guardedCommon && targetCommon && targetCommon !== guardedCommon) {
+    return { decision: 'allow', fullPath, reason: 'external-git-repo' };
   }
 
   if (isWorktreePath(fullPath)) {
