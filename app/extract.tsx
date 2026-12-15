@@ -17,10 +17,7 @@ import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { TaskVideoPlayer } from '@/components/ui/TaskVideoPlayer';
-import {
-  classifyExtractUrl,
-  isResearchMediaExpired,
-} from '@/domain/influencer/research-video';
+import { isResearchMediaExpired } from '@/domain/influencer/research-video';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -129,12 +126,6 @@ export default function ExtractModalScreen() {
     });
   }, [incomingParamUrl, params.autoExtract, extractVideoFromUrl]);
 
-  const recognizedPlatform = useMemo(() => {
-    if (!urlInput.trim()) return null;
-    const classified = classifyExtractUrl(urlInput);
-    return classified.ok ? classified.label : null;
-  }, [urlInput]);
-
   const busy = extracting || localBusy;
 
   const cachedLocalUri = extractedVideo
@@ -219,14 +210,7 @@ export default function ExtractModalScreen() {
       >
         <View style={styles.panelCard}>
           <View style={styles.panelHead}>
-            <View style={styles.titleWithBadge}>
-              <Text style={styles.panelTitle}>视频链接</Text>
-              {recognizedPlatform ? (
-                <View style={styles.platformBadge}>
-                  <Text style={styles.platformBadgeText}>{recognizedPlatform}</Text>
-                </View>
-              ) : null}
-            </View>
+            <Text style={styles.panelTitle}>视频链接</Text>
             <View style={styles.headActions}>
               {urlInput.trim().length > 0 ? (
                 <Pressable
@@ -404,25 +388,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-  },
-  titleWithBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  platformBadge: {
-    height: 22,
-    paddingHorizontal: 8,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.brandRoseBg,
-    borderWidth: 1,
-    borderColor: COLORS.brandRoseBorder,
-    justifyContent: 'center',
-  },
-  platformBadgeText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.brandRose,
   },
   panelTitle: {
     fontSize: 14,

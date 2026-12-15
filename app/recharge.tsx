@@ -52,12 +52,11 @@ export default function RechargeScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.balanceHero}>
-          <Text style={styles.heroHint}>当前星钻余额</Text>
+          <Text style={styles.heroHint}>星钻余额</Text>
           <View style={styles.balanceRow}>
             <Gem size={26} color={COLORS.brandRose} />
             <Text style={styles.balanceNum}>{isGuest ? 0 : credits}</Text>
           </View>
-          <Text style={styles.heroHint}>按次消耗 失败自动退钻</Text>
         </View>
 
         <View style={styles.packList}>
@@ -79,17 +78,8 @@ export default function RechargeScreen() {
                 ]}
               >
                 <View style={styles.packLeft}>
-                  <View style={styles.packTitleRow}>
-                    <Text style={styles.packName}>{p.name}</Text>
-                    {p.tag ? (
-                      <View style={styles.packTag}>
-                        <Text style={styles.packTagText}>{p.tag}</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text style={styles.packSub}>
-                    {p.diamonds} 星钻 {p.sub}
-                  </Text>
+                  <Text style={styles.packName}>{p.name}</Text>
+                  <Text style={styles.packSub}>{p.diamonds} 星钻</Text>
                 </View>
                 <Text style={styles.packPrice}>{p.price}</Text>
               </Pressable>
@@ -169,26 +159,10 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 4,
   },
-  packTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
   packName: {
     fontSize: 15,
     fontWeight: '600',
     color: COLORS.textPrimary,
-  },
-  packTag: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.brandRoseBg,
-  },
-  packTagText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.brandRose,
   },
   packSub: {
     fontSize: 13,

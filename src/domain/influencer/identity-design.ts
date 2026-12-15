@@ -106,9 +106,9 @@ export const IDENTITY_PORTRAIT_RATIOS: readonly {
 ];
 
 export const IDENTITY_RESOLUTION_LABELS: Record<IdentityResolution, string> = {
-  '1K': '标准 1K',
-  '1.5K': '高清 1.5K',
-  '2K': '超清 2K',
+  '1K': '1K',
+  '1.5K': '1.5K',
+  '2K': '2K',
 };
 
 export interface IdentityPromptPreset {

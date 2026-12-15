@@ -41,16 +41,14 @@ export function GlobalAuthAndPaywallModals() {
         }
       >
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>已暂存当前创作草稿</Text>
-          <Text style={styles.cardDesc}>
-            登录后自动恢复刚才的参数与素材，直接继续提交生成。
-          </Text>
           {userCodePrompt ? (
             <View style={styles.codeBox}>
               <Text style={styles.codeLabel}>设备授权码</Text>
               <Text style={styles.codeValue}>{userCodePrompt}</Text>
             </View>
-          ) : null}
+          ) : (
+            <Text style={styles.cardDesc}>登录后同步星钻与作品</Text>
+          )}
         </View>
       </BottomSheetModal>
 
@@ -86,24 +84,21 @@ export function GlobalAuthAndPaywallModals() {
       >
         <View style={styles.chipRow}>
           <View style={styles.chip}>
-            <Text style={styles.chipText}>当前余额 {credits}</Text>
+            <Text style={styles.chipText}>余额 {credits}</Text>
           </View>
           {pendingPaywall ? (
             <View style={[styles.chip, styles.warnChip]}>
               <Text style={[styles.chipText, { color: COLORS.warning }]}>
-                本次需要 {pendingPaywall.requiredCredits} 星钻
+                需 {pendingPaywall.requiredCredits} 星钻
               </Text>
             </View>
           ) : null}
         </View>
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>
-            {paywallAwaiting ? '充值完成切回本页将自动续传' : '按次消耗星钻 失败自动退回'}
-          </Text>
-          <Text style={styles.cardDesc}>
-            充值到账后将自动继续当前生成任务。
-          </Text>
-        </View>
+        {paywallAwaiting ? (
+          <View style={styles.card}>
+            <Text style={styles.cardDesc}>支付完成后将自动继续任务</Text>
+          </View>
+        ) : null}
       </BottomSheetModal>
     </>
   );
@@ -117,11 +112,6 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderLight,
     padding: 14,
     gap: 8,
-  },
-  cardTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
   },
   cardDesc: {
     fontSize: 13,

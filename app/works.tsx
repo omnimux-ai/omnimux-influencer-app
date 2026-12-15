@@ -255,12 +255,6 @@ export default function WorksScreen() {
                 ]}
               />
 
-              {item.duration_sec ? (
-                <View style={styles.durPill}>
-                  <Text style={styles.durText}>{item.duration_sec}s</Text>
-                </View>
-              ) : null}
-
               <View style={styles.bottomBar}>
                 <Text style={styles.workTitle} numberOfLines={1}>
                   {item.title}
@@ -367,23 +361,6 @@ const styles = StyleSheet.create({
   failHint: {
     fontSize: 12,
     color: COLORS.textSecondary,
-  },
-  durPill: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    zIndex: 2,
-    height: 24,
-    paddingHorizontal: 8,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.76)',
-    justifyContent: 'center',
-  },
-  durText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-    fontVariant: ['tabular-nums'],
   },
   bottomBar: {
     position: 'absolute',

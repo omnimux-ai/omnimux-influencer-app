@@ -218,10 +218,6 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
           ) : null}
         </Pressable>
 
-        <View pointerEvents="none" style={styles.durationPill}>
-          <Text style={styles.durationText}>{current.duration}s</Text>
-        </View>
-
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={muted ? '开启声音' : '静音'}
@@ -268,25 +264,6 @@ const styles = StyleSheet.create({
     borderRadius: RADII.media,
     overflow: 'hidden',
     backgroundColor: '#14161B',
-  },
-  durationPill: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
-    zIndex: 3,
-    height: 24,
-    paddingHorizontal: 9,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.56)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: COLORS.glassBorder,
-    justifyContent: 'center',
-  },
-  durationText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-    fontVariant: ['tabular-nums'],
   },
   muteBtn: {
     position: 'absolute',
