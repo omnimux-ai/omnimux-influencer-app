@@ -482,7 +482,7 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
     } else if (task.kind === 'image_upscale') {
       params = [
         input?.model ? getImageUpscaleModelLabel(input.model) : '超清图片',
-        input?.model === 'volc-image-upscale' ? '2x' : resolution || '',
+        input?.model === 'volc-image-upscale' ? '2 倍' : resolution || '',
         input?.output_format ? input.output_format.toUpperCase() : '',
       ].filter(Boolean);
     }
