@@ -30,6 +30,7 @@ import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, quoteVideoCredits } from '@/domai
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
   hasCustomStyleOverrides,
+  pinDefaultIdentityFirst,
   resolveActiveRemakeIdentity,
 } from '@/domain/influencer/remake-recipe';
 import {
@@ -71,6 +72,10 @@ export default function RemakeModalScreen() {
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const importAlbumIdentity = useWorkbenchStore((s) => s.importAlbumIdentity);
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
+  const orderedIdentities = useMemo(
+    () => pinDefaultIdentityFirst(identities, defaultIdentityId),
+    [identities, defaultIdentityId],
+  );
 
   const refVideo = useWorkbenchStore((s) => s.refVideo);
   const setRefVideo = useWorkbenchStore((s) => s.setRefVideo);
@@ -902,7 +907,7 @@ export default function RemakeModalScreen() {
         }
       >
         <View style={styles.pickerList}>
-          {identities.map((item) => {
+          {orderedIdentities.map((item) => {
             const selected = item.id === activeIdentity?.id;
             const isDef = item.id === defaultIdentityId;
             return (

@@ -216,6 +216,28 @@ export function resolveNextSelectedIdentityId<T extends { id: string }>(
     : defaultIdentityId;
 }
 
+/**
+ * Places the default identity first while preserving relative order of all other items.
+ * Never mutates the input array.
+ */
+export function pinDefaultIdentityFirst<T extends { id: string }>(
+  identities: readonly T[],
+  defaultIdentityId: string | null | undefined,
+): T[] {
+  if (!defaultIdentityId || identities.length <= 1) {
+    return [...identities];
+  }
+  const idx = identities.findIndex((x) => x.id === defaultIdentityId);
+  if (idx <= 0) {
+    return [...identities];
+  }
+  return [
+    identities[idx],
+    ...identities.slice(0, idx),
+    ...identities.slice(idx + 1),
+  ];
+}
+
 export interface MotionImageRefPlanItem {
   imageIndex: number;
   kind: 'identity' | 'style' | 'custom';

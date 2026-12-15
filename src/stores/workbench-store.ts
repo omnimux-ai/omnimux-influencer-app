@@ -57,6 +57,7 @@ import {
   compileRemakePrompt,
   motionCatalogRequests,
   motionPromptReferences,
+  pinDefaultIdentityFirst,
   prepareRemakeStyleReferences,
   removeStyleCustomImageState,
   resolveActiveRemakeIdentity,
@@ -559,7 +560,7 @@ function resolveTaskImageUrl(t: InfluencerTask): string | undefined {
 }
 
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
-  identities: createInitialIdentities(),
+  identities: pinDefaultIdentityFirst(createInitialIdentities(), 'id_knit'),
   defaultIdentityId: 'id_knit',
   selectedIdentityId: 'id_knit',
   identityLibTab: 'self',
@@ -618,15 +619,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const currentNonDemo = get().identities.filter((x) => !x.isDemo);
 
     if (mode === 'mock') {
-      const merged = dedupeIdentities([
+      const deduped = dedupeIdentities([
         ...persisted.identities,
         ...currentNonDemo,
         ...createInitialIdentities(),
       ]);
       const defId =
-        persisted.defaultIdentityId && merged.some((x) => x.id === persisted.defaultIdentityId)
+        persisted.defaultIdentityId && deduped.some((x) => x.id === persisted.defaultIdentityId)
           ? persisted.defaultIdentityId
           : 'id_knit';
+      const merged = pinDefaultIdentityFirst(deduped, defId);
       const selId = resolveNextSelectedIdentityId(merged, get().selectedIdentityId, defId);
 
       set({
@@ -645,11 +647,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
 
     // Live Gateway Mode: strip mock:// artifacts and demo identities cleanly.
-    const liveIdentities = dedupeIdentities([...persisted.identities, ...currentNonDemo]);
+    const dedupedLive = dedupeIdentities([...persisted.identities, ...currentNonDemo]);
     const defId =
-      persisted.defaultIdentityId && liveIdentities.some((x) => x.id === persisted.defaultIdentityId)
+      persisted.defaultIdentityId && dedupedLive.some((x) => x.id === persisted.defaultIdentityId)
         ? persisted.defaultIdentityId
-        : liveIdentities[0]?.id ?? '';
+        : dedupedLive[0]?.id ?? '';
+    const liveIdentities = pinDefaultIdentityFirst(dedupedLive, defId);
     const selId = resolveNextSelectedIdentityId(liveIdentities, get().selectedIdentityId, defId);
 
     const currRefVideo = get().refVideo;
@@ -731,8 +734,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   setDefaultIdentity(id) {
     const target = get().identities.find((x) => x.id === id);
     if (!target) return;
-    set({ defaultIdentityId: id, selectedIdentityId: id });
-    void savePersistedIdentities(get().identities, id);
+    const nextIdentities = pinDefaultIdentityFirst(get().identities, id);
+    set({ identities: nextIdentities, defaultIdentityId: id, selectedIdentityId: id });
+    void savePersistedIdentities(nextIdentities, id);
     useToastStore.getState().show(`已将「${target.name}」设为默认`, 'success');
   },
 
@@ -1122,13 +1126,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const existingIdx = currentList.findIndex(
       (x) => x.id === newId || (draft.taskId && x.gatewayTaskId === draft.taskId),
     );
-    const nextIdentities =
+    const mergedIdentities =
       existingIdx >= 0
         ? currentList.map((x, idx) => (idx === existingIdx ? identityRecord : x))
         : [identityRecord, ...currentList];
 
     const nextDefaultId =
       setAsDefault !== false ? newId : get().defaultIdentityId || newId;
+    const nextIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
 
     studioGenerationNonce += 1;
     set({
@@ -1543,12 +1548,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const existingIdx = currentList.findIndex(
       (x) => x.id === newId || (entry.taskId && x.gatewayTaskId === entry.taskId),
     );
-    const nextIdentities =
+    const mergedIdentities =
       existingIdx >= 0
         ? currentList.map((x, idx) => (idx === existingIdx ? identityRecord : x))
         : [identityRecord, ...currentList];
 
     const nextDefaultId = setAsDefault !== false ? newId : get().defaultIdentityId || newId;
+    const nextIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
     set({
       identities: nextIdentities,
       defaultIdentityId: nextDefaultId,
@@ -1620,7 +1626,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           identityLock: true,
           isDemo: false,
         };
-        const nextIdentities = [record, ...get().identities];
+        const nextIdentities = pinDefaultIdentityFirst([record, ...get().identities], mvId);
         set({
           identities: nextIdentities,
           defaultIdentityId: mvId,
@@ -1710,7 +1716,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         identityLock: true,
         isDemo: false,
       };
-      const nextIdentities = dedupeIdentities([record, ...get().identities]);
+      const nextIdentities = pinDefaultIdentityFirst(
+        dedupeIdentities([record, ...get().identities]),
+        newId,
+      );
       set({
         submitting: false,
         identities: nextIdentities,
@@ -1774,9 +1783,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         isDemo: false,
       };
 
-      const nextIdentities = [newIdentity, ...get().identities];
       const nextDefaultId =
         input.setAsDefault !== false ? newId : get().defaultIdentityId || newId;
+      const nextIdentities = pinDefaultIdentityFirst(
+        [newIdentity, ...get().identities],
+        nextDefaultId,
+      );
 
       studioGenerationNonce += 1;
       set({
@@ -1840,9 +1852,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         isDemo: false,
       };
 
-      const nextIdentities = [newIdentity, ...get().identities];
       const nextDefaultId =
         input.setAsDefault !== false ? newId : get().defaultIdentityId || newId;
+      const nextIdentities = pinDefaultIdentityFirst(
+        [newIdentity, ...get().identities],
+        nextDefaultId,
+      );
 
       studioGenerationNonce += 1;
       set({
@@ -1892,9 +1907,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         photos: persistedPhotos,
       });
 
-      const nextIdentities = [newIdentity, ...get().identities];
       const nextDefaultId =
         input.setAsDefault || !get().defaultIdentityId ? newId : get().defaultIdentityId;
+      const nextIdentities = pinDefaultIdentityFirst(
+        [newIdentity, ...get().identities],
+        nextDefaultId,
+      );
       const currSelected = get().selectedIdentityId;
       const nextSelectedId =
         input.selectForRemake || input.setAsDefault
@@ -2758,8 +2776,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         get().defaultIdentityId && mergedIdentities.some((x) => x.id === get().defaultIdentityId)
           ? get().defaultIdentityId
           : mergedIdentities[0]?.id ?? '';
+      const orderedIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
       const nextSelectedId = resolveNextSelectedIdentityId(
-        mergedIdentities,
+        orderedIdentities,
         get().selectedIdentityId,
         nextDefaultId,
       );
@@ -2782,13 +2801,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
       set({
         works: normalized,
-        identities: mergedIdentities,
+        identities: orderedIdentities,
         defaultIdentityId: nextDefaultId,
         selectedIdentityId: nextSelectedId,
         pendingMultiviewTaskIds: pendingMap,
       });
 
-      void savePersistedIdentities(mergedIdentities, nextDefaultId || null);
+      void savePersistedIdentities(orderedIdentities, nextDefaultId || null);
 
       for (const charTaskId of readyForMultiview) {
         void gatewayApi
