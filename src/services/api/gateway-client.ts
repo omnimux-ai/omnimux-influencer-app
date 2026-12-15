@@ -1,5 +1,19 @@
 import { getApiBaseUrl } from '@/config/env';
+import type { CompiledStylingRequest } from '@/domain/influencer/styling';
 import type { GatewayExploreSnapshot } from '@/domain/influencer/explore-adapter';
+import {
+  APP_PUBLIC_ASSET_MARKET,
+  PublicStyleCatalogError,
+  isPublicStyleKey,
+  readPublicStyleAssetDetail,
+  readPublicStyleCollections,
+  readPublicStylePage,
+  readResolvedPublicStyleUrls,
+  selectPublicStyleAsset,
+  type PublicStyleCollection,
+  type PublicStyleReference,
+  type PublicStyleUsage,
+} from '@/domain/influencer/public-style-assets';
 import type {
   ResearchVideoGatewayDto,
   ResearchVideoVariantDto,
@@ -14,10 +28,9 @@ import type {
   IdentityViewMode,
   InfluencerTask,
   MotionMode,
-  ReferenceTemplateCatalog,
   Selection,
-  StylingRefSlot,
   StylingReferenceInput,
+  StylingRefSlot,
   TaskKind,
 } from '@/domain/influencer/types';
 
@@ -76,12 +89,17 @@ async function requestJson<T>(
       ? setTimeout(() => controller.abort(), opts.timeoutMs)
       : null;
 
+  const requestSignal = init.signal;
+  const abort = () => controller?.abort();
+  if (controller && requestSignal?.aborted) abort();
+  else if (controller) requestSignal?.addEventListener('abort', abort, { once: true });
+
   let res: Response;
   try {
     res = await fetch(`${getApiBaseUrl()}${path}`, {
       ...init,
       headers,
-      ...(controller ? { signal: init.signal ?? controller.signal } : {}),
+      ...(controller ? { signal: controller.signal } : {}),
     });
   } catch (err) {
     if (controller?.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
@@ -89,6 +107,7 @@ async function requestJson<T>(
     }
     throw err;
   } finally {
+    if (controller) requestSignal?.removeEventListener('abort', abort);
     if (timer) clearTimeout(timer);
   }
 
@@ -137,11 +156,14 @@ export interface CreateStylingPayload {
   aspect_ratio?: IdentityAspectRatio;
   framing?: IdentityFraming;
   subject_images: string[];
-  references?: StylingReferenceInput[];
+  references?: CompiledStylingRequest['references'];
+  surface?: 'app';
   selection?: Selection;
   preset_id?: string;
   prompt?: string;
 }
+
+const PUBLIC_STYLE_PAGE_SIZE = 24;
 
 export const gatewayApi = {
   fetchTaxonomy(token: string | null) {
@@ -159,31 +181,106 @@ export const gatewayApi = {
     );
   },
 
-  fetchOptions(token: string) {
-    return requestJson<Record<string, unknown>>('/api/influencer/v1/options', token);
+  async fetchPublicStyleAssets(
+    usage: PublicStyleUsage,
+    options: { page?: number; version?: string; collection?: string; q?: string; signal?: AbortSignal } = {},
+  ) {
+    const page = options.page ?? 1;
+    const query = new URLSearchParams({
+      surface: 'app',
+      market: APP_PUBLIC_ASSET_MARKET,
+      usage,
+      media_type: 'image',
+      page: String(page),
+      page_size: String(PUBLIC_STYLE_PAGE_SIZE),
+    });
+    if (options.version) query.set('version', options.version);
+    if (options.collection) query.set('collection', options.collection);
+    if (options.q?.trim()) query.set('q', options.q.trim());
+    const raw = await requestJson<unknown>(`/api/assets/v1/items?${query}`, null, { signal: options.signal }, { timeoutMs: 15_000 });
+    const result = readPublicStylePage(raw, usage, getApiBaseUrl());
+    if (result.page !== page || (options.version && result.version !== options.version)) {
+      throw new PublicStyleCatalogError();
+    }
+    return result;
   },
 
-  fetchReferenceTemplates(
-    query: {
-      slot?: StylingRefSlot;
-      q?: string;
-      variant?: string;
-      page?: number;
-      pageSize?: number;
-    } = {},
-    token: string | null = null,
+  async fetchFeaturedStyleAssets(
+    usage: PublicStyleUsage,
+    collection: PublicStyleCollection,
+    version: string,
+    signal?: AbortSignal,
   ) {
-    const qs = new URLSearchParams();
-    if (query.slot) qs.set('slot', query.slot);
-    if (query.q?.trim()) qs.set('q', query.q.trim());
-    if (query.variant?.trim()) qs.set('variant', query.variant.trim());
-    if (query.page && query.page > 0) qs.set('page', String(query.page));
-    if (query.pageSize && query.pageSize > 0) qs.set('page_size', String(query.pageSize));
-    const suffix = qs.toString();
-    return requestJson<ReferenceTemplateCatalog>(
-      suffix ? `/api/reference-templates?${suffix}` : '/api/reference-templates',
-      token,
-    );
+    const assets = [];
+    const limit = Math.max(1, Math.ceil(collection.items.length / PUBLIC_STYLE_PAGE_SIZE));
+    for (let page = 1; page <= limit; page++) {
+      const result = await gatewayApi.fetchPublicStyleAssets(usage, {
+        page, version, collection: collection.id, signal,
+      });
+      assets.push(...result.assets);
+      if (!result.hasMore) return assets;
+    }
+    throw new PublicStyleCatalogError();
+  },
+
+  async fetchPublicStyleCollections(signal?: AbortSignal) {
+    const raw = await requestJson<unknown>(`/api/assets/v1/collections?surface=app&market=${APP_PUBLIC_ASSET_MARKET}`, null, { signal }, { timeoutMs: 15_000 });
+    return readPublicStyleCollections(raw);
+  },
+
+  async fetchStylingPresetReferences(
+    references: Partial<Record<StylingRefSlot, StylingReferenceInput>>,
+    locks: Record<string, boolean>,
+    signal?: AbortSignal,
+  ): Promise<Partial<Record<StylingRefSlot, StylingReferenceInput>>> {
+    const unlocked = Object.values(references).filter((ref) => ref && !locks[ref.slot]);
+    const apiBaseUrl = getApiBaseUrl();
+    const refs = await Promise.all(unlocked.map(async (ref) => {
+      if (!isPublicStyleKey(ref.template_id) || !isPublicStyleKey(ref.variant)) {
+        throw new PublicStyleCatalogError();
+      }
+      const path = `/api/assets/v1/items/${ref.template_id}?surface=app&market=${APP_PUBLIC_ASSET_MARKET}`;
+      const raw = await requestJson<unknown>(path, null, { signal }, { timeoutMs: 15_000 });
+      const { version, asset } = readPublicStyleAssetDetail(raw, ref.template_id, ref.slot, apiBaseUrl);
+      const selected = selectPublicStyleAsset(asset, ref.slot, ref.variant);
+      return {
+        version,
+        reference: {
+          slot: ref.slot,
+          market: selected.market,
+          template_id: selected.ref.asset_id,
+          revision: selected.ref.revision,
+          variant: selected.ref.variant,
+          title: selected.title,
+          url: selected.imageUrl,
+        },
+      };
+    }));
+    if (refs.some(({ version }) => version !== refs[0]?.version)) {
+      throw new PublicStyleCatalogError();
+    }
+    return Object.fromEntries(refs.map(({ reference }) => [reference.slot, reference]));
+  },
+
+  async resolvePublicStyleReferences(items: readonly PublicStyleReference[]) {
+    if (!items.length) return new Map<string, string>();
+    try {
+      const raw = await requestJson<unknown>(`/api/assets/v1/resolve?market=${APP_PUBLIC_ASSET_MARKET}`, null, {
+        method: 'POST',
+        body: JSON.stringify({ surface: 'app', items }),
+      }, { timeoutMs: 15_000 });
+      return readResolvedPublicStyleUrls(raw, items, getApiBaseUrl());
+    } catch (error) {
+      if (error instanceof GatewayError && (error.status === 404 || error.status === 410)) {
+        throw new PublicStyleCatalogError('参考素材已不可用，请重新选择');
+      }
+      if (error instanceof PublicStyleCatalogError) throw error;
+      throw new PublicStyleCatalogError();
+    }
+  },
+
+  fetchOptions(token: string) {
+    return requestJson<Record<string, unknown>>('/api/influencer/v1/options', token);
   },
 
   fetchSelf(token: string) {

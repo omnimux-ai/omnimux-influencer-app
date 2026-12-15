@@ -41,17 +41,28 @@ import { isDirectHttpMediaUrl, isOwnedGatewayReferenceUrl } from '@/domain/influ
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import { quoteCharacterCredits, quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
+  APP_PUBLIC_ASSET_MARKET,
+  PUBLIC_STYLE_USAGE,
+  PublicStyleCatalogError,
+  publicStyleReferenceKey,
+  type PublicStyleSelection,
+  type PublicStyleReference,
+} from '@/domain/influencer/public-style-assets';
+import {
   CUSTOM_STYLE_OVERRIDE_ID,
   DEFAULT_STYLE_OVERRIDES,
   applyStyleCustomImage,
   applyStyleOverrideState,
   buildMotionReferencePlan,
   compileRemakePrompt,
+  motionCatalogRequests,
+  motionPromptReferences,
+  prepareRemakeStyleReferences,
   removeStyleCustomImageState,
   resolveActiveRemakeIdentity,
   resolveNextSelectedIdentityId,
   resolveRemakeMotionMode,
-  type MotionStyleRefInput,
+  type MotionImageRefPlanItem,
 } from '@/domain/influencer/remake-recipe';
 import {
   RESEARCH_PLATFORM_META,
@@ -137,7 +148,7 @@ const DEFAULT_GATEWAY_CAPABILITIES: GatewayCapabilities = {
   multiviewAvailable: null,
 };
 const DEMO_WORK_IDS = new Set(['w1', 'w2', 'w3', 'w4']);
-const uploadedStyleAssetUrlCache = new Map<number | string, string>();
+const uploadedBundledAssetUrls = new Map<number | string, string>();
 let studioGenerationNonce = 0;
 let stylingGenerationNonce = 0;
 
@@ -263,6 +274,7 @@ interface WorkbenchState {
   activeStyleDim: StyleDimensionId;
   styleOverrides: StyleOverrides;
   styleCustomImages: StyleCustomImages;
+  publicStyleSelections: Partial<Record<StyleDimensionId, PublicStyleSelection>>;
   remakeScrollTarget: RemakeScrollTarget;
 
   liveExploreHero: HeroTemplateItem[];
@@ -325,6 +337,7 @@ interface WorkbenchState {
   updateRefVideoDuration: (durationSec: number) => void;
   setActiveStyleDim: (dim: StyleDimensionId) => void;
   setStyleOverride: (dim: StyleDimensionId, presetId: string) => void;
+  setPublicStyleSelection: (dim: StyleDimensionId, selection: PublicStyleSelection) => void;
   resetStyleOverrides: () => void;
   setStyleCustomImage: (dim: StyleDimensionId, item: RefImageItem) => void;
   removeStyleCustomImage: (dim: StyleDimensionId) => void;
@@ -424,7 +437,7 @@ async function uploadLocalOrAssetImageToGateway(params: {
     });
     return uploaded.fileUrl;
   }
-  let fileUrl = uploadedStyleAssetUrlCache.get(source);
+  let fileUrl = uploadedBundledAssetUrls.get(source);
   if (!fileUrl) {
     const bundled = await resolveBundledAssetToLocalFile(source, params.tag);
     const uploaded = await uploadLocalMediaToGateway({
@@ -434,7 +447,7 @@ async function uploadLocalOrAssetImageToGateway(params: {
       mimeType: bundled.mimeType,
     });
     fileUrl = uploaded.fileUrl;
-    uploadedStyleAssetUrlCache.set(source, fileUrl);
+    uploadedBundledAssetUrls.set(source, fileUrl);
   }
   return fileUrl;
 }
@@ -560,6 +573,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   activeStyleDim: 'outfit',
   styleOverrides: { ...DEFAULT_STYLE_OVERRIDES },
   styleCustomImages: {},
+  publicStyleSelections: {},
   remakeScrollTarget: null,
 
   liveExploreHero: [],
@@ -585,6 +599,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   pendingMultiviewTaskIds: {},
 
   async hydrateForSession(mode, token) {
+    const currentStyle = get();
+    const overrides = { ...currentStyle.styleOverrides };
+    for (const dim of Object.keys(overrides) as StyleDimensionId[]) {
+      const preset = overrides[dim];
+      if (!preset || preset === 'follow' || preset === CUSTOM_STYLE_OVERRIDE_ID) continue;
+      const selected = currentStyle.publicStyleSelections[dim];
+      if ((mode === 'live' && (selected?.market !== APP_PUBLIC_ASSET_MARKET || publicStyleReferenceKey(selected.ref) !== preset)) ||
+          (mode === 'mock' && selected)) {
+        overrides[dim] = 'follow';
+      }
+    }
+    set({
+      styleOverrides: overrides,
+      ...(mode === 'mock' ? { publicStyleSelections: {} } : {}),
+    });
     const persisted = await loadPersistedIdentities();
     const currentNonDemo = get().identities.filter((x) => !x.isDemo);
 
@@ -1123,8 +1152,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   async generateStylingPreview(input) {
-    if (!input.subjectUri) {
+    const auth = useAuthStore.getState();
+    if (!input.subjectUri || (auth.dataMode === 'live' && typeof input.subjectUri !== 'string')) {
       useToastStore.getState().show('请先上传素颜原片', 'error');
+      return false;
+    }
+    if (auth.dataMode === 'live' && Object.values(input.references).some((ref) =>
+      ref && (ref.market !== APP_PUBLIC_ASSET_MARKET || !ref.template_id || !ref.revision || !ref.variant),
+    )) {
+      useToastStore.getState().show('参考素材已不可用，请重新选择', 'error');
       return false;
     }
 
@@ -1171,7 +1207,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return false;
     }
 
-    const auth = useAuthStore.getState();
     if (requiresLoginForAction(auth)) {
       auth.openLoginGate('generate');
       return false;
@@ -1254,6 +1289,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     });
 
     try {
+      const pinnedReferences: PublicStyleReference[] = [];
+      for (const ref of preCheck.payload.references) {
+        if (ref.revision && ref.template_id && ref.variant) {
+          pinnedReferences.push({
+            asset_id: ref.template_id,
+            revision: ref.revision,
+            variant: ref.variant,
+            usage: ref.slot,
+          });
+        }
+      }
+      await gatewayApi.resolvePublicStyleReferences(pinnedReferences);
+      if (stylingGenerationNonce !== nonce) return false;
       const subjectUrl =
         input.remoteSubjectUrl && input.remoteSubjectUrl.startsWith('http')
           ? input.remoteSubjectUrl
@@ -1324,6 +1372,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
       const created = await gatewayApi.createStyling(activeToken, {
         request_id: requestId,
+        surface: 'app',
         ...compiled.payload,
       });
       if (stylingGenerationNonce !== nonce) return false;
@@ -1907,15 +1956,37 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   setStyleOverride(dim, presetId) {
-    set(applyStyleOverrideState(get().styleOverrides, get().styleCustomImages, dim, presetId));
+    set((state) => {
+      const selections = { ...state.publicStyleSelections };
+      delete selections[dim];
+      return {
+        ...applyStyleOverrideState(state.styleOverrides, state.styleCustomImages, dim, presetId),
+        publicStyleSelections: selections,
+      };
+    });
+  },
+
+  setPublicStyleSelection(dim, selection) {
+    if (selection.market !== APP_PUBLIC_ASSET_MARKET || selection.ref.usage !== PUBLIC_STYLE_USAGE[dim]) return;
+    set((state) => ({
+      styleOverrides: { ...state.styleOverrides, [dim]: publicStyleReferenceKey(selection.ref) },
+      publicStyleSelections: { ...state.publicStyleSelections, [dim]: selection },
+    }));
   },
 
   resetStyleOverrides() {
-    set({ styleOverrides: { ...DEFAULT_STYLE_OVERRIDES }, styleCustomImages: {} });
+    set({ styleOverrides: { ...DEFAULT_STYLE_OVERRIDES }, styleCustomImages: {}, publicStyleSelections: {} });
   },
 
   setStyleCustomImage(dim, item) {
-    set(applyStyleCustomImage(get().styleOverrides, get().styleCustomImages, dim, item));
+    set((state) => {
+      const selections = { ...state.publicStyleSelections };
+      delete selections[dim];
+      return {
+        ...applyStyleCustomImage(state.styleOverrides, state.styleCustomImages, dim, item),
+        publicStyleSelections: selections,
+      };
+    });
   },
 
   removeStyleCustomImage(dim) {
@@ -1954,34 +2025,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const needed = Math.round(quote?.credits ?? 11);
     const resolvedMode = resolveRemakeMotionMode(state.styleOverrides);
 
-    const presetLabels: Partial<Record<StyleDimensionId, string>> = {};
-    const styleRefs: MotionStyleRefInput[] = [];
-    (['outfit', 'scene', 'hair', 'style'] as StyleDimensionId[]).forEach((dim) => {
-      const val = state.styleOverrides[dim];
-      if (!val || val === 'follow') return;
-      if (val === CUSTOM_STYLE_OVERRIDE_ID) {
-        const customImg = state.styleCustomImages[dim];
-        if (customImg) {
-          presetLabels[dim] = customImg.label;
-          styleRefs.push({
-            dim,
-            label: customImg.label,
-            localUri: customImg.uri,
-            remoteUrl: customImg.remoteUrl,
-            bytes: customImg.bytes,
-            mimeType: customImg.mimeType,
-          });
-        }
-        return;
-      }
-      const hit = STYLE_PRESETS[dim].find((x) => x.id === val);
-      if (hit) {
-        presetLabels[dim] = hit.name;
-        if (typeof hit.asset === 'number' || (typeof hit.asset === 'string' && hit.asset.length > 0)) {
-          styleRefs.push({ dim, label: hit.name, asset: hit.asset });
-        }
-      }
+    const { presetLabels, styleRefs, unavailableDims } = prepareRemakeStyleReferences({
+      mode: auth.dataMode,
+      overrides: state.styleOverrides,
+      customImages: state.styleCustomImages,
+      publicSelections: state.publicStyleSelections,
+      mockPresets: STYLE_PRESETS,
     });
+    if (unavailableDims.length) {
+      useToastStore.getState().show('请重新选择造型参考', 'error');
+      return false;
+    }
 
     const refPlan = buildMotionReferencePlan({
       identity: activeIdentity,
@@ -2077,14 +2131,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     set({ submitting: true });
     try {
+      if (!refPlan.some((item) => item.kind === 'identity' && (item.localUri || item.remoteUrl))) {
+        throw new GatewayError('请先采集或建档真实本人形象');
+      }
+      const publicUrls = await gatewayApi.resolvePublicStyleReferences(motionCatalogRequests(refPlan));
       const uploadedImgs: string[] = [];
-      const uploadedRefs: {
-        imageIndex: number;
-        kind: 'identity' | 'style' | 'custom';
-        roleLabel: string;
-        detail?: string;
-        dim?: StyleDimensionId;
-      }[] = [];
+      const uploadedRefs: { item: MotionImageRefPlanItem; imageIndex: number }[] = [];
       const cachedRemoteShots: Partial<Record<ShotSlotId, string>> = {
         ...(activeIdentity.remoteShots ?? {}),
       };
@@ -2095,22 +2147,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       for (const planItem of refPlan) {
         let resolvedUrl = planItem.remoteUrl;
 
-        if (!resolvedUrl && planItem.assetModule !== undefined) {
-          resolvedUrl = uploadedStyleAssetUrlCache.get(planItem.assetModule);
-          if (!resolvedUrl) {
-            const bundled = await resolveBundledAssetToLocalFile(
-              planItem.assetModule,
-              planItem.fileName,
-            );
-            const uploaded = await uploadLocalMediaToGateway({
-              token: activeToken,
-              localUri: bundled.localUri,
-              fileName: bundled.fileName,
-              mimeType: bundled.mimeType,
-            });
-            resolvedUrl = uploaded.fileUrl;
-            uploadedStyleAssetUrlCache.set(planItem.assetModule, resolvedUrl);
-          }
+        const catalogRef = planItem.catalogUses?.[0]?.ref;
+        if (catalogRef) {
+          resolvedUrl = publicUrls.get(publicStyleReferenceKey(catalogRef));
+          if (!resolvedUrl) throw new PublicStyleCatalogError();
         } else if (!resolvedUrl && planItem.localUri) {
           const meta = await resolveLocalFileMeta({
             uri: planItem.localUri,
@@ -2154,19 +2194,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         }
 
         if (resolvedUrl) {
-          uploadedImgs.push(resolvedUrl);
-          uploadedRefs.push({
-            imageIndex: uploadedImgs.length,
-            kind: planItem.kind,
-            roleLabel: planItem.roleLabel,
-            detail: planItem.detail,
-            ...(planItem.dim ? { dim: planItem.dim } : {}),
-          });
+          let index = uploadedImgs.indexOf(resolvedUrl);
+          if (index < 0) index = uploadedImgs.push(resolvedUrl) - 1;
+          uploadedRefs.push({ item: planItem, imageIndex: index + 1 });
         }
-      }
-
-      if (uploadedImgs.length === 0) {
-        throw new GatewayError('Live 网关模式需先采集或建档真实本人形象');
       }
 
       if (updatedIdentityCache) {
@@ -2248,7 +2279,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         activeIdentity,
         state.styleOverrides,
         presetLabels,
-        uploadedRefs,
+        motionPromptReferences(uploadedRefs),
       );
 
       const created = await gatewayApi.createVideo(activeToken, {

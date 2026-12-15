@@ -689,6 +689,8 @@ export default function IdentityStudioModalScreen() {
 
       <View style={[styles.flex1, studioMode !== 'styling' && styles.hidden]}>
         <StylingWorkbench
+          key={dataMode}
+          active={studioMode === 'styling'}
           workbenchRef={stylingWorkbenchRef}
           onResultModeChange={setStylingResultMode}
         />

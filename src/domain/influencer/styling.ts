@@ -1,5 +1,6 @@
 import type { ImageModelPriceEntry } from './identity-design';
 import { quoteIdentityGenerationCredits } from './identity-design';
+import { isPublicStyleKey } from './public-style-assets';
 import type {
   IdentityAspectRatio,
   IdentityFraming,
@@ -74,7 +75,7 @@ export interface CompiledStylingRequest {
   aspect_ratio: IdentityAspectRatio;
   framing: IdentityFraming;
   subject_images: string[];
-  references: StylingReferenceInput[];
+  references: (Omit<StylingReferenceInput, 'url'> & { url?: string })[];
   selection: Selection;
   preset_id?: string;
   prompt?: string;
@@ -877,18 +878,24 @@ export function compileStylingRequestPayload(
     validCategories.set(cat.id, cat);
   }
 
-  const references: StylingReferenceInput[] = [];
+  const references: CompiledStylingRequest['references'] = [];
   const usedRefSlots = new Set<StylingRefSlot>();
   if (input.references) {
     for (const slot of STYLING_REF_SLOTS) {
       const ref = input.references[slot];
       if (!ref) continue;
       const url = ref.url.trim();
-      if (!url) continue;
-      if (url.includes('/influencer/options/')) continue;
+      if (ref.revision) {
+        if (!isPublicStyleKey(ref.template_id) || !isPublicStyleKey(ref.revision) ||
+            !isPublicStyleKey(ref.variant)) {
+          return { ok: false, reason: '请重新选择素材参考' };
+        }
+      } else if (!url || url.includes('/influencer/options/')) {
+        continue;
+      }
       references.push({
         slot,
-        url,
+        ...(ref.revision ? { revision: ref.revision } : { url }),
         ...(ref.template_id?.trim() ? { template_id: ref.template_id.trim() } : {}),
         ...(ref.variant?.trim() ? { variant: ref.variant.trim() } : {}),
         ...(ref.title?.trim() ? { title: ref.title.trim() } : {}),
@@ -1044,6 +1051,7 @@ export function randomizeUnlockedStylingDraft(params: {
   prevCustomUploads: StylingCustomUploadMap;
   locks: Record<string, boolean>;
   pickIndex?: (len: number) => number;
+  includeTemplateUrls?: boolean;
 }): {
   selection: Selection;
   references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
@@ -1077,7 +1085,7 @@ export function randomizeUnlockedStylingDraft(params: {
     const pick = cat.options[idx];
     if (!pick) continue;
     selection[cat.id] = [pick.id];
-    if (cat.template_slot && pick.imageUrl && isTrustedTemplateOrCdnUrl(pick.imageUrl)) {
+    if (params.includeTemplateUrls !== false && cat.template_slot && pick.imageUrl && isTrustedTemplateOrCdnUrl(pick.imageUrl)) {
       references[cat.template_slot] = {
         slot: cat.template_slot,
         url: pick.imageUrl,
@@ -1089,10 +1097,33 @@ export function randomizeUnlockedStylingDraft(params: {
   return { selection, references, customUploads };
 }
 
+export function applyStylingOptionToDraft(params: {
+  catId: string;
+  optionId: string;
+  slot?: StylingRefSlot;
+  prevSelection: Selection;
+  prevReferences: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  prevCustomUploads: StylingCustomUploadMap;
+}) {
+  const references = { ...params.prevReferences };
+  const customUploads = { ...params.prevCustomUploads };
+  if (params.slot) {
+    delete references[params.slot];
+    delete customUploads[params.slot];
+  }
+  return {
+    selection: { ...params.prevSelection, [params.catId]: [params.optionId] },
+    references,
+    customUploads,
+  };
+}
+
 export function applyGalleryTemplateToDraft(params: {
   catId: string;
   slot: StylingRefSlot;
   templateId: string;
+  market?: StylingReferenceInput['market'];
+  revision?: string;
   variantKey?: string;
   url: string;
   title: string;
@@ -1116,6 +1147,8 @@ export function applyGalleryTemplateToDraft(params: {
       slot: params.slot,
       url: params.url,
       template_id: params.templateId,
+      ...(params.market ? { market: params.market } : {}),
+      ...(params.revision ? { revision: params.revision } : {}),
       variant: params.variantKey || 'default',
       title: params.title,
     },
@@ -1131,6 +1164,7 @@ export function isStylingPreviewSelected(params: {
     slot?: StylingRefSlot;
     isGalleryTemplate?: boolean;
     activeVariantKey?: string;
+    revision?: string;
   } | null;
   selectedPresetId?: string;
   selection: Selection;
@@ -1143,7 +1177,8 @@ export function isStylingPreviewSelected(params: {
   }
   if (previewTarget.isGalleryTemplate && previewTarget.slot) {
     const activeRef = params.references[previewTarget.slot];
-    if (!activeRef || activeRef.template_id !== previewTarget.itemId) return false;
+    if (!activeRef || activeRef.template_id !== previewTarget.itemId ||
+        activeRef.revision !== previewTarget.revision) return false;
     if (!previewTarget.activeVariantKey) return true;
     return (activeRef.variant || 'default') === previewTarget.activeVariantKey;
   }

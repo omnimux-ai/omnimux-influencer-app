@@ -5,6 +5,7 @@ import {
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
   applyGalleryTemplateToDraft,
+  applyStylingOptionToDraft,
   applyPresetToStylingDraft,
   buildMultiviewHandoffFromStyling,
   compileStylingRequestPayload,
@@ -121,6 +122,74 @@ describe('styling domain compiler and presets', () => {
     expect(uiThumbLeak.payload.references.map((r) => r.slot)).toEqual(['costume', 'furniture']);
     expect(uiThumbLeak.payload.prompt).toBe('Preserve mole under left eye.');
     expect(uiThumbLeak.payload.preset_id).toBe('styling-new-chinese-chic');
+  });
+
+  it('preserves a Gallery variant pin without sending its preview URL or replacing the subject', () => {
+    const ref = {
+      catId: 'costume',
+      slot: 'costume' as const,
+      templateId: 'costume-new-chinese',
+      market: 'cn' as const,
+      revision: 'revision-1',
+      variantKey: 'back',
+      url: 'https://media.example/coats/back.webp',
+      title: '新中式盘扣',
+      prevSelection: { makeup: ['soft_glam'], costume: ['new_chinese'] },
+      prevReferences: {},
+      prevCustomUploads: { costume: { uri: 'file:///sample.jpg' } },
+    };
+    const applied = applyGalleryTemplateToDraft(ref);
+    expect(applied.references.costume).toMatchObject({ url: ref.url, revision: ref.revision, market: 'cn' });
+    expect(applied.selection).toEqual({ makeup: ['soft_glam'] });
+    expect(applied.customUploads).toEqual({});
+    const subject = 'https://images.example/portrait.jpg';
+    const payload = compileStylingRequestPayload({
+      subjectImages: [subject],
+      selection: { ...applied.selection, makeup: ['fresh_daily'] },
+      references: { costume: { ...applied.references.costume!, sourcePresetId: DEFAULT_STYLING_PRESET.id } },
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+    });
+    expect(payload).toMatchObject({
+      ok: true,
+      payload: {
+        subject_images: [subject],
+        references: [{
+          slot: 'costume', template_id: ref.templateId, revision: ref.revision, variant: 'back', title: ref.title,
+        }],
+      },
+    });
+    if (payload.ok) {
+      expect(payload.payload.references[0]).not.toHaveProperty('url');
+      expect(payload.payload.references[0]).not.toHaveProperty('sourcePresetId');
+    }
+    expect(isStylingPreviewSelected({
+      previewTarget: {
+        catId: 'costume', itemId: ref.templateId, activeVariantKey: 'back',
+        revision: 'revision-2', slot: 'costume', isGalleryTemplate: true,
+      },
+      references: applied.references,
+      selection: applied.selection,
+    })).toBe(false);
+  });
+
+  it('compiles a standalone Mock gallery option as a parameter without a network reference', () => {
+    const draft = applyStylingOptionToDraft({
+      catId: 'costume', optionId: 'smart_casual', slot: 'costume',
+      prevSelection: {}, prevReferences: {}, prevCustomUploads: {},
+    });
+    const compiled = compileStylingRequestPayload({
+      subjectImages: ['https://placeholder.invalid/subject.jpg'],
+      selection: draft.selection,
+      references: draft.references,
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+    });
+    expect(compiled).toMatchObject({ ok: true, payload: { selection: { costume: ['smart_casual'] }, references: [] } });
   });
 
   it('rejects no-op styling submissions and caps nano-banana-2-lite resolution to 1K', () => {

@@ -93,6 +93,27 @@ describe('ui cleanliness contract', () => {
     const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).not.toContain('套组');
     expect(workbenchSrc).toContain('buildPresetPreviewTarget(DEFAULT_STYLING_PRESET.id)');
+    expect(workbenchSrc).toContain('void applyPresetSelection(DEFAULT_STYLING_PRESET.id)');
+  });
+
+  it('previews outfits before applying them in Live and in Mock with an original photo', async () => {
+    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(workbenchSrc).toMatch(
+      /if \(dataMode === 'mock' && !subjectUri\) \{\s*void applyPresetSelection\(preset\.id\);\s*\}\s*setPreviewTarget\(buildPresetPreviewTarget\(preset\.id\)\);/,
+    );
+  });
+
+  it('keeps raw taxonomy images outside the public picker and only shows approved Live outfits', async () => {
+    const src = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(src).not.toContain('opt.imageUrl');
+    expect(src).not.toContain('opt?.imageUrl');
+    expect(src).toContain('approvedPresetIds?.includes(preset.id)');
+    expect(src).toContain('availablePresets.map');
+  });
+
+  it('shows text controls for Live styling options that have no swatch', async () => {
+    const src = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(src).toMatch(/if \(dataMode === 'live' && !opt\.swatch\)[\s\S]*?style=\{\[styles\.subChip, styles\.quickTextChip,[\s\S]*?\[styles\.subChipText, picked && styles\.subChipTextActive\]/);
   });
 
   it('frames the original photo PiP card full-bleed with GradientScrim and without opaque dark edge bars', async () => {
