@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import test from 'node:test';
@@ -193,6 +193,63 @@ test('isolated primary vs linked worktree enforcement works for both DSH and Ant
       runDsh('bash', isoWt, { command: 'cd ../.. && git commit -m "bad"' }).permissionDecision,
       'deny',
     );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('external unrelated git repositories are not blocked by guarded repo rules', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'starmiro-guard-ext-'));
+  try {
+    const isoPrimary = join(tmp, 'iso-primary');
+    const externalRepo = join(tmp, 'external-skills-repo');
+    mkdirSync(isoPrimary);
+    execFileSync('git', ['init', '-b', 'main', '-q'], { cwd: isoPrimary, encoding: 'utf8' });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: isoPrimary, encoding: 'utf8' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: isoPrimary, encoding: 'utf8' });
+    writeFileSync(join(isoPrimary, 'AGENTS.md'), '# Guarded\n');
+    execFileSync('git', ['add', 'AGENTS.md'], { cwd: isoPrimary, encoding: 'utf8' });
+    execFileSync('git', ['commit', '-m', 'init guarded'], { cwd: isoPrimary, encoding: 'utf8' });
+
+    mkdirSync(join(externalRepo, 'scripts'), { recursive: true });
+    execFileSync('git', ['init', '-b', 'main', '-q'], { cwd: externalRepo, encoding: 'utf8' });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: externalRepo, encoding: 'utf8' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: externalRepo, encoding: 'utf8' });
+    writeFileSync(join(externalRepo, 'README.md'), '# External\n');
+    execFileSync('git', ['add', 'README.md'], { cwd: externalRepo, encoding: 'utf8' });
+    execFileSync('git', ['commit', '-m', 'init external'], { cwd: externalRepo, encoding: 'utf8' });
+
+    assert.equal(
+      runAgy('write_file', isoPrimary, { Path: join(externalRepo, 'skills/demo/scripts/helper.mjs') }).decision,
+      'allow',
+    );
+    assert.equal(
+      runDsh('write', isoPrimary, { file_path: join(externalRepo, 'scripts/helper.sh') }).permissionDecision,
+      'allow',
+    );
+    assert.equal(
+      runAgy('edit_file', isoPrimary, { Path: join(externalRepo, 'README.md') }).decision,
+      'allow',
+    );
+    assert.equal(
+      runDsh('bash', isoPrimary, { command: `echo ok > "${join(externalRepo, 'scripts/out.sh')}"` })
+        .permissionDecision,
+      'allow',
+    );
+    assert.equal(
+      runAgy('run_command', isoPrimary, { CommandLine: `git -C "${externalRepo}" commit -m "ok"` }).decision,
+      'allow',
+    );
+    assert.equal(
+      runDsh('bash', isoPrimary, { command: `cd "${externalRepo}" && git push origin main` }).permissionDecision,
+      'allow',
+    );
+
+    const escapeLink = join(externalRepo, 'escape-agents.md');
+    symlinkSync(join(isoPrimary, 'AGENTS.md'), escapeLink);
+    assert.equal(runAgy('edit_file', isoPrimary, { Path: escapeLink }).decision, 'deny');
+    assert.equal(runAgy('write_file', isoPrimary, { Path: join(isoPrimary, 'scripts/ops/x.mjs') }).decision, 'deny');
+    assert.equal(runAgy('edit_file', isoPrimary, { Path: join(isoPrimary, 'AGENTS.md') }).decision, 'deny');
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
