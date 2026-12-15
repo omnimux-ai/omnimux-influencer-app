@@ -84,6 +84,8 @@ bun install
 - **离线演示模式（默认）**：`EXPO_PUBLIC_DATA_MODE=mock` 下无需后端凭据即可完整走通灵感流拍同款、创作提交、异步进度模拟、多视角派生与余额不足模拟充值全流程。
 - **真实网关模式（Live）**：在 **「我的」** 页面切换至 `Live 网关`（或在 `.env` 中配置 `EXPO_PUBLIC_DATA_MODE=live` 与 `EXPO_PUBLIC_API_BASE_URL`），通过 RFC 8628 设备授权流程接入 OmniMux 后端网关。
   - Live 模式下创建角色与视频需确保网关已开启 `INFLUENCER_CLI_CREATION_ENABLED=true`。
+  - 爆款复刻的造型参考与形象设计的模板库读取 Gateway 公共素材目录 `/api/assets/v1/items` 和 App 精选 `/api/assets/v1/collections`。跟随原片、自选图片和本人照片继续由各自的入口管理。
+  - 选中的公共素材会保留素材 ID、修订号和图片变体。提交前由 `/api/assets/v1/resolve` 核验。Live 模式在素材不可用时提供重试；包内造型示例供 Mock 模式使用。形象设计的固定引用通过 `POST /api/influencer/v1/styling` 的 App 消费端提交。
 - **原生扩展构建**：涉及 iOS Share Extension（从抖音/快手等外部分享导入参考视频）与原生视频裁剪的 `expo prebuild`，需本地安装 CocoaPods（`brew install cocoapods`）或通过 EAS Build 构建。
 
 ---

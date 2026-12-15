@@ -118,6 +118,53 @@ describe('styling domain compiler and presets', () => {
     expect(uiThumbLeak.payload.preset_id).toBe('styling-new-chinese-chic');
   });
 
+  it('preserves a Gallery variant pin without sending its preview URL or replacing the subject', () => {
+    const ref = {
+      catId: 'costume',
+      slot: 'costume' as const,
+      templateId: 'costume-new-chinese',
+      revision: 'revision-1',
+      variantKey: 'back',
+      url: 'https://media.example/coats/back.webp',
+      title: '新中式盘扣',
+      prevSelection: { makeup: ['soft_glam'], costume: ['new_chinese'] },
+      prevReferences: {},
+      prevCustomUploads: { costume: { uri: 'file:///sample.jpg' } },
+    };
+    const applied = applyGalleryTemplateToDraft(ref);
+    expect(applied.references.costume).toMatchObject({ url: ref.url, revision: ref.revision });
+    expect(applied.selection).toEqual({ makeup: ['soft_glam'] });
+    expect(applied.customUploads).toEqual({});
+    const subject = 'https://images.example/portrait.jpg';
+    const payload = compileStylingRequestPayload({
+      subjectImages: [subject],
+      selection: applied.selection,
+      references: applied.references,
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+    });
+    expect(payload).toMatchObject({
+      ok: true,
+      payload: {
+        subject_images: [subject],
+        references: [{
+          slot: 'costume', template_id: ref.templateId, revision: ref.revision, variant: 'back', title: ref.title,
+        }],
+      },
+    });
+    if (payload.ok) expect(payload.payload.references[0]).not.toHaveProperty('url');
+    expect(isStylingPreviewSelected({
+      previewTarget: {
+        catId: 'costume', itemId: ref.templateId, activeVariantKey: 'back',
+        revision: 'revision-2', slot: 'costume', isGalleryTemplate: true,
+      },
+      references: applied.references,
+      selection: applied.selection,
+    })).toBe(false);
+  });
+
   it('rejects no-op styling submissions and caps nano-banana-2-lite resolution to 1K', () => {
     const noopRes = compileStylingRequestPayload({
       subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],

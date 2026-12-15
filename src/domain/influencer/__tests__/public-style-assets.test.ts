@@ -1,0 +1,257 @@
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import {
+  PublicStyleCatalogError,
+  orderFeaturedStyleAssets,
+  publicStyleReferenceKey,
+  readPublicStyleCollections,
+  readPublicStylePage,
+  readResolvedPublicStyleUrls,
+  selectPublicStyleAsset,
+  type PublicStyleReference,
+} from '../public-style-assets';
+import {
+  DEFAULT_STYLE_OVERRIDES,
+  buildMotionReferencePlan,
+  compileRemakePrompt,
+  motionCatalogRequests,
+  motionPromptReferences,
+  prepareRemakeStyleReferences,
+} from '../remake-recipe';
+import { gatewayApi } from '@/services/api/gateway-client';
+
+const apiBase = 'https://gateway.example';
+const embeddedPath = '/api/reference-templates/costume-new-chinese/asset/back';
+const costume = {
+  id: 'costume-new-chinese',
+  revision: 'r1',
+  media_type: 'image',
+  title: 'New-Chinese silk jacket',
+  title_zh: '新中式盘扣',
+  safety: 'sfw',
+  usages: ['costume', 'style'],
+  surfaces: ['web', 'desktop', 'app'],
+  thumb_url: 'https://media.example/thumb.webp',
+  variants: [
+    { key: 'front', url: 'https://media.example/front.webp', angle: 'front' },
+    { key: 'back', url: embeddedPath, angle: 'back' },
+  ],
+  default_variant: 'front',
+};
+const robe = { ...costume, id: 'costume-robe', title_zh: '长袍' };
+const page = { version: 'release-1', page: 1, has_more: true, items: [costume, robe] };
+const appCollections = {
+  version: 'release-1',
+  collections: [
+    {
+      id: 'curated-app',
+      title: '星镜拍精选',
+      surfaces: ['app'],
+      items: [
+        { asset_id: robe.id, usage: 'costume' },
+        { asset_id: costume.id, usage: 'costume', variant: 'back', title: '盘扣背面' },
+        { asset_id: costume.id, usage: 'style', variant: 'front' },
+        { asset_id: costume.id, usage: 'costume', variant: 'back' },
+        { asset_id: costume.id, usage: 'costume', variant: 'missing' },
+      ],
+    },
+    {
+      id: 'web-featured',
+      title: 'Web 精选',
+      surfaces: ['web'],
+      items: [{ asset_id: costume.id }],
+    },
+  ],
+};
+
+const frontRef: PublicStyleReference = { asset_id: costume.id, revision: 'r1', variant: 'front', usage: 'costume' };
+const backdropRef: PublicStyleReference = { asset_id: 'scene-1', revision: 'r2', variant: 'default', usage: 'scene' };
+const person = {
+  id: 'creator',
+  name: '主播示例',
+  polishLabel: '原图质感',
+  makeupLabel: '原图妆容',
+  has360: false,
+  shots: { front: 'https://media.example/person.webp' },
+  previewAsset: 'https://media.example/person.webp',
+};
+
+describe('public style asset catalog for App', () => {
+  it('keeps the App creative-image subset and the chosen variant’s revision and URL', () => {
+    const parsed = readPublicStylePage({
+      ...page,
+      items: [
+        costume,
+        { ...costume, id: 'web-only', surfaces: ['web'] },
+        { ...costume, id: 'preview-only', usages: ['preview'] },
+        { ...costume, id: 'a-video', media_type: 'video' },
+        { ...costume, id: 'pending', safety: 'pending' },
+      ],
+    }, 'costume', apiBase);
+    expect(parsed).toMatchObject({ version: 'release-1', page: 1, hasMore: true });
+    expect(parsed.assets.map((item) => item.id)).toEqual([costume.id]);
+    const back = selectPublicStyleAsset(parsed.assets[0], 'costume', 'back');
+    expect(back).toEqual({
+      title: '新中式盘扣',
+      imageUrl: apiBase + embeddedPath,
+      ref: { ...frontRef, variant: 'back' },
+    });
+    expect(() => selectPublicStyleAsset(parsed.assets[0], 'costume', 'missing'))
+      .toThrow(PublicStyleCatalogError);
+    expect(() => readPublicStylePage({ version: 'missing-items' }, 'costume', apiBase))
+      .toThrow(PublicStyleCatalogError);
+  });
+
+  it('omits list thumbnails that would fetch a source image', () => {
+    const parsed = readPublicStylePage({
+      ...page, items: [
+        { ...costume, thumb_url: costume.variants[0].url },
+        { ...robe, thumb_url: undefined },
+      ],
+    }, 'costume', apiBase);
+    expect(parsed.assets.map((item) => item.imageUrl)).toEqual([undefined, undefined]);
+    expect(selectPublicStyleAsset(parsed.assets[0], 'costume', 'back').imageUrl)
+      .toBe(apiBase + embeddedPath);
+  });
+
+  it('uses the collection order, title and explicit variant without exposing other surfaces', () => {
+    const { collections } = readPublicStyleCollections(appCollections);
+    const { assets } = readPublicStylePage(page, 'costume', apiBase);
+    expect(collections.map((collection) => collection.id)).toEqual(['curated-app']);
+    expect(orderFeaturedStyleAssets(assets, collections, 'costume').map((item) => [
+      item.ref.asset_id,
+      item.ref.variant,
+      item.title,
+    ])).toEqual([
+      [robe.id, 'front', '长袍'],
+      [costume.id, 'back', '盘扣背面'],
+    ]);
+  });
+
+  it('requires the resolver to preserve the selected asset, variant, revision and request order', () => {
+    const back = { ...frontRef, variant: 'back' };
+    const packed = { version: 'release-2', items: [
+      { ...frontRef, url: 'https://media.example/front.webp' },
+      { ...back, url: embeddedPath },
+    ] };
+    const requested = [frontRef, back];
+    const urls = readResolvedPublicStyleUrls(packed, requested, apiBase);
+    expect(urls.get(publicStyleReferenceKey(back))).toBe(apiBase + embeddedPath);
+
+    for (const items of [
+      [packed.items[0]],
+      [...packed.items].reverse(),
+      [{ ...packed.items[0], revision: 'r2' }, packed.items[1]],
+      [packed.items[0], { ...packed.items[1], url: '//media.example/back.webp' }],
+      [packed.items[0], { ...packed.items[1], url: '/api/user/self' }],
+      [packed.items[0], { ...packed.items[1], url: 'https://account@media.example/back.webp' }],
+    ]) {
+      expect(() => readResolvedPublicStyleUrls({ ...packed, items }, requested, apiBase))
+        .toThrow(PublicStyleCatalogError);
+    }
+  });
+
+  it('only reads fixture presets in Mock and preserves private custom images in Live', () => {
+    const mockPresets = {
+      outfit: [{ id: 'sample-outfit', name: '示例服装', asset: 1 }],
+      scene: [],
+      hair: [],
+      style: [],
+    };
+    const overrides = { ...DEFAULT_STYLE_OVERRIDES, outfit: 'sample-outfit', scene: 'custom' };
+    const customImages = {
+      scene: { id: 'private-scene', label: '我的图', dim: 'scene' as const, uri: 'file:///private/scene.webp' },
+    };
+    const mock = prepareRemakeStyleReferences({ mode: 'mock', overrides, mockPresets, customImages });
+    const live = prepareRemakeStyleReferences({ mode: 'live', overrides, mockPresets, customImages });
+    expect(mock.styleRefs[0]).toMatchObject({ dim: 'outfit', asset: 1 });
+    expect(live.unavailableDims).toEqual(['outfit']);
+    expect(live.styleRefs).toHaveLength(1);
+    expect(live.styleRefs[0]).toMatchObject({ dim: 'scene', localUri: customImages.scene.uri });
+
+    const selected = selectPublicStyleAsset(readPublicStylePage(page, 'costume', apiBase).assets[0], 'costume', 'back');
+    const current = prepareRemakeStyleReferences({
+      mode: 'live',
+      overrides: { ...overrides, outfit: publicStyleReferenceKey(selected.ref) },
+      publicSelections: { outfit: selected },
+      mockPresets,
+      customImages,
+    });
+    expect(current.unavailableDims).toEqual([]);
+    expect(current.styleRefs[0]).toMatchObject({ dim: 'outfit', catalogRef: selected.ref });
+  });
+
+  it('deduplicates by asset, revision and variant while retaining each use in recipe order', () => {
+    const alsoStyle = { ...frontRef, usage: 'style' as const };
+    const back = { ...frontRef, variant: 'back', usage: 'hair' as const };
+    const plan = buildMotionReferencePlan({
+      identity: person,
+      styleRefs: [
+        { dim: 'outfit', label: '服装正面', catalogRef: frontRef },
+        { dim: 'scene', label: '公用场景', catalogRef: backdropRef },
+        { dim: 'hair', label: '发型背面', catalogRef: back },
+        { dim: 'style', label: '同图服装风格', catalogRef: alsoStyle },
+      ],
+      maxImages: 4,
+    });
+    expect(plan.map((item) => item.imageIndex)).toEqual([1, 2, 3, 4]);
+    expect(motionCatalogRequests(plan)).toEqual([frontRef, backdropRef, back, alsoStyle]);
+
+    const promptRefs = motionPromptReferences(plan.map((item) => ({ item, imageIndex: item.imageIndex })));
+    expect(promptRefs.slice(1).map(({ dim, imageIndex }) => [dim, imageIndex])).toEqual([
+      ['outfit', 2], ['scene', 3], ['hair', 4], ['style', 2],
+    ]);
+    const prompt = compileRemakePrompt(person, DEFAULT_STYLE_OVERRIDES, {}, promptRefs);
+    expect(prompt).toContain('服装参考 @图片2（服装正面）');
+    expect(prompt).toContain('风格参考 @图片2（同图服装风格）');
+
+    const prior = buildMotionReferencePlan({
+      identity: person,
+      styleRefs: [
+        { dim: 'outfit', label: '当前修订', catalogRef: frontRef },
+        { dim: 'style', label: '旧修订', catalogRef: { ...alsoStyle, revision: 'r0' } },
+      ],
+    });
+    expect(prior).toHaveLength(3);
+  });
+});
+
+describe('Gateway public style API adapter', () => {
+  let restoreFetch: (() => void) | undefined;
+  afterEach(() => restoreFetch?.());
+
+  it('lists an App image usage with a pinned release and resolves the exact selected revision', async () => {
+    const calls: { url: URL; init: RequestInit | undefined }[] = [];
+    const fakeFetch = spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      calls.push({ url, init });
+      const data = url.pathname.endsWith('/items')
+        ? { ...page, page: 2 }
+        : url.pathname.endsWith('/collections')
+          ? appCollections
+          : { version: 'release-1', items: [{ ...frontRef, url: 'https://media.example/front.webp' }] };
+      return Response.json({ success: true, data });
+    });
+    restoreFetch = () => fakeFetch.mockRestore();
+
+    const result = await gatewayApi.fetchPublicStyleAssets('costume', {
+      page: 2,
+      version: 'release-1',
+      q: ' 盘扣 ',
+      collection: 'curated-app',
+    });
+    expect(result.page).toBe(2);
+    expect(await gatewayApi.fetchPublicStyleCollections())
+      .toMatchObject({ version: 'release-1', collections: [{ id: 'curated-app' }] });
+    const urls = await gatewayApi.resolvePublicStyleReferences([frontRef]);
+    expect(urls.get(publicStyleReferenceKey(frontRef))).toBe('https://media.example/front.webp');
+    expect(calls.map((call) => call.url.pathname)).toEqual([
+      '/api/assets/v1/items', '/api/assets/v1/collections', '/api/assets/v1/resolve',
+    ]);
+    expect(Object.fromEntries(calls[0].url.searchParams)).toEqual({
+      surface: 'app', usage: 'costume', media_type: 'image', page: '2',
+      page_size: '24', version: 'release-1', q: '盘扣', collection: 'curated-app',
+    });
+    expect(calls[1].url.searchParams.get('surface')).toBe('app');
+    expect(JSON.parse(String(calls[2].init?.body))).toEqual({ surface: 'app', items: [frontRef] });
+  });
+});
