@@ -241,4 +241,25 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('modality: entry.modality');
     expect(workbenchSrc).toContain('angle: entry.angle');
   });
+
+  it('pins fullscreen preview modal actions to the bottom dock and centers preview media', async () => {
+    const [sheetSrc, workPreviewSrc, identitiesSrc] = await Promise.all([
+      readRepoText('src/components/ui/BottomSheetModal.tsx'),
+      readRepoText('src/components/ui/WorkPreviewModal.tsx'),
+      readRepoText('app/identities.tsx'),
+    ]);
+
+    expect(sheetSrc).toContain('bodyScrollFull');
+    expect(sheetSrc).toContain('bodyContentFull');
+    expect(sheetSrc).toContain('props.fullscreen ? styles.bodyScrollFull : styles.bodyScroll');
+    expect(sheetSrc).toContain('footerTop');
+    expect(sheetSrc).toContain('footerDock');
+    expect(sheetSrc).toMatch(/bodyContentFull:\s*\{[\s\S]*?flexGrow:\s*1[\s\S]*?justifyContent:\s*'center'/);
+
+    expect(workPreviewSrc).toContain('footerTop={footerTop}');
+    expect(workPreviewSrc).not.toContain('mvActionRow');
+
+    expect(identitiesSrc).toContain('footerTop={');
+    expect(identitiesSrc).not.toContain('previewActionsInline');
+  });
 });
