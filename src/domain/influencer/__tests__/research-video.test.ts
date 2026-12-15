@@ -375,4 +375,21 @@ describe('research video extraction domain', () => {
     expect(sheetSrc).toContain('Keyboard.dismiss()');
     expect(toastSrc).toContain('zIndex: 999');
   });
+
+  it('keeps extract result card minimal with only duration badge and title', async () => {
+    const bunFile = (globalThis as unknown as { Bun: { file: (u: URL) => { text: () => Promise<string> } } }).Bun.file;
+    const extractSrc = await bunFile(
+      new URL('../../../../app/extract.tsx', import.meta.url),
+    ).text();
+
+    expect(extractSrc).toContain('extractedVideo.durationSec');
+    expect(extractSrc).toContain('extractedVideo.title');
+    expect(extractSrc).not.toContain('metaLine');
+    expect(extractSrc).not.toContain('formatVariantLabel');
+    expect(extractSrc).not.toContain('selectExtractedVariant');
+    expect(extractSrc).not.toContain('无水印');
+    expect(extractSrc).not.toContain('直链原片');
+    expect(extractSrc).not.toContain('variantChip');
+    expect(extractSrc).not.toContain('warningBox');
+  });
 });
