@@ -53,8 +53,10 @@ export async function startDeviceLogin(): Promise<DeviceCodeStart> {
   return body.data;
 }
 
-export async function openDeviceLoginBrowser(verificationUrl: string): Promise<void> {
-  await WebBrowser.openBrowserAsync(verificationUrl);
+export async function openDeviceLoginBrowser(
+  verificationUrl: string,
+): Promise<WebBrowser.WebBrowserResult> {
+  return await WebBrowser.openBrowserAsync(verificationUrl);
 }
 
 export async function dismissDeviceLoginBrowser(): Promise<void> {
@@ -125,15 +127,28 @@ export async function pollDeviceLoginToken(
 ): Promise<string> {
   const startedAt = Date.now();
   let waitMs = Math.max(2000, intervalSec * 1000);
+  let consecutiveNetworkErrors = 0;
 
   while (Date.now() - startedAt < timeoutMs) {
     await waitAbortable(waitMs, signal);
     if (signal?.aborted) {
       throw new Error('DEVICE_POLL_ABORTED');
     }
-    const checked = await checkDeviceLoginTokenOnce(deviceCode);
+    let checked: DeviceTokenPollResult;
+    try {
+      checked = await checkDeviceLoginTokenOnce(deviceCode);
+      consecutiveNetworkErrors = 0;
+    } catch {
+      if (signal?.aborted) {
+        throw new Error('DEVICE_POLL_ABORTED');
+      }
+      consecutiveNetworkErrors += 1;
+      if (consecutiveNetworkErrors >= 5) {
+        throw new Error('网络波动，请检查连接后重试登录');
+      }
+      continue;
+    }
     if (checked.status === 'approved') {
-      await writeStoredToken(checked.token);
       return checked.token;
     }
     if (checked.status === 'denied') {

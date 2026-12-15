@@ -6,6 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
+import { requiresLoginForAction } from '@/domain/influencer/auth-gate';
 import { RECHARGE_PACKS } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII } from '@/theme/tokens';
@@ -24,10 +25,9 @@ export default function RechargeScreen() {
   const activePack = RECHARGE_PACKS.find((p) => p.id === selectedPackId) ?? RECHARGE_PACKS[0];
 
   const handleConfirm = async () => {
-    if (isGuest) {
-      openLoginGate(() => {
-        void handleConfirm();
-      });
+    const auth = useAuthStore.getState();
+    if (requiresLoginForAction(auth)) {
+      openLoginGate('account');
       return;
     }
     if (dataMode === 'mock') {
