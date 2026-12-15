@@ -11,8 +11,12 @@ import {
 } from '@/domain/influencer/media-save';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import {
+  clampWideCardAspectRatio,
+  classifyMediaOrientation,
   resolvePlayableTaskVideoUri,
   resolveRemakeFromTaskPlan,
+  resolveTaskMediaAspectRatio,
+  shouldContainTaskImage,
 } from '@/domain/influencer/work-preview';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 import { useAuthStore } from '@/stores/auth-store';
@@ -22,6 +26,7 @@ import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { BottomSheetModal } from './BottomSheetModal';
 import { InkButton } from './InkButton';
 import { TaskVideoPlayer } from './TaskVideoPlayer';
+import { useMeasuredMediaRatios } from './useMeasuredMediaRatios';
 
 interface WorkPreviewModalProps {
   task: InfluencerTask | null;
@@ -52,6 +57,16 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const confirmingDelete = Boolean(taskId && confirmDeleteTaskId === taskId);
 
   const playableVideoUri = resolvePlayableTaskVideoUri(task);
+  const { getRatio, onImageLoad } = useMeasuredMediaRatios();
+  const activeImageSource =
+    showingMultiView && task?.multiview_uri
+      ? task.multiview_uri
+      : task?.image_uri ?? (MEDIA_ASSETS.starmiroHomeKnit as number);
+  const measuredRatio = getRatio(activeImageSource);
+  const resolvedRatio = resolveTaskMediaAspectRatio(task, measuredRatio);
+  const useContain = shouldContainTaskImage(task, { showingMultiView, measuredRatio });
+  const isLandscapeImage =
+    !playableVideoUri && classifyMediaOrientation(resolvedRatio) === 'landscape';
 
   const flushPendingPostDismiss = useCallback(() => {
     if (pendingPostDismissTimerRef.current) {
@@ -282,19 +297,26 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
           </View>
         ) : (
           <View style={styles.previewBody}>
-            <View style={styles.previewMediaBox}>
+            <View
+              style={
+                isLandscapeImage
+                  ? [
+                      styles.previewMediaBox,
+                      styles.previewMediaBoxWide,
+                      { aspectRatio: clampWideCardAspectRatio(resolvedRatio) },
+                    ]
+                  : styles.previewMediaBox
+              }
+            >
               {playableVideoUri ? (
                 <TaskVideoPlayer uri={playableVideoUri} />
               ) : (
                 <Image
-                  source={
-                    showingMultiView && task.multiview_uri
-                      ? task.multiview_uri
-                      : task.image_uri ?? (MEDIA_ASSETS.starmiroHomeKnit as number)
-                  }
+                  source={activeImageSource}
                   style={StyleSheet.absoluteFill}
-                  contentFit={showingMultiView ? 'contain' : 'cover'}
-                  contentPosition={showingMultiView ? 'center' : 'top'}
+                  contentFit={useContain ? 'contain' : 'cover'}
+                  contentPosition={useContain ? 'center' : 'top'}
+                  onLoad={onImageLoad(activeImageSource)}
                 />
               )}
             </View>
@@ -382,6 +404,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bgApp,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
+  },
+  previewMediaBoxWide: {
+    height: undefined,
+    width: '100%',
+    backgroundColor: COLORS.surfaceCard,
   },
   mvActionRow: {
     flexDirection: 'row',

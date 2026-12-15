@@ -30,6 +30,7 @@ import { GradientScrim } from '@/components/ui/GradientScrim';
 import { TemplateVideoPreviewModal } from '@/components/ui/TemplateVideoPreviewModal';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
 import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
+import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import {
   buildTemplateRefVideo,
   chunkTemplateRows,
@@ -44,7 +45,12 @@ import {
   resolveHeroHeight,
 } from '@/domain/influencer/hero-framing';
 import { selectRecentCompletedVideos } from '@/domain/influencer/live-adapters';
-import { resolveWorkCardMedia } from '@/domain/influencer/work-preview';
+import {
+  clampWideCardAspectRatio,
+  classifyMediaOrientation,
+  resolveTaskMediaAspectRatio,
+  resolveWorkCardMedia,
+} from '@/domain/influencer/work-preview';
 import { VIDEO_REF_TEMPLATES, type HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -74,6 +80,7 @@ export default function HomeScreen() {
   const loadLiveExplore = useWorkbenchStore((s) => s.loadLiveExplore);
 
   const recentWorks = selectRecentCompletedVideos(works, 8);
+  const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
 
   const [previewWorkId, setPreviewWorkId] = useState<string | null>(null);
   const previewWork = previewWorkId
@@ -350,20 +357,33 @@ export default function HomeScreen() {
                   const media = resolveWorkCardMedia(item);
                   const previewMode =
                     reduceMotion || index >= MAX_HOME_AUTOPLAY_CARDS ? 'thumbnail' : 'autoplay';
+                  const ratio = resolveTaskMediaAspectRatio(
+                    item,
+                    getRatio(media.posterSource ?? media.videoPreviewUri),
+                  );
+                  const isLandscape = classifyMediaOrientation(ratio) === 'landscape';
+                  const wideWidth = isLandscape
+                    ? Math.min(164, Math.round(92 * clampWideCardAspectRatio(ratio)))
+                    : undefined;
                   return (
                     <Pressable
                       key={item.task_id}
                       accessibilityRole="button"
                       accessibilityLabel={`预览成片 ${item.title}`}
                       onPress={() => setPreviewWorkId(item.task_id)}
-                      style={({ pressed }) => [styles.recentCard, pressed && styles.pressed]}
+                      style={({ pressed }) => [
+                        styles.recentCard,
+                        wideWidth !== undefined && { width: wideWidth },
+                        pressed && styles.pressed,
+                      ]}
                     >
                       {media.posterSource !== null ? (
                         <Image
                           source={media.posterSource}
                           style={StyleSheet.absoluteFill}
-                          contentFit="cover"
-                          contentPosition="top"
+                          contentFit={isLandscape ? 'contain' : 'cover'}
+                          contentPosition={isLandscape ? 'center' : 'top'}
+                          onLoad={onImageLoad(media.posterSource)}
                         />
                       ) : (
                         <View style={styles.recentPlaceholder}>
@@ -380,6 +400,10 @@ export default function HomeScreen() {
                             previewWork === null &&
                             previewTemplate === null &&
                             previewMode === 'autoplay'
+                          }
+                          contentFit={isLandscape ? 'contain' : 'cover'}
+                          onMediaDimensions={(w, h) =>
+                            recordDimensions(media.videoPreviewUri, w, h)
                           }
                         />
                       ) : null}

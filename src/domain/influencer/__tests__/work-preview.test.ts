@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'bun:test';
-import type { InfluencerTask } from '../types';
+import type { InfluencerTask, StreamerIdentity } from '../types';
 import {
+  DEFAULT_WIDE_CARD_RATIO,
+  MAX_WIDE_CARD_RATIO,
+  MIN_WIDE_CARD_RATIO,
+  clampWideCardAspectRatio,
+  classifyMediaOrientation,
+  groupAdaptiveGridRows,
+  parseAspectRatioString,
+  resolveIdentityMediaAspectRatio,
   resolvePlayableTaskVideoUri,
   resolveRemakeFromTaskPlan,
+  resolveTaskMediaAspectRatio,
   resolveWorkCardMedia,
+  shouldContainIdentityImage,
+  shouldContainTaskImage,
 } from '../work-preview';
 
 describe('work preview domain helpers', () => {
@@ -160,5 +171,152 @@ describe('work preview domain helpers', () => {
         sourceKind: 'mock',
       },
     });
+  });
+
+  it('parses aspect ratio strings cleanly and rejects malformed inputs', () => {
+    expect(parseAspectRatioString('16:9')).toBeCloseTo(16 / 9, 6);
+    expect(parseAspectRatioString(' 3 / 4 ')).toBeCloseTo(0.75, 6);
+    expect(parseAspectRatioString('1.5')).toBe(1.5);
+    expect(parseAspectRatioString('')).toBeNull();
+    expect(parseAspectRatioString('   ')).toBeNull();
+    expect(parseAspectRatioString('16:0')).toBeNull();
+    expect(parseAspectRatioString('-16:9')).toBeNull();
+    expect(parseAspectRatioString('16:9:1')).toBeNull();
+    expect(parseAspectRatioString('abc')).toBeNull();
+    expect(parseAspectRatioString(null)).toBeNull();
+  });
+
+  it('classifies media orientation boundaries and clamps wide card aspect ratios', () => {
+    expect(classifyMediaOrientation(1.16)).toBe('landscape');
+    expect(classifyMediaOrientation(1.15)).toBe('square');
+    expect(classifyMediaOrientation(1)).toBe('square');
+    expect(classifyMediaOrientation(0.9)).toBe('square');
+    expect(classifyMediaOrientation(0.89)).toBe('portrait');
+    expect(classifyMediaOrientation(0.75)).toBe('portrait');
+    expect(classifyMediaOrientation(null)).toBe('portrait');
+    expect(classifyMediaOrientation(0)).toBe('portrait');
+    expect(classifyMediaOrientation(Number.NaN)).toBe('portrait');
+
+    expect(clampWideCardAspectRatio(16 / 9)).toBeCloseTo(16 / 9, 6);
+    expect(clampWideCardAspectRatio(4 / 3)).toBeCloseTo(MIN_WIDE_CARD_RATIO, 6);
+    expect(clampWideCardAspectRatio(4)).toBeCloseTo(MAX_WIDE_CARD_RATIO, 6);
+    expect(clampWideCardAspectRatio(1.18)).toBeCloseTo(MIN_WIDE_CARD_RATIO, 6);
+    expect(clampWideCardAspectRatio(null)).toBeCloseTo(DEFAULT_WIDE_CARD_RATIO, 6);
+    expect(clampWideCardAspectRatio(-1)).toBeCloseTo(DEFAULT_WIDE_CARD_RATIO, 6);
+  });
+
+  it('resolves task and identity aspect ratios with measured priority and contain rules', () => {
+    const dualSheetTask: Pick<InfluencerTask, 'kind' | 'input'> = {
+      kind: 'character',
+      input: {
+        view_mode: 'dual_sheet',
+        aspect_ratio: '3:4',
+      },
+    };
+    expect(resolveTaskMediaAspectRatio(dualSheetTask, 1440 / 814)).toBeCloseTo(1440 / 814, 6);
+    expect(resolveTaskMediaAspectRatio(dualSheetTask, null)).toBeCloseTo(0.75, 6);
+    expect(
+      resolveTaskMediaAspectRatio(
+        { kind: 'character', input: { view_mode: 'turnaround_3' } },
+        null,
+      ),
+    ).toBeCloseTo(16 / 9, 6);
+    expect(resolveTaskMediaAspectRatio({ kind: 'multiview' }, null)).toBeCloseTo(16 / 9, 6);
+    expect(resolveTaskMediaAspectRatio({ kind: 'video' }, null)).toBeNull();
+
+    const identity: Pick<StreamerIdentity, 'aspectRatio' | 'viewMode'> = {
+      viewMode: 'dual_sheet',
+      aspectRatio: '16:9',
+    };
+    expect(resolveIdentityMediaAspectRatio(identity, 1.5)).toBe(1.5);
+    expect(resolveIdentityMediaAspectRatio(identity, null)).toBeCloseTo(16 / 9, 6);
+    expect(resolveIdentityMediaAspectRatio({ viewMode: 'expression_4' }, null)).toBe(1);
+    expect(resolveIdentityMediaAspectRatio(null, null)).toBeNull();
+
+    expect(
+      shouldContainTaskImage({ kind: 'character', input: { view_mode: 'portrait' } }, { showingMultiView: true }),
+    ).toBe(true);
+    expect(shouldContainTaskImage({ kind: 'multiview' })).toBe(true);
+    expect(shouldContainTaskImage({ kind: 'character', input: { view_mode: 'dual_sheet' } })).toBe(true);
+    expect(shouldContainTaskImage({ kind: 'character', input: { view_mode: 'turnaround_3' } })).toBe(true);
+    expect(shouldContainTaskImage({ kind: 'character', input: { view_mode: 'expression_4' } })).toBe(true);
+    expect(shouldContainTaskImage({ kind: 'character', input: { view_mode: 'multiview_8' } })).toBe(true);
+    expect(shouldContainTaskImage({ kind: 'video' }, { measuredRatio: 16 / 9 })).toBe(true);
+    expect(shouldContainTaskImage({ kind: 'styling' }, { measuredRatio: 1 })).toBe(true);
+    expect(
+      shouldContainTaskImage(
+        { kind: 'character', input: { view_mode: 'portrait', aspect_ratio: '3:4' } },
+        { measuredRatio: 0.75 },
+      ),
+    ).toBe(false);
+    expect(shouldContainTaskImage({ kind: 'video' }, { measuredRatio: 9 / 16 })).toBe(false);
+
+    expect(shouldContainIdentityImage({ viewMode: 'dual_sheet' })).toBe(true);
+    expect(shouldContainIdentityImage({ viewMode: 'portrait' }, { showingMultiView: true })).toBe(true);
+    expect(shouldContainIdentityImage(undefined, { measuredRatio: 1.77 })).toBe(true);
+    expect(shouldContainIdentityImage({ viewMode: 'portrait', aspectRatio: '3:4' })).toBe(false);
+  });
+
+  it('groups adaptive grid rows in strict chronological order with orphan half-rows', () => {
+    interface Item {
+      id: string;
+      ratio: number | null;
+    }
+
+    const runGroup = (items: Item[]) =>
+      groupAdaptiveGridRows(items, {
+        getKey: (item) => item.id,
+        getAspectRatio: (item) => item.ratio,
+      });
+
+    expect(runGroup([])).toEqual([]);
+    expect(runGroup([{ id: 'p1', ratio: 0.75 }])).toEqual([
+      { kind: 'pair', key: 'pair:p1', items: [{ id: 'p1', ratio: 0.75 }] },
+    ]);
+
+    const p1w1p2p3 = runGroup([
+      { id: 'p1', ratio: 0.75 },
+      { id: 'w1', ratio: 16 / 9 },
+      { id: 'p2', ratio: 0.75 },
+      { id: 'p3', ratio: 0.56 },
+    ]);
+    expect(p1w1p2p3.map((r) => (r.kind === 'wide' ? r.item.id : r.items.map((x) => x.id)))).toEqual([
+      ['p1'],
+      'w1',
+      ['p2', 'p3'],
+    ]);
+
+    const alt = runGroup([
+      { id: 'p1', ratio: 0.75 },
+      { id: 'w1', ratio: 16 / 9 },
+      { id: 'p2', ratio: 0.75 },
+      { id: 'w2', ratio: 4 },
+    ]);
+    expect(alt.map((r) => (r.kind === 'wide' ? r.item.id : r.items.map((x) => x.id)))).toEqual([
+      ['p1'],
+      'w1',
+      ['p2'],
+      'w2',
+    ]);
+    expect(alt[3]?.kind === 'wide' ? alt[3].aspectRatio : 0).toBeCloseTo(MAX_WIDE_CARD_RATIO, 6);
+
+    const pairedAroundWide = runGroup([
+      { id: 'p1', ratio: 0.75 },
+      { id: 'p2', ratio: 1 },
+      { id: 'w1', ratio: 16 / 9 },
+      { id: 'p3', ratio: 0.75 },
+      { id: 'p4', ratio: 0.75 },
+    ]);
+    expect(
+      pairedAroundWide.map((r) => (r.kind === 'wide' ? r.item.id : r.items.map((x) => x.id))),
+    ).toEqual([['p1', 'p2'], 'w1', ['p3', 'p4']]);
+
+    const consecutiveWide = runGroup([
+      { id: 'w1', ratio: 16 / 9 },
+      { id: 'w2', ratio: 1.5 },
+    ]);
+    expect(
+      consecutiveWide.map((r) => (r.kind === 'wide' ? r.item.id : r.items.map((x) => x.id))),
+    ).toEqual(['w1', 'w2']);
   });
 });

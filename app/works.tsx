@@ -10,11 +10,16 @@ import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
 import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
+import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import { hasActiveGatewayTasks } from '@/domain/influencer/live-adapters';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import {
+  groupAdaptiveGridRows,
   resolveRemakeFromTaskPlan,
+  resolveTaskMediaAspectRatio,
   resolveWorkCardMedia,
+  shouldContainTaskImage,
+  type AdaptiveGridRow,
 } from '@/domain/influencer/work-preview';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -37,6 +42,8 @@ export default function WorksScreen() {
   const pendingMultiviewTaskIds = useWorkbenchStore((s) => s.pendingMultiviewTaskIds);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
+
+  const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
 
   const [previewTaskId, setPreviewTaskId] = useState<string | null>(null);
   const previewTask = previewTaskId
@@ -68,6 +75,15 @@ export default function WorksScreen() {
     return true;
   });
 
+  const rows = groupAdaptiveGridRows(filtered, {
+    getKey: (item) => item.task_id,
+    getAspectRatio: (item) => {
+      const media = resolveWorkCardMedia(item);
+      const sourceKey = media.posterSource ?? media.videoPreviewUri ?? item.image_uri;
+      return resolveTaskMediaAspectRatio(item, getRatio(sourceKey));
+    },
+  });
+
   const handleRemakeFromWork = (item: InfluencerTask) => {
     const plan = resolveRemakeFromTaskPlan(
       item,
@@ -82,6 +98,161 @@ export default function WorksScreen() {
     }
     prepareRemake({ video: plan.video });
     router.push('/remake');
+  };
+
+  const renderCard = (
+    item: InfluencerTask,
+    layout: { kind: 'wide'; aspectRatio: number } | { kind: 'portrait' },
+  ) => {
+    const cardStyle =
+      layout.kind === 'wide'
+        ? [styles.card, styles.cardWide, { aspectRatio: layout.aspectRatio }]
+        : [styles.card, styles.cardPortrait];
+
+    const isRunning =
+      item.status === 'running' ||
+      item.status === 'analyzing' ||
+      item.status === 'queued' ||
+      item.status === 'waiting' ||
+      item.status === 'submitting' ||
+      item.status === 'reconciling';
+
+    if (isRunning) {
+      const label =
+        item.status === 'analyzing'
+          ? `拆解中 ${item.progress}%`
+          : item.status === 'submitting'
+            ? `深度解析 ${item.progress}%`
+            : item.status === 'reconciling'
+              ? `结果核对 ${item.progress}%`
+              : item.status === 'queued' || item.status === 'waiting'
+                ? '排队中'
+                : `生成中 ${item.progress}%`;
+      return (
+        <View key={item.task_id} style={cardStyle}>
+          {item.image_uri ? (
+            <Image
+              source={item.image_uri}
+              style={[StyleSheet.absoluteFill, { opacity: 0.35 }]}
+              contentFit={layout.kind === 'wide' ? 'contain' : 'cover'}
+              contentPosition={layout.kind === 'wide' ? 'center' : 'top'}
+              onLoad={onImageLoad(item.image_uri)}
+            />
+          ) : null}
+          <View style={styles.statusPill}>
+            <Text style={[styles.statusText, { color: COLORS.brandLight }]}>{label}</Text>
+          </View>
+          <Text style={styles.runningTitle} numberOfLines={2}>
+            {item.title}
+          </Text>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${item.progress}%` }]} />
+          </View>
+        </View>
+      );
+    }
+
+    if (item.status === 'failed_credits') {
+      return (
+        <View key={item.task_id} style={cardStyle}>
+          <View style={styles.statusPill}>
+            <Text style={[styles.statusText, { color: COLORS.warning }]}>星钻不足</Text>
+          </View>
+          <View style={styles.centerBox}>
+            <Text style={styles.needCredits}>需要 {item.needed_credits ?? 35} 星钻</Text>
+            <InkButton
+              label="去充值"
+              onPress={() =>
+                openPaywall(item.needed_credits ?? 35, async () => {
+                  showToast('充值到账后可重新提交', 'success');
+                })
+              }
+              style={{ minHeight: 36, paddingHorizontal: 14 }}
+            />
+          </View>
+        </View>
+      );
+    }
+
+    if (item.status === 'failed') {
+      return (
+        <Pressable
+          key={item.task_id}
+          accessibilityRole="button"
+          onPress={() => setPreviewTaskId(item.task_id)}
+          style={cardStyle}
+        >
+          <View style={styles.statusPill}>
+            <Text style={[styles.statusText, { color: COLORS.error }]}>已退回星钻</Text>
+          </View>
+          <View style={styles.centerBox}>
+            <AlertCircle size={24} color={COLORS.textMuted} />
+            <Text style={styles.failHint}>点击查看原因</Text>
+          </View>
+        </Pressable>
+      );
+    }
+
+    const media = resolveWorkCardMedia(item);
+    const measuredRatio = getRatio(media.posterSource ?? media.videoPreviewUri);
+    const useContain =
+      layout.kind === 'wide' || shouldContainTaskImage(item, { measuredRatio });
+
+    return (
+      <Pressable
+        key={item.task_id}
+        accessibilityRole="button"
+        accessibilityLabel={`查看作品 ${item.title}`}
+        onPress={() => setPreviewTaskId(item.task_id)}
+        style={cardStyle}
+      >
+        {media.posterSource !== null ? (
+          <Image
+            source={media.posterSource}
+            style={StyleSheet.absoluteFill}
+            contentFit={useContain ? 'contain' : 'cover'}
+            contentPosition={useContain ? 'center' : 'top'}
+            onLoad={onImageLoad(media.posterSource)}
+          />
+        ) : item.kind === 'video' ? (
+          <Play size={26} color={COLORS.textSecondary} />
+        ) : null}
+        {media.posterSource === null && media.videoPreviewUri ? (
+          <VideoCardPreview
+            key={media.videoPreviewUri}
+            uri={media.videoPreviewUri}
+            mode="thumbnail"
+            active={false}
+            contentFit={useContain ? 'contain' : 'cover'}
+            onMediaDimensions={(w, h) => recordDimensions(media.videoPreviewUri, w, h)}
+          />
+        ) : null}
+        <GradientScrim
+          stops={[
+            { offset: '0%', color: '#000000', opacity: 0.14 },
+            { offset: '48%', color: '#000000', opacity: 0 },
+            { offset: '100%', color: '#000000', opacity: 0.84 },
+          ]}
+        />
+
+        <View style={styles.bottomBar}>
+          <Text style={styles.workTitle} numberOfLines={1}>
+            {item.title}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={(e) => {
+              e.stopPropagation();
+              handleRemakeFromWork(item);
+            }}
+            style={styles.actionChip}
+          >
+            <Play size={11} color={COLORS.textOnBrand} fill={COLORS.textOnBrand} />
+            <Text style={styles.actionChipText}>拍同款</Text>
+          </Pressable>
+        </View>
+      </Pressable>
+    );
   };
 
   return (
@@ -105,12 +276,10 @@ export default function WorksScreen() {
         />
       </View>
 
-      <FlatList
-        data={filtered}
-        numColumns={2}
-        keyExtractor={(item) => item.task_id}
+      <FlatList<AdaptiveGridRow<InfluencerTask>>
+        data={rows}
+        keyExtractor={(row) => row.key}
         contentContainerStyle={styles.gridContent}
-        columnWrapperStyle={styles.gridRow}
         refreshControl={
           <RefreshControl
             refreshing={syncingTasks}
@@ -137,141 +306,19 @@ export default function WorksScreen() {
             />
           </View>
         }
-        renderItem={({ item }) => {
-          const isRunning =
-            item.status === 'running' ||
-            item.status === 'analyzing' ||
-            item.status === 'queued' ||
-            item.status === 'waiting' ||
-            item.status === 'submitting' ||
-            item.status === 'reconciling';
-
-          if (isRunning) {
-            const label =
-              item.status === 'analyzing'
-                ? `拆解中 ${item.progress}%`
-                : item.status === 'submitting'
-                  ? `深度解析 ${item.progress}%`
-                  : item.status === 'reconciling'
-                    ? `结果核对 ${item.progress}%`
-                    : item.status === 'queued' || item.status === 'waiting'
-                      ? '排队中'
-                      : `生成中 ${item.progress}%`;
-            return (
-              <View style={styles.card}>
-                {item.image_uri ? (
-                  <Image
-                    source={item.image_uri}
-                    style={[StyleSheet.absoluteFill, { opacity: 0.35 }]}
-                    contentFit="cover"
-                    contentPosition="top"
-                  />
-                ) : null}
-                <View style={styles.statusPill}>
-                  <Text style={[styles.statusText, { color: COLORS.brandLight }]}>{label}</Text>
-                </View>
-                <Text style={styles.runningTitle} numberOfLines={2}>
-                  {item.title}
-                </Text>
-                <View style={styles.progressTrack}>
-                  <View style={[styles.progressFill, { width: `${item.progress}%` }]} />
-                </View>
-              </View>
-            );
+        renderItem={({ item: row }) => {
+          if (row.kind === 'wide') {
+            return renderCard(row.item, { kind: 'wide', aspectRatio: row.aspectRatio });
           }
-
-          if (item.status === 'failed_credits') {
-            return (
-              <View style={styles.card}>
-                <View style={styles.statusPill}>
-                  <Text style={[styles.statusText, { color: COLORS.warning }]}>星钻不足</Text>
-                </View>
-                <View style={styles.centerBox}>
-                  <Text style={styles.needCredits}>需要 {item.needed_credits ?? 35} 星钻</Text>
-                  <InkButton
-                    label="去充值"
-                    onPress={() =>
-                      openPaywall(item.needed_credits ?? 35, async () => {
-                        showToast('充值到账后可重新提交', 'success');
-                      })
-                    }
-                    style={{ minHeight: 36, paddingHorizontal: 14 }}
-                  />
-                </View>
-              </View>
-            );
-          }
-
-          if (item.status === 'failed') {
-            return (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setPreviewTaskId(item.task_id)}
-                style={styles.card}
-              >
-                <View style={styles.statusPill}>
-                  <Text style={[styles.statusText, { color: COLORS.error }]}>已退回星钻</Text>
-                </View>
-                <View style={styles.centerBox}>
-                  <AlertCircle size={24} color={COLORS.textMuted} />
-                  <Text style={styles.failHint}>点击查看原因</Text>
-                </View>
-              </Pressable>
-            );
-          }
-
-          const media = resolveWorkCardMedia(item);
-
           return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`查看作品 ${item.title}`}
-              onPress={() => setPreviewTaskId(item.task_id)}
-              style={styles.card}
-            >
-              {media.posterSource !== null ? (
-                <Image
-                  source={media.posterSource}
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  contentPosition="top"
-                />
-              ) : item.kind === 'video' ? (
-                <Play size={26} color={COLORS.textSecondary} />
-              ) : null}
-              {media.posterSource === null && media.videoPreviewUri ? (
-                <VideoCardPreview
-                  key={media.videoPreviewUri}
-                  uri={media.videoPreviewUri}
-                  mode="thumbnail"
-                  active={false}
-                />
-              ) : null}
-              <GradientScrim
-                stops={[
-                  { offset: '0%', color: '#000000', opacity: 0.25 },
-                  { offset: '45%', color: '#000000', opacity: 0 },
-                  { offset: '100%', color: '#000000', opacity: 0.78 },
-                ]}
-              />
-
-              <View style={styles.bottomBar}>
-                <Text style={styles.workTitle} numberOfLines={1}>
-                  {item.title}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    handleRemakeFromWork(item);
-                  }}
-                  style={styles.actionChip}
-                >
-                  <Play size={11} color={COLORS.textOnBrand} fill={COLORS.textOnBrand} />
-                  <Text style={styles.actionChipText}>拍同款</Text>
-                </Pressable>
-              </View>
-            </Pressable>
+            <View style={styles.gridRow}>
+              {renderCard(row.items[0], { kind: 'portrait' })}
+              {row.items[1] ? (
+                renderCard(row.items[1], { kind: 'portrait' })
+              ) : (
+                <View style={styles.pairSpacer} />
+              )}
+            </View>
           );
         }}
       />
@@ -299,19 +346,27 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   gridRow: {
+    flexDirection: 'row',
     gap: 8,
   },
-  card: {
+  pairSpacer: {
     flex: 1,
-    maxWidth: '48.8%',
-    aspectRatio: 9 / 15,
+  },
+  card: {
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#1B1B1F',
+    backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  cardWide: {
+    width: '100%',
+  },
+  cardPortrait: {
+    flex: 1,
+    aspectRatio: 3 / 4,
   },
   statusPill: {
     position: 'absolute',

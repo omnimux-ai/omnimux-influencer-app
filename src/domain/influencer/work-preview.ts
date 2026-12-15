@@ -1,5 +1,18 @@
 import type { DataMode } from '@/config/env';
-import type { InfluencerTask, MediaVideoMeta } from './types';
+import { getViewModeSpec, isMultiPanelViewMode } from './identity-design';
+import type { InfluencerTask, MediaVideoMeta, StreamerIdentity } from './types';
+
+export type MediaOrientation = 'landscape' | 'square' | 'portrait';
+
+export type AdaptiveGridRow<T> =
+  | { kind: 'wide'; key: string; item: T; aspectRatio: number }
+  | { kind: 'pair'; key: string; items: [T] | [T, T] };
+
+export const LANDSCAPE_RATIO_THRESHOLD = 1.15;
+export const SQUARE_MIN_RATIO = 0.9;
+export const DEFAULT_WIDE_CARD_RATIO = 16 / 9;
+export const MIN_WIDE_CARD_RATIO = 4 / 3;
+export const MAX_WIDE_CARD_RATIO = 21 / 9;
 
 export interface WorkCardMediaPlan {
   posterSource: string | number | null;
@@ -9,6 +22,211 @@ export interface WorkCardMediaPlan {
 export type RemakeFromTaskPlan =
   | { needsLiveVideoPicker: true }
   | { needsLiveVideoPicker: false; video: MediaVideoMeta };
+
+function isPositiveRatio(val: unknown): val is number {
+  return typeof val === 'number' && Number.isFinite(val) && val > 0;
+}
+
+function parsePositiveNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return isPositiveRatio(parsed) ? parsed : null;
+}
+
+/**
+ * Parses aspect ratio descriptors such as `"16:9"`, `"3/4"`, or `"1.777"`.
+ */
+export function parseAspectRatioString(raw?: string | null): number | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.includes(':') || trimmed.includes('/')) {
+    const parts = trimmed.split(/[:/]/);
+    if (parts.length !== 2) return null;
+    const width = parsePositiveNumber(parts[0]);
+    const height = parsePositiveNumber(parts[1]);
+    if (width === null || height === null) return null;
+    const ratio = width / height;
+    return isPositiveRatio(ratio) ? ratio : null;
+  }
+
+  return parsePositiveNumber(trimmed);
+}
+
+/**
+ * Classifies a media width/height ratio into landscape, square, or portrait.
+ * Unknown or invalid ratios default to portrait so standard vertical cards stay stable.
+ */
+export function classifyMediaOrientation(ratio?: number | null): MediaOrientation {
+  if (!isPositiveRatio(ratio)) return 'portrait';
+  if (ratio > LANDSCAPE_RATIO_THRESHOLD) return 'landscape';
+  if (ratio >= SQUARE_MIN_RATIO) return 'square';
+  return 'portrait';
+}
+
+/**
+ * Clamps full-width landscape card aspect ratios to `[4/3, 21/9]` (default `16/9`).
+ */
+export function clampWideCardAspectRatio(ratio?: number | null): number {
+  if (!isPositiveRatio(ratio)) return DEFAULT_WIDE_CARD_RATIO;
+  return Math.min(Math.max(ratio, MIN_WIDE_CARD_RATIO), MAX_WIDE_CARD_RATIO);
+}
+
+function resolveAspectRatioWithFallbacks(
+  measuredRatio: number | null | undefined,
+  explicitRatioRaw: string | null | undefined,
+  viewMode: StreamerIdentity['viewMode'] | undefined,
+  fallbackRatio: number | null = null,
+): number | null {
+  if (isPositiveRatio(measuredRatio)) {
+    return measuredRatio;
+  }
+  const explicitRatio = parseAspectRatioString(explicitRatioRaw);
+  if (explicitRatio !== null) {
+    return explicitRatio;
+  }
+  if (viewMode) {
+    const viewModeRatio = parseAspectRatioString(getViewModeSpec(viewMode).defaultRatio);
+    if (viewModeRatio !== null) {
+      return viewModeRatio;
+    }
+  }
+  return fallbackRatio;
+}
+
+/**
+ * Resolves a task's media width/height ratio, prioritizing measured image dimensions
+ * before falling back to gateway input metadata and multiview defaults.
+ */
+export function resolveTaskMediaAspectRatio(
+  task: Pick<InfluencerTask, 'kind' | 'input'> | null | undefined,
+  measuredRatio?: number | null,
+): number | null {
+  if (!task) {
+    return isPositiveRatio(measuredRatio) ? measuredRatio : null;
+  }
+  return resolveAspectRatioWithFallbacks(
+    measuredRatio,
+    task.input?.aspect_ratio,
+    task.input?.view_mode,
+    task.kind === 'multiview' ? DEFAULT_WIDE_CARD_RATIO : null,
+  );
+}
+
+/**
+ * Resolves an identity's media width/height ratio from measured dimensions or stored metadata.
+ */
+export function resolveIdentityMediaAspectRatio(
+  identity: Pick<StreamerIdentity, 'aspectRatio' | 'viewMode'> | null | undefined,
+  measuredRatio?: number | null,
+): number | null {
+  if (!identity) {
+    return isPositiveRatio(measuredRatio) ? measuredRatio : null;
+  }
+  return resolveAspectRatioWithFallbacks(
+    measuredRatio,
+    identity.aspectRatio,
+    identity.viewMode,
+  );
+}
+
+/**
+ * Determines whether a task's image should render uncropped (`contain` centered)
+ * to preserve multi-panel character sheets, square grids, and landscape frames.
+ */
+export function shouldContainTaskImage(
+  task: Pick<InfluencerTask, 'kind' | 'input'> | null | undefined,
+  options?: { showingMultiView?: boolean; measuredRatio?: number | null },
+): boolean {
+  if (
+    options?.showingMultiView ||
+    task?.kind === 'multiview' ||
+    isMultiPanelViewMode(task?.input?.view_mode)
+  ) {
+    return true;
+  }
+  return (
+    classifyMediaOrientation(resolveTaskMediaAspectRatio(task, options?.measuredRatio)) !==
+    'portrait'
+  );
+}
+
+/**
+ * Determines whether an identity's image should render uncropped (`contain` centered).
+ */
+export function shouldContainIdentityImage(
+  identity: Pick<StreamerIdentity, 'aspectRatio' | 'viewMode'> | null | undefined,
+  options?: { showingMultiView?: boolean; measuredRatio?: number | null },
+): boolean {
+  if (options?.showingMultiView || isMultiPanelViewMode(identity?.viewMode)) {
+    return true;
+  }
+  return (
+    classifyMediaOrientation(
+      resolveIdentityMediaAspectRatio(identity, options?.measuredRatio),
+    ) !== 'portrait'
+  );
+}
+
+/**
+ * Groups items into full-width landscape rows and 2-column portrait/square rows
+ * while strictly preserving input order (allowing a trailing single left card before a wide item).
+ */
+export function groupAdaptiveGridRows<T>(
+  items: readonly T[],
+  options: {
+    getKey: (item: T) => string;
+    getAspectRatio: (item: T) => number | null;
+    isLandscape?: (item: T) => boolean;
+  },
+): AdaptiveGridRow<T>[] {
+  const rows: AdaptiveGridRow<T>[] = [];
+  let pendingPortrait: T | null = null;
+
+  const flushPendingPortrait = () => {
+    if (!pendingPortrait) return;
+    rows.push({
+      kind: 'pair',
+      key: `pair:${options.getKey(pendingPortrait)}`,
+      items: [pendingPortrait],
+    });
+    pendingPortrait = null;
+  };
+
+  for (const item of items) {
+    const ratio = options.getAspectRatio(item);
+    const wide = options.isLandscape
+      ? options.isLandscape(item)
+      : classifyMediaOrientation(ratio) === 'landscape';
+
+    if (wide) {
+      flushPendingPortrait();
+      rows.push({
+        kind: 'wide',
+        key: `wide:${options.getKey(item)}`,
+        item,
+        aspectRatio: clampWideCardAspectRatio(ratio),
+      });
+      continue;
+    }
+
+    if (pendingPortrait === null) {
+      pendingPortrait = item;
+    } else {
+      rows.push({
+        kind: 'pair',
+        key: `pair:${options.getKey(pendingPortrait)}:${options.getKey(item)}`,
+        items: [pendingPortrait, item],
+      });
+      pendingPortrait = null;
+    }
+  }
+
+  flushPendingPortrait();
+  return rows;
+}
 
 /**
  * Resolves a playable local or remote video URI for completed/active video tasks,
