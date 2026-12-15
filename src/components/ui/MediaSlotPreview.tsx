@@ -16,6 +16,7 @@ export interface MediaSlotPreviewProps {
   videoUri?: string | null;
   fallbackImageSource?: string | number | null;
   emptyKind?: 'image' | 'video';
+  accessibilityLabel?: string;
 }
 
 /**
@@ -98,6 +99,7 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
     <View style={styles.root}>
       <Image
         source={renderSource}
+        alt=""
         recyclingKey={`bg:${resolved.key}`}
         style={styles.backdropImage}
         contentFit="cover"
@@ -109,6 +111,7 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
       <View pointerEvents="none" style={styles.backdropScrim} />
       <Image
         source={renderSource}
+        alt={props.accessibilityLabel ?? ''}
         recyclingKey={`fg:${resolved.key}`}
         style={styles.foregroundImage}
         contentFit="contain"

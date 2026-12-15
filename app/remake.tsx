@@ -748,6 +748,7 @@ export default function RemakeModalScreen() {
                 >
                   <Image
                     source={item.asset}
+                    alt=""
                     style={styles.recipeImg}
                     contentFit="cover"
                     contentPosition="top"
@@ -1181,7 +1182,7 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   headChipBtn: {
-    minHeight: 32,
+    minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 12,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
