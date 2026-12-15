@@ -61,7 +61,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export default function RemakeModalScreen() {
   const insets = useSafeAreaInsets();
@@ -204,34 +204,6 @@ export default function RemakeModalScreen() {
     [activeStyleDim],
   );
 
-  const overrideChips = useMemo(() => {
-    const list: {
-      dimId: StyleDimensionId;
-      dimLabel: string;
-      presetName: string;
-      isCustom: boolean;
-    }[] = [];
-    STYLE_DIMS.forEach((d) => {
-      const val = styleOverrides[d.id];
-      if (val === CUSTOM_STYLE_OVERRIDE_ID && styleCustomImages[d.id]) {
-        list.push({
-          dimId: d.id,
-          dimLabel: d.label,
-          presetName: '自选图',
-          isCustom: true,
-        });
-        return;
-      }
-      if (val && val !== 'follow') {
-        const title = dataMode === 'live'
-          ? publicStyleSelections[d.id]?.title
-          : STYLE_PRESETS[d.id].find((p) => p.id === val)?.name;
-        if (title) list.push({ dimId: d.id, dimLabel: d.label, presetName: title, isCustom: false });
-      }
-    });
-    return list;
-  }, [dataMode, publicStyleSelections, styleOverrides, styleCustomImages]);
-
   const triggerRefHighlight = () => {
     setHighlightRefCard(true);
     setTimeout(() => setHighlightRefCard(false), 1400);
@@ -245,7 +217,6 @@ export default function RemakeModalScreen() {
       return;
     }
     setRefVideo(video);
-    showToast(`已将「${tpl.title}」加入参考视频`, 'success');
   };
 
   const handlePickStyleCustomImage = async (dim: StyleDimensionId) => {
@@ -447,11 +418,10 @@ export default function RemakeModalScreen() {
           />
         )}
 
-        {/* Single-Select Identity & Reference Video Slots */}
-        <View style={styles.panelCard}>
+        {/* Open Borderless Dual Portrait Slots with Below-Slot Action Rows */}
+        <View style={styles.slotsSection}>
           <View style={styles.dualSlotRow}>
             <View style={styles.slotCol}>
-              <Text style={styles.panelTitle}>出镜形象</Text>
               {activeIdentity ? (
                 <View style={styles.mediaSlotFilled}>
                   <MediaSlotPreview
@@ -505,20 +475,49 @@ export default function RemakeModalScreen() {
                   </Pressable>
                 </View>
               )}
+
+              <View style={styles.slotFootRow}>
+                <Text style={styles.slotLabel} numberOfLines={1}>
+                  出镜形象
+                </Text>
+                {activeIdentity ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="更换出镜形象"
+                    disabled={pickingAlbumIdentity || submitting}
+                    onPress={() => {
+                      if (identities.length > 0) {
+                        setPickerOpen(true);
+                      } else {
+                        void handleStartAlbumImport(false);
+                      }
+                    }}
+                    style={({ pressed }) => [styles.slotActionBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.slotActionText}>换形象</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
 
             <View style={styles.slotCol}>
-              <Text style={styles.panelTitle}>参考视频</Text>
               {refVideo ? (
                 <View style={[styles.mediaSlotFilled, highlightRefCard && styles.mediaSlotHighlight]}>
-                  <MediaSlotPreview
-                    imageSource={refVideo.cover}
-                    videoUri={refVideo.uri}
-                    fallbackImageSource={
-                      refVideo.sourceKind === 'mock' ? VIDEO_REF_TEMPLATES[0].coverAsset : null
-                    }
-                    emptyKind="video"
-                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="更换参考视频"
+                    onPress={() => void handlePickVideo()}
+                    style={styles.slotPreviewFill}
+                  >
+                    <MediaSlotPreview
+                      imageSource={refVideo.cover}
+                      videoUri={refVideo.uri}
+                      fallbackImageSource={
+                        refVideo.sourceKind === 'mock' ? VIDEO_REF_TEMPLATES[0].coverAsset : null
+                      }
+                      emptyKind="video"
+                    />
+                  </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="移除参考视频"
@@ -556,16 +555,40 @@ export default function RemakeModalScreen() {
                   </Pressable>
                 </View>
               )}
+
+              <View style={styles.slotFootRow}>
+                <Text style={styles.slotLabel} numberOfLines={1}>
+                  参考视频
+                  {refVideo ? (
+                    <Text style={styles.slotDuration}>{` ${Math.round(refVideo.durationSec)}s`}</Text>
+                  ) : null}
+                </Text>
+                {refVideo ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="导入链接"
+                    onPress={() => {
+                      setLinkUrlInput('');
+                      setLinkAuthorized(false);
+                      setLinkError(null);
+                      setLinkImportOpen(true);
+                    }}
+                    style={({ pressed }) => [styles.slotActionBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.slotActionText}>导入链接</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
           </View>
         </View>
 
-        {/* 4-Dimension Modular Style Reference Templates */}
+        {/* Borderless 4-Dimension Modular Style Reference Templates */}
         <View
           onLayout={(e) => {
             stylePanelYRef.current = e.nativeEvent.layout.y;
           }}
-          style={styles.panelCard}
+          style={styles.styleSection}
         >
           <View style={styles.panelHead}>
             <Text style={styles.panelTitle}>造型参考</Text>
@@ -584,17 +607,17 @@ export default function RemakeModalScreen() {
                 </Pressable>
               ) : null}
               {hasStyleCustomized ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="重置原片"
-                onPress={() => {
-                  setStylePreview(null);
-                  resetStyleOverrides();
-                }}
-                style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
-              >
-                <Text style={styles.headChipText}>重置原片</Text>
-              </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="重置造型参考"
+                  onPress={() => {
+                    setStylePreview(null);
+                    resetStyleOverrides();
+                  }}
+                  style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.headChipText}>重置</Text>
+                </Pressable>
               ) : null}
             </View>
           </View>
@@ -652,7 +675,13 @@ export default function RemakeModalScreen() {
                   <View style={styles.recipeMediaBox}>
                     <MediaSlotPreview imageSource={activeCustomImage.uri} emptyKind="image" />
                   </View>
-                  <Text style={styles.recipeName} numberOfLines={1}>
+                  <Text
+                    style={[
+                      styles.recipeName,
+                      selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID && styles.recipeNameSelected,
+                    ]}
+                    numberOfLines={1}
+                  >
                     {`自选${activeDimLabel}`}
                   </Text>
                 </Pressable>
@@ -690,7 +719,13 @@ export default function RemakeModalScreen() {
                       }
                     />
                   </View>
-                  <Text style={styles.recipeName} numberOfLines={1}>
+                  <Text
+                    style={[
+                      styles.recipeName,
+                      selectedPresetId === 'follow' && styles.recipeNameSelected,
+                    ]}
+                    numberOfLines={1}
+                  >
                     跟随原片
                   </Text>
                 </Pressable>
@@ -741,7 +776,12 @@ export default function RemakeModalScreen() {
                   <View style={styles.recipeMediaBox}>
                     <MediaSlotPreview imageSource={asset.imageUrl} emptyKind="image" />
                   </View>
-                  <Text style={styles.recipeName} numberOfLines={1}>{title}</Text>
+                  <Text
+                    style={[styles.recipeName, (selected || viewing) && styles.recipeNameSelected]}
+                    numberOfLines={1}
+                  >
+                    {title}
+                  </Text>
                 </Pressable>
               );
             }) : nonFollowPresets.map((item) => {
@@ -761,14 +801,19 @@ export default function RemakeModalScreen() {
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Image
-                    source={item.asset}
-                    accessibilityLabel=""
-                    style={styles.recipeImg}
-                    contentFit="cover"
-                    contentPosition="top"
-                  />
-                  <Text style={styles.recipeName} numberOfLines={1}>
+                  <View style={styles.recipeMediaBox}>
+                    <Image
+                      source={item.asset}
+                      accessibilityLabel=""
+                      style={styles.recipeImg}
+                      contentFit="cover"
+                      contentPosition="top"
+                    />
+                  </View>
+                  <Text
+                    style={[styles.recipeName, selected && styles.recipeNameSelected]}
+                    numberOfLines={1}
+                  >
                     {item.name}
                   </Text>
                 </Pressable>
@@ -843,38 +888,14 @@ export default function RemakeModalScreen() {
             </View>
           ) : null}
 
-          {overrideChips.length > 0 ? (
-            <View style={styles.overrideChipsRow}>
-              {overrideChips.map((chip) => (
-                <Pressable
-                  key={chip.dimId}
-                  accessibilityRole="button"
-                  accessibilityLabel={`移除${chip.dimLabel} ${chip.presetName}`}
-                  onPress={() => {
-                    if (chip.isCustom) {
-                      removeStyleCustomImage(chip.dimId);
-                    } else {
-                      setStyleOverride(chip.dimId, 'follow');
-                    }
-                  }}
-                  style={({ pressed }) => [styles.overrideChip, pressed && styles.pressed]}
-                >
-                  <Text style={styles.overrideChipText}>
-                    {chip.dimLabel} {chip.presetName}
-                  </Text>
-                  <X size={12} color={COLORS.brandRose} />
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
         </View>
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
         <InkButton
           label="生成视频"
-          trailingIcon={<Gem size={13} color={COLORS.textOnInk} />}
-          trailingLabel={String(cost)}
+          trailingIcon={<Gem size={14} color={COLORS.textOnInk} />}
+          trailingLabel={`${cost} 星钻`}
           disabled={!canSubmit}
           loading={submitting}
           onPress={() => void handleSubmit()}
@@ -1088,8 +1109,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: 16,
-    gap: 12,
+    padding: SPACING.lg,
+    gap: SPACING.xl,
     paddingBottom: 28,
   },
   carouselPlaceholderWrap: {
@@ -1100,7 +1121,7 @@ const styles = StyleSheet.create({
     width: 248,
     height: 314,
     borderRadius: RADII.media,
-    backgroundColor: '#14161B',
+    backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     alignItems: 'center',
@@ -1113,33 +1134,37 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     textAlign: 'center',
   },
-  panelCard: {
-    padding: 14,
-    borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    gap: 10,
+  slotsSection: {
+    gap: SPACING.sm,
+  },
+  styleSection: {
+    paddingTop: SPACING.lg,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderLight,
+    gap: SPACING.md,
   },
   dualSlotRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: SPACING.md,
   },
   slotCol: {
     flex: 1,
-    gap: 8,
+    gap: SPACING.sm,
   },
   mediaSlotFilled: {
     width: '100%',
     aspectRatio: 3 / 4,
-    borderRadius: 12,
+    borderRadius: RADII.card,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: COLORS.borderLight,
-    backgroundColor: COLORS.surfaceSoft,
+    backgroundColor: COLORS.surfaceMedia,
+  },
+  slotPreviewFill: {
+    flex: 1,
   },
   mediaSlotHighlight: {
-    borderColor: COLORS.brandRose,
+    borderColor: COLORS.brandRoseBorder,
   },
   slotRemoveBtn: {
     position: 'absolute',
@@ -1157,11 +1182,11 @@ const styles = StyleSheet.create({
   mediaSlotEmpty: {
     width: '100%',
     aspectRatio: 3 / 4,
-    borderRadius: 12,
+    borderRadius: RADII.card,
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceSoft,
+    backgroundColor: COLORS.surfaceCard,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
@@ -1174,10 +1199,10 @@ const styles = StyleSheet.create({
   },
   emptySlotBtn: {
     width: '100%',
-    minHeight: 44,
+    minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 12,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceTile,
+    backgroundColor: COLORS.surfaceControl,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     flexDirection: 'row',
@@ -1190,6 +1215,38 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.textPrimary,
   },
+  slotFootRow: {
+    minHeight: TOUCH_TARGET_MIN,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  slotLabel: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  slotDuration: {
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  slotActionBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 12,
+    borderRadius: RADII.track,
+    backgroundColor: COLORS.surfaceControl,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  slotActionText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+  },
   panelHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1197,17 +1254,19 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   panelTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
   headChipBtn: {
     minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 12,
+    minWidth: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
+    backgroundColor: COLORS.surfaceControl,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   headChipText: {
@@ -1216,7 +1275,7 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   rosePill: {
-    height: 22,
+    minHeight: 24,
     paddingHorizontal: 8,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.brandRoseBg,
@@ -1225,7 +1284,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   rosePillText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: COLORS.brandRose,
   },
@@ -1299,31 +1358,35 @@ const styles = StyleSheet.create({
     paddingBottom: 2,
   },
   recipeCard: {
-    width: 82,
+    width: 84,
+    padding: 4,
     borderRadius: 12,
-    overflow: 'hidden',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: COLORS.borderLight,
-    backgroundColor: COLORS.surfaceSoft,
+    backgroundColor: COLORS.surfaceCard,
     alignItems: 'center',
+    gap: 6,
   },
   recipeCardSelected: {
-    borderColor: COLORS.brandRose,
+    borderColor: COLORS.brandRoseBorder,
+    backgroundColor: COLORS.brandRoseBg,
   },
   recipeCardInner: {
     width: '100%',
     alignItems: 'center',
+    gap: 6,
   },
   recipeMediaBox: {
-    width: 82,
-    height: 98,
+    width: '100%',
+    aspectRatio: 3 / 4,
+    borderRadius: RADII.chip,
     overflow: 'hidden',
-    backgroundColor: COLORS.surfaceSoft,
+    backgroundColor: COLORS.surfaceMedia,
   },
   recipeRemoveBtn: {
     position: 'absolute',
-    top: 4,
-    right: 4,
+    top: 8,
+    right: 8,
     width: 22,
     height: 22,
     borderRadius: 11,
@@ -1334,59 +1397,42 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   followBox: {
-    width: 82,
-    height: 98,
-    backgroundColor: '#1B1B22',
+    width: '100%',
+    aspectRatio: 3 / 4,
+    borderRadius: RADII.chip,
+    backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
   },
   addStyleBox: {
-    width: 82,
-    height: 98,
-    backgroundColor: COLORS.surfaceSoft,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderLight,
+    width: '100%',
+    aspectRatio: 3 / 4,
+    borderRadius: RADII.chip,
+    backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
   },
   recipeImg: {
-    width: 82,
-    height: 98,
+    width: '100%',
+    height: '100%',
   },
   recipeName: {
-    paddingVertical: 6,
-    paddingHorizontal: 4,
+    paddingBottom: 2,
+    paddingHorizontal: 2,
     fontSize: 12,
     fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  recipeNameSelected: {
     color: COLORS.textPrimary,
-  },
-  overrideChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  overrideChip: {
-    minHeight: 30,
-    paddingHorizontal: 10,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.brandRoseBg,
-    borderWidth: 1,
-    borderColor: COLORS.brandRoseBorder,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  overrideChipText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: COLORS.brandRose,
+    fontWeight: '600',
   },
   footer: {
     paddingHorizontal: 16,
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
-    backgroundColor: COLORS.surfaceCard,
+    backgroundColor: COLORS.bgApp,
     flexDirection: 'row',
     alignItems: 'center',
   },
@@ -1404,8 +1450,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   pickerItemSelected: {
-    backgroundColor: '#1C1720',
-    borderColor: COLORS.brandRose,
+    backgroundColor: COLORS.brandRoseBg,
+    borderColor: COLORS.brandRoseBorder,
   },
   identityThumb: {
     width: 51,
@@ -1435,8 +1481,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     color: COLORS.textPrimary,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 22,
   },
   linkClearBtn: {
     position: 'absolute',
