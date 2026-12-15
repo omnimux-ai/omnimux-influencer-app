@@ -83,4 +83,15 @@ describe('ui cleanliness contract', () => {
     expect(homeSrc).not.toContain('参考视频模板');
     expect(homeSrc).not.toContain('参考模板');
   });
+
+  it('uses 套装 instead of 套组 and initializes styling stage preview with default preset', async () => {
+    const stylingDomainSrc = await readRepoText('src/domain/influencer/styling.ts');
+    expect(stylingDomainSrc).not.toContain('套组');
+    expect(stylingDomainSrc).toContain("label: '套装'");
+    expect(stylingDomainSrc).toContain("preset: '套装'");
+
+    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(workbenchSrc).not.toContain('套组');
+    expect(workbenchSrc).toContain('buildPresetPreviewTarget(DEFAULT_STYLING_PRESET.id)');
+  });
 });

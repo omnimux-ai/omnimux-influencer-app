@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  DEFAULT_STYLING_PRESET,
   FALLBACK_STYLING_TAXONOMY,
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
@@ -9,12 +10,16 @@ import {
   compileStylingRequestPayload,
   getGalleryTemplateDisplayTitle,
   getGalleryVariantLabel,
+  getStylingCategoryLabel,
   hasSubstantiveStylingChange,
   isStylingPreviewSelected,
   isTrustedTemplateOrCdnUrl,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
+  resolveStylingPresetPreview,
+  resolveStylingPreviewActionLabel,
   resolveStylingPreviewSource,
+  resolveStylingStageDisplayMode,
   resolveStylingTierSpec,
 } from '../styling';
 import type { StylingCapabilityOptions } from '../types';
@@ -336,5 +341,66 @@ describe('styling domain compiler and presets', () => {
       }),
     ).toBe('新中式盘扣');
     expect(getGalleryVariantLabel({ key: 'depth', label_key: 'variant.depth' })).toBe('深度');
+  });
+
+  it('uses 套装 naming and resolves default preset stage preview across Mock and Live modes', () => {
+    expect(STYLING_MENU_CATEGORIES[0]).toEqual({ id: 'preset', label: '套装' });
+    expect(getStylingCategoryLabel('preset')).toBe('套装');
+
+    expect(DEFAULT_STYLING_PRESET.id).toBe(STYLING_PRESETS[0].id);
+    expect(resolveStylingPresetPreview(DEFAULT_STYLING_PRESET.id)).toEqual({
+      catId: 'preset',
+      itemId: 'styling-new-chinese-chic',
+      title: '清冷新中式',
+      previewAssetKey: 'starmiroChineseStyle',
+      isContain: false,
+    });
+    expect(resolveStylingPresetPreview(undefined)).toBeNull();
+    expect(resolveStylingPresetPreview('unknown-preset')).toBeNull();
+
+    expect(
+      resolveStylingStageDisplayMode({
+        viewModeStage: 'result',
+        hasResultEntry: true,
+        hasSubject: true,
+        hasPreviewTarget: true,
+      }),
+    ).toBe('result');
+    expect(
+      resolveStylingStageDisplayMode({
+        viewModeStage: 'edit',
+        hasResultEntry: false,
+        hasSubject: true,
+        hasPreviewTarget: true,
+      }),
+    ).toBe('preview');
+    expect(
+      resolveStylingStageDisplayMode({
+        viewModeStage: 'edit',
+        hasResultEntry: false,
+        hasSubject: false,
+        hasPreviewTarget: true,
+      }),
+    ).toBe('preview');
+    expect(
+      resolveStylingStageDisplayMode({
+        viewModeStage: 'edit',
+        hasResultEntry: false,
+        hasSubject: true,
+        hasPreviewTarget: false,
+      }),
+    ).toBe('subject');
+    expect(
+      resolveStylingStageDisplayMode({
+        viewModeStage: 'edit',
+        hasResultEntry: false,
+        hasSubject: false,
+        hasPreviewTarget: false,
+      }),
+    ).toBe('empty');
+
+    expect(resolveStylingPreviewActionLabel({ catId: 'preset', isSelected: true })).toBe('已选用');
+    expect(resolveStylingPreviewActionLabel({ catId: 'preset', isSelected: false })).toBe('选用此套装');
+    expect(resolveStylingPreviewActionLabel({ catId: 'costume', isSelected: false })).toBe('选用此模板');
   });
 });

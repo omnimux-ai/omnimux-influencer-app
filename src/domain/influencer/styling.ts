@@ -103,7 +103,7 @@ export const STYLING_FRAMINGS: readonly { value: IdentityFraming; label: string 
 ];
 
 export const STYLING_MENU_CATEGORIES: readonly StylingMenuCategorySpec[] = [
-  { id: 'preset', label: '套组' },
+  { id: 'preset', label: '套装' },
   { id: 'makeup', label: '妆容' },
   { id: 'hair', label: '发型', subCategoryId: 'hair_colour' },
   { id: 'costume', label: '服饰', slot: 'costume' },
@@ -117,7 +117,7 @@ export const STYLING_MENU_CATEGORIES: readonly StylingMenuCategorySpec[] = [
 ];
 
 export const STYLING_CATEGORY_LABELS_ZH: Record<string, string> = {
-  preset: '套组',
+  preset: '套装',
   body_type: '身形',
   makeup: '妆容',
   hair: '发型',
@@ -579,6 +579,56 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     },
   },
 ];
+
+export const DEFAULT_STYLING_PRESET: StylingPresetSpec = STYLING_PRESETS[0];
+
+export interface StylingPresetPreviewDescriptor {
+  catId: 'preset';
+  itemId: string;
+  title: string;
+  previewAssetKey: StylingPresetAssetKey;
+  isContain: false;
+}
+
+/** Resolves the default stage preview descriptor for a built-in styling preset ID. */
+export function resolveStylingPresetPreview(
+  presetId: string | undefined,
+): StylingPresetPreviewDescriptor | null {
+  if (!presetId) return null;
+  const preset = STYLING_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return null;
+  return {
+    catId: 'preset',
+    itemId: preset.id,
+    title: preset.label,
+    previewAssetKey: preset.previewAssetKey,
+    isContain: false,
+  };
+}
+
+export type StylingStageDisplayMode = 'result' | 'preview' | 'subject' | 'empty';
+
+/** Determines which content renders on the styling stage with preset preview ahead of empty subject state. */
+export function resolveStylingStageDisplayMode(params: {
+  viewModeStage: 'edit' | 'result';
+  hasResultEntry: boolean;
+  hasSubject: boolean;
+  hasPreviewTarget: boolean;
+}): StylingStageDisplayMode {
+  if (params.viewModeStage === 'result' && params.hasResultEntry) return 'result';
+  if (params.hasPreviewTarget) return 'preview';
+  if (params.hasSubject) return 'subject';
+  return 'empty';
+}
+
+/** Returns the confirmation CTA label for a previewed preset or template card. */
+export function resolveStylingPreviewActionLabel(params: {
+  catId: string;
+  isSelected: boolean;
+}): string {
+  if (params.isSelected) return '已选用';
+  return params.catId === 'preset' ? '选用此套装' : '选用此模板';
+}
 
 export const DEFAULT_STYLING_MODELS: readonly StylingModelOption[] = [
   {
