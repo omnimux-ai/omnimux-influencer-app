@@ -32,15 +32,16 @@ bun test
 bun run test:ops
 ```
 
-4. Push your task branch, open a PR (`gh pr create`), and close out with `./scripts/ops/worktree.sh merge <task>` once checks are green.
+4. If exercising UI changes in an iOS Simulator from a worktree, manage the temporary Metro and Simulator lifecycle with `bun run sim:up -- --worktree .worktrees/<task> [--udid <uuid>] [--gui]` and tear it down via `bun run sim:down -- <sessionId>` (or inspect/sweep stale leases with `bun run sim:status` and `bun run sim:reap`).
+5. Push your task branch, open a PR (`gh pr create`), and close out with `./scripts/ops/worktree.sh merge <task>` once checks are green.
 
-4. If your changes affect bundling, routes, or native plugins (`app.config.ts`), also verify Metro export:
+6. If your changes affect bundling, routes, or native plugins (`app.config.ts`), also verify Metro export:
 
 ```bash
 bun run export:ios
 ```
 
-5. If `gitleaks` is installed locally, run the privacy scan before pushing:
+7. If `gitleaks` is installed locally, run the privacy scan before pushing:
 
 ```bash
 gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { isPidAlive } from './sim-verify.mjs';
 
 const SOURCE_WORKTREE_SH = fileURLToPath(new URL('./worktree.sh', import.meta.url));
+const SOURCE_SIM_VERIFY = fileURLToPath(new URL('./sim-verify.mjs', import.meta.url));
 const SOURCE_PR_WAIT = fileURLToPath(new URL('./pr-wait.mjs', import.meta.url));
 const SOURCE_REQ_CHECKS = fileURLToPath(new URL('./required-pr-checks.mjs', import.meta.url));
 const SOURCE_PRE_COMMIT = fileURLToPath(new URL('../../.githooks/pre-commit', import.meta.url));
@@ -117,11 +119,13 @@ function setupRepo() {
   mkdirSync(join(primary, 'scripts/ops'), { recursive: true });
   mkdirSync(join(primary, '.githooks'), { recursive: true });
   writeFileSync(join(primary, 'scripts/ops/worktree.sh'), readFileSync(SOURCE_WORKTREE_SH, 'utf8'));
+  writeFileSync(join(primary, 'scripts/ops/sim-verify.mjs'), readFileSync(SOURCE_SIM_VERIFY, 'utf8'));
   writeFileSync(join(primary, 'scripts/ops/pr-wait.mjs'), readFileSync(SOURCE_PR_WAIT, 'utf8'));
   writeFileSync(join(primary, 'scripts/ops/required-pr-checks.mjs'), readFileSync(SOURCE_REQ_CHECKS, 'utf8'));
   writeFileSync(join(primary, '.githooks/pre-commit'), readFileSync(SOURCE_PRE_COMMIT, 'utf8'));
   writeFileSync(join(primary, '.githooks/pre-push'), readFileSync(SOURCE_PRE_PUSH, 'utf8'));
   chmodSync(join(primary, 'scripts/ops/worktree.sh'), 0o755);
+  chmodSync(join(primary, 'scripts/ops/sim-verify.mjs'), 0o755);
   chmodSync(join(primary, '.githooks/pre-commit'), 0o755);
   chmodSync(join(primary, '.githooks/pre-push'), 0o755);
 
@@ -135,6 +139,7 @@ function setupRepo() {
     'README.md',
     'NOTE.md',
     'scripts/ops/worktree.sh',
+    'scripts/ops/sim-verify.mjs',
     'scripts/ops/pr-wait.mjs',
     'scripts/ops/required-pr-checks.mjs',
     '.githooks/pre-commit',
@@ -160,6 +165,7 @@ function runWt(primary, ghBin, args, cwd = primary) {
       ...process.env,
       OMNIMUX_GH_BIN: ghBin,
       OMNIMUX_PR_REPO: 'example/repo',
+      OMNIMUX_SIM_LEASE_DIR: join(dirname(primary), 'sim-leases'),
     },
   });
 }
@@ -286,6 +292,94 @@ test('native git pre-commit and pre-push hooks enforce primary and main protecti
     });
     assert.equal(okPushFeat.status, 0, okPushFeat.stderr);
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('worktree.sh remove terminates leased SIGTERM-ignoring and unleased stray server processes before deleting worktree', async () => {
+  const { root, primary, ghBin } = setupRepo();
+  const leaseDir = join(root, 'sim-leases');
+  const killPids = [];
+  try {
+    mkdirSync(leaseDir, { recursive: true });
+    assert.equal(runWt(primary, ghBin, ['new', 'proc-clean', '--type', 'chore']).status, 0);
+    const wt = join(primary, '.worktrees/proc-clean');
+
+    const leasedReady = join(root, 'leased.ready');
+    const leasedScript = join(root, 'leased-stubborn.cjs');
+    writeFileSync(
+      leasedScript,
+      `const { writeFileSync } = require('node:fs');
+process.on('SIGTERM', () => {});
+writeFileSync(${JSON.stringify(leasedReady)}, 'ok');
+setInterval(() => {}, 1000);
+`,
+    );
+    const leasedChild = spawn(process.execPath, [leasedScript], { detached: true, stdio: 'ignore' });
+    leasedChild.unref();
+    killPids.push(leasedChild.pid);
+
+    const strayReady = join(root, 'stray.ready');
+    const strayScript = join(wt, 'node_modules/.bin/expo-stray.cjs');
+    mkdirSync(join(wt, 'node_modules/.bin'), { recursive: true });
+    writeFileSync(
+      strayScript,
+      `const { writeFileSync } = require('node:fs');
+process.on('SIGTERM', () => {});
+writeFileSync(${JSON.stringify(strayReady)}, 'ok');
+setInterval(() => {}, 1000);
+`,
+    );
+    const strayChild = spawn(process.execPath, [strayScript], {
+      cwd: wt,
+      detached: true,
+      stdio: 'ignore',
+    });
+    strayChild.unref();
+    killPids.push(strayChild.pid);
+
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline && (!existsSync(leasedReady) || !existsSync(strayReady))) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(existsSync(leasedReady), true);
+    assert.equal(existsSync(strayReady), true);
+
+    const simVerify = join(primary, 'scripts/ops/sim-verify.mjs');
+    const env = { ...process.env, OMNIMUX_SIM_LEASE_DIR: leaseDir };
+    const up = spawnSync(
+      process.execPath,
+      [simVerify, 'up', '--worktree', wt, '--session', 'wt-clean-test', '--no-metro'],
+      { env, encoding: 'utf8' },
+    );
+    assert.equal(up.status, 0, up.stderr);
+
+    const reg = spawnSync(
+      process.execPath,
+      [simVerify, 'register-gui', 'wt-clean-test', '--pid', String(leasedChild.pid), '--cmd-match', 'leased-stubborn'],
+      { env, encoding: 'utf8' },
+    );
+    assert.equal(reg.status, 0, reg.stderr);
+
+    const rmRes = runWt(primary, ghBin, ['remove', 'proc-clean', '--abandon']);
+    assert.equal(rmRes.status, 0, rmRes.stderr);
+    assert.equal(existsSync(wt), false);
+    assert.equal(isPidAlive(leasedChild.pid), false);
+    assert.equal(isPidAlive(strayChild.pid), false);
+    assert.equal(existsSync(join(leaseDir, 'wt-clean-test.json')), false);
+  } finally {
+    for (const pid of killPids) {
+      try {
+        process.kill(-pid, 'SIGKILL');
+      } catch {
+        // Ignore ESRCH.
+      }
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // Ignore ESRCH.
+      }
+    }
     rmSync(root, { recursive: true, force: true });
   }
 });

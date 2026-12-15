@@ -172,6 +172,14 @@ print_wt() {
   printf '  %-52s %-34s dirty:%s\n' "${rel}" "${branch}" "${dirty}"
 }
 
+cleanup_worktree_processes() {
+  local wt="$1"
+  if [ -f "${SCRIPT_DIR}/sim-verify.mjs" ] && command -v node >/dev/null 2>&1; then
+    say "cleaning simulator/Metro processes bound to ${wt#${ROOT}/}..."
+    node "${SCRIPT_DIR}/sim-verify.mjs" down --worktree "${wt}"
+  fi
+}
+
 cmd_new() {
   local task="${1:-}"
   shift || true
@@ -518,6 +526,7 @@ cmd_ship() {
     return 0
   fi
 
+  cleanup_worktree_processes "${wt}" || die "failed to stop simulator/Metro processes for ${wt#${ROOT}/}; inspect with: bun run sim:status"
   say "removing clean merged worktree ${wt#${ROOT}/} and branch ${branch}..."
   # Worktree cleanliness and merged PR identity were strictly verified above; --force also clears gitignored node_modules/.expo inside the worktree.
   git -C "${ROOT}" worktree remove --force "${wt}" || die "git worktree remove failed"
@@ -647,6 +656,7 @@ cmd_remove() {
     fi
   fi
 
+  cleanup_worktree_processes "${wt}" || die "failed to stop simulator/Metro processes for ${wt#${ROOT}/}; inspect with: bun run sim:status"
   [ "${discard}" -eq 1 ] && flags="--force"
   say "git worktree remove ${flags} .worktrees/${task}"
   git -C "${ROOT}" worktree remove ${flags} "${wt}" || die "git worktree remove failed"
@@ -700,6 +710,11 @@ clean_one() {
   fi
   if [ -n "$(git -C "${wt}" status --porcelain 2>/dev/null)" ]; then
     say "skip ${rel}: uncommitted changes (use: worktree.sh remove <task> --discard)"
+    skipped=$((skipped + 1))
+    return 0
+  fi
+  if ! cleanup_worktree_processes "${wt}"; then
+    say "skip ${rel}: failed to stop simulator/Metro processes"
     skipped=$((skipped + 1))
     return 0
   fi
