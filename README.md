@@ -57,6 +57,7 @@ omnimux-influencer-app/
 │   ├── stores/                 # Zustand 状态管理（workbench-store, auth-store, toast-store）
 │   └── theme/                  # 视觉设计 Token（色彩、间距、圆角、触控热区）
 ├── AGENTS.md                   # 仓库工程规范与 AI Agent 协作约定
+├── DESIGN.md                   # 品牌视觉与全端 UI 设计规范（方向 A 高定影棚暗房单一真源）
 └── app.config.ts               # Expo 应用身份、权限说明与原生插件配置
 ```
 
