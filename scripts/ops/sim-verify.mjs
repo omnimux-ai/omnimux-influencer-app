@@ -432,8 +432,13 @@ function getDeviceState(udid) {
 
 function decodeXmlEntities(text) {
   return String(text).replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|amp|lt|gt|quot|apos);/g, (m, dec, hex) => {
-    if (dec) return String.fromCodePoint(Number(dec));
-    if (hex) return String.fromCodePoint(Number.parseInt(hex, 16));
+    if (dec || hex) {
+      const cp = dec ? Number(dec) : Number.parseInt(hex, 16);
+      if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+        return m;
+      }
+      return String.fromCodePoint(cp);
+    }
     switch (m) {
       case '&amp;':
         return '&';
@@ -449,6 +454,13 @@ function decodeXmlEntities(text) {
         return m;
     }
   });
+}
+
+function extractXmlWorkspacePath(xml) {
+  const match = String(xml).match(/<key>\s*WorkspacePath\s*<\/key>\s*<string>([^<]*)<\/string>/);
+  if (!match) return null;
+  const decoded = decodeXmlEntities(match[1]).trim();
+  return decoded || null;
 }
 
 export function parsePlistWorkspacePath(plistPath) {
@@ -468,25 +480,15 @@ export function parsePlistWorkspacePath(plistPath) {
   }
 
   if (buf.subarray(0, 6).toString('ascii') === 'bplist') {
-    const res = spawnSync('plutil', ['-convert', 'json', '-o', '-', plistPath], {
+    const res = spawnSync('plutil', ['-convert', 'xml1', '-o', '-', plistPath], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     if (res.error || res.status !== 0) return null;
-    try {
-      const parsed = JSON.parse(res.stdout);
-      const val = typeof parsed?.WorkspacePath === 'string' ? parsed.WorkspacePath.trim() : '';
-      return val || null;
-    } catch {
-      return null;
-    }
+    return extractXmlWorkspacePath(res.stdout);
   }
 
-  const xml = buf.toString('utf8');
-  const match = xml.match(/<key>\s*WorkspacePath\s*<\/key>\s*<string>([^<]*)<\/string>/);
-  if (!match) return null;
-  const decoded = decodeXmlEntities(match[1]).trim();
-  return decoded || null;
+  return extractXmlWorkspacePath(buf.toString('utf8'));
 }
 
 function pathEntryExists(targetPath) {
@@ -628,22 +630,36 @@ function resolveCreateDeviceSpec(deviceTypeFlag, runtimeFlag) {
   let deviceType = deviceTypeFlag ? String(deviceTypeFlag).trim() : '';
   let chosenRuntimeObj = null;
 
-  if (!runtime) {
-    const rtRes = runSimctl(['list', 'runtimes', '-j']);
-    const parsed = JSON.parse(rtRes.stdout || '{}');
-    const iosRuntimes = (Array.isArray(parsed.runtimes) ? parsed.runtimes : [])
-      .filter((r) => {
-        if (!r || r.isAvailable === false) return false;
-        const id = String(r.identifier || '');
-        const name = String(r.name || '');
-        return id.includes('.iOS-') || /^iOS\b/i.test(name);
-      })
-      .sort((a, b) => compareVersionsDesc(a.version || a.name, b.version || b.name));
-    if (iosRuntimes.length === 0) {
+  if (!runtime || !deviceType) {
+    const rtRes = runSimctl(['list', 'runtimes', '-j'], { allowFail: Boolean(runtime) });
+    if (rtRes.ok) {
+      try {
+        const parsed = JSON.parse(rtRes.stdout || '{}');
+        const allRuntimes = Array.isArray(parsed.runtimes) ? parsed.runtimes : [];
+        if (runtime) {
+          chosenRuntimeObj =
+            allRuntimes.find((r) => r && (r.identifier === runtime || r.name === runtime)) || null;
+        } else {
+          const iosRuntimes = allRuntimes
+            .filter((r) => {
+              if (!r || r.isAvailable === false) return false;
+              const id = String(r.identifier || '');
+              const name = String(r.name || '');
+              return id.includes('.iOS-') || /^iOS\b/i.test(name);
+            })
+            .sort((a, b) => compareVersionsDesc(a.version || a.name, b.version || b.name));
+          if (iosRuntimes.length === 0) {
+            throw new Error('no available iOS simulator runtime found; pass --runtime <identifier>');
+          }
+          chosenRuntimeObj = iosRuntimes[0];
+          runtime = String(chosenRuntimeObj.identifier || '');
+        }
+      } catch (err) {
+        if (!runtime) throw err;
+      }
+    } else if (!runtime) {
       throw new Error('no available iOS simulator runtime found; pass --runtime <identifier>');
     }
-    chosenRuntimeObj = iosRuntimes[0];
-    runtime = String(chosenRuntimeObj.identifier || '');
   }
 
   if (!deviceType) {
@@ -662,7 +678,7 @@ function resolveCreateDeviceSpec(deviceTypeFlag, runtimeFlag) {
       if (candidates.length === 0) {
         throw new Error('no iPhone simulator device type found; pass --device-type <identifier>');
       }
-      deviceType = String(candidates[candidates.length - 1].identifier || '');
+      deviceType = String(candidates[0].identifier || '');
     }
   }
 
@@ -889,6 +905,7 @@ export async function teardownSingleLease({
   remainingActive,
   keepBooted,
   erase = false,
+  handledUdids = null,
   warn,
 }) {
   const errors = [];
@@ -997,7 +1014,7 @@ export async function teardownSingleLease({
         peers[0].lease = nextOwner;
         handedOff.push({ udid: lease.udid, toSessionId: nextOwner.sessionId });
       }
-    } else {
+    } else if (!handledUdids || !handledUdids.has(lease.udid)) {
       runSimctl(['terminate', lease.udid, EXPO_BUNDLE_ID], { allowFail: true });
       const wantsDelete = Boolean(lease.createdByMe) && !keepBooted;
       const wantsErase = !wantsDelete && (Boolean(lease.eraseOnDown) || Boolean(erase)) && !keepBooted;
@@ -1025,6 +1042,7 @@ export async function teardownSingleLease({
               );
             } else {
               deletedUdid.push(lease.udid);
+              if (handledUdids) handledUdids.add(lease.udid);
             }
           } else if (wantsErase) {
             const eraseRes = runSimctl(['erase', lease.udid], { allowFail: true });
@@ -1034,6 +1052,7 @@ export async function teardownSingleLease({
               );
             } else {
               erasedUdid.push(lease.udid);
+              if (handledUdids) handledUdids.add(lease.udid);
             }
           }
         }
@@ -1178,7 +1197,11 @@ async function cmdUp(flags) {
     ? positiveInt(flags['startup-timeout'], '--startup-timeout')
     : DEFAULT_STARTUP_TIMEOUT_SECONDS;
   const host = '127.0.0.1';
-  const createDeviceName = flags['create-device'] ? String(flags['create-device']).trim() : '';
+  const hasCreateDevice = Object.hasOwn(flags, 'create-device');
+  const createDeviceName = hasCreateDevice ? String(flags['create-device'] ?? '').trim() : '';
+  if (hasCreateDevice && !createDeviceName) {
+    throw new Error('--create-device requires a non-empty device name');
+  }
   const deviceTypeFlag = flags['device-type'] ? String(flags['device-type']).trim() : '';
   const runtimeFlag = flags.runtime ? String(flags.runtime).trim() : '';
   let udid = flags.udid ? String(flags.udid).trim() : '';
@@ -1244,12 +1267,14 @@ async function cmdUp(flags) {
   };
 
   let createdLease = false;
+  let reachedSimulatorStage = false;
   const cleanupPartial = async () => {
     if (!createdLease && !lease.bootedByMe && !lease.createdByMe && !lease.metroPid && !lease.guiPid) return;
     const all = readAllLeases(leaseDir);
     const remainingActive = collectActiveRemainingLeases(all, new Set([sessionId]), leaseDir);
+    const rollbackLease = reachedSimulatorStage ? lease : { ...lease, eraseOnDown: false };
     await teardownSingleLease({
-      lease,
+      lease: rollbackLease,
       leasePath,
       remainingActive,
       keepBooted: false,
@@ -1327,10 +1352,12 @@ async function cmdUp(flags) {
       udid = createdUdid;
       lease.udid = udid;
       lease.createdByMe = true;
+      reachedSimulatorStage = true;
       writeLeaseAtomic(leasePath, lease);
     }
 
     if (udid) {
+      reachedSimulatorStage = true;
       const initialState = getDeviceState(udid);
       const needsBoot = initialState !== 'Booted';
       if (needsBoot) {
@@ -1468,13 +1495,16 @@ async function cmdDown(flags, positional) {
   };
 
   const results = [];
-  for (const { lease, leasePath } of targets) {
+  const handledUdids = new Set();
+  for (let i = 0; i < targets.length; i += 1) {
+    const { lease, leasePath } = targets[i];
     const res = await teardownSingleLease({
       lease,
       leasePath,
-      remainingActive,
+      remainingActive: [...remainingActive, ...targets.slice(i + 1)],
       keepBooted,
       erase,
+      handledUdids,
       warn,
     });
     results.push(res);
@@ -1601,13 +1631,16 @@ async function cmdReap(flags) {
     if (!flags.json && !flags.quiet) console.error(`sim-verify warning: ${msg}`);
   };
   const results = [];
-  for (const { lease, leasePath } of candidates) {
+  const handledUdids = new Set();
+  for (let i = 0; i < candidates.length; i += 1) {
+    const { lease, leasePath } = candidates[i];
     results.push(
       await teardownSingleLease({
         lease,
         leasePath,
-        remainingActive,
+        remainingActive: [...remainingActive, ...candidates.slice(i + 1)],
         keepBooted: false,
+        handledUdids,
         warn,
       }),
     );

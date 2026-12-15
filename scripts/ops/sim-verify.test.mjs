@@ -88,6 +88,18 @@ if (args[0] === 'list' && args[1] === 'runtimes' && args[2] === '-j') {
           },
         ],
       },
+      {
+        identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-25-0',
+        name: 'iOS 25.0',
+        version: '25.0',
+        isAvailable: true,
+        supportedDeviceTypes: [
+          {
+            identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro',
+            name: 'iPhone 16 Pro',
+          },
+        ],
+      },
     ],
   }));
   process.exit(0);
@@ -99,6 +111,10 @@ if (args[0] === 'list' && args[1] === 'devicetypes' && args[2] === '-j') {
       {
         identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro',
         name: 'iPhone 17 Pro',
+      },
+      {
+        identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-6s-Plus',
+        name: 'iPhone 6s Plus',
       },
     ],
   }));
@@ -135,14 +151,22 @@ if (args[0] === 'shutdown' && args[1]) {
   process.exit(0);
 }
 if (args[0] === 'erase' && args[1]) {
-  if (state.devices[args[1]]) {
-    state.devices[args[1]].erasedCount = (state.devices[args[1]].erasedCount || 0) + 1;
+  if (!state.devices[args[1]]) {
+    writeFileSync(logPath, JSON.stringify(calls));
+    process.stderr.write('Invalid device: ' + args[1] + '\\n');
+    process.exit(1);
   }
+  state.devices[args[1]].erasedCount = (state.devices[args[1]].erasedCount || 0) + 1;
   writeFileSync(statePath, JSON.stringify(state));
   writeFileSync(logPath, JSON.stringify(calls));
   process.exit(0);
 }
 if (args[0] === 'delete' && args[1]) {
+  if (!state.devices[args[1]]) {
+    writeFileSync(logPath, JSON.stringify(calls));
+    process.stderr.write('Invalid device: ' + args[1] + '\\n');
+    process.exit(1);
+  }
   delete state.devices[args[1]];
   writeFileSync(statePath, JSON.stringify(state));
   writeFileSync(logPath, JSON.stringify(calls));
@@ -577,20 +601,21 @@ test('PID-reuse guard refuses to signal an unrelated live process whose command 
   }
 });
 
-function writeXmlPlist(plistPath, workspacePath) {
+function writeXmlPlist(plistPath, workspacePath, { withDate = false } = {}) {
   const escaped = workspacePath
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&apos;');
+  const dateBlock = withDate ? '  <key>LastAccessedDate</key>\n  <date>2026-12-15T10:00:00Z</date>\n' : '';
   writeFileSync(
     plistPath,
     `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>WorkspacePath</key>
+${dateBlock}  <key>WorkspacePath</key>
   <string>${escaped}</string>
 </dict>
 </plist>
@@ -632,7 +657,8 @@ test('pruneDerivedData parses XML/binary info.plist, honors boundaries & --dry-r
     writeXmlPlist(join(ddPrimary, 'info.plist'), join(repo, 'ios/app.xcworkspace'));
     writeXmlPlist(join(ddActive, 'info.plist'), join(activeWt, 'ios/app.xcworkspace'));
     writeXmlPlist(join(ddOrphan, 'info.plist'), join(orphanWt, 'ios/app.xcworkspace'));
-    writeXmlPlist(join(ddOrphanAmp, 'info.plist'), `${orphanSubWt}/R&D/ios/app.xcworkspace`);
+    // Include <date> + out-of-range numeric entity check; real Xcode info.plist always has LastAccessedDate (<date>).
+    writeXmlPlist(join(ddOrphanAmp, 'info.plist'), `${orphanSubWt}/R&D/ios/app.xcworkspace`, { withDate: true });
     if (spawnSync('plutil', ['-convert', 'binary1', join(ddOrphanAmp, 'info.plist')]).status === 0) {
       assert.equal(parsePlistWorkspacePath(join(ddOrphanAmp, 'info.plist')), `${orphanSubWt}/R&D/ios/app.xcworkspace`);
     }
@@ -689,8 +715,9 @@ test('pruneDerivedData parses XML/binary info.plist, honors boundaries & --dry-r
 test('ephemeral simulator lifecycle: --create-device, rollback, peer handoff, --erase-on-down, --erase, and reap', () => {
   const sb = setupSandbox();
   try {
-    // Incompatible flags rejected cleanly.
+    // Incompatible or empty flags rejected cleanly.
     assert.notEqual(runSim(['up', '--worktree', sb.worktree, '--create-device', 'x', '--udid', 'UDID-SHARED', '--no-metro'], sb.env).status, 0);
+    assert.notEqual(runSim(['up', '--worktree', sb.worktree, '--create-device', '', '--no-metro'], sb.env).status, 0);
     assert.notEqual(runSim(['down', '--all', '--erase', '--keep-booted'], sb.env).status, 0);
 
     // 1. --create-device creates & boots device, peer shares it + hands off ownership, last down shuts down & deletes it.
@@ -717,6 +744,42 @@ test('ephemeral simulator lifecycle: --create-device, rollback, peer handoff, --
     assert.deepEqual(downB.deletedUdid, [upA.udid]);
     assert.equal(JSON.parse(readFileSync(sb.simStatePath, 'utf8')).devices[upA.udid], undefined);
 
+    // 1b. --create-device with --runtime and omitted --device-type selects runtime's supported device type (not legacy iPhone-6s-Plus).
+    const upRt = JSON.parse(
+      runSim(
+        [
+          'up',
+          '--worktree',
+          sb.worktree,
+          '--session',
+          'eph-rt',
+          '--no-metro',
+          '--create-device',
+          'CustomRtPhone',
+          '--runtime',
+          'com.apple.CoreSimulator.SimRuntime.iOS-25-0',
+          '--json',
+        ],
+        sb.env,
+      ).stdout,
+    );
+    assert.equal(
+      JSON.parse(readFileSync(sb.simStatePath, 'utf8')).devices[upRt.udid].deviceType,
+      'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro',
+    );
+
+    // 1c. Batch down (--worktree --erase) with another session sharing the same created UDID deletes it once cleanly (no error).
+    const upShare = JSON.parse(
+      runSim(['up', '--worktree', sb.worktree, '--session', 'eph-rt-peer', '--no-metro', '--udid', upRt.udid, '--json'], sb.env).stdout,
+    );
+    assert.equal(upShare.udid, upRt.udid);
+    const batchDownRes = runSim(['down', '--worktree', sb.worktree, '--erase', '--json'], sb.env);
+    assert.equal(batchDownRes.status, 0, `${batchDownRes.stderr}\n${batchDownRes.stdout}`);
+    const batchDown = JSON.parse(batchDownRes.stdout);
+    assert.deepEqual(batchDown.errors, []);
+    assert.deepEqual(batchDown.deletedUdid, [upRt.udid]);
+    assert.deepEqual(batchDown.erasedUdid, []);
+
     // 2. --create-device startup failure (--gui fails) rolls back by deleting newly created device.
     const failCreate = runSim(
       ['up', '--worktree', sb.worktree, '--session', 'eph-fail', '--no-metro', '--create-device', 'FailPhone', '--gui'],
@@ -725,6 +788,14 @@ test('ephemeral simulator lifecycle: --create-device, rollback, peer handoff, --
     assert.notEqual(failCreate.status, 0);
     const stateAfterRollback = JSON.parse(readFileSync(sb.simStatePath, 'utf8'));
     assert.equal(Object.keys(stateAfterRollback.devices).some((k) => k.startsWith('UDID-EPHEM-')), false);
+
+    // 2b. Metro crash before simulator stage must NOT erase pre-existing --udid even when --erase-on-down was requested.
+    const metroCrash = runSim(
+      ['up', '--worktree', sb.worktree, '--session', 'fail-metro-erase', '--udid', 'UDID-SHARED', '--erase-on-down'],
+      { ...sb.env, OMNIMUX_SIM_EXPO_BIN: sb.failMetroBin },
+    );
+    assert.notEqual(metroCrash.status, 0);
+    assert.equal(JSON.parse(readFileSync(sb.simStatePath, 'utf8')).devices['UDID-SHARED'].erasedCount || 0, 0);
 
     // 3. --erase-on-down and down --erase shut down & erase pre-existing UDID without deleting it.
     runSim(['up', '--worktree', sb.worktree, '--session', 'erase-1', '--no-metro', '--udid', 'UDID-SHARED', '--erase-on-down', '--json'], sb.env);
