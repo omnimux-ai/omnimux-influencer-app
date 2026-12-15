@@ -15,12 +15,14 @@ import {
   hasCustomStyleOverrides,
   isPlayableVideoThumbnailUri,
   parseExtractLink,
+  pinDefaultIdentityFirst,
   removeStyleCustomImageState,
   resolveActiveRemakeIdentity,
   resolveMediaSlotSource,
   resolveNextSelectedIdentityId,
   resolveRemakeMotionMode,
 } from '../remake-recipe';
+import { groupAdaptiveGridRows } from '../work-preview';
 
 describe('converged motion MVP remake recipe', () => {
   it('converges all remake combinations onto gateway motion mode', () => {
@@ -429,5 +431,44 @@ describe('converged motion MVP remake recipe', () => {
     for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
       expect(prompt).not.toContain(word);
     }
+  });
+
+  it('pins the default identity first without mutating input or scrambling remaining order', () => {
+    const original = [
+      { id: 'id_a', kind: 'landscape', ratio: 16 / 9 },
+      { id: 'id_b', kind: 'portrait', ratio: 3 / 4 },
+      { id: 'id_c', kind: 'portrait', ratio: 3 / 4 },
+      { id: 'id_d', kind: 'landscape', ratio: 16 / 9 },
+    ];
+    const snapshot = original.map((x) => x.id);
+
+    const pinnedMid = pinDefaultIdentityFirst(original, 'id_c');
+    expect(pinnedMid.map((x) => x.id)).toEqual(['id_c', 'id_a', 'id_b', 'id_d']);
+    expect(original.map((x) => x.id)).toEqual(snapshot);
+
+    // Works with adaptive grid layout for both portrait and landscape defaults.
+    const portraitRows = groupAdaptiveGridRows(pinnedMid, {
+      getKey: (item) => item.id,
+      getAspectRatio: (item) => item.ratio,
+    });
+    expect(portraitRows[0]).toMatchObject({ kind: 'pair' });
+    if (portraitRows[0]?.kind === 'pair') {
+      expect(portraitRows[0].items[0].id).toBe('id_c');
+    }
+
+    const pinnedLandscape = pinDefaultIdentityFirst(original, 'id_d');
+    const wideRows = groupAdaptiveGridRows(pinnedLandscape, {
+      getKey: (item) => item.id,
+      getAspectRatio: (item) => item.ratio,
+    });
+    expect(wideRows[0]).toMatchObject({ kind: 'wide', item: { id: 'id_d' } });
+
+    // Edge cases: already first, missing/other-tab ID, empty/null, single item.
+    expect(pinDefaultIdentityFirst(original, 'id_a').map((x) => x.id)).toEqual(snapshot);
+    expect(pinDefaultIdentityFirst(original, 'id_other_tab').map((x) => x.id)).toEqual(snapshot);
+    expect(pinDefaultIdentityFirst(original, null).map((x) => x.id)).toEqual(snapshot);
+    expect(pinDefaultIdentityFirst(original, undefined).map((x) => x.id)).toEqual(snapshot);
+    expect(pinDefaultIdentityFirst([], 'id_a')).toEqual([]);
+    expect(pinDefaultIdentityFirst([{ id: 'only' }], 'id_a')).toEqual([{ id: 'only' }]);
   });
 });

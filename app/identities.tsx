@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { Download, ImagePlus, Sparkles } from 'lucide-react-native';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -37,6 +37,7 @@ import {
   shouldContainIdentityImage,
   type AdaptiveGridRow,
 } from '@/domain/influencer/work-preview';
+import { pinDefaultIdentityFirst } from '@/domain/influencer/remake-recipe';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 import { useAuthStore } from '@/stores/auth-store';
@@ -61,6 +62,7 @@ export default function IdentitiesLibraryScreen() {
   const submitting = useWorkbenchStore((s) => s.submitting);
   const importAlbumIdentity = useWorkbenchStore((s) => s.importAlbumIdentity);
 
+  const listRef = useRef<FlatList<AdaptiveGridRow<StreamerIdentity>>>(null);
   const { getRatio, onImageLoad } = useMeasuredMediaRatios();
 
   const [previewIdentity, setPreviewIdentity] = useState<StreamerIdentity | null>(null);
@@ -71,7 +73,10 @@ export default function IdentitiesLibraryScreen() {
   const [importDraftPhotos, setImportDraftPhotos] = useState<AlbumPhotoCandidate[]>([]);
   const [importSheetOpen, setImportSheetOpen] = useState(false);
 
-  const filtered = identities.filter((x) => x.kind === identityLibTab);
+  const filtered = pinDefaultIdentityFirst(
+    identities.filter((x) => x.kind === identityLibTab),
+    defaultIdentityId,
+  );
   const rows = groupAdaptiveGridRows(filtered, {
     getKey: (item) => item.id,
     getAspectRatio: (item) =>
@@ -215,7 +220,10 @@ export default function IdentitiesLibraryScreen() {
           <Pressable
             accessibilityRole="button"
             disabled={isDef}
-            onPress={() => setDefaultIdentity(item.id)}
+            onPress={() => {
+              setDefaultIdentity(item.id);
+              listRef.current?.scrollToOffset({ offset: 0, animated: true });
+            }}
             style={[styles.cardBtn, isDef && styles.cardBtnDisabled]}
           >
             <Text style={[styles.cardBtnText, isDef && styles.cardBtnTextDisabled]}>
@@ -257,6 +265,7 @@ export default function IdentitiesLibraryScreen() {
       </View>
 
       <FlatList<AdaptiveGridRow<StreamerIdentity>>
+        ref={listRef}
         data={rows}
         keyExtractor={(row) => row.key}
         contentContainerStyle={styles.gridContent}

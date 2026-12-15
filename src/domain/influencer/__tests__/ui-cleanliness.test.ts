@@ -262,4 +262,20 @@ describe('ui cleanliness contract', () => {
     expect(identitiesSrc).toContain('footerTop={');
     expect(identitiesSrc).not.toContain('previewActionsInline');
   });
+
+  it('pins the default identity first across store, 我的形象, and 复刻 picker', async () => {
+    const [identitiesSrc, remakeSrc, storeSrc] = await Promise.all([
+      readRepoText('app/identities.tsx'),
+      readRepoText('app/remake.tsx'),
+      readRepoText('src/stores/workbench-store.ts'),
+    ]);
+
+    expect(identitiesSrc).toContain('pinDefaultIdentityFirst(');
+    expect(identitiesSrc).toContain('scrollToOffset({ offset: 0, animated: true })');
+
+    expect(remakeSrc).toContain('pinDefaultIdentityFirst(identities, defaultIdentityId)');
+
+    expect(storeSrc).toContain('pinDefaultIdentityFirst(');
+    expect(storeSrc).toMatch(/setDefaultIdentity\(id\)\s*\{[\s\S]*?pinDefaultIdentityFirst\(get\(\)\.identities,\s*id\)/);
+  });
 });
