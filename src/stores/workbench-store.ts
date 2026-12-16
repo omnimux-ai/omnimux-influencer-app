@@ -68,6 +68,11 @@ import {
   runWithConcurrencyLimit,
 } from '@/domain/influencer/network-resilience';
 import {
+  TASKS_PAGE_SIZE,
+  computeTaskPageHasMore,
+  flattenUniqueTaskPages,
+} from '@/domain/influencer/pagination';
+import {
   CREDITS_PER_USD,
   RAW_QUOTA_PER_USD,
   quoteCharacterCredits,
@@ -229,8 +234,10 @@ const DEFAULT_GATEWAY_CAPABILITIES: GatewayCapabilities = {
 const DEMO_WORK_IDS = new Set(INITIAL_STARMIR_WORKS.map((w) => w.task_id));
 const uploadedBundledAssetUrls = new Map<number | string, string>();
 let syncLiveTasksInFlight: Promise<void> | null = null;
+let loadMoreTasksInFlight: Promise<void> | null = null;
 let syncLiveTasksEpoch = 0;
 let hydrateSessionEpoch = 0;
+let rawLiveTaskPages: InfluencerTask[][] = [];
 let pricingRefreshEpoch = 0;
 const generatingMultiViewTaskIds = new Set<string>();
 let styleExtractRunSeq = 0;
@@ -312,6 +319,7 @@ function scheduleStyleExtractTimer(
 function bumpSyncTasksEpoch(): void {
   syncLiveTasksEpoch += 1;
   syncLiveTasksInFlight = null;
+  loadMoreTasksInFlight = null;
 }
 
 function getCurrentStorageScope(): IdentityStorageScope | null {
@@ -540,6 +548,11 @@ interface WorkbenchState {
   syncingTasks: boolean;
   tasksSyncError: string | null;
   tasksLoadedOnce: boolean;
+  tasksPage: number;
+  tasksTotal: number | null;
+  tasksHasMore: boolean;
+  loadingMoreTasks: boolean;
+  tasksLoadMoreError: string | null;
 
   upscaleVideoSource: UpscaleVideoSource | null;
   upscaleImageSource: UpscaleImageSource | null;
@@ -655,6 +668,7 @@ interface WorkbenchState {
   ) => Promise<MultiViewSubmitResult>;
   deleteWork: (taskId: string) => void;
   syncLiveTasks: (opts?: { fresh?: boolean }) => Promise<void>;
+  loadMoreLiveTasks: () => Promise<void>;
 }
 
 function makeHexToken(): string {
@@ -864,6 +878,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   syncingTasks: false,
   tasksSyncError: null,
   tasksLoadedOnce: false,
+  tasksPage: 0,
+  tasksTotal: null,
+  tasksHasMore: false,
+  loadingMoreTasks: false,
+  tasksLoadMoreError: null,
 
   upscaleVideoSource: null,
   upscaleImageSource: null,
@@ -903,11 +922,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const currRefVideo = currentStyle.refVideo;
     const preLiveDrafts =
       mode === 'live' && scopeChanged ? sanitizeLiveMediaDrafts(currentStyle, true) : null;
+    if (scopeChanged) {
+      rawLiveTaskPages = [];
+    }
 
     set({
       styleOverrides: overrides,
       styleExtracts: {},
       syncingTasks: false,
+      loadingMoreTasks: false,
+      tasksLoadMoreError: null,
       ...(mode === 'mock' ? { publicStyleSelections: {} } : {}),
       ...(scopeChanged
         ? {
@@ -936,6 +960,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             hiddenWorkIds: [],
             tasksSyncError: null,
             tasksLoadedOnce: false,
+            tasksPage: 0,
+            tasksTotal: null,
+            tasksHasMore: false,
             localVideoMetaByTaskId: {},
             pendingMultiviewTaskIds: {},
           }
@@ -995,6 +1022,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const nonLocalMockWorks = get().works.filter((w) => !isLocalImportedTask(w));
       const baseMockWorks = nonLocalMockWorks.length > 0 ? nonLocalMockWorks : INITIAL_STARMIR_WORKS;
 
+      rawLiveTaskPages = [];
       set({
         hydratedScope: 'mock',
         identities: merged,
@@ -1006,6 +1034,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         hiddenWorkIds: [],
         tasksSyncError: null,
         tasksLoadedOnce: false,
+        tasksPage: 0,
+        tasksTotal: null,
+        tasksHasMore: false,
+        loadingMoreTasks: false,
+        tasksLoadMoreError: null,
         pricingConfig: DEFAULT_PRICING_CONFIG,
         exploreError: false,
         gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
@@ -1038,6 +1071,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         ? []
         : filterHiddenTasks(nonLocalExistingWorks, persistedHiddenIds);
 
+    if (!token || scopeChanged || onlyDemoWorks) {
+      rawLiveTaskPages = [];
+    }
     set({
       hydratedScope: targetScope,
       identities: liveIdentities,
@@ -1052,6 +1088,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       localWorks: mergedLocalWorks,
       works: mergeWorksWithLocalImports(mergedLocalWorks, baseLiveWorks),
       tasksSyncError: null,
+      tasksLoadMoreError: null,
+      loadingMoreTasks: false,
+      ...(!token || scopeChanged || onlyDemoWorks
+        ? { tasksPage: 0, tasksTotal: null, tasksHasMore: false }
+        : {}),
       ...(token ? {} : { tasksLoadedOnce: false }),
       localVideoMetaByTaskId: !token ? {} : get().localVideoMetaByTaskId,
     });
@@ -4579,6 +4620,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       useToastStore.getState().show('已删除作品', 'success');
       return;
     }
+    rawLiveTaskPages = rawLiveTaskPages.map((page) => page.filter((w) => w.task_id !== taskId));
     const nextWorks = get().works.filter((w) => w.task_id !== taskId);
     if (useAuthStore.getState().dataMode === 'live') {
       const scope = getCurrentStorageScope();
@@ -4619,6 +4661,112 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return;
     }
 
+    const applyRawTaskPages = (
+      activeTok: string,
+      prevActiveIds: Set<string>,
+      hadActiveBefore: boolean,
+      extraUpdates: Partial<WorkbenchState>,
+    ) => {
+      const metaMap = get().localVideoMetaByTaskId;
+      const mergedRawItems = flattenUniqueTaskPages(rawLiveTaskPages);
+      const rawNormalized = filterVisibleWorkTasks(mergedRawItems.map(normalizeGatewayTask));
+      const withMultiview = hydrateMultiviewTasks(rawNormalized);
+      const visibleTasks = filterHiddenTasks(withMultiview, get().hiddenWorkIds);
+      const normalized = mergeLocalVideoTaskMetadata(visibleTasks, metaMap);
+
+      const prevIdentities = get().identities;
+      const mergedIdentities = mergeGatewayCharactersIntoIdentities(
+        prevIdentities,
+        normalized,
+        metaMap,
+      );
+      const nextDefaultId =
+        get().defaultIdentityId &&
+        mergedIdentities.some((x) => x.id === get().defaultIdentityId)
+          ? get().defaultIdentityId
+          : mergedIdentities[0]?.id ?? '';
+      const orderedIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
+      const nextSelectedId = resolveNextSelectedIdentityId(
+        orderedIdentities,
+        get().selectedIdentityId,
+        nextDefaultId,
+      );
+
+      const prevPending = get().pendingMultiviewTaskIds;
+      const pendingMap = { ...prevPending };
+      const readyForMultiview: string[] = [];
+      for (const task of normalized) {
+        if (
+          pendingMap[task.task_id] &&
+          task.status === 'succeeded' &&
+          task.multiview_status !== 'running' &&
+          task.multiview_status !== 'succeeded'
+        ) {
+          delete pendingMap[task.task_id];
+          readyForMultiview.push(task.task_id);
+        } else if (pendingMap[task.task_id] && task.status === 'failed') {
+          delete pendingMap[task.task_id];
+        }
+      }
+
+      const prevWorksNow = get().works;
+      const mergedWorks = mergeWorksWithLocalImports(get().localWorks, normalized);
+      const worksChanged = !areTaskListsEqual(prevWorksNow, mergedWorks);
+      const identitiesChanged =
+        orderedIdentities.length !== prevIdentities.length ||
+        orderedIdentities.some((item, idx) => {
+          const prevItem = prevIdentities[idx];
+          return (
+            !prevItem ||
+            item.id !== prevItem.id ||
+            item.previewAsset !== prevItem.previewAsset ||
+            item.multiviewAsset !== prevItem.multiviewAsset ||
+            item.has360 !== prevItem.has360 ||
+            item.name !== prevItem.name
+          );
+        }) ||
+        nextDefaultId !== get().defaultIdentityId;
+      const pendingChanged =
+        Object.keys(pendingMap).length !== Object.keys(prevPending).length ||
+        Object.keys(pendingMap).some((k) => pendingMap[k] !== prevPending[k]);
+
+      set({
+        ...(worksChanged ? { works: mergedWorks } : {}),
+        ...(identitiesChanged
+          ? { identities: orderedIdentities, defaultIdentityId: nextDefaultId }
+          : {}),
+        ...(nextSelectedId !== get().selectedIdentityId
+          ? { selectedIdentityId: nextSelectedId }
+          : {}),
+        ...(pendingChanged ? { pendingMultiviewTaskIds: pendingMap } : {}),
+        ...extraUpdates,
+      });
+
+      if (identitiesChanged) {
+        void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
+      }
+
+      const anyActiveFinished =
+        hadActiveBefore &&
+        (!hasActiveGatewayTasks(normalized) ||
+          normalized.some(
+            (t) => prevActiveIds.has(t.task_id) && !hasActiveGatewayTasks([t]),
+          ));
+      if (anyActiveFinished) {
+        void useAuthStore.getState().refreshProfile();
+      }
+
+      for (const charTaskId of readyForMultiview) {
+        void gatewayApi
+          .createMultiView(activeTok, charTaskId, createIdempotentRequestId('mv', makeHexToken()))
+          .then(() => {
+            useToastStore.getState().show('已自动触发 360° 定妆图生成', 'success');
+            return get().syncLiveTasks({ fresh: true });
+          })
+          .catch(() => undefined);
+      }
+    };
+
     const run = (async () => {
       set({ syncingTasks: true });
       try {
@@ -4630,7 +4778,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         );
         const hadActiveBefore = prevActiveIds.size > 0;
 
-        const res = await gatewayApi.listTasks(activeToken, 1, 30);
+        const res = await gatewayApi.listTasks(activeToken, 1, TASKS_PAGE_SIZE);
         if (
           epoch !== syncLiveTasksEpoch ||
           useAuthStore.getState().dataMode !== 'live' ||
@@ -4640,113 +4788,41 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           return;
         }
 
-        const metaMap = get().localVideoMetaByTaskId;
-        const rawNormalized = filterVisibleWorkTasks((res.items ?? []).map(normalizeGatewayTask));
-        const withMultiview = hydrateMultiviewTasks(rawNormalized);
-        const visibleTasks = filterHiddenTasks(withMultiview, get().hiddenWorkIds);
-        const normalized = mergeLocalVideoTaskMetadata(visibleTasks, metaMap);
+        const page1Items = res.items ?? [];
+        const resolvedPageSize =
+          typeof res.page_size === 'number' && res.page_size > 0 ? res.page_size : TASKS_PAGE_SIZE;
+        const page1HasMore = computeTaskPageHasMore({
+          itemsCount: page1Items.length,
+          total: res.total,
+          page: res.page ?? 1,
+          pageSize: resolvedPageSize,
+        });
 
-        const prevIdentities = get().identities;
-        const mergedIdentities = mergeGatewayCharactersIntoIdentities(
-          prevIdentities,
-          normalized,
-          metaMap,
-        );
-        const nextDefaultId =
-          get().defaultIdentityId &&
-          mergedIdentities.some((x) => x.id === get().defaultIdentityId)
-            ? get().defaultIdentityId
-            : mergedIdentities[0]?.id ?? '';
-        const orderedIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
-        const nextSelectedId = resolveNextSelectedIdentityId(
-          orderedIdentities,
-          get().selectedIdentityId,
-          nextDefaultId,
-        );
-
-        const prevPending = get().pendingMultiviewTaskIds;
-        const pendingMap = { ...prevPending };
-        const readyForMultiview: string[] = [];
-        for (const task of normalized) {
-          if (
-            pendingMap[task.task_id] &&
-            task.status === 'succeeded' &&
-            task.multiview_status !== 'running' &&
-            task.multiview_status !== 'succeeded'
-          ) {
-            delete pendingMap[task.task_id];
-            readyForMultiview.push(task.task_id);
-          } else if (pendingMap[task.task_id] && task.status === 'failed') {
-            delete pendingMap[task.task_id];
-          }
-        }
-
-        const prevWorksNow = get().works;
-        const mergedWorks = mergeWorksWithLocalImports(get().localWorks, normalized);
-        const worksChanged = !areTaskListsEqual(prevWorksNow, mergedWorks);
-        const identitiesChanged =
-          orderedIdentities.length !== prevIdentities.length ||
-          orderedIdentities.some((item, idx) => {
-            const prevItem = prevIdentities[idx];
-            return (
-              !prevItem ||
-              item.id !== prevItem.id ||
-              item.previewAsset !== prevItem.previewAsset ||
-              item.multiviewAsset !== prevItem.multiviewAsset ||
-              item.has360 !== prevItem.has360 ||
-              item.name !== prevItem.name
-            );
-          }) ||
-          nextDefaultId !== get().defaultIdentityId;
-        const pendingChanged =
-          Object.keys(pendingMap).length !== Object.keys(prevPending).length ||
-          Object.keys(pendingMap).some((k) => pendingMap[k] !== prevPending[k]);
-        const syncMetaChanged = get().tasksSyncError !== null || !get().tasksLoadedOnce;
-
-        if (
-          worksChanged ||
-          identitiesChanged ||
-          pendingChanged ||
-          nextSelectedId !== get().selectedIdentityId ||
-          syncMetaChanged
-        ) {
-          set({
-            ...(worksChanged ? { works: mergedWorks } : {}),
-            ...(identitiesChanged
-              ? { identities: orderedIdentities, defaultIdentityId: nextDefaultId }
-              : {}),
-            ...(nextSelectedId !== get().selectedIdentityId
-              ? { selectedIdentityId: nextSelectedId }
-              : {}),
-            ...(pendingChanged ? { pendingMultiviewTaskIds: pendingMap } : {}),
-            ...(get().tasksSyncError !== null ? { tasksSyncError: null } : {}),
-            ...(!get().tasksLoadedOnce ? { tasksLoadedOnce: true } : {}),
+        let nextPage = 1;
+        let nextHasMore = page1HasMore;
+        const resetPagination = opts?.fresh || rawLiveTaskPages.length <= 1 || !page1HasMore;
+        if (resetPagination) {
+          rawLiveTaskPages = [page1Items];
+        } else {
+          rawLiveTaskPages = [page1Items, ...rawLiveTaskPages.slice(1)];
+          nextPage = rawLiveTaskPages.length;
+          nextHasMore = computeTaskPageHasMore({
+            itemsCount: rawLiveTaskPages[nextPage - 1]?.length ?? 0,
+            total: res.total,
+            page: nextPage,
+            pageSize: resolvedPageSize,
           });
         }
 
-        if (identitiesChanged) {
-          void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
-        }
-
-        const anyActiveFinished =
-          hadActiveBefore &&
-          (!hasActiveGatewayTasks(normalized) ||
-            normalized.some(
-              (t) => prevActiveIds.has(t.task_id) && !hasActiveGatewayTasks([t]),
-            ));
-        if (anyActiveFinished) {
-          void useAuthStore.getState().refreshProfile();
-        }
-
-        for (const charTaskId of readyForMultiview) {
-          void gatewayApi
-            .createMultiView(activeToken, charTaskId, createIdempotentRequestId('mv', makeHexToken()))
-            .then(() => {
-              useToastStore.getState().show('已自动触发 360° 定妆图生成', 'success');
-              return get().syncLiveTasks({ fresh: true });
-            })
-            .catch(() => undefined);
-        }
+        const nextTotal = typeof res.total === 'number' ? res.total : null;
+        applyRawTaskPages(activeToken, prevActiveIds, hadActiveBefore, {
+          tasksPage: nextPage,
+          tasksTotal: nextTotal,
+          tasksHasMore: nextHasMore,
+          ...(resetPagination ? { tasksLoadMoreError: null, loadingMoreTasks: false } : {}),
+          ...(get().tasksSyncError !== null ? { tasksSyncError: null } : {}),
+          ...(!get().tasksLoadedOnce ? { tasksLoadedOnce: true } : {}),
+        });
       } catch (err) {
         if (
           epoch !== syncLiveTasksEpoch ||
@@ -4775,6 +4851,173 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
       if (epoch === syncLiveTasksEpoch) {
         set({ syncingTasks: false });
+      }
+    }
+  },
+
+  async loadMoreLiveTasks() {
+    const auth = useAuthStore.getState();
+    const state = get();
+    const startScope = getCurrentStorageScope();
+    if (
+      auth.dataMode !== 'live' ||
+      !auth.token ||
+      !isLiveAccountScope(startScope) ||
+      !state.tasksLoadedOnce ||
+      !state.tasksHasMore ||
+      state.syncingTasks ||
+      state.loadingMoreTasks ||
+      syncLiveTasksInFlight ||
+      loadMoreTasksInFlight
+    ) {
+      return;
+    }
+
+    const epoch = syncLiveTasksEpoch;
+    const activeToken = auth.token;
+    const nextPage = Math.max(2, state.tasksPage + 1);
+
+    const run = (async () => {
+      set({ loadingMoreTasks: true, tasksLoadMoreError: null });
+      try {
+        const prevWorksAtStart = get().works;
+        const prevActiveIds = new Set(
+          prevWorksAtStart
+            .filter((w) => hasActiveGatewayTasks([w]))
+            .map((w) => w.task_id),
+        );
+        const hadActiveBefore = prevActiveIds.size > 0;
+
+        const res = await gatewayApi.listTasks(activeToken, nextPage, TASKS_PAGE_SIZE);
+        if (
+          epoch !== syncLiveTasksEpoch ||
+          useAuthStore.getState().dataMode !== 'live' ||
+          useAuthStore.getState().token !== activeToken ||
+          getCurrentStorageScope() !== startScope
+        ) {
+          return;
+        }
+
+        const incomingItems = res.items ?? [];
+        const resolvedPageSize =
+          typeof res.page_size === 'number' && res.page_size > 0 ? res.page_size : TASKS_PAGE_SIZE;
+        const nextHasMore = computeTaskPageHasMore({
+          itemsCount: incomingItems.length,
+          total: res.total,
+          page: res.page ?? nextPage,
+          pageSize: resolvedPageSize,
+        });
+
+        if (incomingItems.length > 0) {
+          const nextPages = [...rawLiveTaskPages];
+          nextPages[nextPage - 1] = incomingItems;
+          rawLiveTaskPages = nextPages;
+        }
+
+        const metaMap = get().localVideoMetaByTaskId;
+        const mergedRawItems = flattenUniqueTaskPages(rawLiveTaskPages);
+        const rawNormalized = filterVisibleWorkTasks(mergedRawItems.map(normalizeGatewayTask));
+        const withMultiview = hydrateMultiviewTasks(rawNormalized);
+        const visibleTasks = filterHiddenTasks(withMultiview, get().hiddenWorkIds);
+        const normalized = mergeLocalVideoTaskMetadata(visibleTasks, metaMap);
+
+        const prevIdentities = get().identities;
+        const mergedIdentities = mergeGatewayCharactersIntoIdentities(
+          prevIdentities,
+          normalized,
+          metaMap,
+        );
+        const nextDefaultId =
+          get().defaultIdentityId &&
+          mergedIdentities.some((x) => x.id === get().defaultIdentityId)
+            ? get().defaultIdentityId
+            : mergedIdentities[0]?.id ?? '';
+        const orderedIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
+        const nextSelectedId = resolveNextSelectedIdentityId(
+          orderedIdentities,
+          get().selectedIdentityId,
+          nextDefaultId,
+        );
+
+        const prevPending = get().pendingMultiviewTaskIds;
+        const pendingMap = { ...prevPending };
+        for (const task of normalized) {
+          if (pendingMap[task.task_id] && task.status === 'failed') {
+            delete pendingMap[task.task_id];
+          }
+        }
+
+        const mergedWorks = mergeWorksWithLocalImports(get().localWorks, normalized);
+        const worksChanged = !areTaskListsEqual(get().works, mergedWorks);
+        const identitiesChanged =
+          orderedIdentities.length !== prevIdentities.length ||
+          orderedIdentities.some((item, idx) => {
+            const prevItem = prevIdentities[idx];
+            return (
+              !prevItem ||
+              item.id !== prevItem.id ||
+              item.previewAsset !== prevItem.previewAsset ||
+              item.multiviewAsset !== prevItem.multiviewAsset ||
+              item.has360 !== prevItem.has360 ||
+              item.name !== prevItem.name
+            );
+          }) ||
+          nextDefaultId !== get().defaultIdentityId;
+
+        set({
+          ...(worksChanged ? { works: mergedWorks } : {}),
+          ...(identitiesChanged
+            ? { identities: orderedIdentities, defaultIdentityId: nextDefaultId }
+            : {}),
+          ...(nextSelectedId !== get().selectedIdentityId
+            ? { selectedIdentityId: nextSelectedId }
+            : {}),
+          tasksPage: incomingItems.length > 0 ? nextPage : get().tasksPage,
+          tasksTotal: typeof res.total === 'number' ? res.total : get().tasksTotal,
+          tasksHasMore: nextHasMore,
+          tasksLoadMoreError: null,
+        });
+
+        if (identitiesChanged) {
+          void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
+        }
+        const anyActiveFinished =
+          hadActiveBefore &&
+          (!hasActiveGatewayTasks(normalized) ||
+            normalized.some(
+              (t) => prevActiveIds.has(t.task_id) && !hasActiveGatewayTasks([t]),
+            ));
+        if (anyActiveFinished) {
+          void useAuthStore.getState().refreshProfile();
+        }
+      } catch (err) {
+        if (
+          epoch !== syncLiveTasksEpoch ||
+          useAuthStore.getState().dataMode !== 'live' ||
+          useAuthStore.getState().token !== activeToken ||
+          getCurrentStorageScope() !== startScope
+        ) {
+          return;
+        }
+        if (isSessionExpiredError(err)) {
+          await useAuthStore.getState().handleSessionExpired({ deferGate: true });
+          return;
+        }
+        set({
+          tasksLoadMoreError: err instanceof Error ? err.message : '加载更多失败，请重试',
+        });
+      }
+    })();
+
+    loadMoreTasksInFlight = run;
+    try {
+      await run;
+    } finally {
+      if (loadMoreTasksInFlight === run) {
+        loadMoreTasksInFlight = null;
+      }
+      if (get().loadingMoreTasks && loadMoreTasksInFlight === null) {
+        set({ loadingMoreTasks: false });
       }
     }
   },

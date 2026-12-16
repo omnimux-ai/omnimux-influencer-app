@@ -4,6 +4,8 @@ import { useIsFocused, useRouter } from 'expo-router';
 import { Check, ChevronDown, ChevronUp, Film, Gem, Upload, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -17,9 +19,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
+import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { normalizePickedVideoDurationSec } from '@/domain/influencer/media-validation';
 import {
   DEFAULT_VIDEO_UPSCALE_OPTIONS,
@@ -46,6 +50,8 @@ import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
+const PICKER_LIST_SEP = () => <View style={styles.pickerSeparator} />;
+
 export default function UpscaleVideoScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -55,6 +61,12 @@ export default function UpscaleVideoScreen() {
   const showToast = useToastStore((s) => s.show);
 
   const works = useWorkbenchStore((s) => s.works);
+  const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
+  const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
+  const tasksHasMore = useWorkbenchStore((s) => s.tasksHasMore);
+  const loadingMoreTasks = useWorkbenchStore((s) => s.loadingMoreTasks);
+  const tasksLoadMoreError = useWorkbenchStore((s) => s.tasksLoadMoreError);
+  const loadMoreLiveTasks = useWorkbenchStore((s) => s.loadMoreLiveTasks);
   const gatewayCapabilities = useWorkbenchStore((s) => s.gatewayCapabilities);
   const refreshLivePricing = useWorkbenchStore((s) => s.refreshLivePricing);
   const upscaleVideoSource = useWorkbenchStore((s) => s.upscaleVideoSource);
@@ -143,6 +155,19 @@ export default function UpscaleVideoScreen() {
     () => works.filter((w) => isUpscalableVideoTask(w, dataMode)),
     [works, dataMode],
   );
+
+  const workPickerPagination = useLazyListPagination({
+    enabled: workPickerOpen && dataMode === 'live' && !isGuest,
+    axis: 'vertical',
+    hasLoadedInitial: tasksLoadedOnce,
+    hasMore: tasksHasMore,
+    loading: syncingTasks,
+    loadingMore: loadingMoreTasks,
+    hasError: Boolean(tasksLoadMoreError),
+    itemsCount: upscalableWorks.length,
+    resetKey: `${dataMode}:video-work-picker`,
+    onLoadMore: loadMoreLiveTasks,
+  });
 
   const serviceUnavailable =
     dataMode === 'live' &&
@@ -607,58 +632,87 @@ export default function UpscaleVideoScreen() {
       <BottomSheetModal
         visible={workPickerOpen}
         title="选择视频作品"
+        scrollable={false}
+        sheetSize="medium"
         onClose={() => setWorkPickerOpen(false)}
       >
-        {upscalableWorks.length === 0 ? (
-          <View style={styles.pickerEmpty}>
-            <Text style={styles.pickerEmptyText}>暂无已完成视频作品</Text>
-          </View>
-        ) : (
-          <View style={styles.pickerList}>
-            {upscalableWorks.map((item) => {
-              const selected =
-                upscaleVideoSource?.kind === 'task' &&
-                upscaleVideoSource.taskId === item.task_id;
-              return (
-                <Pressable
-                  key={item.task_id}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: selected }}
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => undefined);
-                    setUpscaleVideoSource({
-                      kind: 'task',
-                      taskId: item.task_id,
-                      title: item.title,
-                      videoUri: item.video_uri,
-                      cover: item.image_uri,
-                      durationSec: item.duration_sec,
-                      isMock: dataMode === 'mock',
-                    });
-                    setWorkPickerOpen(false);
-                  }}
-                  style={({ pressed }) => [
-                    styles.pickerItem,
-                    selected && styles.pickerItemSelected,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <View style={styles.pickerThumb}>
-                    <MediaSlotPreview
-                      imageSource={item.image_uri}
-                      videoUri={item.video_uri}
-                      emptyKind="video"
-                    />
-                  </View>
-                  <Text style={styles.pickerTitle} numberOfLines={1}>
-                    {item.title}
-                  </Text>
-                  {selected ? <Check size={16} color={COLORS.brandRose} /> : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
+        <FlatList
+          data={upscalableWorks}
+          style={styles.pickerFlatList}
+          contentContainerStyle={styles.pickerList}
+          ItemSeparatorComponent={PICKER_LIST_SEP}
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          keyExtractor={(item) => item.task_id}
+          onEndReached={workPickerPagination.handleEndReached}
+          onEndReachedThreshold={0.4}
+          onLayout={workPickerPagination.handleLayout}
+          onContentSizeChange={workPickerPagination.handleContentSizeChange}
+          onScrollBeginDrag={workPickerPagination.handleScrollBeginDrag}
+          ListEmptyComponent={
+            dataMode === 'live' && !isGuest && loadingMoreTasks ? (
+              <View style={styles.pickerEmpty}>
+                <ActivityIndicator size="small" color={COLORS.brandRose} />
+              </View>
+            ) : (
+              <View style={styles.pickerEmpty}>
+                <Text style={styles.pickerEmptyText}>暂无已完成视频作品</Text>
+              </View>
+            )
+          }
+          ListFooterComponent={
+            dataMode === 'live' && !isGuest ? (
+              <LazyLoadFooter
+                loadingMore={loadingMoreTasks}
+                error={Boolean(tasksLoadMoreError)}
+                onRetry={() => void loadMoreLiveTasks()}
+              />
+            ) : undefined
+          }
+          renderItem={({ item }) => {
+            const selected =
+              upscaleVideoSource?.kind === 'task' &&
+              upscaleVideoSource.taskId === item.task_id;
+            return (
+              <Pressable
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  setUpscaleVideoSource({
+                    kind: 'task',
+                    taskId: item.task_id,
+                    title: item.title,
+                    videoUri: item.video_uri,
+                    cover: item.image_uri,
+                    durationSec: item.duration_sec,
+                    isMock: dataMode === 'mock',
+                  });
+                  setWorkPickerOpen(false);
+                }}
+                style={({ pressed }) => [
+                  styles.pickerItem,
+                  selected && styles.pickerItemSelected,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <View style={styles.pickerThumb}>
+                  <MediaSlotPreview
+                    imageSource={item.image_uri}
+                    videoUri={item.video_uri}
+                    emptyKind="video"
+                  />
+                </View>
+                <Text style={styles.pickerTitle} numberOfLines={1}>
+                  {item.title}
+                </Text>
+                {selected ? <Check size={16} color={COLORS.brandRose} /> : null}
+              </Pressable>
+            );
+          }}
+        />
       </BottomSheetModal>
     </KeyboardAvoidingView>
   );
@@ -905,8 +959,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: COLORS.textSecondary,
   },
+  pickerFlatList: {
+    flex: 1,
+    minHeight: 0,
+  },
   pickerList: {
-    gap: 8,
+    paddingBottom: 8,
+  },
+  pickerSeparator: {
+    height: 8,
   },
   pickerItem: {
     flexDirection: 'row',

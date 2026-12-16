@@ -7,11 +7,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
+import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
 import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
 import { useActiveTasksPolling } from '@/components/ui/useActiveTasksPolling';
+import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import { WorkImportSheet } from '@/components/works/WorkImportSheet';
 import {
@@ -50,8 +52,12 @@ export default function WorksScreen() {
   const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
   const tasksSyncError = useWorkbenchStore((s) => s.tasksSyncError);
   const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
+  const tasksHasMore = useWorkbenchStore((s) => s.tasksHasMore);
+  const loadingMoreTasks = useWorkbenchStore((s) => s.loadingMoreTasks);
+  const tasksLoadMoreError = useWorkbenchStore((s) => s.tasksLoadMoreError);
   const pendingMultiviewTaskIds = useWorkbenchStore((s) => s.pendingMultiviewTaskIds);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
+  const loadMoreLiveTasks = useWorkbenchStore((s) => s.loadMoreLiveTasks);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
 
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
@@ -102,6 +108,19 @@ export default function WorksScreen() {
       const sourceKey = media.posterSource ?? media.videoPreviewUri ?? item.image_uri;
       return resolveTaskMediaAspectRatio(item, getRatio(sourceKey));
     },
+  });
+
+  const pagination = useLazyListPagination({
+    enabled: focused && dataMode === 'live' && !isGuest,
+    axis: 'vertical',
+    hasLoadedInitial: tasksLoadedOnce,
+    hasMore: tasksHasMore,
+    loading: syncingTasks,
+    loadingMore: loadingMoreTasks,
+    hasError: Boolean(tasksLoadMoreError),
+    itemsCount: rows.length,
+    resetKey: `${dataMode}:${worksFilter}`,
+    onLoadMore: loadMoreLiveTasks,
   });
 
   const renderCard = (
@@ -252,6 +271,13 @@ export default function WorksScreen() {
 
   const renderEmptyState = () => {
     if (works.length > 0 && filtered.length === 0) {
+      if (dataMode === 'live' && !isGuest && loadingMoreTasks) {
+        return (
+          <View style={styles.emptyBox}>
+            <ActivityIndicator size="small" color={COLORS.brandRose} />
+          </View>
+        );
+      }
       return (
         <View style={styles.emptyBox}>
           <Text style={styles.emptyTitle}>当前筛选下暂无作品</Text>
@@ -352,6 +378,14 @@ export default function WorksScreen() {
           styles.gridContent,
           { paddingBottom: Math.max(insets.bottom + 16, 28) },
         ]}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={5}
+        onEndReached={pagination.handleEndReached}
+        onEndReachedThreshold={0.4}
+        onLayout={pagination.handleLayout}
+        onContentSizeChange={pagination.handleContentSizeChange}
+        onScrollBeginDrag={pagination.handleScrollBeginDrag}
         ListHeaderComponent={
           showStaleSyncBanner ? (
             <View style={styles.syncErrorBanner}>
@@ -370,6 +404,15 @@ export default function WorksScreen() {
                 <Text style={styles.syncRetryText}>重试</Text>
               </Pressable>
             </View>
+          ) : undefined
+        }
+        ListFooterComponent={
+          dataMode === 'live' && !isGuest ? (
+            <LazyLoadFooter
+              loadingMore={loadingMoreTasks}
+              error={Boolean(tasksLoadMoreError)}
+              onRetry={() => void loadMoreLiveTasks()}
+            />
           ) : undefined
         }
         refreshControl={

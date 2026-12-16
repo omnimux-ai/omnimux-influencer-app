@@ -1,7 +1,8 @@
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { Download, ImagePlus, Sparkles } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Platform,
   Pressable,
@@ -17,8 +18,10 @@ import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
+import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
 import {
@@ -50,7 +53,10 @@ export default function IdentitiesLibraryScreen() {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const router = useRouter();
+  const focused = useIsFocused();
   const token = useAuthStore((s) => s.token);
+  const dataMode = useAuthStore((s) => s.dataMode);
+  const isGuest = useAuthStore((s) => s.isGuest);
   const showToast = useToastStore((s) => s.show);
 
   const identities = useWorkbenchStore((s) => s.identities);
@@ -62,6 +68,12 @@ export default function IdentitiesLibraryScreen() {
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const submitting = useWorkbenchStore((s) => s.submitting);
   const importAlbumIdentity = useWorkbenchStore((s) => s.importAlbumIdentity);
+  const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
+  const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
+  const tasksHasMore = useWorkbenchStore((s) => s.tasksHasMore);
+  const loadingMoreTasks = useWorkbenchStore((s) => s.loadingMoreTasks);
+  const tasksLoadMoreError = useWorkbenchStore((s) => s.tasksLoadMoreError);
+  const loadMoreLiveTasks = useWorkbenchStore((s) => s.loadMoreLiveTasks);
 
   const listRef = useRef<FlatList<AdaptiveGridRow<StreamerIdentity>>>(null);
   const { getRatio, onImageLoad } = useMeasuredMediaRatios();
@@ -117,6 +129,19 @@ export default function IdentitiesLibraryScreen() {
     getKey: (item) => item.id,
     getAspectRatio: (item) =>
       resolveIdentityMediaAspectRatio(item, getRatio(item.previewAsset)),
+  });
+
+  const pagination = useLazyListPagination({
+    enabled: focused && dataMode === 'live' && !isGuest,
+    axis: 'vertical',
+    hasLoadedInitial: tasksLoadedOnce,
+    hasMore: tasksHasMore,
+    loading: syncingTasks,
+    loadingMore: loadingMoreTasks,
+    hasError: Boolean(tasksLoadMoreError),
+    itemsCount: rows.length,
+    resetKey: `${dataMode}:${identityLibTab}`,
+    onLoadMore: loadMoreLiveTasks,
   });
 
   const activePreviewSource = previewIdentity
@@ -305,14 +330,37 @@ export default function IdentitiesLibraryScreen() {
         data={rows}
         keyExtractor={(row) => row.key}
         contentContainerStyle={styles.gridContent}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={5}
+        onEndReached={pagination.handleEndReached}
+        onEndReachedThreshold={0.4}
+        onLayout={pagination.handleLayout}
+        onContentSizeChange={pagination.handleContentSizeChange}
+        onScrollBeginDrag={pagination.handleScrollBeginDrag}
         ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>
-              {identityLibTab === 'virtual'
-                ? '暂无虚拟分身，可相册导入或新建形象'
-                : '暂无本人形象，可相册导入或新建形象'}
-            </Text>
-          </View>
+          dataMode === 'live' && !isGuest && loadingMoreTasks ? (
+            <View style={styles.emptyBox}>
+              <ActivityIndicator size="small" color={COLORS.brandRose} />
+            </View>
+          ) : (
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyText}>
+                {identityLibTab === 'virtual'
+                  ? '暂无虚拟分身，可相册导入或新建形象'
+                  : '暂无本人形象，可相册导入或新建形象'}
+              </Text>
+            </View>
+          )
+        }
+        ListFooterComponent={
+          dataMode === 'live' && !isGuest ? (
+            <LazyLoadFooter
+              loadingMore={loadingMoreTasks}
+              error={Boolean(tasksLoadMoreError)}
+              onRetry={() => void loadMoreLiveTasks()}
+            />
+          ) : undefined
         }
         renderItem={({ item: row }) => {
           if (row.kind === 'wide') {

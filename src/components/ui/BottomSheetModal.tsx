@@ -25,10 +25,14 @@ interface BottomSheetModalProps {
   footer?: ReactNode;
   fullscreen?: boolean;
   presentation?: 'modal' | 'overlay';
+  scrollable?: boolean;
+  sheetSize?: 'auto' | 'medium' | 'tall';
 }
 
 export function BottomSheetModal(props: BottomSheetModalProps) {
   const presentation = props.presentation ?? 'modal';
+  const scrollable = props.scrollable ?? true;
+  const sheetSize = props.sheetSize ?? 'auto';
   const insets = useSafeAreaInsets();
   const hasFooter = Boolean(props.footerTop || props.footer);
   const onCloseRef = useRef(props.onClose);
@@ -61,7 +65,12 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
         ) : null}
         <SafeAreaView
           edges={props.fullscreen ? (hasFooter ? ['top'] : ['top', 'bottom']) : ['bottom']}
-          style={[styles.sheet, props.fullscreen && styles.sheetFull]}
+          style={[
+            styles.sheet,
+            !props.fullscreen && sheetSize === 'medium' && styles.sheetMedium,
+            !props.fullscreen && sheetSize === 'tall' && styles.sheetTall,
+            props.fullscreen && styles.sheetFull,
+          ]}
         >
           <View style={styles.header}>
             <Text style={styles.title} numberOfLines={1}>
@@ -76,15 +85,21 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
               <X size={18} color={COLORS.textPrimary} />
             </Pressable>
           </View>
-          <ScrollView
-            style={props.fullscreen ? styles.bodyScrollFull : styles.bodyScroll}
-            contentContainerStyle={
-              props.fullscreen ? styles.bodyContentFull : styles.bodyContent
-            }
-            keyboardShouldPersistTaps="handled"
-          >
-            {props.children}
-          </ScrollView>
+          {scrollable ? (
+            <ScrollView
+              style={props.fullscreen ? styles.bodyScrollFull : styles.bodyScroll}
+              contentContainerStyle={
+                props.fullscreen ? styles.bodyContentFull : styles.bodyContent
+              }
+              keyboardShouldPersistTaps="handled"
+            >
+              {props.children}
+            </ScrollView>
+          ) : (
+            <View style={styles.bodyFixed}>
+              {props.children}
+            </View>
+          )}
           {hasFooter ? (
             <View
               style={[
@@ -155,6 +170,12 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: COLORS.borderStrong,
   },
+  sheetMedium: {
+    height: '68%',
+  },
+  sheetTall: {
+    height: '86%',
+  },
   sheetFull: {
     flex: 1,
     width: '100%',
@@ -205,6 +226,12 @@ const styles = StyleSheet.create({
     gap: 14,
     flexGrow: 1,
     justifyContent: 'center',
+  },
+  bodyFixed: {
+    flex: 1,
+    minHeight: 0,
+    padding: 16,
+    gap: 14,
   },
   footerDock: {
     gap: 10,
