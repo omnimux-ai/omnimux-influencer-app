@@ -120,6 +120,9 @@ describe('link import telemetry domain rules', () => {
     expect(extractReportableRejectedUrl('http://192.168.1.50/clip.mp4')).toBe('');
     expect(extractReportableRejectedUrl('http://127.0.0.1/clip.mp4')).toBe('');
     expect(extractReportableRejectedUrl('http://[::1]/clip.mp4')).toBe('');
+    expect(extractReportableRejectedUrl('http://[::ffff:127.0.0.1]/clip.mp4')).toBe('');
+    expect(extractReportableRejectedUrl('http://[::ffff:192.168.1.5]/clip.mp4')).toBe('');
+    expect(extractReportableRejectedUrl('http://[fe90::1]/clip.mp4')).toBe('');
     expect(extractReportableRejectedUrl('file:///var/mobile/Containers/Data/video.mp4')).toBe('');
     expect(extractReportableRejectedUrl('https://cdn.example.com/clip.mp4?token=secret')).toBe(
       'https://cdn.example.com/clip.mp4',
@@ -150,6 +153,8 @@ describe('link import telemetry domain rules', () => {
     expect(meSrc).not.toContain('·');
 
     expect(workbenchSrc).toContain('buildSourceImportIdField');
+    expect(workbenchSrc).toContain('latestExtracted?.id === curr.id');
+    expect(workbenchSrc).toContain('get().refVideo?.sourceImportId');
     expect(workbenchSrc).toContain('telemetry_opt_out');
     expect(workbenchSrc).toContain("entry_point: 'client_rejected'");
     expect(workbenchSrc).toContain("entry_point: 'direct_imported'");

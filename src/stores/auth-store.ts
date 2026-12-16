@@ -116,6 +116,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const telemetryEnabledPromise = loadLinkTelemetryEnabled();
     if (mode === 'mock') {
       const telemetryEnabled = await telemetryEnabledPromise;
+      if (epoch !== authStateEpoch || get().dataMode !== 'mock') {
+        return;
+      }
       set({
         initialized: true,
         accountKey: null,
@@ -129,11 +132,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       readStoredAccountKey(),
       telemetryEnabledPromise,
     ]);
-    if (!linkTelemetryUserTouched) {
-      set({ linkTelemetryEnabled: telemetryEnabled });
-    }
     if (epoch !== authStateEpoch || get().dataMode !== 'live') {
       return;
+    }
+    if (!linkTelemetryUserTouched) {
+      set({ linkTelemetryEnabled: telemetryEnabled });
     }
     if (!stored) {
       if (storedAccountKey) {

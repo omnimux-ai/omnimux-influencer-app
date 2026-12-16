@@ -3685,8 +3685,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         resolution: preferredResolution,
         prompt: finalMotionPrompt,
         ...buildSourceImportIdField(
-          state.refVideo.sourceImportId,
-          auth.linkTelemetryEnabled,
+          get().refVideo?.sourceImportId ?? state.refVideo.sourceImportId,
+          useAuthStore.getState().linkTelemetryEnabled,
         ),
       });
 
@@ -4230,6 +4230,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     try {
       const cached = await get().ensureExtractedVideoCached();
+      const latestExtracted = get().extractedVideo;
+      const resolvedImportId =
+        latestExtracted?.id === curr.id
+          ? (latestExtracted.importId ?? curr.importId)
+          : curr.importId;
       const container: 'mp4' | 'mov' = cached.mimeType === 'video/quicktime' ? 'mov' : 'mp4';
       get().prepareRemake({
         video: {
@@ -4249,7 +4254,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           sourcePlatformLabel: curr.platform,
           downloadUrl: curr.downloadUrl,
           mediaExpiresAt: curr.expiresAt,
-          sourceImportId: curr.importId,
+          sourceImportId: resolvedImportId,
           sourceKind: 'extract',
         },
       });

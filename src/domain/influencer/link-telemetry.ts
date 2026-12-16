@@ -107,6 +107,17 @@ export function mapClassifyErrorToTelemetryCode(
   return code;
 }
 
+function isUnsafeIpv4Octets(a: number, b: number, c: number, d: number): boolean {
+  if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+  if (a < 0 || b < 0 || c < 0 || d < 0) return true;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
 function isUnsafeTelemetryHost(rawHost: string): boolean {
   const host = rawHost.trim().replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
   if (!host) return true;
@@ -120,23 +131,35 @@ function isUnsafeTelemetryHost(rawHost: string): boolean {
   }
   const ipv4Match = IPV4_HOST_RE.exec(host);
   if (ipv4Match) {
-    const a = Number(ipv4Match[1]);
-    const b = Number(ipv4Match[2]);
-    const c = Number(ipv4Match[3]);
-    const d = Number(ipv4Match[4]);
-    if (a > 255 || b > 255 || c > 255 || d > 255) return true;
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a >= 224) return true;
-    return false;
+    return isUnsafeIpv4Octets(
+      Number(ipv4Match[1]),
+      Number(ipv4Match[2]),
+      Number(ipv4Match[3]),
+      Number(ipv4Match[4]),
+    );
   }
   if (host.includes(':')) {
+    if (host.startsWith('::ffff:')) {
+      const mapped = host.slice('::ffff:'.length);
+      const dotted = IPV4_HOST_RE.exec(mapped);
+      if (dotted) {
+        return isUnsafeIpv4Octets(
+          Number(dotted[1]),
+          Number(dotted[2]),
+          Number(dotted[3]),
+          Number(dotted[4]),
+        );
+      }
+      const hexParts = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped);
+      if (!hexParts) return true;
+      const hi = parseInt(hexParts[1], 16);
+      const lo = parseInt(hexParts[2], 16);
+      return isUnsafeIpv4Octets((hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff);
+    }
     if (
       host === '::' ||
       host === '::1' ||
-      host.startsWith('fe80:') ||
+      /^fe[89ab][0-9a-f]?:/.test(host) ||
       host.startsWith('fc') ||
       host.startsWith('fd') ||
       host.startsWith('ff')
