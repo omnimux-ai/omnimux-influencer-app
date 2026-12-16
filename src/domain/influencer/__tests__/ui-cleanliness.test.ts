@@ -385,8 +385,9 @@ describe('ui cleanliness contract', () => {
     }
     expect(remakeSrc).toContain('styles.slotsSection');
     expect(remakeSrc).toContain('styles.styleSection');
-    expect(remakeSrc).toContain('styles.slotFootRow');
-    expect(remakeSrc).toContain('>换形象<');
+    expect(remakeSrc).not.toContain('slotFootRow');
+    expect(remakeSrc).not.toContain('>换形象<');
+    expect(remakeSrc).toContain('accessibilityLabel="更换出镜形象"');
     expect(remakeSrc).toContain('>导入链接<');
     expect(remakeSrc).toContain('>重置<');
     expect(remakeSrc).toContain('fontSize: 16');

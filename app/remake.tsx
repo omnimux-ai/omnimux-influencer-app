@@ -474,16 +474,30 @@ export default function RemakeModalScreen() {
           />
         )}
 
-        {/* Open Borderless Dual Portrait Slots with Below-Slot Action Rows */}
+        {/* Open Borderless Dual Portrait Slots */}
         <View style={styles.slotsSection}>
           <View style={styles.dualSlotRow}>
             <View style={styles.slotCol}>
               {activeIdentity ? (
                 <View style={styles.mediaSlotFilled}>
-                  <MediaSlotPreview
-                    imageSource={activeIdentity.previewAsset}
-                    emptyKind="image"
-                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="更换出镜形象"
+                    disabled={pickingAlbumIdentity || submitting}
+                    onPress={() => {
+                      if (identities.length > 0) {
+                        setPickerOpen(true);
+                      } else {
+                        void handleStartAlbumImport(false);
+                      }
+                    }}
+                    style={styles.slotPreviewFill}
+                  >
+                    <MediaSlotPreview
+                      imageSource={activeIdentity.previewAsset}
+                      emptyKind="image"
+                    />
+                  </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="移除出镜形象"
@@ -531,29 +545,6 @@ export default function RemakeModalScreen() {
                   </Pressable>
                 </View>
               )}
-
-              <View style={styles.slotFootRow}>
-                <Text style={styles.slotLabel} numberOfLines={1}>
-                  出镜形象
-                </Text>
-                {activeIdentity ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="更换出镜形象"
-                    disabled={pickingAlbumIdentity || submitting}
-                    onPress={() => {
-                      if (identities.length > 0) {
-                        setPickerOpen(true);
-                      } else {
-                        void handleStartAlbumImport(false);
-                      }
-                    }}
-                    style={({ pressed }) => [styles.slotActionBtn, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.slotActionText}>换形象</Text>
-                  </Pressable>
-                ) : null}
-              </View>
             </View>
 
             <View style={styles.slotCol}>
@@ -611,30 +602,6 @@ export default function RemakeModalScreen() {
                   </Pressable>
                 </View>
               )}
-
-              <View style={styles.slotFootRow}>
-                <Text style={styles.slotLabel} numberOfLines={1}>
-                  参考视频
-                  {refVideo ? (
-                    <Text style={styles.slotDuration}>{` ${Math.round(refVideo.durationSec)}s`}</Text>
-                  ) : null}
-                </Text>
-                {refVideo ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="导入链接"
-                    onPress={() => {
-                      setLinkUrlInput('');
-                      setLinkAuthorized(false);
-                      setLinkError(null);
-                      setLinkImportOpen(true);
-                    }}
-                    style={({ pressed }) => [styles.slotActionBtn, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.slotActionText}>导入链接</Text>
-                  </Pressable>
-                ) : null}
-              </View>
             </View>
           </View>
         </View>
@@ -1324,7 +1291,6 @@ const styles = StyleSheet.create({
   },
   slotCol: {
     flex: 1,
-    gap: SPACING.sm,
   },
   mediaSlotFilled: {
     width: '100%',
@@ -1386,38 +1352,6 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   emptySlotBtnText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textPrimary,
-  },
-  slotFootRow: {
-    minHeight: TOUCH_TARGET_MIN,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  slotLabel: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textSecondary,
-  },
-  slotDuration: {
-    color: COLORS.textMuted,
-    fontVariant: ['tabular-nums'],
-  },
-  slotActionBtn: {
-    minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 12,
-    borderRadius: RADII.track,
-    backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  slotActionText: {
     fontSize: 13,
     fontWeight: '500',
     color: COLORS.textPrimary,
