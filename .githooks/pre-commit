@@ -36,7 +36,8 @@ if [ "${BRANCH}" = "main" ] || [ "${BRANCH}" = "master" ]; then
   if [ "${OMNIMUX_ALLOW_MAIN_COMMIT:-0}" != "1" ]; then
     cat >&2 <<EOF
 [pre-commit] Blocked: direct commits on protected branch '${BRANCH}' are forbidden.
-Commit inside a feature/fix worktree branch and open a PR instead.
+Commit inside a feature/fix worktree branch and open a PR instead:
+  ./scripts/ops/worktree.sh new <task> --type feat
 EOF
     exit 1
   fi

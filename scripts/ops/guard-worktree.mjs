@@ -59,8 +59,11 @@ const PROTECTED_DIR_PREFIXES = [
 const PROTECTED_ROOT_FILES = new Set([
   'AGENTS.md',
   'CLAUDE.md',
+  'DESIGN.md',
   'README.md',
   'CONTRIBUTING.md',
+  'LICENSE',
+  'NOTICE',
   'SECURITY.md',
   'CODE_OF_CONDUCT.md',
   'package.json',
@@ -1016,10 +1019,18 @@ function formatDenyReason(reason, extra = {}) {
     return `【Starmiro 仓库 Hook】严禁直接推送或强推 main（${extra.target || 'main'}），请通过特性分支与 PR 合并。`;
   }
   if (reason === 'git-read-error') {
-    return '【Starmiro 仓库 Hook】Git 状态读取失败，无法确认版本受控状态，保守拒绝写入。';
+    return [
+      '【Starmiro 仓库 Hook】Git 状态读取失败，无法确认版本受控状态，保守拒绝写入。',
+      'constraint: 仅在 Git 状态可验证且处于隔离工作树时允许写入。',
+      `fix: 请先确认仓库 Git 状态正常，并通过 ${WORKTREE_COMMAND} 在独立工作树内操作。`,
+    ].join('\n');
   }
   if (reason === 'unresolved-target') {
-    return '【Starmiro 仓库 Hook】目标路径无法安全解析，保守拒绝写入。';
+    return [
+      '【Starmiro 仓库 Hook】目标路径无法安全解析，保守拒绝写入。',
+      'constraint: 写入目标必须解析为有效的绝对路径或相对工作树路径。',
+      `fix: 检查文件路径拼写或符号链接，并确保在 ${WORKTREE_COMMAND} 工作树内写入。`,
+    ].join('\n');
   }
   if (reason === 'untracked-protected-scope') {
     return [

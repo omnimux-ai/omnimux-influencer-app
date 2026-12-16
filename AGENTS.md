@@ -8,7 +8,7 @@ Repository instructions for AI agents and contributors working in `omnimux-influ
 
 This is a **public repository**: every commit, PR, issue, and comment is immediately visible worldwide.
 
-- **MUST NOT commit**: `.env` or `.env.*` (except `.env.example`), API keys, OAuth tokens, cookies, internal/staging endpoints, SSH hosts, private deployment or ops scripts, personal absolute paths (such as user home directories), private upstream provider routing names, relay/proxy channels, internal cost/pricing formulas (distinct from documented public `/api/influencer/v1/*` contract identifiers), `.npmrc` or registry mirror overrides in `bunfig.toml` / `bun.lock`, or unapproved/oversized binary media (`> 300 KiB`, binaries outside `assets/`, or video/archive/design-source dumps — machine-enforced by `scripts/ops/repo-hygiene.mjs` via `.githooks/pre-commit` and CI).
+- **MUST NOT commit**: `.env` or `.env.*` (except `.env.example`), API keys, OAuth tokens, cookies, internal/staging endpoints, SSH hosts, private deployment or ops scripts, personal absolute paths (such as user home directories), private upstream provider routing names, relay/proxy channels, internal cost/pricing formulas (distinct from documented public `/api/influencer/v1/*` contract identifiers), `.npmrc` or registry mirror overrides in `bunfig.toml` / `bun.lock` (why: keeps public lockfiles reproducible on `registry.npmjs.org` without leaking mirror credentials), or unapproved/oversized binary media (`> 300 KiB`, binaries outside `assets/`, or video/archive/design-source dumps; why: Git history retains every binary version forever and bloats public clones and agent sandboxes — machine-enforced by `scripts/ops/repo-hygiene.mjs` via `.githooks/pre-commit` and CI).
 - **Open-Core Gateway Boundary**: This public repository interacts with the private OmniMux Gateway exclusively through public `/api/influencer/v1/*` HTTP contracts; never add private ops/server logic or internal provider routing here. PRs that change client assumptions about `/api/influencer/v1/*` contracts must explicitly note required Gateway compatibility in the PR description.
 - **Third-Party Attribution (`NOTICE`)**: When adding or adapting Apache-2.0-compatible third-party code, fonts, icons, or official third-party logos, record the source, owner, and license in [`NOTICE`](./NOTICE) in the same PR.
 - **Keep private ops material out**: Internal deployment tooling, pricing ledgers, and private operational scripts belong outside this repository; document external dependencies in the PR instead of copying private material here.
@@ -75,8 +75,8 @@ Once the user confirms the problem, expected outcome, and boundaries:
 | Screen, modal, sheet, or navigation flow | [`DESIGN.md`](./DESIGN.md), `app/`, `src/components/ui/`, `src/stores/`, iOS Simulator visual verification + inline screenshots, `README.md` / `AGENTS.md` if routes change |
 | Pure domain rule (pricing, styling, remake recipe, upscale, validation) | `src/domain/influencer/*.ts`, `src/domain/influencer/__tests__/*.test.ts`, keep `eslint.config.js` domain boundary clean |
 | Theme token or shared UI primitive | [`DESIGN.md`](./DESIGN.md), `src/theme/tokens.ts`, `src/components/ui/`, iOS Simulator visual verification + inline screenshots |
-| Ops script, Git/Agent hook, or CI workflow | `scripts/ops/*.mjs`, `scripts/ops/*.test.mjs`, `.githooks/` or `.github/workflows/`, `bun run test:ops`, `bun run check:hygiene`, `AGENTS.md` / `CONTRIBUTING.md` |
-| Bundling, Expo config, or native bridge | `app.config.ts` / `eas.json` / `src/native/`, `bun run export:ios`, `AGENTS.md` / `README.md` |
+| Ops script, Git/Agent hook, or CI workflow | `scripts/ops/*.mjs`, `scripts/ops/*.test.mjs`, `.githooks/` or `.github/workflows/`, `bun run test:ops`, `bun run check:hygiene`, `bun run check:versions`, `AGENTS.md` / `CONTRIBUTING.md` |
+| Bundling, Expo config, version manifest, or native bridge | `app.config.ts` / `package.json` / `public/version.json` / `eas.json` / `src/native/`, `bun run check:versions`, `bun run export:ios`, `bun run export:web && bun run check:export`, `AGENTS.md` / `README.md` |
 
 ## Worktree & Branch Discipline
 
@@ -97,20 +97,21 @@ Once the user confirms the problem, expected outcome, and boundaries:
 
 - **Reuse existing dependencies**: Only run `bun install --frozen-lockfile` when `package.json` or `bun.lock` changed or local `node_modules` is missing/broken; otherwise reuse existing dependencies.
 - **No over-verification inertia**: Match verification strictly to the change boundary. Do not reflexively run heavy checks (`bun run export:ios`, native prebuild, or unrelated suites) on docs-only or localized changes. Report only commands actually executed and their exact observed outputs; CI runs the full matrix.
-- **Exit-code discipline & standard check**: Use `bun run check` (`typecheck`, `lint`, and `bun test`) and `bun run check:hygiene` (`node scripts/ops/repo-hygiene.mjs`) when applicable. Gate pass/fail strictly on command exit codes; never pipe check commands into `tail`, `grep`, or `head` without `set -o pipefail` before committing or claiming pass (piping masks non-zero exit codes).
+- **Exit-code discipline & standard check**: Use `bun run check` (`typecheck`, `lint`, and `bun test`), `bun run check:hygiene` (`node scripts/ops/repo-hygiene.mjs`), and `bun run check:versions` (`node scripts/ops/verify-export.mjs --versions-only`) when applicable. Gate pass/fail strictly on command exit codes; never pipe check commands into `tail`, `grep`, or `head` without `set -o pipefail` before committing or claiming pass (why: unguarded pipes overwrite a failing left-hand exit code with `0` and silently pass broken tests).
+- **Actionable diagnostics standard**: Hooks and `scripts/ops/*.mjs` gates must emit self-healing failures (`rule`, `target`, `observed`, `constraint`, `fix` via `scripts/ops/diagnostics.mjs`) so any agent can diagnose and fix violations on the next turn without guessing.
 - **Anti-reward-hacking & protected referee paths**:
-  - Never silence or bypass failing checks to turn CI green: do not add `eslint-disable`, `@ts-ignore` / `@ts-expect-error`, weaken or delete failing test assertions, or loosen `.gitleaks.toml` / hook / CI guards in routine feature or bugfix PRs.
+  - Never silence or bypass failing checks to turn CI green (why: suppressing a referee hides real regressions rather than fixing them): do not add `eslint-disable`, `@ts-ignore` / `@ts-expect-error`, weaken or delete failing test assertions, or loosen `.gitleaks.toml` / hook / CI guards in routine feature or bugfix PRs.
   - Do not alter business logic solely to silence unrelated pre-existing lint warnings; if a test genuinely cannot pass yet, mark it explicitly with justification rather than watering down assertions.
-  - Treat `eslint.config.js`, `tsconfig.json`, `.gitleaks.toml`, `.githooks/`, `.agents/hooks.json`, `.github/workflows/`, `scripts/ops/guard-worktree.mjs`, and `scripts/ops/repo-hygiene.mjs` as **protected referee paths**: changes must be intentional, justified explicitly in the PR body, and kept separate from unrelated feature or bugfix diffs.
+  - Treat `eslint.config.js`, `tsconfig.json`, `.gitleaks.toml`, `.githooks/`, `.agents/hooks.json`, `.github/workflows/`, `scripts/ops/guard-worktree.mjs`, `scripts/ops/repo-hygiene.mjs`, `scripts/ops/verify-export.mjs`, and `scripts/ops/diagnostics.mjs` as **protected referee paths**: changes must be intentional, justified explicitly in the PR body, and kept separate from unrelated feature or bugfix diffs.
 
 | Change Scope | Required Verification |
 | --- | --- |
 | Docs / Markdown / config comments only (no runtime behavior change) | `git diff --check`, verify referenced paths, commands, and links exist; mark runtime/build E2E as N/A and do not reinstall dependencies or run app builds |
 | Pure domain / service / store / unit test code (no screen or UI rendering change) | `bun run check` (`typecheck`, `lint`, `bun test`) (iOS Simulator verification exempt) |
 | Screens, UI components, theme/styles, navigation, media/modal flows, or state/adapter changes affecting rendered UI (`app/`, `src/components/`, `src/theme/`) | Above checks + mandatory iOS Simulator runtime verification from the active worktree and user-facing screenshot presentation (see `iOS Simulator & Metro Isolation` below) |
-| Worktree / Git hook / ops scripts (`scripts/ops/`) | Above checks + `bun run test:ops` + `bun run check:hygiene` (iOS Simulator verification exempt) |
-| Bundling / Expo config (`app.config.ts`, `eas.json`) / Native plugin (`src/native/`) / Asset changes | Above checks + `bun run export:ios` |
-| Any pre-push / PR gate | `bun run check:hygiene` and `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner` |
+| Worktree / Git hook / ops scripts (`scripts/ops/`) | Above checks + `bun run test:ops` + `bun run check:hygiene` + `bun run check:versions` (iOS Simulator verification exempt) |
+| Bundling / Expo config (`app.config.ts`, `public/version.json`, `eas.json`) / Native plugin (`src/native/`) / Asset changes | Above checks + `bun run check:versions` + `bun run export:ios` + `bun run export:web && bun run check:export` |
+| Any pre-push / PR gate | `bun run check:hygiene`, `bun run check:versions`, and `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner` |
 
 ### iOS Simulator & Metro Isolation
 

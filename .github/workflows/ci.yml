@@ -43,6 +43,9 @@ jobs:
       - name: Repository hygiene check
         run: bun run check:hygiene
 
+      - name: Version manifest consistency check
+        run: bun run check:versions
+
       - name: Run unit tests
         run: bun test
 
@@ -56,10 +59,7 @@ jobs:
           EXPO_PUBLIC_WEB_ORIGIN: https://app.omnimux.ai
         run: |
           bun run export:web
-          test -f dist/index.html
-          test -f dist/_redirects
-          test -f dist/version.json
-          test -f dist/_headers
+          bun run check:export
 
   privacy:
     name: Privacy Scan

@@ -113,6 +113,8 @@ test('isProtectedScope covers mobile repo directories and dynamic repo markers',
     assert.equal(isProtectedScope(`/alias/other/${PRIMARY_REPO_NAME}/app/index.tsx`, nonGitDir), true);
     assert.equal(isProtectedScope(`/alias/other/${PRIMARY_REPO_NAME}/.githooks/pre-commit`, nonGitDir), true);
     assert.equal(isProtectedScope(`/alias/other/${PRIMARY_REPO_NAME}/AGENTS.md`, nonGitDir), true);
+    assert.equal(isProtectedScope(`/alias/other/${PRIMARY_REPO_NAME}/DESIGN.md`, nonGitDir), true);
+    assert.equal(isProtectedScope(`/alias/other/${PRIMARY_REPO_NAME}/NOTICE`, nonGitDir), true);
     assert.equal(isProtectedScope(`/alias/other/${PRIMARY_REPO_NAME}/bunfig.toml`, nonGitDir), true);
     assert.equal(isProtectedScope('/alias/docs/custom-checkout/probe-draft.md', customRepoDir), false);
     assert.equal(isProtectedScope('/alias/other/custom-checkout/scripts/ops/x.mjs', customRepoDir), true);

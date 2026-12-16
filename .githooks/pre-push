@@ -9,7 +9,11 @@ REMOTE="${1:-}"
 URL="${2:-}"
 
 if [ "${REMOTE}" = "upstream" ] && [ "${OMNIMUX_ALLOW_UPSTREAM_PUSH:-0}" != "1" ]; then
-  echo "[pre-push] Blocked: pushing to remote 'upstream' (${URL}) is forbidden." >&2
+  cat >&2 <<EOF
+[pre-push] Blocked: pushing to remote 'upstream' (${URL}) is forbidden.
+fix: Push your task branch to 'origin' and open a PR against main instead:
+  git push -u origin <branch>
+EOF
   exit 1
 fi
 

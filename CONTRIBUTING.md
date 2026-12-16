@@ -28,16 +28,18 @@ By default, `.env.example` sets `EXPO_PUBLIC_DATA_MODE=mock` so you can exercise
 ```bash
 bun run check
 bun run check:hygiene
+bun run check:versions
 bun run test:ops
 ```
 
 4. If exercising UI changes in an iOS Simulator from a worktree, manage the temporary Metro and Simulator lifecycle with `bun run sim:up -- --worktree .worktrees/<task> [--udid <uuid> | --create-device <name>] [--erase-on-down] [--gui]`, optionally sign in to Live Gateway in `__DEV__` builds via `bun run sim:auth -- --worktree .worktrees/<task>` (reads Keychain service `dsh/omnimux-influencer-app/LIVE_QA_PAT` or `--token-env`), and tear down via `bun run sim:down -- <sessionId> [--erase]` (or inspect/sweep stale leases and orphaned Xcode `DerivedData` with `bun run sim:status`, `bun run sim:reap`, and `bun run sim:prune-derived -- --orphans --repo-root . [--dry-run]`). `worktree.sh merge/ship/remove/clean` automatically prunes per-worktree `DerivedData`.
 5. Push your task branch, open a PR (`gh pr create`), and close out with `./scripts/ops/worktree.sh merge <task>` once checks are green.
 
-6. If your changes affect bundling, routes, or native plugins (`app.config.ts`), also verify Metro export:
+6. If your changes affect bundling, routes, version manifests, or native plugins (`app.config.ts`, `public/version.json`), also verify native and Web H5 exports:
 
 ```bash
 bun run export:ios
+EXPO_PUBLIC_DATA_MODE=live EXPO_PUBLIC_API_BASE_URL=https://omnimux.ai EXPO_PUBLIC_WEB_ORIGIN=https://app.omnimux.ai bun run export:web && bun run check:export
 ```
 
 7. If `gitleaks` is installed locally, run the privacy scan before pushing:
