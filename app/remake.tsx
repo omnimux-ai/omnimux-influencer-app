@@ -244,7 +244,7 @@ export default function RemakeModalScreen() {
     pricingConfig.videoPricePerSecUsd,
     pricingConfig.groupRatio,
   );
-  const cost = Math.round(quote?.credits ?? fallbackQuote?.credits ?? 11);
+  const cost = Math.round(quote?.credits ?? fallbackQuote?.credits ?? 21);
   const styleRefGate = isRemakeSubmitBlockedByStyleExtracts({
     overrides: styleOverrides,
     styleExtracts,
