@@ -228,7 +228,7 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`移除第 ${idx + 1} 张照片`}
-                    hitSlop={8}
+                    hitSlop={10}
                     disabled={busy}
                     onPress={() => handleRemove(idx)}
                     style={styles.removeBtn}

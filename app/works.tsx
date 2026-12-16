@@ -2,6 +2,7 @@ import { useIsFocused, useRouter } from 'expo-router';
 import { AlertCircle, Play } from 'lucide-react-native';
 import { useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
@@ -31,6 +32,7 @@ import { useWorkbenchStore, type WorksFilter } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export default function WorksScreen() {
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -327,7 +329,10 @@ export default function WorksScreen() {
       <FlatList<AdaptiveGridRow<InfluencerTask>>
         data={rows}
         keyExtractor={(row) => row.key}
-        contentContainerStyle={styles.gridContent}
+        contentContainerStyle={[
+          styles.gridContent,
+          { paddingBottom: Math.max(insets.bottom + 16, 28) },
+        ]}
         ListHeaderComponent={
           showStaleSyncBanner ? (
             <View style={styles.syncErrorBanner}>

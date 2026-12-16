@@ -6,6 +6,7 @@ import { Check, Film, Gem, ImagePlus, Link2, Plus, RefreshCw, Upload, X } from '
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -414,7 +415,10 @@ export default function RemakeModalScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <OverlayHeader
         title="爆款复刻"
         leftKind="close"
@@ -427,6 +431,7 @@ export default function RemakeModalScreen() {
         ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {dataMode === 'live' && templateItems.length === 0 ? (
@@ -696,6 +701,7 @@ export default function RemakeModalScreen() {
           ) : null}
           <ScrollView
             horizontal
+            keyboardShouldPersistTaps="handled"
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.hStrip}
           >
@@ -1138,7 +1144,7 @@ export default function RemakeModalScreen() {
           </Text>
         </Pressable>
       </BottomSheetModal>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
