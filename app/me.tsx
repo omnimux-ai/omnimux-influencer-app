@@ -94,7 +94,7 @@ export default function MeScreen() {
       <OverlayHeader
         title="我的"
         leftKind="back"
-        onLeftPress={() => router.back()}
+        fallbackHref="/"
       />
 
       <ScrollView

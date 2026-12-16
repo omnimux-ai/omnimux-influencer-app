@@ -268,7 +268,7 @@ export default function UpscaleImageScreen() {
       <OverlayHeader
         title="超清图片"
         leftKind="close"
-        onLeftPress={() => router.back()}
+        fallbackHref="/"
         showCredits
         onCreditsPress={() => router.push('/recharge')}
       />

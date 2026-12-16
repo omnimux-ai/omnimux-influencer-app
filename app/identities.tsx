@@ -286,7 +286,7 @@ export default function IdentitiesLibraryScreen() {
       <OverlayHeader
         title="我的形象"
         leftKind="back"
-        onLeftPress={() => router.back()}
+        fallbackHref="/"
       />
 
       <View style={styles.tabWrap}>

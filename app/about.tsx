@@ -1,6 +1,5 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
 import {
   AlertCircle,
   ArrowUpCircle,
@@ -36,7 +35,6 @@ type AboutUpdateState =
   | { status: 'error'; message: string };
 
 export default function AboutScreen() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const installed = useMemo(() => getInstalledAppVersion(), []);
   const currentVersionLabel = formatAppVersionLabel(
@@ -112,7 +110,7 @@ export default function AboutScreen() {
       <OverlayHeader
         title="关于"
         leftKind="back"
-        onLeftPress={() => router.back()}
+        fallbackHref="/me"
       />
 
       <ScrollView

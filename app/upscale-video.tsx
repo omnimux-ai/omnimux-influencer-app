@@ -284,7 +284,7 @@ export default function UpscaleVideoScreen() {
       <OverlayHeader
         title="超清视频"
         leftKind="close"
-        onLeftPress={() => router.back()}
+        fallbackHref="/"
         showCredits
         onCreditsPress={() => router.push('/recharge')}
       />

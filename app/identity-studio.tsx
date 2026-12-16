@@ -35,6 +35,7 @@ import { InkButton } from '@/components/ui/InkButton';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { useSafeBack } from '@/components/ui/useSafeBack';
 import {
   StylingWorkbench,
   type StylingWorkbenchHandle,
@@ -241,6 +242,7 @@ function ViewModeWireframeSvg(props: {
 export default function IdentityStudioModalScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const goBack = useSafeBack('/');
   const showToast = useToastStore((s) => s.show);
 
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -656,7 +658,7 @@ export default function IdentityStudioModalScreen() {
         leftKind="back"
         onLeftPress={() => {
           clearStudioGeneration();
-          router.back();
+          goBack();
         }}
         showCredits
         onCreditsPress={() => router.push('/recharge')}

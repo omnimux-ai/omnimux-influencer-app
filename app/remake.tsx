@@ -418,7 +418,7 @@ export default function RemakeModalScreen() {
       <OverlayHeader
         title="爆款复刻"
         leftKind="close"
-        onLeftPress={() => router.back()}
+        fallbackHref="/"
         showCredits
         onCreditsPress={() => router.push('/recharge')}
       />

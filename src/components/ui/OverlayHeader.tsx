@@ -1,14 +1,21 @@
+import * as Haptics from 'expo-haptics';
 import { ChevronLeft, Gem, X } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  shouldIgnoreDuplicateBackPress,
+  type FallbackBackHref,
+} from '@/domain/influencer/navigation';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useSafeBack } from './useSafeBack';
 
 interface OverlayHeaderProps {
   title: string;
   leftKind: 'close' | 'back';
-  onLeftPress: () => void;
+  onLeftPress?: () => void;
+  fallbackHref?: FallbackBackHref;
   showCredits?: boolean;
   onCreditsPress?: () => void;
   rightAccessory?: ReactNode;
@@ -18,6 +25,22 @@ export function OverlayHeader(props: OverlayHeaderProps) {
   const insets = useSafeAreaInsets();
   const isGuest = useAuthStore((s) => s.isGuest);
   const credits = useAuthStore((s) => s.credits);
+  const safeBack = useSafeBack(props.fallbackHref ?? '/');
+  const lastLeftPressAtRef = useRef<number | null>(null);
+
+  const handleLeftPress = () => {
+    const now = Date.now();
+    if (shouldIgnoreDuplicateBackPress(now, lastLeftPressAtRef.current)) {
+      return;
+    }
+    lastLeftPressAtRef.current = now;
+    void Haptics.selectionAsync().catch(() => undefined);
+    if (props.onLeftPress) {
+      props.onLeftPress();
+      return;
+    }
+    safeBack();
+  };
 
   return (
     <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 14) }]}>
@@ -25,8 +48,9 @@ export function OverlayHeader(props: OverlayHeaderProps) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={props.leftKind === 'close' ? '关闭窗口' : '返回'}
-          onPress={props.onLeftPress}
-          style={({ pressed }) => [styles.circleBtn, pressed && styles.pressed]}
+          hitSlop={8}
+          onPress={handleLeftPress}
+          style={({ pressed }) => [styles.circleBtn, pressed && styles.circleBtnPressed]}
         >
           {props.leftKind === 'close' ? (
             <X size={20} color={COLORS.textPrimary} />
@@ -61,6 +85,7 @@ export function OverlayHeader(props: OverlayHeaderProps) {
 
 const styles = StyleSheet.create({
   header: {
+    zIndex: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -82,11 +107,15 @@ const styles = StyleSheet.create({
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: COLORS.surfaceTile,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  circleBtnPressed: {
+    backgroundColor: COLORS.glassButton,
+    transform: [{ scale: 0.96 }],
   },
   title: {
     fontSize: 16,
