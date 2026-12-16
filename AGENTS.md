@@ -8,11 +8,13 @@ Repository instructions for AI agents and contributors working in `omnimux-influ
 
 This is a **public repository**: every commit, PR, issue, and comment is immediately visible worldwide.
 
-- **MUST NOT commit**: `.env` or `.env.*` (except `.env.example`), API keys, OAuth tokens, cookies, internal/staging endpoints, SSH hosts, private deployment or ops scripts, personal absolute paths (such as user home directories), or large unrequested marketing assets.
+- **MUST NOT commit**: `.env` or `.env.*` (except `.env.example`), API keys, OAuth tokens, cookies, internal/staging endpoints, SSH hosts, private deployment or ops scripts, personal absolute paths (such as user home directories), private upstream provider routing names, relay/proxy channels, internal cost/pricing formulas (distinct from documented public `/api/influencer/v1/*` contract identifiers), `.npmrc` or registry mirror overrides in `bunfig.toml` / `bun.lock`, or unapproved/oversized binary media (`> 300 KiB`, binaries outside `assets/`, or video/archive/design-source dumps — machine-enforced by `scripts/ops/repo-hygiene.mjs` via `.githooks/pre-commit` and CI).
+- **Open-Core Gateway Boundary**: This public repository interacts with the private OmniMux Gateway exclusively through public `/api/influencer/v1/*` HTTP contracts; never add private ops/server logic or internal provider routing here. PRs that change client assumptions about `/api/influencer/v1/*` contracts must explicitly note required Gateway compatibility in the PR description.
+- **Third-Party Attribution (`NOTICE`)**: When adding or adapting Apache-2.0-compatible third-party code, fonts, icons, or official third-party logos, record the source, owner, and license in [`NOTICE`](./NOTICE) in the same PR.
 - **Keep private ops material out**: Internal deployment tooling, pricing ledgers, and private operational scripts belong outside this repository; document external dependencies in the PR instead of copying private material here.
 - **Public-audience hygiene for PRs & comments**: Before pushing a commit or posting a PR description, issue, or comment, verify it is safe for the entire internet to read. Public verification records should contain only verifiable technical evidence (check names, commands, counts, pass/fail outcomes) — never local paths, usernames, backup locations, session UUIDs, local ports, account identifiers, or credential locations.
 - **Subprocess environment & scratch cwd**: Do not run watcher/daemon scripts or ad-hoc CLIs with `cwd` at the repo root where they can drop untracked state directories (e.g. `.local/`); run them from `/tmp` or a directory outside the repo. When spawning subprocesses, inherit full `process.env` before overriding specific keys (or explicitly preserve `HOME`, `PATH`, `USER`, and keyring variables when pruning, since macOS `gh` depends on `HOME` for keychain access).
-- Before committing or pushing, verify changes pass `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner`.
+- Before committing or pushing, verify changes pass `bun run check:hygiene` and `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner`.
 
 ## Architecture & Directory Boundaries
 
@@ -44,7 +46,7 @@ Once the user confirms the problem, expected outcome, and boundaries:
 1. **Gateway & Domain Single Source of Truth**:
    - OmniMux Gateway `/api/influencer/v1/*` contracts are the single source of truth. Keep Mock (`src/services/api/mock-adapter.ts`) and Live (`src/services/api/gateway-client.ts`) schemas strictly aligned.
    - Never fabricate default values, infer undocumented field names, fake ready states, or silently fall back when upstream data is missing or unrecognized — degrade explicitly or surface an actionable error.
-   - Keep pure business rules, pricing, validation, and recipe compilation centralized in `src/domain/influencer/` so UI routes and service adapters share the same invariants.
+   - Keep pure business rules, pricing, validation, and recipe compilation centralized in `src/domain/influencer/` so UI routes and service adapters share the same invariants. Domain layer purity (`src/domain/` free of React, Expo, UI, store, or service imports; `@/config/*` restricted to `import type`) is machine-enforced via `@typescript-eslint/no-restricted-imports` in `eslint.config.js`.
 2. **Visual & Design System Single Source of Truth ([`DESIGN.md`](./DESIGN.md))**:
    - Before designing, modifying, or reviewing any screen (`app/`), component (`src/components/`), theme token (`src/theme/tokens.ts`), UI copy, App Icon (`assets/`), or promotional visual (`docs/`), **MUST read and strictly comply with [`DESIGN.md`](./DESIGN.md)** (**Direction A: Atelier Darkroom / 高定影棚暗房 v3.0**).
    - Consume shared primitives from `src/components/ui/` and semantic tokens from `src/theme/tokens.ts`. If a reusable token or component role is missing, extend `src/theme/tokens.ts` or `src/components/ui/` first instead of scattering ad-hoc hex/rgba values or cloning component styles.
@@ -63,8 +65,18 @@ Once the user confirms the problem, expected outcome, and boundaries:
    - **Strict Toast scope**: Limit Toasts/alerts to (a) failures or blocking errors, (b) exceptions requiring user remediation (e.g. insufficient credits, expired session, unavailable route), and (c) actions with no obvious visual change in place (e.g. copied to clipboard, saved to Photos).
    - Avoid using middle dot (`·`) as a UI copy separator and avoid redundant explanatory sub-copy that clutters the layout.
 4. **Documentation Reviewed with Code**:
-   - Any PR that changes routes, architecture, gateway contracts, UI/visual standards, tokens, components, environment variables, build/ops scripts, or release boundaries must review and update affected docs (`DESIGN.md`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `.env.example`, or `docs/`) in the same PR.
+   - Any PR that changes routes, architecture, gateway contracts, UI/visual standards, tokens, components, environment variables, build/ops scripts, or release boundaries must review and update affected docs (`DESIGN.md`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `NOTICE`, `.env.example`, or `docs/`) in the same PR.
    - Documentation must clearly distinguish currently implemented behavior from planned or future items.
+5. **High-Frequency Change-Impact Matrix**:
+
+| Change Kind | Must Touch / Check Together |
+| --- | --- |
+| Gateway `/api/influencer/v1/*` contract field or endpoint | `src/domain/influencer/`, `src/services/api/mock-adapter.ts`, `src/services/api/gateway-client.ts`, affected `app/` routes, domain unit tests, PR Gateway sync note |
+| Screen, modal, sheet, or navigation flow | [`DESIGN.md`](./DESIGN.md), `app/`, `src/components/ui/`, `src/stores/`, iOS Simulator visual verification + inline screenshots, `README.md` / `AGENTS.md` if routes change |
+| Pure domain rule (pricing, styling, remake recipe, upscale, validation) | `src/domain/influencer/*.ts`, `src/domain/influencer/__tests__/*.test.ts`, keep `eslint.config.js` domain boundary clean |
+| Theme token or shared UI primitive | [`DESIGN.md`](./DESIGN.md), `src/theme/tokens.ts`, `src/components/ui/`, iOS Simulator visual verification + inline screenshots |
+| Ops script, Git/Agent hook, or CI workflow | `scripts/ops/*.mjs`, `scripts/ops/*.test.mjs`, `.githooks/` or `.github/workflows/`, `bun run test:ops`, `bun run check:hygiene`, `AGENTS.md` / `CONTRIBUTING.md` |
+| Bundling, Expo config, or native bridge | `app.config.ts` / `eas.json` / `src/native/`, `bun run export:ios`, `AGENTS.md` / `README.md` |
 
 ## Worktree & Branch Discipline
 
@@ -85,15 +97,20 @@ Once the user confirms the problem, expected outcome, and boundaries:
 
 - **Reuse existing dependencies**: Only run `bun install --frozen-lockfile` when `package.json` or `bun.lock` changed or local `node_modules` is missing/broken; otherwise reuse existing dependencies.
 - **No over-verification inertia**: Match verification strictly to the change boundary. Do not reflexively run heavy checks (`bun run export:ios`, native prebuild, or unrelated suites) on docs-only or localized changes. Report only commands actually executed and their exact observed outputs; CI runs the full matrix.
+- **Exit-code discipline & standard check**: Use `bun run check` (`typecheck`, `lint`, and `bun test`) and `bun run check:hygiene` (`node scripts/ops/repo-hygiene.mjs`) when applicable. Gate pass/fail strictly on command exit codes; never pipe check commands into `tail`, `grep`, or `head` without `set -o pipefail` before committing or claiming pass (piping masks non-zero exit codes).
+- **Anti-reward-hacking & protected referee paths**:
+  - Never silence or bypass failing checks to turn CI green: do not add `eslint-disable`, `@ts-ignore` / `@ts-expect-error`, weaken or delete failing test assertions, or loosen `.gitleaks.toml` / hook / CI guards in routine feature or bugfix PRs.
+  - Do not alter business logic solely to silence unrelated pre-existing lint warnings; if a test genuinely cannot pass yet, mark it explicitly with justification rather than watering down assertions.
+  - Treat `eslint.config.js`, `tsconfig.json`, `.gitleaks.toml`, `.githooks/`, `.agents/hooks.json`, `.github/workflows/`, `scripts/ops/guard-worktree.mjs`, and `scripts/ops/repo-hygiene.mjs` as **protected referee paths**: changes must be intentional, justified explicitly in the PR body, and kept separate from unrelated feature or bugfix diffs.
 
 | Change Scope | Required Verification |
 | --- | --- |
 | Docs / Markdown / config comments only (no runtime behavior change) | `git diff --check`, verify referenced paths, commands, and links exist; mark runtime/build E2E as N/A and do not reinstall dependencies or run app builds |
-| Pure domain / service / store / unit test code (no screen or UI rendering change) | `bun run typecheck`, `bun run lint`, `bun test` (iOS Simulator verification exempt) |
+| Pure domain / service / store / unit test code (no screen or UI rendering change) | `bun run check` (`typecheck`, `lint`, `bun test`) (iOS Simulator verification exempt) |
 | Screens, UI components, theme/styles, navigation, media/modal flows, or state/adapter changes affecting rendered UI (`app/`, `src/components/`, `src/theme/`) | Above checks + mandatory iOS Simulator runtime verification from the active worktree and user-facing screenshot presentation (see `iOS Simulator & Metro Isolation` below) |
-| Worktree / Git hook / ops scripts (`scripts/ops/`) | Above checks + `bun run test:ops` (iOS Simulator verification exempt) |
+| Worktree / Git hook / ops scripts (`scripts/ops/`) | Above checks + `bun run test:ops` + `bun run check:hygiene` (iOS Simulator verification exempt) |
 | Bundling / Expo config (`app.config.ts`, `eas.json`) / Native plugin (`src/native/`) / Asset changes | Above checks + `bun run export:ios` |
-| Any pre-push / PR gate | `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner` |
+| Any pre-push / PR gate | `bun run check:hygiene` and `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner` |
 
 ### iOS Simulator & Metro Isolation
 

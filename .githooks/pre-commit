@@ -48,3 +48,10 @@ if command -v gitleaks >/dev/null 2>&1; then
     gitleaks protect --staged --source "${TOP}" --config "${TOP}/.gitleaks.toml" --redact --no-banner
   fi
 fi
+
+if command -v node >/dev/null 2>&1; then
+  TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "${TOP}" ] && [ -f "${TOP}/scripts/ops/repo-hygiene.mjs" ]; then
+    node "${TOP}/scripts/ops/repo-hygiene.mjs" --staged
+  fi
+fi

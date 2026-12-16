@@ -40,6 +40,9 @@ jobs:
       - name: Lint
         run: bun run lint
 
+      - name: Repository hygiene check
+        run: bun run check:hygiene
+
       - name: Run unit tests
         run: bun test
 

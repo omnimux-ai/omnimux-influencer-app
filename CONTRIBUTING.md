@@ -23,12 +23,11 @@ By default, `.env.example` sets `EXPO_PUBLIC_DATA_MODE=mock` so you can exercise
 
 1. Enable local Git and agent guards once on primary checkout (`bun run hooks:install`), then create an isolated worktree via `./scripts/ops/worktree.sh new <task> --type feat`. Never edit tracked files or push directly on `main`.
 2. Keep changes scoped and preserve existing code style and strict TypeScript types.
-3. Run the local verification suite before pushing:
+3. Run the local verification suite before pushing (rely on command exit codes; avoid piping checks through `tail` or `grep` without `pipefail`):
 
 ```bash
-bun run typecheck
-bun run lint
-bun test
+bun run check
+bun run check:hygiene
 bun run test:ops
 ```
 
@@ -49,9 +48,10 @@ gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner
 
 ## Public Repository Rules
 
-- Every commit and PR comment is immediately public. Never commit `.env` files, API tokens, cookies, internal server endpoints, private operational scripts, or local machine paths.
+- Every commit and PR comment is immediately public. Never commit `.env` files, API tokens, cookies, internal server endpoints, private operational scripts, private upstream provider routing, internal pricing formulas, or local machine paths.
+- Keep `.npmrc` and registry mirror overrides out of git (`bunfig.toml` and `bun.lock` must stay on the official npm registry), and never commit videos, GIFs, archives, binaries outside `assets/`, or binaries larger than 300 KiB (`bun run check:hygiene` enforces this locally and in CI).
 - Keep `AGENTS.local.md` and unapproved marketing dumps out of git (add machine-local excludes to `.git/info/exclude` if needed).
-- When modifying routes, domain rules, or environment configuration, update `README.md` or relevant docs in the same PR.
+- When modifying routes, domain rules, or environment configuration, update `README.md` or relevant docs in the same PR; when adding or adapting third-party code, fonts, icons, or logos, record attribution in `NOTICE`.
 
 ## Pull Request Checklist
 

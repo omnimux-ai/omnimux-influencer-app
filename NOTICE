@@ -1,0 +1,17 @@
+Starmiro (omnimux-influencer-app)
+Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See LICENSE for the full license text.
+
+## Third-Party Open-Source Components
+
+This application depends on third-party open-source packages declared in `package.json`, including:
+
+- Expo (`expo`, MIT License) — https://github.com/expo/expo
+- React (`react`, MIT License) — https://github.com/react/react
+- React Native (`react-native`, MIT License) — https://github.com/react/react-native
+- Lucide Icons (`lucide-react-native`, ISC License) — https://github.com/lucide-icons/lucide
+- Zustand (`zustand`, MIT License) — https://github.com/pmndrs/zustand
+- TanStack Query (`@tanstack/react-query`, MIT License) — https://github.com/TanStack/query
+
+## Attribution Maintenance Policy
+
+Whenever Apache-2.0-compatible third-party code, fonts, icons, or official third-party product logos are added, adapted, or embedded in this repository, record the item, source URL, owner, and license in this `NOTICE` file within the same PR.
