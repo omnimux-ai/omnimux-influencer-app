@@ -401,15 +401,12 @@ export default function HomeScreen() {
                       const statusLabel = isActiveTaskStatus(item.status)
                         ? formatActiveTaskStatusLabel(item, { compact: true })
                         : '定妆中';
-                      const progressWidth = isActiveTaskStatus(item.status)
-                        ? Math.max(8, Math.min(100, Math.round(item.progress)))
-                        : 45;
-                      const runningWidth = Math.max(92, wideWidth ?? 92);
                       return (
                         <Pressable
                           key={item.task_id}
                           accessibilityRole="button"
                           accessibilityLabel={`查看进行中任务 ${item.title} ${statusLabel}`}
+                          accessibilityState={{ busy: true }}
                           onPress={() => {
                             setWorksFilter('all');
                             router.push('/works');
@@ -417,7 +414,7 @@ export default function HomeScreen() {
                           style={({ pressed }) => [
                             styles.recentCard,
                             styles.recentRunningCard,
-                            { width: runningWidth },
+                            wideWidth !== undefined && { width: wideWidth },
                             pressed && styles.pressed,
                           ]}
                         >
@@ -432,28 +429,8 @@ export default function HomeScreen() {
                               onLoad={onImageLoad(media.posterSource)}
                             />
                           ) : null}
-                          <View pointerEvents="none" style={styles.recentRunningVeil} />
-                          <View style={styles.recentRunningBody}>
+                          <View pointerEvents="none" style={styles.recentRunningOverlay}>
                             <ActivityIndicator size="small" color={COLORS.brandRose} />
-                            <Text
-                              style={styles.recentRunningStatus}
-                              numberOfLines={1}
-                              adjustsFontSizeToFit
-                              minimumFontScale={0.85}
-                            >
-                              {statusLabel}
-                            </Text>
-                            <Text style={styles.recentRunningTitle} numberOfLines={1}>
-                              {item.title}
-                            </Text>
-                          </View>
-                          <View style={styles.recentProgressTrack}>
-                            <View
-                              style={[
-                                styles.recentProgressFill,
-                                { width: `${progressWidth}%` },
-                              ]}
-                            />
                           </View>
                         </Pressable>
                       );
@@ -924,49 +901,17 @@ const styles = StyleSheet.create({
   },
   recentRunningCard: {
     borderColor: COLORS.brandRoseBorder,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
-  recentRunningVeil: {
+  recentRunningOverlay: {
     position: 'absolute',
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(9, 9, 11, 0.34)',
-  },
-  recentRunningBody: {
     zIndex: 2,
-    paddingHorizontal: 6,
-    paddingBottom: 4,
+    backgroundColor: COLORS.glassBar,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-  },
-  recentRunningStatus: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.brandLight,
-    fontVariant: ['tabular-nums'],
-    textAlign: 'center',
-  },
-  recentRunningTitle: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-  },
-  recentProgressTrack: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  recentProgressFill: {
-    height: '100%',
-    backgroundColor: COLORS.brandLight,
   },
   recentPlaceholder: {
     flex: 1,
