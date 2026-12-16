@@ -1853,6 +1853,135 @@ export function applyGalleryTemplateToDraft(params: {
   return { selection, references, customUploads };
 }
 
+/** Returns true when any styling option, gallery reference, or custom upload is active in the draft. */
+export function hasAnyStylingDraftSelection(params: {
+  selection: Selection;
+  references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  customUploads: StylingCustomUploadMap;
+}): boolean {
+  for (const picks of Object.values(params.selection)) {
+    if (!Array.isArray(picks)) continue;
+    for (const pick of picks) {
+      const trimmed = pick.trim();
+      if (trimmed && trimmed !== 'keep_original') {
+        return true;
+      }
+    }
+  }
+  for (const ref of Object.values(params.references)) {
+    if (ref) return true;
+  }
+  for (const upload of Object.values(params.customUploads)) {
+    if (upload) return true;
+  }
+  return false;
+}
+
+/** Checks whether the specified styling category (or preset mode) currently holds any active selection. */
+export function hasStylingCategorySelection(params: {
+  catId: string;
+  slot?: StylingRefSlot;
+  subCategoryId?: string;
+  selectedPresetId?: string;
+  baseRecipeId?: string;
+  applyingPresetId?: string;
+  selection: Selection;
+  references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  customUploads: StylingCustomUploadMap;
+}): boolean {
+  if (params.catId === 'preset') {
+    return Boolean(params.selectedPresetId || params.baseRecipeId || params.applyingPresetId);
+  }
+  const hasMainPick = (params.selection[params.catId]?.length ?? 0) > 0;
+  const hasSubPick = Boolean(
+    params.subCategoryId && (params.selection[params.subCategoryId]?.length ?? 0) > 0,
+  );
+  const hasSlotAsset = Boolean(
+    params.slot && (params.references[params.slot] || params.customUploads[params.slot]),
+  );
+  return hasMainPick || hasSubPick || hasSlotAsset;
+}
+
+/** Clears selections, references, and custom uploads for the active styling category (or unlocked preset picks). */
+export function clearStylingCategoryDraft(params: {
+  catId: string;
+  slot?: StylingRefSlot;
+  subCategoryId?: string;
+  prevSelection: Selection;
+  prevReferences: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  prevCustomUploads: StylingCustomUploadMap;
+  locks: Record<string, boolean>;
+  prevSelectedPresetId?: string;
+  prevBaseRecipeId?: string;
+}): {
+  selection: Selection;
+  references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  customUploads: StylingCustomUploadMap;
+  selectedPresetId?: string;
+  baseRecipeId?: string;
+} {
+  if (params.catId === 'preset') {
+    const selection: Selection = {};
+    for (const [k, v] of Object.entries(params.prevSelection)) {
+      if ((params.locks[k] || (k === 'hair_colour' && params.locks.hair)) && v) {
+        selection[k] = v;
+      }
+    }
+    const references: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
+    for (const s of Object.keys(params.prevReferences) as StylingRefSlot[]) {
+      if (params.locks[s] && params.prevReferences[s]) {
+        references[s] = params.prevReferences[s];
+      }
+    }
+    const customUploads: StylingCustomUploadMap = {};
+    for (const s of Object.keys(params.prevCustomUploads) as StylingRefSlot[]) {
+      if (params.locks[s] && params.prevCustomUploads[s]) {
+        customUploads[s] = params.prevCustomUploads[s];
+      }
+    }
+    return {
+      selection,
+      references,
+      customUploads,
+      selectedPresetId: undefined,
+      baseRecipeId: undefined,
+    };
+  }
+
+  const selection: Selection = { ...params.prevSelection };
+  delete selection[params.catId];
+  if (params.subCategoryId) {
+    delete selection[params.subCategoryId];
+  }
+
+  const references: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
+    ...params.prevReferences,
+  };
+  const customUploads: StylingCustomUploadMap = {
+    ...params.prevCustomUploads,
+  };
+  if (params.slot) {
+    delete references[params.slot];
+    delete customUploads[params.slot];
+  }
+
+  const baseRecipeId = hasAnyStylingDraftSelection({
+    selection,
+    references,
+    customUploads,
+  })
+    ? params.prevBaseRecipeId
+    : undefined;
+
+  return {
+    selection,
+    references,
+    customUploads,
+    selectedPresetId: undefined,
+    baseRecipeId,
+  };
+}
+
 export function isStylingPreviewSelected(params: {
   previewTarget: {
     catId: string;
