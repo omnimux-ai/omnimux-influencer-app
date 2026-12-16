@@ -13,11 +13,14 @@ const REPO_ROOT_URL = new URL('../../../../', import.meta.url);
 const readRepoFile = (relPath: string) =>
   bunRuntime.file(new URL(relPath, REPO_ROOT_URL)).text();
 
+const MAX_ASSET_BINARY_BYTES = 300 * 1024;
+
 async function readPngHeader(relPath: string): Promise<{
   width: number;
   height: number;
   bitDepth: number;
   colorType: number;
+  byteLength: number;
 }> {
   const buf = await bunRuntime.file(new URL(relPath, REPO_ROOT_URL)).arrayBuffer();
   const bytes = new Uint8Array(buf);
@@ -33,32 +36,31 @@ async function readPngHeader(relPath: string): Promise<{
     height: view.getUint32(20, false),
     bitDepth: bytes[24],
     colorType: bytes[25],
+    byteLength: bytes.byteLength,
   };
 }
 
-describe('Atelier Darkroom v3.0 brand icon & adaptive assets contract', () => {
-  it('enforces pure v3.0 SVG palette with zero Gaussian glow or legacy neon hexes', async () => {
+describe('Neon butterfly brand icon & adaptive assets contract', () => {
+  it('enforces neon butterfly SVG gradient aura, ribbon core, and adaptive black background', async () => {
     const [iconSvg, logoSvg, configSrc] = await Promise.all([
       readRepoFile('assets/icon.svg'),
       readRepoFile('assets/logo.svg'),
       readRepoFile('app.config.ts'),
     ]);
 
-    expect(iconSvg).toContain('#09090B');
+    expect(iconSvg).toContain('#000000');
     for (const svg of [iconSvg, logoSvg]) {
-      expect(svg).toContain('#F29BB5');
-      expect(svg).toContain('#F8F7F4');
-      expect(svg).not.toContain('feGaussianBlur');
-      expect(svg).not.toContain('<filter');
-      for (const legacyHex of ['#9E2BFF', '#E61CB5', '#FF2478', '#FF471A', '#7961F2']) {
-        expect(svg).not.toContain(legacyHex);
+      expect(svg).toContain('#FFFFFF');
+      expect(svg).toContain('feGaussianBlur');
+      for (const neonStop of ['#9E2BFF', '#E61CB5', '#FF2478', '#FF471A']) {
+        expect(svg).toContain(neonStop);
       }
     }
 
-    expect(configSrc).toMatch(/adaptiveIcon:\s*\{[\s\S]*?backgroundColor:\s*'#09090B'/);
+    expect(configSrc).toMatch(/adaptiveIcon:\s*\{[\s\S]*?backgroundColor:\s*'#000000'/);
   });
 
-  it('matches exact PNG dimensions, 8-bit depth, and App Store non-alpha RGB requirements', async () => {
+  it('matches exact PNG dimensions, 8-bit depth, App Store non-alpha RGB, and <= 300 KiB hygiene limit', async () => {
     const [iosIcon, fg, bg, mono, favicon] = await Promise.all([
       readPngHeader('assets/icon.png'),
       readPngHeader('assets/android-icon-foreground.png'),
@@ -67,14 +69,38 @@ describe('Atelier Darkroom v3.0 brand icon & adaptive assets contract', () => {
       readPngHeader('assets/favicon.png'),
     ]);
 
+    for (const asset of [iosIcon, fg, bg, mono, favicon]) {
+      expect(asset.byteLength).toBeLessThanOrEqual(MAX_ASSET_BINARY_BYTES);
+    }
+
     // App Store Connect requires 1024x1024 RGB without alpha channel (colorType 2).
-    expect(iosIcon).toEqual({ width: 1024, height: 1024, bitDepth: 8, colorType: 2 });
-    expect(fg).toEqual({ width: 512, height: 512, bitDepth: 8, colorType: 6 });
+    expect({
+      width: iosIcon.width,
+      height: iosIcon.height,
+      bitDepth: iosIcon.bitDepth,
+      colorType: iosIcon.colorType,
+    }).toEqual({ width: 1024, height: 1024, bitDepth: 8, colorType: 2 });
+    expect({
+      width: fg.width,
+      height: fg.height,
+      bitDepth: fg.bitDepth,
+      colorType: fg.colorType,
+    }).toEqual({ width: 512, height: 512, bitDepth: 8, colorType: 6 });
     expect(bg.width).toBe(512);
     expect(bg.height).toBe(512);
     expect(bg.bitDepth).toBe(8);
     expect([2, 6]).toContain(bg.colorType);
-    expect(mono).toEqual({ width: 432, height: 432, bitDepth: 8, colorType: 6 });
-    expect(favicon).toEqual({ width: 48, height: 48, bitDepth: 8, colorType: 6 });
+    expect({
+      width: mono.width,
+      height: mono.height,
+      bitDepth: mono.bitDepth,
+      colorType: mono.colorType,
+    }).toEqual({ width: 432, height: 432, bitDepth: 8, colorType: 6 });
+    expect({
+      width: favicon.width,
+      height: favicon.height,
+      bitDepth: favicon.bitDepth,
+      colorType: favicon.colorType,
+    }).toEqual({ width: 48, height: 48, bitDepth: 8, colorType: 6 });
   });
 });

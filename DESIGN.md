@@ -22,7 +22,7 @@
 | **共享组件（`src/components/ui/` 与 `src/components/identity/`）** | 已对齐 v3.0：`InkButton`、`OverlayHeader`、`BottomSheetModal`、`ToastHost`、`SegmentedTrack` 均已对齐；`PaywallModal` 已由双胶囊转为两栏摘要卡；`AlbumImportSheet` 已去除图片浮层胶囊并将标签下沉至 12pt；`BeforeAfterCompare` 与 `ReferenceTemplateCarousel` 已清除偏色底与顶部标签胶囊；`StylingWorkbench` 已对齐 16px 输入框 | 随新组件开发持续维持纯中性暗房底座与零非交互胶囊标准 |
 | **爆款复刻工作台（`app/remake.tsx`）** | 已对齐 v3.0 5 项结构减法：去除双槽及造型区外层描边盒、槽位标签及「换形象 / 导入链接」下沉至人像正下方、移除底部回声胶囊与选人「默认」胶囊边框、移除冗余成功 Toast、采用同心圆角与 16px 输入框 | 保持并随其他工作台同步复用该开放式布局标准 |
 | **其余页面（`app/index.tsx`、`works.tsx`、`recharge.tsx`、`identities.tsx`、`identity-studio.tsx`、`me.tsx`、`about.tsx`、`upscale-*.tsx`）** | 已对齐 v3.0 底线：全量页面字体不低于 12pt、全量 `TextInput` 不低于 16px、全面清除紫蓝偏硬编码色值及旧版玫瑰 rgba、`works` 任务卡去除状态胶囊框、吸底操作栏统一为 `COLORS.bgApp` | 可按需继续对各子页次要卡片做结构减法精修 |
-| **品牌图标（`assets/icon.svg`、`assets/logo.svg`、`assets/icon.png`、`assets/android-icon-*.png`、`assets/favicon.png`）** | 已对齐 v3.0：暗丝绒底板 `#09090B` + 柔雾玫瑰金 `#F29BB5` 椭圆化妆镜环 + 象牙白 `#F8F7F4` 四芒星快门芯（已同步 `app.config.ts` 自适应图标底色与全端 PNG 资产，无高斯模糊发光） | 全部主/自适应/Monochrome/Favicon 图标资产已落地对齐，后续仅随独立发版按需微调 |
+| **品牌图标（`assets/icon.svg`、`assets/logo.svg`、`assets/icon.png`、`assets/android-icon-*.png`、`assets/favicon.png`）** | 回归霓虹蝴蝶丝带图标：纯黑底板 `#000000` + `#FFFFFF` 交错蝴蝶丝带 + `#9E2BFF` / `#E61CB5` / `#FF2478` / `#FF471A` 多层霓虹光晕（`assets/icon.png` 经无损压缩至 `<= 300 KiB` 并保持无 Alpha 通道 `colorType: 2` 以符合 App Store Connect 规范）；**端内页面与控件保持 Atelier Darkroom v3.0** | 按明确产品决策恢复霓虹蝴蝶品牌标识；端内 UI 继续维持 `#09090B` / `#F8F7F4` / `#F29BB5` |
 | **宣发物料（长图与宣传页）** | 旧版使用紫偏暗房 `#0D0914`、三色霓虹渐变 CTA 与背景紫红光斑 | 统一为无色偏 `#09090B` 暗房样机、象牙白主 CTA 与克制玫瑰粉选中环，消除三端视觉割裂 |
 
 ---
@@ -121,10 +121,10 @@
 
 ## 5. 品牌标识与宣发对齐规范（Brand Mark & Marketing Alignment）
 
-1. **App Icon 演化规范（`assets/icon.svg`、`assets/icon.png` 及自适应图标）**：
-   - **底板**：纯正暗丝绒圆角方形 `#09090B`，边缘可配 `1px rgba(255,255,255,0.16)` 极细内框线。
-   - **主体符号**：柔雾玫瑰金（`#F29BB5`）椭圆高定化妆镜环，中心嵌象牙白（`#F8F7F4`）四芒星快门芯。
-   - **禁止项**：禁止保留多层高斯模糊霓虹散射光晕与紫-洋红-橙高饱和三段渐变。
+1. **App Icon 规范（`assets/icon.svg`、`assets/icon.png`、`assets/logo.svg` 及自适应图标）**：
+   - **底板**：纯黑背景 `#000000`（Android 自适应背景 `backgroundColor: '#000000'`；iOS `assets/icon.png` 须为 `1024×1024` 8-bit 无 Alpha `colorType: 2` PNG 且 `<= 300 KiB`）。
+   - **主体符号**：`#FFFFFF` 交错蝴蝶丝带轮廓，外围叠合 `#9E2BFF` -> `#E61CB5` -> `#FF2478` -> `#FF471A` 多层霓虹光晕（`feGaussianBlur`）。
+   - **端内视觉隔离边界**：霓虹渐变与发光效果**仅限品牌图标与 Favicon 资产**；App 端内所有页面路由、表面底色、描边、主 CTA 与控件严格执行本规范第 4、6、11 节（`#09090B` 暗底 + `#F8F7F4` 象牙白主按钮 + `#F29BB5` 玫瑰粉点缀，零紫光/霓虹污染）。
 2. **对外宣发海报与运营图规范（长图海报、商店预览与落地页）**：
    - 海报背景需回归深邃影棚暗房黑调，可仅保留极克制的暗部微光层次，严禁使用强饱和电光紫/洋红光斑冲击人像肤色。
    - 海报内嵌手机样机必须严格遵循本 `DESIGN.md` 第 4、6 节的界面形态（象牙白主 CTA、无重黑切脸遮罩、无四层套娃边框）。
