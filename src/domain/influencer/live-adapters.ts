@@ -153,6 +153,9 @@ export function areTaskListsEqual(a: InfluencerTask[], b: InfluencerTask[]): boo
       left.image_uri !== right.image_uri ||
       left.video_uri !== right.video_uri ||
       left.multiview_uri !== right.multiview_uri ||
+      left.cached_image_uri !== right.cached_image_uri ||
+      left.cached_video_uri !== right.cached_video_uri ||
+      left.cached_multiview_uri !== right.cached_multiview_uri ||
       left.multiview_status !== right.multiview_status ||
       left.fail_reason !== right.fail_reason ||
       left.needed_credits !== right.needed_credits ||

@@ -43,6 +43,7 @@ import {
   validateUpscaleVideoCandidate,
   type VideoUpscaleFormState,
 } from '@/domain/influencer/upscale';
+import { resolvePlayableTaskVideoUri } from '@/domain/influencer/work-preview';
 import { DEMO_VIDEOS } from '@/services/api/starmiro-catalog';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
@@ -700,8 +701,8 @@ export default function UpscaleVideoScreen() {
               >
                 <View style={styles.pickerThumb}>
                   <MediaSlotPreview
-                    imageSource={item.image_uri}
-                    videoUri={item.video_uri}
+                    imageSource={item.cached_image_uri ?? item.image_uri}
+                    videoUri={resolvePlayableTaskVideoUri(item)}
                     emptyKind="video"
                   />
                 </View>

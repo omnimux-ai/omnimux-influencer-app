@@ -1,5 +1,6 @@
 import { Asset as ExpoAsset } from 'expo-asset';
 import * as Crypto from 'expo-crypto';
+import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { getApiBaseUrl, type DataMode } from '@/config/env';
@@ -13,6 +14,7 @@ import {
   filterIdentitiesForScope,
   isLiveAccountScope,
   resolveIdentityStorageScope,
+  type AccountStorageScope,
   type IdentityStorageScope,
 } from '@/domain/influencer/identity-scope';
 import {
@@ -211,6 +213,25 @@ import {
   persistLocalWorkMediaFile,
   savePersistedLocalWorks,
 } from '@/services/storage/local-works-storage';
+import {
+  WORK_MEDIA_CACHE_CONCURRENCY,
+  WORK_MEDIA_CACHE_FAIL_COOLDOWN_MS,
+  WORK_MEDIA_CACHE_MAX_BYTES,
+  attachCachedMediaToTasks,
+  pruneWorkCacheEntriesLru,
+  selectPendingWorkCacheJobs,
+  serializeCachedTasksSnapshot,
+  type WorkCacheSlot,
+  type WorkMediaCacheEntry,
+  type WorkMediaCacheJob,
+  type WorkMediaCacheManifest,
+} from '@/domain/influencer/work-media-cache';
+import {
+  deleteCachedWorkFiles,
+  downloadWorkMediaToCache,
+  loadWorkMediaCache,
+  saveWorkMediaCacheManifest,
+} from '@/services/storage/work-media-cache-storage';
 import { useAuthStore } from './auth-store';
 import { useToastStore } from './toast-store';
 
@@ -240,6 +261,12 @@ let hydrateSessionEpoch = 0;
 let rawLiveTaskPages: InfluencerTask[][] = [];
 let pricingRefreshEpoch = 0;
 const generatingMultiViewTaskIds = new Set<string>();
+let workCacheEpoch = 0;
+let pendingWorkCacheQueue: WorkMediaCacheJob[] = [];
+let activeWorkCacheWorkers = 0;
+const failedWorkCacheCooldown = new Map<string, number>();
+let protectedPreviewTaskId: string | null = null;
+let lastPersistedSnapshotKey = '';
 let styleExtractRunSeq = 0;
 const activeStyleExtractTokens = new Map<StyleDimensionId, number>();
 const activeStyleExtractTimers = new Map<StyleDimensionId, ReturnType<typeof setTimeout>>();
@@ -543,6 +570,7 @@ interface WorkbenchState {
   localWorks: InfluencerTask[];
   works: InfluencerTask[];
   hiddenWorkIds: string[];
+  workMediaCacheEntries: Record<string, WorkMediaCacheEntry>;
   submitting: boolean;
   submittingUpscale: boolean;
   syncingTasks: boolean;
@@ -667,8 +695,184 @@ interface WorkbenchState {
     opts?: { deferGate?: boolean },
   ) => Promise<MultiViewSubmitResult>;
   deleteWork: (taskId: string) => void;
+  touchWorkMediaCache: (taskId: string) => void;
+  invalidateWorkMediaCache: (taskId: string, slot: WorkCacheSlot) => void;
   syncLiveTasks: (opts?: { fresh?: boolean }) => Promise<void>;
   loadMoreLiveTasks: () => Promise<void>;
+}
+
+function buildSnapshotSignature(tasks: readonly InfluencerTask[]): string {
+  return serializeCachedTasksSnapshot(tasks)
+    .map(
+      (t) =>
+        `${t.task_id}:${t.status}:${t.video_uri ?? ''}:${typeof t.image_uri === 'string' ? t.image_uri : ''}:${typeof t.multiview_uri === 'string' ? t.multiview_uri : ''}:${t.title}`,
+    )
+    .join('|');
+}
+
+function resetWorkCacheRuntimeState(): void {
+  workCacheEpoch += 1;
+  pendingWorkCacheQueue = [];
+  failedWorkCacheCooldown.clear();
+  protectedPreviewTaskId = null;
+  lastPersistedSnapshotKey = '';
+}
+
+function clearWorkCacheFailureCooldown(scope: AccountStorageScope, taskId: string): void {
+  failedWorkCacheCooldown.delete(`${scope}:${taskId}:video`);
+  failedWorkCacheCooldown.delete(`${scope}:${taskId}:image`);
+  failedWorkCacheCooldown.delete(`${scope}:${taskId}:multiview`);
+}
+
+function enqueueAutoCacheWorks(
+  scope: IdentityStorageScope | null,
+  token: string | null,
+  tasks: readonly InfluencerTask[],
+  opts?: { priorityTaskIds?: ReadonlySet<string>; bypassCooldown?: boolean },
+): void {
+  if (Platform.OS === 'web' || !token || !isLiveAccountScope(scope)) {
+    return;
+  }
+
+  const jobs = selectPendingWorkCacheJobs(
+    tasks,
+    useWorkbenchStore.getState().workMediaCacheEntries,
+    { priorityTaskIds: opts?.priorityTaskIds },
+  );
+  if (jobs.length === 0) {
+    return;
+  }
+
+  const now = Date.now();
+  let changed = false;
+
+  for (const job of jobs) {
+    const cooldownKey = `${scope}:${job.taskId}:${job.slot}`;
+    const cooldownUntil = failedWorkCacheCooldown.get(cooldownKey);
+    if (!opts?.bypassCooldown && cooldownUntil !== undefined && cooldownUntil > now) {
+      continue;
+    }
+
+    const existingIdx = pendingWorkCacheQueue.findIndex(
+      (q) => q.taskId === job.taskId && q.slot === job.slot,
+    );
+    if (existingIdx >= 0) {
+      if (job.priority > pendingWorkCacheQueue[existingIdx].priority) {
+        pendingWorkCacheQueue[existingIdx] = job;
+        changed = true;
+      }
+      continue;
+    }
+
+    pendingWorkCacheQueue.push(job);
+    changed = true;
+  }
+
+  if (!changed && activeWorkCacheWorkers >= WORK_MEDIA_CACHE_CONCURRENCY) {
+    return;
+  }
+
+  pendingWorkCacheQueue.sort((a, b) => b.priority - a.priority);
+
+  const epoch = workCacheEpoch;
+  const pumpWorker = async () => {
+    try {
+      while (pendingWorkCacheQueue.length > 0) {
+        if (epoch !== workCacheEpoch || getCurrentStorageScope() !== scope) {
+          return;
+        }
+        const auth = useAuthStore.getState();
+        if (auth.dataMode !== 'live' || auth.token !== token) {
+          return;
+        }
+
+        const nextJob = pendingWorkCacheQueue.shift();
+        if (!nextJob) break;
+
+        const record = await downloadWorkMediaToCache({
+          scope,
+          job: nextJob,
+          token,
+        });
+
+        if (epoch !== workCacheEpoch || getCurrentStorageScope() !== scope) {
+          return;
+        }
+
+        if (!record) {
+          failedWorkCacheCooldown.set(
+            `${scope}:${nextJob.taskId}:${nextJob.slot}`,
+            Date.now() + WORK_MEDIA_CACHE_FAIL_COOLDOWN_MS,
+          );
+          continue;
+        }
+
+        failedWorkCacheCooldown.delete(`${scope}:${nextJob.taskId}:${nextJob.slot}`);
+
+        const currentState = useWorkbenchStore.getState();
+        const prevEntries = currentState.workMediaCacheEntries;
+        const prevTaskEntry = prevEntries[nextJob.taskId] ?? {};
+        const updatedEntries: Record<string, WorkMediaCacheEntry> = {
+          ...prevEntries,
+          [nextJob.taskId]: {
+            ...prevTaskEntry,
+            [nextJob.slot]: record,
+          },
+        };
+
+        const protectedSet = protectedPreviewTaskId
+          ? new Set([protectedPreviewTaskId])
+          : undefined;
+        const hiddenSet = new Set(currentState.hiddenWorkIds);
+        const pruned = pruneWorkCacheEntriesLru(updatedEntries, {
+          maxBytes: WORK_MEDIA_CACHE_MAX_BYTES,
+          protectedTaskIds: protectedSet,
+          hiddenTaskIds: hiddenSet,
+        });
+
+        if (pruned.removedRecords.length > 0) {
+          deleteCachedWorkFiles(scope, pruned.removedRecords);
+        }
+
+        const nextWorks = attachCachedMediaToTasks(
+          currentState.works,
+          pruned.nextEntries,
+        );
+        const worksChanged = !areTaskListsEqual(currentState.works, nextWorks);
+
+        useWorkbenchStore.setState({
+          workMediaCacheEntries: pruned.nextEntries,
+          ...(worksChanged ? { works: nextWorks } : {}),
+        });
+
+        lastPersistedSnapshotKey = buildSnapshotSignature(nextWorks);
+        void saveWorkMediaCacheManifest(scope, {
+          version: 1,
+          entries: pruned.nextEntries,
+          cachedTasks: nextWorks,
+        });
+      }
+    } finally {
+      activeWorkCacheWorkers = Math.max(0, activeWorkCacheWorkers - 1);
+      if (
+        pendingWorkCacheQueue.length > 0 &&
+        activeWorkCacheWorkers < WORK_MEDIA_CACHE_CONCURRENCY &&
+        epoch === workCacheEpoch &&
+        getCurrentStorageScope() === scope
+      ) {
+        activeWorkCacheWorkers += 1;
+        void pumpWorker();
+      }
+    }
+  };
+
+  while (
+    activeWorkCacheWorkers < WORK_MEDIA_CACHE_CONCURRENCY &&
+    pendingWorkCacheQueue.length > 0
+  ) {
+    activeWorkCacheWorkers += 1;
+    void pumpWorker();
+  }
 }
 
 function makeHexToken(): string {
@@ -873,6 +1077,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   localWorks: [],
   works: INITIAL_STARMIR_WORKS,
   hiddenWorkIds: [],
+  workMediaCacheEntries: {},
   submitting: false,
   submittingUpscale: false,
   syncingTasks: false,
@@ -924,6 +1129,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       mode === 'live' && scopeChanged ? sanitizeLiveMediaDrafts(currentStyle, true) : null;
     if (scopeChanged) {
       rawLiveTaskPages = [];
+      resetWorkCacheRuntimeState();
     }
 
     set({
@@ -958,6 +1164,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             stylingGeneration: null,
             stylingHistory: [],
             hiddenWorkIds: [],
+            workMediaCacheEntries: {},
             tasksSyncError: null,
             tasksLoadedOnce: false,
             tasksPage: 0,
@@ -969,12 +1176,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         : {}),
     });
 
-    const [persisted, persistedHiddenIds, persistedLocalWorks] = await Promise.all([
+    const [persisted, persistedHiddenIds, persistedLocalWorks, workCache] = await Promise.all([
       loadPersistedIdentities(targetScope),
       isLiveAccountScope(targetScope)
         ? loadHiddenWorkIds(targetScope)
         : Promise.resolve<string[]>([]),
       loadPersistedLocalWorks(targetScope),
+      isLiveAccountScope(targetScope)
+        ? loadWorkMediaCache(targetScope)
+        : Promise.resolve<WorkMediaCacheManifest | null>(null),
       clearLegacyUnscopedIdentityStorage(),
       clearLegacyUnscopedHiddenWorksStorage(),
     ]);
@@ -1066,10 +1276,23 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const onlyDemoWorks =
       nonLocalExistingWorks.length > 0 &&
       nonLocalExistingWorks.every((w) => DEMO_WORK_IDS.has(w.task_id));
-    const baseLiveWorks =
+    const resolvedCacheEntries = workCache?.entries ?? {};
+    const hydratedCachedWorks = workCache
+      ? attachCachedMediaToTasks(
+          filterHiddenTasks(workCache.cachedTasks, persistedHiddenIds),
+          resolvedCacheEntries,
+        )
+      : [];
+    const baseLiveWorksRaw =
       !token || scopeChanged || onlyDemoWorks
         ? []
         : filterHiddenTasks(nonLocalExistingWorks, persistedHiddenIds);
+    const baseLiveWorks =
+      baseLiveWorksRaw.length > 0
+        ? attachCachedMediaToTasks(baseLiveWorksRaw, resolvedCacheEntries)
+        : token
+          ? hydratedCachedWorks
+          : [];
 
     if (!token || scopeChanged || onlyDemoWorks) {
       rawLiveTaskPages = [];
@@ -1085,6 +1308,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         (h) => typeof h.imageUri === 'string' && !h.imageUri.startsWith('mock://'),
       ),
       hiddenWorkIds: persistedHiddenIds,
+      workMediaCacheEntries: resolvedCacheEntries,
       localWorks: mergedLocalWorks,
       works: mergeWorksWithLocalImports(mergedLocalWorks, baseLiveWorks),
       tasksSyncError: null,
@@ -4625,12 +4849,135 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (useAuthStore.getState().dataMode === 'live') {
       const scope = getCurrentStorageScope();
       const nextHiddenIds = addHiddenWorkId(get().hiddenWorkIds, taskId);
-      set({ works: nextWorks, hiddenWorkIds: nextHiddenIds });
+      const prevEntries = get().workMediaCacheEntries;
+      const targetEntry = prevEntries[taskId];
+      let nextEntries = prevEntries;
+      if (targetEntry) {
+        const { [taskId]: _removed, ...restEntries } = prevEntries;
+        nextEntries = restEntries;
+        if (isLiveAccountScope(scope)) {
+          const removedRecords = [
+            targetEntry.video,
+            targetEntry.image,
+            targetEntry.multiview,
+          ].filter((r): r is NonNullable<typeof r> => Boolean(r));
+          deleteCachedWorkFiles(scope, removedRecords);
+        }
+      }
+      pendingWorkCacheQueue = pendingWorkCacheQueue.filter((j) => j.taskId !== taskId);
+      set({
+        works: nextWorks,
+        hiddenWorkIds: nextHiddenIds,
+        ...(nextEntries !== prevEntries ? { workMediaCacheEntries: nextEntries } : {}),
+      });
       void saveHiddenWorkIds(scope, nextHiddenIds);
+      if (isLiveAccountScope(scope)) {
+        lastPersistedSnapshotKey = buildSnapshotSignature(nextWorks);
+        void saveWorkMediaCacheManifest(scope, {
+          version: 1,
+          entries: nextEntries,
+          cachedTasks: nextWorks,
+        });
+      }
     } else {
       set({ works: nextWorks });
     }
     useToastStore.getState().show('已删除作品', 'success');
+  },
+
+  touchWorkMediaCache(taskId) {
+    protectedPreviewTaskId = taskId;
+    const task = get().works.find((w) => w.task_id === taskId);
+    if (!task || isLocalImportedTask(task) || task.status !== 'succeeded') {
+      return;
+    }
+    const scope = getCurrentStorageScope();
+    if (!isLiveAccountScope(scope)) {
+      return;
+    }
+    clearWorkCacheFailureCooldown(scope, taskId);
+
+    const prevEntries = get().workMediaCacheEntries;
+    const existing = prevEntries[taskId];
+    if (existing) {
+      const now = Date.now();
+      const touched: WorkMediaCacheEntry = {
+        ...(existing.video ? { video: { ...existing.video, lastAccessedAt: now } } : {}),
+        ...(existing.image ? { image: { ...existing.image, lastAccessedAt: now } } : {}),
+        ...(existing.multiview
+          ? { multiview: { ...existing.multiview, lastAccessedAt: now } }
+          : {}),
+      };
+      const nextEntries = {
+        ...prevEntries,
+        [taskId]: touched,
+      };
+      set({ workMediaCacheEntries: nextEntries });
+      void saveWorkMediaCacheManifest(scope, {
+        version: 1,
+        entries: nextEntries,
+        cachedTasks: get().works,
+      });
+    }
+
+    const auth = useAuthStore.getState();
+    if (auth.dataMode === 'live' && auth.token) {
+      enqueueAutoCacheWorks(scope, auth.token, [task], {
+        priorityTaskIds: new Set([taskId]),
+        bypassCooldown: true,
+      });
+    }
+  },
+
+  invalidateWorkMediaCache(taskId, slot) {
+    const scope = getCurrentStorageScope();
+    if (!isLiveAccountScope(scope)) {
+      return;
+    }
+    clearWorkCacheFailureCooldown(scope, taskId);
+
+    const prevEntries = get().workMediaCacheEntries;
+    const existing = prevEntries[taskId];
+    const removed = existing?.[slot];
+    let nextEntries = prevEntries;
+
+    if (existing && removed) {
+      deleteCachedWorkFiles(scope, [removed]);
+      const remaining: WorkMediaCacheEntry = { ...existing };
+      delete remaining[slot];
+      if (!remaining.video && !remaining.image && !remaining.multiview) {
+        const { [taskId]: _drop, ...rest } = prevEntries;
+        nextEntries = rest;
+      } else {
+        nextEntries = {
+          ...prevEntries,
+          [taskId]: remaining,
+        };
+      }
+    }
+
+    const nextWorks = attachCachedMediaToTasks(get().works, nextEntries);
+    const worksChanged = !areTaskListsEqual(get().works, nextWorks);
+    set({
+      ...(nextEntries !== prevEntries ? { workMediaCacheEntries: nextEntries } : {}),
+      ...(worksChanged ? { works: nextWorks } : {}),
+    });
+
+    lastPersistedSnapshotKey = buildSnapshotSignature(nextWorks);
+    void saveWorkMediaCacheManifest(scope, {
+      version: 1,
+      entries: nextEntries,
+      cachedTasks: nextWorks,
+    });
+
+    const targetTask = nextWorks.find((w) => w.task_id === taskId);
+    const auth = useAuthStore.getState();
+    if (targetTask && auth.dataMode === 'live' && auth.token) {
+      enqueueAutoCacheWorks(scope, auth.token, [targetTask], {
+        priorityTaskIds: new Set([taskId]),
+        bypassCooldown: true,
+      });
+    }
   },
 
   async syncLiveTasks(opts) {
@@ -4672,7 +5019,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const rawNormalized = filterVisibleWorkTasks(mergedRawItems.map(normalizeGatewayTask));
       const withMultiview = hydrateMultiviewTasks(rawNormalized);
       const visibleTasks = filterHiddenTasks(withMultiview, get().hiddenWorkIds);
-      const normalized = mergeLocalVideoTaskMetadata(visibleTasks, metaMap);
+      const normalized = attachCachedMediaToTasks(
+        mergeLocalVideoTaskMetadata(visibleTasks, metaMap),
+        get().workMediaCacheEntries,
+      );
 
       const prevIdentities = get().identities;
       const mergedIdentities = mergeGatewayCharactersIntoIdentities(
@@ -4745,6 +5095,25 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if (identitiesChanged) {
         void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
       }
+
+      const snapshotKey = buildSnapshotSignature(normalized);
+      if (snapshotKey !== lastPersistedSnapshotKey) {
+        lastPersistedSnapshotKey = snapshotKey;
+        void saveWorkMediaCacheManifest(startScope, {
+          version: 1,
+          entries: get().workMediaCacheEntries,
+          cachedTasks: normalized,
+        });
+      }
+
+      const newlyCompletedIds = new Set(
+        normalized
+          .filter((t) => prevActiveIds.has(t.task_id) && t.status === 'succeeded')
+          .map((t) => t.task_id),
+      );
+      enqueueAutoCacheWorks(startScope, activeTok, normalized, {
+        ...(newlyCompletedIds.size > 0 ? { priorityTaskIds: newlyCompletedIds } : {}),
+      });
 
       const anyActiveFinished =
         hadActiveBefore &&
@@ -4919,7 +5288,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         const rawNormalized = filterVisibleWorkTasks(mergedRawItems.map(normalizeGatewayTask));
         const withMultiview = hydrateMultiviewTasks(rawNormalized);
         const visibleTasks = filterHiddenTasks(withMultiview, get().hiddenWorkIds);
-        const normalized = mergeLocalVideoTaskMetadata(visibleTasks, metaMap);
+        const normalized = attachCachedMediaToTasks(
+          mergeLocalVideoTaskMetadata(visibleTasks, metaMap),
+          get().workMediaCacheEntries,
+        );
 
         const prevIdentities = get().identities;
         const mergedIdentities = mergeGatewayCharactersIntoIdentities(
@@ -4981,6 +5353,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         if (identitiesChanged) {
           void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
         }
+
+        const snapshotKey = buildSnapshotSignature(normalized);
+        if (snapshotKey !== lastPersistedSnapshotKey) {
+          lastPersistedSnapshotKey = snapshotKey;
+          void saveWorkMediaCacheManifest(startScope, {
+            version: 1,
+            entries: get().workMediaCacheEntries,
+            cachedTasks: normalized,
+          });
+        }
+        enqueueAutoCacheWorks(startScope, activeToken, normalized);
+
         const anyActiveFinished =
           hadActiveBefore &&
           (!hasActiveGatewayTasks(normalized) ||

@@ -232,10 +232,10 @@ export function groupAdaptiveGridRows<T>(
 }
 
 /**
- * Resolves a playable local or remote video URI for completed/active video tasks,
+ * Resolves the canonical remote/local `video_uri` on a task for video kinds,
  * rejecting mock placeholders, empty strings, and non-video task kinds.
  */
-export function resolvePlayableTaskVideoUri(
+export function resolveRemoteTaskVideoUri(
   task: Pick<InfluencerTask, 'kind' | 'video_uri'> | null | undefined,
 ): string | null {
   if (!task || !isVideoTaskKind(task.kind) || typeof task.video_uri !== 'string') {
@@ -252,18 +252,51 @@ export function resolvePlayableTaskVideoUri(
 }
 
 /**
+ * Resolves a playable local or remote video URI for completed/active video tasks,
+ * preferring cached local files (`cached_video_uri`) and rejecting mock placeholders.
+ */
+export function resolvePlayableTaskVideoUri(
+  task:
+    | Pick<InfluencerTask, 'kind' | 'video_uri' | 'cached_video_uri'>
+    | null
+    | undefined,
+): string | null {
+  if (!task || !isVideoTaskKind(task.kind)) {
+    return null;
+  }
+  if (typeof task.cached_video_uri === 'string') {
+    const cached = task.cached_video_uri.trim();
+    if (cached.startsWith('file://')) {
+      return cached;
+    }
+  }
+  return resolveRemoteTaskVideoUri(task);
+}
+
+/**
  * Resolves thumbnail/poster and video-preview media sources for work cards across Home and Works.
  */
 export function resolveWorkCardMedia(
-  task: Pick<InfluencerTask, 'kind' | 'image_uri' | 'video_uri'>,
+  task: Pick<
+    InfluencerTask,
+    'kind' | 'image_uri' | 'video_uri' | 'cached_image_uri' | 'cached_video_uri'
+  >,
 ): WorkCardMediaPlan {
   let posterSource: string | number | null = null;
-  if (typeof task.image_uri === 'number') {
-    posterSource = task.image_uri;
-  } else if (typeof task.image_uri === 'string') {
-    const trimmed = task.image_uri.trim();
-    if (trimmed.length > 0 && !trimmed.toLowerCase().startsWith('mock://')) {
-      posterSource = trimmed;
+  if (typeof task.cached_image_uri === 'string') {
+    const cachedImg = task.cached_image_uri.trim();
+    if (cachedImg.startsWith('file://')) {
+      posterSource = cachedImg;
+    }
+  }
+  if (posterSource === null) {
+    if (typeof task.image_uri === 'number') {
+      posterSource = task.image_uri;
+    } else if (typeof task.image_uri === 'string') {
+      const trimmed = task.image_uri.trim();
+      if (trimmed.length > 0 && !trimmed.toLowerCase().startsWith('mock://')) {
+        posterSource = trimmed;
+      }
     }
   }
 
@@ -295,12 +328,17 @@ export function resolveRemakeFromTaskPlan(
     return { needsLiveVideoPicker: true };
   }
 
+  const rawCachedImage =
+    typeof task.cached_image_uri === 'string' && task.cached_image_uri.trim().startsWith('file://')
+      ? task.cached_image_uri.trim()
+      : '';
   const cover =
-    typeof task.image_uri === 'number'
+    rawCachedImage ||
+    (typeof task.image_uri === 'number'
       ? task.image_uri
       : rawImage && !rawImage.toLowerCase().startsWith('mock://')
         ? rawImage
-        : fallbackCover;
+        : fallbackCover);
 
   if (isLocalImportedTask(task)) {
     if (candidateUri) {
@@ -344,10 +382,16 @@ export function resolveRemakeFromTaskPlan(
     };
   }
 
+  const cachedVideoUri =
+    typeof task.cached_video_uri === 'string' && task.cached_video_uri.trim().startsWith('file://')
+      ? task.cached_video_uri.trim()
+      : '';
+  const hasCachedRemote = Boolean(cachedVideoUri && /^https?:\/\//i.test(candidateUri));
+
   return {
     needsLiveVideoPicker: false,
     video: {
-      uri: candidateUri || `mock://work-${task.task_id}.mp4`,
+      uri: (hasCachedRemote ? cachedVideoUri : candidateUri) || `mock://work-${task.task_id}.mp4`,
       fileName: task.title,
       container: 'mp4',
       durationSec: task.duration_sec ?? 10,
@@ -356,6 +400,7 @@ export function resolveRemakeFromTaskPlan(
       height: 1920,
       cover,
       sourceKind: candidateUri ? 'work' : 'mock',
+      ...(hasCachedRemote ? { uploadedGatewayUrl: candidateUri } : {}),
     },
   };
 }

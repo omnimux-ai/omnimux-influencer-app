@@ -611,7 +611,10 @@ export default function UpscaleImageScreen() {
                 ]}
               >
                 <View style={styles.pickerThumb}>
-                  <MediaSlotPreview imageSource={item.image_uri} emptyKind="image" />
+                  <MediaSlotPreview
+                    imageSource={item.cached_image_uri ?? item.image_uri}
+                    emptyKind="image"
+                  />
                 </View>
                 <Text style={styles.pickerTitle} numberOfLines={1}>
                   {item.title}

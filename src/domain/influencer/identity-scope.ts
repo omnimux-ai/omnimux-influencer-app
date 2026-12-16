@@ -125,3 +125,10 @@ export function getLocalWorksStorageFileName(scope: IdentityStorageScope): strin
   }
   return `starmiro-local-works-v1-${scope}.json`;
 }
+
+export function getWorkMediaCacheFileName(scope: AccountStorageScope): string {
+  if (!VALID_ACCOUNT_KEY_RE.test(scope)) {
+    throw new Error(`Invalid work media cache scope: ${String(scope)}`);
+  }
+  return `starmiro-work-cache-v1-${scope}.json`;
+}

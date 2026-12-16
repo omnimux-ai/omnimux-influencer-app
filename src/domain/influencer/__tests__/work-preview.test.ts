@@ -12,6 +12,7 @@ import {
   resolveIdentityMediaAspectRatio,
   resolvePlayableTaskVideoUri,
   resolveRemakeFromTaskPlan,
+  resolveRemoteTaskVideoUri,
   resolveTaskMediaAspectRatio,
   resolveWorkCardMedia,
   shouldContainIdentityImage,
@@ -71,6 +72,26 @@ describe('work preview domain helpers', () => {
 
     expect(resolvePlayableTaskVideoUri(null)).toBeNull();
     expect(resolvePlayableTaskVideoUri(undefined)).toBeNull();
+
+    expect(
+      resolvePlayableTaskVideoUri({
+        kind: 'video',
+        video_uri: 'https://files.omnimux.ai/out/clip.mp4',
+        cached_video_uri: '  file:///Caches/starmiro-work-cache/user_1/clip.mp4  ',
+      }),
+    ).toBe('file:///Caches/starmiro-work-cache/user_1/clip.mp4');
+    expect(
+      resolveRemoteTaskVideoUri({
+        kind: 'video',
+        video_uri: '  https://files.omnimux.ai/out/clip.mp4  ',
+      }),
+    ).toBe('https://files.omnimux.ai/out/clip.mp4');
+    expect(
+      resolveRemoteTaskVideoUri({
+        kind: 'video',
+        video_uri: 'mock://demo.mp4',
+      }),
+    ).toBeNull();
   });
 
   it('resolves work card media for video-only live tasks, mixed media, mock covers, and characters', () => {
@@ -115,6 +136,19 @@ describe('work preview domain helpers', () => {
     ).toEqual({
       posterSource: 'https://files.omnimux.ai/char.png',
       videoPreviewUri: null,
+    });
+
+    expect(
+      resolveWorkCardMedia({
+        kind: 'video',
+        image_uri: 'https://files.omnimux.ai/thumb.webp',
+        video_uri: 'https://files.omnimux.ai/live-render.mp4',
+        cached_image_uri: 'file:///Caches/thumb.webp',
+        cached_video_uri: 'file:///Caches/live-render.mp4',
+      }),
+    ).toEqual({
+      posterSource: 'file:///Caches/thumb.webp',
+      videoPreviewUri: 'file:///Caches/live-render.mp4',
     });
   });
 
@@ -177,6 +211,34 @@ describe('work preview domain helpers', () => {
         height: 1920,
         cover: 101,
         sourceKind: 'mock',
+      },
+    });
+
+    const cachedLiveVideoTask: InfluencerTask = {
+      task_id: 'v_live_cached',
+      kind: 'video',
+      status: 'succeeded',
+      progress: 100,
+      title: '已缓存作品',
+      duration_sec: 8,
+      video_uri: 'https://files.omnimux.ai/render.mp4',
+      image_uri: 'https://files.omnimux.ai/render.jpg',
+      cached_video_uri: 'file:///Caches/v_live_cached.mp4',
+      cached_image_uri: 'file:///Caches/v_live_cached.jpg',
+    };
+    expect(resolveRemakeFromTaskPlan(cachedLiveVideoTask, 'live', 99)).toEqual({
+      needsLiveVideoPicker: false,
+      video: {
+        uri: 'file:///Caches/v_live_cached.mp4',
+        fileName: '已缓存作品',
+        container: 'mp4',
+        durationSec: 8,
+        rawDurationSec: 8,
+        width: 1080,
+        height: 1920,
+        cover: 'file:///Caches/v_live_cached.jpg',
+        sourceKind: 'work',
+        uploadedGatewayUrl: 'https://files.omnimux.ai/render.mp4',
       },
     });
   });

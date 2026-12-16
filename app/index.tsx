@@ -484,7 +484,7 @@ export default function HomeScreen() {
                             )}
                             {media.videoPreviewUri ? (
                               <VideoCardPreview
-                                key={media.videoPreviewUri}
+                                key={item.task_id}
                                 uri={media.videoPreviewUri}
                                 mode={previewMode}
                                 active={
