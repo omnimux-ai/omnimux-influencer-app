@@ -171,6 +171,8 @@ test('checkWebExportDist rejects leaked dev-auth markers, secrets, uninlined liv
   const polluted = makeCleanWebDist({
     chunkContent: [
       'console.log("本地开发授权握手失败");',
+      'const q = "dev_auth_port";',
+      'claimDevAuthToken();',
       'const k = "LIVE_QA_PAT";',
       `const s = "${fakeApiKey}";`,
       'const m = process.env.EXPO_PUBLIC_DATA_MODE;',
@@ -190,6 +192,7 @@ test('checkWebExportDist rejects leaked dev-auth markers, secrets, uninlined liv
     assert.equal(res.ok, false);
     const rules = new Set(res.problems.map((p) => p.rule));
     assert.ok(rules.has('dev-auth-runtime-toast'));
+    assert.ok(rules.has('dev-auth-handshake-bundled'));
     assert.ok(rules.has('dev-qa-keychain-marker'));
     assert.ok(rules.has('leaked-api-key'));
     assert.ok(rules.has('uninlined-data-mode-env'));

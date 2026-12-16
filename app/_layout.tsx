@@ -10,10 +10,6 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { GlobalAuthAndPaywallModals } from '@/components/ui/PaywallModal';
 import { ToastHost } from '@/components/ui/ToastHost';
 import { parseShareDeepLink } from '@/native/share-intake';
-import {
-  claimDevAuthToken,
-  parseDevAuthDeepLink,
-} from '@/services/auth/dev-auth-handshake';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -69,49 +65,7 @@ export default function RootLayout() {
   }, [checkWalletResume]);
 
   useEffect(() => {
-    const handleUrl = (url: string | null) => {
-      if (!url) return;
-      if (typeof __DEV__ !== 'undefined' && __DEV__) {
-        const devAuth = parseDevAuthDeepLink(url);
-        if (devAuth) {
-          if (handledDevAuthNoncesRef.current.has(devAuth.nonce)) {
-            return;
-          }
-          handledDevAuthNoncesRef.current.add(devAuth.nonce);
-          if (
-            Platform.OS === 'web' &&
-            typeof window !== 'undefined' &&
-            typeof window.history?.replaceState === 'function'
-          ) {
-            try {
-              const cleaned = new URL(window.location.href);
-              cleaned.searchParams.delete('dev_auth_port');
-              cleaned.searchParams.delete('dev_auth_nonce');
-              window.history.replaceState(
-                null,
-                '',
-                `${cleaned.pathname}${cleaned.search}${cleaned.hash}`,
-              );
-            } catch {
-              // Ignore history cleanup errors on restricted origins.
-            }
-          }
-          void (async () => {
-            const claimedToken = await claimDevAuthToken(devAuth);
-            if (!claimedToken) {
-              useToastStore.getState().show('本地开发授权握手失败，请重试', 'error');
-              return;
-            }
-            const applied = await useAuthStore.getState().applyDevAuthToken(claimedToken);
-            if (!applied) {
-              useToastStore
-                .getState()
-                .show('本地测试令牌无效或已过期，请更新 Keychain 凭据', 'error');
-            }
-          })();
-          return;
-        }
-      }
+    const handleShareUrl = (url: string) => {
       const incoming = parseShareDeepLink(url);
       if (!incoming) return;
       const wb = useWorkbenchStore.getState();
@@ -135,6 +89,63 @@ export default function RootLayout() {
         useToastStore.getState().show('已打开形象设计', 'info');
         router.push('/identity-studio');
       }
+    };
+
+    const handleUrl = (url: string | null) => {
+      if (!url) return;
+      if (typeof __DEV__ !== 'undefined' && __DEV__) {
+        if (url.includes('dev_auth_port=') && url.includes('dev_auth_nonce=')) {
+          void (async () => {
+            try {
+              const { claimDevAuthToken, parseDevAuthDeepLink } = await import(
+                '@/services/auth/dev-auth-handshake'
+              );
+              const devAuth = parseDevAuthDeepLink(url);
+              if (!devAuth) {
+                handleShareUrl(url);
+                return;
+              }
+              if (handledDevAuthNoncesRef.current.has(devAuth.nonce)) {
+                return;
+              }
+              handledDevAuthNoncesRef.current.add(devAuth.nonce);
+              if (
+                Platform.OS === 'web' &&
+                typeof window !== 'undefined' &&
+                typeof window.history?.replaceState === 'function'
+              ) {
+                try {
+                  const cleaned = new URL(window.location.href);
+                  cleaned.searchParams.delete('dev_auth_port');
+                  cleaned.searchParams.delete('dev_auth_nonce');
+                  window.history.replaceState(
+                    null,
+                    '',
+                    `${cleaned.pathname}${cleaned.search}${cleaned.hash}`,
+                  );
+                } catch {
+                  // Ignore history cleanup errors on restricted origins.
+                }
+              }
+              const claimedToken = await claimDevAuthToken(devAuth);
+              if (!claimedToken) {
+                useToastStore.getState().show('本地开发授权握手失败，请重试', 'error');
+                return;
+              }
+              const applied = await useAuthStore.getState().applyDevAuthToken(claimedToken);
+              if (!applied) {
+                useToastStore
+                  .getState()
+                  .show('本地测试令牌无效或已过期，请更新 Keychain 凭据', 'error');
+              }
+            } catch {
+              useToastStore.getState().show('本地开发授权握手失败，请重试', 'error');
+            }
+          })();
+          return;
+        }
+      }
+      handleShareUrl(url);
     };
 
     void Linking.getInitialURL().then(handleUrl);
