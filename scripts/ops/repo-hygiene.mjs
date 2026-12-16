@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatDiagnostics } from './diagnostics.mjs';
 
 export const MAX_BINARY_BYTES = 300 * 1024;
 export const ALLOWED_BINARY_PREFIXES = ['assets/'];
@@ -446,15 +447,6 @@ export function checkRepoHygiene({ cwd = process.cwd(), staged = false } = {}) {
   return { ok: problems.length === 0, problems };
 }
 
-function formatProblem(problem) {
-  return [
-    `[repo-hygiene] FAIL ${problem.rule}: ${problem.path}`,
-    `  observed:   ${problem.observed}`,
-    `  constraint: ${problem.constraint}`,
-    `  fix:        ${problem.fix}`,
-  ].join('\n');
-}
-
 function parseCliArgs(argv) {
   let staged = false;
   let cwd = process.cwd();
@@ -488,7 +480,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     const result = checkRepoHygiene({ cwd: args.cwd, staged: args.staged });
     if (!result.ok) {
-      console.error(result.problems.map(formatProblem).join('\n\n'));
+      console.error(formatDiagnostics('repo-hygiene', result.problems));
       process.exit(1);
     }
     console.log(`repo-hygiene: OK (${args.staged ? 'staged' : 'tracked'})`);

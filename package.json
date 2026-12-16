@@ -46,6 +46,8 @@
     "test": "bun test",
     "check": "bun run typecheck && bun run lint && bun test",
     "check:hygiene": "node scripts/ops/repo-hygiene.mjs",
+    "check:versions": "node scripts/ops/verify-export.mjs --versions-only",
+    "check:export": "node scripts/ops/verify-export.mjs --dist dist --expect-live",
     "test:ops": "node --test scripts/ops/*.test.mjs",
     "sim:up": "node scripts/ops/sim-verify.mjs up",
     "sim:auth": "node scripts/ops/sim-verify.mjs auth",

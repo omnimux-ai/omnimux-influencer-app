@@ -72,6 +72,7 @@ jobs:
             manifest.updatedAt = new Date().toISOString();
             fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
           '
+          bun run check:export
 
       - name: Deploy to Cloudflare Pages
         env:

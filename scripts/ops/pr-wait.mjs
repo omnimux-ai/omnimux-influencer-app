@@ -298,7 +298,9 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   try {
     options = parseArgs(argv);
   } catch (error) {
-    process.stderr.write(`[pr-wait] ${error.message}\n`);
+    process.stderr.write(
+      `[pr-wait] ${error.message}\nusage: node scripts/ops/pr-wait.mjs --pr <num> --until checks|merged [--head <40-hex-sha>] [--required] [--json]\n`,
+    );
     return 2;
   }
   let result;
