@@ -657,11 +657,17 @@ export function normalizeGatewayResearchVideo(
     dto.selected_quality?.trim() ||
     variants.find((v) => v.streamUrl === streamUrl)?.spec ||
     variants[0].spec;
-  const initialVariant = variants.find((v) => v.spec === selectedSpec) ?? variants[0];
-  const initialCodec = initialVariant.codec ?? normalizedDtoCodec;
+  const matchedTopVariant = variants.find((v) => v.spec === selectedSpec);
+  const initialVariant = matchedTopVariant ?? variants[0];
+  const initialMatchesTopMetadata =
+    Boolean(matchedTopVariant) || variants.length === 1 || initialVariant.streamUrl === topStream;
+  const initialCodec =
+    initialVariant.codec ?? (initialMatchesTopMetadata ? normalizedDtoCodec : undefined);
   let activeVariant = initialVariant;
   if (!isRemakeCompatibleVideoCodec(initialCodec)) {
-    const compatible = variants.filter((v) => isRemakeCompatibleVideoCodec(v.codec));
+    const compatible = variants.filter(
+      (v) => v !== initialVariant && isRemakeCompatibleVideoCodec(v.codec),
+    );
     if (compatible.length > 0) {
       const codecRank = (codec?: string): number => {
         const norm = normalizeResearchVideoCodec(codec);
@@ -680,7 +686,7 @@ export function normalizeGatewayResearchVideo(
       activeVariant = sorted[0];
     }
   }
-  const usedInitialVariant = activeVariant === initialVariant;
+  const inheritTopMeta = activeVariant === initialVariant && initialMatchesTopMetadata;
 
   const coverUrl = resolveGatewayMediaUrl(dto.cover_url, apiBaseUrl) ?? undefined;
   const durationSec = toOptionalPositiveInt(dto.duration_sec) ?? null;
@@ -698,11 +704,11 @@ export function normalizeGatewayResearchVideo(
     title,
     authorName: dto.author_name?.trim() || dto.author_handle?.trim() || undefined,
     durationSec,
-    width: usedInitialVariant ? (activeVariant.width ?? toOptionalPositiveInt(dto.width)) : activeVariant.width,
-    height: usedInitialVariant ? (activeVariant.height ?? toOptionalPositiveInt(dto.height)) : activeVariant.height,
-    codec: usedInitialVariant ? (activeVariant.codec ?? normalizedDtoCodec) : activeVariant.codec,
-    bitrateKbps: usedInitialVariant ? (activeVariant.bitrateKbps ?? toOptionalPositiveInt(dto.bitrate_kbps)) : activeVariant.bitrateKbps,
-    fileSizeBytes: usedInitialVariant ? (activeVariant.fileSizeBytes ?? toOptionalPositiveInt(dto.file_size_bytes)) : activeVariant.fileSizeBytes,
+    width: inheritTopMeta ? (activeVariant.width ?? toOptionalPositiveInt(dto.width)) : activeVariant.width,
+    height: inheritTopMeta ? (activeVariant.height ?? toOptionalPositiveInt(dto.height)) : activeVariant.height,
+    codec: inheritTopMeta ? (activeVariant.codec ?? normalizedDtoCodec) : activeVariant.codec,
+    bitrateKbps: inheritTopMeta ? (activeVariant.bitrateKbps ?? toOptionalPositiveInt(dto.bitrate_kbps)) : activeVariant.bitrateKbps,
+    fileSizeBytes: inheritTopMeta ? (activeVariant.fileSizeBytes ?? toOptionalPositiveInt(dto.file_size_bytes)) : activeVariant.fileSizeBytes,
     coverUrl,
     coverAsset: fallbackCoverAsset,
     streamUrl: activeVariant.streamUrl,
