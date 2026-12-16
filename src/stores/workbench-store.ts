@@ -10,6 +10,12 @@ import {
 } from '@/domain/influencer/auth-gate';
 import { mapExploreSnapshotToTemplates } from '@/domain/influencer/explore-adapter';
 import {
+  filterIdentitiesForScope,
+  isLiveAccountScope,
+  resolveIdentityStorageScope,
+  type IdentityStorageScope,
+} from '@/domain/influencer/identity-scope';
+import {
   buildAlbumImportedIdentity,
   validateAlbumIdentityCandidates,
   type AlbumPhotoCandidate,
@@ -169,10 +175,12 @@ import {
   type HeroTemplateItem,
 } from '@/services/api/starmiro-catalog';
 import {
+  clearLegacyUnscopedHiddenWorksStorage,
   loadHiddenWorkIds,
   saveHiddenWorkIds,
 } from '@/services/storage/hidden-works-storage';
 import {
+  clearLegacyUnscopedIdentityStorage,
   loadPersistedIdentities,
   persistLocalIdentityImages,
   savePersistedIdentities,
@@ -201,6 +209,7 @@ const DEMO_WORK_IDS = new Set(INITIAL_STARMIR_WORKS.map((w) => w.task_id));
 const uploadedBundledAssetUrls = new Map<number | string, string>();
 let syncLiveTasksInFlight: Promise<void> | null = null;
 let syncLiveTasksEpoch = 0;
+let hydrateSessionEpoch = 0;
 let pricingRefreshEpoch = 0;
 const generatingMultiViewTaskIds = new Set<string>();
 let styleExtractRunSeq = 0;
@@ -282,6 +291,67 @@ function scheduleStyleExtractTimer(
 function bumpSyncTasksEpoch(): void {
   syncLiveTasksEpoch += 1;
   syncLiveTasksInFlight = null;
+}
+
+function getCurrentStorageScope(): IdentityStorageScope | null {
+  const auth = useAuthStore.getState();
+  return resolveIdentityStorageScope({
+    dataMode: auth.dataMode,
+    isGuest: auth.isGuest,
+    token: auth.token,
+    accountKey: auth.accountKey,
+  });
+}
+
+function sanitizeLiveMediaDrafts(
+  state: Pick<
+    WorkbenchState,
+    'refVideo' | 'extractedVideo' | 'upscaleVideoSource' | 'upscaleImageSource'
+  >,
+  clearTaskBound: boolean,
+): Pick<
+  WorkbenchState,
+  'refVideo' | 'extractedVideo' | 'upscaleVideoSource' | 'upscaleImageSource'
+> {
+  const refVideo =
+    state.refVideo &&
+    !state.refVideo.uri.startsWith('mock://') &&
+    (!clearTaskBound || state.refVideo.sourceKind !== 'work')
+      ? state.refVideo
+      : null;
+
+  const extractedVideo = state.extractedVideo?.isMock ? null : state.extractedVideo;
+
+  const uv = state.upscaleVideoSource;
+  const upscaleVideoSource =
+    uv && !uv.isMock && (!clearTaskBound || uv.kind !== 'task')
+      ? uv.kind === 'local' && uv.uri.startsWith('mock://')
+        ? null
+        : uv
+      : null;
+
+  const ui = state.upscaleImageSource;
+  let upscaleImageSource: UpscaleImageSource | null = null;
+  if (ui) {
+    if (ui.kind === 'local') {
+      const items = ui.items.filter(
+        (item) =>
+          !item.isMock &&
+          typeof item.uri === 'string' &&
+          !item.uri.startsWith('mock://'),
+      );
+      upscaleImageSource = items.length > 0 ? { kind: 'local', items } : null;
+    } else if (!ui.isMock && !clearTaskBound) {
+      upscaleImageSource = ui;
+    }
+  }
+
+  return {
+    refVideo,
+    extractedVideo,
+    upscaleVideoSource,
+    upscaleImageSource,
+  };
 }
 
 export interface SubmitNavigationOptions {
@@ -407,6 +477,7 @@ interface PrepareRemakeOpts {
 }
 
 interface WorkbenchState {
+  hydratedScope: IdentityStorageScope | null;
   identities: StreamerIdentity[];
   defaultIdentityId: string;
   selectedIdentityId: string | null;
@@ -457,7 +528,11 @@ interface WorkbenchState {
   >;
   pendingMultiviewTaskIds: Record<string, boolean>;
 
-  hydrateForSession: (mode: DataMode, token: string | null) => Promise<void>;
+  hydrateForSession: (
+    mode: DataMode,
+    token: string | null,
+    opts?: { isGuest?: boolean; accountKey?: string | null },
+  ) => Promise<void>;
   loadLiveExplore: () => Promise<void>;
   refreshLivePricing: () => Promise<boolean>;
 
@@ -702,6 +777,7 @@ function pickMockStylingResultAsset(input: StylingGenerationInput): number {
 }
 
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
+  hydratedScope: null,
   identities: pinDefaultIdentityFirst(createInitialIdentities(), 'id_knit'),
   defaultIdentityId: 'id_knit',
   selectedIdentityId: 'id_knit',
@@ -749,9 +825,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   imageModelVersionPricesUsd: {},
   pendingMultiviewTaskIds: {},
 
-  async hydrateForSession(mode, token) {
+  async hydrateForSession(mode, token, opts) {
+    const isGuest = opts?.isGuest ?? (mode === 'live' && !token);
+    const accountKey = opts?.accountKey ?? null;
+    const targetScope = resolveIdentityStorageScope({
+      dataMode: mode,
+      isGuest,
+      token,
+      accountKey,
+    });
+    const reqEpoch = ++hydrateSessionEpoch;
     bumpSyncTasksEpoch();
+
     const currentStyle = get();
+    const prevScope = currentStyle.hydratedScope;
+    const scopeChanged = prevScope !== targetScope;
     cancelAllStyleExtractRuns(currentStyle.styleExtracts);
     const overrides = { ...currentStyle.styleOverrides };
     for (const dim of Object.keys(overrides) as StyleDimensionId[]) {
@@ -763,22 +851,83 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         overrides[dim] = 'follow';
       }
     }
+
+    const currRefVideo = currentStyle.refVideo;
+    const preLiveDrafts =
+      mode === 'live' && scopeChanged ? sanitizeLiveMediaDrafts(currentStyle, true) : null;
+
     set({
       styleOverrides: overrides,
       styleExtracts: {},
       syncingTasks: false,
       ...(mode === 'mock' ? { publicStyleSelections: {} } : {}),
+      ...(scopeChanged
+        ? {
+            hydratedScope: targetScope,
+            ...(mode === 'mock'
+              ? {
+                  identities: pinDefaultIdentityFirst(createInitialIdentities(), 'id_knit'),
+                  defaultIdentityId: 'id_knit',
+                  selectedIdentityId: 'id_knit',
+                  works: INITIAL_STARMIR_WORKS,
+                  refVideo: currRefVideo ?? getDefaultRefVideo(),
+                }
+              : {
+                  identities: [],
+                  defaultIdentityId: '',
+                  selectedIdentityId: null,
+                  works: [],
+                  ...preLiveDrafts,
+                }),
+            studioPrefillIdentityId: null,
+            studioGeneration: null,
+            stylingGeneration: null,
+            stylingHistory: [],
+            hiddenWorkIds: [],
+            tasksSyncError: null,
+            tasksLoadedOnce: false,
+            localVideoMetaByTaskId: {},
+            pendingMultiviewTaskIds: {},
+          }
+        : {}),
     });
+
     const [persisted, persistedHiddenIds] = await Promise.all([
-      loadPersistedIdentities(),
-      mode === 'live' ? loadHiddenWorkIds() : Promise.resolve<string[]>([]),
+      loadPersistedIdentities(targetScope),
+      isLiveAccountScope(targetScope)
+        ? loadHiddenWorkIds(targetScope)
+        : Promise.resolve<string[]>([]),
+      clearLegacyUnscopedIdentityStorage(),
+      clearLegacyUnscopedHiddenWorksStorage(),
     ]);
-    const currentNonDemo = get().identities.filter((x) => !x.isDemo);
+
+    const latestAuth = useAuthStore.getState();
+    const latestScope = resolveIdentityStorageScope({
+      dataMode: latestAuth.dataMode,
+      isGuest: latestAuth.isGuest,
+      token: latestAuth.token,
+      accountKey: latestAuth.accountKey,
+    });
+    if (
+      reqEpoch !== hydrateSessionEpoch ||
+      latestAuth.dataMode !== mode ||
+      latestAuth.token !== token ||
+      latestScope !== targetScope
+    ) {
+      return;
+    }
+
+    const sameScopeNonDemo = scopeChanged
+      ? []
+      : filterIdentitiesForScope(
+          get().identities.filter((x) => !x.isDemo),
+          targetScope,
+        );
 
     if (mode === 'mock') {
       const deduped = dedupeIdentities([
         ...persisted.identities,
-        ...currentNonDemo,
+        ...sameScopeNonDemo,
         ...createInitialIdentities(),
       ]);
       const defId =
@@ -789,6 +938,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const selId = resolveNextSelectedIdentityId(merged, get().selectedIdentityId, defId);
 
       set({
+        hydratedScope: 'mock',
         identities: merged,
         defaultIdentityId: defId,
         selectedIdentityId: selId,
@@ -806,8 +956,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return;
     }
 
-    // Live Gateway Mode: strip mock:// artifacts and demo identities cleanly.
-    const dedupedLive = dedupeIdentities([...persisted.identities, ...currentNonDemo]);
+    // Live Gateway Mode: strip mock:// artifacts, demo identities, and out-of-scope cloud identities.
+    const dedupedLive = filterIdentitiesForScope(
+      dedupeIdentities([...persisted.identities, ...sameScopeNonDemo]),
+      targetScope,
+    );
     const defId =
       persisted.defaultIdentityId && dedupedLive.some((x) => x.id === persisted.defaultIdentityId)
         ? persisted.defaultIdentityId
@@ -815,55 +968,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const liveIdentities = pinDefaultIdentityFirst(dedupedLive, defId);
     const selId = resolveNextSelectedIdentityId(liveIdentities, get().selectedIdentityId, defId);
 
-    const currRefVideo = get().refVideo;
-    const cleanRefVideo =
-      currRefVideo && !currRefVideo.uri.startsWith('mock://') ? currRefVideo : null;
-
+    const postLiveDrafts = sanitizeLiveMediaDrafts(get(), scopeChanged);
     const existingWorks = get().works;
     const onlyDemoWorks =
       existingWorks.length > 0 && existingWorks.every((w) => DEMO_WORK_IDS.has(w.task_id));
-    const currExtracted = get().extractedVideo;
-    const currUpscaleVideo = get().upscaleVideoSource;
-    const cleanUpscaleVideo =
-      currUpscaleVideo && !currUpscaleVideo.isMock
-        ? currUpscaleVideo.kind === 'local' && currUpscaleVideo.uri.startsWith('mock://')
-          ? null
-          : currUpscaleVideo
-        : null;
-    const currUpscaleImage = get().upscaleImageSource;
-    const cleanUpscaleImage = currUpscaleImage
-      ? currUpscaleImage.kind === 'local'
-        ? {
-            kind: 'local' as const,
-            items: currUpscaleImage.items.filter(
-              (item) =>
-                !item.isMock &&
-                typeof item.uri === 'string' &&
-                !item.uri.startsWith('mock://'),
-            ),
-          }
-        : currUpscaleImage.isMock
-          ? null
-          : currUpscaleImage
-      : null;
 
     set({
+      hydratedScope: targetScope,
       identities: liveIdentities,
       defaultIdentityId: defId,
       selectedIdentityId: selId,
-      refVideo: cleanRefVideo,
-      extractedVideo: currExtracted?.isMock ? null : currExtracted,
-      upscaleVideoSource: cleanUpscaleVideo,
-      upscaleImageSource:
-        cleanUpscaleImage?.kind === 'local' && cleanUpscaleImage.items.length === 0
-          ? null
-          : cleanUpscaleImage,
+      ...postLiveDrafts,
       stylingGeneration: null,
       stylingHistory: get().stylingHistory.filter(
         (h) => typeof h.imageUri === 'string' && !h.imageUri.startsWith('mock://'),
       ),
       hiddenWorkIds: persistedHiddenIds,
-      works: !token || onlyDemoWorks ? [] : filterHiddenTasks(existingWorks, persistedHiddenIds),
+      works:
+        !token || scopeChanged || onlyDemoWorks
+          ? []
+          : filterHiddenTasks(existingWorks, persistedHiddenIds),
       tasksSyncError: null,
       ...(token ? {} : { tasksLoadedOnce: false }),
       localVideoMetaByTaskId: !token ? {} : get().localVideoMetaByTaskId,
@@ -871,7 +995,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     const jobs: Promise<unknown>[] = [get().loadLiveExplore()];
     if (token) {
-      jobs.push(get().refreshLivePricing(), get().syncLiveTasks());
+      jobs.push(get().refreshLivePricing());
+      if (isLiveAccountScope(targetScope)) {
+        jobs.push(get().syncLiveTasks());
+      }
     }
     await Promise.all(jobs);
   },
@@ -949,11 +1076,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   setDefaultIdentity(id) {
+    const scope = getCurrentStorageScope();
     const target = get().identities.find((x) => x.id === id);
     if (!target) return;
-    const nextIdentities = pinDefaultIdentityFirst(get().identities, id);
+    const pinned = pinDefaultIdentityFirst(get().identities, id);
+    const nextIdentities = scope ? filterIdentitiesForScope(pinned, scope) : pinned;
+    if (!nextIdentities.some((x) => x.id === id)) return;
     set({ identities: nextIdentities, defaultIdentityId: id, selectedIdentityId: id });
-    void savePersistedIdentities(nextIdentities, id);
+    void savePersistedIdentities(scope, nextIdentities, id);
     useToastStore.getState().show(`已将「${target.name}」设为默认`, 'success');
   },
 
@@ -1092,6 +1222,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       useToastStore.getState().show('已提交形象生成任务', 'success');
 
       const tick = () => {
+        if (getCurrentStorageScope() !== 'mock') return;
         const current = get().works.find((w) => w.task_id === taskId);
         if (!current || current.status === 'succeeded' || current.status === 'failed') return;
         const nextProg = Math.min(100, current.progress + 25);
@@ -1167,7 +1298,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           selectedIdentityId: newId,
           identityLibTab: finalKind,
         }));
-        void savePersistedIdentities(nextIdentities, nextDefaultId);
+        void savePersistedIdentities('mock', nextIdentities, nextDefaultId);
         useToastStore.getState().show(`「${finalTitle}」已生成完成`, 'success');
       };
       setTimeout(tick, 1600);
@@ -1342,6 +1473,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       setAsDefault !== false ? newId : get().defaultIdentityId || newId;
     const nextIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
 
+    const scope = getCurrentStorageScope();
     set({
       identities: nextIdentities,
       defaultIdentityId: nextDefaultId,
@@ -1350,7 +1482,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       studioGeneration: null,
     });
 
-    void savePersistedIdentities(nextIdentities, nextDefaultId);
+    void savePersistedIdentities(scope, nextIdentities, nextDefaultId);
     useToastStore
       .getState()
       .show(setAsDefault !== false ? '已存入形象库并设为默认' : '已存入形象库', 'success');
@@ -1491,6 +1623,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       useToastStore.getState().show('已提交妆造生成任务', 'success');
 
       const tick = () => {
+        if (getCurrentStorageScope() !== 'mock') return;
         const current = get().works.find((w) => w.task_id === taskId);
         if (!current || current.status === 'succeeded' || current.status === 'failed') return;
         const nextProg = Math.min(100, current.progress + 25);
@@ -1731,6 +1864,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         ? currentList.map((x, idx) => (idx === existingIdx ? identityRecord : x))
         : [identityRecord, ...currentList];
 
+    const scope = getCurrentStorageScope();
     const nextDefaultId = setAsDefault !== false ? newId : get().defaultIdentityId || newId;
     const nextIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
     set({
@@ -1739,7 +1873,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       selectedIdentityId: newId,
       identityLibTab: finalKind,
     });
-    void savePersistedIdentities(nextIdentities, nextDefaultId);
+    void savePersistedIdentities(scope, nextIdentities, nextDefaultId);
     useToastStore
       .getState()
       .show(setAsDefault !== false ? '已存入形象库并设为默认' : '已存入形象库', 'success');
@@ -1817,6 +1951,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       useToastStore.getState().show('已提交 360° 定妆任务', 'success');
 
       const tick = () => {
+        if (getCurrentStorageScope() !== 'mock') return;
         const current = get().works.find((w) => w.task_id === taskId);
         if (!current || current.status === 'succeeded' || current.status === 'failed') return;
         const nextProg = Math.min(100, current.progress + 25);
@@ -1873,7 +2008,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           defaultIdentityId: mvId,
           selectedIdentityId: mvId,
         }));
-        void savePersistedIdentities(nextIdentities, mvId);
+        void savePersistedIdentities('mock', nextIdentities, mvId);
         useToastStore.getState().show(`「${mvTitle}」已生成完成`, 'success');
       };
       setTimeout(tick, 1600);
@@ -1964,6 +2099,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       (x) => x.id === newId || x.gatewayTaskId === task.task_id,
     );
     if (existing) {
+      const scope = getCurrentStorageScope();
       const nextIdentities = pinDefaultIdentityFirst(currentList, existing.id);
       set({
         identities: nextIdentities,
@@ -1971,7 +2107,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         selectedIdentityId: existing.id,
         identityLibTab: existing.kind,
       });
-      void savePersistedIdentities(nextIdentities, existing.id);
+      void savePersistedIdentities(scope, nextIdentities, existing.id);
       useToastStore.getState().show('已在形象库中设为默认形象', 'success');
       return existing;
     }
@@ -2010,6 +2146,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       isDemo: false,
     };
 
+    const scope = getCurrentStorageScope();
     const nextIdentities = pinDefaultIdentityFirst([record, ...currentList], newId);
     set({
       identities: nextIdentities,
@@ -2017,7 +2154,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       selectedIdentityId: newId,
       identityLibTab: record.kind,
     });
-    void savePersistedIdentities(nextIdentities, newId);
+    void savePersistedIdentities(scope, nextIdentities, newId);
     useToastStore.getState().show('已存入形象库并设为默认', 'success');
     return record;
   },
@@ -2075,7 +2212,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         studioGeneration: null,
       });
 
-      void savePersistedIdentities(nextIdentities, nextDefaultId);
+      void savePersistedIdentities('mock', nextIdentities, nextDefaultId);
       useToastStore
         .getState()
         .show(`已免费保存 ${shotsCount} 视角实拍形象`, 'success');
@@ -2084,6 +2221,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     // Live Gateway Mode (direct 4-angle real-shot save without calling image generation)
     const activeToken = auth.token;
+    const startScope = getCurrentStorageScope();
     if (!activeToken) {
       auth.openLoginGate('generate');
       return false;
@@ -2101,6 +2239,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         shots: input.shots,
         shotMeta: input.shotMeta,
       });
+      if (getCurrentStorageScope() !== startScope || useAuthStore.getState().token !== activeToken) {
+        return false;
+      }
       const frontUrl = remoteShots.front;
       if (!frontUrl) {
         throw new GatewayError('Live 模式请上传真实正脸照片');
@@ -2143,7 +2284,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         studioGeneration: null,
       });
 
-      void savePersistedIdentities(nextIdentities, nextDefaultId);
+      void savePersistedIdentities(startScope, nextIdentities, nextDefaultId);
       useToastStore
         .getState()
         .show(`已免费保存 ${shotsCount} 视角实拍形象`, 'success');
@@ -2167,10 +2308,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return null;
     }
 
+    const startScope = getCurrentStorageScope();
     set({ submitting: true });
     try {
       const newId = `id_album_${Date.now()}_${makeHexToken().slice(0, 6)}`;
       const persistedPhotos = await persistLocalIdentityImages(newId, accepted);
+      if (getCurrentStorageScope() !== startScope) {
+        return null;
+      }
       const newIdentity = buildAlbumImportedIdentity({
         id: newId,
         kind: input.kind,
@@ -2179,12 +2324,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         photos: persistedPhotos,
       });
 
+      const scopedMerged = filterIdentitiesForScope(
+        [newIdentity, ...get().identities],
+        startScope,
+      );
       const nextDefaultId =
         input.setAsDefault || !get().defaultIdentityId ? newId : get().defaultIdentityId;
-      const nextIdentities = pinDefaultIdentityFirst(
-        [newIdentity, ...get().identities],
-        nextDefaultId,
-      );
+      const nextIdentities = pinDefaultIdentityFirst(scopedMerged, nextDefaultId);
       const currSelected = get().selectedIdentityId;
       const nextSelectedId =
         input.selectForRemake || input.setAsDefault
@@ -2200,7 +2346,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         identityLibTab: input.kind,
       });
 
-      await savePersistedIdentities(nextIdentities, nextDefaultId);
+      await savePersistedIdentities(startScope, nextIdentities, nextDefaultId);
       return newIdentity;
     } catch (err) {
       useToastStore.getState().show(err instanceof Error ? err.message : '导入形象失败', 'error');
@@ -2911,6 +3057,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       useToastStore.getState().show('已加入深度复刻队列', 'success');
 
       const tick = () => {
+        if (getCurrentStorageScope() !== 'mock') return;
         const current = get().works.find((w) => w.task_id === taskId);
         if (!current || current.status === 'succeeded' || current.status === 'failed') return;
         const nextProg = Math.min(100, current.progress + 38);
@@ -2938,6 +3085,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     // Live Gateway Mode
     const activeToken = auth.token;
+    const startScope = getCurrentStorageScope();
     if (!activeToken) {
       auth.openLoginGate('generate');
       return false;
@@ -3055,12 +3203,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         }
       }
 
-      if (updatedIdentityCache) {
+      if (updatedIdentityCache && getCurrentStorageScope() === startScope) {
         const nextIdentities = get().identities.map((x) =>
           x.id === activeIdentity.id ? { ...x, remoteShots: cachedRemoteShots } : x,
         );
         set({ identities: nextIdentities });
-        void savePersistedIdentities(nextIdentities, get().defaultIdentityId);
+        void savePersistedIdentities(startScope, nextIdentities, get().defaultIdentityId);
       }
 
       if (updatedStyleCustomImages) {
@@ -3592,6 +3740,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       useToastStore.getState().show('已加入超清视频队列', 'success');
 
       const tick = () => {
+        if (getCurrentStorageScope() !== 'mock') return;
         const current = get().works.find((w) => w.task_id === taskId);
         if (!current || current.status === 'succeeded' || current.status === 'failed') return;
         const nextProg = Math.min(100, current.progress + 38);
@@ -3830,6 +3979,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       useToastStore.getState().show('已加入超清图片队列', 'success');
 
       const tick = () => {
+        if (getCurrentStorageScope() !== 'mock') return;
         const current = get().works.find((w) => w.task_id === taskId);
         if (!current || current.status === 'succeeded' || current.status === 'failed') return;
         const nextProg = Math.min(100, current.progress + 38);
@@ -4138,9 +4288,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     bumpSyncTasksEpoch();
     const nextWorks = get().works.filter((w) => w.task_id !== taskId);
     if (useAuthStore.getState().dataMode === 'live') {
+      const scope = getCurrentStorageScope();
       const nextHiddenIds = addHiddenWorkId(get().hiddenWorkIds, taskId);
       set({ works: nextWorks, hiddenWorkIds: nextHiddenIds });
-      void saveHiddenWorkIds(nextHiddenIds);
+      void saveHiddenWorkIds(scope, nextHiddenIds);
     } else {
       set({ works: nextWorks });
     }
@@ -4149,7 +4300,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   async syncLiveTasks(opts) {
     const auth = useAuthStore.getState();
-    if (auth.dataMode !== 'live' || !auth.token) return;
+    const initialScope = getCurrentStorageScope();
+    if (auth.dataMode !== 'live' || !auth.token || !isLiveAccountScope(initialScope)) return;
 
     if (syncLiveTasksInFlight) {
       await syncLiveTasksInFlight;
@@ -4157,7 +4309,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         return;
       }
       const latestAuth = useAuthStore.getState();
-      if (latestAuth.dataMode !== 'live' || !latestAuth.token) {
+      if (
+        latestAuth.dataMode !== 'live' ||
+        !latestAuth.token ||
+        !isLiveAccountScope(getCurrentStorageScope())
+      ) {
         return;
       }
     }
@@ -4165,7 +4321,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const epoch = syncLiveTasksEpoch;
     const latestAuth = useAuthStore.getState();
     const activeToken = latestAuth.token;
-    if (latestAuth.dataMode !== 'live' || !activeToken) {
+    const startScope = getCurrentStorageScope();
+    if (latestAuth.dataMode !== 'live' || !activeToken || !isLiveAccountScope(startScope)) {
       return;
     }
 
@@ -4184,7 +4341,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         if (
           epoch !== syncLiveTasksEpoch ||
           useAuthStore.getState().dataMode !== 'live' ||
-          useAuthStore.getState().token !== activeToken
+          useAuthStore.getState().token !== activeToken ||
+          getCurrentStorageScope() !== startScope
         ) {
           return;
         }
@@ -4273,7 +4431,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         }
 
         if (identitiesChanged) {
-          void savePersistedIdentities(orderedIdentities, nextDefaultId || null);
+          void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
         }
 
         const anyActiveFinished =
@@ -4299,7 +4457,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         if (
           epoch !== syncLiveTasksEpoch ||
           useAuthStore.getState().dataMode !== 'live' ||
-          useAuthStore.getState().token !== activeToken
+          useAuthStore.getState().token !== activeToken ||
+          getCurrentStorageScope() !== startScope
         ) {
           return;
         }

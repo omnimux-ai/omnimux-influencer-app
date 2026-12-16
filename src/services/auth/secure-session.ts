@@ -3,6 +3,10 @@ import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { getApiBaseUrl } from '@/config/env';
 import {
+  normalizeStoredAccountKey,
+  type AccountStorageScope,
+} from '@/domain/influencer/identity-scope';
+import {
   DEFAULT_READ_TIMEOUT_MS,
   fetchWithTimeout,
   isRequestTimeoutError,
@@ -15,6 +19,7 @@ import {
 } from '@/services/web/web-storage';
 
 const TOKEN_KEY = 'xingjingpai_bearer_token';
+const ACCOUNT_KEY = 'xingjingpai_account_key';
 
 const SECURE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
@@ -31,21 +36,65 @@ export async function readStoredToken(): Promise<string | null> {
   }
 }
 
-export async function writeStoredToken(token: string): Promise<void> {
+export async function readStoredAccountKey(): Promise<AccountStorageScope | null> {
   if (Platform.OS === 'web') {
-    writeWebStorage(TOKEN_KEY, token);
+    return normalizeStoredAccountKey(readWebStorage(ACCOUNT_KEY));
+  }
+  try {
+    return normalizeStoredAccountKey(await SecureStore.getItemAsync(ACCOUNT_KEY, SECURE_OPTIONS));
+  } catch {
+    return null;
+  }
+}
+
+export async function writeStoredAccountKey(
+  accountKey: string | null | undefined,
+): Promise<void> {
+  const normalized = normalizeStoredAccountKey(accountKey);
+  if (!normalized) {
+    if (Platform.OS === 'web') {
+      removeWebStorage(ACCOUNT_KEY);
+      return;
+    }
+    try {
+      await SecureStore.deleteItemAsync(ACCOUNT_KEY, SECURE_OPTIONS);
+    } catch {
+      // Ignore deletion misses on fresh devices.
+    }
     return;
   }
-  await SecureStore.setItemAsync(TOKEN_KEY, token, SECURE_OPTIONS);
+  if (Platform.OS === 'web') {
+    writeWebStorage(ACCOUNT_KEY, normalized);
+    return;
+  }
+  await SecureStore.setItemAsync(ACCOUNT_KEY, normalized, SECURE_OPTIONS);
+}
+
+export async function writeStoredToken(
+  token: string,
+  accountKey?: string | null,
+): Promise<void> {
+  if (Platform.OS === 'web') {
+    writeWebStorage(TOKEN_KEY, token);
+  } else {
+    await SecureStore.setItemAsync(TOKEN_KEY, token, SECURE_OPTIONS);
+  }
+  await writeStoredAccountKey(accountKey ?? null);
 }
 
 export async function clearStoredToken(): Promise<void> {
   if (Platform.OS === 'web') {
     removeWebStorage(TOKEN_KEY);
+    removeWebStorage(ACCOUNT_KEY);
     return;
   }
   try {
     await SecureStore.deleteItemAsync(TOKEN_KEY, SECURE_OPTIONS);
+  } catch {
+    // Ignore deletion misses on fresh devices.
+  }
+  try {
+    await SecureStore.deleteItemAsync(ACCOUNT_KEY, SECURE_OPTIONS);
   } catch {
     // Ignore deletion misses on fresh devices.
   }

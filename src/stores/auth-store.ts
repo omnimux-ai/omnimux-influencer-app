@@ -6,6 +6,10 @@ import {
   classifyDeviceBrowserResult,
   type LoginGateReason,
 } from '@/domain/influencer/auth-gate';
+import {
+  resolveAccountKeyFromSelf,
+  type AccountStorageScope,
+} from '@/domain/influencer/identity-scope';
 import { shouldClearTokenOnBootstrapError } from '@/domain/influencer/network-resilience';
 import { rawQuotaToCredits } from '@/domain/influencer/pricing';
 import {
@@ -20,8 +24,10 @@ import {
   dismissDeviceLoginBrowser,
   openDeviceLoginBrowser,
   pollDeviceLoginToken,
+  readStoredAccountKey,
   readStoredToken,
   startDeviceLogin,
+  writeStoredAccountKey,
   writeStoredToken,
 } from '@/services/auth/secure-session';
 import { openWebUrl } from '@/services/web/web-storage';
@@ -34,6 +40,7 @@ interface AuthState {
   initialized: boolean;
   dataMode: DataMode;
   token: string | null;
+  accountKey: AccountStorageScope | null;
   isGuest: boolean;
   username: string;
   rawQuota: number;
@@ -75,6 +82,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   initialized: false,
   dataMode: INITIAL_DATA_MODE,
   token: null,
+  accountKey: null,
   isGuest: INITIAL_DATA_MODE === 'live',
   username: INITIAL_DATA_MODE === 'mock' ? '内测体验官' : '',
   rawQuota: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS * 50_000 : 0,
@@ -95,18 +103,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const epoch = ++authStateEpoch;
     const mode = get().dataMode;
     if (mode === 'mock') {
-      set({ initialized: true, bootstrapError: null });
+      set({ initialized: true, accountKey: null, bootstrapError: null });
       return;
     }
-    const stored = await readStoredToken();
+    const [stored, storedAccountKey] = await Promise.all([
+      readStoredToken(),
+      readStoredAccountKey(),
+    ]);
     if (epoch !== authStateEpoch || get().dataMode !== 'live') {
       return;
     }
     if (!stored) {
+      if (storedAccountKey) {
+        void writeStoredAccountKey(null);
+      }
       set({
         initialized: true,
         isGuest: true,
         token: null,
+        accountKey: null,
+        username: '',
         credits: 0,
         rawQuota: 0,
         bootstrapError: null,
@@ -118,9 +134,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (epoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
       }
+      const resolvedAccountKey = resolveAccountKeyFromSelf(me);
+      await writeStoredAccountKey(resolvedAccountKey);
+      if (epoch !== authStateEpoch || get().dataMode !== 'live') {
+        return;
+      }
       set({
         initialized: true,
         token: stored,
+        accountKey: resolvedAccountKey,
         isGuest: false,
         username: me.display_name || me.username,
         rawQuota: me.quota,
@@ -140,6 +162,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           initialized: true,
           isGuest: true,
           token: null,
+          accountKey: null,
+          username: '',
           credits: 0,
           rawQuota: 0,
           bootstrapError: null,
@@ -151,6 +175,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({
         initialized: true,
         token: stored,
+        accountKey: storedAccountKey,
         isGuest: false,
         username:
           existingUsername && existingUsername !== '内测体验官'
@@ -171,6 +196,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         dataMode: 'mock',
         initialized: true,
         token: null,
+        accountKey: null,
         isGuest: false,
         username: '内测体验官',
         rawQuota: INITIAL_MOCK_CREDITS * 50_000,
@@ -188,6 +214,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         dataMode: 'live',
         initialized: false,
         token: null,
+        accountKey: null,
         isGuest: true,
         username: '',
         rawQuota: 0,
@@ -232,6 +259,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       isGuest: true,
       token: null,
+      accountKey: null,
+      username: '',
       credits: 0,
       rawQuota: 0,
       bootstrapError: null,
@@ -250,6 +279,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       isGuest: false,
       token: 'demo_mock_session_token',
+      accountKey: null,
       username: '内测体验官',
       rawQuota: INITIAL_MOCK_CREDITS * 50_000,
       credits: INITIAL_MOCK_CREDITS,
@@ -279,6 +309,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       dataMode: 'live',
       initialized: false,
       token: null,
+      accountKey: null,
       isGuest: true,
       username: '',
       rawQuota: 0,
@@ -383,13 +414,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
       }
-      await writeStoredToken(resolvedToken);
+      const resolvedAccountKey = resolveAccountKeyFromSelf(me);
+      await writeStoredToken(resolvedToken, resolvedAccountKey);
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
       }
       set({
         isGuest: false,
         token: resolvedToken,
+        accountKey: resolvedAccountKey,
         username: me.display_name || me.username,
         rawQuota: me.quota,
         credits: rawQuotaToCredits(me.quota),
@@ -420,6 +453,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       isGuest: true,
       token: null,
+      accountKey: null,
+      username: '',
       credits: 0,
       rawQuota: 0,
       bootstrapError: null,
@@ -437,7 +472,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (get().dataMode !== 'live' || get().token !== token) {
         return null;
       }
+      const resolvedAccountKey = resolveAccountKeyFromSelf(me);
+      if (resolvedAccountKey !== get().accountKey) {
+        void writeStoredAccountKey(resolvedAccountKey);
+      }
       set({
+        accountKey: resolvedAccountKey,
         rawQuota: me.quota,
         credits: rawQuotaToCredits(me.quota),
         username: me.display_name || me.username,
