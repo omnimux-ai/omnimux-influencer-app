@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  applySelectedExtractedVariant,
   buildSafeVideoUploadFileName,
   classifyExtractUrl,
   extractUrlFromShareText,
@@ -643,5 +644,128 @@ describe('research video extraction domain', () => {
       );
       expect(outcome.ok).toBe(true);
     }
+  });
+
+  it('treats unknown/und/n/a codec sentinels as unspecified and clears optional metadata in applySelectedExtractedVariant', () => {
+    for (const sentinel of ['unknown', 'UNKNOWN', 'und', 'UND', 'n/a', 'N/A']) {
+      expect(normalizeResearchVideoCodec(sentinel)).toBeUndefined();
+      expect(isRemakeCompatibleVideoCodec(sentinel)).toBe(true);
+    }
+    expect(normalizeResearchVideoCodec('none')).toBe('none');
+    expect(isRemakeCompatibleVideoCodec('none')).toBe(false);
+
+    const sentinelPayload = normalizeGatewayResearchVideo(
+      {
+        platform: 'douyin',
+        id: 'dy-unknown-sentinel',
+        url: 'https://www.douyin.com/video/7716485026397830150',
+        selected_quality: '1080p_raw',
+        codec: 'unknown',
+        width: 1080,
+        height: 1920,
+        variants: [
+          {
+            spec: '1080p_raw',
+            width: 1080,
+            height: 1920,
+            codec: 'unknown',
+            stream_url: '/api/research/v1/media?p=douyin&t=video&s=1080unk',
+            download_url: '/api/research/v1/media?p=douyin&t=video&s=1080unk&dl=1',
+          },
+          {
+            spec: '720p_h264',
+            width: 720,
+            height: 1280,
+            codec: 'h264',
+            stream_url: '/api/research/v1/media?p=douyin&t=video&s=720',
+            download_url: '/api/research/v1/media?p=douyin&t=video&s=720&dl=1',
+          },
+        ],
+      },
+      'https://omnimux.ai',
+      'https://www.douyin.com/video/7716485026397830150',
+      1,
+    );
+    expect(sentinelPayload.selectedQuality).toBe('1080p_raw');
+    expect(sentinelPayload.codec).toBeUndefined();
+
+    for (const sentinel of ['unknown', 'und', 'n/a']) {
+      expect(
+        validateExtractedVideoForRemake(
+          {
+            ...sentinelPayload,
+            codec: sentinel,
+            durationSec: 10,
+            expiresAt: undefined,
+          },
+          'live',
+        ).ok,
+      ).toBe(true);
+    }
+    expect(
+      validateExtractedVideoForRemake(
+        {
+          ...sentinelPayload,
+          codec: 'none',
+          durationSec: 10,
+          expiresAt: undefined,
+        },
+        'live',
+      ).ok,
+    ).toBe(false);
+
+    // applySelectedExtractedVariant clears optional metadata and resets savedToAlbum
+    const baseInfo: ExtractedVideoInfo = {
+      id: 'dy-switch',
+      url: 'https://www.douyin.com/video/7716485026397830151',
+      canonicalUrl: 'https://www.douyin.com/video/7716485026397830151',
+      platformKey: 'douyin',
+      platform: '抖音',
+      title: '切换测试',
+      durationSec: 10,
+      width: 1080,
+      height: 1920,
+      codec: 'bytevc2',
+      bitrateKbps: 2000,
+      fileSizeBytes: 5000,
+      coverAsset: 1,
+      streamUrl: 'https://omnimux.ai/api/research/v1/media?p=douyin&t=video&s=bvc2',
+      downloadUrl: 'https://omnimux.ai/api/research/v1/media?p=douyin&t=video&s=bvc2&dl=1',
+      selectedQuality: 'adapt_1080_bvc2',
+      variants: [
+        {
+          spec: 'adapt_1080_bvc2',
+          width: 1080,
+          height: 1920,
+          codec: 'bytevc2',
+          bitrateKbps: 2000,
+          fileSizeBytes: 5000,
+          streamUrl: 'https://omnimux.ai/api/research/v1/media?p=douyin&t=video&s=bvc2',
+          downloadUrl: 'https://omnimux.ai/api/research/v1/media?p=douyin&t=video&s=bvc2&dl=1',
+        },
+        {
+          spec: 'default',
+          streamUrl: 'https://omnimux.ai/api/research/v1/media?p=douyin&t=video&s=def',
+          downloadUrl: 'https://omnimux.ai/api/research/v1/media?p=douyin&t=video&s=def&dl=1',
+        },
+      ],
+      warnings: [],
+      savedToAlbum: true,
+      isMock: false,
+    };
+
+    const switched = applySelectedExtractedVariant(baseInfo, 'default');
+    expect(switched.selectedQuality).toBe('default');
+    expect(switched.width).toBeUndefined();
+    expect(switched.height).toBeUndefined();
+    expect(switched.codec).toBeUndefined();
+    expect(switched.bitrateKbps).toBeUndefined();
+    expect(switched.fileSizeBytes).toBeUndefined();
+    expect(switched.streamUrl).toBe('https://omnimux.ai/api/research/v1/media?p=douyin&t=video&s=def');
+    expect(switched.downloadUrl).toBe('https://omnimux.ai/api/research/v1/media?p=douyin&t=video&s=def&dl=1');
+    expect(switched.savedToAlbum).toBe(false);
+
+    expect(applySelectedExtractedVariant(baseInfo, 'adapt_1080_bvc2')).toBe(baseInfo);
+    expect(applySelectedExtractedVariant(baseInfo, 'nonexistent')).toBe(baseInfo);
   });
 });

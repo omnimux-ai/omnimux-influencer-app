@@ -791,6 +791,7 @@ export function normalizeResearchVideoCodec(codec?: string | null): string | und
   const trimmed = codec?.trim();
   if (!trimmed) return undefined;
   const lower = trimmed.toLowerCase();
+  if (lower === 'unknown' || lower === 'und' || lower === 'n/a') return undefined;
   if (lower.includes('bytevc2') || lower.includes('bvc2')) return 'bytevc2';
   if (lower.includes('266') || lower.includes('vvc')) return 'vvc';
   if (lower.includes('av1') || lower.includes('av01')) return 'av1';
@@ -814,6 +815,27 @@ export function isRemakeCompatibleVideoCodec(codec?: string | null): boolean {
   const normalized = normalizeResearchVideoCodec(codec);
   if (!normalized) return true;
   return normalized === 'h264' || normalized === 'h265';
+}
+
+export function applySelectedExtractedVariant(
+  curr: ExtractedVideoInfo,
+  spec: string,
+): ExtractedVideoInfo {
+  if (curr.selectedQuality === spec) return curr;
+  const hit = curr.variants.find((v) => v.spec === spec);
+  if (!hit) return curr;
+  return {
+    ...curr,
+    selectedQuality: hit.spec,
+    width: hit.width,
+    height: hit.height,
+    codec: hit.codec,
+    bitrateKbps: hit.bitrateKbps,
+    fileSizeBytes: hit.fileSizeBytes,
+    streamUrl: hit.streamUrl,
+    downloadUrl: hit.downloadUrl,
+    savedToAlbum: false,
+  };
 }
 
 export function validateExtractedVideoForRemake(
