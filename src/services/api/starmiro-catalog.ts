@@ -53,6 +53,7 @@ export interface StylePresetItem {
 export const STYLE_DIMS: { id: StyleDimensionId; label: string }[] = [
   { id: 'outfit', label: '服装' },
   { id: 'hair', label: '发型' },
+  { id: 'accessory', label: '配饰' },
   { id: 'scene', label: '场景' },
   { id: 'style', label: '风格' },
 ];
@@ -74,6 +75,14 @@ export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
     { id: 'bun', name: '高颅丸子', asset: MEDIA_ASSETS.starmiroKpopStage as number },
     { id: 'updo', name: '古典盘发', asset: MEDIA_ASSETS.starmiroChineseStyle as number },
     { id: 'curl', name: '慵懒微卷', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+  ],
+  accessory: [
+    { id: 'follow', name: '跟随原片' },
+    { id: 'gala_pearl', name: '晚宴珍珠', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+    { id: 'metal_hoop', name: '冷银耳饰', asset: MEDIA_ASSETS.starmiroStreetOotd as number },
+    { id: 'stage_choker', name: '舞台锁骨链', asset: MEDIA_ASSETS.starmiroKpopStage as number },
+    { id: 'jade_pin', name: '新中式发簪', asset: MEDIA_ASSETS.starmiroChineseStyle as number },
+    { id: 'sun_shades', name: '度假墨镜', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
   ],
   scene: [
     { id: 'follow', name: '跟随原片' },

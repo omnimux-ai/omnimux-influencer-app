@@ -35,6 +35,7 @@ import type {
   InfluencerTask,
   MotionMode,
   Selection,
+  StyleDimensionId,
   StylingReferenceInput,
   StylingRefSlot,
   TaskKind,
@@ -161,6 +162,15 @@ export interface CreateStylingPayload {
   selection?: Selection;
   preset_id?: string;
   prompt?: string;
+}
+
+export interface CreateStyleExtractPayload {
+  request_id: string;
+  dimension: StyleDimensionId;
+  image_url: string;
+  source_kind?: 'video_frame' | 'album' | 'preset';
+  source_time_sec?: number;
+  surface?: 'app';
 }
 
 export interface CreateVideoUpscalePayload {
@@ -366,6 +376,13 @@ export const gatewayApi = {
 
   createStyling(token: string, payload: CreateStylingPayload) {
     return requestJson<InfluencerTask>('/api/influencer/v1/styling', token, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  createStyleExtract(token: string, payload: CreateStyleExtractPayload) {
+    return requestJson<InfluencerTask>('/api/influencer/v1/style-extracts', token, {
       method: 'POST',
       body: JSON.stringify(payload),
     });

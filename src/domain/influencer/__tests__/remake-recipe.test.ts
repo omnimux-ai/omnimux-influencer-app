@@ -431,6 +431,26 @@ describe('converged motion MVP remake recipe', () => {
     for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
       expect(prompt).not.toContain(word);
     }
+
+    const withAccessory = applyStyleCustomImage(DEFAULT_STYLE_OVERRIDES, {}, 'accessory', {
+      id: 'acc-custom',
+      dim: 'accessory',
+      label: '配饰参考图',
+      uri: 'https://files.omnimux.ai/acc-custom.png',
+    });
+    expect(hasCustomStyleOverrides(withAccessory.styleOverrides)).toBe(true);
+    const accPlan = buildMotionReferencePlan({
+      identity: {
+        id: 'id_cat',
+        shots: { front: 'https://files.omnimux.ai/front.jpg' },
+        previewAsset: 'https://files.omnimux.ai/front.jpg',
+      },
+      styleRefs: [{ dim: 'accessory', label: '配饰参考图', remoteUrl: 'https://files.omnimux.ai/acc-custom.png' }],
+    });
+    expect(accPlan[1]).toMatchObject({
+      dim: 'accessory',
+      roleLabel: '配饰参考',
+    });
   });
 
   it('pins the default identity first without mutating input or scrambling remaining order', () => {

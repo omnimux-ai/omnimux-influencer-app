@@ -1,3 +1,4 @@
+import { Asset as ExpoAsset } from 'expo-asset';
 import * as Crypto from 'expo-crypto';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
@@ -28,6 +29,7 @@ import {
 import {
   DEFAULT_PRICING_CONFIG,
   areTaskListsEqual,
+  filterVisibleWorkTasks,
   hasActiveGatewayTasks,
   hydrateMultiviewTasks,
   mergeGatewayCharactersIntoIdentities,
@@ -47,7 +49,12 @@ import {
   mergeRefreshedLivePricing,
   runWithConcurrencyLimit,
 } from '@/domain/influencer/network-resilience';
-import { quoteCharacterCredits, quoteVideoCredits } from '@/domain/influencer/pricing';
+import {
+  CREDITS_PER_USD,
+  RAW_QUOTA_PER_USD,
+  quoteCharacterCredits,
+  quoteVideoCredits,
+} from '@/domain/influencer/pricing';
 import {
   APP_PUBLIC_ASSET_MARKET,
   PUBLIC_STYLE_USAGE,
@@ -84,6 +91,15 @@ import {
 } from '@/domain/influencer/research-video';
 import { createIdempotentRequestId } from '@/domain/influencer/request-id';
 import {
+  STYLE_EXTRACT_DIM_META,
+  STYLE_EXTRACT_UNIT_USD,
+  computeNextExtractPollDelayMs,
+  isRemakeSubmitBlockedByStyleExtracts,
+  isStyleExtractActiveStatus,
+  quoteStyleExtractCredits,
+  resolveActiveCustomRefMedia,
+} from '@/domain/influencer/style-extract';
+import {
   STYLING_PRESETS,
   buildMultiviewHandoffFromStyling,
   compileStylingRecipePrompt,
@@ -110,6 +126,7 @@ import type {
   StreamerIdentity,
   StyleCustomImages,
   StyleDimensionId,
+  StyleExtractRecord,
   StyleOverrides,
   StylingRefSlot,
   StylingReferenceInput,
@@ -137,6 +154,7 @@ import {
   resolveLocalFileMeta,
 } from '@/services/api/media-probe';
 import { uploadLocalMediaToGateway } from '@/services/api/media-upload';
+import { cleanupCapturedFrameFile } from '@/services/media/video-frame-capture';
 import {
   downloadExtractedVideoToCache,
   type CachedExtractedVideo,
@@ -185,6 +203,81 @@ let syncLiveTasksInFlight: Promise<void> | null = null;
 let syncLiveTasksEpoch = 0;
 let pricingRefreshEpoch = 0;
 const generatingMultiViewTaskIds = new Set<string>();
+let styleExtractRunSeq = 0;
+const activeStyleExtractTokens = new Map<StyleDimensionId, number>();
+const activeStyleExtractTimers = new Map<StyleDimensionId, ReturnType<typeof setTimeout>>();
+
+const MOCK_STYLE_EXTRACT_ASSETS: Record<StyleDimensionId, number> = {
+  outfit: MEDIA_ASSETS.starmiroGalaVelvet as number,
+  hair: MEDIA_ASSETS.starmiroModelBase as number,
+  accessory: MEDIA_ASSETS.starmiroStreetOotd as number,
+  scene: MEDIA_ASSETS.starmiroSunsetBeach as number,
+  style: MEDIA_ASSETS.starmiroVirtualCool as number,
+};
+
+function clearStyleExtractTimer(dim: StyleDimensionId): void {
+  const timer = activeStyleExtractTimers.get(dim);
+  if (timer) {
+    clearTimeout(timer);
+    activeStyleExtractTimers.delete(dim);
+  }
+}
+
+function cancelStyleExtractRun(dim: StyleDimensionId, discardUri?: string | null): void {
+  activeStyleExtractTokens.delete(dim);
+  clearStyleExtractTimer(dim);
+  if (discardUri) {
+    cleanupCapturedFrameFile(discardUri);
+  }
+}
+
+function cancelAllStyleExtractRuns(
+  extracts?: Partial<Record<StyleDimensionId, StyleExtractRecord>>,
+  customImages?: StyleCustomImages,
+): void {
+  for (const dim of Array.from(activeStyleExtractTokens.keys())) {
+    cancelStyleExtractRun(dim);
+  }
+  for (const timer of activeStyleExtractTimers.values()) {
+    clearTimeout(timer);
+  }
+  activeStyleExtractTimers.clear();
+  if (extracts) {
+    for (const rec of Object.values(extracts)) {
+      if (rec?.sourceUri) cleanupCapturedFrameFile(rec.sourceUri);
+    }
+  }
+  if (customImages) {
+    for (const item of Object.values(customImages)) {
+      if (item?.uri) cleanupCapturedFrameFile(item.uri);
+    }
+  }
+}
+
+async function resolveMockStyleExtractUri(dim: StyleDimensionId, fallbackUri: string): Promise<string> {
+  try {
+    const asset = ExpoAsset.fromModule(MOCK_STYLE_EXTRACT_ASSETS[dim]);
+    await asset.downloadAsync().catch(() => undefined);
+    if (asset.localUri) return asset.localUri;
+    if (asset.uri) return asset.uri;
+  } catch {
+    // Fallback to source URI if asset module resolution is unavailable.
+  }
+  return fallbackUri;
+}
+
+function scheduleStyleExtractTimer(
+  dim: StyleDimensionId,
+  delayMs: number,
+  fn: () => void,
+): void {
+  clearStyleExtractTimer(dim);
+  const timer = setTimeout(() => {
+    activeStyleExtractTimers.delete(dim);
+    fn();
+  }, delayMs);
+  activeStyleExtractTimers.set(dim, timer);
+}
 
 function bumpSyncTasksEpoch(): void {
   syncLiveTasksEpoch += 1;
@@ -193,6 +286,18 @@ function bumpSyncTasksEpoch(): void {
 
 export interface SubmitNavigationOptions {
   onRetrySubmitted?: () => void;
+}
+
+export interface StyleReferenceInput {
+  uri: string;
+  label: string;
+  sourceKind: 'video_frame' | 'album' | 'preset';
+  sourceTimeSec?: number;
+  sourceDurationSec?: number;
+  sourceAspectRatio?: string;
+  mimeType?: string;
+  bytes?: number;
+  remoteUrl?: string;
 }
 
 export interface SaveIdentityInput {
@@ -316,6 +421,7 @@ interface WorkbenchState {
   activeStyleDim: StyleDimensionId;
   styleOverrides: StyleOverrides;
   styleCustomImages: StyleCustomImages;
+  styleExtracts: Partial<Record<StyleDimensionId, StyleExtractRecord>>;
   publicStyleSelections: Partial<Record<StyleDimensionId, PublicStyleSelection>>;
   remakeScrollTarget: RemakeScrollTarget;
 
@@ -398,6 +504,10 @@ interface WorkbenchState {
   resetStyleOverrides: () => void;
   setStyleCustomImage: (dim: StyleDimensionId, item: RefImageItem) => void;
   removeStyleCustomImage: (dim: StyleDimensionId) => void;
+  applyStyleDirectImage: (dim: StyleDimensionId, input: StyleReferenceInput) => void;
+  startStyleElementExtract: (dim: StyleDimensionId, input: StyleReferenceInput) => Promise<boolean>;
+  setStyleExtractViewMode: (dim: StyleDimensionId, viewMode: 'extracted' | 'original') => void;
+  commitStyleExtractMode: (dim: StyleDimensionId, viewMode: 'extracted' | 'original') => void;
   submitRemakeGeneration: (opts?: SubmitNavigationOptions) => Promise<boolean>;
 
   extractVideoFromUrl: (
@@ -606,6 +716,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   activeStyleDim: 'outfit',
   styleOverrides: { ...DEFAULT_STYLE_OVERRIDES },
   styleCustomImages: {},
+  styleExtracts: {},
   publicStyleSelections: {},
   remakeScrollTarget: null,
 
@@ -641,6 +752,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   async hydrateForSession(mode, token) {
     bumpSyncTasksEpoch();
     const currentStyle = get();
+    cancelAllStyleExtractRuns(currentStyle.styleExtracts);
     const overrides = { ...currentStyle.styleOverrides };
     for (const dim of Object.keys(overrides) as StyleDimensionId[]) {
       const preset = overrides[dim];
@@ -653,6 +765,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
     set({
       styleOverrides: overrides,
+      styleExtracts: {},
       syncingTasks: false,
       ...(mode === 'mock' ? { publicStyleSelections: {} } : {}),
     });
@@ -2133,11 +2246,25 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   setStyleOverride(dim, presetId) {
+    const prevRec = get().styleExtracts[dim];
+    const shouldClearExtract =
+      presetId !== CUSTOM_STYLE_OVERRIDE_ID &&
+      (presetId === 'follow' ||
+        isStyleExtractActiveStatus(prevRec?.status) ||
+        prevRec?.status === 'failed');
+    if (shouldClearExtract) {
+      cancelStyleExtractRun(dim, presetId === 'follow' ? prevRec?.sourceUri : null);
+    }
     set((state) => {
       const selections = { ...state.publicStyleSelections };
       delete selections[dim];
+      const nextExtracts = { ...state.styleExtracts };
+      if (shouldClearExtract) {
+        delete nextExtracts[dim];
+      }
       return {
         ...applyStyleOverrideState(state.styleOverrides, state.styleCustomImages, dim, presetId),
+        styleExtracts: nextExtracts,
         publicStyleSelections: selections,
       };
     });
@@ -2145,14 +2272,31 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   setPublicStyleSelection(dim, selection) {
     if (selection.market !== APP_PUBLIC_ASSET_MARKET || selection.ref.usage !== PUBLIC_STYLE_USAGE[dim]) return;
-    set((state) => ({
-      styleOverrides: { ...state.styleOverrides, [dim]: publicStyleReferenceKey(selection.ref) },
-      publicStyleSelections: { ...state.publicStyleSelections, [dim]: selection },
-    }));
+    const prevRec = get().styleExtracts[dim];
+    if (isStyleExtractActiveStatus(prevRec?.status) || prevRec?.status === 'failed') {
+      cancelStyleExtractRun(dim);
+    }
+    set((state) => {
+      const nextExtracts = { ...state.styleExtracts };
+      if (isStyleExtractActiveStatus(prevRec?.status) || prevRec?.status === 'failed') {
+        delete nextExtracts[dim];
+      }
+      return {
+        styleOverrides: { ...state.styleOverrides, [dim]: publicStyleReferenceKey(selection.ref) },
+        publicStyleSelections: { ...state.publicStyleSelections, [dim]: selection },
+        styleExtracts: nextExtracts,
+      };
+    });
   },
 
   resetStyleOverrides() {
-    set({ styleOverrides: { ...DEFAULT_STYLE_OVERRIDES }, styleCustomImages: {}, publicStyleSelections: {} });
+    cancelAllStyleExtractRuns(get().styleExtracts, get().styleCustomImages);
+    set({
+      styleOverrides: { ...DEFAULT_STYLE_OVERRIDES },
+      styleCustomImages: {},
+      styleExtracts: {},
+      publicStyleSelections: {},
+    });
   },
 
   setStyleCustomImage(dim, item) {
@@ -2167,7 +2311,484 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   removeStyleCustomImage(dim) {
-    set(removeStyleCustomImageState(get().styleOverrides, get().styleCustomImages, dim));
+    const prevRec = get().styleExtracts[dim];
+    const prevCustom = get().styleCustomImages[dim];
+    cancelStyleExtractRun(dim, prevRec?.sourceUri);
+    if (prevCustom?.uri && prevCustom.uri !== prevRec?.sourceUri) {
+      cleanupCapturedFrameFile(prevCustom.uri);
+    }
+    set((state) => {
+      const nextExtracts = { ...state.styleExtracts };
+      delete nextExtracts[dim];
+      return {
+        ...removeStyleCustomImageState(state.styleOverrides, state.styleCustomImages, dim),
+        styleExtracts: nextExtracts,
+      };
+    });
+  },
+
+  applyStyleDirectImage(dim, input) {
+    const prevRec = get().styleExtracts[dim];
+    cancelStyleExtractRun(
+      dim,
+      prevRec?.sourceUri && prevRec.sourceUri !== input.uri ? prevRec.sourceUri : null,
+    );
+    const customItem: RefImageItem = {
+      id: `custom-${dim}-${Date.now()}`,
+      dim,
+      label: input.label,
+      uri: input.uri,
+      bytes: input.bytes,
+      mimeType: input.mimeType,
+      remoteUrl: input.remoteUrl,
+    };
+    const nextRecord: StyleExtractRecord = {
+      dim,
+      status: 'idle',
+      progress: 0,
+      sourceKind: input.sourceKind,
+      sourceLabel: input.label,
+      sourceUri: input.uri,
+      sourceTimeSec: input.sourceTimeSec,
+      sourceDurationSec: input.sourceDurationSec,
+      sourceAspectRatio: input.sourceAspectRatio,
+      sourceMimeType: input.mimeType,
+      sourceBytes: input.bytes,
+      sourceRemoteUrl: input.remoteUrl,
+      viewMode: 'original',
+      updatedAt: Date.now(),
+    };
+    set((state) => {
+      const selections = { ...state.publicStyleSelections };
+      delete selections[dim];
+      return {
+        ...applyStyleCustomImage(state.styleOverrides, state.styleCustomImages, dim, customItem),
+        publicStyleSelections: selections,
+        styleExtracts: {
+          ...state.styleExtracts,
+          [dim]: nextRecord,
+        },
+      };
+    });
+  },
+
+  async startStyleElementExtract(dim, input) {
+    const auth = useAuthStore.getState();
+    if (requiresLoginForAction(auth)) {
+      auth.openLoginGate('generate');
+      return false;
+    }
+
+    const state = get();
+    if (auth.dataMode === 'live' && state.gatewayCapabilities.styleExtractAvailable === false) {
+      useToastStore.getState().show('当前环境暂不支持元素提取，可点击直接用原图', 'error');
+      return false;
+    }
+
+    const cost = quoteStyleExtractCredits(
+      state.gatewayCapabilities.styleExtract?.unitPriceUsd ?? STYLE_EXTRACT_UNIT_USD,
+      state.pricingConfig.groupRatio,
+      state.gatewayCapabilities.styleExtract?.creditsPerExtract,
+    );
+    if (auth.credits < cost) {
+      auth.openPaywall(Math.max(1, Math.ceil(cost)), async () => {
+        await get().startStyleElementExtract(dim, input);
+      });
+      return false;
+    }
+
+    const activeToken = auth.token;
+    if (auth.dataMode === 'live' && !activeToken) {
+      auth.openLoginGate('generate');
+      return false;
+    }
+
+    const prevRec = state.styleExtracts[dim];
+    cancelStyleExtractRun(
+      dim,
+      prevRec?.sourceUri && prevRec.sourceUri !== input.uri ? prevRec.sourceUri : null,
+    );
+    const runToken = ++styleExtractRunSeq;
+    activeStyleExtractTokens.set(dim, runToken);
+
+    const requestId = createIdempotentRequestId('styl', `${dim}${makeHexToken()}`);
+    const startRecord: StyleExtractRecord = {
+      dim,
+      status: 'submitting',
+      progress: 8,
+      sourceKind: input.sourceKind,
+      sourceLabel: input.label,
+      sourceUri: input.uri,
+      sourceTimeSec: input.sourceTimeSec,
+      sourceDurationSec: input.sourceDurationSec,
+      sourceAspectRatio: input.sourceAspectRatio,
+      sourceMimeType: input.mimeType,
+      sourceBytes: input.bytes,
+      sourceRemoteUrl: input.remoteUrl,
+      requestId,
+      viewMode: 'extracted',
+      creditsCost: cost,
+      updatedAt: Date.now(),
+    };
+
+    set((curr) => {
+      const selections = { ...curr.publicStyleSelections };
+      delete selections[dim];
+      const nextCustomImages = { ...curr.styleCustomImages };
+      delete nextCustomImages[dim];
+      return {
+        styleOverrides: {
+          ...curr.styleOverrides,
+          [dim]: CUSTOM_STYLE_OVERRIDE_ID,
+        },
+        styleCustomImages: nextCustomImages,
+        publicStyleSelections: selections,
+        styleExtracts: {
+          ...curr.styleExtracts,
+          [dim]: startRecord,
+        },
+      };
+    });
+
+    const isRunActive = (expectedMode: DataMode) =>
+      activeStyleExtractTokens.get(dim) === runToken &&
+      useAuthStore.getState().dataMode === expectedMode &&
+      (expectedMode === 'mock' || useAuthStore.getState().token === activeToken);
+
+    const patchRecord = (patch: Partial<StyleExtractRecord>) => {
+      set((curr) => {
+        const currentRec = curr.styleExtracts[dim];
+        if (!currentRec || currentRec.requestId !== requestId) return {};
+        return {
+          styleExtracts: {
+            ...curr.styleExtracts,
+            [dim]: {
+              ...currentRec,
+              ...patch,
+              updatedAt: Date.now(),
+            },
+          },
+        };
+      });
+    };
+
+    if (auth.dataMode === 'mock') {
+      const stages: [number, number][] = [
+        [650, 34],
+        [650, 68],
+        [650, 88],
+      ];
+      const runMockStage = (stageIdx: number) => {
+        if (!isRunActive('mock')) return;
+        if (stageIdx < stages.length) {
+          const [delay, pct] = stages[stageIdx];
+          patchRecord({ status: 'running', progress: pct });
+          scheduleStyleExtractTimer(dim, delay, () => runMockStage(stageIdx + 1));
+          return;
+        }
+        void resolveMockStyleExtractUri(dim, input.uri).then((extractedUri) => {
+          if (!isRunActive('mock')) return;
+          activeStyleExtractTokens.delete(dim);
+          const latestAuth = useAuthStore.getState();
+          const rawCost = Math.round(cost * (RAW_QUOTA_PER_USD / CREDITS_PER_USD));
+          useAuthStore.setState({
+            rawQuota: Math.max(0, latestAuth.rawQuota - rawCost),
+            credits: Math.max(0, Math.round((latestAuth.credits - cost) * 100) / 100),
+          });
+          set((curr) => {
+            const existing = curr.styleExtracts[dim];
+            if (!existing || existing.requestId !== requestId) return {};
+            const completedRecord: StyleExtractRecord = {
+              ...existing,
+              status: 'succeeded',
+              progress: 100,
+              extractedUri,
+              viewMode: 'extracted',
+              errorMessage: undefined,
+              updatedAt: Date.now(),
+            };
+            const media = resolveActiveCustomRefMedia({ record: completedRecord });
+            const customItem: RefImageItem = {
+              id: requestId,
+              dim,
+              label: STYLE_EXTRACT_DIM_META[dim].resultLabel,
+              uri: media?.uri || extractedUri,
+              mimeType: media?.mimeType,
+            };
+            return {
+              ...applyStyleCustomImage(curr.styleOverrides, curr.styleCustomImages, dim, customItem),
+              styleExtracts: {
+                ...curr.styleExtracts,
+                [dim]: completedRecord,
+              },
+            };
+          });
+        });
+      };
+
+      scheduleStyleExtractTimer(dim, 450, () => runMockStage(0));
+      return true;
+    }
+
+    // Live Gateway Mode
+    void (async () => {
+      try {
+        const token = activeToken as string;
+        const remoteSourceUrl =
+          input.remoteUrl && input.remoteUrl.startsWith('http')
+            ? input.remoteUrl
+            : await uploadLocalOrAssetImageToGateway({
+                token,
+                source: input.uri,
+                tag: `style-extract-${dim}`,
+                knownMeta: {
+                  bytes: input.bytes,
+                  mimeType: input.mimeType,
+                },
+              });
+
+        if (!remoteSourceUrl) {
+          throw new GatewayError('参考图上传失败，请重新选择图片或截取画面');
+        }
+        if (!isRunActive('live')) return;
+
+        patchRecord({
+          status: 'running',
+          progress: 24,
+          sourceRemoteUrl: remoteSourceUrl,
+        });
+
+        const created = await gatewayApi.createStyleExtract(token, {
+          request_id: requestId,
+          dimension: dim,
+          image_url: remoteSourceUrl,
+          source_kind: input.sourceKind,
+          ...(typeof input.sourceTimeSec === 'number'
+            ? { source_time_sec: input.sourceTimeSec }
+            : {}),
+          surface: 'app',
+        });
+
+        if (!isRunActive('live')) return;
+
+        const finishSuccess = (rawTask: InfluencerTask) => {
+          const normalizedTask = normalizeGatewayTask(rawTask);
+          const resultUrl =
+            typeof normalizedTask.image_uri === 'string' && normalizedTask.image_uri
+              ? normalizedTask.image_uri
+              : '';
+          if (!resultUrl) {
+            throw new GatewayError('元素提取未返回有效结果图，请重试');
+          }
+          activeStyleExtractTokens.delete(dim);
+          set((curr) => {
+            const existing = curr.styleExtracts[dim];
+            if (!existing || existing.requestId !== requestId) return {};
+            const completedRecord: StyleExtractRecord = {
+              ...existing,
+              taskId: normalizedTask.task_id || existing.taskId,
+              status: 'succeeded',
+              progress: 100,
+              extractedUri: resultUrl,
+              extractedRemoteUrl: resultUrl,
+              viewMode: 'extracted',
+              errorMessage: undefined,
+              updatedAt: Date.now(),
+            };
+            const customItem: RefImageItem = {
+              id: normalizedTask.task_id || requestId,
+              dim,
+              label: STYLE_EXTRACT_DIM_META[dim].resultLabel,
+              uri: resultUrl,
+              remoteUrl: resultUrl,
+              mimeType: 'image/png',
+            };
+            return {
+              ...applyStyleCustomImage(curr.styleOverrides, curr.styleCustomImages, dim, customItem),
+              styleExtracts: {
+                ...curr.styleExtracts,
+                [dim]: completedRecord,
+              },
+            };
+          });
+          void useAuthStore.getState().refreshProfile();
+        };
+
+        const finishFailure = (message: string) => {
+          activeStyleExtractTokens.delete(dim);
+          patchRecord({
+            status: 'failed',
+            progress: 0,
+            errorMessage: message,
+          });
+          useToastStore.getState().show(message, 'error');
+        };
+
+        patchRecord({
+          taskId: created.task_id,
+          status: 'running',
+          progress: Math.max(28, Math.min(92, created.progress || 28)),
+        });
+
+        if (created.status === 'succeeded') {
+          finishSuccess(created);
+          return;
+        }
+        if (created.status === 'failed' || created.status === 'failed_credits') {
+          finishFailure(created.fail_reason || '元素提取失败，请重新提取或使用原图');
+          return;
+        }
+
+        const MAX_POLL_ATTEMPTS = 24;
+        const pollNext = (attempt: number, retryAfterSec?: number) => {
+          if (!isRunActive('live')) return;
+          if (attempt > MAX_POLL_ATTEMPTS) {
+            finishFailure('元素提取超时，请重新提取或直接使用原图');
+            return;
+          }
+          const delayMs = computeNextExtractPollDelayMs(attempt, retryAfterSec);
+          scheduleStyleExtractTimer(dim, delayMs, () => {
+            if (!isRunActive('live')) return;
+            void gatewayApi
+              .getRequestStatus(token, requestId)
+              .then((polled) => {
+                if (!isRunActive('live')) return;
+                if (polled.status === 'succeeded') {
+                  finishSuccess(polled);
+                  return;
+                }
+                if (polled.status === 'failed' || polled.status === 'failed_credits') {
+                  finishFailure(
+                    polled.fail_reason ||
+                      (polled.status === 'failed_credits'
+                        ? '星钻不足，请充值后再试'
+                        : '元素提取失败，请重新提取或使用原图'),
+                  );
+                  return;
+                }
+                const nextPct =
+                  typeof polled.progress === 'number' && polled.progress > 0
+                    ? Math.min(95, Math.max(32, polled.progress))
+                    : Math.min(92, 32 + attempt * 8);
+                patchRecord({ status: 'running', progress: nextPct });
+                pollNext(attempt + 1);
+              })
+              .catch((err) => {
+                if (!isRunActive('live')) return;
+                if (isSessionExpiredError(err)) {
+                  activeStyleExtractTokens.delete(dim);
+                  void useAuthStore.getState().handleSessionExpired();
+                  patchRecord({
+                    status: 'failed',
+                    progress: 0,
+                    errorMessage: '登录已失效，请重新登录后重试',
+                  });
+                  return;
+                }
+                if (err instanceof GatewayError && err.status === 429) {
+                  pollNext(attempt + 1, err.retryAfterSec);
+                  return;
+                }
+                if (attempt <= 3) {
+                  pollNext(attempt + 1);
+                  return;
+                }
+                finishFailure(
+                  err instanceof Error ? err.message : '元素提取状态查询失败，请重试',
+                );
+              });
+          });
+        };
+
+        pollNext(1);
+      } catch (err) {
+        if (!isRunActive('live')) return;
+        activeStyleExtractTokens.delete(dim);
+        if (isSessionExpiredError(err)) {
+          void useAuthStore.getState().handleSessionExpired();
+          patchRecord({
+            status: 'failed',
+            progress: 0,
+            errorMessage: '登录已失效，请重新登录后重试',
+          });
+          return;
+        }
+        const message =
+          err instanceof GatewayError && err.isInsufficientCredits
+            ? '星钻不足，请先充值或直接用原图'
+            : err instanceof Error
+              ? err.message
+              : '元素提取失败，请重新提取或使用原图';
+        patchRecord({
+          status: 'failed',
+          progress: 0,
+          errorMessage: message,
+        });
+        useToastStore.getState().show(message, 'error');
+      }
+    })();
+
+    return true;
+  },
+
+  setStyleExtractViewMode(dim, viewMode) {
+    set((curr) => {
+      const existing = curr.styleExtracts[dim];
+      if (!existing) return {};
+      return {
+        styleExtracts: {
+          ...curr.styleExtracts,
+          [dim]: {
+            ...existing,
+            viewMode,
+            updatedAt: Date.now(),
+          },
+        },
+      };
+    });
+  },
+
+  commitStyleExtractMode(dim, viewMode) {
+    set((curr) => {
+      const existing = curr.styleExtracts[dim];
+      if (!existing) return {};
+      const nextRecord: StyleExtractRecord = {
+        ...existing,
+        viewMode,
+        updatedAt: Date.now(),
+      };
+      const media = resolveActiveCustomRefMedia({
+        record: nextRecord,
+        customImage: curr.styleCustomImages[dim],
+      });
+      if (!media?.uri) {
+        return {
+          styleExtracts: {
+            ...curr.styleExtracts,
+            [dim]: nextRecord,
+          },
+        };
+      }
+      const nextCustomItem: RefImageItem = {
+        id: curr.styleCustomImages[dim]?.id || existing.requestId || `custom-${dim}`,
+        dim,
+        label: media.label || STYLE_EXTRACT_DIM_META[dim].resultLabel,
+        uri: media.uri,
+        remoteUrl: media.remoteUrl,
+        mimeType: media.mimeType,
+        bytes: media.bytes,
+      };
+      const selections = { ...curr.publicStyleSelections };
+      delete selections[dim];
+      return {
+        ...applyStyleCustomImage(curr.styleOverrides, curr.styleCustomImages, dim, nextCustomItem),
+        publicStyleSelections: selections,
+        styleExtracts: {
+          ...curr.styleExtracts,
+          [dim]: nextRecord,
+        },
+      };
+    });
   },
 
   async submitRemakeGeneration(opts) {
@@ -2191,6 +2812,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
     if (!state.refVideo) {
       useToastStore.getState().show('请先选取参考视频', 'error');
+      return false;
+    }
+
+    const extractGate = isRemakeSubmitBlockedByStyleExtracts({
+      overrides: state.styleOverrides,
+      styleExtracts: state.styleExtracts,
+      customImages: state.styleCustomImages,
+    });
+    if (extractGate.blocked) {
+      const dimLabel = extractGate.activeDim
+        ? STYLE_EXTRACT_DIM_META[extractGate.activeDim].label
+        : '造型';
+      useToastStore
+        .getState()
+        .show(
+          extractGate.reason === 'failed'
+            ? `${dimLabel}参考生成失败，请重新提取或使用原图`
+            : `${dimLabel}参考正在生成中，请稍候`,
+          'error',
+        );
       return false;
     }
 
@@ -3549,7 +4190,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         }
 
         const metaMap = get().localVideoMetaByTaskId;
-        const rawNormalized = (res.items ?? []).map(normalizeGatewayTask);
+        const rawNormalized = filterVisibleWorkTasks((res.items ?? []).map(normalizeGatewayTask));
         const withMultiview = hydrateMultiviewTasks(rawNormalized);
         const visibleTasks = filterHiddenTasks(withMultiview, get().hiddenWorkIds);
         const normalized = mergeLocalVideoTaskMetadata(visibleTasks, metaMap);

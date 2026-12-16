@@ -1,0 +1,311 @@
+import { File, Paths } from 'expo-file-system';
+import { Image } from 'expo-image';
+import type { VideoPlayer, VideoThumbnail } from 'expo-video';
+import { Platform } from 'react-native';
+import {
+  STYLE_FILMSTRIP_COUNT,
+  buildFilmstripSampleTimes,
+  clampFrameTimeSec,
+  detectImageFormatFromHeader,
+} from '@/domain/influencer/style-extract';
+
+export interface FilmstripFrame {
+  timeSec: number;
+  thumbnail?: VideoThumbnail;
+  uri?: string;
+}
+
+export interface CapturedFrameFile {
+  uri: string;
+  fileName: string;
+  mimeType: string;
+  bytes: number;
+  timeSec: number;
+}
+
+function makeFrameCacheKey(): string {
+  const token = Math.random().toString(16).slice(2, 8);
+  return `starmiro-frame-${Date.now()}-${token}`;
+}
+
+export function releaseFilmstripFrames(frames: readonly FilmstripFrame[]): void {
+  for (const frame of frames) {
+    try {
+      frame.thumbnail?.release?.();
+    } catch {
+      // Best-effort native thumbnail handle cleanup.
+    }
+  }
+}
+
+export function cleanupCapturedFrameFile(uri?: string | null): void {
+  if (!uri || typeof uri !== 'string') return;
+  if (Platform.OS === 'web') {
+    if (uri.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      try {
+        URL.revokeObjectURL(uri);
+      } catch {
+        // Ignore already-revoked object URLs.
+      }
+    }
+    return;
+  }
+  if (uri.startsWith('file://') && uri.includes('starmiro-frame-')) {
+    try {
+      const f = new File(uri);
+      if (f.exists) {
+        f.delete();
+      }
+    } catch {
+      // Cache cleanup is best-effort.
+    }
+  }
+}
+
+export async function generateNativeFilmstrip(
+  player: VideoPlayer,
+  durationSec: number,
+  count: number = STYLE_FILMSTRIP_COUNT,
+): Promise<FilmstripFrame[]> {
+  const times = buildFilmstripSampleTimes(durationSec, count);
+  if (times.length === 0) return [];
+  const thumbnails = await player.generateThumbnailsAsync(times, { maxWidth: 160 });
+  return thumbnails.map((thumbnail, index) => ({
+    timeSec: times[index] ?? clampFrameTimeSec(thumbnail.requestedTime ?? 0, durationSec),
+    thumbnail,
+  }));
+}
+
+export async function captureNativeVideoFrameToFile(
+  player: VideoPlayer,
+  timeSec: number,
+  durationSec: number,
+  maxWidth: number = 1080,
+): Promise<CapturedFrameFile> {
+  const safeTime = clampFrameTimeSec(timeSec, durationSec);
+  const thumbs = await player.generateThumbnailsAsync([safeTime], { maxWidth });
+  const thumb = thumbs[0];
+  if (!thumb) {
+    throw new Error('当前时间点暂未截取到画面，请拖动滑块到其他时刻重试');
+  }
+
+  const cacheKey = makeFrameCacheKey();
+  try {
+    // Both VideoThumbnail and ImageRef extend native SharedRef<UIImage>, accepted by Expo Image cache.
+    await Image.writeToCacheAsync(
+      thumb as unknown as Parameters<typeof Image.writeToCacheAsync>[0],
+      cacheKey,
+    );
+    const cachedPath = await Image.getCachePathAsync(cacheKey);
+    if (!cachedPath) {
+      throw new Error('截取画面写入缓存失败，请重试');
+    }
+    const srcUri = cachedPath.startsWith('file://') ? cachedPath : `file://${cachedPath}`;
+    const srcFile = new File(srcUri);
+    const bytes = await srcFile.bytes();
+    if (!bytes || bytes.byteLength === 0) {
+      throw new Error('截取画面为空，请更换时间点重试');
+    }
+    const { ext, mimeType } = detectImageFormatFromHeader(bytes);
+    const destFile = new File(Paths.cache, `${cacheKey}.${ext}`);
+    await destFile.write(bytes);
+    return {
+      uri: destFile.uri,
+      fileName: destFile.name,
+      mimeType,
+      bytes: bytes.byteLength,
+      timeSec: safeTime,
+    };
+  } finally {
+    try {
+      thumb.release?.();
+    } catch {
+      // Ignore native release error after transfer.
+    }
+  }
+}
+
+async function loadWebVideoElement(sourceUri: string): Promise<{
+  video: HTMLVideoElement;
+  cleanup: () => void;
+}> {
+  if (typeof document === 'undefined') {
+    throw new Error('当前环境不支持浏览器截帧');
+  }
+  const video = document.createElement('video');
+  video.crossOrigin = 'anonymous';
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.style.position = 'fixed';
+  video.style.left = '-9999px';
+  video.style.top = '-9999px';
+  video.style.width = '1px';
+  video.style.height = '1px';
+  video.src = sourceUri;
+  document.body.appendChild(video);
+
+  const cleanup = () => {
+    try {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      video.remove();
+    } catch {
+      // Ignore cleanup errors.
+    }
+  };
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error('视频加载超时，请重试或直接上传图片'));
+      }, 12000);
+      const onLoaded = () => {
+        clearTimeout(timer);
+        cleanupListeners();
+        resolve();
+      };
+      const onError = () => {
+        clearTimeout(timer);
+        cleanupListeners();
+        reject(new Error('当前视频跨域受限或无法解码，请上传本地视频或图片'));
+      };
+      const cleanupListeners = () => {
+        video.removeEventListener('loadeddata', onLoaded);
+        video.removeEventListener('error', onError);
+      };
+      video.addEventListener('loadeddata', onLoaded);
+      video.addEventListener('error', onError);
+      if (video.readyState >= 2) {
+        onLoaded();
+      }
+    });
+    return { video, cleanup };
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
+}
+
+async function renderWebVideoFrameCanvas(
+  video: HTMLVideoElement,
+  timeSec: number,
+  maxWidth: number,
+): Promise<HTMLCanvasElement> {
+  if (typeof document === 'undefined') {
+    throw new Error('当前环境不支持浏览器截帧');
+  }
+  await new Promise<void>((resolve, reject) => {
+    const target = Math.max(0, timeSec);
+    if (Math.abs(video.currentTime - target) < 0.008 && video.readyState >= 2) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      video.removeEventListener('seeked', onSeeked);
+      resolve();
+    }, 3000);
+    const onSeeked = () => {
+      clearTimeout(timer);
+      video.removeEventListener('seeked', onSeeked);
+      resolve();
+    };
+    video.addEventListener('seeked', onSeeked);
+    try {
+      video.currentTime = target;
+    } catch (err) {
+      clearTimeout(timer);
+      video.removeEventListener('seeked', onSeeked);
+      reject(err);
+    }
+  });
+
+  const vw = video.videoWidth || maxWidth;
+  const vh = video.videoHeight || Math.round((vw * 16) / 9);
+  const scale = vw > maxWidth ? maxWidth / vw : 1;
+  const width = Math.max(2, Math.round(vw * scale));
+  const height = Math.max(2, Math.round(vh * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('无法初始化画布进行截帧');
+  }
+  try {
+    ctx.drawImage(video, 0, 0, width, height);
+  } catch {
+    throw new Error('当前视频受跨域限制，请上传本地视频或图片');
+  }
+  return canvas;
+}
+
+export async function generateWebFilmstrip(
+  sourceUri: string,
+  durationSec: number,
+  count: number = STYLE_FILMSTRIP_COUNT,
+): Promise<FilmstripFrame[]> {
+  const times = buildFilmstripSampleTimes(durationSec, count);
+  if (times.length === 0) return [];
+  const { video, cleanup } = await loadWebVideoElement(sourceUri);
+  try {
+    const resolvedDur =
+      Number.isFinite(video.duration) && video.duration > 0 ? video.duration : durationSec;
+    const frames: FilmstripFrame[] = [];
+    for (const rawTime of times) {
+      const safeTime = clampFrameTimeSec(rawTime, resolvedDur);
+      const canvas = await renderWebVideoFrameCanvas(video, safeTime, 180);
+      frames.push({
+        timeSec: safeTime,
+        uri: canvas.toDataURL('image/jpeg', 0.78),
+      });
+    }
+    return frames;
+  } finally {
+    cleanup();
+  }
+}
+
+export async function captureWebVideoFrameToFile(
+  sourceUri: string,
+  timeSec: number,
+  durationSec: number,
+  maxWidth: number = 1080,
+): Promise<CapturedFrameFile> {
+  const { video, cleanup } = await loadWebVideoElement(sourceUri);
+  try {
+    const resolvedDur =
+      Number.isFinite(video.duration) && video.duration > 0 ? video.duration : durationSec;
+    const safeTime = clampFrameTimeSec(timeSec, resolvedDur);
+    const canvas = await renderWebVideoFrameCanvas(video, safeTime, maxWidth);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      try {
+        canvas.toBlob(
+          (result) => {
+            if (result && result.size > 0) {
+              resolve(result);
+            } else {
+              reject(new Error('生成截图失败，请重试'));
+            }
+          },
+          'image/jpeg',
+          0.92,
+        );
+      } catch {
+        reject(new Error('当前视频受跨域限制，请上传本地视频或图片'));
+      }
+    });
+    const uri = URL.createObjectURL(blob);
+    return {
+      uri,
+      fileName: `${makeFrameCacheKey()}.jpg`,
+      mimeType: 'image/jpeg',
+      bytes: blob.size,
+      timeSec: safeTime,
+    };
+  } finally {
+    cleanup();
+  }
+}

@@ -15,12 +15,24 @@ import type {
   PolishLevel,
   Selection,
   StreamerIdentity,
+  StyleDimensionId,
+  StyleExtractCapabilityOptions,
   StylingCapabilityOptions,
   StylingModelOption,
   StylingRefSlot,
   StylingTaxonomyData,
   VideoUpscaleCapabilityOptions,
 } from './types';
+import {
+  STYLE_EXTRACT_ASPECT_RATIO,
+  STYLE_EXTRACT_DEFAULT_CREDITS,
+  STYLE_EXTRACT_DIMENSIONS,
+  STYLE_EXTRACT_DIM_META,
+  STYLE_EXTRACT_MODEL,
+  STYLE_EXTRACT_MODEL_VERSION,
+  isStyleExtractDimension,
+  quoteStyleExtractCredits,
+} from './style-extract';
 import {
   VIDEO_UPSCALE_SCENE_LABELS,
   VIDEO_UPSCALE_STYLE_LABELS,
@@ -51,11 +63,13 @@ export interface GatewayCapabilities {
   referenceImageAvailable: boolean | null;
   multiviewAvailable: boolean | null;
   stylingAvailable?: boolean | null;
+  styleExtractAvailable?: boolean | null;
   videoUpscaleAvailable?: boolean | null;
   imageUpscaleAvailable?: boolean | null;
   identityModels?: IdentityModelOption[];
   supportsIdentityDesign?: boolean;
   styling?: StylingCapabilityOptions;
+  styleExtract?: StyleExtractCapabilityOptions;
   videoUpscale?: VideoUpscaleCapabilityOptions;
   imageUpscale?: ImageUpscaleCapabilityOptions;
 }
@@ -217,6 +231,46 @@ export function parseGatewayCapabilities(
     availabilityObj && typeof availabilityObj.styling === 'boolean'
       ? availabilityObj.styling
       : undefined;
+  const styleExtractObj =
+    optionsPayload.style_extract && typeof optionsPayload.style_extract === 'object'
+      ? (optionsPayload.style_extract as Record<string, unknown>)
+      : null;
+  const styleExtractAvailable =
+    availabilityObj && typeof availabilityObj.style_extract === 'boolean'
+      ? availabilityObj.style_extract
+      : styleExtractObj && typeof styleExtractObj.available === 'boolean'
+        ? styleExtractObj.available
+        : undefined;
+
+  let styleExtract: StyleExtractCapabilityOptions | undefined;
+  if (styleExtractObj) {
+    const rawDims = Array.isArray(styleExtractObj.dimensions)
+      ? styleExtractObj.dimensions.filter((d): d is StyleDimensionId => isStyleExtractDimension(d))
+      : [];
+    const unitPriceUsd = readPositiveNumber(styleExtractObj.unit_price_usd) ?? undefined;
+    const creditsPerExtract = quoteStyleExtractCredits(
+      unitPriceUsd,
+      1,
+      readPositiveNumber(styleExtractObj.credits_per_extract),
+    );
+    styleExtract = {
+      model:
+        typeof styleExtractObj.model === 'string' && styleExtractObj.model.trim()
+          ? styleExtractObj.model.trim()
+          : STYLE_EXTRACT_MODEL,
+      modelVersion:
+        typeof styleExtractObj.model_version === 'string' && styleExtractObj.model_version.trim()
+          ? styleExtractObj.model_version.trim()
+          : STYLE_EXTRACT_MODEL_VERSION,
+      aspectRatio:
+        typeof styleExtractObj.aspect_ratio === 'string' && styleExtractObj.aspect_ratio.trim()
+          ? styleExtractObj.aspect_ratio.trim()
+          : STYLE_EXTRACT_ASPECT_RATIO,
+      dimensions: rawDims.length > 0 ? rawDims : [...STYLE_EXTRACT_DIMENSIONS],
+      creditsPerExtract: creditsPerExtract || STYLE_EXTRACT_DEFAULT_CREDITS,
+      ...(unitPriceUsd !== undefined ? { unitPriceUsd } : {}),
+    };
+  }
 
   const parseVersions = (
     rawVers: unknown,
@@ -419,6 +473,7 @@ export function parseGatewayCapabilities(
     referenceImageAvailable,
     multiviewAvailable,
     ...(stylingAvailable !== undefined ? { stylingAvailable } : {}),
+    ...(styleExtractAvailable !== undefined ? { styleExtractAvailable } : {}),
     ...(upscaleCaps.videoUpscaleAvailable !== undefined
       ? { videoUpscaleAvailable: upscaleCaps.videoUpscaleAvailable }
       : {}),
@@ -428,6 +483,7 @@ export function parseGatewayCapabilities(
     ...(identityModels.length > 0 ? { identityModels } : {}),
     ...(hasDesignViewModes ? { supportsIdentityDesign: true } : {}),
     ...(styling ? { styling } : {}),
+    ...(styleExtract ? { styleExtract } : {}),
     ...(upscaleCaps.videoUpscale ? { videoUpscale: upscaleCaps.videoUpscale } : {}),
     ...(upscaleCaps.imageUpscale ? { imageUpscale: upscaleCaps.imageUpscale } : {}),
   };
@@ -506,6 +562,16 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
         input?.model_version || '',
         resolution || '',
       ].filter(Boolean);
+    } else if (task.kind === 'style_extract') {
+      const dimLabel =
+        input?.dimension && isStyleExtractDimension(input.dimension)
+          ? STYLE_EXTRACT_DIM_META[input.dimension].label
+          : '';
+      params = [
+        '元素提取',
+        dimLabel,
+        input?.model || STYLE_EXTRACT_MODEL,
+      ].filter(Boolean);
     } else if (task.kind === 'video_upscale') {
       params = [
         input?.model ? getVideoUpscaleModelLabel(input.model) : '超清视频',
@@ -534,7 +600,9 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
       ? '专属形象'
       : task.kind === 'styling'
         ? '形象妆造'
-        : task.kind === 'multiview'
+        : task.kind === 'style_extract'
+          ? '元素提取'
+          : task.kind === 'multiview'
           ? '360° 定妆图'
           : task.kind === 'video_upscale'
             ? '超清视频'
@@ -1152,6 +1220,11 @@ export function selectRecentCompletedVideos(
   return result;
 }
 
+export function filterVisibleWorkTasks(tasks: InfluencerTask[]): InfluencerTask[] {
+  if (!Array.isArray(tasks)) return [];
+  return tasks.filter((task) => task.kind !== 'style_extract');
+}
+
 export function selectHomeRecentWorks(
   works: InfluencerTask[],
   limit: number = 8,
@@ -1161,7 +1234,7 @@ export function selectHomeRecentWorks(
   const active: InfluencerTask[] = [];
   const completed: InfluencerTask[] = [];
   for (const item of works) {
-    if (!item) continue;
+    if (!item || item.kind === 'style_extract') continue;
     if (isActiveTaskStatus(item.status) || item.multiview_status === 'running') {
       active.push(item);
     } else if (item.status === 'succeeded') {

@@ -38,6 +38,7 @@ export type TaskKind =
   | 'multiview'
   | 'video'
   | 'styling'
+  | 'style_extract'
   | 'video_upscale'
   | 'image_upscale';
 
@@ -240,6 +241,7 @@ export interface GatewayTaskInput {
   subject_images?: string[];
   references?: StylingReferenceInput[];
   preset_id?: string;
+  dimension?: StyleDimensionId;
   media_type?: UpscaleMediaType;
   source_task_id?: string;
   video_url?: string;
@@ -495,11 +497,45 @@ export interface IdentityModelOption {
 
 export type PolishLevel = 'natural' | 'studio' | 'porcelain';
 
-export type StyleDimensionId = 'outfit' | 'hair' | 'scene' | 'style';
+export type StyleDimensionId = 'outfit' | 'hair' | 'accessory' | 'scene' | 'style';
 
 export type StyleOverrides = Record<StyleDimensionId, string>;
 
 export type StyleCustomImages = Partial<Record<StyleDimensionId, RefImageItem>>;
+
+export type StyleExtractStatus = 'idle' | 'submitting' | 'running' | 'succeeded' | 'failed';
+
+export interface StyleExtractRecord {
+  dim: StyleDimensionId;
+  status: StyleExtractStatus;
+  progress: number;
+  sourceKind: 'video_frame' | 'album' | 'preset';
+  sourceLabel: string;
+  sourceUri: string;
+  sourceTimeSec?: number;
+  sourceDurationSec?: number;
+  sourceAspectRatio?: string;
+  sourceMimeType?: string;
+  sourceBytes?: number;
+  sourceRemoteUrl?: string;
+  taskId?: string;
+  requestId?: string;
+  extractedUri?: string;
+  extractedRemoteUrl?: string;
+  viewMode: 'extracted' | 'original';
+  creditsCost?: number;
+  errorMessage?: string;
+  updatedAt: number;
+}
+
+export interface StyleExtractCapabilityOptions {
+  model: string;
+  modelVersion: string;
+  aspectRatio: string;
+  dimensions: StyleDimensionId[];
+  creditsPerExtract: number;
+  unitPriceUsd?: number;
+}
 
 export interface StreamerIdentity {
   id: string;
