@@ -59,8 +59,11 @@ import {
   applyGalleryTemplateToDraft,
   applyStylingOptionToDraft,
   applyPresetToStylingDraft,
+  compileStylingRecipePrompt,
   compileStylingRequestPayload,
+  filterStylingPresetsByCategory,
   findStylingOption,
+  getAvailablePresetCategories,
   getGalleryTemplateDisplayTitle,
   getGalleryVariantLabel,
   getStylingCategory,
@@ -77,6 +80,7 @@ import {
   resolveStylingTierSpec,
   type StylingCustomUploadMap,
   type StylingGenerationTierId,
+  type StylingPresetFilterId,
 } from '@/domain/influencer/styling';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import type {
@@ -281,6 +285,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(
     dataMode === 'mock' ? DEFAULT_STYLING_PRESET.id : undefined,
   );
+  const [baseRecipeId, setBaseRecipeId] = useState<string | undefined>(
+    dataMode === 'mock' ? DEFAULT_STYLING_PRESET.id : undefined,
+  );
+  const [presetCategoryFilter, setPresetCategoryFilter] = useState<StylingPresetFilterId>('all');
   const [selection, setSelection] = useState<Selection>(
     () => dataMode === 'mock' ? { ...DEFAULT_STYLING_PRESET.selection } : {},
   );
@@ -426,10 +434,27 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     },
   });
   const approvedPresetIds = presetEligibility?.ids;
-  const availablePresets = dataMode === 'mock' ? STYLING_PRESETS
-    : STYLING_PRESETS.filter((preset) => approvedPresetIds?.includes(preset.id));
+  const approvedPresets = useMemo(
+    () =>
+      dataMode === 'mock'
+        ? STYLING_PRESETS
+        : STYLING_PRESETS.filter((preset) => approvedPresetIds?.includes(preset.id)),
+    [approvedPresetIds, dataMode],
+  );
+  const presetCategories = useMemo(
+    () => getAvailablePresetCategories(approvedPresets),
+    [approvedPresets],
+  );
+  const effectiveCategoryFilter: StylingPresetFilterId =
+    presetCategoryFilter === 'all' || presetCategories.some((c) => c.id === presetCategoryFilter)
+      ? presetCategoryFilter
+      : 'all';
+  const availablePresets = useMemo(
+    () => filterStylingPresetsByCategory(approvedPresets, effectiveCategoryFilter),
+    [approvedPresets, effectiveCategoryFilter],
+  );
   const previewTarget = previewDraft?.catId === 'preset' &&
-    !availablePresets.some((preset) => preset.id === previewDraft.itemId) ? null : previewDraft;
+    !approvedPresets.some((preset) => preset.id === previewDraft.itemId) ? null : previewDraft;
   const presetUnavailable = dataMode === 'live' && Boolean(selectedPresetId && !approvedPresetIds?.includes(selectedPresetId));
   const references = draftReferences;
 
@@ -491,6 +516,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     if (subjectUri) {
       items.push({ key: 'subject', label: '原片', source: subjectUri });
     }
+    const activeRecipeId = selectedPresetId ?? baseRecipeId;
+    const activeRecipePreset = activeRecipeId
+      ? STYLING_PRESETS.find((p) => p.id === activeRecipeId)
+      : undefined;
+    if (activeRecipePreset) {
+      items.push({
+        key: `preset-${activeRecipePreset.id}`,
+        label: activeRecipePreset.label,
+        source: MEDIA_ASSETS[activeRecipePreset.previewAssetKey] as number,
+      });
+    }
     for (const catId of ['makeup', 'hair', 'hair_colour', 'costume', 'accessory', 'scene', 'style', 'pose', 'furniture', 'animal', 'body_type']) {
       const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
       if (slot && customUploads[slot]) {
@@ -527,7 +563,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       });
     }
     return items;
-  }, [apiBaseUrl, approvedPresetIds, customUploads, dataMode, references, selection, subjectUri, taxonomy]);
+  }, [apiBaseUrl, approvedPresetIds, baseRecipeId, customUploads, dataMode, references, selectedPresetId, selection, subjectUri, taxonomy]);
 
   const readinessCheck = useMemo(() => {
     if (presetUnavailable) return { ok: false, reason: '套装素材暂不可用，请重试' };
@@ -543,12 +579,19 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         };
       }
     }
+    const compiledPrompt = compileStylingRecipePrompt({
+      presetId: selectedPresetId ?? baseRecipeId,
+      selection,
+      references: placeholderRefs,
+      customUploadSlots: customUploads,
+      userPrompt: prompt,
+    });
     return compileStylingRequestPayload({
       subjectImages: ['https://placeholder.invalid/subject.jpg'],
       selection,
       references: placeholderRefs,
       presetId: selectedPresetId,
-      prompt,
+      prompt: compiledPrompt,
       aspectRatio,
       framing,
       modelId: activeTierSpec.modelId,
@@ -562,6 +605,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     activeTierSpec.modelVersion,
     activeTierSpec.resolution,
     aspectRatio,
+    baseRecipeId,
     customUploads,
     framing,
     gatewayCapabilities.styling?.models,
@@ -746,6 +790,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
     void Haptics.selectionAsync().catch(() => undefined);
     setSelectedPresetId(preset.id);
+    setBaseRecipeId(preset.id);
     setAspectRatio(preset.aspectRatio);
     setFraming(preset.framing);
     const nextDraft = applyPresetToStylingDraft({
@@ -808,6 +853,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     markDraftEdited();
     void Haptics.selectionAsync().catch(() => undefined);
     setSelectedPresetId(undefined);
+    setBaseRecipeId(undefined);
     const nextDraft = randomizeUnlockedStylingDraft({
       taxonomy,
       prevSelection: selection,
@@ -872,8 +918,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       setPhotoSheetOpen(true);
       return;
     }
-    const activePreset = selectedPresetId
-      ? STYLING_PRESETS.find((p) => p.id === selectedPresetId)
+    const activeRecipeId = selectedPresetId ?? baseRecipeId;
+    const activePreset = activeRecipeId
+      ? STYLING_PRESETS.find((p) => p.id === activeRecipeId)
       : undefined;
     const title = activePreset?.label ?? (activeRecipeTags[0]?.label || '定制妆造');
     const navigateToWorks = () => {
@@ -893,6 +940,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         references,
         customUploadSlots: customUploads,
         presetId: selectedPresetId,
+        recipePresetId: activeRecipeId,
         prompt,
         title,
       },
@@ -1453,6 +1501,34 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 ) : null}
               </View>
             </View>
+
+            {activeCat === 'preset' && presetCategories.length >= 2 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.subStrip}
+              >
+                {presetCategories.map((cat) => {
+                  const picked = effectiveCategoryFilter === cat.id;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: picked }}
+                      onPress={() => {
+                        void Haptics.selectionAsync().catch(() => undefined);
+                        setPresetCategoryFilter(cat.id);
+                      }}
+                      style={[styles.subChip, picked && styles.subChipActive]}
+                    >
+                      <Text style={[styles.subChipText, picked && styles.subChipTextActive]}>
+                        {cat.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
 
             {activeSubCategoryData ? (
               <ScrollView
@@ -2392,13 +2468,13 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   tplCard: {
-    width: 80,
+    width: 84,
     alignItems: 'center',
     gap: 5,
   },
   tplThumb: {
-    width: 80,
-    height: 104,
+    width: 84,
+    height: 108,
     borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,

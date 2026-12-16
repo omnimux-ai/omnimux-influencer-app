@@ -2,14 +2,19 @@ import { describe, expect, it } from 'bun:test';
 import {
   DEFAULT_STYLING_PRESET,
   FALLBACK_STYLING_TAXONOMY,
+  STYLING_IDENTITY_FIDELITY_ANCHOR,
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
+  STYLING_PRESET_CATEGORIES,
   applyGalleryTemplateToDraft,
   applyStylingOptionToDraft,
   applyPresetToStylingDraft,
   buildMultiviewHandoffFromStyling,
+  compileStylingRecipePrompt,
   compileStylingRequestPayload,
   computeCompareSplitCardSize,
+  filterStylingPresetsByCategory,
+  getAvailablePresetCategories,
   getGalleryTemplateDisplayTitle,
   getGalleryVariantLabel,
   getStylingCategoryLabel,
@@ -583,5 +588,153 @@ describe('styling domain compiler and presets', () => {
       cardWidth: 0,
       cardHeight: 0,
     });
+  });
+
+  it('provides 16 unique female recipes across 5 categories and compiles slot-aware prompts', () => {
+    expect(STYLING_PRESETS).toHaveLength(16);
+    expect(STYLING_PRESET_CATEGORIES.map((c) => c.id)).toEqual([
+      'all',
+      'live_warmup',
+      'post_cover',
+      'editorial_mood',
+      'ootd_fashion',
+      'studio_portrait',
+    ]);
+
+    const previewKeys = STYLING_PRESETS.map((p) => p.previewAssetKey);
+    expect(new Set(previewKeys).size).toBe(16);
+
+    const legacyIds = new Set([
+      'styling-new-chinese-chic',
+      'styling-cafe-film',
+      'styling-evening-editorial',
+      'styling-urban-minimal',
+    ]);
+    for (const preset of STYLING_PRESETS) {
+      expect(preset.label).not.toContain('·');
+      expect(preset.label).not.toContain('✦');
+      expect(preset.summaryZh).not.toContain('·');
+      expect(preset.summaryZh).not.toContain('✦');
+      for (const slotText of Object.values(preset.promptSlots)) {
+        expect(slotText.trim().length).toBeGreaterThan(10);
+        expect(slotText).not.toContain('·');
+        expect(slotText).not.toContain('✦');
+      }
+      if (!legacyIds.has(preset.id)) {
+        expect(Object.keys(preset.references)).toHaveLength(0);
+      }
+    }
+
+    expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'all')).toHaveLength(16);
+    expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'live_warmup')).toHaveLength(3);
+    expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'post_cover')).toHaveLength(4);
+    expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'editorial_mood')).toHaveLength(5);
+    expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'ootd_fashion')).toHaveLength(3);
+    expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'studio_portrait')).toHaveLength(1);
+
+    expect(getAvailablePresetCategories(STYLING_PRESETS)).toHaveLength(6);
+    expect(getAvailablePresetCategories(STYLING_PRESETS.slice(0, 1))).toEqual([]);
+    expect(
+      getAvailablePresetCategories(
+        STYLING_PRESETS.filter((p) => p.category === 'live_warmup'),
+      ),
+    ).toEqual([]);
+
+    // Full 6-slot recipe prompt compilation for prompt-first recipe
+    const hkPreset = STYLING_PRESETS.find((p) => p.id === 'styling-hk-retro')!;
+    const fullHkPrompt = compileStylingRecipePrompt({
+      presetId: hkPreset.id,
+      selection: hkPreset.selection,
+      userPrompt: '保留眼下小痣',
+    });
+    expect(fullHkPrompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(fullHkPrompt).toContain(hkPreset.promptSlots.makeup);
+    expect(fullHkPrompt).toContain(hkPreset.promptSlots.hair);
+    expect(fullHkPrompt).toContain(hkPreset.promptSlots.costume);
+    expect(fullHkPrompt).toContain(hkPreset.promptSlots.pose);
+    expect(fullHkPrompt).toContain(hkPreset.promptSlots.scene);
+    expect(fullHkPrompt).toContain(hkPreset.promptSlots.style);
+    expect(fullHkPrompt).toContain('补充要求：保留眼下小痣');
+
+    // Suppresses slots overridden by taxonomy picks, gallery references, or custom uploads
+    const overriddenHkPrompt = compileStylingRecipePrompt({
+      presetId: hkPreset.id,
+      selection: {
+        ...hkPreset.selection,
+        makeup: ['no_makeup'],
+        hair_colour: ['hc_caramel'],
+        pose: ['seated_poise'],
+      },
+      references: {
+        scene: {
+          slot: 'scene',
+          url: '/api/reference-templates/scene-warm-cafe/asset/default',
+          template_id: 'scene-warm-cafe',
+        },
+        style: {
+          slot: 'style',
+          url: '/api/reference-templates/style-mono-editorial/asset/default',
+          template_id: 'style-mono-editorial',
+        },
+      },
+      customUploadSlots: {
+        costume: { uri: 'file:///custom-dress.jpg' },
+      },
+    });
+    expect(overriddenHkPrompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.makeup);
+    expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.hair);
+    expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.costume);
+    expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.pose);
+    expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.scene);
+    expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.style);
+
+    // Preserves legacy preset's own costume/pose references while suppressing if changed
+    const cnPreset = STYLING_PRESETS[0];
+    const untouchedCn = compileStylingRecipePrompt({
+      presetId: cnPreset.id,
+      selection: cnPreset.selection,
+      references: cnPreset.references,
+    });
+    expect(untouchedCn).toContain(cnPreset.promptSlots.costume);
+    expect(untouchedCn).toContain(cnPreset.promptSlots.pose);
+
+    const swappedCnCostume = compileStylingRecipePrompt({
+      presetId: cnPreset.id,
+      selection: cnPreset.selection,
+      references: {
+        ...cnPreset.references,
+        costume: {
+          slot: 'costume',
+          url: '/api/reference-templates/costume-streetwear/asset/front',
+          template_id: 'costume-streetwear',
+        },
+      },
+    });
+    expect(swappedCnCostume).not.toContain(cnPreset.promptSlots.costume);
+    expect(swappedCnCostume).toContain(cnPreset.promptSlots.pose);
+
+    // Truncates cleanly while preserving user suffix and handles missing/unknown presetId
+    const truncated = compileStylingRecipePrompt({
+      presetId: hkPreset.id,
+      selection: hkPreset.selection,
+      userPrompt: '保留左颊酒窝',
+      maxRunes: 48,
+    });
+    expect(Array.from(truncated ?? '').length).toBeLessThanOrEqual(48);
+    expect(truncated).toContain('补充要求：保留左颊酒窝');
+
+    expect(
+      compileStylingRecipePrompt({
+        selection: {},
+        userPrompt: '  自由描述  ',
+      }),
+    ).toBe('自由描述');
+    expect(
+      compileStylingRecipePrompt({
+        presetId: 'unknown-recipe',
+        selection: {},
+      }),
+    ).toBeUndefined();
   });
 });

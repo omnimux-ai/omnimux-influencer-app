@@ -1,5 +1,5 @@
-import type { ImageModelPriceEntry } from './identity-design';
-import { quoteIdentityGenerationCredits } from './identity-design';
+import type { ImageModelPriceEntry } from './pricing';
+import { quoteIdentityGenerationCredits } from './pricing';
 import { isPublicStyleKey } from './public-style-assets';
 import type {
   IdentityAspectRatio,
@@ -31,18 +31,69 @@ export interface StylingMenuCategorySpec {
 
 export type StylingPresetAssetKey =
   | 'starmiroChineseStyle'
-  | 'starmiroStreetOotd'
   | 'starmiroHomeKnit'
-  | 'starmiroGalaVelvet';
+  | 'starmiroKpopStage'
+  | 'starmiroNightFlash'
+  | 'starmiroBareClean'
+  | 'starmiroCafeFilm'
+  | 'starmiroJpWindow'
+  | 'starmiroPolaroidDiary'
+  | 'starmiroGalaVelvet'
+  | 'starmiroSunsetBeach'
+  | 'starmiroHkRetro'
+  | 'starmiroWinterSnow'
+  | 'starmiroStreetOotd'
+  | 'starmiroQuietLuxury'
+  | 'starmiroY2kStreet'
+  | 'starmiroKrPortrait';
+
+export type StylingPresetCategoryId =
+  | 'live_warmup'
+  | 'post_cover'
+  | 'editorial_mood'
+  | 'ootd_fashion'
+  | 'studio_portrait';
+
+export type StylingPresetFilterId = 'all' | StylingPresetCategoryId;
+
+export interface StylingPresetCategorySpec {
+  id: StylingPresetFilterId;
+  label: string;
+}
+
+export const STYLING_PRESET_CATEGORIES: readonly StylingPresetCategorySpec[] = [
+  { id: 'all', label: '全部' },
+  { id: 'live_warmup', label: '开播预热' },
+  { id: 'post_cover', label: '图文封面' },
+  { id: 'editorial_mood', label: '氛围大片' },
+  { id: 'ootd_fashion', label: '穿搭测款' },
+  { id: 'studio_portrait', label: '形象肖像' },
+];
+
+export interface StylingRecipePromptSlots {
+  makeup: string;
+  hair: string;
+  costume: string;
+  pose: string;
+  scene: string;
+  style: string;
+}
+
+export const STYLING_IDENTITY_FIDELITY_ANCHOR =
+  '严格保持参考图人物的真实面部五官比例、骨相结构与个人辨识度特征，呈现自然真实皮肤微纹理与脸颈肤色统一，禁止过度磨皮、假面塑料感、发腮或五官畸变';
 
 export interface StylingPresetSpec {
   id: string;
   label: string;
+  category: StylingPresetCategoryId;
+  scenario: 'short_video' | 'graphic_post' | 'both';
+  summaryZh: string;
   previewAssetKey: StylingPresetAssetKey;
   aspectRatio: IdentityAspectRatio;
   framing: IdentityFraming;
   selection: Selection;
   references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  promptSlots: StylingRecipePromptSlots;
 }
 
 export interface StylingTierOptionSpec {
@@ -439,6 +490,9 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
   {
     id: 'styling-new-chinese-chic',
     label: '清冷新中式',
+    category: 'editorial_mood',
+    scenario: 'both',
+    summaryZh: '新中式清冷美人，微醺柳叶眉与柔雾豆沙唇，低挽发髻点缀玉簪，宋锦提花立领盘扣配青瓦竹影柔光',
     previewAssetKey: 'starmiroChineseStyle',
     aspectRatio: '3:4',
     framing: 'half_body',
@@ -466,46 +520,133 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
         title: '正视站姿',
       },
     },
+    promptSlots: {
+      makeup: '东亚清冷微醺国风妆容，细长柔雾柳叶眉，清透哑光底妆与低饱和豆沙红唇，眼下轻扫淡粉腮红',
+      hair: '乌黑浓密秀发低挽发髻，耳侧垂落几缕轻盈碎发，发间点缀温润玉质细簪',
+      costume: '宋锦提花新中式丝绸立领盘扣上衣，真丝织锦暗纹光泽自然垂坠，辅以精致素雅耳坠',
+      pose: '半身正面端庄微侧站姿，天鹅颈舒展沉肩，手指轻点下颌旁，眼神清冽望向镜头',
+      scene: '中式青瓦竹影庭院，背景浅景深虚化淡雅廊檐与早春枝影',
+      style: '85mm 人像杂志棚拍质感，柔和天光漫射勾勒发丝边缘，冷暖克制的东方胶片色调',
+    },
   },
   {
-    id: 'styling-urban-minimal',
-    label: '极简通勤',
-    previewAssetKey: 'starmiroStreetOotd',
+    id: 'styling-sweet-home-knit',
+    label: '纯欲居家暖光',
+    category: 'live_warmup',
+    scenario: 'short_video',
+    summaryZh: '纯欲氛围居家女主播，碎钻卧蚕与水光裸粉唇，黑茶微卷长发，奶油露肩马海毛针织配暖光卧室背景',
+    previewAssetKey: 'starmiroHomeKnit',
+    aspectRatio: '9:16',
+    framing: 'half_body',
+    selection: {
+      makeup: ['soft_glam'],
+      hair: ['soft_waves'],
+      hair_colour: ['hc_darkbrown'],
+      costume: ['smart_casual'],
+      pose: ['hand_on_chin'],
+      scene: ['clean_studio'],
+      style: ['korean_soft'],
+    },
+    references: {},
+    promptSlots: {
+      makeup: '韩系纯欲水光妆容，清透冷白好气色底妆，细闪卧蚕提亮与野生眉，水润嘟嘟裸粉水光唇',
+      hair: '高颅顶深黑茶色微卷长发，发丝蓬松有空气感与自然碎刘海修饰脸型',
+      costume: '奶油米白色软糯露肩马海毛针织开衫，清晰呈现细腻毛绒织物肌理与优雅锁骨线条',
+      pose: '半身竖屏构图，单手比心或轻搭锁骨旁，微歪头舒展肩颈，神态松弛带微醺亲和感',
+      scene: '暖木米白色简约居家卧室窗边环境，柔和暖调台灯散景烘托夜晚开播前氛围',
+      style: '9:16 短视频高点击封面光影，奶油柔焦侧逆光打亮发丝与眼神光，顶部保留适度呼吸留白',
+    },
+  },
+  {
+    id: 'styling-kpop-stage',
+    label: '女团打歌舞台',
+    category: 'live_warmup',
+    scenario: 'short_video',
+    summaryZh: '韩系女团舞台质感，水光透亮底妆与立体眼妆，高颅顶蓬松长发，金属链条白色打歌套装配舞台轮廓光',
+    previewAssetKey: 'starmiroKpopStage',
+    aspectRatio: '9:16',
+    framing: 'full_body',
+    selection: {
+      makeup: ['cool_smoky'],
+      hair: ['high_ponytail'],
+      hair_colour: ['hc_darkbrown'],
+      costume: ['sporty_athleisure'],
+      pose: ['editorial_lean'],
+      style: ['high_key_fashion'],
+    },
+    references: {},
+    promptSlots: {
+      makeup: '高清防吃妆女团舞台妆，立体小烟熏眼线与眼头微闪高光，清透水光肌与亮泽西柚红唇',
+      hair: '高颅顶蓬松深棕长卷发，动态飘逸发丝呈现舞台舞动韵律感',
+      costume: '纯白修身吊带短上衣搭配百褶短裙与银色金属链条腰饰，剪裁利落显高腰长腿比例',
+      pose: '全身或四分之三身甜辣打歌定格站姿，核心收紧微倾肩线，眼神自信聚焦镜头',
+      scene: '暗调演唱会打歌舞台背景，地面微反光与远处柔粉紫舞台追光灯柱散景',
+      style: '高质感时尚舞台抓拍，清晰面光配合硬朗轮廓追光，保证人物面部肤色纯净通透',
+    },
+  },
+  {
+    id: 'styling-night-flash',
+    label: '微醺夜色闪拍',
+    category: 'live_warmup',
+    scenario: 'short_video',
+    summaryZh: '夜间直闪微醺氛围，光泽浆果粉唇与颊骨细闪，深黑茶碎发微动，黑色露肩缎边针织配暗房暖灯散景',
+    previewAssetKey: 'starmiroNightFlash',
+    aspectRatio: '9:16',
+    framing: 'half_body',
+    selection: {
+      makeup: ['soft_glam'],
+      hair: ['soft_waves'],
+      hair_colour: ['hc_darkbrown'],
+      costume: ['evening_gown'],
+      pose: ['relaxed_stand'],
+      scene: ['city_street'],
+      style: ['cinematic_moody'],
+    },
+    references: {},
+    promptSlots: {
+      makeup: '夜间氛围微醺浓颜妆，干净骨相修容与颧骨细闪高光，水润光泽浆果粉唇，保留清晰眼线细节',
+      hair: '深棕波浪长发垂落锁骨，额前轻盈八字碎发在直闪光下呈现丝缕高光',
+      costume: '黑色细罗纹针织一字露肩修身上衣，领口配低调黑色缎面滚边，凸显精致肩颈轮廓',
+      pose: '半身近景松弛坐姿微倾，双眸微抬注视镜头，唇微张自然有呼吸感',
+      scene: '深邃静谧的夜间酒廊或暗调室内背景，远处点缀极克制的暖黄小台灯散景',
+      style: 'CCD 机顶直闪夜间人像美学，人脸皮肤通透明亮与深暗背景形成高对比质感',
+    },
+  },
+  {
+    id: 'styling-bare-clean',
+    label: '白开水伪素颜',
+    category: 'post_cover',
+    scenario: 'graphic_post',
+    summaryZh: '清透白开水伪素颜，野生眉与自然裸粉唇，蓬松长发垂肩，挺括象牙白亚麻衬衫配窗边漫射日光',
+    previewAssetKey: 'starmiroBareClean',
     aspectRatio: '3:4',
     framing: 'half_body',
     selection: {
-      makeup: ['fresh_daily'],
+      makeup: ['no_makeup'],
       hair: ['sleek_straight'],
+      hair_colour: ['hc_darkbrown'],
+      costume: ['smart_casual'],
+      pose: ['relaxed_stand'],
+      scene: ['clean_studio'],
       style: ['natural_photo'],
     },
-    references: {
-      costume: {
-        slot: 'costume',
-        template_id: 'costume-smart-trench',
-        variant: 'default',
-        url: '/api/reference-templates/costume-smart-trench/asset/default',
-        title: '沙色风衣',
-      },
-      scene: {
-        slot: 'scene',
-        template_id: 'scene-sunlit-studio',
-        variant: 'default',
-        url: '/api/reference-templates/scene-sunlit-studio/asset/default',
-        title: '日光纯底棚',
-      },
-      pose: {
-        slot: 'pose',
-        template_id: 'pose-stand-three-quarter',
-        variant: 'mannequin',
-        url: '/api/reference-templates/pose-stand-three-quarter/asset/mannequin',
-        title: '微侧四分之三',
-      },
+    references: {},
+    promptSlots: {
+      makeup: '极致清透的白开水伪素颜妆，原生好皮肤微哑光通透感，自然根根分明野生眉与素雅豆沙裸唇',
+      hair: '深黑茶色自然微卷长发，发顶蓬松不贴头皮，耳侧保留自然碎发轮廓',
+      costume: '微松弛象牙白天然亚麻衬衣，保留细腻棉麻织纹与自然衣领褶皱，干净利落',
+      pose: '半身正面松弛站姿或轻倚窗边，肩线放松，神态平和干净直视镜头',
+      scene: '明亮白纱窗帘与浅米色极简粉墙室内空间，构图顶部预留干净呼吸感留白方便做图文封面',
+      style: '自然窗光原相机纪实人像，柔和平滑漫射日光，零滤镜过曝与零塑料磨皮感',
     },
   },
   {
     id: 'styling-cafe-film',
-    label: '午后胶片',
-    previewAssetKey: 'starmiroHomeKnit',
+    label: '午后咖啡胶片',
+    category: 'post_cover',
+    scenario: 'graphic_post',
+    summaryZh: '午后咖啡窗边胶片，自然裸妆与法式大波浪，燕麦针织配金属细框墨镜，35mm 暖木光影定格松弛下午茶',
+    previewAssetKey: 'starmiroCafeFilm',
     aspectRatio: '3:4',
     framing: 'half_body',
     selection: {
@@ -543,12 +684,77 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
         title: '细框金属墨镜',
       },
     },
+    promptSlots: {
+      makeup: '清透午后自然淡妆，细腻皮肤肌理配柔和暖橘腮红与半哑光奶茶粉唇',
+      hair: '慵懒法式深棕微卷长发，头顶轻架一副极简细框金属太阳镜增添时髦细节',
+      costume: '燕麦米色圆领宽松麻花针织衫，柔和棉毛线纹理在午后阳光下质感温润',
+      pose: '靠坐木质咖啡桌旁，一手自然轻搭桌面粗陶拉花拿铁旁，微侧倾身望向镜头',
+      scene: '阳光斜照的原木风格咖啡馆窗边，窗外绿植藤蔓影影绰绰，木桌投射斑驳午后光斑',
+      style: '35mm 柯达胶片人像色调，细腻自然胶片颗粒，温暖治愈的日常图文 Plog 质感',
+    },
+  },
+  {
+    id: 'styling-jp-window',
+    label: '日系氧气窗光',
+    category: 'post_cover',
+    scenario: 'graphic_post',
+    summaryZh: '日系清透氧气窗光，空气碎刘海与蜜桃淡唇，米白罗纹针织配白纱晨光，近景特写凸显通透呼吸感',
+    previewAssetKey: 'starmiroJpWindow',
+    aspectRatio: '3:4',
+    framing: 'closeup',
+    selection: {
+      makeup: ['fresh_daily'],
+      hair: ['wolf_cut'],
+      hair_colour: ['hc_darkbrown'],
+      costume: ['smart_casual'],
+      scene: ['clean_studio'],
+      style: ['korean_soft'],
+    },
+    references: {},
+    promptSlots: {
+      makeup: '日系通透氧气淡妆，清澈眼眸高光与淡粉色腮红，柔雾哑光蜜桃粉唇，保留自然皮肤呼吸感',
+      hair: '轻盈空气感碎刘海配深棕层次长发，细碎发丝被清晨逆光微微照亮',
+      costume: '米杏色软糯圆领罗纹针织毛衣，宽松慵懒领口凸显柔美颈线',
+      pose: '头肩近景微侧构图，下颌微收眼神温柔沉静望向镜头，神态自然不刻意',
+      scene: '极简白纱窗帘前清爽浅色空间，半透窗纱过滤出干净柔和的清冷晨光',
+      style: '日系 85mm 大光圈浅景深胶片人像，低饱和清冷蓝白空气感色调',
+    },
+  },
+  {
+    id: 'styling-polaroid-diary',
+    label: '拍立得日记',
+    category: 'post_cover',
+    scenario: 'graphic_post',
+    summaryZh: '复古拍立得直闪日记，红润腮红与玻璃唇，米蓝条纹毛衣托腮歪头，暖调室内抓拍营造真实生活感',
+    previewAssetKey: 'starmiroPolaroidDiary',
+    aspectRatio: '3:4',
+    framing: 'half_body',
+    selection: {
+      makeup: ['fresh_daily'],
+      hair: ['soft_waves'],
+      hair_colour: ['hc_darkbrown'],
+      costume: ['smart_casual'],
+      pose: ['hand_on_chin'],
+      style: ['film_35mm'],
+    },
+    references: {},
+    promptSlots: {
+      makeup: '甜美元气直闪淡妆，面中水润苹果肌腮红配水亮蜜桃玻璃唇，保留清新眼妆与真睫毛纹理',
+      hair: '深棕蓬松长发自然披散，额前发丝微卷灵动，整体轻松日常',
+      costume: '米白与藏蓝横条纹粗针织休闲毛衣，舒适柔软的廓形袖口带来松弛感',
+      pose: '半身歪头甜笑，单手手背轻贴脸颊旁做托腮动作，神态俏皮自然',
+      scene: '温暖柔和的日常家居室内墙面背景，带有生活气息的隐约门框与挂画虚化',
+      style: '满画幅复古拍立得机顶直闪纪实摄影，细微胶片颗粒与柔和暖调闪光质感，严禁添加任何白边边框或日期水印',
+    },
   },
   {
     id: 'styling-evening-editorial',
-    label: '晚宴丝绒',
+    label: '财阀千金晚宴',
+    category: 'editorial_mood',
+    scenario: 'both',
+    summaryZh: '富家千金晚宴大片，立体骨相浓颜妆，黑金重工丝绒抹胸礼服配钻石垂坠耳饰，水晶灯暖金背景回眸定格',
     previewAssetKey: 'starmiroGalaVelvet',
-    aspectRatio: '3:4',
+    aspectRatio: '9:16',
     framing: 'half_body',
     selection: {
       makeup: ['editorial_bold'],
@@ -578,10 +784,339 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
         title: '自然行进',
       },
     },
+    promptSlots: {
+      makeup: '千金立体骨相精致妆容，清晰轮廓修容、深邃眼妆与缎面微醺玫瑰红唇，全身冷白皮肤质均匀通透',
+      hair: '奢华浓密黑茶大波浪长卷发，蓬松高颅顶搭配高定钻石水滴垂坠耳饰',
+      costume: '黑色哑光丝绒抹胸高定晚礼服，胸腰缀以精致香槟金珠片刺绣暗纹，剪裁贴合凸显天鹅颈与肩背线条',
+      pose: '优雅侧身回眸姿态，肩头微沉回望镜头，兼顾端庄千金气场与松弛神态',
+      scene: '金碧辉煌的高级宴会厅或晚宴长廊，背景虚化出璀璨柔暖水晶吊灯光斑',
+      style: '时尚大片杂志级轮廓光影，暗部层次细腻，高定丝绒质感与皮肤光泽分毫毕现',
+    },
+  },
+  {
+    id: 'styling-sunset-coast',
+    label: '落日海岛吊带',
+    category: 'editorial_mood',
+    scenario: 'both',
+    summaryZh: '黄金时刻海岛逆光，海风吹拂长发回眸，香槟真丝度假吊带长裙，落日橘金海面波光映亮通透侧颜',
+    previewAssetKey: 'starmiroSunsetBeach',
+    aspectRatio: '9:16',
+    framing: 'half_body',
+    selection: {
+      makeup: ['soft_glam'],
+      hair: ['soft_waves'],
+      hair_colour: ['hc_darkbrown'],
+      costume: ['evening_gown'],
+      pose: ['over_shoulder'],
+      scene: ['golden_beach'],
+      style: ['cinematic_moody'],
+    },
+    references: {},
+    promptSlots: {
+      makeup: '海岛度假水光氛围妆，日落暖光晕染的微醺杏粉颊彩与水润粉红唇，皮肤呈现自然透亮光采',
+      hair: '海风轻拂的凌乱感深棕大波浪长发，发丝在夕阳逆光中呈现金色发缘光晕',
+      costume: '香槟金真丝百褶露背细吊带度假长裙，轻盈真丝面料随海风自然飘逸垂坠',
+      pose: '侧身背对海平线优雅回眸，露出纤细肩背线条，神情温柔松弛看镜头',
+      scene: '黄金时刻日落海滩，海面闪烁碎金般橘红晚霞波光与柔和浪花',
+      style: '电影感黄金时刻逆光人像，面部受温暖海面反射光充分照亮不发黑，浪漫胶片氛围',
+    },
+  },
+  {
+    id: 'styling-hk-retro',
+    label: '90s 港风胶片',
+    category: 'editorial_mood',
+    scenario: 'both',
+    summaryZh: '90 年代港片复古美人，雾面正红唇与蓬松海藻卷发，深灰复古西装配象牙真丝衬衫，暖黄港街霓虹夜景散景',
+    previewAssetKey: 'starmiroHkRetro',
+    aspectRatio: '3:4',
+    framing: 'half_body',
+    selection: {
+      makeup: ['retro_red_lip'],
+      hair: ['soft_waves'],
+      hair_colour: ['hc_black'],
+      costume: ['minimal_office'],
+      pose: ['editorial_lean'],
+      scene: ['city_street'],
+      style: ['film_35mm'],
+    },
+    references: {},
+    promptSlots: {
+      makeup: '经典 90 年代港风明艳妆，挑眉毛流感清晰，干净哑光奶油肌搭配浓郁丝绒复古正红唇，眼神带故事感',
+      hair: '浓密蓬松乌黑大波浪海藻卷发，八字分缝高颅顶自然修饰下颌线',
+      costume: '复古宽松剪裁深炭灰羊毛西装外套内搭垂坠象牙白真丝开领衬衫，利落摩登',
+      pose: '半身微侧站姿，下颌轻扬眼神直视镜头，展现松弛复古电影女主角气场',
+      scene: '90 年代怀旧香港夜街背景，柔焦虚化的暖橙招牌灯牌与翡翠绿街景霓虹散景',
+      style: '35mm 电影胶片质感，轻微高光晕影与细腻胶片颗粒，浓郁温暖且有暗部层次的港影色调',
+    },
+  },
+  {
+    id: 'styling-winter-snow',
+    label: '冬日初雪氛围',
+    category: 'editorial_mood',
+    scenario: 'both',
+    summaryZh: '冬日初雪清冷纯欲，微红鼻尖与莓果水光唇，落雪深棕微卷长发，米白羊绒大衣配绞花针织围巾与雪景散景',
+    previewAssetKey: 'starmiroWinterSnow',
+    aspectRatio: '3:4',
+    framing: 'half_body',
+    selection: {
+      makeup: ['fresh_daily'],
+      hair: ['soft_waves'],
+      hair_colour: ['hc_darkbrown'],
+      costume: ['french_chic'],
+      pose: ['relaxed_stand'],
+      style: ['korean_soft'],
+    },
+    references: {},
+    promptSlots: {
+      makeup: '冬日冻感纯欲妆，清透冷白肤质带冻伤感微醺腮红与鼻尖轻红，水润通透莓果玫瑰唇',
+      hair: '深棕微卷长发自然披肩，发梢与头顶轻落几片晶莹细小雪花',
+      costume: '高支数米白色羊绒翻领长款大衣，颈间厚实蓬松的奶油色粗棒针绞花羊毛围巾',
+      pose: '双手插兜松弛站于雪中，面向镜头安静凝视，冬日故事感十足',
+      scene: '飘着细雪的静谧冬日林荫街道，积雪树枝与远景建筑呈现干净冷调散景',
+      style: '韩系 85mm 冬日清冷人像摄影，柔和阴天漫射雪光提亮肤色，干净通透无杂色',
+    },
+  },
+  {
+    id: 'styling-urban-minimal',
+    label: '极简通勤街拍',
+    category: 'ootd_fashion',
+    scenario: 'both',
+    summaryZh: '高级感都市通勤 OOTD，清透日常伪素颜，微卷长发配深棕羊毛廓形西装与白内搭，石砖街头自然街拍抓拍',
+    previewAssetKey: 'starmiroStreetOotd',
+    aspectRatio: '3:4',
+    framing: 'full_body',
+    selection: {
+      makeup: ['fresh_daily'],
+      hair: ['sleek_straight'],
+      style: ['natural_photo'],
+    },
+    references: {
+      costume: {
+        slot: 'costume',
+        template_id: 'costume-smart-trench',
+        variant: 'default',
+        url: '/api/reference-templates/costume-smart-trench/asset/default',
+        title: '沙色风衣',
+      },
+      scene: {
+        slot: 'scene',
+        template_id: 'scene-sunlit-studio',
+        variant: 'default',
+        url: '/api/reference-templates/scene-sunlit-studio/asset/default',
+        title: '日光纯底棚',
+      },
+      pose: {
+        slot: 'pose',
+        template_id: 'pose-stand-three-quarter',
+        variant: 'mannequin',
+        url: '/api/reference-templates/pose-stand-three-quarter/asset/mannequin',
+        title: '微侧四分之三',
+      },
+    },
+    promptSlots: {
+      makeup: '高级清透都市通勤妆，自然柔和修容与低饱和豆沙玫瑰唇，突出干练气质',
+      hair: '垂顺蓬松深棕偏分长发，随步伐自然轻拂肩头',
+      costume: '挺括深暖棕呢料廓形西装外套内搭简洁白色罗纹打底衫，配黑色高腰西裤、细皮带与质感黑皮革单肩包，面料褶皱自然真实',
+      pose: '自然松弛的街头行进抓拍姿态，一手轻挽包带一手微插兜，比例修长',
+      scene: '现代简约欧式石材建筑街角人行道，行人与梧桐树影自然虚化',
+      style: '街拍 OOTD 纪实摄影，柔和阴天漫射自然光还原服装真实版型与羊毛肌理',
+    },
+  },
+  {
+    id: 'styling-quiet-luxury',
+    label: '静奢老钱针织',
+    category: 'ootd_fashion',
+    scenario: 'graphic_post',
+    summaryZh: '静奢老钱风穿搭质感，低饱和莫兰迪柔雾妆，燕麦羊绒高领叠穿驼色披肩针织配极简金耳钉，洞石美术馆柔光',
+    previewAssetKey: 'starmiroQuietLuxury',
+    aspectRatio: '3:4',
+    framing: 'half_body',
+    selection: {
+      makeup: ['fresh_daily'],
+      hair: ['soft_waves'],
+      hair_colour: ['hc_darkbrown'],
+      costume: ['smart_casual'],
+      accessory: ['minimal_earrings'],
+      pose: ['relaxed_stand'],
+      scene: ['art_gallery'],
+      style: ['magazine_editorial'],
+    },
+    references: {},
+    promptSlots: {
+      makeup: '静奢低饱和莫兰迪高级妆，哑光奶油肌与克制灰棕鼻影，知性雾面裸杏豆沙唇',
+      hair: '深棕柔和微卷发轻挽至耳后，露出小巧精致的极简雕塑感黄金豆豆耳钉',
+      costume: '燕麦灰米色高领羊绒套头毛衣，肩头随意系搭一件焦糖驼色羊毛针织衫，高定针织织纹清晰松软',
+      pose: '半身端庄优雅站姿轻倚石台，双手自然交叠身前，神态从容淡定',
+      scene: '米色天然洞石墙面的极简当代美术馆室内空间，几何线条干净高级',
+      style: '老钱风时装画报摄影，柔和漫射天光突出羊绒材质质感与暖大地色系协调感',
+    },
+  },
+  {
+    id: 'styling-y2k-street',
+    label: '千禧辣妹 Y2K',
+    category: 'ootd_fashion',
+    scenario: 'short_video',
+    summaryZh: '千禧辣妹街头潮搭，清透高亮微闪水光妆，黑白拼色机车短夹克配白背心与银链高腰宽牛仔，暮色蓝调街拍',
+    previewAssetKey: 'starmiroY2kStreet',
+    aspectRatio: '9:16',
+    framing: 'full_body',
+    selection: {
+      makeup: ['cool_smoky'],
+      hair: ['sleek_straight'],
+      hair_colour: ['hc_black'],
+      costume: ['streetwear'],
+      pose: ['walking_candid'],
+      scene: ['city_street'],
+      style: ['high_key_fashion'],
+    },
+    references: {},
+    promptSlots: {
+      makeup: '冷调甜酷 Y2K 辣妹妆，眼尾细钻闪片点缀与颧骨清冷高光，水亮冰透粉棕唇釉',
+      hair: '乌黑高颅顶顺直分层长发，微风吹起轻盈额前发丝',
+      costume: '利落黑白拼色银拉链短款皮夹克，内搭纯白罗纹修身短背心与复古水洗高腰阔腿牛仔裤，腰间配银色金属链条腰链，拉长腿部比例',
+      pose: '四分之三身自信街头辣妹站姿，单手轻插裤袋，微酷直视镜头',
+      scene: '蓝调暮色现代都市街区，临街金属卷帘门、暖黄橱窗光与远景街头路灯相映',
+      style: '冷调直闪千禧街拍大片感，鲜明服装皮革纹理与干净清透肌肤高光对比',
+    },
+  },
+  {
+    id: 'styling-kr-portrait',
+    label: '韩系轻肖像',
+    category: 'studio_portrait',
+    scenario: 'graphic_post',
+    summaryZh: '高级感韩系轻肖像，清透水光胶原肌，高颅顶黑茶垂顺发配浅米利落西装与白打底，极简暖灰棚拍适合头像封面',
+    previewAssetKey: 'starmiroKrPortrait',
+    aspectRatio: '3:4',
+    framing: 'closeup',
+    selection: {
+      makeup: ['fresh_daily'],
+      hair: ['sleek_straight'],
+      hair_colour: ['hc_darkbrown'],
+      costume: ['minimal_office'],
+      accessory: ['minimal_earrings'],
+      pose: ['relaxed_stand'],
+      scene: ['clean_studio'],
+      style: ['korean_soft'],
+    },
+    references: {},
+    promptSlots: {
+      makeup: '韩系高级水光轻肖像妆，通透健康瓷白水光肌，温和自然弯眉、眼下干净提亮与珊瑚玫瑰缎面唇',
+      hair: '深黑茶色垂顺光泽长发轻别耳后，显高颅顶蓬松度，佩戴极简小巧珍珠银耳钉',
+      costume: '剪裁挺括的浅奶米色平驳领轻量西装外套内搭干净纯白圆领内搭，显肩颈挺拔',
+      pose: '正脸微倾肩近景轻肖像构图，面部居中端正，嘴角带克制温柔的自信浅笑',
+      scene: '干净无杂质的浅暖灰专业影棚纯色无缝背景板，突出人物面部主体',
+      style: '专业韩国影楼蝴蝶光柔光箱打光，发丝边缘微弱轮廓光分离背景，清晰自然皮肤质感',
+    },
   },
 ];
 
 export const DEFAULT_STYLING_PRESET: StylingPresetSpec = STYLING_PRESETS[0];
+
+/** Filters styling presets by scenario category; `'all'` returns the full list. */
+export function filterStylingPresetsByCategory(
+  presets: readonly StylingPresetSpec[],
+  filter: StylingPresetFilterId,
+): StylingPresetSpec[] {
+  if (filter === 'all') return [...presets];
+  return presets.filter((preset) => preset.category === filter);
+}
+
+/** Returns scenario filter tabs that contain presets; hides the bar when fewer than 2 categories exist. */
+export function getAvailablePresetCategories(
+  presets: readonly StylingPresetSpec[],
+): StylingPresetCategorySpec[] {
+  const present = new Set(presets.map((preset) => preset.category));
+  const categories = STYLING_PRESET_CATEGORIES.filter(
+    (cat) => cat.id !== 'all' && present.has(cat.id as StylingPresetCategoryId),
+  );
+  if (categories.length < 2) return [];
+  return [STYLING_PRESET_CATEGORIES[0], ...categories];
+}
+
+function sameSelectionPicks(actual?: string[], presetPicks?: string[]): boolean {
+  const normActual = (actual ?? []).map((x) => x.trim()).filter((x) => x && x !== 'keep_original');
+  if (normActual.length === 0) return true;
+  const normPreset = (presetPicks ?? []).map((x) => x.trim()).filter((x) => x && x !== 'keep_original');
+  if (normActual.length !== normPreset.length) return false;
+  return normActual.every((val, idx) => val === normPreset[idx]);
+}
+
+/**
+ * Compiles a structured 6-slot recipe prompt for styling generation while suppressing
+ * any slot overridden by user taxonomy picks, gallery references, or custom uploads.
+ */
+export function compileStylingRecipePrompt(params: {
+  presetId?: string;
+  selection: Selection;
+  references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  customUploadSlots?: StylingCustomUploadMap;
+  userPrompt?: string;
+  maxRunes?: number;
+}): string | undefined {
+  const maxRunes = params.maxRunes ?? 2000;
+  const trimmedUser = (params.userPrompt ?? '').replace(/·/g, ' ').trim();
+  const preset = params.presetId
+    ? STYLING_PRESETS.find((p) => p.id === params.presetId)
+    : undefined;
+
+  if (!preset) {
+    return trimmedUser ? truncateRunes(trimmedUser, maxRunes) : undefined;
+  }
+
+  const refOverridden = (slot: StylingRefSlot): boolean => {
+    if (params.customUploadSlots?.[slot]) return true;
+    const actualRef = params.references?.[slot];
+    if (!actualRef) return false;
+    const presetRef = preset.references[slot];
+    if (!presetRef) return true;
+    if (actualRef.template_id && presetRef.template_id) {
+      return actualRef.template_id !== presetRef.template_id;
+    }
+    return actualRef.url !== presetRef.url;
+  };
+
+  const parts: string[] = [STYLING_IDENTITY_FIDELITY_ANCHOR];
+  if (sameSelectionPicks(params.selection.makeup, preset.selection.makeup)) {
+    parts.push(preset.promptSlots.makeup);
+  }
+  if (
+    sameSelectionPicks(params.selection.hair, preset.selection.hair) &&
+    sameSelectionPicks(params.selection.hair_colour, preset.selection.hair_colour)
+  ) {
+    parts.push(preset.promptSlots.hair);
+  }
+  if (
+    !refOverridden('costume') &&
+    !refOverridden('accessory') &&
+    sameSelectionPicks(params.selection.costume, preset.selection.costume) &&
+    sameSelectionPicks(params.selection.accessory, preset.selection.accessory)
+  ) {
+    parts.push(preset.promptSlots.costume);
+  }
+  if (!refOverridden('pose') && sameSelectionPicks(params.selection.pose, preset.selection.pose)) {
+    parts.push(preset.promptSlots.pose);
+  }
+  if (!refOverridden('scene') && sameSelectionPicks(params.selection.scene, preset.selection.scene)) {
+    parts.push(preset.promptSlots.scene);
+  }
+  if (!refOverridden('style') && sameSelectionPicks(params.selection.style, preset.selection.style)) {
+    parts.push(preset.promptSlots.style);
+  }
+
+  const suffix = trimmedUser ? `补充要求：${trimmedUser}` : '';
+  const body = parts.join('。');
+  if (!suffix) {
+    return truncateRunes(body, maxRunes);
+  }
+
+  const suffixRunes = Array.from(suffix);
+  if (suffixRunes.length >= maxRunes) {
+    return suffixRunes.slice(0, maxRunes).join('');
+  }
+  const budget = maxRunes - suffixRunes.length - 1;
+  const trimmedBody = truncateRunes(body, Math.max(0, budget));
+  return trimmedBody ? `${trimmedBody}。${suffix}` : suffix;
+}
 
 export interface StylingPresetPreviewDescriptor {
   catId: 'preset';
