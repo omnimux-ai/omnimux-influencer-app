@@ -622,7 +622,7 @@ export function normalizeGatewayResearchVideo(
       spec: item.spec?.trim() || `stream_${variants.length + 1}`,
       width: toOptionalPositiveInt(item.width),
       height: toOptionalPositiveInt(item.height),
-      codec: item.codec?.trim() || undefined,
+      codec: normalizeResearchVideoCodec(item.codec),
       bitrateKbps: toOptionalPositiveInt(item.bitrate_kbps),
       fileSizeBytes: toOptionalPositiveInt(item.file_size_bytes),
       streamUrl: safeStream,
@@ -639,12 +639,13 @@ export function normalizeGatewayResearchVideo(
     throw new Error('网关未返回有效的视频流地址');
   }
 
+  const normalizedDtoCodec = normalizeResearchVideoCodec(dto.codec);
   if (variants.length === 0) {
     variants.push({
       spec: dto.selected_quality?.trim() || 'default',
       width: toOptionalPositiveInt(dto.width),
       height: toOptionalPositiveInt(dto.height),
-      codec: dto.codec?.trim() || undefined,
+      codec: normalizedDtoCodec,
       bitrateKbps: toOptionalPositiveInt(dto.bitrate_kbps),
       fileSizeBytes: toOptionalPositiveInt(dto.file_size_bytes),
       streamUrl,
@@ -656,7 +657,30 @@ export function normalizeGatewayResearchVideo(
     dto.selected_quality?.trim() ||
     variants.find((v) => v.streamUrl === streamUrl)?.spec ||
     variants[0].spec;
-  const activeVariant = variants.find((v) => v.spec === selectedSpec) ?? variants[0];
+  const initialVariant = variants.find((v) => v.spec === selectedSpec) ?? variants[0];
+  const initialCodec = initialVariant.codec ?? normalizedDtoCodec;
+  let activeVariant = initialVariant;
+  if (!isRemakeCompatibleVideoCodec(initialCodec)) {
+    const compatible = variants.filter((v) => isRemakeCompatibleVideoCodec(v.codec));
+    if (compatible.length > 0) {
+      const codecRank = (codec?: string): number => {
+        const norm = normalizeResearchVideoCodec(codec);
+        if (norm === 'h264') return 2;
+        if (norm === 'h265') return 1;
+        return 0;
+      };
+      const sorted = [...compatible].sort((a, b) => {
+        const areaA = a.width && a.height ? a.width * a.height : 0;
+        const areaB = b.width && b.height ? b.width * b.height : 0;
+        if (areaA !== areaB) return areaB - areaA;
+        const rankDiff = codecRank(b.codec) - codecRank(a.codec);
+        if (rankDiff !== 0) return rankDiff;
+        return (b.bitrateKbps ?? 0) - (a.bitrateKbps ?? 0);
+      });
+      activeVariant = sorted[0];
+    }
+  }
+  const usedInitialVariant = activeVariant === initialVariant;
 
   const coverUrl = resolveGatewayMediaUrl(dto.cover_url, apiBaseUrl) ?? undefined;
   const durationSec = toOptionalPositiveInt(dto.duration_sec) ?? null;
@@ -674,11 +698,11 @@ export function normalizeGatewayResearchVideo(
     title,
     authorName: dto.author_name?.trim() || dto.author_handle?.trim() || undefined,
     durationSec,
-    width: activeVariant.width ?? toOptionalPositiveInt(dto.width),
-    height: activeVariant.height ?? toOptionalPositiveInt(dto.height),
-    codec: activeVariant.codec ?? (dto.codec?.trim() || undefined),
-    bitrateKbps: activeVariant.bitrateKbps ?? toOptionalPositiveInt(dto.bitrate_kbps),
-    fileSizeBytes: activeVariant.fileSizeBytes ?? toOptionalPositiveInt(dto.file_size_bytes),
+    width: usedInitialVariant ? (activeVariant.width ?? toOptionalPositiveInt(dto.width)) : activeVariant.width,
+    height: usedInitialVariant ? (activeVariant.height ?? toOptionalPositiveInt(dto.height)) : activeVariant.height,
+    codec: usedInitialVariant ? (activeVariant.codec ?? normalizedDtoCodec) : activeVariant.codec,
+    bitrateKbps: usedInitialVariant ? (activeVariant.bitrateKbps ?? toOptionalPositiveInt(dto.bitrate_kbps)) : activeVariant.bitrateKbps,
+    fileSizeBytes: usedInitialVariant ? (activeVariant.fileSizeBytes ?? toOptionalPositiveInt(dto.file_size_bytes)) : activeVariant.fileSizeBytes,
     coverUrl,
     coverAsset: fallbackCoverAsset,
     streamUrl: activeVariant.streamUrl,
@@ -757,6 +781,35 @@ export type RemakeValidationOutcome =
       reason: string;
     };
 
+export function normalizeResearchVideoCodec(codec?: string | null): string | undefined {
+  const trimmed = codec?.trim();
+  if (!trimmed) return undefined;
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('bytevc2') || lower.includes('bvc2')) return 'bytevc2';
+  if (lower.includes('266') || lower.includes('vvc')) return 'vvc';
+  if (lower.includes('av1') || lower.includes('av01')) return 'av1';
+  if (lower.includes('vp9') || lower.includes('vp09')) return 'vp9';
+  if (lower.includes('vp8') || lower.includes('vp08')) return 'vp8';
+  if (
+    lower.includes('265') ||
+    lower.includes('hevc') ||
+    lower.includes('hvc1') ||
+    lower.includes('hev1') ||
+    lower.includes('bytevc1') ||
+    lower.includes('bvc1')
+  ) {
+    return 'h265';
+  }
+  if (lower.includes('264') || lower.includes('avc')) return 'h264';
+  return lower;
+}
+
+export function isRemakeCompatibleVideoCodec(codec?: string | null): boolean {
+  const normalized = normalizeResearchVideoCodec(codec);
+  if (!normalized) return true;
+  return normalized === 'h264' || normalized === 'h265';
+}
+
 export function validateExtractedVideoForRemake(
   video: ExtractedVideoInfo,
   dataMode: 'mock' | 'live',
@@ -770,6 +823,13 @@ export function validateExtractedVideoForRemake(
     isResearchMediaExpired(video.expiresAt, nowMs)
   ) {
     return { ok: false, reason: '参考视频链接已过期，请重新导入' };
+  }
+
+  if (!isRemakeCompatibleVideoCodec(video.codec)) {
+    return {
+      ok: false,
+      reason: '该视频编码暂不支持（需 H.264 或 H.265），请更换视频或从相册选取',
+    };
   }
 
   if (video.durationSec != null && video.durationSec < MIN_VIDEO_SECONDS) {

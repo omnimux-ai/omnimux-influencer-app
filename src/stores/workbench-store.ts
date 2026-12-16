@@ -2692,7 +2692,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         selectedQuality: hit.spec,
         width: hit.width ?? curr.width,
         height: hit.height ?? curr.height,
-        codec: hit.codec ?? curr.codec,
+        codec: hit.codec,
         bitrateKbps: hit.bitrateKbps ?? curr.bitrateKbps,
         fileSizeBytes: hit.fileSizeBytes ?? curr.fileSizeBytes,
         streamUrl: hit.streamUrl,
