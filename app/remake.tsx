@@ -1,6 +1,5 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useIsFocused, useRouter } from 'expo-router';
 import { Check, Film, Gem, ImagePlus, Link2, Plus, RefreshCw, Upload, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
@@ -17,6 +16,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
+import { RecentProjectPickerSheet } from '@/components/remake/RecentProjectPickerSheet';
 import { StyleReferenceSheet } from '@/components/remake/StyleReferenceSheet';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
@@ -27,12 +27,11 @@ import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCaro
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { buildTemplateRefVideo, shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
+import { quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
-  normalizePickedVideoDurationSec,
-  resolvePickedVideoContainer,
-  validateVideoCandidate,
-} from '@/domain/influencer/media-validation';
-import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, quoteVideoCredits } from '@/domain/influencer/pricing';
+  shouldAutoOpenRecentProjectPicker,
+  type RecentProjectTab,
+} from '@/domain/influencer/recent-projects';
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
   hasCustomStyleOverrides,
@@ -54,12 +53,9 @@ import {
 } from '@/domain/influencer/style-extract';
 import type { StyleDimensionId } from '@/domain/influencer/types';
 import { shouldContainIdentityImage } from '@/domain/influencer/work-preview';
-import { clampTrimDuration } from '@/native/video-trimmer';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
-import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { createPublicStyleBrowseSeed, usePublicStyleCatalog } from '@/services/api/use-public-style-catalog';
 import {
-  DEMO_VIDEOS,
   STYLE_DIMS,
   STYLE_PRESETS,
   VIDEO_REF_TEMPLATES,
@@ -114,6 +110,12 @@ export default function RemakeModalScreen() {
 
   const remakeScrollTarget = useWorkbenchStore((s) => s.remakeScrollTarget);
   const clearRemakeScrollTarget = useWorkbenchStore((s) => s.clearRemakeScrollTarget);
+  const remakeAutoOpenPicker = useWorkbenchStore((s) => s.remakeAutoOpenPicker);
+  const clearRemakeAutoOpenPicker = useWorkbenchStore((s) => s.clearRemakeAutoOpenPicker);
+  const works = useWorkbenchStore((s) => s.works);
+  const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
+  const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
+  const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
   const submitting = useWorkbenchStore((s) => s.submitting);
   const submitRemakeGeneration = useWorkbenchStore((s) => s.submitRemakeGeneration);
   const importReferenceLinkToRemake = useWorkbenchStore((s) => s.importReferenceLinkToRemake);
@@ -122,7 +124,12 @@ export default function RemakeModalScreen() {
   const stylePanelYRef = useRef(0);
 
   const [highlightRefCard, setHighlightRefCard] = useState(false);
+  const [recentPickerOpen, setRecentPickerOpen] = useState(false);
+  const [recentPickerInitialTab, setRecentPickerInitialTab] = useState<RecentProjectTab>('all');
   const [pickerOpen, setPickerOpen] = useState(false);
+  const autoOpenPicker = shouldAutoOpenRecentProjectPicker({ focused, remakeAutoOpenPicker });
+  const isRecentPickerVisible = recentPickerOpen || autoOpenPicker;
+  const resolvedRecentPickerTab: RecentProjectTab = autoOpenPicker ? 'all' : recentPickerInitialTab;
   const [pickingAlbumIdentity, setPickingAlbumIdentity] = useState(false);
   const [albumImportDrafts, setAlbumImportDrafts] = useState<AlbumPhotoCandidate[]>([]);
   const [albumImportOpen, setAlbumImportOpen] = useState(false);
@@ -301,82 +308,14 @@ export default function RemakeModalScreen() {
     setStyleSheetOpen(true);
   };
 
-  const handlePickVideo = async () => {
-    try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['videos'],
-        allowsEditing: false,
-        quality: 1,
-      });
-      if (!result.canceled && result.assets[0]) {
-        const asset = result.assets[0];
-        const container = resolvePickedVideoContainer({
-          uri: asset.uri,
-          fileName: asset.fileName,
-          mimeType: asset.mimeType,
-        });
-        const rawSec = normalizePickedVideoDurationSec(asset.duration, Platform.OS) ?? 10;
-        const width = asset.width ?? 1080;
-        const height = asset.height ?? 1920;
+  const openRecentProjectPicker = (tab: RecentProjectTab = 'all') => {
+    setRecentPickerInitialTab(tab);
+    setRecentPickerOpen(true);
+  };
 
-        const check = validateVideoCandidate({
-          container,
-          durationSec: rawSec,
-          width,
-          height,
-        });
-        if (check.status === 'invalid') {
-          showToast(check.reason, 'error');
-          return;
-        }
-        if (check.status === 'needs_trim' && dataMode === 'live') {
-          showToast('Live 模式请先在系统相册将视频裁剪至 4 至 30 秒', 'error');
-          return;
-        }
-
-        const clamped = clampTrimDuration(Math.max(MIN_VIDEO_SECONDS, rawSec));
-        const videoMetaInfo = await resolveLocalFileMeta({
-          uri: asset.uri,
-          knownBytes: asset.fileSize,
-          knownMime: asset.mimeType,
-          fallbackMime: container === 'mov' ? 'video/quicktime' : 'video/mp4',
-        });
-
-        setRefVideo({
-          uri: asset.uri,
-          fileName: asset.fileName ?? (container === 'mov' ? '相册参考视频.mov' : '相册参考视频.mp4'),
-          container: container === 'mov' ? 'mov' : 'mp4',
-          durationSec: clamped,
-          rawDurationSec: rawSec,
-          width,
-          height,
-          bytes: videoMetaInfo.bytes > 0 ? videoMetaInfo.bytes : asset.fileSize,
-          mimeType: videoMetaInfo.mimeType,
-        });
-        if (rawSec > MAX_VIDEO_SECONDS) {
-          showToast('已截取前 30 秒参考片段', 'info');
-        }
-        return;
-      }
-    } catch {
-      // Fallback below when simulator photo library cannot open
-    }
-    if (dataMode === 'live') {
-      showToast('Live 模式请从相册选取或通过导入链接添加 MP4 / MOV 视频', 'info');
-      return;
-    }
-    const currIdx = DEMO_VIDEOS.findIndex((v) => v.title === refVideo?.fileName);
-    const next = DEMO_VIDEOS[(currIdx + 1) % DEMO_VIDEOS.length];
-    setRefVideo({
-      uri: `mock://demo-${next.title}.mp4`,
-      fileName: next.title,
-      container: 'mp4',
-      durationSec: next.duration,
-      rawDurationSec: next.duration,
-      width: 1080,
-      height: 1920,
-      cover: next.coverAsset,
-    });
+  const closeRecentProjectPicker = () => {
+    setRecentPickerOpen(false);
+    clearRemakeAutoOpenPicker();
   };
 
   const handleStartAlbumImport = async (fromPickerSheet: boolean) => {
@@ -463,7 +402,7 @@ export default function RemakeModalScreen() {
         ) : (
           <ReferenceTemplateCarousel
             items={templateItems}
-            active={focused && !pickerOpen && !albumImportOpen}
+            active={focused && !isRecentPickerVisible && !pickerOpen && !albumImportOpen && !styleSheetOpen}
             onApply={handleApplyTemplate}
           />
         )}
@@ -556,7 +495,7 @@ export default function RemakeModalScreen() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="更换参考视频"
-                    onPress={() => void handlePickVideo()}
+                    onPress={() => openRecentProjectPicker('all')}
                     style={styles.slotPreviewFill}
                   >
                     <MediaSlotPreview
@@ -583,7 +522,7 @@ export default function RemakeModalScreen() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="选取参考视频"
-                    onPress={() => void handlePickVideo()}
+                    onPress={() => openRecentProjectPicker('all')}
                     style={({ pressed }) => [styles.emptySlotBtn, pressed && styles.pressed]}
                   >
                     <Upload size={14} color={COLORS.textPrimary} />
@@ -1192,6 +1131,29 @@ export default function RemakeModalScreen() {
         onApplyDirect={applyStyleDirectImage}
         onStartExtract={startStyleElementExtract}
         onCommitMode={commitStyleExtractMode}
+      />
+
+      <RecentProjectPickerSheet
+        visible={isRecentPickerVisible}
+        initialTab={resolvedRecentPickerTab}
+        works={works}
+        tasksLoadedOnce={tasksLoadedOnce}
+        syncingTasks={syncingTasks}
+        onSyncWorks={() => syncLiveTasks({ fresh: true })}
+        onSelectVideo={(video, opts) => {
+          setRefVideo(video);
+          closeRecentProjectPicker();
+          triggerRefHighlight();
+          if (opts?.trimmedNotice) {
+            showToast('已截取前 30 秒参考片段', 'info');
+          }
+        }}
+        onImportLink={importReferenceLinkToRemake}
+        onLinkImported={() => {
+          closeRecentProjectPicker();
+          triggerRefHighlight();
+        }}
+        onClose={closeRecentProjectPicker}
       />
     </KeyboardAvoidingView>
   );
