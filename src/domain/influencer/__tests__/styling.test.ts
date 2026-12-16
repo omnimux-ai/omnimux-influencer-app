@@ -6,6 +6,7 @@ import {
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
   STYLING_PRESET_CATEGORIES,
+  STYLING_REF_SLOTS,
   applyGalleryTemplateToDraft,
   applyStylingOptionToDraft,
   applyPresetToStylingDraft,
@@ -14,12 +15,15 @@ import {
   compileStylingRequestPayload,
   computeCompareSplitCardSize,
   filterStylingPresetsByCategory,
+  findStylingOption,
   getAvailablePresetCategories,
   getGalleryTemplateDisplayTitle,
   getGalleryVariantLabel,
+  getMergedStylingCategory,
   getStylingCategoryLabel,
   hasSubstantiveStylingChange,
   isStylingPreviewSelected,
+  isStylingSlotSupported,
   isTrustedTemplateOrCdnUrl,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
@@ -29,6 +33,11 @@ import {
   resolveStylingStageDisplayMode,
   resolveStylingTierSpec,
 } from '../styling';
+import {
+  FEMALE_HAIRSTYLES,
+  FEMALE_HAIRSTYLE_CATEGORIES,
+  matchesFemaleHairstyleQuery,
+} from '../hairstyles';
 import { readPublicStylePage } from '../public-style-assets';
 import type { StylingCapabilityOptions } from '../types';
 
@@ -736,5 +745,234 @@ describe('styling domain compiler and presets', () => {
         selection: {},
       }),
     ).toBeUndefined();
+  });
+
+  it('supports 32 female hairstyles, hair reference slot gating, and anti-identity-leakage hair prompt compilation', () => {
+    expect(STYLING_REF_SLOTS).toContain('hair');
+    const hairMenu = STYLING_MENU_CATEGORIES.find((m) => m.id === 'hair');
+    expect(hairMenu).toEqual({
+      id: 'hair',
+      label: '发型',
+      slot: 'hair',
+      subCategoryId: 'hair_colour',
+    });
+
+    expect(FEMALE_HAIRSTYLE_CATEGORIES).toHaveLength(6);
+    expect(FEMALE_HAIRSTYLES).toHaveLength(32);
+    expect(new Set(FEMALE_HAIRSTYLES.map((h) => h.id)).size).toBe(32);
+    expect(FEMALE_HAIRSTYLES.filter((h) => h.isExistingStylingId)).toHaveLength(8);
+    for (const hair of FEMALE_HAIRSTYLES) {
+      expect(hair.titleZh).not.toContain('·');
+      expect(hair.titleZh).not.toContain('✦');
+      expect(hair.stylingFragment.trim().length).toBeGreaterThan(20);
+      expect(matchesFemaleHairstyleQuery(hair, hair.titleZh, hair.titleEn, hair.titleZh)).toBe(true);
+    }
+    expect(
+      matchesFemaleHairstyleQuery(
+        FEMALE_HAIRSTYLES.find((h) => h.id === 'clavicle_layered'),
+        '层次锁骨发',
+        'Clavicle Graduated Layered Cut',
+        '辛芷蕾',
+      ),
+    ).toBe(true);
+
+    // Capability gating for hair reference slot in Mock vs Live
+    expect(isStylingSlotSupported('hair', 'mock')).toBe(true);
+    expect(isStylingSlotSupported('hair', 'live')).toBe(false);
+    expect(
+      isStylingSlotSupported('hair', 'live', {
+        defaultModel: 'gpt-image-2.6',
+        aspectRatios: ['3:4'],
+        defaultAspectRatio: '3:4',
+        framings: ['half_body'],
+        defaultFraming: 'half_body',
+        referenceSlots: ['costume', 'pose', 'scene', 'style', 'accessory', 'furniture', 'animal'],
+        maxSubjectImages: 3,
+        maxReferenceImages: 7,
+        maxPromptCharacters: 2000,
+        models: [],
+      }),
+    ).toBe(false);
+    expect(
+      isStylingSlotSupported('hair', 'live', {
+        defaultModel: 'gpt-image-2.6',
+        aspectRatios: ['3:4'],
+        defaultAspectRatio: '3:4',
+        framings: ['half_body'],
+        defaultFraming: 'half_body',
+        referenceSlots: ['hair', 'costume', 'pose'],
+        maxSubjectImages: 3,
+        maxReferenceImages: 7,
+        maxPromptCharacters: 2000,
+        models: [],
+      }),
+    ).toBe(true);
+
+    // Merges legacy 8-option gateway taxonomy with all 32 female hairstyles cleanly
+    const legacyIds = new Set([
+      'sleek_straight',
+      'soft_waves',
+      'french_bob',
+      'short_crop',
+      'high_ponytail',
+      'low_bun',
+      'wolf_cut',
+      'braided_updo',
+    ]);
+    const legacyGatewayTaxonomy = {
+      ...FALLBACK_STYLING_TAXONOMY,
+      categories: FALLBACK_STYLING_TAXONOMY.categories.map((cat) =>
+        cat.id === 'hair'
+          ? {
+              ...cat,
+              template_slot: undefined,
+              options: cat.options.filter((o) => legacyIds.has(o.id)),
+            }
+          : cat,
+      ),
+    };
+    const mergedHairCat = getMergedStylingCategory(legacyGatewayTaxonomy, 'hair');
+    expect(mergedHairCat?.template_slot).toBe('hair');
+    expect(mergedHairCat?.options.length).toBeGreaterThanOrEqual(32);
+
+    // Preset hair slot is suppressed and replaced with hair-transfer directive + hair_colour override
+    const cnPreset = STYLING_PRESETS[0];
+    const refOverridePrompt = compileStylingRecipePrompt({
+      presetId: cnPreset.id,
+      selection: { ...cnPreset.selection, hair_colour: ['hc_caramel'] },
+      customUploadSlots: { hair: { uri: 'file:///custom-hair.jpg' } },
+      taxonomy: legacyGatewayTaxonomy,
+    });
+    expect(refOverridePrompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(refOverridePrompt).not.toContain(cnPreset.promptSlots.hair);
+    expect(refOverridePrompt).toContain('忽略参考图中的五官、肤色、妆容、服饰与背景');
+    expect(refOverridePrompt).toContain('焦糖棕');
+
+    // Extended female hairstyle ID compiles into prompt & strips unknown enum ID against legacy Gateway taxonomy
+    const extendedPrompt = compileStylingRecipePrompt({
+      selection: { hair: ['butterfly_layers'], hair_colour: ['hc_darkbrown'] },
+      userPrompt: '保留眉峰弧度',
+      taxonomy: legacyGatewayTaxonomy,
+    });
+    expect(extendedPrompt).toContain('蝴蝶高层次剪');
+    expect(extendedPrompt).toContain('butterfly layered haircut');
+    expect(extendedPrompt).toContain('深黑茶');
+    expect(extendedPrompt).toContain('保留眉峰弧度');
+
+    const compiledExtended = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: { hair: ['butterfly_layers'], hair_colour: ['hc_darkbrown'] },
+      prompt: extendedPrompt,
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      taxonomy: legacyGatewayTaxonomy,
+    });
+    expect(compiledExtended.ok).toBe(true);
+    if (compiledExtended.ok) {
+      expect(compiledExtended.payload.selection.hair).toBeUndefined();
+      expect(compiledExtended.payload.selection.hair_colour).toEqual(['hc_darkbrown']);
+      expect(compiledExtended.payload.prompt).toContain('蝴蝶高层次剪');
+    }
+
+    // Hair reference strips selection.hair even when Gateway taxonomy lacks template_slot on hair
+    const compiledWithHairRef = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: { hair: ['sleek_straight'], makeup: ['soft_glam'] },
+      references: {
+        hair: {
+          slot: 'hair',
+          template_id: 'hair-butterfly-layers',
+          revision: 'rev1',
+          variant: 'front',
+          market: 'cn',
+          url: 'https://omnimux.ai/api/reference-templates/hair-butterfly-layers/asset/front',
+          title: '蝴蝶高层次剪',
+        },
+      },
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      taxonomy: legacyGatewayTaxonomy,
+      supportedReferenceSlots: ['hair', 'costume'],
+    });
+    expect(compiledWithHairRef.ok).toBe(true);
+    if (compiledWithHairRef.ok) {
+      expect(compiledWithHairRef.payload.references).toHaveLength(1);
+      expect(compiledWithHairRef.payload.references[0]?.slot).toBe('hair');
+      expect(compiledWithHairRef.payload.selection).toEqual({ makeup: ['soft_glam'] });
+    }
+
+    // Rejects hair reference when Gateway supportedReferenceSlots omits hair
+    const rejectedUnsupportedHairRef = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: { makeup: ['soft_glam'] },
+      references: {
+        hair: {
+          slot: 'hair',
+          url: 'https://omnimux.ai/api/influencer/v1/media/custom_hair',
+        },
+      },
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      supportedReferenceSlots: ['costume', 'pose', 'scene'],
+    });
+    expect(rejectedUnsupportedHairRef.ok).toBe(false);
+
+    // Merged option lookup resolves extended female hairstyles against legacy Gateway taxonomy
+    expect(findStylingOption(legacyGatewayTaxonomy, 'hair', 'butterfly_layers')?.id).toBe(
+      'butterfly_layers',
+    );
+
+    // Fallback taxonomy omits extended hair enum IDs and preserves compiled hair prompt text
+    const fallbackPrompt = compileStylingRecipePrompt({
+      selection: { hair: ['butterfly_layers'] },
+    });
+    const compiledWithFallbackTaxonomy = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: { hair: ['butterfly_layers'] },
+      prompt: fallbackPrompt,
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      taxonomy: undefined,
+    });
+    expect(compiledWithFallbackTaxonomy.ok).toBe(true);
+    if (compiledWithFallbackTaxonomy.ok) {
+      expect(compiledWithFallbackTaxonomy.payload.selection.hair).toBeUndefined();
+      expect(compiledWithFallbackTaxonomy.payload.prompt).toContain('蝴蝶高层次剪');
+    }
+
+    // Randomize preserves locked hair ref even when Gateway taxonomy lacks template_slot, and picks across all 32 unlocked hairstyles
+    const lockedHairRef = {
+      slot: 'hair' as const,
+      url: 'https://omnimux.ai/api/influencer/v1/media/custom_hair',
+      title: '自定义发型',
+    };
+    const randomizedLocked = randomizeUnlockedStylingDraft({
+      taxonomy: legacyGatewayTaxonomy,
+      prevSelection: { hair: ['butterfly_layers'] },
+      prevReferences: { hair: lockedHairRef },
+      prevCustomUploads: {},
+      locks: { hair: true },
+    });
+    expect(randomizedLocked.selection.hair).toEqual(['butterfly_layers']);
+    expect(randomizedLocked.references.hair).toEqual(lockedHairRef);
+
+    const randomizedUnlocked = randomizeUnlockedStylingDraft({
+      taxonomy: legacyGatewayTaxonomy,
+      prevSelection: {},
+      prevReferences: {},
+      prevCustomUploads: {},
+      locks: {},
+      pickIndex: (len) => len - 1,
+      includeTemplateUrls: false,
+    });
+    expect(randomizedUnlocked.selection.hair).toEqual(['boxer_braids']);
   });
 });

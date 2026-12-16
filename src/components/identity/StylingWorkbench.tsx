@@ -50,6 +50,8 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { getApiBaseUrl } from '@/config/env';
 import { APP_PUBLIC_ASSET_MARKET, PublicStyleCatalogError } from '@/domain/influencer/public-style-assets';
 import {
+  getMergedStylingCategory,
+  isStylingSlotSupported,
   DEFAULT_STYLING_PRESET,
   FALLBACK_STYLING_TAXONOMY,
   STYLING_ASPECT_RATIOS,
@@ -82,6 +84,10 @@ import {
   type StylingGenerationTierId,
   type StylingPresetFilterId,
 } from '@/domain/influencer/styling';
+import {
+  getFemaleHairstyleById,
+  matchesFemaleHairstyleQuery,
+} from '@/domain/influencer/hairstyles';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import type {
   IdentityAspectRatio,
@@ -138,6 +144,15 @@ const MOCK_OPTION_IMAGES: Record<string, readonly (keyof typeof MEDIA_ASSETS)[]>
   animal: ['tierCat', 'tierDog', 'starmiroPetCat'],
   costume: ['starmiroHomeKnit', 'starmiroStreetOotd', 'starmiroSunsetBeach', 'starmiroKpopStage', 'starmiroChineseStyle', 'starmiroGalaVelvet'],
   furniture: ['starmiroHomeKnit', 'starmiroGalaVelvet'],
+  hair: [
+    'starmiroGalaVelvet',
+    'starmiroModelBase',
+    'starmiroChineseStyle',
+    'starmiroHomeKnit',
+    'starmiroKpopStage',
+    'starmiroSunsetBeach',
+    'starmiroStreetOotd',
+  ],
   pose: ['preset01Sheet', 'preset38Sheet', 'preset36Sheet', 'preset15Sheet'],
   scene: ['starmiroHomeKnit', 'starmiroStreetOotd', 'starmiroChineseStyle', 'starmiroGalaVelvet', 'starmiroSunsetBeach'],
   style: ['starmiroGalaVelvet', 'starmiroVirtualCool', 'starmiroChineseStyle', 'starmiroStreetOotd'],
@@ -150,7 +165,7 @@ function mockStylingOptionImage(category: string, option: string): string | numb
   if (matchingPreset) return MEDIA_ASSETS[matchingPreset.previewAssetKey] as number;
   const images = MOCK_OPTION_IMAGES[category];
   if (!images?.length) return undefined;
-  const index = getStylingCategory(FALLBACK_STYLING_TAXONOMY, category)?.options.findIndex((item) => item.id === option) ?? -1;
+  const index = getMergedStylingCategory(FALLBACK_STYLING_TAXONOMY, category)?.options.findIndex((item) => item.id === option) ?? -1;
   return index < 0 ? undefined : MEDIA_ASSETS[images[index % images.length]] as number;
 }
 
@@ -407,8 +422,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     () => STYLING_MENU_CATEGORIES.find((m) => m.id === activeCat) ?? STYLING_MENU_CATEGORIES[0],
     [activeCat],
   );
-  const publicCatalog = usePublicStyleCatalog(activeMenuSpec.slot, {
-    enabled: dataMode === 'live' && gallerySheetOpen,
+  const activeSlot = activeMenuSpec.slot;
+  const activeSlotSupported = isStylingSlotSupported(activeSlot, dataMode, gatewayCapabilities.styling);
+  const publicCatalog = usePublicStyleCatalog(activeSlotSupported ? activeSlot : undefined, {
+    enabled: dataMode === 'live' && gallerySheetOpen && activeSlotSupported,
     browseSeed: galleryBrowseSeed,
     search: galleryQuery,
   });
@@ -459,7 +476,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const references = draftReferences;
 
   const activeCategoryData = useMemo(
-    () => (activeCat === 'preset' ? undefined : getStylingCategory(taxonomy, activeCat)),
+    () => (activeCat === 'preset' ? undefined : getMergedStylingCategory(taxonomy, activeCat)),
     [activeCat, taxonomy],
   );
 
@@ -585,6 +602,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       references: placeholderRefs,
       customUploadSlots: customUploads,
       userPrompt: prompt,
+      taxonomy: dataMode === 'live' ? gatewayCapabilities.styling?.taxonomy : undefined,
     });
     return compileStylingRequestPayload({
       subjectImages: ['https://placeholder.invalid/subject.jpg'],
@@ -599,6 +617,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       resolution: activeTierSpec.resolution,
       taxonomy,
       models: gatewayCapabilities.styling?.models,
+      supportedReferenceSlots:
+        dataMode === 'live' ? gatewayCapabilities.styling?.referenceSlots : undefined,
     });
   }, [
     activeTierSpec.modelId,
@@ -607,8 +627,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     aspectRatio,
     baseRecipeId,
     customUploads,
+    dataMode,
     framing,
     gatewayCapabilities.styling?.models,
+    gatewayCapabilities.styling?.referenceSlots,
+    gatewayCapabilities.styling?.taxonomy,
     presetUnavailable,
     prompt,
     references,
@@ -871,12 +894,15 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const mockGalleryItems = useMemo<StylingGalleryItem[]>(() => {
     const slot = activeMenuSpec.slot;
     if (dataMode !== 'mock' || !slot) return [];
-    const cat = getStylingCategory(taxonomy, slot);
+    const cat = getMergedStylingCategory(taxonomy, slot);
     const query = galleryQuery.trim().toLowerCase();
     return (cat?.options ?? [])
       .filter((o) => {
-        const zh = getStylingOptionLabel(o.id, o.label_en).toLowerCase();
-        return !query || zh.includes(query) || o.label_en.toLowerCase().includes(query);
+        const zh = getStylingOptionLabel(o.id, o.label_en);
+        if (slot === 'hair') {
+          return matchesFemaleHairstyleQuery(getFemaleHairstyleById(o.id), zh, o.label_en, query);
+        }
+        return !query || zh.toLowerCase().includes(query) || o.label_en.toLowerCase().includes(query);
       })
       .map((o) => ({
         id: o.id,
@@ -1012,7 +1038,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const isApplyingPreview = previewTarget?.catId === 'preset' && previewTarget.itemId === applyingPresetId;
   const isSubjectImageFailed = subjectUri !== null && failedSubjectUri === subjectUri;
   const activeCatLocked = Boolean(locks[activeCat]);
-  const activeSlot = activeMenuSpec.slot;
   const hasCustomSlotUpload = Boolean(activeSlot && customUploads[activeSlot]);
   const stageDisplayMode = resolveStylingStageDisplayMode({
     viewModeStage,
@@ -1466,7 +1491,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     )}
                   </Pressable>
                 ) : null}
-                {activeSlot ? (
+                {activeSlot && activeSlotSupported ? (
                   <>
                     <Pressable
                       accessibilityRole="button"

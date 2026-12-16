@@ -1,3 +1,10 @@
+import {
+  FEMALE_HAIRSTYLE_CORE_TAXONOMY_OPTIONS,
+  FEMALE_HAIRSTYLE_LABELS_ZH,
+  buildHairstyleTransferPromptFragment,
+  getFemaleHairstyleById,
+  mergeFemaleHairstyleOptions,
+} from './hairstyles';
 import type { ImageModelPriceEntry } from './pricing';
 import { quoteIdentityGenerationCredits } from './pricing';
 import { isPublicStyleKey } from './public-style-assets';
@@ -117,6 +124,7 @@ export interface StylingCompileInput {
   resolution: IdentityResolution;
   taxonomy?: StylingTaxonomyData;
   models?: StylingModelOption[];
+  supportedReferenceSlots?: readonly StylingRefSlot[];
 }
 
 export interface CompiledStylingRequest {
@@ -133,6 +141,7 @@ export interface CompiledStylingRequest {
 }
 
 export const STYLING_REF_SLOTS: readonly StylingRefSlot[] = [
+  'hair',
   'costume',
   'accessory',
   'scene',
@@ -157,7 +166,7 @@ export const STYLING_FRAMINGS: readonly { value: IdentityFraming; label: string 
 export const STYLING_MENU_CATEGORIES: readonly StylingMenuCategorySpec[] = [
   { id: 'preset', label: '套装' },
   { id: 'makeup', label: '妆容' },
-  { id: 'hair', label: '发型', subCategoryId: 'hair_colour' },
+  { id: 'hair', label: '发型', slot: 'hair', subCategoryId: 'hair_colour' },
   { id: 'costume', label: '服饰', slot: 'costume' },
   { id: 'accessory', label: '饰品', slot: 'accessory' },
   { id: 'scene', label: '场景', slot: 'scene' },
@@ -199,14 +208,7 @@ export const STYLING_OPTION_LABELS_ZH: Record<string, string> = {
   retro_red_lip: '复古正红',
   cool_smoky: '冷调小烟熏',
   // hair
-  sleek_straight: '黑长直垂顺',
-  soft_waves: '法式大波浪',
-  french_bob: '法式短波波',
-  short_crop: '利落短发',
-  high_ponytail: '高颅顶马尾',
-  low_bun: '新中式低髻',
-  wolf_cut: '层次碎发',
-  braided_updo: '编发盘髻',
+  ...FEMALE_HAIRSTYLE_LABELS_ZH,
   // hair_colour
   hc_black: '曜石黑',
   hc_darkbrown: '深黑茶',
@@ -334,16 +336,8 @@ export const FALLBACK_STYLING_TAXONOMY: StylingTaxonomyData = {
       kind: 'media',
       max: 1,
       default_open: false,
-      options: [
-        { id: 'sleek_straight', label_en: 'Sleek straight', imageUrl: 'https://files.omnimux.ai/influencer/options/a3e745dbb859375e.webp' },
-        { id: 'soft_waves', label_en: 'Soft waves', imageUrl: 'https://files.omnimux.ai/influencer/options/a353499f086d853a.webp' },
-        { id: 'french_bob', label_en: 'French bob', imageUrl: 'https://files.omnimux.ai/influencer/options/90035c5aeb6c6996.webp' },
-        { id: 'short_crop', label_en: 'Short hair', imageUrl: 'https://files.omnimux.ai/influencer/options/d2068b388c72a384.webp' },
-        { id: 'high_ponytail', label_en: 'High ponytail', imageUrl: 'https://files.omnimux.ai/influencer/options/676c6bbb8cc9861e.webp' },
-        { id: 'low_bun', label_en: 'Low bun', imageUrl: 'https://files.omnimux.ai/influencer/options/d0e6d59542604a26.webp' },
-        { id: 'wolf_cut', label_en: 'Layered cut', imageUrl: 'https://files.omnimux.ai/influencer/options/e2e710ef193bfb39.webp' },
-        { id: 'braided_updo', label_en: 'Braided updo', imageUrl: 'https://files.omnimux.ai/influencer/options/567bf644b19fc741.webp' },
-      ],
+      template_slot: 'hair',
+      options: [...FEMALE_HAIRSTYLE_CORE_TAXONOMY_OPTIONS],
     },
     {
       id: 'hair_colour',
@@ -1051,6 +1045,7 @@ export function compileStylingRecipePrompt(params: {
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   customUploadSlots?: StylingCustomUploadMap;
   userPrompt?: string;
+  taxonomy?: StylingTaxonomyData;
   maxRunes?: number;
 }): string | undefined {
   const maxRunes = params.maxRunes ?? 2000;
@@ -1059,8 +1054,41 @@ export function compileStylingRecipePrompt(params: {
     ? STYLING_PRESETS.find((p) => p.id === params.presetId)
     : undefined;
 
+  const hasHairReference = Boolean(params.customUploadSlots?.hair || params.references?.hair);
+  const selectedHairId = params.selection.hair?.[0]?.trim() || undefined;
+  const gatewayHairCat = params.taxonomy?.categories?.find((c) => c.id === 'hair');
+  const isSelectedHairInGatewayTaxonomy = !selectedHairId
+    ? true
+    : gatewayHairCat
+      ? gatewayHairCat.options.some((o) => o.id === selectedHairId)
+      : Boolean(getFemaleHairstyleById(selectedHairId)?.isExistingStylingId);
+  const selectedHairColourId = params.selection.hair_colour?.[0]?.trim() || undefined;
+  const selectedHairColourLabel = selectedHairColourId
+    ? getStylingOptionLabel(selectedHairColourId)
+    : undefined;
+  const hairDirective = buildHairstyleTransferPromptFragment({
+    hasHairReference,
+    hairRefTitle: params.references?.hair?.title,
+    selectedHairId,
+    selectedHairColourLabel,
+    isSelectedHairInGatewayTaxonomy,
+  });
+
   if (!preset) {
-    return trimmedUser ? truncateRunes(trimmedUser, maxRunes) : undefined;
+    if (!hairDirective) {
+      return trimmedUser ? truncateRunes(trimmedUser, maxRunes) : undefined;
+    }
+    if (!trimmedUser) {
+      return truncateRunes(hairDirective, maxRunes);
+    }
+    const suffix = `补充要求：${trimmedUser}`;
+    const suffixRunes = Array.from(suffix);
+    if (suffixRunes.length >= maxRunes) {
+      return suffixRunes.slice(0, maxRunes).join('');
+    }
+    const budget = maxRunes - suffixRunes.length - 1;
+    const trimmedHair = truncateRunes(hairDirective, Math.max(0, budget));
+    return trimmedHair ? `${trimmedHair}。${suffix}` : suffix;
   }
 
   const refOverridden = (slot: StylingRefSlot): boolean => {
@@ -1080,10 +1108,13 @@ export function compileStylingRecipePrompt(params: {
     parts.push(preset.promptSlots.makeup);
   }
   if (
+    !refOverridden('hair') &&
     sameSelectionPicks(params.selection.hair, preset.selection.hair) &&
     sameSelectionPicks(params.selection.hair_colour, preset.selection.hair_colour)
   ) {
     parts.push(preset.promptSlots.hair);
+  } else if (hairDirective) {
+    parts.push(hairDirective);
   }
   if (
     !refOverridden('costume') &&
@@ -1249,12 +1280,41 @@ export function getStylingCategory(
   return source.categories.find((c) => c.id === categoryId);
 }
 
+/** Returns a styling category merged with the built-in female hairstyle catalog when active. */
+export function getMergedStylingCategory(
+  taxonomy: StylingTaxonomyData | undefined,
+  categoryId: string,
+): StylingTaxonomyCategory | undefined {
+  const cat = getStylingCategory(taxonomy, categoryId);
+  if (!cat) return undefined;
+  if (categoryId !== 'hair') return cat;
+  return {
+    ...cat,
+    template_slot: 'hair',
+    options: mergeFemaleHairstyleOptions(cat.options),
+  };
+}
+
+/** Checks whether a reference upload/gallery slot is active in the current data mode and Gateway capabilities. */
+export function isStylingSlotSupported(
+  slot: StylingRefSlot | undefined,
+  dataMode: 'mock' | 'live',
+  capabilities?: StylingCapabilityOptions,
+): boolean {
+  if (!slot) return false;
+  if (dataMode === 'mock') return true;
+  if (capabilities?.referenceSlots?.length) {
+    return capabilities.referenceSlots.includes(slot);
+  }
+  return slot !== 'hair';
+}
+
 export function findStylingOption(
   taxonomy: StylingTaxonomyData | undefined,
   categoryId: string,
   optionId: string,
 ): StylingTaxonomyOption | undefined {
-  return getStylingCategory(taxonomy, categoryId)?.options.find((o) => o.id === optionId);
+  return getMergedStylingCategory(taxonomy, categoryId)?.options.find((o) => o.id === optionId);
 }
 
 export function isGarmentOrDiagramStylingSlot(categoryId: string): boolean {
@@ -1427,6 +1487,9 @@ export function compileStylingRequestPayload(
       } else if (!url || url.includes('/influencer/options/')) {
         continue;
       }
+      if (input.supportedReferenceSlots?.length && !input.supportedReferenceSlots.includes(slot)) {
+        return { ok: false, reason: '当前服务端暂未开启该参考图槽位，请改用内置选项或补充描述' };
+      }
       references.push({
         slot,
         ...(ref.revision ? { revision: ref.revision } : { url }),
@@ -1442,7 +1505,8 @@ export function compileStylingRequestPayload(
   for (const [catId, rawPicks] of Object.entries(input.selection)) {
     const catSpec = validCategories.get(catId);
     if (!catSpec || !Array.isArray(rawPicks)) continue;
-    if (catSpec.template_slot && usedRefSlots.has(catSpec.template_slot)) {
+    const slotForCat = catSpec.template_slot ?? (catId === 'hair' ? 'hair' : undefined);
+    if (slotForCat && usedRefSlots.has(slotForCat)) {
       continue;
     }
     const validIds = new Set(catSpec.options.map((o) => o.id));
@@ -1699,25 +1763,27 @@ export function randomizeUnlockedStylingDraft(params: {
   }
 
   for (const cat of params.taxonomy.categories) {
+    const slotForCat = cat.template_slot ?? (cat.id === 'hair' ? 'hair' : undefined);
     if (params.locks[cat.id]) {
       if (params.prevSelection[cat.id]) selection[cat.id] = params.prevSelection[cat.id];
-      if (cat.template_slot && params.prevReferences[cat.template_slot]) {
-        references[cat.template_slot] = params.prevReferences[cat.template_slot];
+      if (slotForCat && params.prevReferences[slotForCat]) {
+        references[slotForCat] = params.prevReferences[slotForCat];
       }
       continue;
     }
     if (cat.id === 'furniture' || cat.id === 'animal' || cat.id === 'body_type') {
       continue;
     }
-    if (!cat.options.length) continue;
-    const rawIdx = pickFn(cat.options.length);
-    const idx = Math.max(0, Math.min(cat.options.length - 1, rawIdx));
-    const pick = cat.options[idx];
+    const options = cat.id === 'hair' ? mergeFemaleHairstyleOptions(cat.options) : cat.options;
+    if (!options.length) continue;
+    const rawIdx = pickFn(options.length);
+    const idx = Math.max(0, Math.min(options.length - 1, rawIdx));
+    const pick = options[idx];
     if (!pick) continue;
     selection[cat.id] = [pick.id];
-    if (params.includeTemplateUrls !== false && cat.template_slot && pick.imageUrl && isTrustedTemplateOrCdnUrl(pick.imageUrl)) {
-      references[cat.template_slot] = {
-        slot: cat.template_slot,
+    if (params.includeTemplateUrls !== false && slotForCat && pick.imageUrl && isTrustedTemplateOrCdnUrl(pick.imageUrl)) {
+      references[slotForCat] = {
+        slot: slotForCat,
         url: pick.imageUrl,
         title: getStylingOptionLabel(pick.id, pick.label_en),
       };
