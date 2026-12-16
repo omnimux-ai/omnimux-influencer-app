@@ -47,6 +47,17 @@ import {
   type LivePricingConfig,
   type LocalTaskMetadata,
 } from '@/domain/influencer/live-adapters';
+import {
+  LOCAL_WORK_TASK_PREFIX,
+  buildLocalImportedWorkTask,
+  extractDirectVideoTitleFromUrl,
+  filterLocalWorksForScope,
+  isLocalImportedTask,
+  mergeWorksWithLocalImports,
+  resolveNextWorksFilterAfterImport,
+  sanitizeImportedWorkTitle,
+  type ValidatedLocalWorkAlbumItem,
+} from '@/domain/influencer/local-works';
 import { isDirectHttpMediaUrl, isOwnedGatewayReferenceUrl } from '@/domain/influencer/media-save';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import {
@@ -93,6 +104,7 @@ import {
   buildSafeVideoUploadFileName,
   classifyExtractUrl,
   formatResearchGatewayError,
+  isResearchMediaExpired,
   normalizeGatewayResearchVideo,
   validateExtractedVideoForRemake,
 } from '@/domain/influencer/research-video';
@@ -186,6 +198,14 @@ import {
   persistLocalIdentityImages,
   savePersistedIdentities,
 } from '@/services/storage/identity-storage';
+import {
+  cleanupTempLocalFile,
+  deletePersistedLocalWorkFiles,
+  downloadAndPersistLocalWorkCover,
+  loadPersistedLocalWorks,
+  persistLocalWorkMediaFile,
+  savePersistedLocalWorks,
+} from '@/services/storage/local-works-storage';
 import { useAuthStore } from './auth-store';
 import { useToastStore } from './toast-store';
 
@@ -510,6 +530,7 @@ interface WorkbenchState {
   extractError: string | null;
 
   worksFilter: WorksFilter;
+  localWorks: InfluencerTask[];
   works: InfluencerTask[];
   hiddenWorkIds: string[];
   submitting: boolean;
@@ -588,11 +609,21 @@ interface WorkbenchState {
 
   extractVideoFromUrl: (
     rawUrl: string,
-    opts?: { quality?: string; silent?: boolean },
+    opts?: {
+      quality?: string;
+      silent?: boolean;
+      onRetryAfterPaywall?: () => Promise<void>;
+    },
   ) => Promise<{ ok: true; info: ExtractedVideoInfo } | { ok: false; reason: string }>;
   importReferenceLinkToRemake: (
     rawUrl: string,
   ) => Promise<{ ok: true } | { ok: false; reason: string }>;
+  importWorkFromLink: (
+    rawUrl: string,
+  ) => Promise<{ ok: true; task: InfluencerTask } | { ok: false; reason: string }>;
+  importWorksFromAlbum: (
+    items: ValidatedLocalWorkAlbumItem[],
+  ) => Promise<{ ok: true; tasks: InfluencerTask[] } | { ok: false; reason: string }>;
   selectExtractedVariant: (spec: string) => void;
   ensureExtractedVideoCached: () => Promise<CachedExtractedVideo>;
   handoffExtractedToRemake: (
@@ -651,6 +682,17 @@ function dedupeIdentities(list: StreamerIdentity[]): StreamerIdentity[] {
   for (const item of list) {
     if (seen.has(item.id)) continue;
     seen.add(item.id);
+    result.push(item);
+  }
+  return result;
+}
+
+function dedupeTasksById(list: InfluencerTask[]): InfluencerTask[] {
+  const seen = new Set<string>();
+  const result: InfluencerTask[] = [];
+  for (const item of list) {
+    if (!item.task_id || seen.has(item.task_id)) continue;
+    seen.add(item.task_id);
     result.push(item);
   }
   return result;
@@ -810,6 +852,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   extractError: null,
 
   worksFilter: 'all',
+  localWorks: [],
   works: INITIAL_STARMIR_WORKS,
   hiddenWorkIds: [],
   submitting: false,
@@ -870,6 +913,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
                   identities: pinDefaultIdentityFirst(createInitialIdentities(), 'id_knit'),
                   defaultIdentityId: 'id_knit',
                   selectedIdentityId: 'id_knit',
+                  localWorks: [],
                   works: INITIAL_STARMIR_WORKS,
                   refVideo: currRefVideo ?? getDefaultRefVideo(),
                 }
@@ -877,6 +921,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
                   identities: [],
                   defaultIdentityId: '',
                   selectedIdentityId: null,
+                  localWorks: [],
                   works: [],
                   ...preLiveDrafts,
                 }),
@@ -893,11 +938,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         : {}),
     });
 
-    const [persisted, persistedHiddenIds] = await Promise.all([
+    const [persisted, persistedHiddenIds, persistedLocalWorks] = await Promise.all([
       loadPersistedIdentities(targetScope),
       isLiveAccountScope(targetScope)
         ? loadHiddenWorkIds(targetScope)
         : Promise.resolve<string[]>([]),
+      loadPersistedLocalWorks(targetScope),
       clearLegacyUnscopedIdentityStorage(),
       clearLegacyUnscopedHiddenWorksStorage(),
     ]);
@@ -924,6 +970,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           get().identities.filter((x) => !x.isDemo),
           targetScope,
         );
+    const sameScopeLocalWorks = scopeChanged ? [] : get().localWorks;
+    const mergedLocalWorks = filterLocalWorksForScope(
+      dedupeTasksById([...sameScopeLocalWorks, ...persistedLocalWorks]),
+      targetScope,
+    );
 
     if (mode === 'mock') {
       const deduped = dedupeIdentities([
@@ -937,6 +988,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           : 'id_knit';
       const merged = pinDefaultIdentityFirst(deduped, defId);
       const selId = resolveNextSelectedIdentityId(merged, get().selectedIdentityId, defId);
+      const nonLocalMockWorks = get().works.filter((w) => !isLocalImportedTask(w));
+      const baseMockWorks = nonLocalMockWorks.length > 0 ? nonLocalMockWorks : INITIAL_STARMIR_WORKS;
 
       set({
         hydratedScope: 'mock',
@@ -944,7 +997,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         defaultIdentityId: defId,
         selectedIdentityId: selId,
         refVideo: get().refVideo ?? getDefaultRefVideo(),
-        works: get().works.length > 0 ? get().works : INITIAL_STARMIR_WORKS,
+        localWorks: mergedLocalWorks,
+        works: mergeWorksWithLocalImports(mergedLocalWorks, baseMockWorks),
         hiddenWorkIds: [],
         tasksSyncError: null,
         tasksLoadedOnce: false,
@@ -971,8 +1025,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     const postLiveDrafts = sanitizeLiveMediaDrafts(get(), scopeChanged);
     const existingWorks = get().works;
+    const nonLocalExistingWorks = existingWorks.filter((w) => !isLocalImportedTask(w));
     const onlyDemoWorks =
-      existingWorks.length > 0 && existingWorks.every((w) => DEMO_WORK_IDS.has(w.task_id));
+      nonLocalExistingWorks.length > 0 &&
+      nonLocalExistingWorks.every((w) => DEMO_WORK_IDS.has(w.task_id));
+    const baseLiveWorks =
+      !token || scopeChanged || onlyDemoWorks
+        ? []
+        : filterHiddenTasks(nonLocalExistingWorks, persistedHiddenIds);
 
     set({
       hydratedScope: targetScope,
@@ -985,10 +1045,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         (h) => typeof h.imageUri === 'string' && !h.imageUri.startsWith('mock://'),
       ),
       hiddenWorkIds: persistedHiddenIds,
-      works:
-        !token || scopeChanged || onlyDemoWorks
-          ? []
-          : filterHiddenTasks(existingWorks, persistedHiddenIds),
+      localWorks: mergedLocalWorks,
+      works: mergeWorksWithLocalImports(mergedLocalWorks, baseLiveWorks),
       tasksSyncError: null,
       ...(token ? {} : { tasksLoadedOnce: false }),
       localVideoMetaByTaskId: !token ? {} : get().localVideoMetaByTaskId,
@@ -2087,7 +2145,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   saveTaskAsIdentity(taskId) {
     const task = get().works.find((w) => w.task_id === taskId);
-    if (!task || task.status !== 'succeeded' || !task.image_uri) {
+    if (!task || isLocalImportedTask(task) || task.status !== 'succeeded' || !task.image_uri) {
       return null;
     }
     if (task.kind !== 'styling' && task.kind !== 'character') {
@@ -3231,7 +3289,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if (!videoUrl) {
         if (
           state.refVideo.sourceKind === 'explore' ||
-          state.refVideo.sourceKind === 'work' ||
+          (state.refVideo.sourceKind === 'work' && isDirectHttpMediaUrl(state.refVideo.uri)) ||
           isOwnedGatewayReferenceUrl(state.refVideo.uri, getApiBaseUrl())
         ) {
           videoUrl = state.refVideo.uri;
@@ -3477,7 +3535,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
       if (err instanceof GatewayError && err.isInsufficientCredits) {
         auth.openPaywall(1, async () => {
-          if (silent) {
+          if (opts?.onRetryAfterPaywall) {
+            await opts.onRetryAfterPaywall();
+          } else if (silent) {
             await get().importReferenceLinkToRemake(rawUrl);
           } else {
             await get().extractVideoFromUrl(rawUrl, opts);
@@ -3512,6 +3572,208 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return { ok: false, reason: handoff.reason };
     }
     return { ok: true };
+  },
+
+  async importWorkFromLink(rawUrl) {
+    const startScope = getCurrentStorageScope();
+    const res = await get().extractVideoFromUrl(rawUrl, {
+      silent: true,
+      onRetryAfterPaywall: async () => {
+        await get().importWorkFromLink(rawUrl);
+      },
+    });
+    if (!res.ok) {
+      set({ extractedVideo: null });
+      return { ok: false, reason: res.reason };
+    }
+
+    const info = res.info;
+    const auth = useAuthStore.getState();
+
+    try {
+      const taskId = `${LOCAL_WORK_TASK_PREFIX}${makeHexToken()}`;
+      let task: InfluencerTask;
+
+      if (info.isMock || (auth.dataMode === 'mock' && info.platformKey !== 'direct')) {
+        const presetKey = RESEARCH_PLATFORM_META[info.platformKey].presetKey;
+        task = buildLocalImportedWorkTask({
+          taskId,
+          mediaType: 'video',
+          importSource: 'link',
+          title: sanitizeImportedWorkTitle(info.title, 'link', 'video', info.platform),
+          videoUri: `mock://local-import-${info.platformKey}-${taskId}.mp4`,
+          imageUri: info.coverAsset,
+          durationSec: info.durationSec ?? undefined,
+          width: info.width ?? 1080,
+          height: info.height ?? 1920,
+          sourceUrl: info.canonicalUrl,
+          sourcePlatform: info.platformKey,
+          platformLabel: info.platform,
+          mockCoverKey: presetKey,
+        });
+      } else {
+        if (info.platformKey !== 'direct' && isResearchMediaExpired(info.expiresAt)) {
+          return { ok: false, reason: '提取链接已过期，请重新提取' };
+        }
+        const targetUrl = info.downloadUrl || info.streamUrl;
+        if (!targetUrl) {
+          return { ok: false, reason: '视频资源地址不可用' };
+        }
+        const container: 'mp4' | 'mov' =
+          info.platformKey === 'direct' && /\.mov(\?|#|$)/i.test(targetUrl) ? 'mov' : 'mp4';
+
+        const cached = await downloadExtractedVideoToCache({
+          downloadUrl: targetUrl,
+          expiresAt: info.platformKey === 'direct' ? undefined : info.expiresAt,
+          container,
+          cacheKey: `${info.platformKey}-${info.id}`,
+        });
+
+        let persistedVideoUri = cached.localUri;
+        try {
+          persistedVideoUri = await persistLocalWorkMediaFile({
+            taskId,
+            sourceUri: cached.localUri,
+            mediaType: 'video',
+            mimeType: cached.mimeType,
+            fileName: `${taskId}.${container}`,
+          });
+        } finally {
+          if (cached.localUri !== persistedVideoUri) {
+            cleanupTempLocalFile(cached.localUri);
+          }
+        }
+
+        const persistedCoverUri = await downloadAndPersistLocalWorkCover({
+          taskId,
+          coverUrl: info.coverUrl,
+          expiresAt: info.platformKey === 'direct' ? undefined : info.expiresAt,
+        });
+
+        const resolvedTitle =
+          info.platformKey === 'direct'
+            ? extractDirectVideoTitleFromUrl(info.canonicalUrl)
+            : sanitizeImportedWorkTitle(info.title, 'link', 'video', info.platform);
+
+        task = buildLocalImportedWorkTask({
+          taskId,
+          mediaType: 'video',
+          importSource: 'link',
+          title: resolvedTitle,
+          videoUri: persistedVideoUri,
+          imageUri: persistedCoverUri,
+          durationSec: info.durationSec ?? undefined,
+          width: info.width,
+          height: info.height,
+          bytes: cached.bytes > 0 ? cached.bytes : info.fileSizeBytes,
+          mimeType: cached.mimeType,
+          sourceUrl: info.canonicalUrl,
+          sourcePlatform: info.platformKey,
+          platformLabel: info.platform,
+        });
+      }
+
+      if (getCurrentStorageScope() !== startScope) {
+        deletePersistedLocalWorkFiles(task);
+        return { ok: false, reason: '账号状态已切换，请重新导入' };
+      }
+
+      bumpSyncTasksEpoch();
+      let nextLocalSnapshot: InfluencerTask[] = [];
+      set((s) => {
+        const nextLocal = [task, ...s.localWorks.filter((w) => w.task_id !== task.task_id)];
+        nextLocalSnapshot = nextLocal;
+        const nonLocal = s.works.filter((w) => !isLocalImportedTask(w));
+        return {
+          localWorks: nextLocal,
+          works: mergeWorksWithLocalImports(nextLocal, nonLocal),
+          worksFilter: resolveNextWorksFilterAfterImport(s.worksFilter, [task]),
+        };
+      });
+      void savePersistedLocalWorks(startScope, nextLocalSnapshot);
+      return { ok: true, task };
+    } catch (err) {
+      return {
+        ok: false,
+        reason: err instanceof Error && err.message ? err.message : '链接导入失败，请稍后重试',
+      };
+    } finally {
+      set({ extractedVideo: null, extractError: null });
+    }
+  },
+
+  async importWorksFromAlbum(items) {
+    if (items.length === 0) {
+      return { ok: false, reason: '请先选择要导入的照片或视频' };
+    }
+
+    const startScope = getCurrentStorageScope();
+    const baseNow = Date.now();
+    const createdTasks: InfluencerTask[] = [];
+
+    try {
+      for (let idx = 0; idx < items.length; idx += 1) {
+        const item = items[idx];
+        const taskId = `${LOCAL_WORK_TASK_PREFIX}${makeHexToken()}`;
+        const persistedUri = await persistLocalWorkMediaFile({
+          taskId,
+          sourceUri: item.uri,
+          mediaType: item.mediaType,
+          mimeType: item.mimeType,
+          fileName: item.fileName,
+        });
+
+        const task = buildLocalImportedWorkTask({
+          taskId,
+          mediaType: item.mediaType,
+          importSource: 'album',
+          title: sanitizeImportedWorkTitle(item.fileName, 'album', item.mediaType),
+          ...(item.mediaType === 'video'
+            ? { videoUri: persistedUri, durationSec: item.durationSec }
+            : { imageUri: persistedUri }),
+          width: item.width,
+          height: item.height,
+          bytes: item.bytes > 0 ? item.bytes : undefined,
+          mimeType: item.mimeType,
+          createdAt: baseNow - idx,
+        });
+        createdTasks.push(task);
+      }
+
+      if (getCurrentStorageScope() !== startScope) {
+        for (const task of createdTasks) {
+          deletePersistedLocalWorkFiles(task);
+        }
+        return { ok: false, reason: '账号状态已切换，请重新导入' };
+      }
+
+      const createdIds = new Set(createdTasks.map((t) => t.task_id));
+      bumpSyncTasksEpoch();
+      let nextLocalSnapshot: InfluencerTask[] = [];
+      set((s) => {
+        const nextLocal = [
+          ...createdTasks,
+          ...s.localWorks.filter((w) => !createdIds.has(w.task_id)),
+        ];
+        nextLocalSnapshot = nextLocal;
+        const nonLocal = s.works.filter((w) => !isLocalImportedTask(w));
+        return {
+          localWorks: nextLocal,
+          works: mergeWorksWithLocalImports(nextLocal, nonLocal),
+          worksFilter: resolveNextWorksFilterAfterImport(s.worksFilter, createdTasks),
+        };
+      });
+      void savePersistedLocalWorks(startScope, nextLocalSnapshot);
+      return { ok: true, tasks: createdTasks };
+    } catch (err) {
+      for (const task of createdTasks) {
+        deletePersistedLocalWorkFiles(task);
+      }
+      return {
+        ok: false,
+        reason: err instanceof Error && err.message ? err.message : '相册导入失败，请重试',
+      };
+    }
   },
 
   selectExtractedVariant(spec) {
@@ -4298,6 +4560,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return;
     }
     bumpSyncTasksEpoch();
+    if (target && isLocalImportedTask(target)) {
+      const scope = getCurrentStorageScope();
+      const nextLocalWorks = get().localWorks.filter((w) => w.task_id !== taskId);
+      const nextWorks = get().works.filter((w) => w.task_id !== taskId);
+      set({ localWorks: nextLocalWorks, works: nextWorks });
+      deletePersistedLocalWorkFiles(target);
+      void savePersistedLocalWorks(scope, nextLocalWorks);
+      useToastStore.getState().show('已删除作品', 'success');
+      return;
+    }
     const nextWorks = get().works.filter((w) => w.task_id !== taskId);
     if (useAuthStore.getState().dataMode === 'live') {
       const scope = getCurrentStorageScope();
@@ -4401,7 +4673,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         }
 
         const prevWorksNow = get().works;
-        const worksChanged = !areTaskListsEqual(prevWorksNow, normalized);
+        const mergedWorks = mergeWorksWithLocalImports(get().localWorks, normalized);
+        const worksChanged = !areTaskListsEqual(prevWorksNow, mergedWorks);
         const identitiesChanged =
           orderedIdentities.length !== prevIdentities.length ||
           orderedIdentities.some((item, idx) => {
@@ -4429,7 +4702,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           syncMetaChanged
         ) {
           set({
-            ...(worksChanged ? { works: normalized } : {}),
+            ...(worksChanged ? { works: mergedWorks } : {}),
             ...(identitiesChanged
               ? { identities: orderedIdentities, defaultIdentityId: nextDefaultId }
               : {}),

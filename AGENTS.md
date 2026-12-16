@@ -35,7 +35,7 @@ This is a **public repository**: every commit, PR, issue, and comment is immedia
   - `app/remake.tsx` — remake workbench (motion / replace / recreate routing, authorized reference-link import sheet, and high-taste recipe selection).
   - `app/identities.tsx` & `app/identity-studio.tsx` — female creator identity library and dual-mode identity studio (`真人妆造` bare-face styling + `多视角建模` 5-view character sheets).
   - `app/upscale-video.tsx` & `app/upscale-image.tsx` — video & image HD upscale tools (`/api/influencer/v1/upscales`), supporting local picker and completed work reuse (`source_task_id`) with Live capability gating via `/api/influencer/v1/options`.
-  - `app/works.tsx` — generation queue, result preview, and 360° multiview derivation.
+  - `app/works.tsx` — generation queue, local-only link/album import, result preview, and 360° multiview derivation.
   - `app/me.tsx`, `app/about.tsx` & `app/recharge.tsx` — account session, Mock/Live mode toggle, app info/version manifest update check, and credit packs.
 - **Domain (`src/domain/influencer/`)**: pure business rules, pricing formulas, styling taxonomy/payload compilation (`styling.ts`), video/image upscale contracts (`upscale.ts`), app version/update manifest contract (`app-update.ts`), media/R2 validation, request IDs, look-ownership invariants, remake recipe compiler, and unit tests (`__tests__/`).
 - **Services (`src/services/`)**: OmniMux Gateway API client (`/api/influencer/v1/*`), media upload, media save, RFC 8628 secure session (`expo-secure-store`), active female-focused Starmiro demo catalog (`starmiro-catalog.ts`), and legacy unreferenced mock fixtures (`mock-adapter.ts`).

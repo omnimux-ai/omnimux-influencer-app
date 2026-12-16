@@ -1,3 +1,4 @@
+import { isLocalImportedTask } from './local-works';
 import { RESEARCH_MEDIA_PATH } from './research-video';
 import type { InfluencerTask, StreamerIdentity } from './types';
 import { isVideoTaskKind } from './upscale';
@@ -138,6 +139,7 @@ export function resolveTaskSaveTarget(
   task: InfluencerTask,
   showingMultiView: boolean,
 ): ResolvedSaveTarget | null {
+  const isLocal = isLocalImportedTask(task);
   if (isVideoTaskKind(task.kind)) {
     if (
       typeof task.video_uri === 'string' &&
@@ -146,7 +148,11 @@ export function resolveTaskSaveTarget(
       return {
         source: task.video_uri.trim(),
         mediaKind: 'video',
-        label: task.kind === 'video_upscale' ? '超清视频' : '成片视频',
+        label: isLocal
+          ? '导入视频'
+          : task.kind === 'video_upscale'
+            ? '超清视频'
+            : '成片视频',
       };
     }
     if (isUsableSource(task.image_uri)) {
@@ -171,7 +177,11 @@ export function resolveTaskSaveTarget(
     return {
       source: typeof task.image_uri === 'string' ? task.image_uri.trim() : task.image_uri,
       mediaKind: 'image',
-      label: task.kind === 'image_upscale' ? '超清图片' : '形象主图',
+      label: isLocal
+        ? '导入图片'
+        : task.kind === 'image_upscale'
+          ? '超清图片'
+          : '形象主图',
     };
   }
   return null;

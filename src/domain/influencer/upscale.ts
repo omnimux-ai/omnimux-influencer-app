@@ -1,4 +1,5 @@
 import type { DataMode } from '@/config/env';
+import { isLocalImportedTask } from './local-works';
 import { CREDITS_PER_USD, type CreditQuote } from './pricing';
 import type {
   ImageUpscaleCapabilityOptions,
@@ -261,9 +262,15 @@ export function isImageTaskKind(kind?: TaskKind | string | null): boolean {
 }
 
 export function isUpscalableVideoTask(
-  task: Pick<InfluencerTask, 'task_id' | 'kind' | 'status' | 'video_uri'> | null | undefined,
+  task:
+    | Pick<InfluencerTask, 'task_id' | 'kind' | 'status' | 'video_uri' | 'storage_origin'>
+    | null
+    | undefined,
   dataMode: DataMode,
 ): boolean {
+  if (isLocalImportedTask(task)) {
+    return false;
+  }
   if (!task || !isVideoTaskKind(task.kind) || task.status !== 'succeeded') {
     return false;
   }
@@ -276,9 +283,15 @@ export function isUpscalableVideoTask(
 }
 
 export function isUpscalableImageTask(
-  task: Pick<InfluencerTask, 'task_id' | 'kind' | 'status' | 'image_uri'> | null | undefined,
+  task:
+    | Pick<InfluencerTask, 'task_id' | 'kind' | 'status' | 'image_uri' | 'storage_origin'>
+    | null
+    | undefined,
   dataMode: DataMode,
 ): boolean {
+  if (isLocalImportedTask(task)) {
+    return false;
+  }
   if (!task || !isImageTaskKind(task.kind) || task.status !== 'succeeded') {
     return false;
   }

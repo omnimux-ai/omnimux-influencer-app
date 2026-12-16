@@ -549,4 +549,26 @@ describe('ui cleanliness contract', () => {
     expect(toastSrc).toContain('AccessibilityInfo.announceForAccessibility');
     expect(toastSrc).toContain('accessibilityLiveRegion');
   });
+
+  it('wires local-only 导入 action and WorkImportSheet cleanly on Works screen', async () => {
+    const [worksSrc, importSheetSrc, workPreviewSrc] = await Promise.all([
+      readRepoText('app/works.tsx'),
+      readRepoText('src/components/works/WorkImportSheet.tsx'),
+      readRepoText('src/components/ui/WorkPreviewModal.tsx'),
+    ]);
+
+    expect(worksSrc).toContain('WorkImportSheet');
+    expect(worksSrc).toContain('>导入<');
+    expect(worksSrc).toContain('accessibilityLabel="导入作品"');
+
+    expect(importSheetSrc).toContain('presentation="overlay"');
+    expect(importSheetSrc).toContain('导入链接');
+    expect(importSheetSrc).toContain('相册导入');
+    expect(importSheetSrc).toContain('我已获得使用该链接内容的必要授权，且依法有权对其进行使用。');
+    expect(importSheetSrc).toMatch(/linkInput:\s*\{[\s\S]*?fontSize:\s*16/);
+    expect(importSheetSrc).toContain('hitSlop={10}');
+
+    expect(workPreviewSrc).toContain('isLocalImportedTask');
+    expect(workPreviewSrc).toContain('删除后将从本机移除');
+  });
 });
