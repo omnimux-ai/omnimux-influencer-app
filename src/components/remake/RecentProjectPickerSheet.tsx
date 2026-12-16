@@ -35,6 +35,7 @@ import {
   type RecentProjectItem,
   type RecentProjectTab,
 } from '@/domain/influencer/recent-projects';
+import { LINK_IMPORT_PRIVACY_DISCLOSURE } from '@/domain/influencer/link-telemetry';
 import type { InfluencerTask, MediaVideoMeta } from '@/domain/influencer/types';
 import {
   resolveRemakeFromTaskPlan,
@@ -742,6 +743,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                 我已获得使用该链接内容的必要授权，且依法有权对其进行使用。
               </Text>
             </Pressable>
+            <Text style={styles.telemetryNoticeText}>{LINK_IMPORT_PRIVACY_DISCLOSURE}</Text>
           </ScrollView>
         ) : (
           <View style={styles.gridWrap} onLayout={handleGridLayout}>
@@ -1045,6 +1047,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: COLORS.textSecondary,
+  },
+  telemetryNoticeText: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.textMuted,
+    marginTop: 8,
   },
   footer: {
     flexDirection: 'row',

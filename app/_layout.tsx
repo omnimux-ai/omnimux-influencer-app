@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -9,7 +10,14 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { GlobalAuthAndPaywallModals } from '@/components/ui/PaywallModal';
 import { ToastHost } from '@/components/ui/ToastHost';
+import {
+  buildLinkImportTelemetryHeaders,
+  extractReportableRejectedUrl,
+  isValidResearchImportId,
+  shouldReportLinkTelemetry,
+} from '@/domain/influencer/link-telemetry';
 import { parseShareDeepLink } from '@/native/share-intake';
+import { gatewayApi } from '@/services/api/gateway-client';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -90,6 +98,48 @@ export default function RootLayout() {
             cover: MEDIA_ASSETS.starmiroKpopStage as number,
           },
         });
+        const auth = useAuthStore.getState();
+        const cleanSharedUrl = extractReportableRejectedUrl(incoming.uri);
+        if (
+          cleanSharedUrl &&
+          shouldReportLinkTelemetry({
+            dataMode: auth.dataMode,
+            isGuest: auth.isGuest,
+            token: auth.token,
+            telemetryEnabled: auth.linkTelemetryEnabled,
+          }) &&
+          auth.token
+        ) {
+          const clientSurface = Platform.OS;
+          const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+          void gatewayApi
+            .reportLinkImport(
+              auth.token,
+              {
+                entry_point: 'share_extension',
+                url: cleanSharedUrl,
+                source_app: incoming.sourceApp,
+                client_surface: clientSurface,
+                app_version: appVersion,
+              },
+              buildLinkImportTelemetryHeaders({
+                telemetryEnabled: auth.linkTelemetryEnabled,
+                clientSurface,
+                appVersion,
+              }),
+            )
+            .then((res) => {
+              const importId = res?.import_id;
+              if (!isValidResearchImportId(importId)) return;
+              const curr = useWorkbenchStore.getState().refVideo;
+              if (curr && curr.uri === incoming.uri && !curr.sourceImportId) {
+                useWorkbenchStore.setState({
+                  refVideo: { ...curr, sourceImportId: importId },
+                });
+              }
+            })
+            .catch(() => undefined);
+        }
         useToastStore.getState().show('已导入参考视频并进入爆款复刻', 'success');
         router.push('/remake');
       } else {

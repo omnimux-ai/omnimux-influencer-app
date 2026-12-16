@@ -318,6 +318,7 @@ export interface MediaVideoMeta {
   sourcePlatformLabel?: string;
   downloadUrl?: string;
   mediaExpiresAt?: string;
+  sourceImportId?: string;
 }
 
 export interface RefImageItem {
@@ -626,6 +627,7 @@ export interface ExtractedVideoInfo {
   variants: ExtractedVideoVariant[];
   warnings: string[];
   costUsd?: number;
+  importId?: string;
   cachedLocalUris?: Record<string, string>;
   savedToAlbum: boolean;
   isMock: boolean;

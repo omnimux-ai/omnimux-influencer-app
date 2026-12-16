@@ -123,6 +123,7 @@ export interface ResearchVideoGatewayDto {
   variants?: ResearchVideoVariantDto[] | null;
   warnings?: string[] | null;
   cost_usd?: number | null;
+  import_id?: string | null;
 }
 
 export type ClassifyExtractResult =
@@ -720,6 +721,7 @@ export function normalizeGatewayResearchVideo(
       ? dto.warnings.filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
       : [],
     costUsd: typeof dto.cost_usd === 'number' && Number.isFinite(dto.cost_usd) ? dto.cost_usd : undefined,
+    importId: dto.import_id?.trim() || undefined,
     cachedLocalUris: {},
     savedToAlbum: false,
     isMock: false,

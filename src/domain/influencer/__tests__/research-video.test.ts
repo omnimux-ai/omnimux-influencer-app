@@ -219,6 +219,7 @@ describe('research video extraction domain', () => {
         ],
         warnings: [],
         cost_usd: 0.014286,
+        import_id: 'rvi_0123456789abcdef0123456789abcdef',
       },
       'https://omnimux.ai',
       'https://weixin.qq.com/sph/APtsHSVBEW',
@@ -230,6 +231,7 @@ describe('research video extraction domain', () => {
     expect(normalized.variants).toHaveLength(2);
     expect(normalized.streamUrl).toBe('https://omnimux.ai/api/research/v1/media?p=wechat_channels&t=video&s=1080');
     expect(normalized.coverUrl).toBe('https://omnimux.ai/api/research/v1/media?p=wechat_channels&t=image&s=c');
+    expect(normalized.importId).toBe('rvi_0123456789abcdef0123456789abcdef');
 
     const minimal = normalizeGatewayResearchVideo(
       {
@@ -249,6 +251,7 @@ describe('research video extraction domain', () => {
     expect(minimal.coverUrl).toBeUndefined();
     expect(minimal.variants).toHaveLength(1);
     expect(minimal.selectedQuality).toBe('default');
+    expect(minimal.importId).toBeUndefined();
 
     expect(() =>
       normalizeGatewayResearchVideo(

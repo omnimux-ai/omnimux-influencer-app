@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
 import { AlertCircle, ChevronRight, Gem } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { InkButton } from '@/components/ui/InkButton';
@@ -29,6 +29,8 @@ export default function MeScreen() {
   const openLoginGate = useAuthStore((s) => s.openLoginGate);
   const signOut = useAuthStore((s) => s.signOut);
   const resetMockCredits = useAuthStore((s) => s.resetMockCredits);
+  const linkTelemetryEnabled = useAuthStore((s) => s.linkTelemetryEnabled);
+  const setLinkTelemetryEnabled = useAuthStore((s) => s.setLinkTelemetryEnabled);
 
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
@@ -195,6 +197,21 @@ export default function MeScreen() {
           <ChevronRight size={15} color={COLORS.textSecondary} />
         </Pressable>
 
+        <View style={styles.settingCard}>
+          <View style={styles.settingCopy}>
+            <Text style={styles.rowTitle}>链接体验改进</Text>
+            <Text style={styles.settingSub}>记录导入链接以优化解析体验</Text>
+          </View>
+          <Switch
+            accessibilityLabel="链接体验改进"
+            value={linkTelemetryEnabled}
+            onValueChange={setLinkTelemetryEnabled}
+            trackColor={{ false: COLORS.surfaceHistory, true: COLORS.brandRose }}
+            thumbColor={COLORS.surfaceInk}
+            ios_backgroundColor={COLORS.surfaceHistory}
+          />
+        </View>
+
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="关于"
@@ -335,6 +352,27 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.textPrimary,
+  },
+  settingCard: {
+    minHeight: 54,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  settingCopy: {
+    flex: 1,
+  },
+  settingSub: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    marginTop: 2,
   },
   navCard: {
     minHeight: 54,
