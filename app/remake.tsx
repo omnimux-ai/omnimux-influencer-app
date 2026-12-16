@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { useIsFocused, useRouter } from 'expo-router';
+import { useFocusEffect, useIsFocused, useRouter } from 'expo-router';
 import { Check, Film, Gem, ImagePlus, Link2, Plus, RefreshCw, Upload, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
@@ -50,7 +50,7 @@ import { shouldContainIdentityImage } from '@/domain/influencer/work-preview';
 import { clampTrimDuration } from '@/native/video-trimmer';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
-import { usePublicStyleCatalog } from '@/services/api/use-public-style-catalog';
+import { createPublicStyleBrowseSeed, usePublicStyleCatalog } from '@/services/api/use-public-style-catalog';
 import {
   DEMO_VIDEOS,
   STYLE_DIMS,
@@ -120,6 +120,11 @@ export default function RemakeModalScreen() {
   const [linkAuthorized, setLinkAuthorized] = useState(false);
   const [linkImporting, setLinkImporting] = useState(false);
   const [styleSearch, setStyleSearch] = useState('');
+  const [styleBrowseSeed, setStyleBrowseSeed] = useState<string>();
+  useFocusEffect(useCallback(() => {
+    setStyleBrowseSeed(createPublicStyleBrowseSeed());
+    return () => setStyleBrowseSeed(undefined);
+  }, []));
   const pickerPostDismissRef = useRef<(() => void) | null>(null);
   const pickerPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -164,6 +169,7 @@ export default function RemakeModalScreen() {
   const usage = PUBLIC_STYLE_USAGE[activeStyleDim];
   const publicCatalog = usePublicStyleCatalog(usage, {
     enabled: focused && dataMode === 'live',
+    browseSeed: styleBrowseSeed,
     search: styleSearch,
   });
   const catalogLoadError = publicCatalog.error || publicCatalog.featuredError;

@@ -389,6 +389,7 @@ describe('Gateway public style API adapter', () => {
       version: 'release-1',
       q: ' 盘扣 ',
       collection: 'curated-app',
+      shuffleSeed: 'visit-first',
     });
     expect(result.page).toBe(2);
     expect(await gatewayApi.fetchPublicStyleCollections())
@@ -406,5 +407,34 @@ describe('Gateway public style API adapter', () => {
     expect(calls[1].url.searchParams.get('market')).toBe('cn');
     expect(calls[2].url.searchParams.get('market')).toBe('cn');
     expect(JSON.parse(String(calls[2].init?.body))).toEqual({ surface: 'app', items: [frontRef] });
+  });
+
+  it('carries the browse seed through paging while search and collections use catalog order', async () => {
+    const requests: URLSearchParams[] = [];
+    const fetch = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const query = new URL(String(input)).searchParams;
+      requests.push(query);
+      return Response.json({ success: true, data: { ...page, page: Number(query.get('page')) } });
+    });
+    restoreFetch = () => fetch.mockRestore();
+
+    const first = await gatewayApi.fetchPublicStyleAssets('costume', { shuffleSeed: 'visit-first' });
+    await gatewayApi.fetchPublicStyleAssets('costume', {
+      page: first.page + 1, version: first.version, shuffleSeed: 'visit-first',
+    });
+    await gatewayApi.fetchPublicStyleAssets('costume', { shuffleSeed: 'visit-next' });
+    await gatewayApi.fetchPublicStyleAssets('costume', { shuffleSeed: 'visit-next', q: '盘扣' });
+    await gatewayApi.fetchPublicStyleAssets('costume', { shuffleSeed: 'visit-next', collection: 'curated-app' });
+
+    expect(requests.map((query) => [
+      query.get('page'), query.get('version'), query.get('shuffle_seed'), query.get('q'), query.get('collection'),
+    ])).toEqual([
+      ['1', null, 'visit-first', null, null],
+      ['2', 'release-1', 'visit-first', null, null],
+      ['1', null, 'visit-next', null, null],
+      ['1', null, null, '盘扣', null],
+      ['1', null, null, null, 'curated-app'],
+    ]);
+    expect(requests.every((query) => query.get('surface') === 'app' && query.get('market') === 'cn')).toBe(true);
   });
 });
