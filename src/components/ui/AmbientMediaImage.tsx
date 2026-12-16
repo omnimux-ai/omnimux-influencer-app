@@ -6,12 +6,41 @@ import {
   type ImageTransition,
 } from 'expo-image';
 import type { VideoThumbnail } from 'expo-video';
-import { useState } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { useEffect, useState } from 'react';
 import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Animated,
+  Easing,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
+import {
+  type AmbientMediaLoadingPlaceholderMode,
+  isRemoteMediaSource,
   resolveAmbientContainForegroundFit,
+  resolveAmbientMediaLoadingState,
   resolveAmbientOverscan,
 } from '@/domain/influencer/media-framing';
+import { COLORS } from '@/theme/tokens';
+
+const MAX_LOADED_REMOTE_KEYS = 500;
+const loadedRemoteKeys = new Set<string>();
+
+function markRemoteKeyLoaded(key: string): void {
+  if (!key) return;
+  if (loadedRemoteKeys.has(key)) {
+    loadedRemoteKeys.delete(key);
+  }
+  loadedRemoteKeys.add(key);
+  if (loadedRemoteKeys.size > MAX_LOADED_REMOTE_KEYS) {
+    const oldest = loadedRemoteKeys.values().next().value;
+    if (oldest !== undefined) {
+      loadedRemoteKeys.delete(oldest);
+    }
+  }
+}
 
 export type AmbientMediaSource = ImageSource | VideoThumbnail | string | number;
 
@@ -41,6 +70,7 @@ export interface AmbientMediaImageProps {
   cachePolicy?: 'none' | 'disk' | 'memory' | 'memory-disk';
   priority?: 'low' | 'normal' | 'high';
   transition?: number | ImageTransition | null;
+  loadingPlaceholder?: AmbientMediaLoadingPlaceholderMode;
   onLoad?: (event: ImageLoadEventData) => void;
   onError?: () => void;
 }
@@ -76,6 +106,7 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
     cachePolicy = 'memory-disk',
     priority,
     transition,
+    loadingPlaceholder = 'shimmer',
     onLoad,
     onError,
   } = props;
@@ -88,6 +119,65 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
     width: number;
     height: number;
   } | null>(null);
+  const [settled, setSettled] = useState<{
+    key: string;
+    status: 'loaded' | 'error';
+  } | null>(null);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [pulseAnim] = useState(() => new Animated.Value(0.65));
+
+  const isRemote = isRemoteMediaSource(source);
+  const settledStatus = settled && settled.key === sourceKey ? settled.status : 'idle';
+  const { showPlaceholder } = resolveAmbientMediaLoadingState({
+    isRemote,
+    loadingPlaceholder,
+    loadedInCache: loadedRemoteKeys.has(sourceKey),
+    settledStatus,
+  });
+  const effectiveTransition =
+    transition !== undefined
+      ? transition
+      : isRemote && loadingPlaceholder !== 'none'
+        ? { duration: 150, effect: 'cross-dissolve' as const }
+        : undefined;
+
+  useEffect(() => {
+    if (!showPlaceholder) return;
+    let mounted = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (mounted) setReduceMotion(enabled);
+    });
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => {
+      mounted = false;
+      sub.remove();
+    };
+  }, [showPlaceholder]);
+
+  useEffect(() => {
+    if (!showPlaceholder || reduceMotion) {
+      pulseAnim.setValue(0.65);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 0.92,
+          duration: 850,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 0.38,
+          duration: 850,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [showPlaceholder, reduceMotion, pulseAnim]);
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -148,7 +238,7 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
           contentPosition="center"
           blurRadius={blurRadius}
           cachePolicy={cachePolicy}
-          transition={transition}
+          transition={effectiveTransition}
         />
       ) : null}
       {isAmbient && safeScrimOpacity > 0 ? (
@@ -171,8 +261,12 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
         contentPosition={foregroundPosition}
         cachePolicy={cachePolicy}
         priority={priority}
-        transition={transition}
+        transition={effectiveTransition}
         onLoad={(event) => {
+          if (isRemote) {
+            markRemoteKeyLoaded(sourceKey);
+          }
+          setSettled({ key: sourceKey, status: 'loaded' });
           const w = event.source?.width;
           const h = event.source?.height;
           if (w && h) {
@@ -180,8 +274,17 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
           }
           onLoad?.(event);
         }}
-        onError={onError}
+        onError={() => {
+          setSettled({ key: sourceKey, status: 'error' });
+          onError?.();
+        }}
       />
+      {showPlaceholder ? (
+        <View key="loading-placeholder" pointerEvents="none" style={styles.loadingPlaceholder}>
+          <Animated.View style={[styles.loadingSheen, { opacity: pulseAnim }]} />
+          <ActivityIndicator size="small" color={COLORS.textMuted} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -194,5 +297,23 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     overflow: 'hidden',
+  },
+  loadingPlaceholder: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: COLORS.surfaceControl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingSheen: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: COLORS.surfaceTile,
   },
 });

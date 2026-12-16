@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import {
   INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
+  isRemoteMediaSource,
   resolveAdaptiveMediaAspectRatio,
   resolveAmbientContainForegroundFit,
+  resolveAmbientMediaLoadingState,
   resolveAmbientOverscan,
   resolveFullscreenMediaFit,
   resolvePreviewBoxDimensions,
@@ -535,5 +537,102 @@ describe('no-letterbox preview contract across App and H5', () => {
       // No <Image ... contentFit="contain" /> or <Image ... contentFit={... 'contain' ...} />
       expect(src).not.toMatch(/<Image\b[^>]*contentFit=(?:"contain"|\{[^}]*'contain'[^}]*\})/);
     }
+  });
+});
+
+describe('AmbientMediaImage remote loading placeholder contracts', () => {
+  it('classifies http(s) URL strings and uri objects as remote while rejecting local/empty sources', () => {
+    expect(isRemoteMediaSource('https://cdn.omnimux.ai/work.webp')).toBe(true);
+    expect(isRemoteMediaSource('http://localhost:8090/image.png')).toBe(true);
+    expect(isRemoteMediaSource('  https://cdn.omnimux.ai/trimmed.png  ')).toBe(true);
+    expect(isRemoteMediaSource({ uri: 'https://cdn.omnimux.ai/obj.webp' })).toBe(true);
+
+    expect(isRemoteMediaSource(42)).toBe(false);
+    expect(isRemoteMediaSource('file:///var/mobile/photo.jpg')).toBe(false);
+    expect(isRemoteMediaSource('ph://asset-id')).toBe(false);
+    expect(isRemoteMediaSource('data:image/png;base64,AAA')).toBe(false);
+    expect(isRemoteMediaSource('blob:https://app.omnimux.ai/123')).toBe(false);
+    expect(isRemoteMediaSource('')).toBe(false);
+    expect(isRemoteMediaSource({ uri: 'file:///tmp/frame.jpg' })).toBe(false);
+    expect(isRemoteMediaSource({ width: 720, height: 1280 })).toBe(false);
+    expect(isRemoteMediaSource(null)).toBe(false);
+    expect(isRemoteMediaSource(undefined)).toBe(false);
+  });
+
+  it('shows placeholder only for uncached cold remote covers and exits immediately on load or error', () => {
+    expect(
+      resolveAmbientMediaLoadingState({
+        isRemote: true,
+        loadingPlaceholder: 'shimmer',
+        loadedInCache: false,
+        settledStatus: 'idle',
+      }),
+    ).toEqual({ showPlaceholder: true, isLoading: true });
+
+    expect(
+      resolveAmbientMediaLoadingState({
+        isRemote: true,
+        loadingPlaceholder: 'shimmer',
+        loadedInCache: false,
+        settledStatus: 'loaded',
+      }),
+    ).toEqual({ showPlaceholder: false, isLoading: false });
+
+    expect(
+      resolveAmbientMediaLoadingState({
+        isRemote: true,
+        loadingPlaceholder: 'shimmer',
+        loadedInCache: false,
+        settledStatus: 'error',
+      }),
+    ).toEqual({ showPlaceholder: false, isLoading: false });
+
+    expect(
+      resolveAmbientMediaLoadingState({
+        isRemote: true,
+        loadingPlaceholder: 'shimmer',
+        loadedInCache: true,
+        settledStatus: 'idle',
+      }),
+    ).toEqual({ showPlaceholder: false, isLoading: false });
+
+    expect(
+      resolveAmbientMediaLoadingState({
+        isRemote: false,
+        loadingPlaceholder: 'shimmer',
+        loadedInCache: false,
+        settledStatus: 'idle',
+      }),
+    ).toEqual({ showPlaceholder: false, isLoading: false });
+
+    expect(
+      resolveAmbientMediaLoadingState({
+        isRemote: true,
+        loadingPlaceholder: 'none',
+        loadedInCache: false,
+        settledStatus: 'idle',
+      }),
+    ).toEqual({ showPlaceholder: false, isLoading: false });
+  });
+
+  it('wires darkroom tokens, reduceMotion, error exit, and double-spinner prevention in AmbientMediaImage callers', async () => {
+    const ambientSrc = await readRepoText('src/components/ui/AmbientMediaImage.tsx');
+    expect(ambientSrc).toContain('isRemoteMediaSource');
+    expect(ambientSrc).toContain('resolveAmbientMediaLoadingState');
+    expect(ambientSrc).toContain('COLORS.surfaceControl');
+    expect(ambientSrc).toContain('COLORS.surfaceTile');
+    expect(ambientSrc).toContain('AccessibilityInfo.isReduceMotionEnabled');
+    expect(ambientSrc).toContain('useNativeDriver: true');
+    expect(ambientSrc).toContain("status: 'loaded'");
+    expect(ambientSrc).toContain("status: 'error'");
+
+    const slotSrc = await readRepoText('src/components/ui/MediaSlotPreview.tsx');
+    expect(slotSrc).toContain('loadingPlaceholder="none"');
+
+    const homeSrc = await readRepoText('app/index.tsx');
+    expect(homeSrc).toMatch(/opacity=\{0\.34\}\s+loadingPlaceholder="none"/);
+
+    const worksSrc = await readRepoText('app/works.tsx');
+    expect(worksSrc).toMatch(/opacity=\{0\.35\}\s+loadingPlaceholder="none"/);
   });
 });
