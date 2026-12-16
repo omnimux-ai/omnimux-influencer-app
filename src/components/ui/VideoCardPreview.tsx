@@ -41,10 +41,15 @@ function PlayerVideoSurface({
   contentFit?: 'cover' | 'contain';
   onMediaDimensions?: (width: number, height: number) => void;
 }) {
+  const [activeUri, setActiveUri] = useState(uri);
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const videoViewRef = useRef<VideoView | null>(null);
 
-  const player = useVideoPlayer(uri, (instance) => {
+  if (uri !== activeUri && (!active || failedUri === activeUri)) {
+    setActiveUri(uri);
+  }
+
+  const player = useVideoPlayer(activeUri, (instance) => {
     instance.loop = loop;
     instance.muted = true;
     if (Platform.OS !== 'web') {
@@ -68,7 +73,7 @@ function PlayerVideoSurface({
 
   const { handleFirstFrameRender } = useVideoNaturalSize({
     player,
-    uri,
+    uri: activeUri,
     videoViewRef,
     onVideoSize: handleVideoSize,
   });
@@ -78,16 +83,16 @@ function PlayerVideoSurface({
     const sub = player.addListener('statusChange', ({ status }) => {
       if (cancelled) return;
       if (status === 'error') {
-        setFailedUri(uri);
+        setFailedUri(activeUri);
       } else if (status === 'readyToPlay') {
-        setFailedUri((prev) => (prev === uri ? null : prev));
+        setFailedUri((prev) => (prev === activeUri ? null : prev));
       }
     });
     return () => {
       cancelled = true;
       sub.remove();
     };
-  }, [player, uri]);
+  }, [player, activeUri]);
 
   useEffect(() => {
     try {
@@ -101,7 +106,7 @@ function PlayerVideoSurface({
     }
   }, [player, active]);
 
-  if (failedUri === uri) {
+  if (failedUri === activeUri) {
     return null;
   }
 

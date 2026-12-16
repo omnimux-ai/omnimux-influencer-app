@@ -273,6 +273,9 @@ export interface InfluencerTask {
   image_uri?: string | number;
   video_uri?: string;
   multiview_uri?: string | number;
+  cached_image_uri?: string;
+  cached_video_uri?: string;
+  cached_multiview_uri?: string;
   multiview_status?: 'none' | 'running' | 'succeeded' | 'failed';
   fail_reason?: string;
   needed_credits?: number;

@@ -140,7 +140,32 @@ export function resolveTaskSaveTarget(
   showingMultiView: boolean,
 ): ResolvedSaveTarget | null {
   const isLocal = isLocalImportedTask(task);
+  const cachedVideo =
+    typeof task.cached_video_uri === 'string' && task.cached_video_uri.trim().startsWith('file://')
+      ? task.cached_video_uri.trim()
+      : '';
+  const cachedImage =
+    typeof task.cached_image_uri === 'string' && task.cached_image_uri.trim().startsWith('file://')
+      ? task.cached_image_uri.trim()
+      : '';
+  const cachedMultiview =
+    typeof task.cached_multiview_uri === 'string' &&
+    task.cached_multiview_uri.trim().startsWith('file://')
+      ? task.cached_multiview_uri.trim()
+      : '';
+
   if (isVideoTaskKind(task.kind)) {
+    if (cachedVideo) {
+      return {
+        source: cachedVideo,
+        mediaKind: 'video',
+        label: isLocal
+          ? '导入视频'
+          : task.kind === 'video_upscale'
+            ? '超清视频'
+            : '成片视频',
+      };
+    }
     if (
       typeof task.video_uri === 'string' &&
       (isDirectHttpMediaUrl(task.video_uri) || task.video_uri.trim().startsWith('file://'))
@@ -155,9 +180,11 @@ export function resolveTaskSaveTarget(
             : '成片视频',
       };
     }
-    if (isUsableSource(task.image_uri)) {
+    if (cachedImage || isUsableSource(task.image_uri)) {
       return {
-        source: typeof task.image_uri === 'string' ? task.image_uri.trim() : task.image_uri,
+        source:
+          cachedImage ||
+          (typeof task.image_uri === 'string' ? task.image_uri.trim() : task.image_uri!),
         mediaKind: 'image',
         label: '封面图',
         isFallbackCover: true,
@@ -166,16 +193,22 @@ export function resolveTaskSaveTarget(
     return null;
   }
 
-  if (showingMultiView && isUsableSource(task.multiview_uri)) {
+  if (showingMultiView && (cachedMultiview || isUsableSource(task.multiview_uri))) {
     return {
-      source: typeof task.multiview_uri === 'string' ? task.multiview_uri.trim() : task.multiview_uri,
+      source:
+        cachedMultiview ||
+        (typeof task.multiview_uri === 'string'
+          ? task.multiview_uri.trim()
+          : task.multiview_uri!),
       mediaKind: 'image',
       label: '360° 定妆图',
     };
   }
-  if (isUsableSource(task.image_uri)) {
+  if (cachedImage || isUsableSource(task.image_uri)) {
     return {
-      source: typeof task.image_uri === 'string' ? task.image_uri.trim() : task.image_uri,
+      source:
+        cachedImage ||
+        (typeof task.image_uri === 'string' ? task.image_uri.trim() : task.image_uri!),
       mediaKind: 'image',
       label: isLocal
         ? '导入图片'

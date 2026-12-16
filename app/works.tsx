@@ -241,7 +241,7 @@ export default function WorksScreen() {
         ) : null}
         {media.posterSource === null && media.videoPreviewUri ? (
           <VideoCardPreview
-            key={media.videoPreviewUri}
+            key={item.task_id}
             uri={media.videoPreviewUri}
             mode="thumbnail"
             active={false}

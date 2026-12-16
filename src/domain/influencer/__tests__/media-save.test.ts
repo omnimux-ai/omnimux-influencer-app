@@ -131,6 +131,46 @@ describe('media save domain helpers', () => {
       mediaKind: 'image',
       label: '超清图片',
     });
+
+    expect(
+      resolveTaskSaveTarget(
+        {
+          task_id: 'v_cached',
+          kind: 'video',
+          status: 'succeeded',
+          progress: 100,
+          title: 'cached video',
+          video_uri: 'https://files.omnimux.ai/render.mp4',
+          cached_video_uri: 'file:///Caches/render.mp4',
+        },
+        false,
+      ),
+    ).toEqual({
+      source: 'file:///Caches/render.mp4',
+      mediaKind: 'video',
+      label: '成片视频',
+    });
+
+    expect(
+      resolveTaskSaveTarget(
+        {
+          task_id: 'c_cached',
+          kind: 'character',
+          status: 'succeeded',
+          progress: 100,
+          title: 'cached char',
+          image_uri: 'https://files.omnimux.ai/portrait.png',
+          multiview_uri: 'https://files.omnimux.ai/sheet.png',
+          cached_image_uri: 'file:///Caches/portrait.png',
+          cached_multiview_uri: 'file:///Caches/sheet.png',
+        },
+        true,
+      ),
+    ).toEqual({
+      source: 'file:///Caches/sheet.png',
+      mediaKind: 'image',
+      label: '360° 定妆图',
+    });
   });
 
   it('resolves identity portrait and 360 turnaround save targets', () => {

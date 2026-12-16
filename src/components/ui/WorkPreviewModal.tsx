@@ -39,10 +39,12 @@ import {
   classifyMediaOrientation,
   resolvePlayableTaskVideoUri,
   resolveRemakeFromTaskPlan,
+  resolveRemoteTaskVideoUri,
   resolveTaskMediaAspectRatio,
   shouldContainTaskImage,
 } from '@/domain/influencer/work-preview';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
+import { verifyCachedWorkFileExists } from '@/services/storage/work-media-cache-storage';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -74,6 +76,8 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const generateMultiViewForTask = useWorkbenchStore((s) => s.generateMultiViewForTask);
   const saveTaskAsIdentity = useWorkbenchStore((s) => s.saveTaskAsIdentity);
   const deleteWork = useWorkbenchStore((s) => s.deleteWork);
+  const touchWorkMediaCache = useWorkbenchStore((s) => s.touchWorkMediaCache);
+  const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
 
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
   const [savingTaskId, setSavingTaskId] = useState<string | null>(null);
@@ -84,16 +88,38 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const pendingPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const taskId = task?.task_id ?? null;
+  const taskStatus = task?.status ?? null;
   const showingMultiView = Boolean(taskId && multiViewTaskId === taskId);
   const savingMedia = Boolean(taskId && savingTaskId === taskId);
   const confirmingDelete = Boolean(taskId && confirmDeleteTaskId === taskId);
 
+  useEffect(() => {
+    if (taskId && taskStatus === 'succeeded') {
+      touchWorkMediaCache(taskId);
+    }
+  }, [taskId, taskStatus, touchWorkMediaCache]);
+
   const playableVideoUri = resolvePlayableTaskVideoUri(task);
+  const remoteVideoUri = resolveRemoteTaskVideoUri(task);
+  const cachedVideoUri =
+    typeof task?.cached_video_uri === 'string' && task.cached_video_uri.trim().startsWith('file://')
+      ? task.cached_video_uri.trim()
+      : null;
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
-  const posterSource = task?.image_uri ?? null;
+  const cachedPosterSource =
+    typeof task?.cached_image_uri === 'string' && task.cached_image_uri.trim().startsWith('file://')
+      ? task.cached_image_uri.trim()
+      : null;
+  const posterSource = cachedPosterSource ?? task?.image_uri ?? null;
+  const cachedMultiviewSource =
+    typeof task?.cached_multiview_uri === 'string' &&
+    task.cached_multiview_uri.trim().startsWith('file://')
+      ? task.cached_multiview_uri.trim()
+      : null;
+  const resolvedMultiviewSource = cachedMultiviewSource ?? task?.multiview_uri;
   const activeImageSource =
-    showingMultiView && task?.multiview_uri
-      ? task.multiview_uri
+    showingMultiView && resolvedMultiviewSource
+      ? resolvedMultiviewSource
       : posterSource ?? (MEDIA_ASSETS.starmiroHomeKnit as number);
   const measuredRatio = resolveWorkPreviewMeasuredRatio({
     playableVideoUri,
@@ -167,7 +193,28 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const handleSavePreviewMedia = async () => {
     if (!task || savingMedia) return;
     const targetTaskId = task.task_id;
-    const target = resolveTaskSaveTarget(task, showingMultiView);
+    let target = resolveTaskSaveTarget(task, showingMultiView);
+    if (
+      target &&
+      typeof target.source === 'string' &&
+      target.source.startsWith('file://') &&
+      !isLocalImportedTask(task) &&
+      !verifyCachedWorkFileExists(target.source)
+    ) {
+      const invalidSlot = isVideoTaskKind(task.kind)
+        ? 'video'
+        : showingMultiView
+          ? 'multiview'
+          : 'image';
+      invalidateWorkMediaCache(task.task_id, invalidSlot);
+      const fallbackTask: InfluencerTask = {
+        ...task,
+        ...(invalidSlot === 'video' ? { cached_video_uri: undefined } : {}),
+        ...(invalidSlot === 'image' ? { cached_image_uri: undefined } : {}),
+        ...(invalidSlot === 'multiview' ? { cached_multiview_uri: undefined } : {}),
+      };
+      target = resolveTaskSaveTarget(fallbackTask, showingMultiView);
+    }
     if (!target) {
       showToast('暂无可保存的媒体文件', 'error');
       return;
@@ -248,6 +295,18 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       }
       void Share.share({ message: task.title });
       return;
+    }
+
+    if (Platform.OS === 'ios') {
+      const candidateCachedUri = isVideoTaskKind(task.kind)
+        ? cachedVideoUri
+        : showingMultiView
+          ? cachedMultiviewSource
+          : cachedPosterSource;
+      if (candidateCachedUri && verifyCachedWorkFileExists(candidateCachedUri)) {
+        void Share.share({ url: candidateCachedUri });
+        return;
+      }
     }
 
     const shareUrl = task.video_uri ?? '';
@@ -662,10 +721,18 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
             >
               {playableVideoUri ? (
                 <TaskVideoPlayer
-                  key={playableVideoUri}
+                  key={task.task_id}
                   uri={playableVideoUri}
-                  posterSource={task.image_uri ?? null}
+                  cachedUri={cachedVideoUri}
+                  fallbackUri={
+                    remoteVideoUri && remoteVideoUri !== playableVideoUri
+                      ? remoteVideoUri
+                      : null
+                  }
+                  authToken={token}
+                  posterSource={posterSource}
                   contentFit="contain"
+                  onCacheInvalidated={() => invalidateWorkMediaCache(task.task_id, 'video')}
                   onVideoSize={(size) => {
                     recordDimensions(playableVideoUri, size.width, size.height);
                   }}
