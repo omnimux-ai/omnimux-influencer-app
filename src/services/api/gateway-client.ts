@@ -212,11 +212,9 @@ export const gatewayApi = {
     return requestJson<{ items: unknown[] }>('/api/influencer/presets', token);
   },
 
-  fetchExplore(surface: 'app' | 'web' = 'app', token: string | null = null) {
-    return requestJson<GatewayExploreSnapshot>(
-      `/api/influencer/explore?surface=${encodeURIComponent(surface)}`,
-      token,
-    );
+  fetchExplore(token: string | null) {
+    // Both native and H5 belong to the app catalog. The global web workspace has its own feed.
+    return requestJson<GatewayExploreSnapshot>('/api/influencer/explore?surface=app', token);
   },
 
   async fetchPublicStyleAssets(

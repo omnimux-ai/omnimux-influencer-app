@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'bun:test';
-import { getApiBaseUrl, getExploreSurface, getWebOrigin, normalizeOriginUrl } from '../../../config/env';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { getApiBaseUrl, getUpdateCheckUrl, getWebOrigin, normalizeOriginUrl } from '../../../config/env';
+import { gatewayApi } from '../../../services/api/gateway-client';
 import {
   openWebUrl,
   readWebStorage,
@@ -60,8 +61,32 @@ describe('web H5 configuration and storage helpers', () => {
     expect(getApiBaseUrl()).toBe('https://omnimux.ai');
   });
 
-  it('returns app surface when running outside browser DOM', () => {
-    expect(getExploreSurface()).toBe('app');
+  it('uses the same app video catalog on native and H5 while checking H5 updates on its own origin', async () => {
+    const requests: string[] = [];
+    const fetch = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      requests.push(String(input));
+      return Response.json({ success: true, data: { presets: [], community: [] } });
+    });
+    const target = globalThis as { document?: unknown };
+    const originalDocument = Object.getOwnPropertyDescriptor(target, 'document');
+    const originalUpdateUrl = process.env.EXPO_PUBLIC_UPDATE_CHECK_URL;
+    try {
+      delete process.env.EXPO_PUBLIC_UPDATE_CHECK_URL;
+      await withMockWindow(undefined, () => gatewayApi.fetchExplore(null));
+      target.document = {};
+      const origin = 'https://preview.example.com';
+      await withMockWindow({ location: { origin } }, () => {
+        expect(getUpdateCheckUrl()).toBe(`${origin}/version.json`);
+        return gatewayApi.fetchExplore(null);
+      });
+      const expected = `${getApiBaseUrl()}/api/influencer/explore?surface=app`;
+      expect(requests).toEqual([expected, expected]);
+    } finally {
+      fetch.mockRestore();
+      if (originalDocument) Object.defineProperty(target, 'document', originalDocument);
+      else delete target.document;
+      if (originalUpdateUrl !== undefined) process.env.EXPO_PUBLIC_UPDATE_CHECK_URL = originalUpdateUrl;
+    }
   });
 
   it('persists and clears values via memory fallback when localStorage is absent', () => {

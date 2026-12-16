@@ -2,7 +2,7 @@ import { Asset as ExpoAsset } from 'expo-asset';
 import * as Crypto from 'expo-crypto';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { getApiBaseUrl, getExploreSurface, type DataMode } from '@/config/env';
+import { getApiBaseUrl, type DataMode } from '@/config/env';
 import {
   isSessionExpiredError,
   requiresLoginForAction,
@@ -881,7 +881,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ loadingExplore: true, exploreError: false });
     try {
       const token = useAuthStore.getState().token;
-      const snapshot = await gatewayApi.fetchExplore(getExploreSurface(), token);
+      const snapshot = await gatewayApi.fetchExplore(token);
       const { heroTemplates, allTemplates } = mapExploreSnapshotToTemplates(
         snapshot,
         getApiBaseUrl(),
