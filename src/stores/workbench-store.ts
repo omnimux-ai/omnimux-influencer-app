@@ -1,4 +1,5 @@
 import { Asset as ExpoAsset } from 'expo-asset';
+import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
@@ -60,6 +61,15 @@ import {
   sanitizeImportedWorkTitle,
   type ValidatedLocalWorkAlbumItem,
 } from '@/domain/influencer/local-works';
+import {
+  buildLinkImportTelemetryHeaders,
+  buildSourceImportIdField,
+  extractReportableRejectedUrl,
+  isValidResearchImportId,
+  mapClassifyErrorToTelemetryCode,
+  shouldReportLinkTelemetry,
+  type LinkImportReportPayload,
+} from '@/domain/influencer/link-telemetry';
 import { isDirectHttpMediaUrl, isOwnedGatewayReferenceUrl } from '@/domain/influencer/media-save';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import {
@@ -278,6 +288,44 @@ const MOCK_STYLE_EXTRACT_ASSETS: Record<StyleDimensionId, number> = {
   scene: MEDIA_ASSETS.starmiroSunsetBeach as number,
   style: MEDIA_ASSETS.starmiroVirtualCool as number,
 };
+
+async function reportBlindSpotLinkImport(
+  payload: LinkImportReportPayload,
+): Promise<string | undefined> {
+  const auth = useAuthStore.getState();
+  if (
+    !shouldReportLinkTelemetry({
+      dataMode: auth.dataMode,
+      isGuest: auth.isGuest,
+      token: auth.token,
+      telemetryEnabled: auth.linkTelemetryEnabled,
+    }) ||
+    !auth.token
+  ) {
+    return undefined;
+  }
+  try {
+    const clientSurface = Platform.OS;
+    const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+    const headers = buildLinkImportTelemetryHeaders({
+      telemetryEnabled: auth.linkTelemetryEnabled,
+      clientSurface,
+      appVersion,
+    });
+    const res = await gatewayApi.reportLinkImport(
+      auth.token,
+      {
+        ...payload,
+        client_surface: clientSurface,
+        app_version: appVersion,
+      },
+      headers,
+    );
+    return isValidResearchImportId(res?.import_id) ? res.import_id : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function clearStyleExtractTimer(dim: StyleDimensionId): void {
   const timer = activeStyleExtractTimers.get(dim);
@@ -3636,6 +3684,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         video_url: videoUrl,
         resolution: preferredResolution,
         prompt: finalMotionPrompt,
+        ...buildSourceImportIdField(
+          get().refVideo?.sourceImportId ?? state.refVideo.sourceImportId,
+          useAuthStore.getState().linkTelemetryEnabled,
+        ),
       });
 
       const cleanTitle = state.refVideo.fileName.replace(/\.[^.]+$/, '') || activeIdentity.name;
@@ -3695,6 +3747,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             ? '暂不支持图文内容，请输入视频链接'
             : '暂不支持该链接格式，请检查链接或从相册选取视频';
       set({ extractError: neutralReason });
+      const rejectCode = mapClassifyErrorToTelemetryCode(classified.code);
+      const cleanRejectedUrl = extractReportableRejectedUrl(rawUrl);
+      if (rejectCode && cleanRejectedUrl) {
+        void reportBlindSpotLinkImport({
+          entry_point: 'client_rejected',
+          url: cleanRejectedUrl,
+          error_code: rejectCode,
+        });
+      }
       return { ok: false, reason: neutralReason };
     }
 
@@ -3727,6 +3788,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         isMock: false,
       };
       set({ extractedVideo: info });
+      const cleanDirectUrl = extractReportableRejectedUrl(classified.url);
+      if (cleanDirectUrl) {
+        void reportBlindSpotLinkImport({
+          entry_point: 'direct_imported',
+          url: cleanDirectUrl,
+          platform: 'direct',
+        }).then((importId) => {
+          if (!importId) return;
+          const currState = get();
+          if (currState.extractedVideo?.id === info.id) {
+            set({ extractedVideo: { ...currState.extractedVideo, importId } });
+          }
+          if (
+            currState.refVideo?.sourceUrl === classified.url &&
+            !currState.refVideo.sourceImportId
+          ) {
+            set({ refVideo: { ...currState.refVideo, sourceImportId: importId } });
+          }
+        });
+      }
       if (!silent) {
         useToastStore.getState().show('已导入参考链接', 'success');
       }
@@ -3785,10 +3866,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     set({ extracting: true });
     try {
-      const dto = await gatewayApi.extractResearchVideo(auth.token, {
-        url: classified.url,
-        quality: opts?.quality ?? 'highest',
-      });
+      const dto = await gatewayApi.extractResearchVideo(
+        auth.token,
+        {
+          url: classified.url,
+          quality: opts?.quality ?? 'highest',
+          ...(!auth.linkTelemetryEnabled ? { telemetry_opt_out: true } : {}),
+        },
+        buildLinkImportTelemetryHeaders({
+          telemetryEnabled: auth.linkTelemetryEnabled,
+          clientSurface: Platform.OS,
+          appVersion: Constants.expoConfig?.version ?? '1.0.0',
+        }),
+      );
       const info = normalizeGatewayResearchVideo(
         dto,
         getApiBaseUrl(),
@@ -4140,6 +4230,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     try {
       const cached = await get().ensureExtractedVideoCached();
+      const latestExtracted = get().extractedVideo;
+      const resolvedImportId =
+        latestExtracted?.id === curr.id
+          ? (latestExtracted.importId ?? curr.importId)
+          : curr.importId;
       const container: 'mp4' | 'mov' = cached.mimeType === 'video/quicktime' ? 'mov' : 'mp4';
       get().prepareRemake({
         video: {
@@ -4159,6 +4254,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           sourcePlatformLabel: curr.platform,
           downloadUrl: curr.downloadUrl,
           mediaExpiresAt: curr.expiresAt,
+          sourceImportId: resolvedImportId,
           sourceKind: 'extract',
         },
       });

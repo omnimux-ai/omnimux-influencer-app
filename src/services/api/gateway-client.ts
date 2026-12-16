@@ -20,6 +20,7 @@ import {
   type PublicStyleReference,
   type PublicStyleUsage,
 } from '@/domain/influencer/public-style-assets';
+import type { LinkImportReportPayload } from '@/domain/influencer/link-telemetry';
 import type {
   ResearchVideoGatewayDto,
   ResearchVideoVariantDto,
@@ -435,6 +436,7 @@ export const gatewayApi = {
       aspect_ratio?: string;
       prompt?: string;
       duration_sec?: number;
+      source_import_id?: string;
     },
   ) {
     return requestJson<InfluencerTask>('/api/influencer/v1/videos', token, {
@@ -467,16 +469,35 @@ export const gatewayApi = {
 
   extractResearchVideo(
     token: string,
-    payload: { url: string; quality?: string; dry_run?: boolean },
+    payload: { url: string; quality?: string; dry_run?: boolean; telemetry_opt_out?: boolean },
+    headers?: Record<string, string>,
   ) {
     return requestJson<ResearchVideoGatewayDto>(
       '/api/research/v1/video',
       token,
       {
         method: 'POST',
+        headers,
         body: JSON.stringify(payload),
       },
       { timeoutMs: 60_000 },
+    );
+  },
+
+  reportLinkImport(
+    token: string,
+    payload: LinkImportReportPayload,
+    headers?: Record<string, string>,
+  ) {
+    return requestJson<{ import_id?: string }>(
+      '/api/influencer/v1/link-imports',
+      token,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      },
+      { timeoutMs: 8_000 },
     );
   },
 };
