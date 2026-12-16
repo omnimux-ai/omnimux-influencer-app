@@ -619,15 +619,47 @@ describe('styling domain compiler and presets', () => {
       'styling-evening-editorial',
       'styling-urban-minimal',
     ]);
+    const bannedAiCliches = [
+      '冷白皮',
+      '冷白',
+      '瓷白',
+      '奶油肌',
+      '水光肌',
+      '嘟嘟',
+      '碎钻卧蚕',
+      '天鹅颈',
+      '蝴蝶光',
+      '柔光箱',
+      '杂志棚拍',
+      '杂志级',
+      '奶油柔焦',
+      '璀璨',
+      '分毫毕现',
+      '通透健康',
+      '纯净通透',
+    ];
+    const realismCuePattern = /毛孔|肤质|唇纹|噪点|颗粒|原相机|直闪|自然光|窗光|实拍|肌理/;
+    expect(STYLING_IDENTITY_FIDELITY_ANCHOR).toContain('毛孔');
+    expect(STYLING_IDENTITY_FIDELITY_ANCHOR).toContain('绒毛');
+    expect(STYLING_IDENTITY_FIDELITY_ANCHOR).toContain('多余手部动作');
     for (const preset of STYLING_PRESETS) {
       expect(preset.label).not.toContain('·');
       expect(preset.label).not.toContain('✦');
       expect(preset.summaryZh).not.toContain('·');
       expect(preset.summaryZh).not.toContain('✦');
+      for (const cliche of bannedAiCliches) {
+        expect(preset.summaryZh).not.toContain(cliche);
+      }
+      expect(realismCuePattern.test(preset.summaryZh)).toBe(true);
+      const joinedSlots = Object.values(preset.promptSlots).join('。');
+      expect(realismCuePattern.test(joinedSlots)).toBe(true);
       for (const slotText of Object.values(preset.promptSlots)) {
         expect(slotText.trim().length).toBeGreaterThan(10);
         expect(slotText).not.toContain('·');
         expect(slotText).not.toContain('✦');
+        for (const cliche of bannedAiCliches) {
+          expect(slotText).not.toContain(cliche);
+        }
       }
       if (!legacyIds.has(preset.id)) {
         expect(Object.keys(preset.references)).toHaveLength(0);
