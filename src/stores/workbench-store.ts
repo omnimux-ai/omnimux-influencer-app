@@ -42,6 +42,7 @@ import {
   mergeLocalVideoTaskMetadata,
   normalizeGatewayTask,
   prependTaskToWorks,
+  resolvePreferredVideoResolution,
   type GatewayCapabilities,
   type LivePricingConfig,
   type LocalTaskMetadata,
@@ -2987,7 +2988,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       pricing.videoPricePerSecUsd,
       pricing.groupRatio,
     );
-    const needed = Math.round(quote?.credits ?? 11);
+    const fallbackQuote = quoteVideoCredits(
+      10,
+      pricing.videoPricePerSecUsd,
+      pricing.groupRatio,
+    );
+    const needed = Math.round(quote?.credits ?? fallbackQuote?.credits ?? 21);
     const resolvedMode = resolveRemakeMotionMode(state.styleOverrides);
 
     const { presetLabels, styleRefs, unavailableDims } = prepareRemakeStyleReferences({
@@ -3046,7 +3052,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         mode: resolvedMode,
         duration_sec: state.refVideo.durationSec,
         image_uri: cover,
-        params: [activeIdentity.name, '深度动捕', '1080p', `${state.refVideo.durationSec} 秒`],
+        params: [activeIdentity.name, '深度动捕', '720p', `${state.refVideo.durationSec} 秒`],
       };
 
       bumpSyncTasksEpoch();
@@ -3093,6 +3099,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     if (state.gatewayCapabilities.creationEnabled === false) {
       useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
+      return false;
+    }
+
+    const preferredResolution = resolvePreferredVideoResolution(state.gatewayCapabilities);
+    if (!preferredResolution) {
+      useToastStore.getState().show('当前视频生成通道暂不可用，请稍后重试', 'error');
       return false;
     }
 
@@ -3290,7 +3302,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         mode: resolvedMode,
         image_urls: uploadedImgs,
         video_url: videoUrl,
-        resolution: '1080p',
+        resolution: preferredResolution,
         prompt: finalMotionPrompt,
       });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { quoteIdentityGenerationCredits } from '../identity-design';
+import { quoteVideoCredits } from '../pricing';
 import {
   DEFAULT_PRICING_CONFIG,
   areTaskListsEqual,
@@ -16,6 +17,7 @@ import {
   normalizeGatewayTask,
   parseGatewayCapabilities,
   prependTaskToWorks,
+  resolvePreferredVideoResolution,
   selectHomeRecentWorks,
   selectRecentCompletedVideos,
   shouldUseDirectPhotoIdentityFallback,
@@ -212,6 +214,21 @@ describe('live gateway domain adapters', () => {
           base_usd: 0.8,
           groups: {
             'seedance-2-5-1080p-plus': { ratio: 0.376838, unit_usd: 0.3014704 },
+            'seedance-2-5-720p': { ratio: 0.193015, unit_usd: 0.154412 },
+            'seedance-2-5-720p-eco': { ratio: 0.091912, unit_usd: 0.0735296 },
+            'seedance-2-5-720p-plus': { ratio: 0.266544, unit_usd: 0.2132352 },
+          },
+        },
+      },
+      {
+        model_name: 'magi-2',
+        model_price: 0,
+        billing_quote: {
+          kind: 'linear',
+          unit: 'second',
+          base_usd: 0.11,
+          groups: {
+            default: { ratio: 1, unit_usd: 0.11 },
           },
         },
       },
@@ -243,11 +260,23 @@ describe('live gateway domain adapters', () => {
 
     const parsed = extractGatewayPricing(liveUnwrappedRows, { default: { ratio: 1 } });
     expect(parsed).toEqual({
-      videoPricePerSecUsd: 0.317311,
+      videoPricePerSecUsd: 0.2132352,
       characterUnitPriceUsd: 0.051,
       groupRatio: 1,
       isLiveSynced: true,
     });
+    expect(Math.round(quoteVideoCredits(10, parsed.videoPricePerSecUsd, parsed.groupRatio)?.credits ?? 0)).toBe(21);
+
+    const parsed1080 = extractGatewayPricing(
+      liveUnwrappedRows,
+      { default: { ratio: 1 } },
+      {
+        defaults: { resolution: '1080p' },
+        video: { resolutions: { '1080p': { available: true }, '720p': { available: true } } },
+      },
+    );
+    expect(parsed1080.videoPricePerSecUsd).toBe(0.3014704);
+    expect(Math.round(quoteVideoCredits(10, parsed1080.videoPricePerSecUsd, parsed1080.groupRatio)?.credits ?? 0)).toBe(30);
   });
 
   it('extracts magi-2 pricing over legacy seedance models, parses capabilities, and hydrates tasks', () => {
@@ -302,10 +331,53 @@ describe('live gateway domain adapters', () => {
     ).toEqual({
       creationEnabled: true,
       video1080pAvailable: true,
+      videoResolutions: { '1080p': true },
       characterAvailable: false,
       referenceImageAvailable: false,
       multiviewAvailable: false,
     });
+
+    const caps720p = parseGatewayCapabilities({
+      creation_enabled: true,
+      defaults: { resolution: '720p' },
+      video: {
+        resolutions: {
+          '480p': { available: false },
+          '720p': { available: true },
+          '1080p': { available: false },
+        },
+      },
+    });
+    expect(caps720p.videoDefaultResolution).toBe('720p');
+    expect(caps720p.videoResolutions).toEqual({
+      '480p': false,
+      '720p': true,
+      '1080p': false,
+    });
+    expect(resolvePreferredVideoResolution(caps720p)).toBe('720p');
+    expect(
+      resolvePreferredVideoResolution({
+        video1080pAvailable: false,
+        videoDefaultResolution: '720p',
+        videoResolutions: { '480p': true, '720p': false, '1080p': false },
+      }),
+    ).toBe('480p');
+    expect(
+      resolvePreferredVideoResolution({
+        video1080pAvailable: false,
+        videoResolutions: { '480p': false, '720p': false, '1080p': false },
+      }),
+    ).toBeNull();
+    expect(resolvePreferredVideoResolution({ video1080pAvailable: null })).toBe('720p');
+
+    const defaultResTask = normalizeGatewayTask({
+      task_id: 'task_default_res',
+      kind: 'video',
+      status: 'running',
+      title: '',
+      input: { mode: 'motion', duration_sec: 10 },
+    } as unknown as InfluencerTask);
+    expect(defaultResTask.params).toEqual(['深度动捕', '720p', '10 秒']);
 
     expect(
       shouldUseDirectPhotoIdentityFallback({

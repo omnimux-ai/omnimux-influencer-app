@@ -42,6 +42,8 @@ import {
   parseUpscaleCapabilities,
 } from './upscale';
 
+export type VideoGenerationResolution = '480p' | '720p' | '1080p';
+
 export interface LivePricingConfig {
   videoPricePerSecUsd: number;
   characterUnitPriceUsd: number;
@@ -50,7 +52,7 @@ export interface LivePricingConfig {
 }
 
 export const DEFAULT_PRICING_CONFIG: LivePricingConfig = {
-  videoPricePerSecUsd: 0.11,
+  videoPricePerSecUsd: 0.2132352,
   characterUnitPriceUsd: 0.4,
   groupRatio: 1,
   isLiveSynced: false,
@@ -59,6 +61,8 @@ export const DEFAULT_PRICING_CONFIG: LivePricingConfig = {
 export interface GatewayCapabilities {
   creationEnabled: boolean | null;
   video1080pAvailable: boolean | null;
+  videoDefaultResolution?: VideoGenerationResolution | null;
+  videoResolutions?: Partial<Record<VideoGenerationResolution, boolean>>;
   characterAvailable: boolean | null;
   referenceImageAvailable: boolean | null;
   multiviewAvailable: boolean | null;
@@ -180,6 +184,39 @@ export function buildStreamerCharacterSelection(
   };
 }
 
+function normalizeVideoResolution(raw: unknown): VideoGenerationResolution | null {
+  const value = String(raw ?? '').trim().toLowerCase();
+  if (value === '480p' || value === '720p' || value === '1080p') {
+    return value;
+  }
+  return null;
+}
+
+export function resolvePreferredVideoResolution(
+  capabilities: Pick<
+    GatewayCapabilities,
+    'video1080pAvailable' | 'videoDefaultResolution' | 'videoResolutions'
+  >,
+): VideoGenerationResolution | null {
+  const resolutions = capabilities.videoResolutions;
+  if (resolutions && Object.keys(resolutions).length > 0) {
+    if (capabilities.videoDefaultResolution && resolutions[capabilities.videoDefaultResolution] === true) {
+      return capabilities.videoDefaultResolution;
+    }
+    for (const candidate of ['720p', '1080p', '480p'] as const) {
+      if (resolutions[candidate] === true) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  if (capabilities.videoDefaultResolution) {
+    return capabilities.videoDefaultResolution;
+  }
+  return '720p';
+}
+
 export function parseGatewayCapabilities(
   optionsPayload: Record<string, unknown> | null | undefined,
 ): GatewayCapabilities {
@@ -197,18 +234,32 @@ export function parseGatewayCapabilities(
       ? optionsPayload.creation_enabled
       : null;
 
+  const defaultsObj =
+    optionsPayload.defaults && typeof optionsPayload.defaults === 'object'
+      ? (optionsPayload.defaults as Record<string, unknown>)
+      : null;
+  const videoDefaultResolution = defaultsObj
+    ? normalizeVideoResolution(defaultsObj.resolution)
+    : null;
+
   const videoObj = optionsPayload.video;
   const resolutions =
     videoObj && typeof videoObj === 'object'
       ? (videoObj as Record<string, unknown>).resolutions
       : undefined;
-  const res1080 =
-    resolutions && typeof resolutions === 'object'
-      ? (resolutions as Record<string, unknown>)['1080p']
-      : undefined;
+  const parsedVideoResolutions: Partial<Record<VideoGenerationResolution, boolean>> = {};
+  if (resolutions && typeof resolutions === 'object') {
+    for (const res of ['480p', '720p', '1080p'] as const) {
+      const entry = (resolutions as Record<string, unknown>)[res];
+      if (entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).available === 'boolean') {
+        parsedVideoResolutions[res] = (entry as Record<string, unknown>).available as boolean;
+      }
+    }
+  }
+  const hasParsedVideoResolutions = Object.keys(parsedVideoResolutions).length > 0;
   const video1080pAvailable =
-    res1080 && typeof res1080 === 'object' && typeof (res1080 as Record<string, unknown>).available === 'boolean'
-      ? ((res1080 as Record<string, unknown>).available as boolean)
+    typeof parsedVideoResolutions['1080p'] === 'boolean'
+      ? parsedVideoResolutions['1080p']
       : null;
 
   const availabilityObj =
@@ -469,6 +520,8 @@ export function parseGatewayCapabilities(
   return {
     creationEnabled,
     video1080pAvailable,
+    ...(videoDefaultResolution ? { videoDefaultResolution } : {}),
+    ...(hasParsedVideoResolutions ? { videoResolutions: parsedVideoResolutions } : {}),
     characterAvailable,
     referenceImageAvailable,
     multiviewAvailable,
@@ -538,7 +591,7 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
     if (task.kind === 'video') {
       params = [
         (mode && MODE_LABELS[mode]) || '视频复刻',
-        resolution || '1080p',
+        resolution || '720p',
         typeof durationSec === 'number' && durationSec > 0 ? `${durationSec} 秒` : '',
       ].filter(Boolean);
     } else if (task.kind === 'character') {
@@ -821,13 +874,19 @@ function readPositiveNumber(val: unknown): number | null {
 
 function readGroupUnitUsd(
   groupsObj: Record<string, unknown> | undefined,
-  preferredGroupSubstr?: string,
+  preferredGroupSubstr?: string | string[],
 ): number | null {
   if (!groupsObj || typeof groupsObj !== 'object') return null;
 
-  if (preferredGroupSubstr) {
+  const substrs = Array.isArray(preferredGroupSubstr)
+    ? preferredGroupSubstr
+    : preferredGroupSubstr
+      ? [preferredGroupSubstr]
+      : [];
+  for (const substr of substrs) {
+    const target = substr.toLowerCase();
     for (const [groupName, groupVal] of Object.entries(groupsObj)) {
-      if (!groupName.toLowerCase().includes(preferredGroupSubstr)) continue;
+      if (!groupName.toLowerCase().includes(target)) continue;
       if (!groupVal || typeof groupVal !== 'object') continue;
       const directUsd = readPositiveNumber((groupVal as Record<string, unknown>).unit_usd);
       if (directUsd !== null) return directUsd;
@@ -853,7 +912,10 @@ function readGroupUnitUsd(
  * Extracts per-second USD price from OmniMux live `billing_quote` objects.
  * Ignores fixed/per-request scraper models (e.g. `unit === 'request'`).
  */
-function readVideoBillingQuoteUsd(billingQuote: unknown): number | null {
+function readVideoBillingQuoteUsd(
+  billingQuote: unknown,
+  preferredResolution: VideoGenerationResolution = '720p',
+): number | null {
   if (!billingQuote || typeof billingQuote !== 'object') return null;
   const bq = billingQuote as Record<string, unknown>;
   if (bq.unit !== 'second') return null;
@@ -864,11 +926,11 @@ function readVideoBillingQuoteUsd(billingQuote: unknown): number | null {
     const matchTier =
       tiers.find((t) => {
         const w = (t.when ?? {}) as Record<string, unknown>;
-        return String(w.resolution ?? '').toLowerCase() === '1080p' && w.input_media === 'with_input';
+        return String(w.resolution ?? '').toLowerCase() === preferredResolution && w.input_media === 'with_input';
       }) ??
       tiers.find((t) => {
         const w = (t.when ?? {}) as Record<string, unknown>;
-        return String(w.resolution ?? '').toLowerCase() === '1080p';
+        return String(w.resolution ?? '').toLowerCase() === preferredResolution;
       }) ??
       tiers[0];
 
@@ -879,7 +941,10 @@ function readVideoBillingQuoteUsd(billingQuote: unknown): number | null {
   }
 
   if (kind === 'linear') {
-    const fromGroups = readGroupUnitUsd(bq.groups as Record<string, unknown> | undefined, '1080p');
+    const fromGroups = readGroupUnitUsd(bq.groups as Record<string, unknown> | undefined, [
+      `${preferredResolution}-plus`,
+      preferredResolution,
+    ]);
     if (fromGroups !== null) return fromGroups;
     const baseUsd = readPositiveNumber(bq.base_usd);
     if (baseUsd !== null) return baseUsd;
@@ -998,6 +1063,8 @@ export function extractGatewayPricing(
       'image_model',
       'multiview_model',
     ]);
+    const preferredVideoRes =
+      resolvePreferredVideoResolution(parseGatewayCapabilities(optionsPayload)) ?? '720p';
 
     let matchedVideoPriority = 0;
     let matchedCharPriority = 0;
@@ -1026,13 +1093,13 @@ export function extractGatewayPricing(
         }
       }
 
-      const quoteVideoUsd = readVideoBillingQuoteUsd(bq);
+      const quoteVideoUsd = readVideoBillingQuoteUsd(bq, preferredVideoRes);
       if (quoteVideoUsd !== null) {
         let priority = 0;
         if (explicitVideoModel && modelId === explicitVideoModel) priority = 5;
-        else if (modelId === 'magi-2') priority = 4;
-        else if (modelId === 'seedance-2-0') priority = 3;
-        else if (modelId === 'seedance-2-5') priority = 1;
+        else if (modelId === 'seedance-2-5') priority = 4;
+        else if (modelId === 'magi-2') priority = 3;
+        else if (modelId === 'seedance-2-0') priority = 2;
 
         if (priority > matchedVideoPriority) {
           videoPricePerSecUsd = quoteVideoUsd;

@@ -403,7 +403,7 @@ export const gatewayApi = {
       video_url: string;
       image_urls: string[];
       prompt: string;
-      resolution: '1080p';
+      resolution: '480p' | '720p' | '1080p';
     },
   ) {
     return requestJson<{ task_id: string; status: string }>('/api/influencer/v1/recreations/analyze', token, {
@@ -431,7 +431,7 @@ export const gatewayApi = {
       video_url?: string;
       character_task_id?: string;
       video_task_id?: string;
-      resolution: '1080p';
+      resolution: '480p' | '720p' | '1080p';
       aspect_ratio?: string;
       prompt?: string;
       duration_sec?: number;
