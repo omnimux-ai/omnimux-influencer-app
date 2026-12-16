@@ -366,6 +366,7 @@ export type IdentityImageModelId =
 export type IdentityModelVersion = 'flare' | 'sunburst';
 
 export type StylingRefSlot =
+  | 'hair'
   | 'costume'
   | 'pose'
   | 'scene'

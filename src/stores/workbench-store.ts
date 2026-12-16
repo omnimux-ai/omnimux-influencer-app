@@ -1293,6 +1293,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       references: preCheckRefs,
       customUploadSlots: input.customUploadSlots,
       userPrompt: input.prompt,
+      taxonomy: auth.dataMode === 'live' ? caps?.taxonomy : undefined,
     });
 
     const preCheck = compileStylingRequestPayload({
@@ -1308,6 +1309,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       resolution: tierSpec.resolution,
       taxonomy: caps?.taxonomy,
       models: caps?.models,
+      supportedReferenceSlots: auth.dataMode === 'live' ? caps?.referenceSlots : undefined,
     });
     if (!preCheck.ok) {
       useToastStore.getState().show(preCheck.reason, 'error');
@@ -1501,6 +1503,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         references: resolvedRefs,
         customUploadSlots: input.customUploadSlots,
         userPrompt: input.prompt,
+        taxonomy: auth.dataMode === 'live' ? caps?.taxonomy : undefined,
       });
 
       const compiled = compileStylingRequestPayload({
@@ -1516,6 +1519,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         resolution: tierSpec.resolution,
         taxonomy: caps?.taxonomy,
         models: caps?.models,
+        supportedReferenceSlots: auth.dataMode === 'live' ? caps?.referenceSlots : undefined,
       });
       if (!compiled.ok) {
         throw new GatewayError(compiled.reason);

@@ -9,7 +9,7 @@ export const PUBLIC_STYLE_USAGE = {
   style: 'style',
 } as const satisfies Record<StyleDimensionId, string>;
 
-export type PublicStyleUsage = StylingRefSlot | 'hair';
+export type PublicStyleUsage = StylingRefSlot;
 
 export interface PublicStyleReference {
   asset_id: string;

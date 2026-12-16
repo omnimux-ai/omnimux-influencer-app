@@ -353,6 +353,7 @@ export function parseGatewayCapabilities(
     const validSlots = Array.isArray(stylingObj.reference_slots)
       ? stylingObj.reference_slots.filter(
           (s): s is StylingRefSlot =>
+            s === 'hair' ||
             s === 'costume' ||
             s === 'pose' ||
             s === 'scene' ||

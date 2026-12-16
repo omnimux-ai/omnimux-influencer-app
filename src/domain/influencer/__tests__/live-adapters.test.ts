@@ -719,6 +719,14 @@ describe('live gateway domain adapters', () => {
       maxReferenceImages: 7,
     });
     expect(caps.styling?.models[0]?.versions).toEqual(['flare', 'sunburst']);
+    expect(caps.styling?.referenceSlots).not.toContain('hair');
+
+    const capsWithHair = parseGatewayCapabilities({
+      styling: {
+        reference_slots: ['hair', 'costume', 'pose'],
+      },
+    });
+    expect(capsWithHair.styling?.referenceSlots).toEqual(['hair', 'costume', 'pose']);
 
     const stylingTask = normalizeGatewayTask({
       task_id: 'task_styl_1',
