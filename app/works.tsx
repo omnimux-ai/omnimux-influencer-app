@@ -120,6 +120,7 @@ export default function WorksScreen() {
               contentPosition={layout.kind === 'wide' ? 'center' : 'top'}
               blurRadius={14}
               opacity={0.35}
+              loadingPlaceholder="none"
               onLoad={onImageLoad(item.image_uri)}
             />
           ) : null}

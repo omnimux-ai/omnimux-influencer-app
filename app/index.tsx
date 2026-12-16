@@ -428,6 +428,7 @@ export default function HomeScreen() {
                               contentPosition={isLandscape ? 'center' : 'top'}
                               blurRadius={10}
                               opacity={0.34}
+                              loadingPlaceholder="none"
                               onLoad={onImageLoad(media.posterSource)}
                             />
                           ) : null}

@@ -102,6 +102,7 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
         source={renderSource}
         fit="ambient-contain"
         blurRadius={14}
+        loadingPlaceholder="none"
         accessibilityLabel={props.accessibilityLabel ?? ''}
         recyclingKey={resolved.key}
         cachePolicy="memory-disk"
