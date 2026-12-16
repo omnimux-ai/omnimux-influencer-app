@@ -125,6 +125,9 @@ function parseAsset(
       item.safety !== 'sfw' ||
       !Array.isArray(item.usages) || !item.usages.includes(usage) ||
       !Array.isArray(item.surfaces) || !item.surfaces.includes('app')) return undefined;
+  const facets = object(item.facets);
+  const genderFacet = typeof facets?.gender === 'string' ? facets.gender.trim().toLowerCase() : undefined;
+  if (genderFacet === 'male') return undefined;
 
   const id = key(item.id);
   const revision = key(item.revision);

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   Accessibility,
   AlertCircle,
@@ -14,6 +14,7 @@ import {
   Lock,
   Palette,
   PawPrint,
+  Plus,
   RotateCcw,
   Scissors,
   Search,
@@ -32,6 +33,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentRef,
   type ReactNode,
   type Ref,
 } from 'react';
@@ -48,9 +50,15 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { getApiBaseUrl } from '@/config/env';
-import { APP_PUBLIC_ASSET_MARKET, PublicStyleCatalogError } from '@/domain/influencer/public-style-assets';
+import {
+  APP_PUBLIC_ASSET_MARKET,
+  PublicStyleCatalogError,
+  type PublicStyleCard,
+} from '@/domain/influencer/public-style-assets';
 import {
   getMergedStylingCategory,
+  isPublicCatalogCardPicked,
+  isPublicCatalogCardPreviewing,
   isStylingSlotSupported,
   DEFAULT_STYLING_PRESET,
   FALLBACK_STYLING_TAXONOMY,
@@ -75,6 +83,7 @@ import {
   isStylingPreviewSelected,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
+  resolveLiveStylingRailMode,
   resolveStylingPresetPreview,
   resolveStylingPreviewActionLabel,
   resolveStylingPreviewSource,
@@ -327,11 +336,19 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const [confirmSheetOpen, setConfirmSheetOpen] = useState(false);
-  const [galleryBrowseSeed, setGalleryBrowseSeed] = useState<string>();
-  const gallerySheetOpen = galleryBrowseSeed !== undefined;
+  const [railBrowseSeed, setRailBrowseSeed] = useState<string>();
+  const [gallerySheetOpen, setGallerySheetOpen] = useState(false);
   const [multiviewSheetOpen, setMultiviewSheetOpen] = useState(false);
   const [multiviewSubmitting, setMultiviewSubmitting] = useState(false);
   const multiviewInFlightRef = useRef(false);
+  const cardsRailScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      setRailBrowseSeed(createPublicStyleBrowseSeed());
+      return () => setRailBrowseSeed(undefined);
+    }, []),
+  );
 
   const [galleryQuery, setGalleryQuery] = useState('');
 
@@ -424,12 +441,25 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   );
   const activeSlot = activeMenuSpec.slot;
   const activeSlotSupported = isStylingSlotSupported(activeSlot, dataMode, gatewayCapabilities.styling);
-  const publicCatalog = usePublicStyleCatalog(activeSlotSupported ? activeSlot : undefined, {
-    enabled: dataMode === 'live' && gallerySheetOpen && activeSlotSupported,
-    browseSeed: galleryBrowseSeed,
+  const railCatalog = usePublicStyleCatalog(activeSlotSupported ? activeSlot : undefined, {
+    enabled: dataMode === 'live' && props.active && activeSlotSupported,
+    browseSeed: railBrowseSeed,
+  });
+  const gallerySearchCatalog = usePublicStyleCatalog(activeSlotSupported ? activeSlot : undefined, {
+    enabled:
+      dataMode === 'live' &&
+      gallerySheetOpen &&
+      activeSlotSupported &&
+      Boolean(galleryQuery.trim()),
+    browseSeed: railBrowseSeed,
     search: galleryQuery,
   });
+  const publicCatalog = galleryQuery.trim() ? gallerySearchCatalog : railCatalog;
   const catalogLoadError = publicCatalog.error || publicCatalog.featuredError;
+
+  useEffect(() => {
+    cardsRailScrollRef.current?.scrollTo({ x: 0, animated: false });
+  }, [activeCat]);
   const { data: presetEligibility, refetch: refreshPresetEligibility } = useQuery<{ ids: string[]; retryable: boolean }>({
     queryKey: ['public-style-preset-eligibility', apiBaseUrl, APP_PUBLIC_ASSET_MARKET],
     enabled: dataMode === 'live' && props.active,
@@ -934,7 +964,44 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const handleOpenGallery = () => {
     setGalleryQuery('');
-    setGalleryBrowseSeed(createPublicStyleBrowseSeed());
+    setGallerySheetOpen(true);
+  };
+
+  const openPublicAssetPreview = (
+    card: PublicStyleCard,
+    slot: StylingRefSlot,
+    preferredVariantKey?: string,
+  ) => {
+    if (card.asset.market !== APP_PUBLIC_ASSET_MARKET) return;
+    const targetVar =
+      (preferredVariantKey
+        ? card.asset.variants.find((v) => v.key === preferredVariantKey)
+        : undefined) ??
+      (card.variant
+        ? card.asset.variants.find((v) => v.key === card.variant)
+        : undefined) ??
+      card.asset.variants.find((v) => v.key === card.asset.defaultVariant) ??
+      card.asset.variants[0];
+    if (!targetVar?.imageUrl) return;
+    void Haptics.selectionAsync().catch(() => undefined);
+    setPreviewTarget({
+      catId: activeCat,
+      itemId: card.asset.id,
+      title: card.title,
+      imageSource: targetVar.imageUrl,
+      isContain: isGarmentOrDiagramStylingSlot(activeCat),
+      isGalleryTemplate: true,
+      revision: card.asset.revision,
+      market: card.asset.market,
+      slot,
+      refUrl: targetVar.imageUrl,
+      variants: card.asset.variants.map((v) => ({
+        key: v.key,
+        label: getGalleryVariantLabel(v),
+        url: v.imageUrl,
+      })),
+      activeVariantKey: targetVar.key,
+    });
   };
 
   const handleStartGenerate = async () => {
@@ -1039,6 +1106,15 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const isSubjectImageFailed = subjectUri !== null && failedSubjectUri === subjectUri;
   const activeCatLocked = Boolean(locks[activeCat]);
   const hasCustomSlotUpload = Boolean(activeSlot && customUploads[activeSlot]);
+  const railMode = resolveLiveStylingRailMode({
+    activeCat,
+    dataMode,
+    slotSupported: activeSlotSupported,
+    catalogLoading: railCatalog.loading,
+    catalogError: railCatalog.error,
+    catalogCardCount: railCatalog.cards.length,
+    hasTaxonomyOptions: (activeCategoryData?.options.length ?? 0) > 0,
+  });
   const stageDisplayMode = resolveStylingStageDisplayMode({
     viewModeStage,
     hasResultEntry: Boolean(activeResultEntry),
@@ -1582,134 +1658,270 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               </ScrollView>
             ) : null}
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.cardsRail}
-            >
-              {activeCat === 'preset'
-                ? availablePresets.map((preset) => {
-                    const picked = selectedPresetId === preset.id;
-                    const previewing =
-                      previewTarget?.catId === 'preset' && previewTarget.itemId === preset.id;
-                    const presetAsset = MEDIA_ASSETS[preset.previewAssetKey] as number;
-                    return (
-                      <Pressable
-                        key={preset.id}
-                        accessibilityRole="button"
-                        onPress={() => {
-                          if (dataMode === 'mock' && !subjectUri) {
-                            void applyPresetSelection(preset.id);
-                          }
-                          setPreviewTarget(buildPresetPreviewTarget(preset.id));
-                        }}
-                        style={styles.tplCard}
-                      >
-                        <View
-                          style={[
-                            styles.tplThumb,
-                            previewing && styles.tplThumbPreview,
-                            picked && styles.tplThumbPicked,
-                          ]}
-                        >
-                          <Image
-                            source={presetAsset}
-                            accessibilityLabel=""
-                            style={StyleSheet.absoluteFill}
-                            contentFit="cover"
-                            contentPosition="top"
-                          />
-                          {picked ? (
-                            <View style={styles.checkBadge}>
-                              <Check size={12} color={COLORS.textOnBrand} />
-                            </View>
-                          ) : null}
-                        </View>
-                        <Text
-                          style={[styles.tplName, picked && styles.tplNamePicked]}
-                          numberOfLines={1}
-                        >
-                          {preset.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })
-                : (activeCategoryData?.options ?? []).map((opt) => {
-                    const picked = selection[activeCat]?.[0] === opt.id;
-                    const label = getStylingOptionLabel(opt.id, opt.label_en);
-                    const mockImage = dataMode === 'mock' ? mockStylingOptionImage(activeCat, opt.id) : undefined;
-
-                    if (dataMode === 'live' && !opt.swatch) {
+            {railMode === 'public_catalog_error' ? (
+              <View style={styles.railStateBox}>
+                <Text style={styles.galleryHint}>素材加载失败</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={railCatalog.refresh}
+                  style={styles.retryPill}
+                >
+                  <RotateCcw size={14} color={COLORS.textPrimary} />
+                  <Text style={styles.retryPillText}>重试</Text>
+                </Pressable>
+              </View>
+            ) : railMode === 'public_catalog_cards' && railCatalog.cards.length === 0 ? (
+              <View style={styles.railStateBox}>
+                <Text style={styles.galleryHint}>暂无公共素材</Text>
+              </View>
+            ) : (
+              <ScrollView
+                ref={cardsRailScrollRef}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.cardsRail}
+              >
+                {railMode === 'preset'
+                  ? availablePresets.map((preset) => {
+                      const picked = selectedPresetId === preset.id;
+                      const previewing =
+                        previewTarget?.catId === 'preset' && previewTarget.itemId === preset.id;
+                      const presetAsset = MEDIA_ASSETS[preset.previewAssetKey] as number;
                       return (
                         <Pressable
-                          key={opt.id}
+                          key={preset.id}
                           accessibilityRole="button"
-                          accessibilityLabel={label}
-                          accessibilityState={{ selected: picked }}
-                          onPress={() => toggleTaxonomyOption(activeCat, opt.id, activeMenuSpec.slot)}
-                          style={[styles.subChip, styles.quickTextChip, picked && styles.subChipActive]}
+                          onPress={() => {
+                            if (dataMode === 'mock' && !subjectUri) {
+                              void applyPresetSelection(preset.id);
+                            }
+                            setPreviewTarget(buildPresetPreviewTarget(preset.id));
+                          }}
+                          style={styles.tplCard}
                         >
-                          <Text style={[styles.subChipText, picked && styles.subChipTextActive]}>{label}</Text>
+                          <View
+                            style={[
+                              styles.tplThumb,
+                              previewing && styles.tplThumbPreview,
+                              picked && styles.tplThumbPicked,
+                            ]}
+                          >
+                            <Image
+                              source={presetAsset}
+                              accessibilityLabel=""
+                              style={StyleSheet.absoluteFill}
+                              contentFit="cover"
+                              contentPosition="top"
+                            />
+                            {picked ? (
+                              <View style={styles.checkBadge}>
+                                <Check size={12} color={COLORS.textOnBrand} />
+                              </View>
+                            ) : null}
+                          </View>
+                          <Text
+                            style={[styles.tplName, picked && styles.tplNamePicked]}
+                            numberOfLines={1}
+                          >
+                            {preset.label}
+                          </Text>
                         </Pressable>
                       );
-                    }
-
-                    return (
-                      <Pressable
-                        key={opt.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={label}
-                        accessibilityState={{ selected: picked }}
-                        onPress={() => {
-                          if (mockImage) {
-                            setPreviewTarget({
-                              catId: activeCat,
-                              itemId: opt.id,
-                              title: label,
-                              imageSource: mockImage,
-                              isContain: isGarmentOrDiagramStylingSlot(activeCat),
-                              slot: activeMenuSpec.slot,
-                            });
-                          } else {
-                            toggleTaxonomyOption(activeCat, opt.id, activeMenuSpec.slot);
-                          }
-                        }}
-                        style={styles.tplCard}
-                      >
-                        <View
-                          style={[
-                            styles.tplThumb,
-                            picked && styles.tplThumbPicked,
-                          ]}
-                        >
-                          {mockImage ? (
-                            <AmbientMediaImage
-                              source={mockImage}
-                              accessibilityLabel=""
-                              fit={isGarmentOrDiagramStylingSlot(activeCat) ? 'ambient-contain' : 'cover'}
-                              contentPosition={isGarmentOrDiagramStylingSlot(activeCat) ? 'center' : 'top'}
-                              allowSlightHorizontalCover={isGarmentOrDiagramStylingSlot(activeCat)}
-                              blurRadius={8}
-                            />
-                          ) : (
-                            <View style={[styles.swatchCardFill, { backgroundColor: opt.swatch ?? COLORS.surfaceSoft }]} />
-                          )}
-                          {picked ? (
-                            <View style={styles.checkBadge}>
-                              <Check size={12} color={COLORS.textOnBrand} />
-                            </View>
-                          ) : null}
+                    })
+                  : railMode === 'public_catalog_loading'
+                    ? [0, 1, 2, 3].map((idx) => (
+                        <View key={`rail-skeleton-${idx}`} style={styles.tplCard}>
+                          <View style={[styles.tplThumb, styles.tplThumbMedia]} />
+                          <View style={styles.skeletonLabel} />
                         </View>
-                        <Text
-                          style={[styles.tplName, picked && styles.tplNamePicked]}
-                          numberOfLines={1}
-                        >
-                          {label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-            </ScrollView>
+                      ))
+                    : railMode === 'public_catalog_cards'
+                      ? (
+                          <>
+                            {railCatalog.cards.map((card) => {
+                              const picked = isPublicCatalogCardPicked({
+                                activeRef: activeSlot ? references[activeSlot] : undefined,
+                                assetId: card.asset.id,
+                                revision: card.asset.revision,
+                                cardVariant: card.variant,
+                                defaultVariant: card.asset.defaultVariant,
+                                market: card.asset.market,
+                              });
+                              const previewing = isPublicCatalogCardPreviewing({
+                                previewTarget,
+                                activeCat,
+                                assetId: card.asset.id,
+                                revision: card.asset.revision,
+                                cardVariant: card.variant,
+                              });
+                              const imgSource = resolveStylingPreviewSource(
+                                card.asset.imageUrl,
+                                apiBaseUrl,
+                              );
+                              const isContain = isGarmentOrDiagramStylingSlot(activeCat);
+
+                              return (
+                                <Pressable
+                                  key={card.key}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={card.title}
+                                  accessibilityState={{ selected: picked }}
+                                  onPress={() =>
+                                    activeSlot &&
+                                    openPublicAssetPreview(
+                                      card,
+                                      activeSlot,
+                                      picked ? references[activeSlot]?.variant : card.variant,
+                                    )
+                                  }
+                                  style={styles.tplCard}
+                                >
+                                  <View
+                                    style={[
+                                      styles.tplThumb,
+                                      styles.tplThumbMedia,
+                                      previewing && styles.tplThumbPreview,
+                                      picked && styles.tplThumbPicked,
+                                    ]}
+                                  >
+                                    {imgSource ? (
+                                      <AmbientMediaImage
+                                        source={imgSource}
+                                        accessibilityLabel=""
+                                        fit={isContain ? 'ambient-contain' : 'cover'}
+                                        contentPosition={isContain ? 'center' : 'top'}
+                                        allowSlightHorizontalCover={isContain}
+                                        blurRadius={10}
+                                      />
+                                    ) : (
+                                      <MediaSlotPreview emptyKind="image" />
+                                    )}
+                                    {picked ? (
+                                      <View style={styles.checkBadge}>
+                                        <Check size={12} color={COLORS.textOnBrand} />
+                                      </View>
+                                    ) : null}
+                                  </View>
+                                  <Text
+                                    style={[
+                                      styles.tplName,
+                                      (picked || previewing) && styles.tplNamePicked,
+                                    ]}
+                                    numberOfLines={1}
+                                  >
+                                    {card.title}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
+                            {railCatalog.hasMore && !railCatalog.error ? (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="加载更多素材"
+                                accessibilityState={{
+                                  busy: railCatalog.loadingMore,
+                                  disabled: railCatalog.loadingMore,
+                                }}
+                                disabled={railCatalog.loadingMore}
+                                onPress={() => void railCatalog.loadMore()}
+                                style={styles.tplCard}
+                              >
+                                <View style={[styles.tplThumb, styles.railMoreThumb]}>
+                                  {railCatalog.loadingMore ? (
+                                    <ActivityIndicator size="small" color={COLORS.brandRose} />
+                                  ) : (
+                                    <Plus size={20} color={COLORS.textSecondary} />
+                                  )}
+                                </View>
+                                <Text style={styles.tplName} numberOfLines={1}>
+                                  {railCatalog.loadingMore ? '加载中' : '查看更多'}
+                                </Text>
+                              </Pressable>
+                            ) : null}
+                          </>
+                        )
+                      : (activeCategoryData?.options ?? []).map((opt) => {
+                          const picked = selection[activeCat]?.[0] === opt.id;
+                          const label = getStylingOptionLabel(opt.id, opt.label_en);
+                          const mockImage =
+                            dataMode === 'mock' ? mockStylingOptionImage(activeCat, opt.id) : undefined;
+
+                          if (dataMode === 'live' && !opt.swatch) {
+                            return (
+                              <Pressable
+                                key={opt.id}
+                                accessibilityRole="button"
+                                accessibilityLabel={label}
+                                accessibilityState={{ selected: picked }}
+                                onPress={() =>
+                                  toggleTaxonomyOption(activeCat, opt.id, activeMenuSpec.slot)
+                                }
+                                style={[styles.subChip, styles.quickTextChip, picked && styles.subChipActive]}
+                              >
+                                <Text style={[styles.subChipText, picked && styles.subChipTextActive]}>
+                                  {label}
+                                </Text>
+                              </Pressable>
+                            );
+                          }
+
+                          return (
+                            <Pressable
+                              key={opt.id}
+                              accessibilityRole="button"
+                              accessibilityLabel={label}
+                              accessibilityState={{ selected: picked }}
+                              onPress={() => {
+                                if (mockImage) {
+                                  setPreviewTarget({
+                                    catId: activeCat,
+                                    itemId: opt.id,
+                                    title: label,
+                                    imageSource: mockImage,
+                                    isContain: isGarmentOrDiagramStylingSlot(activeCat),
+                                    slot: activeMenuSpec.slot,
+                                  });
+                                } else {
+                                  toggleTaxonomyOption(activeCat, opt.id, activeMenuSpec.slot);
+                                }
+                              }}
+                              style={styles.tplCard}
+                            >
+                              <View
+                                style={[
+                                  styles.tplThumb,
+                                  picked && styles.tplThumbPicked,
+                                ]}
+                              >
+                                {mockImage ? (
+                                  <AmbientMediaImage
+                                    source={mockImage}
+                                    accessibilityLabel=""
+                                    fit={isGarmentOrDiagramStylingSlot(activeCat) ? 'ambient-contain' : 'cover'}
+                                    contentPosition={isGarmentOrDiagramStylingSlot(activeCat) ? 'center' : 'top'}
+                                    allowSlightHorizontalCover={isGarmentOrDiagramStylingSlot(activeCat)}
+                                    blurRadius={8}
+                                  />
+                                ) : (
+                                  <View style={[styles.swatchCardFill, { backgroundColor: opt.swatch ?? COLORS.surfaceSoft }]} />
+                                )}
+                                {picked ? (
+                                  <View style={styles.checkBadge}>
+                                    <Check size={12} color={COLORS.textOnBrand} />
+                                  </View>
+                                ) : null}
+                              </View>
+                              <Text
+                                style={[styles.tplName, picked && styles.tplNamePicked]}
+                                numberOfLines={1}
+                              >
+                                {label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+              </ScrollView>
+            )}
           </View>
         )}
       </View>
@@ -1954,7 +2166,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         visible={gallerySheetOpen}
         title={`${activeMenuSpec.label}模板库`}
         presentation="overlay"
-        onClose={() => setGalleryBrowseSeed(undefined)}
+        onClose={() => setGallerySheetOpen(false)}
       >
         <View style={styles.sheetGap}>
           <TextInput
@@ -2019,7 +2231,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         if (selection[activeCat]?.[0] !== item.id) {
                           toggleTaxonomyOption(activeCat, item.id, activeSlot);
                         }
-                        setGalleryBrowseSeed(undefined);
+                        setGallerySheetOpen(false);
                         if (item.mockImage) {
                           setPreviewTarget({
                             catId: activeCat,
@@ -2034,7 +2246,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       }
                       if (item.market !== APP_PUBLIC_ASSET_MARKET || !defaultVar?.url) return;
                       void Haptics.selectionAsync().catch(() => undefined);
-                      setGalleryBrowseSeed(undefined);
+                      setGallerySheetOpen(false);
                       setPreviewTarget({
                         catId: activeCat,
                         itemId: item.id,
@@ -2507,11 +2719,34 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
     position: 'relative',
   },
+  tplThumbMedia: {
+    borderColor: COLORS.borderLight,
+  },
   tplThumbPreview: {
     borderColor: COLORS.surfaceInk,
   },
   tplThumbPicked: {
     borderColor: COLORS.brand,
+  },
+  railMoreThumb: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderColor: COLORS.borderLight,
+  },
+  skeletonLabel: {
+    width: 52,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: COLORS.surfaceSoft,
+    marginTop: 2,
+  },
+  railStateBox: {
+    minHeight: 129,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+    gap: 10,
   },
   swatchCardFill: {
     flex: 1,

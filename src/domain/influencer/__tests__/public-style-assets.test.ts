@@ -108,6 +108,26 @@ describe('public style asset catalog for App', () => {
       .toThrow(PublicStyleCatalogError);
   });
 
+  it('excludes assets marked facets.gender=male while keeping female, unisex, and untagged items', () => {
+    const parsed = readPublicStylePage({
+      ...page,
+      items: [
+        { ...costume, id: 'costume-female', facets: { gender: 'female' } },
+        { ...costume, id: 'costume-male', facets: { gender: 'male' } },
+        { ...costume, id: 'costume-male-upper', facets: { gender: ' Male ' } },
+        { ...costume, id: 'costume-unisex', facets: { gender: 'unisex' } },
+        { ...costume, id: 'costume-no-gender', facets: { category: 'modern' } },
+        { ...costume, id: 'costume-no-facets' },
+      ],
+    }, 'costume', apiBase);
+    expect(parsed.assets.map((item) => item.id)).toEqual([
+      'costume-female',
+      'costume-unisex',
+      'costume-no-gender',
+      'costume-no-facets',
+    ]);
+  });
+
   it('omits list thumbnails that would fetch a source image', () => {
     const parsed = readPublicStylePage({
       ...page, items: [

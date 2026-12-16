@@ -92,7 +92,7 @@ bun install
   - Live 模式下创建角色与视频需确保网关已开启 `INFLUENCER_CLI_CREATION_ENABLED=true`。
   - 爆款复刻的造型参考与形象设计的模板库读取 Gateway 公共素材目录 `/api/assets/v1/items` 和 App 精选 `/api/assets/v1/collections`。App 固定使用中文目录 `surface=app&market=cn`。素材须明确标记 `cn`，并允许 App 对应的创作用途。跟随原片、自选图片、本人照片和社区灵感沿用各自入口。
   - 普通素材按每次打开时生成的 `shuffle_seed` 浏览，后续页面沿用同一目录版本和种子。搜索和精选使用目录原有顺序。随机展示依赖 Gateway 的 `shuffle_seed` 支持。
-  - 选中的公共素材会保留素材 ID、修订号和图片变体。提交前由 `/api/assets/v1/resolve` 核验用途及 `cn` 标记。Live 套装的全部参考图通过同一目录校验后才会出现在套装列表，封面仅供展示。选用套装时解析当前修订和指定变体，保留已锁定的输入。形象设计的快捷选项可用于调整参数，图片参考从公共目录或自选图入口选入。Mock 模式保留包内演示图片。
+  - 选中的公共素材会保留素材 ID、修订号和图片变体。提交前由 `/api/assets/v1/resolve` 核验用途及 `cn` 标记。Live 套装的全部参考图通过同一目录校验后才会出现在套装列表，封面仅供展示。选用套装时解析当前修订和指定变体，保留已锁定的输入。形象设计已开启的参考槽位在底部快捷栏与模板库直接展示中文公共素材有图卡片，未开启槽位或暂无公共素材的维度保留参数选项（如妆容色卡与内置女性发型列表），图片也可由自选图入口上传。Mock 模式保留包内演示图片。
   - 素材列表、精选和引用解析只要求公共目录可读；生成仍需用户登录，且网关已启用移动端创建和相关模型路由。
 - **H5 Live 部署与自动发布**：
   - **PR 导出门禁（[`.github/workflows/ci.yml`](./.github/workflows/ci.yml)）**：每次 PR 都会运行 `bun run export:web`（`EXPO_PUBLIC_DATA_MODE=live`），校验 `dist/index.html` 与 SPA 回退配置 `dist/_redirects` 生成正常。
