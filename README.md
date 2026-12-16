@@ -88,6 +88,7 @@ bun install
 
 - **离线演示模式（默认）**：`EXPO_PUBLIC_DATA_MODE=mock` 下无需后端凭据即可完整走通灵感流拍同款、创作提交、异步进度模拟、多视角派生与余额不足模拟充值全流程。
 - **真实网关模式（Live）**：在 **「我的」** 页面切换至 `Live 网关`（或在 `.env` 中配置 `EXPO_PUBLIC_DATA_MODE=live` 与 `EXPO_PUBLIC_API_BASE_URL`），通过 RFC 8628 设备授权流程接入 OmniMux 后端网关。
+  - 星镜拍原生 App 与 H5 的首页「爆款模板」和「爆款复刻」视频列表共用 `/api/influencer/explore?surface=app`，按同一份清单展示分类和视频。
   - Live 模式下创建角色与视频需确保网关已开启 `INFLUENCER_CLI_CREATION_ENABLED=true`。
   - 爆款复刻的造型参考与形象设计的模板库读取 Gateway 公共素材目录 `/api/assets/v1/items` 和 App 精选 `/api/assets/v1/collections`。App 固定使用中文目录 `surface=app&market=cn`。素材须明确标记 `cn`，并允许 App 对应的创作用途。跟随原片、自选图片、本人照片和社区灵感沿用各自入口。
   - 普通素材按每次打开时生成的 `shuffle_seed` 浏览，后续页面沿用同一目录版本和种子。搜索和精选使用目录原有顺序。随机展示依赖 Gateway 的 `shuffle_seed` 支持。
