@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "ios": {
     "version": "1.0.0",
-    "buildNumber": "5",
+    "buildNumber": "6",
     "updateUrl": null
   },
   "android": {
@@ -15,6 +15,7 @@
     "version": "1.0.0"
   },
   "notes": [
-    "「我的」新增「关于」页面，支持查看应用简介、版本号与检查更新"
+    "恢复霓虹蝴蝶品牌应用图标",
+    "优化参考视频链接导入编码兼容性"
   ]
 }
