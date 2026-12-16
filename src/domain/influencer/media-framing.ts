@@ -254,3 +254,44 @@ export function resolveTemplateModalPlaybackState(params: {
     shouldResetState: false,
   };
 }
+
+export type AmbientMediaLoadingPlaceholderMode = 'none' | 'shimmer';
+export type AmbientMediaLoadSettlement = 'idle' | 'loaded' | 'error';
+
+/**
+ * Checks whether a media source refers to a remote `http(s)://` URL that
+ * requires network download & first-frame decoding before display.
+ */
+export function isRemoteMediaSource(source: unknown): boolean {
+  if (typeof source === 'string') {
+    return /^https?:\/\//i.test(source.trim());
+  }
+  if (source !== null && typeof source === 'object' && 'uri' in source) {
+    const uri = (source as { uri?: unknown }).uri;
+    return typeof uri === 'string' && /^https?:\/\//i.test(uri.trim());
+  }
+  return false;
+}
+
+/**
+ * Resolves whether `AmbientMediaImage` should show the darkroom loading
+ * placeholder for a cold remote cover without flashing cached assets or
+ * lingering after terminal load/error settlement.
+ */
+export function resolveAmbientMediaLoadingState(params: {
+  isRemote: boolean;
+  loadingPlaceholder: AmbientMediaLoadingPlaceholderMode;
+  loadedInCache: boolean;
+  settledStatus: AmbientMediaLoadSettlement;
+}): { showPlaceholder: boolean; isLoading: boolean } {
+  if (params.loadingPlaceholder === 'none' || !params.isRemote) {
+    return { showPlaceholder: false, isLoading: false };
+  }
+  if (params.settledStatus === 'loaded' || params.settledStatus === 'error') {
+    return { showPlaceholder: false, isLoading: false };
+  }
+  if (params.loadedInCache) {
+    return { showPlaceholder: false, isLoading: false };
+  }
+  return { showPlaceholder: true, isLoading: true };
+}
