@@ -1,5 +1,7 @@
 import type { DataMode } from '@/config/env';
 import { getViewModeSpec, isMultiPanelViewMode } from './identity-design';
+import { isLocalImportedTask } from './local-works';
+import { resolvePickedVideoContainer } from './media-validation';
 import type { InfluencerTask, MediaVideoMeta, StreamerIdentity } from './types';
 import { isVideoTaskKind } from './upscale';
 
@@ -299,6 +301,48 @@ export function resolveRemakeFromTaskPlan(
       : rawImage && !rawImage.toLowerCase().startsWith('mock://')
         ? rawImage
         : fallbackCover;
+
+  if (isLocalImportedTask(task)) {
+    if (candidateUri) {
+      const pickedContainer = resolvePickedVideoContainer({
+        uri: candidateUri,
+        mimeType: task.media_mime_type,
+      });
+      const container: 'mp4' | 'mov' = pickedContainer === 'mov' ? 'mov' : 'mp4';
+      return {
+        needsLiveVideoPicker: false,
+        video: {
+          uri: candidateUri,
+          fileName: task.title,
+          container,
+          durationSec: task.duration_sec ?? 10,
+          rawDurationSec: task.duration_sec ?? 10,
+          width: task.media_width ?? 1080,
+          height: task.media_height ?? 1920,
+          ...(task.media_bytes ? { bytes: task.media_bytes } : {}),
+          ...(task.media_mime_type ? { mimeType: task.media_mime_type } : {}),
+          cover,
+          sourceKind: task.import_source === 'album' ? 'album' : 'extract',
+          ...(task.source_url ? { sourceUrl: task.source_url } : {}),
+          ...(task.source_platform ? { sourcePlatform: task.source_platform } : {}),
+        },
+      };
+    }
+    return {
+      needsLiveVideoPicker: false,
+      video: {
+        uri: `mock://work-${task.task_id}.mp4`,
+        fileName: task.title,
+        container: 'mp4',
+        durationSec: task.duration_sec ?? 10,
+        rawDurationSec: task.duration_sec ?? 10,
+        width: task.media_width ?? 1080,
+        height: task.media_height ?? 1920,
+        cover,
+        sourceKind: 'mock',
+      },
+    };
+  }
 
   return {
     needsLiveVideoPicker: false,

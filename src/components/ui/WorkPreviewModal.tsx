@@ -15,6 +15,11 @@ import {
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import {
+  inferLocalWorkFileExtension,
+  isLocalImportedTask,
+  isLocalWorkMediaUpscalable,
+} from '@/domain/influencer/local-works';
+import {
   resolveAdaptiveMediaAspectRatio,
   resolvePreviewBoxDimensions,
   resolveWorkPreviewMeasuredRatio,
@@ -203,6 +208,48 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
 
   const handleShare = () => {
     if (!task) return;
+    if (isLocalImportedTask(task)) {
+      const localFileUri = isVideoTaskKind(task.kind)
+        ? (typeof task.video_uri === 'string' ? task.video_uri.trim() : '')
+        : (typeof task.image_uri === 'string' ? task.image_uri.trim() : '');
+      const remoteSourceUrl =
+        task.source_url && /^https?:\/\//i.test(task.source_url) ? task.source_url : '';
+
+      if (Platform.OS === 'web') {
+        const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+        if (remoteSourceUrl && nav && typeof nav.share === 'function') {
+          void nav
+            .share({
+              title: `星镜拍 ${task.title}`,
+              text: `${task.title} ${remoteSourceUrl}`,
+              url: remoteSourceUrl,
+            })
+            .catch(() => undefined);
+          return;
+        }
+        if (remoteSourceUrl && nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
+          void nav.clipboard
+            .writeText(remoteSourceUrl)
+            .then(() => showToast('已复制来源链接', 'success'))
+            .catch(() => showToast('当前浏览器不支持自动复制', 'info'));
+          return;
+        }
+        showToast('已保存在本机，可点击保存相册导出', 'info');
+        return;
+      }
+
+      if (Platform.OS === 'ios' && localFileUri.startsWith('file://')) {
+        void Share.share({ url: localFileUri });
+        return;
+      }
+      if (remoteSourceUrl) {
+        void Share.share({ message: `${task.title} ${remoteSourceUrl}` });
+        return;
+      }
+      void Share.share({ message: task.title });
+      return;
+    }
+
     const shareUrl = task.video_uri ?? '';
     const message = shareUrl ? `星镜拍成片 ${task.title} ${shareUrl}` : `星镜拍成片 ${task.title}`;
     if (Platform.OS === 'web') {
@@ -239,9 +286,11 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   };
 
   const isFullscreenPreview = !confirmingDelete && task?.status !== 'failed';
+  const isLocalTask = isLocalImportedTask(task);
 
   const canUpscaleVideo = Boolean(task && isUpscalableVideoTask(task, dataMode));
   const canUpscaleImage = Boolean(task && isUpscalableImageTask(task, dataMode));
+  const canUpscaleLocal = Boolean(task && isLocalWorkMediaUpscalable(task, dataMode));
 
   const renderImageUpscaleButton = () => {
     if (!task || !canUpscaleImage || task.image_uri === undefined || task.image_uri === null) {
@@ -272,7 +321,79 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
 
   let footerTop: ReactNode;
   if (task && isFullscreenPreview) {
-    if (task.kind === 'character') {
+    if (isLocalTask) {
+      if (canUpscaleLocal) {
+        if (isVideoTaskKind(task.kind)) {
+          const ext = inferLocalWorkFileExtension(
+            'video',
+            task.media_mime_type,
+            task.video_uri,
+          );
+          const videoUri = task.video_uri ?? '';
+          footerTop = (
+            <InkButton
+              label="提升画质"
+              variant="secondary"
+              disabled={savingMedia || submittingMultiView}
+              onPress={() => {
+                closeAndRunAfterDismiss(() => {
+                  prepareUpscaleVideo({
+                    kind: 'local',
+                    uri: videoUri,
+                    fileName: `${task.title}.${ext}`,
+                    container: ext,
+                    durationSec: task.duration_sec,
+                    width: task.media_width,
+                    height: task.media_height,
+                    bytes: task.media_bytes,
+                    mimeType: task.media_mime_type,
+                    cover: task.image_uri,
+                    isMock: dataMode === 'mock' && !videoUri.startsWith('file://'),
+                  });
+                  router.push('/upscale-video');
+                });
+              }}
+              style={{ flex: 1 }}
+            />
+          );
+        } else if (task.image_uri !== undefined && task.image_uri !== null) {
+          const imageUri = task.image_uri;
+          const ext = inferLocalWorkFileExtension(
+            'image',
+            task.media_mime_type,
+            typeof imageUri === 'string' ? imageUri : undefined,
+          );
+          footerTop = (
+            <InkButton
+              label="提升画质"
+              variant="secondary"
+              disabled={savingMedia || submittingMultiView}
+              onPress={() => {
+                closeAndRunAfterDismiss(() => {
+                  prepareUpscaleImage({
+                    kind: 'local',
+                    items: [
+                      {
+                        id: task.task_id,
+                        uri: imageUri,
+                        fileName: `${task.title}.${ext}`,
+                        bytes: task.media_bytes,
+                        mimeType: task.media_mime_type,
+                        width: task.media_width,
+                        height: task.media_height,
+                        isMock: dataMode === 'mock' && typeof imageUri === 'number',
+                      },
+                    ],
+                  });
+                  router.push('/upscale-image');
+                });
+              }}
+              style={{ flex: 1 }}
+            />
+          );
+        }
+      }
+    } else if (task.kind === 'character') {
       const mvBtn = task.multiview_uri ? (
         <InkButton
           label={showingMultiView ? '查看主图' : '360° 定妆图'}
@@ -506,9 +627,11 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       {task ? (
         confirmingDelete ? (
           <Text style={styles.confirmDesc}>
-            {dataMode === 'live'
-              ? `删除后将从本机作品列表移除「${task.title}」，刷新后也不会重新出现。`
-              : `删除后将从本地作品列表移除「${task.title}」。`}
+            {isLocalTask
+              ? `删除后将从本机移除「${task.title}」。`
+              : dataMode === 'live'
+                ? `删除后将从本机作品列表移除「${task.title}」，刷新后也不会重新出现。`
+                : `删除后将从本地作品列表移除「${task.title}」。`}
           </Text>
         ) : task.status === 'failed' ? (
           <View style={styles.failDetailCard}>

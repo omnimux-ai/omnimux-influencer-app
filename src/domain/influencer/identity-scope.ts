@@ -118,3 +118,10 @@ export function getHiddenWorksStorageFileName(scope: AccountStorageScope): strin
   }
   return `starmiro-hidden-works-v2-${scope}.json`;
 }
+
+export function getLocalWorksStorageFileName(scope: IdentityStorageScope): string {
+  if (scope !== 'mock' && scope !== 'guest' && !VALID_ACCOUNT_KEY_RE.test(scope)) {
+    throw new Error(`Invalid local works storage scope: ${String(scope)}`);
+  }
+  return `starmiro-local-works-v1-${scope}.json`;
+}

@@ -42,6 +42,10 @@ export type TaskKind =
   | 'video_upscale'
   | 'image_upscale';
 
+export type WorkStorageOrigin = 'gateway' | 'local';
+
+export type LocalWorkImportSource = 'link' | 'album';
+
 export type UpscaleMediaType = 'video' | 'image';
 
 export type VideoUpscaleModelId =
@@ -280,6 +284,15 @@ export interface InfluencerTask {
   raw_status?: string;
   created_at?: number;
   finished_at?: number;
+  storage_origin?: WorkStorageOrigin;
+  import_source?: LocalWorkImportSource;
+  source_url?: string;
+  source_platform?: ExtractSourceKind;
+  media_mime_type?: string;
+  media_bytes?: number;
+  media_width?: number;
+  media_height?: number;
+  mock_cover_key?: 'kpop' | 'knit' | 'beach' | 'gala';
 }
 
 export interface MediaVideoMeta {

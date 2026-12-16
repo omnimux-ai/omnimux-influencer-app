@@ -1,6 +1,7 @@
+import * as Haptics from 'expo-haptics';
 import { useIsFocused, useRouter } from 'expo-router';
-import { AlertCircle, Play } from 'lucide-react-native';
-import { useState } from 'react';
+import { AlertCircle, Play, Plus } from 'lucide-react-native';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
@@ -12,6 +13,7 @@ import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
 import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
 import { useActiveTasksPolling } from '@/components/ui/useActiveTasksPolling';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
+import { WorkImportSheet } from '@/components/works/WorkImportSheet';
 import {
   hasActiveGatewayTasks,
   isActiveTaskStatus,
@@ -53,8 +55,10 @@ export default function WorksScreen() {
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
 
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
+  const listRef = useRef<FlatList<AdaptiveGridRow<InfluencerTask>>>(null);
 
   const [previewTaskId, setPreviewTaskId] = useState<string | null>(null);
+  const [importSheetOpen, setImportSheetOpen] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const previewTask = previewTaskId
     ? works.find((w) => w.task_id === previewTaskId) ?? null
@@ -247,6 +251,18 @@ export default function WorksScreen() {
     dataMode === 'live' && !isGuest && Boolean(tasksSyncError) && works.length > 0;
 
   const renderEmptyState = () => {
+    if (works.length > 0 && filtered.length === 0) {
+      return (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyTitle}>当前筛选下暂无作品</Text>
+          <InkButton
+            label="查看全部"
+            variant="secondary"
+            onPress={() => setWorksFilter('all')}
+          />
+        </View>
+      );
+    }
     if (dataMode === 'live' && isGuest) {
       return (
         <View style={styles.emptyBox}>
@@ -277,18 +293,6 @@ export default function WorksScreen() {
         </View>
       );
     }
-    if (works.length > 0 && filtered.length === 0) {
-      return (
-        <View style={styles.emptyBox}>
-          <Text style={styles.emptyTitle}>当前筛选下暂无作品</Text>
-          <InkButton
-            label="查看全部"
-            variant="secondary"
-            onPress={() => setWorksFilter('all')}
-          />
-        </View>
-      );
-    }
     return (
       <View style={styles.emptyBox}>
         <Text style={styles.emptyTitle}>
@@ -311,6 +315,20 @@ export default function WorksScreen() {
         title="作品"
         leftKind="back"
         fallbackHref="/"
+        rightAccessory={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="导入作品"
+            onPress={() => {
+              void Haptics.selectionAsync().catch(() => undefined);
+              setImportSheetOpen(true);
+            }}
+            style={({ pressed }) => [styles.importBtn, pressed && styles.pressed]}
+          >
+            <Plus size={15} color={COLORS.textPrimary} strokeWidth={2} />
+            <Text style={styles.importBtnText}>导入</Text>
+          </Pressable>
+        }
       />
 
       <View style={styles.filterBar}>
@@ -327,6 +345,7 @@ export default function WorksScreen() {
       </View>
 
       <FlatList<AdaptiveGridRow<InfluencerTask>>
+        ref={listRef}
         data={rows}
         keyExtractor={(row) => row.key}
         contentContainerStyle={[
@@ -380,6 +399,14 @@ export default function WorksScreen() {
 
       {/* Unified Work Preview & Delete Modal */}
       <WorkPreviewModal task={previewTask} onClose={() => setPreviewTaskId(null)} />
+
+      <WorkImportSheet
+        visible={importSheetOpen}
+        onClose={() => setImportSheetOpen(false)}
+        onImported={() => {
+          listRef.current?.scrollToOffset({ offset: 0, animated: true });
+        }}
+      />
     </View>
   );
 }
@@ -388,6 +415,24 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: COLORS.bgApp,
+  },
+  importBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingLeft: 12,
+    paddingRight: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  importBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
   },
   filterBar: {
     paddingHorizontal: 16,
