@@ -1,5 +1,10 @@
 import { File, Paths } from 'expo-file-system';
-import { Image } from 'expo-image';
+import {
+  ImageManipulator,
+  SaveFormat,
+  type ImageManipulatorContext,
+  type ImageRef,
+} from 'expo-image-manipulator';
 import type { VideoPlayer, VideoThumbnail } from 'expo-video';
 import { Platform } from 'react-native';
 import {
@@ -90,24 +95,32 @@ export async function captureNativeVideoFrameToFile(
   }
 
   const cacheKey = makeFrameCacheKey();
+  let context: ImageManipulatorContext | null = null;
+  let rendered: ImageRef | null = null;
+  let intermediateFile: File | null = null;
+  let destUri: string | null = null;
   try {
-    // Both VideoThumbnail and ImageRef extend native SharedRef<UIImage>, accepted by Expo Image cache.
-    await Image.writeToCacheAsync(
-      thumb as unknown as Parameters<typeof Image.writeToCacheAsync>[0],
-      cacheKey,
-    );
-    const cachedPath = await Image.getCachePathAsync(cacheKey);
-    if (!cachedPath) {
+    // VideoThumbnail extends SharedRef<'image'>; render & save via ExpoImageManipulator rather than
+    // Image.writeToCacheAsync, whose native signature only accepts ExpoImage's internal Image subclass.
+    context = ImageManipulator.manipulate(thumb);
+    rendered = await context.renderAsync();
+    const saved = await rendered.saveAsync({
+      format: SaveFormat.JPEG,
+      compress: 0.92,
+    });
+    if (!saved?.uri) {
       throw new Error('截取画面写入缓存失败，请重试');
     }
-    const srcUri = cachedPath.startsWith('file://') ? cachedPath : `file://${cachedPath}`;
+    const srcUri = saved.uri.startsWith('file://') ? saved.uri : `file://${saved.uri}`;
     const srcFile = new File(srcUri);
+    intermediateFile = srcFile;
     const bytes = await srcFile.bytes();
     if (!bytes || bytes.byteLength === 0) {
       throw new Error('截取画面为空，请更换时间点重试');
     }
     const { ext, mimeType } = detectImageFormatFromHeader(bytes);
     const destFile = new File(Paths.cache, `${cacheKey}.${ext}`);
+    destUri = destFile.uri;
     await destFile.write(bytes);
     return {
       uri: destFile.uri,
@@ -117,6 +130,25 @@ export async function captureNativeVideoFrameToFile(
       timeSec: safeTime,
     };
   } finally {
+    if (intermediateFile && (!destUri || intermediateFile.uri !== destUri)) {
+      try {
+        if (intermediateFile.exists) {
+          intermediateFile.delete();
+        }
+      } catch {
+        // Best-effort cleanup of intermediate manipulator temp file.
+      }
+    }
+    try {
+      rendered?.release?.();
+    } catch {
+      // Ignore native release error after save.
+    }
+    try {
+      context?.release?.();
+    } catch {
+      // Ignore native release error after render.
+    }
     try {
       thumb.release?.();
     } catch {
