@@ -495,6 +495,7 @@ interface PrepareRemakeOpts {
   video?: MediaVideoMeta;
   styleDim?: StyleDimensionId;
   scrollToStyle?: boolean;
+  openVideoPicker?: boolean;
 }
 
 interface WorkbenchState {
@@ -516,6 +517,7 @@ interface WorkbenchState {
   styleExtracts: Partial<Record<StyleDimensionId, StyleExtractRecord>>;
   publicStyleSelections: Partial<Record<StyleDimensionId, PublicStyleSelection>>;
   remakeScrollTarget: RemakeScrollTarget;
+  remakeAutoOpenPicker: boolean;
 
   liveExploreHero: HeroTemplateItem[];
   liveExploreTemplates: HeroTemplateItem[];
@@ -593,6 +595,7 @@ interface WorkbenchState {
 
   prepareRemake: (opts?: PrepareRemakeOpts) => void;
   clearRemakeScrollTarget: () => void;
+  clearRemakeAutoOpenPicker: () => void;
   setRefVideo: (video: MediaVideoMeta | null) => void;
   updateRefVideoDuration: (durationSec: number) => void;
   setActiveStyleDim: (dim: StyleDimensionId) => void;
@@ -838,6 +841,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   styleExtracts: {},
   publicStyleSelections: {},
   remakeScrollTarget: null,
+  remakeAutoOpenPicker: false,
 
   liveExploreHero: [],
   liveExploreTemplates: [],
@@ -2429,11 +2433,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       ...(opts.video ? { refVideo: opts.video } : {}),
       ...(opts.styleDim ? { activeStyleDim: opts.styleDim } : {}),
       remakeScrollTarget: opts.scrollToStyle ? 'style' : 'top',
+      remakeAutoOpenPicker: opts.openVideoPicker ?? !opts.video,
     });
   },
 
   clearRemakeScrollTarget() {
     set({ remakeScrollTarget: null });
+  },
+
+  clearRemakeAutoOpenPicker() {
+    set({ remakeAutoOpenPicker: false });
   },
 
   setRefVideo(refVideo) {
