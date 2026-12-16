@@ -11,6 +11,7 @@ import {
   applyStylingOptionToDraft,
   applyPresetToStylingDraft,
   buildMultiviewHandoffFromStyling,
+  clearStylingCategoryDraft,
   compileStylingRecipePrompt,
   compileStylingRequestPayload,
   computeCompareSplitCardSize,
@@ -21,6 +22,8 @@ import {
   getGalleryVariantLabel,
   getMergedStylingCategory,
   getStylingCategoryLabel,
+  hasAnyStylingDraftSelection,
+  hasStylingCategorySelection,
   hasSubstantiveStylingChange,
   isPublicCatalogCardPicked,
   isPublicCatalogCardPreviewing,
@@ -1197,5 +1200,196 @@ describe('styling domain compiler and presets', () => {
         revision: 'rev1',
       }),
     ).toBe(true);
+  });
+
+  it('detects active category picks and clears active category or unlocked preset selections cleanly', () => {
+    expect(
+      hasAnyStylingDraftSelection({
+        selection: {},
+        references: {},
+        customUploads: {},
+      }),
+    ).toBe(false);
+    expect(
+      hasAnyStylingDraftSelection({
+        selection: { makeup: ['keep_original'] },
+        references: {},
+        customUploads: {},
+      }),
+    ).toBe(false);
+    expect(
+      hasAnyStylingDraftSelection({
+        selection: { makeup: ['soft_glam'] },
+        references: {},
+        customUploads: {},
+      }),
+    ).toBe(true);
+    expect(
+      hasAnyStylingDraftSelection({
+        selection: {},
+        references: {
+          costume: {
+            slot: 'costume',
+            url: '',
+            template_id: 'costume-new-chinese',
+          },
+        },
+        customUploads: {},
+      }),
+    ).toBe(true);
+    expect(
+      hasAnyStylingDraftSelection({
+        selection: {},
+        references: {},
+        customUploads: { scene: { uri: 'file:///scene.jpg' } },
+      }),
+    ).toBe(true);
+
+    // Preset selection check
+    expect(
+      hasStylingCategorySelection({
+        catId: 'preset',
+        selection: {},
+        references: {},
+        customUploads: {},
+      }),
+    ).toBe(false);
+    expect(
+      hasStylingCategorySelection({
+        catId: 'preset',
+        selectedPresetId: DEFAULT_STYLING_PRESET.id,
+        selection: {},
+        references: {},
+        customUploads: {},
+      }),
+    ).toBe(true);
+    expect(
+      hasStylingCategorySelection({
+        catId: 'preset',
+        baseRecipeId: DEFAULT_STYLING_PRESET.id,
+        selection: {},
+        references: {},
+        customUploads: {},
+      }),
+    ).toBe(true);
+    expect(
+      hasStylingCategorySelection({
+        catId: 'preset',
+        applyingPresetId: DEFAULT_STYLING_PRESET.id,
+        selection: {},
+        references: {},
+        customUploads: {},
+      }),
+    ).toBe(true);
+
+    // Hair includes hair_colour, references.hair, and customUploads.hair
+    expect(
+      hasStylingCategorySelection({
+        catId: 'hair',
+        slot: 'hair',
+        subCategoryId: 'hair_colour',
+        selection: { hair_colour: ['hc_caramel'] },
+        references: {},
+        customUploads: {},
+      }),
+    ).toBe(true);
+    expect(
+      hasStylingCategorySelection({
+        catId: 'costume',
+        slot: 'costume',
+        selection: {},
+        references: {
+          costume: {
+            slot: 'costume',
+            url: '/api/reference-templates/costume-new-chinese/asset/front',
+          },
+        },
+        customUploads: {},
+      }),
+    ).toBe(true);
+    expect(
+      hasStylingCategorySelection({
+        catId: 'scene',
+        slot: 'scene',
+        selection: {},
+        references: {},
+        customUploads: { scene: { uri: 'file:///scene.jpg' } },
+      }),
+    ).toBe(true);
+
+    // Clearing makeup when costume remains keeps baseRecipeId, drops selectedPresetId
+    const clearedMakeup = clearStylingCategoryDraft({
+      catId: 'makeup',
+      prevSelection: { makeup: ['soft_glam'], costume: ['new_chinese'] },
+      prevReferences: {},
+      prevCustomUploads: {},
+      locks: {},
+      prevSelectedPresetId: 'styling-new-chinese-chic',
+      prevBaseRecipeId: 'styling-new-chinese-chic',
+    });
+    expect(clearedMakeup).toEqual({
+      selection: { costume: ['new_chinese'] },
+      references: {},
+      customUploads: {},
+      selectedPresetId: undefined,
+      baseRecipeId: 'styling-new-chinese-chic',
+    });
+
+    // Clearing hair removes hair, hair_colour, references.hair, and customUploads.hair; resets baseRecipeId when nothing remains
+    const clearedHair = clearStylingCategoryDraft({
+      catId: 'hair',
+      slot: 'hair',
+      subCategoryId: 'hair_colour',
+      prevSelection: { hair: ['low_bun'], hair_colour: ['hc_black'] },
+      prevReferences: {
+        hair: {
+          slot: 'hair',
+          url: '/api/reference-templates/hair-low-bun/asset/front',
+        },
+      },
+      prevCustomUploads: { hair: { uri: 'file:///custom-hair.jpg' } },
+      locks: {},
+      prevSelectedPresetId: 'styling-new-chinese-chic',
+      prevBaseRecipeId: 'styling-new-chinese-chic',
+    });
+    expect(clearedHair).toEqual({
+      selection: {},
+      references: {},
+      customUploads: {},
+      selectedPresetId: undefined,
+      baseRecipeId: undefined,
+    });
+
+    // Clearing preset drops selectedPresetId + baseRecipeId + unlocked slots while preserving locked slots (including locked hair + hair_colour)
+    const clearedPreset = clearStylingCategoryDraft({
+      catId: 'preset',
+      prevSelection: {
+        makeup: ['soft_glam'],
+        hair: ['low_bun'],
+        hair_colour: ['hc_black'],
+      },
+      prevReferences: {
+        hair: { slot: 'hair', url: '/api/reference-templates/hair-low-bun/asset/front' },
+        costume: { slot: 'costume', url: '/api/reference-templates/costume-new-chinese/asset/front' },
+      },
+      prevCustomUploads: {
+        hair: { uri: 'file:///locked-hair.jpg' },
+        scene: { uri: 'file:///unlocked-scene.jpg' },
+      },
+      locks: { hair: true },
+      prevSelectedPresetId: 'styling-new-chinese-chic',
+      prevBaseRecipeId: 'styling-new-chinese-chic',
+    });
+    expect(clearedPreset).toEqual({
+      selection: { hair: ['low_bun'], hair_colour: ['hc_black'] },
+      references: {
+        hair: { slot: 'hair', url: '/api/reference-templates/hair-low-bun/asset/front' },
+      },
+      customUploads: {
+        hair: { uri: 'file:///locked-hair.jpg' },
+      },
+      selectedPresetId: undefined,
+      baseRecipeId: undefined,
+    });
   });
 });

@@ -84,7 +84,7 @@ describe('ui cleanliness contract', () => {
     expect(homeSrc).not.toContain('参考模板');
   });
 
-  it('uses 套装 instead of 套组 and initializes styling stage preview with default preset', async () => {
+  it('uses 套装 instead of 套组, defaults styling options unselected, uses per-category 清除 button, and integrates bottom dock with square stage', async () => {
     const stylingDomainSrc = await readRepoText('src/domain/influencer/styling.ts');
     expect(stylingDomainSrc).not.toContain('套组');
     expect(stylingDomainSrc).toContain("label: '套装'");
@@ -92,8 +92,17 @@ describe('ui cleanliness contract', () => {
 
     const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).not.toContain('套组');
-    expect(workbenchSrc).toContain('buildPresetPreviewTarget(DEFAULT_STYLING_PRESET.id)');
-    expect(workbenchSrc).toContain('void applyPresetSelection(DEFAULT_STYLING_PRESET.id)');
+    expect(workbenchSrc).not.toContain('DEFAULT_STYLING_PRESET');
+    expect(workbenchSrc).toContain('useState<Selection>({})');
+    expect(workbenchSrc).toContain('useState<PreviewTargetState | null>(null)');
+    expect(workbenchSrc).toContain('clearStylingCategoryDraft');
+    expect(workbenchSrc).toContain('styles.clearCatBtn');
+    expect(workbenchSrc).toContain('清除');
+    expect(workbenchSrc).not.toContain('panelTitle');
+    expect(workbenchSrc).toContain('styles.bottomDock');
+    expect(workbenchSrc).toContain('styles.templateTray');
+    expect(workbenchSrc).toContain('styles.dockHairline');
+    expect(workbenchSrc).toMatch(/stageBox:\s*\{[\s\S]*?borderRadius:\s*0/);
   });
 
   it('previews outfits before applying them in Live and in Mock with an original photo', async () => {
