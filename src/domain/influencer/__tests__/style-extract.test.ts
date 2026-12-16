@@ -1,0 +1,299 @@
+import { describe, expect, it } from 'bun:test';
+import {
+  filterVisibleWorkTasks,
+  normalizeGatewayTask,
+  parseGatewayCapabilities,
+  selectHomeRecentWorks,
+} from '../live-adapters';
+import { CUSTOM_STYLE_OVERRIDE_ID, DEFAULT_STYLE_OVERRIDES } from '../remake-recipe';
+import {
+  STYLE_EXTRACT_ASPECT_RATIO,
+  STYLE_EXTRACT_DEFAULT_CREDITS,
+  STYLE_EXTRACT_DIMENSIONS,
+  STYLE_EXTRACT_DIM_META,
+  STYLE_EXTRACT_MAX_POLL_MS,
+  STYLE_EXTRACT_MIN_POLL_MS,
+  STYLE_EXTRACT_MODEL,
+  STYLE_EXTRACT_MODEL_VERSION,
+  buildFilmstripSampleTimes,
+  clampFrameTimeSec,
+  computeNextExtractPollDelayMs,
+  detectImageFormatFromHeader,
+  formatFrameTimeSec,
+  formatStyleExtractCredits,
+  getStyleExtractDimMeta,
+  isRemakeSubmitBlockedByStyleExtracts,
+  isStyleExtractDimension,
+  quoteStyleExtractCredits,
+  resolveActiveCustomRefMedia,
+} from '../style-extract';
+import type { InfluencerTask, StyleDimensionId, StyleExtractRecord } from '../types';
+
+function makeExtractRecord(
+  dim: StyleDimensionId,
+  overrides: Partial<StyleExtractRecord> = {},
+): StyleExtractRecord {
+  return {
+    dim,
+    status: 'succeeded',
+    progress: 100,
+    sourceKind: 'video_frame',
+    sourceLabel: `自选${STYLE_EXTRACT_DIM_META[dim].label}`,
+    sourceUri: `file:///tmp/${dim}-source.jpg`,
+    viewMode: 'extracted',
+    extractedUri: `https://files.omnimux.ai/${dim}-cutout.png`,
+    extractedRemoteUrl: `https://files.omnimux.ai/${dim}-cutout.png`,
+    updatedAt: 1700000000000,
+    ...overrides,
+  };
+}
+
+describe('style-extract domain rules', () => {
+  it('locks model parameters and covers all 5 dimensions including accessory and scene', () => {
+    expect(STYLE_EXTRACT_MODEL).toBe('gpt-image-2.6');
+    expect(STYLE_EXTRACT_MODEL_VERSION).toBe('flare');
+    expect(STYLE_EXTRACT_ASPECT_RATIO).toBe('3:4');
+    expect(STYLE_EXTRACT_DEFAULT_CREDITS).toBe(0.11);
+    expect(STYLE_EXTRACT_DIMENSIONS).toEqual(['outfit', 'hair', 'accessory', 'scene', 'style']);
+
+    for (const dim of STYLE_EXTRACT_DIMENSIONS) {
+      expect(isStyleExtractDimension(dim)).toBe(true);
+      const meta = getStyleExtractDimMeta(dim);
+      expect(meta.extractBtnLabel.length).toBeGreaterThan(0);
+      expect(meta.extractBtnLabel).not.toContain('·');
+    }
+    expect(STYLE_EXTRACT_DIM_META.accessory).toMatchObject({
+      label: '配饰',
+      title: '配饰参考',
+      extractBtnLabel: '提取配饰',
+      resultLabel: '配饰参考图',
+    });
+    expect(isStyleExtractDimension('unknown')).toBe(false);
+  });
+
+  it('quotes and formats 0.11 credits deterministically across group ratios', () => {
+    expect(quoteStyleExtractCredits()).toBe(0.11);
+    expect(formatStyleExtractCredits(0.11)).toBe('0.11');
+    expect(quoteStyleExtractCredits(0.011, 2)).toBe(0.22);
+    expect(quoteStyleExtractCredits(0.011, 1, 0.25)).toBe(0.25);
+    expect(formatStyleExtractCredits(1)).toBe('1');
+  });
+
+  it('blocks submit while accessory or scene (single or concurrent) extractions run and unlocks after resolution', () => {
+    // Unblocked cleanly when idle/empty
+    expect(
+      isRemakeSubmitBlockedByStyleExtracts({
+        overrides: { ...DEFAULT_STYLE_OVERRIDES },
+        styleExtracts: {},
+      }).blocked,
+    ).toBe(false);
+
+    // Single accessory extraction running -> blocked (even when UI switches back or accessory stays running)
+    const accessoryRunning = isRemakeSubmitBlockedByStyleExtracts({
+      overrides: { ...DEFAULT_STYLE_OVERRIDES, accessory: CUSTOM_STYLE_OVERRIDE_ID },
+      styleExtracts: {
+        accessory: makeExtractRecord('accessory', {
+          status: 'running',
+          progress: 45,
+          extractedUri: undefined,
+        }),
+      },
+    });
+    expect(accessoryRunning.blocked).toBe(true);
+    expect(accessoryRunning.reason).toBe('extracting');
+    expect(accessoryRunning.generatingDims).toEqual(['accessory']);
+
+    // Single scene extraction submitting -> blocked
+    const sceneSubmitting = isRemakeSubmitBlockedByStyleExtracts({
+      overrides: { ...DEFAULT_STYLE_OVERRIDES, scene: CUSTOM_STYLE_OVERRIDE_ID },
+      styleExtracts: {
+        scene: makeExtractRecord('scene', {
+          status: 'submitting',
+          progress: 8,
+          extractedUri: undefined,
+        }),
+      },
+    });
+    expect(sceneSubmitting.blocked).toBe(true);
+    expect(sceneSubmitting.generatingDims).toEqual(['scene']);
+
+    // Concurrent accessory + scene: accessory finished, scene still running -> STILL blocked
+    const partialDone = isRemakeSubmitBlockedByStyleExtracts({
+      overrides: {
+        ...DEFAULT_STYLE_OVERRIDES,
+        accessory: CUSTOM_STYLE_OVERRIDE_ID,
+        scene: CUSTOM_STYLE_OVERRIDE_ID,
+      },
+      styleExtracts: {
+        accessory: makeExtractRecord('accessory', { status: 'succeeded' }),
+        scene: makeExtractRecord('scene', { status: 'running', progress: 72, extractedUri: undefined }),
+      },
+      customImages: {
+        accessory: {
+          id: 'acc_ok',
+          dim: 'accessory',
+          label: '配饰参考图',
+          uri: 'https://files.omnimux.ai/acc-cutout.png',
+        },
+      },
+    });
+    expect(partialDone.blocked).toBe(true);
+    expect(partialDone.generatingDims).toEqual(['scene']);
+
+    // Both finished -> unblocked!
+    const bothDone = isRemakeSubmitBlockedByStyleExtracts({
+      overrides: {
+        ...DEFAULT_STYLE_OVERRIDES,
+        accessory: CUSTOM_STYLE_OVERRIDE_ID,
+        scene: CUSTOM_STYLE_OVERRIDE_ID,
+      },
+      styleExtracts: {
+        accessory: makeExtractRecord('accessory', { status: 'succeeded' }),
+        scene: makeExtractRecord('scene', { status: 'succeeded' }),
+      },
+      customImages: {
+        accessory: { id: 'acc_ok', dim: 'accessory', label: '配饰参考图', uri: 'https://a.png' },
+        scene: { id: 'sc_ok', dim: 'scene', label: '场景参考图', uri: 'https://b.png' },
+      },
+    });
+    expect(bothDone.blocked).toBe(false);
+
+    // Failed active custom dimension without custom image -> blocked until resolved or switched
+    const failedAccessory = isRemakeSubmitBlockedByStyleExtracts({
+      overrides: { ...DEFAULT_STYLE_OVERRIDES, accessory: CUSTOM_STYLE_OVERRIDE_ID },
+      styleExtracts: {
+        accessory: makeExtractRecord('accessory', {
+          status: 'failed',
+          progress: 0,
+          extractedUri: undefined,
+          errorMessage: '上游失败',
+        }),
+      },
+    });
+    expect(failedAccessory.blocked).toBe(true);
+    expect(failedAccessory.reason).toBe('failed');
+    expect(failedAccessory.failedActiveDims).toEqual(['accessory']);
+
+    // Switching away to preset unlocks even if failed record existed earlier
+    const switchedToPreset = isRemakeSubmitBlockedByStyleExtracts({
+      overrides: { ...DEFAULT_STYLE_OVERRIDES, accessory: 'gala_pearl' },
+      styleExtracts: {
+        accessory: makeExtractRecord('accessory', { status: 'failed', extractedUri: undefined }),
+      },
+    });
+    expect(switchedToPreset.blocked).toBe(false);
+  });
+
+  it('resolves extracted vs original media cleanly when switching compare mode', () => {
+    const rec = makeExtractRecord('scene', {
+      sourceUri: 'file:///tmp/frame.jpg',
+      sourceRemoteUrl: 'https://files.omnimux.ai/frame.jpg',
+      sourceMimeType: 'image/jpeg',
+      sourceBytes: 12345,
+      extractedUri: 'https://files.omnimux.ai/scene-cutout.png',
+      extractedRemoteUrl: 'https://files.omnimux.ai/scene-cutout.png',
+      viewMode: 'extracted',
+    });
+    expect(resolveActiveCustomRefMedia({ record: rec })).toMatchObject({
+      uri: 'https://files.omnimux.ai/scene-cutout.png',
+      remoteUrl: 'https://files.omnimux.ai/scene-cutout.png',
+    });
+    expect(
+      resolveActiveCustomRefMedia({ record: { ...rec, viewMode: 'original' } }),
+    ).toMatchObject({
+      uri: 'file:///tmp/frame.jpg',
+      remoteUrl: 'https://files.omnimux.ai/frame.jpg',
+      mimeType: 'image/jpeg',
+      bytes: 12345,
+    });
+  });
+
+  it('clamps frame timestamps strictly below video duration and builds 8 monotonic filmstrip samples', () => {
+    expect(clampFrameTimeSec(-2, 12)).toBe(0);
+    expect(clampFrameTimeSec(12, 12)).toBeLessThan(12);
+    expect(clampFrameTimeSec(11.99, 12)).toBe(11.92);
+
+    const times = buildFilmstripSampleTimes(10, 8);
+    expect(times).toHaveLength(8);
+    for (let i = 1; i < times.length; i += 1) {
+      expect(times[i]).toBeGreaterThanOrEqual(times[i - 1]);
+      expect(times[i]).toBeLessThan(10);
+    }
+    expect(formatFrameTimeSec(12.34)).toBe('00:12.3');
+  });
+
+  it('detects PNG, WebP, and JPEG image magic bytes accurately', () => {
+    expect(detectImageFormatFromHeader(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d]))).toEqual({
+      ext: 'png',
+      mimeType: 'image/png',
+    });
+    expect(
+      detectImageFormatFromHeader(
+        new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]),
+      ),
+    ).toEqual({
+      ext: 'webp',
+      mimeType: 'image/webp',
+    });
+    expect(detectImageFormatFromHeader(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toEqual({
+      ext: 'jpg',
+      mimeType: 'image/jpeg',
+    });
+  });
+
+  it('enforces >= 5s polling floor and honors 429 retry-after backoff', () => {
+    expect(computeNextExtractPollDelayMs(1)).toBeGreaterThanOrEqual(STYLE_EXTRACT_MIN_POLL_MS);
+    expect(computeNextExtractPollDelayMs(1, 2)).toBe(STYLE_EXTRACT_MIN_POLL_MS);
+    expect(computeNextExtractPollDelayMs(1, 9.2)).toBe(9200);
+    expect(computeNextExtractPollDelayMs(2, 60)).toBe(STYLE_EXTRACT_MAX_POLL_MS);
+  });
+
+  it('parses style_extract gateway options & filters style_extract tasks out of works', () => {
+    const caps = parseGatewayCapabilities({
+      availability: {
+        style_extract: true,
+      },
+      style_extract: {
+        model: 'gpt-image-2.6',
+        model_version: 'flare',
+        aspect_ratio: '3:4',
+        dimensions: ['outfit', 'hair', 'accessory', 'scene', 'style'],
+        credits_per_extract: 0.11,
+        unit_price_usd: 0.011,
+      },
+    });
+    expect(caps.styleExtractAvailable).toBe(true);
+    expect(caps.styleExtract).toMatchObject({
+      model: 'gpt-image-2.6',
+      modelVersion: 'flare',
+      aspectRatio: '3:4',
+      dimensions: ['outfit', 'hair', 'accessory', 'scene', 'style'],
+      creditsPerExtract: 0.11,
+    });
+
+    const extractTask = normalizeGatewayTask({
+      task_id: 'se_task_1',
+      kind: 'style_extract',
+      status: 'succeeded',
+      progress: 100,
+      title: '',
+      input: { dimension: 'accessory', model: 'gpt-image-2.6' },
+      artifacts: [{ type: 'image', content_url: 'https://files.omnimux.ai/acc.png' }],
+    });
+    expect(extractTask.title).toBe('元素提取');
+    expect(extractTask.params).toEqual(['元素提取', '配饰', 'gpt-image-2.6']);
+
+    const tasks: InfluencerTask[] = [
+      extractTask,
+      {
+        task_id: 'vid_1',
+        kind: 'video',
+        status: 'succeeded',
+        progress: 100,
+        title: '成片',
+      },
+    ];
+    expect(filterVisibleWorkTasks(tasks).map((t) => t.task_id)).toEqual(['vid_1']);
+    expect(selectHomeRecentWorks(tasks).map((t) => t.task_id)).toEqual(['vid_1']);
+  });
+});

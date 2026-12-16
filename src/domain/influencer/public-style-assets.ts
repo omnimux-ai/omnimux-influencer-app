@@ -6,6 +6,7 @@ export const PUBLIC_STYLE_USAGE = {
   outfit: 'costume',
   scene: 'scene',
   hair: 'hair',
+  accessory: 'accessory',
   style: 'style',
 } as const satisfies Record<StyleDimensionId, string>;
 

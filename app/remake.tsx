@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
+import { StyleReferenceSheet } from '@/components/remake/StyleReferenceSheet';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
@@ -29,7 +30,6 @@ import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
 import {
   normalizePickedVideoDurationSec,
   resolvePickedVideoContainer,
-  validateImageCandidate,
   validateVideoCandidate,
 } from '@/domain/influencer/media-validation';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, quoteVideoCredits } from '@/domain/influencer/pricing';
@@ -46,6 +46,12 @@ import {
   type PublicStyleAsset,
 } from '@/domain/influencer/public-style-assets';
 import { getGalleryVariantLabel } from '@/domain/influencer/styling';
+import {
+  STYLE_EXTRACT_UNIT_USD,
+  isRemakeSubmitBlockedByStyleExtracts,
+  isStyleExtractActiveStatus,
+  quoteStyleExtractCredits,
+} from '@/domain/influencer/style-extract';
 import type { StyleDimensionId } from '@/domain/influencer/types';
 import { shouldContainIdentityImage } from '@/domain/influencer/work-preview';
 import { clampTrimDuration } from '@/native/video-trimmer';
@@ -94,8 +100,12 @@ export default function RemakeModalScreen() {
   const setPublicStyleSelection = useWorkbenchStore((s) => s.setPublicStyleSelection);
   const resetStyleOverrides = useWorkbenchStore((s) => s.resetStyleOverrides);
   const styleCustomImages = useWorkbenchStore((s) => s.styleCustomImages);
-  const setStyleCustomImage = useWorkbenchStore((s) => s.setStyleCustomImage);
   const removeStyleCustomImage = useWorkbenchStore((s) => s.removeStyleCustomImage);
+  const styleExtracts = useWorkbenchStore((s) => s.styleExtracts);
+  const applyStyleDirectImage = useWorkbenchStore((s) => s.applyStyleDirectImage);
+  const startStyleElementExtract = useWorkbenchStore((s) => s.startStyleElementExtract);
+  const commitStyleExtractMode = useWorkbenchStore((s) => s.commitStyleExtractMode);
+  const gatewayCapabilities = useWorkbenchStore((s) => s.gatewayCapabilities);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
   const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
   const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
@@ -120,6 +130,7 @@ export default function RemakeModalScreen() {
   const [linkUrlInput, setLinkUrlInput] = useState('');
   const [linkAuthorized, setLinkAuthorized] = useState(false);
   const [linkImporting, setLinkImporting] = useState(false);
+  const [styleSheetOpen, setStyleSheetOpen] = useState(false);
   const [styleSearch, setStyleSearch] = useState('');
   const [styleBrowseSeed, setStyleBrowseSeed] = useState<string>();
   useFocusEffect(useCallback(() => {
@@ -234,14 +245,37 @@ export default function RemakeModalScreen() {
     pricingConfig.groupRatio,
   );
   const cost = Math.round(quote?.credits ?? fallbackQuote?.credits ?? 11);
-  const canSubmit = Boolean(refVideo && activeIdentity);
+  const styleRefGate = isRemakeSubmitBlockedByStyleExtracts({
+    overrides: styleOverrides,
+    styleExtracts,
+    customImages: styleCustomImages,
+  });
+  const canSubmit = Boolean(refVideo && activeIdentity && !styleRefGate.blocked);
   const hasStyleCustomized =
-    hasCustomStyleOverrides(styleOverrides) || Object.keys(styleCustomImages).length > 0;
+    hasCustomStyleOverrides(styleOverrides) ||
+    Object.keys(styleCustomImages).length > 0 ||
+    Object.keys(styleExtracts).length > 0;
   const templateItems = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
 
   const activeDimLabel = STYLE_DIMS.find((d) => d.id === activeStyleDim)?.label ?? '造型';
   const selectedPresetId = styleOverrides[activeStyleDim];
   const activeCustomImage = styleCustomImages[activeStyleDim] ?? null;
+  const activeStyleStatusRecord = styleExtracts[activeStyleDim] ?? null;
+  const activeDimGenerating = isStyleExtractActiveStatus(activeStyleStatusRecord?.status);
+  const activeDimFailed =
+    selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID &&
+    activeStyleStatusRecord?.status === 'failed' &&
+    !activeCustomImage;
+  const showCustomStyleCard = Boolean(
+    activeCustomImage || activeDimGenerating || activeDimFailed,
+  );
+  const styleFeatureEnabled =
+    dataMode === 'mock' || gatewayCapabilities.styleExtractAvailable !== false;
+  const styleFeatureCredits = quoteStyleExtractCredits(
+    gatewayCapabilities.styleExtract?.unitPriceUsd ?? STYLE_EXTRACT_UNIT_USD,
+    pricingConfig.groupRatio,
+    gatewayCapabilities.styleExtract?.creditsPerExtract,
+  );
   const nonFollowPresets = useMemo(
     () => (STYLE_PRESETS[activeStyleDim] ?? []).filter((item) => item.id !== 'follow'),
     [activeStyleDim],
@@ -262,42 +296,9 @@ export default function RemakeModalScreen() {
     setRefVideo(video);
   };
 
-  const handlePickStyleCustomImage = async (dim: StyleDimensionId) => {
-    const dimLabel = STYLE_DIMS.find((d) => d.id === dim)?.label ?? '造型';
-    try {
-      const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: false,
-        quality: 0.9,
-        preferredAssetRepresentationMode:
-          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-      });
-      if (res.canceled || !res.assets[0]) return;
-      const asset = res.assets[0];
-      const meta = await resolveLocalFileMeta({
-        uri: asset.uri,
-        knownBytes: asset.fileSize,
-        knownMime: asset.mimeType,
-        fallbackMime: 'image/jpeg',
-      });
-      if (meta.bytes > 0) {
-        const check = validateImageCandidate(meta);
-        if (!check.ok) {
-          showToast(check.reason || '图片格式或大小不符合要求', 'error');
-          return;
-        }
-      }
-      setStyleCustomImage(dim, {
-        id: `style_${dim}_${Date.now()}`,
-        dim,
-        label: `自选${dimLabel}`,
-        uri: asset.uri,
-        bytes: meta.bytes > 0 ? meta.bytes : asset.fileSize,
-        mimeType: meta.mimeType,
-      });
-    } catch {
-      showToast('无法读取相册图片，请重试', 'error');
-    }
+  const handleOpenStyleReferenceSheet = () => {
+    setStylePreview(null);
+    setStyleSheetOpen(true);
   };
 
   const handlePickVideo = async () => {
@@ -681,7 +682,9 @@ export default function RemakeModalScreen() {
             options={STYLE_DIMS.map((d) => ({
               value: d.id,
               label: d.label,
-              hasDot: styleOverrides[d.id] !== 'follow',
+              hasDot:
+                styleOverrides[d.id] !== 'follow' ||
+                isStyleExtractActiveStatus(styleExtracts[d.id]?.status),
             }))}
           />
 
@@ -705,7 +708,7 @@ export default function RemakeModalScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.hStrip}
           >
-            {activeCustomImage ? (
+            {showCustomStyleCard ? (
               <View
                 style={[
                   styles.recipeCard,
@@ -714,25 +717,57 @@ export default function RemakeModalScreen() {
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`选择自选${activeDimLabel}`}
+                  accessibilityLabel={
+                    activeDimGenerating
+                      ? `生成中 ${activeStyleStatusRecord?.progress ?? 0}%`
+                      : activeDimFailed
+                        ? `重新设置自选${activeDimLabel}`
+                        : `选择自选${activeDimLabel}`
+                  }
                   accessibilityState={{ selected: selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID }}
                   onPress={() => {
+                    if (activeDimGenerating) return;
                     void Haptics.selectionAsync().catch(() => undefined);
-                    setStyleOverride(activeStyleDim, CUSTOM_STYLE_OVERRIDE_ID);
+                    if (activeDimFailed) {
+                      handleOpenStyleReferenceSheet();
+                      return;
+                    }
+                    if (selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID) {
+                      handleOpenStyleReferenceSheet();
+                    } else {
+                      setStyleOverride(activeStyleDim, CUSTOM_STYLE_OVERRIDE_ID);
+                    }
                   }}
-                  style={({ pressed }) => [styles.recipeCardInner, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.recipeCardInner, pressed && !activeDimGenerating && styles.pressed]}
                 >
                   <View style={styles.recipeMediaBox}>
-                    <MediaSlotPreview imageSource={activeCustomImage.uri} emptyKind="image" />
+                    <MediaSlotPreview
+                      imageSource={
+                        activeDimGenerating || activeDimFailed
+                          ? activeStyleStatusRecord?.sourceUri
+                          : activeCustomImage?.uri
+                      }
+                      emptyKind="image"
+                    />
+                    {activeDimGenerating ? (
+                      <View style={styles.recipeMediaPendingOverlay}>
+                        <ActivityIndicator size="small" color={COLORS.brandRose} />
+                      </View>
+                    ) : null}
                   </View>
                   <Text
                     style={[
                       styles.recipeName,
                       selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID && styles.recipeNameSelected,
+                      activeDimFailed && styles.recipeNameError,
                     ]}
                     numberOfLines={1}
                   >
-                    {`自选${activeDimLabel}`}
+                    {activeDimGenerating
+                      ? `生成中 ${Math.max(0, Math.min(99, activeStyleStatusRecord?.progress ?? 0))}%`
+                      : activeDimFailed
+                        ? '生成失败'
+                        : `自选${activeDimLabel}`}
                   </Text>
                 </Pressable>
                 <Pressable
@@ -782,15 +817,15 @@ export default function RemakeModalScreen() {
 
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`添加${activeDimLabel}参考图`}
-                  onPress={() => void handlePickStyleCustomImage(activeStyleDim)}
+                  accessibilityLabel={`添加${activeDimLabel}参考`}
+                  onPress={handleOpenStyleReferenceSheet}
                   style={({ pressed }) => [styles.recipeCard, pressed && styles.pressed]}
                 >
                   <View style={styles.addStyleBox}>
                     <Plus size={22} color={COLORS.textSecondary} />
                   </View>
                   <Text style={styles.recipeName} numberOfLines={1}>
-                    添加图片
+                    添加参考
                   </Text>
                 </Pressable>
             </>
@@ -1144,6 +1179,20 @@ export default function RemakeModalScreen() {
           </Text>
         </Pressable>
       </BottomSheetModal>
+
+      <StyleReferenceSheet
+        visible={styleSheetOpen}
+        dim={activeStyleDim}
+        refVideo={refVideo}
+        existingRecord={activeStyleStatusRecord}
+        existingCustomImage={activeCustomImage}
+        extractAvailable={styleFeatureEnabled}
+        creditsCost={styleFeatureCredits}
+        onClose={() => setStyleSheetOpen(false)}
+        onApplyDirect={applyStyleDirectImage}
+        onStartExtract={startStyleElementExtract}
+        onCommitMode={commitStyleExtractMode}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -1397,7 +1446,7 @@ const styles = StyleSheet.create({
     paddingBottom: 2,
   },
   recipeCard: {
-    width: 84,
+    width: 94,
     padding: 4,
     borderRadius: 12,
     borderWidth: 1.5,
@@ -1421,6 +1470,17 @@ const styles = StyleSheet.create({
     borderRadius: RADII.chip,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceMedia,
+    position: 'relative',
+  },
+  recipeMediaPendingOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: COLORS.glassBar,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   recipeRemoveBtn: {
     position: 'absolute',
@@ -1465,6 +1525,9 @@ const styles = StyleSheet.create({
   recipeNameSelected: {
     color: COLORS.textPrimary,
     fontWeight: '600',
+  },
+  recipeNameError: {
+    color: COLORS.error,
   },
   footer: {
     paddingHorizontal: 16,

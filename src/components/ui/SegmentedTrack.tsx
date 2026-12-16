@@ -17,6 +17,7 @@ interface SegmentedTrackProps<T extends string> {
 }
 
 export function SegmentedTrack<T extends string>(props: SegmentedTrackProps<T>) {
+  const compact = props.options.length >= 5;
   return (
     <View style={[styles.track, props.style]} accessibilityRole="tablist">
       {props.options.map((opt) => {
@@ -35,12 +36,13 @@ export function SegmentedTrack<T extends string>(props: SegmentedTrackProps<T>) 
             }}
             style={({ pressed }) => [
               styles.btn,
+              compact && styles.btnCompact,
               active && styles.btnActive,
               disabled && styles.btnDisabled,
               pressed && !disabled && styles.pressed,
             ]}
           >
-            <View style={styles.labelRow}>
+            <View style={[styles.labelRow, compact && styles.labelRowCompact]}>
               <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1}>
                 {opt.label}
               </Text>
@@ -75,6 +77,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  btnCompact: {
+    paddingHorizontal: 6,
+  },
   btnActive: {
     backgroundColor: COLORS.surfaceHistory,
     borderColor: COLORS.borderStrong,
@@ -98,6 +103,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+  },
+  labelRowCompact: {
+    gap: 3,
   },
   dot: {
     width: 6,

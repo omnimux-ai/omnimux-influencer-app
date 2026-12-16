@@ -35,6 +35,7 @@ export const CUSTOM_STYLE_OVERRIDE_ID = 'custom';
 export const DEFAULT_STYLE_OVERRIDES: StyleOverrides = {
   outfit: 'follow',
   hair: 'follow',
+  accessory: 'follow',
   scene: 'follow',
   style: 'follow',
 };
@@ -42,6 +43,7 @@ export const DEFAULT_STYLE_OVERRIDES: StyleOverrides = {
 const DIM_LABELS: Record<StyleDimensionId, string> = {
   outfit: '服装',
   hair: '发型',
+  accessory: '配饰',
   scene: '场景',
   style: '风格',
 };
@@ -49,11 +51,18 @@ const DIM_LABELS: Record<StyleDimensionId, string> = {
 const STYLE_ROLE_LABELS: Record<StyleDimensionId, string> = {
   outfit: '服装参考',
   hair: '发型参考',
+  accessory: '配饰参考',
   scene: '场景参考',
   style: '风格参考',
 };
 
-const STYLE_REFERENCE_ORDER: readonly StyleDimensionId[] = ['outfit', 'scene', 'hair', 'style'];
+const STYLE_REFERENCE_ORDER: readonly StyleDimensionId[] = [
+  'outfit',
+  'hair',
+  'accessory',
+  'scene',
+  'style',
+];
 
 export const FORBIDDEN_MOTION_EDIT_WORDS = [
   '替换',
@@ -102,6 +111,7 @@ export function hasCustomStyleOverrides(overrides: StyleOverrides): boolean {
   return (
     overrides.outfit !== 'follow' ||
     overrides.hair !== 'follow' ||
+    overrides.accessory !== 'follow' ||
     overrides.scene !== 'follow' ||
     overrides.style !== 'follow'
   );
@@ -278,7 +288,7 @@ export function prepareRemakeStyleReferences(params: {
   overrides: StyleOverrides;
   customImages: StyleCustomImages;
   publicSelections?: Partial<Record<StyleDimensionId, PublicStyleSelection>>;
-  mockPresets?: Readonly<Record<StyleDimensionId, readonly { id: string; name: string; asset?: number | string }[]>>;
+  mockPresets?: Readonly<Partial<Record<StyleDimensionId, readonly { id: string; name: string; asset?: number | string }[]>>>;
 }) {
   const presetLabels: Partial<Record<StyleDimensionId, string>> = {};
   const styleRefs: MotionStyleRefInput[] = [];

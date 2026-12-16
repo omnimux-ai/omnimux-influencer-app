@@ -260,6 +260,7 @@ describe('public style asset catalog for App', () => {
       outfit: [{ id: 'sample-outfit', name: '示例服装', asset: 1 }],
       scene: [],
       hair: [],
+      accessory: [],
       style: [],
     };
     const overrides = { ...DEFAULT_STYLE_OVERRIDES, outfit: 'sample-outfit', scene: 'custom' };
