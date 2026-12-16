@@ -24,7 +24,7 @@ const config: ExpoConfig = {
     package: 'app.xingjingpai',
     backgroundColor: '#09090B',
     adaptiveIcon: {
-      backgroundColor: '#09090B',
+      backgroundColor: '#000000',
       foregroundImage: './assets/android-icon-foreground.png',
       backgroundImage: './assets/android-icon-background.png',
       monochromeImage: './assets/android-icon-monochrome.png',
