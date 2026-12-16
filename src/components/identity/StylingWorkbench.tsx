@@ -87,7 +87,7 @@ import type {
   StylingRefSlot,
   StylingReferenceInput,
 } from '@/domain/influencer/types';
-import { usePublicStyleCatalog } from '@/services/api/use-public-style-catalog';
+import { createPublicStyleBrowseSeed, usePublicStyleCatalog } from '@/services/api/use-public-style-catalog';
 import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
@@ -304,7 +304,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const [confirmSheetOpen, setConfirmSheetOpen] = useState(false);
-  const [gallerySheetOpen, setGallerySheetOpen] = useState(false);
+  const [galleryBrowseSeed, setGalleryBrowseSeed] = useState<string>();
+  const gallerySheetOpen = galleryBrowseSeed !== undefined;
   const [multiviewSheetOpen, setMultiviewSheetOpen] = useState(false);
   const [multiviewSubmitting, setMultiviewSubmitting] = useState(false);
   const multiviewInFlightRef = useRef(false);
@@ -400,6 +401,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   );
   const publicCatalog = usePublicStyleCatalog(activeMenuSpec.slot, {
     enabled: dataMode === 'live' && gallerySheetOpen,
+    browseSeed: galleryBrowseSeed,
     search: galleryQuery,
   });
   const catalogLoadError = publicCatalog.error || publicCatalog.featuredError;
@@ -860,7 +862,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const handleOpenGallery = () => {
     setGalleryQuery('');
-    setGallerySheetOpen(true);
+    setGalleryBrowseSeed(createPublicStyleBrowseSeed());
   };
 
   const handleStartGenerate = async () => {
@@ -1851,7 +1853,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         visible={gallerySheetOpen}
         title={`${activeMenuSpec.label}模板库`}
         presentation="overlay"
-        onClose={() => setGallerySheetOpen(false)}
+        onClose={() => setGalleryBrowseSeed(undefined)}
       >
         <View style={styles.sheetGap}>
           <TextInput
@@ -1916,7 +1918,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         if (selection[activeCat]?.[0] !== item.id) {
                           toggleTaxonomyOption(activeCat, item.id, activeSlot);
                         }
-                        setGallerySheetOpen(false);
+                        setGalleryBrowseSeed(undefined);
                         if (item.mockImage) {
                           setPreviewTarget({
                             catId: activeCat,
@@ -1931,7 +1933,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       }
                       if (item.market !== APP_PUBLIC_ASSET_MARKET || !defaultVar?.url) return;
                       void Haptics.selectionAsync().catch(() => undefined);
-                      setGallerySheetOpen(false);
+                      setGalleryBrowseSeed(undefined);
                       setPreviewTarget({
                         catId: activeCat,
                         itemId: item.id,

@@ -211,7 +211,14 @@ export const gatewayApi = {
 
   async fetchPublicStyleAssets(
     usage: PublicStyleUsage,
-    options: { page?: number; version?: string; collection?: string; q?: string; signal?: AbortSignal } = {},
+    options: {
+      page?: number;
+      version?: string;
+      collection?: string;
+      q?: string;
+      shuffleSeed?: string;
+      signal?: AbortSignal;
+    } = {},
   ) {
     const page = options.page ?? 1;
     const query = new URLSearchParams({
@@ -224,7 +231,11 @@ export const gatewayApi = {
     });
     if (options.version) query.set('version', options.version);
     if (options.collection) query.set('collection', options.collection);
-    if (options.q?.trim()) query.set('q', options.q.trim());
+    const search = options.q?.trim();
+    if (search) query.set('q', search);
+    if (options.shuffleSeed && !search && !options.collection) {
+      query.set('shuffle_seed', options.shuffleSeed);
+    }
     const raw = await requestJson<unknown>(`/api/assets/v1/items?${query}`, null, { signal: options.signal }, { timeoutMs: 15_000 });
     const result = readPublicStylePage(raw, usage, getApiBaseUrl());
     if (result.page !== page || (options.version && result.version !== options.version)) {

@@ -10,24 +10,31 @@ import { gatewayApi, GatewayError } from './gateway-client';
 const CATALOG_FRESHNESS_MS = 60_000;
 const CATALOG_REFRESH_MS = 120_000;
 
+export function createPublicStyleBrowseSeed(): string {
+  return Math.random().toString(36).slice(2).padStart(12, '0');
+}
+
 export function usePublicStyleCatalog(
   usage: PublicStyleUsage | undefined,
-  { enabled, search = '' }: { enabled: boolean; search?: string },
+  { enabled, browseSeed, search = '' }: { enabled: boolean; browseSeed?: string; search?: string },
 ) {
   const apiBaseUrl = getApiBaseUrl();
-  const active = enabled && Boolean(usage);
+  const active = enabled && Boolean(usage && browseSeed);
+  const query = search.trim();
+  const shuffleSeed = query ? undefined : browseSeed;
   const queryClient = useQueryClient();
-  const itemsKey = ['public-style-assets', apiBaseUrl, APP_PUBLIC_ASSET_MARKET, usage, search.trim()] as const;
+  const itemsKey = ['public-style-assets', apiBaseUrl, APP_PUBLIC_ASSET_MARKET, usage, query, shuffleSeed] as const;
   const collectionsKey = ['public-style-collections', apiBaseUrl, APP_PUBLIC_ASSET_MARKET] as const;
   const items = useInfiniteQuery({
     queryKey: itemsKey,
     enabled: active,
     initialPageParam: { page: 1, version: undefined as string | undefined },
+    gcTime: shuffleSeed ? CATALOG_FRESHNESS_MS : undefined,
     staleTime: CATALOG_FRESHNESS_MS,
     refetchInterval: active ? CATALOG_REFRESH_MS : false,
     retry: false,
     queryFn: ({ signal, pageParam }) => gatewayApi.fetchPublicStyleAssets(
-      usage!, { ...pageParam, q: search, signal },
+      usage!, { ...pageParam, q: query, shuffleSeed, signal },
     ),
     getNextPageParam: (page) => (
       page.hasMore ? { page: page.page + 1, version: page.version } : undefined
@@ -35,7 +42,7 @@ export function usePublicStyleCatalog(
   });
 
   const version = items.data?.pages[0]?.version;
-  const includeFeatured = active && Boolean(version) && !search.trim();
+  const includeFeatured = active && Boolean(version) && !query;
   const collections = useQuery({
     queryKey: [...collectionsKey, version],
     enabled: includeFeatured,
@@ -65,14 +72,14 @@ export function usePublicStyleCatalog(
 
   const cards = usage ? buildPublicStyleCards(
     items.data?.pages.flatMap((page) => page.assets) ?? [],
-    !search.trim() ? featured.data?.flat() ?? [] : [],
+    !query ? featured.data?.flat() ?? [] : [],
     relevant,
     usage,
   ) : [];
 
   return {
     cards,
-    loading: active && items.isPending,
+    loading: enabled && Boolean(usage) && items.isPending,
     error: items.isError,
     featuredError: includeFeatured && (collections.isError || featured.isError),
     loadingMore: items.isFetchingNextPage,
