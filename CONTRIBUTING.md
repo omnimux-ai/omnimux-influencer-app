@@ -1,6 +1,6 @@
 # Contributing to Starmiro (omnimux-influencer-app)
 
-Thank you for your interest in contributing to **Starmiro (星镜拍)**, the open-source mobile client for creator video remake and digital identity workflows backed by OmniMux Gateway.
+Thank you for your interest in contributing to **Starmiro (星镜拍)**, the open-source mobile client for women-focused creator video remake and digital identity workflows backed by OmniMux Gateway.
 
 ## Prerequisites
 
@@ -53,6 +53,7 @@ gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner
 - Every commit and PR comment is immediately public. Never commit `.env` files, API tokens, cookies, internal server endpoints, private operational scripts, private upstream provider routing, internal pricing formulas, or local machine paths.
 - Keep `.npmrc` and registry mirror overrides out of git (`bunfig.toml` and `bun.lock` must stay on the official npm registry), and never commit videos, GIFs, archives, binaries outside `assets/`, or binaries larger than 300 KiB (`bun run check:hygiene` enforces this locally and in CI).
 - Keep `AGENTS.local.md` and unapproved marketing dumps out of git (add machine-local excludes to `.git/info/exclude` if needed).
+- Follow the repository rules in [`AGENTS.md`](./AGENTS.md) and [`DESIGN.md`](./DESIGN.md), including Starmiro's **strictly women-only** product boundary: all UI designs, templates, styling presets, demo figures, and copy must target women exclusively (apart from existing cute pet virtual stand-ins); do not propose or add male personas, male templates, or gender-selector options.
 - When modifying routes, domain rules, or environment configuration, update `README.md` or relevant docs in the same PR; when adding or adapting third-party code, fonts, icons, or logos, record attribution in `NOTICE`.
 
 ## Pull Request Checklist
