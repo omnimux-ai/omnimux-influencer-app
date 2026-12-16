@@ -14,7 +14,6 @@ import {
   Lock,
   Palette,
   PawPrint,
-  Plus,
   RotateCcw,
   Scissors,
   Search,
@@ -119,8 +118,10 @@ import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
+import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { BeforeAfterCompare, type CompareDisplayMode } from './BeforeAfterCompare';
 
 export interface StylingWorkbenchHandle {
@@ -332,6 +333,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [multiviewSubmitting, setMultiviewSubmitting] = useState(false);
   const multiviewInFlightRef = useRef(false);
   const cardsRailScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const cardsRailFlatListRef = useRef<FlatList<PublicStyleCard>>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -341,6 +343,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   );
 
   const [galleryQuery, setGalleryQuery] = useState('');
+  const galleryListRef = useRef<FlatList<StylingGalleryItem>>(null);
 
   const [viewModeStage, setViewModeStage] = useState<'edit' | 'result'>('edit');
   const [compareMode, setCompareMode] = useState<CompareDisplayMode>('split');
@@ -447,10 +450,44 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   });
   const publicCatalog = galleryQuery.trim() ? gallerySearchCatalog : railCatalog;
   const catalogLoadError = publicCatalog.error || publicCatalog.featuredError;
+  const railPagination = useLazyListPagination({
+    enabled:
+      dataMode === 'live' &&
+      props.active &&
+      activeSlotSupported &&
+      railCatalog.cards.length > 0,
+    axis: 'horizontal',
+    hasLoadedInitial: railCatalog.hasLoadedInitial,
+    hasMore: railCatalog.hasMore,
+    loading: railCatalog.loading,
+    loadingMore: railCatalog.loadingMore,
+    hasError: railCatalog.error || railCatalog.loadMoreError,
+    itemsCount: railCatalog.cards.length,
+    resetKey: `${dataMode}:${activeCat}:${railBrowseSeed ?? ''}`,
+    onLoadMore: railCatalog.loadMore,
+  });
+  const galleryPagination = useLazyListPagination({
+    enabled: dataMode === 'live' && gallerySheetOpen && activeSlotSupported,
+    axis: 'vertical',
+    hasLoadedInitial: publicCatalog.hasLoadedInitial,
+    hasMore: publicCatalog.hasMore,
+    loading: publicCatalog.loading,
+    loadingMore: publicCatalog.loadingMore,
+    hasError: publicCatalog.error || publicCatalog.loadMoreError,
+    itemsCount: publicCatalog.cards.length,
+    resetKey: `${dataMode}:${activeCat}:${galleryQuery.trim()}:${railBrowseSeed ?? ''}:${gallerySheetOpen}`,
+    onLoadMore: publicCatalog.loadMore,
+  });
 
   useEffect(() => {
     cardsRailScrollRef.current?.scrollTo({ x: 0, animated: false });
+    cardsRailFlatListRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [activeCat]);
+
+  useEffect(() => {
+    if (!gallerySheetOpen) return;
+    galleryListRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [activeCat, galleryQuery, gallerySheetOpen]);
   const { data: presetEligibility, refetch: refreshPresetEligibility } = useQuery<{ ids: string[]; retryable: boolean }>({
     queryKey: ['public-style-preset-eligibility', apiBaseUrl, APP_PUBLIC_ASSET_MARKET],
     enabled: dataMode === 'live' && props.active,
@@ -1779,6 +1816,107 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     <View style={styles.railStateBox}>
                       <Text style={styles.galleryHint}>暂无公共素材</Text>
                     </View>
+                  ) : railMode === 'public_catalog_cards' ? (
+                    <FlatList<PublicStyleCard>
+                      ref={cardsRailFlatListRef}
+                      horizontal
+                      data={railCatalog.cards}
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.cardsRail}
+                      keyExtractor={(card) => card.key}
+                      initialNumToRender={8}
+                      maxToRenderPerBatch={8}
+                      windowSize={5}
+                      onEndReached={railPagination.handleEndReached}
+                      onEndReachedThreshold={0.4}
+                      onLayout={railPagination.handleLayout}
+                      onContentSizeChange={railPagination.handleContentSizeChange}
+                      onScrollBeginDrag={railPagination.handleScrollBeginDrag}
+                      ListFooterComponent={
+                        <LazyLoadFooter
+                          orientation="horizontal"
+                          loadingMore={railCatalog.loadingMore}
+                          error={railCatalog.loadMoreError}
+                          onRetry={() => void railCatalog.loadMore()}
+                        />
+                      }
+                      renderItem={({ item: card }) => {
+                        const currentCatId = activeMenuSpec.id;
+                        const picked = isPublicCatalogCardPicked({
+                          activeRef: activeSlot ? references[activeSlot] : undefined,
+                          assetId: card.asset.id,
+                          revision: card.asset.revision,
+                          cardVariant: card.variant,
+                          defaultVariant: card.asset.defaultVariant,
+                          market: card.asset.market,
+                        });
+                        const previewing = isPublicCatalogCardPreviewing({
+                          previewTarget,
+                          activeCat: currentCatId,
+                          assetId: card.asset.id,
+                          revision: card.asset.revision,
+                          cardVariant: card.variant,
+                        });
+                        const imgSource = resolveStylingPreviewSource(
+                          card.asset.imageUrl,
+                          apiBaseUrl,
+                        );
+                        const isContain = isGarmentOrDiagramStylingSlot(currentCatId);
+
+                        return (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={card.title}
+                            accessibilityState={{ selected: picked }}
+                            onPress={() =>
+                              activeSlot &&
+                              openPublicAssetPreview(
+                                card,
+                                activeSlot,
+                                picked ? references[activeSlot]?.variant : card.variant,
+                              )
+                            }
+                            style={styles.tplCard}
+                          >
+                            <View
+                              style={[
+                                styles.tplThumb,
+                                styles.tplThumbMedia,
+                                previewing && styles.tplThumbPreview,
+                                picked && styles.tplThumbPicked,
+                              ]}
+                            >
+                              {imgSource ? (
+                                <AmbientMediaImage
+                                  source={imgSource}
+                                  accessibilityLabel=""
+                                  fit={isContain ? 'ambient-contain' : 'cover'}
+                                  contentPosition={isContain ? 'center' : 'top'}
+                                  allowSlightHorizontalCover={isContain}
+                                  blurRadius={10}
+                                />
+                              ) : (
+                                <MediaSlotPreview emptyKind="image" />
+                              )}
+                              {picked ? (
+                                <View style={styles.checkBadge}>
+                                  <Check size={12} color={COLORS.textOnBrand} />
+                                </View>
+                              ) : null}
+                            </View>
+                            <Text
+                              style={[
+                                styles.tplName,
+                                (picked || previewing) && styles.tplNamePicked,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {card.title}
+                            </Text>
+                          </Pressable>
+                        );
+                      }}
+                    />
                   ) : (
                     <ScrollView
                       ref={cardsRailScrollRef}
@@ -1840,113 +1978,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                 <View style={styles.skeletonLabel} />
                               </View>
                             ))
-                          : railMode === 'public_catalog_cards'
-                            ? (
-                                <>
-                                  {railCatalog.cards.map((card) => {
-                                    const currentCatId = activeMenuSpec.id;
-                                    const picked = isPublicCatalogCardPicked({
-                                      activeRef: activeSlot ? references[activeSlot] : undefined,
-                                      assetId: card.asset.id,
-                                      revision: card.asset.revision,
-                                      cardVariant: card.variant,
-                                      defaultVariant: card.asset.defaultVariant,
-                                      market: card.asset.market,
-                                    });
-                                    const previewing = isPublicCatalogCardPreviewing({
-                                      previewTarget,
-                                      activeCat: currentCatId,
-                                      assetId: card.asset.id,
-                                      revision: card.asset.revision,
-                                      cardVariant: card.variant,
-                                    });
-                                    const imgSource = resolveStylingPreviewSource(
-                                      card.asset.imageUrl,
-                                      apiBaseUrl,
-                                    );
-                                    const isContain = isGarmentOrDiagramStylingSlot(currentCatId);
-
-                                    return (
-                                      <Pressable
-                                        key={card.key}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={card.title}
-                                        accessibilityState={{ selected: picked }}
-                                        onPress={() =>
-                                          activeSlot &&
-                                          openPublicAssetPreview(
-                                            card,
-                                            activeSlot,
-                                            picked ? references[activeSlot]?.variant : card.variant,
-                                          )
-                                        }
-                                        style={styles.tplCard}
-                                      >
-                                        <View
-                                          style={[
-                                            styles.tplThumb,
-                                            styles.tplThumbMedia,
-                                            previewing && styles.tplThumbPreview,
-                                            picked && styles.tplThumbPicked,
-                                          ]}
-                                        >
-                                          {imgSource ? (
-                                            <AmbientMediaImage
-                                              source={imgSource}
-                                              accessibilityLabel=""
-                                              fit={isContain ? 'ambient-contain' : 'cover'}
-                                              contentPosition={isContain ? 'center' : 'top'}
-                                              allowSlightHorizontalCover={isContain}
-                                              blurRadius={10}
-                                            />
-                                          ) : (
-                                            <MediaSlotPreview emptyKind="image" />
-                                          )}
-                                          {picked ? (
-                                            <View style={styles.checkBadge}>
-                                              <Check size={12} color={COLORS.textOnBrand} />
-                                            </View>
-                                          ) : null}
-                                        </View>
-                                        <Text
-                                          style={[
-                                            styles.tplName,
-                                            (picked || previewing) && styles.tplNamePicked,
-                                          ]}
-                                          numberOfLines={1}
-                                        >
-                                          {card.title}
-                                        </Text>
-                                      </Pressable>
-                                    );
-                                  })}
-                                  {railCatalog.hasMore && !railCatalog.error ? (
-                                    <Pressable
-                                      accessibilityRole="button"
-                                      accessibilityLabel="加载更多素材"
-                                      accessibilityState={{
-                                        busy: railCatalog.loadingMore,
-                                        disabled: railCatalog.loadingMore,
-                                      }}
-                                      disabled={railCatalog.loadingMore}
-                                      onPress={() => void railCatalog.loadMore()}
-                                      style={styles.tplCard}
-                                    >
-                                      <View style={[styles.tplThumb, styles.railMoreThumb]}>
-                                        {railCatalog.loadingMore ? (
-                                          <ActivityIndicator size="small" color={COLORS.brandRose} />
-                                        ) : (
-                                          <Plus size={20} color={COLORS.textSecondary} />
-                                        )}
-                                      </View>
-                                      <Text style={styles.tplName} numberOfLines={1}>
-                                        {railCatalog.loadingMore ? '加载中' : '查看更多'}
-                                      </Text>
-                                    </Pressable>
-                                  ) : null}
-                                </>
-                              )
-                            : (activeCategoryData?.options ?? []).map((opt) => {
+                          : (activeCategoryData?.options ?? []).map((opt) => {
                                 const currentCatId = activeMenuSpec.id;
                                 const picked = selection[currentCatId]?.[0] === opt.id;
                                 const label = getStylingOptionLabel(opt.id, opt.label_en);
@@ -2248,9 +2280,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         visible={gallerySheetOpen}
         title={`${activeMenuSpec?.label ?? '造型'}模板库`}
         presentation="overlay"
+        scrollable={false}
+        sheetSize="tall"
         onClose={() => setGallerySheetOpen(false)}
       >
-        <View style={styles.sheetGap}>
+        <View style={styles.gallerySheetBody}>
           <TextInput
             value={galleryQuery}
             onChangeText={setGalleryQuery}
@@ -2264,34 +2298,47 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             </View>
           ) : (
             <FlatList
+              ref={galleryListRef}
               data={displayedGalleryItems}
               numColumns={3}
-              scrollEnabled={false}
+              style={styles.galleryFlatList}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              initialNumToRender={12}
+              maxToRenderPerBatch={12}
+              windowSize={5}
               keyExtractor={(item) => `${item.id}@${item.revision ?? ''}/${item.default_variant ?? ''}`}
               columnWrapperStyle={styles.galleryRow}
               contentContainerStyle={styles.galleryList}
-              ListEmptyComponent={!catalogLoadError ? (
-                <Text style={styles.galleryHint}>
-                  {galleryQuery.trim() ? '没有匹配素材' : '暂无公共素材'}
-                </Text>
-              ) : undefined}
+              onEndReached={galleryPagination.handleEndReached}
+              onEndReachedThreshold={0.4}
+              onLayout={galleryPagination.handleLayout}
+              onContentSizeChange={galleryPagination.handleContentSizeChange}
+              onScrollBeginDrag={galleryPagination.handleScrollBeginDrag}
+              ListEmptyComponent={
+                dataMode === 'live' && publicCatalog.loadingMore ? (
+                  <View style={styles.galleryLoadingBox}>
+                    <ActivityIndicator size="small" color={COLORS.brandRose} />
+                  </View>
+                ) : !catalogLoadError ? (
+                  <Text style={styles.galleryHint}>
+                    {galleryQuery.trim() ? '没有匹配素材' : '暂无公共素材'}
+                  </Text>
+                ) : undefined
+              }
               ListFooterComponent={dataMode === 'live' ? (
-                <>
-                  {catalogLoadError ? (
-                    <View style={styles.galleryState}>
-                      <Text style={styles.galleryHint}>素材加载失败</Text>
-                      <InkButton label="重试" variant="secondary" onPress={publicCatalog.refresh} />
-                    </View>
-                  ) : null}
-                  {!publicCatalog.error && publicCatalog.hasMore ? (
-                    <InkButton
-                      label="查看更多"
-                      variant="secondary"
-                      loading={publicCatalog.loadingMore}
-                      onPress={() => void publicCatalog.loadMore()}
-                    />
-                  ) : null}
-                </>
+                catalogLoadError ? (
+                  <View style={styles.galleryState}>
+                    <Text style={styles.galleryHint}>素材加载失败</Text>
+                    <InkButton label="重试" variant="secondary" onPress={publicCatalog.refresh} />
+                  </View>
+                ) : (
+                  <LazyLoadFooter
+                    loadingMore={publicCatalog.loadingMore}
+                    error={publicCatalog.loadMoreError}
+                    onRetry={() => void publicCatalog.loadMore()}
+                  />
+                )
               ) : undefined}
               renderItem={({ item }) => {
                 const defaultVar = item.variants?.find((variant) => variant.key === item.default_variant) ?? item.variants?.[0];
@@ -2849,11 +2896,6 @@ const styles = StyleSheet.create({
   tplThumbPicked: {
     borderColor: COLORS.brand,
   },
-  railMoreThumb: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderColor: COLORS.borderLight,
-  },
   skeletonLabel: {
     width: 52,
     height: 12,
@@ -3073,8 +3115,18 @@ const styles = StyleSheet.create({
     paddingVertical: 28,
     alignItems: 'center',
   },
+  gallerySheetBody: {
+    flex: 1,
+    minHeight: 0,
+    gap: 12,
+  },
+  galleryFlatList: {
+    flex: 1,
+    minHeight: 0,
+  },
   galleryList: {
     gap: 8,
+    paddingBottom: 12,
   },
   galleryRow: {
     gap: 8,

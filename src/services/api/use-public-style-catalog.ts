@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef } from 'react';
 import { getApiBaseUrl } from '@/config/env';
 import {
   APP_PUBLIC_ASSET_MARKET,
@@ -22,6 +23,8 @@ export function usePublicStyleCatalog(
   const active = enabled && Boolean(usage && browseSeed);
   const query = search.trim();
   const shuffleSeed = query ? undefined : browseSeed;
+  const requestKey = `${apiBaseUrl}|${usage ?? ''}|${query}|${shuffleSeed ?? ''}`;
+  const loadMoreInFlightKeyRef = useRef<string | null>(null);
   const queryClient = useQueryClient();
   const itemsKey = ['public-style-assets', apiBaseUrl, APP_PUBLIC_ASSET_MARKET, usage, query, shuffleSeed] as const;
   const collectionsKey = ['public-style-collections', apiBaseUrl, APP_PUBLIC_ASSET_MARKET] as const;
@@ -79,24 +82,34 @@ export function usePublicStyleCatalog(
 
   return {
     cards,
+    hasLoadedInitial: Boolean(items.data && items.data.pages.length > 0),
     loading: enabled && Boolean(usage) && items.isPending,
-    error: items.isError,
+    error: items.isError && !items.isFetchNextPageError,
+    loadMoreError: items.isFetchNextPageError,
     featuredError: includeFeatured && (collections.isError || featured.isError),
     loadingMore: items.isFetchingNextPage,
-    hasMore: items.hasNextPage,
+    hasMore: Boolean(items.hasNextPage),
     refresh() {
+      loadMoreInFlightKeyRef.current = null;
       void queryClient.invalidateQueries({ queryKey: collectionsKey });
       void queryClient.invalidateQueries({ queryKey: featuredKey });
       void queryClient.resetQueries({ queryKey: itemsKey, exact: true });
     },
     async loadMore() {
-      if (items.isFetchingNextPage) return;
+      if (!active || !items.hasNextPage || items.isFetchingNextPage || loadMoreInFlightKeyRef.current === requestKey) {
+        return;
+      }
+      loadMoreInFlightKeyRef.current = requestKey;
       try {
         await items.fetchNextPage({ throwOnError: true, cancelRefetch: false });
       } catch (err) {
         if (err instanceof GatewayError && err.status === 409) {
           void queryClient.invalidateQueries({ queryKey: collectionsKey });
           await queryClient.resetQueries({ queryKey: itemsKey, exact: true });
+        }
+      } finally {
+        if (loadMoreInFlightKeyRef.current === requestKey) {
+          loadMoreInFlightKeyRef.current = null;
         }
       }
     },

@@ -22,7 +22,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
+import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
+import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import {
   RECENT_PROJECT_TABS,
   buildRecentProjectItems,
@@ -60,7 +62,11 @@ export interface RecentProjectPickerSheetProps {
   works: readonly InfluencerTask[];
   tasksLoadedOnce: boolean;
   syncingTasks: boolean;
+  tasksHasMore?: boolean;
+  loadingMoreTasks?: boolean;
+  tasksLoadMoreError?: boolean;
   onSyncWorks: () => Promise<void>;
+  onLoadMoreWorks?: () => Promise<void> | void;
   onSelectVideo: (video: MediaVideoMeta, opts?: { trimmedNotice?: boolean }) => void;
   onImportLink: (rawUrl: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
   onLinkImported: () => void;
@@ -256,11 +262,30 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     [gridItems, selectedKey],
   );
 
+  const canLoadWorksTab =
+    dataMode === 'live' &&
+    !isGuest &&
+    (activeTab === 'works' || activeTab === 'all') &&
+    Boolean(props.onLoadMoreWorks);
+  const worksPagination = useLazyListPagination({
+    enabled: canLoadWorksTab,
+    axis: 'vertical',
+    hasLoadedInitial: props.tasksLoadedOnce,
+    hasMore: Boolean(props.tasksHasMore),
+    loading: props.syncingTasks,
+    loadingMore: Boolean(props.loadingMoreTasks),
+    hasError: Boolean(props.tasksLoadMoreError),
+    itemsCount: gridItems.length,
+    resetKey: `${dataMode}:${activeTab}`,
+    onLoadMore: () => props.onLoadMoreWorks?.(),
+  });
+
   const tileSize = Math.max(88, Math.floor((gridWidth - 4) / 3));
   const showLimitedPickMore =
     (activeTab === 'album' || activeTab === 'all') && permissionState === 'limited';
 
   const handleGridLayout = (event: LayoutChangeEvent) => {
+    worksPagination.handleLayout(event);
     const nextWidth = event.nativeEvent.layout.width;
     if (nextWidth > 0 && Math.abs(nextWidth - gridWidth) > 1) {
       setGridWidth(nextWidth);
@@ -473,7 +498,11 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     }
 
     if (activeTab === 'works') {
-      if (dataMode === 'live' && !isGuest && !props.tasksLoadedOnce && props.syncingTasks) {
+      if (
+        dataMode === 'live' &&
+        !isGuest &&
+        ((!props.tasksLoadedOnce && props.syncingTasks) || props.loadingMoreTasks)
+      ) {
         return (
           <View style={styles.stateBox}>
             <ActivityIndicator color={COLORS.textSecondary} />
@@ -733,13 +762,19 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                   if (activeTab !== 'works' && hasMoreAlbum && !loadingMoreAlbum) {
                     void loadMoreAlbum();
                   }
+                  worksPagination.handleEndReached();
                 }}
+                onContentSizeChange={worksPagination.handleContentSizeChange}
+                onScrollBeginDrag={worksPagination.handleScrollBeginDrag}
                 ListFooterComponent={
-                  loadingMoreAlbum ? (
-                    <View style={styles.loadMoreFoot}>
-                      <ActivityIndicator size="small" color={COLORS.textSecondary} />
-                    </View>
-                  ) : undefined
+                  <LazyLoadFooter
+                    loadingMore={
+                      (activeTab !== 'works' && loadingMoreAlbum) ||
+                      (canLoadWorksTab && Boolean(props.loadingMoreTasks))
+                    }
+                    error={canLoadWorksTab && Boolean(props.tasksLoadMoreError)}
+                    onRetry={() => void props.onLoadMoreWorks?.()}
+                  />
                 }
               />
             )}
@@ -927,10 +962,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     borderWidth: 2,
     borderColor: COLORS.brandRoseBorder,
-  },
-  loadMoreFoot: {
-    paddingVertical: SPACING.md,
-    alignItems: 'center',
   },
   stateBox: {
     flex: 1,

@@ -5,6 +5,7 @@ import { Check, Film, Gem, ImagePlus, Link2, Plus, RefreshCw, Upload, X } from '
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -21,10 +22,12 @@ import { StyleReferenceSheet } from '@/components/remake/StyleReferenceSheet';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
+import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCarousel';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { buildTemplateRefVideo, shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
 import { quoteVideoCredits } from '@/domain/influencer/pricing';
@@ -43,6 +46,7 @@ import {
   PUBLIC_STYLE_USAGE,
   selectPublicStyleAsset,
   type PublicStyleAsset,
+  type PublicStyleCard,
 } from '@/domain/influencer/public-style-assets';
 import { getGalleryVariantLabel } from '@/domain/influencer/styling';
 import {
@@ -60,17 +64,29 @@ import {
   STYLE_PRESETS,
   VIDEO_REF_TEMPLATES,
   type HeroTemplateItem,
+  type StylePresetItem,
 } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
+type StyleStripItem =
+  | { kind: 'custom'; id: string }
+  | { kind: 'follow'; id: string }
+  | { kind: 'add'; id: string }
+  | { kind: 'live'; id: string; card: PublicStyleCard }
+  | { kind: 'mock'; id: string; preset: StylePresetItem };
+
+const STYLE_STRIP_SEP = () => <View style={styles.hStripSeparator} />;
+const PICKER_LIST_SEP = () => <View style={styles.pickerSeparator} />;
+
 export default function RemakeModalScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
+  const isGuest = useAuthStore((s) => s.isGuest);
   const showToast = useToastStore((s) => s.show);
 
   const identities = useWorkbenchStore((s) => s.identities);
@@ -80,6 +96,12 @@ export default function RemakeModalScreen() {
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const importAlbumIdentity = useWorkbenchStore((s) => s.importAlbumIdentity);
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
+  const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
+  const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
+  const tasksHasMore = useWorkbenchStore((s) => s.tasksHasMore);
+  const loadingMoreTasks = useWorkbenchStore((s) => s.loadingMoreTasks);
+  const tasksLoadMoreError = useWorkbenchStore((s) => s.tasksLoadMoreError);
+  const loadMoreLiveTasks = useWorkbenchStore((s) => s.loadMoreLiveTasks);
   const orderedIdentities = useMemo(
     () => pinDefaultIdentityFirst(identities, defaultIdentityId),
     [identities, defaultIdentityId],
@@ -113,14 +135,13 @@ export default function RemakeModalScreen() {
   const remakeAutoOpenPicker = useWorkbenchStore((s) => s.remakeAutoOpenPicker);
   const clearRemakeAutoOpenPicker = useWorkbenchStore((s) => s.clearRemakeAutoOpenPicker);
   const works = useWorkbenchStore((s) => s.works);
-  const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
-  const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
   const submitting = useWorkbenchStore((s) => s.submitting);
   const submitRemakeGeneration = useWorkbenchStore((s) => s.submitRemakeGeneration);
   const importReferenceLinkToRemake = useWorkbenchStore((s) => s.importReferenceLinkToRemake);
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const styleStripRef = useRef<FlatList<StyleStripItem>>(null);
   const stylePanelYRef = useRef(0);
 
   const [highlightRefCard, setHighlightRefCard] = useState(false);
@@ -192,6 +213,34 @@ export default function RemakeModalScreen() {
     search: styleSearch,
   });
   const catalogLoadError = publicCatalog.error || publicCatalog.featuredError;
+  const styleStripPagination = useLazyListPagination({
+    enabled: focused && dataMode === 'live',
+    axis: 'horizontal',
+    hasLoadedInitial: publicCatalog.hasLoadedInitial,
+    hasMore: publicCatalog.hasMore,
+    loading: publicCatalog.loading,
+    loadingMore: publicCatalog.loadingMore,
+    hasError: publicCatalog.error || publicCatalog.loadMoreError,
+    itemsCount: publicCatalog.cards.length,
+    resetKey: `${dataMode}:${activeStyleDim}:${styleSearch.trim()}:${styleBrowseSeed ?? ''}`,
+    onLoadMore: publicCatalog.loadMore,
+  });
+  const pickerPagination = useLazyListPagination({
+    enabled: pickerOpen && dataMode === 'live' && !isGuest,
+    axis: 'vertical',
+    hasLoadedInitial: tasksLoadedOnce,
+    hasMore: tasksHasMore,
+    loading: syncingTasks,
+    loadingMore: loadingMoreTasks,
+    hasError: Boolean(tasksLoadMoreError),
+    itemsCount: orderedIdentities.length,
+    resetKey: `${dataMode}:picker`,
+    onLoadMore: loadMoreLiveTasks,
+  });
+
+  useEffect(() => {
+    styleStripRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [activeStyleDim, styleSearch]);
   const currentPreview = dataMode === 'live' && stylePreview?.dim === activeStyleDim &&
     stylePreview.asset.market === APP_PUBLIC_ASSET_MARKET && stylePreview.asset.usage === usage
     ? stylePreview : null;
@@ -287,6 +336,24 @@ export default function RemakeModalScreen() {
     () => (STYLE_PRESETS[activeStyleDim] ?? []).filter((item) => item.id !== 'follow'),
     [activeStyleDim],
   );
+  const styleStripItems = useMemo<StyleStripItem[]>(() => {
+    const items: StyleStripItem[] = [];
+    if (showCustomStyleCard) {
+      items.push({ kind: 'custom', id: 'custom' });
+    }
+    items.push({ kind: 'follow', id: 'follow' });
+    items.push({ kind: 'add', id: 'add' });
+    if (dataMode === 'live') {
+      for (const card of publicCatalog.cards) {
+        items.push({ kind: 'live', id: card.key, card });
+      }
+    } else {
+      for (const preset of nonFollowPresets) {
+        items.push({ kind: 'mock', id: `mock-${preset.id}`, preset });
+      }
+    }
+    return items;
+  }, [dataMode, nonFollowPresets, publicCatalog.cards, showCustomStyleCard]);
 
   const triggerRefHighlight = () => {
     setHighlightRefCard(true);
@@ -641,183 +708,211 @@ export default function RemakeModalScreen() {
               returnKeyType="search"
             />
           ) : null}
-          <ScrollView
+          <FlatList<StyleStripItem>
+            ref={styleStripRef}
             horizontal
+            data={styleStripItems}
+            keyExtractor={(item) => item.id}
+            ItemSeparatorComponent={STYLE_STRIP_SEP}
             keyboardShouldPersistTaps="handled"
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.hStrip}
-          >
-            {showCustomStyleCard ? (
-              <View
-                style={[
-                  styles.recipeCard,
-                  selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID && styles.recipeCardSelected,
-                ]}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    activeDimGenerating
-                      ? `生成中 ${activeStyleStatusRecord?.progress ?? 0}%`
-                      : activeDimFailed
-                        ? `重新设置自选${activeDimLabel}`
-                        : `选择自选${activeDimLabel}`
-                  }
-                  accessibilityState={{ selected: selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID }}
-                  onPress={() => {
-                    if (activeDimGenerating) return;
-                    void Haptics.selectionAsync().catch(() => undefined);
-                    if (activeDimFailed) {
-                      handleOpenStyleReferenceSheet();
-                      return;
-                    }
-                    if (selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID) {
-                      handleOpenStyleReferenceSheet();
-                    } else {
-                      setStyleOverride(activeStyleDim, CUSTOM_STYLE_OVERRIDE_ID);
-                    }
-                  }}
-                  style={({ pressed }) => [styles.recipeCardInner, pressed && !activeDimGenerating && styles.pressed]}
-                >
-                  <View style={styles.recipeMediaBox}>
-                    <MediaSlotPreview
-                      imageSource={
-                        activeDimGenerating || activeDimFailed
-                          ? activeStyleStatusRecord?.sourceUri
-                          : activeCustomImage?.uri
+            initialNumToRender={8}
+            maxToRenderPerBatch={8}
+            windowSize={5}
+            onEndReached={styleStripPagination.handleEndReached}
+            onEndReachedThreshold={0.4}
+            onLayout={styleStripPagination.handleLayout}
+            onContentSizeChange={styleStripPagination.handleContentSizeChange}
+            onScrollBeginDrag={styleStripPagination.handleScrollBeginDrag}
+            ListFooterComponent={
+              dataMode === 'live' ? (
+                <LazyLoadFooter
+                  orientation="horizontal"
+                  loadingMore={publicCatalog.loadingMore}
+                  error={publicCatalog.loadMoreError}
+                  onRetry={() => void publicCatalog.loadMore()}
+                />
+              ) : undefined
+            }
+            renderItem={({ item }) => {
+              if (item.kind === 'custom') {
+                return (
+                  <View
+                    style={[
+                      styles.recipeCard,
+                      selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID && styles.recipeCardSelected,
+                    ]}
+                  >
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        activeDimGenerating
+                          ? `生成中 ${activeStyleStatusRecord?.progress ?? 0}%`
+                          : activeDimFailed
+                            ? `重新设置自选${activeDimLabel}`
+                            : `选择自选${activeDimLabel}`
                       }
-                      emptyKind="image"
-                    />
-                    {activeDimGenerating ? (
-                      <View style={styles.recipeMediaPendingOverlay}>
-                        <ActivityIndicator size="small" color={COLORS.brandRose} />
+                      accessibilityState={{ selected: selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID }}
+                      onPress={() => {
+                        if (activeDimGenerating) return;
+                        void Haptics.selectionAsync().catch(() => undefined);
+                        if (activeDimFailed) {
+                          handleOpenStyleReferenceSheet();
+                          return;
+                        }
+                        if (selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID) {
+                          handleOpenStyleReferenceSheet();
+                        } else {
+                          setStyleOverride(activeStyleDim, CUSTOM_STYLE_OVERRIDE_ID);
+                        }
+                      }}
+                      style={({ pressed }) => [styles.recipeCardInner, pressed && !activeDimGenerating && styles.pressed]}
+                    >
+                      <View style={styles.recipeMediaBox}>
+                        <MediaSlotPreview
+                          imageSource={
+                            activeDimGenerating || activeDimFailed
+                              ? activeStyleStatusRecord?.sourceUri
+                              : activeCustomImage?.uri
+                          }
+                          emptyKind="image"
+                        />
+                        {activeDimGenerating ? (
+                          <View style={styles.recipeMediaPendingOverlay}>
+                            <ActivityIndicator size="small" color={COLORS.brandRose} />
+                          </View>
+                        ) : null}
                       </View>
-                    ) : null}
+                      <Text
+                        style={[
+                          styles.recipeName,
+                          selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID && styles.recipeNameSelected,
+                          activeDimFailed && styles.recipeNameError,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {activeDimGenerating
+                          ? `生成中 ${Math.max(0, Math.min(99, activeStyleStatusRecord?.progress ?? 0))}%`
+                          : activeDimFailed
+                            ? '生成失败'
+                            : `自选${activeDimLabel}`}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`移除自选${activeDimLabel}`}
+                      hitSlop={11}
+                      onPress={() => removeStyleCustomImage(activeStyleDim)}
+                      style={({ pressed }) => [styles.recipeRemoveBtn, pressed && styles.pressed]}
+                    >
+                      <X size={12} color={COLORS.textPrimary} />
+                    </Pressable>
                   </View>
-                  <Text
-                    style={[
-                      styles.recipeName,
-                      selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID && styles.recipeNameSelected,
-                      activeDimFailed && styles.recipeNameError,
+                );
+              }
+              if (item.kind === 'follow') {
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: selectedPresetId === 'follow' }}
+                    onPress={() => {
+                      void Haptics.selectionAsync().catch(() => undefined);
+                      setStylePreview(null);
+                      setStyleOverride(activeStyleDim, 'follow');
+                    }}
+                    style={({ pressed }) => [
+                      styles.recipeCard,
+                      selectedPresetId === 'follow' && styles.recipeCardSelected,
+                      pressed && styles.pressed,
                     ]}
-                    numberOfLines={1}
                   >
-                    {activeDimGenerating
-                      ? `生成中 ${Math.max(0, Math.min(99, activeStyleStatusRecord?.progress ?? 0))}%`
-                      : activeDimFailed
-                        ? '生成失败'
-                        : `自选${activeDimLabel}`}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`移除自选${activeDimLabel}`}
-                  hitSlop={11}
-                  onPress={() => removeStyleCustomImage(activeStyleDim)}
-                  style={({ pressed }) => [styles.recipeRemoveBtn, pressed && styles.pressed]}
-                >
-                  <X size={12} color={COLORS.textPrimary} />
-                </Pressable>
-              </View>
-            ) : null}
-            <>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: selectedPresetId === 'follow' }}
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => undefined);
-                    setStylePreview(null);
-                    setStyleOverride(activeStyleDim, 'follow');
-                  }}
-                  style={({ pressed }) => [
-                    styles.recipeCard,
-                    selectedPresetId === 'follow' && styles.recipeCardSelected,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <View style={styles.followBox}>
-                    <Film
-                      size={24}
-                      color={
-                        selectedPresetId === 'follow' ? COLORS.brandRose : COLORS.textSecondary
-                      }
-                    />
-                  </View>
-                  <Text
-                    style={[
-                      styles.recipeName,
-                      selectedPresetId === 'follow' && styles.recipeNameSelected,
+                    <View style={styles.followBox}>
+                      <Film
+                        size={24}
+                        color={
+                          selectedPresetId === 'follow' ? COLORS.brandRose : COLORS.textSecondary
+                        }
+                      />
+                    </View>
+                    <Text
+                      style={[
+                        styles.recipeName,
+                        selectedPresetId === 'follow' && styles.recipeNameSelected,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      跟随原片
+                    </Text>
+                  </Pressable>
+                );
+              }
+              if (item.kind === 'add') {
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`添加${activeDimLabel}参考`}
+                    onPress={handleOpenStyleReferenceSheet}
+                    style={({ pressed }) => [styles.recipeCard, pressed && styles.pressed]}
+                  >
+                    <View style={styles.addStyleBox}>
+                      <Plus size={22} color={COLORS.textSecondary} />
+                    </View>
+                    <Text style={styles.recipeName} numberOfLines={1}>
+                      添加参考
+                    </Text>
+                  </Pressable>
+                );
+              }
+              if (item.kind === 'live') {
+                const { asset, variant, title } = item.card;
+                const selectedRef = publicStyleSelections[activeStyleDim]?.ref;
+                const selected = selectedRef?.asset_id === asset.id &&
+                  selectedRef.revision === asset.revision && (!variant || selectedRef.variant === variant);
+                const viewing = currentPreview?.asset.id === asset.id &&
+                  (!variant || currentPreview.variant === variant);
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={title}
+                    onPress={() => {
+                      void Haptics.selectionAsync().catch(() => undefined);
+                      setStylePreview({
+                        dim: activeStyleDim,
+                        asset: { ...asset, title },
+                        variant: selected
+                          ? selectedRef.variant
+                          : variant ?? asset.defaultVariant,
+                      });
+                    }}
+                    style={({ pressed }) => [
+                      styles.recipeCard,
+                      (selected || viewing) && styles.recipeCardSelected,
+                      pressed && styles.pressed,
                     ]}
-                    numberOfLines={1}
                   >
-                    跟随原片
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`添加${activeDimLabel}参考`}
-                  onPress={handleOpenStyleReferenceSheet}
-                  style={({ pressed }) => [styles.recipeCard, pressed && styles.pressed]}
-                >
-                  <View style={styles.addStyleBox}>
-                    <Plus size={22} color={COLORS.textSecondary} />
-                  </View>
-                  <Text style={styles.recipeName} numberOfLines={1}>
-                    添加参考
-                  </Text>
-                </Pressable>
-            </>
-
-            {dataMode === 'live' ? publicCatalog.cards.map(({ asset, variant, title, key }) => {
-              const selectedRef = publicStyleSelections[activeStyleDim]?.ref;
-              const selected = selectedRef?.asset_id === asset.id &&
-                selectedRef.revision === asset.revision && (!variant || selectedRef.variant === variant);
-              const viewing = currentPreview?.asset.id === asset.id &&
-                (!variant || currentPreview.variant === variant);
+                    <View style={styles.recipeMediaBox}>
+                      <MediaSlotPreview imageSource={asset.imageUrl} emptyKind="image" />
+                    </View>
+                    <Text
+                      style={[styles.recipeName, (selected || viewing) && styles.recipeNameSelected]}
+                      numberOfLines={1}
+                    >
+                      {title}
+                    </Text>
+                  </Pressable>
+                );
+              }
+              const preset = item.preset;
+              const selected = preset.id === selectedPresetId;
               return (
                 <Pressable
-                  key={key}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  accessibilityLabel={title}
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => undefined);
-                    setStylePreview({
-                      dim: activeStyleDim,
-                      asset: { ...asset, title },
-                      variant: selected
-                        ? selectedRef.variant
-                        : variant ?? asset.defaultVariant,
-                    });
-                  }}
-                  style={({ pressed }) => [
-                    styles.recipeCard,
-                    (selected || viewing) && styles.recipeCardSelected,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <View style={styles.recipeMediaBox}>
-                    <MediaSlotPreview imageSource={asset.imageUrl} emptyKind="image" />
-                  </View>
-                  <Text
-                    style={[styles.recipeName, (selected || viewing) && styles.recipeNameSelected]}
-                    numberOfLines={1}
-                  >
-                    {title}
-                  </Text>
-                </Pressable>
-              );
-            }) : nonFollowPresets.map((item) => {
-              const selected = item.id === selectedPresetId;
-              return (
-                <Pressable
-                  key={item.id}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   onPress={() => {
                     void Haptics.selectionAsync().catch(() => undefined);
-                    setStyleOverride(activeStyleDim, item.id);
+                    setStyleOverride(activeStyleDim, preset.id);
                   }}
                   style={({ pressed }) => [
                     styles.recipeCard,
@@ -827,7 +922,7 @@ export default function RemakeModalScreen() {
                 >
                   <View style={styles.recipeMediaBox}>
                     <Image
-                      source={item.asset}
+                      source={preset.asset}
                       accessibilityLabel=""
                       style={styles.recipeImg}
                       contentFit="cover"
@@ -838,25 +933,18 @@ export default function RemakeModalScreen() {
                     style={[styles.recipeName, selected && styles.recipeNameSelected]}
                     numberOfLines={1}
                   >
-                    {item.name}
+                    {preset.name}
                   </Text>
                 </Pressable>
               );
-            })}
-            {dataMode === 'live' && publicCatalog.hasMore && !publicCatalog.error ? (
-              <InkButton
-                label="查看更多"
-                variant="secondary"
-                loading={publicCatalog.loadingMore}
-                onPress={() => void publicCatalog.loadMore()}
-                style={styles.catalogMore}
-              />
-            ) : null}
-          </ScrollView>
+            }}
+          />
 
           {dataMode === 'live' && (publicCatalog.loading || catalogLoadError || !publicCatalog.cards.length) ? (
             <View style={styles.catalogState}>
-              {publicCatalog.loading ? <ActivityIndicator color={COLORS.brandRose} /> : (
+              {publicCatalog.loading || (!publicCatalog.cards.length && publicCatalog.loadingMore) ? (
+                <ActivityIndicator color={COLORS.brandRose} />
+              ) : (
                 <>
                   <Text style={styles.catalogStateText}>
                     {catalogLoadError ? '素材加载失败' : styleSearch.trim() ? '没有匹配素材' : '暂无公共素材'}
@@ -931,6 +1019,8 @@ export default function RemakeModalScreen() {
       <BottomSheetModal
         visible={pickerOpen}
         title="选择出镜形象"
+        scrollable={false}
+        sheetSize="medium"
         onClose={() => setPickerOpen(false)}
         onDismiss={flushPickerPostDismiss}
         footer={
@@ -958,13 +1048,35 @@ export default function RemakeModalScreen() {
           </>
         }
       >
-        <View style={styles.pickerList}>
-          {orderedIdentities.map((item) => {
+        <FlatList
+          data={orderedIdentities}
+          style={styles.pickerFlatList}
+          contentContainerStyle={styles.pickerList}
+          ItemSeparatorComponent={PICKER_LIST_SEP}
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          keyExtractor={(item) => item.id}
+          onEndReached={pickerPagination.handleEndReached}
+          onEndReachedThreshold={0.4}
+          onLayout={pickerPagination.handleLayout}
+          onContentSizeChange={pickerPagination.handleContentSizeChange}
+          onScrollBeginDrag={pickerPagination.handleScrollBeginDrag}
+          ListFooterComponent={
+            dataMode === 'live' && !isGuest ? (
+              <LazyLoadFooter
+                loadingMore={loadingMoreTasks}
+                error={Boolean(tasksLoadMoreError)}
+                onRetry={() => void loadMoreLiveTasks()}
+              />
+            ) : undefined
+          }
+          renderItem={({ item }) => {
             const selected = item.id === activeIdentity?.id;
             const isDef = item.id === defaultIdentityId;
             return (
               <Pressable
-                key={item.id}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected }}
                 onPress={() => {
@@ -989,8 +1101,8 @@ export default function RemakeModalScreen() {
                 {isDef ? <Text style={styles.defaultTagText}>默认</Text> : null}
               </Pressable>
             );
-          })}
-        </View>
+          }}
+        />
       </BottomSheetModal>
 
       <AlbumImportSheet
@@ -1139,7 +1251,11 @@ export default function RemakeModalScreen() {
         works={works}
         tasksLoadedOnce={tasksLoadedOnce}
         syncingTasks={syncingTasks}
+        tasksHasMore={tasksHasMore}
+        loadingMoreTasks={loadingMoreTasks}
+        tasksLoadMoreError={Boolean(tasksLoadMoreError)}
         onSyncWorks={() => syncLiveTasks({ fresh: true })}
+        onLoadMoreWorks={loadMoreLiveTasks}
         onSelectVideo={(video, opts) => {
           setRefVideo(video);
           closeRecentProjectPicker();
@@ -1369,8 +1485,8 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontSize: 14,
   },
-  catalogMore: {
-    alignSelf: 'center',
+  hStripSeparator: {
+    width: 10,
   },
   catalogPreview: {
     gap: 8,
@@ -1404,7 +1520,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   hStrip: {
-    gap: 10,
     paddingBottom: 2,
   },
   recipeCard: {
@@ -1500,8 +1615,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  pickerFlatList: {
+    flex: 1,
+    minHeight: 0,
+  },
   pickerList: {
-    gap: 8,
+    paddingBottom: 8,
+  },
+  pickerSeparator: {
+    height: 8,
   },
   pickerItem: {
     padding: 10,

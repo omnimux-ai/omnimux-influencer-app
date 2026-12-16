@@ -18,6 +18,7 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  FlatList,
   Platform,
   Pressable,
   ScrollView,
@@ -263,470 +264,481 @@ export default function HomeScreen() {
     </Pressable>
   );
 
+  const showEmptyExplore = dataMode === 'live' && templateItems.length === 0;
+
   return (
     <View style={styles.root}>
-      <ScrollView
+      <FlatList<HeroTemplateItem[]>
         style={styles.scroll}
+        data={showEmptyExplore ? [] : templateRows}
+        keyExtractor={(row, idx) => row.map((item) => item.id).join('_') || `row_${idx}`}
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 20, 28) }}
         showsVerticalScrollIndicator={false}
-      >
-        {/* Fixed Influencer Hero Poster */}
-        <View style={[styles.hero, { height: heroHeight }]}>
-          <Animated.View
-            style={[
-              StyleSheet.absoluteFill,
-              { transform: [{ scale: scaleAnim }, { translateX: txAnim }] },
-            ]}
-          >
-            <Image
-              source={MEDIA_ASSETS.starmiroGalaVelvet as number}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-              contentPosition={heroContentPosition}
-            />
-          </Animated.View>
-
-          <GradientScrim
-            stops={[
-              { offset: '0%', color: '#09090B', opacity: 0.54 },
-              { offset: '26%', color: '#09090B', opacity: 0 },
-              { offset: '62%', color: '#09090B', opacity: 0 },
-              { offset: '84%', color: '#09090B', opacity: 0.72 },
-              { offset: '100%', color: '#09090B', opacity: 1 },
-            ]}
-          />
-        </View>
-
-        {/* Top Navbar Floating over Hero */}
-        <View
-          pointerEvents="box-none"
-          style={[styles.navbar, { top: Math.max(insets.top + 6, 14) }]}
-        >
-          <View style={styles.navActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="充值星钻"
-              onPress={() => router.push('/recharge')}
-              style={({ pressed }) => [styles.circleBtn, styles.diamondBtn, pressed && styles.pressed]}
-            >
-              <Gem size={20} color={COLORS.brandRose} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="我的"
-              onPress={() => router.push('/me')}
-              style={({ pressed }) => [styles.circleBtn, pressed && styles.pressed]}
-            >
-              <User size={20} color={COLORS.textPrimary} />
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Home Body Overlapping Hero Fade */}
-        <View style={styles.body}>
-          {/* Row 1: Asymmetric Primary (爆款复刻) vs Secondary (形象设计) Creation Actions */}
-          <View style={styles.heroActionRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="爆款复刻"
-              onPress={() => {
-                prepareRemake();
-                router.push('/remake');
-              }}
-              style={({ pressed }) => [styles.primaryCard, pressed && styles.primaryCardPressed]}
-            >
-              <View style={styles.primaryIconBox}>
-                <Plus size={18} color={COLORS.surfaceInk} strokeWidth={2.4} />
-              </View>
-              <View style={styles.primaryCardFoot}>
-                <Text style={styles.primaryCardLabel} numberOfLines={1}>
-                  爆款复刻
-                </Text>
-                <ChevronRight size={17} color={COLORS.textOnInkMuted} strokeWidth={2.1} />
-              </View>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="形象设计"
-              onPress={() => {
-                prepareStudio('fresh');
-                router.push('/identity-studio');
-              }}
-              style={({ pressed }) => [styles.secondaryCard, pressed && styles.secondaryCardPressed]}
-            >
-              <View style={styles.secondaryIconBox}>
-                <Sparkles size={17} color={COLORS.textPrimary} strokeWidth={2} />
-              </View>
-              <Text style={styles.secondaryCardLabel} numberOfLines={1}>
-                形象设计
-              </Text>
-            </Pressable>
-          </View>
-
-          {/* Row 2: Unified Recent Works Card (Scrollable Portrait Items + Right-Edge 全部) */}
-          {recentWorks.length > 0 ? (
-            <View style={styles.recentUnifiedCard}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.recentScroll}
-                contentContainerStyle={styles.recentScrollContent}
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
+        windowSize={5}
+        ListHeaderComponent={
+          <View>
+            {/* Fixed Influencer Hero Poster */}
+            <View style={[styles.hero, { height: heroHeight }]}>
+              <Animated.View
+                style={[
+                  StyleSheet.absoluteFill,
+                  { transform: [{ scale: scaleAnim }, { translateX: txAnim }] },
+                ]}
               >
-                {(() => {
-                  let autoplayCount = 0;
-                  return recentWorks.map((item) => {
-                    const media = resolveWorkCardMedia(item);
-                    const ratio = resolveTaskMediaAspectRatio(
-                      item,
-                      getRatio(media.posterSource ?? media.videoPreviewUri),
-                    );
-                    const isLandscape = classifyMediaOrientation(ratio) === 'landscape';
-                    const wideWidth = isLandscape
-                      ? Math.min(164, Math.round(92 * clampWideCardAspectRatio(ratio)))
-                      : undefined;
-                    const hasChildMultiviewRunning = works.some(
-                      (w) =>
-                        w.kind === 'multiview' &&
-                        w.parent_task_id === item.task_id &&
-                        isActiveTaskStatus(w.status),
-                    );
-                    const isRunning =
-                      isActiveTaskStatus(item.status) ||
-                      (item.status === 'succeeded' &&
-                        item.multiview_status === 'running' &&
-                        !hasChildMultiviewRunning);
-
-                    if (isRunning) {
-                      const statusLabel = isActiveTaskStatus(item.status)
-                        ? formatActiveTaskStatusLabel(item, { compact: true })
-                        : '定妆中';
-                      return (
-                        <Pressable
-                          key={item.task_id}
-                          accessibilityRole="button"
-                          accessibilityLabel={`查看进行中任务 ${item.title} ${statusLabel}`}
-                          accessibilityState={{ busy: true }}
-                          onPress={() => {
-                            setWorksFilter('all');
-                            router.push('/works');
-                          }}
-                          style={({ pressed }) => [
-                            styles.recentCard,
-                            styles.recentRunningCard,
-                            wideWidth !== undefined && { width: wideWidth },
-                            pressed && styles.pressed,
-                          ]}
-                        >
-                          {media.posterSource !== null ? (
-                            <AmbientMediaImage
-                              source={media.posterSource}
-                              fit={isLandscape ? 'ambient-contain' : 'cover'}
-                              contentPosition={isLandscape ? 'center' : 'top'}
-                              blurRadius={10}
-                              opacity={0.34}
-                              loadingPlaceholder="none"
-                              onLoad={onImageLoad(media.posterSource)}
-                            />
-                          ) : null}
-                          <View pointerEvents="none" style={styles.recentRunningOverlay}>
-                            <ActivityIndicator size="small" color={COLORS.brandRose} />
-                          </View>
-                        </Pressable>
-                      );
-                    }
-
-                    const shouldAutoplay =
-                      !reduceMotion &&
-                      Boolean(media.videoPreviewUri) &&
-                      autoplayCount < MAX_HOME_AUTOPLAY_CARDS;
-                    if (shouldAutoplay) autoplayCount += 1;
-                    const previewMode = shouldAutoplay ? 'autoplay' : 'thumbnail';
-                    const useContain =
-                      isLandscape ||
-                      shouldContainTaskImage(item, {
-                        measuredRatio: getRatio(media.posterSource ?? media.videoPreviewUri),
-                      });
-
-                    return (
-                      <Pressable
-                        key={item.task_id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`预览作品 ${item.title}`}
-                        onPress={() => setPreviewWorkId(item.task_id)}
-                        style={({ pressed }) => [
-                          styles.recentCard,
-                          wideWidth !== undefined && { width: wideWidth },
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        {media.posterSource !== null ? (
-                          <AmbientMediaImage
-                            source={media.posterSource}
-                            fit={useContain ? 'ambient-contain' : 'cover'}
-                            contentPosition={useContain ? 'center' : 'top'}
-                            blurRadius={12}
-                            onLoad={onImageLoad(media.posterSource)}
-                          />
-                        ) : (
-                          <View style={styles.recentPlaceholder}>
-                            <Play size={20} color={COLORS.textSecondary} />
-                          </View>
-                        )}
-                        {media.videoPreviewUri ? (
-                          <VideoCardPreview
-                            key={media.videoPreviewUri}
-                            uri={media.videoPreviewUri}
-                            mode={previewMode}
-                            active={
-                              focused &&
-                              previewWork === null &&
-                              previewTemplate === null &&
-                              previewMode === 'autoplay'
-                            }
-                            contentFit={useContain ? 'contain' : 'cover'}
-                            onMediaDimensions={(w, h) =>
-                              recordDimensions(media.videoPreviewUri, w, h)
-                            }
-                          />
-                        ) : null}
-                      </Pressable>
-                    );
-                  });
-                })()}
-              </ScrollView>
-
-              <View pointerEvents="none" style={styles.recentFadeMask}>
-                <GradientScrim
-                  direction="horizontal"
-                  stops={[
-                    { offset: '0%', color: COLORS.surfaceSoft, opacity: 0 },
-                    { offset: '28%', color: COLORS.surfaceSoft, opacity: 0.85 },
-                    { offset: '34%', color: COLORS.surfaceSoft, opacity: 1 },
-                    { offset: '100%', color: COLORS.surfaceSoft, opacity: 1 },
-                  ]}
+                <Image
+                  source={MEDIA_ASSETS.starmiroGalaVelvet as number}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="cover"
+                  contentPosition={heroContentPosition}
                 />
+              </Animated.View>
+
+              <GradientScrim
+                stops={[
+                  { offset: '0%', color: '#09090B', opacity: 0.54 },
+                  { offset: '26%', color: '#09090B', opacity: 0 },
+                  { offset: '62%', color: '#09090B', opacity: 0 },
+                  { offset: '84%', color: '#09090B', opacity: 0.72 },
+                  { offset: '100%', color: '#09090B', opacity: 1 },
+                ]}
+              />
+            </View>
+
+            {/* Top Navbar Floating over Hero */}
+            <View
+              pointerEvents="box-none"
+              style={[styles.navbar, { top: Math.max(insets.top + 6, 14) }]}
+            >
+              <View style={styles.navActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="充值星钻"
+                  onPress={() => router.push('/recharge')}
+                  style={({ pressed }) => [styles.circleBtn, styles.diamondBtn, pressed && styles.pressed]}
+                >
+                  <Gem size={20} color={COLORS.brandRose} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="我的"
+                  onPress={() => router.push('/me')}
+                  style={({ pressed }) => [styles.circleBtn, pressed && styles.pressed]}
+                >
+                  <User size={20} color={COLORS.textPrimary} />
+                </Pressable>
+              </View>
+            </View>
+
+            {/* Home Body Overlapping Hero Fade */}
+            <View style={styles.body}>
+              {/* Row 1: Asymmetric Primary (爆款复刻) vs Secondary (形象设计) Creation Actions */}
+              <View style={styles.heroActionRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="爆款复刻"
+                  onPress={() => {
+                    prepareRemake();
+                    router.push('/remake');
+                  }}
+                  style={({ pressed }) => [styles.primaryCard, pressed && styles.primaryCardPressed]}
+                >
+                  <View style={styles.primaryIconBox}>
+                    <Plus size={18} color={COLORS.surfaceInk} strokeWidth={2.4} />
+                  </View>
+                  <View style={styles.primaryCardFoot}>
+                    <Text style={styles.primaryCardLabel} numberOfLines={1}>
+                      爆款复刻
+                    </Text>
+                    <ChevronRight size={17} color={COLORS.textOnInkMuted} strokeWidth={2.1} />
+                  </View>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="形象设计"
+                  onPress={() => {
+                    prepareStudio('fresh');
+                    router.push('/identity-studio');
+                  }}
+                  style={({ pressed }) => [styles.secondaryCard, pressed && styles.secondaryCardPressed]}
+                >
+                  <View style={styles.secondaryIconBox}>
+                    <Sparkles size={17} color={COLORS.textPrimary} strokeWidth={2} />
+                  </View>
+                  <Text style={styles.secondaryCardLabel} numberOfLines={1}>
+                    形象设计
+                  </Text>
+                </Pressable>
               </View>
 
-              {renderAllWorksButton(true)}
-            </View>
-          ) : (
-            <View style={[styles.recentUnifiedCard, styles.recentUnifiedEmpty]}>
-              <View style={styles.recentEmptyBody}>
-                {dataMode === 'live' && !isGuest && !tasksLoadedOnce && syncingTasks ? (
-                  <ActivityIndicator size="small" color={COLORS.textSecondary} />
-                ) : dataMode === 'live' && !isGuest && tasksSyncError ? (
+              {/* Row 2: Unified Recent Works Card (Scrollable Portrait Items + Right-Edge 全部) */}
+              {recentWorks.length > 0 ? (
+                <View style={styles.recentUnifiedCard}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.recentScroll}
+                    contentContainerStyle={styles.recentScrollContent}
+                  >
+                    {(() => {
+                      let autoplayCount = 0;
+                      return recentWorks.map((item) => {
+                        const media = resolveWorkCardMedia(item);
+                        const ratio = resolveTaskMediaAspectRatio(
+                          item,
+                          getRatio(media.posterSource ?? media.videoPreviewUri),
+                        );
+                        const isLandscape = classifyMediaOrientation(ratio) === 'landscape';
+                        const wideWidth = isLandscape
+                          ? Math.min(164, Math.round(92 * clampWideCardAspectRatio(ratio)))
+                          : undefined;
+                        const hasChildMultiviewRunning = works.some(
+                          (w) =>
+                            w.kind === 'multiview' &&
+                            w.parent_task_id === item.task_id &&
+                            isActiveTaskStatus(w.status),
+                        );
+                        const isRunning =
+                          isActiveTaskStatus(item.status) ||
+                          (item.status === 'succeeded' &&
+                            item.multiview_status === 'running' &&
+                            !hasChildMultiviewRunning);
+
+                        if (isRunning) {
+                          const statusLabel = isActiveTaskStatus(item.status)
+                            ? formatActiveTaskStatusLabel(item, { compact: true })
+                            : '定妆中';
+                          return (
+                            <Pressable
+                              key={item.task_id}
+                              accessibilityRole="button"
+                              accessibilityLabel={`查看进行中任务 ${item.title} ${statusLabel}`}
+                              accessibilityState={{ busy: true }}
+                              onPress={() => {
+                                setWorksFilter('all');
+                                router.push('/works');
+                              }}
+                              style={({ pressed }) => [
+                                styles.recentCard,
+                                styles.recentRunningCard,
+                                wideWidth !== undefined && { width: wideWidth },
+                                pressed && styles.pressed,
+                              ]}
+                            >
+                              {media.posterSource !== null ? (
+                                <AmbientMediaImage
+                                  source={media.posterSource}
+                                  fit={isLandscape ? 'ambient-contain' : 'cover'}
+                                  contentPosition={isLandscape ? 'center' : 'top'}
+                                  blurRadius={10}
+                                  opacity={0.34}
+                                  loadingPlaceholder="none"
+                                  onLoad={onImageLoad(media.posterSource)}
+                                />
+                              ) : null}
+                              <View pointerEvents="none" style={styles.recentRunningOverlay}>
+                                <ActivityIndicator size="small" color={COLORS.brandRose} />
+                              </View>
+                            </Pressable>
+                          );
+                        }
+
+                        const shouldAutoplay =
+                          !reduceMotion &&
+                          Boolean(media.videoPreviewUri) &&
+                          autoplayCount < MAX_HOME_AUTOPLAY_CARDS;
+                        if (shouldAutoplay) autoplayCount += 1;
+                        const previewMode = shouldAutoplay ? 'autoplay' : 'thumbnail';
+                        const useContain =
+                          isLandscape ||
+                          shouldContainTaskImage(item, {
+                            measuredRatio: getRatio(media.posterSource ?? media.videoPreviewUri),
+                          });
+
+                        return (
+                          <Pressable
+                            key={item.task_id}
+                            accessibilityRole="button"
+                            accessibilityLabel={`预览作品 ${item.title}`}
+                            onPress={() => setPreviewWorkId(item.task_id)}
+                            style={({ pressed }) => [
+                              styles.recentCard,
+                              wideWidth !== undefined && { width: wideWidth },
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            {media.posterSource !== null ? (
+                              <AmbientMediaImage
+                                source={media.posterSource}
+                                fit={useContain ? 'ambient-contain' : 'cover'}
+                                contentPosition={useContain ? 'center' : 'top'}
+                                blurRadius={12}
+                                onLoad={onImageLoad(media.posterSource)}
+                              />
+                            ) : (
+                              <View style={styles.recentPlaceholder}>
+                                <Play size={20} color={COLORS.textSecondary} />
+                              </View>
+                            )}
+                            {media.videoPreviewUri ? (
+                              <VideoCardPreview
+                                key={media.videoPreviewUri}
+                                uri={media.videoPreviewUri}
+                                mode={previewMode}
+                                active={
+                                  focused &&
+                                  previewWork === null &&
+                                  previewTemplate === null &&
+                                  previewMode === 'autoplay'
+                                }
+                                contentFit={useContain ? 'contain' : 'cover'}
+                                onMediaDimensions={(w, h) =>
+                                  recordDimensions(media.videoPreviewUri, w, h)
+                                }
+                              />
+                            ) : null}
+                          </Pressable>
+                        );
+                      });
+                    })()}
+                  </ScrollView>
+
+                  <View pointerEvents="none" style={styles.recentFadeMask}>
+                    <GradientScrim
+                      direction="horizontal"
+                      stops={[
+                        { offset: '0%', color: COLORS.surfaceSoft, opacity: 0 },
+                        { offset: '28%', color: COLORS.surfaceSoft, opacity: 0.85 },
+                        { offset: '34%', color: COLORS.surfaceSoft, opacity: 1 },
+                        { offset: '100%', color: COLORS.surfaceSoft, opacity: 1 },
+                      ]}
+                    />
+                  </View>
+
+                  {renderAllWorksButton(true)}
+                </View>
+              ) : (
+                <View style={[styles.recentUnifiedCard, styles.recentUnifiedEmpty]}>
+                  <View style={styles.recentEmptyBody}>
+                    {dataMode === 'live' && !isGuest && !tasksLoadedOnce && syncingTasks ? (
+                      <ActivityIndicator size="small" color={COLORS.textSecondary} />
+                    ) : dataMode === 'live' && !isGuest && tasksSyncError ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="重试同步近期作品"
+                        onPress={() => void syncLiveTasks({ fresh: true })}
+                        style={({ pressed }) => [styles.recentRetryBtn, pressed && styles.pressed]}
+                      >
+                        <Text
+                          style={styles.recentRetryText}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
+                        >
+                          同步失败，点此重试
+                        </Text>
+                      </Pressable>
+                    ) : (
+                      <Text
+                        style={styles.recentEmptyText}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
+                        暂无近期作品，开始创作吧
+                      </Text>
+                    )}
+                  </View>
+                  <View style={styles.recentEmptyDivider} />
+                  {renderAllWorksButton(false)}
+                </View>
+              )}
+
+              {/* Row 3: Popular Tools */}
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>热门工具</Text>
+                <View style={styles.toolsRow}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="重试同步近期作品"
-                    onPress={() => void syncLiveTasks({ fresh: true })}
-                    style={({ pressed }) => [styles.recentRetryBtn, pressed && styles.pressed]}
+                    accessibilityLabel="我的形象"
+                    onPress={() => router.push('/identities')}
+                    style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
                   >
+                    <UserCheck size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
                     <Text
-                      style={styles.recentRetryText}
+                      style={styles.toolLabel}
                       numberOfLines={1}
                       adjustsFontSizeToFit
                       minimumFontScale={0.85}
                     >
-                      同步失败，点此重试
+                      我的形象
                     </Text>
                   </Pressable>
-                ) : (
-                  <Text
-                    style={styles.recentEmptyText}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.85}
-                  >
-                    暂无近期作品，开始创作吧
-                  </Text>
-                )}
-              </View>
-              <View style={styles.recentEmptyDivider} />
-              {renderAllWorksButton(false)}
-            </View>
-          )}
 
-          {/* Row 3: Popular Tools */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>热门工具</Text>
-            <View style={styles.toolsRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="我的形象"
-                onPress={() => router.push('/identities')}
-                style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
-              >
-                <UserCheck size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                <Text
-                  style={styles.toolLabel}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.85}
-                >
-                  我的形象
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="超清视频"
-                onPress={() => {
-                  prepareUpscaleVideo(null);
-                  router.push('/upscale-video');
-                }}
-                style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
-              >
-                <MonitorUp size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                <Text
-                  style={styles.toolLabel}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.85}
-                >
-                  超清视频
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="超清图片"
-                onPress={() => {
-                  prepareUpscaleImage(null);
-                  router.push('/upscale-image');
-                }}
-                style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
-              >
-                <Focus size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                <Text
-                  style={styles.toolLabel}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.85}
-                >
-                  超清图片
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-
-          {/* Row 4: Viral Templates (2-Column Grid) */}
-          <View style={styles.section}>
-            <View style={styles.sectionHead}>
-              <Text style={styles.sectionTitle}>爆款模板</Text>
-            </View>
-
-            {categories.length > 1 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.categoryBar}
-              >
-                {categories.map((cat) => {
-                  const active = cat.id === activeCategory;
-                  return (
-                    <Pressable
-                      key={cat.id}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: active }}
-                      accessibilityLabel={`分类 ${cat.label}`}
-                      hitSlop={{ top: 6, bottom: 6 }}
-                      onPress={() => {
-                        void Haptics.selectionAsync().catch(() => undefined);
-                        setSelectedCategory(cat.id);
-                      }}
-                      style={({ pressed }) => [
-                        styles.categoryPill,
-                        active && styles.categoryPillActive,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Text style={[styles.categoryText, active && styles.categoryTextActive]}>
-                        {cat.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            ) : null}
-
-            {dataMode === 'live' && templateItems.length === 0 ? (
-              loadingExplore || (!exploreLoaded && !exploreError) ? (
-                <View style={styles.templateRow}>
-                  <View style={styles.templatePlaceholderCard}>
-                    <ActivityIndicator size="small" color={COLORS.textSecondary} />
-                  </View>
-                  <View style={styles.templatePlaceholderCard} />
-                </View>
-              ) : (
-                <View style={styles.templateStateCard}>
-                  <Text style={styles.templateStateText}>
-                    {exploreError ? '爆款模板加载失败' : '暂无可用爆款模板'}
-                  </Text>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={exploreError ? '重试加载爆款模板' : '刷新爆款模板'}
-                    hitSlop={4}
-                    onPress={() => void loadLiveExplore()}
-                    style={({ pressed }) => [styles.templateRetryBtn, pressed && styles.pressed]}
+                    accessibilityLabel="超清视频"
+                    onPress={() => {
+                      prepareUpscaleVideo(null);
+                      router.push('/upscale-video');
+                    }}
+                    style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
                   >
-                    <Text style={styles.templateRetryText}>
-                      {exploreError ? '重试' : '刷新'}
+                    <MonitorUp size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                    <Text
+                      style={styles.toolLabel}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
+                    >
+                      超清视频
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="超清图片"
+                    onPress={() => {
+                      prepareUpscaleImage(null);
+                      router.push('/upscale-image');
+                    }}
+                    style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
+                  >
+                    <Focus size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                    <Text
+                      style={styles.toolLabel}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
+                    >
+                      超清图片
                     </Text>
                   </Pressable>
                 </View>
-              )
-            ) : (
-              <View style={styles.templateGrid}>
-                {templateRows.map((row, rowIdx) => (
-                  <View
-                    key={row.map((item) => item.id).join('_') || `row_${rowIdx}`}
-                    style={styles.templateRow}
+              </View>
+
+              {/* Row 4: Viral Templates Header & Filter */}
+              <View style={styles.section}>
+                <View style={styles.sectionHead}>
+                  <Text style={styles.sectionTitle}>爆款模板</Text>
+                </View>
+
+                {categories.length > 1 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.categoryBar}
                   >
-                    {row.map((item) => (
-                      <Pressable
-                        key={item.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`播放爆款模板 ${item.title}`}
-                        onPress={() => setPreviewTemplate(item)}
-                        style={({ pressed }) => [
-                          styles.templateCard,
-                          pressed && styles.templateCardPressed,
-                        ]}
-                      >
-                        <Image
-                          source={item.coverAsset}
-                          style={StyleSheet.absoluteFill}
-                          contentFit="cover"
-                          contentPosition="top"
-                        />
-                        <View pointerEvents="none" style={styles.templatePlayBadge}>
-                          <Play
-                            size={12}
-                            color="#FFFFFF"
-                            fill="#FFFFFF"
-                            style={styles.templatePlayIconOffset}
-                          />
-                        </View>
-                        <GradientScrim
-                          stops={[
-                            { offset: '55%', color: '#09090B', opacity: 0 },
-                            { offset: '100%', color: '#09090B', opacity: 0.82 },
+                    {categories.map((cat) => {
+                      const active = cat.id === activeCategory;
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          accessibilityRole="tab"
+                          accessibilityState={{ selected: active }}
+                          accessibilityLabel={`分类 ${cat.label}`}
+                          hitSlop={{ top: 6, bottom: 6 }}
+                          onPress={() => {
+                            void Haptics.selectionAsync().catch(() => undefined);
+                            setSelectedCategory(cat.id);
+                          }}
+                          style={({ pressed }) => [
+                            styles.categoryPill,
+                            active && styles.categoryPillActive,
+                            pressed && styles.pressed,
                           ]}
-                        />
-                        <Text style={styles.templateTitle} numberOfLines={1}>
-                          {item.title}
+                        >
+                          <Text style={[styles.categoryText, active && styles.categoryTextActive]}>
+                            {cat.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                ) : null}
+
+                {showEmptyExplore ? (
+                  loadingExplore || (!exploreLoaded && !exploreError) ? (
+                    <View style={styles.templateRow}>
+                      <View style={styles.templatePlaceholderCard}>
+                        <ActivityIndicator size="small" color={COLORS.textSecondary} />
+                      </View>
+                      <View style={styles.templatePlaceholderCard} />
+                    </View>
+                  ) : (
+                    <View style={styles.templateStateCard}>
+                      <Text style={styles.templateStateText}>
+                        {exploreError ? '爆款模板加载失败' : '暂无可用爆款模板'}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={exploreError ? '重试加载爆款模板' : '刷新爆款模板'}
+                        hitSlop={4}
+                        onPress={() => void loadLiveExplore()}
+                        style={({ pressed }) => [styles.templateRetryBtn, pressed && styles.pressed]}
+                      >
+                        <Text style={styles.templateRetryText}>
+                          {exploreError ? '重试' : '刷新'}
                         </Text>
                       </Pressable>
-                    ))}
-                    {row.length === 1 ? <View style={styles.templateGridSpacer} /> : null}
-                  </View>
-                ))}
+                    </View>
+                  )
+                ) : null}
               </View>
-            )}
+            </View>
           </View>
-        </View>
-      </ScrollView>
+        }
+        renderItem={({ item: row, index }) => (
+          <View
+            style={[
+              styles.templateRowWrap,
+              index === 0 ? styles.templateRowFirst : styles.templateRowNext,
+            ]}
+          >
+            <View style={styles.templateRow}>
+              {row.map((item) => (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`播放爆款模板 ${item.title}`}
+                  onPress={() => setPreviewTemplate(item)}
+                  style={({ pressed }) => [
+                    styles.templateCard,
+                    pressed && styles.templateCardPressed,
+                  ]}
+                >
+                  <Image
+                    source={item.coverAsset}
+                    style={StyleSheet.absoluteFill}
+                    contentFit="cover"
+                    contentPosition="top"
+                  />
+                  <View pointerEvents="none" style={styles.templatePlayBadge}>
+                    <Play
+                      size={12}
+                      color="#FFFFFF"
+                      fill="#FFFFFF"
+                      style={styles.templatePlayIconOffset}
+                    />
+                  </View>
+                  <GradientScrim
+                    stops={[
+                      { offset: '55%', color: '#09090B', opacity: 0 },
+                      { offset: '100%', color: '#09090B', opacity: 0.82 },
+                    ]}
+                  />
+                  <Text style={styles.templateTitle} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                </Pressable>
+              ))}
+              {row.length === 1 ? <View style={styles.templateGridSpacer} /> : null}
+            </View>
+          </View>
+        )}
+      />
 
       {/* Work Preview Sheet */}
       <WorkPreviewModal
@@ -1058,8 +1070,14 @@ const styles = StyleSheet.create({
     color: COLORS.textOnInk,
     fontWeight: '600',
   },
-  templateGrid: {
-    gap: 10,
+  templateRowWrap: {
+    paddingHorizontal: 16,
+  },
+  templateRowFirst: {
+    marginTop: 8,
+  },
+  templateRowNext: {
+    marginTop: 10,
   },
   templateRow: {
     flexDirection: 'row',
