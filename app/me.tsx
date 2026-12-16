@@ -4,6 +4,7 @@ import { useIsFocused, useRouter } from 'expo-router';
 import { AlertCircle, ChevronRight, Gem } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
@@ -14,6 +15,7 @@ import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export default function MeScreen() {
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const focused = useIsFocused();
   const isGuest = useAuthStore((s) => s.isGuest);
@@ -99,7 +101,10 @@ export default function MeScreen() {
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom + 16, 28) },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.accountCard}>

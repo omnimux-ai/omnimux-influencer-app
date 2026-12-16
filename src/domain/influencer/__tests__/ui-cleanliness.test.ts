@@ -486,4 +486,47 @@ describe('ui cleanliness contract', () => {
 
     expect(compareSrc).not.toContain('labelPill');
   });
+
+  it('enforces iOS HIG touch target floors, bottom safe-area clearance, keyboard handling, and VoiceOver states', async () => {
+    const [
+      segmentedSrc,
+      albumSheetSrc,
+      worksSrc,
+      meSrc,
+      remakeSrc,
+      upscaleVideoSrc,
+      toastSrc,
+    ] = await Promise.all([
+      readRepoText('src/components/ui/SegmentedTrack.tsx'),
+      readRepoText('src/components/identity/AlbumImportSheet.tsx'),
+      readRepoText('app/works.tsx'),
+      readRepoText('app/me.tsx'),
+      readRepoText('app/remake.tsx'),
+      readRepoText('app/upscale-video.tsx'),
+      readRepoText('src/components/ui/ToastHost.tsx'),
+    ]);
+
+    expect(segmentedSrc).toContain('minHeight: TOUCH_TARGET_MIN');
+    expect(albumSheetSrc).toContain('hitSlop={10}');
+    expect(albumSheetSrc).not.toContain('hitSlop={8}');
+
+    expect(worksSrc).toContain('useSafeAreaInsets');
+    expect(worksSrc).toContain('insets.bottom');
+    expect(meSrc).toContain('useSafeAreaInsets');
+    expect(meSrc).toContain('insets.bottom');
+
+    expect(remakeSrc).toContain('<KeyboardAvoidingView');
+    expect(remakeSrc).toContain('keyboardShouldPersistTaps="handled"');
+
+    const radioBlocks = upscaleVideoSrc.matchAll(/accessibilityRole="radio"[\s\S]{0,120}/g);
+    const radioSnippets = Array.from(radioBlocks, (m) => m[0]);
+    expect(radioSnippets.length).toBeGreaterThanOrEqual(3);
+    for (const snippet of radioSnippets) {
+      expect(snippet).toContain('checked: selected');
+      expect(snippet).not.toContain('{{ selected }}');
+    }
+
+    expect(toastSrc).toContain('AccessibilityInfo.announceForAccessibility');
+    expect(toastSrc).toContain('accessibilityLiveRegion');
+  });
 });

@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
-import { COLORS, RADII } from '@/theme/tokens';
+import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
   },
   btn: {
     flex: 1,
-    minHeight: 38,
+    minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 10,
     borderRadius: RADII.chip,
     borderWidth: 1,

@@ -418,7 +418,7 @@ export default function UpscaleVideoScreen() {
                   <Pressable
                     key={res}
                     accessibilityRole="radio"
-                    accessibilityState={{ selected }}
+                    accessibilityState={{ checked: selected }}
                     onPress={() => {
                       void Haptics.selectionAsync().catch(() => undefined);
                       setForm((prev) => ({ ...prev, resolution: res, resolutionLimit: '' }));
@@ -457,7 +457,7 @@ export default function UpscaleVideoScreen() {
                     <Pressable
                       key={item.value || 'auto'}
                       accessibilityRole="radio"
-                      accessibilityState={{ selected }}
+                      accessibilityState={{ checked: selected }}
                       onPress={() => {
                         void Haptics.selectionAsync().catch(() => undefined);
                         setForm((prev) => ({ ...prev, scene: item.value }));

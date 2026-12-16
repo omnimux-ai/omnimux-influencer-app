@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect } from 'react';
+import { AccessibilityInfo, Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII } from '@/theme/tokens';
@@ -6,6 +7,13 @@ import { COLORS, RADII } from '@/theme/tokens';
 export function ToastHost() {
   const current = useToastStore((s) => s.current);
   const insets = useSafeAreaInsets();
+
+  useEffect(() => {
+    if (!current?.message || Platform.OS === 'web') return;
+    if (typeof AccessibilityInfo.announceForAccessibility === 'function') {
+      AccessibilityInfo.announceForAccessibility(current.message);
+    }
+  }, [current?.id, current?.message]);
 
   if (!current) return null;
 
@@ -25,7 +33,11 @@ export function ToastHost() {
 
   return (
     <View pointerEvents="none" style={[styles.host, { bottom: Math.max(insets.bottom, 14) + 76 }]}>
-      <View style={[styles.pill, { borderColor: toneBorder }]}>
+      <View
+        accessibilityRole="alert"
+        accessibilityLiveRegion={current.tone === 'error' ? 'assertive' : 'polite'}
+        style={[styles.pill, { borderColor: toneBorder }]}
+      >
         <Text style={[styles.text, { color: toneText }]} numberOfLines={2}>
           {current.message}
         </Text>
