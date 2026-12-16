@@ -116,6 +116,17 @@ describe('ui cleanliness contract', () => {
     expect(src).toMatch(/if \(dataMode === 'live' && !opt\.swatch\)[\s\S]*?style=\{\[styles\.subChip, styles\.quickTextChip,[\s\S]*?\[styles\.subChipText, picked && styles\.subChipTextActive\]/);
   });
 
+  it('wires Live docked styling rail to the CN public asset catalog with safe fallback', async () => {
+    const src = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(src).toContain('resolveLiveStylingRailMode');
+    expect(src).toContain('const railCatalog = usePublicStyleCatalog(');
+    expect(src).toContain('isPublicCatalogCardPicked');
+    expect(src).toContain('isPublicCatalogCardPreviewing');
+    expect(src).toContain("railMode === 'public_catalog_cards'");
+    expect(src).not.toContain('opt.imageUrl');
+    expect(src).not.toContain('opt?.imageUrl');
+  });
+
   it('frames the original photo PiP card full-bleed with GradientScrim and without opaque dark edge bars', async () => {
     const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).toContain('GradientScrim');

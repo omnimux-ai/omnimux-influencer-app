@@ -1881,6 +1881,78 @@ export function isStylingPreviewSelected(params: {
   return params.selection[previewTarget.catId]?.[0] === previewTarget.itemId;
 }
 
+export type LiveStylingRailMode =
+  | 'preset'
+  | 'public_catalog_loading'
+  | 'public_catalog_cards'
+  | 'public_catalog_error'
+  | 'taxonomy_options';
+
+/** Determines which card strip or fallback state the docked styling rail renders. */
+export function resolveLiveStylingRailMode(params: {
+  activeCat: string;
+  dataMode: 'mock' | 'live';
+  slotSupported: boolean;
+  catalogLoading: boolean;
+  catalogError: boolean;
+  catalogCardCount: number;
+  hasTaxonomyOptions: boolean;
+}): LiveStylingRailMode {
+  if (params.activeCat === 'preset') return 'preset';
+  if (params.dataMode !== 'live' || !params.slotSupported) return 'taxonomy_options';
+  if (params.catalogCardCount > 0) return 'public_catalog_cards';
+  if (params.catalogLoading) return 'public_catalog_loading';
+  if (params.catalogError) return 'public_catalog_error';
+  if (params.hasTaxonomyOptions) return 'taxonomy_options';
+  return 'public_catalog_cards';
+}
+
+/** Checks whether a CN public catalog card matches the currently selected slot reference. */
+export function isPublicCatalogCardPicked(params: {
+  activeRef: StylingReferenceInput | undefined;
+  assetId: string;
+  revision: string;
+  cardVariant?: string;
+  defaultVariant: string;
+  market?: StylingReferenceInput['market'];
+}): boolean {
+  const { activeRef } = params;
+  if (!activeRef) return false;
+  if (params.market !== undefined && activeRef.market !== params.market) return false;
+  if (activeRef.template_id !== params.assetId || activeRef.revision !== params.revision) {
+    return false;
+  }
+  if (!params.cardVariant) return true;
+  return (activeRef.variant || params.defaultVariant) === params.cardVariant;
+}
+
+/** Checks whether a CN public catalog card is currently open in the top stage preview. */
+export function isPublicCatalogCardPreviewing(params: {
+  previewTarget: {
+    catId: string;
+    itemId: string;
+    isGalleryTemplate?: boolean;
+    revision?: string;
+    activeVariantKey?: string;
+  } | null;
+  activeCat: string;
+  assetId: string;
+  revision: string;
+  cardVariant?: string;
+}): boolean {
+  const { previewTarget } = params;
+  if (!previewTarget?.isGalleryTemplate) return false;
+  if (
+    previewTarget.catId !== params.activeCat ||
+    previewTarget.itemId !== params.assetId ||
+    previewTarget.revision !== params.revision
+  ) {
+    return false;
+  }
+  if (!params.cardVariant) return true;
+  return previewTarget.activeVariantKey === params.cardVariant;
+}
+
 export function buildMultiviewHandoffFromStyling(params: {
   requestId: string;
   styledResultUrl: string;

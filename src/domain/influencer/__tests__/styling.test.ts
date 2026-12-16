@@ -22,11 +22,14 @@ import {
   getMergedStylingCategory,
   getStylingCategoryLabel,
   hasSubstantiveStylingChange,
+  isPublicCatalogCardPicked,
+  isPublicCatalogCardPreviewing,
   isStylingPreviewSelected,
   isStylingSlotSupported,
   isTrustedTemplateOrCdnUrl,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
+  resolveLiveStylingRailMode,
   resolveStylingPresetPreview,
   resolveStylingPreviewActionLabel,
   resolveStylingPreviewSource,
@@ -1006,5 +1009,193 @@ describe('styling domain compiler and presets', () => {
       includeTemplateUrls: false,
     });
     expect(randomizedUnlocked.selection.hair).toEqual(['boxer_braids']);
+  });
+
+  it('resolves docked styling rail modes and CN catalog card selection/preview states', () => {
+    expect(
+      resolveLiveStylingRailMode({
+        activeCat: 'preset',
+        dataMode: 'live',
+        slotSupported: false,
+        catalogLoading: false,
+        catalogError: false,
+        catalogCardCount: 0,
+        hasTaxonomyOptions: false,
+      }),
+    ).toBe('preset');
+
+    expect(
+      resolveLiveStylingRailMode({
+        activeCat: 'costume',
+        dataMode: 'mock',
+        slotSupported: true,
+        catalogLoading: true,
+        catalogError: false,
+        catalogCardCount: 5,
+        hasTaxonomyOptions: true,
+      }),
+    ).toBe('taxonomy_options');
+
+    // Unsupported hair slot falls back to 32 female hairstyles text options in Live mode
+    expect(
+      resolveLiveStylingRailMode({
+        activeCat: 'hair',
+        dataMode: 'live',
+        slotSupported: false,
+        catalogLoading: false,
+        catalogError: false,
+        catalogCardCount: 0,
+        hasTaxonomyOptions: true,
+      }),
+    ).toBe('taxonomy_options');
+
+    // Supported hair slot before CN hair items are published: loading -> fallback taxonomy options
+    expect(
+      resolveLiveStylingRailMode({
+        activeCat: 'hair',
+        dataMode: 'live',
+        slotSupported: true,
+        catalogLoading: true,
+        catalogError: false,
+        catalogCardCount: 0,
+        hasTaxonomyOptions: true,
+      }),
+    ).toBe('public_catalog_loading');
+
+    expect(
+      resolveLiveStylingRailMode({
+        activeCat: 'hair',
+        dataMode: 'live',
+        slotSupported: true,
+        catalogLoading: false,
+        catalogError: false,
+        catalogCardCount: 0,
+        hasTaxonomyOptions: true,
+      }),
+    ).toBe('taxonomy_options');
+
+    // Supported slot with published CN catalog cards (even if featured collection errored)
+    expect(
+      resolveLiveStylingRailMode({
+        activeCat: 'costume',
+        dataMode: 'live',
+        slotSupported: true,
+        catalogLoading: false,
+        catalogError: true,
+        catalogCardCount: 4,
+        hasTaxonomyOptions: true,
+      }),
+    ).toBe('public_catalog_cards');
+
+    expect(
+      resolveLiveStylingRailMode({
+        activeCat: 'costume',
+        dataMode: 'live',
+        slotSupported: true,
+        catalogLoading: false,
+        catalogError: true,
+        catalogCardCount: 0,
+        hasTaxonomyOptions: true,
+      }),
+    ).toBe('public_catalog_error');
+
+    expect(
+      resolveLiveStylingRailMode({
+        activeCat: 'scene',
+        dataMode: 'live',
+        slotSupported: true,
+        catalogLoading: false,
+        catalogError: false,
+        catalogCardCount: 0,
+        hasTaxonomyOptions: false,
+      }),
+    ).toBe('public_catalog_cards');
+
+    const activeRef = {
+      slot: 'costume' as const,
+      market: 'cn' as const,
+      template_id: 'costume-new-chinese',
+      revision: 'rev1',
+      variant: 'front',
+      url: 'https://omnimux.ai/api/reference-templates/costume-new-chinese/asset/front',
+    };
+
+    // Featured card with explicit variant must match exact variant
+    expect(
+      isPublicCatalogCardPicked({
+        activeRef,
+        assetId: 'costume-new-chinese',
+        revision: 'rev1',
+        cardVariant: 'front',
+        defaultVariant: 'front',
+        market: 'cn',
+      }),
+    ).toBe(true);
+    expect(
+      isPublicCatalogCardPicked({
+        activeRef,
+        assetId: 'costume-new-chinese',
+        revision: 'rev1',
+        cardVariant: 'back',
+        defaultVariant: 'front',
+        market: 'cn',
+      }),
+    ).toBe(false);
+
+    // Ordinary card without cardVariant matches any variant at the same revision
+    expect(
+      isPublicCatalogCardPicked({
+        activeRef: { ...activeRef, variant: 'back' },
+        assetId: 'costume-new-chinese',
+        revision: 'rev1',
+        defaultVariant: 'front',
+        market: 'cn',
+      }),
+    ).toBe(true);
+
+    // Stale revision or non-cn reference does not highlight
+    expect(
+      isPublicCatalogCardPicked({
+        activeRef: { ...activeRef, revision: 'rev0' },
+        assetId: 'costume-new-chinese',
+        revision: 'rev1',
+        defaultVariant: 'front',
+        market: 'cn',
+      }),
+    ).toBe(false);
+
+    const previewTarget = {
+      catId: 'costume',
+      itemId: 'costume-new-chinese',
+      isGalleryTemplate: true,
+      revision: 'rev1',
+      activeVariantKey: 'back',
+    };
+    expect(
+      isPublicCatalogCardPreviewing({
+        previewTarget,
+        activeCat: 'costume',
+        assetId: 'costume-new-chinese',
+        revision: 'rev1',
+        cardVariant: 'back',
+      }),
+    ).toBe(true);
+    expect(
+      isPublicCatalogCardPreviewing({
+        previewTarget,
+        activeCat: 'costume',
+        assetId: 'costume-new-chinese',
+        revision: 'rev1',
+        cardVariant: 'front',
+      }),
+    ).toBe(false);
+    expect(
+      isPublicCatalogCardPreviewing({
+        previewTarget,
+        activeCat: 'costume',
+        assetId: 'costume-new-chinese',
+        revision: 'rev1',
+      }),
+    ).toBe(true);
   });
 });
