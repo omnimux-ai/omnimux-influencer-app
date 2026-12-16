@@ -128,6 +128,10 @@ describe('dev-auth loopback handshake', () => {
     ]);
 
     expect(layoutSrc).toContain('__DEV__');
+    expect(layoutSrc).not.toMatch(
+      /^\s*import\s+[\s\S]*?from\s+['"]@\/services\/auth\/dev-auth-handshake['"]/m,
+    );
+    expect(layoutSrc).toMatch(/import\(\s*['"]@\/services\/auth\/dev-auth-handshake['"]\s*\)/);
     expect(layoutSrc).toContain('parseDevAuthDeepLink');
     expect(layoutSrc).toContain('claimDevAuthToken');
     expect(authStoreSrc).toContain('applyDevAuthToken');

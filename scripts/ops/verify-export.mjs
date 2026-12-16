@@ -31,6 +31,26 @@ export const FORBIDDEN_PROD_BUNDLE_PATTERNS = [
     regex: /本地测试令牌无效或已过期/,
   },
   {
+    rule: 'dev-auth-handshake-bundled',
+    label: 'dev_auth_port parameter (dev-auth-handshake module leaked into production bundle)',
+    regex: /dev_auth_port/,
+  },
+  {
+    rule: 'dev-auth-handshake-bundled',
+    label: 'dev_auth_nonce parameter (dev-auth-handshake module leaked into production bundle)',
+    regex: /dev_auth_nonce/,
+  },
+  {
+    rule: 'dev-auth-handshake-bundled',
+    label: 'claimDevAuthToken symbol (dev-auth-handshake module leaked into production bundle)',
+    regex: /claimDevAuthToken/,
+  },
+  {
+    rule: 'dev-auth-handshake-bundled',
+    label: 'parseDevAuthDeepLink symbol (dev-auth-handshake module leaked into production bundle)',
+    regex: /parseDevAuthDeepLink/,
+  },
+  {
     rule: 'dev-qa-keychain-marker',
     label: 'LIVE_QA_PAT keychain marker',
     regex: /LIVE_QA_PAT/,
