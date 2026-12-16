@@ -1,3 +1,10 @@
+/**
+ * Legacy unreferenced pre-Starmiro prototype fixtures, retained only for historical reference.
+ * Active Starmiro female-focused demo catalog lives in `src/services/api/starmiro-catalog.ts`.
+ *
+ * IMPORTANT: Starmiro (星镜拍) is strictly women-only — do NOT infer male personas, male templates,
+ * or gender-selector options from these legacy fixtures. See `AGENTS.md` and `DESIGN.md`.
+ */
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import type {
   ExplorePresetItem,

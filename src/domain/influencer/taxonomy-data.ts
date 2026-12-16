@@ -1,3 +1,11 @@
+/**
+ * Upstream OmniMux Gateway `/api/influencer/v1/*` general character taxonomy schema mirror,
+ * retained strictly for Gateway protocol compatibility and domain unit tests (`look-ownership.ts`).
+ *
+ * IMPORTANT: Starmiro (星镜拍) is a strictly women-only product (human character payloads lock to
+ * `female`, e.g. `buildStreamerCharacterSelection`). Do NOT expose male options, menswear, or
+ * gender-selector UI/proposals based on this schema. See `AGENTS.md` and `DESIGN.md`.
+ */
 import type { CharacterTier, TaxonomyCategory, TierMeta } from './types';
 
 export const TIER_LIST: TierMeta[] = [

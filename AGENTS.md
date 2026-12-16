@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Repository instructions for AI agents and contributors working in `omnimux-influencer-app` (Starmiro / 星镜拍).
+Repository instructions for AI agents and contributors working in `omnimux-influencer-app` (Starmiro / 星镜拍 — a **strictly women-only** mobile video & portrait creation app for female live streamers, female beauty/fashion/lifestyle bloggers, womenswear live-commerce hosts, and MCN/guild operators managing female talent).
 
 - **Single authority**: This file is the authoritative repository rulebook, paired with [`DESIGN.md`](./DESIGN.md) as the single source of truth for brand visuals and UI standards. `CLAUDE.md` is an entry pointer (`@AGENTS.md`) only — always edit `AGENTS.md` (and `DESIGN.md` for visual/UI standards) and keep referenced paths and commands accurate. Keep machine-local personal overrides in `AGENTS.local.md` (git-excluded via `.git/info/exclude`).
 
@@ -16,6 +16,16 @@ This is a **public repository**: every commit, PR, issue, and comment is immedia
 - **Subprocess environment & scratch cwd**: Do not run watcher/daemon scripts or ad-hoc CLIs with `cwd` at the repo root where they can drop untracked state directories (e.g. `.local/`); run them from `/tmp` or a directory outside the repo. When spawning subprocesses, inherit full `process.env` before overriding specific keys (or explicitly preserve `HOME`, `PATH`, `USER`, and keyring variables when pruning, since macOS `gh` depends on `HOME` for keychain access).
 - Before committing or pushing, verify changes pass `bun run check:hygiene` and `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner`.
 
+## Product Positioning: Strictly Women-Only
+
+- **Exclusive target audience**: Starmiro (星镜拍) serves **women exclusively** — female live streamers (秀场/颜值/才艺女主播), female beauty/fashion/lifestyle bloggers (颜值/穿搭女博主), womenswear live-commerce hosts (女装店播), and MCN/guild operators managing female creators.
+- **Mandatory scope**: Every product/feature proposal, UX flow, UI screen/component, visual asset, copy/microcopy/placeholder, prompt preset, remake template, styling category/option, demo fixture, and marketing material in this repository **MUST target women exclusively**.
+- **Sole non-human exception**: Existing cute pet virtual stand-ins (e.g., cat/dog avatars for non-face-showing female streamers) are the only non-female character category in scope.
+- **Hard Never (never propose or introduce)**:
+  - Do **not** propose, design, or add male users/personas, male templates/presets, menswear, male hairstyles/grooming/makeup options, male demo works, or gender-selector / "male & female" / "unisex" expansion plans unless the user explicitly instructs otherwise for a specific task.
+  - Do **not** broaden copy, examples, or feature specs to "men and women" or "all genders" out of generic completeness.
+- **Upstream Gateway & Legacy Code Anti-Confusion Rule**: The private OmniMux Gateway (`/api/influencer/v1/*`) is shared with general-purpose OmniMux Web/Desktop clients, so Gateway-compatibility schema files (`src/domain/influencer/taxonomy-data.ts`) and unreferenced legacy prototype fixtures (`src/services/api/mock-adapter.ts`) still contain multi-gender/male entries. **Never interpret upstream Gateway generality or legacy fixtures as a signal to expose male options or gender selectors in Starmiro** — active Starmiro surfaces (`app/`, `src/services/api/starmiro-catalog.ts`, `src/domain/influencer/identity-design.ts`, `src/domain/influencer/remake-recipe.ts`, `src/domain/influencer/styling.ts`) stay strictly female-oriented (locking human character payloads to `female`, e.g. `buildStreamerCharacterSelection`).
+
 ## Architecture & Directory Boundaries
 
 - **Stack**: React Native + Expo SDK 58 + Expo Router (`app/*.tsx`) + TypeScript (`strict: true`) + Zustand + TanStack Query, managed with **Bun** (`bun.lock`).
@@ -23,12 +33,12 @@ This is a **public repository**: every commit, PR, issue, and comment is immedia
   - `app/_layout.tsx` — root layout, auth bootstrap, deep-link share intake, and global auth/paywall/toast hosts.
   - `app/index.tsx` — fullscreen inspiration feed & template discovery.
   - `app/remake.tsx` — remake workbench (motion / replace / recreate routing, authorized reference-link import sheet, and high-taste recipe selection).
-  - `app/identities.tsx` & `app/identity-studio.tsx` — creator identity library and dual-mode identity studio (`真人妆造` bare-face styling + `多视角建模` 5-view character sheets).
+  - `app/identities.tsx` & `app/identity-studio.tsx` — female creator identity library and dual-mode identity studio (`真人妆造` bare-face styling + `多视角建模` 5-view character sheets).
   - `app/upscale-video.tsx` & `app/upscale-image.tsx` — video & image HD upscale tools (`/api/influencer/v1/upscales`), supporting local picker and completed work reuse (`source_task_id`) with Live capability gating via `/api/influencer/v1/options`.
   - `app/works.tsx` — generation queue, result preview, and 360° multiview derivation.
   - `app/me.tsx`, `app/about.tsx` & `app/recharge.tsx` — account session, Mock/Live mode toggle, app info/version manifest update check, and credit packs.
 - **Domain (`src/domain/influencer/`)**: pure business rules, pricing formulas, styling taxonomy/payload compilation (`styling.ts`), video/image upscale contracts (`upscale.ts`), app version/update manifest contract (`app-update.ts`), media/R2 validation, request IDs, look-ownership invariants, remake recipe compiler, and unit tests (`__tests__/`).
-- **Services (`src/services/`)**: OmniMux Gateway API client (`/api/influencer/v1/*`), media upload, media save, RFC 8628 secure session (`expo-secure-store`), and offline Mock adapter.
+- **Services (`src/services/`)**: OmniMux Gateway API client (`/api/influencer/v1/*`), media upload, media save, RFC 8628 secure session (`expo-secure-store`), active female-focused Starmiro demo catalog (`starmiro-catalog.ts`), and legacy unreferenced mock fixtures (`mock-adapter.ts`).
 - **State (`src/stores/`)**: Zustand stores (`workbench-store.ts`, `auth-store.ts`, `toast-store.ts`).
 - **Theme & UI (`DESIGN.md`, `src/theme/tokens.ts`, `src/components/ui/`)**: Atelier Darkroom v3.0 brand/UI specification (`DESIGN.md`), neutral darkroom tokens, and reusable UI primitives.
 
@@ -44,7 +54,7 @@ Once the user confirms the problem, expected outcome, and boundaries:
 ## Engineering & UI Contracts
 
 1. **Gateway & Domain Single Source of Truth**:
-   - OmniMux Gateway `/api/influencer/v1/*` contracts are the single source of truth. Keep Mock (`src/services/api/mock-adapter.ts`) and Live (`src/services/api/gateway-client.ts`) schemas strictly aligned.
+   - OmniMux Gateway `/api/influencer/v1/*` contracts are the single source of truth. Keep active Mock/demo data (`src/services/api/starmiro-catalog.ts` & `src/stores/workbench-store.ts`) and Live (`src/services/api/gateway-client.ts`) contracts strictly aligned (treat `src/services/api/mock-adapter.ts` as legacy prototype data only).
    - Never fabricate default values, infer undocumented field names, fake ready states, or silently fall back when upstream data is missing or unrecognized — degrade explicitly or surface an actionable error.
    - Keep pure business rules, pricing, validation, and recipe compilation centralized in `src/domain/influencer/` so UI routes and service adapters share the same invariants. Domain layer purity (`src/domain/` free of React, Expo, UI, store, or service imports; `@/config/*` restricted to `import type`) is machine-enforced via `@typescript-eslint/no-restricted-imports` in `eslint.config.js`.
 2. **Visual & Design System Single Source of Truth ([`DESIGN.md`](./DESIGN.md))**:
@@ -55,6 +65,7 @@ Once the user confirms the problem, expected outcome, and boundaries:
      - Cap brand rose accent (`#F29BB5` / current `#F4A2B8`) at `<= 8%` visible screen area; reserve it strictly for active focus rings, modified-tab dots, diamond/AI indicators, and lock states.
      - Enforce `<= 2` border nesting levels (`Space First, Lines Last`), concentric radii (`outer = inner + padding`), `>= 44pt` touch targets (`>= 8pt` spacing), `>= 12pt` CJK floor (`>= 16px` web inputs, `tabular-nums` for credits/durations/counts), and `lucide-react-native` single-family icons (no Emoji UI icons).
      - Keep portrait/video media frames unobstructed with explicit `aspectRatio` and neutral `1px rgba(255,255,255,0.10)` edges — never overlay non-interactive corner pills or heavy facial-cropping scrims, and eliminate duplicate status echoes and non-interactive pill shells via the pre-delivery subtraction check.
+     - Enforce the women-only audience & template boundary (`## Product Positioning: Strictly Women-Only` and `DESIGN.md` §2/§10/§11 — all UI designs, templates, presets, copy, and human demo media must target women exclusively; never add male options or gender selectors).
    - UI copy must follow the controlled glossary in `DESIGN.md` §10, never use middle dot (`·`) separators, never promise unshipped capabilities, and never make exaggerated claims.
 3. **UI Interaction & Feedback Contract**:
    - Transient operation feedback (save, copy, export, error) uses the overlay toast (`src/stores/toast-store.ts` / `src/components/ui/ToastHost.tsx`) rather than inserting banners into normal layout flow and causing layout shift.
@@ -71,7 +82,8 @@ Once the user confirms the problem, expected outcome, and boundaries:
 
 | Change Kind | Must Touch / Check Together |
 | --- | --- |
-| Gateway `/api/influencer/v1/*` contract field or endpoint | `src/domain/influencer/`, `src/services/api/mock-adapter.ts`, `src/services/api/gateway-client.ts`, affected `app/` routes, domain unit tests, PR Gateway sync note |
+| Gateway `/api/influencer/v1/*` contract field or endpoint | `src/domain/influencer/`, `src/services/api/starmiro-catalog.ts`, `src/services/api/gateway-client.ts`, affected `app/` routes, domain unit tests, PR Gateway sync note |
+| Template, styling preset, prompt snippet, or demo catalog | `AGENTS.md` women-only boundary, `DESIGN.md` §2/§10/§11, `src/services/api/starmiro-catalog.ts`, `src/domain/influencer/identity-design.ts`, `src/domain/influencer/styling.ts`, `src/domain/influencer/remake-recipe.ts` |
 | Screen, modal, sheet, or navigation flow | [`DESIGN.md`](./DESIGN.md), `app/`, `src/components/ui/`, `src/stores/`, iOS Simulator visual verification + inline screenshots, `README.md` / `AGENTS.md` if routes change |
 | Pure domain rule (pricing, styling, remake recipe, upscale, validation) | `src/domain/influencer/*.ts`, `src/domain/influencer/__tests__/*.test.ts`, keep `eslint.config.js` domain boundary clean |
 | Theme token or shared UI primitive | [`DESIGN.md`](./DESIGN.md), `src/theme/tokens.ts`, `src/components/ui/`, iOS Simulator visual verification + inline screenshots |
@@ -145,7 +157,7 @@ Once the user confirms the problem, expected outcome, and boundaries:
    - Once verification passes — and unless the user explicitly specified "local only", "PR / draft only", or "pause for approval before merge" — the agent **MUST** execute the entire landing workflow autonomously **without stopping to ask the user whether to open or merge the PR**:
      1. Commit clean scoped changes inside `.worktrees/<task>` and push (`git push -u origin <branch>`).
      2. Open the PR (`gh pr create --base main --head <branch>`) with a public-safe summary, exact verification commands/results, and evidence tier.
-     3. Perform an independent pre-merge review against the final head SHA (diff correctness, contract alignment, public-repo red lines, and verification evidence; record the review verdict bound to that head SHA on the PR, and re-review if additional commits are pushed).
+     3. Perform an independent pre-merge review against the final head SHA (diff correctness, contract alignment, women-only product positioning, public-repo red lines, and verification evidence; record the review verdict bound to that head SHA on the PR, and re-review if additional commits are pushed).
      4. Run `./scripts/ops/worktree.sh merge <task>` to verify clean worktree and primary `main`, verify conflict-free `git merge-tree` against `origin/main`, wait for all branch-protection required CI checks on the exact head SHA (`scripts/ops/pr-wait.mjs --required --head <sha>`), execute a SHA-bound squash merge (`--match-head-commit`), fast-forward primary `main`, and remove the merged worktree and local branch.
    - **Conflicts & `BEHIND` handling**: `worktree.sh merge` verifies `git merge-tree --write-tree origin/main <head>` before waiting/merging. If `DIRTY` (true conflict), or if GitHub branch protection rejects a `BEHIND` branch due to strict up-to-date status checks, rebase/update the branch onto latest `origin/main`, re-run affected verification, push, wait for fresh required checks on the new head SHA, and merge. Never pass `--skip-checks` to bypass required CI, never force-push `main`, and do not retry endlessly on non-transient CI failures — stop and report exact failure diagnostics if blocked outside scope.
 3. **Post-Merge Sync & Verification**:
