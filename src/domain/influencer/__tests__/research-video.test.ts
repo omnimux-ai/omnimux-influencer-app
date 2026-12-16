@@ -5,8 +5,10 @@ import {
   extractUrlFromShareText,
   formatResearchGatewayError,
   formatVariantLabel,
+  isRemakeCompatibleVideoCodec,
   isResearchMediaExpired,
   normalizeGatewayResearchVideo,
+  normalizeResearchVideoCodec,
   resolveGatewayMediaUrl,
   validateExtractedVideoForRemake,
 } from '../research-video';
@@ -396,6 +398,250 @@ describe('research video extraction domain', () => {
     expect(remakeSrc).not.toContain('/extract');
     for (const src of [homeSrc, layoutSrc, remakeSrc]) {
       expect(src).not.toMatch(/无水印|视频提取|链接提取|抖音|小红书|视频号|TikTok|B站|快手/);
+    }
+  });
+
+  it('normalizes codecs, prefers compatible H.264/H.265 variants, and rejects incompatible-only streams early', () => {
+    expect(normalizeResearchVideoCodec('avc1')).toBe('h264');
+    expect(normalizeResearchVideoCodec('bytevc1')).toBe('h265');
+    expect(normalizeResearchVideoCodec('HEVC')).toBe('h265');
+    expect(normalizeResearchVideoCodec('bytevc2')).toBe('bytevc2');
+    expect(normalizeResearchVideoCodec('bvc2')).toBe('bytevc2');
+    expect(normalizeResearchVideoCodec('h266')).toBe('vvc');
+    expect(normalizeResearchVideoCodec('av01')).toBe('av1');
+
+    expect(isRemakeCompatibleVideoCodec('h264')).toBe(true);
+    expect(isRemakeCompatibleVideoCodec('avc1')).toBe(true);
+    expect(isRemakeCompatibleVideoCodec('h265')).toBe(true);
+    expect(isRemakeCompatibleVideoCodec('hevc')).toBe(true);
+    expect(isRemakeCompatibleVideoCodec('bytevc1')).toBe(true);
+    expect(isRemakeCompatibleVideoCodec(undefined)).toBe(true);
+
+    expect(isRemakeCompatibleVideoCodec('bytevc2')).toBe(false);
+    expect(isRemakeCompatibleVideoCodec('bvc2')).toBe(false);
+    expect(isRemakeCompatibleVideoCodec('vvc')).toBe(false);
+    expect(isRemakeCompatibleVideoCodec('h266')).toBe(false);
+    expect(isRemakeCompatibleVideoCodec('av1')).toBe(false);
+    expect(isRemakeCompatibleVideoCodec('av01')).toBe(false);
+    expect(isRemakeCompatibleVideoCodec('vp9')).toBe(false);
+
+    // Switches from 1080p bytevc2 to 1080p h265 over 720p h264
+    const switchedToH265 = normalizeGatewayResearchVideo(
+      {
+        platform: 'douyin',
+        id: 'dy-bvc2',
+        url: 'https://www.douyin.com/video/7716485026397830130',
+        selected_quality: 'adapt_1080_bvc2',
+        codec: 'bytevc2',
+        width: 1080,
+        height: 1920,
+        variants: [
+          {
+            spec: 'adapt_1080_bvc2',
+            width: 1080,
+            height: 1920,
+            codec: 'bytevc2',
+            bitrate_kbps: 2000,
+            stream_url: '/api/research/v1/media?p=douyin&t=video&s=bvc2',
+            download_url: '/api/research/v1/media?p=douyin&t=video&s=bvc2&dl=1',
+          },
+          {
+            spec: 'normal_720_0',
+            width: 720,
+            height: 1280,
+            codec: 'h264',
+            bitrate_kbps: 1200,
+            stream_url: '/api/research/v1/media?p=douyin&t=video&s=720',
+            download_url: '/api/research/v1/media?p=douyin&t=video&s=720&dl=1',
+          },
+          {
+            spec: 'normal_1080_1',
+            width: 1080,
+            height: 1920,
+            codec: 'h265',
+            bitrate_kbps: 1600,
+            stream_url: '/api/research/v1/media?p=douyin&t=video&s=1080h265',
+            download_url: '/api/research/v1/media?p=douyin&t=video&s=1080h265&dl=1',
+          },
+        ],
+      },
+      'https://omnimux.ai',
+      'https://www.douyin.com/video/7716485026397830130',
+      1,
+    );
+    expect(switchedToH265.selectedQuality).toBe('normal_1080_1');
+    expect(switchedToH265.codec).toBe('h265');
+    expect(switchedToH265.width).toBe(1080);
+    expect(switchedToH265.height).toBe(1920);
+    expect(switchedToH265.streamUrl).toBe('https://omnimux.ai/api/research/v1/media?p=douyin&t=video&s=1080h265');
+    expect(switchedToH265.downloadUrl).toBe('https://omnimux.ai/api/research/v1/media?p=douyin&t=video&s=1080h265&dl=1');
+
+    // Switches to default (codec undefined) without leaking top-level incompatible codec
+    const switchedToDefault = normalizeGatewayResearchVideo(
+      {
+        platform: 'douyin',
+        id: 'dy-av1-top',
+        url: 'https://www.douyin.com/video/7716485026397830131',
+        selected_quality: '1080p_av1',
+        codec: 'av1',
+        width: 1080,
+        height: 1920,
+        variants: [
+          {
+            spec: '1080p_av1',
+            width: 1080,
+            height: 1920,
+            codec: 'av1',
+            stream_url: '/api/research/v1/media?p=douyin&t=video&s=av1',
+            download_url: '/api/research/v1/media?p=douyin&t=video&s=av1&dl=1',
+          },
+          {
+            spec: 'default',
+            stream_url: '/api/research/v1/media?p=douyin&t=video&s=def',
+            download_url: '/api/research/v1/media?p=douyin&t=video&s=def&dl=1',
+          },
+        ],
+      },
+      'https://omnimux.ai',
+      'https://www.douyin.com/video/7716485026397830131',
+      1,
+    );
+    expect(switchedToDefault.selectedQuality).toBe('default');
+    expect(switchedToDefault.codec).toBeUndefined();
+    expect(switchedToDefault.width).toBeUndefined();
+    expect(switchedToDefault.height).toBeUndefined();
+    expect(switchedToDefault.streamUrl).toBe('https://omnimux.ai/api/research/v1/media?p=douyin&t=video&s=def');
+
+    // Excludes initialVariant when its own codec is omitted but top-level dto.codec is incompatible
+    const omittedVariantCodec = normalizeGatewayResearchVideo(
+      {
+        platform: 'douyin',
+        id: 'dy-omitted-var-codec',
+        url: 'https://www.douyin.com/video/7716485026397830133',
+        selected_quality: 'adapt_1080',
+        codec: 'bytevc2',
+        width: 1080,
+        height: 1920,
+        variants: [
+          {
+            spec: 'adapt_1080',
+            width: 1080,
+            height: 1920,
+            stream_url: '/api/research/v1/media?p=douyin&t=video&s=1080bvc2',
+            download_url: '/api/research/v1/media?p=douyin&t=video&s=1080bvc2&dl=1',
+          },
+          {
+            spec: 'normal_720',
+            width: 720,
+            height: 1280,
+            codec: 'h264',
+            stream_url: '/api/research/v1/media?p=douyin&t=video&s=720h264',
+            download_url: '/api/research/v1/media?p=douyin&t=video&s=720h264&dl=1',
+          },
+        ],
+      },
+      'https://omnimux.ai',
+      'https://www.douyin.com/video/7716485026397830133',
+      1,
+    );
+    expect(omittedVariantCodec.selectedQuality).toBe('normal_720');
+    expect(omittedVariantCodec.codec).toBe('h264');
+    expect(omittedVariantCodec.width).toBe(720);
+    expect(omittedVariantCodec.height).toBe(1280);
+
+    // Equal-resolution tie-breaker prefers h264 over h265 when switching away from bytevc2
+    const tieBreakH264 = normalizeGatewayResearchVideo(
+      {
+        platform: 'douyin',
+        id: 'dy-tiebreak',
+        url: 'https://www.douyin.com/video/7716485026397830134',
+        selected_quality: '1080p_bvc2',
+        codec: 'bytevc2',
+        variants: [
+          {
+            spec: '1080p_bvc2',
+            width: 1080,
+            height: 1920,
+            codec: 'bytevc2',
+            stream_url: '/api/research/v1/media?p=douyin&t=video&s=bvc2',
+            download_url: '/api/research/v1/media?p=douyin&t=video&s=bvc2&dl=1',
+          },
+          {
+            spec: '1080p_h265',
+            width: 1080,
+            height: 1920,
+            codec: 'h265',
+            bitrate_kbps: 2400,
+            stream_url: '/api/research/v1/media?p=douyin&t=video&s=h265',
+            download_url: '/api/research/v1/media?p=douyin&t=video&s=h265&dl=1',
+          },
+          {
+            spec: '1080p_h264',
+            width: 1080,
+            height: 1920,
+            codec: 'h264',
+            bitrate_kbps: 1800,
+            stream_url: '/api/research/v1/media?p=douyin&t=video&s=h264',
+            download_url: '/api/research/v1/media?p=douyin&t=video&s=h264&dl=1',
+          },
+        ],
+      },
+      'https://omnimux.ai',
+      'https://www.douyin.com/video/7716485026397830134',
+      1,
+    );
+    expect(tieBreakH264.selectedQuality).toBe('1080p_h264');
+    expect(tieBreakH264.codec).toBe('h264');
+
+    // Retains incompatible codec when no compatible variant exists, and validateExtractedVideoForRemake rejects early
+    const incompatibleOnly = normalizeGatewayResearchVideo(
+      {
+        platform: 'douyin',
+        id: 'dy-only-bvc2',
+        url: 'https://www.douyin.com/video/7716485026397830132',
+        selected_quality: '1080p_bvc2',
+        codec: 'bytevc2',
+        width: 1080,
+        height: 1920,
+        stream_url: '/api/research/v1/media?p=douyin&t=video&s=bvc2only',
+        download_url: '/api/research/v1/media?p=douyin&t=video&s=bvc2only&dl=1',
+      },
+      'https://omnimux.ai',
+      'https://www.douyin.com/video/7716485026397830132',
+      1,
+    );
+    expect(incompatibleOnly.codec).toBe('bytevc2');
+
+    for (const badCodec of ['bytevc2', 'vvc', 'av1'] as const) {
+      const outcome = validateExtractedVideoForRemake(
+        {
+          ...incompatibleOnly,
+          codec: badCodec,
+          durationSec: 10,
+          expiresAt: undefined,
+        },
+        'live',
+      );
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) {
+        expect(outcome.reason).toContain('H.264');
+        expect(outcome.reason).toContain('H.265');
+        expect(outcome.reason).not.toContain('·');
+        expect(outcome.reason).not.toMatch(/抖音|小红书|视频号|TikTok|B站|快手/);
+      }
+    }
+
+    for (const okCodec of ['h264', 'hevc', 'h265', undefined] as const) {
+      const outcome = validateExtractedVideoForRemake(
+        {
+          ...switchedToH265,
+          codec: okCodec,
+          durationSec: 10,
+          expiresAt: undefined,
+        },
+        'live',
+      );
+      expect(outcome.ok).toBe(true);
     }
   });
 });
