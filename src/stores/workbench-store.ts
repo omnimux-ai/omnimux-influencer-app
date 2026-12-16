@@ -74,6 +74,7 @@ import {
 } from '@/domain/influencer/remake-recipe';
 import {
   RESEARCH_PLATFORM_META,
+  applySelectedExtractedVariant,
   buildSafeVideoUploadFileName,
   classifyExtractUrl,
   formatResearchGatewayError,
@@ -2683,23 +2684,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   selectExtractedVariant(spec) {
     const curr = get().extractedVideo;
-    if (!curr || curr.selectedQuality === spec) return;
-    const hit = curr.variants.find((v) => v.spec === spec);
-    if (!hit) return;
-    set({
-      extractedVideo: {
-        ...curr,
-        selectedQuality: hit.spec,
-        width: hit.width,
-        height: hit.height,
-        codec: hit.codec,
-        bitrateKbps: hit.bitrateKbps,
-        fileSizeBytes: hit.fileSizeBytes,
-        streamUrl: hit.streamUrl,
-        downloadUrl: hit.downloadUrl,
-        savedToAlbum: false,
-      },
-    });
+    if (!curr) return;
+    const next = applySelectedExtractedVariant(curr, spec);
+    if (next === curr) return;
+    set({ extractedVideo: next });
   },
 
   async ensureExtractedVideoCached() {
