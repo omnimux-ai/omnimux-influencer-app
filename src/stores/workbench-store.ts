@@ -14,6 +14,7 @@ import {
   type AlbumPhotoCandidate,
 } from '@/domain/influencer/identity-import';
 import {
+  compileIdentitySubmissionPrompt,
   countCapturedShots,
   getIdentityModelMeta,
   getViewModeSpec,
@@ -85,6 +86,7 @@ import { createIdempotentRequestId } from '@/domain/influencer/request-id';
 import {
   STYLING_PRESETS,
   buildMultiviewHandoffFromStyling,
+  compileStylingRecipePrompt,
   compileStylingRequestPayload,
   quoteStylingGenerationCredits,
   resolveStylingTierSpec,
@@ -278,6 +280,7 @@ export interface StylingGenerationInput {
     Record<StylingRefSlot, { uri: string | number; bytes?: number; mimeType?: string }>
   >;
   presetId?: string;
+  recipePresetId?: string;
   prompt?: string;
   title?: string;
 }
@@ -562,8 +565,9 @@ async function uploadStudioShotsToGateway(params: {
 }
 
 function pickMockStylingResultAsset(input: StylingGenerationInput): number {
-  if (input.presetId) {
-    const preset = STYLING_PRESETS.find((p) => p.id === input.presetId);
+  const resolvedPresetId = input.presetId ?? input.recipePresetId;
+  if (resolvedPresetId) {
+    const preset = STYLING_PRESETS.find((p) => p.id === resolvedPresetId);
     if (preset) return MEDIA_ASSETS[preset.previewAssetKey] as number;
   }
   const costume = input.selection.costume?.[0] ?? input.references.costume?.template_id ?? '';
@@ -902,6 +906,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     });
 
     const trimmedPrompt = input.prompt.trim();
+    const submissionPrompt = compileIdentitySubmissionPrompt({
+      prompt: trimmedPrompt,
+      viewMode: input.viewMode,
+      hasRefs: refCount > 0,
+      identityLock: input.identityLock,
+    });
     const finalTitle =
       (input.title || '').trim() ||
       suggestIdentityName({
@@ -943,7 +953,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           ...(input.modelVersion && input.modelId === 'gpt-image-2.6'
             ? { model_version: input.modelVersion }
             : {}),
-          ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
+          ...(submissionPrompt ? { prompt: submissionPrompt } : {}),
           aspect_ratio: input.aspectRatio,
           ...(input.viewMode === 'portrait' && input.framing ? { framing: input.framing } : {}),
           resolution: input.resolution,
@@ -1091,7 +1101,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           ? { model_version: input.modelVersion }
           : {}),
         view_mode: input.viewMode,
-        ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
+        ...(submissionPrompt ? { prompt: submissionPrompt } : {}),
         aspect_ratio: input.aspectRatio,
         ...(input.viewMode === 'portrait' && input.framing ? { framing: input.framing } : {}),
         resolution: input.resolution,
@@ -1276,12 +1286,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
     }
 
+    const recipePresetId = input.recipePresetId ?? input.presetId;
+    const preCheckPrompt = compileStylingRecipePrompt({
+      presetId: recipePresetId,
+      selection: input.selection,
+      references: preCheckRefs,
+      customUploadSlots: input.customUploadSlots,
+      userPrompt: input.prompt,
+    });
+
     const preCheck = compileStylingRequestPayload({
       subjectImages: ['https://placeholder.invalid/subject.jpg'],
       selection: input.selection,
       references: preCheckRefs,
       presetId: input.presetId,
-      prompt: input.prompt,
+      prompt: preCheckPrompt,
       aspectRatio: input.aspectRatio,
       framing: input.framing,
       modelId: tierSpec.modelId,
@@ -1331,7 +1350,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           aspect_ratio: input.aspectRatio,
           framing: input.framing,
           ...(input.presetId ? { preset_id: input.presetId } : {}),
-          ...(input.prompt?.trim() ? { prompt: input.prompt.trim() } : {}),
+          ...(preCheckPrompt ? { prompt: preCheckPrompt } : {}),
         },
         params: [
           '真人妆造',
@@ -1476,12 +1495,20 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         }
       }
 
+      const compiledPrompt = compileStylingRecipePrompt({
+        presetId: recipePresetId,
+        selection: input.selection,
+        references: resolvedRefs,
+        customUploadSlots: input.customUploadSlots,
+        userPrompt: input.prompt,
+      });
+
       const compiled = compileStylingRequestPayload({
         subjectImages: [subjectUrl],
         selection: input.selection,
         references: resolvedRefs,
         presetId: input.presetId,
-        prompt: input.prompt,
+        prompt: compiledPrompt,
         aspectRatio: input.aspectRatio,
         framing: input.framing,
         modelId: tierSpec.modelId,

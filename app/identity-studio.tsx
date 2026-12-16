@@ -40,17 +40,21 @@ import {
   StylingWorkbench,
   type StylingWorkbenchHandle,
 } from '@/components/identity/StylingWorkbench';
-import type { IdentityStudioMode } from '@/domain/influencer/styling';
+import {
+  STYLING_PRESET_CATEGORIES,
+  type IdentityStudioMode,
+  type StylingPresetFilterId,
+} from '@/domain/influencer/styling';
 import {
   DEFAULT_IDENTITY_MODEL_ID,
   DEFAULT_IDENTITY_VIEW_MODE,
   IDENTITY_FRAMINGS,
   IDENTITY_PORTRAIT_RATIOS,
-  IDENTITY_PROMPT_PRESETS,
   IDENTITY_RESOLUTION_LABELS,
   IDENTITY_VIEW_MODES,
   applyIdentityPromptPreset,
   countCapturedShots,
+  filterIdentityPromptPresetsByCategory,
   getViewModeSpec,
   isIdentityDesignReady,
   pickDefaultIdentityModel,
@@ -337,6 +341,7 @@ export default function IdentityStudioModalScreen() {
   );
   const [captureSlotId, setCaptureSlotId] = useState<ShotSlotId | null>(null);
   const [fullscreenPreviewOpen, setFullscreenPreviewOpen] = useState(false);
+  const [presetCategoryFilter, setPresetCategoryFilter] = useState<StylingPresetFilterId>('all');
 
   useEffect(() => {
     return () => {
@@ -393,11 +398,8 @@ export default function IdentityStudioModalScreen() {
   );
 
   const visiblePromptPresets = useMemo(
-    () =>
-      IDENTITY_PROMPT_PRESETS.filter(
-        (preset) => preset.kind === 'persona' || viewMode === 'portrait',
-      ),
-    [viewMode],
+    () => filterIdentityPromptPresetsByCategory(presetCategoryFilter),
+    [presetCategoryFilter],
   );
 
   const generationCredits = useMemo(
@@ -940,6 +942,41 @@ export default function IdentityStudioModalScreen() {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.categoryStrip}
+          >
+            {STYLING_PRESET_CATEGORIES.map((cat) => {
+              const selected = presetCategoryFilter === cat.id;
+              return (
+                <Pressable
+                  key={cat.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    setPresetCategoryFilter(cat.id);
+                  }}
+                  style={({ pressed }) => [
+                    styles.categoryTab,
+                    selected && styles.categoryTabActive,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.categoryTabText,
+                      selected && styles.categoryTabTextActive,
+                    ]}
+                  >
+                    {cat.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.presetRail}
           >
             {visiblePromptPresets.map((preset) => {
@@ -1351,17 +1388,40 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 22,
   },
+  categoryStrip: {
+    gap: 6,
+  },
+  categoryTab: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  categoryTabActive: {
+    backgroundColor: COLORS.brandRoseBg,
+  },
+  categoryTabText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  categoryTabTextActive: {
+    color: COLORS.brandRose,
+    fontWeight: '600',
+  },
   presetRail: {
     gap: 10,
   },
   presetCard: {
-    width: 82,
+    width: 84,
     alignItems: 'center',
     gap: 5,
   },
   presetThumb: {
-    width: 82,
-    height: 98,
+    width: 84,
+    height: 104,
     borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,

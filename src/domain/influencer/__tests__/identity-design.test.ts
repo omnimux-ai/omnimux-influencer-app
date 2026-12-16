@@ -8,7 +8,9 @@ import {
   SHOT_SLOT_ORDER,
   appendPromptChip,
   applyIdentityPromptPreset,
+  compileIdentitySubmissionPrompt,
   countCapturedShots,
+  filterIdentityPromptPresetsByCategory,
   getViewModeSpec,
   isIdentityDesignReady,
   isMultiPanelViewMode,
@@ -18,6 +20,7 @@ import {
   resolveSelectableIdentityModels,
   suggestIdentityName,
 } from '../identity-design';
+import { STYLING_IDENTITY_FIDELITY_ANCHOR, STYLING_PRESETS } from '../styling';
 
 describe('identity-design domain rules', () => {
   it('supports 4 shot slots including side_full and accurate counts', () => {
@@ -290,11 +293,11 @@ describe('identity-design domain rules', () => {
     expect(
       suggestIdentityName({
         viewMode: 'expression_4',
-        prompt: '纯欲甜妹',
+        prompt: '纯欲居家暖光',
         identityLock: true,
         hasRefs: false,
       }),
-    ).toBe('纯欲甜妹');
+    ).toBe('纯欲居家暖光');
     expect(
       suggestIdentityName({
         viewMode: 'turnaround_3',
@@ -305,34 +308,41 @@ describe('identity-design domain rules', () => {
     ).toBe('锁脸三视图');
   });
 
-  it('assigns unique previewAssetKey values to all prompt presets and switches presets cleanly', () => {
+  it('syncs 16 female recipes with styling presets, filters categories, and compiles mode-aware prompts', () => {
+    expect(IDENTITY_PROMPT_PRESETS).toHaveLength(16);
     const keys = IDENTITY_PROMPT_PRESETS.map((p) => p.previewAssetKey);
-    expect(keys).toEqual([
-      'starmiroHomeKnit',
-      'starmiroVirtualCool',
-      'starmiroGalaVelvet',
-      'starmiroChineseStyle',
-      'starmiroKpopStage',
-      'starmiroPetCat',
-      'starmiroModelBase',
-      'starmiroSunsetBeach',
-      'starmiroStreetOotd',
-    ]);
-    expect(new Set(keys).size).toBe(IDENTITY_PROMPT_PRESETS.length);
+    expect(new Set(keys).size).toBe(16);
+    expect(IDENTITY_PROMPT_PRESETS.map((p) => p.id)).toEqual(
+      STYLING_PRESETS.map((p) => p.id),
+    );
+    for (let i = 0; i < STYLING_PRESETS.length; i++) {
+      expect(IDENTITY_PROMPT_PRESETS[i].label).toBe(STYLING_PRESETS[i].label);
+      expect(IDENTITY_PROMPT_PRESETS[i].category).toBe(STYLING_PRESETS[i].category);
+      expect(IDENTITY_PROMPT_PRESETS[i].previewAssetKey).toBe(STYLING_PRESETS[i].previewAssetKey);
+      expect(IDENTITY_PROMPT_PRESETS[i].snippet).toBe(STYLING_PRESETS[i].summaryZh);
+      expect(IDENTITY_PROMPT_PRESETS[i].id).not.toContain('cat');
+      expect(IDENTITY_PROMPT_PRESETS[i].label).not.toContain('萌宠');
+      expect(IDENTITY_PROMPT_PRESETS[i].label).not.toContain('男');
+    }
 
-    const sweet = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'sweet_knit')!;
-    const queen = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'cool_queen')!;
-    const gala = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'gala_velvet')!;
-    const studio = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'studio_soft')!;
-    const sunset = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'sunset_coast')!;
+    expect(filterIdentityPromptPresetsByCategory('all')).toHaveLength(16);
+    expect(filterIdentityPromptPresetsByCategory('live_warmup')).toHaveLength(3);
+    expect(filterIdentityPromptPresetsByCategory('post_cover')).toHaveLength(4);
+    expect(filterIdentityPromptPresetsByCategory('editorial_mood')).toHaveLength(5);
+    expect(filterIdentityPromptPresetsByCategory('ootd_fashion')).toHaveLength(3);
+    expect(filterIdentityPromptPresetsByCategory('studio_portrait')).toHaveLength(1);
+
+    const sweet = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'styling-sweet-home-knit')!;
+    const hkRetro = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'styling-hk-retro')!;
+    const gala = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'styling-evening-editorial')!;
 
     // Empty prompt -> selects persona preset
-    const step1 = applyIdentityPromptPreset('', 'sweet_knit');
+    const step1 = applyIdentityPromptPreset('', sweet.id);
     expect(step1).toBe(sweet.snippet);
 
-    // Selecting another persona replaces previous persona without concatenation
-    const step2 = applyIdentityPromptPreset(step1, 'cool_queen');
-    expect(step2).toBe(queen.snippet);
+    // Selecting another preset replaces previous preset cleanly without concatenation
+    const step2 = applyIdentityPromptPreset(step1, hkRetro.id);
+    expect(step2).toBe(hkRetro.snippet);
     expect(step2.includes(sweet.snippet)).toBe(false);
     expect(
       suggestIdentityName({
@@ -341,39 +351,85 @@ describe('identity-design domain rules', () => {
         identityLock: true,
         hasRefs: false,
       }),
-    ).toBe('清冷御姐');
+    ).toBe('90s 港风胶片');
 
-    // Tapping active persona deselects cleanly
-    expect(applyIdentityPromptPreset(step2, 'cool_queen')).toBe('');
+    // Tapping active preset deselects cleanly
+    expect(applyIdentityPromptPreset(step2, hkRetro.id)).toBe('');
 
-    // Preserves custom user text and opposite-kind scene preset across switches and toggles
-    const withCustomAndScene = applyIdentityPromptPreset(
-      `黑长直齐刘海，${sweet.snippet}，${studio.snippet}，微距特写`,
-      'cool_queen',
+    // Preserves custom user text across switches and toggles
+    const withCustom = applyIdentityPromptPreset(
+      `黑长直齐刘海，${sweet.snippet}，微距特写`,
+      hkRetro.id,
     );
-    expect(withCustomAndScene).toContain('黑长直齐刘海');
-    expect(withCustomAndScene).toContain(queen.snippet);
-    expect(withCustomAndScene).toContain(studio.snippet);
-    expect(withCustomAndScene).toContain('微距特写');
-    expect(withCustomAndScene).not.toContain(sweet.snippet);
+    expect(withCustom).toContain('黑长直齐刘海');
+    expect(withCustom).toContain(hkRetro.snippet);
+    expect(withCustom).toContain('微距特写');
+    expect(withCustom).not.toContain(sweet.snippet);
 
-    // Switching scene preset replaces only scene while preserving persona and custom text
-    const withNewScene = applyIdentityPromptPreset(withCustomAndScene, 'sunset_coast');
-    expect(withNewScene).toContain(queen.snippet);
-    expect(withNewScene).toContain(sunset.snippet);
-    expect(withNewScene).not.toContain(studio.snippet);
-    expect(withNewScene).toContain('黑长直齐刘海');
+    // Tapping active preset leaves custom text without double commas or leading/trailing separators
+    expect(applyIdentityPromptPreset(withCustom, hkRetro.id)).toBe('黑长直齐刘海，微距特写');
 
-    // Tapping active persona leaves custom text & scene without double commas or leading/trailing separators
-    const sceneOnly = applyIdentityPromptPreset(withNewScene, 'cool_queen');
-    expect(sceneOnly).toBe(`黑长直齐刘海，${sunset.snippet}，微距特写`);
-
-    // Legacy prompt with two persona presets is deduplicated when switching to a third
-    const legacyDouble = `${sweet.snippet}，${queen.snippet}`;
-    expect(applyIdentityPromptPreset(legacyDouble, 'gala_velvet')).toBe(gala.snippet);
+    // Legacy prompt with two presets is deduplicated when switching to a third
+    const legacyDouble = `${sweet.snippet}，${hkRetro.snippet}`;
+    expect(applyIdentityPromptPreset(legacyDouble, gala.id)).toBe(gala.snippet);
 
     // Unknown preset ID returns original prompt unchanged
     expect(applyIdentityPromptPreset('自定义', 'nonexistent_preset')).toBe('自定义');
+
+    // Portrait mode expands all 6 slots + fidelity anchor when locked with refs
+    const portraitLocked = compileIdentitySubmissionPrompt({
+      prompt: `${hkRetro.snippet}，保留左眼下泪痣`,
+      viewMode: 'portrait',
+      hasRefs: true,
+      identityLock: true,
+    });
+    expect(portraitLocked).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(portraitLocked).toContain(hkRetro.promptSlots.makeup);
+    expect(portraitLocked).toContain(hkRetro.promptSlots.hair);
+    expect(portraitLocked).toContain(hkRetro.promptSlots.costume);
+    expect(portraitLocked).toContain(hkRetro.promptSlots.pose);
+    expect(portraitLocked).toContain(hkRetro.promptSlots.scene);
+    expect(portraitLocked).toContain(hkRetro.promptSlots.style);
+    expect(portraitLocked).toContain('保留左眼下泪痣');
+
+    // Portrait without refs omits reference-image fidelity anchor
+    const portraitNoRefs = compileIdentitySubmissionPrompt({
+      prompt: hkRetro.snippet,
+      viewMode: 'portrait',
+      hasRefs: false,
+      identityLock: true,
+    });
+    expect(portraitNoRefs).not.toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(portraitNoRefs).toContain(hkRetro.promptSlots.scene);
+
+    // Multi-panel modes omit outdoor pose/scene clutter and enforce clean neutral studio backdrop
+    for (const multiMode of ['dual_sheet', 'turnaround_3', 'multiview_8'] as const) {
+      const compiledMulti = compileIdentitySubmissionPrompt({
+        prompt: `${hkRetro.snippet}，补充耳饰细节`,
+        viewMode: multiMode,
+        hasRefs: true,
+        identityLock: true,
+      });
+      expect(compiledMulti).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+      expect(compiledMulti).toContain(hkRetro.promptSlots.makeup);
+      expect(compiledMulti).toContain(hkRetro.promptSlots.hair);
+      expect(compiledMulti).toContain(hkRetro.promptSlots.costume);
+      expect(compiledMulti).toContain(hkRetro.promptSlots.style);
+      expect(compiledMulti).not.toContain(hkRetro.promptSlots.pose);
+      expect(compiledMulti).not.toContain(hkRetro.promptSlots.scene);
+      expect(compiledMulti).toContain('干净纯色影棚中性背景');
+      expect(compiledMulti).toContain('补充耳饰细节');
+    }
+
+    // Free-text without preset passes through cleanly
+    expect(
+      compileIdentitySubmissionPrompt({
+        prompt: '  定制极简摄影棚白衬衫造型  ',
+        viewMode: 'dual_sheet',
+        hasRefs: false,
+        identityLock: false,
+      }),
+    ).toBe('定制极简摄影棚白衬衫造型');
   });
 
   it('defaults to gpt-image-2.6 across view modes and refs, with Flare/Sunburst version quotes and live fallback', () => {

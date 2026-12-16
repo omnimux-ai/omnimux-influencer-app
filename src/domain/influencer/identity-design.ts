@@ -1,15 +1,28 @@
-import { quoteCharacterCredits } from './pricing';
+import {
+  getIdentityModelMeta,
+  quoteIdentityGenerationCredits,
+  type ImageModelPriceEntry,
+} from './pricing';
+import {
+  STYLING_IDENTITY_FIDELITY_ANCHOR,
+  STYLING_PRESETS,
+  type StylingPresetAssetKey,
+  type StylingPresetCategoryId,
+  type StylingPresetFilterId,
+  type StylingRecipePromptSlots,
+} from './styling';
 import type {
   IdentityAspectRatio,
   IdentityFraming,
   IdentityImageModelId,
   IdentityModelOption,
-  IdentityModelVersion,
   IdentityResolution,
   IdentityShots,
   IdentityViewMode,
   ShotSlotId,
 } from './types';
+
+export { getIdentityModelMeta, quoteIdentityGenerationCredits, type ImageModelPriceEntry };
 
 export const SHOT_SLOT_ORDER: readonly ShotSlotId[] = [
   'front',
@@ -112,136 +125,29 @@ export const IDENTITY_RESOLUTION_LABELS: Record<IdentityResolution, string> = {
   '2K': '2K',
 };
 
-export type IdentityPromptPresetAssetKey =
-  | 'starmiroHomeKnit'
-  | 'starmiroVirtualCool'
-  | 'starmiroGalaVelvet'
-  | 'starmiroChineseStyle'
-  | 'starmiroKpopStage'
-  | 'starmiroPetCat'
-  | 'starmiroModelBase'
-  | 'starmiroSunsetBeach'
-  | 'starmiroStreetOotd';
+export type IdentityPromptPresetAssetKey = StylingPresetAssetKey;
 
 export interface IdentityPromptPreset {
   id: string;
   label: string;
   kind: 'persona' | 'scene';
+  category: StylingPresetCategoryId;
   previewAssetKey: IdentityPromptPresetAssetKey;
   snippet: string;
+  promptSlots: StylingRecipePromptSlots;
 }
 
-export const IDENTITY_PROMPT_PRESETS: readonly IdentityPromptPreset[] = [
-  {
-    id: 'sweet_knit',
-    label: '纯欲甜妹',
-    kind: 'persona',
-    previewAssetKey: 'starmiroHomeKnit',
-    snippet: '东亚甜妹主播，冷白通透肤质，碎钻卧蚕与水光裸粉唇，黑长直发丝蓬松，奶油柔雾针织露肩上衣',
-  },
-  {
-    id: 'cool_queen',
-    label: '清冷御姐',
-    kind: 'persona',
-    previewAssetKey: 'starmiroVirtualCool',
-    snippet: '高颅顶清冷御姐，锋利骨相与低饱和清透妆，法式慵懒波浪卷发，剪裁利落的深色廓形西装',
-  },
-  {
-    id: 'gala_velvet',
-    label: '晚宴千金',
-    kind: 'persona',
-    previewAssetKey: 'starmiroGalaVelvet',
-    snippet: '富家千金气质，立体骨相修容与微光缎面红唇，高盘发配细闪耳饰，黑色丝绒修身长裙',
-  },
-  {
-    id: 'new_cn',
-    label: '清冷国风',
-    kind: 'persona',
-    previewAssetKey: 'starmiroChineseStyle',
-    snippet: '新中式清冷美人，微醺古典柳叶眉与柔雾豆沙唇，低挽发髻点缀玉簪，宋锦提花立领盘扣上衣',
-  },
-  {
-    id: 'kpop_idol',
-    label: '女团打歌',
-    kind: 'persona',
-    previewAssetKey: 'starmiroKpopStage',
-    snippet: '韩系女团舞台质感，水光透亮底妆与清透眼妆，高马尾挑染发束，甜辣高腰打歌服配短靴',
-  },
-  {
-    id: 'cute_cat',
-    label: '萌宠替身',
-    kind: 'persona',
-    previewAssetKey: 'starmiroPetCat',
-    snippet: '双足站立拟人化软萌布偶猫角色，毛绒质感细腻自然，佩戴针织小礼帽与蝴蝶结领饰，神态灵动',
-  },
-  {
-    id: 'studio_soft',
-    label: '柔光影棚',
-    kind: 'scene',
-    previewAssetKey: 'starmiroModelBase',
-    snippet: '极简建筑感自然光摄影棚，干净浅灰墙面与柔和主光轮廓',
-  },
-  {
-    id: 'sunset_coast',
-    label: '落日海岛',
-    kind: 'scene',
-    previewAssetKey: 'starmiroSunsetBeach',
-    snippet: '落日黄金时刻海岸线背景，暖金逆光打亮发丝与自然海风动感',
-  },
-  {
-    id: 'dusk_street',
-    label: '都市街拍',
-    kind: 'scene',
-    previewAssetKey: 'starmiroStreetOotd',
-    snippet: '蓝调黄昏都市石板街景，柔和店铺暖光散景与松弛街拍氛围',
-  },
-];
-
-const MODEL_META_BY_ID: Record<
-  IdentityImageModelId,
-  { label: string; tag: string; fallbackUsd: Partial<Record<IdentityResolution, number>> & { default: number } }
-> = {
-  'nano-banana-3': {
-    label: 'Nano Banana 3',
-    tag: '旗舰均衡',
-    fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
-  },
-  'gpt-image-2.6': {
-    label: 'GPT Image 2.6',
-    tag: '强排版',
-    fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
-  },
-  'nano-banana-2-lite': {
-    label: 'Nano Banana 2 Lite',
-    tag: '轻量锁脸',
-    fallbackUsd: { default: 0.0336, '1K': 0.0336 },
-  },
-  'nano-banana-2-1': {
-    label: 'Nano Banana 2.1',
-    tag: '高清文生',
-    fallbackUsd: { default: 0.034, '1K': 0.034, '2K': 0.051 },
-  },
-  'nano-banana-2': {
-    label: 'Nano Banana 2',
-    tag: '快速试妆',
-    fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.04 },
-  },
-  'nano-banana-pro': {
-    label: 'Nano Banana Pro',
-    tag: '高清写实',
-    fallbackUsd: { default: 0.06, '1K': 0.06, '2K': 0.06 },
-  },
-  'seedream-5-5': {
-    label: 'Seedream 5.5',
-    tag: '东亚审美',
-    fallbackUsd: { default: 0.02, '1K': 0.02, '1.5K': 0.02, '2K': 0.035 },
-  },
-  'gpt-image-2.5-sunburst': {
-    label: 'Sunburst 经典',
-    tag: '双图标准',
-    fallbackUsd: { default: 0.4, '1K': 0.4 },
-  },
-};
+export const IDENTITY_PROMPT_PRESETS: readonly IdentityPromptPreset[] = STYLING_PRESETS.map(
+  (preset) => ({
+    id: preset.id,
+    label: preset.label,
+    kind: 'persona' as const,
+    category: preset.category,
+    previewAssetKey: preset.previewAssetKey,
+    snippet: preset.summaryZh,
+    promptSlots: preset.promptSlots,
+  }),
+);
 
 export const DEFAULT_IDENTITY_MODEL_ID: IdentityImageModelId = 'gpt-image-2.6';
 
@@ -327,11 +233,6 @@ export const DEFAULT_IDENTITY_MODELS: readonly IdentityModelOption[] = [
   },
 ];
 
-export interface ImageModelPriceEntry {
-  defaultUsd: number;
-  byResolution?: Partial<Record<IdentityResolution, number>>;
-}
-
 export interface SelectableIdentityModel extends IdentityModelOption {
   eligible: boolean;
   disabledReason?: string;
@@ -346,21 +247,6 @@ export function getViewModeSpec(mode?: IdentityViewMode): IdentityViewModeSpec {
 
 export function isMultiPanelViewMode(mode?: IdentityViewMode): boolean {
   return Boolean(mode && mode !== 'portrait');
-}
-
-export function getIdentityModelMeta(modelId?: string): {
-  label: string;
-  tag: string;
-  fallbackUsd: Partial<Record<IdentityResolution, number>> & { default: number };
-} {
-  if (modelId && modelId in MODEL_META_BY_ID) {
-    return MODEL_META_BY_ID[modelId as IdentityImageModelId];
-  }
-  return {
-    label: modelId || 'GPT Image 2.6',
-    tag: '生图模型',
-    fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
-  };
 }
 
 export function resolveSelectableIdentityModels(params: {
@@ -426,39 +312,6 @@ export function resolveDefaultResolutionForSelection(
   return model.defaultResolution;
 }
 
-export function quoteIdentityGenerationCredits(params: {
-  modelId: string;
-  modelVersion?: IdentityModelVersion;
-  resolution: IdentityResolution;
-  groupRatio?: number;
-  imageModelPricesUsd?: Record<string, ImageModelPriceEntry>;
-  imageModelVersionPricesUsd?: Record<string, Partial<Record<string, Partial<Record<IdentityResolution, number>>>>>;
-  characterUnitPriceUsd?: number;
-}): number {
-  const ratio =
-    params.groupRatio && Number.isFinite(params.groupRatio) && params.groupRatio > 0
-      ? params.groupRatio
-      : 1;
-  const liveEntry = params.imageModelPricesUsd?.[params.modelId];
-  const versionEntry =
-    params.modelVersion
-      ? params.imageModelVersionPricesUsd?.[params.modelId]?.[params.modelVersion]
-      : undefined;
-  const meta = getIdentityModelMeta(params.modelId);
-  const unitUsd =
-    versionEntry?.[params.resolution] ??
-    liveEntry?.byResolution?.[params.resolution] ??
-    liveEntry?.defaultUsd ??
-    (params.modelId === 'gpt-image-2.5-sunburst' &&
-    params.characterUnitPriceUsd &&
-    params.characterUnitPriceUsd > 0
-      ? params.characterUnitPriceUsd
-      : meta.fallbackUsd[params.resolution] ?? meta.fallbackUsd.default);
-
-  const quoted = quoteCharacterCredits(unitUsd, ratio);
-  return quoted ? Math.round(quoted.credits * 100) / 100 : 0.4;
-}
-
 export function appendPromptChip(currentPrompt: string, snippet: string): string {
   const trimmedSnippet = snippet.trim();
   if (!trimmedSnippet) return currentPrompt;
@@ -515,6 +368,67 @@ export function applyIdentityPromptPreset(currentPrompt: string, presetId: strin
     nextPrompt = removePromptSnippet(nextPrompt, extra.snippet);
   }
   return normalizePromptText(nextPrompt);
+}
+
+/** Filters synced female identity prompt recipes by scenario category. */
+export function filterIdentityPromptPresetsByCategory(
+  filter: StylingPresetFilterId,
+): IdentityPromptPreset[] {
+  if (filter === 'all') return [...IDENTITY_PROMPT_PRESETS];
+  return IDENTITY_PROMPT_PRESETS.filter((preset) => preset.category === filter);
+}
+
+/**
+ * Expands a selected identity prompt preset into full structured 6-slot instructions on submit,
+ * omitting outdoor pose/scene clutter for multi-panel turnaround and expression sheets.
+ */
+export function compileIdentitySubmissionPrompt(params: {
+  prompt: string;
+  viewMode: IdentityViewMode;
+  hasRefs: boolean;
+  identityLock: boolean;
+  maxRunes?: number;
+}): string {
+  const maxRunes = params.maxRunes ?? 4000;
+  const trimmed = params.prompt.trim();
+  if (!trimmed) return '';
+
+  const matched = IDENTITY_PROMPT_PRESETS.find((preset) =>
+    trimmed.includes(preset.snippet),
+  );
+  if (!matched) {
+    const rawRunes = Array.from(trimmed);
+    return rawRunes.length <= maxRunes ? trimmed : rawRunes.slice(0, maxRunes).join('');
+  }
+
+  const extraText = removePromptSnippet(trimmed, matched.snippet);
+  const parts: string[] = [];
+  if (params.hasRefs && params.identityLock) {
+    parts.push(STYLING_IDENTITY_FIDELITY_ANCHOR);
+  }
+  parts.push(
+    matched.promptSlots.makeup,
+    matched.promptSlots.hair,
+    matched.promptSlots.costume,
+  );
+  if (params.viewMode === 'portrait') {
+    parts.push(
+      matched.promptSlots.pose,
+      matched.promptSlots.scene,
+      matched.promptSlots.style,
+    );
+  } else {
+    parts.push(
+      matched.promptSlots.style,
+      '干净纯色影棚中性背景，清晰展示人物妆发与服饰剪裁细节',
+    );
+  }
+  if (extraText) {
+    parts.push(extraText);
+  }
+  const compiled = parts.join('。');
+  const chars = Array.from(compiled);
+  return chars.length <= maxRunes ? compiled : chars.slice(0, maxRunes).join('');
 }
 
 export function countCapturedShots(shots: IdentityShots): number {
