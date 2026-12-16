@@ -17,6 +17,10 @@ import { COLORS } from '@/theme/tokens';
 
 const queryClient = new QueryClient();
 
+export const unstable_settings = {
+  anchor: 'index',
+};
+
 export default function RootLayout() {
   const router = useRouter();
   const bootstrap = useAuthStore((s) => s.bootstrap);

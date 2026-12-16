@@ -308,7 +308,7 @@ export default function WorksScreen() {
       <OverlayHeader
         title="作品"
         leftKind="back"
-        onLeftPress={() => router.back()}
+        fallbackHref="/"
       />
 
       <View style={styles.filterBar}>

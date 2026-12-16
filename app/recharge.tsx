@@ -1,11 +1,12 @@
 import * as Haptics from 'expo-haptics';
-import { useIsFocused, useRouter } from 'expo-router';
+import { useIsFocused } from 'expo-router';
 import { ExternalLink, Gem, RefreshCw } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
+import { useSafeBack } from '@/components/ui/useSafeBack';
 import { requiresLoginForAction } from '@/domain/influencer/auth-gate';
 import { RECHARGE_PACKS } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
@@ -13,7 +14,7 @@ import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export default function RechargeScreen() {
   const insets = useSafeAreaInsets();
-  const router = useRouter();
+  const goBack = useSafeBack('/');
   const focused = useIsFocused();
   const isGuest = useAuthStore((s) => s.isGuest);
   const credits = useAuthStore((s) => s.credits);
@@ -52,7 +53,7 @@ export default function RechargeScreen() {
     }
     if (dataMode === 'mock') {
       await simulateMockTopup(activePack.diamonds);
-      router.back();
+      goBack();
       return;
     }
     if (openingWallet) return;
@@ -69,7 +70,7 @@ export default function RechargeScreen() {
       <OverlayHeader
         title="充值星钻"
         leftKind="back"
-        onLeftPress={() => router.back()}
+        fallbackHref="/"
       />
 
       <ScrollView
