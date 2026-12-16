@@ -2,6 +2,12 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { countCapturedShots, SHOT_SLOT_ORDER } from '@/domain/influencer/identity-design';
 import {
+  filterIdentitiesForScope,
+  getIdentityStorageFileName,
+  LEGACY_IDENTITY_STORAGE_KEY,
+  type IdentityStorageScope,
+} from '@/domain/influencer/identity-scope';
+import {
   ALBUM_SHOT_SLOTS,
   PERSISTED_IDENTITY_DIR_NAME,
   reanchorPersistedIdentityUri,
@@ -9,17 +15,30 @@ import {
 } from '@/domain/influencer/identity-import';
 import type { IdentityShots, ShotSlotId, StreamerIdentity } from '@/domain/influencer/types';
 import { STUDIO_MAKEUPS } from '@/services/api/starmiro-catalog';
-import { readWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { readWebStorage, removeWebStorage, writeWebStorage } from '@/services/web/web-storage';
 
 export interface PersistedIdentityState {
   identities: StreamerIdentity[];
   defaultIdentityId: string | null;
 }
 
-const STORAGE_FILE_NAME = 'starmiro-identities-v1.json';
+function getStorageFile(scope: IdentityStorageScope): File {
+  return new File(Paths.document, getIdentityStorageFileName(scope));
+}
 
-function getStorageFile(): File {
-  return new File(Paths.document, STORAGE_FILE_NAME);
+export async function clearLegacyUnscopedIdentityStorage(): Promise<void> {
+  try {
+    if (Platform.OS === 'web') {
+      removeWebStorage(LEGACY_IDENTITY_STORAGE_KEY);
+      return;
+    }
+    const legacy = new File(Paths.document, LEGACY_IDENTITY_STORAGE_KEY);
+    if (legacy.exists) {
+      legacy.delete();
+    }
+  } catch {
+    // Cleanup is best-effort so offline/web contexts never crash on file I/O.
+  }
 }
 
 function getIdentityImagesDir(): Directory {
@@ -187,70 +206,97 @@ function parsePersistedIdentityPayload(
   };
 }
 
-export async function loadPersistedIdentities(): Promise<PersistedIdentityState> {
+export async function loadPersistedIdentities(
+  scope: IdentityStorageScope | null,
+): Promise<PersistedIdentityState> {
+  if (!scope) {
+    return { identities: [], defaultIdentityId: null };
+  }
   try {
+    let parsed: PersistedIdentityState | null = null;
     if (Platform.OS === 'web') {
-      const raw = readWebStorage(STORAGE_FILE_NAME);
-      return raw ? parsePersistedIdentityPayload(raw) : { identities: [], defaultIdentityId: null };
+      const raw = readWebStorage(getIdentityStorageFileName(scope));
+      if (!raw) {
+        return { identities: [], defaultIdentityId: null };
+      }
+      parsed = parsePersistedIdentityPayload(raw);
+    } else {
+      const file = getStorageFile(scope);
+      if (!file.exists) {
+        return { identities: [], defaultIdentityId: null };
+      }
+      const raw = await file.text();
+      if (!raw) {
+        return { identities: [], defaultIdentityId: null };
+      }
+      parsed = parsePersistedIdentityPayload(raw, getIdentityImagesDir().uri);
     }
-    const file = getStorageFile();
-    if (!file.exists) {
-      return { identities: [], defaultIdentityId: null };
-    }
-    const raw = await file.text();
-    if (!raw) {
-      return { identities: [], defaultIdentityId: null };
-    }
-    return parsePersistedIdentityPayload(raw, getIdentityImagesDir().uri);
+
+    const scoped = filterIdentitiesForScope(parsed.identities, scope).filter((x) => !x.isDemo);
+    const validDefaultId =
+      parsed.defaultIdentityId && scoped.some((x) => x.id === parsed.defaultIdentityId)
+        ? parsed.defaultIdentityId
+        : null;
+    return {
+      identities: scoped,
+      defaultIdentityId: validDefaultId,
+    };
   } catch {
     return { identities: [], defaultIdentityId: null };
   }
 }
 
 export async function savePersistedIdentities(
+  scope: IdentityStorageScope | null,
   identities: StreamerIdentity[],
   defaultIdentityId: string | null,
 ): Promise<void> {
+  if (!scope) {
+    return;
+  }
   try {
-    const serializable = identities
-      .filter((item) => !item.isDemo)
-      .map((item) => ({
-        id: item.id,
-        kind: item.kind,
-        name: item.name,
-        shotsCount: item.shotsCount,
-        has360: item.has360,
-        polishLevel: item.polishLevel,
-        polishLabel: item.polishLabel,
-        makeupId: item.makeupId,
-        makeupLabel: item.makeupLabel,
-        previewAsset: typeof item.previewAsset === 'string' ? item.previewAsset : undefined,
-        shots: sanitizeShotsForStorage(item.shots),
-        shotMeta: sanitizeShotMetaForStorage(item.shotMeta),
-        remoteShots: item.remoteShots ? sanitizeShotsForStorage(item.remoteShots) : undefined,
-        gatewayTaskId: item.gatewayTaskId,
-        multiviewAsset: typeof item.multiviewAsset === 'string' ? item.multiviewAsset : undefined,
-        sourceType: item.sourceType,
-        viewMode: item.viewMode,
-        modelId: item.modelId,
-        prompt: item.prompt,
-        aspectRatio: item.aspectRatio,
-        framing: item.framing,
-        resolution: item.resolution,
-        identityLock: item.identityLock,
-      }));
+    const scoped = filterIdentitiesForScope(identities, scope).filter((item) => !item.isDemo);
+    const validDefaultId =
+      defaultIdentityId && scoped.some((x) => x.id === defaultIdentityId)
+        ? defaultIdentityId
+        : null;
+    const serializable = scoped.map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      name: item.name,
+      shotsCount: item.shotsCount,
+      has360: item.has360,
+      polishLevel: item.polishLevel,
+      polishLabel: item.polishLabel,
+      makeupId: item.makeupId,
+      makeupLabel: item.makeupLabel,
+      previewAsset: typeof item.previewAsset === 'string' ? item.previewAsset : undefined,
+      shots: sanitizeShotsForStorage(item.shots),
+      shotMeta: sanitizeShotMetaForStorage(item.shotMeta),
+      remoteShots: item.remoteShots ? sanitizeShotsForStorage(item.remoteShots) : undefined,
+      gatewayTaskId: item.gatewayTaskId,
+      multiviewAsset: typeof item.multiviewAsset === 'string' ? item.multiviewAsset : undefined,
+      sourceType: item.sourceType,
+      viewMode: item.viewMode,
+      modelId: item.modelId,
+      prompt: item.prompt,
+      aspectRatio: item.aspectRatio,
+      framing: item.framing,
+      resolution: item.resolution,
+      identityLock: item.identityLock,
+    }));
 
     const payload = JSON.stringify({
       identities: serializable,
-      defaultIdentityId,
+      defaultIdentityId: validDefaultId,
     });
 
     if (Platform.OS === 'web') {
-      writeWebStorage(STORAGE_FILE_NAME, payload);
+      writeWebStorage(getIdentityStorageFileName(scope), payload);
       return;
     }
 
-    const file = getStorageFile();
+    const file = getStorageFile(scope);
     file.create({ intermediates: true, overwrite: true });
     await file.write(payload);
   } catch {

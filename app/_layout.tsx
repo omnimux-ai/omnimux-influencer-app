@@ -27,6 +27,8 @@ export default function RootLayout() {
   const initialized = useAuthStore((s) => s.initialized);
   const dataMode = useAuthStore((s) => s.dataMode);
   const token = useAuthStore((s) => s.token);
+  const isGuest = useAuthStore((s) => s.isGuest);
+  const accountKey = useAuthStore((s) => s.accountKey);
   const checkWalletResume = useAuthStore((s) => s.checkWalletResume);
   const appStateRef = useRef<string>(AppState.currentState ?? 'active');
   const handledDevAuthNoncesRef = useRef<Set<string>>(new Set());
@@ -37,8 +39,10 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (!initialized) return;
-    void useWorkbenchStore.getState().hydrateForSession(dataMode, token);
-  }, [initialized, dataMode, token]);
+    void useWorkbenchStore
+      .getState()
+      .hydrateForSession(dataMode, token, { isGuest, accountKey });
+  }, [initialized, dataMode, token, isGuest, accountKey]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
