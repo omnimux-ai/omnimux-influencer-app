@@ -1,6 +1,6 @@
 import {
+  FEMALE_HAIRSTYLE_CORE_TAXONOMY_OPTIONS,
   FEMALE_HAIRSTYLE_LABELS_ZH,
-  FEMALE_HAIRSTYLE_TAXONOMY_OPTIONS,
   buildHairstyleTransferPromptFragment,
   getFemaleHairstyleById,
   mergeFemaleHairstyleOptions,
@@ -337,7 +337,7 @@ export const FALLBACK_STYLING_TAXONOMY: StylingTaxonomyData = {
       max: 1,
       default_open: false,
       template_slot: 'hair',
-      options: [...FEMALE_HAIRSTYLE_TAXONOMY_OPTIONS],
+      options: [...FEMALE_HAIRSTYLE_CORE_TAXONOMY_OPTIONS],
     },
     {
       id: 'hair_colour',
@@ -1314,7 +1314,7 @@ export function findStylingOption(
   categoryId: string,
   optionId: string,
 ): StylingTaxonomyOption | undefined {
-  return getStylingCategory(taxonomy, categoryId)?.options.find((o) => o.id === optionId);
+  return getMergedStylingCategory(taxonomy, categoryId)?.options.find((o) => o.id === optionId);
 }
 
 export function isGarmentOrDiagramStylingSlot(categoryId: string): boolean {
@@ -1763,25 +1763,27 @@ export function randomizeUnlockedStylingDraft(params: {
   }
 
   for (const cat of params.taxonomy.categories) {
+    const slotForCat = cat.template_slot ?? (cat.id === 'hair' ? 'hair' : undefined);
     if (params.locks[cat.id]) {
       if (params.prevSelection[cat.id]) selection[cat.id] = params.prevSelection[cat.id];
-      if (cat.template_slot && params.prevReferences[cat.template_slot]) {
-        references[cat.template_slot] = params.prevReferences[cat.template_slot];
+      if (slotForCat && params.prevReferences[slotForCat]) {
+        references[slotForCat] = params.prevReferences[slotForCat];
       }
       continue;
     }
     if (cat.id === 'furniture' || cat.id === 'animal' || cat.id === 'body_type') {
       continue;
     }
-    if (!cat.options.length) continue;
-    const rawIdx = pickFn(cat.options.length);
-    const idx = Math.max(0, Math.min(cat.options.length - 1, rawIdx));
-    const pick = cat.options[idx];
+    const options = cat.id === 'hair' ? mergeFemaleHairstyleOptions(cat.options) : cat.options;
+    if (!options.length) continue;
+    const rawIdx = pickFn(options.length);
+    const idx = Math.max(0, Math.min(options.length - 1, rawIdx));
+    const pick = options[idx];
     if (!pick) continue;
     selection[cat.id] = [pick.id];
-    if (params.includeTemplateUrls !== false && cat.template_slot && pick.imageUrl && isTrustedTemplateOrCdnUrl(pick.imageUrl)) {
-      references[cat.template_slot] = {
-        slot: cat.template_slot,
+    if (params.includeTemplateUrls !== false && slotForCat && pick.imageUrl && isTrustedTemplateOrCdnUrl(pick.imageUrl)) {
+      references[slotForCat] = {
+        slot: slotForCat,
         url: pick.imageUrl,
         title: getStylingOptionLabel(pick.id, pick.label_en),
       };

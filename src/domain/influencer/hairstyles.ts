@@ -477,6 +477,13 @@ export const FEMALE_HAIRSTYLE_TAXONOMY_OPTIONS: readonly StylingTaxonomyOption[]
     ...(item.legacyImageUrl ? { imageUrl: item.legacyImageUrl } : {}),
   }));
 
+const CORE_HAIRSTYLE_IDS = new Set(
+  FEMALE_HAIRSTYLES.filter((item) => item.isExistingStylingId).map((item) => item.id),
+);
+
+export const FEMALE_HAIRSTYLE_CORE_TAXONOMY_OPTIONS: readonly StylingTaxonomyOption[] =
+  FEMALE_HAIRSTYLE_TAXONOMY_OPTIONS.filter((opt) => CORE_HAIRSTYLE_IDS.has(opt.id));
+
 /** Looks up a built-in female hairstyle specification by its stable option ID. */
 export function getFemaleHairstyleById(id: string | undefined): FemaleHairstyleSpec | undefined {
   if (!id) return undefined;
