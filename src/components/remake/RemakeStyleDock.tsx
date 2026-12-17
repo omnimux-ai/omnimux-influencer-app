@@ -1,0 +1,862 @@
+import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
+import { Check, Plus, RefreshCw, X } from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Animated,
+  BackHandler,
+  FlatList,
+  PanResponder,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { InkButton } from '@/components/ui/InkButton';
+import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
+import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
+import { SegmentedTrack, type SegmentedOption } from '@/components/ui/SegmentedTrack';
+import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
+import type { DataMode } from '@/config/env';
+import type {
+  PublicStyleCard,
+  PublicStyleSelection,
+} from '@/domain/influencer/public-style-assets';
+import { CUSTOM_STYLE_OVERRIDE_ID } from '@/domain/influencer/remake-recipe';
+import {
+  computeStyleDrawerHeights,
+  resolveStyleDrawerDetentFromGrabberDrag,
+  resolveStyleDrawerDetentFromScroll,
+  type StyleDrawerDetent,
+} from '@/domain/influencer/remake-style-dock';
+import type {
+  RefImageItem,
+  StyleDimensionId,
+  StyleExtractRecord,
+} from '@/domain/influencer/types';
+import type { StylePresetItem } from '@/services/api/starmiro-catalog';
+import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
+
+export type StyleGridItem =
+  | { kind: 'custom'; id: string }
+  | { kind: 'add'; id: string }
+  | { kind: 'live'; id: string; card: PublicStyleCard }
+  | { kind: 'mock'; id: string; preset: StylePresetItem };
+
+const GRID_COLUMNS = 3;
+const GRID_GAP = 10;
+
+export interface RemakeStyleDockProps {
+  visible: boolean;
+  blockHardwareBack: boolean;
+  detent: StyleDrawerDetent;
+  onDetentChange: (next: StyleDrawerDetent) => void;
+  activeDim: StyleDimensionId;
+  activeDimLabel: string;
+  dimOptions: SegmentedOption<StyleDimensionId>[];
+  dataMode: DataMode;
+  browseSeed?: string;
+  selectedOverrideId: string;
+  selectedPublicSelection?: PublicStyleSelection;
+  showCustomCard: boolean;
+  customImage: RefImageItem | null;
+  extractRecord: StyleExtractRecord | null;
+  extractGenerating: boolean;
+  extractFailed: boolean;
+  hasStyleCustomized: boolean;
+  mockPresets: readonly StylePresetItem[];
+  liveCatalog: {
+    cards: PublicStyleCard[];
+    loading: boolean;
+    loadingMore: boolean;
+    hasMore: boolean;
+    hasLoadedInitial: boolean;
+    error: boolean;
+    featuredError: boolean;
+    loadMoreError: boolean;
+    refresh: () => void;
+    loadMore: () => Promise<void>;
+  };
+  onChangeDim: (dim: StyleDimensionId) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+  onReset: () => void;
+  onOpenAddReference: () => void;
+  onOpenCustomSheet: () => void;
+  onSelectCustomCard: () => void;
+  onRemoveCustom: (dim: StyleDimensionId) => void;
+  onSelectLiveCard: (card: PublicStyleCard) => void;
+  onSelectMockPreset: (presetId: string) => void;
+  onClearDim: (dim: StyleDimensionId) => void;
+}
+
+export function RemakeStyleDock(props: RemakeStyleDockProps) {
+  const {
+    visible,
+    blockHardwareBack,
+    detent,
+    onDetentChange,
+    onCancel,
+    onConfirm,
+    onReset,
+    liveCatalog,
+  } = props;
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const effectiveWidth = Platform.OS === 'web' ? Math.min(windowWidth, 430) : windowWidth;
+  const cardWidth = Math.max(
+    88,
+    Math.floor((effectiveWidth - SPACING.lg * 2 - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS),
+  );
+
+  const { tallHeight, mediumOffsetY } = useMemo(
+    () =>
+      computeStyleDrawerHeights({
+        windowHeight,
+        topInset: insets.top,
+      }),
+    [windowHeight, insets.top],
+  );
+
+  const [prevVisible, setPrevVisible] = useState(visible);
+  const [closingOut, setClosingOut] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [translateY] = useState(
+    () => new Animated.Value(visible ? (detent === 'tall' ? 0 : mediumOffsetY) : tallHeight),
+  );
+
+  if (prevVisible !== visible) {
+    setPrevVisible(visible);
+    setClosingOut(!visible);
+  }
+
+  const listRef = useRef<FlatList<StyleGridItem>>(null);
+  const detentRef = useRef<StyleDrawerDetent>(detent);
+  const visibleRef = useRef(visible);
+  const lastDetentChangeAtRef = useRef(0);
+  const onDetentChangeRef = useRef(onDetentChange);
+  const onCancelRef = useRef(onCancel);
+
+  useEffect(() => {
+    detentRef.current = detent;
+    visibleRef.current = visible;
+    onDetentChangeRef.current = onDetentChange;
+    onCancelRef.current = onCancel;
+  }, [detent, visible, onDetentChange, onCancel]);
+
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (active) setReduceMotion(Boolean(enabled));
+      })
+      .catch(() => undefined);
+    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (enabled) => {
+      setReduceMotion(Boolean(enabled));
+    });
+    return () => {
+      active = false;
+      sub?.remove?.();
+    };
+  }, []);
+
+  const commitDetentChange = useCallback((next: StyleDrawerDetent) => {
+    if (next === detentRef.current) return;
+    const now = Date.now();
+    if (now - lastDetentChangeAtRef.current < 240) return;
+    lastDetentChangeAtRef.current = now;
+    detentRef.current = next;
+    onDetentChangeRef.current(next);
+  }, []);
+
+  const mounted = visible || closingOut;
+
+  useEffect(() => {
+    if (!mounted) return;
+    const targetY = visible
+      ? detent === 'tall'
+        ? 0
+        : mediumOffsetY
+      : tallHeight;
+
+    if (visible) {
+      if (reduceMotion) {
+        translateY.setValue(targetY);
+        return;
+      }
+      Animated.spring(translateY, {
+        toValue: targetY,
+        damping: 26,
+        stiffness: 260,
+        mass: 0.9,
+        useNativeDriver: true,
+      }).start();
+    } else {
+      Animated.timing(translateY, {
+        toValue: targetY,
+        duration: reduceMotion ? 0 : 210,
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished && !visibleRef.current) {
+          setClosingOut(false);
+        }
+      });
+    }
+  }, [mounted, visible, detent, mediumOffsetY, tallHeight, reduceMotion, translateY]);
+
+  useEffect(() => {
+    if (!visible || blockHardwareBack || Platform.OS === 'web') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onCancelRef.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, blockHardwareBack]);
+
+  useEffect(() => {
+    if (visible) {
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }
+  }, [props.activeDim, visible]);
+
+  const grabberPanResponder = useMemo(() => {
+    const dragStartOffset = detent === 'tall' ? 0 : mediumOffsetY;
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dy) > 6,
+      onPanResponderMove: (_, gesture) => {
+        const clamped = Math.max(0, Math.min(mediumOffsetY, dragStartOffset + gesture.dy));
+        translateY.setValue(clamped);
+      },
+      onPanResponderRelease: (_, gesture) => {
+        const next = resolveStyleDrawerDetentFromGrabberDrag({
+          current: detent,
+          dy: gesture.dy,
+          vy: gesture.vy,
+        });
+        if (next !== detent) {
+          onDetentChange(next);
+          return;
+        }
+        const snapTo = detent === 'tall' ? 0 : mediumOffsetY;
+        if (reduceMotion) {
+          translateY.setValue(snapTo);
+        } else {
+          Animated.spring(translateY, {
+            toValue: snapTo,
+            damping: 26,
+            stiffness: 260,
+            mass: 0.9,
+            useNativeDriver: true,
+          }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        const snapTo = detent === 'tall' ? 0 : mediumOffsetY;
+        translateY.setValue(snapTo);
+      },
+    });
+  }, [onDetentChange, detent, mediumOffsetY, reduceMotion, translateY]);
+
+  const catalogLoadError = liveCatalog.error || liveCatalog.featuredError;
+  const gridPagination = useLazyListPagination({
+    enabled: visible && props.dataMode === 'live',
+    axis: 'vertical',
+    hasLoadedInitial: liveCatalog.hasLoadedInitial,
+    hasMore: liveCatalog.hasMore,
+    loading: liveCatalog.loading,
+    loadingMore: liveCatalog.loadingMore,
+    hasError: liveCatalog.error || liveCatalog.loadMoreError,
+    itemsCount: liveCatalog.cards.length,
+    resetKey: `${props.dataMode}:${props.activeDim}:${props.browseSeed ?? ''}`,
+    onLoadMore: liveCatalog.loadMore,
+  });
+
+  const gridItems = useMemo<StyleGridItem[]>(() => {
+    const items: StyleGridItem[] = [
+      props.showCustomCard ? { kind: 'custom', id: 'custom' } : { kind: 'add', id: 'add' },
+    ];
+    if (props.dataMode === 'live') {
+      for (const card of liveCatalog.cards) {
+        items.push({ kind: 'live', id: card.key, card });
+      }
+    } else {
+      for (const preset of props.mockPresets) {
+        if (preset.id === 'follow') continue;
+        items.push({ kind: 'mock', id: `mock-${preset.id}`, preset });
+      }
+    }
+    return items;
+  }, [props.showCustomCard, props.dataMode, liveCatalog.cards, props.mockPresets]);
+
+  const handleListScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const scrollY = event.nativeEvent.contentOffset.y;
+      const next = resolveStyleDrawerDetentFromScroll({
+        current: detentRef.current,
+        scrollY,
+      });
+      if (next !== detentRef.current) {
+        commitDetentChange(next);
+      }
+    },
+    [commitDetentChange],
+  );
+
+  const handleListScrollEndDrag = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const scrollY = event.nativeEvent.contentOffset.y;
+      const velocityY = event.nativeEvent.velocity?.y;
+      const next = resolveStyleDrawerDetentFromScroll({
+        current: detentRef.current,
+        scrollY,
+        velocityY,
+      });
+      if (next !== detentRef.current) {
+        commitDetentChange(next);
+      }
+    },
+    [commitDetentChange],
+  );
+
+  if (!mounted) {
+    return null;
+  }
+
+  return (
+    <Animated.View
+      accessibilityViewIsModal={props.detent === 'tall'}
+      style={[
+        styles.drawer,
+        {
+          height: tallHeight,
+          transform: [{ translateY }],
+        },
+      ]}
+    >
+      <View {...grabberPanResponder.panHandlers}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={props.detent === 'medium' ? '展开造型参考列表' : '收起造型参考列表'}
+          onPress={() => {
+            void Haptics.selectionAsync().catch(() => undefined);
+            commitDetentChange(props.detent === 'medium' ? 'tall' : 'medium');
+          }}
+          style={styles.grabberZone}
+        >
+          <View style={styles.grabberBar} />
+        </Pressable>
+
+        <View style={styles.drawerHeader}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="取消造型参考更改"
+            onPress={() => {
+              void Haptics.selectionAsync().catch(() => undefined);
+              onCancel();
+            }}
+            style={({ pressed }) => [styles.cancelIconBtn, pressed && styles.pressed]}
+          >
+            <X size={18} color={COLORS.textPrimary} />
+          </Pressable>
+
+          <View style={styles.drawerHeaderActions}>
+            {props.dataMode === 'live' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="刷新素材"
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  liveCatalog.refresh();
+                }}
+                style={({ pressed }) => [styles.refreshBtn, pressed && styles.pressed]}
+              >
+                <RefreshCw size={17} color={COLORS.textSecondary} />
+              </Pressable>
+            ) : null}
+            {props.hasStyleCustomized ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="重置造型参考"
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  onReset();
+                }}
+                style={({ pressed }) => [styles.resetBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.resetBtnText}>重置</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="确认造型参考"
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => undefined);
+                onConfirm();
+              }}
+              style={({ pressed }) => [styles.confirmIconBtn, pressed && styles.pressed]}
+            >
+              <Check size={18} color={COLORS.textOnInk} strokeWidth={2.5} />
+            </Pressable>
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.trackWrap}>
+        <SegmentedTrack<StyleDimensionId>
+          value={props.activeDim}
+          onChange={props.onChangeDim}
+          options={props.dimOptions}
+        />
+      </View>
+
+      <FlatList<StyleGridItem>
+        ref={listRef}
+        data={gridItems}
+        numColumns={GRID_COLUMNS}
+        keyExtractor={(item) => item.id}
+        style={styles.gridList}
+        columnWrapperStyle={styles.gridRow}
+        contentContainerStyle={[
+          styles.gridContent,
+          {
+            paddingBottom:
+              Math.max(insets.bottom + 20, 28) + (detent === 'medium' ? mediumOffsetY : 0),
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+        bounces
+        alwaysBounceVertical
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={handleListScroll}
+        onScrollEndDrag={handleListScrollEndDrag}
+        onEndReached={gridPagination.handleEndReached}
+        onEndReachedThreshold={0.4}
+        onLayout={gridPagination.handleLayout}
+        onContentSizeChange={gridPagination.handleContentSizeChange}
+        onScrollBeginDrag={gridPagination.handleScrollBeginDrag}
+        ListFooterComponent={
+          props.dataMode === 'live' ? (
+            <>
+              {liveCatalog.loading || catalogLoadError || liveCatalog.cards.length === 0 ? (
+                <View style={styles.catalogState}>
+                  {liveCatalog.loading ||
+                  (liveCatalog.cards.length === 0 && liveCatalog.loadingMore) ? (
+                    <Text style={styles.catalogStateText}>正在加载素材</Text>
+                  ) : (
+                    <>
+                      <Text style={styles.catalogStateText}>
+                        {catalogLoadError ? '素材加载失败' : '暂无公共素材'}
+                      </Text>
+                      {catalogLoadError ? (
+                        <InkButton
+                          label="重试"
+                          variant="secondary"
+                          onPress={liveCatalog.refresh}
+                        />
+                      ) : null}
+                    </>
+                  )}
+                </View>
+              ) : null}
+              <LazyLoadFooter
+                orientation="vertical"
+                loadingMore={liveCatalog.loadingMore}
+                error={liveCatalog.loadMoreError}
+                onRetry={() => void liveCatalog.loadMore()}
+              />
+            </>
+          ) : undefined
+        }
+        renderItem={({ item }) => {
+          if (item.kind === 'custom') {
+            const selected = props.selectedOverrideId === CUSTOM_STYLE_OVERRIDE_ID;
+            return (
+              <View
+                style={[
+                  styles.recipeCard,
+                  { width: cardWidth },
+                  selected && styles.recipeCardSelected,
+                ]}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    props.extractGenerating
+                      ? `生成中 ${props.extractRecord?.progress ?? 0}%`
+                      : props.extractFailed
+                        ? `重新设置自选${props.activeDimLabel}`
+                        : `自选${props.activeDimLabel}`
+                  }
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    if (props.extractGenerating) return;
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    if (props.extractFailed || selected) {
+                      props.onOpenCustomSheet();
+                    } else {
+                      props.onSelectCustomCard();
+                    }
+                  }}
+                  style={({ pressed }) => [
+                    styles.recipeCardInner,
+                    pressed && !props.extractGenerating && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.recipeMediaBox}>
+                    <MediaSlotPreview
+                      imageSource={
+                        props.extractGenerating || props.extractFailed
+                          ? props.extractRecord?.sourceUri
+                          : props.customImage?.uri
+                      }
+                      emptyKind="image"
+                    />
+                    {props.extractGenerating ? (
+                      <View style={styles.recipeMediaPendingOverlay}>
+                        <ActivityIndicator size="small" color={COLORS.brandRose} />
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text
+                    style={[
+                      styles.recipeName,
+                      selected && styles.recipeNameSelected,
+                      props.extractFailed && styles.recipeNameError,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {props.extractGenerating
+                      ? `生成中 ${Math.max(0, Math.min(99, props.extractRecord?.progress ?? 0))}%`
+                      : props.extractFailed
+                        ? '生成失败'
+                        : `自选${props.activeDimLabel}`}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`移除自选${props.activeDimLabel}`}
+                  hitSlop={11}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    props.onRemoveCustom(props.activeDim);
+                  }}
+                  style={({ pressed }) => [styles.recipeRemoveBtn, pressed && styles.pressed]}
+                >
+                  <X size={12} color={COLORS.textPrimary} />
+                </Pressable>
+              </View>
+            );
+          }
+
+          if (item.kind === 'add') {
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`添加${props.activeDimLabel}参考`}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  props.onOpenAddReference();
+                }}
+                style={({ pressed }) => [
+                  styles.recipeCard,
+                  { width: cardWidth },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <View style={styles.addStyleBox}>
+                  <Plus size={22} color={COLORS.textSecondary} />
+                </View>
+                <Text style={styles.recipeName} numberOfLines={1}>
+                  添加参考
+                </Text>
+              </Pressable>
+            );
+          }
+
+          if (item.kind === 'live') {
+            const { asset, variant, title } = item.card;
+            const selectedRef = props.selectedPublicSelection?.ref;
+            const selected =
+              selectedRef?.asset_id === asset.id &&
+              selectedRef.revision === asset.revision &&
+              (!variant || selectedRef.variant === variant);
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={title}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  if (selected) {
+                    props.onClearDim(props.activeDim);
+                  } else {
+                    props.onSelectLiveCard(item.card);
+                  }
+                }}
+                style={({ pressed }) => [
+                  styles.recipeCard,
+                  { width: cardWidth },
+                  selected && styles.recipeCardSelected,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <View style={styles.recipeMediaBox}>
+                  <MediaSlotPreview
+                    imageSource={
+                      variant
+                        ? (asset.variants.find((v) => v.key === variant)?.imageUrl ?? asset.imageUrl ?? asset.variants[0]?.imageUrl)
+                        : (asset.imageUrl ?? asset.variants.find((v) => v.key === asset.defaultVariant)?.imageUrl ?? asset.variants[0]?.imageUrl)
+                    }
+                    emptyKind="image"
+                  />
+                </View>
+                <Text
+                  style={[styles.recipeName, selected && styles.recipeNameSelected]}
+                  numberOfLines={1}
+                >
+                  {title}
+                </Text>
+              </Pressable>
+            );
+          }
+
+          const preset = item.preset;
+          const selected = preset.id === props.selectedOverrideId;
+          return (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              accessibilityLabel={preset.name}
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => undefined);
+                if (selected) {
+                  props.onClearDim(props.activeDim);
+                } else {
+                  props.onSelectMockPreset(preset.id);
+                }
+              }}
+              style={({ pressed }) => [
+                styles.recipeCard,
+                { width: cardWidth },
+                selected && styles.recipeCardSelected,
+                pressed && styles.pressed,
+              ]}
+            >
+              <View style={styles.recipeMediaBox}>
+                <Image
+                  source={preset.asset}
+                  accessibilityLabel=""
+                  style={styles.recipeImg}
+                  contentFit="cover"
+                  contentPosition="top"
+                />
+              </View>
+              <Text
+                style={[styles.recipeName, selected && styles.recipeNameSelected]}
+                numberOfLines={1}
+              >
+                {preset.name}
+              </Text>
+            </Pressable>
+          );
+        }}
+      />
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  drawer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 40,
+    elevation: 16,
+    backgroundColor: COLORS.surfaceCard,
+    borderTopLeftRadius: RADII.input,
+    borderTopRightRadius: RADII.input,
+    borderTopWidth: 1,
+    borderColor: COLORS.borderStrong,
+    overflow: 'hidden',
+  },
+  grabberZone: {
+    height: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  grabberBar: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  drawerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.lg,
+    paddingBottom: SPACING.md,
+    gap: SPACING.sm,
+  },
+  cancelIconBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  refreshBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resetBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    minWidth: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resetBtnText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+  },
+  confirmIconBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceInk,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  trackWrap: {
+    paddingHorizontal: SPACING.lg,
+    paddingBottom: SPACING.md,
+  },
+  gridList: {
+    flex: 1,
+    minHeight: 0,
+  },
+  gridContent: {
+    paddingHorizontal: SPACING.lg,
+    gap: GRID_GAP,
+  },
+  gridRow: {
+    gap: GRID_GAP,
+  },
+  recipeCard: {
+    padding: 4,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: COLORS.borderLight,
+    backgroundColor: COLORS.surfaceSoft,
+    alignItems: 'center',
+    gap: 6,
+  },
+  recipeCardSelected: {
+    borderColor: COLORS.brandRoseBorder,
+    backgroundColor: COLORS.brandRoseBg,
+  },
+  recipeCardInner: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 6,
+  },
+  recipeMediaBox: {
+    width: '100%',
+    aspectRatio: 3 / 4,
+    borderRadius: RADII.chip,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceMedia,
+    position: 'relative',
+  },
+  recipeMediaPendingOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: COLORS.glassBar,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addStyleBox: {
+    width: '100%',
+    aspectRatio: 3 / 4,
+    borderRadius: RADII.chip,
+    backgroundColor: COLORS.surfaceControl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recipeImg: {
+    width: '100%',
+    height: '100%',
+  },
+  recipeRemoveBtn: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(9, 9, 11, 0.78)',
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recipeName: {
+    paddingBottom: 2,
+    paddingHorizontal: 2,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  recipeNameSelected: {
+    color: COLORS.textPrimary,
+    fontWeight: '600',
+  },
+  recipeNameError: {
+    color: COLORS.error,
+  },
+  catalogState: {
+    minHeight: TOUCH_TARGET_MIN,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingVertical: 12,
+  },
+  catalogStateText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  pressed: {
+    transform: [{ scale: 0.96 }],
+  },
+});

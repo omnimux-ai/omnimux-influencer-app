@@ -523,7 +523,9 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toMatch(/promptField:\s*\{[\s\S]*?fontSize:\s*16/);
     expect(upscaleVideoSrc).toMatch(/numInput:\s*\{[\s\S]*?fontSize:\s*16/);
     expect(albumSheetSrc).toMatch(/textInput:\s*\{[\s\S]*?fontSize:\s*16/);
-    expect(remakeSrc).toMatch(/catalogSearch:\s*\{[\s\S]*?fontSize:\s*16/);
+    expect(remakeSrc).not.toContain('catalogSearch');
+    expect(remakeSrc).not.toContain('catalogPreview');
+    expect(remakeSrc).not.toContain('跟随原片');
     expect(remakeSrc).toMatch(/linkInput:\s*\{[\s\S]*?fontSize:\s*16/);
 
     expect(albumSheetSrc).not.toContain('primaryPill');
@@ -542,6 +544,14 @@ describe('ui cleanliness contract', () => {
     expect(worksSrc).toContain('statusHeader');
 
     expect(compareSrc).not.toContain('labelPill');
+
+    const remakeDockSrc = await readRepoText('src/components/remake/RemakeStyleDock.tsx');
+    expect(remakeDockSrc).toContain('取消造型参考更改');
+    expect(remakeDockSrc).toContain('确认造型参考');
+    expect(remakeDockSrc).not.toContain('跟随原片');
+    expect(remakeDockSrc).not.toContain('catalogSearch');
+    expect(remakeDockSrc).not.toContain('TextInput');
+    expect(remakeSrc).toContain('shouldShowCustomStyleSlot');
   });
 
   it('enforces iOS HIG touch target floors, bottom safe-area clearance, keyboard handling, and VoiceOver states', async () => {

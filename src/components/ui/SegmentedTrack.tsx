@@ -10,7 +10,7 @@ export interface SegmentedOption<T extends string> {
 }
 
 interface SegmentedTrackProps<T extends string> {
-  value: T;
+  value: T | null;
   options: SegmentedOption<T>[];
   onChange: (next: T) => void;
   style?: ViewStyle;
