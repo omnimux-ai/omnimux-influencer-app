@@ -8,6 +8,7 @@ import {
   MonitorUp,
   Play,
   Plus,
+  Rotate3d,
   Sparkles,
   User,
   UserCheck,
@@ -578,63 +579,87 @@ export default function HomeScreen() {
               {/* Row 3: Popular Tools */}
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>热门工具</Text>
-                <View style={styles.toolsRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="我的形象"
-                    onPress={() => router.push('/identities')}
-                    style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
-                  >
-                    <UserCheck size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                    <Text
-                      style={styles.toolLabel}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.85}
+                <View style={styles.toolsGrid}>
+                  <View style={styles.toolsRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="我的形象"
+                      onPress={() => router.push('/identities')}
+                      style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
                     >
-                      我的形象
-                    </Text>
-                  </Pressable>
+                      <UserCheck size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                      <Text
+                        style={styles.toolLabel}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
+                        我的形象
+                      </Text>
+                    </Pressable>
 
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="超清视频"
-                    onPress={() => {
-                      prepareUpscaleVideo(null);
-                      router.push('/upscale-video');
-                    }}
-                    style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
-                  >
-                    <MonitorUp size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                    <Text
-                      style={styles.toolLabel}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.85}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="多视角建模"
+                      onPress={() => {
+                        prepareStudio('fresh');
+                        router.push('/multiview-modeling');
+                      }}
+                      style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
                     >
-                      超清视频
-                    </Text>
-                  </Pressable>
+                      <Rotate3d size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                      <Text
+                        style={styles.toolLabel}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
+                        多视角建模
+                      </Text>
+                    </Pressable>
+                  </View>
 
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="超清图片"
-                    onPress={() => {
-                      prepareUpscaleImage(null);
-                      router.push('/upscale-image');
-                    }}
-                    style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
-                  >
-                    <Focus size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                    <Text
-                      style={styles.toolLabel}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.85}
+                  <View style={styles.toolsRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="超清视频"
+                      onPress={() => {
+                        prepareUpscaleVideo(null);
+                        router.push('/upscale-video');
+                      }}
+                      style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
                     >
-                      超清图片
-                    </Text>
-                  </Pressable>
+                      <MonitorUp size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                      <Text
+                        style={styles.toolLabel}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
+                        超清视频
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="超清图片"
+                      onPress={() => {
+                        prepareUpscaleImage(null);
+                        router.push('/upscale-image');
+                      }}
+                      style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
+                    >
+                      <Focus size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                      <Text
+                        style={styles.toolLabel}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
+                        超清图片
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
               </View>
 
@@ -1033,6 +1058,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
+  toolsGrid: {
+    gap: 8,
+  },
   toolsRow: {
     flexDirection: 'row',
     gap: 8,
@@ -1041,7 +1069,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 48,
     paddingVertical: 10,
-    paddingHorizontal: 8,
+    paddingHorizontal: 12,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceTile,
     borderWidth: 1,
@@ -1049,7 +1077,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 7,
   },
   toolCardPressed: {
     backgroundColor: COLORS.surfaceSoft,

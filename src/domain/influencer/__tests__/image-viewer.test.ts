@@ -393,12 +393,12 @@ describe('FullscreenImageViewer wiring and modal safety contracts', () => {
     expect(sheetSrc).toContain('{props.overlay}');
   });
 
-  it('wires FullscreenImageViewer across WorkPreviewModal, identities, and identity-studio without nested Modal inside BottomSheetModal', async () => {
-    const [viewerSrc, workModalSrc, identitiesSrc, studioSrc] = await Promise.all([
+  it('wires FullscreenImageViewer across WorkPreviewModal, identities, and multiview-modeling without nested Modal inside BottomSheetModal', async () => {
+    const [viewerSrc, workModalSrc, identitiesSrc, multiviewSrc] = await Promise.all([
       readRepoText('src/components/ui/FullscreenImageViewer.tsx'),
       readRepoText('src/components/ui/WorkPreviewModal.tsx'),
       readRepoText('app/identities.tsx'),
-      readRepoText('app/identity-studio.tsx'),
+      readRepoText('app/multiview-modeling.tsx'),
     ]);
 
     expect(viewerSrc).toContain('disableReanimated: true');
@@ -419,8 +419,8 @@ describe('FullscreenImageViewer wiring and modal safety contracts', () => {
     expect(identitiesSrc).toContain('accessibilityLabel="全屏查看图片"');
     expect(identitiesSrc).not.toMatch(/<Modal[\s>]/);
 
-    expect(studioSrc).toContain('FullscreenImageViewer');
-    expect(studioSrc).toContain('presentation="modal"');
-    expect(studioSrc).not.toMatch(/<Modal[\s>]/);
+    expect(multiviewSrc).toContain('FullscreenImageViewer');
+    expect(multiviewSrc).toContain('presentation="modal"');
+    expect(multiviewSrc).not.toMatch(/<Modal[\s>]/);
   });
 });

@@ -549,7 +549,7 @@ describe('no-letterbox preview contract across App and H5', () => {
       'app/identities.tsx',
       'app/works.tsx',
       'app/index.tsx',
-      'app/identity-studio.tsx',
+      'app/multiview-modeling.tsx',
     ];
     for (const relPath of ambientConsumers) {
       const src = await readRepoText(relPath);

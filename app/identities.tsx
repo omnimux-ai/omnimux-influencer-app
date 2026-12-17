@@ -27,6 +27,7 @@ import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import { useMediaSaveAction } from '@/components/ui/useMediaSaveAction';
+import { isMultiPanelViewMode } from '@/domain/influencer/identity-design';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
 import {
   resolveAdaptiveMediaAspectRatio,
@@ -466,9 +467,12 @@ export default function IdentitiesLibraryScreen() {
                 disabled={savingMedia}
                 onPress={() => {
                   const targetId = previewIdentity.id;
+                  const targetRoute = isMultiPanelViewMode(previewIdentity.viewMode)
+                    ? '/multiview-modeling'
+                    : '/identity-studio';
                   closePreviewAndRun(() => {
                     prepareStudio('prefill', targetId);
-                    router.push('/identity-studio');
+                    router.push(targetRoute);
                   });
                 }}
                 style={{ flex: 1 }}

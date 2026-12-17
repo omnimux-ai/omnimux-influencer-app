@@ -36,7 +36,9 @@ describe('Batch 2 workflow ergonomics and recovery contracts', () => {
     expect(src).toContain('navigateToWorksOnSubmit');
     expect(src).toContain('saveTaskAsIdentity');
     expect(src).toContain('prepareStudio');
-    expect(src).toContain("targetKind === 'character' || targetKind === 'styling'");
+    expect(src).toContain("targetKind === 'character' || targetKind === 'multiview'");
+    expect(src).toContain("router.push('/multiview-modeling')");
+    expect(src).toContain("targetKind === 'styling'");
     expect(src).toContain("router.push('/identity-studio')");
     expect(src).toContain('closeAndRunAfterDismiss');
     expect(src).toContain('刷新后也不会重新出现');

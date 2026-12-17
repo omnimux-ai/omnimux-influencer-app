@@ -25,8 +25,6 @@ import type {
   StylingTaxonomyOption,
 } from './types';
 
-export type IdentityStudioMode = 'styling' | 'character';
-
 export type StylingGenerationTierId = 'fast' | 'natural' | 'studio';
 
 export interface StylingMenuCategorySpec {
