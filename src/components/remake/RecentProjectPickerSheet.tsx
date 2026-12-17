@@ -30,6 +30,7 @@ import {
   buildRecentProjectItems,
   evaluateRecentVideoEligibility,
   formatPickerDuration,
+  normalizeRecentSelectedWorkVideo,
   type AlbumVideoSummary,
   type DemoVideoCandidate,
   type RecentProjectItem,
@@ -356,7 +357,9 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
         showToast('该作品暂无可用视频文件', 'error');
         return;
       }
-      props.onSelectVideo(plan.video);
+      props.onSelectVideo(normalizeRecentSelectedWorkVideo(plan.video, eligibility), {
+        trimmedNotice: eligibility.needsMockTrimNotice,
+      });
       return;
     }
 

@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'bun:test';
+import { LOCAL_WORK_TASK_PREFIX, buildLocalImportedWorkTask } from '../local-works';
 import {
   RECENT_PROJECT_TABS,
   buildRecentProjectItems,
   evaluateRecentVideoEligibility,
   formatPickerDuration,
+  isRemakeEligibleWorkVideo,
   normalizeEpochMs,
   normalizeMediaLibraryDurationSec,
+  normalizeRecentSelectedWorkVideo,
+  selectEligibleWorkVideos,
   shouldAutoOpenRecentProjectPicker,
   type AlbumVideoSummary,
   type DemoVideoCandidate,
 } from '../recent-projects';
-import type { InfluencerTask } from '../types';
+import type { InfluencerTask, MediaVideoMeta } from '../types';
 
 const bunFile = (
   globalThis as unknown as {
@@ -250,6 +254,204 @@ describe('recent-projects domain rules', () => {
     expect(shouldAutoOpenRecentProjectPicker({ focused: true, remakeAutoOpenPicker: false })).toBe(
       false,
     );
+  });
+
+  it('includes locally imported album/link videos in both works and all tabs while enforcing Live/Mock rules', () => {
+    const albumLocalVideo = buildLocalImportedWorkTask({
+      taskId: `${LOCAL_WORK_TASK_PREFIX}album_1`,
+      mediaType: 'video',
+      importSource: 'album',
+      title: '相册导入参考',
+      videoUri: 'file:///Documents/starmiro-local-works/album_1.mp4',
+      durationSec: 14,
+      createdAt: 1_765_000_400_000,
+    });
+    const linkLocalVideo = buildLocalImportedWorkTask({
+      taskId: `${LOCAL_WORK_TASK_PREFIX}link_1`,
+      mediaType: 'video',
+      importSource: 'link',
+      title: '链接导入参考',
+      videoUri: 'file:///Documents/starmiro-local-works/link_1.mp4',
+      imageUri: 'file:///Documents/starmiro-local-works/link_1-cover.jpg',
+      durationSec: 18,
+      createdAt: 1_765_000_250_000,
+    });
+    const webHttpsLocalVideo = buildLocalImportedWorkTask({
+      taskId: `${LOCAL_WORK_TASK_PREFIX}web_https`,
+      mediaType: 'video',
+      importSource: 'link',
+      title: 'Web直链导入',
+      videoUri: 'https://cdn.example.com/clip.mp4',
+      durationSec: 12,
+      createdAt: 1_765_000_220_000,
+    });
+    const webBlobLocalVideo = buildLocalImportedWorkTask({
+      taskId: `${LOCAL_WORK_TASK_PREFIX}web_blob`,
+      mediaType: 'video',
+      importSource: 'album',
+      title: 'Web相册导入',
+      videoUri: 'blob:https://app.example.com/1234',
+      durationSec: 10,
+      createdAt: 1_765_000_210_000,
+    });
+    const mockOnlyLinkVideo = buildLocalImportedWorkTask({
+      taskId: `${LOCAL_WORK_TASK_PREFIX}mock_link`,
+      mediaType: 'video',
+      importSource: 'link',
+      title: '演示链接视频',
+      videoUri: 'mock://local-import-douyin.mp4',
+      imageUri: 102,
+      durationSec: 15,
+      createdAt: 1_765_000_350_000,
+    });
+    const localImage = buildLocalImportedWorkTask({
+      taskId: `${LOCAL_WORK_TASK_PREFIX}img_1`,
+      mediaType: 'image',
+      importSource: 'album',
+      title: '本地造型图',
+      imageUri: 'file:///Documents/starmiro-local-works/img_1.jpg',
+      createdAt: 1_765_000_450_000,
+    });
+    const missingUriLocalVideo: InfluencerTask = {
+      ...albumLocalVideo,
+      task_id: `${LOCAL_WORK_TASK_PREFIX}missing_uri`,
+      video_uri: '   ',
+    };
+    const runningLocalVideo: InfluencerTask = {
+      ...albumLocalVideo,
+      task_id: `${LOCAL_WORK_TASK_PREFIX}running`,
+      status: 'running',
+    };
+    const cloudVideo: InfluencerTask = {
+      task_id: 'gw_vid_1',
+      kind: 'video',
+      status: 'succeeded',
+      progress: 100,
+      title: '云端视频',
+      duration_sec: 11,
+      video_uri: 'https://cdn.example.com/cloud.mp4',
+      finished_at: 1_765_000_300,
+    };
+
+    const albumVideos: AlbumVideoSummary[] = [
+      {
+        id: 'ph://album_mid',
+        thumbnailUri: 'ph://album_mid',
+        fileName: 'album_mid.mp4',
+        durationSec: 9,
+        width: 1080,
+        height: 1920,
+        createdAtMs: 1_765_000_320_000,
+      },
+    ];
+
+    const mixedWorks: InfluencerTask[] = [
+      albumLocalVideo,
+      linkLocalVideo,
+      webHttpsLocalVideo,
+      webBlobLocalVideo,
+      mockOnlyLinkVideo,
+      localImage,
+      missingUriLocalVideo,
+      runningLocalVideo,
+      cloudVideo,
+    ];
+
+    expect(isRemakeEligibleWorkVideo(albumLocalVideo, 'live')).toBe(true);
+    expect(isRemakeEligibleWorkVideo(linkLocalVideo, 'live')).toBe(true);
+    expect(isRemakeEligibleWorkVideo(webHttpsLocalVideo, 'live')).toBe(true);
+    expect(isRemakeEligibleWorkVideo(webBlobLocalVideo, 'live')).toBe(true);
+    expect(isRemakeEligibleWorkVideo(mockOnlyLinkVideo, 'live')).toBe(false);
+    expect(isRemakeEligibleWorkVideo(mockOnlyLinkVideo, 'mock')).toBe(true);
+    expect(isRemakeEligibleWorkVideo(localImage, 'live')).toBe(false);
+    expect(isRemakeEligibleWorkVideo(localImage, 'mock')).toBe(false);
+    expect(isRemakeEligibleWorkVideo(missingUriLocalVideo, 'live')).toBe(false);
+    expect(isRemakeEligibleWorkVideo(runningLocalVideo, 'live')).toBe(false);
+    expect(isRemakeEligibleWorkVideo(runningLocalVideo, 'mock')).toBe(false);
+
+    expect(selectEligibleWorkVideos(mixedWorks, 'live').map((t) => t.task_id)).toEqual([
+      `${LOCAL_WORK_TASK_PREFIX}album_1`,
+      `${LOCAL_WORK_TASK_PREFIX}link_1`,
+      `${LOCAL_WORK_TASK_PREFIX}web_https`,
+      `${LOCAL_WORK_TASK_PREFIX}web_blob`,
+      'gw_vid_1',
+    ]);
+
+    const liveWorksTab = buildRecentProjectItems({
+      tab: 'works',
+      albumVideos,
+      works: mixedWorks,
+      dataMode: 'live',
+    });
+    expect(liveWorksTab.map((x) => x.key)).toEqual([
+      `work:${LOCAL_WORK_TASK_PREFIX}album_1`,
+      'work:gw_vid_1',
+      `work:${LOCAL_WORK_TASK_PREFIX}link_1`,
+      `work:${LOCAL_WORK_TASK_PREFIX}web_https`,
+      `work:${LOCAL_WORK_TASK_PREFIX}web_blob`,
+    ]);
+
+    const liveAllTab = buildRecentProjectItems({
+      tab: 'all',
+      albumVideos,
+      works: mixedWorks,
+      dataMode: 'live',
+    });
+    expect(liveAllTab.map((x) => x.key)).toEqual([
+      `work:${LOCAL_WORK_TASK_PREFIX}album_1`,
+      'album:ph://album_mid',
+      'work:gw_vid_1',
+      `work:${LOCAL_WORK_TASK_PREFIX}link_1`,
+      `work:${LOCAL_WORK_TASK_PREFIX}web_https`,
+      `work:${LOCAL_WORK_TASK_PREFIX}web_blob`,
+    ]);
+
+    const mockWorksTab = buildRecentProjectItems({
+      tab: 'works',
+      albumVideos: [],
+      works: [albumLocalVideo, mockOnlyLinkVideo, localImage],
+      dataMode: 'mock',
+    });
+    expect(mockWorksTab.map((x) => x.key)).toEqual([
+      `work:${LOCAL_WORK_TASK_PREFIX}album_1`,
+      `work:${LOCAL_WORK_TASK_PREFIX}mock_link`,
+    ]);
+
+    const mockAllTab = buildRecentProjectItems({
+      tab: 'all',
+      albumVideos: [],
+      works: [mockOnlyLinkVideo, localImage],
+      dataMode: 'mock',
+    });
+    expect(mockAllTab.map((x) => x.key)).toEqual([`work:${LOCAL_WORK_TASK_PREFIX}mock_link`]);
+  });
+
+  it('clamps >30s work videos to 30s in Mock mode while preserving rawDurationSec', () => {
+    const longVideo: MediaVideoMeta = {
+      uri: 'file:///Documents/starmiro-local-works/long.mp4',
+      fileName: '长视频',
+      container: 'mp4',
+      durationSec: 45,
+      rawDurationSec: 45,
+      width: 1080,
+      height: 1920,
+      sourceKind: 'album',
+    };
+    const mockEligibility = evaluateRecentVideoEligibility(45, 'mock');
+    expect(normalizeRecentSelectedWorkVideo(longVideo, mockEligibility)).toEqual({
+      ...longVideo,
+      durationSec: 30,
+      rawDurationSec: 45,
+    });
+
+    const normalVideo: MediaVideoMeta = {
+      ...longVideo,
+      durationSec: 16,
+      rawDurationSec: 16,
+    };
+    expect(
+      normalizeRecentSelectedWorkVideo(normalVideo, evaluateRecentVideoEligibility(16, 'live')),
+    ).toBe(normalVideo);
   });
 });
 

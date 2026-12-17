@@ -332,13 +332,14 @@ export function resolveRemakeFromTaskPlan(
     typeof task.cached_image_uri === 'string' && task.cached_image_uri.trim().startsWith('file://')
       ? task.cached_image_uri.trim()
       : '';
-  const cover =
+  const explicitCover: string | number | undefined =
     rawCachedImage ||
     (typeof task.image_uri === 'number'
       ? task.image_uri
       : rawImage && !rawImage.toLowerCase().startsWith('mock://')
         ? rawImage
-        : fallbackCover);
+        : undefined);
+  const cover = explicitCover ?? fallbackCover;
 
   if (isLocalImportedTask(task)) {
     if (candidateUri) {
@@ -359,7 +360,7 @@ export function resolveRemakeFromTaskPlan(
           height: task.media_height ?? 1920,
           ...(task.media_bytes ? { bytes: task.media_bytes } : {}),
           ...(task.media_mime_type ? { mimeType: task.media_mime_type } : {}),
-          cover,
+          ...(explicitCover !== undefined ? { cover: explicitCover } : {}),
           sourceKind: task.import_source === 'album' ? 'album' : 'extract',
           ...(task.source_url ? { sourceUrl: task.source_url } : {}),
           ...(task.source_platform ? { sourcePlatform: task.source_platform } : {}),

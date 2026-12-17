@@ -20,7 +20,14 @@ import {
 } from '../local-works';
 import { resolveTaskSaveTarget } from '../media-save';
 import type { InfluencerTask } from '../types';
-import { isUpscalableImageTask, isUpscalableVideoTask } from '../upscale';
+import {
+  buildUpscaleImageSourceFromTask,
+  buildUpscaleVideoSourceFromTask,
+  isSelectableUpscaleImageWork,
+  isSelectableUpscaleVideoWork,
+  isUpscalableImageTask,
+  isUpscalableVideoTask,
+} from '../upscale';
 import { resolveRemakeFromTaskPlan } from '../work-preview';
 
 describe('local works domain contracts', () => {
@@ -296,5 +303,120 @@ describe('local works domain contracts', () => {
     expect(videoSave?.label).toBe('导入视频');
     const imageSave = resolveTaskSaveTarget(localImage, false);
     expect(imageSave?.label).toBe('导入图片');
+  });
+
+  it('omits fallbackCover for local imported videos without cover and supports sibling upscale work pickers', () => {
+    const albumVideoNoCover = buildLocalImportedWorkTask({
+      taskId: `${LOCAL_WORK_TASK_PREFIX}album_nocover`,
+      mediaType: 'video',
+      importSource: 'album',
+      title: '相册纯视频',
+      videoUri: 'file:///Documents/starmiro-local-works/album_nocover.mp4',
+      durationSec: 12,
+      width: 1080,
+      height: 1920,
+      mimeType: 'video/mp4',
+    });
+    const albumPlan = resolveRemakeFromTaskPlan(albumVideoNoCover, 'live', 999);
+    expect(albumPlan.needsLiveVideoPicker).toBe(false);
+    if (!albumPlan.needsLiveVideoPicker) {
+      expect(albumPlan.video.cover).toBeUndefined();
+      expect(albumPlan.video.sourceKind).toBe('album');
+      expect(albumPlan.video.uri).toBe(albumVideoNoCover.video_uri!);
+    }
+
+    const localImage = buildLocalImportedWorkTask({
+      taskId: `${LOCAL_WORK_TASK_PREFIX}local_img`,
+      mediaType: 'image',
+      importSource: 'album',
+      title: '本地照片',
+      imageUri: 'file:///Documents/starmiro-local-works/local_img.png',
+      mimeType: 'image/png',
+    });
+    const mockOnlyVideo = buildLocalImportedWorkTask({
+      taskId: `${LOCAL_WORK_TASK_PREFIX}mock_v`,
+      mediaType: 'video',
+      importSource: 'link',
+      title: '演示视频',
+      videoUri: 'mock://local-import-douyin.mp4',
+      imageUri: 55,
+    });
+    const cloudVideo: InfluencerTask = {
+      task_id: 'gw_v1',
+      kind: 'video',
+      status: 'succeeded',
+      progress: 100,
+      title: '云端视频',
+      video_uri: 'https://cdn.example.com/cloud.mp4',
+      duration_sec: 10,
+    };
+    const cloudImage: InfluencerTask = {
+      task_id: 'gw_i1',
+      kind: 'character',
+      status: 'succeeded',
+      progress: 100,
+      title: '云端形象',
+      image_uri: 'https://cdn.example.com/cloud.png',
+    };
+
+    expect(isUpscalableVideoTask(albumVideoNoCover, 'live')).toBe(false);
+    expect(isUpscalableImageTask(localImage, 'live')).toBe(false);
+
+    expect(isSelectableUpscaleVideoWork(albumVideoNoCover, 'live')).toBe(true);
+    expect(isSelectableUpscaleVideoWork(cloudVideo, 'live')).toBe(true);
+    expect(isSelectableUpscaleVideoWork(mockOnlyVideo, 'live')).toBe(false);
+    expect(isSelectableUpscaleVideoWork(mockOnlyVideo, 'mock')).toBe(true);
+    expect(isSelectableUpscaleVideoWork(localImage, 'live')).toBe(false);
+
+    expect(isSelectableUpscaleImageWork(localImage, 'live')).toBe(true);
+    expect(isSelectableUpscaleImageWork(cloudImage, 'live')).toBe(true);
+    expect(isSelectableUpscaleImageWork(albumVideoNoCover, 'live')).toBe(false);
+
+    expect(buildUpscaleVideoSourceFromTask(albumVideoNoCover, 'live')).toEqual({
+      kind: 'local',
+      uri: 'file:///Documents/starmiro-local-works/album_nocover.mp4',
+      fileName: '相册纯视频.mp4',
+      container: 'mp4',
+      durationSec: 12,
+      width: 1080,
+      height: 1920,
+      bytes: undefined,
+      mimeType: 'video/mp4',
+      cover: undefined,
+      isMock: false,
+    });
+    expect(buildUpscaleVideoSourceFromTask(mockOnlyVideo, 'live')).toBeNull();
+    expect(buildUpscaleVideoSourceFromTask(cloudVideo, 'live')).toEqual({
+      kind: 'task',
+      taskId: 'gw_v1',
+      title: '云端视频',
+      videoUri: 'https://cdn.example.com/cloud.mp4',
+      cover: undefined,
+      durationSec: 10,
+      isMock: false,
+    });
+
+    expect(buildUpscaleImageSourceFromTask(localImage, 'live')).toEqual({
+      kind: 'local',
+      items: [
+        {
+          id: `${LOCAL_WORK_TASK_PREFIX}local_img`,
+          uri: 'file:///Documents/starmiro-local-works/local_img.png',
+          fileName: '本地照片.png',
+          bytes: undefined,
+          mimeType: 'image/png',
+          width: undefined,
+          height: undefined,
+          isMock: false,
+        },
+      ],
+    });
+    expect(buildUpscaleImageSourceFromTask(cloudImage, 'live')).toEqual({
+      kind: 'task',
+      taskId: 'gw_i1',
+      title: '云端形象',
+      imageUri: 'https://cdn.example.com/cloud.png',
+      isMock: false,
+    });
   });
 });
