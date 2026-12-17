@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics';
 import { useIsFocused, useRouter } from 'expo-router';
 import { Check, Download, ImagePlus, Sparkles } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -16,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { FullscreenImageViewer } from '@/components/ui/FullscreenImageViewer';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
@@ -78,6 +80,7 @@ export default function IdentitiesLibraryScreen() {
 
   const [previewIdentity, setPreviewIdentity] = useState<StreamerIdentity | null>(null);
   const [showingMultiView, setShowingMultiView] = useState(false);
+  const [imageViewerKey, setImageViewerKey] = useState<string | null>(null);
   const [previewBodyWidth, setPreviewBodyWidth] = useState(0);
   const [pickingAlbum, setPickingAlbum] = useState(false);
   const saveAction = useMediaSaveAction({
@@ -114,6 +117,7 @@ export default function IdentitiesLibraryScreen() {
 
   const closePreviewAndRun = (action: () => void) => {
     saveAction.reset();
+    setImageViewerKey(null);
     pendingPostDismissRef.current = action;
     setPreviewIdentity(null);
     if (pendingPostDismissTimerRef.current) {
@@ -153,6 +157,14 @@ export default function IdentitiesLibraryScreen() {
       ? previewIdentity.multiviewAsset
       : previewIdentity.previewAsset
     : null;
+  const currentPreviewImageKey = previewIdentity
+    ? `${previewIdentity.id}:${showingMultiView ? 'mv' : 'main'}`
+    : null;
+  const imageViewerVisible = Boolean(
+    currentPreviewImageKey &&
+      imageViewerKey === currentPreviewImageKey &&
+      activePreviewSource !== null,
+  );
   const previewMeasuredRatio = getRatio(activePreviewSource);
   const previewResolvedRatio = resolveIdentityMediaAspectRatio(
     previewIdentity,
@@ -414,10 +426,25 @@ export default function IdentitiesLibraryScreen() {
         title={previewIdentity?.name ?? ''}
         fullscreen
         onClose={() => {
+          if (imageViewerVisible) {
+            setImageViewerKey(null);
+            return;
+          }
           saveAction.reset();
+          setImageViewerKey(null);
           setPreviewIdentity(null);
         }}
         onDismiss={flushPendingPostDismiss}
+        overlay={
+          <FullscreenImageViewer
+            visible={imageViewerVisible}
+            source={activePreviewSource}
+            aspectRatio={effectivePreviewRatio}
+            title={previewIdentity?.name}
+            presentation="overlay"
+            onClose={() => setImageViewerKey(null)}
+          />
+        }
         footerNotice={
           previewIdentity && saveAction.notice ? (
             <ModalActionNotice
@@ -514,13 +541,26 @@ export default function IdentitiesLibraryScreen() {
                     : styles.previewMediaBox
               }
             >
-              <AmbientMediaImage
-                source={activePreviewSource}
-                fit={previewUseContain ? 'ambient-contain' : 'cover'}
-                contentPosition={previewUseContain ? 'center' : 'top'}
-                blurRadius={18}
-                onLoad={onImageLoad(activePreviewSource)}
-              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="全屏查看图片"
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  setImageViewerKey(currentPreviewImageKey);
+                }}
+                style={({ pressed }) => [
+                  StyleSheet.absoluteFill,
+                  pressed && styles.imagePressed,
+                ]}
+              >
+                <AmbientMediaImage
+                  source={activePreviewSource}
+                  fit={previewUseContain ? 'ambient-contain' : 'cover'}
+                  contentPosition={previewUseContain ? 'center' : 'top'}
+                  blurRadius={18}
+                  onLoad={onImageLoad(activePreviewSource)}
+                />
+              </Pressable>
             </View>
           </View>
         ) : null}
@@ -641,6 +681,9 @@ const styles = StyleSheet.create({
   },
   pressed: {
     transform: [{ scale: 0.96 }],
+  },
+  imagePressed: {
+    opacity: 0.92,
   },
   emptyBox: {
     paddingTop: 72,

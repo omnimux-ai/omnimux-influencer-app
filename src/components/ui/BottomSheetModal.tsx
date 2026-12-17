@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { ToastHost } from './ToastHost';
@@ -26,6 +27,7 @@ interface BottomSheetModalProps {
   footerTop?: ReactNode;
   footer?: ReactNode;
   footerNotice?: ReactNode;
+  overlay?: ReactNode;
   fullscreen?: boolean;
   presentation?: 'modal' | 'overlay';
   scrollable?: boolean;
@@ -152,6 +154,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
     return (
       <View style={[StyleSheet.absoluteFill, styles.overlayRoot]} accessibilityViewIsModal>
         {sheetBody}
+        {props.overlay}
       </View>
     );
   }
@@ -165,8 +168,11 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
       onDismiss={props.onDismiss}
       onRequestClose={props.onClose}
     >
-      <View style={Platform.OS === 'web' ? StyleSheet.absoluteFill : styles.flex}>
+      <GestureHandlerRootView
+        style={Platform.OS === 'web' ? StyleSheet.absoluteFill : styles.flex}
+      >
         {sheetBody}
+        {props.overlay}
         <ToastHost
           inModal
           bottomOffset={
@@ -175,7 +181,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
               : undefined
           }
         />
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

@@ -71,7 +71,7 @@
      - [`ModalActionNotice.tsx`](./src/components/ui/ModalActionNotice.tsx) — 弹窗底栏上方非流式浮层提示条（承载权限引导、下载重试及特殊回执动作）。
      - [`ToastHost.tsx`](./src/components/ui/ToastHost.tsx) — 非布局挤动浮层轻提示宿主。
      - [`PaywallModal.tsx`](./src/components/ui/PaywallModal.tsx) — 全局设备登录门禁与星钻充值引导浮层（`GlobalAuthAndPaywallModals`）。
-     - 媒体与预览组件：`AmbientMediaImage.tsx`、`MediaSlotPreview.tsx`、`ReferenceTemplateCarousel.tsx`、`TaskVideoPlayer.tsx`、`TemplateVideoPreviewModal.tsx`、`VideoCardPreview.tsx`、`WorkPreviewModal.tsx`、`GradientScrim.tsx`、`useMeasuredMediaRatios.ts`、`useVideoNaturalSize.ts`。
+     - 媒体与预览组件：`AmbientMediaImage.tsx`、`FullscreenImageViewer.tsx`、`MediaSlotPreview.tsx`、`ReferenceTemplateCarousel.tsx`、`TaskVideoPlayer.tsx`、`TemplateVideoPreviewModal.tsx`、`VideoCardPreview.tsx`、`WorkPreviewModal.tsx`、`GradientScrim.tsx`、`useMeasuredMediaRatios.ts`、`useVideoNaturalSize.ts`。
    - **形象业务组件（[`src/components/identity/`](./src/components/identity/)）**：
      - `AlbumImportSheet.tsx`、`BeforeAfterCompare.tsx`、`StylingWorkbench.tsx`。
 4. **全路由视觉角色映射（`app/`）**：
@@ -97,7 +97,7 @@
 | `surfaceControl` | *未定义* | `#1C1C20` | v3.0 新增：槽位下方操作钮、未选中造型卡面底色 |
 | `surfaceHistory` | `#222222` | `#222222` | 历史记录或更高一级压暗中性表面 |
 | `surfaceMedia` | `#080C14` | `#0B0B0D` | 媒体容器加载占位底色（v3.0 去除蓝调偏色） |
-| 模态与浮层底 | `rgba(0,0,0,0.72)` / `rgba(9,9,11,0.96)` / `rgba(24,24,27,0.94)` | 保持一致 | Backdrop 遮罩、顶栏玻璃与 `ToastHost` 胶囊底色 |
+| 模态与浮层底 | `rgba(0,0,0,0.72)` / `rgba(9,9,11,0.84)` / `rgba(9,9,11,0.96)` / `rgba(24,24,27,0.94)` | 保持一致 | Backdrop 遮罩、全屏图览浮条（`floatingChrome`）、顶栏玻璃与 `ToastHost` 胶囊底色 |
 | **第二层：纸墨文字与主 CTA** | | | **主 CTA 永久保持黑白纸墨高对比，禁用渐变与荧光投影** |
 | `textPrimary` | `#FFFFFF` | `#FFFFFF` | 一级标题、核心标签、控件主文本 |
 | `textSecondary` | `rgba(255,255,255,0.72)` | `rgba(255,255,255,0.72)` | 说明性文案、副标签、未选中 Tab 文本（对比度 >= 4.5:1） |

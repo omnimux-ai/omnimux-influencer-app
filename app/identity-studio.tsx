@@ -11,13 +11,11 @@ import {
   RotateCcw,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -31,6 +29,7 @@ import Svg, { Circle, Ellipse, Path, Rect } from 'react-native-svg';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { FullscreenImageViewer } from '@/components/ui/FullscreenImageViewer';
 import { InkButton } from '@/components/ui/InkButton';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
@@ -1207,32 +1206,14 @@ export default function IdentityStudioModalScreen() {
       </BottomSheetModal>
 
       {/* Fullscreen Generated Preview Modal */}
-      <Modal
+      <FullscreenImageViewer
         visible={fullscreenPreviewOpen && hasSucceededPreview}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setFullscreenPreviewOpen(false)}
-      >
-        <View style={styles.fullscreenModalBg}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="关闭全屏预览"
-            onPress={() => setFullscreenPreviewOpen(false)}
-            style={[styles.fullscreenCloseBtn, { top: Math.max(insets.top + 10, 20) }]}
-          >
-            <X size={22} color={COLORS.textPrimary} />
-          </Pressable>
-          {studioGeneration?.imageUri ? (
-            <View style={styles.fullscreenImageFrame}>
-              <AmbientMediaImage
-                source={studioGeneration.imageUri}
-                fit="ambient-contain"
-                blurRadius={20}
-              />
-            </View>
-          ) : null}
-        </View>
-      </Modal>
+        source={studioGeneration?.imageUri ?? null}
+        aspectRatio={ratioToNumeric(activeAspectRatio)}
+        title="形象预览"
+        presentation="modal"
+        onClose={() => setFullscreenPreviewOpen(false)}
+      />
         </>
       ) : null}
     </KeyboardAvoidingView>
@@ -1587,32 +1568,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: COLORS.error,
-  },
-  fullscreenModalBg: {
-    flex: 1,
-    backgroundColor: 'rgba(9, 9, 11, 0.96)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 16,
-  },
-  fullscreenCloseBtn: {
-    position: 'absolute',
-    right: 16,
-    zIndex: 10,
-    width: TOUCH_TARGET_MIN,
-    height: TOUCH_TARGET_MIN,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.glassButton,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fullscreenImageFrame: {
-    width: '100%',
-    ...(Platform.OS === 'web' ? { maxWidth: 430 } : null),
-    height: '82%',
-    borderRadius: RADII.media,
-    overflow: 'hidden',
-    position: 'relative',
   },
   modeTrackWrap: {
     paddingHorizontal: 14,
