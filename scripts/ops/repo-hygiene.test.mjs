@@ -9,6 +9,7 @@ import {
   MAX_BINARY_BYTES,
   checkBunLockContent,
   checkBunfigContent,
+  checkPublicBoundaryContent,
   checkRepoHygiene,
   parseJsonc,
 } from './repo-hygiene.mjs';
@@ -164,6 +165,52 @@ test('staged mode reads index blob rather than unstaged working-tree modificatio
     // Working tree becomes invalid AFTER staging clean version:
     writeFileSync(join(repo, 'bunfig.toml'), 'registry = "https://registry.npmmirror.com"\n');
     assert.equal(checkRepoHygiene({ cwd: repo, staged: true }).ok, true);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('checkPublicBoundaryContent and repo-hygiene block private ops refs, home paths, Apple IDs, Keychain names, resellers, and margin terms', () => {
+  const safePath = ['', 'Users', 'example', 'demo.md'].join('/');
+  assert.deepEqual(checkPublicBoundaryContent(`Example ${safePath} and clean docs`, 'README.md'), []);
+
+  const opsRef = ['omnimux', 'ops'].join('-');
+  const realHome = ['', 'Users', 'operator1', 'repo'].join('/');
+  const signing = `Developer ID Application: Test Dev (${['XYZ', '9876543'].join('')})`;
+  const kc = ['omnimux', 'production', 'admin_password'].join('/');
+  const reseller = ['api', 'mart'].join('');
+  const margin = '30% approved ' + 'margin';
+
+  const sampleCases = [
+    ['public-boundary-private-ops-ref', `Synced with ${opsRef}`],
+    ['public-boundary-home-path', `Path ${realHome}`],
+    ['public-boundary-apple-signing', signing],
+    ['public-boundary-production-keychain', `service ${kc}`],
+    ['public-boundary-reseller-or-ops-path', `via ${reseller}`],
+    ['public-boundary-margin-or-cost', margin],
+  ];
+
+  for (const [rule, line] of sampleCases) {
+    const problems = checkPublicBoundaryContent(line, 'docs/guide.md');
+    assert.ok(problems.some((p) => p.rule === rule), `expected ${rule}, got ${JSON.stringify(problems)}`);
+  }
+
+  // Test synthetic Team ID exemption in *.test.ts files
+  const syntheticSigning = `Developer ID Application: Example (${['EXAMPLE', '123'].join('')})`;
+  assert.deepEqual(checkPublicBoundaryContent(syntheticSigning, 'src/demo.test.ts'), []);
+
+  const repo = initTempRepo();
+  try {
+    writeFileSync(join(repo, 'README.md'), `Synced with ${opsRef}\n`);
+    git(repo, 'add', 'README.md');
+    const stagedRes = checkRepoHygiene({ cwd: repo, staged: true });
+    assert.equal(stagedRes.ok, false);
+    assert.ok(stagedRes.problems.some((p) => p.rule === 'public-boundary-private-ops-ref'));
+
+    git(repo, 'commit', '-m', 'boundary violation');
+    const trackedRes = checkRepoHygiene({ cwd: repo, staged: false });
+    assert.equal(trackedRes.ok, false);
+    assert.ok(trackedRes.problems.some((p) => p.rule === 'public-boundary-private-ops-ref'));
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
