@@ -58,4 +58,10 @@ export const MEDIA_ASSETS = {
   starmiroQuietLuxury: unwrapBundledAsset(require('../../assets/starmiro/look_quiet_luxury.webp')),
   starmiroY2kStreet: unwrapBundledAsset(require('../../assets/starmiro/look_y2k_street.webp')),
   starmiroKrPortrait: unwrapBundledAsset(require('../../assets/starmiro/look_kr_portrait.webp')),
+  bodyTypeSlim: unwrapBundledAsset(require('../../assets/starmiro/body_type_slim.webp')),
+  bodyTypeAthletic: unwrapBundledAsset(require('../../assets/starmiro/body_type_athletic.webp')),
+  bodyTypeMuscular: unwrapBundledAsset(require('../../assets/starmiro/body_type_muscular.webp')),
+  bodyTypeCurvy: unwrapBundledAsset(require('../../assets/starmiro/body_type_curvy.webp')),
+  bodyTypeTallSlender: unwrapBundledAsset(require('../../assets/starmiro/body_type_tall_slender.webp')),
+  bodyTypePetite: unwrapBundledAsset(require('../../assets/starmiro/body_type_petite.webp')),
 } as const;

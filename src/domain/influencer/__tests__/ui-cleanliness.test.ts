@@ -155,9 +155,13 @@ describe('ui cleanliness contract', () => {
     expect(src).toContain('availablePresets.map');
   });
 
-  it('shows text controls for Live styling options that have no swatch', async () => {
+  it('shows text controls for Live styling options without bundled images or swatches, and resolves body_type clay models in both modes', async () => {
     const src = await readRepoText('src/components/identity/StylingWorkbench.tsx');
-    expect(src).toMatch(/if \(dataMode === 'live' && !opt\.swatch\)[\s\S]*?style=\{\[styles\.subChip, styles\.quickTextChip,[\s\S]*?\[styles\.subChipText, picked && styles\.subChipTextActive\]/);
+    expect(src).toMatch(/if \(dataMode === 'live' && !optionImage && !opt\.swatch\)[\s\S]*?style=\{\[styles\.subChip, styles\.quickTextChip,[\s\S]*?\[styles\.subChipText, picked && styles\.subChipTextActive\]/);
+    expect(src).toContain('resolveStylingBodyTypeAssetKey');
+    expect(src).toContain("dataMode === 'mock' || !previewTarget.isGalleryTemplate");
+    expect(src).not.toContain('opt.imageUrl');
+    expect(src).not.toContain('opt?.imageUrl');
   });
 
   it('wires Live docked styling rail to the CN public asset catalog with safe fallback', async () => {

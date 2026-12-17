@@ -321,8 +321,8 @@ describe('media-framing pure framing helpers', () => {
     ).toBeNull();
   });
 
-  it('excludes full-height vertical body_type portraits from contain slots so 1:1 studio figures fill cleanly', () => {
-    expect(isGarmentOrDiagramStylingSlot('body_type')).toBe(false);
+  it('includes full-height white-clay body_type diagrams in contain slots so head and feet never clip on short viewports', () => {
+    expect(isGarmentOrDiagramStylingSlot('body_type')).toBe(true);
     expect(isGarmentOrDiagramStylingSlot('costume')).toBe(true);
     expect(isGarmentOrDiagramStylingSlot('accessory')).toBe(true);
     expect(isGarmentOrDiagramStylingSlot('pose')).toBe(true);

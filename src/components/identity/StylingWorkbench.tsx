@@ -86,6 +86,7 @@ import {
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
   resolveLiveStylingRailMode,
+  resolveStylingBodyTypeAssetKey,
   resolveStylingPresetPreview,
   resolveStylingPreviewActionLabel,
   resolveStylingPreviewSource,
@@ -171,6 +172,12 @@ const MOCK_OPTION_IMAGES: Record<string, readonly (keyof typeof MEDIA_ASSETS)[]>
   scene: ['starmiroHomeKnit', 'starmiroStreetOotd', 'starmiroChineseStyle', 'starmiroGalaVelvet', 'starmiroSunsetBeach'],
   style: ['starmiroGalaVelvet', 'starmiroVirtualCool', 'starmiroChineseStyle', 'starmiroStreetOotd'],
 };
+
+function resolveBuiltInOptionImage(category: string, optionId: string): number | undefined {
+  if (category !== 'body_type') return undefined;
+  const assetKey = resolveStylingBodyTypeAssetKey(optionId);
+  return assetKey ? (MEDIA_ASSETS[assetKey] as number) : undefined;
+}
 
 function mockStylingOptionImage(category: string, option: string): string | number | undefined {
   const matchingPreset = STYLING_PRESETS.find((preset) =>
@@ -552,7 +559,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const activeRecipeTags = useMemo(() => {
     const tags: { catId: string; label: string; locked: boolean }[] = [];
-    for (const catId of ['makeup', 'costume', 'hair', 'scene', 'accessory', 'pose', 'furniture', 'animal']) {
+    for (const catId of ['makeup', 'costume', 'hair', 'scene', 'accessory', 'pose', 'body_type', 'furniture', 'animal']) {
       const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
       const custom = slot ? customUploads[slot] : undefined;
       const ref = slot ? references[slot] : undefined;
@@ -641,7 +648,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       items.push({
         key: catId,
         label: getStylingOptionLabel(optId, opt?.label_en),
-        source: dataMode === 'mock' ? mockStylingOptionImage(catId, optId) : undefined,
+        source:
+          resolveBuiltInOptionImage(catId, optId) ??
+          (dataMode === 'mock' ? mockStylingOptionImage(catId, optId) : undefined),
         swatch: opt?.swatch,
         isContain: isGarmentOrDiagramStylingSlot(catId),
       });
@@ -1327,6 +1336,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     : undefined) ?? previewTarget.imageSource
                 }
                 accessibilityLabel={previewTarget.title}
+                recyclingKey={`${previewTarget.catId}:${previewTarget.itemId}:${previewTarget.activeVariantKey ?? ''}`}
+                priority="high"
                 fit={previewTarget.isContain ? 'ambient-contain' : 'cover'}
                 contentPosition={previewTarget.isContain ? 'center' : 'top'}
                 allowSlightHorizontalCover={previewTarget.isContain}
@@ -1532,7 +1543,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         setSelection(nextDraft.selection);
                         setReferences(nextDraft.references);
                         setCustomUploads(nextDraft.customUploads);
-                      } else if (dataMode === 'mock') {
+                      } else if (dataMode === 'mock' || !previewTarget.isGalleryTemplate) {
                         toggleTaxonomyOption(previewTarget.catId, previewTarget.itemId, previewTarget.slot);
                       }
                     }}
@@ -2122,10 +2133,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           : (activeCategoryData?.options ?? []).map((opt) => {
                                 const currentCatId = activeMenuSpec.id;
                                 const picked = selection[currentCatId]?.[0] === opt.id;
+                                const previewing =
+                                  previewTarget?.catId === currentCatId && previewTarget.itemId === opt.id;
                                 const label = getStylingOptionLabel(opt.id, opt.label_en);
-                                const mockImage = dataMode === 'mock' ? mockStylingOptionImage(currentCatId, opt.id) : undefined;
+                                const builtInImage = resolveBuiltInOptionImage(currentCatId, opt.id);
+                                const optionImage =
+                                  builtInImage ??
+                                  (dataMode === 'mock' ? mockStylingOptionImage(currentCatId, opt.id) : undefined);
+                                const isBodyTypeDiagram = currentCatId === 'body_type';
+                                const isContain = isGarmentOrDiagramStylingSlot(currentCatId);
 
-                                if (dataMode === 'live' && !opt.swatch) {
+                                if (dataMode === 'live' && !optionImage && !opt.swatch) {
                                   return (
                                     <Pressable
                                       key={opt.id}
@@ -2147,13 +2165,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                     accessibilityLabel={label}
                                     accessibilityState={{ selected: picked }}
                                     onPress={() => {
-                                      if (mockImage) {
+                                      if (optionImage) {
+                                        void Haptics.selectionAsync().catch(() => undefined);
                                         setPreviewTarget({
                                           catId: currentCatId,
                                           itemId: opt.id,
                                           title: label,
-                                          imageSource: mockImage,
-                                          isContain: isGarmentOrDiagramStylingSlot(currentCatId),
+                                          imageSource: optionImage,
+                                          isContain,
                                           slot: activeMenuSpec.slot,
                                         });
                                       } else {
@@ -2165,16 +2184,20 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                     <View
                                       style={[
                                         styles.tplThumb,
+                                        optionImage ? styles.tplThumbMedia : null,
+                                        previewing && styles.tplThumbPreview,
                                         picked && styles.tplThumbPicked,
                                       ]}
                                     >
-                                      {mockImage ? (
+                                      {optionImage ? (
                                         <AmbientMediaImage
-                                          source={mockImage}
+                                          source={optionImage}
                                           accessibilityLabel=""
-                                          fit={isGarmentOrDiagramStylingSlot(currentCatId) ? 'ambient-contain' : 'cover'}
-                                          contentPosition={isGarmentOrDiagramStylingSlot(currentCatId) ? 'center' : 'top'}
-                                          allowSlightHorizontalCover={isGarmentOrDiagramStylingSlot(currentCatId)}
+                                          recyclingKey={`${currentCatId}:${opt.id}`}
+                                          fit={isBodyTypeDiagram ? 'cover' : isContain ? 'ambient-contain' : 'cover'}
+                                          contentPosition={isBodyTypeDiagram || isContain ? 'center' : 'top'}
+                                          allowSlightHorizontalCover={!isBodyTypeDiagram && isContain}
+                                          loadingPlaceholder={isBodyTypeDiagram ? 'none' : undefined}
                                           blurRadius={8}
                                         />
                                       ) : (
@@ -2187,7 +2210,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                       ) : null}
                                     </View>
                                     <Text
-                                      style={[styles.tplName, picked && styles.tplNamePicked]}
+                                      style={[styles.tplName, (picked || previewing) && styles.tplNamePicked]}
                                       numberOfLines={1}
                                     >
                                       {label}
@@ -2341,9 +2364,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   {item.source ? (
                     <AmbientMediaImage
                       source={item.source}
-                      fit={item.isContain ? 'ambient-contain' : 'cover'}
-                      contentPosition={item.isContain ? 'center' : 'top'}
-                      allowSlightHorizontalCover={item.isContain}
+                      fit={item.key === 'body_type' ? 'cover' : item.isContain ? 'ambient-contain' : 'cover'}
+                      contentPosition={item.key === 'body_type' || item.isContain ? 'center' : 'top'}
+                      allowSlightHorizontalCover={item.key !== 'body_type' && item.isContain}
+                      loadingPlaceholder={item.key === 'body_type' ? 'none' : undefined}
                       blurRadius={8}
                     />
                   ) : (
