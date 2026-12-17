@@ -2,14 +2,18 @@ import { describe, expect, it } from 'bun:test';
 import {
   DEFAULT_STYLING_PRESET,
   FALLBACK_STYLING_TAXONOMY,
+  STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES,
+  STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR,
   STYLING_IDENTITY_FIDELITY_ANCHOR,
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
   STYLING_PRESET_CATEGORIES,
   STYLING_REF_SLOTS,
+  applyCustomUploadToDraft,
   applyGalleryTemplateToDraft,
   applyStylingOptionToDraft,
   applyPresetToStylingDraft,
+  buildCustomReferenceSlotPromptDirective,
   buildMultiviewHandoffFromStyling,
   clearStylingCategoryDraft,
   compileStylingRecipePrompt,
@@ -1391,5 +1395,251 @@ describe('styling domain compiler and presets', () => {
       selectedPresetId: undefined,
       baseRecipeId: undefined,
     });
+  });
+
+  it('applies album custom uploads cleanly, tracks preview selection, and compiles category-scoped anti-contamination prompts', () => {
+    const customUpload = {
+      uri: 'file:///album-costume.jpg',
+      bytes: 123456,
+      mimeType: 'image/jpeg',
+    };
+
+    // applyCustomUploadToDraft clears conflicting selection[catId] and references[slot] while preserving other categories
+    const appliedCostume = applyCustomUploadToDraft({
+      catId: 'costume',
+      slot: 'costume',
+      upload: customUpload,
+      prevSelection: { costume: ['new_chinese'], makeup: ['soft_glam'], hair_colour: ['hc_black'] },
+      prevReferences: {
+        costume: {
+          slot: 'costume',
+          url: '/api/reference-templates/costume-new-chinese/asset/front',
+          template_id: 'costume-new-chinese',
+        },
+        scene: {
+          slot: 'scene',
+          url: '/api/reference-templates/scene-warm-cafe/asset/default',
+          template_id: 'scene-warm-cafe',
+        },
+      },
+      prevCustomUploads: {},
+    });
+    expect(appliedCostume.selection).toEqual({ makeup: ['soft_glam'], hair_colour: ['hc_black'] });
+    expect(appliedCostume.references.costume).toBeUndefined();
+    expect(appliedCostume.references.scene).toBeDefined();
+    expect(appliedCostume.customUploads.costume).toEqual(customUpload);
+
+    // applyCustomUploadToDraft on hair preserves hair_colour while clearing hair selection
+    const customHairUpload = { uri: 'file:///album-hair.jpg' };
+    const appliedHair = applyCustomUploadToDraft({
+      catId: 'hair',
+      slot: 'hair',
+      upload: customHairUpload,
+      prevSelection: { hair: ['low_bun'], hair_colour: ['hc_caramel'] },
+      prevReferences: {
+        hair: { slot: 'hair', url: '/api/reference-templates/hair-low-bun/asset/front' },
+      },
+      prevCustomUploads: {},
+    });
+    expect(appliedHair.selection).toEqual({ hair_colour: ['hc_caramel'] });
+    expect(appliedHair.references.hair).toBeUndefined();
+    expect(appliedHair.customUploads.hair).toEqual(customHairUpload);
+
+    // Preview selection & action label for custom album imports
+    const previewTarget = {
+      catId: 'costume',
+      itemId: customUpload.uri,
+      slot: 'costume' as const,
+      isCustomUpload: true,
+    };
+    expect(
+      isStylingPreviewSelected({
+        previewTarget,
+        selection: appliedCostume.selection,
+        references: appliedCostume.references,
+        customUploads: appliedCostume.customUploads,
+      }),
+    ).toBe(true);
+    expect(
+      resolveStylingPreviewActionLabel({
+        catId: 'costume',
+        isSelected: true,
+        isCustomUpload: true,
+      }),
+    ).toBe('已选用');
+    expect(
+      isStylingPreviewSelected({
+        previewTarget,
+        selection: appliedCostume.selection,
+        references: appliedCostume.references,
+        customUploads: {},
+      }),
+    ).toBe(false);
+    expect(
+      resolveStylingPreviewActionLabel({
+        catId: 'costume',
+        isSelected: false,
+        isCustomUpload: true,
+      }),
+    ).toBe('选用此图');
+
+    // Every reference slot directive has anti-contamination isolation, zero banned clichés, and preserves female-only boundary
+    const bannedAiCliches = [
+      '冷白皮',
+      '冷白',
+      '瓷白',
+      '奶油肌',
+      '水光肌',
+      '嘟嘟',
+      '碎钻卧蚕',
+      '天鹅颈',
+      '蝴蝶光',
+      '柔光箱',
+      '杂志棚拍',
+      '杂志级',
+      '奶油柔焦',
+      '璀璨',
+      '分毫毕现',
+      '通透健康',
+      '纯净通透',
+    ];
+    for (const slot of STYLING_REF_SLOTS) {
+      const directive = buildCustomReferenceSlotPromptDirective(slot);
+      expect(directive).toBe(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES[slot]);
+      expect(directive.length).toBeGreaterThan(20);
+      expect(directive).toContain('忽略');
+      expect(directive).not.toContain('·');
+      expect(directive).not.toContain('✦');
+      for (const cliche of bannedAiCliches) {
+        expect(directive).not.toContain(cliche);
+      }
+    }
+    expect(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.animal).toContain('女性');
+    expect(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.animal).toContain('同框合拍');
+    expect(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.animal).toContain('绝不替代人物主体');
+
+    // No preset + single custom upload (costume)
+    const costumeOnlyPrompt = compileStylingRecipePrompt({
+      selection: {},
+      customUploadSlots: { costume: customUpload },
+    });
+    expect(costumeOnlyPrompt).toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
+    expect(costumeOnlyPrompt).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.costume);
+
+    // No preset + multi-slot custom uploads + userPrompt
+    const multiCustomPrompt = compileStylingRecipePrompt({
+      selection: {},
+      customUploadSlots: {
+        costume: customUpload,
+        scene: { uri: 'file:///album-scene.jpg' },
+        accessory: { uri: 'file:///album-acc.jpg' },
+      },
+      userPrompt: '保持柔和自然光',
+    });
+    expect(multiCustomPrompt).toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
+    expect(multiCustomPrompt).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.costume);
+    expect(multiCustomPrompt).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.accessory);
+    expect(multiCustomPrompt).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.scene);
+    expect(multiCustomPrompt).toContain('补充要求：保持柔和自然光');
+
+    // Truncation preserves userPrompt suffix
+    const truncatedMulti = compileStylingRecipePrompt({
+      selection: {},
+      customUploadSlots: {
+        costume: customUpload,
+        scene: { uri: 'file:///album-scene.jpg' },
+      },
+      userPrompt: '保留左颊酒窝',
+      maxRunes: 48,
+    });
+    expect(Array.from(truncatedMulti ?? '').length).toBeLessThanOrEqual(48);
+    expect(truncatedMulti).toContain('补充要求：保留左颊酒窝');
+
+    // No preset + custom hair + hair_colour avoids duplicating hair or leaking raw `(hair)` title
+    const customHairPrompt = compileStylingRecipePrompt({
+      selection: { hair_colour: ['hc_darkbrown'] },
+      references: {
+        hair: {
+          slot: 'hair',
+          url: 'https://omnimux.ai/api/influencer/v1/media/ref_hair_1',
+          title: 'hair',
+        },
+      },
+      customUploadSlots: { hair: customHairUpload },
+    });
+    expect(customHairPrompt).toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
+    expect(customHairPrompt).toContain('忽略参考图中的五官、肤色、妆容、服饰与背景');
+    expect(customHairPrompt).toContain('深黑茶');
+    expect(customHairPrompt).not.toContain('（hair）');
+    expect(customHairPrompt?.match(/发型严格参考所选发型参考图/g)).toHaveLength(1);
+
+    // Preset + custom costume & animal suppresses preset costume slot while keeping untouched slots and adding isolation directives
+    const hkPreset = STYLING_PRESETS.find((p) => p.id === 'styling-hk-retro')!;
+    const presetWithCustom = compileStylingRecipePrompt({
+      presetId: hkPreset.id,
+      selection: hkPreset.selection,
+      customUploadSlots: {
+        costume: customUpload,
+        animal: { uri: 'file:///album-cat.jpg' },
+      },
+    });
+    expect(presetWithCustom).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(presetWithCustom).not.toContain(hkPreset.promptSlots.costume);
+    expect(presetWithCustom).toContain(hkPreset.promptSlots.scene);
+    expect(presetWithCustom).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.costume);
+    expect(presetWithCustom).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.animal);
+
+    // Uploaded user URL in references (no template_id/revision) gets isolation directive; catalog refs do not
+    const uploadedUrlPrompt = compileStylingRecipePrompt({
+      selection: {},
+      references: {
+        costume: {
+          slot: 'costume',
+          url: 'https://omnimux.ai/api/influencer/v1/media/custom_ref_1',
+          title: '自选服饰',
+        },
+        scene: {
+          slot: 'scene',
+          url: 'https://media.example/cn/scene.webp',
+          template_id: 'scene-warm-cafe',
+          revision: 'r1',
+          market: 'cn',
+          variant: 'default',
+        },
+      },
+    });
+    expect(uploadedUrlPrompt).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.costume);
+    expect(uploadedUrlPrompt).not.toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.scene);
+
+    // Payload compilation carries uploaded custom reference + compiled anti-contamination prompt
+    const compiledPayload = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: appliedCostume.selection,
+      references: {
+        costume: {
+          slot: 'costume',
+          url: 'https://omnimux.ai/api/influencer/v1/media/custom_ref_1',
+          title: '自选服饰',
+        },
+      },
+      prompt: uploadedUrlPrompt,
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+    });
+    expect(compiledPayload.ok).toBe(true);
+    if (compiledPayload.ok) {
+      expect(compiledPayload.payload.references).toEqual([
+        {
+          slot: 'costume',
+          url: 'https://omnimux.ai/api/influencer/v1/media/custom_ref_1',
+          title: '自选服饰',
+        },
+      ]);
+      expect(compiledPayload.payload.prompt).toContain(
+        STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.costume,
+      );
+    }
   });
 });

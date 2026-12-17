@@ -190,6 +190,17 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('打开全库');
   });
 
+  it('pins album-imported custom reference card leftmost in styling rail and preserves FlatList generic contract', async () => {
+    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    expect(workbenchSrc).toContain('importedCustomUploads');
+    expect(workbenchSrc).toContain('applyCustomUploadToDraft');
+    expect(workbenchSrc).toContain('ListHeaderComponent={customUploadRailCard ?? undefined}');
+    expect(workbenchSrc).toContain('相册导入');
+    expect(workbenchSrc).toContain('isCustomUpload');
+    expect(workbenchSrc).toContain('<FlatList<PublicStyleCard>');
+    expect(workbenchSrc).not.toContain('自传<');
+  });
+
   it('uses 多视角建模 instead of 多视建档 for the character mode tab label', async () => {
     const studioSrc = await readRepoText('app/identity-studio.tsx');
     expect(studioSrc).toContain('多视角建模');

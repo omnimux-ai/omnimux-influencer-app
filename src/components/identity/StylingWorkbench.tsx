@@ -64,6 +64,7 @@ import {
   STYLING_FRAMINGS,
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
+  applyCustomUploadToDraft,
   applyGalleryTemplateToDraft,
   applyStylingOptionToDraft,
   applyPresetToStylingDraft,
@@ -141,6 +142,7 @@ interface PreviewTargetState {
   imageSource: string | number;
   isContain: boolean;
   isGalleryTemplate?: boolean;
+  isCustomUpload?: boolean;
   slot?: StylingRefSlot;
   refUrl?: string;
   variants?: { key: string; label: string; url: string; thumbUrl?: string }[];
@@ -315,6 +317,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [selection, setSelection] = useState<Selection>({});
   const [draftReferences, setReferences] = useState<Partial<Record<StylingRefSlot, StylingReferenceInput>>>({});
   const [customUploads, setCustomUploads] = useState<StylingCustomUploadMap>({});
+  const [importedCustomUploads, setImportedCustomUploads] = useState<StylingCustomUploadMap>({});
   const [locks, setLocks] = useState<Record<string, boolean>>({});
   const [previewDraft, setPreviewTarget] = useState<PreviewTargetState | null>(null);
   const [applyingPresetId, setApplyingPresetId] = useState<string>();
@@ -557,7 +560,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       if (custom) {
         tags.push({
           catId,
-          label: `${getStylingCategoryLabel(catId)}自传`,
+          label: `自选${getStylingCategoryLabel(catId)}`,
           locked: Boolean(locks[catId]),
         });
         continue;
@@ -606,7 +609,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     for (const catId of ['makeup', 'hair', 'hair_colour', 'costume', 'accessory', 'scene', 'style', 'pose', 'furniture', 'animal', 'body_type']) {
       const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
       if (slot && customUploads[slot]) {
-        items.push({ key: catId, label: `${getStylingCategoryLabel(catId)}自传`, source: customUploads[slot]!.uri });
+        items.push({
+          key: catId,
+          label: `自选${getStylingCategoryLabel(catId)}`,
+          source: customUploads[slot]!.uri,
+          isContain: true,
+        });
         continue;
       }
       const ref = slot ? references[slot] : undefined;
@@ -782,17 +790,37 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setPhotoSheetOpen(false);
   };
 
+  const commitCustomUpload = (
+    slot: StylingRefSlot,
+    upload: NonNullable<StylingCustomUploadMap[StylingRefSlot]>,
+  ) => {
+    markDraftEdited();
+    void Haptics.selectionAsync().catch(() => undefined);
+    setImportedCustomUploads((prev) => ({ ...prev, [slot]: upload }));
+    const nextDraft = applyCustomUploadToDraft({
+      catId: slot,
+      slot,
+      upload,
+      prevSelection: selection,
+      prevReferences: references,
+      prevCustomUploads: customUploads,
+    });
+    setSelection(nextDraft.selection);
+    setReferences(nextDraft.references);
+    setCustomUploads(nextDraft.customUploads);
+    setSelectedPresetId(undefined);
+    setPreviewTarget((prev) =>
+      prev?.isCustomUpload && prev.slot === slot
+        ? { ...prev, itemId: String(upload.uri), imageSource: upload.uri }
+        : null,
+    );
+    requestAnimationFrame(() => {
+      cardsRailFlatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+      cardsRailScrollRef.current?.scrollTo({ x: 0, animated: true });
+    });
+  };
+
   const handlePickCustomReference = async (slot: StylingRefSlot) => {
-    if (customUploads[slot]) {
-      markDraftEdited();
-      const nextCustomUploads = { ...customUploads };
-      delete nextCustomUploads[slot];
-      setCustomUploads(nextCustomUploads);
-      if (!hasAnyStylingDraftSelection({ selection, references, customUploads: nextCustomUploads })) {
-        setBaseRecipeId(undefined);
-      }
-      return;
-    }
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -816,32 +844,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           return;
         }
       }
-      markDraftEdited();
-      setCustomUploads((prev) => ({
-        ...prev,
-        [slot]: {
-          uri: asset.uri,
-          bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
-          mimeType: metaInfo.mimeType,
-        },
-      }));
-      setReferences((prev) => {
-        const next = { ...prev };
-        delete next[slot];
-        return next;
+      commitCustomUpload(slot, {
+        uri: asset.uri,
+        bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
+        mimeType: metaInfo.mimeType,
       });
-      setSelection((prev) => {
-        const next = { ...prev };
-        delete next[slot];
-        return next;
-      });
-      setSelectedPresetId(undefined);
     } catch {
       if (dataMode === 'mock') {
-        setCustomUploads((prev) => ({
-          ...prev,
-          [slot]: { uri: MEDIA_ASSETS.starmiroHomeKnit as number },
-        }));
+        commitCustomUpload(slot, { uri: MEDIA_ASSETS.starmiroHomeKnit as number });
       }
     }
   };
@@ -1121,13 +1131,15 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         selectedPresetId,
         selection,
         references,
+        customUploads,
       }),
-    [previewTarget, references, selectedPresetId, selection],
+    [customUploads, previewTarget, references, selectedPresetId, selection],
   );
   const isApplyingPreview = previewTarget?.catId === 'preset' && previewTarget.itemId === applyingPresetId;
   const isSubjectImageFailed = subjectUri !== null && failedSubjectUri === subjectUri;
   const activeCatLocked = Boolean(activeCat && locks[activeCat]);
   const hasCustomSlotUpload = Boolean(activeSlot && customUploads[activeSlot]);
+  const activeImportedUpload = activeSlot ? importedCustomUploads[activeSlot] : undefined;
   const railMode = resolveLiveStylingRailMode({
     activeCat: activeMenuSpec?.id ?? '',
     dataMode,
@@ -1148,7 +1160,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         selection,
         references,
         customUploads,
-      })
+      }) || Boolean(activeSlot && importedCustomUploads[activeSlot])
     : false;
 
   const handleClearActiveCategory = () => {
@@ -1171,6 +1183,23 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setCustomUploads(nextDraft.customUploads);
     setSelectedPresetId(nextDraft.selectedPresetId);
     setBaseRecipeId(nextDraft.baseRecipeId);
+    if (activeMenuSpec.id === 'preset') {
+      setImportedCustomUploads((prev) => {
+        const next: StylingCustomUploadMap = {};
+        for (const s of Object.keys(prev) as StylingRefSlot[]) {
+          if (locks[s] && prev[s]) next[s] = prev[s];
+        }
+        return next;
+      });
+    } else if (activeMenuSpec.slot) {
+      const targetSlot = activeMenuSpec.slot;
+      setImportedCustomUploads((prev) => {
+        if (!prev[targetSlot]) return prev;
+        const next = { ...prev };
+        delete next[targetSlot];
+        return next;
+      });
+    }
     if (previewTarget?.catId === activeMenuSpec.id) {
       setPreviewTarget(null);
     }
@@ -1193,6 +1222,71 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       setFailedSubjectUri(subjectUri);
     }
   };
+
+  const customUploadRailCard =
+    activeMenuSpec && activeSlot && activeSlotSupported && activeImportedUpload
+      ? (() => {
+          const picked =
+            Boolean(customUploads[activeSlot]) &&
+            customUploads[activeSlot]?.uri === activeImportedUpload.uri;
+          const itemId = String(activeImportedUpload.uri);
+          const previewing = Boolean(
+            previewTarget?.isCustomUpload &&
+              previewTarget.slot === activeSlot &&
+              previewTarget.itemId === itemId,
+          );
+          return (
+            <Pressable
+              key={`custom-upload-${activeSlot}`}
+              accessibilityRole="button"
+              accessibilityLabel={`相册导入${activeMenuSpec.label}参考图`}
+              accessibilityState={{ selected: picked }}
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => undefined);
+                setPreviewTarget({
+                  catId: activeMenuSpec.id,
+                  itemId,
+                  title: `自选${activeMenuSpec.label}`,
+                  imageSource: activeImportedUpload.uri,
+                  isContain: true,
+                  isCustomUpload: true,
+                  slot: activeSlot,
+                });
+              }}
+              style={styles.tplCard}
+            >
+              <View
+                style={[
+                  styles.tplThumb,
+                  styles.tplThumbMedia,
+                  previewing && styles.tplThumbPreview,
+                  picked && styles.tplThumbPicked,
+                ]}
+              >
+                <AmbientMediaImage
+                  source={activeImportedUpload.uri}
+                  accessibilityLabel=""
+                  fit="ambient-contain"
+                  contentPosition="center"
+                  allowSlightHorizontalCover
+                  blurRadius={10}
+                />
+                {picked ? (
+                  <View style={styles.checkBadge}>
+                    <Check size={12} color={COLORS.textOnBrand} />
+                  </View>
+                ) : null}
+              </View>
+              <Text
+                style={[styles.tplName, (picked || previewing) && styles.tplNamePicked]}
+                numberOfLines={1}
+              >
+                相册导入
+              </Text>
+            </Pressable>
+          );
+        })()
+      : null;
 
   return (
     <View style={styles.root}>
@@ -1408,6 +1502,36 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         setSelection(nextDraft.selection);
                         setReferences(nextDraft.references);
                         setCustomUploads(nextDraft.customUploads);
+                      } else if (previewTarget.isCustomUpload && previewTarget.slot) {
+                        const slot = previewTarget.slot;
+                        if (isPreviewSelected) {
+                          markDraftEdited();
+                          void Haptics.selectionAsync().catch(() => undefined);
+                          setSelectedPresetId(undefined);
+                          const nextCustomUploads = { ...customUploads };
+                          delete nextCustomUploads[slot];
+                          setCustomUploads(nextCustomUploads);
+                          if (!hasAnyStylingDraftSelection({ selection, references, customUploads: nextCustomUploads })) {
+                            setBaseRecipeId(undefined);
+                          }
+                          return;
+                        }
+                        const imported = importedCustomUploads[slot];
+                        if (!imported) return;
+                        markDraftEdited();
+                        void Haptics.selectionAsync().catch(() => undefined);
+                        setSelectedPresetId(undefined);
+                        const nextDraft = applyCustomUploadToDraft({
+                          catId: previewTarget.catId,
+                          slot,
+                          upload: imported,
+                          prevSelection: selection,
+                          prevReferences: references,
+                          prevCustomUploads: customUploads,
+                        });
+                        setSelection(nextDraft.selection);
+                        setReferences(nextDraft.references);
+                        setCustomUploads(nextDraft.customUploads);
                       } else if (dataMode === 'mock') {
                         toggleTaxonomyOption(previewTarget.catId, previewTarget.itemId, previewTarget.slot);
                       }
@@ -1419,6 +1543,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         {resolveStylingPreviewActionLabel({
                           catId: previewTarget.catId,
                           isSelected: isPreviewSelected,
+                          isCustomUpload: previewTarget.isCustomUpload,
                         })}
                       </Text>
                     )}
@@ -1740,7 +1865,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           <>
                             <Pressable
                               accessibilityRole="button"
-                              accessibilityLabel={hasCustomSlotUpload ? '清除自传图' : '自传图'}
+                              accessibilityLabel={hasCustomSlotUpload ? '重新导入自传图' : '自传图'}
                               accessibilityState={{ selected: hasCustomSlotUpload }}
                               hitSlop={4}
                               onPress={() => void handlePickCustomReference(activeSlot)}
@@ -1800,7 +1925,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     </ScrollView>
                   ) : null}
 
-                  {railMode === 'public_catalog_error' ? (
+                  {railMode === 'public_catalog_error' && !customUploadRailCard ? (
                     <View style={styles.railStateBox}>
                       <Text style={styles.galleryHint}>素材加载失败</Text>
                       <Pressable
@@ -1812,7 +1937,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         <Text style={styles.retryPillText}>重试</Text>
                       </Pressable>
                     </View>
-                  ) : railMode === 'public_catalog_cards' && railCatalog.cards.length === 0 ? (
+                  ) : railMode === 'public_catalog_cards' &&
+                    railCatalog.cards.length === 0 &&
+                    !customUploadRailCard ? (
                     <View style={styles.railStateBox}>
                       <Text style={styles.galleryHint}>暂无公共素材</Text>
                     </View>
@@ -1832,6 +1959,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       onLayout={railPagination.handleLayout}
                       onContentSizeChange={railPagination.handleContentSizeChange}
                       onScrollBeginDrag={railPagination.handleScrollBeginDrag}
+                      ListHeaderComponent={customUploadRailCard ?? undefined}
                       ListFooterComponent={
                         <LazyLoadFooter
                           orientation="horizontal"
@@ -1924,7 +2052,20 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.cardsRail}
                     >
-                      {railMode === 'preset'
+                      {customUploadRailCard}
+                      {railMode === 'public_catalog_error' ? (
+                        <View style={styles.railErrorInline}>
+                          <Text style={styles.galleryHint}>素材加载失败</Text>
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={railCatalog.refresh}
+                            style={styles.retryPill}
+                          >
+                            <RotateCcw size={14} color={COLORS.textPrimary} />
+                            <Text style={styles.retryPillText}>重试</Text>
+                          </Pressable>
+                        </View>
+                      ) : railMode === 'preset'
                         ? availablePresets.map((preset) => {
                             const picked = selectedPresetId === preset.id;
                             const previewing =
@@ -2909,6 +3050,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 12,
+    gap: 10,
+  },
+  railErrorInline: {
+    minHeight: 96,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
     gap: 10,
   },
   swatchCardFill: {

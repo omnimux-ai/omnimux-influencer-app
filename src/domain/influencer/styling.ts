@@ -89,6 +89,49 @@ export interface StylingRecipePromptSlots {
 export const STYLING_IDENTITY_FIDELITY_ANCHOR =
   '保留参考图人物的真实五官比例、骨相结构与个人辨识度，呈现未经磨皮的真实年轻女性皮肤肌理：鼻梁与面中可见细微毛孔、下颌极细绒毛、T区自然微油光与脸颊细腻哑光分区、眼下与嘴角保留真实肌肤折痕及脸颈自然肤色衔接；完全摒弃美颜磨皮、瓷白塑料光、商业精修假面感与多余手部动作';
 
+export const STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR =
+  '严格保留基准原片人物的真实五官、骨相与身份特征，避免被参考图中的其他人物覆盖';
+
+export const STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES: Record<StylingRefSlot, string> = {
+  hair:
+    '发型严格参考所选发型参考图，仅迁移参考图的发型轮廓、长度、层次、刘海、颅顶蓬松度与卷度纹理，忽略参考图中的五官、肤色、妆容、服饰与背景，严格保持本人面部骨相与五官一致，完整替换原发型避免颈肩残留发丝',
+  costume:
+    '服饰仅参考服饰参考图中的服装款式、版型剪裁、配色图案、面料质感与穿搭层次，自然穿戴在基准原片人物身上；忽略该参考图中的人物五官、发型、妆容、姿势、背景环境与无关杂物，避免其他元素污染',
+  accessory:
+    '饰品仅提取饰品参考图中的配饰主体造型、材质色泽与佩戴位置并自然搭配在基准原片人物身上；忽略该参考图中的人物五官、发型、妆容、服装、姿势与背景环境，避免引入无关元素',
+  scene:
+    '场景仅参考场景参考图中的空间布局、环境陈设、建筑景物与自然环境光氛围，将基准原片人物自然融入该环境；忽略该参考图中可能出现的人物、穿搭、姿势与无关前景元素，严禁带入参考图内的人物',
+  style:
+    '视觉风格仅参考风格参考图的色彩基调、光影层次、质感纹理与镜头氛围并应用于成片；严格忽略该参考图中的人物五官、发型、服饰、姿势、道具与具体背景内容，避免画面内容污染',
+  pose:
+    '姿势仅参考姿势参考图中的人物肢体动作、头肩朝向、手部姿态与重心节奏，完整套用于基准原片人物；严格忽略该参考图中的人物五官、发型、妆容、服饰、背景与光影风格，保持本人面部身份不变',
+  furniture:
+    '道具仅提取道具参考图中的主体家具或物件造型、材质纹理与配色，按真实比例自然融入基准原片人物画面；忽略该参考图中的人物、服装、原背景空间与其他无关杂物',
+  animal:
+    '动物仅提取动物参考图中的动物品种、毛色纹理与自然姿态，作为基准原片女性人物身旁的同框合拍元素自然入镜，绝不替代人物主体；忽略该参考图中的其他人物、服饰与原背景环境',
+};
+
+/** Returns the category-scoped anti-contamination directive for a custom slot reference image. */
+export function buildCustomReferenceSlotPromptDirective(slot: StylingRefSlot): string {
+  return STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES[slot];
+}
+
+function isCustomReferenceSlot(
+  slot: StylingRefSlot,
+  customUploadSlots?: StylingCustomUploadMap,
+  references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>,
+): boolean {
+  if (customUploadSlots?.[slot]) return true;
+  const ref = references?.[slot];
+  if (!ref) return false;
+  if (ref.template_id?.trim() || ref.revision?.trim() || ref.market) return false;
+  const url = ref.url.trim();
+  if (!url || isTrustedTemplateOrCdnUrl(url) || url.includes('/influencer/options/')) {
+    return false;
+  }
+  return true;
+}
+
 export interface StylingPresetSpec {
   id: string;
   label: string;
@@ -1066,20 +1109,38 @@ export function compileStylingRecipePrompt(params: {
   const selectedHairColourLabel = selectedHairColourId
     ? getStylingOptionLabel(selectedHairColourId)
     : undefined;
+  const isCustomHairRef = isCustomReferenceSlot('hair', params.customUploadSlots, params.references);
   const hairDirective = buildHairstyleTransferPromptFragment({
     hasHairReference,
-    hairRefTitle: params.references?.hair?.title,
+    hairRefTitle: isCustomHairRef ? undefined : params.references?.hair?.title,
     selectedHairId,
     selectedHairColourLabel,
     isSelectedHairInGatewayTaxonomy,
   });
 
+  const activeCustomSlots = STYLING_REF_SLOTS.filter((slot) =>
+    isCustomReferenceSlot(slot, params.customUploadSlots, params.references),
+  );
+
   if (!preset) {
-    if (!hairDirective) {
+    const directiveParts: string[] = [];
+    if (activeCustomSlots.length > 0) {
+      directiveParts.push(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
+    }
+    if (hairDirective) {
+      directiveParts.push(hairDirective);
+    }
+    for (const slot of activeCustomSlots) {
+      if (slot === 'hair') continue;
+      directiveParts.push(buildCustomReferenceSlotPromptDirective(slot));
+    }
+
+    if (directiveParts.length === 0) {
       return trimmedUser ? truncateRunes(trimmedUser, maxRunes) : undefined;
     }
+    const body = directiveParts.join('。');
     if (!trimmedUser) {
-      return truncateRunes(hairDirective, maxRunes);
+      return truncateRunes(body, maxRunes);
     }
     const suffix = `补充要求：${trimmedUser}`;
     const suffixRunes = Array.from(suffix);
@@ -1087,8 +1148,8 @@ export function compileStylingRecipePrompt(params: {
       return suffixRunes.slice(0, maxRunes).join('');
     }
     const budget = maxRunes - suffixRunes.length - 1;
-    const trimmedHair = truncateRunes(hairDirective, Math.max(0, budget));
-    return trimmedHair ? `${trimmedHair}。${suffix}` : suffix;
+    const trimmedBody = truncateRunes(body, Math.max(0, budget));
+    return trimmedBody ? `${trimmedBody}。${suffix}` : suffix;
   }
 
   const refOverridden = (slot: StylingRefSlot): boolean => {
@@ -1123,15 +1184,34 @@ export function compileStylingRecipePrompt(params: {
     sameSelectionPicks(params.selection.accessory, preset.selection.accessory)
   ) {
     parts.push(preset.promptSlots.costume);
+  } else {
+    if (isCustomReferenceSlot('costume', params.customUploadSlots, params.references)) {
+      parts.push(buildCustomReferenceSlotPromptDirective('costume'));
+    }
+    if (isCustomReferenceSlot('accessory', params.customUploadSlots, params.references)) {
+      parts.push(buildCustomReferenceSlotPromptDirective('accessory'));
+    }
   }
   if (!refOverridden('pose') && sameSelectionPicks(params.selection.pose, preset.selection.pose)) {
     parts.push(preset.promptSlots.pose);
+  } else if (isCustomReferenceSlot('pose', params.customUploadSlots, params.references)) {
+    parts.push(buildCustomReferenceSlotPromptDirective('pose'));
   }
   if (!refOverridden('scene') && sameSelectionPicks(params.selection.scene, preset.selection.scene)) {
     parts.push(preset.promptSlots.scene);
+  } else if (isCustomReferenceSlot('scene', params.customUploadSlots, params.references)) {
+    parts.push(buildCustomReferenceSlotPromptDirective('scene'));
   }
   if (!refOverridden('style') && sameSelectionPicks(params.selection.style, preset.selection.style)) {
     parts.push(preset.promptSlots.style);
+  } else if (isCustomReferenceSlot('style', params.customUploadSlots, params.references)) {
+    parts.push(buildCustomReferenceSlotPromptDirective('style'));
+  }
+  if (isCustomReferenceSlot('furniture', params.customUploadSlots, params.references)) {
+    parts.push(buildCustomReferenceSlotPromptDirective('furniture'));
+  }
+  if (isCustomReferenceSlot('animal', params.customUploadSlots, params.references)) {
+    parts.push(buildCustomReferenceSlotPromptDirective('animal'));
   }
 
   const suffix = trimmedUser ? `补充要求：${trimmedUser}` : '';
@@ -1188,12 +1268,14 @@ export function resolveStylingStageDisplayMode(params: {
   return 'empty';
 }
 
-/** Returns the confirmation CTA label for a previewed preset or template card. */
+/** Returns the confirmation CTA label for a previewed preset, template, or imported custom image. */
 export function resolveStylingPreviewActionLabel(params: {
   catId: string;
   isSelected: boolean;
+  isCustomUpload?: boolean;
 }): string {
   if (params.isSelected) return '已选用';
+  if (params.isCustomUpload) return '选用此图';
   return params.catId === 'preset' ? '选用此套装' : '选用此模板';
 }
 
@@ -1853,6 +1935,30 @@ export function applyGalleryTemplateToDraft(params: {
   return { selection, references, customUploads };
 }
 
+/** Applies a custom album-imported slot image to the styling draft while clearing conflicting slot picks. */
+export function applyCustomUploadToDraft(params: {
+  catId: string;
+  slot: StylingRefSlot;
+  upload: NonNullable<StylingCustomUploadMap[StylingRefSlot]>;
+  prevSelection: Selection;
+  prevReferences: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  prevCustomUploads: StylingCustomUploadMap;
+}): {
+  selection: Selection;
+  references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  customUploads: StylingCustomUploadMap;
+} {
+  const selection = { ...params.prevSelection };
+  delete selection[params.catId];
+  const references = { ...params.prevReferences };
+  delete references[params.slot];
+  const customUploads: StylingCustomUploadMap = {
+    ...params.prevCustomUploads,
+    [params.slot]: params.upload,
+  };
+  return { selection, references, customUploads };
+}
+
 /** Returns true when any styling option, gallery reference, or custom upload is active in the draft. */
 export function hasAnyStylingDraftSelection(params: {
   selection: Selection;
@@ -1988,17 +2094,23 @@ export function isStylingPreviewSelected(params: {
     itemId: string;
     slot?: StylingRefSlot;
     isGalleryTemplate?: boolean;
+    isCustomUpload?: boolean;
     activeVariantKey?: string;
     revision?: string;
   } | null;
   selectedPresetId?: string;
   selection: Selection;
   references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  customUploads?: StylingCustomUploadMap;
 }): boolean {
   const { previewTarget } = params;
   if (!previewTarget) return false;
   if (previewTarget.catId === 'preset') {
     return params.selectedPresetId === previewTarget.itemId;
+  }
+  if (previewTarget.isCustomUpload && previewTarget.slot) {
+    const activeUpload = params.customUploads?.[previewTarget.slot];
+    return Boolean(activeUpload) && String(activeUpload?.uri) === previewTarget.itemId;
   }
   if (previewTarget.isGalleryTemplate && previewTarget.slot) {
     const activeRef = params.references[previewTarget.slot];
