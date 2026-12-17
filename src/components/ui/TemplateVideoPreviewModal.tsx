@@ -1,16 +1,23 @@
+import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { VideoView, useVideoPlayer, type VideoPlayer, type VideoPlayerStatus } from 'expo-video';
 import { Play, Volume2, VolumeX, X } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  FlatList,
   Modal,
   Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type LayoutChangeEvent,
+  type ListRenderItemInfo,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
@@ -19,9 +26,13 @@ import { InkButton } from '@/components/ui/InkButton';
 import { useVideoNaturalSize } from '@/components/ui/useVideoNaturalSize';
 import {
   INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
+  resolveAdjacentTemplateIndex,
   resolveAmbientOverscan,
   resolveFullscreenMediaFit,
+  resolveReconciledActiveTemplateIndex,
   resolveTemplateModalPlaybackState,
+  resolveTemplatePreviewFeed,
+  resolveVerticalPagerIndex,
   type TemplateModalPlaybackState,
 } from '@/domain/influencer/media-framing';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
@@ -29,6 +40,7 @@ import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export interface TemplateVideoPreviewModalProps {
   template: HeroTemplateItem | null;
+  templates?: HeroTemplateItem[];
   active: boolean;
   onClose: () => void;
   onRemake: (template: HeroTemplateItem) => void;
@@ -46,8 +58,32 @@ interface FullscreenVideoStageProps {
   onTogglePause: () => void;
 }
 
+interface SessionAnchorState {
+  openedTemplateId: string | null;
+  activeIndex: number;
+  activeId: string | null;
+  sessionKey: number;
+}
+
+interface TemplatePreviewSlideProps {
+  template: HeroTemplateItem;
+  pageHeight: number;
+  canvasWidth: number | undefined;
+  isActive: boolean;
+  modalActive: boolean;
+  closing: boolean;
+  muted: boolean;
+  paused: boolean;
+  bottomInset: number;
+  onTogglePause: () => void;
+  onRemake: (template: HeroTemplateItem) => void;
+}
+
 const BACKDROP_BLUR = 20;
 const BACKDROP_OVERSCAN = resolveAmbientOverscan(BACKDROP_BLUR);
+const DRAG_SETTLE_DELAY_MS = 120;
+const WEB_SCROLL_SETTLE_DELAY_MS = 80;
+const INITIAL_SCROLL_GUARD_TIMEOUT_MS = 280;
 
 const BOTTOM_SCRIM_STOPS = [
   { offset: '0%', color: '#09090B', opacity: 0 },
@@ -110,18 +146,20 @@ function FullscreenVideoStage(props: FullscreenVideoStageProps) {
       onPress={props.onTogglePause}
       style={StyleSheet.absoluteFill}
     >
-      <VideoView
-        ref={videoViewRef}
-        player={player}
-        style={FULL_BLEED_VIDEO_STYLE}
-        contentFit={props.contentFit}
-        nativeControls={false}
-        playsInline
-        onFirstFrameRender={() => {
-          handleFirstFrameRender();
-          props.onFirstFrame?.();
-        }}
-      />
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <VideoView
+          ref={videoViewRef}
+          player={player}
+          style={FULL_BLEED_VIDEO_STYLE}
+          contentFit={props.contentFit}
+          nativeControls={false}
+          playsInline
+          onFirstFrameRender={() => {
+            handleFirstFrameRender();
+            props.onFirstFrame?.();
+          }}
+        />
+      </View>
 
       {status === 'loading' && !props.paused ? (
         <View pointerEvents="none" style={styles.centerOverlay}>
@@ -155,23 +193,207 @@ function FullscreenVideoStage(props: FullscreenVideoStageProps) {
   );
 }
 
-export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps) {
-  const insets = useSafeAreaInsets();
-  const [playbackState, setPlaybackState] = useState<TemplateModalPlaybackState>(
-    INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
-  );
-  const [canvasSize, setCanvasSize] = useState<{ width: number; height: number } | null>(null);
+const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplatePreviewSlideProps) {
+  const {
+    template,
+    pageHeight,
+    canvasWidth,
+    isActive,
+    modalActive,
+    closing,
+    muted,
+    paused,
+    bottomInset,
+    onTogglePause,
+    onRemake,
+  } = props;
+
   const [coverSize, setCoverSize] = useState<{ id: string; width: number; height: number } | null>(
     null,
   );
   const [videoSize, setVideoSize] = useState<{ id: string; width: number; height: number } | null>(
     null,
   );
-  const [prevTemplateId, setPrevTemplateId] = useState<string | null>(props.template?.id ?? null);
   const [renderedVideoUrl, setRenderedVideoUrl] = useState<string | null>(null);
 
-  const template = props.template;
-  const currentId = template?.id ?? null;
+  const remoteVideoUrl =
+    typeof template.remoteVideoUrl === 'string' &&
+    template.remoteVideoUrl.trim().startsWith('https://')
+      ? template.remoteVideoUrl.trim()
+      : null;
+  const hasRemoteVideo = Boolean(remoteVideoUrl);
+  const shouldMountVideo = Boolean(hasRemoteVideo && remoteVideoUrl && isActive && !closing);
+  const mountKey = shouldMountVideo ? remoteVideoUrl : null;
+  const [prevMountKey, setPrevMountKey] = useState<string | null>(mountKey);
+
+  if (mountKey !== prevMountKey) {
+    setPrevMountKey(mountKey);
+    if (renderedVideoUrl !== null) {
+      setRenderedVideoUrl(null);
+    }
+  }
+
+  const activeCoverSize = coverSize && coverSize.id === template.id ? coverSize : null;
+  const activeVideoSize = videoSize && videoSize.id === template.id ? videoSize : null;
+  const coverFit = resolveFullscreenMediaFit({
+    mediaWidth: activeCoverSize?.width ?? template.width,
+    mediaHeight: activeCoverSize?.height ?? template.height,
+    containerWidth: canvasWidth,
+    containerHeight: pageHeight,
+  });
+  const videoFit = resolveFullscreenMediaFit({
+    mediaWidth: activeVideoSize?.width ?? activeCoverSize?.width ?? template.width,
+    mediaHeight: activeVideoSize?.height ?? activeCoverSize?.height ?? template.height,
+    containerWidth: canvasWidth,
+    containerHeight: pageHeight,
+  });
+
+  const videoFirstFrameReady = Boolean(remoteVideoUrl && renderedVideoUrl === remoteVideoUrl);
+  const showSharpCover = !(shouldMountVideo && (videoFit === 'contain' || videoFirstFrameReady));
+
+  return (
+    <View style={[styles.slide, { height: pageHeight }]}>
+      <Image
+        source={template.coverAsset}
+        accessibilityLabel=""
+        accessibilityElementsHidden
+        importantForAccessibility="no"
+        style={styles.ambientBackdrop}
+        contentFit="cover"
+        contentPosition="center"
+        blurRadius={BACKDROP_BLUR}
+      />
+      {showSharpCover ? (
+        <Image
+          source={template.coverAsset}
+          style={StyleSheet.absoluteFill}
+          contentFit={coverFit}
+          contentPosition="center"
+          onLoad={(event) => {
+            const w = event.source?.width;
+            const h = event.source?.height;
+            if (w && h) {
+              setCoverSize({ id: template.id, width: w, height: h });
+            }
+          }}
+        />
+      ) : null}
+
+      {shouldMountVideo && remoteVideoUrl ? (
+        <FullscreenVideoStage
+          key={remoteVideoUrl}
+          uri={remoteVideoUrl}
+          active={modalActive}
+          paused={paused}
+          muted={muted}
+          contentFit={videoFit}
+          onVideoSize={(size) => {
+            setVideoSize({ id: template.id, width: size.width, height: size.height });
+          }}
+          onFirstFrame={() => setRenderedVideoUrl(remoteVideoUrl)}
+          onTogglePause={onTogglePause}
+        />
+      ) : null}
+
+      <View
+        pointerEvents="box-none"
+        style={[styles.bottomOverlay, { paddingBottom: Math.max(bottomInset + 14, 24) }]}
+      >
+        <GradientScrim stops={BOTTOM_SCRIM_STOPS} />
+        <View style={styles.bottomContent}>
+          <Text style={styles.title} numberOfLines={2}>
+            {template.title}
+          </Text>
+
+          <InkButton
+            label="做同款"
+            icon={<Play size={15} color={COLORS.textOnInk} fill={COLORS.textOnInk} />}
+            onPress={() => onRemake(template)}
+          />
+        </View>
+      </View>
+    </View>
+  );
+});
+
+export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps) {
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+
+  const feed = useMemo(
+    () =>
+      resolveTemplatePreviewFeed({
+        template: props.template,
+        templates: props.templates,
+      }),
+    [props.template, props.templates],
+  );
+
+  const [sessionAnchor, setSessionAnchor] = useState<SessionAnchorState>(() => ({
+    openedTemplateId: props.template?.id ?? null,
+    activeIndex: feed.initialIndex,
+    activeId: feed.items[feed.initialIndex]?.id ?? props.template?.id ?? null,
+    sessionKey: props.template ? 1 : 0,
+  }));
+  const [sessionMuted, setSessionMuted] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [playbackState, setPlaybackState] = useState<TemplateModalPlaybackState>(
+    INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
+  );
+  const [prevTemplateId, setPrevTemplateId] = useState<string | null>(
+    feed.items[feed.initialIndex]?.id ?? props.template?.id ?? null,
+  );
+  const [canvasSize, setCanvasSize] = useState<{ width: number; height: number } | null>(null);
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  const incomingId = props.template?.id ?? null;
+  let effectiveSessionKey = sessionAnchor.sessionKey;
+  let effectiveActiveIndex = sessionAnchor.activeIndex;
+  let effectiveSessionMuted = sessionMuted;
+  let effectiveClosing = closing;
+
+  if (incomingId !== sessionAnchor.openedTemplateId) {
+    if (incomingId === null) {
+      effectiveActiveIndex = 0;
+      effectiveSessionMuted = false;
+      effectiveClosing = false;
+      setSessionAnchor({
+        openedTemplateId: null,
+        activeIndex: 0,
+        activeId: null,
+        sessionKey: sessionAnchor.sessionKey,
+      });
+    } else {
+      effectiveSessionKey = sessionAnchor.sessionKey + 1;
+      effectiveActiveIndex = feed.initialIndex;
+      effectiveSessionMuted = false;
+      effectiveClosing = false;
+      setSessionAnchor({
+        openedTemplateId: incomingId,
+        activeIndex: feed.initialIndex,
+        activeId: feed.items[feed.initialIndex]?.id ?? incomingId,
+        sessionKey: effectiveSessionKey,
+      });
+    }
+    if (sessionMuted) {
+      setSessionMuted(false);
+    }
+    if (closing) {
+      setClosing(false);
+    }
+  } else if (incomingId !== null) {
+    effectiveActiveIndex = resolveReconciledActiveTemplateIndex({
+      items: feed.items,
+      activeId: sessionAnchor.activeId,
+      fallbackIndex: sessionAnchor.activeIndex,
+    });
+  }
+
+  const activeTemplate = props.template
+    ? (feed.items[effectiveActiveIndex] ?? props.template)
+    : null;
+  const currentId = activeTemplate?.id ?? null;
+
   const resolvedPlayback = resolveTemplateModalPlaybackState({
     currentId,
     prevId: prevTemplateId,
@@ -179,28 +401,127 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
   });
   if (currentId !== prevTemplateId) {
     setPrevTemplateId(currentId);
-    if (renderedVideoUrl !== null) {
-      setRenderedVideoUrl(null);
-    }
     if (resolvedPlayback.shouldResetState) {
       setPlaybackState(INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE);
     }
   }
-  const { muted, paused } = resolvedPlayback;
-  const activeCoverSize = coverSize && coverSize.id === currentId ? coverSize : null;
-  const activeVideoSize = videoSize && videoSize.id === currentId ? videoSize : null;
-  const coverFit = resolveFullscreenMediaFit({
-    mediaWidth: activeCoverSize?.width,
-    mediaHeight: activeCoverSize?.height,
-    containerWidth: canvasSize?.width,
-    containerHeight: canvasSize?.height,
-  });
-  const videoFit = resolveFullscreenMediaFit({
-    mediaWidth: activeVideoSize?.width ?? activeCoverSize?.width,
-    mediaHeight: activeVideoSize?.height ?? activeCoverSize?.height,
-    containerWidth: canvasSize?.width,
-    containerHeight: canvasSize?.height,
-  });
+
+  const effectiveMuted = effectiveClosing || resolvedPlayback.muted || effectiveSessionMuted;
+  const effectivePaused = effectiveClosing || resolvedPlayback.paused;
+
+  const pageHeight = Math.max(1, Math.round(canvasSize?.height ?? windowHeight));
+  const listRef = useRef<FlatList<HeroTemplateItem> | null>(null);
+  const pageHeightRef = useRef(pageHeight);
+  const activeIndexRef = useRef(effectiveActiveIndex);
+  const feedItemsRef = useRef(feed.items);
+  const lastOffsetYRef = useRef(effectiveActiveIndex * pageHeight);
+  const dragSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const webScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingInitialScrollIndexRef = useRef<number | null>(null);
+  const prevAlignedHeightRef = useRef<number | null>(null);
+  const prevAnchoredSessionKeyRef = useRef<number>(effectiveSessionKey);
+
+  useEffect(() => {
+    pageHeightRef.current = pageHeight;
+    activeIndexRef.current = effectiveActiveIndex;
+    feedItemsRef.current = feed.items;
+  }, [pageHeight, effectiveActiveIndex, feed.items]);
+
+  const clearScrollTimers = useCallback(() => {
+    if (dragSettleTimerRef.current) {
+      clearTimeout(dragSettleTimerRef.current);
+      dragSettleTimerRef.current = null;
+    }
+    if (webScrollTimerRef.current) {
+      clearTimeout(webScrollTimerRef.current);
+      webScrollTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => clearScrollTimers, [clearScrollTimers]);
+
+  // Guard initial Web scroll offset until initialScrollIndex settles (or user interacts).
+  useEffect(() => {
+    if (!props.template || feed.initialIndex <= 0) {
+      pendingInitialScrollIndexRef.current = null;
+      return;
+    }
+    pendingInitialScrollIndexRef.current = feed.initialIndex;
+    lastOffsetYRef.current = feed.initialIndex * pageHeightRef.current;
+
+    let rafId: number | null = null;
+    if (Platform.OS === 'web' && typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(() => {
+        listRef.current?.scrollToOffset({
+          offset: feed.initialIndex * pageHeightRef.current,
+          animated: false,
+        });
+      });
+    }
+    const guardTimeout = setTimeout(() => {
+      pendingInitialScrollIndexRef.current = null;
+    }, INITIAL_SCROLL_GUARD_TIMEOUT_MS);
+
+    return () => {
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+      clearTimeout(guardTimeout);
+    };
+  }, [effectiveSessionKey, props.template, feed.initialIndex]);
+
+  // Re-align scroll offset if viewport height changes while open or list order shifts.
+  useEffect(() => {
+    if (!props.template || feed.items.length === 0) {
+      prevAlignedHeightRef.current = null;
+      return;
+    }
+    const sessionChanged = prevAnchoredSessionKeyRef.current !== effectiveSessionKey;
+    prevAnchoredSessionKeyRef.current = effectiveSessionKey;
+    const prevHeight = prevAlignedHeightRef.current;
+    prevAlignedHeightRef.current = pageHeight;
+
+    if (!sessionChanged && prevHeight !== null && prevHeight !== pageHeight) {
+      listRef.current?.scrollToOffset({
+        offset: activeIndexRef.current * pageHeight,
+        animated: false,
+      });
+    }
+  }, [effectiveSessionKey, props.template, feed.items.length, pageHeight]);
+
+  const commitActiveIndex = useCallback(
+    (nextIndex: number, options?: { haptic?: boolean }) => {
+      const items = feedItemsRef.current;
+      if (items.length === 0) return;
+      const clamped = Math.min(items.length - 1, Math.max(0, nextIndex));
+      const nextItem = items[clamped];
+      if (!nextItem) return;
+
+      const changed = clamped !== activeIndexRef.current || nextItem.id !== activeTemplate?.id;
+      activeIndexRef.current = clamped;
+      if (options?.haptic && changed) {
+        void Haptics.selectionAsync().catch(() => undefined);
+      }
+
+      setSessionAnchor((prev) => {
+        if (prev.activeIndex === clamped && prev.activeId === nextItem.id) {
+          return prev;
+        }
+        return {
+          ...prev,
+          activeIndex: clamped,
+          activeId: nextItem.id,
+        };
+      });
+    },
+    [activeTemplate?.id],
+  );
 
   const handleCanvasLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -212,31 +533,243 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
     );
   };
 
-  const remoteVideoUrl =
-    typeof template?.remoteVideoUrl === 'string' &&
-    template.remoteVideoUrl.trim().startsWith('https://')
-      ? template.remoteVideoUrl.trim()
+  const activeRemoteVideoUrl =
+    typeof activeTemplate?.remoteVideoUrl === 'string' &&
+    activeTemplate.remoteVideoUrl.trim().startsWith('https://')
+      ? activeTemplate.remoteVideoUrl.trim()
       : null;
-  const hasRemoteVideo = Boolean(remoteVideoUrl);
-  const videoFirstFrameReady = Boolean(remoteVideoUrl && renderedVideoUrl === remoteVideoUrl);
-  const showSharpCover = !(hasRemoteVideo && (videoFit === 'contain' || videoFirstFrameReady));
+  const activeHasRemoteVideo = Boolean(activeRemoteVideoUrl);
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
+    clearScrollTimers();
+    setClosing(true);
     setPlaybackState({ id: currentId, muted: true, paused: true });
-    setRenderedVideoUrl(null);
     props.onClose();
-  };
+  }, [clearScrollTimers, currentId, props]);
 
-  const handleRemake = () => {
-    if (!template) return;
-    setPlaybackState({ id: currentId, muted: true, paused: true });
-    setRenderedVideoUrl(null);
-    props.onRemake(template);
-  };
+  const handleRemake = useCallback(
+    (target: HeroTemplateItem) => {
+      clearScrollTimers();
+      setClosing(true);
+      setPlaybackState({ id: target.id, muted: true, paused: true });
+      props.onRemake(target);
+    },
+    [clearScrollTimers, props],
+  );
+
+  const handleTogglePause = useCallback((id: string) => {
+    setPlaybackState((prev) => {
+      const currentPaused = prev.id === id ? prev.paused : false;
+      return {
+        id,
+        muted: false,
+        paused: !currentPaused,
+      };
+    });
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    setSessionMuted((prev) => !(effectiveClosing || resolvedPlayback.muted || prev));
+  }, [effectiveClosing, resolvedPlayback.muted]);
+
+  // Web keyboard & wheel safety: support Up/Down/PageUp/PageDown/Space/Escape and clear initial guard.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !props.template || !props.active) {
+      return;
+    }
+
+    const clearPendingGuard = () => {
+      pendingInitialScrollIndexRef.current = null;
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as { tagName?: string; isContentEditable?: boolean } | null;
+      const tag = target?.tagName?.toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+
+      clearPendingGuard();
+      const itemCount = feedItemsRef.current.length;
+
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        handleClose();
+        return;
+      }
+
+      if (event.key === ' ' && activeHasRemoteVideo && currentId) {
+        event.preventDefault();
+        handleTogglePause(currentId);
+        return;
+      }
+
+      let delta = 0;
+      if (event.key === 'ArrowDown' || event.key === 'PageDown') {
+        delta = 1;
+      } else if (event.key === 'ArrowUp' || event.key === 'PageUp') {
+        delta = -1;
+      }
+      if (delta === 0 || itemCount <= 1) return;
+
+      event.preventDefault();
+      const nextIndex = resolveAdjacentTemplateIndex({
+        currentIndex: activeIndexRef.current,
+        delta,
+        itemCount,
+      });
+      if (nextIndex === activeIndexRef.current) return;
+
+      commitActiveIndex(nextIndex, { haptic: false });
+      listRef.current?.scrollToOffset({
+        offset: nextIndex * pageHeightRef.current,
+        animated: !reduceMotion,
+      });
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('wheel', clearPendingGuard, { passive: true });
+    window.addEventListener('touchstart', clearPendingGuard, { passive: true });
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('wheel', clearPendingGuard);
+      window.removeEventListener('touchstart', clearPendingGuard);
+    };
+  }, [
+    props.template,
+    props.active,
+    activeHasRemoteVideo,
+    currentId,
+    reduceMotion,
+    handleClose,
+    handleTogglePause,
+    commitActiveIndex,
+  ]);
+
+  const handleScrollBeginDrag = useCallback(() => {
+    pendingInitialScrollIndexRef.current = null;
+    clearScrollTimers();
+  }, [clearScrollTimers]);
+
+  const handleMomentumScrollBegin = useCallback(() => {
+    clearScrollTimers();
+  }, [clearScrollTimers]);
+
+  const handleMomentumScrollEnd = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      clearScrollTimers();
+      const offsetY = event.nativeEvent.contentOffset.y;
+      lastOffsetYRef.current = offsetY;
+      const nextIndex = resolveVerticalPagerIndex({
+        offsetY,
+        pageHeight: pageHeightRef.current,
+        itemCount: feedItemsRef.current.length,
+      });
+      commitActiveIndex(nextIndex, { haptic: true });
+    },
+    [clearScrollTimers, commitActiveIndex],
+  );
+
+  const handleScrollEndDrag = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const offsetY = event.nativeEvent.contentOffset.y;
+      lastOffsetYRef.current = offsetY;
+      if (dragSettleTimerRef.current) {
+        clearTimeout(dragSettleTimerRef.current);
+      }
+      dragSettleTimerRef.current = setTimeout(() => {
+        dragSettleTimerRef.current = null;
+        const nextIndex = resolveVerticalPagerIndex({
+          offsetY: lastOffsetYRef.current,
+          pageHeight: pageHeightRef.current,
+          itemCount: feedItemsRef.current.length,
+        });
+        commitActiveIndex(nextIndex, { haptic: true });
+      }, DRAG_SETTLE_DELAY_MS);
+    },
+    [commitActiveIndex],
+  );
+
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const offsetY = event.nativeEvent.contentOffset.y;
+      const currentHeight = pageHeightRef.current;
+      const pendingIdx = pendingInitialScrollIndexRef.current;
+      if (pendingIdx !== null) {
+        const expectedOffset = pendingIdx * currentHeight;
+        if (Math.abs(offsetY - expectedOffset) <= currentHeight * 0.25) {
+          pendingInitialScrollIndexRef.current = null;
+        } else {
+          return;
+        }
+      }
+
+      lastOffsetYRef.current = offsetY;
+
+      if (Platform.OS === 'web') {
+        if (webScrollTimerRef.current) {
+          clearTimeout(webScrollTimerRef.current);
+          webScrollTimerRef.current = null;
+        }
+        const snappedIndex = resolveVerticalPagerIndex({
+          offsetY,
+          pageHeight: currentHeight,
+          itemCount: feedItemsRef.current.length,
+        });
+        if (Math.abs(offsetY - snappedIndex * currentHeight) <= 2) {
+          commitActiveIndex(snappedIndex, { haptic: false });
+          return;
+        }
+        webScrollTimerRef.current = setTimeout(() => {
+          webScrollTimerRef.current = null;
+          const settledIndex = resolveVerticalPagerIndex({
+            offsetY: lastOffsetYRef.current,
+            pageHeight: pageHeightRef.current,
+            itemCount: feedItemsRef.current.length,
+          });
+          commitActiveIndex(settledIndex, { haptic: false });
+        }, WEB_SCROLL_SETTLE_DELAY_MS);
+      }
+    },
+    [commitActiveIndex],
+  );
+
+  const renderSlide = useCallback(
+    ({ item, index }: ListRenderItemInfo<HeroTemplateItem>) => {
+      const isSlideActive = index === effectiveActiveIndex;
+      return (
+        <TemplatePreviewSlide
+          template={item}
+          pageHeight={pageHeight}
+          canvasWidth={canvasSize?.width}
+          isActive={isSlideActive}
+          modalActive={props.active}
+          closing={effectiveClosing}
+          muted={effectiveMuted}
+          paused={isSlideActive ? effectivePaused : false}
+          bottomInset={insets.bottom}
+          onTogglePause={() => handleTogglePause(item.id)}
+          onRemake={handleRemake}
+        />
+      );
+    },
+    [
+      effectiveActiveIndex,
+      pageHeight,
+      canvasSize?.width,
+      props.active,
+      effectiveClosing,
+      effectiveMuted,
+      effectivePaused,
+      insets.bottom,
+      handleTogglePause,
+      handleRemake,
+    ],
+  );
 
   return (
     <Modal
-      visible={template !== null}
+      visible={props.template !== null}
       transparent={false}
       animationType="fade"
       presentationStyle="overFullScreen"
@@ -246,109 +779,87 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
     >
       <View style={styles.webBackdrop}>
         <View style={styles.canvas} onLayout={handleCanvasLayout}>
-        {template ? (
-          <>
-            <Image
-              source={template.coverAsset}
-              accessibilityLabel=""
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-              style={styles.ambientBackdrop}
-              contentFit="cover"
-              contentPosition="center"
-              blurRadius={BACKDROP_BLUR}
-            />
-            {showSharpCover ? (
-              <Image
-                source={template.coverAsset}
-                style={StyleSheet.absoluteFill}
-                contentFit={coverFit}
-                contentPosition="center"
-                onLoad={(event) => {
-                  const w = event.source?.width;
-                  const h = event.source?.height;
-                  if (w && h && currentId) {
-                    setCoverSize({ id: currentId, width: w, height: h });
-                  }
+          {props.template && feed.items.length > 0 ? (
+            <>
+              <FlatList<HeroTemplateItem>
+                ref={listRef}
+                key={`template-feed-${effectiveSessionKey}`}
+                style={styles.pagerList}
+                data={feed.items}
+                keyExtractor={(item) => item.id}
+                renderItem={renderSlide}
+                extraData={{
+                  activeIndex: effectiveActiveIndex,
+                  pageHeight,
+                  muted: effectiveMuted,
+                  paused: effectivePaused,
+                  active: props.active,
+                  closing: effectiveClosing,
                 }}
-              />
-            ) : null}
-
-            {hasRemoteVideo && remoteVideoUrl ? (
-              <FullscreenVideoStage
-                key={remoteVideoUrl}
-                uri={remoteVideoUrl}
-                active={props.active}
-                paused={paused}
-                muted={muted}
-                contentFit={videoFit}
-                onVideoSize={(size) => {
-                  if (currentId) {
-                    setVideoSize({ id: currentId, width: size.width, height: size.height });
-                  }
+                pagingEnabled
+                decelerationRate="fast"
+                showsVerticalScrollIndicator={false}
+                scrollEnabled={feed.items.length > 1}
+                bounces={feed.items.length > 1}
+                overScrollMode="never"
+                directionalLockEnabled
+                scrollsToTop={false}
+                removeClippedSubviews={false}
+                initialScrollIndex={feed.initialIndex}
+                getItemLayout={(_, index) => ({
+                  length: pageHeight,
+                  offset: pageHeight * index,
+                  index,
+                })}
+                windowSize={5}
+                initialNumToRender={3}
+                maxToRenderPerBatch={2}
+                scrollEventThrottle={32}
+                onScrollToIndexFailed={(info) => {
+                  listRef.current?.scrollToOffset({
+                    offset: info.index * pageHeightRef.current,
+                    animated: false,
+                  });
                 }}
-                onFirstFrame={() => setRenderedVideoUrl(remoteVideoUrl)}
-                onTogglePause={() =>
-                  setPlaybackState({ id: currentId, muted, paused: !paused })
-                }
+                onScrollBeginDrag={handleScrollBeginDrag}
+                onMomentumScrollBegin={handleMomentumScrollBegin}
+                onMomentumScrollEnd={handleMomentumScrollEnd}
+                onScrollEndDrag={handleScrollEndDrag}
+                onScroll={handleScroll}
               />
-            ) : null}
 
-            <View
-              pointerEvents="box-none"
-              style={[styles.topBar, { top: Math.max(insets.top + 8, 16) }]}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="关闭模板预览"
-                onPress={handleClose}
-                style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
+              <View
+                pointerEvents="box-none"
+                style={[styles.topBar, { top: Math.max(insets.top + 8, 16) }]}
               >
-                <X size={20} color={COLORS.textPrimary} />
-              </Pressable>
-
-              {hasRemoteVideo ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={muted ? '开启声音' : '静音'}
-                  onPress={() =>
-                    setPlaybackState({ id: currentId, muted: !muted, paused })
-                  }
+                  accessibilityLabel="关闭模板预览"
+                  onPress={handleClose}
                   style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
                 >
-                  {muted ? (
-                    <VolumeX size={19} color={COLORS.textPrimary} />
-                  ) : (
-                    <Volume2 size={19} color={COLORS.textPrimary} />
-                  )}
+                  <X size={20} color={COLORS.textPrimary} />
                 </Pressable>
-              ) : (
-                <View style={styles.topSpacer} />
-              )}
-            </View>
 
-            <View
-              pointerEvents="box-none"
-              style={[
-                styles.bottomOverlay,
-                { paddingBottom: Math.max(insets.bottom + 14, 24) },
-              ]}
-            >
-              <GradientScrim stops={BOTTOM_SCRIM_STOPS} />
-              <View style={styles.bottomContent}>
-                <Text style={styles.title} numberOfLines={2}>
-                  {template.title}
-                </Text>
-
-                <InkButton
-                  label="做同款"
-                  icon={<Play size={15} color={COLORS.textOnInk} fill={COLORS.textOnInk} />}
-                  onPress={handleRemake}
-                />
+                {activeHasRemoteVideo ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={effectiveMuted ? '开启声音' : '静音'}
+                    onPress={handleToggleMute}
+                    style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
+                  >
+                    {effectiveMuted ? (
+                      <VolumeX size={19} color={COLORS.textPrimary} />
+                    ) : (
+                      <Volume2 size={19} color={COLORS.textPrimary} />
+                    )}
+                  </Pressable>
+                ) : (
+                  <View style={styles.topSpacer} />
+                )}
               </View>
-            </View>
-          </>
-        ) : null}
+            </>
+          ) : null}
         </View>
       </View>
     </Modal>
@@ -367,6 +878,14 @@ const styles = StyleSheet.create({
     maxWidth: Platform.OS === 'web' ? 430 : undefined,
     backgroundColor: COLORS.bgApp,
     overflow: 'hidden',
+  },
+  pagerList: {
+    flex: 1,
+  },
+  slide: {
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: COLORS.bgApp,
   },
   ambientBackdrop: {
     position: 'absolute',

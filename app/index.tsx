@@ -768,6 +768,7 @@ export default function HomeScreen() {
 
       <TemplateVideoPreviewModal
         template={previewTemplate}
+        templates={filteredTemplates}
         active={focused}
         onClose={() => setPreviewTemplate(null)}
         onRemake={handleTemplateRemake}
