@@ -255,6 +255,109 @@ export function resolveTemplateModalPlaybackState(params: {
   };
 }
 
+/**
+ * Builds the deduplicated vertical preview feed and starting index for
+ * `TemplateVideoPreviewModal`, falling back to a single-item feed when the
+ * selected template is omitted from or absent in the supplied list.
+ */
+export function resolveTemplatePreviewFeed<T extends { id: string }>(params: {
+  template: T | null;
+  templates?: readonly T[];
+}): { items: T[]; initialIndex: number } {
+  const { template, templates } = params;
+  if (!template) {
+    return { items: [], initialIndex: 0 };
+  }
+
+  const deduped: T[] = [];
+  const seen = new Set<string>();
+  if (Array.isArray(templates)) {
+    for (const item of templates) {
+      if (!item || seen.has(item.id)) continue;
+      seen.add(item.id);
+      deduped.push(item);
+    }
+  }
+
+  const initialIndex = deduped.findIndex((item) => item.id === template.id);
+  if (initialIndex >= 0) {
+    return { items: deduped, initialIndex };
+  }
+
+  return { items: [template], initialIndex: 0 };
+}
+
+/**
+ * Resolves the clamped page index for a vertical fullscreen `FlatList` pager
+ * from its current `contentOffset.y` and viewport `pageHeight`.
+ */
+export function resolveVerticalPagerIndex(params: {
+  offsetY: number;
+  pageHeight: number;
+  itemCount: number;
+}): number {
+  const { offsetY, pageHeight, itemCount } = params;
+  if (!Number.isFinite(pageHeight) || pageHeight <= 0 || !Number.isFinite(itemCount)) {
+    return 0;
+  }
+  const maxIndex = Math.floor(itemCount) - 1;
+  if (maxIndex <= 0) {
+    return 0;
+  }
+  if (!Number.isFinite(offsetY) || offsetY <= 0) {
+    return 0;
+  }
+  return Math.min(maxIndex, Math.max(0, Math.round(offsetY / pageHeight)));
+}
+
+/**
+ * Steps linearly by `delta` within `[0, itemCount - 1]` without wraparound.
+ */
+export function resolveAdjacentTemplateIndex(params: {
+  currentIndex: number;
+  delta: number;
+  itemCount: number;
+}): number {
+  const { currentIndex, delta, itemCount } = params;
+  if (
+    !Number.isFinite(currentIndex) ||
+    !Number.isFinite(delta) ||
+    !Number.isFinite(itemCount) ||
+    itemCount <= 1
+  ) {
+    return 0;
+  }
+  const maxIndex = Math.floor(itemCount) - 1;
+  if (maxIndex <= 0) {
+    return 0;
+  }
+  return Math.min(maxIndex, Math.max(0, Math.floor(currentIndex) + Math.trunc(delta)));
+}
+
+/**
+ * Keeps the user anchored on their currently viewed template when the backing
+ * feed list refreshes while the preview modal is open, falling back safely to
+ * a clamped index if the active template was removed.
+ */
+export function resolveReconciledActiveTemplateIndex<T extends { id: string }>(params: {
+  items: readonly T[];
+  activeId: string | null;
+  fallbackIndex: number;
+}): number {
+  const { items, activeId, fallbackIndex } = params;
+  if (items.length === 0) {
+    return 0;
+  }
+  if (activeId !== null) {
+    const matchedIndex = items.findIndex((item) => item.id === activeId);
+    if (matchedIndex >= 0) {
+      return matchedIndex;
+    }
+  }
+  const normalizedFallback = Number.isFinite(fallbackIndex) ? Math.floor(fallbackIndex) : 0;
+  return Math.min(items.length - 1, Math.max(0, normalizedFallback));
+}
+
 export type AmbientMediaLoadingPlaceholderMode = 'none' | 'shimmer';
 export type AmbientMediaLoadSettlement = 'idle' | 'loaded' | 'error';
 

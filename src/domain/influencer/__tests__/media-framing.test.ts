@@ -3,12 +3,16 @@ import {
   INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
   isRemoteMediaSource,
   resolveAdaptiveMediaAspectRatio,
+  resolveAdjacentTemplateIndex,
   resolveAmbientContainForegroundFit,
   resolveAmbientMediaLoadingState,
   resolveAmbientOverscan,
   resolveFullscreenMediaFit,
   resolvePreviewBoxDimensions,
+  resolveReconciledActiveTemplateIndex,
   resolveTemplateModalPlaybackState,
+  resolveTemplatePreviewFeed,
+  resolveVerticalPagerIndex,
   resolveVideoTrackDimensions,
   resolveWorkPreviewMeasuredRatio,
 } from '../media-framing';
@@ -463,6 +467,75 @@ describe('media-framing pure framing helpers', () => {
       }),
     ).toEqual({ muted: false, paused: false, shouldResetState: true });
   });
+
+  it('builds deduplicated vertical preview feed with accurate initialIndex and safe single-item fallback', () => {
+    const a = { id: 'tpl-a', title: 'A' };
+    const b = { id: 'tpl-b', title: 'B' };
+    const c = { id: 'tpl-c', title: 'C' };
+    const d = { id: 'tpl-d', title: 'D' };
+
+    expect(resolveTemplatePreviewFeed({ template: null, templates: [a, b] })).toEqual({
+      items: [],
+      initialIndex: 0,
+    });
+    expect(resolveTemplatePreviewFeed({ template: a })).toEqual({
+      items: [a],
+      initialIndex: 0,
+    });
+    expect(resolveTemplatePreviewFeed({ template: a, templates: [] })).toEqual({
+      items: [a],
+      initialIndex: 0,
+    });
+    expect(resolveTemplatePreviewFeed({ template: d, templates: [a, b, c] })).toEqual({
+      items: [d],
+      initialIndex: 0,
+    });
+
+    // Deduplicates while preserving first-seen order and landing on first, middle, or last item.
+    expect(resolveTemplatePreviewFeed({ template: a, templates: [a, b, c] })).toEqual({
+      items: [a, b, c],
+      initialIndex: 0,
+    });
+    expect(resolveTemplatePreviewFeed({ template: b, templates: [a, b, b, c, a] })).toEqual({
+      items: [a, b, c],
+      initialIndex: 1,
+    });
+    expect(resolveTemplatePreviewFeed({ template: c, templates: [a, b, c] })).toEqual({
+      items: [a, b, c],
+      initialIndex: 2,
+    });
+  });
+
+  it('resolves vertical pager index, linear step bounds, and feed-refresh reconciliation cleanly', () => {
+    expect(resolveVerticalPagerIndex({ offsetY: -40, pageHeight: 800, itemCount: 5 })).toBe(0);
+    expect(resolveVerticalPagerIndex({ offsetY: 0, pageHeight: 800, itemCount: 5 })).toBe(0);
+    expect(resolveVerticalPagerIndex({ offsetY: 390, pageHeight: 800, itemCount: 5 })).toBe(0);
+    expect(resolveVerticalPagerIndex({ offsetY: 400, pageHeight: 800, itemCount: 5 })).toBe(1);
+    expect(resolveVerticalPagerIndex({ offsetY: 1600, pageHeight: 800, itemCount: 5 })).toBe(2);
+    expect(resolveVerticalPagerIndex({ offsetY: 9999, pageHeight: 800, itemCount: 5 })).toBe(4);
+    expect(resolveVerticalPagerIndex({ offsetY: 800, pageHeight: 0, itemCount: 5 })).toBe(0);
+    expect(resolveVerticalPagerIndex({ offsetY: 800, pageHeight: 800, itemCount: 1 })).toBe(0);
+    expect(resolveVerticalPagerIndex({ offsetY: Number.NaN, pageHeight: 800, itemCount: 5 })).toBe(
+      0,
+    );
+
+    expect(resolveAdjacentTemplateIndex({ currentIndex: 0, delta: -1, itemCount: 4 })).toBe(0);
+    expect(resolveAdjacentTemplateIndex({ currentIndex: 0, delta: 1, itemCount: 4 })).toBe(1);
+    expect(resolveAdjacentTemplateIndex({ currentIndex: 2, delta: -1, itemCount: 4 })).toBe(1);
+    expect(resolveAdjacentTemplateIndex({ currentIndex: 3, delta: 1, itemCount: 4 })).toBe(3);
+    expect(resolveAdjacentTemplateIndex({ currentIndex: 0, delta: 1, itemCount: 1 })).toBe(0);
+
+    const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    expect(
+      resolveReconciledActiveTemplateIndex({ items: list, activeId: 'b', fallbackIndex: 0 }),
+    ).toBe(1);
+    expect(
+      resolveReconciledActiveTemplateIndex({ items: list, activeId: 'removed', fallbackIndex: 9 }),
+    ).toBe(2);
+    expect(
+      resolveReconciledActiveTemplateIndex({ items: [], activeId: 'b', fallbackIndex: 1 }),
+    ).toBe(0);
+  });
 });
 
 describe('no-letterbox preview contract across App and H5', () => {
@@ -506,6 +579,26 @@ describe('no-letterbox preview contract across App and H5', () => {
     const slotSrc = await readRepoText('src/components/ui/MediaSlotPreview.tsx');
     expect(slotSrc).toContain('fit="ambient-contain"');
     expect(slotSrc).toContain("overflow: 'hidden'");
+  });
+
+  it('wires vertical fullscreen FlatList paging in TemplateVideoPreviewModal and filteredTemplates on Home', async () => {
+    const [templateModalSrc, homeSrc] = await Promise.all([
+      readRepoText('src/components/ui/TemplateVideoPreviewModal.tsx'),
+      readRepoText('app/index.tsx'),
+    ]);
+
+    expect(templateModalSrc).toContain('FlatList');
+    expect(templateModalSrc).toContain('pagingEnabled');
+    expect(templateModalSrc).toContain('getItemLayout');
+    expect(templateModalSrc).toContain('initialScrollIndex');
+    expect(templateModalSrc).toContain('scrollsToTop={false}');
+    expect(templateModalSrc).toContain('removeClippedSubviews={false}');
+    expect(templateModalSrc).toContain('resolveTemplatePreviewFeed');
+    expect(templateModalSrc).toContain('resolveVerticalPagerIndex');
+    expect(templateModalSrc).toContain('resolveAdjacentTemplateIndex');
+    expect(templateModalSrc).toContain('resolveReconciledActiveTemplateIndex');
+
+    expect(homeSrc).toContain('templates={filteredTemplates}');
   });
 
   it('uses FULL_BLEED_VIDEO_STYLE and playsInline on every VideoView for Web H5 compatibility', async () => {
