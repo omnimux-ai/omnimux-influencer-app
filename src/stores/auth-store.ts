@@ -17,13 +17,6 @@ import {
   evaluateWalletResume,
   type PendingPaywallSubmission,
 } from '@/domain/influencer/wallet-recovery';
-import {
-  DEFAULT_LINK_TELEMETRY_ENABLED,
-} from '@/domain/influencer/link-telemetry';
-import {
-  loadLinkTelemetryEnabled,
-  saveLinkTelemetryEnabled,
-} from '@/services/storage/link-telemetry-storage';
 import { gatewayApi } from '@/services/api/gateway-client';
 import {
   checkDeviceLoginTokenOnce,
@@ -42,7 +35,6 @@ import { useToastStore } from './toast-store';
 
 let activeDevicePollAbort: AbortController | null = null;
 let authStateEpoch = 0;
-let linkTelemetryUserTouched = false;
 
 interface AuthState {
   initialized: boolean;
@@ -64,11 +56,9 @@ interface AuthState {
   awaitingWalletRefresh: boolean;
   pendingPaywall: PendingPaywallSubmission | null;
   pendingPaywallResumeFn: (() => Promise<void>) | null;
-  linkTelemetryEnabled: boolean;
 
   bootstrap: () => Promise<void>;
   setDataMode: (mode: DataMode) => void;
-  setLinkTelemetryEnabled: (enabled: boolean) => void;
   openLoginGate: (reason?: LoginGateReason) => void;
   closeLoginGate: () => void;
   handleSessionExpired: (opts?: { deferGate?: boolean }) => Promise<void>;
@@ -108,35 +98,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   awaitingWalletRefresh: false,
   pendingPaywall: null,
   pendingPaywallResumeFn: null,
-  linkTelemetryEnabled: DEFAULT_LINK_TELEMETRY_ENABLED,
 
   async bootstrap() {
     const epoch = ++authStateEpoch;
     const mode = get().dataMode;
-    const telemetryEnabledPromise = loadLinkTelemetryEnabled();
     if (mode === 'mock') {
-      const telemetryEnabled = await telemetryEnabledPromise;
-      if (epoch !== authStateEpoch || get().dataMode !== 'mock') {
-        return;
-      }
       set({
         initialized: true,
         accountKey: null,
         bootstrapError: null,
-        ...(!linkTelemetryUserTouched ? { linkTelemetryEnabled: telemetryEnabled } : {}),
       });
       return;
     }
-    const [stored, storedAccountKey, telemetryEnabled] = await Promise.all([
+    const [stored, storedAccountKey] = await Promise.all([
       readStoredToken(),
       readStoredAccountKey(),
-      telemetryEnabledPromise,
     ]);
     if (epoch !== authStateEpoch || get().dataMode !== 'live') {
       return;
-    }
-    if (!linkTelemetryUserTouched) {
-      set({ linkTelemetryEnabled: telemetryEnabled });
     }
     if (!stored) {
       if (storedAccountKey) {
@@ -254,12 +233,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       void get().bootstrap();
     }
-  },
-
-  setLinkTelemetryEnabled(enabled) {
-    linkTelemetryUserTouched = true;
-    set({ linkTelemetryEnabled: enabled });
-    void saveLinkTelemetryEnabled(enabled);
   },
 
   openLoginGate(reason) {

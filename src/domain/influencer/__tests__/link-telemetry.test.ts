@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import {
-  DEFAULT_LINK_TELEMETRY_ENABLED,
   buildLinkImportTelemetryHeaders,
   buildSourceImportIdField,
   extractReportableRejectedUrl,
   isValidResearchImportId,
   mapClassifyErrorToTelemetryCode,
-  parseLinkTelemetryPreference,
   shouldReportLinkTelemetry,
 } from '../link-telemetry';
 
@@ -16,14 +14,12 @@ const readRepoFile = (relPath: string) =>
   ).text();
 
 describe('link import telemetry domain rules', () => {
-  it('defaults telemetry to enabled and reports only for signed-in Live sessions when enabled', () => {
-    expect(DEFAULT_LINK_TELEMETRY_ENABLED).toBe(true);
+  it('reports only for signed-in Live sessions when telemetry is enabled', () => {
     expect(
       shouldReportLinkTelemetry({
         dataMode: 'live',
         isGuest: false,
         token: 'omx_test_token',
-        telemetryEnabled: true,
       }),
     ).toBe(true);
 
@@ -32,7 +28,6 @@ describe('link import telemetry domain rules', () => {
         dataMode: 'mock',
         isGuest: false,
         token: 'omx_test_token',
-        telemetryEnabled: true,
       }),
     ).toBe(false);
 
@@ -41,7 +36,6 @@ describe('link import telemetry domain rules', () => {
         dataMode: 'live',
         isGuest: true,
         token: null,
-        telemetryEnabled: true,
       }),
     ).toBe(false);
 
@@ -53,19 +47,6 @@ describe('link import telemetry domain rules', () => {
         telemetryEnabled: false,
       }),
     ).toBe(false);
-  });
-
-  it('parses persisted preference safely and stays ON unless explicitly disabled', () => {
-    expect(parseLinkTelemetryPreference(null)).toBe(true);
-    expect(parseLinkTelemetryPreference(undefined)).toBe(true);
-    expect(parseLinkTelemetryPreference('')).toBe(true);
-    expect(parseLinkTelemetryPreference('garbage')).toBe(true);
-    expect(parseLinkTelemetryPreference('true')).toBe(true);
-    expect(parseLinkTelemetryPreference('{"enabled":true}')).toBe(true);
-
-    expect(parseLinkTelemetryPreference('false')).toBe(false);
-    expect(parseLinkTelemetryPreference('0')).toBe(false);
-    expect(parseLinkTelemetryPreference('{"enabled":false}')).toBe(false);
   });
 
   it('validates rvi_* import IDs and strips source_import_id or sets opt-out headers when disabled', () => {
@@ -129,7 +110,7 @@ describe('link import telemetry domain rules', () => {
     expect(extractReportableRejectedUrl('not a url at all')).toBe('');
   });
 
-  it('keeps opt-out Switch on Me screen and telemetry wiring intact while keeping link-import sheets free of notice text and middle dots', async () => {
+  it('keeps Me screen and link-import sheets free of switch/notice UI while keeping telemetry wiring intact', async () => {
     const [remakeSrc, pickerSrc, worksSheetSrc, meSrc, workbenchSrc, layoutSrc, gatewayClientSrc] =
       await Promise.all([
         readRepoFile('app/remake.tsx'),
@@ -147,15 +128,15 @@ describe('link import telemetry domain rules', () => {
       expect(sheetSrc).not.toContain('LINK_IMPORT_PRIVACY_DISCLOSURE');
     }
 
-    expect(meSrc).toContain('链接体验改进');
-    expect(meSrc).toContain('setLinkTelemetryEnabled');
-    expect(meSrc).toContain('<Switch');
+    expect(meSrc).not.toContain('链接体验改进');
+    expect(meSrc).not.toContain('linkTelemetryEnabled');
+    expect(meSrc).not.toContain('setLinkTelemetryEnabled');
+    expect(meSrc).not.toContain('<Switch');
     expect(meSrc).not.toContain('·');
 
     expect(workbenchSrc).toContain('buildSourceImportIdField');
     expect(workbenchSrc).toContain('latestExtracted?.id === curr.id');
     expect(workbenchSrc).toContain('get().refVideo?.sourceImportId');
-    expect(workbenchSrc).toContain('telemetry_opt_out');
     expect(workbenchSrc).toContain("entry_point: 'client_rejected'");
     expect(workbenchSrc).toContain("entry_point: 'direct_imported'");
     expect(gatewayClientSrc).toContain('source_import_id');

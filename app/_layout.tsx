@@ -106,7 +106,6 @@ export default function RootLayout() {
             dataMode: auth.dataMode,
             isGuest: auth.isGuest,
             token: auth.token,
-            telemetryEnabled: auth.linkTelemetryEnabled,
           }) &&
           auth.token
         ) {
@@ -123,7 +122,6 @@ export default function RootLayout() {
                 app_version: appVersion,
               },
               buildLinkImportTelemetryHeaders({
-                telemetryEnabled: auth.linkTelemetryEnabled,
                 clientSurface,
                 appVersion,
               }),

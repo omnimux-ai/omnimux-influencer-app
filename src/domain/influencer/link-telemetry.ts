@@ -1,7 +1,3 @@
-export const DEFAULT_LINK_TELEMETRY_ENABLED = true;
-
-export const LINK_TELEMETRY_STORAGE_KEY = 'starmiro_link_telemetry_enabled_v1';
-
 export const RESEARCH_IMPORT_ID_RE = /^rvi_[0-9a-f]{16,48}$/;
 
 export type LinkImportEntryPoint =
@@ -33,47 +29,23 @@ export function isValidResearchImportId(id?: string | null): id is string {
   return typeof id === 'string' && RESEARCH_IMPORT_ID_RE.test(id.trim());
 }
 
-export function parseLinkTelemetryPreference(raw: string | null | undefined): boolean {
-  if (raw == null) return DEFAULT_LINK_TELEMETRY_ENABLED;
-  const trimmed = raw.trim();
-  if (!trimmed) return DEFAULT_LINK_TELEMETRY_ENABLED;
-  const lower = trimmed.toLowerCase();
-  if (lower === 'false' || lower === '0' || lower === 'off' || lower === 'no') {
-    return false;
-  }
-  if (lower === 'true' || lower === '1' || lower === 'on' || lower === 'yes') {
-    return true;
-  }
-  try {
-    const parsed = JSON.parse(trimmed) as unknown;
-    if (typeof parsed === 'boolean') return parsed;
-    if (typeof parsed === 'object' && parsed !== null && 'enabled' in parsed) {
-      const candidate = (parsed as { enabled?: unknown }).enabled;
-      if (typeof candidate === 'boolean') return candidate;
-    }
-  } catch {
-    // Ignore malformed preference payload and fall back to default ON.
-  }
-  return DEFAULT_LINK_TELEMETRY_ENABLED;
-}
-
 export function shouldReportLinkTelemetry(input: {
   dataMode: 'mock' | 'live';
   isGuest: boolean;
   token: string | null;
-  telemetryEnabled: boolean;
+  telemetryEnabled?: boolean;
 }): boolean {
   return (
     input.dataMode === 'live' &&
     !input.isGuest &&
     Boolean(input.token && input.token.trim().length > 0) &&
-    input.telemetryEnabled
+    input.telemetryEnabled !== false
   );
 }
 
 export function buildSourceImportIdField(
   importId: string | undefined,
-  telemetryEnabled: boolean,
+  telemetryEnabled = true,
 ): { source_import_id: string } | Record<string, never> {
   if (!telemetryEnabled) return {};
   const trimmed = importId?.trim();
@@ -82,7 +54,7 @@ export function buildSourceImportIdField(
 }
 
 export function buildLinkImportTelemetryHeaders(input: {
-  telemetryEnabled: boolean;
+  telemetryEnabled?: boolean;
   clientSurface: string;
   appVersion: string;
 }): Record<string, string> {
@@ -91,7 +63,7 @@ export function buildLinkImportTelemetryHeaders(input: {
   const version = input.appVersion.trim();
   if (surface) headers['X-Client-Surface'] = surface;
   if (version) headers['X-App-Version'] = version;
-  if (!input.telemetryEnabled) {
+  if (input.telemetryEnabled === false) {
     headers['X-Telemetry-Opt-Out'] = '1';
   }
   return headers;
