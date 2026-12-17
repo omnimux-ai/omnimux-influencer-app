@@ -222,7 +222,7 @@ export default function HomeScreen() {
     const video = buildTemplateRefVideo(target, dataMode);
     if (!video) {
       prepareRemake();
-      showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
+      showToast('Live 模式请在动作复刻中选取真实参考视频', 'info');
       router.push('/remake');
       return;
     }
@@ -333,11 +333,11 @@ export default function HomeScreen() {
 
             {/* Home Body Overlapping Hero Fade */}
             <View style={styles.body}>
-              {/* Row 1: Asymmetric Primary (爆款复刻) vs Secondary (形象设计) Creation Actions */}
+              {/* Row 1: Asymmetric Primary (动作复刻) vs Secondary (形象设计) Creation Actions */}
               <View style={styles.heroActionRow}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="爆款复刻"
+                  accessibilityLabel="动作复刻"
                   onPress={() => {
                     prepareRemake();
                     router.push('/remake');
@@ -349,7 +349,7 @@ export default function HomeScreen() {
                   </View>
                   <View style={styles.primaryCardFoot}>
                     <Text style={styles.primaryCardLabel} numberOfLines={1}>
-                      爆款复刻
+                      动作复刻
                     </Text>
                     <ChevronRight size={17} color={COLORS.textOnInkMuted} strokeWidth={2.1} />
                   </View>

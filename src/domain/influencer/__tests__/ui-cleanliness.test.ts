@@ -84,6 +84,32 @@ describe('ui cleanliness contract', () => {
     expect(homeSrc).not.toContain('参考模板');
   });
 
+  it('uses 动作复刻 across Home, Remake header, and sibling toasts while preserving 爆款模板 and recreate mode label', async () => {
+    const [homeSrc, remakeSrc, layoutSrc, previewSrc, adaptersSrc] = await Promise.all([
+      readRepoText('app/index.tsx'),
+      readRepoText('app/remake.tsx'),
+      readRepoText('app/_layout.tsx'),
+      readRepoText('src/components/ui/WorkPreviewModal.tsx'),
+      readRepoText('src/domain/influencer/live-adapters.ts'),
+    ]);
+
+    expect(homeSrc).toContain('accessibilityLabel="动作复刻"');
+    expect(homeSrc).toContain('动作复刻');
+    expect(homeSrc).not.toContain('爆款复刻');
+    expect(homeSrc).toContain('<Text style={styles.sectionTitle}>爆款模板</Text>');
+
+    expect(remakeSrc).toContain('title="动作复刻"');
+    expect(remakeSrc).not.toContain('爆款复刻');
+
+    expect(layoutSrc).toContain('已导入参考视频并进入动作复刻');
+    expect(layoutSrc).not.toContain('爆款复刻');
+
+    expect(previewSrc).toContain('Live 模式请在动作复刻中选取真实参考视频');
+    expect(previewSrc).not.toContain('爆款复刻');
+
+    expect(adaptersSrc).toContain("recreate: '爆款复刻'");
+  });
+
   it('uses 套装 instead of 套组, defaults styling options unselected, uses per-category 清除 button, and integrates bottom dock with square stage', async () => {
     const stylingDomainSrc = await readRepoText('src/domain/influencer/styling.ts');
     expect(stylingDomainSrc).not.toContain('套组');

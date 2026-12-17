@@ -20,7 +20,7 @@
 | :--- | :--- | :--- |
 | **Token 系统（`src/theme/tokens.ts`）** | 已对齐 v3.0：纯中性暗底 `#09090B` / `#141416` / `#18181B`、新增 `surfaceControl` `#1C1C20`、`surfaceMedia` 归中性 `#0B0B0D`、象牙白主按钮 `#F8F7F4` / `#0B0B0D`、统一柔雾玫瑰粉 `#F29BB5` | 全部核心色彩、边框与热区常量已落地对齐，后续新增组件仅消费现有语义键 |
 | **共享组件（`src/components/ui/` 与 `src/components/identity/`）** | 已对齐 v3.0：`InkButton`、`OverlayHeader`、`BottomSheetModal`、`ToastHost`、`SegmentedTrack` 均已对齐；`PaywallModal` 已由双胶囊转为两栏摘要卡；`AlbumImportSheet` 已去除图片浮层胶囊并将标签下沉至 12pt；`BeforeAfterCompare` 与 `ReferenceTemplateCarousel` 已清除偏色底与顶部标签胶囊；`StylingWorkbench` 已对齐 16px 输入框、无圆角通栏预览台面、全未选初始态、类目 `清除` 按钮及与底栏一体的暗房底座 | 随新组件开发持续维持纯中性暗房底座与零非交互胶囊标准 |
-| **爆款复刻工作台（`app/remake.tsx`）** | 已对齐 v3.0 5 项结构减法：去除双槽及造型区外层描边盒、双主槽采用图外顶置无框标题标识（「出镜形象」与「参考视频」+ 等宽时长）并去除下方操作行、点击已选人像或参考视频卡片直接更换、移除底部回声胶囊与选人「默认」胶囊边框、移除冗余成功 Toast、采用同心圆角与 16px 输入框 | 保持并随其他工作台同步复用该开放式布局标准 |
+| **动作复刻工作台（`app/remake.tsx`）** | 已对齐 v3.0 5 项结构减法：去除双槽及造型区外层描边盒、双主槽采用图外顶置无框标题标识（「出镜形象」与「参考视频」+ 等宽时长）并去除下方操作行、点击已选人像或参考视频卡片直接更换、移除底部回声胶囊与选人「默认」胶囊边框、移除冗余成功 Toast、采用同心圆角与 16px 输入框 | 保持并随其他工作台同步复用该开放式布局标准 |
 | **其余页面（`app/index.tsx`、`works.tsx`、`recharge.tsx`、`identities.tsx`、`identity-studio.tsx`、`me.tsx`、`about.tsx`、`upscale-*.tsx`）** | 已对齐 v3.0 底线：全量页面字体不低于 12pt、全量 `TextInput` 不低于 16px、全面清除紫蓝偏硬编码色值及旧版玫瑰 rgba、`works` 任务卡去除状态胶囊框、吸底操作栏统一为 `COLORS.bgApp` | 可按需继续对各子页次要卡片做结构减法精修 |
 | **品牌图标（`assets/icon.svg`、`assets/logo.svg`、`assets/icon.png`、`assets/android-icon-*.png`、`assets/favicon.png`）** | 回归霓虹蝴蝶丝带图标：纯黑底板 `#000000` + `#FFFFFF` 交错蝴蝶丝带 + `#9E2BFF` / `#E61CB5` / `#FF2478` / `#FF471A` 多层霓虹光晕（`assets/icon.png` 经无损压缩至 `<= 300 KiB` 并保持无 Alpha 通道 `colorType: 2` 以符合 App Store Connect 规范）；**端内页面与控件保持 Atelier Darkroom v3.0** | 按明确产品决策恢复霓虹蝴蝶品牌标识；端内 UI 继续维持 `#09090B` / `#F8F7F4` / `#F29BB5` |
 | **宣发物料（长图与宣传页）** | 旧版使用紫偏暗房 `#0D0914`、三色霓虹渐变 CTA 与背景紫红光斑 | 统一为无色偏 `#09090B` 暗房样机、象牙白主 CTA 与克制玫瑰粉选中环，消除三端视觉割裂 |
@@ -75,7 +75,7 @@
      - `AlbumImportSheet.tsx`、`BeforeAfterCompare.tsx`、`StylingWorkbench.tsx`。
 4. **全路由视觉角色映射（`app/`）**：
    - `app/index.tsx`（灵感首页）：全屏沉浸式封面海报与爆款参考流；主视觉让位给动态视频卡片与成片。
-   - `app/remake.tsx`（爆款复刻）：核心高频双槽 + 造型微调工作台；严格落实第 6 节五项减法与无遮罩人像。
+   - `app/remake.tsx`（动作复刻）：核心高频双槽 + 造型微调工作台；严格落实第 6 节五项减法与无遮罩人像。
    - `app/identities.tsx` & `app/identity-studio.tsx`（我的分身与形象设计）：分身资产画廊与双模式妆造/多视角工作台。
    - `app/upscale-video.tsx` & `app/upscale-image.tsx`（超清视频 / 超清图片）：单任务输入输出画质修复工作台，保持前后对比直观。
    - `app/works.tsx`（作品）：任务队列、成片全屏预览与多视角派生。
@@ -250,7 +250,7 @@
 | 概念 | 标准用词 | 禁止混用词 |
 | :--- | :--- | :--- |
 | 品牌与工具 | `星镜拍` | OmniMux、AI 换脸相机 |
-| 核心视频工作台 | `爆款复刻` / `拍同款` | 动作迁移工作流、Video Remake |
+| 核心视频工作台 | `动作复刻` / `拍同款` | 爆款复刻、动作迁移工作流、Video Remake |
 | 人物输入槽 | `出镜形象` / `我的分身` | Character、数字人资产库、主体图 |
 | 视频输入槽 | `参考视频` | Source Video、原视频流 |
 | 造型微调区 | `造型参考` / `跟随原片` / `素材库` / `重置` / `添加参考` | Prompt 配方、魔改、滤镜工厂 |

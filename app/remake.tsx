@@ -427,7 +427,7 @@ export default function RemakeModalScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <OverlayHeader
-        title="爆款复刻"
+        title="动作复刻"
         leftKind="close"
         fallbackHref="/"
         showCredits

@@ -231,7 +231,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     closeAndRunAfterDismiss(() => {
       if (plan.needsLiveVideoPicker) {
         prepareRemake();
-        showToast('Live 模式请在爆款复刻中选取真实参考视频', 'info');
+        showToast('Live 模式请在动作复刻中选取真实参考视频', 'info');
         router.push('/remake');
         return;
       }

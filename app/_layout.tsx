@@ -138,7 +138,7 @@ export default function RootLayout() {
             })
             .catch(() => undefined);
         }
-        useToastStore.getState().show('已导入参考视频并进入爆款复刻', 'success');
+        useToastStore.getState().show('已导入参考视频并进入动作复刻', 'success');
         router.push('/remake');
       } else {
         wb.prepareStudio('fresh');
