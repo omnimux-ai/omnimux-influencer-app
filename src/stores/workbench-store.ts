@@ -298,7 +298,6 @@ async function reportBlindSpotLinkImport(
       dataMode: auth.dataMode,
       isGuest: auth.isGuest,
       token: auth.token,
-      telemetryEnabled: auth.linkTelemetryEnabled,
     }) ||
     !auth.token
   ) {
@@ -308,7 +307,6 @@ async function reportBlindSpotLinkImport(
     const clientSurface = Platform.OS;
     const appVersion = Constants.expoConfig?.version ?? '1.0.0';
     const headers = buildLinkImportTelemetryHeaders({
-      telemetryEnabled: auth.linkTelemetryEnabled,
       clientSurface,
       appVersion,
     });
@@ -3686,7 +3684,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         prompt: finalMotionPrompt,
         ...buildSourceImportIdField(
           get().refVideo?.sourceImportId ?? state.refVideo.sourceImportId,
-          useAuthStore.getState().linkTelemetryEnabled,
         ),
       });
 
@@ -3871,10 +3868,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         {
           url: classified.url,
           quality: opts?.quality ?? 'highest',
-          ...(!auth.linkTelemetryEnabled ? { telemetry_opt_out: true } : {}),
         },
         buildLinkImportTelemetryHeaders({
-          telemetryEnabled: auth.linkTelemetryEnabled,
           clientSurface: Platform.OS,
           appVersion: Constants.expoConfig?.version ?? '1.0.0',
         }),

@@ -15,10 +15,7 @@ describe('Batch 3 account truthfulness, error recovery, and shared 44pt contract
 
     expect(src).not.toContain('成片推送通知');
     expect(src).not.toContain('pushEnabled');
-    expect(src.match(/<Switch\b/g) ?? []).toHaveLength(1);
-    expect(src).toContain('链接体验改进');
-    expect(src).toContain('linkTelemetryEnabled');
-    expect(src).toContain('setLinkTelemetryEnabled');
+    expect(src).not.toContain('<Switch');
     expect(src).toContain('devPanelOpen');
     expect(src).toContain('开发者调试');
     expect(src).toContain('数据源模式');
