@@ -1,0 +1,202 @@
+import { describe, expect, it } from 'bun:test';
+import { DEFAULT_STYLE_OVERRIDES, CUSTOM_STYLE_OVERRIDE_ID } from '../remake-recipe';
+import {
+  computeStyleDrawerHeights,
+  createStyleSessionSnapshot,
+  isStyleDimensionActive,
+  resolveStyleDrawerDetentFromGrabberDrag,
+  resolveStyleDrawerDetentFromScroll,
+  shouldShowCustomStyleSlot,
+  syncStyleSelectionOrder,
+  updateStyleSelectionOrder,
+} from '../remake-style-dock';
+
+describe('remake style dock domain rules', () => {
+  it('maintains insertion order across additions, replacements, removals, and out-of-sync maps', () => {
+    const first = updateStyleSelectionOrder([], 'scene', true);
+    const second = updateStyleSelectionOrder(first, 'outfit', true);
+    const replaced = updateStyleSelectionOrder(second, 'scene', true);
+    expect(replaced).toEqual(['scene', 'outfit']);
+
+    const removed = updateStyleSelectionOrder(replaced, 'scene', false);
+    expect(removed).toEqual(['outfit']);
+
+    const synced = syncStyleSelectionOrder(
+      ['scene', 'outfit', 'scene'],
+      {
+        ...DEFAULT_STYLE_OVERRIDES,
+        outfit: 'knit',
+        hair: 'wave',
+        scene: 'follow',
+        style: CUSTOM_STYLE_OVERRIDE_ID,
+      },
+      {
+        style: { id: 'custom-style', dim: 'style', label: '自选风格', uri: 'file:///style.jpg' },
+      },
+      {
+        accessory: {
+          dim: 'accessory',
+          status: 'running',
+          progress: 35,
+          sourceKind: 'album',
+          sourceLabel: '自选配饰',
+          sourceUri: 'file:///acc.jpg',
+          viewMode: 'extracted',
+          updatedAt: 1,
+        },
+      },
+    );
+    expect(synced).toEqual(['outfit', 'hair', 'accessory', 'style']);
+  });
+
+  it('requires active media or extract status when custom override is considered active', () => {
+    expect(
+      isStyleDimensionActive({
+        overrideId: 'follow',
+        hasCustomImage: false,
+      }),
+    ).toBe(false);
+    expect(
+      isStyleDimensionActive({
+        overrideId: CUSTOM_STYLE_OVERRIDE_ID,
+        hasCustomImage: false,
+        extractStatus: null,
+      }),
+    ).toBe(false);
+    expect(
+      isStyleDimensionActive({
+        overrideId: CUSTOM_STYLE_OVERRIDE_ID,
+        hasCustomImage: false,
+        extractStatus: 'running',
+      }),
+    ).toBe(true);
+    expect(
+      isStyleDimensionActive({
+        overrideId: CUSTOM_STYLE_OVERRIDE_ID,
+        hasCustomImage: false,
+        extractStatus: 'failed',
+      }),
+    ).toBe(true);
+    expect(
+      isStyleDimensionActive({
+        overrideId: 'knit',
+        hasCustomImage: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('enforces mutual exclusivity between 添加参考 and 自选 custom slot', () => {
+    expect(
+      shouldShowCustomStyleSlot({
+        selectedOverrideId: 'follow',
+        hasCustomImage: true,
+        extractStatus: 'succeeded',
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowCustomStyleSlot({
+        selectedOverrideId: 'knit',
+        hasCustomImage: true,
+        extractStatus: 'succeeded',
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowCustomStyleSlot({
+        selectedOverrideId: CUSTOM_STYLE_OVERRIDE_ID,
+        hasCustomImage: false,
+        extractStatus: null,
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowCustomStyleSlot({
+        selectedOverrideId: CUSTOM_STYLE_OVERRIDE_ID,
+        hasCustomImage: true,
+        extractStatus: null,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowCustomStyleSlot({
+        selectedOverrideId: CUSTOM_STYLE_OVERRIDE_ID,
+        hasCustomImage: false,
+        extractStatus: 'submitting',
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowCustomStyleSlot({
+        selectedOverrideId: CUSTOM_STYLE_OVERRIDE_ID,
+        hasCustomImage: false,
+        extractStatus: 'failed',
+      }),
+    ).toBe(true);
+  });
+
+  it('creates an isolated transactional session snapshot', () => {
+    const draftOverrides = { ...DEFAULT_STYLE_OVERRIDES, outfit: 'knit' };
+    const draftOrder = ['outfit' as const];
+    const snapshot = createStyleSessionSnapshot({
+      styleOverrides: draftOverrides,
+      publicStyleSelections: {},
+      publicStyleAssets: {},
+      styleCustomImages: {},
+      styleExtracts: {},
+      styleSelectionOrder: draftOrder,
+    });
+
+    draftOverrides.outfit = 'velvet';
+    draftOverrides.scene = 'street';
+    draftOrder.push('scene' as never);
+
+    expect(snapshot.styleOverrides.outfit).toBe('knit');
+    expect(snapshot.styleOverrides.scene).toBe('follow');
+    expect(snapshot.styleSelectionOrder).toEqual(['outfit']);
+  });
+
+  it('resolves two-detent drawer transitions cleanly on scroll and grabber drag', () => {
+    expect(resolveStyleDrawerDetentFromScroll({ current: 'medium', scrollY: 8, velocityY: 0.1 })).toBe(
+      'medium',
+    );
+    expect(resolveStyleDrawerDetentFromScroll({ current: 'medium', scrollY: 18, velocityY: 0 })).toBe(
+      'tall',
+    );
+    expect(resolveStyleDrawerDetentFromScroll({ current: 'medium', scrollY: 0, velocityY: 0.5 })).toBe(
+      'tall',
+    );
+
+    expect(resolveStyleDrawerDetentFromScroll({ current: 'tall', scrollY: 120, velocityY: -1 })).toBe(
+      'tall',
+    );
+    expect(resolveStyleDrawerDetentFromScroll({ current: 'tall', scrollY: -28, velocityY: 0 })).toBe(
+      'medium',
+    );
+    expect(resolveStyleDrawerDetentFromScroll({ current: 'tall', scrollY: 0, velocityY: -0.6 })).toBe(
+      'medium',
+    );
+
+    expect(resolveStyleDrawerDetentFromGrabberDrag({ current: 'medium', dy: -32, vy: 0 })).toBe(
+      'tall',
+    );
+    expect(resolveStyleDrawerDetentFromGrabberDrag({ current: 'tall', dy: 36, vy: 0 })).toBe(
+      'medium',
+    );
+    expect(resolveStyleDrawerDetentFromGrabberDrag({ current: 'medium', dy: 80, vy: 0.9 })).toBe(
+      'medium',
+    );
+  });
+
+  it('bounds medium and tall drawer heights across small and large screens', () => {
+    for (const [windowHeight, topInset] of [
+      [667, 20],
+      [844, 59],
+      [932, 59],
+    ] as const) {
+      const { tallHeight, mediumHeight, mediumOffsetY } = computeStyleDrawerHeights({
+        windowHeight,
+        topInset,
+      });
+      expect(tallHeight).toBeGreaterThanOrEqual(420);
+      expect(mediumHeight).toBeGreaterThanOrEqual(330);
+      expect(tallHeight - mediumHeight).toBeGreaterThanOrEqual(140);
+      expect(mediumOffsetY).toBe(tallHeight - mediumHeight);
+    }
+  });
+});

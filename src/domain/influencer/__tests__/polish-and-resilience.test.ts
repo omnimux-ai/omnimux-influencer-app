@@ -161,8 +161,9 @@ describe('Batch 4 bundle trim, pricing preservation, and polish contracts', () =
   });
 
   it('eliminates remake identity-picker modal transition race, lifts studio/styling 44pt targets, and syncs on Me retry', async () => {
-    const [remakeSrc, studioSrc, stylingSrc, meSrc] = await Promise.all([
+    const [remakeSrc, remakeDockSrc, studioSrc, stylingSrc, meSrc] = await Promise.all([
       readRepoFile('app/remake.tsx'),
+      readRepoFile('src/components/remake/RemakeStyleDock.tsx'),
       readRepoFile('app/identity-studio.tsx'),
       readRepoFile('src/components/identity/StylingWorkbench.tsx'),
       readRepoFile('app/me.tsx'),
@@ -170,7 +171,9 @@ describe('Batch 4 bundle trim, pricing preservation, and polish contracts', () =
 
     expect(remakeSrc).toContain('closePickerAndRun');
     expect(remakeSrc).toContain('onDismiss={flushPickerPostDismiss}');
-    expect(remakeSrc).toContain('hitSlop={11}');
+    expect(remakeDockSrc).toContain('hitSlop={11}');
+    expect(remakeDockSrc).not.toContain('·');
+    expect(remakeDockSrc).not.toContain('✦');
     expect(remakeSrc).toContain('hitSlop={10}');
     expect(remakeSrc).not.toContain('·');
     expect(remakeSrc).not.toContain('✦');

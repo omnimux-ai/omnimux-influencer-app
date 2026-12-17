@@ -128,6 +128,7 @@ describe('lazy-load UI & store contracts', () => {
     const [
       workbenchSrc,
       remakeSrc,
+      remakeDockSrc,
       recentPickerSrc,
       worksSrc,
       identitiesSrc,
@@ -139,6 +140,7 @@ describe('lazy-load UI & store contracts', () => {
     ] = await Promise.all([
       readRepoText('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('app/remake.tsx'),
+      readRepoText('src/components/remake/RemakeStyleDock.tsx'),
       readRepoText('src/components/remake/RecentProjectPickerSheet.tsx'),
       readRepoText('app/works.tsx'),
       readRepoText('app/identities.tsx'),
@@ -157,8 +159,9 @@ describe('lazy-load UI & store contracts', () => {
     expect(workbenchSrc).toContain('onEndReached={galleryPagination.handleEndReached}');
     expect(workbenchSrc).toContain('<LazyLoadFooter');
 
-    expect(remakeSrc).toContain('<FlatList<StyleStripItem>');
-    expect(remakeSrc).toContain('onEndReached={styleStripPagination.handleEndReached}');
+    expect(remakeDockSrc).toContain('<FlatList<StyleGridItem>');
+    expect(remakeDockSrc).toContain('onEndReached={gridPagination.handleEndReached}');
+    expect(remakeDockSrc).toContain('<LazyLoadFooter');
     expect(remakeSrc).toContain('onEndReached={pickerPagination.handleEndReached}');
     expect(remakeSrc).toContain('onLoadMoreWorks={loadMoreLiveTasks}');
     expect(remakeSrc).toContain('<LazyLoadFooter');

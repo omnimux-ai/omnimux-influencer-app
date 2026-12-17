@@ -95,9 +95,15 @@ import {
   PUBLIC_STYLE_USAGE,
   PublicStyleCatalogError,
   publicStyleReferenceKey,
-  type PublicStyleSelection,
+  type PublicStyleAsset,
   type PublicStyleReference,
+  type PublicStyleSelection,
 } from '@/domain/influencer/public-style-assets';
+import {
+  syncStyleSelectionOrder,
+  updateStyleSelectionOrder,
+  type StyleSessionSnapshot,
+} from '@/domain/influencer/remake-style-dock';
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
   DEFAULT_STYLE_OVERRIDES,
@@ -333,11 +339,30 @@ function clearStyleExtractTimer(dim: StyleDimensionId): void {
   }
 }
 
+let protectedStyleSessionUris = new Set<string>();
+
+function collectStyleSnapshotUris(snapshot: StyleSessionSnapshot): Set<string> {
+  const uris = new Set<string>();
+  for (const item of Object.values(snapshot.styleCustomImages)) {
+    if (item?.uri) uris.add(item.uri);
+  }
+  for (const rec of Object.values(snapshot.styleExtracts)) {
+    if (rec?.sourceUri) uris.add(rec.sourceUri);
+    if (rec?.extractedUri) uris.add(rec.extractedUri);
+  }
+  return uris;
+}
+
+function cleanupStyleUriIfUnprotected(uri?: string | null): void {
+  if (!uri || protectedStyleSessionUris.has(uri)) return;
+  cleanupCapturedFrameFile(uri);
+}
+
 function cancelStyleExtractRun(dim: StyleDimensionId, discardUri?: string | null): void {
   activeStyleExtractTokens.delete(dim);
   clearStyleExtractTimer(dim);
   if (discardUri) {
-    cleanupCapturedFrameFile(discardUri);
+    cleanupStyleUriIfUnprotected(discardUri);
   }
 }
 
@@ -354,12 +379,12 @@ function cancelAllStyleExtractRuns(
   activeStyleExtractTimers.clear();
   if (extracts) {
     for (const rec of Object.values(extracts)) {
-      if (rec?.sourceUri) cleanupCapturedFrameFile(rec.sourceUri);
+      if (rec?.sourceUri) cleanupStyleUriIfUnprotected(rec.sourceUri);
     }
   }
   if (customImages) {
     for (const item of Object.values(customImages)) {
-      if (item?.uri) cleanupCapturedFrameFile(item.uri);
+      if (item?.uri) cleanupStyleUriIfUnprotected(item.uri);
     }
   }
 }
@@ -597,6 +622,8 @@ interface WorkbenchState {
   styleCustomImages: StyleCustomImages;
   styleExtracts: Partial<Record<StyleDimensionId, StyleExtractRecord>>;
   publicStyleSelections: Partial<Record<StyleDimensionId, PublicStyleSelection>>;
+  publicStyleAssets: Partial<Record<StyleDimensionId, PublicStyleAsset>>;
+  styleSelectionOrder: StyleDimensionId[];
   remakeScrollTarget: RemakeScrollTarget;
   remakeAutoOpenPicker: boolean;
 
@@ -687,8 +714,15 @@ interface WorkbenchState {
   updateRefVideoDuration: (durationSec: number) => void;
   setActiveStyleDim: (dim: StyleDimensionId) => void;
   setStyleOverride: (dim: StyleDimensionId, presetId: string) => void;
-  setPublicStyleSelection: (dim: StyleDimensionId, selection: PublicStyleSelection) => void;
+  setPublicStyleSelection: (
+    dim: StyleDimensionId,
+    selection: PublicStyleSelection,
+    asset?: PublicStyleAsset,
+  ) => void;
   resetStyleOverrides: () => void;
+  pinStyleSessionSnapshot: (snapshot: StyleSessionSnapshot) => void;
+  releaseStyleSessionSnapshot: () => void;
+  restoreStyleSessionSnapshot: (snapshot: StyleSessionSnapshot) => void;
   setStyleCustomImage: (dim: StyleDimensionId, item: RefImageItem) => void;
   removeStyleCustomImage: (dim: StyleDimensionId) => void;
   applyStyleDirectImage: (dim: StyleDimensionId, input: StyleReferenceInput) => void;
@@ -1104,6 +1138,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   styleCustomImages: {},
   styleExtracts: {},
   publicStyleSelections: {},
+  publicStyleAssets: {},
+  styleSelectionOrder: [],
   remakeScrollTarget: null,
   remakeAutoOpenPicker: false,
 
@@ -1158,8 +1194,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const currentStyle = get();
     const prevScope = currentStyle.hydratedScope;
     const scopeChanged = prevScope !== targetScope;
+    protectedStyleSessionUris.clear();
     cancelAllStyleExtractRuns(currentStyle.styleExtracts);
     const overrides = { ...currentStyle.styleOverrides };
+    const nextPublicAssets = mode === 'mock' ? {} : { ...currentStyle.publicStyleAssets };
     for (const dim of Object.keys(overrides) as StyleDimensionId[]) {
       const preset = overrides[dim];
       if (!preset || preset === 'follow' || preset === CUSTOM_STYLE_OVERRIDE_ID) continue;
@@ -1167,6 +1205,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if ((mode === 'live' && (selected?.market !== APP_PUBLIC_ASSET_MARKET || publicStyleReferenceKey(selected.ref) !== preset)) ||
           (mode === 'mock' && selected)) {
         overrides[dim] = 'follow';
+        delete nextPublicAssets[dim];
       }
     }
 
@@ -1181,6 +1220,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({
       styleOverrides: overrides,
       styleExtracts: {},
+      publicStyleAssets: nextPublicAssets,
+      styleSelectionOrder: syncStyleSelectionOrder(
+        currentStyle.styleSelectionOrder,
+        overrides,
+        currentStyle.styleCustomImages,
+        {},
+      ),
       syncingTasks: false,
       loadingMoreTasks: false,
       tasksLoadMoreError: null,
@@ -2783,19 +2829,28 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set((state) => {
       const selections = { ...state.publicStyleSelections };
       delete selections[dim];
+      const nextAssets = { ...state.publicStyleAssets };
+      delete nextAssets[dim];
       const nextExtracts = { ...state.styleExtracts };
       if (shouldClearExtract) {
         delete nextExtracts[dim];
       }
+      const applied = applyStyleOverrideState(state.styleOverrides, state.styleCustomImages, dim, presetId);
       return {
-        ...applyStyleOverrideState(state.styleOverrides, state.styleCustomImages, dim, presetId),
+        ...applied,
         styleExtracts: nextExtracts,
         publicStyleSelections: selections,
+        publicStyleAssets: nextAssets,
+        styleSelectionOrder: updateStyleSelectionOrder(
+          state.styleSelectionOrder,
+          dim,
+          presetId !== 'follow',
+        ),
       };
     });
   },
 
-  setPublicStyleSelection(dim, selection) {
+  setPublicStyleSelection(dim, selection, asset) {
     if (selection.market !== APP_PUBLIC_ASSET_MARKET || selection.ref.usage !== PUBLIC_STYLE_USAGE[dim]) return;
     const prevRec = get().styleExtracts[dim];
     if (isStyleExtractActiveStatus(prevRec?.status) || prevRec?.status === 'failed') {
@@ -2806,10 +2861,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if (isStyleExtractActiveStatus(prevRec?.status) || prevRec?.status === 'failed') {
         delete nextExtracts[dim];
       }
+      const nextAssets = { ...state.publicStyleAssets };
+      if (asset) {
+        nextAssets[dim] = asset;
+      } else {
+        delete nextAssets[dim];
+      }
       return {
         styleOverrides: { ...state.styleOverrides, [dim]: publicStyleReferenceKey(selection.ref) },
         publicStyleSelections: { ...state.publicStyleSelections, [dim]: selection },
+        publicStyleAssets: nextAssets,
         styleExtracts: nextExtracts,
+        styleSelectionOrder: updateStyleSelectionOrder(state.styleSelectionOrder, dim, true),
       };
     });
   },
@@ -2821,6 +2884,59 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       styleCustomImages: {},
       styleExtracts: {},
       publicStyleSelections: {},
+      publicStyleAssets: {},
+      styleSelectionOrder: [],
+    });
+  },
+
+  pinStyleSessionSnapshot(snapshot) {
+    protectedStyleSessionUris = collectStyleSnapshotUris(snapshot);
+  },
+
+  releaseStyleSessionSnapshot() {
+    const previouslyProtected = protectedStyleSessionUris;
+    protectedStyleSessionUris = new Set();
+    if (previouslyProtected.size === 0) return;
+    const curr = get();
+    const activeUris = collectStyleSnapshotUris({
+      styleOverrides: curr.styleOverrides,
+      publicStyleSelections: curr.publicStyleSelections,
+      publicStyleAssets: curr.publicStyleAssets,
+      styleCustomImages: curr.styleCustomImages,
+      styleExtracts: curr.styleExtracts,
+      styleSelectionOrder: curr.styleSelectionOrder,
+    });
+    for (const uri of previouslyProtected) {
+      if (!activeUris.has(uri)) {
+        cleanupCapturedFrameFile(uri);
+      }
+    }
+  },
+
+  restoreStyleSessionSnapshot(snapshot) {
+    protectedStyleSessionUris = new Set();
+    const curr = get();
+    const snapshotUris = collectStyleSnapshotUris(snapshot);
+    for (const dim of ['outfit', 'hair', 'accessory', 'scene', 'style'] as const) {
+      const currRec = curr.styleExtracts[dim];
+      const snapRec = snapshot.styleExtracts[dim];
+      if (currRec && currRec.requestId !== snapRec?.requestId) {
+        const discardUri =
+          currRec.sourceUri && !snapshotUris.has(currRec.sourceUri) ? currRec.sourceUri : null;
+        cancelStyleExtractRun(dim, discardUri);
+      }
+      const currCustom = curr.styleCustomImages[dim];
+      if (currCustom?.uri && !snapshotUris.has(currCustom.uri)) {
+        cleanupCapturedFrameFile(currCustom.uri);
+      }
+    }
+    set({
+      styleOverrides: { ...snapshot.styleOverrides },
+      publicStyleSelections: { ...snapshot.publicStyleSelections },
+      publicStyleAssets: { ...snapshot.publicStyleAssets },
+      styleCustomImages: { ...snapshot.styleCustomImages },
+      styleExtracts: { ...snapshot.styleExtracts },
+      styleSelectionOrder: [...snapshot.styleSelectionOrder],
     });
   },
 
@@ -2828,9 +2944,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set((state) => {
       const selections = { ...state.publicStyleSelections };
       delete selections[dim];
+      const nextAssets = { ...state.publicStyleAssets };
+      delete nextAssets[dim];
       return {
         ...applyStyleCustomImage(state.styleOverrides, state.styleCustomImages, dim, item),
         publicStyleSelections: selections,
+        publicStyleAssets: nextAssets,
+        styleSelectionOrder: updateStyleSelectionOrder(state.styleSelectionOrder, dim, true),
       };
     });
   },
@@ -2840,14 +2960,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const prevCustom = get().styleCustomImages[dim];
     cancelStyleExtractRun(dim, prevRec?.sourceUri);
     if (prevCustom?.uri && prevCustom.uri !== prevRec?.sourceUri) {
-      cleanupCapturedFrameFile(prevCustom.uri);
+      cleanupStyleUriIfUnprotected(prevCustom.uri);
     }
     set((state) => {
       const nextExtracts = { ...state.styleExtracts };
       delete nextExtracts[dim];
+      const removed = removeStyleCustomImageState(state.styleOverrides, state.styleCustomImages, dim);
       return {
-        ...removeStyleCustomImageState(state.styleOverrides, state.styleCustomImages, dim),
+        ...removed,
         styleExtracts: nextExtracts,
+        styleSelectionOrder: syncStyleSelectionOrder(
+          state.styleSelectionOrder,
+          removed.styleOverrides,
+          removed.styleCustomImages,
+          nextExtracts,
+        ),
       };
     });
   },
@@ -2886,13 +3013,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set((state) => {
       const selections = { ...state.publicStyleSelections };
       delete selections[dim];
+      const nextAssets = { ...state.publicStyleAssets };
+      delete nextAssets[dim];
       return {
         ...applyStyleCustomImage(state.styleOverrides, state.styleCustomImages, dim, customItem),
         publicStyleSelections: selections,
+        publicStyleAssets: nextAssets,
         styleExtracts: {
           ...state.styleExtracts,
           [dim]: nextRecord,
         },
+        styleSelectionOrder: updateStyleSelectionOrder(state.styleSelectionOrder, dim, true),
       };
     });
   },
@@ -2959,6 +3090,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set((curr) => {
       const selections = { ...curr.publicStyleSelections };
       delete selections[dim];
+      const nextAssets = { ...curr.publicStyleAssets };
+      delete nextAssets[dim];
       const nextCustomImages = { ...curr.styleCustomImages };
       delete nextCustomImages[dim];
       return {
@@ -2968,10 +3101,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         },
         styleCustomImages: nextCustomImages,
         publicStyleSelections: selections,
+        publicStyleAssets: nextAssets,
         styleExtracts: {
           ...curr.styleExtracts,
           [dim]: startRecord,
         },
+        styleSelectionOrder: updateStyleSelectionOrder(curr.styleSelectionOrder, dim, true),
       };
     });
 
@@ -3305,13 +3440,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       };
       const selections = { ...curr.publicStyleSelections };
       delete selections[dim];
+      const nextAssets = { ...curr.publicStyleAssets };
+      delete nextAssets[dim];
       return {
         ...applyStyleCustomImage(curr.styleOverrides, curr.styleCustomImages, dim, nextCustomItem),
         publicStyleSelections: selections,
+        publicStyleAssets: nextAssets,
         styleExtracts: {
           ...curr.styleExtracts,
           [dim]: nextRecord,
         },
+        styleSelectionOrder: updateStyleSelectionOrder(curr.styleSelectionOrder, dim, true),
       };
     });
   },
