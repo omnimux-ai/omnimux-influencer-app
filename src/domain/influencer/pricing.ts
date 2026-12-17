@@ -2,6 +2,7 @@ import type {
   IdentityImageModelId,
   IdentityModelVersion,
   IdentityResolution,
+  VideoGenerationResolution,
 } from './types';
 
 export const CREDITS_PER_USD = 10;
@@ -9,6 +10,18 @@ export const RAW_QUOTA_PER_USD = 500_000;
 export const RAW_QUOTA_PER_CREDIT = RAW_QUOTA_PER_USD / CREDITS_PER_USD;
 export const MIN_VIDEO_SECONDS = 4;
 export const MAX_VIDEO_SECONDS = 30;
+
+export const VIDEO_GENERATION_RESOLUTIONS: readonly VideoGenerationResolution[] = [
+  '480p',
+  '720p',
+  '1080p',
+];
+
+export const DEFAULT_VIDEO_RESOLUTION_PRICES_USD: Record<VideoGenerationResolution, number> = {
+  '480p': 0.125,
+  '720p': 0.2132352,
+  '1080p': 0.3014704,
+};
 
 export interface CreditQuote {
   usd: number;
@@ -165,4 +178,101 @@ export function quoteIdentityGenerationCredits(params: {
 
   const quoted = quoteCharacterCredits(unitUsd, ratio);
   return quoted ? Math.round(quoted.credits * 100) / 100 : 0.4;
+}
+
+export interface RemakeVideoCreditQuote extends CreditQuote {
+  resolution: VideoGenerationResolution;
+  durationSec: number;
+  pricePerSecondUsd: number;
+  displayCredits: number;
+}
+
+export function normalizeBillableVideoDurationSec(
+  durationSec: number | null | undefined,
+  fallbackSec: number = 10,
+): number {
+  const safeFallback = Math.min(
+    MAX_VIDEO_SECONDS,
+    Math.max(MIN_VIDEO_SECONDS, Math.round(Number.isFinite(fallbackSec) ? fallbackSec : 10)),
+  );
+  if (durationSec == null || !Number.isFinite(durationSec) || durationSec <= 0) {
+    return safeFallback;
+  }
+  return Math.min(MAX_VIDEO_SECONDS, Math.max(MIN_VIDEO_SECONDS, Math.round(durationSec)));
+}
+
+export function formatRemakeCreditsNumber(credits: number): number {
+  if (!Number.isFinite(credits) || credits <= 0) return 0;
+  if (credits >= 1) {
+    return Math.round(credits);
+  }
+  return Math.round(credits * 100) / 100;
+}
+
+export function resolveVideoResolutionPricePerSecUsd(params: {
+  resolution: VideoGenerationResolution;
+  dataMode: 'mock' | 'live';
+  pricingConfig: { videoPricePerSecUsd: number; isLiveSynced: boolean };
+  videoResolutionPricesUsd?: Partial<Record<VideoGenerationResolution, number>>;
+}): number | null {
+  if (params.dataMode === 'mock') {
+    return DEFAULT_VIDEO_RESOLUTION_PRICES_USD[params.resolution];
+  }
+
+  const explicit = params.videoResolutionPricesUsd?.[params.resolution];
+  if (explicit != null && Number.isFinite(explicit) && explicit > 0) {
+    return explicit;
+  }
+
+  if (!params.pricingConfig.isLiveSynced) {
+    return DEFAULT_VIDEO_RESOLUTION_PRICES_USD[params.resolution];
+  }
+
+  const hasOtherResolutionPrice = VIDEO_GENERATION_RESOLUTIONS.some((res) => {
+    if (res === params.resolution) return false;
+    const candidate = params.videoResolutionPricesUsd?.[res];
+    return candidate != null && Number.isFinite(candidate) && candidate > 0;
+  });
+  if (hasOtherResolutionPrice) {
+    return null;
+  }
+
+  const flat = params.pricingConfig.videoPricePerSecUsd;
+  return Number.isFinite(flat) && flat > 0 ? flat : null;
+}
+
+export function quoteRemakeVideoCredits(params: {
+  durationSec: number | null | undefined;
+  resolution: VideoGenerationResolution;
+  dataMode: 'mock' | 'live';
+  pricingConfig: {
+    videoPricePerSecUsd: number;
+    groupRatio: number;
+    isLiveSynced: boolean;
+  };
+  videoResolutionPricesUsd?: Partial<Record<VideoGenerationResolution, number>>;
+}): RemakeVideoCreditQuote | null {
+  const billableDurationSec = normalizeBillableVideoDurationSec(params.durationSec);
+  const pricePerSecondUsd = resolveVideoResolutionPricePerSecUsd({
+    resolution: params.resolution,
+    dataMode: params.dataMode,
+    pricingConfig: params.pricingConfig,
+    videoResolutionPricesUsd: params.videoResolutionPricesUsd,
+  });
+  if (pricePerSecondUsd == null) {
+    return null;
+  }
+  const ratio = params.dataMode === 'mock' ? 1 : params.pricingConfig.groupRatio;
+  const quote = quoteVideoCredits(billableDurationSec, pricePerSecondUsd, ratio);
+  if (!quote) {
+    return null;
+  }
+  return {
+    resolution: params.resolution,
+    durationSec: billableDurationSec,
+    pricePerSecondUsd,
+    usd: quote.usd,
+    credits: quote.credits,
+    displayCredits: formatRemakeCreditsNumber(quote.credits),
+  };
 }
