@@ -22,8 +22,6 @@ export const MEDIA_ASSETS = {
   preset36Sheet: unwrapBundledAsset(require('../../assets/influencer/0ce2c57ee847cbcd.webp')),
   preset15: unwrapBundledAsset(require('../../assets/influencer/6624ee60038d09d3.webp')),
   preset15Sheet: unwrapBundledAsset(require('../../assets/influencer/ed7646f850b9bb2b.webp')),
-  tierCat: unwrapBundledAsset(require('../../assets/influencer/cat.webp')),
-  tierDog: unwrapBundledAsset(require('../../assets/influencer/dog.webp')),
   motionCountryside: unwrapBundledAsset(require('../../assets/influencer/ca33413469f4b566.webp')),
   motionOrangeJacket: unwrapBundledAsset(require('../../assets/influencer/23547425f8ad3d8b.webp')),
   motionUmbrella: unwrapBundledAsset(require('../../assets/influencer/aeeaea6171a3f513.webp')),

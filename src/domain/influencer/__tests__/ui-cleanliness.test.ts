@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'bun:test';
+import {
+  STYLING_CATEGORY_LABELS_ZH,
+  STYLING_MENU_CATEGORIES,
+  STYLING_OPTION_LABELS_ZH,
+} from '../styling';
 
 interface BunRuntime {
   file: (u: URL) => { text: () => Promise<string> };
@@ -602,5 +607,49 @@ describe('ui cleanliness contract', () => {
 
     expect(workPreviewSrc).toContain('isLocalImportedTask');
     expect(workPreviewSrc).toContain('删除后将从本机移除');
+  });
+
+  it('enforces pure women-only positioning without pet stand-ins and uses natural Chinese labels for co-photo animal companions', async () => {
+    const [
+      catalogSrc,
+      workbenchSrc,
+      mediaAssetsSrc,
+      agentsDoc,
+      designDoc,
+      readmeDoc,
+      contributingDoc,
+    ] = await Promise.all([
+      readRepoText('src/services/api/starmiro-catalog.ts'),
+      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readRepoText('src/assets/influencer-media.ts'),
+      readRepoText('AGENTS.md'),
+      readRepoText('DESIGN.md'),
+      readRepoText('README.md'),
+      readRepoText('CONTRIBUTING.md'),
+    ]);
+
+    expect(catalogSrc).not.toContain('id_v_cat');
+    expect(catalogSrc).not.toContain('id_v_dog');
+    expect(catalogSrc).not.toContain('萌宠');
+    expect(catalogSrc).not.toContain('软萌猫咪');
+    expect(catalogSrc).not.toContain('乖巧狗狗');
+    expect(catalogSrc).toContain('清冷御姐');
+    expect(catalogSrc).toContain('氧气甜妹');
+    expect(catalogSrc).not.toMatch(/id:\s*'id_v_cool'[\s\S]{0,400}starmiroMultiview360/);
+
+    expect(STYLING_MENU_CATEGORIES.find((c) => c.id === 'animal')?.label).toBe('动物');
+    expect(STYLING_CATEGORY_LABELS_ZH.animal).toBe('动物');
+    expect(STYLING_OPTION_LABELS_ZH.companion_dog).toBe('温顺小狗');
+
+    expect(workbenchSrc).not.toContain('tierCat');
+    expect(workbenchSrc).not.toContain('tierDog');
+    expect(mediaAssetsSrc).not.toContain('tierCat');
+    expect(mediaAssetsSrc).not.toContain('tierDog');
+
+    for (const doc of [agentsDoc, designDoc, readmeDoc, contributingDoc]) {
+      expect(doc).not.toContain('萌宠替身');
+      expect(doc).not.toContain('萌宠虚拟替身');
+      expect(doc).not.toContain('pet virtual stand-in');
+    }
   });
 });
