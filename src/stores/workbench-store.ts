@@ -148,6 +148,7 @@ import {
   buildMultiviewHandoffFromStyling,
   compileStylingRecipePrompt,
   compileStylingRequestPayload,
+  getStylingCategoryLabel,
   quoteStylingGenerationCredits,
   resolveStylingTierSpec,
   type StylingGenerationTierId,
@@ -2165,13 +2166,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           },
         );
         for (const { slot, uploadedRefUrl } of uploadedSlots) {
-          if (uploadedRefUrl) {
-            resolvedRefs[slot] = {
-              slot,
-              url: uploadedRefUrl,
-              title: resolvedRefs[slot]?.title || slot,
-            };
+          if (!uploadedRefUrl) {
+            throw new GatewayError('参考图上传失败，请重新选择图片');
           }
+          resolvedRefs[slot] = {
+            slot,
+            url: uploadedRefUrl,
+            title: `自选${getStylingCategoryLabel(slot)}`,
+          };
         }
       }
 
