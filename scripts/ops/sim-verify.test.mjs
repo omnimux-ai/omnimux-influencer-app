@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  AUTH_PROFILE_KEYCHAIN_SERVICES,
   buildDevAuthDeepLink,
   isAllowedDevAuthOrigin,
   isPidAlive,
@@ -1047,6 +1048,7 @@ process.exit(fwd.status ?? 0);
     assert.notEqual(missingKeychain.status, 0);
     assert.match(missingKeychain.stderr, /security add-generic-password/);
     assert.match(missingKeychain.stderr, /influencer_creation:write/);
+    assert.match(missingKeychain.stderr, /research:read/);
 
     rmSync(claimCheckPath, { force: true });
     const envRes = await runAuthAsync(
@@ -1092,8 +1094,114 @@ process.exit(fwd.status ?? 0);
       ok: true,
       token: 'dummy_keychain_pat_value',
     });
+
+    const invalidProfile = await runAuthAsync(['auth', '--worktree', sb.worktree, '--profile', 'unknown']);
+    assert.notEqual(invalidProfile.status, 0);
+    assert.match(invalidProfile.stderr, /invalid --profile/);
+
+    const conflictingProfile = await runAuthAsync([
+      'auth',
+      '--worktree',
+      sb.worktree,
+      '--profile',
+      'low',
+      '--keychain-service',
+      'dsh/test/PRESENT',
+    ]);
+    assert.notEqual(conflictingProfile.status, 0);
+    assert.match(conflictingProfile.stderr, /cannot be combined/);
+
+    const profileMissingRes = await runAuthAsync(
+      ['auth', '--worktree', sb.worktree, '--profile', 'low'],
+      { OMNIMUX_SIM_SECURITY_BIN: securityBin },
+    );
+    assert.notEqual(profileMissingRes.status, 0);
+    assert.match(profileMissingRes.stderr, new RegExp(AUTH_PROFILE_KEYCHAIN_SERVICES.low));
   } finally {
     for (const pid of trackPids) forceKillSafe(pid);
+    rmSync(sb.root, { recursive: true, force: true });
+  }
+});
+
+test('sim-verify seed-media and privacy invoke simctl with filtered assets and validate options', () => {
+  const sb = setupSandbox();
+  const fixturesDir = join(sb.root, 'fixtures');
+  mkdirSync(join(fixturesDir, 'golden'), { recursive: true });
+  mkdirSync(join(fixturesDir, 'derived', 'negative'), { recursive: true });
+
+  const coreImg = join(fixturesDir, 'golden', 'img_front.jpg');
+  const compatMov = join(fixturesDir, 'golden', 'vid_core_6s.mp4');
+  const corruptMp4 = join(fixturesDir, 'derived', 'negative', 'vid_corrupt_header.mp4');
+  writeFileSync(coreImg, 'img');
+  writeFileSync(compatMov, 'vid');
+  writeFileSync(corruptMp4, 'bad');
+
+  writeFileSync(
+    join(fixturesDir, 'manifest.json'),
+    JSON.stringify({
+      version: 1,
+      items: [
+        { id: 'core_img', path: 'golden/img_front.jpg', set: 'core', mediaType: 'image', seedableInSimPhotos: true },
+        { id: 'compat_vid', path: 'golden/vid_core_6s.mp4', set: 'compat', mediaType: 'video', seedableInSimPhotos: true },
+        { id: 'neg_bad', path: 'derived/negative/vid_corrupt_header.mp4', set: 'negative', mediaType: 'video', seedableInSimPhotos: false },
+      ],
+    }),
+  );
+
+  try {
+    const seedRes = runSim(
+      ['seed-media', '--udid', 'UDID-SHARED', '--fixtures-dir', fixturesDir, '--set', 'all', '--json'],
+      sb.env,
+    );
+    assert.equal(seedRes.status, 0, seedRes.stderr);
+    const seedParsed = JSON.parse(seedRes.stdout);
+    assert.equal(seedParsed.addedCount, 2);
+    assert.equal(seedParsed.skippedCount, 1);
+
+    const badSetRes = runSim(
+      ['seed-media', '--udid', 'UDID-SHARED', '--fixtures-dir', fixturesDir, '--set', 'invalid'],
+      sb.env,
+    );
+    assert.notEqual(badSetRes.status, 0);
+    assert.match(badSetRes.stderr, /invalid --set/);
+
+    const privRes = runSim(
+      ['privacy', '--udid', 'UDID-SHARED', '--action', 'grant', '--service', 'photos', '--json'],
+      sb.env,
+    );
+    assert.equal(privRes.status, 0, privRes.stderr);
+    const privParsed = JSON.parse(privRes.stdout);
+    assert.deepEqual(privParsed, {
+      ok: true,
+      udid: 'UDID-SHARED',
+      action: 'grant',
+      service: 'photos',
+      bundleId: 'host.exp.Exponent',
+    });
+
+    const badActionRes = runSim(
+      ['privacy', '--udid', 'UDID-SHARED', '--action', 'bogus'],
+      sb.env,
+    );
+    assert.notEqual(badActionRes.status, 0);
+    assert.match(badActionRes.stderr, /requires --action/);
+
+    const badServiceRes = runSim(
+      ['privacy', '--udid', 'UDID-SHARED', '--action', 'grant', '--service', 'contacts'],
+      sb.env,
+    );
+    assert.notEqual(badServiceRes.status, 0);
+    assert.match(badServiceRes.stderr, /invalid --service/);
+
+    const calls = JSON.parse(readFileSync(sb.simLogPath, 'utf8'));
+    const addmediaCall = calls.find((c) => c[0] === 'addmedia');
+    assert.ok(addmediaCall);
+    assert.equal(addmediaCall[1], 'UDID-SHARED');
+    assert.equal(addmediaCall.length, 4);
+
+    const privacyCall = calls.find((c) => c[0] === 'privacy');
+    assert.deepEqual(privacyCall, ['privacy', 'UDID-SHARED', 'grant', 'photos', 'host.exp.Exponent']);
+  } finally {
     rmSync(sb.root, { recursive: true, force: true });
   }
 });
