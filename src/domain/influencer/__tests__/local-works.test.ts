@@ -396,6 +396,47 @@ describe('local works domain contracts', () => {
       isMock: false,
     });
 
+    const staleCoverCloudVideo: InfluencerTask = {
+      task_id: 'gw_v_stale',
+      kind: 'video',
+      status: 'succeeded',
+      progress: 100,
+      title: '历史缓存成片',
+      video_uri: 'https://cdn.example.com/cloud-v2.mp4',
+      cached_video_uri: 'file:///Caches/starmiro-work-cache/cloud-v2.mp4',
+      image_uri: 'https://cdn.example.com/identity.png',
+      duration_sec: 12,
+    };
+    expect(buildUpscaleVideoSourceFromTask(staleCoverCloudVideo, 'live')).toEqual({
+      kind: 'task',
+      taskId: 'gw_v_stale',
+      title: '历史缓存成片',
+      videoUri: 'file:///Caches/starmiro-work-cache/cloud-v2.mp4',
+      cover: undefined,
+      durationSec: 12,
+      isMock: false,
+    });
+
+    const mockVideoTask: InfluencerTask = {
+      task_id: 'mock_v1',
+      kind: 'video',
+      status: 'succeeded',
+      progress: 100,
+      title: '演示视频',
+      video_uri: 'mock://demo.mp4',
+      image_uri: 101,
+      duration_sec: 10,
+    };
+    expect(buildUpscaleVideoSourceFromTask(mockVideoTask, 'mock')).toEqual({
+      kind: 'task',
+      taskId: 'mock_v1',
+      title: '演示视频',
+      videoUri: 'mock://demo.mp4',
+      cover: 101,
+      durationSec: 10,
+      isMock: true,
+    });
+
     expect(buildUpscaleImageSourceFromTask(localImage, 'live')).toEqual({
       kind: 'local',
       items: [

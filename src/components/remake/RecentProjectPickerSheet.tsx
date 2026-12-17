@@ -39,7 +39,10 @@ import {
 import type { InfluencerTask, MediaVideoMeta } from '@/domain/influencer/types';
 import {
   resolveRemakeFromTaskPlan,
+  resolveRemoteTaskVideoUri,
+  resolveVideoThumbnailCacheKey,
   resolveWorkCardMedia,
+  shouldPreferVideoFirstFramePreview,
 } from '@/domain/influencer/work-preview';
 import { DEMO_VIDEOS } from '@/services/api/starmiro-catalog';
 import {
@@ -55,6 +58,7 @@ import {
 } from '@/services/media/recent-album-videos';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
+import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export interface RecentProjectPickerSheetProps {
@@ -132,7 +136,9 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   const { width: windowWidth } = useWindowDimensions();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
+  const token = useAuthStore((s) => s.token);
   const showToast = useToastStore((s) => s.show);
+  const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
 
   const [activeTab, setActiveTab] = useState<RecentProjectTab>(initialTab);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -402,6 +408,13 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     const eligibility = evaluateRecentVideoEligibility(item.durationSec, dataMode);
     const durationLabel = formatPickerDuration(item.durationSec);
     const workMedia = item.kind === 'work' ? resolveWorkCardMedia(item.task) : null;
+    const preferFirstFrame =
+      item.kind === 'work' ? shouldPreferVideoFirstFramePreview(item.task) : false;
+    const effectiveWorkPoster = preferFirstFrame ? null : (workMedia?.posterSource ?? null);
+    const workThumbCacheKey =
+      item.kind === 'work' ? resolveVideoThumbnailCacheKey(item.task) : null;
+    const workRemoteVideoUri =
+      item.kind === 'work' ? resolveRemoteTaskVideoUri(item.task) : null;
 
     return (
       <Pressable
@@ -439,21 +452,29 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
             contentFit="cover"
             contentPosition="top"
           />
-        ) : workMedia && workMedia.posterSource !== null ? (
+        ) : effectiveWorkPoster !== null ? (
           <Image
-            source={workMedia.posterSource}
+            source={effectiveWorkPoster}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             contentPosition="top"
             recyclingKey={item.key}
             cachePolicy="memory-disk"
           />
-        ) : workMedia?.videoPreviewUri ? (
+        ) : workMedia?.videoPreviewUri && item.kind === 'work' ? (
           <VideoCardPreview
             uri={workMedia.videoPreviewUri}
+            fallbackUri={
+              workRemoteVideoUri && workRemoteVideoUri !== workMedia.videoPreviewUri
+                ? workRemoteVideoUri
+                : null
+            }
+            cacheKey={workThumbCacheKey}
+            authToken={token}
             mode="thumbnail"
             active={false}
             contentFit="cover"
+            onCacheInvalidated={() => invalidateWorkMediaCache(item.task.task_id, 'video')}
           />
         ) : (
           <View style={styles.tileFallback}>

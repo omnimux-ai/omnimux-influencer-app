@@ -367,12 +367,21 @@ export function buildUpscaleVideoSourceFromTask(
   if (!isUpscalableVideoTask(task, dataMode)) {
     return null;
   }
+  const playableCached =
+    typeof task.cached_video_uri === 'string' &&
+    task.cached_video_uri.trim().startsWith('file://')
+      ? task.cached_video_uri.trim()
+      : undefined;
+  const rawRemote = typeof task.video_uri === 'string' ? task.video_uri.trim() : '';
+  const hasRealVideo = Boolean(
+    playableCached || /^https?:\/\//i.test(rawRemote) || rawRemote.startsWith('file://'),
+  );
   return {
     kind: 'task',
     taskId: task.task_id,
     title: task.title,
-    videoUri: task.video_uri,
-    cover: task.image_uri,
+    videoUri: playableCached ?? task.video_uri,
+    cover: hasRealVideo ? undefined : task.image_uri,
     durationSec: task.duration_sec,
     isMock: dataMode === 'mock',
   };

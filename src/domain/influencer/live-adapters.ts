@@ -761,12 +761,14 @@ export function mergeLocalVideoTaskMetadata(
       task.title === '360° 定妆图' ||
       task.title === '超清视频' ||
       task.title === '超清图片';
+    const shouldApplyPlaceholderCover =
+      isActiveTaskStatus(task.status) &&
+      task.image_uri === undefined &&
+      localMeta.cover !== undefined;
     return {
       ...task,
       title: shouldReplaceTitle && localMeta.title ? localMeta.title : task.title,
-      ...(task.image_uri === undefined && localMeta.cover !== undefined
-        ? { image_uri: localMeta.cover }
-        : {}),
+      ...(shouldApplyPlaceholderCover ? { image_uri: localMeta.cover } : {}),
     };
   });
 }

@@ -25,9 +25,12 @@ import { isImageTaskKind, isVideoTaskKind } from '@/domain/influencer/upscale';
 import {
   formatActiveTaskStatusLabel,
   groupAdaptiveGridRows,
+  resolveRemoteTaskVideoUri,
   resolveTaskMediaAspectRatio,
+  resolveVideoThumbnailCacheKey,
   resolveWorkCardMedia,
   shouldContainTaskImage,
+  shouldPreferVideoFirstFramePreview,
   type AdaptiveGridRow,
 } from '@/domain/influencer/work-preview';
 import { useAuthStore } from '@/stores/auth-store';
@@ -41,6 +44,7 @@ export default function WorksScreen() {
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
+  const token = useAuthStore((s) => s.token);
   const openLoginGate = useAuthStore((s) => s.openLoginGate);
   const openPaywall = useAuthStore((s) => s.openPaywall);
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
@@ -59,6 +63,7 @@ export default function WorksScreen() {
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
   const loadMoreLiveTasks = useWorkbenchStore((s) => s.loadMoreLiveTasks);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
+  const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
 
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
   const listRef = useRef<FlatList<AdaptiveGridRow<InfluencerTask>>>(null);
@@ -105,8 +110,12 @@ export default function WorksScreen() {
     getKey: (item) => item.task_id,
     getAspectRatio: (item) => {
       const media = resolveWorkCardMedia(item);
-      const sourceKey = media.posterSource ?? media.videoPreviewUri ?? item.image_uri;
-      return resolveTaskMediaAspectRatio(item, getRatio(sourceKey));
+      const preferFirstFrame = shouldPreferVideoFirstFramePreview(item);
+      const thumbCacheKey = resolveVideoThumbnailCacheKey(item);
+      const measuredRatio =
+        getRatio(thumbCacheKey ?? media.videoPreviewUri) ??
+        (preferFirstFrame ? null : getRatio(media.posterSource ?? item.image_uri));
+      return resolveTaskMediaAspectRatio(item, measuredRatio);
     },
   });
 
@@ -216,7 +225,13 @@ export default function WorksScreen() {
     }
 
     const media = resolveWorkCardMedia(item);
-    const measuredRatio = getRatio(media.posterSource ?? media.videoPreviewUri);
+    const preferFirstFrame = shouldPreferVideoFirstFramePreview(item);
+    const effectivePosterSource = preferFirstFrame ? null : media.posterSource;
+    const thumbCacheKey = resolveVideoThumbnailCacheKey(item);
+    const remoteVideoUri = resolveRemoteTaskVideoUri(item);
+    const measuredRatio =
+      getRatio(thumbCacheKey ?? media.videoPreviewUri) ??
+      (preferFirstFrame ? null : getRatio(effectivePosterSource));
     const useContain =
       layout.kind === 'wide' || shouldContainTaskImage(item, { measuredRatio });
 
@@ -228,25 +243,35 @@ export default function WorksScreen() {
         onPress={() => setPreviewTaskId(item.task_id)}
         style={cardStyle}
       >
-        {media.posterSource !== null ? (
+        {effectivePosterSource !== null ? (
           <AmbientMediaImage
-            source={media.posterSource}
+            source={effectivePosterSource}
             fit={useContain ? 'ambient-contain' : 'cover'}
             contentPosition={useContain ? 'center' : 'top'}
             blurRadius={14}
-            onLoad={onImageLoad(media.posterSource)}
+            onLoad={onImageLoad(effectivePosterSource)}
           />
         ) : isVideoTaskKind(item.kind) ? (
           <Play size={26} color={COLORS.textSecondary} />
         ) : null}
-        {media.posterSource === null && media.videoPreviewUri ? (
+        {(preferFirstFrame || effectivePosterSource === null) && media.videoPreviewUri ? (
           <VideoCardPreview
             key={item.task_id}
             uri={media.videoPreviewUri}
+            fallbackUri={
+              remoteVideoUri && remoteVideoUri !== media.videoPreviewUri
+                ? remoteVideoUri
+                : null
+            }
+            cacheKey={thumbCacheKey}
+            authToken={token}
             mode="thumbnail"
             active={false}
             contentFit={useContain ? 'contain' : 'cover'}
-            onMediaDimensions={(w, h) => recordDimensions(media.videoPreviewUri, w, h)}
+            onCacheInvalidated={() => invalidateWorkMediaCache(item.task_id, 'video')}
+            onMediaDimensions={(w, h) =>
+              recordDimensions(thumbCacheKey ?? media.videoPreviewUri, w, h)
+            }
           />
         ) : null}
         <GradientScrim

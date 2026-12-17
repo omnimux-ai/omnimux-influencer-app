@@ -14,10 +14,23 @@ import {
   resolveRemakeFromTaskPlan,
   resolveRemoteTaskVideoUri,
   resolveTaskMediaAspectRatio,
+  resolveVideoThumbnailCacheKey,
   resolveWorkCardMedia,
   shouldContainIdentityImage,
   shouldContainTaskImage,
+  shouldPreferVideoFirstFramePreview,
 } from '../work-preview';
+
+interface BunRuntime {
+  file: (u: URL) => { text: () => Promise<string> };
+}
+
+const bunRuntime = (globalThis as unknown as { Bun: BunRuntime }).Bun;
+const REPO_ROOT_URL = new URL('../../../../', import.meta.url);
+
+function readRepoText(relPath: string): Promise<string> {
+  return bunRuntime.file(new URL(relPath, REPO_ROOT_URL)).text();
+}
 
 describe('work preview domain helpers', () => {
   it('resolves playable video URIs and rejects mock, empty, and non-video tasks', () => {
@@ -172,7 +185,6 @@ describe('work preview domain helpers', () => {
         rawDurationSec: 6,
         width: 1080,
         height: 1920,
-        cover: 99,
         sourceKind: 'work',
       },
     });
@@ -404,5 +416,137 @@ describe('work preview domain helpers', () => {
     );
     expect(formatActiveTaskStatusLabel({ status: 'running', progress: 140 })).toBe('生成中 100%');
     expect(formatActiveTaskStatusLabel({ status: 'running', progress: -5 })).toBe('生成中 0%');
+  });
+
+  it('prefers video first-frame preview only for succeeded cloud video works and builds stable thumbnail cache keys', () => {
+    expect(
+      shouldPreferVideoFirstFramePreview({
+        kind: 'video',
+        status: 'succeeded',
+        video_uri: 'https://files.omnimux.ai/render.mp4',
+      }),
+    ).toBe(true);
+    expect(
+      shouldPreferVideoFirstFramePreview({
+        kind: 'video_upscale',
+        status: 'succeeded',
+        cached_video_uri: 'file:///Caches/starmiro-work-cache/up.mp4',
+      }),
+    ).toBe(true);
+    expect(
+      shouldPreferVideoFirstFramePreview({
+        kind: 'video',
+        status: 'running',
+        video_uri: 'https://files.omnimux.ai/render.mp4',
+      }),
+    ).toBe(false);
+    expect(
+      shouldPreferVideoFirstFramePreview({
+        kind: 'video',
+        status: 'failed',
+        video_uri: 'https://files.omnimux.ai/render.mp4',
+      }),
+    ).toBe(false);
+    expect(
+      shouldPreferVideoFirstFramePreview({
+        kind: 'video',
+        status: 'succeeded',
+        video_uri: 'mock://demo.mp4',
+      }),
+    ).toBe(false);
+    expect(
+      shouldPreferVideoFirstFramePreview({
+        kind: 'video',
+        status: 'succeeded',
+        storage_origin: 'local',
+        video_uri: 'file:///Documents/starmiro-local-works/import.mp4',
+      }),
+    ).toBe(false);
+    expect(
+      shouldPreferVideoFirstFramePreview({
+        kind: 'character',
+        status: 'succeeded',
+        video_uri: 'https://files.omnimux.ai/ignored.mp4',
+      }),
+    ).toBe(false);
+    expect(
+      shouldPreferVideoFirstFramePreview({
+        kind: 'styling',
+        status: 'succeeded',
+      }),
+    ).toBe(false);
+    expect(
+      shouldPreferVideoFirstFramePreview({
+        kind: 'image_upscale',
+        status: 'succeeded',
+      }),
+    ).toBe(false);
+
+    const keyRemoteA = resolveVideoThumbnailCacheKey({
+      task_id: 'v_1',
+      kind: 'video',
+      video_uri: 'https://files.omnimux.ai/v1.mp4?access=sig1',
+    });
+    const keyRemoteRotated = resolveVideoThumbnailCacheKey({
+      task_id: 'v_1',
+      kind: 'video',
+      video_uri: 'https://files.omnimux.ai/v1.mp4?access=sig2',
+    });
+    const keyUpgradedToCached = resolveVideoThumbnailCacheKey({
+      task_id: 'v_1',
+      kind: 'video',
+      video_uri: 'https://files.omnimux.ai/v1.mp4?access=sig2',
+      cached_video_uri: 'file:///Caches/starmiro-work-cache/v1.mp4',
+    });
+    expect(keyRemoteA).toBe('v_1:https://files.omnimux.ai/v1.mp4');
+    expect(keyRemoteRotated).toBe(keyRemoteA);
+    expect(keyUpgradedToCached).toBe(keyRemoteA);
+
+    expect(
+      resolveVideoThumbnailCacheKey({
+        task_id: 'local_1',
+        kind: 'video',
+        video_uri: 'file:///Documents/starmiro-local-works/local.mp4',
+      }),
+    ).toBe('file:///Documents/starmiro-local-works/local.mp4');
+    expect(
+      resolveVideoThumbnailCacheKey({
+        task_id: 'mock_1',
+        kind: 'video',
+        video_uri: 'mock://demo.mp4',
+      }),
+    ).toBeNull();
+    expect(
+      resolveVideoThumbnailCacheKey({
+        task_id: 'char_1',
+        kind: 'character',
+        video_uri: 'https://files.omnimux.ai/ignored.mp4',
+      }),
+    ).toBeNull();
+  });
+
+  it('wires video first-frame preview, stable cache keys, fallback URI, and gateway auth across screens', async () => {
+    const [worksSrc, homeSrc, pickerSrc, upscaleSrc, modalSrc, videoCardSrc] = await Promise.all([
+      readRepoText('app/works.tsx'),
+      readRepoText('app/index.tsx'),
+      readRepoText('src/components/remake/RecentProjectPickerSheet.tsx'),
+      readRepoText('app/upscale-video.tsx'),
+      readRepoText('src/components/ui/WorkPreviewModal.tsx'),
+      readRepoText('src/components/ui/VideoCardPreview.tsx'),
+    ]);
+
+    for (const src of [worksSrc, homeSrc, pickerSrc, upscaleSrc, modalSrc]) {
+      expect(src).toContain('shouldPreferVideoFirstFramePreview');
+    }
+    for (const src of [worksSrc, homeSrc, pickerSrc, upscaleSrc]) {
+      expect(src).toContain('resolveVideoThumbnailCacheKey');
+    }
+    for (const src of [worksSrc, homeSrc, pickerSrc]) {
+      expect(src).toContain('fallbackUri');
+      expect(src).toContain('onCacheInvalidated');
+    }
+    expect(videoCardSrc).toContain('shouldAttachGatewayAuth');
+    expect(videoCardSrc).toContain('fallbackUri');
+    expect(videoCardSrc).toContain('onCacheInvalidated');
   });
 });

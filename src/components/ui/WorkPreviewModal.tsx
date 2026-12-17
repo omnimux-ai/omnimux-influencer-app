@@ -40,6 +40,7 @@ import {
   resolveRemoteTaskVideoUri,
   resolveTaskMediaAspectRatio,
   shouldContainTaskImage,
+  shouldPreferVideoFirstFramePreview,
 } from '@/domain/influencer/work-preview';
 import { verifyCachedWorkFileExists } from '@/services/storage/work-media-cache-storage';
 import { useAuthStore } from '@/stores/auth-store';
@@ -107,11 +108,12 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       ? task.cached_video_uri.trim()
       : null;
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
+  const preferFirstFrame = shouldPreferVideoFirstFramePreview(task);
   const cachedPosterSource =
     typeof task?.cached_image_uri === 'string' && task.cached_image_uri.trim().startsWith('file://')
       ? task.cached_image_uri.trim()
       : null;
-  const posterSource = cachedPosterSource ?? task?.image_uri ?? null;
+  const posterSource = preferFirstFrame ? null : (cachedPosterSource ?? task?.image_uri ?? null);
   const cachedMultiviewSource =
     typeof task?.cached_multiview_uri === 'string' &&
     task.cached_multiview_uri.trim().startsWith('file://')

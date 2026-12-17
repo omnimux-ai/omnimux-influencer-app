@@ -44,7 +44,11 @@ import {
   validateUpscaleVideoCandidate,
   type VideoUpscaleFormState,
 } from '@/domain/influencer/upscale';
-import { resolvePlayableTaskVideoUri } from '@/domain/influencer/work-preview';
+import {
+  resolvePlayableTaskVideoUri,
+  resolveVideoThumbnailCacheKey,
+  shouldPreferVideoFirstFramePreview,
+} from '@/domain/influencer/work-preview';
 import { DEMO_VIDEOS } from '@/services/api/starmiro-catalog';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
@@ -60,6 +64,7 @@ export default function UpscaleVideoScreen() {
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
+  const token = useAuthStore((s) => s.token);
   const showToast = useToastStore((s) => s.show);
 
   const works = useWorkbenchStore((s) => s.works);
@@ -302,6 +307,15 @@ export default function UpscaleVideoScreen() {
   const sourcePreviewImage =
     upscaleVideoSource?.cover ??
     (upscaleVideoSource?.isMock ? (MEDIA_ASSETS.trendUrban as number) : undefined);
+  const selectedSourceTask =
+    upscaleVideoSource?.kind === 'task'
+      ? works.find((w) => w.task_id === upscaleVideoSource.taskId) ?? null
+      : null;
+  const selectedSourceCacheKey = selectedSourceTask
+    ? resolveVideoThumbnailCacheKey(selectedSourceTask)
+    : upscaleVideoSource?.kind === 'local'
+      ? upscaleVideoSource.uri
+      : null;
 
   return (
     <KeyboardAvoidingView
@@ -361,6 +375,8 @@ export default function UpscaleVideoScreen() {
                       ? upscaleVideoSource.uri
                       : upscaleVideoSource.videoUri
                   }
+                  cacheKey={selectedSourceCacheKey}
+                  authToken={token}
                   emptyKind="video"
                 />
                 <Pressable
@@ -716,8 +732,14 @@ export default function UpscaleVideoScreen() {
               >
                 <View style={styles.pickerThumb}>
                   <MediaSlotPreview
-                    imageSource={item.cached_image_uri ?? item.image_uri}
+                    imageSource={
+                      shouldPreferVideoFirstFramePreview(item)
+                        ? null
+                        : (item.cached_image_uri ?? item.image_uri)
+                    }
                     videoUri={resolvePlayableTaskVideoUri(item)}
+                    cacheKey={resolveVideoThumbnailCacheKey(item)}
+                    authToken={token}
                     emptyKind="video"
                   />
                 </View>

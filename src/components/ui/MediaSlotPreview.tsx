@@ -15,6 +15,8 @@ import { COLORS } from '@/theme/tokens';
 export interface MediaSlotPreviewProps {
   imageSource?: string | number | null;
   videoUri?: string | null;
+  cacheKey?: string | null;
+  authToken?: string | null;
   fallbackImageSource?: string | number | null;
   emptyKind?: 'image' | 'video';
   accessibilityLabel?: string;
@@ -31,7 +33,7 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
   const [failedVideoKey, setFailedVideoKey] = useState<string | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [thumbEntry, setThumbEntry] = useState<{
-    uri: string;
+    key: string;
     thumb: VideoThumbnail;
   } | null>(null);
 
@@ -41,20 +43,37 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
     fallbackImageSource: props.fallbackImageSource,
   });
 
+  const rawVideoUri = props.videoUri?.trim() ?? '';
+  const probeThumbKey = props.cacheKey?.trim() || rawVideoUri;
+
   const resolved = resolveMediaSlotSource({
     imageSource: props.imageSource,
     imageFailed: probe.kind === 'image' && failedImageKey === probe.key,
     videoUri: props.videoUri,
     videoThumbFailed:
       (probe.kind === 'video_thumbnail' && failedVideoKey === probe.key) ||
-      (Platform.OS === 'web' && !thumbnailCache.has(props.videoUri?.trim() ?? '')),
+      (Platform.OS === 'web' &&
+        !thumbnailCache.has(probeThumbKey) &&
+        !thumbnailCache.has(rawVideoUri)),
     fallbackImageSource: props.fallbackImageSource,
   });
 
-  const handleExtracted = useCallback((targetUri: string, thumb: VideoThumbnail) => {
-    cacheThumbnail(targetUri, thumb);
-    setThumbEntry({ uri: targetUri, thumb });
-  }, []);
+  const effectiveThumbKey =
+    resolved.kind === 'video_thumbnail'
+      ? props.cacheKey?.trim() || resolved.uri
+      : '';
+
+  const handleExtracted = useCallback(
+    (targetUri: string, thumb: VideoThumbnail) => {
+      const storeKey = props.cacheKey?.trim() || targetUri;
+      cacheThumbnail(storeKey, thumb);
+      if (targetUri !== storeKey) {
+        cacheThumbnail(targetUri, thumb);
+      }
+      setThumbEntry({ key: storeKey, thumb });
+    },
+    [props.cacheKey],
+  );
 
   const handleVideoFailed = useCallback((targetUri: string) => {
     setFailedVideoKey(`vid:${targetUri}`);
@@ -74,7 +93,8 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
 
   if (resolved.kind === 'video_thumbnail') {
     const cachedThumb =
-      (thumbEntry?.uri === resolved.uri ? thumbEntry.thumb : null) ??
+      (thumbEntry?.key === effectiveThumbKey ? thumbEntry.thumb : null) ??
+      thumbnailCache.get(effectiveThumbKey) ??
       thumbnailCache.get(resolved.uri) ??
       null;
 
@@ -83,6 +103,7 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
         <View style={styles.root}>
           <NativeThumbnailExtractor
             uri={resolved.uri}
+            authToken={props.authToken}
             onExtracted={handleExtracted}
             onFailed={handleVideoFailed}
           />
