@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   DEFAULT_STYLING_PRESET,
   FALLBACK_STYLING_TAXONOMY,
+  STYLING_BODY_TYPE_ASSET_KEYS,
   STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES,
   STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR,
   STYLING_IDENTITY_FIDELITY_ANCHOR,
@@ -37,6 +38,7 @@ import {
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
   resolveLiveStylingRailMode,
+  resolveStylingBodyTypeAssetKey,
   resolveStylingPresetPreview,
   resolveStylingPreviewActionLabel,
   resolveStylingPreviewSource,
@@ -496,6 +498,8 @@ describe('styling domain compiler and presets', () => {
 
     expect(resolveStylingPreviewActionLabel({ catId: 'preset', isSelected: true })).toBe('已选用');
     expect(resolveStylingPreviewActionLabel({ catId: 'preset', isSelected: false })).toBe('选用此套装');
+    expect(resolveStylingPreviewActionLabel({ catId: 'body_type', isSelected: false })).toBe('选用此身形');
+    expect(resolveStylingPreviewActionLabel({ catId: 'body_type', isSelected: true })).toBe('已选用');
     expect(resolveStylingPreviewActionLabel({ catId: 'costume', isSelected: false })).toBe('选用此模板');
   });
 
@@ -1641,5 +1645,69 @@ describe('styling domain compiler and presets', () => {
         STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.costume,
       );
     }
+  });
+
+  it('maps every body_type option to a unique optimized WebP clay mannequin asset and compiles selection cleanly', async () => {
+    const bodyCategory = getMergedStylingCategory(FALLBACK_STYLING_TAXONOMY, 'body_type');
+    expect(bodyCategory).toBeDefined();
+    expect(bodyCategory!.options.map((opt) => opt.id)).toEqual([
+      'slim',
+      'athletic',
+      'muscular',
+      'curvy',
+      'tall_slender',
+      'petite',
+    ]);
+
+    const resolvedKeys = new Set<string>();
+    const bunFile = (
+      globalThis as unknown as {
+        Bun: {
+          file: (u: URL) => {
+            exists: () => Promise<boolean>;
+            size: number;
+            arrayBuffer: () => Promise<ArrayBuffer>;
+          };
+        };
+      }
+    ).Bun.file;
+
+    for (const opt of bodyCategory!.options) {
+      const assetKey = resolveStylingBodyTypeAssetKey(opt.id);
+      expect(assetKey).toBeDefined();
+      expect(assetKey).toBe(STYLING_BODY_TYPE_ASSET_KEYS[opt.id]);
+      resolvedKeys.add(assetKey!);
+
+      const assetFile = bunFile(new URL(`../../../../assets/starmiro/body_type_${opt.id}.webp`, import.meta.url));
+      expect(await assetFile.exists()).toBe(true);
+      expect(assetFile.size).toBeGreaterThan(0);
+      expect(assetFile.size).toBeLessThanOrEqual(30 * 1024);
+
+      const header = new Uint8Array(await assetFile.arrayBuffer()).slice(0, 12);
+      const riff = String.fromCharCode(...header.slice(0, 4));
+      const webp = String.fromCharCode(...header.slice(8, 12));
+      expect(riff).toBe('RIFF');
+      expect(webp).toBe('WEBP');
+    }
+
+    expect(resolvedKeys.size).toBe(6);
+    expect(resolveStylingBodyTypeAssetKey('unknown_shape')).toBeUndefined();
+    expect(resolveStylingBodyTypeAssetKey(undefined)).toBeUndefined();
+
+    const compiledBody = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: { body_type: ['curvy'] },
+      aspectRatio: '3:4',
+      framing: 'full_body',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+    });
+    expect(compiledBody).toMatchObject({
+      ok: true,
+      payload: {
+        selection: { body_type: ['curvy'] },
+        references: [],
+      },
+    });
   });
 });

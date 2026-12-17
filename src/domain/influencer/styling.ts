@@ -1266,7 +1266,32 @@ export function resolveStylingStageDisplayMode(params: {
   return 'empty';
 }
 
-/** Returns the confirmation CTA label for a previewed preset, template, or imported custom image. */
+export type StylingBodyTypeAssetKey =
+  | 'bodyTypeSlim'
+  | 'bodyTypeAthletic'
+  | 'bodyTypeMuscular'
+  | 'bodyTypeCurvy'
+  | 'bodyTypeTallSlender'
+  | 'bodyTypePetite';
+
+export const STYLING_BODY_TYPE_ASSET_KEYS: Readonly<Record<string, StylingBodyTypeAssetKey>> = {
+  slim: 'bodyTypeSlim',
+  athletic: 'bodyTypeAthletic',
+  muscular: 'bodyTypeMuscular',
+  curvy: 'bodyTypeCurvy',
+  tall_slender: 'bodyTypeTallSlender',
+  petite: 'bodyTypePetite',
+};
+
+/** Resolves the bundled female white-clay mannequin asset key for a body_type option ID. */
+export function resolveStylingBodyTypeAssetKey(
+  optionId: string | undefined,
+): StylingBodyTypeAssetKey | undefined {
+  if (!optionId) return undefined;
+  return STYLING_BODY_TYPE_ASSET_KEYS[optionId.trim()];
+}
+
+/** Returns the confirmation CTA label for a previewed preset, body-type, template, or imported custom image. */
 export function resolveStylingPreviewActionLabel(params: {
   catId: string;
   isSelected: boolean;
@@ -1274,7 +1299,9 @@ export function resolveStylingPreviewActionLabel(params: {
 }): string {
   if (params.isSelected) return '已选用';
   if (params.isCustomUpload) return '选用此图';
-  return params.catId === 'preset' ? '选用此套装' : '选用此模板';
+  if (params.catId === 'preset') return '选用此套装';
+  if (params.catId === 'body_type') return '选用此身形';
+  return '选用此模板';
 }
 
 export const DEFAULT_STYLING_MODELS: readonly StylingModelOption[] = [
@@ -1402,7 +1429,8 @@ export function isGarmentOrDiagramStylingSlot(categoryId: string): boolean {
     categoryId === 'costume' ||
     categoryId === 'accessory' ||
     categoryId === 'pose' ||
-    categoryId === 'furniture'
+    categoryId === 'furniture' ||
+    categoryId === 'body_type'
   );
 }
 
