@@ -1028,14 +1028,29 @@ function resolveScopedOptionsQuoteGroup(
   return entries.length === 1 ? entries[0] : null;
 }
 
+function resolveQuoteMultiplier(
+  group: Record<string, unknown> | null,
+  useScopedGroup: boolean,
+  fallbackGroupRatio: number,
+): number | null {
+  const safeFallback =
+    Number.isFinite(fallbackGroupRatio) && fallbackGroupRatio > 0 ? fallbackGroupRatio : 1;
+  if (!useScopedGroup || group === null) return safeFallback;
+  if ('ratio' in group && group.ratio !== undefined && group.ratio !== null) {
+    return readPositiveNumber(group.ratio);
+  }
+  return 1;
+}
+
 function readTierListUnitUsd(
   tier: Record<string, unknown>,
   preferScaled: boolean,
   ratio: number = 1,
 ): number | null {
   if (preferScaled) {
-    const scaled = readPositiveNumber(tier.unit_usd);
-    if (scaled !== null) return scaled;
+    if ('unit_usd' in tier && tier.unit_usd !== undefined && tier.unit_usd !== null) {
+      return readPositiveNumber(tier.unit_usd);
+    }
     const base = readPositiveNumber(tier.base_usd);
     return base !== null ? base * ratio : null;
   }
@@ -1046,13 +1061,15 @@ function readTierListUnitUsd(
 function readScopedVideoQuoteUsd(
   billingQuote: unknown,
   preferredResolution: VideoGenerationResolution = '720p',
+  fallbackGroupRatio: number = 1,
 ): number | null {
-  if (!billingQuote || typeof billingQuote !== 'object') return null;
+  if (!billingQuote || typeof billingQuote !== 'object' || Array.isArray(billingQuote)) return null;
   const bq = billingQuote as Record<string, unknown>;
   if (bq.unit !== 'second') return null;
 
   const group = resolveScopedOptionsQuoteGroup(bq);
-  const ratio = readPositiveNumber(group?.ratio) ?? 1;
+  const ratio = resolveQuoteMultiplier(group, true, fallbackGroupRatio);
+  if (ratio === null) return null;
   const kind = String(bq.kind ?? '').toLowerCase();
 
   if (kind === 'tiered') {
@@ -1064,10 +1081,17 @@ function readScopedVideoQuoteUsd(
       : [];
     const tiers = groupTiers.length > 0 ? groupTiers : topTiers;
     const preferScaled = groupTiers.length > 0;
+    const hasResDim = tiers.some((t) =>
+      Boolean((t.when as Record<string, unknown> | undefined)?.resolution),
+    );
     const matchTier =
       tiers.find((t) => {
         const w = (t.when ?? {}) as Record<string, unknown>;
         return String(w.resolution ?? '').toLowerCase() === preferredResolution && w.input_media === 'with_input';
+      }) ??
+      tiers.find((t) => {
+        const w = (t.when ?? {}) as Record<string, unknown>;
+        return (!hasResDim || !w.resolution) && w.input_media === 'with_input';
       }) ??
       tiers.find((t) => {
         const w = (t.when ?? {}) as Record<string, unknown>;
@@ -1080,8 +1104,9 @@ function readScopedVideoQuoteUsd(
   }
 
   if (kind === 'linear' || kind === 'fixed') {
-    const groupUsd = readPositiveNumber(group?.unit_usd);
-    if (groupUsd !== null) return groupUsd;
+    if (group !== null && 'unit_usd' in group && group.unit_usd !== undefined && group.unit_usd !== null) {
+      return readPositiveNumber(group.unit_usd);
+    }
     const baseUsd = readPositiveNumber(bq.base_usd);
     if (baseUsd !== null) return baseUsd * ratio;
   }
@@ -1096,12 +1121,13 @@ function parseImageQuoteFromBillingQuote(
   priceEntry?: ImageModelPriceEntry;
   versionPrices?: Partial<Record<string, Partial<Record<IdentityResolution, number>>>>;
 } {
-  if (!billingQuote || typeof billingQuote !== 'object') return {};
+  if (!billingQuote || typeof billingQuote !== 'object' || Array.isArray(billingQuote)) return {};
   const bq = billingQuote as Record<string, unknown>;
   if (bq.unit !== 'image' && bq.unit !== 'count') return {};
 
   const group = useScopedGroup ? resolveScopedOptionsQuoteGroup(bq) : null;
-  const ratio = useScopedGroup ? (readPositiveNumber(group?.ratio) ?? 1) : scaleFallbackBy;
+  const ratio = resolveQuoteMultiplier(group, useScopedGroup, scaleFallbackBy);
+  if (ratio === null) return {};
   const kind = String(bq.kind ?? '').toLowerCase();
 
   let defaultUsd: number | null = null;
@@ -1150,17 +1176,17 @@ function parseImageQuoteFromBillingQuote(
     defaultUsd = byResolution['1K'] ?? byResolution['1.5K'] ?? byResolution['2K'] ?? firstUsd;
   } else if (kind === 'linear' || kind === 'fixed') {
     if (useScopedGroup) {
-      defaultUsd =
-        readPositiveNumber(group?.unit_usd) ??
-        (() => {
-          const base = readPositiveNumber(bq.base_usd);
-          return base !== null ? base * ratio : null;
-        })();
+      if (group !== null && 'unit_usd' in group && group.unit_usd !== undefined && group.unit_usd !== null) {
+        defaultUsd = readPositiveNumber(group.unit_usd);
+      } else {
+        const base = readPositiveNumber(bq.base_usd);
+        defaultUsd = base !== null ? base * ratio : null;
+      }
     } else {
       const scalar =
         readPositiveNumber(bq.base_usd) ??
         readGroupUnitUsd(bq.groups as Record<string, unknown> | undefined);
-      defaultUsd = scalar !== null ? scalar * scaleFallbackBy : null;
+      defaultUsd = scalar !== null ? scalar * ratio : null;
     }
   }
 
@@ -1200,25 +1226,35 @@ function collectOptionsModelEntries(
       });
     }
   }
-  return entries;
+  return [
+    ...entries.filter((e) => !e.available),
+    ...entries.filter((e) => e.available),
+  ];
 }
 
 export function hasOptionsBillingQuotes(
   optionsPayload: Record<string, unknown> | null | undefined,
 ): boolean {
   if (!optionsPayload || typeof optionsPayload !== 'object') return false;
-  if (collectOptionsModelEntries(optionsPayload).length > 0) return true;
+  for (const item of collectOptionsModelEntries(optionsPayload)) {
+    const parsed = parseImageQuoteFromBillingQuote(item.billingQuote, { useScopedGroup: true });
+    if (
+      parsed.priceEntry !== undefined ||
+      (parsed.versionPrices !== undefined && Object.keys(parsed.versionPrices).length > 0)
+    ) {
+      return true;
+    }
+  }
   const video = optionsPayload.video;
-  if (video && typeof video === 'object') {
+  if (video && typeof video === 'object' && !Array.isArray(video)) {
     const resolutions = (video as Record<string, unknown>).resolutions;
     if (resolutions && typeof resolutions === 'object' && !Array.isArray(resolutions)) {
-      for (const resVal of Object.values(resolutions as Record<string, unknown>)) {
-        if (
-          resVal &&
-          typeof resVal === 'object' &&
-          (resVal as Record<string, unknown>).billing_quote &&
-          typeof (resVal as Record<string, unknown>).billing_quote === 'object'
-        ) {
+      for (const [resKey, resVal] of Object.entries(resolutions as Record<string, unknown>)) {
+        if (!resVal || typeof resVal !== 'object' || Array.isArray(resVal)) continue;
+        const bq = (resVal as Record<string, unknown>).billing_quote;
+        if (!bq || typeof bq !== 'object' || Array.isArray(bq)) continue;
+        const targetRes = normalizeVideoResolution(resKey) ?? '720p';
+        if (readScopedVideoQuoteUsd(bq, targetRes) !== null) {
           return true;
         }
       }
@@ -1285,7 +1321,12 @@ export function extractGatewayPricing(
         if (!entry || typeof entry !== 'object') continue;
         const eObj = entry as Record<string, unknown>;
         if (eObj.available === false && res !== preferredVideoRes) continue;
-        const quotedVideo = readScopedVideoQuoteUsd(eObj.billing_quote, preferredVideoRes);
+        const targetRes = normalizeVideoResolution(res) ?? preferredVideoRes;
+        const quotedVideo = readScopedVideoQuoteUsd(
+          eObj.billing_quote,
+          targetRes,
+          fallbackGroupRatio,
+        );
         if (quotedVideo !== null) {
           videoPricePerSecUsd = quotedVideo;
           matchedOptionsVideo = true;
@@ -1306,7 +1347,10 @@ export function extractGatewayPricing(
       const obj = row as Record<string, unknown>;
       const modelId = String(obj.id ?? '').trim().toLowerCase();
       if (!modelId || obj.available === false) continue;
-      const parsed = parseImageQuoteFromBillingQuote(obj.billing_quote, { useScopedGroup: true });
+      const parsed = parseImageQuoteFromBillingQuote(obj.billing_quote, {
+        useScopedGroup: true,
+        scaleFallbackBy: fallbackGroupRatio,
+      });
       const quoteUsd =
         parsed.priceEntry?.byResolution?.['2K'] ??
         parsed.priceEntry?.byResolution?.['1K'] ??
@@ -1433,6 +1477,34 @@ function normalizeImageResolutionKey(raw: unknown): IdentityResolution | null {
   return null;
 }
 
+function mergeImagePriceEntries(
+  prev: ImageModelPriceEntry | undefined,
+  next: ImageModelPriceEntry,
+  replacePrev: boolean,
+): ImageModelPriceEntry {
+  if (!prev || replacePrev) return next;
+  const mergedByRes = { ...(next.byResolution ?? {}), ...(prev.byResolution ?? {}) };
+  return {
+    defaultUsd: prev.defaultUsd,
+    ...(Object.keys(mergedByRes).length > 0 ? { byResolution: mergedByRes } : {}),
+  };
+}
+
+function mergeVersionedImagePrices(
+  prev: Partial<Record<string, Partial<Record<IdentityResolution, number>>>> | undefined,
+  next: Partial<Record<string, Partial<Record<IdentityResolution, number>>>>,
+  replacePrev: boolean,
+): Partial<Record<string, Partial<Record<IdentityResolution, number>>>> {
+  if (!prev || replacePrev) return next;
+  const merged: Partial<Record<string, Partial<Record<IdentityResolution, number>>>> = { ...prev };
+  for (const [ver, nextResMap] of Object.entries(next)) {
+    if (!nextResMap) continue;
+    const prevResMap = merged[ver];
+    merged[ver] = prevResMap ? { ...nextResMap, ...prevResMap } : { ...nextResMap };
+  }
+  return merged;
+}
+
 export function extractGatewayImageModelPrices(
   pricingPayload: Record<string, unknown> | unknown[] | null | undefined,
   optionsPayload?: Record<string, unknown> | null,
@@ -1470,15 +1542,26 @@ export function extractGatewayImageModelPrices(
     }
   }
 
+  const optionsAvail = new Map<string, boolean>();
   for (const item of collectOptionsModelEntries(optionsPayload)) {
-    const parsed = parseImageQuoteFromBillingQuote(item.billingQuote, { useScopedGroup: true });
-    if (parsed.priceEntry) {
-      out[item.id] = parsed.priceEntry;
-      const lower = item.id.toLowerCase();
-      if (lower !== item.id) {
-        out[lower] = parsed.priceEntry;
-      }
+    const parsed = parseImageQuoteFromBillingQuote(item.billingQuote, {
+      useScopedGroup: true,
+      scaleFallbackBy: safeFallbackRatio,
+    });
+    if (!parsed.priceEntry) continue;
+    const lower = item.id.toLowerCase();
+    const prevAvail = optionsAvail.get(lower);
+    const prevEntry = prevAvail !== undefined ? (out[lower] ?? out[item.id]) : undefined;
+    const merged = mergeImagePriceEntries(
+      prevEntry,
+      parsed.priceEntry,
+      prevAvail === undefined || (!prevAvail && item.available),
+    );
+    out[item.id] = merged;
+    if (lower !== item.id) {
+      out[lower] = merged;
     }
+    optionsAvail.set(lower, Boolean(prevAvail) || item.available);
   }
 
   return out;
@@ -1524,15 +1607,26 @@ export function extractGatewayVersionedImagePrices(
     }
   }
 
+  const optionsAvail = new Map<string, boolean>();
   for (const item of collectOptionsModelEntries(optionsPayload)) {
-    const parsed = parseImageQuoteFromBillingQuote(item.billingQuote, { useScopedGroup: true });
-    if (parsed.versionPrices) {
-      out[item.id] = parsed.versionPrices;
-      const lower = item.id.toLowerCase();
-      if (lower !== item.id) {
-        out[lower] = parsed.versionPrices;
-      }
+    const parsed = parseImageQuoteFromBillingQuote(item.billingQuote, {
+      useScopedGroup: true,
+      scaleFallbackBy: safeFallbackRatio,
+    });
+    if (!parsed.versionPrices) continue;
+    const lower = item.id.toLowerCase();
+    const prevAvail = optionsAvail.get(lower);
+    const prevEntry = prevAvail !== undefined ? (out[lower] ?? out[item.id]) : undefined;
+    const merged = mergeVersionedImagePrices(
+      prevEntry,
+      parsed.versionPrices,
+      prevAvail === undefined || (!prevAvail && item.available),
+    );
+    out[item.id] = merged;
+    if (lower !== item.id) {
+      out[lower] = merged;
     }
+    optionsAvail.set(lower, Boolean(prevAvail) || item.available);
   }
 
   return out;

@@ -9,6 +9,7 @@ import {
   extractGatewayPricing,
   extractGatewayVersionedImagePrices,
   hasActiveGatewayTasks,
+  hasOptionsBillingQuotes,
   hydrateMultiviewTasks,
   isActiveTaskStatus,
   isCharacterRouteUnavailableError,
@@ -1237,5 +1238,98 @@ describe('live gateway domain adapters', () => {
       groupRatio: 0.8,
       isLiveSynced: true,
     });
+  });
+
+  it('hardens quote parsing: rejects non-positive/unparseable quotes, applies fallbackGroupRatio to groups-less quotes, merges character/styling safely, and handles resolution-scoped video tiers', () => {
+    // 1. dynamic / zero-ratio / empty quotes do not count as valid options quotes
+    expect(
+      hasOptionsBillingQuotes({
+        character: {
+          models: [
+            { id: 'dyn', available: true, billing_quote: { kind: 'dynamic', unit: 'image', groups: {} } },
+            { id: 'zero', available: true, billing_quote: { kind: 'linear', unit: 'image', base_usd: 0.04, groups: { default: { ratio: 0, unit_usd: 0 } } } },
+          ],
+        },
+        video: {
+          resolutions: {
+            '720p': { available: true, billing_quote: [] },
+            '480p': { available: true, billing_quote: { kind: 'linear', unit: 'second', base_usd: 0.8, groups: { default: { ratio: 0, unit_usd: 0 } } } },
+          },
+        },
+      }),
+    ).toBe(false);
+
+    // 2. groups-less /options billing_quote inherits fallbackGroupRatio (user group ratio),
+    // and character available:true + sunburst versions are preserved when styling is unavailable or partial
+    const optionsPayload = {
+      defaults: { resolution: '720p' },
+      character: {
+        models: [
+          {
+            id: 'gpt-image-2.6',
+            available: true,
+            billing_quote: {
+              kind: 'tiered',
+              unit: 'image',
+              tiers: [
+                { tier: '1k', when: { version: 'flare', resolution: '1K' }, base_usd: 0.04 },
+                { tier: '2k', when: { version: 'sunburst', resolution: '2K' }, base_usd: 0.08 },
+              ],
+            },
+          },
+        ],
+      },
+      styling: {
+        models: [
+          {
+            id: 'gpt-image-2.6',
+            available: false,
+            billing_quote: {
+              kind: 'tiered',
+              unit: 'image',
+              groups: {
+                default: {
+                  ratio: 0.9,
+                  tiers: [{ tier: '1.5k', when: { resolution: '1.5K' }, unit_usd: 0.99 }],
+                },
+              },
+            },
+          },
+        ],
+      },
+      video: {
+        resolutions: {
+          '720p': {
+            available: true,
+            billing_quote: {
+              kind: 'tiered',
+              unit: 'second',
+              tiers: [
+                { tier: 'text', when: { input_media: 'text_only' }, unit_usd: 0.3 },
+                { tier: 'with_in', when: { input_media: 'with_input' }, unit_usd: 0.2 },
+              ],
+            },
+          },
+        },
+      },
+    };
+
+    const pricing = extractGatewayPricing(null, { default: { ratio: 0.5 } }, optionsPayload);
+    expect(pricing).toEqual({
+      videoPricePerSecUsd: 0.1,
+      characterUnitPriceUsd: 0.04,
+      groupRatio: 1,
+      isLiveSynced: true,
+    });
+
+    const imagePrices = extractGatewayImageModelPrices(null, optionsPayload, 0.5);
+    expect(imagePrices['gpt-image-2.6']).toEqual({
+      defaultUsd: 0.02,
+      byResolution: { '1K': 0.02, '2K': 0.04 },
+    });
+
+    const versionPrices = extractGatewayVersionedImagePrices(null, optionsPayload, 0.5);
+    expect(versionPrices['gpt-image-2.6']?.flare).toEqual({ '1K': 0.02 });
+    expect(versionPrices['gpt-image-2.6']?.sunburst).toEqual({ '2K': 0.04 });
   });
 });

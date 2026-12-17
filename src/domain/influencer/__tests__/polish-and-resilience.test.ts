@@ -181,6 +181,45 @@ describe('Batch 4 bundle trim, pricing preservation, and polish contracts', () =
       defaultUsd: 0.036,
       byResolution: { '1K': 0.036, '2K': 0.072 },
     });
+
+    // Dynamic / unparseable options billing_quote does not overwrite cached pricing when /api/pricing transiently returns null.
+    const unparseableOptionsKeepCached = mergeRefreshedLivePricing(optionsOnlySuccess, {
+      pricingData: null,
+      groupsData: null,
+      optionsData: {
+        creation_enabled: true,
+        character: {
+          models: [{ id: 'gpt-image-2.6', available: true, billing_quote: { kind: 'dynamic', groups: {} } }],
+        },
+      },
+      hasToken: true,
+    });
+    expect(unparseableOptionsKeepCached.pricingConfig).toEqual(optionsOnlySuccess.pricingConfig);
+    expect(unparseableOptionsKeepCached.imageModelPricesUsd).toEqual(optionsOnlySuccess.imageModelPricesUsd);
+
+    // Video-only options quotes do not clear previously synced imageModelPricesUsd when /api/pricing is transiently null.
+    const videoOnlyPreservesImageMap = mergeRefreshedLivePricing(optionsOnlySuccess, {
+      pricingData: null,
+      groupsData: null,
+      optionsData: {
+        creation_enabled: true,
+        video: {
+          resolutions: {
+            '720p': {
+              available: true,
+              billing_quote: {
+                kind: 'linear',
+                unit: 'second',
+                groups: { default: { ratio: 0.25, unit_usd: 0.25 } },
+              },
+            },
+          },
+        },
+      },
+      hasToken: true,
+    });
+    expect(videoOnlyPreservesImageMap.pricingConfig.videoPricePerSecUsd).toBe(0.25);
+    expect(videoOnlyPreservesImageMap.imageModelPricesUsd).toEqual(optionsOnlySuccess.imageModelPricesUsd);
   });
 
   it('removes unused i18n dependencies and unused splash-icon asset', async () => {
