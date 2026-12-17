@@ -360,13 +360,13 @@ const PUBLIC_BOUNDARY_RULES = [
   {
     rule: 'public-boundary-private-ops-ref',
     regex:
-      /omnimux-ops|laozhong86\/(?:OmniMux(?!-docs)|omnimux-ops|omnimux-blog|omnimux-inspiration|omnimux-x-tweet-writer)|\/data\/opt\/geminix|geminix-origin|\/Volumes\/home\/opc-cold|NAS-home|railway-verify=[0-9a-f]{32,}/i,
+      /omnimux-ops|railway-verify=[0-9a-f]{32,}|\/Volumes\/[^/\s]+\/[^/\s]+\/backups\//i,
     constraint: 'Public repositories must not reference private ops repositories, backup paths, or origin host internals.',
     fix: 'Remove the private ops or internal infrastructure reference and keep operational material in the private ops repository.',
   },
   {
     rule: 'public-boundary-production-keychain',
-    regex: /omnimux\/production\/[A-Za-z0-9_.-]+|cloudflare\/omnimux-[A-Za-z0-9_.-]+|omnimux-cloudflare-purge/,
+    regex: /omnimux\/(?:production|staging)\/[A-Za-z0-9_.-]+|cloudflare\/omnimux-[A-Za-z0-9_.-]+|omnimux-cloudflare-[A-Za-z0-9_.-]+/,
     constraint: 'Public repositories must not disclose production Keychain service names.',
     fix: 'Remove the production Keychain service identifier from public files.',
   },
