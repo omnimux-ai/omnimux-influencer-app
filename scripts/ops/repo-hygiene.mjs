@@ -326,7 +326,121 @@ function readHeadBytes(fullPath) {
   }
 }
 
-function checkSpecialTextFiles(filePath, readContent, problems) {
+const SELF_BOUNDARY_EXEMPT_FILES = new Set([
+  'scripts/ops/repo-hygiene.mjs',
+  'scripts/ops/repo-hygiene.test.mjs',
+  'scripts/ops/check-pr-body.mjs',
+  'scripts/ops/check-pr-body.test.mjs',
+]);
+
+const TEST_FILE_EXT_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+const SYNTHETIC_HOME_USERS = new Set([
+  'alice',
+  'demo',
+  'dev',
+  'dsh',
+  'example',
+  'local',
+  'me',
+  'omnimux',
+  'someone',
+  'test',
+  'tester',
+  'user',
+  'yourname',
+  'yourusername',
+]);
+const SYNTHETIC_TEAM_IDS = new Set(['EXAMPLE123', 'TEAM123456', 'TEAMID1234', 'ABC1234567']);
+const HOME_PATH_RE =
+  /(?<![\w./\\-])(?:file:\/\/)?(?:\/(?:Users|home)\/|[A-Za-z]:[\\/]+Users[\\/]+)([A-Za-z0-9_][\w.@%+\-]*)(?=[\\/'\"\s)]|$)/g;
+const APPLE_SIGNING_ID_RE =
+  /(?:Developer ID Application:\s*[^\n"']*?|CSC_NAME\s*[:=]\s*['"][^$'"]+)\(([A-Z0-9]{10})\)/g;
+
+const PUBLIC_BOUNDARY_RULES = [
+  {
+    rule: 'public-boundary-private-ops-ref',
+    regex:
+      /omnimux-ops|laozhong86\/(?:OmniMux(?!-docs)|omnimux-ops|omnimux-blog|omnimux-inspiration|omnimux-x-tweet-writer)|\/data\/opt\/geminix|geminix-origin|\/Volumes\/home\/opc-cold|NAS-home|railway-verify=[0-9a-f]{32,}/i,
+    constraint: 'Public repositories must not reference private ops repositories, backup paths, or origin host internals.',
+    fix: 'Remove the private ops or internal infrastructure reference and keep operational material in the private ops repository.',
+  },
+  {
+    rule: 'public-boundary-production-keychain',
+    regex: /omnimux\/production\/[A-Za-z0-9_.-]+|cloudflare\/omnimux-[A-Za-z0-9_.-]+|omnimux-cloudflare-purge/,
+    constraint: 'Public repositories must not disclose production Keychain service names.',
+    fix: 'Remove the production Keychain service identifier from public files.',
+  },
+  {
+    rule: 'public-boundary-reseller-or-ops-path',
+    regex:
+      /\b(?:pidoi|weijinapi|weijin|apikeyfun|evolink|apimart|goeasyapi|runninghub|tikhub|geelark|tokens-flow|muse2api)\b|scripts\/ops\/(?:config-baseline|pricing-ledger|model-audit-ledger)/i,
+    constraint: 'Public repositories must not disclose upstream reseller names or private ops ledger paths.',
+    fix: 'Replace reseller/ops-path names with neutral public contract identifiers.',
+  },
+  {
+    rule: 'public-boundary-margin-or-cost',
+    regex: /\b\d+%\s*(?:approved\s+)?margin\b|margin\s+pricing|毛利率?\s*[:：]?\s*\d+%|上游参考成本|上游成本\s*[:：=]?\s*[$¥￥]?\s*\d+|采购底价/i,
+    constraint: 'Public repositories must not disclose commercial margins or upstream unit costs.',
+    fix: 'Remove commercial margin and upstream cost figures from public content.',
+  },
+];
+
+export function checkPublicBoundaryContent(content, filePath = 'unknown') {
+  if (SELF_BOUNDARY_EXEMPT_FILES.has(filePath)) return [];
+  const problems = [];
+  const lines = String(content).split('\n');
+  const isTest = TEST_FILE_EXT_RE.test(filePath);
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const lineLabel = `${filePath}:${i + 1}`;
+
+    HOME_PATH_RE.lastIndex = 0;
+    for (const match of line.matchAll(HOME_PATH_RE)) {
+      const user = match[1].toLowerCase();
+      if (isTest && SYNTHETIC_HOME_USERS.has(user)) continue;
+      if (SYNTHETIC_HOME_USERS.has(user)) continue;
+      problems.push({
+        rule: 'public-boundary-home-path',
+        path: lineLabel,
+        observed: '<redacted-home-path>',
+        constraint: 'Public repositories must not contain real operator home directory paths.',
+        fix: `Replace the local home path in '${filePath}' with a relative or placeholder path.`,
+      });
+      break;
+    }
+
+    APPLE_SIGNING_ID_RE.lastIndex = 0;
+    for (const match of line.matchAll(APPLE_SIGNING_ID_RE)) {
+      if (isTest && SYNTHETIC_TEAM_IDS.has(match[1])) continue;
+      problems.push({
+        rule: 'public-boundary-apple-signing',
+        path: lineLabel,
+        observed: '<redacted-signing-identity>',
+        constraint: 'Public repositories must not hardcode Apple Developer signing identities or Team IDs.',
+        fix: `Inject signing identity via environment variables or Keychain rather than committing it in '${filePath}'.`,
+      });
+      break;
+    }
+
+    for (const spec of PUBLIC_BOUNDARY_RULES) {
+      const hit = line.match(spec.regex);
+      if (hit) {
+        problems.push({
+          rule: spec.rule,
+          path: lineLabel,
+          observed: hit[0],
+          constraint: spec.constraint,
+          fix: spec.fix,
+        });
+      }
+    }
+  }
+
+  return problems;
+}
+
+function checkSpecialTextFiles(filePath, readContent, problems, { isBinary = false } = {}) {
   if (/(^|\/)\.npmrc$/.test(filePath)) {
     problems.push({
       rule: 'forbidden-npmrc',
@@ -344,6 +458,11 @@ function checkSpecialTextFiles(filePath, readContent, problems) {
 
   if (filePath === 'bun.lock') {
     problems.push(...checkBunLockContent(readContent(), filePath));
+    return;
+  }
+
+  if (!isBinary && !FORBIDDEN_MEDIA_ARCHIVE_EXT.test(filePath) && !SELF_BOUNDARY_EXEMPT_FILES.has(filePath)) {
+    problems.push(...checkPublicBoundaryContent(readContent(), filePath));
   }
 }
 
@@ -413,13 +532,12 @@ export function checkRepoHygiene({ cwd = process.cwd(), staged = false } = {}) {
   if (staged) {
     const { files, gitBinarySet } = collectStagedEntries(repoRoot);
     for (const filePath of files) {
-      checkSpecialTextFiles(filePath, () => gitRun(repoRoot, ['show', `:${filePath}`]), problems);
-
       const isBinary = gitBinarySet.has(filePath) || KNOWN_BINARY_EXT.test(filePath);
       const sizeBytes =
         isBinary && !FORBIDDEN_MEDIA_ARCHIVE_EXT.test(filePath)
           ? Number.parseInt(gitRun(repoRoot, ['cat-file', '-s', `:${filePath}`]).trim(), 10)
           : 0;
+      checkSpecialTextFiles(filePath, () => gitRun(repoRoot, ['show', `:${filePath}`]), problems, { isBinary });
       checkBinaryConstraints(filePath, isBinary, sizeBytes, problems);
     }
   } else {
@@ -432,14 +550,9 @@ export function checkRepoHygiene({ cwd = process.cwd(), staged = false } = {}) {
       const stat = lstatSync(fullPath);
       if (stat.isSymbolicLink() || !stat.isFile()) continue;
 
-      checkSpecialTextFiles(filePath, () => readFileSync(fullPath, 'utf8'), problems);
-
-      if (FORBIDDEN_MEDIA_ARCHIVE_EXT.test(filePath)) {
-        checkBinaryConstraints(filePath, true, stat.size, problems);
-        continue;
-      }
-
-      const isBinary = KNOWN_BINARY_EXT.test(filePath) || isBufferBinary(readHeadBytes(fullPath));
+      const isForbidden = FORBIDDEN_MEDIA_ARCHIVE_EXT.test(filePath);
+      const isBinary = isForbidden || KNOWN_BINARY_EXT.test(filePath) || isBufferBinary(readHeadBytes(fullPath));
+      checkSpecialTextFiles(filePath, () => readFileSync(fullPath, 'utf8'), problems, { isBinary });
       checkBinaryConstraints(filePath, isBinary, stat.size, problems);
     }
   }
