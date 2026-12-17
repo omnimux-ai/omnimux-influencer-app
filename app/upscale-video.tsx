@@ -31,12 +31,13 @@ import {
   VIDEO_UPSCALE_MODEL_LABELS,
   VIDEO_UPSCALE_SCENE_LABELS,
   VIDEO_UPSCALE_STYLE_LABELS,
+  buildUpscaleVideoSourceFromTask,
   coerceVideoUpscaleForm,
   compileVideoUpscaleRequest,
   extractFileExtension,
   formatUpscaleCredits,
   getUpscaleVideoSourceLabel,
-  isUpscalableVideoTask,
+  isSelectableUpscaleVideoWork,
   quoteVideoUpscaleCredits,
   resolveActiveVideoUpscaleModel,
   shouldRefreshUpscaleCapabilitiesOnFocus,
@@ -153,7 +154,7 @@ export default function UpscaleVideoScreen() {
   );
 
   const upscalableWorks = useMemo(
-    () => works.filter((w) => isUpscalableVideoTask(w, dataMode)),
+    () => works.filter((w) => isSelectableUpscaleVideoWork(w, dataMode)),
     [works, dataMode],
   );
 
@@ -674,23 +675,37 @@ export default function UpscaleVideoScreen() {
           }
           renderItem={({ item }) => {
             const selected =
-              upscaleVideoSource?.kind === 'task' &&
-              upscaleVideoSource.taskId === item.task_id;
+              (upscaleVideoSource?.kind === 'task' && upscaleVideoSource.taskId === item.task_id) ||
+              (upscaleVideoSource?.kind === 'local' &&
+                Boolean(item.video_uri) &&
+                upscaleVideoSource.uri === item.video_uri);
             return (
               <Pressable
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected }}
                 onPress={() => {
+                  const source = buildUpscaleVideoSourceFromTask(item, dataMode);
+                  if (!source) return;
+                  if (source.kind === 'local' && dataMode === 'live') {
+                    const check = validateUpscaleVideoCandidate(
+                      {
+                        fileNameOrUri: source.fileName || source.uri,
+                        mimeType: source.mimeType,
+                        bytes: source.bytes,
+                        durationSec: source.durationSec,
+                        width: source.width,
+                        height: source.height,
+                      },
+                      options,
+                      activeModel,
+                    );
+                    if (!check.ok) {
+                      showToast(check.reason, 'error');
+                      return;
+                    }
+                  }
                   void Haptics.selectionAsync().catch(() => undefined);
-                  setUpscaleVideoSource({
-                    kind: 'task',
-                    taskId: item.task_id,
-                    title: item.title,
-                    videoUri: item.video_uri,
-                    cover: item.image_uri,
-                    durationSec: item.duration_sec,
-                    isMock: dataMode === 'mock',
-                  });
+                  setUpscaleVideoSource(source);
                   setWorkPickerOpen(false);
                 }}
                 style={({ pressed }) => [

@@ -1,7 +1,8 @@
 import type { DataMode } from '@/config/env';
+import { isLocalImportedTask } from './local-works';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS } from './pricing';
-import type { InfluencerTask } from './types';
-import { isUpscalableVideoTask } from './upscale';
+import type { InfluencerTask, MediaVideoMeta } from './types';
+import { isUpscalableVideoTask, isVideoTaskKind } from './upscale';
 
 export type RecentProjectTab = 'all' | 'album' | 'works' | 'link';
 
@@ -128,13 +129,53 @@ export function evaluateRecentVideoEligibility(
 }
 
 /**
+ * Checks whether a work task is a completed video usable as a remake reference video.
+ */
+export function isRemakeEligibleWorkVideo(
+  task:
+    | Pick<InfluencerTask, 'task_id' | 'kind' | 'status' | 'video_uri' | 'storage_origin'>
+    | null
+    | undefined,
+  dataMode: DataMode,
+): boolean {
+  if (!task || !isVideoTaskKind(task.kind) || task.status !== 'succeeded') {
+    return false;
+  }
+  if (!task.task_id?.trim()) return false;
+  if (isLocalImportedTask(task)) {
+    if (dataMode === 'live') {
+      const raw = typeof task.video_uri === 'string' ? task.video_uri.trim() : '';
+      return raw.length > 0 && /^(?:file:\/\/|https?:\/\/|blob:)/i.test(raw);
+    }
+    return true;
+  }
+  return isUpscalableVideoTask(task, dataMode);
+}
+
+/**
  * Selects completed video works usable as remake reference videos.
  */
 export function selectEligibleWorkVideos(
   works: readonly InfluencerTask[],
   dataMode: DataMode,
 ): InfluencerTask[] {
-  return works.filter((task) => isUpscalableVideoTask(task, dataMode));
+  return works.filter((task) => isRemakeEligibleWorkVideo(task, dataMode));
+}
+
+/**
+ * Clamps duration to `MAX_VIDEO_SECONDS` when Mock mode allows selecting a >30s work video.
+ */
+export function normalizeRecentSelectedWorkVideo(
+  video: MediaVideoMeta,
+  eligibility: RecentVideoEligibility,
+): MediaVideoMeta {
+  if (!eligibility.needsMockTrimNotice) {
+    return video;
+  }
+  return {
+    ...video,
+    durationSec: Math.min(video.durationSec, MAX_VIDEO_SECONDS),
+  };
 }
 
 function stableSortByTimeDesc(items: readonly RecentProjectItem[]): RecentProjectItem[] {

@@ -1,5 +1,9 @@
 import type { DataMode } from '@/config/env';
-import { isLocalImportedTask } from './local-works';
+import {
+  inferLocalWorkFileExtension,
+  isLocalImportedTask,
+  isLocalWorkMediaUpscalable,
+} from './local-works';
 import { CREDITS_PER_USD, type CreditQuote } from './pricing';
 import type {
   ImageUpscaleCapabilityOptions,
@@ -301,6 +305,130 @@ export function isUpscalableImageTask(
     return raw.length > 0 && /^https?:\/\//i.test(raw);
   }
   return task.image_uri !== undefined && task.image_uri !== null && task.image_uri !== '';
+}
+
+/**
+ * Checks whether a work item (cloud task or locally imported video) can be selected in the video upscale picker.
+ */
+export function isSelectableUpscaleVideoWork(
+  task: InfluencerTask | null | undefined,
+  dataMode: DataMode,
+): boolean {
+  return (
+    isUpscalableVideoTask(task, dataMode) ||
+    (Boolean(task && isVideoTaskKind(task.kind)) && isLocalWorkMediaUpscalable(task, dataMode))
+  );
+}
+
+/**
+ * Checks whether a work item (cloud task or locally imported image) can be selected in the image upscale picker.
+ */
+export function isSelectableUpscaleImageWork(
+  task: InfluencerTask | null | undefined,
+  dataMode: DataMode,
+): boolean {
+  return (
+    isUpscalableImageTask(task, dataMode) ||
+    (Boolean(task && isImageTaskKind(task.kind)) && isLocalWorkMediaUpscalable(task, dataMode))
+  );
+}
+
+/**
+ * Builds the `UpscaleVideoSource` handoff for either a cloud video task or a locally imported video work.
+ */
+export function buildUpscaleVideoSourceFromTask(
+  task: InfluencerTask,
+  dataMode: DataMode,
+): UpscaleVideoSource | null {
+  if (isLocalImportedTask(task)) {
+    if (!isVideoTaskKind(task.kind) || !isLocalWorkMediaUpscalable(task, dataMode)) {
+      return null;
+    }
+    const rawUri = typeof task.video_uri === 'string' ? task.video_uri.trim() : '';
+    if (dataMode === 'live' && !rawUri) {
+      return null;
+    }
+    const resolvedUri = rawUri || `mock://local-work-${task.task_id}.mp4`;
+    const ext = inferLocalWorkFileExtension('video', task.media_mime_type, resolvedUri);
+    return {
+      kind: 'local',
+      uri: resolvedUri,
+      fileName: `${task.title}.${ext}`,
+      container: ext,
+      durationSec: task.duration_sec,
+      width: task.media_width,
+      height: task.media_height,
+      bytes: task.media_bytes,
+      mimeType: task.media_mime_type,
+      cover: task.image_uri,
+      isMock: dataMode === 'mock' && !resolvedUri.startsWith('file://'),
+    };
+  }
+  if (!isUpscalableVideoTask(task, dataMode)) {
+    return null;
+  }
+  return {
+    kind: 'task',
+    taskId: task.task_id,
+    title: task.title,
+    videoUri: task.video_uri,
+    cover: task.image_uri,
+    durationSec: task.duration_sec,
+    isMock: dataMode === 'mock',
+  };
+}
+
+/**
+ * Builds the `UpscaleImageSource` handoff for either a cloud image task or a locally imported image work.
+ */
+export function buildUpscaleImageSourceFromTask(
+  task: InfluencerTask,
+  dataMode: DataMode,
+): UpscaleImageSource | null {
+  if (isLocalImportedTask(task)) {
+    if (
+      !isImageTaskKind(task.kind) ||
+      !isLocalWorkMediaUpscalable(task, dataMode) ||
+      task.image_uri === undefined ||
+      task.image_uri === null
+    ) {
+      return null;
+    }
+    const ext = inferLocalWorkFileExtension(
+      'image',
+      task.media_mime_type,
+      typeof task.image_uri === 'string' ? task.image_uri : undefined,
+    );
+    return {
+      kind: 'local',
+      items: [
+        {
+          id: task.task_id,
+          uri: task.image_uri,
+          fileName: `${task.title}.${ext}`,
+          bytes: task.media_bytes,
+          mimeType: task.media_mime_type,
+          width: task.media_width,
+          height: task.media_height,
+          isMock: dataMode === 'mock' && typeof task.image_uri === 'number',
+        },
+      ],
+    };
+  }
+  if (
+    !isUpscalableImageTask(task, dataMode) ||
+    task.image_uri === undefined ||
+    task.image_uri === null
+  ) {
+    return null;
+  }
+  return {
+    kind: 'task',
+    taskId: task.task_id,
+    title: task.title,
+    imageUri: task.image_uri,
+    isMock: dataMode === 'mock',
+  };
 }
 
 function readNum(val: unknown): number | undefined {

@@ -24,10 +24,11 @@ import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import {
   DEFAULT_IMAGE_UPSCALE_OPTIONS,
   IMAGE_UPSCALE_MODEL_LABELS,
+  buildUpscaleImageSourceFromTask,
   coerceImageUpscaleForm,
   formatUpscaleCredits,
   getUpscaleImageSourceCount,
-  isUpscalableImageTask,
+  isSelectableUpscaleImageWork,
   quoteImageUpscaleCredits,
   resolveActiveImageUpscaleModel,
   shouldRefreshUpscaleCapabilitiesOnFocus,
@@ -137,7 +138,7 @@ export default function UpscaleImageScreen() {
   );
 
   const upscalableWorks = useMemo(
-    () => works.filter((w) => isUpscalableImageTask(w, dataMode)),
+    () => works.filter((w) => isSelectableUpscaleImageWork(w, dataMode)),
     [works, dataMode],
   );
 
@@ -586,22 +587,38 @@ export default function UpscaleImageScreen() {
           }
           renderItem={({ item }) => {
             const selected =
-              upscaleImageSource?.kind === 'task' &&
-              upscaleImageSource.taskId === item.task_id;
+              (upscaleImageSource?.kind === 'task' && upscaleImageSource.taskId === item.task_id) ||
+              (upscaleImageSource?.kind === 'local' &&
+                upscaleImageSource.items.length === 1 &&
+                upscaleImageSource.items[0].id === item.task_id);
             return (
               <Pressable
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected }}
                 onPress={() => {
-                  if (item.image_uri === undefined || item.image_uri === null) return;
+                  const source = buildUpscaleImageSourceFromTask(item, dataMode);
+                  if (!source) return;
+                  if (source.kind === 'local' && dataMode === 'live') {
+                    const first = source.items[0];
+                    if (!first) return;
+                    const check = validateUpscaleImageCandidate(
+                      {
+                        fileNameOrUri:
+                          first.fileName || (typeof first.uri === 'string' ? first.uri : ''),
+                        mimeType: first.mimeType,
+                        bytes: first.bytes,
+                        width: first.width,
+                        height: first.height,
+                      },
+                      activeModel,
+                    );
+                    if (!check.ok) {
+                      showToast(check.reason, 'error');
+                      return;
+                    }
+                  }
                   void Haptics.selectionAsync().catch(() => undefined);
-                  setUpscaleImageSource({
-                    kind: 'task',
-                    taskId: item.task_id,
-                    title: item.title,
-                    imageUri: item.image_uri,
-                    isMock: dataMode === 'mock',
-                  });
+                  setUpscaleImageSource(source);
                   setWorkPickerOpen(false);
                 }}
                 style={({ pressed }) => [

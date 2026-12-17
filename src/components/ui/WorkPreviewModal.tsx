@@ -15,7 +15,6 @@ import {
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import {
-  inferLocalWorkFileExtension,
   isLocalImportedTask,
   isLocalWorkMediaUpscalable,
 } from '@/domain/influencer/local-works';
@@ -30,6 +29,8 @@ import {
 } from '@/domain/influencer/media-save';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import {
+  buildUpscaleImageSourceFromTask,
+  buildUpscaleVideoSourceFromTask,
   isUpscalableImageTask,
   isUpscalableVideoTask,
   isVideoTaskKind,
@@ -352,10 +353,13 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const canUpscaleLocal = Boolean(task && isLocalWorkMediaUpscalable(task, dataMode));
 
   const renderImageUpscaleButton = () => {
-    if (!task || !canUpscaleImage || task.image_uri === undefined || task.image_uri === null) {
+    if (!task || !canUpscaleImage) {
       return null;
     }
-    const imageUri = task.image_uri;
+    const source = buildUpscaleImageSourceFromTask(task, dataMode);
+    if (!source) {
+      return null;
+    }
     return (
       <InkButton
         label="提升画质"
@@ -363,13 +367,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
         disabled={savingMedia || submittingMultiView}
         onPress={() => {
           closeAndRunAfterDismiss(() => {
-            prepareUpscaleImage({
-              kind: 'task',
-              taskId: task.task_id,
-              title: task.title,
-              imageUri,
-              isMock: dataMode === 'mock',
-            });
+            prepareUpscaleImage(source);
             router.push('/upscale-image');
           });
         }}
@@ -383,73 +381,41 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     if (isLocalTask) {
       if (canUpscaleLocal) {
         if (isVideoTaskKind(task.kind)) {
-          const ext = inferLocalWorkFileExtension(
-            'video',
-            task.media_mime_type,
-            task.video_uri,
-          );
-          const videoUri = task.video_uri ?? '';
-          footerTop = (
-            <InkButton
-              label="提升画质"
-              variant="secondary"
-              disabled={savingMedia || submittingMultiView}
-              onPress={() => {
-                closeAndRunAfterDismiss(() => {
-                  prepareUpscaleVideo({
-                    kind: 'local',
-                    uri: videoUri,
-                    fileName: `${task.title}.${ext}`,
-                    container: ext,
-                    durationSec: task.duration_sec,
-                    width: task.media_width,
-                    height: task.media_height,
-                    bytes: task.media_bytes,
-                    mimeType: task.media_mime_type,
-                    cover: task.image_uri,
-                    isMock: dataMode === 'mock' && !videoUri.startsWith('file://'),
+          const localVideoSource = buildUpscaleVideoSourceFromTask(task, dataMode);
+          if (localVideoSource) {
+            footerTop = (
+              <InkButton
+                label="提升画质"
+                variant="secondary"
+                disabled={savingMedia || submittingMultiView}
+                onPress={() => {
+                  closeAndRunAfterDismiss(() => {
+                    prepareUpscaleVideo(localVideoSource);
+                    router.push('/upscale-video');
                   });
-                  router.push('/upscale-video');
-                });
-              }}
-              style={{ flex: 1 }}
-            />
-          );
-        } else if (task.image_uri !== undefined && task.image_uri !== null) {
-          const imageUri = task.image_uri;
-          const ext = inferLocalWorkFileExtension(
-            'image',
-            task.media_mime_type,
-            typeof imageUri === 'string' ? imageUri : undefined,
-          );
-          footerTop = (
-            <InkButton
-              label="提升画质"
-              variant="secondary"
-              disabled={savingMedia || submittingMultiView}
-              onPress={() => {
-                closeAndRunAfterDismiss(() => {
-                  prepareUpscaleImage({
-                    kind: 'local',
-                    items: [
-                      {
-                        id: task.task_id,
-                        uri: imageUri,
-                        fileName: `${task.title}.${ext}`,
-                        bytes: task.media_bytes,
-                        mimeType: task.media_mime_type,
-                        width: task.media_width,
-                        height: task.media_height,
-                        isMock: dataMode === 'mock' && typeof imageUri === 'number',
-                      },
-                    ],
+                }}
+                style={{ flex: 1 }}
+              />
+            );
+          }
+        } else {
+          const localImageSource = buildUpscaleImageSourceFromTask(task, dataMode);
+          if (localImageSource) {
+            footerTop = (
+              <InkButton
+                label="提升画质"
+                variant="secondary"
+                disabled={savingMedia || submittingMultiView}
+                onPress={() => {
+                  closeAndRunAfterDismiss(() => {
+                    prepareUpscaleImage(localImageSource);
+                    router.push('/upscale-image');
                   });
-                  router.push('/upscale-image');
-                });
-              }}
-              style={{ flex: 1 }}
-            />
-          );
+                }}
+                style={{ flex: 1 }}
+              />
+            );
+          }
         }
       }
     } else if (task.kind === 'character') {
@@ -519,28 +485,23 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
         mvBtn
       );
     } else if (isVideoTaskKind(task.kind) && canUpscaleVideo) {
-      footerTop = (
-        <InkButton
-          label="提升画质"
-          variant="secondary"
-          disabled={savingMedia || submittingMultiView}
-          onPress={() => {
-            closeAndRunAfterDismiss(() => {
-              prepareUpscaleVideo({
-                kind: 'task',
-                taskId: task.task_id,
-                title: task.title,
-                videoUri: task.video_uri,
-                cover: task.image_uri,
-                durationSec: task.duration_sec,
-                isMock: dataMode === 'mock',
+      const videoSource = buildUpscaleVideoSourceFromTask(task, dataMode);
+      if (videoSource) {
+        footerTop = (
+          <InkButton
+            label="提升画质"
+            variant="secondary"
+            disabled={savingMedia || submittingMultiView}
+            onPress={() => {
+              closeAndRunAfterDismiss(() => {
+                prepareUpscaleVideo(videoSource);
+                router.push('/upscale-video');
               });
-              router.push('/upscale-video');
-            });
-          }}
-          style={{ flex: 1 }}
-        />
-      );
+            }}
+            style={{ flex: 1 }}
+          />
+        );
+      }
     } else if (task.kind === 'styling' && task.status === 'succeeded' && task.image_uri) {
       const savedAlready = identities.some(
         (x) => x.gatewayTaskId === task.task_id || x.id === `gw_${task.task_id}`,
