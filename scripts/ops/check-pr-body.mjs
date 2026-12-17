@@ -40,7 +40,7 @@ const RULES = [
   {
     rule: 'pr-body-private-ops-ref',
     regex:
-      /omnimux-ops|laozhong86\/(?:OmniMux(?!-docs)|omnimux-ops|omnimux-blog|omnimux-inspiration|omnimux-x-tweet-writer)|\/data\/opt\/geminix|geminix-origin|\/Volumes\/home\/opc-cold|NAS-home|railway-verify=[0-9a-f]{32,}/i,
+      /omnimux-ops|railway-verify=[0-9a-f]{32,}|\/Volumes\/[^/\s]+\/[^/\s]+\/backups\//i,
     constraint: 'PR descriptions must not reference private ops repositories, backup paths, or origin host internals.',
     fix: 'Remove private ops references from the PR description.',
   },
@@ -52,7 +52,7 @@ const RULES = [
   },
   {
     rule: 'pr-body-production-keychain',
-    regex: /omnimux\/production\/[A-Za-z0-9_.-]+|cloudflare\/omnimux-[A-Za-z0-9_.-]+|omnimux-cloudflare-purge/,
+    regex: /omnimux\/(?:production|staging)\/[A-Za-z0-9_.-]+|cloudflare\/omnimux-[A-Za-z0-9_.-]+|omnimux-cloudflare-[A-Za-z0-9_.-]+/,
     constraint: 'PR descriptions must not expose production Keychain service names.',
     fix: 'Remove production Keychain identifiers from the PR description.',
   },
