@@ -30,7 +30,6 @@ import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { buildTemplateRefVideo, shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
-import { LINK_IMPORT_PRIVACY_DISCLOSURE } from '@/domain/influencer/link-telemetry';
 import { quoteVideoCredits } from '@/domain/influencer/pricing';
 import {
   shouldAutoOpenRecentProjectPicker,
@@ -1197,7 +1196,6 @@ export default function RemakeModalScreen() {
             我已获得使用该链接内容的必要授权，且依法有权对其进行使用。
           </Text>
         </Pressable>
-        <Text style={styles.telemetryNoticeText}>{LINK_IMPORT_PRIVACY_DISCLOSURE}</Text>
       </BottomSheetModal>
 
       <StyleReferenceSheet
@@ -1649,12 +1647,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     color: COLORS.textSecondary,
-  },
-  telemetryNoticeText: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: COLORS.textMuted,
-    marginTop: 8,
   },
   pressed: {
     transform: [{ scale: 0.96 }],

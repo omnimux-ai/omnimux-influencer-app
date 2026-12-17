@@ -2,9 +2,6 @@ export const DEFAULT_LINK_TELEMETRY_ENABLED = true;
 
 export const LINK_TELEMETRY_STORAGE_KEY = 'starmiro_link_telemetry_enabled_v1';
 
-export const LINK_IMPORT_PRIVACY_DISCLOSURE =
-  '导入链接可能用于优化链接解析体验，可在「我的」中随时关闭。';
-
 export const RESEARCH_IMPORT_ID_RE = /^rvi_[0-9a-f]{16,48}$/;
 
 export type LinkImportEntryPoint =
