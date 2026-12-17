@@ -48,6 +48,7 @@ import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { BottomSheetModal } from './BottomSheetModal';
+import { FullscreenImageViewer } from './FullscreenImageViewer';
 import { InkButton } from './InkButton';
 import { ModalActionNotice } from './ModalActionNotice';
 import { TaskVideoPlayer } from './TaskVideoPlayer';
@@ -82,6 +83,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
   const [submittingMultiView, setSubmittingMultiView] = useState(false);
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
+  const [imageViewerKey, setImageViewerKey] = useState<string | null>(null);
   const [bodyWidth, setBodyWidth] = useState(0);
   const pendingPostDismissRef = useRef<(() => void) | null>(null);
   const pendingPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -179,6 +181,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     saveAction.reset();
     setMultiViewTaskId(null);
     setConfirmDeleteTaskId(null);
+    setImageViewerKey(null);
     props.onClose();
   };
 
@@ -325,7 +328,18 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     void Share.share({ message });
   };
 
+  const isFullscreenPreview = !confirmingDelete && task?.status !== 'failed';
+  const currentImageKey =
+    task && !playableVideoUri ? `${task.task_id}:${showingMultiView ? 'mv' : 'main'}` : null;
+  const imageViewerVisible = Boolean(
+    currentImageKey && imageViewerKey === currentImageKey && isFullscreenPreview,
+  );
+
   const handleModalClose = () => {
+    if (imageViewerVisible) {
+      setImageViewerKey(null);
+      return;
+    }
     if (confirmingDelete) {
       setConfirmDeleteTaskId(null);
       return;
@@ -333,7 +347,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     closeModal();
   };
 
-  const isFullscreenPreview = !confirmingDelete && task?.status !== 'failed';
   const isLocalTask = isLocalImportedTask(task);
 
   const canUpscaleVideo = Boolean(task && isUpscalableVideoTask(task, dataMode));
@@ -641,6 +654,16 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       onDismiss={flushPendingPostDismiss}
       footerTop={footerTop}
       footer={footer}
+      overlay={
+        <FullscreenImageViewer
+          visible={imageViewerVisible}
+          source={activeImageSource}
+          aspectRatio={effectiveRatio}
+          title={task?.title}
+          presentation="overlay"
+          onClose={() => setImageViewerKey(null)}
+        />
+      }
       footerNotice={
         isFullscreenPreview && saveAction.notice ? (
           <ModalActionNotice
@@ -708,13 +731,26 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   }}
                 />
               ) : (
-                <AmbientMediaImage
-                  source={activeImageSource}
-                  fit={useContain ? 'ambient-contain' : 'cover'}
-                  contentPosition={useContain ? 'center' : 'top'}
-                  blurRadius={18}
-                  onLoad={onImageLoad(activeImageSource)}
-                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="全屏查看图片"
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    setImageViewerKey(currentImageKey);
+                  }}
+                  style={({ pressed }) => [
+                    StyleSheet.absoluteFill,
+                    pressed && styles.imagePressed,
+                  ]}
+                >
+                  <AmbientMediaImage
+                    source={activeImageSource}
+                    fit={useContain ? 'ambient-contain' : 'cover'}
+                    contentPosition={useContain ? 'center' : 'top'}
+                    blurRadius={18}
+                    onLoad={onImageLoad(activeImageSource)}
+                  />
+                </Pressable>
               )}
             </View>
           </View>
@@ -775,5 +811,8 @@ const styles = StyleSheet.create({
   },
   pressed: {
     transform: [{ scale: 0.96 }],
+  },
+  imagePressed: {
+    opacity: 0.92,
   },
 });

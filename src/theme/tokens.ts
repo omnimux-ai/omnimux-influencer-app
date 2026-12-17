@@ -34,6 +34,7 @@ export const COLORS = {
   surfaceTile: 'rgba(255, 255, 255, 0.08)',
   surfaceTileBorder: 'rgba(255, 255, 255, 0.11)',
   glassBar: 'rgba(18, 18, 22, 0.56)',
+  floatingChrome: 'rgba(9, 9, 11, 0.84)',
   glassButton: 'rgba(255, 255, 255, 0.22)',
   glassBorder: 'rgba(255, 255, 255, 0.18)',
 
