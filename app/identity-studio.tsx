@@ -16,6 +16,7 @@ export default function IdentityStudioModalScreen() {
   const dataMode = useAuthStore((s) => s.dataMode);
   const stylingWorkbenchRef = useRef<StylingWorkbenchHandle>(null);
   const [stylingResultMode, setStylingResultMode] = useState(false);
+  const [stylingRetouchMode, setStylingRetouchMode] = useState(false);
 
   return (
     <KeyboardAvoidingView
@@ -29,22 +30,24 @@ export default function IdentityStudioModalScreen() {
         showCredits
         onCreditsPress={() => router.push('/recharge')}
         rightAccessory={
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => stylingWorkbenchRef.current?.handleHeaderAction()}
-            style={({ pressed }) => [
-              stylingResultMode ? styles.headerSoftPill : styles.headerInkPill,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text
-              style={
-                stylingResultMode ? styles.headerSoftPillText : styles.headerInkPillText
-              }
+          stylingResultMode || !stylingRetouchMode ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => stylingWorkbenchRef.current?.handleHeaderAction()}
+              style={({ pressed }) => [
+                stylingResultMode ? styles.headerSoftPill : styles.headerInkPill,
+                pressed && styles.pressed,
+              ]}
             >
-              {stylingResultMode ? '继续微调' : '生成'}
-            </Text>
-          </Pressable>
+              <Text
+                style={
+                  stylingResultMode ? styles.headerSoftPillText : styles.headerInkPillText
+                }
+              >
+                {stylingResultMode ? '继续微调' : '生成'}
+              </Text>
+            </Pressable>
+          ) : undefined
         }
       />
 
@@ -54,6 +57,7 @@ export default function IdentityStudioModalScreen() {
           active
           workbenchRef={stylingWorkbenchRef}
           onResultModeChange={setStylingResultMode}
+          onRetouchModeChange={setStylingRetouchMode}
         />
       </View>
     </KeyboardAvoidingView>
