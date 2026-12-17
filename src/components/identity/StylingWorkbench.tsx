@@ -153,7 +153,7 @@ type StylingGalleryItem = ReferenceTemplateItem & { mockImage?: string | number 
 
 const MOCK_OPTION_IMAGES: Record<string, readonly (keyof typeof MEDIA_ASSETS)[]> = {
   accessory: ['starmiroGalaVelvet', 'starmiroChineseStyle', 'starmiroStreetOotd'],
-  animal: ['tierCat', 'tierDog', 'starmiroPetCat'],
+  animal: ['starmiroPetCat'],
   costume: ['starmiroHomeKnit', 'starmiroStreetOotd', 'starmiroSunsetBeach', 'starmiroKpopStage', 'starmiroChineseStyle', 'starmiroGalaVelvet'],
   furniture: ['starmiroHomeKnit', 'starmiroGalaVelvet'],
   hair: [

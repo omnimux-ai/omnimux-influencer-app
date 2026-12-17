@@ -174,7 +174,7 @@ export const STYLING_MENU_CATEGORIES: readonly StylingMenuCategorySpec[] = [
   { id: 'pose', label: '姿势', slot: 'pose' },
   { id: 'body_type', label: '身形' },
   { id: 'furniture', label: '道具', slot: 'furniture' },
-  { id: 'animal', label: '萌宠', slot: 'animal' },
+  { id: 'animal', label: '动物', slot: 'animal' },
 ];
 
 export const STYLING_CATEGORY_LABELS_ZH: Record<string, string> = {
@@ -189,7 +189,7 @@ export const STYLING_CATEGORY_LABELS_ZH: Record<string, string> = {
   scene: '场景',
   style: '风格',
   furniture: '道具',
-  animal: '萌宠',
+  animal: '动物',
 };
 
 export const STYLING_OPTION_LABELS_ZH: Record<string, string> = {
@@ -269,9 +269,9 @@ export const STYLING_OPTION_LABELS_ZH: Record<string, string> = {
   marble_table: '大理石圆桌',
   oak_dining_chair: '橡木餐椅',
   step_ladder: '木质摄影梯',
-  // animal
+  // animal (female portrait co-photo companions)
   sitting_cat: '乖巧坐猫',
-  companion_dog: '伴侣犬',
+  companion_dog: '温顺小狗',
   standing_rabbit: '蓬松小兔',
   standing_horse: '优雅骏马',
   deer_standing: '林间梅花鹿',
