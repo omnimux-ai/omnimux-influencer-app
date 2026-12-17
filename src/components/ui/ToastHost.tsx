@@ -4,35 +4,47 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII } from '@/theme/tokens';
 
-export function ToastHost() {
+interface ToastHostProps {
+  inModal?: boolean;
+  bottomOffset?: number;
+}
+
+export function ToastHost(props: ToastHostProps) {
   const current = useToastStore((s) => s.current);
+  const modalHostCount = useToastStore((s) => s.modalHostCount);
   const insets = useSafeAreaInsets();
+  const suppressedByModal = !props.inModal && modalHostCount > 0;
 
   useEffect(() => {
-    if (!current?.message || Platform.OS === 'web') return;
+    if (suppressedByModal || !current?.message || Platform.OS === 'web') return;
     if (typeof AccessibilityInfo.announceForAccessibility === 'function') {
       AccessibilityInfo.announceForAccessibility(current.message);
     }
-  }, [current?.id, current?.message]);
+  }, [suppressedByModal, current?.id, current?.message]);
 
-  if (!current) return null;
+  if (suppressedByModal || !current) return null;
 
   const toneBorder =
     current.tone === 'error'
-      ? 'rgba(248, 113, 113, 0.50)'
+      ? COLORS.errorBorder
       : current.tone === 'success'
-        ? 'rgba(74, 222, 128, 0.45)'
+        ? COLORS.successBorder
         : COLORS.borderStrong;
 
   const toneText =
     current.tone === 'error'
-      ? '#FECACA'
+      ? COLORS.errorText
       : current.tone === 'success'
-        ? '#DCFCE7'
+        ? COLORS.successText
         : COLORS.textPrimary;
 
+  const resolvedBottom =
+    typeof props.bottomOffset === 'number'
+      ? props.bottomOffset
+      : Math.max(insets.bottom, 14) + 76;
+
   return (
-    <View pointerEvents="none" style={[styles.host, { bottom: Math.max(insets.bottom, 14) + 76 }]}>
+    <View pointerEvents="none" style={[styles.host, { bottom: resolvedBottom }]}>
       <View
         accessibilityRole="alert"
         accessibilityLiveRegion={current.tone === 'error' ? 'assertive' : 'polite'}

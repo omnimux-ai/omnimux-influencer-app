@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { Download, Gem, Share2, Trash2 } from 'lucide-react-native';
+import { Check, Download, Gem, Share2, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Platform,
@@ -23,10 +23,7 @@ import {
   resolvePreviewBoxDimensions,
   resolveWorkPreviewMeasuredRatio,
 } from '@/domain/influencer/media-framing';
-import {
-  formatMediaSaveSuccessMessage,
-  resolveTaskSaveTarget,
-} from '@/domain/influencer/media-save';
+import { resolveTaskSaveTarget } from '@/domain/influencer/media-save';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import {
   buildUpscaleImageSourceFromTask,
@@ -44,7 +41,6 @@ import {
   resolveTaskMediaAspectRatio,
   shouldContainTaskImage,
 } from '@/domain/influencer/work-preview';
-import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 import { verifyCachedWorkFileExists } from '@/services/storage/work-media-cache-storage';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -52,8 +48,10 @@ import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { BottomSheetModal } from './BottomSheetModal';
 import { InkButton } from './InkButton';
+import { ModalActionNotice } from './ModalActionNotice';
 import { TaskVideoPlayer } from './TaskVideoPlayer';
 import { useMeasuredMediaRatios } from './useMeasuredMediaRatios';
+import { useMediaSaveAction } from './useMediaSaveAction';
 
 interface WorkPreviewModalProps {
   task: InfluencerTask | null;
@@ -81,7 +79,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
 
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
-  const [savingTaskId, setSavingTaskId] = useState<string | null>(null);
   const [submittingMultiView, setSubmittingMultiView] = useState(false);
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
   const [bodyWidth, setBodyWidth] = useState(0);
@@ -91,7 +88,10 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const taskId = task?.task_id ?? null;
   const taskStatus = task?.status ?? null;
   const showingMultiView = Boolean(taskId && multiViewTaskId === taskId);
-  const savingMedia = Boolean(taskId && savingTaskId === taskId);
+  const saveAction = useMediaSaveAction({
+    targetKey: taskId ? `${taskId}:${showingMultiView ? 'mv' : 'main'}` : null,
+  });
+  const savingMedia = saveAction.busy;
   const confirmingDelete = Boolean(taskId && confirmDeleteTaskId === taskId);
 
   useEffect(() => {
@@ -174,6 +174,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   }, []);
 
   const closeModal = () => {
+    saveAction.reset();
     setMultiViewTaskId(null);
     setConfirmDeleteTaskId(null);
     props.onClose();
@@ -191,48 +192,33 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     );
   };
 
-  const handleSavePreviewMedia = async () => {
-    if (!task || savingMedia) return;
-    const targetTaskId = task.task_id;
-    let target = resolveTaskSaveTarget(task, showingMultiView);
-    if (
-      target &&
-      typeof target.source === 'string' &&
-      target.source.startsWith('file://') &&
-      !isLocalImportedTask(task) &&
-      !verifyCachedWorkFileExists(target.source)
-    ) {
-      const invalidSlot = isVideoTaskKind(task.kind)
-        ? 'video'
-        : showingMultiView
-          ? 'multiview'
-          : 'image';
-      invalidateWorkMediaCache(task.task_id, invalidSlot);
-      const fallbackTask: InfluencerTask = {
-        ...task,
-        ...(invalidSlot === 'video' ? { cached_video_uri: undefined } : {}),
-        ...(invalidSlot === 'image' ? { cached_image_uri: undefined } : {}),
-        ...(invalidSlot === 'multiview' ? { cached_multiview_uri: undefined } : {}),
-      };
-      target = resolveTaskSaveTarget(fallbackTask, showingMultiView);
-    }
-    if (!target) {
-      showToast('暂无可保存的媒体文件', 'error');
-      return;
-    }
-    setSavingTaskId(targetTaskId);
-    try {
-      const delivery = await saveMediaToPhotoLibrary({
-        source: target.source,
-        mediaKind: target.mediaKind,
-        token,
-      });
-      showToast(formatMediaSaveSuccessMessage(target, delivery), 'success');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
-    } finally {
-      setSavingTaskId((curr) => (curr === targetTaskId ? null : curr));
-    }
+  const handleSavePreviewMedia = () => {
+    if (!task) return;
+    void saveAction.runSave(() => {
+      let target = resolveTaskSaveTarget(task, showingMultiView);
+      if (
+        target &&
+        typeof target.source === 'string' &&
+        target.source.startsWith('file://') &&
+        !isLocalImportedTask(task) &&
+        !verifyCachedWorkFileExists(target.source)
+      ) {
+        const invalidSlot = isVideoTaskKind(task.kind)
+          ? 'video'
+          : showingMultiView
+            ? 'multiview'
+            : 'image';
+        invalidateWorkMediaCache(task.task_id, invalidSlot);
+        const fallbackTask: InfluencerTask = {
+          ...task,
+          ...(invalidSlot === 'video' ? { cached_video_uri: undefined } : {}),
+          ...(invalidSlot === 'image' ? { cached_image_uri: undefined } : {}),
+          ...(invalidSlot === 'multiview' ? { cached_multiview_uri: undefined } : {}),
+        };
+        target = resolveTaskSaveTarget(fallbackTask, showingMultiView);
+      }
+      return target;
+    }, token);
   };
 
   const handleRemake = () => {
@@ -423,6 +409,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
         <InkButton
           label={showingMultiView ? '查看主图' : '360° 定妆图'}
           variant="secondary"
+          disabled={savingMedia || submittingMultiView}
           onPress={() =>
             setMultiViewTaskId((curr) => (curr === task.task_id ? null : task.task_id))
           }
@@ -590,11 +577,20 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       footer = (
         <>
           <InkButton
-            label="保存相册"
-            icon={<Download size={15} color={COLORS.textOnInk} />}
+            label={saveAction.label}
+            variant={saveAction.phase === 'saved' ? 'success' : 'primary'}
+            icon={
+              saveAction.phase === 'saved' ? (
+                <Check size={15} color={COLORS.success} strokeWidth={2.4} />
+              ) : (
+                <Download size={15} color={COLORS.textOnInk} />
+              )
+            }
             loading={savingMedia}
+            loadingLabel={saveAction.label}
+            progress={saveAction.phase === 'downloading' ? saveAction.downloadProgress : null}
             disabled={submittingMultiView}
-            onPress={() => void handleSavePreviewMedia()}
+            onPress={handleSavePreviewMedia}
             style={{ flex: 1, paddingHorizontal: 12 }}
           />
           <InkButton
@@ -643,6 +639,17 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       onDismiss={flushPendingPostDismiss}
       footerTop={footerTop}
       footer={footer}
+      footerNotice={
+        isFullscreenPreview && saveAction.notice ? (
+          <ModalActionNotice
+            tone={saveAction.notice.tone}
+            message={saveAction.notice.message}
+            actionLabel={saveAction.actionLabel}
+            onAction={saveAction.actionLabel ? saveAction.handleNoticeAction : undefined}
+            onDismiss={saveAction.dismissNotice}
+          />
+        ) : undefined
+      }
     >
       {task ? (
         confirmingDelete ? (

@@ -38,8 +38,15 @@ export const COLORS = {
   glassBorder: 'rgba(255, 255, 255, 0.18)',
 
   success: '#4ADE80',
+  successBorder: 'rgba(74, 222, 128, 0.45)',
+  successText: '#DCFCE7',
   warning: '#FBBF24',
+  warningBorder: 'rgba(251, 191, 36, 0.48)',
   error: '#F87171',
+  errorBorder: 'rgba(248, 113, 113, 0.50)',
+  errorText: '#FECACA',
+  progressTrackOnInk: 'rgba(11, 11, 13, 0.16)',
+  progressTrackOnDark: 'rgba(255, 255, 255, 0.16)',
 } as const;
 
 export const SPACING = {

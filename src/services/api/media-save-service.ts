@@ -8,14 +8,35 @@ import {
   fetchWithTimeout,
 } from '@/domain/influencer/network-resilience';
 import {
+  computeMediaSaveProgressPercent,
   hasSupportedMediaExtension,
   inferSaveFileExtension,
   isDirectHttpMediaUrl,
   shouldAttachGatewayAuth,
   type MediaSaveDelivery,
+  type MediaSaveErrorCode,
   type MediaSaveKind,
 } from '@/domain/influencer/media-save';
 import { openWebUrl } from '@/services/web/web-storage';
+
+const NATIVE_VIDEO_DOWNLOAD_TIMEOUT_MS = 60_000;
+const NATIVE_IMAGE_DOWNLOAD_TIMEOUT_MS = 30_000;
+
+export class MediaSaveError extends Error {
+  readonly code: MediaSaveErrorCode;
+  readonly canAskAgain?: boolean;
+
+  constructor(
+    code: MediaSaveErrorCode,
+    message: string,
+    opts?: { canAskAgain?: boolean },
+  ) {
+    super(message);
+    this.name = 'MediaSaveError';
+    this.code = code;
+    this.canAskAgain = opts?.canAskAgain;
+  }
+}
 
 function makeTempCacheFile(ext: string): File {
   const token = Math.random().toString(16).slice(2, 8);
@@ -36,7 +57,7 @@ async function resolveWebMediaUrl(source: string | number): Promise<string> {
     const trimmed = source.trim();
     if (trimmed) return trimmed;
   }
-  throw new Error('当前素材暂无可保存的真实文件');
+  throw new MediaSaveError('missing_source', '当前素材暂无可保存的真实文件');
 }
 
 function triggerWebBlobDownload(blob: Blob, fileName: string): void {
@@ -97,14 +118,19 @@ export async function saveMediaToPhotoLibrary(params: {
   source: string | number;
   mediaKind: MediaSaveKind;
   token?: string | null;
+  onStageChange?: (stage: 'downloading' | 'saving') => void;
+  onDownloadProgress?: (percent: number | null) => void;
 }): Promise<MediaSaveDelivery> {
   if (Platform.OS === 'web') {
+    params.onStageChange?.('saving');
     return await saveMediaOnWeb(params);
   }
 
   const perm = await requestPermissionsAsync(true);
   if (!perm.granted) {
-    throw new Error('未开启相册写入权限，请在系统设置中允许星镜拍保存照片和视频');
+    throw new MediaSaveError('permission_denied', '未开启相册写入权限', {
+      canAskAgain: perm.canAskAgain,
+    });
   }
 
   let tempFile: File | null = null;
@@ -114,6 +140,7 @@ export async function saveMediaToPhotoLibrary(params: {
     const { source, mediaKind, token } = params;
 
     if (typeof source === 'number') {
+      params.onStageChange?.('saving');
       const asset = ExpoAsset.fromModule(source);
       await asset.downloadAsync();
       const rawExt = asset.type?.trim().toLowerCase() ?? '';
@@ -132,21 +159,53 @@ export async function saveMediaToPhotoLibrary(params: {
         const downloaded = await File.downloadFileAsync(asset.uri, tempFile, { idempotent: true });
         localUri = downloaded.uri;
       } else {
-        throw new Error('本地素材加载失败，请重试');
+        throw new MediaSaveError('save_failed', '本地素材加载失败，请重试');
       }
     } else if (typeof source === 'string' && isDirectHttpMediaUrl(source)) {
+      params.onStageChange?.('downloading');
       const ext = inferSaveFileExtension(source, mediaKind);
       tempFile = makeTempCacheFile(ext);
       const headers =
         token && shouldAttachGatewayAuth(source, getApiBaseUrl())
           ? { Authorization: `Bearer ${token}` }
           : undefined;
-      const downloaded = await File.downloadFileAsync(source, tempFile, {
-        idempotent: true,
-        ...(headers ? { headers } : {}),
-      });
-      localUri = downloaded.uri;
+      let lastPct: number | null | undefined;
+      const controller = new AbortController();
+      const timeoutMs =
+        mediaKind === 'video' ? NATIVE_VIDEO_DOWNLOAD_TIMEOUT_MS : NATIVE_IMAGE_DOWNLOAD_TIMEOUT_MS;
+      const timeoutTimer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const downloaded = await File.downloadFileAsync(source, tempFile, {
+          idempotent: true,
+          signal: controller.signal,
+          ...(headers ? { headers } : {}),
+          ...(params.onDownloadProgress
+            ? {
+                onProgress: ({ bytesWritten, totalBytes }) => {
+                  const nextPct = computeMediaSaveProgressPercent(bytesWritten, totalBytes);
+                  if (nextPct !== lastPct) {
+                    lastPct = nextPct;
+                    params.onDownloadProgress?.(nextPct);
+                  }
+                },
+              }
+            : {}),
+        });
+        localUri = downloaded.uri;
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === 'AbortError')
+        ) {
+          throw new MediaSaveError('network_timeout', '下载超时，未保存到相册');
+        }
+        throw err;
+      } finally {
+        clearTimeout(timeoutTimer);
+      }
+      params.onStageChange?.('saving');
     } else if (typeof source === 'string' && source.trim().startsWith('file://')) {
+      params.onStageChange?.('saving');
       const cleanUri = source.trim();
       if (hasSupportedMediaExtension(cleanUri, mediaKind)) {
         localUri = cleanUri;
@@ -156,11 +215,11 @@ export async function saveMediaToPhotoLibrary(params: {
         localUri = tempFile.uri;
       }
     } else {
-      throw new Error('当前素材暂无可保存的真实文件');
+      throw new MediaSaveError('missing_source', '当前素材暂无可保存的真实文件');
     }
 
     if (!localUri) {
-      throw new Error('媒体文件准备失败，请重试');
+      throw new MediaSaveError('save_failed', '媒体文件准备失败，请重试');
     }
 
     await MediaLibraryAsset.create(localUri);
