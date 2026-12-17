@@ -8,8 +8,14 @@
  *                     [--erase-on-down] [--gui] [--no-metro] [--clear] [--ttl <sec>]
  *                     [--startup-timeout <sec>] [--no-auto-reap] [--json]
  *   sim-verify.mjs auth [<sessionId>] [--worktree <dir>] [--udid <uuid>] [--port <n>]
- *                       [--scheme <scheme>] [--keychain-service <svc>] [--keychain-account <acc>]
+ *                       [--scheme <scheme>] [--profile <main|low|revoked|readonly>]
+ *                       [--keychain-service <svc>] [--keychain-account <acc>]
  *                       [--token-env <VAR>] [--timeout <sec>] [--no-open] [--json]
+ *   sim-verify.mjs seed-media [<sessionId>] [--worktree <dir>] [--udid <uuid>]
+ *                             [--fixtures-dir <dir>] [--set <core|compat|negative|all>] [--json]
+ *   sim-verify.mjs privacy [<sessionId>] [--worktree <dir>] [--udid <uuid>]
+ *                          --action <grant|revoke|reset> [--service <photos|photos-add|camera|all>]
+ *                          [--bundle-id <id>] [--json]
  *   sim-verify.mjs register-gui <sessionId> --pid <pid> [--cmd-match <str>] [--json]
  *   sim-verify.mjs register-proc <sessionId> --pid <pid> [--pgid <pgid>] [--port <n>]
  *                                [--label <str>] [--cmd-match <str>] [--json]
@@ -48,6 +54,22 @@ const DEFAULT_PORT_MAX = 8199;
 const DEFAULT_TTL_SECONDS = 1800;
 const DEFAULT_STARTUP_TIMEOUT_SECONDS = 60;
 const DEFAULT_AUTH_KEYCHAIN_SERVICE = 'dsh/omnimux-influencer-app/LIVE_QA_PAT';
+export const AUTH_PROFILE_KEYCHAIN_SERVICES = {
+  main: DEFAULT_AUTH_KEYCHAIN_SERVICE,
+  low: 'dsh/omnimux-influencer-app/LIVE_QA_LOW_PAT',
+  revoked: 'dsh/omnimux-influencer-app/LIVE_QA_REVOKED_PAT',
+  readonly: 'dsh/omnimux-influencer-app/LIVE_QA_READONLY_PAT',
+};
+export const DEV_AUTH_REQUIRED_SCOPES = [
+  'profile:read',
+  'influencer_creation:read',
+  'influencer_creation:write',
+  'files:read',
+  'files:write',
+  'research:read',
+];
+const PRIVACY_ACTIONS = ['grant', 'revoke', 'reset'];
+const PRIVACY_SERVICES = ['photos', 'photos-add', 'camera', 'all'];
 const DEFAULT_AUTH_TIMEOUT_SECONDS = 20;
 const MAX_DEV_AUTH_BAD_ATTEMPTS = 3;
 const EXPO_BUNDLE_ID = 'host.exp.Exponent';
@@ -1728,7 +1750,7 @@ export function readKeychainDevAuthToken({ service, account }) {
   const cleanAccount = String(account || '').trim();
   const setupHint = [
     `Keychain item not found or empty for service '${cleanService || DEFAULT_AUTH_KEYCHAIN_SERVICE}' (account '${cleanAccount || '$USER'}').`,
-    'Create a minimal 5-scope Manual PAT in OmniMux (profile:read, influencer_creation:read, influencer_creation:write, files:read, files:write) and save it once via:',
+    `Create a minimal ${DEV_AUTH_REQUIRED_SCOPES.length}-scope Manual PAT in OmniMux (${DEV_AUTH_REQUIRED_SCOPES.join(', ')}) and save it once via:`,
     `  security add-generic-password -a "$USER" -s "${cleanService || DEFAULT_AUTH_KEYCHAIN_SERVICE}" -T /usr/bin/security -U -w`,
   ].join('\n');
 
@@ -2012,11 +2034,7 @@ function resolveAuthLease({ leaseDir, targetSession, worktreeFlag }) {
   return null;
 }
 
-async function cmdAuth(flags, positional) {
-  if (Object.hasOwn(flags, 'token')) {
-    throw new Error('refusing raw --token flag; use Keychain or --token-env <ENV_VAR>');
-  }
-
+function resolveTargetUdid({ flags, positional, allowNoLease = false }) {
   const leaseDir = getLeaseDir();
   const targetSession = positional[0] || flags.session || '';
   const worktreeFlag = flags.worktree ? resolve(flags.worktree) : '';
@@ -2025,17 +2043,33 @@ async function cmdAuth(flags, positional) {
       ? null
       : resolveAuthLease({ leaseDir, targetSession, worktreeFlag });
 
-  if (worktreeFlag && !matchedLease && !flags.udid && !flags['no-open']) {
+  if (worktreeFlag && !matchedLease && !flags.udid && !allowNoLease) {
     throw new Error(`no active simulator lease found for worktree: ${worktreeFlag}`);
   }
 
-  const udid = String(flags.udid || matchedLease?.udid || '').trim();
+  return {
+    matchedLease,
+    udid: String(flags.udid || matchedLease?.udid || '').trim(),
+  };
+}
+
+async function cmdAuth(flags, positional) {
+  if (Object.hasOwn(flags, 'token')) {
+    throw new Error('refusing raw --token flag; use Keychain or --token-env <ENV_VAR>');
+  }
+
+  const noOpen = Boolean(flags['no-open']);
+  const { matchedLease, udid } = resolveTargetUdid({
+    flags,
+    positional,
+    allowNoLease: noOpen,
+  });
+
   const metroPort = flags.port ? positiveInt(flags.port, '--port') : matchedLease?.port || null;
   const scheme = String(flags.scheme || 'exp').trim();
   const timeoutSec = flags.timeout
     ? positiveInt(flags.timeout, '--timeout')
     : DEFAULT_AUTH_TIMEOUT_SECONDS;
-  const noOpen = Boolean(flags['no-open']);
 
   if (!noOpen && !udid) {
     throw new Error(
@@ -2044,6 +2078,17 @@ async function cmdAuth(flags, positional) {
   }
   if (scheme === 'exp' && !metroPort) {
     throw new Error('scheme "exp" requires --port <n> or an active simulator lease with Metro');
+  }
+
+  const hasProfile = Object.hasOwn(flags, 'profile');
+  const rawProfile = hasProfile ? String(flags.profile || '').trim() : '';
+  if (hasProfile && !Object.hasOwn(AUTH_PROFILE_KEYCHAIN_SERVICES, rawProfile)) {
+    throw new Error(
+      `invalid --profile '${rawProfile}' (expected one of: ${Object.keys(AUTH_PROFILE_KEYCHAIN_SERVICES).join(', ')})`,
+    );
+  }
+  if (hasProfile && (flags['keychain-service'] || flags['token-env'])) {
+    throw new Error('--profile cannot be combined with --keychain-service or --token-env');
   }
 
   let token = '';
@@ -2057,7 +2102,9 @@ async function cmdAuth(flags, positional) {
       throw new Error(`environment variable '${varName}' is missing or empty`);
     }
   } else {
-    const service = String(flags['keychain-service'] || DEFAULT_AUTH_KEYCHAIN_SERVICE).trim();
+    const service = rawProfile
+      ? AUTH_PROFILE_KEYCHAIN_SERVICES[rawProfile]
+      : String(flags['keychain-service'] || DEFAULT_AUTH_KEYCHAIN_SERVICE).trim();
     const account = String(
       flags['keychain-account'] || process.env.USER || process.env.LOGNAME || '',
     ).trim();
@@ -2091,6 +2138,7 @@ async function cmdAuth(flags, positional) {
       claimed: true,
       udid: udid || null,
       scheme,
+      ...(rawProfile ? { profile: rawProfile } : {}),
       elapsedMs: result.elapsedMs,
     };
     if (flags.json) {
@@ -2107,6 +2155,108 @@ async function cmdAuth(flags, positional) {
   }
 }
 
+async function cmdSeedMedia(flags, positional) {
+  const { filterManifestItems, resolveFixturesDir, resolveSafeFixturePath } = await import(
+    './qa-fixtures.mjs'
+  );
+  const { udid } = resolveTargetUdid({ flags, positional });
+  if (!udid) {
+    throw new Error('seed-media requires an active simulator session or --udid <uuid>');
+  }
+  const fixturesDir = resolveFixturesDir(flags['fixtures-dir']);
+  const manifestPath = join(fixturesDir, 'manifest.json');
+  if (!existsSync(manifestPath)) {
+    throw new Error(
+      `manifest.json not found in ${fixturesDir}; run 'bun run qa:fixtures -- build --fixtures-dir "${fixturesDir}"' first`,
+    );
+  }
+  const set = String(flags.set || 'core').trim();
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const matching = filterManifestItems(manifest?.items, { set });
+
+  const seedablePaths = [];
+  const addedIds = [];
+  const skipped = [];
+  for (const item of matching) {
+    if (item.seedableInSimPhotos === false) {
+      skipped.push({ id: item.id, path: item.path, reason: 'non-seedable' });
+      continue;
+    }
+    const absPath = resolveSafeFixturePath(fixturesDir, item.path);
+    if (!existsSync(absPath)) {
+      throw new Error(`fixture file missing on disk: ${absPath}`);
+    }
+    seedablePaths.push(absPath);
+    addedIds.push(item.id);
+  }
+
+  if (seedablePaths.length === 0) {
+    throw new Error(`no seedable media fixtures found for set '${set}' in ${fixturesDir}`);
+  }
+
+  runSimctl(['addmedia', udid, ...seedablePaths]);
+
+  const out = {
+    ok: true,
+    udid,
+    fixturesDir,
+    set,
+    addedCount: seedablePaths.length,
+    addedIds,
+    skippedCount: skipped.length,
+    skipped,
+  };
+  if (flags.json) {
+    process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+  } else {
+    process.stdout.write(
+      `sim-verify seed-media: udid=${udid} set=${set} added=${out.addedCount} skipped=${out.skippedCount}\n`,
+    );
+  }
+  return 0;
+}
+
+function cmdPrivacy(flags, positional) {
+  const action = String(flags.action || '').trim();
+  if (!PRIVACY_ACTIONS.includes(action)) {
+    throw new Error(
+      `privacy requires --action <${PRIVACY_ACTIONS.join('|')}> (got '${action}')`,
+    );
+  }
+  const service = String(flags.service || 'photos').trim();
+  if (!PRIVACY_SERVICES.includes(service)) {
+    throw new Error(
+      `invalid --service '${service}' (expected one of: ${PRIVACY_SERVICES.join(', ')})`,
+    );
+  }
+  const bundleId = String(flags['bundle-id'] || EXPO_BUNDLE_ID).trim();
+  if (!bundleId) {
+    throw new Error('--bundle-id must not be empty');
+  }
+  const { udid } = resolveTargetUdid({ flags, positional });
+  if (!udid) {
+    throw new Error('privacy requires an active simulator session or --udid <uuid>');
+  }
+
+  runSimctl(['privacy', udid, action, service, bundleId]);
+
+  const out = {
+    ok: true,
+    udid,
+    action,
+    service,
+    bundleId,
+  };
+  if (flags.json) {
+    process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+  } else {
+    process.stdout.write(
+      `sim-verify privacy: udid=${udid} action=${action} service=${service} bundleId=${bundleId}\n`,
+    );
+  }
+  return 0;
+}
+
 function printHelp() {
   process.stdout.write(
     [
@@ -2114,7 +2264,9 @@ function printHelp() {
       '',
       'Usage:',
       '  node scripts/ops/sim-verify.mjs up [--worktree <dir>] [--session <id>] [--port <n>] [--udid <uuid>] [--create-device <name>] [--device-type <id>] [--runtime <id>] [--erase-on-down] [--gui] [--no-metro] [--clear] [--ttl <sec>] [--startup-timeout <sec>] [--no-auto-reap] [--json]',
-      '  node scripts/ops/sim-verify.mjs auth [<sessionId>] [--worktree <dir>] [--udid <uuid>] [--port <n>] [--scheme <scheme>] [--keychain-service <svc>] [--keychain-account <acc>] [--token-env <VAR>] [--timeout <sec>] [--no-open] [--json]',
+      '  node scripts/ops/sim-verify.mjs auth [<sessionId>] [--worktree <dir>] [--udid <uuid>] [--port <n>] [--scheme <scheme>] [--profile <main|low|revoked|readonly>] [--keychain-service <svc>] [--keychain-account <acc>] [--token-env <VAR>] [--timeout <sec>] [--no-open] [--json]',
+      '  node scripts/ops/sim-verify.mjs seed-media [<sessionId>] [--worktree <dir>] [--udid <uuid>] [--fixtures-dir <dir>] [--set <core|compat|negative|all>] [--json]',
+      '  node scripts/ops/sim-verify.mjs privacy [<sessionId>] [--worktree <dir>] [--udid <uuid>] --action <grant|revoke|reset> [--service <photos|photos-add|camera|all>] [--bundle-id <id>] [--json]',
       '  node scripts/ops/sim-verify.mjs register-gui <sessionId> --pid <pid> [--cmd-match <str>] [--json]',
       '  node scripts/ops/sim-verify.mjs register-proc <sessionId> --pid <pid> [--pgid <pgid>] [--port <n>] [--label <str>] [--cmd-match <str>] [--json]',
       '  node scripts/ops/sim-verify.mjs down [<sessionId>] [--worktree <dir>] [--all] [--keep-booted] [--erase] [--json]',
@@ -2135,6 +2287,10 @@ export async function runCli(argv = process.argv.slice(2)) {
       return await cmdUp(flags);
     case 'auth':
       return await cmdAuth(flags, positional);
+    case 'seed-media':
+      return await cmdSeedMedia(flags, positional);
+    case 'privacy':
+      return cmdPrivacy(flags, positional);
     case 'register-gui':
       return cmdRegisterGui(flags, positional);
     case 'register-proc':
