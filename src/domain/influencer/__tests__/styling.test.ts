@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   DEFAULT_STYLING_PRESET,
   FALLBACK_STYLING_TAXONOMY,
+  RETOUCH_PROMPT_SUGGESTIONS,
   STYLING_BODY_TYPE_ASSET_KEYS,
   STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES,
   STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR,
@@ -10,12 +11,15 @@ import {
   STYLING_PRESETS,
   STYLING_PRESET_CATEGORIES,
   STYLING_REF_SLOTS,
+  STYLING_RETOUCH_CATEGORY_ID,
   applyCustomUploadToDraft,
   applyGalleryTemplateToDraft,
+  applyRetouchPromptSuggestion,
   applyStylingOptionToDraft,
   applyPresetToStylingDraft,
   buildCustomReferenceSlotPromptDirective,
   buildMultiviewHandoffFromStyling,
+  buildRetouchTaskTitle,
   clearStylingCategoryDraft,
   compileStylingRecipePrompt,
   compileStylingRequestPayload,
@@ -28,16 +32,20 @@ import {
   getMergedStylingCategory,
   getStylingCategoryLabel,
   hasAnyStylingDraftSelection,
+  hasRetouchDraftInput,
   hasStylingCategorySelection,
   hasSubstantiveStylingChange,
   isPublicCatalogCardPicked,
   isPublicCatalogCardPreviewing,
+  isRetouchPromptSuggestionActive,
   isStylingPreviewSelected,
   isStylingSlotSupported,
   isTrustedTemplateOrCdnUrl,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
   resolveLiveStylingRailMode,
+  resolveRetouchOverlayLayout,
+  resolveRetouchReferenceSlot,
   resolveStylingBodyTypeAssetKey,
   resolveStylingPresetPreview,
   resolveStylingPreviewActionLabel,
@@ -57,7 +65,7 @@ describe('styling domain compiler and presets', () => {
   it('validates all built-in styling presets against fallback taxonomy and trusted URLs', () => {
     const catMap = new Map(FALLBACK_STYLING_TAXONOMY.categories.map((c) => [c.id, c]));
     expect(STYLING_PRESETS.length).toBeGreaterThanOrEqual(4);
-    expect(STYLING_MENU_CATEGORIES.length).toBe(11);
+    expect(STYLING_MENU_CATEGORIES.length).toBe(12);
 
     for (const preset of STYLING_PRESETS) {
       for (const [catId, picks] of Object.entries(preset.selection)) {
@@ -440,8 +448,10 @@ describe('styling domain compiler and presets', () => {
     expect(getGalleryVariantLabel({ key: 'depth', label_key: 'variant.depth' })).toBe('深度');
   });
 
-  it('uses 套装 naming and resolves default preset stage preview across Mock and Live modes', () => {
-    expect(STYLING_MENU_CATEGORIES[0]).toEqual({ id: 'preset', label: '套装' });
+  it('places AI 修图 to the left of 套装 and resolves default preset stage preview across Mock and Live modes', () => {
+    expect(STYLING_MENU_CATEGORIES[0]).toEqual({ id: 'retouch', label: 'AI 修图' });
+    expect(STYLING_MENU_CATEGORIES[1]).toEqual({ id: 'preset', label: '套装' });
+    expect(getStylingCategoryLabel('retouch')).toBe('AI 修图');
     expect(getStylingCategoryLabel('preset')).toBe('套装');
 
     expect(DEFAULT_STYLING_PRESET.id).toBe(STYLING_PRESETS[0].id);
@@ -1710,4 +1720,229 @@ describe('styling domain compiler and presets', () => {
       },
     });
   });
+
+  it('supports AI 修图 prompt suggestions, reference slot resolution, adaptive chip layout, and direct payload compilation', () => {
+    expect(STYLING_RETOUCH_CATEGORY_ID).toBe('retouch');
+    expect(RETOUCH_PROMPT_SUGGESTIONS).toHaveLength(3);
+
+    const bannedAiCliches = [
+      '冷白皮',
+      '冷白',
+      '瓷白',
+      '奶油肌',
+      '水光肌',
+      '嘟嘟',
+      '碎钻卧蚕',
+      '天鹅颈',
+      '蝴蝶光',
+      '柔光箱',
+      '杂志棚拍',
+      '杂志级',
+      '奶油柔焦',
+      '璀璨',
+      '分毫毕现',
+      '通透健康',
+      '纯净通透',
+    ];
+    for (const item of RETOUCH_PROMPT_SUGGESTIONS) {
+      expect(item.label).not.toContain('·');
+      expect(item.label).not.toContain('✦');
+      expect(item.prompt).not.toContain('·');
+      expect(item.prompt).not.toContain('✦');
+      for (const cliche of bannedAiCliches) {
+        expect(item.label).not.toContain(cliche);
+        expect(item.prompt).not.toContain(cliche);
+      }
+    }
+
+    // Suggestion insert, toggle off, switch, and append onto custom user text
+    const s0 = RETOUCH_PROMPT_SUGGESTIONS[0];
+    const s1 = RETOUCH_PROMPT_SUGGESTIONS[1];
+    const pInserted = applyRetouchPromptSuggestion('', s0.id);
+    expect(pInserted).toBe(s0.prompt);
+    expect(isRetouchPromptSuggestionActive(pInserted, s0.id)).toBe(true);
+    expect(isRetouchPromptSuggestionActive(pInserted, s1.id)).toBe(false);
+
+    const pDeselected = applyRetouchPromptSuggestion(pInserted, s0.id);
+    expect(pDeselected).toBe('');
+
+    const pWithCustom = applyRetouchPromptSuggestion('保留左眼角泪痣', s0.id);
+    expect(pWithCustom).toBe(`保留左眼角泪痣，${s0.prompt}`);
+    const pSwitched = applyRetouchPromptSuggestion(pWithCustom, s1.id);
+    expect(pSwitched).toBe(`保留左眼角泪痣，${s1.prompt}`);
+    const pCustomClearedChip = applyRetouchPromptSuggestion(pSwitched, s1.id);
+    expect(pCustomClearedChip).toBe('保留左眼角泪痣');
+    expect(applyRetouchPromptSuggestion('保留左眼角泪痣，', s0.id)).toBe(`保留左眼角泪痣，${s0.prompt}`);
+
+    // Draft readiness and dot detection
+    expect(hasRetouchDraftInput({ prompt: '   ', reference: null })).toBe(false);
+    expect(hasRetouchDraftInput({ prompt: '背景虚化自然一点', reference: null })).toBe(true);
+    expect(hasRetouchDraftInput({ prompt: '', reference: { uri: 'file:///ref.jpg' } })).toBe(true);
+    expect(
+      hasStylingCategorySelection({
+        catId: 'retouch',
+        retouchHasDraft: true,
+        selection: {},
+        references: {},
+        customUploads: {},
+      }),
+    ).toBe(true);
+    expect(
+      hasStylingCategorySelection({
+        catId: 'retouch',
+        retouchHasDraft: false,
+        selection: {},
+        references: {},
+        customUploads: {},
+      }),
+    ).toBe(false);
+
+    // Rail mode and reference slot selection
+    expect(
+      resolveLiveStylingRailMode({
+        activeCat: 'retouch',
+        dataMode: 'live',
+        slotSupported: false,
+        catalogLoading: false,
+        catalogError: false,
+        catalogCardCount: 0,
+        hasTaxonomyOptions: false,
+      }),
+    ).toBe('retouch');
+
+    expect(resolveRetouchReferenceSlot('mock')).toBe('style');
+    expect(resolveRetouchReferenceSlot('live')).toBe('style');
+    expect(
+      resolveRetouchReferenceSlot('live', {
+        defaultModel: 'gpt-image-2.6',
+        aspectRatios: ['3:4'],
+        defaultAspectRatio: '3:4',
+        framings: ['half_body'],
+        defaultFraming: 'half_body',
+        referenceSlots: ['costume', 'scene'],
+        maxSubjectImages: 3,
+        maxReferenceImages: 7,
+        maxPromptCharacters: 2000,
+        models: [],
+      }),
+    ).toBe('costume');
+
+    // Task title formatting
+    expect(buildRetouchTaskTitle(s2TitleInput(), false)).toBe(RETOUCH_PROMPT_SUGGESTIONS[2].label);
+    expect(buildRetouchTaskTitle('把背景·改成柔和夕阳海岸线氛围感', false)).toBe('把背景 改成柔和夕阳');
+    expect(buildRetouchTaskTitle('', true)).toBe('AI 修图');
+
+    // Adaptive chips layout
+    expect(resolveRetouchOverlayLayout({ stageHeight: 540, hasSubject: true, keyboardVisible: false })).toBe('stacked');
+    expect(resolveRetouchOverlayLayout({ stageHeight: 330, hasSubject: true, keyboardVisible: true })).toBe('horizontal');
+    expect(resolveRetouchOverlayLayout({ stageHeight: 210, hasSubject: true, keyboardVisible: true })).toBe('hidden');
+    expect(resolveRetouchOverlayLayout({ stageHeight: 480, hasSubject: false, keyboardVisible: false })).toBe('horizontal');
+    expect(resolveRetouchOverlayLayout({ stageHeight: 280, hasSubject: false, keyboardVisible: true })).toBe('hidden');
+
+    // compileStylingRecipePrompt in AI 修图 mode: preserves subject anchor + user prompt without injecting contradictory style isolation directive
+    const retouchPromptOnly = compileStylingRecipePrompt({
+      source: 'retouch',
+      selection: {},
+      userPrompt: '柔和窗光淡妆，保留肤质',
+    });
+    expect(retouchPromptOnly).toBe('柔和窗光淡妆，保留肤质');
+
+    const retouchPromptWithRef = compileStylingRecipePrompt({
+      source: 'retouch',
+      selection: {},
+      customUploadSlots: { style: { uri: 'file:///retouch-ref.jpg' } },
+      references: {
+        style: {
+          slot: 'style',
+          url: 'https://omnimux.ai/api/influencer/v1/media/retouch_ref_1',
+          title: '修图参考图',
+        },
+      },
+      userPrompt: '换午后咖啡馆背景并保留穿搭',
+    });
+    expect(retouchPromptWithRef).toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
+    expect(retouchPromptWithRef).toContain('换午后咖啡馆背景并保留穿搭');
+    expect(retouchPromptWithRef).not.toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.style);
+    expect(retouchPromptWithRef).not.toContain('忽略该参考图中的人物五官、发型、服饰');
+
+    const retouchRefOnly = compileStylingRecipePrompt({
+      source: 'retouch',
+      selection: {},
+      customUploadSlots: { style: { uri: 'file:///retouch-ref.jpg' } },
+    });
+    expect(retouchRefOnly).toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
+    expect(retouchRefOnly).toContain('整体氛围');
+    expect(retouchRefOnly).not.toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.style);
+
+    // Payload compilation for prompt-only, reference-only, and prompt + reference
+    const subject = 'https://omnimux.ai/api/influencer/v1/media/subj_1';
+    const refUrl = 'https://omnimux.ai/api/influencer/v1/media/retouch_ref_1';
+
+    const promptOnly = compileStylingRequestPayload({
+      subjectImages: [subject],
+      selection: {},
+      prompt: '柔和窗光淡妆，保留肤质',
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'flare',
+      resolution: '1K',
+    });
+    expect(promptOnly).toMatchObject({
+      ok: true,
+      payload: {
+        subject_images: [subject],
+        selection: {},
+        references: [],
+        prompt: '柔和窗光淡妆，保留肤质',
+      },
+    });
+
+    const refOnly = compileStylingRequestPayload({
+      subjectImages: [subject],
+      selection: {},
+      references: { style: { slot: 'style', url: refUrl, title: '修图参考图' } },
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'flare',
+      resolution: '1K',
+    });
+    expect(refOnly).toMatchObject({
+      ok: true,
+      payload: {
+        subject_images: [subject],
+        selection: {},
+        references: [{ slot: 'style', url: refUrl, title: '修图参考图' }],
+      },
+    });
+
+    const promptAndRef = compileStylingRequestPayload({
+      subjectImages: [subject],
+      selection: {},
+      references: { style: { slot: 'style', url: refUrl, title: '修图参考图' } },
+      prompt: s0.prompt,
+      aspectRatio: '9:16',
+      framing: 'closeup',
+      modelId: 'nano-banana-3',
+      resolution: '2K',
+    });
+    expect(promptAndRef).toMatchObject({
+      ok: true,
+      payload: {
+        model: 'nano-banana-3',
+        resolution: '2K',
+        aspect_ratio: '9:16',
+        framing: 'closeup',
+        subject_images: [subject],
+        selection: {},
+        references: [{ slot: 'style', url: refUrl, title: '修图参考图' }],
+        prompt: s0.prompt,
+      },
+    });
+  });
 });
+
+function s2TitleInput(): string {
+  return RETOUCH_PROMPT_SUGGESTIONS[2].prompt;
+}

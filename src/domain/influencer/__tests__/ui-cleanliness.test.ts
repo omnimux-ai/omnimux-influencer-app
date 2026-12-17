@@ -140,6 +140,38 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toMatch(/stageBox:\s*\{[\s\S]*?borderRadius:\s*0/);
   });
 
+  it('places AI 修图 to the left of default 套装 tab and embeds RetouchComposer with Atelier Darkroom 16px input', async () => {
+    expect(STYLING_MENU_CATEGORIES[0]).toEqual({ id: 'retouch', label: 'AI 修图' });
+    expect(STYLING_MENU_CATEGORIES[1]).toEqual({ id: 'preset', label: '套装' });
+
+    const [workbenchSrc, composerSrc, storeSrc] = await Promise.all([
+      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readRepoText('src/components/identity/RetouchComposer.tsx'),
+      readRepoText('src/stores/workbench-store.ts'),
+    ]);
+
+    expect(workbenchSrc).toContain("useState<string | null>('preset')");
+    expect(workbenchSrc).toContain('RetouchComposer');
+    expect(workbenchSrc).toContain('handleStartRetouchGenerate');
+    expect(workbenchSrc).toContain('isRetouchMode && !isSubjectImageFailed');
+
+    const totalCompileCalls = storeSrc.match(/compileStylingRecipePrompt\(\{/g) ?? [];
+    const sourceForwardedCalls =
+      storeSrc.match(/compileStylingRecipePrompt\(\{\s*source:\s*input\.source,/g) ?? [];
+    expect(totalCompileCalls.length).toBe(2);
+    expect(sourceForwardedCalls.length).toBe(totalCompileCalls.length);
+
+    expect(composerSrc).not.toContain('·');
+    expect(composerSrc).not.toContain('✦');
+    expect(composerSrc).toContain('COLORS.retouchSurface');
+    expect(composerSrc).toMatch(
+      /suggestionChipActive:\s*\{[\s\S]*?backgroundColor:\s*COLORS\.retouchSurface/,
+    );
+    expect(composerSrc).toContain('COLORS.surfaceInk');
+    expect(composerSrc).toMatch(/promptInput:\s*\{[\s\S]*?fontSize:\s*16/);
+    expect(composerSrc).toContain('请输入修图、改图要求，支持添加参考图');
+  });
+
   it('previews outfits before applying them in Live and in Mock with an original photo', async () => {
     const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).toMatch(

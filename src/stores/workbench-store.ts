@@ -578,6 +578,7 @@ export interface StylingHistoryEntry {
 }
 
 export interface StylingGenerationInput {
+  source?: 'styling' | 'retouch';
   subjectUri: string | number;
   remoteSubjectUrl?: string;
   subjectMeta?: { bytes?: number; mimeType?: string };
@@ -1103,6 +1104,21 @@ async function uploadStudioShotsToGateway(params: {
 }
 
 function pickMockStylingResultAsset(input: StylingGenerationInput): number {
+  if (input.source === 'retouch') {
+    const retouchPrompt = input.prompt ?? '';
+    if (retouchPrompt.includes('咖啡')) {
+      return MEDIA_ASSETS.starmiroCafeFilm as number;
+    }
+    if (retouchPrompt.includes('胶片') || retouchPrompt.includes('港风')) {
+      return MEDIA_ASSETS.starmiroHkRetro as number;
+    }
+    if (retouchPrompt.includes('窗光') || retouchPrompt.includes('淡妆')) {
+      return MEDIA_ASSETS.starmiroJpWindow as number;
+    }
+    if (input.customUploadSlots?.style) {
+      return MEDIA_ASSETS.starmiroGalaVelvet as number;
+    }
+  }
   const resolvedPresetId = input.presetId ?? input.recipePresetId;
   if (resolvedPresetId) {
     const preset = STYLING_PRESETS.find((p) => p.id === resolvedPresetId);
@@ -1966,6 +1982,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     const recipePresetId = input.recipePresetId ?? input.presetId;
     const preCheckPrompt = compileStylingRecipePrompt({
+      source: input.source,
       presetId: recipePresetId,
       selection: input.selection,
       references: preCheckRefs,
@@ -2033,7 +2050,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           ...(preCheckPrompt ? { prompt: preCheckPrompt } : {}),
         },
         params: [
-          '真人妆造',
+          input.source === 'retouch' ? 'AI 修图' : '真人妆造',
           getIdentityModelMeta(tierSpec.modelId).label,
           tierSpec.modelVersion || '',
           tierSpec.resolution,
@@ -2053,7 +2070,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           },
         },
       }));
-      useToastStore.getState().show('已提交妆造生成任务', 'success');
+      useToastStore
+        .getState()
+        .show(input.source === 'retouch' ? '已提交 AI 修图任务' : '已提交妆造生成任务', 'success');
 
       const tick = () => {
         if (getCurrentStorageScope() !== 'mock') return;
@@ -2172,12 +2191,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           resolvedRefs[slot] = {
             slot,
             url: uploadedRefUrl,
-            title: `自选${getStylingCategoryLabel(slot)}`,
+            title:
+              input.source === 'retouch'
+                ? '修图参考图'
+                : `自选${getStylingCategoryLabel(slot)}`,
           };
         }
       }
 
       const compiledPrompt = compileStylingRecipePrompt({
+        source: input.source,
         presetId: recipePresetId,
         selection: input.selection,
         references: resolvedRefs,
@@ -2232,7 +2255,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
       void get().syncLiveTasks({ fresh: true });
       void auth.refreshProfile();
-      useToastStore.getState().show('已提交妆造生成任务', 'success');
+      useToastStore
+        .getState()
+        .show(input.source === 'retouch' ? '已提交 AI 修图任务' : '已提交妆造生成任务', 'success');
       return true;
     } catch (err) {
       if (isSessionExpiredError(err)) {

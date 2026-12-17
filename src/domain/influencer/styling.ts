@@ -27,12 +27,40 @@ import type {
 
 export type StylingGenerationTierId = 'fast' | 'natural' | 'studio';
 
+export const STYLING_RETOUCH_CATEGORY_ID = 'retouch' as const;
+
 export interface StylingMenuCategorySpec {
-  id: 'preset' | string;
+  id: 'retouch' | 'preset' | string;
   label: string;
   slot?: StylingRefSlot;
   subCategoryId?: string;
 }
+
+export interface RetouchPromptSuggestion {
+  id: string;
+  label: string;
+  prompt: string;
+}
+
+export const RETOUCH_PROMPT_SUGGESTIONS: readonly RetouchPromptSuggestion[] = [
+  {
+    id: 'retouch-window-light',
+    label: '自然窗光淡妆',
+    prompt: '柔和自然窗光，保留真实肤质与清透日常淡妆，画面更干净',
+  },
+  {
+    id: 'retouch-retro-film',
+    label: '复古胶片人像',
+    prompt: '35mm 复古胶片质感，温暖柔和侧光与细腻胶片颗粒，保留真实五官',
+  },
+  {
+    id: 'retouch-cafe-scene',
+    label: '换午后咖啡馆背景',
+    prompt: '保留人物五官、发型与穿搭不变，背景换成午后暖木窗边咖啡馆，光线自然融合',
+  },
+];
+
+export type RetouchChipsLayoutMode = 'stacked' | 'horizontal' | 'hidden';
 
 export type StylingPresetAssetKey =
   | 'starmiroChineseStyle'
@@ -205,6 +233,7 @@ export const STYLING_FRAMINGS: readonly { value: IdentityFraming; label: string 
 ];
 
 export const STYLING_MENU_CATEGORIES: readonly StylingMenuCategorySpec[] = [
+  { id: 'retouch', label: 'AI 修图' },
   { id: 'preset', label: '套装' },
   { id: 'makeup', label: '妆容' },
   { id: 'hair', label: '发型', slot: 'hair', subCategoryId: 'hair_colour' },
@@ -219,6 +248,7 @@ export const STYLING_MENU_CATEGORIES: readonly StylingMenuCategorySpec[] = [
 ];
 
 export const STYLING_CATEGORY_LABELS_ZH: Record<string, string> = {
+  retouch: 'AI 修图',
   preset: '套装',
   body_type: '身形',
   makeup: '妆容',
@@ -1081,6 +1111,7 @@ function sameSelectionPicks(actual?: string[], presetPicks?: string[]): boolean 
  * any slot overridden by user taxonomy picks, gallery references, or custom uploads.
  */
 export function compileStylingRecipePrompt(params: {
+  source?: 'styling' | 'retouch';
   presetId?: string;
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
@@ -1121,6 +1152,28 @@ export function compileStylingRecipePrompt(params: {
   );
 
   if (!preset) {
+    if (params.source === 'retouch') {
+      if (activeCustomSlots.length === 0) {
+        return trimmedUser ? truncateRunes(trimmedUser, maxRunes) : undefined;
+      }
+      if (!trimmedUser) {
+        return truncateRunes(
+          `${STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR}。参考所选参考图的整体氛围、光影色彩与造型元素进行自然人像修图`,
+          maxRunes,
+        );
+      }
+      const userRunes = Array.from(trimmedUser);
+      if (userRunes.length >= maxRunes) {
+        return userRunes.slice(0, maxRunes).join('');
+      }
+      const anchorBudget = maxRunes - userRunes.length - 1;
+      const trimmedAnchor = truncateRunes(
+        STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR,
+        Math.max(0, anchorBudget),
+      );
+      return trimmedAnchor ? `${trimmedAnchor}。${trimmedUser}` : trimmedUser;
+    }
+
     const directiveParts: string[] = [];
     if (activeCustomSlots.length > 0) {
       directiveParts.push(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
@@ -1677,9 +1730,113 @@ export function compileStylingRequestPayload(
   };
 }
 
-export type StylingCustomUploadMap = Partial<
-  Record<StylingRefSlot, { uri: string | number; bytes?: number; mimeType?: string }>
->;
+export interface StylingCustomUploadItem {
+  uri: string | number;
+  bytes?: number;
+  mimeType?: string;
+}
+
+export type StylingCustomUploadMap = Partial<Record<StylingRefSlot, StylingCustomUploadItem>>;
+
+function normalizeRetouchPromptText(text: string): string {
+  return text
+    .replace(/[，,；;]\s*[，,；;]+/g, '，')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s，,；;、。]+/, '')
+    .replace(/[\s，,；;、]+$/, '');
+}
+
+/** Checks whether the specified quick-fill retouch prompt is already present in the input. */
+export function isRetouchPromptSuggestionActive(
+  currentPrompt: string,
+  suggestionId: string,
+): boolean {
+  const target = RETOUCH_PROMPT_SUGGESTIONS.find((item) => item.id === suggestionId);
+  if (!target) return false;
+  return currentPrompt.includes(target.prompt);
+}
+
+/** Toggles or switches a quick-fill retouch suggestion while preserving custom user text. */
+export function applyRetouchPromptSuggestion(
+  currentPrompt: string,
+  suggestionId: string,
+): string {
+  const target = RETOUCH_PROMPT_SUGGESTIONS.find((item) => item.id === suggestionId);
+  if (!target) return currentPrompt;
+
+  if (currentPrompt.includes(target.prompt)) {
+    return normalizeRetouchPromptText(currentPrompt.split(target.prompt).join(''));
+  }
+
+  const matchedOthers = RETOUCH_PROMPT_SUGGESTIONS.filter(
+    (item) => item.id !== target.id && currentPrompt.includes(item.prompt),
+  );
+  if (matchedOthers.length > 0) {
+    const [firstMatch, ...extraMatches] = matchedOthers;
+    let next = currentPrompt.replace(firstMatch.prompt, target.prompt);
+    for (const extra of extraMatches) {
+      next = next.split(extra.prompt).join('');
+    }
+    return normalizeRetouchPromptText(next);
+  }
+
+  const trimmed = currentPrompt.trim();
+  if (!trimmed) return target.prompt;
+  const sep = /[，。,.;；\n]$/.test(trimmed) ? '' : '，';
+  return `${trimmed}${sep}${target.prompt}`;
+}
+
+/** Returns true when the AI retouch composer has either prompt text or a reference image. */
+export function hasRetouchDraftInput(params: {
+  prompt: string;
+  reference?: StylingCustomUploadItem | null;
+}): boolean {
+  return params.prompt.trim().length > 0 || Boolean(params.reference);
+}
+
+/** Picks the supported reference upload slot for AI retouch tasks (`style` preferred). */
+export function resolveRetouchReferenceSlot(
+  dataMode: 'mock' | 'live',
+  capabilities?: StylingCapabilityOptions,
+): StylingRefSlot | undefined {
+  if (dataMode === 'mock') return 'style';
+  const slots = capabilities?.referenceSlots;
+  if (!slots?.length) return 'style';
+  if (slots.includes('style')) return 'style';
+  return slots[0];
+}
+
+/** Derives a compact task title for the `/works` queue from the retouch prompt or reference. */
+export function buildRetouchTaskTitle(prompt: string, hasReference: boolean): string {
+  const cleaned = prompt.replace(/·/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) {
+    return hasReference ? 'AI 修图' : 'AI 修图';
+  }
+  const matched = RETOUCH_PROMPT_SUGGESTIONS.find((item) => cleaned.includes(item.prompt));
+  if (matched) {
+    return matched.label;
+  }
+  const chars = Array.from(cleaned);
+  return chars.length <= 10 ? cleaned : chars.slice(0, 10).join('');
+}
+
+/** Adapts suggestion chip layout above the composer to keep top stage controls unobstructed. */
+export function resolveRetouchOverlayLayout(params: {
+  stageHeight: number;
+  hasSubject: boolean;
+  keyboardVisible: boolean;
+}): RetouchChipsLayoutMode {
+  if (!params.hasSubject) {
+    return params.keyboardVisible ? 'hidden' : 'horizontal';
+  }
+  if (params.stageHeight > 0 && params.stageHeight < 250) {
+    return 'hidden';
+  }
+  if (params.stageHeight > 0 && params.stageHeight < 400) {
+    return 'horizontal';
+  }
+  return 'stacked';
+}
 
 const VARIANT_ANGLE_LABELS_ZH: Record<string, string> = {
   default: '标准',
@@ -2017,10 +2174,14 @@ export function hasStylingCategorySelection(params: {
   selectedPresetId?: string;
   baseRecipeId?: string;
   applyingPresetId?: string;
+  retouchHasDraft?: boolean;
   selection: Selection;
   references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   customUploads: StylingCustomUploadMap;
 }): boolean {
+  if (params.catId === STYLING_RETOUCH_CATEGORY_ID) {
+    return Boolean(params.retouchHasDraft);
+  }
   if (params.catId === 'preset') {
     return Boolean(params.selectedPresetId || params.baseRecipeId || params.applyingPresetId);
   }
@@ -2149,6 +2310,7 @@ export function isStylingPreviewSelected(params: {
 }
 
 export type LiveStylingRailMode =
+  | 'retouch'
   | 'preset'
   | 'public_catalog_loading'
   | 'public_catalog_cards'
@@ -2165,6 +2327,7 @@ export function resolveLiveStylingRailMode(params: {
   catalogCardCount: number;
   hasTaxonomyOptions: boolean;
 }): LiveStylingRailMode {
+  if (params.activeCat === STYLING_RETOUCH_CATEGORY_ID) return 'retouch';
   if (params.activeCat === 'preset') return 'preset';
   if (params.dataMode !== 'live' || !params.slotSupported) return 'taxonomy_options';
   if (params.catalogCardCount > 0) return 'public_catalog_cards';

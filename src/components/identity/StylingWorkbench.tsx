@@ -23,6 +23,7 @@ import {
   Unlock,
   Upload,
   User,
+  WandSparkles,
   X,
 } from 'lucide-react-native';
 import {
@@ -39,6 +40,8 @@ import {
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -60,14 +63,18 @@ import {
   isPublicCatalogCardPreviewing,
   isStylingSlotSupported,
   FALLBACK_STYLING_TAXONOMY,
+  RETOUCH_PROMPT_SUGGESTIONS,
   STYLING_ASPECT_RATIOS,
   STYLING_FRAMINGS,
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
+  STYLING_RETOUCH_CATEGORY_ID,
   applyCustomUploadToDraft,
   applyGalleryTemplateToDraft,
+  applyRetouchPromptSuggestion,
   applyStylingOptionToDraft,
   applyPresetToStylingDraft,
+  buildRetouchTaskTitle,
   clearStylingCategoryDraft,
   compileStylingRecipePrompt,
   compileStylingRequestPayload,
@@ -80,18 +87,22 @@ import {
   getStylingCategoryLabel,
   getStylingOptionLabel,
   hasAnyStylingDraftSelection,
+  hasRetouchDraftInput,
   hasStylingCategorySelection,
   isGarmentOrDiagramStylingSlot,
   isStylingPreviewSelected,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
   resolveLiveStylingRailMode,
+  resolveRetouchOverlayLayout,
+  resolveRetouchReferenceSlot,
   resolveStylingBodyTypeAssetKey,
   resolveStylingPresetPreview,
   resolveStylingPreviewActionLabel,
   resolveStylingPreviewSource,
   resolveStylingStageDisplayMode,
   resolveStylingTierSpec,
+  type StylingCustomUploadItem,
   type StylingCustomUploadMap,
   type StylingGenerationTierId,
   type StylingPresetFilterId,
@@ -125,6 +136,7 @@ import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { BeforeAfterCompare, type CompareDisplayMode } from './BeforeAfterCompare';
+import { RetouchComposer } from './RetouchComposer';
 
 export interface StylingWorkbenchHandle {
   handleHeaderAction: () => void;
@@ -134,6 +146,7 @@ interface StylingWorkbenchProps {
   active: boolean;
   workbenchRef?: Ref<StylingWorkbenchHandle>;
   onResultModeChange?: (isResultMode: boolean) => void;
+  onRetouchModeChange?: (isRetouchMode: boolean) => void;
 }
 
 interface PreviewTargetState {
@@ -217,6 +230,8 @@ function renderCategoryIcon(catId: string, active: boolean): ReactNode {
   const color = active ? COLORS.textPrimary : COLORS.textMuted;
   const size = 18;
   switch (catId) {
+    case STYLING_RETOUCH_CATEGORY_ID:
+      return <WandSparkles size={size} color={color} />;
     case 'preset':
       return <Sparkles size={size} color={color} />;
     case 'makeup':
@@ -335,6 +350,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [framing, setFraming] = useState<IdentityFraming>('half_body');
   const [prompt, setPrompt] = useState('');
 
+  const [retouchPrompt, setRetouchPrompt] = useState('');
+  const [retouchReference, setRetouchReference] = useState<StylingCustomUploadItem | null>(null);
+  const [retouchSpecSheetOpen, setRetouchSpecSheetOpen] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [stageHeight, setStageHeight] = useState(0);
+
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const [confirmSheetOpen, setConfirmSheetOpen] = useState(false);
   const [railBrowseSeed, setRailBrowseSeed] = useState<string>();
@@ -364,26 +385,23 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     props.onResultModeChange?.(nextMode === 'result');
   };
 
-  useImperativeHandle(
-    props.workbenchRef,
-    () => ({
-      handleHeaderAction() {
-        if (pendingPreset.current) {
-          showToast('正在选用套装', 'info');
-          return;
-        }
-        if (viewModeStage === 'result') {
-          setStageMode('edit');
-          return;
-        }
-        if (!subjectUri) {
-          setPhotoSheetOpen(true);
-          return;
-        }
-        setConfirmSheetOpen(true);
-      },
-    }),
-  );
+  const isRetouchMode =
+    activeCat === STYLING_RETOUCH_CATEGORY_ID && viewModeStage !== 'result';
+  const onRetouchModeChange = props.onRetouchModeChange;
+  useEffect(() => {
+    onRetouchModeChange?.(isRetouchMode);
+  }, [isRetouchMode, onRetouchModeChange]);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -544,8 +562,29 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const references = draftReferences;
 
   const activeCategoryData = useMemo(
-    () => (!activeCat || activeCat === 'preset' ? undefined : getMergedStylingCategory(taxonomy, activeCat)),
+    () =>
+      !activeCat || activeCat === 'preset' || activeCat === STYLING_RETOUCH_CATEGORY_ID
+        ? undefined
+        : getMergedStylingCategory(taxonomy, activeCat),
     [activeCat, taxonomy],
+  );
+
+  const retouchRefSlot = useMemo(
+    () => resolveRetouchReferenceSlot(dataMode, gatewayCapabilities.styling),
+    [dataMode, gatewayCapabilities.styling],
+  );
+  const hasRetouchInput = hasRetouchDraftInput({
+    prompt: retouchPrompt,
+    reference: retouchReference,
+  });
+  const retouchChipsLayout = useMemo(
+    () =>
+      resolveRetouchOverlayLayout({
+        stageHeight,
+        hasSubject: Boolean(subjectUri),
+        keyboardVisible,
+      }),
+    [stageHeight, subjectUri, keyboardVisible],
   );
 
   const activeSubCategoryId = activeMenuSpec?.subCategoryId;
@@ -1045,6 +1084,108 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     });
   };
 
+  const handlePickRetouchReference = async () => {
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 0.9,
+        preferredAssetRepresentationMode:
+          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+      });
+      if (res.canceled || !res.assets[0]) return;
+      const asset = res.assets[0];
+      const metaInfo = await resolveLocalFileMeta({
+        uri: asset.uri,
+        knownBytes: asset.fileSize,
+        knownMime: asset.mimeType,
+        fallbackMime: 'image/jpeg',
+      });
+      if (metaInfo.bytes > 0) {
+        const check = validateImageCandidate(metaInfo);
+        if (!check.ok) {
+          showToast(check.reason || '参考图格式或大小不符合要求', 'error');
+          return;
+        }
+      }
+      setRetouchReference({
+        uri: asset.uri,
+        bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
+        mimeType: metaInfo.mimeType,
+      });
+    } catch {
+      if (dataMode === 'mock') {
+        setRetouchReference({ uri: MEDIA_ASSETS.starmiroGalaVelvet as number });
+        return;
+      }
+      showToast('无法打开相册，请检查照片访问权限', 'error');
+    }
+  };
+
+  const handleStartRetouchGenerate = async () => {
+    if (submitting || isGenerating || !hasRetouchInput) return;
+    Keyboard.dismiss();
+    if (!subjectUri) {
+      showToast('请先上传需要修图的原片', 'info');
+      setPhotoSheetOpen(true);
+      return;
+    }
+    const title = buildRetouchTaskTitle(retouchPrompt, Boolean(retouchReference));
+    const navigateToWorks = () => {
+      setRetouchSpecSheetOpen(false);
+      setPreviewTarget(null);
+      router.dismissTo('/works');
+    };
+    const ok = await generateStylingPreview(
+      {
+        source: 'retouch',
+        subjectUri,
+        remoteSubjectUrl,
+        subjectMeta,
+        tierId,
+        aspectRatio,
+        framing,
+        selection: {},
+        references: {},
+        customUploadSlots:
+          retouchReference && retouchRefSlot
+            ? { [retouchRefSlot]: retouchReference }
+            : undefined,
+        prompt: retouchPrompt,
+        title,
+      },
+      { onRetrySubmitted: navigateToWorks },
+    );
+    if (ok) {
+      navigateToWorks();
+    }
+  };
+
+  useImperativeHandle(
+    props.workbenchRef,
+    () => ({
+      handleHeaderAction() {
+        if (pendingPreset.current) {
+          showToast('正在选用套装', 'info');
+          return;
+        }
+        if (viewModeStage === 'result') {
+          setStageMode('edit');
+          return;
+        }
+        if (activeCat === STYLING_RETOUCH_CATEGORY_ID) {
+          void handleStartRetouchGenerate();
+          return;
+        }
+        if (!subjectUri) {
+          setPhotoSheetOpen(true);
+          return;
+        }
+        setConfirmSheetOpen(true);
+      },
+    }),
+  );
+
   const handleStartGenerate = async () => {
     if (pendingPreset.current || presetUnavailable || submitting) return;
     if (!subjectUri) {
@@ -1297,6 +1438,76 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         })()
       : null;
 
+  const renderRetouchComposer = () => (
+    <RetouchComposer
+      prompt={retouchPrompt}
+      onChangePrompt={setRetouchPrompt}
+      reference={retouchReference}
+      referenceSupported={Boolean(retouchRefSlot)}
+      onPickReference={() => void handlePickRetouchReference()}
+      onRemoveReference={() => setRetouchReference(null)}
+      suggestions={RETOUCH_PROMPT_SUGGESTIONS}
+      chipsLayout={retouchChipsLayout}
+      onSelectSuggestion={(suggestionId) =>
+        setRetouchPrompt((prev) => applyRetouchPromptSuggestion(prev, suggestionId))
+      }
+      specResolution={activeTierSpec.resolution}
+      specAspectRatio={aspectRatio}
+      quotedCreditsLabel={formatCredits(quotedCredits)}
+      onOpenSpecSheet={() => {
+        Keyboard.dismiss();
+        setRetouchSpecSheetOpen(true);
+      }}
+      canSubmit={hasRetouchInput && !isGenerating}
+      submitting={submitting || isGenerating}
+      onSubmit={() => void handleStartRetouchGenerate()}
+    />
+  );
+
+  const renderSpecSelectors = () => (
+    <>
+      <View style={styles.sheetSection}>
+        <Text style={styles.sheetFieldLabel}>出图档位</Text>
+        <SegmentedTrack<StylingGenerationTierId>
+          value={tierId}
+          onChange={(value) => {
+            markDraftEdited();
+            setTierId(value);
+          }}
+          options={[
+            { value: 'fast', label: '快速 1K' },
+            { value: 'natural', label: '写实 2K' },
+            { value: 'studio', label: '精修 2K' },
+          ]}
+        />
+      </View>
+
+      <View style={styles.sheetSection}>
+        <Text style={styles.sheetFieldLabel}>画幅比例</Text>
+        <SegmentedTrack<IdentityAspectRatio>
+          value={aspectRatio}
+          onChange={(value) => {
+            markDraftEdited();
+            setAspectRatio(value);
+          }}
+          options={STYLING_ASPECT_RATIOS.map((r) => ({ value: r.value, label: r.label }))}
+        />
+      </View>
+
+      <View style={styles.sheetSection}>
+        <Text style={styles.sheetFieldLabel}>构图景别</Text>
+        <SegmentedTrack<IdentityFraming>
+          value={framing}
+          onChange={(value) => {
+            markDraftEdited();
+            setFraming(value);
+          }}
+          options={STYLING_FRAMINGS.map((f) => ({ value: f.value, label: f.label }))}
+        />
+      </View>
+    </>
+  );
+
   return (
     <View style={styles.root}>
       {/* Main Preview Stage */}
@@ -1308,6 +1519,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       >
         {/* Top Protagonist Stage */}
         <View
+          onLayout={(event) => setStageHeight(Math.round(event.nativeEvent.layout.height))}
           style={[
             styles.stageBox,
             viewModeStage === 'result' && styles.stageBoxTall,
@@ -1598,16 +1810,29 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   <Upload size={14} color={COLORS.textPrimary} />
                   <Text style={styles.glassPillText}>换原片</Text>
                 </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={randomizeUnlocked}
-                  style={styles.glassPill}
-                >
-                  <Shuffle size={14} color={COLORS.textPrimary} />
-                  <Text style={styles.glassPillText}>随机搭配</Text>
-                </Pressable>
+                {!isRetouchMode ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={randomizeUnlocked}
+                    style={styles.glassPill}
+                  >
+                    <Shuffle size={14} color={COLORS.textPrimary} />
+                    <Text style={styles.glassPillText}>随机搭配</Text>
+                  </Pressable>
+                ) : null}
               </View>
-              {activeRecipeTags.length > 0 ? (
+              {isRetouchMode && !isSubjectImageFailed ? (
+                <View pointerEvents="box-none" style={styles.retouchOverlay}>
+                  {keyboardVisible ? (
+                    <Pressable
+                      accessible={false}
+                      onPress={Keyboard.dismiss}
+                      style={styles.retouchDismissBackdrop}
+                    />
+                  ) : null}
+                  {renderRetouchComposer()}
+                </View>
+              ) : activeRecipeTags.length > 0 ? (
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -1631,34 +1856,81 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 </ScrollView>
               ) : null}
             </View>
-          ) : (
-            <View style={styles.emptyStage}>
-              <View style={styles.emptyIconCircle}>
-                <Camera size={24} color={COLORS.brandRose} />
-              </View>
-              <Text style={styles.emptyTitle}>上传素颜原片</Text>
-              <View style={styles.emptyBtnsRow}>
-                <InkButton
-                  label="从相册选"
-                  onPress={() => void handlePickSubjectFromAlbum()}
-                  style={{ flex: 1 }}
-                />
-                <InkButton
-                  label="立即拍照"
-                  variant="secondary"
-                  onPress={() => void handleTakeSubjectPhoto()}
-                  style={{ flex: 1 }}
-                />
-              </View>
-              {dataMode === 'mock' ? (
+          ) : isRetouchMode ? (
+            <View style={styles.emptyRetouchWrap}>
+              <ScrollView
+                style={styles.emptyStageScroll}
+                contentContainerStyle={styles.emptyStageCompact}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+                showsVerticalScrollIndicator={false}
+              >
                 <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number)}
-                  style={styles.sampleTextBtn}
+                  accessible={false}
+                  disabled={!keyboardVisible}
+                  onPress={Keyboard.dismiss}
+                  style={styles.emptyStagePress}
                 >
-                  <Text style={styles.sampleTextLabel}>加载示例原片</Text>
+                  <View style={styles.emptyIconCircle}>
+                    <Camera size={24} color={COLORS.brandRose} />
+                  </View>
+                  <Text style={styles.emptyTitle}>上传素颜原片</Text>
+                  <View style={styles.emptyBtnsRow}>
+                    <InkButton
+                      label="从相册选"
+                      onPress={() => void handlePickSubjectFromAlbum()}
+                      style={{ flex: 1 }}
+                    />
+                    <InkButton
+                      label="立即拍照"
+                      variant="secondary"
+                      onPress={() => void handleTakeSubjectPhoto()}
+                      style={{ flex: 1 }}
+                    />
+                  </View>
+                  {dataMode === 'mock' ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number)}
+                      style={styles.sampleTextBtn}
+                    >
+                      <Text style={styles.sampleTextLabel}>加载示例原片</Text>
+                    </Pressable>
+                  ) : null}
                 </Pressable>
-              ) : null}
+              </ScrollView>
+              {renderRetouchComposer()}
+            </View>
+          ) : (
+            <View style={styles.emptyStageFill}>
+              <View style={styles.emptyStage}>
+                <View style={styles.emptyIconCircle}>
+                  <Camera size={24} color={COLORS.brandRose} />
+                </View>
+                <Text style={styles.emptyTitle}>上传素颜原片</Text>
+                <View style={styles.emptyBtnsRow}>
+                  <InkButton
+                    label="从相册选"
+                    onPress={() => void handlePickSubjectFromAlbum()}
+                    style={{ flex: 1 }}
+                  />
+                  <InkButton
+                    label="立即拍照"
+                    variant="secondary"
+                    onPress={() => void handleTakeSubjectPhoto()}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+                {dataMode === 'mock' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number)}
+                    style={styles.sampleTextBtn}
+                  >
+                    <Text style={styles.sampleTextLabel}>加载示例原片</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
           )}
 
@@ -1699,7 +1971,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       </View>
 
       {/* Unified Bottom Dock (Filter Tray + Category Toolbar) */}
-      <View style={[styles.bottomDock, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      {!(isRetouchMode && keyboardVisible) ? (
+        <View style={[styles.bottomDock, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {viewModeStage === 'result' ? (
           <>
             <View style={styles.resultControls}>
@@ -1781,7 +2054,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           </>
         ) : (
           <>
-            {activeCat !== null && activeMenuSpec !== null ? (
+            {activeCat !== null &&
+            activeMenuSpec !== null &&
+            activeMenuSpec.id !== STYLING_RETOUCH_CATEGORY_ID ? (
               <>
                 <View style={styles.templateTray}>
                   <View
@@ -2240,6 +2515,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     selectedPresetId,
                     baseRecipeId,
                     applyingPresetId,
+                    retouchHasDraft: hasRetouchInput,
                     selection,
                     references,
                     customUploads,
@@ -2252,8 +2528,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       onPress={() => {
                         void Haptics.selectionAsync().catch(() => undefined);
                         if (activeCat === cat.id) {
+                          if (cat.id === STYLING_RETOUCH_CATEGORY_ID) {
+                            Keyboard.dismiss();
+                          }
                           setActiveCat(null);
                           return;
+                        }
+                        if (cat.id !== STYLING_RETOUCH_CATEGORY_ID) {
+                          Keyboard.dismiss();
                         }
                         if (cat.id === 'preset' && dataMode === 'live' && presetEligibility?.retryable) {
                           void refreshPresetEligibility({ cancelRefetch: false });
@@ -2278,6 +2560,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           </>
         )}
       </View>
+      ) : null}
 
       {/* Photo Source Sheet */}
       <BottomSheetModal
@@ -2386,45 +2669,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             ))}
           </ScrollView>
 
-          <View style={styles.sheetSection}>
-            <Text style={styles.sheetFieldLabel}>出图档位</Text>
-            <SegmentedTrack<StylingGenerationTierId>
-              value={tierId}
-              onChange={(value) => {
-                markDraftEdited();
-                setTierId(value);
-              }}
-              options={[
-                { value: 'fast', label: '快速 1K' },
-                { value: 'natural', label: '写实 2K' },
-                { value: 'studio', label: '精修 2K' },
-              ]}
-            />
-          </View>
-
-          <View style={styles.sheetSection}>
-            <Text style={styles.sheetFieldLabel}>画幅比例</Text>
-            <SegmentedTrack<IdentityAspectRatio>
-              value={aspectRatio}
-              onChange={(value) => {
-                markDraftEdited();
-                setAspectRatio(value);
-              }}
-              options={STYLING_ASPECT_RATIOS.map((r) => ({ value: r.value, label: r.label }))}
-            />
-          </View>
-
-          <View style={styles.sheetSection}>
-            <Text style={styles.sheetFieldLabel}>构图景别</Text>
-            <SegmentedTrack<IdentityFraming>
-              value={framing}
-              onChange={(value) => {
-                markDraftEdited();
-                setFraming(value);
-              }}
-              options={STYLING_FRAMINGS.map((f) => ({ value: f.value, label: f.label }))}
-            />
-          </View>
+          {renderSpecSelectors()}
 
           <TextInput
             value={prompt}
@@ -2438,6 +2683,23 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             style={styles.promptField}
           />
         </View>
+      </BottomSheetModal>
+
+      {/* AI Retouch Spec Settings Sheet */}
+      <BottomSheetModal
+        visible={retouchSpecSheetOpen}
+        title="出图设置"
+        presentation="overlay"
+        onClose={() => setRetouchSpecSheetOpen(false)}
+        footer={
+          <InkButton
+            label="完成"
+            onPress={() => setRetouchSpecSheetOpen(false)}
+            style={{ flex: 1 }}
+          />
+        }
+      >
+        <View style={styles.sheetGap}>{renderSpecSelectors()}</View>
       </BottomSheetModal>
 
       {/* Template Gallery Sheet */}
@@ -2651,6 +2913,14 @@ const styles = StyleSheet.create({
     borderRadius: 0,
     overflow: 'visible',
   },
+  emptyStageFill: {
+    flex: 1,
+  },
+  emptyRetouchWrap: {
+    flex: 1,
+    backgroundColor: COLORS.bgApp,
+    justifyContent: 'space-between',
+  },
   emptyStage: {
     flex: 1,
     backgroundColor: COLORS.bgApp,
@@ -2658,6 +2928,36 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 24,
     gap: 14,
+  },
+  emptyStageScroll: {
+    flex: 1,
+    backgroundColor: COLORS.bgApp,
+  },
+  emptyStagePress: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 12,
+  },
+  emptyStageCompact: {
+    flexGrow: 1,
+    backgroundColor: COLORS.bgApp,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 28,
+    paddingTop: 18,
+    paddingBottom: 10,
+  },
+  retouchOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 5,
+    justifyContent: 'flex-end',
+  },
+  retouchDismissBackdrop: {
+    flex: 1,
   },
   emptyIconCircle: {
     width: 54,
@@ -2696,7 +2996,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 8,
-    zIndex: 4,
+    zIndex: 6,
   },
   glassPill: {
     minHeight: TOUCH_TARGET_MIN,

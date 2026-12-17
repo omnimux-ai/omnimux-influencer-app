@@ -37,6 +37,8 @@ export const COLORS = {
   floatingChrome: 'rgba(9, 9, 11, 0.84)',
   glassButton: 'rgba(255, 255, 255, 0.22)',
   glassBorder: 'rgba(255, 255, 255, 0.18)',
+  retouchSurface: 'rgba(20, 20, 22, 0.84)',
+  retouchChip: 'rgba(20, 20, 22, 0.76)',
 
   success: '#4ADE80',
   successBorder: 'rgba(74, 222, 128, 0.45)',
