@@ -176,6 +176,7 @@ export interface CreateStyleExtractPayload {
 
 export interface CreateVideoUpscalePayload {
   request_id: string;
+  surface?: 'app';
   media_type: 'video';
   model: string;
   source_task_id?: string;
@@ -191,6 +192,7 @@ export interface CreateVideoUpscalePayload {
 
 export interface CreateImageUpscalePayload {
   request_id: string;
+  surface?: 'app';
   media_type: 'image';
   model: string;
   source_task_id?: string;
@@ -328,7 +330,7 @@ export const gatewayApi = {
   },
 
   fetchOptions(token: string) {
-    return requestJson<Record<string, unknown>>('/api/influencer/v1/options', token);
+    return requestJson<Record<string, unknown>>('/api/influencer/v1/options?surface=app', token);
   },
 
   fetchSelf(token: string) {
@@ -348,6 +350,7 @@ export const gatewayApi = {
     payload:
       | {
           request_id: string;
+          surface?: 'app';
           tier: CharacterTier;
           selection: Selection;
           brief: string;
@@ -355,6 +358,7 @@ export const gatewayApi = {
         }
       | {
           request_id: string;
+          surface?: 'app';
           model?: string;
           model_version?: IdentityModelVersion;
           view_mode?: IdentityViewMode;
@@ -369,21 +373,21 @@ export const gatewayApi = {
   ) {
     return requestJson<InfluencerTask>('/api/influencer/v1/characters', token, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, surface: payload.surface ?? 'app' }),
     });
   },
 
   createStyling(token: string, payload: CreateStylingPayload) {
     return requestJson<InfluencerTask>('/api/influencer/v1/styling', token, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, surface: payload.surface ?? 'app' }),
     });
   },
 
   createStyleExtract(token: string, payload: CreateStyleExtractPayload) {
     return requestJson<InfluencerTask>('/api/influencer/v1/style-extracts', token, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, surface: payload.surface ?? 'app' }),
     });
   },
 
@@ -393,7 +397,7 @@ export const gatewayApi = {
       token,
       {
         method: 'POST',
-        body: JSON.stringify({ request_id: requestId }),
+        body: JSON.stringify({ request_id: requestId, surface: 'app' }),
       },
     );
   },
@@ -401,6 +405,7 @@ export const gatewayApi = {
   startRecreateAnalysis(
     token: string,
     payload: {
+      surface?: 'app';
       video_url: string;
       image_urls: string[];
       prompt: string;
@@ -409,7 +414,7 @@ export const gatewayApi = {
   ) {
     return requestJson<{ task_id: string; status: string }>('/api/influencer/v1/recreations/analyze', token, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, surface: payload.surface ?? 'app' }),
     });
   },
 
@@ -427,6 +432,7 @@ export const gatewayApi = {
     token: string,
     payload: {
       request_id: string;
+      surface?: 'app';
       mode: MotionMode;
       image_urls: string[];
       video_url?: string;
@@ -441,14 +447,14 @@ export const gatewayApi = {
   ) {
     return requestJson<InfluencerTask>('/api/influencer/v1/videos', token, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, surface: payload.surface ?? 'app' }),
     });
   },
 
   createUpscale(token: string, payload: CreateUpscalePayload) {
     return requestJson<InfluencerTask>('/api/influencer/v1/upscales', token, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, surface: payload.surface ?? 'app' }),
     });
   },
 

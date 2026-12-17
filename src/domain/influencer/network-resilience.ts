@@ -4,7 +4,9 @@ import {
   extractGatewayImageModelPrices,
   extractGatewayPricing,
   extractGatewayVersionedImagePrices,
+  hasOptionsBillingQuotes,
   parseGatewayCapabilities,
+  readDefaultGroupRatio,
   type GatewayCapabilities,
   type LivePricingConfig,
 } from './live-adapters';
@@ -225,17 +227,28 @@ export function mergeRefreshedLivePricing(
 ): RefreshedLivePricingResult {
   const hasPricing = fetched.pricingData !== null;
   const hasOptions = fetched.optionsData !== null;
+  const optionsHasQuotes = hasOptions && hasOptionsBillingQuotes(fetched.optionsData);
+  const shouldRefreshPricing = hasPricing || optionsHasQuotes;
+  const fallbackRatio = optionsHasQuotes ? (readDefaultGroupRatio(fetched.groupsData) ?? 1) : 1;
+  const nextImagePrices = shouldRefreshPricing
+    ? extractGatewayImageModelPrices(fetched.pricingData, fetched.optionsData, fallbackRatio)
+    : current.imageModelPricesUsd;
+  const nextVersionPrices = shouldRefreshPricing
+    ? extractGatewayVersionedImagePrices(fetched.pricingData, fetched.optionsData, fallbackRatio)
+    : current.imageModelVersionPricesUsd;
   return {
     ok: fetched.hasToken ? hasOptions : hasPricing,
-    pricingConfig: hasPricing
+    pricingConfig: shouldRefreshPricing
       ? extractGatewayPricing(fetched.pricingData, fetched.groupsData, fetched.optionsData)
       : current.pricingConfig,
-    imageModelPricesUsd: hasPricing
-      ? extractGatewayImageModelPrices(fetched.pricingData)
-      : current.imageModelPricesUsd,
-    imageModelVersionPricesUsd: hasPricing
-      ? extractGatewayVersionedImagePrices(fetched.pricingData)
-      : current.imageModelVersionPricesUsd,
+    imageModelPricesUsd:
+      !hasPricing && Object.keys(nextImagePrices).length === 0
+        ? current.imageModelPricesUsd
+        : nextImagePrices,
+    imageModelVersionPricesUsd:
+      !hasPricing && Object.keys(nextVersionPrices).length === 0
+        ? current.imageModelVersionPricesUsd
+        : nextVersionPrices,
     gatewayCapabilities: hasOptions
       ? parseGatewayCapabilities(fetched.optionsData)
       : current.gatewayCapabilities,
