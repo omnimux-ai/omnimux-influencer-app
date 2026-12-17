@@ -66,7 +66,8 @@
      - [`InkButton.tsx`](./src/components/ui/InkButton.tsx) — 主/次/警示胶囊按钮（内置 `44pt` 最小高度、`scale(0.96)` 按压、触觉反馈与 `tabular-nums` 额度显示）。
      - [`OverlayHeader.tsx`](./src/components/ui/OverlayHeader.tsx) — 浮层及子页标准单行顶栏（关闭/返回按钮、居中标题、星钻余额胶囊）。
      - [`SegmentedTrack.tsx`](./src/components/ui/SegmentedTrack.tsx) — 分段选项轨道（支持修改状态玫瑰粉圆点提示 `hasDot`）。
-     - [`BottomSheetModal.tsx`](./src/components/ui/BottomSheetModal.tsx) — 底部弹窗与全屏模态容器（内置安全区、键盘避让、`430px` H5 居中约束）。
+     - [`BottomSheetModal.tsx`](./src/components/ui/BottomSheetModal.tsx) — 底部弹窗与全屏模态容器（内置安全区、键盘避让、`430px` H5 居中约束及弹窗内浮层提示宿主）。
+     - [`ModalActionNotice.tsx`](./src/components/ui/ModalActionNotice.tsx) — 弹窗底栏上方非流式浮层提示条（承载权限引导、下载重试及特殊回执动作）。
      - [`ToastHost.tsx`](./src/components/ui/ToastHost.tsx) — 非布局挤动浮层轻提示宿主。
      - [`PaywallModal.tsx`](./src/components/ui/PaywallModal.tsx) — 全局设备登录门禁与星钻充值引导浮层（`GlobalAuthAndPaywallModals`）。
      - 媒体与预览组件：`AmbientMediaImage.tsx`、`MediaSlotPreview.tsx`、`ReferenceTemplateCarousel.tsx`、`TaskVideoPlayer.tsx`、`TemplateVideoPreviewModal.tsx`、`VideoCardPreview.tsx`、`WorkPreviewModal.tsx`、`GradientScrim.tsx`、`useMeasuredMediaRatios.ts`、`useVideoNaturalSize.ts`。

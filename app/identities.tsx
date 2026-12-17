@@ -1,5 +1,5 @@
 import { useIsFocused, useRouter } from 'expo-router';
-import { Download, ImagePlus, Sparkles } from 'lucide-react-native';
+import { Check, Download, ImagePlus, Sparkles } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -19,19 +19,18 @@ import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
+import { ModalActionNotice } from '@/components/ui/ModalActionNotice';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
+import { useMediaSaveAction } from '@/components/ui/useMediaSaveAction';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
 import {
   resolveAdaptiveMediaAspectRatio,
   resolvePreviewBoxDimensions,
 } from '@/domain/influencer/media-framing';
-import {
-  formatMediaSaveSuccessMessage,
-  resolveIdentitySaveTarget,
-} from '@/domain/influencer/media-save';
+import { resolveIdentitySaveTarget } from '@/domain/influencer/media-save';
 import type { IdentityKind, StreamerIdentity } from '@/domain/influencer/types';
 import {
   clampWideCardAspectRatio,
@@ -43,7 +42,6 @@ import {
 } from '@/domain/influencer/work-preview';
 import { pinDefaultIdentityFirst } from '@/domain/influencer/remake-recipe';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
-import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -81,8 +79,13 @@ export default function IdentitiesLibraryScreen() {
   const [previewIdentity, setPreviewIdentity] = useState<StreamerIdentity | null>(null);
   const [showingMultiView, setShowingMultiView] = useState(false);
   const [previewBodyWidth, setPreviewBodyWidth] = useState(0);
-  const [savingMedia, setSavingMedia] = useState(false);
   const [pickingAlbum, setPickingAlbum] = useState(false);
+  const saveAction = useMediaSaveAction({
+    targetKey: previewIdentity
+      ? `${previewIdentity.id}:${showingMultiView ? 'mv' : 'main'}`
+      : null,
+  });
+  const savingMedia = saveAction.busy;
   const [importDraftPhotos, setImportDraftPhotos] = useState<AlbumPhotoCandidate[]>([]);
   const [importSheetOpen, setImportSheetOpen] = useState(false);
   const pendingPostDismissRef = useRef<(() => void) | null>(null);
@@ -110,6 +113,7 @@ export default function IdentitiesLibraryScreen() {
   }, []);
 
   const closePreviewAndRun = (action: () => void) => {
+    saveAction.reset();
     pendingPostDismissRef.current = action;
     setPreviewIdentity(null);
     if (pendingPostDismissTimerRef.current) {
@@ -203,26 +207,12 @@ export default function IdentitiesLibraryScreen() {
     }
   };
 
-  const handleSaveIdentity = async () => {
-    if (!previewIdentity || savingMedia) return;
-    const target = resolveIdentitySaveTarget(previewIdentity, showingMultiView);
-    if (!target) {
-      showToast('暂无可保存的形象照片', 'error');
-      return;
-    }
-    setSavingMedia(true);
-    try {
-      const delivery = await saveMediaToPhotoLibrary({
-        source: target.source,
-        mediaKind: target.mediaKind,
-        token,
-      });
-      showToast(formatMediaSaveSuccessMessage(target, delivery), 'success');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
-    } finally {
-      setSavingMedia(false);
-    }
+  const handleSaveIdentity = () => {
+    if (!previewIdentity) return;
+    void saveAction.runSave(
+      () => resolveIdentitySaveTarget(previewIdentity, showingMultiView),
+      token,
+    );
   };
 
   const renderIdentityCard = (
@@ -423,8 +413,22 @@ export default function IdentitiesLibraryScreen() {
         visible={previewIdentity !== null}
         title={previewIdentity?.name ?? ''}
         fullscreen
-        onClose={() => setPreviewIdentity(null)}
+        onClose={() => {
+          saveAction.reset();
+          setPreviewIdentity(null);
+        }}
         onDismiss={flushPendingPostDismiss}
+        footerNotice={
+          previewIdentity && saveAction.notice ? (
+            <ModalActionNotice
+              tone={saveAction.notice.tone}
+              message={saveAction.notice.message}
+              actionLabel={saveAction.actionLabel}
+              onAction={saveAction.actionLabel ? saveAction.handleNoticeAction : undefined}
+              onDismiss={saveAction.dismissNotice}
+            />
+          ) : undefined
+        }
         footerTop={
           previewIdentity ? (
             <>
@@ -446,6 +450,7 @@ export default function IdentitiesLibraryScreen() {
                 <InkButton
                   label={showingMultiView ? '查看主图' : '360° 定妆图'}
                   variant="secondary"
+                  disabled={savingMedia}
                   onPress={() => setShowingMultiView((v) => !v)}
                   style={{ flex: 1 }}
                 />
@@ -457,10 +462,21 @@ export default function IdentitiesLibraryScreen() {
           previewIdentity ? (
             <>
               <InkButton
-                label="保存相册"
-                icon={<Download size={15} color={COLORS.textOnInk} />}
+                label={saveAction.label}
+                variant={saveAction.phase === 'saved' ? 'success' : 'primary'}
+                icon={
+                  saveAction.phase === 'saved' ? (
+                    <Check size={15} color={COLORS.success} strokeWidth={2.4} />
+                  ) : (
+                    <Download size={15} color={COLORS.textOnInk} />
+                  )
+                }
                 loading={savingMedia}
-                onPress={() => void handleSaveIdentity()}
+                loadingLabel={saveAction.label}
+                progress={
+                  saveAction.phase === 'downloading' ? saveAction.downloadProgress : null
+                }
+                onPress={handleSaveIdentity}
                 style={{ flex: 1 }}
               />
               <InkButton

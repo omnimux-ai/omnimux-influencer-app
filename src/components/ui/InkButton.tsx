@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
@@ -8,16 +8,21 @@ interface InkButtonProps {
   trailingIcon?: ReactNode;
   trailingLabel?: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary' | 'danger';
+  variant?: 'primary' | 'secondary' | 'danger' | 'success';
   disabled?: boolean;
   loading?: boolean;
+  loadingLabel?: string;
+  progress?: number | null;
   icon?: ReactNode;
   style?: ViewStyle;
 }
 
 export function InkButton(props: InkButtonProps) {
   const variant = props.variant ?? 'primary';
-  const disabled = Boolean(props.disabled || props.loading);
+  const isLoading = Boolean(props.loading);
+  const disabled = Boolean(props.disabled || isLoading);
+  const visuallyDisabled = Boolean(props.disabled && !isLoading);
+  const [progressTrackWidth, setProgressTrackWidth] = useState(0);
 
   const handlePress = () => {
     if (disabled) return;
@@ -30,30 +35,89 @@ export function InkButton(props: InkButtonProps) {
       ? styles.primaryBg
       : variant === 'danger'
         ? styles.dangerBg
-        : styles.secondaryBg;
+        : variant === 'success'
+          ? styles.successBg
+          : styles.secondaryBg;
   const textStyle =
-    variant === 'primary' || variant === 'danger' ? styles.darkText : styles.lightText;
+    variant === 'primary' || variant === 'danger'
+      ? styles.darkText
+      : variant === 'success'
+        ? styles.successText
+        : styles.lightText;
+  const spinnerColor =
+    variant === 'secondary' || variant === 'success' ? COLORS.textPrimary : COLORS.textOnInk;
+  const showProgress =
+    isLoading && typeof props.progress === 'number' && Number.isFinite(props.progress);
+  const clampedRatio = showProgress ? Math.max(0, Math.min(1, props.progress! / 100)) : 0;
+  const progressTranslateX =
+    progressTrackWidth > 0 ? -((1 - clampedRatio) * progressTrackWidth) / 2 : 0;
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={props.trailingLabel ? `${props.label} ${props.trailingLabel}` : props.label}
-      accessibilityState={{ disabled }}
+      accessibilityLabel={
+        isLoading && props.loadingLabel
+          ? props.loadingLabel
+          : props.trailingLabel
+            ? `${props.label} ${props.trailingLabel}`
+            : props.label
+      }
+      accessibilityState={{ disabled, busy: isLoading }}
       disabled={disabled}
       onPress={handlePress}
       style={({ pressed }) => [
         styles.base,
         bgStyle,
-        disabled && styles.disabled,
+        showProgress && styles.clipOverflow,
+        visuallyDisabled && styles.disabled,
         pressed && !disabled && styles.pressed,
         props.style,
       ]}
     >
-      {props.loading ? (
-        <ActivityIndicator
-          size="small"
-          color={variant === 'secondary' ? COLORS.textPrimary : COLORS.textOnInk}
-        />
+      {isLoading ? (
+        <>
+          <ActivityIndicator size="small" color={spinnerColor} />
+          {props.loadingLabel ? (
+            <Text style={[styles.label, textStyle, styles.tabular]} numberOfLines={1}>
+              {props.loadingLabel}
+            </Text>
+          ) : null}
+          {showProgress ? (
+            <View
+              pointerEvents="none"
+              onLayout={(event) => {
+                const width = Math.round(event.nativeEvent.layout.width);
+                if (width > 0 && width !== progressTrackWidth) {
+                  setProgressTrackWidth(width);
+                }
+              }}
+              style={[
+                styles.progressTrack,
+                {
+                  backgroundColor:
+                    variant === 'primary' || variant === 'danger'
+                      ? COLORS.progressTrackOnInk
+                      : COLORS.progressTrackOnDark,
+                },
+              ]}
+            >
+              {progressTrackWidth > 0 ? (
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      backgroundColor:
+                        variant === 'primary' || variant === 'danger'
+                          ? COLORS.textOnInk
+                          : COLORS.textPrimary,
+                      transform: [{ translateX: progressTranslateX }, { scaleX: clampedRatio }],
+                    },
+                  ]}
+                />
+              ) : null}
+            </View>
+          ) : null}
+        </>
       ) : (
         <>
           {props.icon}
@@ -86,6 +150,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
+  clipOverflow: {
+    overflow: 'hidden',
+  },
   primaryBg: {
     backgroundColor: COLORS.surfaceInk,
   },
@@ -97,6 +164,11 @@ const styles = StyleSheet.create({
   dangerBg: {
     backgroundColor: COLORS.error,
   },
+  successBg: {
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.successBorder,
+  },
   disabled: {
     opacity: 0.42,
   },
@@ -106,6 +178,9 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
     fontWeight: '600',
+  },
+  tabular: {
+    fontVariant: ['tabular-nums'],
   },
   trailingWrap: {
     flexDirection: 'row',
@@ -122,5 +197,22 @@ const styles = StyleSheet.create({
   },
   lightText: {
     color: COLORS.textPrimary,
+  },
+  successText: {
+    color: COLORS.successText,
+  },
+  progressTrack: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    bottom: 4,
+    height: 2.5,
+    borderRadius: RADII.pill,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    width: '100%',
+    height: '100%',
+    borderRadius: RADII.pill,
   },
 });

@@ -29,6 +29,7 @@ import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { classifyMediaSaveError } from '@/domain/influencer/media-save';
 import {
   normalizePickedVideoDurationSec,
   resolvePickedVideoContainer,
@@ -586,9 +587,10 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         mediaKind: 'image',
         token: authToken,
       });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
       showToast('已保存到相册', 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '保存画面失败，请重试', 'error');
+      showToast(classifyMediaSaveError(err).message, 'error');
     } finally {
       setSavingFrame(false);
     }

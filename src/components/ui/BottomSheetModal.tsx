@@ -1,5 +1,5 @@
 import { X } from 'lucide-react-native';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   BackHandler,
   Keyboard,
@@ -13,7 +13,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { ToastHost } from './ToastHost';
 
 interface BottomSheetModalProps {
   visible: boolean;
@@ -23,6 +25,7 @@ interface BottomSheetModalProps {
   children: ReactNode;
   footerTop?: ReactNode;
   footer?: ReactNode;
+  footerNotice?: ReactNode;
   fullscreen?: boolean;
   presentation?: 'modal' | 'overlay';
   scrollable?: boolean;
@@ -34,11 +37,24 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   const scrollable = props.scrollable ?? true;
   const sheetSize = props.sheetSize ?? 'auto';
   const insets = useSafeAreaInsets();
+  const registerModalToastHost = useToastStore((s) => s.registerModalToastHost);
+  const unregisterModalToastHost = useToastStore((s) => s.unregisterModalToastHost);
   const hasFooter = Boolean(props.footerTop || props.footer);
+  const [footerHeight, setFooterHeight] = useState(
+    hasFooter ? (props.footerTop ? 124 : 74) : 0,
+  );
   const onCloseRef = useRef(props.onClose);
   useEffect(() => {
     onCloseRef.current = props.onClose;
   }, [props.onClose]);
+
+  useEffect(() => {
+    if (presentation !== 'modal' || !props.visible) return;
+    registerModalToastHost();
+    return () => {
+      unregisterModalToastHost();
+    };
+  }, [presentation, props.visible, registerModalToastHost, unregisterModalToastHost]);
 
   useEffect(() => {
     if (presentation !== 'overlay' || !props.visible || Platform.OS === 'web') return;
@@ -53,6 +69,8 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   if (presentation === 'overlay' && !props.visible) {
     return null;
   }
+
+  const noticeBottom = (hasFooter ? Math.max(footerHeight, 72) : Math.max(insets.bottom, 16)) + 10;
 
   const sheetBody = (
     <KeyboardAvoidingView
@@ -100,8 +118,22 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
               {props.children}
             </View>
           )}
+          {props.footerNotice ? (
+            <View
+              pointerEvents="box-none"
+              style={[styles.footerNoticeOverlay, { bottom: noticeBottom }]}
+            >
+              {props.footerNotice}
+            </View>
+          ) : null}
           {hasFooter ? (
             <View
+              onLayout={(event) => {
+                const nextHeight = Math.round(event.nativeEvent.layout.height);
+                if (nextHeight > 0 && Math.abs(nextHeight - footerHeight) > 1) {
+                  setFooterHeight(nextHeight);
+                }
+              }}
               style={[
                 styles.footerDock,
                 props.fullscreen && { paddingBottom: Math.max(insets.bottom + 8, 16) },
@@ -135,6 +167,14 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
     >
       <View style={Platform.OS === 'web' ? StyleSheet.absoluteFill : styles.flex}>
         {sheetBody}
+        <ToastHost
+          inModal
+          bottomOffset={
+            hasFooter
+              ? Math.max(footerHeight, 72) + (props.footerNotice ? 76 : 16)
+              : undefined
+          }
+        />
       </View>
     </Modal>
   );
@@ -232,6 +272,12 @@ const styles = StyleSheet.create({
     minHeight: 0,
     padding: 16,
     gap: 14,
+  },
+  footerNoticeOverlay: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    zIndex: 40,
   },
   footerDock: {
     gap: 10,

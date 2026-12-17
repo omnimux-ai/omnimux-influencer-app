@@ -5,12 +5,150 @@ import { isVideoTaskKind } from './upscale';
 
 export type MediaSaveKind = 'image' | 'video';
 export type MediaSaveDelivery = 'photo_library' | 'download' | 'opened_tab';
+export type MediaSavePhase = 'idle' | 'downloading' | 'saving' | 'saved';
+export type MediaSaveErrorCode =
+  | 'permission_denied'
+  | 'missing_source'
+  | 'network_timeout'
+  | 'save_failed';
+export type MediaSaveNoticeActionKind = 'open_settings' | 'retry';
+
+export interface MediaSaveFeedbackNotice {
+  tone: 'warning' | 'error' | 'info' | 'success';
+  message: string;
+  actionKind?: MediaSaveNoticeActionKind;
+}
+
+export const MEDIA_SAVE_MIN_BUSY_MS = 300;
+export const MEDIA_SAVE_SUCCESS_HOLD_MS = 2200;
 
 export interface ResolvedSaveTarget {
   source: string | number;
   mediaKind: MediaSaveKind;
   label: string;
   isFallbackCover?: boolean;
+}
+
+export function computeMediaSaveProgressPercent(
+  bytesWritten: number,
+  totalBytes: number,
+): number | null {
+  if (
+    !Number.isFinite(bytesWritten) ||
+    !Number.isFinite(totalBytes) ||
+    totalBytes <= 0 ||
+    bytesWritten < 0
+  ) {
+    return null;
+  }
+  return Math.max(0, Math.min(100, Math.round((bytesWritten / totalBytes) * 100)));
+}
+
+export function formatMediaSaveButtonLabel(
+  phase: MediaSavePhase,
+  progressPct: number | null,
+  idleLabel = '保存相册',
+): string {
+  switch (phase) {
+    case 'downloading':
+      return progressPct !== null ? `下载中 ${progressPct}%` : '下载中';
+    case 'saving':
+      return '保存中';
+    case 'saved':
+      return '已存相册';
+    case 'idle':
+    default:
+      return idleLabel;
+  }
+}
+
+export function shouldShowPostSaveNotice(
+  target: Pick<ResolvedSaveTarget, 'isFallbackCover'>,
+  delivery: MediaSaveDelivery,
+): boolean {
+  if (delivery === 'photo_library' && !target.isFallbackCover) {
+    return false;
+  }
+  return true;
+}
+
+const CJK_CHAR_RE = /[\u4e00-\u9fff]/;
+
+export function classifyMediaSaveError(err: unknown): {
+  code: MediaSaveErrorCode;
+  message: string;
+  actionKind?: MediaSaveNoticeActionKind;
+} {
+  const errObj =
+    typeof err === 'object' && err !== null ? (err as { code?: unknown; name?: unknown; message?: unknown }) : null;
+  const rawCode = typeof errObj?.code === 'string' ? errObj.code : '';
+  const rawName = typeof errObj?.name === 'string' ? errObj.name : '';
+  const rawMessage =
+    err instanceof Error
+      ? err.message.trim()
+      : typeof errObj?.message === 'string'
+        ? errObj.message.trim()
+        : '';
+
+  if (
+    rawCode === 'permission_denied' ||
+    /相册写入权限|permission|not authorized|authorization/i.test(rawMessage)
+  ) {
+    return {
+      code: 'permission_denied',
+      message: '未开启相册写入权限',
+      actionKind: 'open_settings',
+    };
+  }
+
+  if (
+    rawCode === 'network_timeout' ||
+    rawName === 'AbortError' ||
+    /timeout|timed out|abort|超时/i.test(rawMessage)
+  ) {
+    return {
+      code: 'network_timeout',
+      message: '下载超时，未保存到相册',
+      actionKind: 'retry',
+    };
+  }
+
+  if (rawCode === 'missing_source' || /暂无可保存/.test(rawMessage)) {
+    return {
+      code: 'missing_source',
+      message: rawMessage || '当前素材暂无可保存的真实文件',
+    };
+  }
+
+  if (/network|offline|internet|failed to download|fetch/i.test(rawMessage)) {
+    return {
+      code: 'save_failed',
+      message: '网络连接异常，未保存到相册',
+      actionKind: 'retry',
+    };
+  }
+
+  if (/space|storage|disk|enospc/i.test(rawMessage)) {
+    return {
+      code: 'save_failed',
+      message: '本机存储空间不足，请清理后重试',
+      actionKind: 'retry',
+    };
+  }
+
+  if (rawMessage && CJK_CHAR_RE.test(rawMessage)) {
+    return {
+      code: 'save_failed',
+      message: rawMessage,
+      actionKind: 'retry',
+    };
+  }
+
+  return {
+    code: 'save_failed',
+    message: '保存失败，请重试',
+    actionKind: 'retry',
+  };
 }
 
 export function formatMediaSaveSuccessMessage(
