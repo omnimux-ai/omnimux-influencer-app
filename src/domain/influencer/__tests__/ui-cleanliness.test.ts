@@ -385,6 +385,11 @@ describe('ui cleanliness contract', () => {
     }
     expect(remakeSrc).toContain('styles.slotsSection');
     expect(remakeSrc).toContain('styles.styleSection');
+    expect(remakeSrc).toContain('styles.slotHeader');
+    expect(remakeSrc).toMatch(/styles\.slotTitle[\s\S]{0,80}出镜形象/);
+    expect(remakeSrc).toMatch(/styles\.slotTitle[\s\S]{0,80}参考视频/);
+    expect(remakeSrc).toContain('styles.slotMeta');
+    expect(remakeSrc).toMatch(/slotMeta:\s*\{[\s\S]*?tabular-nums/);
     expect(remakeSrc).not.toContain('slotFootRow');
     expect(remakeSrc).not.toContain('>换形象<');
     expect(remakeSrc).toContain('accessibilityLabel="更换出镜形象"');
