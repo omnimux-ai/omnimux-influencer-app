@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useFocusEffect, useIsFocused, useRouter } from 'expo-router';
-import { Check, Film, Gem, ImagePlus, Link2, Plus, RefreshCw, Upload, X } from 'lucide-react-native';
+import { Check, Film, Gem, ImagePlus, Link2, Plus, RefreshCw, Upload, User, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
@@ -478,6 +478,19 @@ export default function RemakeModalScreen() {
         <View style={styles.slotsSection}>
           <View style={styles.dualSlotRow}>
             <View style={styles.slotCol}>
+              <View style={styles.slotHeader}>
+                <View style={styles.slotTitleGroup}>
+                  <View
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    <User size={14} color={COLORS.textMuted} />
+                  </View>
+                  <Text style={styles.slotTitle} numberOfLines={1}>
+                    出镜形象
+                  </Text>
+                </View>
+              </View>
               {activeIdentity ? (
                 <View style={styles.mediaSlotFilled}>
                   <Pressable
@@ -548,6 +561,24 @@ export default function RemakeModalScreen() {
             </View>
 
             <View style={styles.slotCol}>
+              <View style={styles.slotHeader}>
+                <View style={styles.slotTitleGroup}>
+                  <View
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    <Film size={14} color={COLORS.textMuted} />
+                  </View>
+                  <Text style={styles.slotTitle} numberOfLines={1}>
+                    参考视频
+                  </Text>
+                </View>
+                {refVideo && Number.isFinite(refVideo.durationSec) && refVideo.durationSec > 0 ? (
+                  <Text style={styles.slotMeta} numberOfLines={1}>
+                    {`${Math.round(refVideo.durationSec)}s`}
+                  </Text>
+                ) : null}
+              </View>
               {refVideo ? (
                 <View style={[styles.mediaSlotFilled, highlightRefCard && styles.mediaSlotHighlight]}>
                   <Pressable
@@ -1291,6 +1322,32 @@ const styles = StyleSheet.create({
   },
   slotCol: {
     flex: 1,
+    gap: SPACING.sm,
+  },
+  slotHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.xs,
+    paddingHorizontal: 2,
+  },
+  slotTitleGroup: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  slotTitle: {
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  slotMeta: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
   },
   mediaSlotFilled: {
     width: '100%',
