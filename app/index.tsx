@@ -58,9 +58,12 @@ import {
   clampWideCardAspectRatio,
   classifyMediaOrientation,
   formatActiveTaskStatusLabel,
+  resolveRemoteTaskVideoUri,
   resolveTaskMediaAspectRatio,
+  resolveVideoThumbnailCacheKey,
   resolveWorkCardMedia,
   shouldContainTaskImage,
+  shouldPreferVideoFirstFramePreview,
 } from '@/domain/influencer/work-preview';
 import { VIDEO_REF_TEMPLATES, type HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
@@ -78,6 +81,7 @@ export default function HomeScreen() {
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
+  const token = useAuthStore((s) => s.token);
   const showToast = useToastStore((s) => s.show);
 
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
@@ -91,6 +95,7 @@ export default function HomeScreen() {
   const pendingMultiviewTaskIds = useWorkbenchStore((s) => s.pendingMultiviewTaskIds);
   const setWorksFilter = useWorkbenchStore((s) => s.setWorksFilter);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
+  const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
   const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
   const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
@@ -386,10 +391,13 @@ export default function HomeScreen() {
                       let autoplayCount = 0;
                       return recentWorks.map((item) => {
                         const media = resolveWorkCardMedia(item);
-                        const ratio = resolveTaskMediaAspectRatio(
-                          item,
-                          getRatio(media.posterSource ?? media.videoPreviewUri),
-                        );
+                        const preferFirstFrame = shouldPreferVideoFirstFramePreview(item);
+                        const thumbCacheKey = resolveVideoThumbnailCacheKey(item);
+                        const remoteVideoUri = resolveRemoteTaskVideoUri(item);
+                        const cardMeasuredRatio =
+                          getRatio(thumbCacheKey ?? media.videoPreviewUri) ??
+                          (preferFirstFrame ? null : getRatio(media.posterSource));
+                        const ratio = resolveTaskMediaAspectRatio(item, cardMeasuredRatio);
                         const isLandscape = classifyMediaOrientation(ratio) === 'landscape';
                         const wideWidth = isLandscape
                           ? Math.min(164, Math.round(92 * clampWideCardAspectRatio(ratio)))
@@ -451,10 +459,11 @@ export default function HomeScreen() {
                           autoplayCount < MAX_HOME_AUTOPLAY_CARDS;
                         if (shouldAutoplay) autoplayCount += 1;
                         const previewMode = shouldAutoplay ? 'autoplay' : 'thumbnail';
+                        const effectivePosterSource = preferFirstFrame ? null : media.posterSource;
                         const useContain =
                           isLandscape ||
                           shouldContainTaskImage(item, {
-                            measuredRatio: getRatio(media.posterSource ?? media.videoPreviewUri),
+                            measuredRatio: cardMeasuredRatio,
                           });
 
                         return (
@@ -469,13 +478,13 @@ export default function HomeScreen() {
                               pressed && styles.pressed,
                             ]}
                           >
-                            {media.posterSource !== null ? (
+                            {effectivePosterSource !== null ? (
                               <AmbientMediaImage
-                                source={media.posterSource}
+                                source={effectivePosterSource}
                                 fit={useContain ? 'ambient-contain' : 'cover'}
                                 contentPosition={useContain ? 'center' : 'top'}
                                 blurRadius={12}
-                                onLoad={onImageLoad(media.posterSource)}
+                                onLoad={onImageLoad(effectivePosterSource)}
                               />
                             ) : (
                               <View style={styles.recentPlaceholder}>
@@ -486,6 +495,13 @@ export default function HomeScreen() {
                               <VideoCardPreview
                                 key={item.task_id}
                                 uri={media.videoPreviewUri}
+                                fallbackUri={
+                                  remoteVideoUri && remoteVideoUri !== media.videoPreviewUri
+                                    ? remoteVideoUri
+                                    : null
+                                }
+                                cacheKey={thumbCacheKey}
+                                authToken={token}
                                 mode={previewMode}
                                 active={
                                   focused &&
@@ -494,8 +510,11 @@ export default function HomeScreen() {
                                   previewMode === 'autoplay'
                                 }
                                 contentFit={useContain ? 'contain' : 'cover'}
+                                onCacheInvalidated={() =>
+                                  invalidateWorkMediaCache(item.task_id, 'video')
+                                }
                                 onMediaDimensions={(w, h) =>
-                                  recordDimensions(media.videoPreviewUri, w, h)
+                                  recordDimensions(thumbCacheKey ?? media.videoPreviewUri, w, h)
                                 }
                               />
                             ) : null}

@@ -4,6 +4,7 @@ import { isLocalImportedTask } from './local-works';
 import { resolvePickedVideoContainer } from './media-validation';
 import type { InfluencerTask, MediaVideoMeta, StreamerIdentity } from './types';
 import { isVideoTaskKind } from './upscale';
+import { normalizeRemoteCacheKeyUrl } from './work-media-cache';
 
 export type MediaOrientation = 'landscape' | 'square' | 'portrait';
 
@@ -274,6 +275,58 @@ export function resolvePlayableTaskVideoUri(
 }
 
 /**
+ * Returns true when a completed non-local video work has a playable video URI
+ * whose actual first frame should be used for preview instead of any input/identity cover.
+ */
+export function shouldPreferVideoFirstFramePreview(
+  task:
+    | (Pick<
+        InfluencerTask,
+        'kind' | 'status' | 'storage_origin' | 'video_uri' | 'cached_video_uri'
+      > & { task_id?: string })
+    | null
+    | undefined,
+): boolean {
+  if (!task || !isVideoTaskKind(task.kind)) {
+    return false;
+  }
+  if (
+    isLocalImportedTask({
+      task_id: task.task_id ?? '',
+      storage_origin: task.storage_origin,
+    })
+  ) {
+    return false;
+  }
+  if (task.status !== undefined && task.status !== 'succeeded') {
+    return false;
+  }
+  return resolvePlayableTaskVideoUri(task) !== null;
+}
+
+/**
+ * Produces a stable thumbnail/dimension cache key across signed `?access=` rotation
+ * and remote-to-local (`cached_video_uri`) upgrades for the same task video.
+ */
+export function resolveVideoThumbnailCacheKey(
+  task:
+    | Pick<InfluencerTask, 'task_id' | 'kind' | 'video_uri' | 'cached_video_uri'>
+    | null
+    | undefined,
+): string | null {
+  const playable = resolvePlayableTaskVideoUri(task);
+  if (!playable) return null;
+  const remote = resolveRemoteTaskVideoUri(task);
+  if (remote && /^https?:\/\//i.test(remote)) {
+    const normalized = normalizeRemoteCacheKeyUrl(remote);
+    if (normalized) {
+      return `${task?.task_id ?? ''}:${normalized}`;
+    }
+  }
+  return playable;
+}
+
+/**
  * Resolves thumbnail/poster and video-preview media sources for work cards across Home and Works.
  */
 export function resolveWorkCardMedia(
@@ -399,7 +452,11 @@ export function resolveRemakeFromTaskPlan(
       rawDurationSec: task.duration_sec ?? 10,
       width: 1080,
       height: 1920,
-      cover,
+      ...(candidateUri
+        ? explicitCover !== undefined
+          ? { cover: explicitCover }
+          : {}
+        : { cover }),
       sourceKind: candidateUri ? 'work' : 'mock',
       ...(hasCachedRemote ? { uploadedGatewayUrl: candidateUri } : {}),
     },

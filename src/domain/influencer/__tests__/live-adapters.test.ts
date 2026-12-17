@@ -428,6 +428,106 @@ describe('live gateway domain adapters', () => {
     expect(withMeta[0].title).toBe('莲花旋红袖国风舞');
     expect(withMeta[0].image_uri).toBe('https://files.omnimux.ai/thumb.webp');
 
+    // Regression: succeeded / failed video and image tasks must NOT inherit submission-time
+    // placeholder cover (character/identity portrait or ref cover) when Gateway returns no thumbnail.
+    const succeededVideoWithoutThumb = normalizeGatewayTask({
+      task_id: 'task_v_done',
+      kind: 'video',
+      status: 'succeeded',
+      progress: 100,
+      title: '',
+      artifacts: [{ key: 'video', type: 'video', mime_type: 'video/mp4', content_url: 'https://files.omnimux.ai/done.mp4' }],
+    });
+    const succeededUpscaleWithoutThumb = normalizeGatewayTask({
+      task_id: 'task_up_done',
+      kind: 'video_upscale',
+      status: 'succeeded',
+      progress: 100,
+      title: '',
+      artifacts: [{ key: 'video', type: 'video', mime_type: 'video/mp4', content_url: 'https://files.omnimux.ai/up-done.mp4' }],
+    });
+    const succeededStylingWithoutArtifact: InfluencerTask = {
+      task_id: 'task_styl_done',
+      kind: 'styling',
+      status: 'succeeded',
+      progress: 100,
+      title: '形象妆造',
+    };
+    const failedVideo: InfluencerTask = {
+      task_id: 'task_v_fail',
+      kind: 'video',
+      status: 'failed',
+      progress: 0,
+      title: '爆款成片',
+    };
+    const activeStatuses: InfluencerTask['status'][] = [
+      'waiting',
+      'submitting',
+      'queued',
+      'analyzing',
+      'running',
+      'reconciling',
+    ];
+    const activeTasks: InfluencerTask[] = activeStatuses.map((status, idx) => ({
+      task_id: `task_active_${idx}`,
+      kind: 'video',
+      status,
+      progress: 40,
+      title: '爆款成片',
+    }));
+    const succeededVideoWithGatewayThumb = normalizeGatewayTask({
+      task_id: 'task_v_gw_thumb',
+      kind: 'video',
+      status: 'succeeded',
+      progress: 100,
+      title: '',
+      artifacts: [
+        {
+          key: 'video',
+          type: 'video',
+          mime_type: 'video/mp4',
+          content_url: 'https://files.omnimux.ai/done-thumb.mp4',
+          thumbnail_url: 'https://files.omnimux.ai/done-thumb.jpg',
+        },
+      ],
+    });
+
+    const metaByTaskId = {
+      task_v_done: { title: '夜景旗袍慢摇', cover: 'https://files.omnimux.ai/identity.png' },
+      task_up_done: { title: '原片超清', cover: 'https://files.omnimux.ai/identity.png' },
+      task_styl_done: { title: '冷白妆造', cover: 'file:///bare-face.jpg' },
+      task_v_fail: { title: '失败任务', cover: 'https://files.omnimux.ai/identity.png' },
+      task_v_gw_thumb: { title: '带封面成片', cover: 'https://files.omnimux.ai/identity.png' },
+      ...Object.fromEntries(
+        activeTasks.map((t) => [t.task_id, { title: '进行中视频', cover: 'https://files.omnimux.ai/identity.png' }]),
+      ),
+    };
+
+    const mergedDone = mergeLocalVideoTaskMetadata(
+      [
+        succeededVideoWithoutThumb,
+        succeededUpscaleWithoutThumb,
+        succeededStylingWithoutArtifact,
+        failedVideo,
+        succeededVideoWithGatewayThumb,
+        ...activeTasks,
+      ],
+      metaByTaskId,
+    );
+    expect(mergedDone[0].title).toBe('夜景旗袍慢摇');
+    expect(mergedDone[0].image_uri).toBeUndefined();
+    expect(mergedDone[1].title).toBe('原片超清');
+    expect(mergedDone[1].image_uri).toBeUndefined();
+    expect(mergedDone[2].title).toBe('冷白妆造');
+    expect(mergedDone[2].image_uri).toBeUndefined();
+    expect(mergedDone[3].title).toBe('失败任务');
+    expect(mergedDone[3].image_uri).toBeUndefined();
+    expect(mergedDone[4].title).toBe('带封面成片');
+    expect(mergedDone[4].image_uri).toBe('https://files.omnimux.ai/done-thumb.jpg');
+    for (let i = 0; i < activeTasks.length; i += 1) {
+      expect(mergedDone[5 + i].image_uri).toBe('https://files.omnimux.ai/identity.png');
+    }
+
     const hydrated = hydrateMultiviewTasks([
       normalizeGatewayTask({
         task_id: 'char_1',
