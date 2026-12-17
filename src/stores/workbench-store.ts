@@ -87,8 +87,9 @@ import {
 import {
   CREDITS_PER_USD,
   RAW_QUOTA_PER_USD,
+  normalizeBillableVideoDurationSec,
   quoteCharacterCredits,
-  quoteVideoCredits,
+  quoteRemakeVideoCredits,
 } from '@/domain/influencer/pricing';
 import {
   APP_PUBLIC_ASSET_MARKET,
@@ -99,6 +100,7 @@ import {
   type PublicStyleReference,
   type PublicStyleSelection,
 } from '@/domain/influencer/public-style-assets';
+import { isVideoResolutionAvailable } from '@/domain/influencer/remake-quality';
 import {
   syncStyleSelectionOrder,
   updateStyleSelectionOrder,
@@ -174,6 +176,7 @@ import type {
   StylingReferenceInput,
   UpscaleImageSource,
   UpscaleVideoSource,
+  VideoGenerationResolution,
 } from '@/domain/influencer/types';
 import {
   DEFAULT_IMAGE_UPSCALE_OPTIONS,
@@ -485,6 +488,10 @@ export interface SubmitNavigationOptions {
   onRetrySubmitted?: () => void;
 }
 
+export interface SubmitRemakeOptions extends SubmitNavigationOptions {
+  resolution?: VideoGenerationResolution;
+}
+
 export interface StyleReferenceInput {
   uri: string;
   label: string;
@@ -664,6 +671,7 @@ interface WorkbenchState {
     string,
     Partial<Record<string, Partial<Record<IdentityResolution, number>>>>
   >;
+  videoResolutionPricesUsd: Partial<Record<VideoGenerationResolution, number>>;
   pendingMultiviewTaskIds: Record<string, boolean>;
 
   hydrateForSession: (
@@ -729,7 +737,7 @@ interface WorkbenchState {
   startStyleElementExtract: (dim: StyleDimensionId, input: StyleReferenceInput) => Promise<boolean>;
   setStyleExtractViewMode: (dim: StyleDimensionId, viewMode: 'extracted' | 'original') => void;
   commitStyleExtractMode: (dim: StyleDimensionId, viewMode: 'extracted' | 'original') => void;
-  submitRemakeGeneration: (opts?: SubmitNavigationOptions) => Promise<boolean>;
+  submitRemakeGeneration: (opts?: SubmitRemakeOptions) => Promise<boolean>;
 
   extractVideoFromUrl: (
     rawUrl: string,
@@ -1177,6 +1185,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   pricingConfig: DEFAULT_PRICING_CONFIG,
   imageModelPricesUsd: {},
   imageModelVersionPricesUsd: {},
+  videoResolutionPricesUsd: {},
   pendingMultiviewTaskIds: {},
 
   async hydrateForSession(mode, token, opts) {
@@ -1342,6 +1351,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         loadingMoreTasks: false,
         tasksLoadMoreError: null,
         pricingConfig: DEFAULT_PRICING_CONFIG,
+        videoResolutionPricesUsd: {},
         exploreError: false,
         gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
         pendingMultiviewTaskIds: {},
@@ -1474,6 +1484,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           pricingConfig: current.pricingConfig,
           imageModelPricesUsd: current.imageModelPricesUsd,
           imageModelVersionPricesUsd: current.imageModelVersionPricesUsd,
+          videoResolutionPricesUsd: current.videoResolutionPricesUsd,
           gatewayCapabilities: current.gatewayCapabilities,
         },
         {
@@ -1487,6 +1498,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         pricingConfig: merged.pricingConfig,
         imageModelPricesUsd: merged.imageModelPricesUsd,
         imageModelVersionPricesUsd: merged.imageModelVersionPricesUsd,
+        videoResolutionPricesUsd: merged.videoResolutionPricesUsd,
         gatewayCapabilities: merged.gatewayCapabilities,
       });
       return merged.ok;
@@ -3499,18 +3511,45 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return false;
     }
 
+    const billableDuration = normalizeBillableVideoDurationSec(state.refVideo.durationSec);
+    let targetResolution: VideoGenerationResolution;
+    if (auth.dataMode === 'mock') {
+      targetResolution = opts?.resolution ?? '720p';
+    } else {
+      if (!auth.token) {
+        auth.openLoginGate('generate');
+        return false;
+      }
+      if (state.gatewayCapabilities.creationEnabled === false) {
+        useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
+        return false;
+      }
+      if (opts?.resolution) {
+        if (!isVideoResolutionAvailable(opts.resolution, 'live', state.gatewayCapabilities)) {
+          useToastStore.getState().show('当前所选视频质量暂不可用，请切换其他档位', 'error');
+          return false;
+        }
+        targetResolution = opts.resolution;
+      } else {
+        const preferred = resolvePreferredVideoResolution(state.gatewayCapabilities);
+        if (!preferred) {
+          useToastStore.getState().show('当前视频生成通道暂不可用，请稍后重试', 'error');
+          return false;
+        }
+        targetResolution = preferred;
+      }
+    }
+
     const pricing = state.pricingConfig;
-    const quote = quoteVideoCredits(
-      state.refVideo.durationSec,
-      pricing.videoPricePerSecUsd,
-      pricing.groupRatio,
-    );
-    const fallbackQuote = quoteVideoCredits(
-      10,
-      pricing.videoPricePerSecUsd,
-      pricing.groupRatio,
-    );
-    const needed = Math.round(quote?.credits ?? fallbackQuote?.credits ?? 21);
+    const quote = quoteRemakeVideoCredits({
+      durationSec: billableDuration,
+      resolution: targetResolution,
+      dataMode: auth.dataMode,
+      pricingConfig: pricing,
+      videoResolutionPricesUsd: state.videoResolutionPricesUsd,
+    });
+    const needed =
+      auth.dataMode === 'mock' ? (quote?.displayCredits ?? 21) : (quote?.displayCredits ?? 0);
     const resolvedMode = resolveRemakeMotionMode(state.styleOverrides);
 
     const { presetLabels, styleRefs, unavailableDims } = prepareRemakeStyleReferences({
@@ -3567,9 +3606,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         progress: 25,
         title: cleanTitle,
         mode: resolvedMode,
-        duration_sec: state.refVideo.durationSec,
+        duration_sec: billableDuration,
+        credits: needed,
         image_uri: cover,
-        params: [activeIdentity.name, '深度动捕', '720p', `${state.refVideo.durationSec} 秒`],
+        input: {
+          mode: resolvedMode,
+          resolution: targetResolution,
+          duration_sec: billableDuration,
+        },
+        params: [activeIdentity.name, '深度动捕', targetResolution, `${billableDuration} 秒`],
       };
 
       bumpSyncTasksEpoch();
@@ -3611,17 +3656,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const startScope = getCurrentStorageScope();
     if (!activeToken) {
       auth.openLoginGate('generate');
-      return false;
-    }
-
-    if (state.gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
-      return false;
-    }
-
-    const preferredResolution = resolvePreferredVideoResolution(state.gatewayCapabilities);
-    if (!preferredResolution) {
-      useToastStore.getState().show('当前视频生成通道暂不可用，请稍后重试', 'error');
       return false;
     }
 
@@ -3819,7 +3853,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         mode: resolvedMode,
         image_urls: uploadedImgs,
         video_url: videoUrl,
-        resolution: preferredResolution,
+        resolution: targetResolution,
         prompt: finalMotionPrompt,
         ...buildSourceImportIdField(
           get().refVideo?.sourceImportId ?? state.refVideo.sourceImportId,

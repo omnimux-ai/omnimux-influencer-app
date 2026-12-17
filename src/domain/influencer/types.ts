@@ -2,6 +2,8 @@ export type WorkbenchSurface = 'video' | 'character';
 
 export type MotionMode = 'motion' | 'replace' | 'recreate';
 
+export type VideoGenerationResolution = '480p' | '720p' | '1080p';
+
 export type CharacterTier = 'normal' | 'freak' | 'total' | 'cats' | 'dogs';
 
 export type Selection = Record<string, string[]>;

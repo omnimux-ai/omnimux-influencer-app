@@ -3,6 +3,7 @@ import {
   getViewModeSpec,
   type ImageModelPriceEntry,
 } from './identity-design';
+import { VIDEO_GENERATION_RESOLUTIONS } from './pricing';
 import type {
   IdentityAspectRatio,
   IdentityFraming,
@@ -21,6 +22,7 @@ import type {
   StylingModelOption,
   StylingRefSlot,
   StylingTaxonomyData,
+  VideoGenerationResolution,
   VideoUpscaleCapabilityOptions,
 } from './types';
 import {
@@ -42,7 +44,7 @@ import {
   parseUpscaleCapabilities,
 } from './upscale';
 
-export type VideoGenerationResolution = '480p' | '720p' | '1080p';
+export type { VideoGenerationResolution };
 
 export interface LivePricingConfig {
   videoPricePerSecUsd: number;
@@ -958,6 +960,89 @@ function readVideoBillingQuoteUsd(
   return null;
 }
 
+const VIDEO_RESOLUTION_GROUP_KEY_RE = /(?:480p|720p|1080p)/i;
+
+function readVideoBillingQuoteUsdForResolution(
+  billingQuote: unknown,
+  targetResolution: VideoGenerationResolution,
+): number | null {
+  if (!billingQuote || typeof billingQuote !== 'object' || Array.isArray(billingQuote)) {
+    return null;
+  }
+  const bq = billingQuote as Record<string, unknown>;
+  if (bq.unit !== 'second') return null;
+
+  const kind = String(bq.kind ?? '').toLowerCase();
+  if (kind === 'tiered' && Array.isArray(bq.tiers)) {
+    const tiers = bq.tiers.filter(
+      (t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'),
+    );
+    const hasResDim = tiers.some((t) =>
+      Boolean((t.when as Record<string, unknown> | undefined)?.resolution),
+    );
+    if (hasResDim) {
+      const matchTier =
+        tiers.find((t) => {
+          const w = (t.when ?? {}) as Record<string, unknown>;
+          return (
+            String(w.resolution ?? '').toLowerCase() === targetResolution &&
+            w.input_media === 'with_input'
+          );
+        }) ??
+        tiers.find((t) => {
+          const w = (t.when ?? {}) as Record<string, unknown>;
+          return String(w.resolution ?? '').toLowerCase() === targetResolution;
+        });
+      return matchTier ? readPositiveNumber(matchTier.unit_usd ?? matchTier.base_usd) : null;
+    }
+    const matchTier =
+      tiers.find((t) => (t.when as Record<string, unknown> | undefined)?.input_media === 'with_input') ??
+      tiers[0];
+    return matchTier ? readPositiveNumber(matchTier.unit_usd ?? matchTier.base_usd) : null;
+  }
+
+  if (kind === 'linear' || kind === 'fixed') {
+    const groupsObj =
+      bq.groups && typeof bq.groups === 'object' && !Array.isArray(bq.groups)
+        ? (bq.groups as Record<string, unknown>)
+        : undefined;
+    const hasResolutionKeyedGroups = Boolean(
+      groupsObj && Object.keys(groupsObj).some((key) => VIDEO_RESOLUTION_GROUP_KEY_RE.test(key)),
+    );
+
+    if (hasResolutionKeyedGroups && groupsObj) {
+      const entries = Object.entries(groupsObj);
+      const readEntryUsd = (groupVal: unknown): number | null => {
+        if (!groupVal || typeof groupVal !== 'object') return null;
+        return readPositiveNumber((groupVal as Record<string, unknown>).unit_usd);
+      };
+      const plusMatch = entries.find(([key, val]) => {
+        const lower = key.toLowerCase();
+        return lower.includes(`${targetResolution}-plus`) && readEntryUsd(val) !== null;
+      });
+      if (plusMatch) return readEntryUsd(plusMatch[1]);
+
+      const standardMatch = entries.find(([key, val]) => {
+        const lower = key.toLowerCase();
+        return lower.includes(targetResolution) && !lower.includes('eco') && readEntryUsd(val) !== null;
+      });
+      if (standardMatch) return readEntryUsd(standardMatch[1]);
+
+      const anyMatch = entries.find(([key, val]) => {
+        const lower = key.toLowerCase();
+        return lower.includes(targetResolution) && readEntryUsd(val) !== null;
+      });
+      return anyMatch ? readEntryUsd(anyMatch[1]) : null;
+    }
+
+    const fromGroups = readGroupUnitUsd(groupsObj);
+    if (fromGroups !== null) return fromGroups;
+    return readPositiveNumber(bq.base_usd);
+  }
+
+  return null;
+}
+
 /**
  * Extracts per-image / per-character USD unit price from live `billing_quote`.
  */
@@ -1627,6 +1712,114 @@ export function extractGatewayVersionedImagePrices(
       out[lower] = merged;
     }
     optionsAvail.set(lower, Boolean(prevAvail) || item.available);
+  }
+
+  return out;
+}
+
+export function extractGatewayVideoResolutionPrices(
+  pricingPayload: Record<string, unknown> | unknown[] | null | undefined,
+  optionsPayload?: Record<string, unknown> | null,
+  fallbackGroupRatio: number = 1,
+): Partial<Record<VideoGenerationResolution, number>> {
+  const out: Partial<Record<VideoGenerationResolution, number>> = {};
+  const bestPriority: Record<VideoGenerationResolution, number> = {
+    '480p': 0,
+    '720p': 0,
+    '1080p': 0,
+  };
+  const safeFallbackRatio =
+    Number.isFinite(fallbackGroupRatio) && fallbackGroupRatio > 0 ? fallbackGroupRatio : 1;
+  const explicitVideoModel = readOptionModelId(optionsPayload, ['video_model', 'motion_model']);
+
+  if (pricingPayload && typeof pricingPayload === 'object') {
+    if (!Array.isArray(pricingPayload)) {
+      const directVideo = readPositiveNumber(pricingPayload.video_per_second_usd);
+      if (directVideo !== null) {
+        const scaled = directVideo * safeFallbackRatio;
+        for (const res of VIDEO_GENERATION_RESOLUTIONS) {
+          out[res] = scaled;
+          bestPriority[res] = 1;
+        }
+      }
+    }
+
+    const candidates = Array.isArray(pricingPayload)
+      ? pricingPayload
+      : Array.isArray(pricingPayload.data)
+        ? pricingPayload.data
+        : Array.isArray(pricingPayload.models)
+          ? pricingPayload.models
+          : [];
+
+    for (const row of candidates) {
+      if (!row || typeof row !== 'object') continue;
+      const obj = row as Record<string, unknown>;
+      const modelId = String(obj.model_name ?? obj.id ?? obj.name ?? '')
+        .trim()
+        .toLowerCase();
+      if (!modelId) continue;
+
+      const bq = obj.billing_quote as Record<string, unknown> | undefined;
+      const legacyPrice = readPositiveNumber(obj.model_price ?? obj.price ?? obj.quota_price);
+      if (
+        legacyPrice !== null &&
+        bq?.unit !== 'request' &&
+        (modelId.includes('influencer') || modelId.includes('video'))
+      ) {
+        const mentionedResolutions = VIDEO_GENERATION_RESOLUTIONS.filter((res) =>
+          modelId.includes(res),
+        );
+        const targetResolutions =
+          mentionedResolutions.length > 0 ? mentionedResolutions : VIDEO_GENERATION_RESOLUTIONS;
+        const scaled = legacyPrice * safeFallbackRatio;
+        for (const res of targetResolutions) {
+          if (bestPriority[res] < 1) {
+            out[res] = scaled;
+            bestPriority[res] = 1;
+          }
+        }
+      }
+
+      let priority = 0;
+      if (explicitVideoModel && modelId === explicitVideoModel) priority = 5;
+      else if (modelId === 'seedance-2-5') priority = 4;
+      else if (modelId === 'magi-2') priority = 3;
+      else if (modelId === 'seedance-2-0') priority = 2;
+
+      if (priority > 0) {
+        for (const res of VIDEO_GENERATION_RESOLUTIONS) {
+          if (priority <= bestPriority[res]) continue;
+          const quoteUsd = readVideoBillingQuoteUsdForResolution(bq, res);
+          if (quoteUsd !== null) {
+            out[res] = quoteUsd * safeFallbackRatio;
+            bestPriority[res] = priority;
+          }
+        }
+      }
+    }
+  }
+
+  if (optionsPayload && typeof optionsPayload === 'object') {
+    const videoObj = optionsPayload.video;
+    const resolutions =
+      videoObj && typeof videoObj === 'object' && !Array.isArray(videoObj)
+        ? ((videoObj as Record<string, unknown>).resolutions as Record<string, unknown> | undefined)
+        : undefined;
+    if (resolutions && typeof resolutions === 'object' && !Array.isArray(resolutions)) {
+      for (const res of VIDEO_GENERATION_RESOLUTIONS) {
+        const entry = resolutions[res];
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        const quoted = readScopedVideoQuoteUsd(
+          (entry as Record<string, unknown>).billing_quote,
+          res,
+          safeFallbackRatio,
+        );
+        if (quoted !== null) {
+          out[res] = quoted;
+        }
+      }
+    }
   }
 
   return out;

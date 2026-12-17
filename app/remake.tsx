@@ -3,7 +3,6 @@ import { useFocusEffect, useIsFocused, useRouter } from 'expo-router';
 import {
   Check,
   Film,
-  Gem,
   ImagePlus,
   Link2,
   MapPin,
@@ -33,6 +32,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
 import { RecentProjectPickerSheet } from '@/components/remake/RecentProjectPickerSheet';
+import { RemakeGenerateSheet } from '@/components/remake/RemakeGenerateSheet';
 import { RemakeStyleDock } from '@/components/remake/RemakeStyleDock';
 import { StyleReferenceSheet } from '@/components/remake/StyleReferenceSheet';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
@@ -46,7 +46,7 @@ import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { buildTemplateRefVideo, shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
-import { quoteVideoCredits } from '@/domain/influencer/pricing';
+import { normalizeBillableVideoDurationSec } from '@/domain/influencer/pricing';
 import {
   PUBLIC_STYLE_USAGE,
   selectPublicStyleAsset,
@@ -55,6 +55,10 @@ import {
   shouldAutoOpenRecentProjectPicker,
   type RecentProjectTab,
 } from '@/domain/influencer/recent-projects';
+import {
+  buildRemakeQualityOptions,
+  resolveSelectedRemakeResolution,
+} from '@/domain/influencer/remake-quality';
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
   pinDefaultIdentityFirst,
@@ -76,7 +80,7 @@ import {
   resolveActiveCustomRefMedia,
 } from '@/domain/influencer/style-extract';
 import { getGalleryVariantLabel } from '@/domain/influencer/styling';
-import type { StyleDimensionId } from '@/domain/influencer/types';
+import type { StyleDimensionId, VideoGenerationResolution } from '@/domain/influencer/types';
 import { shouldContainIdentityImage } from '@/domain/influencer/work-preview';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import {
@@ -129,6 +133,8 @@ export default function RemakeModalScreen() {
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const importAlbumIdentity = useWorkbenchStore((s) => s.importAlbumIdentity);
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
+  const videoResolutionPricesUsd = useWorkbenchStore((s) => s.videoResolutionPricesUsd);
+  const refreshLivePricing = useWorkbenchStore((s) => s.refreshLivePricing);
   const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
   const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
   const tasksHasMore = useWorkbenchStore((s) => s.tasksHasMore);
@@ -203,6 +209,10 @@ export default function RemakeModalScreen() {
   const [styleDrawerOpen, setStyleDrawerOpen] = useState(false);
   const [styleDrawerDetent, setStyleDrawerDetent] = useState<StyleDrawerDetent>('medium');
   const [detailStyleDim, setDetailStyleDim] = useState<StyleDimensionId | null>(null);
+  const [generateSheetOpen, setGenerateSheetOpen] = useState(false);
+  const [selectedResolution, setSelectedResolution] = useState<VideoGenerationResolution | null>(
+    null,
+  );
   const [prevDataMode, setPrevDataMode] = useState(dataMode);
   const [styleBrowseSeed, setStyleBrowseSeed] = useState<string>();
 
@@ -211,6 +221,8 @@ export default function RemakeModalScreen() {
     setStyleDrawerOpen(false);
     setStyleDrawerDetent('medium');
     setDetailStyleDim(null);
+    setGenerateSheetOpen(false);
+    setSelectedResolution(null);
   }
 
   useFocusEffect(
@@ -395,19 +407,28 @@ export default function RemakeModalScreen() {
     loadLiveExplore,
   ]);
 
-  const quote = refVideo
-    ? quoteVideoCredits(
-        refVideo.durationSec,
-        pricingConfig.videoPricePerSecUsd,
-        pricingConfig.groupRatio,
-      )
-    : null;
-  const fallbackQuote = quoteVideoCredits(
-    10,
-    pricingConfig.videoPricePerSecUsd,
-    pricingConfig.groupRatio,
+  const effectiveResolution = useMemo(
+    () => resolveSelectedRemakeResolution(selectedResolution, dataMode, gatewayCapabilities),
+    [selectedResolution, dataMode, gatewayCapabilities],
   );
-  const cost = Math.round(quote?.credits ?? fallbackQuote?.credits ?? 21);
+  const billableDurationSec = normalizeBillableVideoDurationSec(refVideo?.durationSec);
+  const qualityOptions = useMemo(
+    () =>
+      buildRemakeQualityOptions({
+        durationSec: refVideo?.durationSec,
+        dataMode,
+        pricingConfig,
+        videoResolutionPricesUsd,
+        capabilities: gatewayCapabilities,
+      }),
+    [
+      refVideo?.durationSec,
+      dataMode,
+      pricingConfig,
+      videoResolutionPricesUsd,
+      gatewayCapabilities,
+    ],
+  );
   const styleRefGate = isRemakeSubmitBlockedByStyleExtracts({
     overrides: styleOverrides,
     styleExtracts,
@@ -653,11 +674,30 @@ export default function RemakeModalScreen() {
     }
   };
 
-  const handleSubmit = async () => {
+  const handleOpenGenerateSheet = () => {
+    if (!canSubmit || submitting) return;
+    void Haptics.selectionAsync().catch(() => undefined);
+    if (styleDrawerOpen) {
+      handleConfirmStyleDrawer();
+    }
+    setSelectedResolution(effectiveResolution);
+    if (dataMode === 'live' && !pricingConfig.isLiveSynced) {
+      void refreshLivePricing();
+    }
+    setGenerateSheetOpen(true);
+  };
+
+  const handleConfirmGenerate = async () => {
+    if (!effectiveResolution || submitting) return;
     const ok = await submitRemakeGeneration({
-      onRetrySubmitted: () => router.dismissTo('/works'),
+      resolution: effectiveResolution,
+      onRetrySubmitted: () => {
+        setGenerateSheetOpen(false);
+        router.dismissTo('/works');
+      },
     });
     if (ok) {
+      setGenerateSheetOpen(false);
       router.dismissTo('/works');
     }
   };
@@ -891,6 +931,7 @@ export default function RemakeModalScreen() {
     !pickerOpen &&
     !albumImportOpen &&
     !styleSheetOpen &&
+    !generateSheetOpen &&
     !detailStyleDim &&
     !(styleDrawerOpen && styleDrawerDetent === 'tall');
 
@@ -903,8 +944,26 @@ export default function RemakeModalScreen() {
         title="动作复刻"
         leftKind="close"
         fallbackHref="/"
-        showCredits
-        onCreditsPress={() => router.push('/recharge')}
+        rightAccessory={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="生成视频"
+            accessibilityState={{ disabled: !canSubmit || submitting, busy: submitting }}
+            disabled={!canSubmit || submitting}
+            onPress={handleOpenGenerateSheet}
+            style={({ pressed }) => [
+              styles.headerGenerateBtn,
+              (!canSubmit || submitting) && styles.headerGenerateBtnDisabled,
+              pressed && canSubmit && !submitting && styles.pressed,
+            ]}
+          >
+            {submitting ? (
+              <ActivityIndicator size="small" color={COLORS.textOnInk} />
+            ) : (
+              <Text style={styles.headerGenerateText}>生成</Text>
+            )}
+          </Pressable>
+        }
       />
 
       <ScrollView
@@ -969,7 +1028,12 @@ export default function RemakeModalScreen() {
       </ScrollView>
 
       {/* Fixed Bottom Collapsed Styling Dock */}
-      <View style={styles.styleSection}>
+      <View
+        style={[
+          styles.styleSection,
+          { paddingBottom: Math.max(insets.bottom + SPACING.sm, SPACING.lg) },
+        ]}
+      >
         <View style={styles.panelHead}>
           <Text style={styles.panelTitle}>造型参考</Text>
           {hasStyleCustomized ? (
@@ -997,23 +1061,12 @@ export default function RemakeModalScreen() {
         />
       </View>
 
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
-        <InkButton
-          label="生成视频"
-          trailingIcon={<Gem size={14} color={COLORS.textOnInk} />}
-          trailingLabel={`${cost} 星钻`}
-          disabled={!canSubmit}
-          loading={submitting}
-          onPress={() => void handleSubmit()}
-          style={{ flex: 1 }}
-        />
-      </View>
-
       {/* Pull-up Two-Detent Transactional Styling Drawer */}
       <RemakeStyleDock
         visible={styleDrawerOpen}
         blockHardwareBack={
           styleSheetOpen ||
+          generateSheetOpen ||
           Boolean(detailStyleDim) ||
           pickerOpen ||
           albumImportOpen ||
@@ -1393,6 +1446,17 @@ export default function RemakeModalScreen() {
         </Pressable>
       </BottomSheetModal>
 
+      <RemakeGenerateSheet
+        visible={generateSheetOpen}
+        durationSec={billableDurationSec}
+        options={qualityOptions}
+        selectedResolution={effectiveResolution}
+        submitting={submitting}
+        onSelectResolution={setSelectedResolution}
+        onClose={() => setGenerateSheetOpen(false)}
+        onConfirm={() => void handleConfirmGenerate()}
+      />
+
       <StyleReferenceSheet
         visible={styleSheetOpen}
         dim={activeStyleDim}
@@ -1670,14 +1734,22 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontWeight: '600',
   },
-  footer: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderLight,
-    backgroundColor: COLORS.bgApp,
-    flexDirection: 'row',
+  headerGenerateBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    minWidth: 64,
+    paddingHorizontal: 18,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceInk,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerGenerateBtnDisabled: {
+    opacity: 0.42,
+  },
+  headerGenerateText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textOnInk,
   },
   pickerFlatList: {
     flex: 1,

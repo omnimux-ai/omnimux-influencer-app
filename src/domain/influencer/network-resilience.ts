@@ -1,9 +1,10 @@
 import type { ImageModelPriceEntry } from './identity-design';
-import type { IdentityResolution } from './types';
+import type { IdentityResolution, VideoGenerationResolution } from './types';
 import {
   extractGatewayImageModelPrices,
   extractGatewayPricing,
   extractGatewayVersionedImagePrices,
+  extractGatewayVideoResolutionPrices,
   hasOptionsBillingQuotes,
   parseGatewayCapabilities,
   readDefaultGroupRatio,
@@ -202,6 +203,7 @@ export interface RefreshedLivePricingState {
     string,
     Partial<Record<string, Partial<Record<IdentityResolution, number>>>>
   >;
+  videoResolutionPricesUsd?: Partial<Record<VideoGenerationResolution, number>>;
   gatewayCapabilities: GatewayCapabilities;
 }
 
@@ -214,6 +216,7 @@ export interface RefreshedLivePricingPayload {
 
 export interface RefreshedLivePricingResult extends RefreshedLivePricingState {
   ok: boolean;
+  videoResolutionPricesUsd: Partial<Record<VideoGenerationResolution, number>>;
 }
 
 /**
@@ -230,12 +233,16 @@ export function mergeRefreshedLivePricing(
   const optionsHasQuotes = hasOptions && hasOptionsBillingQuotes(fetched.optionsData);
   const shouldRefreshPricing = hasPricing || optionsHasQuotes;
   const fallbackRatio = optionsHasQuotes ? (readDefaultGroupRatio(fetched.groupsData) ?? 1) : 1;
+  const currentVideoPrices = current.videoResolutionPricesUsd ?? {};
   const nextImagePrices = shouldRefreshPricing
     ? extractGatewayImageModelPrices(fetched.pricingData, fetched.optionsData, fallbackRatio)
     : current.imageModelPricesUsd;
   const nextVersionPrices = shouldRefreshPricing
     ? extractGatewayVersionedImagePrices(fetched.pricingData, fetched.optionsData, fallbackRatio)
     : current.imageModelVersionPricesUsd;
+  const nextVideoPrices = shouldRefreshPricing
+    ? extractGatewayVideoResolutionPrices(fetched.pricingData, fetched.optionsData, fallbackRatio)
+    : currentVideoPrices;
   return {
     ok: fetched.hasToken ? hasOptions : hasPricing,
     pricingConfig: shouldRefreshPricing
@@ -249,6 +256,10 @@ export function mergeRefreshedLivePricing(
       !hasPricing && Object.keys(nextVersionPrices).length === 0
         ? current.imageModelVersionPricesUsd
         : nextVersionPrices,
+    videoResolutionPricesUsd:
+      !hasPricing && Object.keys(nextVideoPrices).length === 0
+        ? currentVideoPrices
+        : nextVideoPrices,
     gatewayCapabilities: hasOptions
       ? parseGatewayCapabilities(fetched.optionsData)
       : current.gatewayCapabilities,

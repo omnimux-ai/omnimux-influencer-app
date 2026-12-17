@@ -32,7 +32,7 @@ This is a **public repository**: every commit, PR, issue, and comment is immedia
 - **Routes (`app/`)**:
   - `app/_layout.tsx` — root layout, auth bootstrap, deep-link share intake, and global auth/paywall/toast hosts.
   - `app/index.tsx` — fullscreen inspiration feed & template discovery.
-  - `app/remake.tsx` — remake workbench (entry `最新项目` reference-video picker across `全部` / `相册` / `作品` / `链接导入`, unified upper 2-column preview grid for identity/video/active styling cards, fixed bottom styling dock with expand-on-scroll two-detent drawer and cancel/confirm session rollback).
+  - `app/remake.tsx` — remake workbench (top-right `生成` action without top-right credits pill, entry `最新项目` reference-video picker across `全部` / `相册` / `作品` / `链接导入`, unified upper 2-column preview grid for identity/video/active styling cards, bottom styling dock docked directly above safe-area bottom with expand-on-scroll two-detent drawer and cancel/confirm session rollback, and bottom quality/credits confirmation sheet across `480p` / `720p` / `1080p`).
   - `app/identities.tsx` & `app/identity-studio.tsx` — female creator identity library and dual-mode identity studio (`真人妆造` bare-face styling + `多视角建模` 5-view character sheets).
   - `app/upscale-video.tsx` & `app/upscale-image.tsx` — video & image HD upscale tools (`/api/influencer/v1/upscales`), supporting local picker and completed work reuse (`source_task_id`) with Live capability gating via `/api/influencer/v1/options`.
   - `app/works.tsx` — generation queue, automatic account-scoped local work caching (`work-media-cache-storage.ts`), local-only link/album import, offline-playable result preview, and 360° multiview derivation.
