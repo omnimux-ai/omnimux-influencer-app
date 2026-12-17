@@ -4,7 +4,9 @@ import {
   extractGatewayImageModelPrices,
   extractGatewayPricing,
   extractGatewayVersionedImagePrices,
+  hasOptionsBillingQuotes,
   parseGatewayCapabilities,
+  readDefaultGroupRatio,
   type GatewayCapabilities,
   type LivePricingConfig,
 } from './live-adapters';
@@ -225,16 +227,19 @@ export function mergeRefreshedLivePricing(
 ): RefreshedLivePricingResult {
   const hasPricing = fetched.pricingData !== null;
   const hasOptions = fetched.optionsData !== null;
+  const optionsHasQuotes = hasOptions && hasOptionsBillingQuotes(fetched.optionsData);
+  const shouldRefreshPricing = hasPricing || optionsHasQuotes;
+  const fallbackRatio = optionsHasQuotes ? (readDefaultGroupRatio(fetched.groupsData) ?? 1) : 1;
   return {
     ok: fetched.hasToken ? hasOptions : hasPricing,
-    pricingConfig: hasPricing
+    pricingConfig: shouldRefreshPricing
       ? extractGatewayPricing(fetched.pricingData, fetched.groupsData, fetched.optionsData)
       : current.pricingConfig,
-    imageModelPricesUsd: hasPricing
-      ? extractGatewayImageModelPrices(fetched.pricingData)
+    imageModelPricesUsd: shouldRefreshPricing
+      ? extractGatewayImageModelPrices(fetched.pricingData, fetched.optionsData, fallbackRatio)
       : current.imageModelPricesUsd,
-    imageModelVersionPricesUsd: hasPricing
-      ? extractGatewayVersionedImagePrices(fetched.pricingData)
+    imageModelVersionPricesUsd: shouldRefreshPricing
+      ? extractGatewayVersionedImagePrices(fetched.pricingData, fetched.optionsData, fallbackRatio)
       : current.imageModelVersionPricesUsd,
     gatewayCapabilities: hasOptions
       ? parseGatewayCapabilities(fetched.optionsData)

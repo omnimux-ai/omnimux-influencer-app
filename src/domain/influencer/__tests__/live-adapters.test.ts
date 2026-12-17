@@ -1089,4 +1089,153 @@ describe('live gateway domain adapters', () => {
     expect(mergedIdentities[0]?.kind).toBe('virtual');
     expect(mergedIdentities[0]?.name).toBe('赛博猫娘');
   });
+
+  it('prefers server-computed options.billing_quote without double-multiplying user group ratio and keeps pricing fallback for guest/legacy responses', () => {
+    const optionsWithQuotes = {
+      creation_enabled: true,
+      defaults: { resolution: '720p' },
+      availability: {
+        character: true,
+        styling: true,
+        style_extract: true,
+        image_upscale: true,
+      },
+      character: {
+        types: ['normal', 'freak', 'total'],
+        models: [
+          {
+            id: 'gpt-image-2.6',
+            available: true,
+            versions: ['flare', 'sunburst'],
+            default_version: 'flare',
+            billing_quote: {
+              kind: 'tiered',
+              unit: 'image',
+              tiers: [
+                { tier: '1k', when: { version: 'flare', resolution: '1K' }, base_usd: 0.04 },
+                { tier: '2k', when: { version: 'flare', resolution: '2K' }, base_usd: 0.08 },
+              ],
+              groups: {
+                default: {
+                  ratio: 0.9,
+                  tiers: [
+                    { tier: '1k', when: { version: 'flare', resolution: '1K' }, unit_usd: 0.036 },
+                    { tier: '2k', when: { version: 'flare', resolution: '2K' }, unit_usd: 0.072 },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      },
+      styling: {
+        models: [
+          {
+            id: 'gpt-image-2.6',
+            available: true,
+            billing_quote: {
+              kind: 'tiered',
+              unit: 'image',
+              groups: {
+                default: {
+                  ratio: 0.9,
+                  tiers: [
+                    { tier: '1k', when: { resolution: '1K' }, unit_usd: 0.036 },
+                    { tier: '2k', when: { resolution: '2K' }, unit_usd: 0.072 },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      },
+      video: {
+        resolutions: {
+          '720p': {
+            available: true,
+            billing_quote: {
+              kind: 'linear',
+              unit: 'second',
+              base_usd: 0.8,
+              groups: {
+                default: { ratio: 0.25, unit_usd: 0.2 },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const pricingFallbackRows = [
+      {
+        model_name: 'gpt-image-2.6',
+        billing_quote: {
+          kind: 'tiered',
+          unit: 'image',
+          tiers: [
+            { tier: '1k', when: { resolution: '1K' }, base_usd: 0.04 },
+            { tier: '2k', when: { resolution: '2K' }, base_usd: 0.08 },
+          ],
+        },
+      },
+      {
+        model_name: 'seedream-5-5',
+        billing_quote: {
+          kind: 'linear',
+          unit: 'image',
+          base_usd: 0.02,
+        },
+      },
+    ];
+
+    const groupsPayload = { default: { ratio: 0.8 } };
+    const pricing = extractGatewayPricing(pricingFallbackRows, groupsPayload, optionsWithQuotes);
+    expect(pricing).toEqual({
+      videoPricePerSecUsd: 0.2,
+      characterUnitPriceUsd: 0.072,
+      groupRatio: 1,
+      isLiveSynced: true,
+    });
+    expect(quoteVideoCredits(10, pricing.videoPricePerSecUsd, pricing.groupRatio)?.credits).toBe(20);
+
+    const imagePrices = extractGatewayImageModelPrices(pricingFallbackRows, optionsWithQuotes, 0.8);
+    expect(imagePrices['gpt-image-2.6']).toEqual({
+      defaultUsd: 0.036,
+      byResolution: { '1K': 0.036, '2K': 0.072 },
+    });
+    expect(imagePrices['seedream-5-5']).toEqual({ defaultUsd: 0.016 });
+
+    expect(
+      quoteIdentityGenerationCredits({
+        modelId: 'gpt-image-2.6',
+        resolution: '1K',
+        groupRatio: pricing.groupRatio,
+        imageModelPricesUsd: imagePrices,
+      }),
+    ).toBe(0.36);
+    expect(
+      quoteIdentityGenerationCredits({
+        modelId: 'gpt-image-2.6',
+        resolution: '2K',
+        groupRatio: pricing.groupRatio,
+        imageModelPricesUsd: imagePrices,
+      }),
+    ).toBe(0.72);
+
+    const versionedPrices = extractGatewayVersionedImagePrices(pricingFallbackRows, optionsWithQuotes, 0.8);
+    expect(versionedPrices['gpt-image-2.6']?.flare).toEqual({ '1K': 0.036, '2K': 0.072 });
+
+    // Legacy / guest mode without options.billing_quote still applies groupsPayload.default.ratio.
+    const legacyPricing = extractGatewayPricing(
+      { video_per_second_usd: 0.2, character_usd: 0.04 },
+      groupsPayload,
+      { creation_enabled: true },
+    );
+    expect(legacyPricing).toEqual({
+      videoPricePerSecUsd: 0.2,
+      characterUnitPriceUsd: 0.04,
+      groupRatio: 0.8,
+      isLiveSynced: true,
+    });
+  });
 });

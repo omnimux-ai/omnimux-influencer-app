@@ -1012,45 +1012,338 @@ function readOptionModelId(
   return null;
 }
 
+function resolveScopedOptionsQuoteGroup(
+  bq: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const groups = bq.groups;
+  if (!groups || typeof groups !== 'object' || Array.isArray(groups)) return null;
+  const groupMap = groups as Record<string, unknown>;
+  const def = groupMap.default;
+  if (def && typeof def === 'object' && !Array.isArray(def)) {
+    return def as Record<string, unknown>;
+  }
+  const entries = Object.values(groupMap).filter(
+    (entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)),
+  );
+  return entries.length === 1 ? entries[0] : null;
+}
+
+function readTierListUnitUsd(
+  tier: Record<string, unknown>,
+  preferScaled: boolean,
+  ratio: number = 1,
+): number | null {
+  if (preferScaled) {
+    const scaled = readPositiveNumber(tier.unit_usd);
+    if (scaled !== null) return scaled;
+    const base = readPositiveNumber(tier.base_usd);
+    return base !== null ? base * ratio : null;
+  }
+  const raw = readPositiveNumber(tier.base_usd ?? tier.unit_usd);
+  return raw !== null ? raw * ratio : null;
+}
+
+function readScopedVideoQuoteUsd(
+  billingQuote: unknown,
+  preferredResolution: VideoGenerationResolution = '720p',
+): number | null {
+  if (!billingQuote || typeof billingQuote !== 'object') return null;
+  const bq = billingQuote as Record<string, unknown>;
+  if (bq.unit !== 'second') return null;
+
+  const group = resolveScopedOptionsQuoteGroup(bq);
+  const ratio = readPositiveNumber(group?.ratio) ?? 1;
+  const kind = String(bq.kind ?? '').toLowerCase();
+
+  if (kind === 'tiered') {
+    const groupTiers = Array.isArray(group?.tiers)
+      ? (group!.tiers as unknown[]).filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'))
+      : [];
+    const topTiers = Array.isArray(bq.tiers)
+      ? bq.tiers.filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'))
+      : [];
+    const tiers = groupTiers.length > 0 ? groupTiers : topTiers;
+    const preferScaled = groupTiers.length > 0;
+    const matchTier =
+      tiers.find((t) => {
+        const w = (t.when ?? {}) as Record<string, unknown>;
+        return String(w.resolution ?? '').toLowerCase() === preferredResolution && w.input_media === 'with_input';
+      }) ??
+      tiers.find((t) => {
+        const w = (t.when ?? {}) as Record<string, unknown>;
+        return String(w.resolution ?? '').toLowerCase() === preferredResolution;
+      }) ??
+      tiers[0];
+    if (matchTier) {
+      return readTierListUnitUsd(matchTier, preferScaled, ratio);
+    }
+  }
+
+  if (kind === 'linear' || kind === 'fixed') {
+    const groupUsd = readPositiveNumber(group?.unit_usd);
+    if (groupUsd !== null) return groupUsd;
+    const baseUsd = readPositiveNumber(bq.base_usd);
+    if (baseUsd !== null) return baseUsd * ratio;
+  }
+
+  return null;
+}
+
+function parseImageQuoteFromBillingQuote(
+  billingQuote: unknown,
+  { useScopedGroup, scaleFallbackBy = 1 }: { useScopedGroup: boolean; scaleFallbackBy?: number },
+): {
+  priceEntry?: ImageModelPriceEntry;
+  versionPrices?: Partial<Record<string, Partial<Record<IdentityResolution, number>>>>;
+} {
+  if (!billingQuote || typeof billingQuote !== 'object') return {};
+  const bq = billingQuote as Record<string, unknown>;
+  if (bq.unit !== 'image' && bq.unit !== 'count') return {};
+
+  const group = useScopedGroup ? resolveScopedOptionsQuoteGroup(bq) : null;
+  const ratio = useScopedGroup ? (readPositiveNumber(group?.ratio) ?? 1) : scaleFallbackBy;
+  const kind = String(bq.kind ?? '').toLowerCase();
+
+  let defaultUsd: number | null = null;
+  const byResolution: Partial<Record<IdentityResolution, number>> = {};
+  const byVersion: Partial<Record<string, Partial<Record<IdentityResolution, number>>>> = {};
+
+  if (kind === 'tiered') {
+    const groupTiers =
+      useScopedGroup && Array.isArray(group?.tiers)
+        ? (group!.tiers as unknown[]).filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'))
+        : [];
+    const topTiers = Array.isArray(bq.tiers)
+      ? bq.tiers.filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'))
+      : [];
+    const tiers = groupTiers.length > 0 ? groupTiers : topTiers;
+    const preferScaled = groupTiers.length > 0;
+
+    let firstUsd: number | null = null;
+    const lockedPreferred = new Set<IdentityResolution>();
+    for (const tierObj of tiers) {
+      const price = readTierListUnitUsd(tierObj, preferScaled, ratio);
+      if (price === null) continue;
+      if (firstUsd === null) firstUsd = price;
+      const w = (tierObj.when ?? {}) as Record<string, unknown>;
+      const resKey =
+        normalizeImageResolutionKey(w.resolution ?? w.size) ??
+        normalizeImageResolutionKey(tierObj.tier);
+      if (!resKey) continue;
+
+      const preferred = w.version === 'flare' || w.route === 'ext';
+      if (preferred && !lockedPreferred.has(resKey)) {
+        byResolution[resKey] = price;
+        lockedPreferred.add(resKey);
+      } else if (byResolution[resKey] === undefined) {
+        byResolution[resKey] = price;
+      }
+
+      const ver = typeof w.version === 'string' ? w.version.trim().toLowerCase() : '';
+      if (ver) {
+        byVersion[ver] ??= {};
+        if (byVersion[ver]![resKey] === undefined) {
+          byVersion[ver]![resKey] = price;
+        }
+      }
+    }
+    defaultUsd = byResolution['1K'] ?? byResolution['1.5K'] ?? byResolution['2K'] ?? firstUsd;
+  } else if (kind === 'linear' || kind === 'fixed') {
+    if (useScopedGroup) {
+      defaultUsd =
+        readPositiveNumber(group?.unit_usd) ??
+        (() => {
+          const base = readPositiveNumber(bq.base_usd);
+          return base !== null ? base * ratio : null;
+        })();
+    } else {
+      const scalar =
+        readPositiveNumber(bq.base_usd) ??
+        readGroupUnitUsd(bq.groups as Record<string, unknown> | undefined);
+      defaultUsd = scalar !== null ? scalar * scaleFallbackBy : null;
+    }
+  }
+
+  return {
+    ...(defaultUsd !== null
+      ? {
+          priceEntry: {
+            defaultUsd,
+            ...(Object.keys(byResolution).length > 0 ? { byResolution } : {}),
+          },
+        }
+      : {}),
+    ...(Object.keys(byVersion).length > 0 ? { versionPrices: byVersion } : {}),
+  };
+}
+
+function collectOptionsModelEntries(
+  optionsPayload: Record<string, unknown> | null | undefined,
+): { id: string; billingQuote: Record<string, unknown>; available: boolean }[] {
+  if (!optionsPayload || typeof optionsPayload !== 'object') return [];
+  const entries: { id: string; billingQuote: Record<string, unknown>; available: boolean }[] = [];
+  for (const sectionKey of ['character', 'styling'] as const) {
+    const section = optionsPayload[sectionKey];
+    if (!section || typeof section !== 'object') continue;
+    const rawModels = (section as Record<string, unknown>).models;
+    if (!Array.isArray(rawModels)) continue;
+    for (const row of rawModels) {
+      if (!row || typeof row !== 'object') continue;
+      const obj = row as Record<string, unknown>;
+      const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const bq = obj.billing_quote;
+      if (!id || !bq || typeof bq !== 'object' || Array.isArray(bq)) continue;
+      entries.push({
+        id,
+        billingQuote: bq as Record<string, unknown>,
+        available: obj.available === true,
+      });
+    }
+  }
+  return entries;
+}
+
+export function hasOptionsBillingQuotes(
+  optionsPayload: Record<string, unknown> | null | undefined,
+): boolean {
+  if (!optionsPayload || typeof optionsPayload !== 'object') return false;
+  if (collectOptionsModelEntries(optionsPayload).length > 0) return true;
+  const video = optionsPayload.video;
+  if (video && typeof video === 'object') {
+    const resolutions = (video as Record<string, unknown>).resolutions;
+    if (resolutions && typeof resolutions === 'object' && !Array.isArray(resolutions)) {
+      for (const resVal of Object.values(resolutions as Record<string, unknown>)) {
+        if (
+          resVal &&
+          typeof resVal === 'object' &&
+          (resVal as Record<string, unknown>).billing_quote &&
+          typeof (resVal as Record<string, unknown>).billing_quote === 'object'
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+export function readDefaultGroupRatio(
+  groupsPayload: Record<string, { ratio: number; desc?: string }> | null | undefined,
+): number | null {
+  if (!groupsPayload || typeof groupsPayload !== 'object') return null;
+  const defaultGroupRatio = readPositiveNumber(groupsPayload.default?.ratio);
+  if (defaultGroupRatio !== null) return defaultGroupRatio;
+  for (const entry of Object.values(groupsPayload)) {
+    const candidate = readPositiveNumber(entry?.ratio);
+    if (candidate !== null) return candidate;
+  }
+  return null;
+}
+
 export function extractGatewayPricing(
   pricingPayload: Record<string, unknown> | unknown[] | null,
   groupsPayload: Record<string, { ratio: number; desc?: string }> | null,
   optionsPayload?: Record<string, unknown> | null,
 ): LivePricingConfig {
-  let groupRatio = DEFAULT_PRICING_CONFIG.groupRatio;
-  let synced = false;
+  const optionsQuoted = hasOptionsBillingQuotes(optionsPayload);
+  const userGroupRatio = readDefaultGroupRatio(groupsPayload);
+  const fallbackGroupRatio = userGroupRatio ?? DEFAULT_PRICING_CONFIG.groupRatio;
 
-  if (groupsPayload && typeof groupsPayload === 'object') {
-    const defaultGroupRatio = readPositiveNumber(groupsPayload.default?.ratio);
-    if (defaultGroupRatio !== null) {
-      groupRatio = defaultGroupRatio;
-      synced = true;
-    } else {
-      for (const entry of Object.values(groupsPayload)) {
-        const candidate = readPositiveNumber(entry?.ratio);
-        if (candidate !== null) {
-          groupRatio = candidate;
+  let groupRatio = optionsQuoted ? 1 : fallbackGroupRatio;
+  let synced = optionsQuoted || userGroupRatio !== null;
+
+  let videoPricePerSecUsd = DEFAULT_PRICING_CONFIG.videoPricePerSecUsd;
+  let characterUnitPriceUsd = DEFAULT_PRICING_CONFIG.characterUnitPriceUsd;
+  let matchedOptionsVideo = false;
+  let matchedOptionsChar = false;
+
+  const preferredVideoRes =
+    resolvePreferredVideoResolution(parseGatewayCapabilities(optionsPayload)) ?? '720p';
+  const explicitVideoModel = readOptionModelId(optionsPayload, ['video_model', 'motion_model']);
+  const explicitCharModel = readOptionModelId(optionsPayload, [
+    'character_model',
+    'image_model',
+    'multiview_model',
+  ]);
+
+  if (optionsPayload && typeof optionsPayload === 'object') {
+    const videoObj = optionsPayload.video;
+    const resolutions =
+      videoObj && typeof videoObj === 'object'
+        ? ((videoObj as Record<string, unknown>).resolutions as Record<string, unknown> | undefined)
+        : undefined;
+    if (resolutions && typeof resolutions === 'object') {
+      const candidateResolutions: string[] = [
+        preferredVideoRes,
+        '720p',
+        '1080p',
+        '480p',
+        ...Object.keys(resolutions),
+      ];
+      for (const res of candidateResolutions) {
+        const entry = resolutions[res];
+        if (!entry || typeof entry !== 'object') continue;
+        const eObj = entry as Record<string, unknown>;
+        if (eObj.available === false && res !== preferredVideoRes) continue;
+        const quotedVideo = readScopedVideoQuoteUsd(eObj.billing_quote, preferredVideoRes);
+        if (quotedVideo !== null) {
+          videoPricePerSecUsd = quotedVideo;
+          matchedOptionsVideo = true;
           synced = true;
           break;
         }
       }
     }
-  }
 
-  let videoPricePerSecUsd = DEFAULT_PRICING_CONFIG.videoPricePerSecUsd;
-  let characterUnitPriceUsd = DEFAULT_PRICING_CONFIG.characterUnitPriceUsd;
-
-  if (pricingPayload && typeof pricingPayload === 'object') {
-    if (!Array.isArray(pricingPayload)) {
-      const directVideo = readPositiveNumber(pricingPayload.video_per_second_usd);
-      const directChar = readPositiveNumber(pricingPayload.character_usd);
-      if (directVideo !== null) {
-        videoPricePerSecUsd = directVideo;
+    const charObj = optionsPayload.character;
+    const charModels =
+      charObj && typeof charObj === 'object' && Array.isArray((charObj as Record<string, unknown>).models)
+        ? ((charObj as Record<string, unknown>).models as unknown[])
+        : [];
+    let bestCharPriority = 0;
+    for (const row of charModels) {
+      if (!row || typeof row !== 'object') continue;
+      const obj = row as Record<string, unknown>;
+      const modelId = String(obj.id ?? '').trim().toLowerCase();
+      if (!modelId || obj.available === false) continue;
+      const parsed = parseImageQuoteFromBillingQuote(obj.billing_quote, { useScopedGroup: true });
+      const quoteUsd =
+        parsed.priceEntry?.byResolution?.['2K'] ??
+        parsed.priceEntry?.byResolution?.['1K'] ??
+        parsed.priceEntry?.defaultUsd ??
+        null;
+      if (quoteUsd === null) continue;
+      let priority = 0;
+      if (explicitCharModel && modelId === explicitCharModel) priority = 5;
+      else if (modelId === 'gpt-image-2.5-sunburst') priority = 4;
+      else if (modelId === 'gpt-image-2.6') priority = 3;
+      else if (modelId === 'nano-banana-2-1') priority = 2;
+      else priority = 1;
+      if (priority > bestCharPriority) {
+        characterUnitPriceUsd = quoteUsd;
+        bestCharPriority = priority;
+        matchedOptionsChar = true;
         synced = true;
       }
-      if (directChar !== null) {
-        characterUnitPriceUsd = directChar;
-        synced = true;
+    }
+  }
+
+  if (pricingPayload && typeof pricingPayload === 'object') {
+    const fallbackScale = optionsQuoted ? fallbackGroupRatio : 1;
+    if (!Array.isArray(pricingPayload)) {
+      if (!matchedOptionsVideo) {
+        const directVideo = readPositiveNumber(pricingPayload.video_per_second_usd);
+        if (directVideo !== null) {
+          videoPricePerSecUsd = directVideo * fallbackScale;
+          synced = true;
+        }
+      }
+      if (!matchedOptionsChar) {
+        const directChar = readPositiveNumber(pricingPayload.character_usd);
+        if (directChar !== null) {
+          characterUnitPriceUsd = directChar * fallbackScale;
+          synced = true;
+        }
       }
     }
 
@@ -1061,15 +1354,6 @@ export function extractGatewayPricing(
         : Array.isArray(pricingPayload.models)
           ? pricingPayload.models
           : [];
-
-    const explicitVideoModel = readOptionModelId(optionsPayload, ['video_model', 'motion_model']);
-    const explicitCharModel = readOptionModelId(optionsPayload, [
-      'character_model',
-      'image_model',
-      'multiview_model',
-    ]);
-    const preferredVideoRes =
-      resolvePreferredVideoResolution(parseGatewayCapabilities(optionsPayload)) ?? '720p';
 
     let matchedVideoPriority = 0;
     let matchedCharPriority = 0;
@@ -1083,49 +1367,53 @@ export function extractGatewayPricing(
       const bq = obj.billing_quote as Record<string, unknown> | undefined;
       const legacyPrice = readPositiveNumber(obj.model_price ?? obj.price ?? obj.quota_price);
       if (legacyPrice !== null && bq?.unit !== 'request') {
-        if (modelId.includes('character') || modelId.includes('multiview')) {
+        if (!matchedOptionsChar && (modelId.includes('character') || modelId.includes('multiview'))) {
           if (matchedCharPriority < 2) {
-            characterUnitPriceUsd = legacyPrice;
+            characterUnitPriceUsd = legacyPrice * fallbackScale;
             matchedCharPriority = 2;
             synced = true;
           }
-        } else if (modelId.includes('influencer') || modelId.includes('video')) {
+        } else if (!matchedOptionsVideo && (modelId.includes('influencer') || modelId.includes('video'))) {
           if (matchedVideoPriority < 2) {
-            videoPricePerSecUsd = legacyPrice;
+            videoPricePerSecUsd = legacyPrice * fallbackScale;
             matchedVideoPriority = 2;
             synced = true;
           }
         }
       }
 
-      const quoteVideoUsd = readVideoBillingQuoteUsd(bq, preferredVideoRes);
-      if (quoteVideoUsd !== null) {
-        let priority = 0;
-        if (explicitVideoModel && modelId === explicitVideoModel) priority = 5;
-        else if (modelId === 'seedance-2-5') priority = 4;
-        else if (modelId === 'magi-2') priority = 3;
-        else if (modelId === 'seedance-2-0') priority = 2;
+      if (!matchedOptionsVideo) {
+        const quoteVideoUsd = readVideoBillingQuoteUsd(bq, preferredVideoRes);
+        if (quoteVideoUsd !== null) {
+          let priority = 0;
+          if (explicitVideoModel && modelId === explicitVideoModel) priority = 5;
+          else if (modelId === 'seedance-2-5') priority = 4;
+          else if (modelId === 'magi-2') priority = 3;
+          else if (modelId === 'seedance-2-0') priority = 2;
 
-        if (priority > matchedVideoPriority) {
-          videoPricePerSecUsd = quoteVideoUsd;
-          matchedVideoPriority = priority;
-          synced = true;
+          if (priority > matchedVideoPriority) {
+            videoPricePerSecUsd = quoteVideoUsd * fallbackScale;
+            matchedVideoPriority = priority;
+            synced = true;
+          }
         }
       }
 
-      const quoteImgUsd = readImageBillingQuoteUsd(bq);
-      if (quoteImgUsd !== null) {
-        let priority = 0;
-        if (explicitCharModel && modelId === explicitCharModel) priority = 5;
-        else if (modelId === 'gpt-image-2.5-sunburst' || modelId === 'gpt-image-2.5') priority = 4;
-        else if (modelId === 'nano-banana-2-1') priority = 3;
-        else if (modelId === 'gpt-image-2.6') priority = 2;
-        else if (modelId === 'nano-banana-2-lite') priority = 1;
+      if (!matchedOptionsChar) {
+        const quoteImgUsd = readImageBillingQuoteUsd(bq);
+        if (quoteImgUsd !== null) {
+          let priority = 0;
+          if (explicitCharModel && modelId === explicitCharModel) priority = 5;
+          else if (modelId === 'gpt-image-2.5-sunburst' || modelId === 'gpt-image-2.5') priority = 4;
+          else if (modelId === 'nano-banana-2-1') priority = 3;
+          else if (modelId === 'gpt-image-2.6') priority = 2;
+          else if (modelId === 'nano-banana-2-lite') priority = 1;
 
-        if (priority > matchedCharPriority) {
-          characterUnitPriceUsd = quoteImgUsd;
-          matchedCharPriority = priority;
-          synced = true;
+          if (priority > matchedCharPriority) {
+            characterUnitPriceUsd = quoteImgUsd * fallbackScale;
+            matchedCharPriority = priority;
+            synced = true;
+          }
         }
       }
     }
@@ -1147,71 +1435,48 @@ function normalizeImageResolutionKey(raw: unknown): IdentityResolution | null {
 
 export function extractGatewayImageModelPrices(
   pricingPayload: Record<string, unknown> | unknown[] | null | undefined,
+  optionsPayload?: Record<string, unknown> | null,
+  fallbackGroupRatio: number = 1,
 ): Record<string, ImageModelPriceEntry> {
   const out: Record<string, ImageModelPriceEntry> = {};
-  if (!pricingPayload || typeof pricingPayload !== 'object') return out;
+  const safeFallbackRatio =
+    Number.isFinite(fallbackGroupRatio) && fallbackGroupRatio > 0 ? fallbackGroupRatio : 1;
 
-  const candidates = Array.isArray(pricingPayload)
-    ? pricingPayload
-    : Array.isArray(pricingPayload.data)
-      ? pricingPayload.data
-      : Array.isArray(pricingPayload.models)
-        ? pricingPayload.models
-        : [];
+  if (pricingPayload && typeof pricingPayload === 'object') {
+    const candidates = Array.isArray(pricingPayload)
+      ? pricingPayload
+      : Array.isArray(pricingPayload.data)
+        ? pricingPayload.data
+        : Array.isArray(pricingPayload.models)
+          ? pricingPayload.models
+          : [];
 
-  for (const row of candidates) {
-    if (!row || typeof row !== 'object') continue;
-    const obj = row as Record<string, unknown>;
-    const rawId = String(obj.model_name ?? obj.id ?? obj.name ?? '').trim();
-    if (!rawId) continue;
-    const bq = obj.billing_quote as Record<string, unknown> | undefined;
-    if (!bq || typeof bq !== 'object') continue;
-    if (bq.unit !== 'image' && bq.unit !== 'count') continue;
-
-    const kind = String(bq.kind ?? '').toLowerCase();
-    const byResolution: Partial<Record<IdentityResolution, number>> = {};
-    let defaultUsd: number | null = null;
-
-    if (kind === 'tiered' && Array.isArray(bq.tiers)) {
-      let firstUsd: number | null = null;
-      const lockedPreferred = new Set<IdentityResolution>();
-      for (const t of bq.tiers) {
-        if (!t || typeof t !== 'object') continue;
-        const tierObj = t as Record<string, unknown>;
-        const price = readPositiveNumber(tierObj.base_usd ?? tierObj.unit_usd);
-        if (price === null) continue;
-        if (firstUsd === null) firstUsd = price;
-        const w = (tierObj.when ?? {}) as Record<string, unknown>;
-        const resKey =
-          normalizeImageResolutionKey(w.resolution ?? w.size) ??
-          normalizeImageResolutionKey(tierObj.tier);
-        const preferred = w.version === 'flare' || w.route === 'ext';
-        if (resKey) {
-          if (preferred && !lockedPreferred.has(resKey)) {
-            byResolution[resKey] = price;
-            lockedPreferred.add(resKey);
-          } else if (byResolution[resKey] === undefined) {
-            byResolution[resKey] = price;
-          }
+    for (const row of candidates) {
+      if (!row || typeof row !== 'object') continue;
+      const obj = row as Record<string, unknown>;
+      const rawId = String(obj.model_name ?? obj.id ?? obj.name ?? '').trim();
+      if (!rawId) continue;
+      const parsed = parseImageQuoteFromBillingQuote(obj.billing_quote, {
+        useScopedGroup: false,
+        scaleFallbackBy: safeFallbackRatio,
+      });
+      if (parsed.priceEntry) {
+        out[rawId] = parsed.priceEntry;
+        const lower = rawId.toLowerCase();
+        if (lower !== rawId && !(lower in out)) {
+          out[lower] = parsed.priceEntry;
         }
       }
-      defaultUsd =
-        byResolution['1K'] ?? byResolution['1.5K'] ?? byResolution['2K'] ?? firstUsd;
-    } else if (kind === 'linear') {
-      defaultUsd =
-        readPositiveNumber(bq.base_usd) ??
-        readGroupUnitUsd(bq.groups as Record<string, unknown> | undefined);
     }
+  }
 
-    if (defaultUsd !== null) {
-      const entry: ImageModelPriceEntry = {
-        defaultUsd,
-        ...(Object.keys(byResolution).length > 0 ? { byResolution } : {}),
-      };
-      out[rawId] = entry;
-      const lower = rawId.toLowerCase();
-      if (lower !== rawId && !(lower in out)) {
-        out[lower] = entry;
+  for (const item of collectOptionsModelEntries(optionsPayload)) {
+    const parsed = parseImageQuoteFromBillingQuote(item.billingQuote, { useScopedGroup: true });
+    if (parsed.priceEntry) {
+      out[item.id] = parsed.priceEntry;
+      const lower = item.id.toLowerCase();
+      if (lower !== item.id) {
+        out[lower] = parsed.priceEntry;
       }
     }
   }
@@ -1221,54 +1486,51 @@ export function extractGatewayImageModelPrices(
 
 export function extractGatewayVersionedImagePrices(
   pricingPayload: Record<string, unknown> | unknown[] | null | undefined,
+  optionsPayload?: Record<string, unknown> | null,
+  fallbackGroupRatio: number = 1,
 ): Record<string, Partial<Record<string, Partial<Record<IdentityResolution, number>>>>> {
   const out: Record<
     string,
     Partial<Record<string, Partial<Record<IdentityResolution, number>>>>
   > = {};
-  if (!pricingPayload || typeof pricingPayload !== 'object') return out;
+  const safeFallbackRatio =
+    Number.isFinite(fallbackGroupRatio) && fallbackGroupRatio > 0 ? fallbackGroupRatio : 1;
 
-  const candidates = Array.isArray(pricingPayload)
-    ? pricingPayload
-    : Array.isArray(pricingPayload.data)
-      ? pricingPayload.data
-      : Array.isArray(pricingPayload.models)
-        ? pricingPayload.models
-        : [];
+  if (pricingPayload && typeof pricingPayload === 'object') {
+    const candidates = Array.isArray(pricingPayload)
+      ? pricingPayload
+      : Array.isArray(pricingPayload.data)
+        ? pricingPayload.data
+        : Array.isArray(pricingPayload.models)
+          ? pricingPayload.models
+          : [];
 
-  for (const row of candidates) {
-    if (!row || typeof row !== 'object') continue;
-    const obj = row as Record<string, unknown>;
-    const rawId = String(obj.model_name ?? obj.id ?? obj.name ?? '').trim();
-    if (!rawId) continue;
-    const bq = obj.billing_quote as Record<string, unknown> | undefined;
-    if (!bq || typeof bq !== 'object') continue;
-    if (bq.unit !== 'image' && bq.unit !== 'count') continue;
-    if (String(bq.kind ?? '').toLowerCase() !== 'tiered' || !Array.isArray(bq.tiers)) continue;
-
-    const byVer: Partial<Record<string, Partial<Record<IdentityResolution, number>>>> = {};
-    for (const t of bq.tiers) {
-      if (!t || typeof t !== 'object') continue;
-      const tierObj = t as Record<string, unknown>;
-      const price = readPositiveNumber(tierObj.base_usd ?? tierObj.unit_usd);
-      if (price === null) continue;
-      const w = (tierObj.when ?? {}) as Record<string, unknown>;
-      const ver = typeof w.version === 'string' ? w.version.trim().toLowerCase() : '';
-      const resKey =
-        normalizeImageResolutionKey(w.resolution ?? w.size) ??
-        normalizeImageResolutionKey(tierObj.tier);
-      if (!ver || !resKey) continue;
-      byVer[ver] ??= {};
-      if (byVer[ver]![resKey] === undefined) {
-        byVer[ver]![resKey] = price;
+    for (const row of candidates) {
+      if (!row || typeof row !== 'object') continue;
+      const obj = row as Record<string, unknown>;
+      const rawId = String(obj.model_name ?? obj.id ?? obj.name ?? '').trim();
+      if (!rawId) continue;
+      const parsed = parseImageQuoteFromBillingQuote(obj.billing_quote, {
+        useScopedGroup: false,
+        scaleFallbackBy: safeFallbackRatio,
+      });
+      if (parsed.versionPrices) {
+        out[rawId] = parsed.versionPrices;
+        const lower = rawId.toLowerCase();
+        if (lower !== rawId && !(lower in out)) {
+          out[lower] = parsed.versionPrices;
+        }
       }
     }
+  }
 
-    if (Object.keys(byVer).length > 0) {
-      out[rawId] = byVer;
-      const lower = rawId.toLowerCase();
-      if (lower !== rawId && !(lower in out)) {
-        out[lower] = byVer;
+  for (const item of collectOptionsModelEntries(optionsPayload)) {
+    const parsed = parseImageQuoteFromBillingQuote(item.billingQuote, { useScopedGroup: true });
+    if (parsed.versionPrices) {
+      out[item.id] = parsed.versionPrices;
+      const lower = item.id.toLowerCase();
+      if (lower !== item.id) {
+        out[lower] = parsed.versionPrices;
       }
     }
   }
