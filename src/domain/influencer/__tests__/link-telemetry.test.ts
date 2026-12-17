@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
   DEFAULT_LINK_TELEMETRY_ENABLED,
-  LINK_IMPORT_PRIVACY_DISCLOSURE,
   buildLinkImportTelemetryHeaders,
   buildSourceImportIdField,
   extractReportableRejectedUrl,
@@ -130,7 +129,7 @@ describe('link import telemetry domain rules', () => {
     expect(extractReportableRejectedUrl('not a url at all')).toBe('');
   });
 
-  it('enforces privacy disclosure across all 3 link-import sheets and opt-out Switch on Me screen without middle dots', async () => {
+  it('keeps opt-out Switch on Me screen and telemetry wiring intact while keeping link-import sheets free of notice text and middle dots', async () => {
     const [remakeSrc, pickerSrc, worksSheetSrc, meSrc, workbenchSrc, layoutSrc, gatewayClientSrc] =
       await Promise.all([
         readRepoFile('app/remake.tsx'),
@@ -142,10 +141,11 @@ describe('link import telemetry domain rules', () => {
         readRepoFile('src/services/api/gateway-client.ts'),
       ]);
 
-    expect(LINK_IMPORT_PRIVACY_DISCLOSURE).not.toContain('·');
-    expect(remakeSrc).toContain('LINK_IMPORT_PRIVACY_DISCLOSURE');
-    expect(pickerSrc).toContain('LINK_IMPORT_PRIVACY_DISCLOSURE');
-    expect(worksSheetSrc).toContain('LINK_IMPORT_PRIVACY_DISCLOSURE');
+    for (const sheetSrc of [remakeSrc, pickerSrc, worksSheetSrc]) {
+      expect(sheetSrc).not.toContain('导入链接可能用于优化链接解析体验');
+      expect(sheetSrc).not.toContain('telemetryNoticeText');
+      expect(sheetSrc).not.toContain('LINK_IMPORT_PRIVACY_DISCLOSURE');
+    }
 
     expect(meSrc).toContain('链接体验改进');
     expect(meSrc).toContain('setLinkTelemetryEnabled');

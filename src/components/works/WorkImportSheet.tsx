@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
-import { LINK_IMPORT_PRIVACY_DISCLOSURE } from '@/domain/influencer/link-telemetry';
 import { MAX_LOCAL_ALBUM_IMPORT_ITEMS } from '@/domain/influencer/local-works';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import { pickWorkMediaFromAlbum } from '@/services/api/work-album-picker';
@@ -243,7 +242,6 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
               我已获得使用该链接内容的必要授权，且依法有权对其进行使用。
             </Text>
           </Pressable>
-          <Text style={styles.telemetryNoticeText}>{LINK_IMPORT_PRIVACY_DISCLOSURE}</Text>
         </>
       )}
     </BottomSheetModal>
@@ -341,12 +339,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     color: COLORS.textSecondary,
-  },
-  telemetryNoticeText: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: COLORS.textMuted,
-    marginTop: 8,
   },
   pressed: {
     transform: [{ scale: 0.96 }],
