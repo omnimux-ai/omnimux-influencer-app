@@ -46,13 +46,17 @@ describe('ui cleanliness contract', () => {
     expect(rechargeSrc).not.toContain('失败自动退钻');
     expect(rechargeSrc).not.toContain('packTag');
 
+    const multiviewSrc = await readRepoText('app/multiview-modeling.tsx');
+    expect(multiviewSrc).not.toContain('stageMetaBar');
+    expect(multiviewSrc).not.toContain('viewModeRatio');
+    expect(multiviewSrc).not.toContain('shotTopRow');
+    expect(multiviewSrc).not.toContain('viewfinderHint');
+    expect(multiviewSrc).not.toContain('trailingLabel="免费"');
+    expect(multiviewSrc).not.toContain('panelRightMeta');
+
     const studioSrc = await readRepoText('app/identity-studio.tsx');
-    expect(studioSrc).not.toContain('stageMetaBar');
-    expect(studioSrc).not.toContain('viewModeRatio');
-    expect(studioSrc).not.toContain('shotTopRow');
-    expect(studioSrc).not.toContain('viewfinderHint');
-    expect(studioSrc).not.toContain('trailingLabel="免费"');
-    expect(studioSrc).not.toContain('panelRightMeta');
+    expect(studioSrc).not.toContain('SegmentedTrack');
+    expect(studioSrc).not.toContain('多视角建模');
 
     const identitiesSrc = await readRepoText('app/identities.tsx');
     expect(identitiesSrc).not.toContain('previewTagsRow');
@@ -201,79 +205,89 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).not.toContain('自传<');
   });
 
-  it('uses 多视角建模 instead of 多视建档 for the character mode tab label', async () => {
-    const studioSrc = await readRepoText('app/identity-studio.tsx');
-    expect(studioSrc).toContain('多视角建模');
+  it('migrates 多视角建模 into a standalone route with a Home entry and removes SegmentedTrack from 形象设计', async () => {
+    const [multiviewSrc, studioSrc, homeSrc] = await Promise.all([
+      readRepoText('app/multiview-modeling.tsx'),
+      readRepoText('app/identity-studio.tsx'),
+      readRepoText('app/index.tsx'),
+    ]);
+    expect(multiviewSrc).toContain('title="多视角建模"');
+    expect(multiviewSrc).not.toContain('多视建档');
+    expect(homeSrc).toContain('多视角建模');
+    expect(homeSrc).toContain("router.push('/multiview-modeling')");
+    expect(studioSrc).not.toContain('多视角建模');
     expect(studioSrc).not.toContain('多视建档');
+    expect(studioSrc).not.toContain('SegmentedTrack');
   });
 
-  it('uses thumbnail preset selector, removes idle wireframe blueprint, and orders character sections', async () => {
-    const studioSrc = await readRepoText('app/identity-studio.tsx');
-    expect(studioSrc).not.toContain('stageBlueprintTitle');
-    expect(studioSrc).not.toContain('presetChip');
-    expect(studioSrc).toContain('{showGenerationStage ? (');
-    expect(studioSrc).toContain('MEDIA_ASSETS[preset.previewAssetKey]');
-    expect(studioSrc).toContain('applyIdentityPromptPreset');
+  it('removes 形象描述 input and presets, removes idle wireframe blueprint, and orders multiview sections', async () => {
+    const multiviewSrc = await readRepoText('app/multiview-modeling.tsx');
+    expect(multiviewSrc).not.toContain('形象描述');
+    expect(multiviewSrc).not.toContain('promptInput');
+    expect(multiviewSrc).not.toContain('presetCard');
+    expect(multiviewSrc).not.toContain('applyIdentityPromptPreset');
+    expect(multiviewSrc).not.toContain('STYLING_PRESET_CATEGORIES');
+    expect(multiviewSrc).not.toContain('stageBlueprintTitle');
+    expect(multiviewSrc).not.toContain('presetChip');
+    expect(multiviewSrc).toContain('{showGenerationStage ? (');
 
-    const captureIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>采集照片</Text>');
-    const viewModeIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>视图模式</Text>');
-    const promptIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>形象描述</Text>');
-    const specIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>出图规格</Text>');
-    const archiveIdx = studioSrc.indexOf('<Text style={styles.panelTitle}>形象归档</Text>');
+    const captureIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>采集照片</Text>');
+    const viewModeIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>视图模式</Text>');
+    const specIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>出图规格</Text>');
+    const archiveIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>形象归档</Text>');
 
     expect(captureIdx).toBeGreaterThan(-1);
     expect(viewModeIdx).toBeGreaterThan(captureIdx);
-    expect(promptIdx).toBeGreaterThan(viewModeIdx);
-    expect(specIdx).toBeGreaterThan(promptIdx);
+    expect(specIdx).toBeGreaterThan(viewModeIdx);
     expect(archiveIdx).toBeGreaterThan(specIdx);
   });
 
-  it('defaults character studio to gpt-image-2.6 and removes the image model picker strip', async () => {
-    const studioSrc = await readRepoText('app/identity-studio.tsx');
-    expect(studioSrc).toContain('DEFAULT_IDENTITY_MODEL_ID');
-    expect(studioSrc).toContain('<Text style={styles.panelTitle}>出图规格</Text>');
-    expect(studioSrc).toContain('标准版 Flare');
-    expect(studioSrc).toContain('精修版 Sunburst');
-    expect(studioSrc).toContain('availableResolutions');
-    expect(studioSrc).not.toContain('生图模型');
-    expect(studioSrc).not.toContain('handleSelectModel');
-    expect(studioSrc).not.toContain('modelCard');
+  it('defaults multiview modeling to gpt-image-2.6 and removes the image model picker strip', async () => {
+    const multiviewSrc = await readRepoText('app/multiview-modeling.tsx');
+    expect(multiviewSrc).toContain('DEFAULT_IDENTITY_MODEL_ID');
+    expect(multiviewSrc).toContain('<Text style={styles.panelTitle}>出图规格</Text>');
+    expect(multiviewSrc).toContain('标准版 Flare');
+    expect(multiviewSrc).toContain('精修版 Sunburst');
+    expect(multiviewSrc).toContain('availableResolutions');
+    expect(multiviewSrc).not.toContain('生图模型');
+    expect(multiviewSrc).not.toContain('handleSelectModel');
+    expect(multiviewSrc).not.toContain('modelCard');
   });
 
   it('displays full uncropped photos inside fixed-aspect capture and import cards', async () => {
-    const studioSrc = await readRepoText('app/identity-studio.tsx');
+    const multiviewSrc = await readRepoText('app/multiview-modeling.tsx');
 
-    const stageStart = studioSrc.indexOf('放大查看生成形象');
-    const stageEnd = studioSrc.indexOf('styles.zoomBadge', stageStart);
+    const stageStart = multiviewSrc.indexOf('放大查看生成形象');
+    const stageEnd = multiviewSrc.indexOf('styles.zoomBadge', stageStart);
     expect(stageStart).toBeGreaterThan(-1);
     expect(stageEnd).toBeGreaterThan(stageStart);
-    const stageSlice = studioSrc.slice(stageStart, stageEnd);
+    const stageSlice = multiviewSrc.slice(stageStart, stageEnd);
     expect(stageSlice).toContain('AmbientMediaImage');
     expect(stageSlice).toContain('fit="ambient-contain"');
     expect(stageSlice).not.toContain('contentFit="cover"');
 
-    const captureStart = studioSrc.indexOf('styles.shotRowsWrap');
-    const captureEnd = studioSrc.indexOf('锁本人脸', captureStart);
+    const captureStart = multiviewSrc.indexOf('styles.shotRowsWrap');
+    const captureEnd = multiviewSrc.indexOf('锁本人脸', captureStart);
     expect(captureStart).toBeGreaterThan(-1);
     expect(captureEnd).toBeGreaterThan(captureStart);
-    const captureSlice = studioSrc.slice(captureStart, captureEnd);
+    const captureSlice = multiviewSrc.slice(captureStart, captureEnd);
     expect(captureSlice).toContain('shotMediaArea');
     expect(captureSlice).toContain('MediaSlotPreview');
     expect(captureSlice).not.toContain('contentFit="cover"');
 
-    const viewfinderStart = studioSrc.indexOf('styles.viewfinderBox');
-    const viewfinderEnd = studioSrc.indexOf('styles.captureActions', viewfinderStart);
+    const viewfinderStart = multiviewSrc.indexOf('styles.viewfinderBox');
+    const viewfinderEnd = multiviewSrc.indexOf('styles.captureActions', viewfinderStart);
     expect(viewfinderStart).toBeGreaterThan(-1);
     expect(viewfinderEnd).toBeGreaterThan(viewfinderStart);
-    const viewfinderSlice = studioSrc.slice(viewfinderStart, viewfinderEnd);
+    const viewfinderSlice = multiviewSrc.slice(viewfinderStart, viewfinderEnd);
     expect(viewfinderSlice).toContain('MediaSlotPreview');
     expect(viewfinderSlice).not.toContain('contentFit="cover"');
 
-    const shotBottomBarStart = studioSrc.indexOf('shotBottomBar:');
-    const shotLabelStart = studioSrc.indexOf('shotLabel:', shotBottomBarStart);
+    const shotBottomBarStart = multiviewSrc.indexOf('shotBottomBar:');
+    const shotLabelStart = multiviewSrc.indexOf('shotLabel:', shotBottomBarStart);
     expect(shotBottomBarStart).toBeGreaterThan(-1);
     expect(shotLabelStart).toBeGreaterThan(shotBottomBarStart);
-    expect(studioSrc.slice(shotBottomBarStart, shotLabelStart)).not.toContain(
+    expect(multiviewSrc.slice(shotBottomBarStart, shotLabelStart)).not.toContain(
       "position: 'absolute'",
     );
 
@@ -350,8 +364,10 @@ describe('ui cleanliness contract', () => {
 
     expect(homeSrc).toContain('热门工具');
     expect(homeSrc).toContain('我的形象');
+    expect(homeSrc).toContain('多视角建模');
     expect(homeSrc).toContain('超清视频');
     expect(homeSrc).toContain('超清图片');
+    expect(homeSrc).toContain("router.push('/multiview-modeling')");
     expect(homeSrc).toContain("router.push('/upscale-video')");
     expect(homeSrc).toContain("router.push('/upscale-image')");
 
@@ -444,7 +460,7 @@ describe('ui cleanliness contract', () => {
     const [
       worksSrc,
       homeSrc,
-      studioSrc,
+      multiviewSrc,
       stylingSrc,
       remakeSrc,
       upscaleVideoSrc,
@@ -453,7 +469,7 @@ describe('ui cleanliness contract', () => {
     ] = await Promise.all([
       readRepoText('app/works.tsx'),
       readRepoText('app/index.tsx'),
-      readRepoText('app/identity-studio.tsx'),
+      readRepoText('app/multiview-modeling.tsx'),
       readRepoText('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('app/remake.tsx'),
       readRepoText('app/upscale-video.tsx'),
@@ -469,7 +485,7 @@ describe('ui cleanliness contract', () => {
     expect(homeSrc).toContain('useActiveTasksPolling');
     expect(homeSrc).toContain('navigateToWorksOnSubmit');
 
-    for (const submitterSrc of [studioSrc, stylingSrc, remakeSrc, upscaleVideoSrc, upscaleImageSrc]) {
+    for (const submitterSrc of [multiviewSrc, stylingSrc, remakeSrc, upscaleVideoSrc, upscaleImageSrc]) {
       expect(submitterSrc).toContain("dismissTo('/works')");
       expect(submitterSrc).toContain('onRetrySubmitted');
     }
@@ -510,7 +526,7 @@ describe('ui cleanliness contract', () => {
     }
 
     const [
-      studioSrc,
+      multiviewSrc,
       workbenchSrc,
       upscaleVideoSrc,
       albumSheetSrc,
@@ -519,7 +535,7 @@ describe('ui cleanliness contract', () => {
       worksSrc,
       compareSrc,
     ] = await Promise.all([
-      readRepoText('app/identity-studio.tsx'),
+      readRepoText('app/multiview-modeling.tsx'),
       readRepoText('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('app/upscale-video.tsx'),
       readRepoText('src/components/identity/AlbumImportSheet.tsx'),
@@ -529,8 +545,8 @@ describe('ui cleanliness contract', () => {
       readRepoText('src/components/identity/BeforeAfterCompare.tsx'),
     ]);
 
-    expect(studioSrc).toMatch(/promptInput:\s*\{[\s\S]*?fontSize:\s*16/);
-    expect(studioSrc).toMatch(/textInput:\s*\{[\s\S]*?fontSize:\s*16/);
+    expect(multiviewSrc).not.toContain('promptInput');
+    expect(multiviewSrc).toMatch(/textInput:\s*\{[\s\S]*?fontSize:\s*16/);
     expect(workbenchSrc).toMatch(/promptField:\s*\{[\s\S]*?fontSize:\s*16/);
     expect(upscaleVideoSrc).toMatch(/numInput:\s*\{[\s\S]*?fontSize:\s*16/);
     expect(albumSheetSrc).toMatch(/textInput:\s*\{[\s\S]*?fontSize:\s*16/);

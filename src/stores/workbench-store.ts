@@ -1546,7 +1546,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   async generateIdentityPreview(input, opts) {
     if (get().submitting) return false;
     if (!isIdentityDesignReady({ prompt: input.prompt, shots: input.shots })) {
-      useToastStore.getState().show('请输入形象描述或先采集参考照', 'error');
+      useToastStore.getState().show('请先采集参考照', 'error');
       return false;
     }
 

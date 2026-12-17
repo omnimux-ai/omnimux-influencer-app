@@ -569,7 +569,10 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
             onPress={() => {
               const targetKind = task.kind;
               closeAndRunAfterDismiss(() => {
-                if (targetKind === 'character' || targetKind === 'styling') {
+                if (targetKind === 'character' || targetKind === 'multiview') {
+                  prepareStudio('fresh');
+                  router.push('/multiview-modeling');
+                } else if (targetKind === 'styling') {
                   prepareStudio('fresh');
                   router.push('/identity-studio');
                 } else if (targetKind === 'video_upscale') {

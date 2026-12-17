@@ -261,10 +261,10 @@ describe('Batch 4 bundle trim, pricing preservation, and polish contracts', () =
   });
 
   it('eliminates remake identity-picker modal transition race, lifts studio/styling 44pt targets, and syncs on Me retry', async () => {
-    const [remakeSrc, remakeDockSrc, studioSrc, stylingSrc, meSrc] = await Promise.all([
+    const [remakeSrc, remakeDockSrc, multiviewSrc, stylingSrc, meSrc] = await Promise.all([
       readRepoFile('app/remake.tsx'),
       readRepoFile('src/components/remake/RemakeStyleDock.tsx'),
-      readRepoFile('app/identity-studio.tsx'),
+      readRepoFile('app/multiview-modeling.tsx'),
       readRepoFile('src/components/identity/StylingWorkbench.tsx'),
       readRepoFile('app/me.tsx'),
     ]);
@@ -278,8 +278,7 @@ describe('Batch 4 bundle trim, pricing preservation, and polish contracts', () =
     expect(remakeSrc).not.toContain('·');
     expect(remakeSrc).not.toContain('✦');
 
-    expect(studioSrc).toMatch(/clearLink:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
-    expect(studioSrc).toMatch(/demoLink:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
+    expect(multiviewSrc).toMatch(/demoLink:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
     expect(stylingSrc).toMatch(
       /miniToolBtn:\s*\{[\s\S]*?width:\s*TOUCH_TARGET_MIN,\s*height:\s*TOUCH_TARGET_MIN/,
     );
