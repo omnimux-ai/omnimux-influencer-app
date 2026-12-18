@@ -8,7 +8,7 @@ import {
   ExternalLink,
   RefreshCw,
 } from 'lucide-react-native';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
@@ -17,15 +17,10 @@ import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import {
   APP_ABOUT_COPY,
   formatAppVersionLabel,
-  formatUpdateCheckErrorMessage,
   type UpdateCheckEvaluation,
 } from '@/domain/influencer/app-update';
-import {
-  checkForAppUpdate,
-  getInstalledAppVersion,
-  openAppUpdateTarget,
-} from '@/services/app-update-service';
-import { useToastStore } from '@/stores/toast-store';
+import { getInstalledAppVersion } from '@/services/app-update-service';
+import { useAppUpdateStore } from '@/stores/app-update-store';
 import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 type AboutUpdateState =
@@ -43,66 +38,31 @@ export default function AboutScreen() {
     installed.platform,
   );
 
-  const [updateState, setUpdateState] = useState<AboutUpdateState>({ status: 'idle' });
-  const [openingUpdate, setOpeningUpdate] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
-  const requestEpochRef = useRef(0);
+  const evaluation = useAppUpdateStore((s) => s.evaluation);
+  const checkingMode = useAppUpdateStore((s) => s.checkingMode);
+  const manualErrorMessage = useAppUpdateStore((s) => s.manualErrorMessage);
+  const openingUpdate = useAppUpdateStore((s) => s.openingUpdate);
+  const checkForUpdate = useAppUpdateStore((s) => s.checkForUpdate);
+  const openPendingUpdate = useAppUpdateStore((s) => s.openPendingUpdate);
 
-  useEffect(() => {
-    return () => {
-      requestEpochRef.current += 1;
-      abortRef.current?.abort();
-      abortRef.current = null;
-    };
-  }, []);
+  const updateState: AboutUpdateState =
+    checkingMode === 'manual'
+      ? { status: 'checking' }
+      : manualErrorMessage
+        ? { status: 'error', message: manualErrorMessage }
+        : evaluation ?? { status: 'idle' };
 
   const isChecking = updateState.status === 'checking';
 
   const handleCheckUpdate = async () => {
     if (isChecking) return;
     void Haptics.selectionAsync().catch(() => undefined);
-
-    const epoch = ++requestEpochRef.current;
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setUpdateState({ status: 'checking' });
-
-    try {
-      const result = await checkForAppUpdate({ signal: controller.signal });
-      if (epoch !== requestEpochRef.current || controller.signal.aborted) {
-        return;
-      }
-      setUpdateState(result);
-    } catch (error) {
-      if (epoch !== requestEpochRef.current || controller.signal.aborted) {
-        return;
-      }
-      setUpdateState({
-        status: 'error',
-        message: formatUpdateCheckErrorMessage(error),
-      });
-    } finally {
-      if (abortRef.current === controller) {
-        abortRef.current = null;
-      }
-    }
+    await checkForUpdate({ source: 'manual', forceCheck: true });
   };
 
   const handleOpenUpdate = async () => {
     if (updateState.status !== 'update_available' || openingUpdate) return;
-    setOpeningUpdate(true);
-    try {
-      const opened = await openAppUpdateTarget(updateState);
-      if (!opened) {
-        useToastStore.getState().show('无法打开更新页面，请稍后重试', 'error');
-      }
-    } catch {
-      useToastStore.getState().show('无法打开更新页面，请稍后重试', 'error');
-    } finally {
-      setOpeningUpdate(false);
-    }
+    await openPendingUpdate();
   };
 
   return (
@@ -198,6 +158,9 @@ export default function AboutScreen() {
                   </Text>
                 ))}
               </View>
+            ) : null}
+            {updateState.isForced ? (
+              <Text style={styles.updateHint}>{APP_ABOUT_COPY.forceUpdateHint}</Text>
             ) : null}
             {updateState.canReloadWeb ? (
               <InkButton

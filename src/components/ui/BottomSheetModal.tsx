@@ -30,12 +30,16 @@ interface BottomSheetModalProps {
   overlay?: ReactNode;
   fullscreen?: boolean;
   presentation?: 'modal' | 'overlay';
+  overlayZIndex?: number;
+  dismissible?: boolean;
   scrollable?: boolean;
   sheetSize?: 'auto' | 'medium' | 'tall';
 }
 
 export function BottomSheetModal(props: BottomSheetModalProps) {
   const presentation = props.presentation ?? 'modal';
+  const dismissible = props.dismissible ?? true;
+  const overlayZIndex = props.overlayZIndex ?? 900;
   const scrollable = props.scrollable ?? true;
   const sheetSize = props.sheetSize ?? 'auto';
   const insets = useSafeAreaInsets();
@@ -62,11 +66,13 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
     if (presentation !== 'overlay' || !props.visible || Platform.OS === 'web') return;
     Keyboard.dismiss();
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onCloseRef.current();
+      if (dismissible) {
+        onCloseRef.current();
+      }
       return true;
     });
     return () => sub.remove();
-  }, [presentation, props.visible]);
+  }, [dismissible, presentation, props.visible]);
 
   if (presentation === 'overlay' && !props.visible) {
     return null;
@@ -81,7 +87,11 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
     >
       <View style={[styles.backdrop, props.fullscreen && styles.backdropFull]}>
         {!props.fullscreen ? (
-          <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel="关闭弹窗" />
+          dismissible ? (
+            <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel="关闭弹窗" />
+          ) : (
+            <View style={styles.dismissArea} />
+          )
         ) : null}
         <SafeAreaView
           edges={props.fullscreen ? (hasFooter ? ['top'] : ['top', 'bottom']) : ['bottom']}
@@ -96,14 +106,16 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
             <Text style={styles.title} numberOfLines={1}>
               {props.title}
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="关闭"
-              onPress={props.onClose}
-              style={styles.closeBtn}
-            >
-              <X size={18} color={COLORS.textPrimary} />
-            </Pressable>
+            {dismissible ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="关闭"
+                onPress={props.onClose}
+                style={styles.closeBtn}
+              >
+                <X size={18} color={COLORS.textPrimary} />
+              </Pressable>
+            ) : null}
           </View>
           {scrollable ? (
             <ScrollView
@@ -152,7 +164,14 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
 
   if (presentation === 'overlay') {
     return (
-      <View style={[StyleSheet.absoluteFill, styles.overlayRoot]} accessibilityViewIsModal>
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          styles.overlayRoot,
+          { zIndex: overlayZIndex, elevation: overlayZIndex >= 920 ? 24 : 20 },
+        ]}
+        accessibilityViewIsModal
+      >
         {sheetBody}
         {props.overlay}
       </View>
@@ -166,7 +185,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
       animationType={Platform.OS === 'web' ? 'none' : 'slide'}
       presentationStyle="overFullScreen"
       onDismiss={props.onDismiss}
-      onRequestClose={props.onClose}
+      onRequestClose={dismissible ? props.onClose : () => undefined}
     >
       <GestureHandlerRootView
         style={Platform.OS === 'web' ? StyleSheet.absoluteFill : styles.flex}

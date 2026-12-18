@@ -2,10 +2,14 @@ import { isRequestTimeoutError } from './network-resilience';
 
 export type AppPlatform = 'ios' | 'android' | 'web';
 
+export const AUTO_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
+export const APP_UPDATE_PREFS_STORAGE_KEY = 'starmiro_app_update_prefs_v1';
+
 export const APP_ABOUT_COPY = {
   brandName: '星镜拍',
   description: '面向女性主播与博主的短视频创作工具，支持形象建档、真人妆造、爆款复刻和画质提升。',
   storeUpdateHint: '请前往 TestFlight 或应用商店更新至最新版本。',
+  forceUpdateHint: '当前版本已停止兼容，升级后即可继续使用。',
 } as const;
 
 export interface InstalledAppVersion {
@@ -21,6 +25,9 @@ export interface PlatformReleaseEntry {
   webBuildId?: string | null;
   updateUrl?: string | null;
   notes?: string[];
+  minVersion?: string;
+  minBuildNumber?: string | null;
+  force?: boolean;
 }
 
 export interface AppVersionManifest {
@@ -31,6 +38,8 @@ export interface AppVersionManifest {
   web?: PlatformReleaseEntry;
   notes: string[];
   updatedAt?: string;
+  minVersion?: string;
+  force?: boolean;
 }
 
 export type UpdateCheckEvaluation =
@@ -44,11 +53,17 @@ export type UpdateCheckEvaluation =
       status: 'update_available';
       currentLabel: string;
       latestLabel: string;
+      releaseKey: string;
+      isForced: boolean;
       updateUrl: string | null;
       notes: string[];
       canReloadWeb: boolean;
       checkedAt: number;
     };
+
+export interface StoredAppUpdatePrefs {
+  dismissedReleaseKey: string | null;
+}
 
 const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)$/i;
 const POSITIVE_INT_RE = /^\d+$/;
@@ -194,6 +209,40 @@ function parsePlatformEntry(
       ? raw.buildId.trim()
       : null;
 
+  let minVersion: string | undefined;
+  if (raw.minVersion !== undefined && raw.minVersion !== null) {
+    if (typeof raw.minVersion !== 'string' || parseSemver(raw.minVersion) === null) {
+      return null;
+    }
+    minVersion = normalizeVersionText(raw.minVersion);
+  }
+
+  let minBuildNumber: string | undefined;
+  if (platform === 'ios' && raw.minBuildNumber !== undefined && raw.minBuildNumber !== null) {
+    const parsedMinBuild = parsePositiveBuildNumber(raw.minBuildNumber);
+    if (parsedMinBuild === null) {
+      return null;
+    }
+    minBuildNumber = String(parsedMinBuild);
+  } else if (platform === 'android') {
+    const rawAndroidMin = raw.minVersionCode ?? raw.minBuildNumber;
+    if (rawAndroidMin !== undefined && rawAndroidMin !== null) {
+      const parsedMinBuild = parsePositiveBuildNumber(rawAndroidMin);
+      if (parsedMinBuild === null) {
+        return null;
+      }
+      minBuildNumber = String(parsedMinBuild);
+    }
+  }
+
+  let force = false;
+  if (raw.force !== undefined && raw.force !== null) {
+    if (typeof raw.force !== 'boolean') {
+      return null;
+    }
+    force = raw.force;
+  }
+
   const updateUrl = normalizeSafeUpdateUrl(raw.updateUrl);
   const notes = parseReleaseNotes(raw.notes);
 
@@ -203,6 +252,9 @@ function parsePlatformEntry(
     webBuildId,
     updateUrl,
     ...(notes.length > 0 ? { notes } : {}),
+    ...(minVersion ? { minVersion } : {}),
+    ...(minBuildNumber ? { minBuildNumber } : {}),
+    ...(force ? { force: true } : {}),
   };
 }
 
@@ -214,6 +266,22 @@ export function parseVersionManifest(raw: unknown): AppVersionManifest | null {
   if (raw.schemaVersion !== 1) return null;
   if (typeof raw.version !== 'string' || parseSemver(raw.version) === null) {
     return null;
+  }
+
+  let minVersion: string | undefined;
+  if (raw.minVersion !== undefined && raw.minVersion !== null) {
+    if (typeof raw.minVersion !== 'string' || parseSemver(raw.minVersion) === null) {
+      return null;
+    }
+    minVersion = normalizeVersionText(raw.minVersion);
+  }
+
+  let force = false;
+  if (raw.force !== undefined && raw.force !== null) {
+    if (typeof raw.force !== 'boolean') {
+      return null;
+    }
+    force = raw.force;
   }
 
   const ios = parsePlatformEntry(raw.ios, 'ios');
@@ -234,7 +302,29 @@ export function parseVersionManifest(raw: unknown): AppVersionManifest | null {
     ...(web ? { web } : {}),
     notes: parseReleaseNotes(raw.notes),
     ...(updatedAt ? { updatedAt } : {}),
+    ...(minVersion ? { minVersion } : {}),
+    ...(force ? { force: true } : {}),
   };
+}
+
+/**
+ * Formats a deterministic release identifier used for dismiss/snooze persistence across app launches.
+ */
+export function formatAppReleaseKey(
+  platform: AppPlatform,
+  version: string,
+  buildNumber: string | null,
+  webBuildId?: string | null,
+): string {
+  const normalizedVersion = normalizeVersionText(version);
+  if (platform === 'web') {
+    const trimmedBuildId = webBuildId?.trim();
+    return trimmedBuildId ? `web:${normalizedVersion}+${trimmedBuildId}` : `web:${normalizedVersion}`;
+  }
+  const parsedBuild = parsePositiveBuildNumber(buildNumber);
+  return parsedBuild !== null
+    ? `${platform}:${normalizedVersion}+${parsedBuild}`
+    : `${platform}:${normalizedVersion}`;
 }
 
 /**
@@ -285,10 +375,41 @@ export function evaluateAppUpdate(
   }
 
   if (hasUpdate) {
+    const forceFlag = target?.force === true || manifest.force === true;
+    const explicitMinVersion = target?.minVersion ?? manifest.minVersion ?? null;
+    const minBuildNum =
+      installed.platform === 'ios' || installed.platform === 'android'
+        ? parsePositiveBuildNumber(target?.minBuildNumber)
+        : null;
+    const effectiveMinVersion =
+      explicitMinVersion ?? (minBuildNum !== null ? remoteVersion : null);
+
+    let belowMin = false;
+    if (effectiveMinVersion) {
+      const minCmp = compareSemver(installed.version, effectiveMinVersion);
+      if (minCmp === -1) {
+        belowMin = true;
+      } else if (minCmp === 0 && minBuildNum !== null) {
+        const installedBuildNum = parsePositiveBuildNumber(installed.buildNumber);
+        if (installedBuildNum !== null && installedBuildNum < minBuildNum) {
+          belowMin = true;
+        }
+      }
+    }
+
+    const isForced = forceFlag || belowMin;
+
     return {
       status: 'update_available',
       currentLabel,
       latestLabel,
+      releaseKey: formatAppReleaseKey(
+        installed.platform,
+        remoteVersion,
+        remoteBuild,
+        remoteWebBuildId,
+      ),
+      isForced,
       updateUrl,
       notes,
       canReloadWeb: installed.platform === 'web' && !updateUrl,
@@ -302,6 +423,96 @@ export function evaluateAppUpdate(
     latestLabel,
     checkedAt: now,
   };
+}
+
+/**
+ * Safely parses persisted update prompt preferences from local storage.
+ */
+export function parseStoredAppUpdatePrefs(raw: string | null | undefined): StoredAppUpdatePrefs {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return { dismissedReleaseKey: null };
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isPlainObject(parsed)) {
+      return { dismissedReleaseKey: null };
+    }
+    const candidate = parsed.dismissedReleaseKey;
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return { dismissedReleaseKey: candidate.trim() };
+    }
+    return { dismissedReleaseKey: null };
+  } catch {
+    return { dismissedReleaseKey: null };
+  }
+}
+
+/**
+ * Enforces in-flight mutual exclusion and cooldown throttling for automatic background checks.
+ */
+export function shouldRunAutoUpdateCheck(params: {
+  isChecking: boolean;
+  lastAttemptAt: number | null;
+  now: number;
+  cooldownMs?: number;
+  force?: boolean;
+}): boolean {
+  if (params.isChecking) return false;
+  if (params.force) return true;
+  if (params.lastAttemptAt === null) return true;
+  const cooldownMs = params.cooldownMs ?? AUTO_UPDATE_CHECK_COOLDOWN_MS;
+  return params.now - params.lastAttemptAt >= cooldownMs;
+}
+
+/**
+ * Determines whether the global update sheet should auto-present after evaluation or modal close.
+ */
+export function shouldPresentAutoUpdatePrompt(params: {
+  evaluation: UpdateCheckEvaluation | null;
+  dismissedReleaseKey: string | null;
+  snoozedReleaseKey: string | null;
+  isBlockingModalOpen: boolean;
+}): boolean {
+  const { evaluation, dismissedReleaseKey, snoozedReleaseKey, isBlockingModalOpen } = params;
+  if (!evaluation || evaluation.status !== 'update_available') {
+    return false;
+  }
+  if (evaluation.isForced) {
+    return true;
+  }
+  if (dismissedReleaseKey === evaluation.releaseKey) {
+    return false;
+  }
+  if (snoozedReleaseKey === evaluation.releaseKey) {
+    return false;
+  }
+  if (isBlockingModalOpen) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Shows the Home profile badge when an update is available and either forced or not permanently dismissed.
+ */
+export function shouldShowHomeUpdateBadge(
+  evaluation: UpdateCheckEvaluation | null,
+  dismissedReleaseKey: string | null,
+): boolean {
+  if (!evaluation || evaluation.status !== 'update_available') {
+    return false;
+  }
+  if (evaluation.isForced) {
+    return true;
+  }
+  return dismissedReleaseKey !== evaluation.releaseKey;
+}
+
+/**
+ * Reports whether any newer release is currently known, regardless of Home dismiss preference.
+ */
+export function hasAvailableAppUpdate(evaluation: UpdateCheckEvaluation | null): boolean {
+  return evaluation?.status === 'update_available';
 }
 
 /**

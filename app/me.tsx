@@ -10,6 +10,8 @@ import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import type { DataMode } from '@/config/env';
+import { hasAvailableAppUpdate } from '@/domain/influencer/app-update';
+import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -32,6 +34,7 @@ export default function MeScreen() {
 
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
+  const hasAvailableUpdate = useAppUpdateStore((s) => hasAvailableAppUpdate(s.evaluation));
 
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const [retryingAccount, setRetryingAccount] = useState(false);
@@ -197,12 +200,15 @@ export default function MeScreen() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="关于"
+          accessibilityLabel={hasAvailableUpdate ? '关于，有新版本' : '关于'}
           onPress={() => router.push('/about')}
           style={({ pressed }) => [styles.navCard, pressed && styles.navCardPressed]}
         >
           <Text style={styles.rowTitle}>关于</Text>
-          <ChevronRight size={15} color={COLORS.textSecondary} />
+          <View style={styles.navRight}>
+            {hasAvailableUpdate ? <View style={styles.updateDot} /> : null}
+            <ChevronRight size={15} color={COLORS.textSecondary} />
+          </View>
         </Pressable>
 
         {devPanelOpen ? (
@@ -353,6 +359,17 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceSoft,
     borderColor: COLORS.borderStrong,
     transform: [{ scale: 0.985 }],
+  },
+  navRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  updateDot: {
+    width: 7,
+    height: 7,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.brandRose,
   },
   errorBanner: {
     minHeight: TOUCH_TARGET_MIN,
