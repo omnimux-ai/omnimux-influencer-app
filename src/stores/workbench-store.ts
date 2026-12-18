@@ -100,6 +100,7 @@ import {
 } from '@/domain/influencer/public-style-assets';
 import { isVideoResolutionAvailable } from '@/domain/influencer/remake-quality';
 import {
+  STYLE_DIMENSION_ORDER,
   syncStyleSelectionOrder,
   updateStyleSelectionOrder,
   type StyleSessionSnapshot,
@@ -295,7 +296,6 @@ const MOCK_STYLE_EXTRACT_ASSETS: Record<StyleDimensionId, number> = {
   hair: MEDIA_ASSETS.starmiroModelBase as number,
   accessory: MEDIA_ASSETS.starmiroStreetOotd as number,
   scene: MEDIA_ASSETS.starmiroSunsetBeach as number,
-  style: MEDIA_ASSETS.starmiroVirtualCool as number,
 };
 
 async function reportBlindSpotLinkImport(
@@ -2951,7 +2951,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     protectedStyleSessionUris = new Set();
     const curr = get();
     const snapshotUris = collectStyleSnapshotUris(snapshot);
-    for (const dim of ['outfit', 'hair', 'accessory', 'scene', 'style'] as const) {
+    for (const dim of STYLE_DIMENSION_ORDER) {
       const currRec = curr.styleExtracts[dim];
       const snapRec = snapshot.styleExtracts[dim];
       if (currRec && currRec.requestId !== snapRec?.requestId) {

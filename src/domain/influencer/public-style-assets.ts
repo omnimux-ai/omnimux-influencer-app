@@ -7,7 +7,6 @@ export const PUBLIC_STYLE_USAGE = {
   scene: 'scene',
   hair: 'hair',
   accessory: 'accessory',
-  style: 'style',
 } as const satisfies Record<StyleDimensionId, string>;
 
 export type PublicStyleUsage = StylingRefSlot;

@@ -6,7 +6,6 @@ import {
   ImagePlus,
   Link2,
   MapPin,
-  Palette,
   Plus,
   Scissors,
   Shirt,
@@ -112,8 +111,6 @@ function renderStyleDimIcon(dim: StyleDimensionId) {
       return <Sparkles size={14} color={COLORS.textMuted} />;
     case 'scene':
       return <MapPin size={14} color={COLORS.textMuted} />;
-    case 'style':
-      return <Palette size={14} color={COLORS.textMuted} />;
   }
 }
 

@@ -5,6 +5,7 @@ import {
   FOLLOW_STYLE_OVERRIDE_ID,
 } from '../remake-recipe';
 import {
+  STYLE_DIMENSION_ORDER,
   computeStyleDrawerHeights,
   createStyleSessionSnapshot,
   isStyleDimensionActive,
@@ -18,6 +19,8 @@ import {
 
 describe('remake style dock domain rules', () => {
   it('maintains insertion order across additions, replacements, removals, and out-of-sync maps', () => {
+    expect(STYLE_DIMENSION_ORDER).toEqual(['outfit', 'hair', 'accessory', 'scene']);
+
     const first = updateStyleSelectionOrder([], 'scene', true);
     const second = updateStyleSelectionOrder(first, 'outfit', true);
     const replaced = updateStyleSelectionOrder(second, 'scene', true);
@@ -32,11 +35,10 @@ describe('remake style dock domain rules', () => {
         ...DEFAULT_STYLE_OVERRIDES,
         outfit: 'knit',
         hair: 'wave',
-        scene: 'follow',
-        style: CUSTOM_STYLE_OVERRIDE_ID,
+        scene: CUSTOM_STYLE_OVERRIDE_ID,
       },
       {
-        style: { id: 'custom-style', dim: 'style', label: '自选风格', uri: 'file:///style.jpg' },
+        scene: { id: 'custom-scene', dim: 'scene', label: '自选场景', uri: 'file:///scene.jpg' },
       },
       {
         accessory: {
@@ -51,7 +53,7 @@ describe('remake style dock domain rules', () => {
         },
       },
     );
-    expect(synced).toEqual(['outfit', 'hair', 'accessory', 'style']);
+    expect(synced).toEqual(['scene', 'outfit', 'hair', 'accessory']);
   });
 
   it('requires active media or extract status when custom override is considered active', () => {

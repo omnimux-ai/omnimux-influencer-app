@@ -39,7 +39,6 @@ export const DEFAULT_STYLE_OVERRIDES: StyleOverrides = {
   hair: FOLLOW_STYLE_OVERRIDE_ID,
   accessory: FOLLOW_STYLE_OVERRIDE_ID,
   scene: FOLLOW_STYLE_OVERRIDE_ID,
-  style: FOLLOW_STYLE_OVERRIDE_ID,
 };
 
 const DIM_LABELS: Record<StyleDimensionId, string> = {
@@ -47,7 +46,6 @@ const DIM_LABELS: Record<StyleDimensionId, string> = {
   hair: '发型',
   accessory: '配饰',
   scene: '场景',
-  style: '风格',
 };
 
 const STYLE_ROLE_LABELS: Record<StyleDimensionId, string> = {
@@ -55,7 +53,6 @@ const STYLE_ROLE_LABELS: Record<StyleDimensionId, string> = {
   hair: '发型参考',
   accessory: '配饰参考',
   scene: '场景参考',
-  style: '风格参考',
 };
 
 const STYLE_REFERENCE_ORDER: readonly StyleDimensionId[] = [
@@ -63,7 +60,6 @@ const STYLE_REFERENCE_ORDER: readonly StyleDimensionId[] = [
   'hair',
   'accessory',
   'scene',
-  'style',
 ];
 
 const REMAKE_PRESET_NOISE_TAGS = new Set([
@@ -211,8 +207,7 @@ export function hasCustomStyleOverrides(overrides: StyleOverrides): boolean {
     overrides.outfit !== FOLLOW_STYLE_OVERRIDE_ID ||
     overrides.hair !== FOLLOW_STYLE_OVERRIDE_ID ||
     overrides.accessory !== FOLLOW_STYLE_OVERRIDE_ID ||
-    overrides.scene !== FOLLOW_STYLE_OVERRIDE_ID ||
-    overrides.style !== FOLLOW_STYLE_OVERRIDE_ID
+    overrides.scene !== FOLLOW_STYLE_OVERRIDE_ID
   );
 }
 

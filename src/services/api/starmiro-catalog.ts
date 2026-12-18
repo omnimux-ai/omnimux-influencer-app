@@ -60,7 +60,6 @@ export const STYLE_DIMS: { id: StyleDimensionId; label: string }[] = [
   { id: 'hair', label: '发型' },
   { id: 'accessory', label: '配饰' },
   { id: 'scene', label: '场景' },
-  { id: 'style', label: '风格' },
 ];
 
 export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
@@ -206,39 +205,6 @@ export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
       name: '都市街头',
       prompt: '现代城市临街石砖人行道、斑马线与玻璃橱窗街拍实景',
       asset: MEDIA_ASSETS.starmiroStreetOotd as number,
-    },
-  ],
-  style: [
-    { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
-    {
-      id: 'cream',
-      name: '奶油柔焦',
-      prompt: '柔和通透自然漫射光与奶油暖调色调，保留真实皮肤肌理无塑料磨皮',
-      asset: MEDIA_ASSETS.starmiroHomeKnit as number,
-    },
-    {
-      id: 'porcelain',
-      name: '冷白精修',
-      prompt: '清透冷白高级人像影调，明暗过渡干净立体且细节锐利自然',
-      asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
-    },
-    {
-      id: 'cool',
-      name: '清冷氛围',
-      prompt: '低饱和清冷电影色调，单侧自然光塑造深邃轮廓与微妙胶片颗粒',
-      asset: MEDIA_ASSETS.starmiroVirtualCool as number,
-    },
-    {
-      id: 'golden',
-      name: '暖金逆光',
-      prompt: '黄金时刻低角度暖金侧逆光，勾勒发丝轮廓光晕与胶片自然质感',
-      asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
-    },
-    {
-      id: 'ink',
-      name: '国风画意',
-      prompt: '克制雅致的东方胶片质感，青灰与藕粉柔和对比营造中式留白意境',
-      asset: MEDIA_ASSETS.starmiroChineseStyle as number,
     },
   ],
 };

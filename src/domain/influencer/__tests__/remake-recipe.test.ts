@@ -119,7 +119,7 @@ describe('converged motion MVP remake recipe', () => {
       },
       styleRefs: [
         { dim: 'outfit', label: '自选服装', remoteUrl: sharedUrl },
-        { dim: 'style', label: '同图风格', remoteUrl: sharedUrl },
+        { dim: 'scene', label: '同图场景', remoteUrl: sharedUrl },
       ],
       customRefs,
     });
@@ -506,7 +506,6 @@ describe('converged motion MVP remake recipe', () => {
       'hair',
       'accessory',
       'scene',
-      'style',
     ]);
 
     const defaultPrompt = compileRemakePrompt(
@@ -521,7 +520,8 @@ describe('converged motion MVP remake recipe', () => {
       [{ imageIndex: 1, kind: 'identity', roleLabel: '主出镜形象' }],
     );
     expect(defaultPrompt).toContain('@图片1 仅用于锁定人物面部五官、骨相与体型特征');
-    expect(defaultPrompt).toContain('服装、发型、配饰、场景、风格严格参考原视频并按原视频实际画面完整还原');
+    expect(defaultPrompt).toContain('服装、发型、配饰、场景严格参考原视频并按原视频实际画面完整还原');
+    expect(defaultPrompt).not.toContain('风格严格参考原视频');
     expect(defaultPrompt).not.toContain('·');
     expect(defaultPrompt).not.toMatch(/不穿|不戴|不佩戴/);
     for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
@@ -542,7 +542,8 @@ describe('converged motion MVP remake recipe', () => {
     );
     expect(multiPanelPrompt).toContain('仅提取 @图片1 中人物的面部外貌与身份特征');
     expect(multiPanelPrompt).not.toContain('外貌与穿搭');
-    expect(multiPanelPrompt).toContain('服装、发型、配饰、场景、风格严格参考原视频并按原视频实际画面完整还原');
+    expect(multiPanelPrompt).toContain('服装、发型、配饰、场景严格参考原视频并按原视频实际画面完整还原');
+    expect(multiPanelPrompt).not.toContain('风格严格参考原视频');
 
     const partialOverrides = {
       ...DEFAULT_STYLE_OVERRIDES,
@@ -556,7 +557,6 @@ describe('converged motion MVP remake recipe', () => {
     expect(getFollowStyleDimensions(partialOverrides, partialRefs)).toEqual([
       'hair',
       'accessory',
-      'style',
     ]);
     const partialPrompt = compileRemakePrompt(
       {
@@ -572,7 +572,7 @@ describe('converged motion MVP remake recipe', () => {
     expect(partialPrompt).toContain('服装采用 丝绒礼服');
     expect(partialPrompt).not.toContain('服装参考 @图片');
     expect(partialPrompt).toContain('场景以 @图片2 为准');
-    expect(partialPrompt).toContain('发型、配饰、风格严格参考原视频并按原视频实际画面完整还原');
+    expect(partialPrompt).toContain('发型、配饰严格参考原视频并按原视频实际画面完整还原');
     expect(partialPrompt).not.toMatch(/服装[^，]*严格参考原视频/);
     expect(partialPrompt).not.toMatch(/场景[^，]*严格参考原视频/);
     for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
@@ -584,7 +584,6 @@ describe('converged motion MVP remake recipe', () => {
       hair: 'wave',
       accessory: 'gala_pearl',
       scene: 'gala_hall',
-      style: 'porcelain',
     };
     expect(getFollowStyleDimensions(allOverridden)).toEqual([]);
     const allOverriddenPrompt = compileRemakePrompt(
@@ -600,7 +599,6 @@ describe('converged motion MVP remake recipe', () => {
         hair: '法式波浪',
         accessory: '晚宴珍珠',
         scene: '晚宴大厅',
-        style: '冷白精修',
       },
     );
     expect(allOverriddenPrompt).toContain('@图片1 仅用于锁定人物面部五官、骨相与体型特征');
@@ -674,7 +672,7 @@ describe('converged motion MVP remake recipe', () => {
     const promptMatches = Array.from(
       presetsBlock.matchAll(/id:\s*'([^']+)',\s*\n\s*name:\s*'([^']+)',\s*\n\s*prompt:\s*'([^']+)'/g),
     );
-    expect(promptMatches).toHaveLength(27);
+    expect(promptMatches).toHaveLength(22);
 
     for (const match of promptMatches) {
       const id = match[1]!;
