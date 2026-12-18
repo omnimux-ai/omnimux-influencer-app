@@ -96,7 +96,6 @@ import {
   PUBLIC_STYLE_USAGE,
   publicStyleReferenceKey,
   type PublicStyleAsset,
-  type PublicStyleReference,
   type PublicStyleSelection,
 } from '@/domain/influencer/public-style-assets';
 import { isVideoResolutionAvailable } from '@/domain/influencer/remake-quality';
@@ -148,6 +147,7 @@ import {
   compileStylingRecipePrompt,
   compileStylingRequestPayload,
   getStylingCategoryLabel,
+  isSystemTemplateReference,
   quoteStylingGenerationCredits,
   resolveStylingTierSpec,
   type StylingGenerationTierId,
@@ -572,7 +572,7 @@ export interface StylingHistoryEntry {
   framing: IdentityFraming;
   presetId?: string;
   selection: Selection;
-  references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   prompt?: string;
 }
 
@@ -585,7 +585,7 @@ export interface StylingGenerationInput {
   aspectRatio: IdentityAspectRatio;
   framing: IdentityFraming;
   selection: Selection;
-  references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   customUploadSlots?: Partial<
     Record<StylingRefSlot, { uri: string | number; bytes?: number; mimeType?: string }>
   >;
@@ -1123,8 +1123,8 @@ function pickMockStylingResultAsset(input: StylingGenerationInput): number {
     const preset = STYLING_PRESETS.find((p) => p.id === resolvedPresetId);
     if (preset) return MEDIA_ASSETS[preset.previewAssetKey] as number;
   }
-  const costume = input.selection.costume?.[0] ?? input.references.costume?.template_id ?? '';
-  const scene = input.selection.scene?.[0] ?? input.references.scene?.template_id ?? '';
+  const costume = input.selection.costume?.[0] ?? '';
+  const scene = input.selection.scene?.[0] ?? '';
   const makeup = input.selection.makeup?.[0] ?? '';
   if (costume.includes('new_chinese') || costume.includes('new-chinese') || scene.includes('courtyard')) {
     return MEDIA_ASSETS.starmiroChineseStyle as number;
@@ -1948,12 +1948,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       useToastStore.getState().show('请先上传素颜原片', 'error');
       return false;
     }
-    if (auth.dataMode === 'live' && Object.values(input.references).some((ref) =>
-      ref && (ref.market !== APP_PUBLIC_ASSET_MARKET || !ref.template_id || !ref.revision || !ref.variant),
-    )) {
-      useToastStore.getState().show('参考素材已不可用，请重新选择', 'error');
-      return false;
-    }
 
     const caps = get().gatewayCapabilities.styling;
     const tierSpec = resolveStylingTierSpec(input.tierId, caps);
@@ -1965,9 +1959,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       imageModelVersionPricesUsd: get().imageModelVersionPricesUsd,
     });
 
-    const preCheckRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
-      ...input.references,
-    };
+    const preCheckRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
+    if (input.references) {
+      for (const [slotKey, ref] of Object.entries(input.references)) {
+        if (ref && !isSystemTemplateReference(ref)) {
+          preCheckRefs[slotKey as StylingRefSlot] = ref;
+        }
+      }
+    }
     if (input.customUploadSlots) {
       for (const [slotKey, custom] of Object.entries(input.customUploadSlots)) {
         if (custom) {
@@ -2103,7 +2102,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           framing: input.framing,
           ...(input.presetId ? { presetId: input.presetId } : {}),
           selection: input.selection,
-          references: input.references,
+          references: input.references ?? {},
           ...(input.prompt?.trim() ? { prompt: input.prompt.trim() } : {}),
         };
         set((s) => ({
@@ -2135,19 +2134,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ submitting: true });
 
     try {
-      const pinnedReferences: PublicStyleReference[] = [];
-      for (const ref of preCheck.payload.references) {
-        if (ref.revision && ref.template_id && ref.variant) {
-          pinnedReferences.push({
-            asset_id: ref.template_id,
-            revision: ref.revision,
-            variant: ref.variant,
-            usage: ref.slot,
-          });
-        }
-      }
-      await gatewayApi.resolvePublicStyleReferences(pinnedReferences);
-
       const subjectUrl =
         input.remoteSubjectUrl && input.remoteSubjectUrl.startsWith('http')
           ? input.remoteSubjectUrl
@@ -2161,9 +2147,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         throw new GatewayError('原片上传失败，请重新选择照片');
       }
 
-      const resolvedRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
-        ...input.references,
-      };
+      const resolvedRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
+      if (input.references) {
+        for (const [slotKey, ref] of Object.entries(input.references)) {
+          if (ref && !isSystemTemplateReference(ref)) {
+            resolvedRefs[slotKey as StylingRefSlot] = ref;
+          }
+        }
+      }
       if (input.customUploadSlots) {
         const customEntries = Object.entries(input.customUploadSlots).filter(
           (entry): entry is [string, NonNullable<(typeof input.customUploadSlots)[StylingRefSlot]>] =>

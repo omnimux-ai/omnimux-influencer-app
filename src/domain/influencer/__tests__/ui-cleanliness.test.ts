@@ -175,34 +175,38 @@ describe('ui cleanliness contract', () => {
   it('previews outfits before applying them in Live and in Mock with an original photo', async () => {
     const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).toMatch(
-      /if \(dataMode === 'mock' && !subjectUri\) \{\s*void applyPresetSelection\(preset\.id\);\s*\}\s*setPreviewTarget\(buildPresetPreviewTarget\(preset\.id\)\);/,
+      /if \(dataMode === 'mock' && !subjectUri\) \{\s*applyPresetSelection\(preset\.id\);\s*\}\s*setPreviewTarget\(buildPresetPreviewTarget\(preset\.id\)\);/,
     );
   });
 
-  it('keeps raw taxonomy images outside the public picker and only shows approved Live outfits', async () => {
-    const src = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+  it('uses pure prompt system options without public catalog template galleries in StylingWorkbench while keeping remake catalog intact', async () => {
+    const [src, remakeSrc] = await Promise.all([
+      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readRepoText('app/remake.tsx'),
+    ]);
     expect(src).not.toContain('opt.imageUrl');
     expect(src).not.toContain('opt?.imageUrl');
-    expect(src).toContain('approvedPresetIds?.includes(preset.id)');
+    expect(src).not.toContain('usePublicStyleCatalog');
+    expect(src).not.toContain('MOCK_OPTION_IMAGES');
+    expect(src).not.toContain('resolveLiveStylingRailMode');
+    expect(src).not.toContain('isPublicCatalogCardPicked');
+    expect(src).not.toContain('isPublicCatalogCardPreviewing');
     expect(src).toContain('availablePresets.map');
+    expect(src).toContain('resolveStylingRailMode');
+    expect(remakeSrc).toContain('usePublicStyleCatalog');
   });
 
-  it('shows text controls for Live styling options without bundled images or swatches, and resolves body_type clay models in both modes', async () => {
+  it('renders FEMALE_HAIRSTYLE_CATEGORIES, uniform 44pt text chips, local body_type clay models, and structured confirm summary in StylingWorkbench', async () => {
     const src = await readRepoText('src/components/identity/StylingWorkbench.tsx');
-    expect(src).toMatch(/if \(dataMode === 'live' && !optionImage && !opt\.swatch\)[\s\S]*?style=\{\[styles\.subChip, styles\.quickTextChip,[\s\S]*?\[styles\.subChipText, picked && styles\.subChipTextActive\]/);
+    expect(src).toContain('FEMALE_HAIRSTYLE_CATEGORIES');
+    expect(src).toContain('setHairCategoryFilter');
     expect(src).toContain('resolveStylingBodyTypeAssetKey');
-    expect(src).toContain("dataMode === 'mock' || !previewTarget.isGalleryTemplate");
-    expect(src).not.toContain('opt.imageUrl');
-    expect(src).not.toContain('opt?.imageUrl');
-  });
-
-  it('wires Live docked styling rail to the CN public asset catalog with safe fallback', async () => {
-    const src = await readRepoText('src/components/identity/StylingWorkbench.tsx');
-    expect(src).toContain('resolveLiveStylingRailMode');
-    expect(src).toContain('const railCatalog = usePublicStyleCatalog(');
-    expect(src).toContain('isPublicCatalogCardPicked');
-    expect(src).toContain('isPublicCatalogCardPreviewing');
-    expect(src).toContain("railMode === 'public_catalog_cards'");
+    expect(src).toContain('styles.subChip');
+    expect(src).toContain('styles.quickTextChip');
+    expect(src).toContain('confirmMediaItems');
+    expect(src).toContain('confirmPromptSummaryItems');
+    expect(src).toContain('multiline');
+    expect(src).toMatch(/promptField:\s*\{[\s\S]*?fontSize:\s*16/);
     expect(src).not.toContain('opt.imageUrl');
     expect(src).not.toContain('opt?.imageUrl');
   });
@@ -217,7 +221,7 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).not.toContain("backgroundColor: 'rgba(9, 9, 11, 0.82)'");
   });
 
-  it('renders styling panel tool buttons icon-only with accessibility labels', async () => {
+  it('renders styling panel tool buttons icon-only without template gallery trigger', async () => {
     const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).not.toContain('miniToolText');
     expect(workbenchSrc).not.toContain('>锁定<');
@@ -225,19 +229,19 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).not.toContain('>自传图<');
     expect(workbenchSrc).not.toContain('>已传图<');
     expect(workbenchSrc).not.toContain('>全库<');
+    expect(workbenchSrc).not.toContain('打开全库');
     expect(workbenchSrc).toContain('锁定当前项');
     expect(workbenchSrc).toContain('自传图');
-    expect(workbenchSrc).toContain('打开全库');
   });
 
-  it('pins album-imported custom reference card leftmost in styling rail and preserves FlatList generic contract', async () => {
+  it('pins album-imported custom reference card leftmost in styling rail across Mock and Live modes', async () => {
     const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).toContain('importedCustomUploads');
     expect(workbenchSrc).toContain('applyCustomUploadToDraft');
-    expect(workbenchSrc).toContain('ListHeaderComponent={customUploadRailCard ?? undefined}');
+    expect(workbenchSrc).toContain('{customUploadRailCard}');
+    expect(workbenchSrc).toContain('visibleCategoryOptions.map');
     expect(workbenchSrc).toContain('相册导入');
     expect(workbenchSrc).toContain('isCustomUpload');
-    expect(workbenchSrc).toContain('<FlatList<PublicStyleCard>');
     expect(workbenchSrc).not.toContain('自传<');
   });
 
@@ -337,7 +341,7 @@ describe('ui cleanliness contract', () => {
     expect(slotPreviewSrc).toContain("overflow: 'hidden'");
   });
 
-  it('renders uncropped side-by-side comparison cards in BeforeAfterCompare and scrollable localized variants in StylingWorkbench', async () => {
+  it('renders uncropped side-by-side comparison cards in BeforeAfterCompare and keeps StylingWorkbench stage clean', async () => {
     const compareSrc = await readRepoText('src/components/identity/BeforeAfterCompare.tsx');
     expect(compareSrc).toContain('MediaSlotPreview');
     expect(compareSrc).toContain('GradientScrim');
@@ -348,10 +352,8 @@ describe('ui cleanliness contract', () => {
 
     const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).toContain('styles.stageBoxSplit');
-    expect(workbenchSrc).toContain('styles.variantScroll');
+    expect(workbenchSrc).not.toContain('variantScroll');
     expect(workbenchSrc).toContain('onSelectMode={setCompareMode}');
-    expect(workbenchSrc).toContain('modality: entry.modality');
-    expect(workbenchSrc).toContain('angle: entry.angle');
   });
 
   it('pins fullscreen preview modal actions to the bottom dock and centers preview media', async () => {

@@ -1,8 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import {
   Accessibility,
   AlertCircle,
@@ -16,7 +15,6 @@ import {
   PawPrint,
   RotateCcw,
   Scissors,
-  Search,
   Shirt,
   Shuffle,
   Sparkles,
@@ -27,7 +25,6 @@ import {
   X,
 } from 'lucide-react-native';
 import {
-  useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -39,7 +36,6 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   Keyboard,
   Platform,
   Pressable,
@@ -51,16 +47,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { getApiBaseUrl } from '@/config/env';
-import {
-  APP_PUBLIC_ASSET_MARKET,
-  PublicStyleCatalogError,
-  type PublicStyleCard,
-} from '@/domain/influencer/public-style-assets';
 import {
   getMergedStylingCategory,
-  isPublicCatalogCardPicked,
-  isPublicCatalogCardPreviewing,
   isStylingSlotSupported,
   FALLBACK_STYLING_TAXONOMY,
   RETOUCH_PROMPT_SUGGESTIONS,
@@ -70,7 +58,6 @@ import {
   STYLING_PRESETS,
   STYLING_RETOUCH_CATEGORY_ID,
   applyCustomUploadToDraft,
-  applyGalleryTemplateToDraft,
   applyRetouchPromptSuggestion,
   applyStylingOptionToDraft,
   applyPresetToStylingDraft,
@@ -81,25 +68,21 @@ import {
   filterStylingPresetsByCategory,
   findStylingOption,
   getAvailablePresetCategories,
-  getGalleryTemplateDisplayTitle,
-  getGalleryVariantLabel,
   getStylingCategory,
   getStylingCategoryLabel,
   getStylingOptionLabel,
   hasAnyStylingDraftSelection,
   hasRetouchDraftInput,
   hasStylingCategorySelection,
-  isGarmentOrDiagramStylingSlot,
   isStylingPreviewSelected,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
-  resolveLiveStylingRailMode,
   resolveRetouchOverlayLayout,
   resolveRetouchReferenceSlot,
   resolveStylingBodyTypeAssetKey,
   resolveStylingPresetPreview,
   resolveStylingPreviewActionLabel,
-  resolveStylingPreviewSource,
+  resolveStylingRailMode,
   resolveStylingStageDisplayMode,
   resolveStylingTierSpec,
   type StylingCustomUploadItem,
@@ -108,20 +91,18 @@ import {
   type StylingPresetFilterId,
 } from '@/domain/influencer/styling';
 import {
+  FEMALE_HAIRSTYLE_CATEGORIES,
   getFemaleHairstyleById,
-  matchesFemaleHairstyleQuery,
+  type FemaleHairstyleCategoryId,
 } from '@/domain/influencer/hairstyles';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import type {
   IdentityAspectRatio,
   IdentityFraming,
-  ReferenceTemplateItem,
   Selection,
   StylingRefSlot,
   StylingReferenceInput,
 } from '@/domain/influencer/types';
-import { createPublicStyleBrowseSeed, usePublicStyleCatalog } from '@/services/api/use-public-style-catalog';
-import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -131,10 +112,7 @@ import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
-import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
-import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
-import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { BeforeAfterCompare, type CompareDisplayMode } from './BeforeAfterCompare';
 import { RetouchComposer } from './RetouchComposer';
 
@@ -155,52 +133,14 @@ interface PreviewTargetState {
   title: string;
   imageSource: string | number;
   isContain: boolean;
-  isGalleryTemplate?: boolean;
   isCustomUpload?: boolean;
   slot?: StylingRefSlot;
-  refUrl?: string;
-  variants?: { key: string; label: string; url: string; thumbUrl?: string }[];
-  activeVariantKey?: string;
-  revision?: string;
-  market?: 'cn';
 }
-
-type StylingGalleryItem = ReferenceTemplateItem & { mockImage?: string | number };
-
-const MOCK_OPTION_IMAGES: Record<string, readonly (keyof typeof MEDIA_ASSETS)[]> = {
-  accessory: ['starmiroGalaVelvet', 'starmiroChineseStyle', 'starmiroStreetOotd'],
-  animal: ['starmiroPetCat'],
-  costume: ['starmiroHomeKnit', 'starmiroStreetOotd', 'starmiroSunsetBeach', 'starmiroKpopStage', 'starmiroChineseStyle', 'starmiroGalaVelvet'],
-  furniture: ['starmiroHomeKnit', 'starmiroGalaVelvet'],
-  hair: [
-    'starmiroGalaVelvet',
-    'starmiroModelBase',
-    'starmiroChineseStyle',
-    'starmiroHomeKnit',
-    'starmiroKpopStage',
-    'starmiroSunsetBeach',
-    'starmiroStreetOotd',
-  ],
-  pose: ['preset01Sheet', 'preset38Sheet', 'preset36Sheet', 'preset15Sheet'],
-  scene: ['starmiroHomeKnit', 'starmiroStreetOotd', 'starmiroChineseStyle', 'starmiroGalaVelvet', 'starmiroSunsetBeach'],
-  style: ['starmiroGalaVelvet', 'starmiroVirtualCool', 'starmiroChineseStyle', 'starmiroStreetOotd'],
-};
 
 function resolveBuiltInOptionImage(category: string, optionId: string): number | undefined {
   if (category !== 'body_type') return undefined;
   const assetKey = resolveStylingBodyTypeAssetKey(optionId);
   return assetKey ? (MEDIA_ASSETS[assetKey] as number) : undefined;
-}
-
-function mockStylingOptionImage(category: string, option: string): string | number | undefined {
-  const matchingPreset = STYLING_PRESETS.find((preset) =>
-    preset.references[category as StylingRefSlot]?.template_id === option,
-  );
-  if (matchingPreset) return MEDIA_ASSETS[matchingPreset.previewAssetKey] as number;
-  const images = MOCK_OPTION_IMAGES[category];
-  if (!images?.length) return undefined;
-  const index = getMergedStylingCategory(FALLBACK_STYLING_TAXONOMY, category)?.options.findIndex((item) => item.id === option) ?? -1;
-  return index < 0 ? undefined : MEDIA_ASSETS[images[index % images.length]] as number;
 }
 
 function formatCredits(value: number): string {
@@ -220,10 +160,6 @@ function buildPresetPreviewTarget(presetId: string | undefined): PreviewTargetSt
     imageSource: MEDIA_ASSETS[desc.previewAssetKey] as number,
     isContain: desc.isContain,
   };
-}
-
-function mockPresetReferenceLabels(references: Partial<Record<StylingRefSlot, StylingReferenceInput>>) {
-  return Object.fromEntries(Object.entries(references).map(([slot, ref]) => [slot, { ...ref, url: '' }]));
 }
 
 function renderCategoryIcon(catId: string, active: boolean): ReactNode {
@@ -262,7 +198,6 @@ function renderCategoryIcon(catId: string, active: boolean): ReactNode {
 export function StylingWorkbench(props: StylingWorkbenchProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const apiBaseUrl = getApiBaseUrl();
   const showToast = useToastStore((s) => s.show);
 
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -336,14 +271,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(undefined);
   const [baseRecipeId, setBaseRecipeId] = useState<string | undefined>(undefined);
   const [presetCategoryFilter, setPresetCategoryFilter] = useState<StylingPresetFilterId>('all');
+  const [hairCategoryFilter, setHairCategoryFilter] = useState<FemaleHairstyleCategoryId>('all');
   const [selection, setSelection] = useState<Selection>({});
-  const [draftReferences, setReferences] = useState<Partial<Record<StylingRefSlot, StylingReferenceInput>>>({});
   const [customUploads, setCustomUploads] = useState<StylingCustomUploadMap>({});
   const [importedCustomUploads, setImportedCustomUploads] = useState<StylingCustomUploadMap>({});
   const [locks, setLocks] = useState<Record<string, boolean>>({});
   const [previewDraft, setPreviewTarget] = useState<PreviewTargetState | null>(null);
-  const [applyingPresetId, setApplyingPresetId] = useState<string>();
-  const pendingPreset = useRef<AbortController | null>(null);
 
   const [tierId, setTierId] = useState<StylingGenerationTierId>('fast');
   const [aspectRatio, setAspectRatio] = useState<IdentityAspectRatio>('3:4');
@@ -358,23 +291,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const [confirmSheetOpen, setConfirmSheetOpen] = useState(false);
-  const [railBrowseSeed, setRailBrowseSeed] = useState<string>();
-  const [gallerySheetOpen, setGallerySheetOpen] = useState(false);
   const [multiviewSheetOpen, setMultiviewSheetOpen] = useState(false);
   const [multiviewSubmitting, setMultiviewSubmitting] = useState(false);
   const multiviewInFlightRef = useRef(false);
   const cardsRailScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const cardsRailFlatListRef = useRef<FlatList<PublicStyleCard>>(null);
-
-  useFocusEffect(
-    useCallback(() => {
-      setRailBrowseSeed(createPublicStyleBrowseSeed());
-      return () => setRailBrowseSeed(undefined);
-    }, []),
-  );
-
-  const [galleryQuery, setGalleryQuery] = useState('');
-  const galleryListRef = useRef<FlatList<StylingGalleryItem>>(null);
 
   const [viewModeStage, setViewModeStage] = useState<'edit' | 'result'>('edit');
   const [compareMode, setCompareMode] = useState<CompareDisplayMode>('split');
@@ -405,22 +325,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   useEffect(() => {
     return () => {
-      pendingPreset.current?.abort();
-      pendingPreset.current = null;
       clearStylingGeneration();
     };
   }, [clearStylingGeneration]);
-
-  const cancelPendingPreset = useCallback(() => {
-    if (!pendingPreset.current) return;
-    pendingPreset.current.abort();
-    pendingPreset.current = null;
-    setApplyingPresetId(undefined);
-  }, []);
-
-  const markDraftEdited = () => {
-    cancelPendingPreset();
-  };
 
   const activeTierSpec = useMemo(
     () => resolveStylingTierSpec(tierId, gatewayCapabilities.styling),
@@ -463,103 +370,24 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   );
   const activeSlot = activeMenuSpec?.slot;
   const activeSlotSupported = isStylingSlotSupported(activeSlot, dataMode, gatewayCapabilities.styling);
-  const railCatalog = usePublicStyleCatalog(activeSlotSupported ? activeSlot : undefined, {
-    enabled: dataMode === 'live' && props.active && activeSlotSupported,
-    browseSeed: railBrowseSeed,
-  });
-  const gallerySearchCatalog = usePublicStyleCatalog(activeSlotSupported ? activeSlot : undefined, {
-    enabled:
-      dataMode === 'live' &&
-      gallerySheetOpen &&
-      activeSlotSupported &&
-      Boolean(galleryQuery.trim()),
-    browseSeed: railBrowseSeed,
-    search: galleryQuery,
-  });
-  const publicCatalog = galleryQuery.trim() ? gallerySearchCatalog : railCatalog;
-  const catalogLoadError = publicCatalog.error || publicCatalog.featuredError;
-  const railPagination = useLazyListPagination({
-    enabled:
-      dataMode === 'live' &&
-      props.active &&
-      activeSlotSupported &&
-      railCatalog.cards.length > 0,
-    axis: 'horizontal',
-    hasLoadedInitial: railCatalog.hasLoadedInitial,
-    hasMore: railCatalog.hasMore,
-    loading: railCatalog.loading,
-    loadingMore: railCatalog.loadingMore,
-    hasError: railCatalog.error || railCatalog.loadMoreError,
-    itemsCount: railCatalog.cards.length,
-    resetKey: `${dataMode}:${activeCat}:${railBrowseSeed ?? ''}`,
-    onLoadMore: railCatalog.loadMore,
-  });
-  const galleryPagination = useLazyListPagination({
-    enabled: dataMode === 'live' && gallerySheetOpen && activeSlotSupported,
-    axis: 'vertical',
-    hasLoadedInitial: publicCatalog.hasLoadedInitial,
-    hasMore: publicCatalog.hasMore,
-    loading: publicCatalog.loading,
-    loadingMore: publicCatalog.loadingMore,
-    hasError: publicCatalog.error || publicCatalog.loadMoreError,
-    itemsCount: publicCatalog.cards.length,
-    resetKey: `${dataMode}:${activeCat}:${galleryQuery.trim()}:${railBrowseSeed ?? ''}:${gallerySheetOpen}`,
-    onLoadMore: publicCatalog.loadMore,
-  });
 
   useEffect(() => {
     cardsRailScrollRef.current?.scrollTo({ x: 0, animated: false });
-    cardsRailFlatListRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [activeCat]);
+  }, [activeCat, hairCategoryFilter]);
 
-  useEffect(() => {
-    if (!gallerySheetOpen) return;
-    galleryListRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [activeCat, galleryQuery, gallerySheetOpen]);
-  const { data: presetEligibility, refetch: refreshPresetEligibility } = useQuery<{ ids: string[]; retryable: boolean }>({
-    queryKey: ['public-style-preset-eligibility', apiBaseUrl, APP_PUBLIC_ASSET_MARKET],
-    enabled: dataMode === 'live' && props.active,
-    staleTime: 60_000,
-    refetchInterval: (query) => query.state.data?.retryable ? 30_000 : 120_000,
-    queryFn: async ({ signal }) => {
-      const approvals = await Promise.allSettled(STYLING_PRESETS.map(async (preset) => {
-        await gatewayApi.fetchStylingPresetReferences(preset.references, {}, signal);
-        return preset.id;
-      }));
-      return {
-        ids: approvals.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []),
-        retryable: approvals.some((result) => {
-          if (result.status !== 'rejected' || result.reason instanceof PublicStyleCatalogError) return false;
-          return !(result.reason instanceof GatewayError) ||
-            result.reason.status === 408 || result.reason.status === 429 || result.reason.status >= 500;
-        }),
-      };
-    },
-  });
-  const approvedPresetIds = presetEligibility?.ids;
-  const approvedPresets = useMemo(
-    () =>
-      dataMode === 'mock'
-        ? STYLING_PRESETS
-        : STYLING_PRESETS.filter((preset) => approvedPresetIds?.includes(preset.id)),
-    [approvedPresetIds, dataMode],
-  );
   const presetCategories = useMemo(
-    () => getAvailablePresetCategories(approvedPresets),
-    [approvedPresets],
+    () => getAvailablePresetCategories(STYLING_PRESETS),
+    [],
   );
   const effectiveCategoryFilter: StylingPresetFilterId =
     presetCategoryFilter === 'all' || presetCategories.some((c) => c.id === presetCategoryFilter)
       ? presetCategoryFilter
       : 'all';
   const availablePresets = useMemo(
-    () => filterStylingPresetsByCategory(approvedPresets, effectiveCategoryFilter),
-    [approvedPresets, effectiveCategoryFilter],
+    () => filterStylingPresetsByCategory(STYLING_PRESETS, effectiveCategoryFilter),
+    [effectiveCategoryFilter],
   );
-  const previewTarget = previewDraft?.catId === 'preset' &&
-    !approvedPresets.some((preset) => preset.id === previewDraft.itemId) ? null : previewDraft;
-  const presetUnavailable = dataMode === 'live' && Boolean(selectedPresetId && !approvedPresetIds?.includes(selectedPresetId));
-  const references = draftReferences;
+  const previewTarget = previewDraft;
 
   const activeCategoryData = useMemo(
     () =>
@@ -568,6 +396,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         : getMergedStylingCategory(taxonomy, activeCat),
     [activeCat, taxonomy],
   );
+
+  const visibleCategoryOptions = useMemo(() => {
+    const opts = activeCategoryData?.options ?? [];
+    if (activeMenuSpec?.id !== 'hair' || hairCategoryFilter === 'all') {
+      return opts;
+    }
+    return opts.filter((opt) => getFemaleHairstyleById(opt.id)?.category === hairCategoryFilter);
+  }, [activeCategoryData?.options, activeMenuSpec?.id, hairCategoryFilter]);
 
   const retouchRefSlot = useMemo(
     () => resolveRetouchReferenceSlot(dataMode, gatewayCapabilities.styling),
@@ -597,29 +433,20 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   );
 
   const activeRecipeTags = useMemo(() => {
-    const tags: { catId: string; label: string; locked: boolean }[] = [];
-    for (const catId of ['makeup', 'costume', 'hair', 'scene', 'accessory', 'pose', 'body_type', 'furniture', 'animal']) {
+    const tags: { catId: string; targetCatId: string; label: string; locked: boolean }[] = [];
+    for (const catId of ['makeup', 'costume', 'hair', 'hair_colour', 'scene', 'style', 'accessory', 'pose', 'body_type', 'furniture', 'animal']) {
+      if (catId === 'hair_colour' && (selection.hair?.length || customUploads.hair)) {
+        continue;
+      }
       const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
       const custom = slot ? customUploads[slot] : undefined;
-      const ref = slot ? references[slot] : undefined;
-      const refItem = dataMode === 'mock' || ref?.market === APP_PUBLIC_ASSET_MARKET ? ref : undefined;
+      const targetCatId = catId === 'hair_colour' ? 'hair' : catId;
       if (custom) {
         tags.push({
           catId,
+          targetCatId,
           label: `自选${getStylingCategoryLabel(catId)}`,
-          locked: Boolean(locks[catId]),
-        });
-        continue;
-      }
-      if (refItem) {
-        const pickedOpt = selection[catId]?.[0];
-        const opt = pickedOpt ? findStylingOption(taxonomy, catId, pickedOpt) : undefined;
-        tags.push({
-          catId,
-          label: pickedOpt
-            ? getStylingOptionLabel(pickedOpt, opt?.label_en)
-            : refItem.title || getStylingCategoryLabel(catId),
-          locked: Boolean(locks[catId]),
+          locked: Boolean(locks[targetCatId]),
         });
         continue;
       }
@@ -628,16 +455,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         const opt = findStylingOption(taxonomy, catId, pickedOpt);
         tags.push({
           catId,
+          targetCatId,
           label: getStylingOptionLabel(pickedOpt, opt?.label_en),
-          locked: Boolean(locks[catId]),
+          locked: Boolean(locks[targetCatId]),
         });
       }
     }
     return tags;
-  }, [customUploads, dataMode, locks, references, selection, taxonomy]);
+  }, [customUploads, locks, selection, taxonomy]);
 
-  const confirmThumbItems = useMemo(() => {
-    const items: { key: string; label: string; source?: string | number; swatch?: string; isContain?: boolean }[] = [];
+  const confirmMediaItems = useMemo(() => {
+    const items: { key: string; label: string; source: string | number; isContain?: boolean }[] = [];
     if (subjectUri) {
       items.push({ key: 'subject', label: '原片', source: subjectUri });
     }
@@ -652,57 +480,69 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         source: MEDIA_ASSETS[activeRecipePreset.previewAssetKey] as number,
       });
     }
-    for (const catId of ['makeup', 'hair', 'hair_colour', 'costume', 'accessory', 'scene', 'style', 'pose', 'furniture', 'animal', 'body_type']) {
-      const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
-      if (slot && customUploads[slot]) {
+    for (const menu of STYLING_MENU_CATEGORIES) {
+      if (menu.slot && customUploads[menu.slot]) {
         items.push({
-          key: catId,
-          label: `自选${getStylingCategoryLabel(catId)}`,
-          source: customUploads[slot]!.uri,
+          key: `custom-${menu.id}`,
+          label: `自选${getStylingCategoryLabel(menu.id)}`,
+          source: customUploads[menu.slot]!.uri,
           isContain: true,
         });
-        continue;
       }
-      const ref = slot ? references[slot] : undefined;
-      if (ref && (dataMode === 'mock' || ref.market === APP_PUBLIC_ASSET_MARKET)) {
-        const pickedId = selection[catId]?.[0];
-        const opt = pickedId ? findStylingOption(taxonomy, catId, pickedId) : undefined;
+    }
+    const bodyOptId = selection.body_type?.[0];
+    if (bodyOptId) {
+      const bodyImg = resolveBuiltInOptionImage('body_type', bodyOptId);
+      if (bodyImg) {
+        const opt = findStylingOption(taxonomy, 'body_type', bodyOptId);
         items.push({
-          key: catId,
-          label: pickedId
-            ? getStylingOptionLabel(pickedId, opt?.label_en)
-            : ref.title || getStylingCategoryLabel(catId),
-          source: dataMode === 'mock'
-            ? mockStylingOptionImage(catId, pickedId ?? ref.template_id ?? '')
-            : !ref.sourcePresetId || approvedPresetIds?.includes(ref.sourcePresetId)
-              ? resolveStylingPreviewSource(ref.url, apiBaseUrl)
-              : undefined,
-          isContain: isGarmentOrDiagramStylingSlot(catId),
+          key: 'body_type',
+          label: getStylingOptionLabel(bodyOptId, opt?.label_en),
+          source: bodyImg,
+          isContain: true,
         });
-        continue;
       }
+    }
+    return items;
+  }, [baseRecipeId, customUploads, selectedPresetId, selection.body_type, subjectUri, taxonomy]);
+
+  const confirmPromptSummaryItems = useMemo(() => {
+    const items: { key: string; categoryLabel: string; valueLabel: string; swatch?: string }[] = [];
+    const hasBodyMedia = Boolean(
+      selection.body_type?.[0] && resolveBuiltInOptionImage('body_type', selection.body_type[0]),
+    );
+    for (const catId of [
+      'makeup',
+      'hair',
+      'hair_colour',
+      'costume',
+      'accessory',
+      'pose',
+      'body_type',
+      'furniture',
+      'animal',
+      'scene',
+      'style',
+    ]) {
+      if (catId === 'body_type' && hasBodyMedia) continue;
+      const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
+      if (slot && customUploads[slot]) continue;
       const optId = selection[catId]?.[0];
       if (!optId) continue;
       const opt = findStylingOption(taxonomy, catId, optId);
       items.push({
         key: catId,
-        label: getStylingOptionLabel(optId, opt?.label_en),
-        source:
-          resolveBuiltInOptionImage(catId, optId) ??
-          (dataMode === 'mock' ? mockStylingOptionImage(catId, optId) : undefined),
+        categoryLabel: getStylingCategoryLabel(catId),
+        valueLabel: getStylingOptionLabel(optId, opt?.label_en),
         swatch: opt?.swatch,
-        isContain: isGarmentOrDiagramStylingSlot(catId),
       });
     }
     return items;
-  }, [apiBaseUrl, approvedPresetIds, baseRecipeId, customUploads, dataMode, references, selectedPresetId, selection, subjectUri, taxonomy]);
+  }, [customUploads, selection, taxonomy]);
 
   const readinessCheck = useMemo(() => {
-    if (presetUnavailable) return { ok: false, reason: '套装素材暂不可用，请重试' };
     if (!subjectUri) return { ok: false, reason: '请先上传素颜原片' };
-    const placeholderRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
-      ...references,
-    };
+    const placeholderRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
     for (const [k, v] of Object.entries(customUploads)) {
       if (v) {
         placeholderRefs[k as StylingRefSlot] = {
@@ -747,9 +587,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     gatewayCapabilities.styling?.models,
     gatewayCapabilities.styling?.referenceSlots,
     gatewayCapabilities.styling?.taxonomy,
-    presetUnavailable,
     prompt,
-    references,
     selectedPresetId,
     selection,
     subjectUri,
@@ -842,7 +680,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     slot: StylingRefSlot,
     upload: NonNullable<StylingCustomUploadMap[StylingRefSlot]>,
   ) => {
-    markDraftEdited();
     void Haptics.selectionAsync().catch(() => undefined);
     setImportedCustomUploads((prev) => ({ ...prev, [slot]: upload }));
     const nextDraft = applyCustomUploadToDraft({
@@ -850,11 +687,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       slot,
       upload,
       prevSelection: selection,
-      prevReferences: references,
+      prevReferences: {},
       prevCustomUploads: customUploads,
     });
     setSelection(nextDraft.selection);
-    setReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
     setSelectedPresetId(undefined);
     setPreviewTarget((prev) =>
@@ -863,7 +699,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         : null,
     );
     requestAnimationFrame(() => {
-      cardsRailFlatListRef.current?.scrollToOffset({ offset: 0, animated: true });
       cardsRailScrollRef.current?.scrollTo({ x: 0, animated: true });
     });
   };
@@ -904,54 +739,30 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
   };
 
-  const applyPresetSelection = useCallback(async (presetId: string) => {
+  const applyPresetSelection = (presetId: string) => {
     const preset = STYLING_PRESETS.find((p) => p.id === presetId);
-    if (!preset || (dataMode === 'live' && !approvedPresetIds?.includes(presetId))) return;
-    cancelPendingPreset();
-    let presetReferences = dataMode === 'mock' ? mockPresetReferenceLabels(preset.references) : {};
-    if (dataMode === 'live') {
-      const request = new AbortController();
-      pendingPreset.current = request;
-      setApplyingPresetId(presetId);
-      try {
-        const approvedReferences = await gatewayApi.fetchStylingPresetReferences(preset.references, {}, request.signal);
-        if (pendingPreset.current !== request || useAuthStore.getState().dataMode !== 'live') return;
-        presetReferences = Object.fromEntries(Object.entries(approvedReferences).map(([slot, ref]) =>
-          [slot, { ...ref, sourcePresetId: presetId }],
-        ));
-      } catch {
-        if (pendingPreset.current === request) {
-          showToast('套装素材暂不可用，请重试', 'error');
-          void refreshPresetEligibility();
-        }
-        return;
-      } finally {
-        if (pendingPreset.current === request) cancelPendingPreset();
-      }
-    }
+    if (!preset) return;
     void Haptics.selectionAsync().catch(() => undefined);
     setSelectedPresetId(preset.id);
     setBaseRecipeId(preset.id);
     setAspectRatio(preset.aspectRatio);
     setFraming(preset.framing);
     const nextDraft = applyPresetToStylingDraft({
-      preset: { ...preset, references: presetReferences },
+      preset: { ...preset, references: {} },
       prevSelection: selection,
-      prevReferences: references,
+      prevReferences: {},
       prevCustomUploads: customUploads,
       locks,
     });
     setSelection(nextDraft.selection);
-    setReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
-  }, [approvedPresetIds, cancelPendingPreset, customUploads, dataMode, locks, references, refreshPresetEligibility, selection, showToast]);
+  };
 
   const toggleTaxonomyOption = (
     catId: string,
     optionId: string,
     slot?: StylingRefSlot,
   ) => {
-    markDraftEdited();
     void Haptics.selectionAsync().catch(() => undefined);
     setSelectedPresetId(undefined);
     const currentSelected = selection[catId]?.[0] === optionId;
@@ -960,128 +771,39 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       const nextSelection = { ...selection };
       delete nextSelection[catId];
       setSelection(nextSelection);
-      let nextReferences = references;
-      if (slot) {
-        nextReferences = { ...references };
-        delete nextReferences[slot];
-        setReferences(nextReferences);
-      }
-      if (!hasAnyStylingDraftSelection({ selection: nextSelection, references: nextReferences, customUploads })) {
+      if (!hasAnyStylingDraftSelection({ selection: nextSelection, references: {}, customUploads })) {
         setBaseRecipeId(undefined);
       }
       return;
     }
 
     const nextDraft = applyStylingOptionToDraft({
-      catId, optionId, slot, prevSelection: selection,
-      prevReferences: references, prevCustomUploads: customUploads,
+      catId,
+      optionId,
+      slot,
+      prevSelection: selection,
+      prevReferences: {},
+      prevCustomUploads: customUploads,
     });
     setSelection(nextDraft.selection);
-    setReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
   };
 
   const randomizeUnlocked = () => {
-    markDraftEdited();
     void Haptics.selectionAsync().catch(() => undefined);
     setSelectedPresetId(undefined);
     setBaseRecipeId(undefined);
     const nextDraft = randomizeUnlockedStylingDraft({
       taxonomy,
       prevSelection: selection,
-      prevReferences: references,
+      prevReferences: {},
       prevCustomUploads: customUploads,
       locks,
       includeTemplateUrls: false,
     });
     setSelection(nextDraft.selection);
-    setReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
     setPreviewTarget(null);
-  };
-
-  const mockGalleryItems = useMemo<StylingGalleryItem[]>(() => {
-    const slot = activeMenuSpec?.slot;
-    if (dataMode !== 'mock' || !slot) return [];
-    const cat = getMergedStylingCategory(taxonomy, slot);
-    const query = galleryQuery.trim().toLowerCase();
-    return (cat?.options ?? [])
-      .filter((o) => {
-        const zh = getStylingOptionLabel(o.id, o.label_en);
-        if (slot === 'hair') {
-          return matchesFemaleHairstyleQuery(getFemaleHairstyleById(o.id), zh, o.label_en, query);
-        }
-        return !query || zh.toLowerCase().includes(query) || o.label_en.toLowerCase().includes(query);
-      })
-      .map((o) => ({
-        id: o.id,
-        slot,
-        title_zh: getStylingOptionLabel(o.id, o.label_en),
-        title: o.label_en,
-        mockImage: mockStylingOptionImage(slot, o.id),
-      }));
-  }, [activeMenuSpec?.slot, dataMode, galleryQuery, taxonomy]);
-
-  const displayedGalleryItems: StylingGalleryItem[] = dataMode === 'mock' ? mockGalleryItems
-    : publicCatalog.cards.map(({ asset, variant, title }) => ({
-        id: asset.id,
-        market: asset.market,
-        revision: asset.revision,
-        slot: activeMenuSpec?.slot ?? '',
-        title,
-        thumb_url: asset.imageUrl,
-        default_variant: variant ?? asset.defaultVariant,
-        variants: asset.variants.map((entry) => ({
-          key: entry.key,
-          label: entry.label,
-          label_key: entry.label_key,
-          modality: entry.modality,
-          angle: entry.angle,
-          url: entry.imageUrl,
-        })),
-      }));
-
-  const handleOpenGallery = () => {
-    setGalleryQuery('');
-    setGallerySheetOpen(true);
-  };
-
-  const openPublicAssetPreview = (
-    card: PublicStyleCard,
-    slot: StylingRefSlot,
-    preferredVariantKey?: string,
-  ) => {
-    const catId = activeMenuSpec?.id;
-    if (!catId || card.asset.market !== APP_PUBLIC_ASSET_MARKET) return;
-    const targetVar =
-      (preferredVariantKey
-        ? card.asset.variants.find((v) => v.key === preferredVariantKey)
-        : undefined) ??
-      (card.variant
-        ? card.asset.variants.find((v) => v.key === card.variant)
-        : undefined) ??
-      card.asset.variants.find((v) => v.key === card.asset.defaultVariant) ??
-      card.asset.variants[0];
-    if (!targetVar?.imageUrl) return;
-    void Haptics.selectionAsync().catch(() => undefined);
-    setPreviewTarget({
-      catId,
-      itemId: card.asset.id,
-      title: card.title,
-      imageSource: targetVar.imageUrl,
-      isContain: isGarmentOrDiagramStylingSlot(catId),
-      isGalleryTemplate: true,
-      revision: card.asset.revision,
-      market: card.asset.market,
-      slot,
-      refUrl: targetVar.imageUrl,
-      variants: card.asset.variants.map((v) => ({
-        key: v.key,
-        label: getGalleryVariantLabel(v),
-        url: v.imageUrl,
-      })),
-      activeVariantKey: targetVar.key,
-    });
   };
 
   const handlePickRetouchReference = async () => {
@@ -1165,10 +887,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     props.workbenchRef,
     () => ({
       handleHeaderAction() {
-        if (pendingPreset.current) {
-          showToast('正在选用套装', 'info');
-          return;
-        }
         if (viewModeStage === 'result') {
           setStageMode('edit');
           return;
@@ -1187,7 +905,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   );
 
   const handleStartGenerate = async () => {
-    if (pendingPreset.current || presetUnavailable || submitting) return;
+    if (submitting) return;
     if (!subjectUri) {
       setConfirmSheetOpen(false);
       setPhotoSheetOpen(true);
@@ -1212,7 +930,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         aspectRatio,
         framing,
         selection,
-        references,
+        references: {},
         customUploadSlots: customUploads,
         presetId: selectedPresetId,
         recipePresetId: activeRecipeId,
@@ -1280,25 +998,16 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         previewTarget,
         selectedPresetId,
         selection,
-        references,
+        references: {},
         customUploads,
       }),
-    [customUploads, previewTarget, references, selectedPresetId, selection],
+    [customUploads, previewTarget, selectedPresetId, selection],
   );
-  const isApplyingPreview = previewTarget?.catId === 'preset' && previewTarget.itemId === applyingPresetId;
   const isSubjectImageFailed = subjectUri !== null && failedSubjectUri === subjectUri;
   const activeCatLocked = Boolean(activeCat && locks[activeCat]);
   const hasCustomSlotUpload = Boolean(activeSlot && customUploads[activeSlot]);
   const activeImportedUpload = activeSlot ? importedCustomUploads[activeSlot] : undefined;
-  const railMode = resolveLiveStylingRailMode({
-    activeCat: activeMenuSpec?.id ?? '',
-    dataMode,
-    slotSupported: activeSlotSupported,
-    catalogLoading: railCatalog.loading,
-    catalogError: railCatalog.error,
-    catalogCardCount: railCatalog.cards.length,
-    hasTaxonomyOptions: (activeCategoryData?.options.length ?? 0) > 0,
-  });
+  const railMode = resolveStylingRailMode(activeMenuSpec?.id ?? '');
   const canClearActiveCat = activeMenuSpec
     ? hasStylingCategorySelection({
         catId: activeMenuSpec.id,
@@ -1306,30 +1015,27 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         subCategoryId: activeMenuSpec.subCategoryId,
         selectedPresetId,
         baseRecipeId,
-        applyingPresetId,
         selection,
-        references,
+        references: {},
         customUploads,
       }) || Boolean(activeSlot && importedCustomUploads[activeSlot])
     : false;
 
   const handleClearActiveCategory = () => {
     if (!activeMenuSpec || !canClearActiveCat) return;
-    markDraftEdited();
     void Haptics.selectionAsync().catch(() => undefined);
     const nextDraft = clearStylingCategoryDraft({
       catId: activeMenuSpec.id,
       slot: activeMenuSpec.slot,
       subCategoryId: activeMenuSpec.subCategoryId,
       prevSelection: selection,
-      prevReferences: references,
+      prevReferences: {},
       prevCustomUploads: customUploads,
       locks,
       prevSelectedPresetId: selectedPresetId,
       prevBaseRecipeId: baseRecipeId,
     });
     setSelection(nextDraft.selection);
-    setReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
     setSelectedPresetId(nextDraft.selectedPresetId);
     setBaseRecipeId(nextDraft.baseRecipeId);
@@ -1470,10 +1176,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         <Text style={styles.sheetFieldLabel}>出图档位</Text>
         <SegmentedTrack<StylingGenerationTierId>
           value={tierId}
-          onChange={(value) => {
-            markDraftEdited();
-            setTierId(value);
-          }}
+          onChange={setTierId}
           options={[
             { value: 'fast', label: '快速 1K' },
             { value: 'natural', label: '写实 2K' },
@@ -1486,10 +1189,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         <Text style={styles.sheetFieldLabel}>画幅比例</Text>
         <SegmentedTrack<IdentityAspectRatio>
           value={aspectRatio}
-          onChange={(value) => {
-            markDraftEdited();
-            setAspectRatio(value);
-          }}
+          onChange={setAspectRatio}
           options={STYLING_ASPECT_RATIOS.map((r) => ({ value: r.value, label: r.label }))}
         />
       </View>
@@ -1498,10 +1198,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         <Text style={styles.sheetFieldLabel}>构图景别</Text>
         <SegmentedTrack<IdentityFraming>
           value={framing}
-          onChange={(value) => {
-            markDraftEdited();
-            setFraming(value);
-          }}
+          onChange={setFraming}
           options={STYLING_FRAMINGS.map((f) => ({ value: f.value, label: f.label }))}
         />
       </View>
@@ -1538,17 +1235,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           ) : stageDisplayMode === 'preview' && previewTarget ? (
             <View style={StyleSheet.absoluteFill}>
               <AmbientMediaImage
-                source={
-                  (previewTarget.variants && previewTarget.activeVariantKey
-                    ? resolveStylingPreviewSource(
-                        previewTarget.variants.find((v) => v.key === previewTarget.activeVariantKey)
-                          ?.url ?? previewTarget.imageSource,
-                        apiBaseUrl,
-                      )
-                    : undefined) ?? previewTarget.imageSource
-                }
+                source={previewTarget.imageSource}
                 accessibilityLabel={previewTarget.title}
-                recyclingKey={`${previewTarget.catId}:${previewTarget.itemId}:${previewTarget.activeVariantKey ?? ''}`}
+                recyclingKey={`${previewTarget.catId}:${previewTarget.itemId}`}
                 priority="high"
                 fit={previewTarget.isContain ? 'ambient-contain' : 'cover'}
                 contentPosition={previewTarget.isContain ? 'center' : 'top'}
@@ -1610,35 +1299,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     <X size={21} color={COLORS.textPrimary} />
                   </Pressable>
                 )}
-                {previewTarget.variants && previewTarget.variants.length > 1 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.variantScroll}
-                    contentContainerStyle={styles.variantRow}
-                  >
-                    {previewTarget.variants.map((v) => {
-                      const active = previewTarget.activeVariantKey === v.key;
-                      return (
-                        <Pressable
-                          key={v.key}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: active }}
-                          onPress={() =>
-                            setPreviewTarget((prev) =>
-                              prev ? { ...prev, activeVariantKey: v.key } : null,
-                            )
-                          }
-                          style={[styles.variantPill, active && styles.variantPillActive]}
-                        >
-                          <Text style={[styles.variantText, active && styles.variantTextActive]}>
-                            {v.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                ) : previewTarget.catId === 'preset' && subjectUri ? (
+                {previewTarget.catId === 'preset' && subjectUri ? (
                   <Pressable
                     accessibilityRole="button"
                     onPress={randomizeUnlocked}
@@ -1662,7 +1323,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         key={tag.catId}
                         accessibilityRole="button"
                         onPress={() => {
-                          setActiveCat(tag.catId);
+                          setActiveCat(tag.targetCatId);
                           setPreviewTarget(null);
                         }}
                         style={[styles.recipeChip, tag.locked && styles.recipeChipLocked]}
@@ -1680,68 +1341,25 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   </Text>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={isApplyingPreview ? '正在选用套装' : undefined}
-                    accessibilityState={{ selected: isPreviewSelected, busy: isApplyingPreview, disabled: isApplyingPreview }}
-                    disabled={isApplyingPreview}
+                    accessibilityState={{ selected: isPreviewSelected }}
                     onPress={() => {
                       if (previewTarget.catId === 'preset') {
-                        markDraftEdited();
-                        void applyPresetSelection(previewTarget.itemId);
-                      } else if (previewTarget.market === APP_PUBLIC_ASSET_MARKET && previewTarget.slot) {
-                        const slot = previewTarget.slot;
-                        if (isPreviewSelected) {
-                          markDraftEdited();
-                          void Haptics.selectionAsync().catch(() => undefined);
-                          setSelectedPresetId(undefined);
-                          const nextReferences = { ...references };
-                          delete nextReferences[slot];
-                          setReferences(nextReferences);
-                          if (!hasAnyStylingDraftSelection({ selection, references: nextReferences, customUploads })) {
-                            setBaseRecipeId(undefined);
-                          }
-                          return;
-                        }
-                        const activeVar = previewTarget.variants?.find(
-                          (v) => v.key === previewTarget.activeVariantKey,
-                        );
-                        const nextUrl = activeVar?.url ?? previewTarget.refUrl;
-                        if (!nextUrl) return;
-                        markDraftEdited();
-                        void Haptics.selectionAsync().catch(() => undefined);
-                        setSelectedPresetId(undefined);
-                        const nextDraft = applyGalleryTemplateToDraft({
-                          catId: previewTarget.catId,
-                          slot,
-                          templateId: previewTarget.itemId,
-                          market: previewTarget.market,
-                          revision: previewTarget.revision,
-                          variantKey: activeVar?.key ?? previewTarget.activeVariantKey,
-                          url: nextUrl,
-                          title: previewTarget.title,
-                          prevSelection: selection,
-                          prevReferences: references,
-                          prevCustomUploads: customUploads,
-                        });
-                        setSelection(nextDraft.selection);
-                        setReferences(nextDraft.references);
-                        setCustomUploads(nextDraft.customUploads);
+                        applyPresetSelection(previewTarget.itemId);
                       } else if (previewTarget.isCustomUpload && previewTarget.slot) {
                         const slot = previewTarget.slot;
                         if (isPreviewSelected) {
-                          markDraftEdited();
                           void Haptics.selectionAsync().catch(() => undefined);
                           setSelectedPresetId(undefined);
                           const nextCustomUploads = { ...customUploads };
                           delete nextCustomUploads[slot];
                           setCustomUploads(nextCustomUploads);
-                          if (!hasAnyStylingDraftSelection({ selection, references, customUploads: nextCustomUploads })) {
+                          if (!hasAnyStylingDraftSelection({ selection, references: {}, customUploads: nextCustomUploads })) {
                             setBaseRecipeId(undefined);
                           }
                           return;
                         }
                         const imported = importedCustomUploads[slot];
                         if (!imported) return;
-                        markDraftEdited();
                         void Haptics.selectionAsync().catch(() => undefined);
                         setSelectedPresetId(undefined);
                         const nextDraft = applyCustomUploadToDraft({
@@ -1749,27 +1367,24 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           slot,
                           upload: imported,
                           prevSelection: selection,
-                          prevReferences: references,
+                          prevReferences: {},
                           prevCustomUploads: customUploads,
                         });
                         setSelection(nextDraft.selection);
-                        setReferences(nextDraft.references);
                         setCustomUploads(nextDraft.customUploads);
-                      } else if (dataMode === 'mock' || !previewTarget.isGalleryTemplate) {
+                      } else {
                         toggleTaxonomyOption(previewTarget.catId, previewTarget.itemId, previewTarget.slot);
                       }
                     }}
                     style={[styles.pickBtn, isPreviewSelected && styles.pickBtnSelected]}
                   >
-                    {isApplyingPreview ? <ActivityIndicator size="small" color={COLORS.textOnInk} /> : (
-                      <Text style={[styles.pickBtnText, isPreviewSelected && styles.pickBtnTextSelected]}>
-                        {resolveStylingPreviewActionLabel({
-                          catId: previewTarget.catId,
-                          isSelected: isPreviewSelected,
-                          isCustomUpload: previewTarget.isCustomUpload,
-                        })}
-                      </Text>
-                    )}
+                    <Text style={[styles.pickBtnText, isPreviewSelected && styles.pickBtnTextSelected]}>
+                      {resolveStylingPreviewActionLabel({
+                        catId: previewTarget.catId,
+                        isSelected: isPreviewSelected,
+                        isCustomUpload: previewTarget.isCustomUpload,
+                      })}
+                    </Text>
                   </Pressable>
                 </View>
               )}
@@ -1844,7 +1459,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       key={tag.catId}
                       accessibilityRole="button"
                       onPress={() => {
-                        setActiveCat(tag.catId);
+                        setActiveCat(tag.targetCatId);
                         setPreviewTarget(null);
                       }}
                       style={[styles.recipeChip, tag.locked && styles.recipeChipLocked]}
@@ -2130,7 +1745,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                             accessibilityState={{ selected: activeCatLocked }}
                             hitSlop={4}
                             onPress={() => {
-                              markDraftEdited();
                               const targetCatId = activeMenuSpec.id;
                               setLocks((prev) => ({ ...prev, [targetCatId]: !prev[targetCatId] }));
                             }}
@@ -2148,41 +1762,55 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           </Pressable>
                         ) : null}
                         {activeSlot && activeSlotSupported ? (
-                          <>
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={hasCustomSlotUpload ? '重新导入自传图' : '自传图'}
-                              accessibilityState={{ selected: hasCustomSlotUpload }}
-                              hitSlop={4}
-                              onPress={() => void handlePickCustomReference(activeSlot)}
-                              style={({ pressed }) => [
-                                styles.miniToolBtn,
-                                hasCustomSlotUpload && styles.miniToolBtnOn,
-                                pressed && styles.miniToolBtnPressed,
-                              ]}
-                            >
-                              <Upload
-                                size={16}
-                                color={hasCustomSlotUpload ? COLORS.brandRose : COLORS.textSecondary}
-                              />
-                            </Pressable>
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel="打开全库"
-                              hitSlop={4}
-                              onPress={handleOpenGallery}
-                              style={({ pressed }) => [
-                                styles.miniToolBtn,
-                                pressed && styles.miniToolBtnPressed,
-                              ]}
-                            >
-                              <Search size={16} color={COLORS.textSecondary} />
-                            </Pressable>
-                          </>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={hasCustomSlotUpload ? '重新导入自传图' : '自传图'}
+                            accessibilityState={{ selected: hasCustomSlotUpload }}
+                            hitSlop={4}
+                            onPress={() => void handlePickCustomReference(activeSlot)}
+                            style={({ pressed }) => [
+                              styles.miniToolBtn,
+                              hasCustomSlotUpload && styles.miniToolBtnOn,
+                              pressed && styles.miniToolBtnPressed,
+                            ]}
+                          >
+                            <Upload
+                              size={16}
+                              color={hasCustomSlotUpload ? COLORS.brandRose : COLORS.textSecondary}
+                            />
+                          </Pressable>
                         ) : null}
                       </View>
                     )}
                   </View>
+
+                  {activeMenuSpec.id === 'hair' ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.subStrip}
+                    >
+                      {FEMALE_HAIRSTYLE_CATEGORIES.map((cat) => {
+                        const picked = hairCategoryFilter === cat.id;
+                        return (
+                          <Pressable
+                            key={cat.id}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: picked }}
+                            onPress={() => {
+                              void Haptics.selectionAsync().catch(() => undefined);
+                              setHairCategoryFilter(cat.id);
+                            }}
+                            style={[styles.subChip, picked && styles.subChipActive]}
+                          >
+                            <Text style={[styles.subChipText, picked && styles.subChipTextActive]}>
+                              {cat.labelZh}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  ) : null}
 
                   {activeSubCategoryData ? (
                     <ScrollView
@@ -2211,290 +1839,161 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     </ScrollView>
                   ) : null}
 
-                  {railMode === 'public_catalog_error' && !customUploadRailCard ? (
-                    <View style={styles.railStateBox}>
-                      <Text style={styles.galleryHint}>素材加载失败</Text>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={railCatalog.refresh}
-                        style={styles.retryPill}
-                      >
-                        <RotateCcw size={14} color={COLORS.textPrimary} />
-                        <Text style={styles.retryPillText}>重试</Text>
-                      </Pressable>
-                    </View>
-                  ) : railMode === 'public_catalog_cards' &&
-                    railCatalog.cards.length === 0 &&
-                    !customUploadRailCard ? (
-                    <View style={styles.railStateBox}>
-                      <Text style={styles.galleryHint}>暂无公共素材</Text>
-                    </View>
-                  ) : railMode === 'public_catalog_cards' ? (
-                    <FlatList<PublicStyleCard>
-                      ref={cardsRailFlatListRef}
-                      horizontal
-                      data={railCatalog.cards}
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.cardsRail}
-                      keyExtractor={(card) => card.key}
-                      initialNumToRender={8}
-                      maxToRenderPerBatch={8}
-                      windowSize={5}
-                      onEndReached={railPagination.handleEndReached}
-                      onEndReachedThreshold={0.4}
-                      onLayout={railPagination.handleLayout}
-                      onContentSizeChange={railPagination.handleContentSizeChange}
-                      onScrollBeginDrag={railPagination.handleScrollBeginDrag}
-                      ListHeaderComponent={customUploadRailCard ?? undefined}
-                      ListFooterComponent={
-                        <LazyLoadFooter
-                          orientation="horizontal"
-                          loadingMore={railCatalog.loadingMore}
-                          error={railCatalog.loadMoreError}
-                          onRetry={() => void railCatalog.loadMore()}
-                        />
-                      }
-                      renderItem={({ item: card }) => {
-                        const currentCatId = activeMenuSpec.id;
-                        const picked = isPublicCatalogCardPicked({
-                          activeRef: activeSlot ? references[activeSlot] : undefined,
-                          assetId: card.asset.id,
-                          revision: card.asset.revision,
-                          cardVariant: card.variant,
-                          defaultVariant: card.asset.defaultVariant,
-                          market: card.asset.market,
-                        });
-                        const previewing = isPublicCatalogCardPreviewing({
-                          previewTarget,
-                          activeCat: currentCatId,
-                          assetId: card.asset.id,
-                          revision: card.asset.revision,
-                          cardVariant: card.variant,
-                        });
-                        const imgSource = resolveStylingPreviewSource(
-                          card.asset.imageUrl,
-                          apiBaseUrl,
-                        );
-                        const isContain = isGarmentOrDiagramStylingSlot(currentCatId);
-
-                        return (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={card.title}
-                            accessibilityState={{ selected: picked }}
-                            onPress={() =>
-                              activeSlot &&
-                              openPublicAssetPreview(
-                                card,
-                                activeSlot,
-                                picked ? references[activeSlot]?.variant : card.variant,
-                              )
-                            }
-                            style={styles.tplCard}
-                          >
-                            <View
-                              style={[
-                                styles.tplThumb,
-                                styles.tplThumbMedia,
-                                previewing && styles.tplThumbPreview,
-                                picked && styles.tplThumbPicked,
-                              ]}
+                  <ScrollView
+                    ref={cardsRailScrollRef}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.cardsRail}
+                  >
+                    {customUploadRailCard}
+                    {railMode === 'preset'
+                      ? availablePresets.map((preset) => {
+                          const picked = selectedPresetId === preset.id;
+                          const previewing =
+                            previewTarget?.catId === 'preset' && previewTarget.itemId === preset.id;
+                          const presetAsset = MEDIA_ASSETS[preset.previewAssetKey] as number;
+                          return (
+                            <Pressable
+                              key={preset.id}
+                              accessibilityRole="button"
+                              onPress={() => {
+                                if (dataMode === 'mock' && !subjectUri) {
+                                  applyPresetSelection(preset.id);
+                                }
+                                setPreviewTarget(buildPresetPreviewTarget(preset.id));
+                              }}
+                              style={styles.tplCard}
                             >
-                              {imgSource ? (
-                                <AmbientMediaImage
-                                  source={imgSource}
+                              <View
+                                style={[
+                                  styles.tplThumb,
+                                  previewing && styles.tplThumbPreview,
+                                  picked && styles.tplThumbPicked,
+                                ]}
+                              >
+                                <Image
+                                  source={presetAsset}
                                   accessibilityLabel=""
-                                  fit={isContain ? 'ambient-contain' : 'cover'}
-                                  contentPosition={isContain ? 'center' : 'top'}
-                                  allowSlightHorizontalCover={isContain}
-                                  blurRadius={10}
+                                  style={StyleSheet.absoluteFill}
+                                  contentFit="cover"
+                                  contentPosition="top"
                                 />
-                              ) : (
-                                <MediaSlotPreview emptyKind="image" />
-                              )}
-                              {picked ? (
-                                <View style={styles.checkBadge}>
-                                  <Check size={12} color={COLORS.textOnBrand} />
-                                </View>
-                              ) : null}
-                            </View>
-                            <Text
-                              style={[
-                                styles.tplName,
-                                (picked || previewing) && styles.tplNamePicked,
-                              ]}
-                              numberOfLines={1}
-                            >
-                              {card.title}
-                            </Text>
-                          </Pressable>
-                        );
-                      }}
-                    />
-                  ) : (
-                    <ScrollView
-                      ref={cardsRailScrollRef}
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.cardsRail}
-                    >
-                      {customUploadRailCard}
-                      {railMode === 'public_catalog_error' ? (
-                        <View style={styles.railErrorInline}>
-                          <Text style={styles.galleryHint}>素材加载失败</Text>
-                          <Pressable
-                            accessibilityRole="button"
-                            onPress={railCatalog.refresh}
-                            style={styles.retryPill}
-                          >
-                            <RotateCcw size={14} color={COLORS.textPrimary} />
-                            <Text style={styles.retryPillText}>重试</Text>
-                          </Pressable>
-                        </View>
-                      ) : railMode === 'preset'
-                        ? availablePresets.map((preset) => {
-                            const picked = selectedPresetId === preset.id;
-                            const previewing =
-                              previewTarget?.catId === 'preset' && previewTarget.itemId === preset.id;
-                            const presetAsset = MEDIA_ASSETS[preset.previewAssetKey] as number;
+                                {picked ? (
+                                  <View style={styles.checkBadge}>
+                                    <Check size={12} color={COLORS.textOnBrand} />
+                                  </View>
+                                ) : null}
+                              </View>
+                              <Text
+                                style={[styles.tplName, picked && styles.tplNamePicked]}
+                                numberOfLines={1}
+                              >
+                                {preset.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })
+                      : visibleCategoryOptions.map((opt) => {
+                          const currentCatId = activeMenuSpec.id;
+                          const picked = selection[currentCatId]?.[0] === opt.id;
+                          const previewing =
+                            previewTarget?.catId === currentCatId && previewTarget.itemId === opt.id;
+                          const label = getStylingOptionLabel(opt.id, opt.label_en);
+                          const builtInImage = resolveBuiltInOptionImage(currentCatId, opt.id);
+
+                          if (!builtInImage && !opt.swatch) {
                             return (
                               <Pressable
-                                key={preset.id}
+                                key={opt.id}
                                 accessibilityRole="button"
-                                onPress={() => {
-                                  if (dataMode === 'mock' && !subjectUri) {
-                                    void applyPresetSelection(preset.id);
-                                  }
-                                  setPreviewTarget(buildPresetPreviewTarget(preset.id));
-                                }}
-                                style={styles.tplCard}
+                                accessibilityLabel={label}
+                                accessibilityState={{ selected: picked }}
+                                onPress={() =>
+                                  toggleTaxonomyOption(currentCatId, opt.id, activeMenuSpec.slot)
+                                }
+                                style={[
+                                  styles.subChip,
+                                  styles.quickTextChip,
+                                  picked && styles.subChipActive,
+                                ]}
                               >
-                                <View
-                                  style={[
-                                    styles.tplThumb,
-                                    previewing && styles.tplThumbPreview,
-                                    picked && styles.tplThumbPicked,
-                                  ]}
-                                >
-                                  <Image
-                                    source={presetAsset}
-                                    accessibilityLabel=""
-                                    style={StyleSheet.absoluteFill}
-                                    contentFit="cover"
-                                    contentPosition="top"
-                                  />
-                                  {picked ? (
-                                    <View style={styles.checkBadge}>
-                                      <Check size={12} color={COLORS.textOnBrand} />
-                                    </View>
-                                  ) : null}
-                                </View>
                                 <Text
-                                  style={[styles.tplName, picked && styles.tplNamePicked]}
-                                  numberOfLines={1}
+                                  style={[styles.subChipText, picked && styles.subChipTextActive]}
                                 >
-                                  {preset.label}
+                                  {label}
                                 </Text>
                               </Pressable>
                             );
-                          })
-                        : railMode === 'public_catalog_loading'
-                          ? [0, 1, 2, 3].map((idx) => (
-                              <View key={`rail-skeleton-${idx}`} style={styles.tplCard}>
-                                <View style={[styles.tplThumb, styles.tplThumbMedia]} />
-                                <View style={styles.skeletonLabel} />
-                              </View>
-                            ))
-                          : (activeCategoryData?.options ?? []).map((opt) => {
-                                const currentCatId = activeMenuSpec.id;
-                                const picked = selection[currentCatId]?.[0] === opt.id;
-                                const previewing =
-                                  previewTarget?.catId === currentCatId && previewTarget.itemId === opt.id;
-                                const label = getStylingOptionLabel(opt.id, opt.label_en);
-                                const builtInImage = resolveBuiltInOptionImage(currentCatId, opt.id);
-                                const optionImage =
-                                  builtInImage ??
-                                  (dataMode === 'mock' ? mockStylingOptionImage(currentCatId, opt.id) : undefined);
-                                const isBodyTypeDiagram = currentCatId === 'body_type';
-                                const isContain = isGarmentOrDiagramStylingSlot(currentCatId);
+                          }
 
-                                if (dataMode === 'live' && !optionImage && !opt.swatch) {
-                                  return (
-                                    <Pressable
-                                      key={opt.id}
-                                      accessibilityRole="button"
-                                      accessibilityLabel={label}
-                                      accessibilityState={{ selected: picked }}
-                                      onPress={() => toggleTaxonomyOption(currentCatId, opt.id, activeMenuSpec.slot)}
-                                      style={[styles.subChip, styles.quickTextChip, picked && styles.subChipActive]}
-                                    >
-                                      <Text style={[styles.subChipText, picked && styles.subChipTextActive]}>{label}</Text>
-                                    </Pressable>
-                                  );
+                          return (
+                            <Pressable
+                              key={opt.id}
+                              accessibilityRole="button"
+                              accessibilityLabel={label}
+                              accessibilityState={{ selected: picked }}
+                              onPress={() => {
+                                if (builtInImage) {
+                                  void Haptics.selectionAsync().catch(() => undefined);
+                                  setPreviewTarget({
+                                    catId: currentCatId,
+                                    itemId: opt.id,
+                                    title: label,
+                                    imageSource: builtInImage,
+                                    isContain: true,
+                                    slot: activeMenuSpec.slot,
+                                  });
+                                } else {
+                                  toggleTaxonomyOption(currentCatId, opt.id, activeMenuSpec.slot);
                                 }
-
-                                return (
-                                  <Pressable
-                                    key={opt.id}
-                                    accessibilityRole="button"
-                                    accessibilityLabel={label}
-                                    accessibilityState={{ selected: picked }}
-                                    onPress={() => {
-                                      if (optionImage) {
-                                        void Haptics.selectionAsync().catch(() => undefined);
-                                        setPreviewTarget({
-                                          catId: currentCatId,
-                                          itemId: opt.id,
-                                          title: label,
-                                          imageSource: optionImage,
-                                          isContain,
-                                          slot: activeMenuSpec.slot,
-                                        });
-                                      } else {
-                                        toggleTaxonomyOption(currentCatId, opt.id, activeMenuSpec.slot);
-                                      }
-                                    }}
-                                    style={styles.tplCard}
-                                  >
-                                    <View
-                                      style={[
-                                        styles.tplThumb,
-                                        optionImage ? styles.tplThumbMedia : null,
-                                        previewing && styles.tplThumbPreview,
-                                        picked && styles.tplThumbPicked,
-                                      ]}
-                                    >
-                                      {optionImage ? (
-                                        <AmbientMediaImage
-                                          source={optionImage}
-                                          accessibilityLabel=""
-                                          recyclingKey={`${currentCatId}:${opt.id}`}
-                                          fit={isBodyTypeDiagram ? 'cover' : isContain ? 'ambient-contain' : 'cover'}
-                                          contentPosition={isBodyTypeDiagram || isContain ? 'center' : 'top'}
-                                          allowSlightHorizontalCover={!isBodyTypeDiagram && isContain}
-                                          loadingPlaceholder={isBodyTypeDiagram ? 'none' : undefined}
-                                          blurRadius={8}
-                                        />
-                                      ) : (
-                                        <View style={[styles.swatchCardFill, { backgroundColor: opt.swatch ?? COLORS.surfaceSoft }]} />
-                                      )}
-                                      {picked ? (
-                                        <View style={styles.checkBadge}>
-                                          <Check size={12} color={COLORS.textOnBrand} />
-                                        </View>
-                                      ) : null}
-                                    </View>
-                                    <Text
-                                      style={[styles.tplName, (picked || previewing) && styles.tplNamePicked]}
-                                      numberOfLines={1}
-                                    >
-                                      {label}
-                                    </Text>
-                                  </Pressable>
-                                );
-                              })}
-                    </ScrollView>
-                  )}
+                              }}
+                              style={styles.tplCard}
+                            >
+                              <View
+                                style={[
+                                  styles.tplThumb,
+                                  builtInImage ? styles.tplThumbMedia : null,
+                                  previewing && styles.tplThumbPreview,
+                                  picked && styles.tplThumbPicked,
+                                ]}
+                              >
+                                {builtInImage ? (
+                                  <AmbientMediaImage
+                                    source={builtInImage}
+                                    accessibilityLabel=""
+                                    recyclingKey={`${currentCatId}:${opt.id}`}
+                                    fit="cover"
+                                    contentPosition="center"
+                                    loadingPlaceholder="none"
+                                    blurRadius={8}
+                                  />
+                                ) : (
+                                  <View
+                                    style={[
+                                      styles.swatchCardFill,
+                                      { backgroundColor: opt.swatch ?? COLORS.surfaceSoft },
+                                    ]}
+                                  />
+                                )}
+                                {picked ? (
+                                  <View style={styles.checkBadge}>
+                                    <Check size={12} color={COLORS.textOnBrand} />
+                                  </View>
+                                ) : null}
+                              </View>
+                              <Text
+                                style={[
+                                  styles.tplName,
+                                  (picked || previewing) && styles.tplNamePicked,
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                  </ScrollView>
                 </View>
                 <View style={styles.dockHairline} />
               </>
@@ -2514,10 +2013,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     subCategoryId: cat.subCategoryId,
                     selectedPresetId,
                     baseRecipeId,
-                    applyingPresetId,
                     retouchHasDraft: hasRetouchInput,
                     selection,
-                    references,
+                    references: {},
                     customUploads,
                   });
                   return (
@@ -2536,9 +2034,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         }
                         if (cat.id !== STYLING_RETOUCH_CATEGORY_ID) {
                           Keyboard.dismiss();
-                        }
-                        if (cat.id === 'preset' && dataMode === 'live' && presetEligibility?.retryable) {
-                          void refreshPresetEligibility({ cancelRefetch: false });
                         }
                         setActiveCat(cat.id);
                         setPreviewTarget(
@@ -2629,7 +2124,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             trailingIcon={<Gem size={14} color={COLORS.textOnInk} />}
             trailingLabel={formatCredits(quotedCredits)}
             loading={submitting || isGenerating}
-            disabled={!readinessCheck.ok || submitting || isGenerating || Boolean(applyingPresetId)}
+            disabled={!readinessCheck.ok || submitting || isGenerating}
             onPress={() => void handleStartGenerate()}
             style={{ flex: 1 }}
           />
@@ -2641,26 +2136,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.confirmStrip}
           >
-            {confirmThumbItems.map((item) => (
+            {confirmMediaItems.map((item) => (
               <View key={item.key} style={styles.confirmItem}>
                 <View style={styles.confirmThumb}>
-                  {item.source ? (
-                    <AmbientMediaImage
-                      source={item.source}
-                      fit={item.key === 'body_type' ? 'cover' : item.isContain ? 'ambient-contain' : 'cover'}
-                      contentPosition={item.key === 'body_type' || item.isContain ? 'center' : 'top'}
-                      allowSlightHorizontalCover={item.key !== 'body_type' && item.isContain}
-                      loadingPlaceholder={item.key === 'body_type' ? 'none' : undefined}
-                      blurRadius={8}
-                    />
-                  ) : (
-                    <View
-                      style={[
-                        styles.swatchCardFill,
-                        { backgroundColor: item.swatch ?? COLORS.surfaceSoft },
-                      ]}
-                    />
-                  )}
+                  <AmbientMediaImage
+                    source={item.source}
+                    fit={item.key === 'body_type' ? 'cover' : item.isContain ? 'ambient-contain' : 'cover'}
+                    contentPosition={item.key === 'body_type' || item.isContain ? 'center' : 'top'}
+                    allowSlightHorizontalCover={item.key !== 'body_type' && item.isContain}
+                    loadingPlaceholder={item.key === 'body_type' ? 'none' : undefined}
+                    blurRadius={8}
+                  />
                 </View>
                 <Text style={styles.confirmItemLabel} numberOfLines={1}>
                   {item.label}
@@ -2669,15 +2155,31 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             ))}
           </ScrollView>
 
+          {confirmPromptSummaryItems.length > 0 ? (
+            <View style={styles.confirmSummaryBox}>
+              {confirmPromptSummaryItems.map((item) => (
+                <View key={item.key} style={styles.confirmSummaryItem}>
+                  <Text style={styles.confirmSummaryCat}>{item.categoryLabel}</Text>
+                  {item.swatch ? (
+                    <View
+                      style={[styles.confirmSummarySwatch, { backgroundColor: item.swatch }]}
+                    />
+                  ) : null}
+                  <Text style={styles.confirmSummaryVal}>{item.valueLabel}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
           {renderSpecSelectors()}
 
           <TextInput
             value={prompt}
-            onChangeText={(value) => {
-              markDraftEdited();
-              setPrompt(value);
-            }}
-            placeholder="补充细节要求，如保留眼下小痣"
+            onChangeText={setPrompt}
+            multiline
+            numberOfLines={3}
+            textAlignVertical="top"
+            placeholder="补充细节要求，如保留眼下小痣、光线更自然偏暖"
             placeholderTextColor={COLORS.textMuted}
             maxLength={500}
             style={styles.promptField}
@@ -2700,153 +2202,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         }
       >
         <View style={styles.sheetGap}>{renderSpecSelectors()}</View>
-      </BottomSheetModal>
-
-      {/* Template Gallery Sheet */}
-      <BottomSheetModal
-        visible={gallerySheetOpen}
-        title={`${activeMenuSpec?.label ?? '造型'}模板库`}
-        presentation="overlay"
-        scrollable={false}
-        sheetSize="tall"
-        onClose={() => setGallerySheetOpen(false)}
-      >
-        <View style={styles.gallerySheetBody}>
-          <TextInput
-            value={galleryQuery}
-            onChangeText={setGalleryQuery}
-            placeholder="搜索模板关键词"
-            placeholderTextColor={COLORS.textMuted}
-            style={styles.promptField}
-          />
-          {publicCatalog.loading ? (
-            <View style={styles.galleryLoadingBox}>
-              <ActivityIndicator size="small" color={COLORS.brandRose} />
-            </View>
-          ) : (
-            <FlatList
-              ref={galleryListRef}
-              data={displayedGalleryItems}
-              numColumns={3}
-              style={styles.galleryFlatList}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              initialNumToRender={12}
-              maxToRenderPerBatch={12}
-              windowSize={5}
-              keyExtractor={(item) => `${item.id}@${item.revision ?? ''}/${item.default_variant ?? ''}`}
-              columnWrapperStyle={styles.galleryRow}
-              contentContainerStyle={styles.galleryList}
-              onEndReached={galleryPagination.handleEndReached}
-              onEndReachedThreshold={0.4}
-              onLayout={galleryPagination.handleLayout}
-              onContentSizeChange={galleryPagination.handleContentSizeChange}
-              onScrollBeginDrag={galleryPagination.handleScrollBeginDrag}
-              ListEmptyComponent={
-                dataMode === 'live' && publicCatalog.loadingMore ? (
-                  <View style={styles.galleryLoadingBox}>
-                    <ActivityIndicator size="small" color={COLORS.brandRose} />
-                  </View>
-                ) : !catalogLoadError ? (
-                  <Text style={styles.galleryHint}>
-                    {galleryQuery.trim() ? '没有匹配素材' : '暂无公共素材'}
-                  </Text>
-                ) : undefined
-              }
-              ListFooterComponent={dataMode === 'live' ? (
-                catalogLoadError ? (
-                  <View style={styles.galleryState}>
-                    <Text style={styles.galleryHint}>素材加载失败</Text>
-                    <InkButton label="重试" variant="secondary" onPress={publicCatalog.refresh} />
-                  </View>
-                ) : (
-                  <LazyLoadFooter
-                    loadingMore={publicCatalog.loadingMore}
-                    error={publicCatalog.loadMoreError}
-                    onRetry={() => void publicCatalog.loadMore()}
-                  />
-                )
-              ) : undefined}
-              renderItem={({ item }) => {
-                const defaultVar = item.variants?.find((variant) => variant.key === item.default_variant) ?? item.variants?.[0];
-                const imgSource = dataMode === 'mock' ? item.mockImage
-                  : item.market === APP_PUBLIC_ASSET_MARKET ? resolveStylingPreviewSource(item.thumb_url, apiBaseUrl) : undefined;
-                const title = dataMode === 'live'
-                  ? item.title?.trim() || item.id
-                  : getGalleryTemplateDisplayTitle(item);
-                const activeSlot = activeMenuSpec?.slot;
-                const galleryCatId = activeMenuSpec?.id;
-                const isContain = Boolean(galleryCatId && isGarmentOrDiagramStylingSlot(galleryCatId));
-
-                return (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={title}
-                    onPress={() => {
-                      if (!activeSlot || !galleryCatId) return;
-                      if (dataMode === 'mock') {
-                        if (selection[galleryCatId]?.[0] !== item.id) {
-                          toggleTaxonomyOption(galleryCatId, item.id, activeSlot);
-                        }
-                        setGallerySheetOpen(false);
-                        if (item.mockImage) {
-                          setPreviewTarget({
-                            catId: galleryCatId,
-                            itemId: item.id,
-                            title,
-                            imageSource: item.mockImage,
-                            isContain,
-                            slot: activeSlot,
-                          });
-                        }
-                        return;
-                      }
-                      if (item.market !== APP_PUBLIC_ASSET_MARKET || !defaultVar?.url) return;
-                      void Haptics.selectionAsync().catch(() => undefined);
-                      setGallerySheetOpen(false);
-                      setPreviewTarget({
-                        catId: galleryCatId,
-                        itemId: item.id,
-                        title,
-                        imageSource: defaultVar.url,
-                        isContain,
-                        isGalleryTemplate: true,
-                        revision: item.revision,
-                        market: item.market,
-                        slot: activeSlot,
-                        refUrl: defaultVar.url,
-                        variants: item.variants?.map((v) => ({
-                          key: v.key,
-                          label: getGalleryVariantLabel(v),
-                          url: v.url,
-                          thumbUrl: v.thumb_url,
-                        })),
-                        activeVariantKey: defaultVar?.key || 'default',
-                      });
-                    }}
-                    style={styles.galleryCard}
-                  >
-                    <View style={styles.galleryThumb}>
-                      {imgSource ? (
-                        <AmbientMediaImage
-                          source={imgSource}
-                          accessibilityLabel=""
-                          fit={isContain ? 'ambient-contain' : 'cover'}
-                          contentPosition={isContain ? 'center' : 'top'}
-                          allowSlightHorizontalCover={isContain}
-                          blurRadius={10}
-                        />
-                      ) : <MediaSlotPreview emptyKind="image" />}
-                    </View>
-                    <Text style={styles.galleryLabel} numberOfLines={1}>
-                      {title}
-                    </Text>
-                  </Pressable>
-                );
-              }}
-            />
-          )}
-        </View>
       </BottomSheetModal>
 
       {/* 360 Multiview Handoff Sheet */}
@@ -3072,33 +2427,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.glassButton,
-  },
-  variantScroll: {
-    flexShrink: 1,
-    flexGrow: 0,
-  },
-  variantRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  variantPill: {
-    minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 12,
-    borderRadius: RADII.pill,
-    backgroundColor: 'rgba(18, 18, 20, 0.82)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  variantPillActive: {
-    backgroundColor: COLORS.surfaceInk,
-  },
-  variantText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  variantTextActive: {
-    color: COLORS.textOnInk,
   },
   previewFooter: {
     position: 'absolute',
@@ -3336,6 +2664,7 @@ const styles = StyleSheet.create({
   cardsRail: {
     paddingHorizontal: 12,
     gap: 8,
+    alignItems: 'center',
   },
   tplCard: {
     width: 76,
@@ -3360,28 +2689,6 @@ const styles = StyleSheet.create({
   },
   tplThumbPicked: {
     borderColor: COLORS.brand,
-  },
-  skeletonLabel: {
-    width: 52,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: COLORS.surfaceControl,
-    marginTop: 2,
-  },
-  railStateBox: {
-    minHeight: 116,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    gap: 10,
-  },
-  railErrorInline: {
-    minHeight: 96,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    gap: 10,
   },
   swatchCardFill: {
     flex: 1,
@@ -3555,15 +2862,50 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.textSecondary,
   },
-  promptField: {
-    minHeight: 44,
+  confirmSummaryBox: {
+    backgroundColor: COLORS.surfaceSoft,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
     paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  confirmSummaryItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  confirmSummaryCat: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+  },
+  confirmSummarySwatch: {
+    width: 10,
+    height: 10,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+  },
+  confirmSummaryVal: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+  },
+  promptField: {
+    minHeight: 76,
+    maxHeight: 112,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     backgroundColor: COLORS.surfaceSoft,
     color: COLORS.textPrimary,
     fontSize: 16,
+    lineHeight: 22,
   },
   previewClose: {
     minWidth: TOUCH_TARGET_MIN,
@@ -3572,53 +2914,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: COLORS.surfaceSoft,
     borderRadius: RADII.pill,
-  },
-  galleryState: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  galleryHint: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-  },
-  galleryLoadingBox: {
-    paddingVertical: 28,
-    alignItems: 'center',
-  },
-  gallerySheetBody: {
-    flex: 1,
-    minHeight: 0,
-    gap: 12,
-  },
-  galleryFlatList: {
-    flex: 1,
-    minHeight: 0,
-  },
-  galleryList: {
-    gap: 8,
-    paddingBottom: 12,
-  },
-  galleryRow: {
-    gap: 8,
-  },
-  galleryCard: {
-    flex: 1,
-    maxWidth: '32%',
-    alignItems: 'center',
-    gap: 4,
-  },
-  galleryThumb: {
-    width: '100%',
-    aspectRatio: 3 / 4,
-    borderRadius: 10,
-    overflow: 'hidden',
-    backgroundColor: COLORS.surfaceSoft,
-  },
-  galleryLabel: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
   },
   multiviewSampleImg: {
     width: '100%',
