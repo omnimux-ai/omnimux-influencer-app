@@ -63,7 +63,7 @@ export default function UpscaleImageScreen() {
   const refreshLivePricing = useWorkbenchStore((s) => s.refreshLivePricing);
   const upscaleImageSource = useWorkbenchStore((s) => s.upscaleImageSource);
   const setUpscaleImageSource = useWorkbenchStore((s) => s.setUpscaleImageSource);
-  const submittingUpscale = useWorkbenchStore((s) => s.submittingUpscale);
+  const preuploadUpscaleImage = useWorkbenchStore((s) => s.preuploadUpscaleImage);
   const submitImageUpscale = useWorkbenchStore((s) => s.submitImageUpscale);
 
   const [form, setForm] = useState<ImageUpscaleFormState>({
@@ -73,6 +73,8 @@ export default function UpscaleImageScreen() {
   });
   const [workPickerOpen, setWorkPickerOpen] = useState(false);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
+  const [dispatchingSubmit, setDispatchingSubmit] = useState(false);
+  const upscaleSubmitGuardRef = useRef(false);
 
   const handleRefreshCapabilities = async () => {
     if (refreshingStatus) return;
@@ -188,7 +190,7 @@ export default function UpscaleImageScreen() {
   };
 
   const handlePickAlbumImages = async (append: boolean) => {
-    if (submittingUpscale) return;
+    if (dispatchingSubmit) return;
     const existingItems =
       append && upscaleImageSource?.kind === 'local' ? upscaleImageSource.items : [];
     const remaining = Math.max(1, activeModel.maxImages - existingItems.length);
@@ -280,12 +282,36 @@ export default function UpscaleImageScreen() {
     setUpscaleImageSource(next.length > 0 ? { kind: 'local', items: next } : null);
   };
 
+  useEffect(() => {
+    if (
+      dataMode !== 'live' ||
+      isGuest ||
+      upscaleImageSource?.kind !== 'local' ||
+      !activeModel.available
+    ) {
+      return;
+    }
+    for (const item of upscaleImageSource.items) {
+      if (!item.remoteUrl && typeof item.uri === 'string' && !item.uri.startsWith('http')) {
+        preuploadUpscaleImage(item, activeModel);
+      }
+    }
+  }, [activeModel, dataMode, isGuest, preuploadUpscaleImage, upscaleImageSource]);
+
   const handleSubmit = async () => {
-    const ok = await submitImageUpscale(normalizedForm, {
-      onRetrySubmitted: () => router.dismissTo('/works'),
-    });
-    if (ok) {
-      router.dismissTo('/works');
+    if (upscaleSubmitGuardRef.current) return;
+    upscaleSubmitGuardRef.current = true;
+    setDispatchingSubmit(true);
+    try {
+      const ok = await submitImageUpscale(normalizedForm, {
+        onRetrySubmitted: () => router.dismissTo('/works'),
+      });
+      if (ok) {
+        router.dismissTo('/works');
+      }
+    } finally {
+      upscaleSubmitGuardRef.current = false;
+      setDispatchingSubmit(false);
     }
   };
 
@@ -334,7 +360,7 @@ export default function UpscaleImageScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="清空原图"
-                  disabled={submittingUpscale}
+                  disabled={dispatchingSubmit}
                   onPress={() => setUpscaleImageSource(null)}
                   style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
                 >
@@ -349,7 +375,7 @@ export default function UpscaleImageScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="从相册选取图片"
-                disabled={submittingUpscale}
+                disabled={dispatchingSubmit}
                 onPress={() => void handlePickAlbumImages(false)}
                 style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
               >
@@ -359,7 +385,7 @@ export default function UpscaleImageScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="从作品选图片"
-                disabled={submittingUpscale}
+                disabled={dispatchingSubmit}
                 onPress={() => setWorkPickerOpen(true)}
                 style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
               >
@@ -378,7 +404,7 @@ export default function UpscaleImageScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="移除原图"
                   hitSlop={10}
-                  disabled={submittingUpscale}
+                  disabled={dispatchingSubmit}
                   onPress={() => setUpscaleImageSource(null)}
                   style={({ pressed }) => [styles.removeBtn, pressed && styles.pressed]}
                 >
@@ -392,7 +418,7 @@ export default function UpscaleImageScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="更换原图"
-                  disabled={submittingUpscale}
+                  disabled={dispatchingSubmit}
                   onPress={() => void handlePickAlbumImages(false)}
                   style={({ pressed }) => [styles.changeBtn, pressed && styles.pressed]}
                 >
@@ -411,7 +437,7 @@ export default function UpscaleImageScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="移除原图"
                   hitSlop={10}
-                  disabled={submittingUpscale}
+                  disabled={dispatchingSubmit}
                   onPress={() => setUpscaleImageSource(null)}
                   style={({ pressed }) => [styles.removeBtn, pressed && styles.pressed]}
                 >
@@ -425,7 +451,7 @@ export default function UpscaleImageScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="更换原图"
-                  disabled={submittingUpscale}
+                  disabled={dispatchingSubmit}
                   onPress={() => void handlePickAlbumImages(false)}
                   style={({ pressed }) => [styles.changeBtn, pressed && styles.pressed]}
                 >
@@ -447,7 +473,7 @@ export default function UpscaleImageScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={`移除图片 ${item.fileName}`}
                       hitSlop={10}
-                      disabled={submittingUpscale}
+                      disabled={dispatchingSubmit}
                       onPress={() => handleRemoveLocalItem(item.id)}
                       style={({ pressed }) => [styles.multiRemoveBtn, pressed && styles.pressed]}
                     >
@@ -459,7 +485,7 @@ export default function UpscaleImageScreen() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="添加图片"
-                    disabled={submittingUpscale}
+                    disabled={dispatchingSubmit}
                     onPress={() => void handlePickAlbumImages(true)}
                     style={({ pressed }) => [styles.multiAddCard, pressed && styles.pressed]}
                   >
@@ -536,8 +562,8 @@ export default function UpscaleImageScreen() {
           label="提升画质"
           trailingIcon={upscaleQuote ? <Gem size={13} color={COLORS.textOnInk} /> : undefined}
           trailingLabel={upscaleQuote ? formatUpscaleCredits(upscaleQuote.credits) : undefined}
-          disabled={!canSubmit}
-          loading={submittingUpscale}
+          disabled={!canSubmit || dispatchingSubmit}
+          loading={dispatchingSubmit}
           onPress={() => void handleSubmit()}
           style={{ flex: 1 }}
         />

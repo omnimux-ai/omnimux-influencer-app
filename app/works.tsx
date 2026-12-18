@@ -176,6 +176,8 @@ export default function WorksScreen() {
     }
 
     if (item.status === 'failed_credits') {
+      const hasKnownCredits = typeof item.needed_credits === 'number' && item.needed_credits > 0;
+      const requiredCredits = hasKnownCredits ? item.needed_credits! : isOptimisticTask(item) ? 0 : 35;
       return (
         <View key={item.task_id} style={cardStyle}>
           <View style={styles.statusHeader}>
@@ -187,11 +189,13 @@ export default function WorksScreen() {
             <Text style={styles.cardFailTitle} numberOfLines={1}>
               {item.title}
             </Text>
-            <Text style={styles.needCredits}>需要 {item.needed_credits ?? 35} 星钻</Text>
+            <Text style={styles.needCredits}>
+              {requiredCredits > 0 ? `需要 ${requiredCredits} 星钻` : '余额不足，充值后重试'}
+            </Text>
             <InkButton
               label="去充值"
               onPress={() =>
-                openPaywall(item.needed_credits ?? 35, async () => {
+                openPaywall(requiredCredits, async () => {
                   if (isOptimisticTask(item)) {
                     await retryOptimisticTask(item.task_id);
                     return;

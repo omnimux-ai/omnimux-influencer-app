@@ -225,7 +225,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const imageModelVersionPricesUsd = useWorkbenchStore((s) => s.imageModelVersionPricesUsd);
   const stylingGeneration = useWorkbenchStore((s) => s.stylingGeneration);
   const stylingHistory = useWorkbenchStore((s) => s.stylingHistory);
-  const submitting = useWorkbenchStore((s) => s.submitting);
 
   const clearStylingGeneration = useWorkbenchStore((s) => s.clearStylingGeneration);
   const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
@@ -407,7 +406,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const isGenerating =
     stylingGeneration?.status === 'uploading' || stylingGeneration?.status === 'generating';
-  const isMultiviewBusy = submitting || multiviewSubmitting;
+  const isMultiviewBusy = multiviewSubmitting;
   const isResultBusy = isGenerating || isMultiviewBusy;
 
   const activeHistoryId =
@@ -1085,7 +1084,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   };
 
   const handleConfirmMultiview = async () => {
-    if (!activeResultEntry || multiviewInFlightRef.current || submitting) return;
+    if (!activeResultEntry || multiviewInFlightRef.current) return;
     multiviewInFlightRef.current = true;
     setMultiviewSubmitting(true);
     const navigateToWorks = () => {

@@ -1,16 +1,21 @@
 import { isLiveAccountScope, type IdentityStorageScope } from './identity-scope';
 import { mergeWorksWithLocalImports } from './local-works';
 import type {
+  GatewayTaskInput,
   IdentityAspectRatio,
   IdentityFraming,
   IdentityModelVersion,
   IdentityResolution,
   InfluencerTask,
+  MotionMode,
   OptimisticSubmissionPhase,
+  TaskKind,
 } from './types';
 
 export const OPTIMISTIC_TASK_PREFIX = 'local_sub_';
 export const LOCAL_UPLOAD_CACHE_MAX_ENTRIES = 24;
+export const LOCAL_VIDEO_UPLOAD_CACHE_MAX_ENTRIES = 6;
+export const EAGER_VIDEO_PREUPLOAD_MAX_BYTES = 30 * 1024 * 1024;
 export const LOCAL_UPLOAD_CACHE_TTL_MS = 30 * 60 * 1000;
 
 /** Builds a deterministic local placeholder task ID bound to an idempotent request ID. */
@@ -32,7 +37,44 @@ export function isOptimisticTask(
   );
 }
 
-/** Creates an optimistic `/works` task card for immediate post-submit navigation. */
+export interface BuildOptimisticTaskParams {
+  requestId: string;
+  kind: TaskKind;
+  title: string;
+  imageUri?: string | number;
+  mode?: MotionMode;
+  durationSec?: number;
+  credits?: number;
+  parentTaskId?: string;
+  input?: GatewayTaskInput;
+  params?: string[];
+  initialPhase?: OptimisticSubmissionPhase;
+  createdAt?: number;
+}
+
+/** Creates an optimistic `/works` placeholder card for any asynchronous creation flow. */
+export function buildOptimisticTask(params: BuildOptimisticTaskParams): InfluencerTask {
+  const initialPhase: OptimisticSubmissionPhase = params.initialPhase ?? 'uploading';
+  return {
+    task_id: createOptimisticTaskId(params.requestId),
+    request_id: params.requestId,
+    kind: params.kind,
+    status: 'waiting',
+    submission_phase: initialPhase,
+    progress: initialPhase === 'creating' ? 24 : 10,
+    title: params.title,
+    ...(params.imageUri !== undefined ? { image_uri: params.imageUri } : {}),
+    ...(params.mode !== undefined ? { mode: params.mode } : {}),
+    ...(params.durationSec !== undefined ? { duration_sec: params.durationSec } : {}),
+    ...(params.credits !== undefined ? { credits: params.credits } : {}),
+    ...(params.parentTaskId !== undefined ? { parent_task_id: params.parentTaskId } : {}),
+    ...(params.input !== undefined ? { input: params.input } : {}),
+    ...(params.params !== undefined ? { params: params.params } : {}),
+    created_at: params.createdAt ?? Date.now(),
+  };
+}
+
+/** Creates an optimistic `/works` task card for styling or retouch submissions. */
 export function buildOptimisticStylingTask(params: {
   requestId: string;
   title: string;
@@ -49,17 +91,13 @@ export function buildOptimisticStylingTask(params: {
   initialPhase?: OptimisticSubmissionPhase;
   createdAt?: number;
 }): InfluencerTask {
-  const initialPhase: OptimisticSubmissionPhase = params.initialPhase ?? 'uploading';
-  return {
-    task_id: createOptimisticTaskId(params.requestId),
-    request_id: params.requestId,
+  return buildOptimisticTask({
+    requestId: params.requestId,
     kind: 'styling',
-    status: 'waiting',
-    submission_phase: initialPhase,
-    progress: initialPhase === 'creating' ? 24 : 10,
     title: params.title,
-    image_uri: params.imageUri,
-    created_at: params.createdAt ?? Date.now(),
+    imageUri: params.imageUri,
+    initialPhase: params.initialPhase,
+    createdAt: params.createdAt,
     input: {
       ...(params.source === 'retouch' ? { mode: 'retouch' as const } : {}),
       model: params.modelId,
@@ -76,7 +114,7 @@ export function buildOptimisticStylingTask(params: {
       params.modelVersion || '',
       params.resolution,
     ].filter(Boolean),
-  };
+  });
 }
 
 /** Drops optimistic cards whose task ID or idempotent request ID already landed from the server. */
@@ -174,6 +212,29 @@ export function buildScopedLocalUploadCacheKey(
     return null;
   }
   return `${scope}::${trimmed}`;
+}
+
+/**
+ * Builds an account-scoped upload cache key for video sources requiring upload
+ * (both local device files and extracted external HTTP streams downloaded on demand).
+ */
+export function buildScopedVideoSourceCacheKey(
+  scope: IdentityStorageScope | null,
+  sourceUri: string | null | undefined,
+): string | null {
+  if (!isLiveAccountScope(scope) || typeof sourceUri !== 'string') {
+    return null;
+  }
+  const trimmed = sourceUri.trim();
+  if (!trimmed || trimmed.startsWith('mock://')) {
+    return null;
+  }
+  return `${scope}::vid::${trimmed}`;
+}
+
+/** Limits automatic post-pick video pre-upload to compact clips to avoid wasted cellular data. */
+export function shouldEagerPreuploadLocalVideo(bytes: number | undefined | null): boolean {
+  return typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0 && bytes <= EAGER_VIDEO_PREUPLOAD_MAX_BYTES;
 }
 
 interface UploadCacheEntry {
