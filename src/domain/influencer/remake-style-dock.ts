@@ -2,6 +2,7 @@ import type { PublicStyleAsset, PublicStyleSelection } from './public-style-asse
 import { CUSTOM_STYLE_OVERRIDE_ID, FOLLOW_STYLE_OVERRIDE_ID } from './remake-recipe';
 import { isStyleExtractActiveStatus } from './style-extract';
 import type {
+  RefImageItem,
   StyleCustomImages,
   StyleDimensionId,
   StyleExtractRecord,
@@ -9,6 +10,7 @@ import type {
 } from './types';
 
 export type StyleDrawerDetent = 'medium' | 'tall';
+export type StyleDockTabId = StyleDimensionId | 'custom';
 
 export const STYLE_DIMENSION_ORDER: readonly StyleDimensionId[] = [
   'outfit',
@@ -24,6 +26,8 @@ export interface StyleSessionSnapshot {
   styleCustomImages: StyleCustomImages;
   styleExtracts: Partial<Record<StyleDimensionId, StyleExtractRecord>>;
   styleSelectionOrder: StyleDimensionId[];
+  remakeCustomPrompt?: string;
+  remakeCustomImages?: RefImageItem[];
 }
 
 export function isStyleDimensionActive(params: {
@@ -120,6 +124,10 @@ export function createStyleSessionSnapshot(state: StyleSessionSnapshot): StyleSe
     styleCustomImages: { ...state.styleCustomImages },
     styleExtracts: { ...state.styleExtracts },
     styleSelectionOrder: [...state.styleSelectionOrder],
+    remakeCustomPrompt: state.remakeCustomPrompt ?? '',
+    remakeCustomImages: state.remakeCustomImages
+      ? state.remakeCustomImages.map((img) => ({ ...img }))
+      : [],
   };
 }
 

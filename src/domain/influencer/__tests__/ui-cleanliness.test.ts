@@ -790,13 +790,26 @@ describe('ui cleanliness contract', () => {
       slot: 'style',
     });
 
-    const [remakeSrc, catalogSrc] = await Promise.all([
+    const [remakeSrc, catalogSrc, customSheetSrc, dockSrc] = await Promise.all([
       readRepoText('app/remake.tsx'),
       readRepoText('src/services/api/starmiro-catalog.ts'),
+      readRepoText('src/components/remake/RemakeCustomSheet.tsx'),
+      readRepoText('src/components/remake/RemakeStyleDock.tsx'),
     ]);
 
     expect(remakeSrc).not.toContain('Palette');
     expect(remakeSrc).not.toContain("case 'style':");
+    expect(remakeSrc).toContain('RemakeCustomSheet');
+    expect(remakeSrc).toContain("label: '自定义'");
+
+    expect(dockSrc).not.toContain('TextInput');
+    expect(dockSrc).toContain('onOpenCustom');
+
+    expect(customSheetSrc).toContain('COLORS.retouchSurface');
+    expect(customSheetSrc).toContain('TOUCH_TARGET_MIN');
+    expect(customSheetSrc).toMatch(/promptInput:\s*\{[\s\S]*?fontSize:\s*16/);
+    expect(customSheetSrc).not.toContain('·');
+    expect(customSheetSrc).not.toContain('✦');
 
     const dimsMatch = catalogSrc.match(/export const STYLE_DIMS:[\s\S]*?\];/);
     expect(dimsMatch).not.toBeNull();

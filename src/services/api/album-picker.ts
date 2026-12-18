@@ -12,22 +12,21 @@ export type PickAlbumImagesResult =
   | { status: 'error'; reason: string };
 
 /**
- * Opens the system photo library (1 to 3 photos in compatible representation mode)
+ * Opens the system photo library in compatible representation mode
  * and validates selected items against gateway image constraints.
  */
-export async function pickIdentityImagesFromAlbum(opts?: {
+export async function pickValidatedAlbumImages(opts?: {
   limit?: number;
+  maxLimit?: number;
 }): Promise<PickAlbumImagesResult> {
-  const limit = Math.max(
-    1,
-    Math.min(MAX_ALBUM_IDENTITY_SHOTS, opts?.limit ?? MAX_ALBUM_IDENTITY_SHOTS),
-  );
+  const maxLimit = Math.max(1, opts?.maxLimit ?? MAX_ALBUM_IDENTITY_SHOTS);
+  const limit = Math.max(1, Math.min(maxLimit, opts?.limit ?? maxLimit));
 
   try {
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: false,
-      allowsMultipleSelection: true,
+      allowsMultipleSelection: limit > 1,
       selectionLimit: limit,
       orderedSelection: true,
       quality: 0.9,
@@ -85,4 +84,17 @@ export async function pickIdentityImagesFromAlbum(opts?: {
       reason: '无法打开系统相册，请稍后重试',
     };
   }
+}
+
+/**
+ * Opens the system photo library (1 to 3 photos in compatible representation mode)
+ * and validates selected items against gateway image constraints.
+ */
+export async function pickIdentityImagesFromAlbum(opts?: {
+  limit?: number;
+}): Promise<PickAlbumImagesResult> {
+  return pickValidatedAlbumImages({
+    limit: opts?.limit,
+    maxLimit: MAX_ALBUM_IDENTITY_SHOTS,
+  });
 }

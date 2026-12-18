@@ -8,6 +8,9 @@ import {
   DEFAULT_STYLE_OVERRIDES,
   FOLLOW_STYLE_OVERRIDE_ID,
   FORBIDDEN_MOTION_EDIT_WORDS,
+  REMAKE_CUSTOM_MAX_IMAGES,
+  REMAKE_CUSTOM_PROMPT_MAX_LENGTH,
+  REMAKE_CUSTOM_REFERENCE_GENERIC_DIRECTIVE,
   REMAKE_CUSTOM_REFERENCE_SLOT_DIRECTIVES,
   REMAKE_RELIGHTING_FUSION_DIRECTIVE,
   VIDEO_REALISM_FIDELITY_ANCHOR,
@@ -16,9 +19,12 @@ import {
   buildMotionReferencePlan,
   buildRemakePresetPromptText,
   compileRemakePrompt,
+  computeRemainingRemakeCustomImageSlots,
   countIdentityShots,
+  countOmittedCustomRefImages,
   getFollowStyleDimensions,
   hasCustomStyleOverrides,
+  hasRemakeCustomDraft,
   isPlayableVideoThumbnailUri,
   parseExtractLink,
   pinDefaultIdentityFirst,
@@ -790,5 +796,189 @@ describe('converged motion MVP remake recipe', () => {
     expect(customPrompt).toContain(REMAKE_RELIGHTING_FUSION_DIRECTIVE);
     expect(customPrompt).toContain(VIDEO_REALISM_FIDELITY_ANCHOR);
     expect(customPrompt.length).toBeLessThanOrEqual(3800);
+  });
+
+  it('compiles supplementary custom prompt and custom reference images without conflicting with followDims', () => {
+    expect(hasRemakeCustomDraft({ prompt: '   ', images: [] })).toBe(false);
+    expect(hasRemakeCustomDraft({ prompt: '暖调窗光', images: [] })).toBe(true);
+    expect(
+      hasRemakeCustomDraft({
+        prompt: '',
+        images: [{ uri: 'file:///c1.jpg' }],
+      }),
+    ).toBe(true);
+
+    const baseIdentity = {
+      id: 'id_woman',
+      shots: { front: 'https://files.omnimux.ai/front.jpg' },
+      previewAsset: 'https://files.omnimux.ai/front.jpg',
+    };
+    const identityMeta = {
+      name: '清冷女博主',
+      polishLabel: '自然保真',
+      makeupLabel: '清透淡妆',
+      has360: false,
+    };
+
+    // Prompt-only supplement softens followDims and strips forbidden edit words
+    const promptOnly = compileRemakePrompt(
+      identityMeta,
+      DEFAULT_STYLE_OVERRIDES,
+      {},
+      [{ imageIndex: 1, kind: 'identity', roleLabel: '主出镜形象' }],
+      '换成暖调午后窗光并去掉杂乱反光，保留真实肌理 · 电影感',
+    );
+    expect(promptOnly).toContain('补充画面与造型要求：采用暖调午后窗光并忽略杂乱反光，保留真实肌理 电影感');
+    expect(promptOnly).toContain('除上述补充要求与自定义参考图外，服装、发型、配饰、场景参考原视频实际画面自然还原');
+    expect(promptOnly).not.toContain('严格参考原视频并按原视频实际画面完整还原');
+    expect(promptOnly).toContain(REMAKE_RELIGHTING_FUSION_DIRECTIVE);
+    expect(promptOnly).not.toContain('·');
+    expect(promptOnly).not.toContain('✦');
+    for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
+      expect(promptOnly).not.toContain(word);
+    }
+
+    // Custom images only (default label avoids redundant parenthetical)
+    const customOnlyPlan = buildMotionReferencePlan({
+      identity: baseIdentity,
+      customRefs: [
+        { id: 'c1', label: '自定义参考图', uri: 'file:///c1.jpg' },
+        { id: 'c2', label: '自定义参考图', uri: 'file:///c2.png' },
+      ],
+    });
+    expect(customOnlyPlan).toHaveLength(3);
+    expect(customOnlyPlan[1]).toMatchObject({
+      imageIndex: 2,
+      kind: 'custom',
+      customId: 'c1',
+      roleLabel: '自定义参考图',
+    });
+
+    const imagesOnlyPrompt = compileRemakePrompt(
+      identityMeta,
+      DEFAULT_STYLE_OVERRIDES,
+      {},
+      customOnlyPlan,
+      '',
+    );
+    expect(imagesOnlyPrompt).toContain('自定义参考图 @图片2，');
+    expect(imagesOnlyPrompt).toContain('自定义参考图 @图片3，');
+    expect(imagesOnlyPrompt).not.toContain('自定义参考图 @图片2（自定义参考图）');
+    expect(imagesOnlyPrompt).toContain('自定义参考图 @图片2、@图片3 仅用于补充对应视觉元素、光影或画面氛围，严格保持 @图片1 人物面部五官与身份一致');
+    expect(imagesOnlyPrompt).toContain('除上述补充要求与自定义参考图外，服装、发型、配饰、场景参考原视频实际画面自然还原');
+    expect(imagesOnlyPrompt).toContain(REMAKE_RELIGHTING_FUSION_DIRECTIVE);
+
+    // Combined custom image + custom prompt + partial dimension override
+    const combinedPrompt = compileRemakePrompt(
+      identityMeta,
+      { ...DEFAULT_STYLE_OVERRIDES, outfit: 'velvet' },
+      { outfit: '丝绒礼服' },
+      customOnlyPlan,
+      '柔和侧逆光轮廓光晕',
+    );
+    expect(combinedPrompt).toContain('服装采用 丝绒礼服');
+    expect(combinedPrompt).toContain('补充画面与造型要求：柔和侧逆光轮廓光晕');
+    expect(combinedPrompt).toContain('除上述补充要求与自定义参考图外，发型、配饰、场景参考原视频实际画面自然还原');
+    expect(combinedPrompt.length).toBeLessThanOrEqual(3800);
+    expect(REMAKE_CUSTOM_REFERENCE_GENERIC_DIRECTIVE).not.toContain('·');
+    expect(REMAKE_CUSTOM_PROMPT_MAX_LENGTH).toBe(500);
+    expect(REMAKE_CUSTOM_MAX_IMAGES).toBe(3);
+
+    // Empty custom prompt preserves exact original followDims wording
+    const baselinePrompt = compileRemakePrompt(
+      identityMeta,
+      DEFAULT_STYLE_OVERRIDES,
+      {},
+      [{ imageIndex: 1, kind: 'identity', roleLabel: '主出镜形象' }],
+      '   ',
+    );
+    expect(baselinePrompt).toContain('服装、发型、配饰、场景严格参考原视频并按原视频实际画面完整还原');
+    expect(baselinePrompt).not.toContain(REMAKE_RELIGHTING_FUSION_DIRECTIVE);
+  });
+
+  it('computes dynamic custom image quota from the 10-image gateway cap and detects omitted custom refs', () => {
+    // 1 identity image -> 9 remaining, capped at REMAKE_CUSTOM_MAX_IMAGES (3)
+    expect(
+      computeRemainingRemakeCustomImageSlots({
+        identity: {
+          id: 'id_1',
+          shots: { front: 'https://files.omnimux.ai/front.jpg' },
+          previewAsset: 'https://files.omnimux.ai/front.jpg',
+        },
+      }),
+    ).toEqual({ remainingTotal: 9, allowedCustomMax: 3 });
+
+    // 5 identity images (generated + 4 shots) + 4 style refs = 9 used -> 1 remaining
+    const heavyIdentity = {
+      id: 'id_heavy',
+      sourceType: 'generated' as const,
+      previewAsset: 'https://files.omnimux.ai/gen.png',
+      shots: {
+        front: 'https://files.omnimux.ai/f.jpg',
+        half: 'https://files.omnimux.ai/h.jpg',
+        full: 'https://files.omnimux.ai/u.jpg',
+        side_full: 'https://files.omnimux.ai/s.jpg',
+      },
+    };
+    const fourStyleRefs = [
+      { dim: 'outfit' as const, label: '自选服装', localUri: 'file:///o.jpg' },
+      { dim: 'hair' as const, label: '自选发型', localUri: 'file:///h.jpg' },
+      { dim: 'accessory' as const, label: '自选配饰', localUri: 'file:///a.jpg' },
+      { dim: 'scene' as const, label: '自选场景', localUri: 'file:///sc.jpg' },
+    ];
+    expect(
+      computeRemainingRemakeCustomImageSlots({
+        identity: heavyIdentity,
+        styleRefs: fourStyleRefs,
+      }),
+    ).toEqual({ remainingTotal: 1, allowedCustomMax: 1 });
+
+    // Cap exhausted when 10 slots already occupied
+    expect(
+      computeRemainingRemakeCustomImageSlots({
+        identity: heavyIdentity,
+        styleRefs: fourStyleRefs,
+        maxImages: 9,
+      }),
+    ).toEqual({ remainingTotal: 0, allowedCustomMax: 0 });
+
+    // Null identity reserves 1 slot for required protagonist
+    expect(
+      computeRemainingRemakeCustomImageSlots({
+        identity: null,
+        styleRefs: fourStyleRefs,
+      }),
+    ).toEqual({ remainingTotal: 5, allowedCustomMax: 3 });
+
+    // Detects overflow vs deduplicated URIs
+    const fullPlan = buildMotionReferencePlan({
+      identity: heavyIdentity,
+      styleRefs: fourStyleRefs,
+      customRefs: [
+        { id: 'c1', label: '自定义参考图', uri: 'file:///c1.jpg' },
+        { id: 'c2', label: '自定义参考图', uri: 'file:///c2.jpg' },
+      ],
+    });
+    expect(fullPlan).toHaveLength(10);
+    expect(
+      countOmittedCustomRefImages({
+        plan: fullPlan,
+        customRefs: [
+          { uri: 'file:///c1.jpg' },
+          { uri: 'file:///c2.jpg' },
+        ],
+      }),
+    ).toBe(1);
+
+    // Duplicate of an already-included style image does not count as omitted
+    expect(
+      countOmittedCustomRefImages({
+        plan: fullPlan,
+        customRefs: [
+          { uri: 'file:///c1.jpg' },
+          { uri: 'file:///o.jpg' },
+        ],
+      }),
+    ).toBe(0);
   });
 });

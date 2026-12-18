@@ -347,6 +347,7 @@ export interface MotionImageRefPlanItem {
   kind: 'identity' | 'style' | 'custom';
   roleLabel: string;
   detail?: string;
+  customId?: string;
   slot?: ShotSlotId;
   dim?: StyleDimensionId;
   localUri?: string;
@@ -593,6 +594,7 @@ export function buildMotionReferencePlan(params: {
       kind: 'custom',
       roleLabel: custom.dim ? STYLE_ROLE_LABELS[custom.dim] : '自定义参考图',
       detail: custom.label,
+      customId: custom.id,
       ...(custom.dim ? { dim: custom.dim } : {}),
       remoteUrl,
       localUri,
@@ -716,11 +718,106 @@ export function resolveRemakeMakeupDirective(makeupLabel: string | undefined): s
   return `妆容风格采用 ${clean}`;
 }
 
+export const REMAKE_CUSTOM_MAX_IMAGES = 3;
+export const REMAKE_CUSTOM_PROMPT_MAX_LENGTH = 500;
+export const REMAKE_CUSTOM_REFERENCE_GENERIC_DIRECTIVE =
+  '自定义参考图仅用于补充对应视觉元素、光影或画面氛围，严格保持 @图片1 人物面部五官与身份一致';
+
+export function hasRemakeCustomDraft(params: {
+  prompt?: string;
+  images?: readonly Pick<RefImageItem, 'uri'>[];
+}): boolean {
+  return Boolean(params.prompt?.trim() || (params.images && params.images.length > 0));
+}
+
+export function computeRemainingRemakeCustomImageSlots(params: {
+  identity: Parameters<typeof buildMotionReferencePlan>[0]['identity'] | null;
+  styleRefs?: MotionStyleRefInput[];
+  maxImages?: number;
+}): { remainingTotal: number; allowedCustomMax: number } {
+  const maxImages = params.maxImages ?? MAX_REFERENCE_IMAGES;
+  let baseCount: number;
+  if (params.identity) {
+    baseCount = buildMotionReferencePlan({
+      identity: params.identity,
+      styleRefs: params.styleRefs,
+      maxImages,
+    }).length;
+  } else {
+    const seenRemote = new Set<string>();
+    const seenLocal = new Set<string>();
+    let styleCount = 0;
+    for (const ref of params.styleRefs ?? []) {
+      const remoteUrl =
+        ref.remoteUrl && ref.remoteUrl.startsWith('http')
+          ? ref.remoteUrl
+          : ref.localUri && ref.localUri.startsWith('http')
+            ? ref.localUri
+            : undefined;
+      const localUri =
+        !remoteUrl && ref.localUri && !ref.localUri.startsWith('mock://')
+          ? ref.localUri
+          : undefined;
+      if (remoteUrl) {
+        if (seenRemote.has(remoteUrl)) continue;
+        seenRemote.add(remoteUrl);
+        styleCount += 1;
+      } else if (localUri) {
+        if (seenLocal.has(localUri)) continue;
+        seenLocal.add(localUri);
+        styleCount += 1;
+      }
+    }
+    baseCount = 1 + styleCount;
+  }
+  const remainingTotal = Math.max(0, maxImages - baseCount);
+  return {
+    remainingTotal,
+    allowedCustomMax: Math.min(REMAKE_CUSTOM_MAX_IMAGES, remainingTotal),
+  };
+}
+
+export function countOmittedCustomRefImages(params: {
+  plan: readonly Pick<MotionImageRefPlanItem, 'remoteUrl' | 'localUri'>[];
+  customRefs?: readonly Pick<RefImageItem, 'uri' | 'remoteUrl'>[];
+}): number {
+  const includedRemote = new Set<string>();
+  const includedLocal = new Set<string>();
+  for (const item of params.plan) {
+    if (item.remoteUrl) includedRemote.add(item.remoteUrl);
+    if (item.localUri) includedLocal.add(item.localUri);
+  }
+  const seenMissingRemote = new Set<string>();
+  const seenMissingLocal = new Set<string>();
+  let omitted = 0;
+  for (const custom of params.customRefs ?? []) {
+    const remoteUrl =
+      custom.remoteUrl && custom.remoteUrl.startsWith('http')
+        ? custom.remoteUrl
+        : custom.uri.startsWith('http')
+          ? custom.uri
+          : undefined;
+    const localUri =
+      !remoteUrl && custom.uri && !custom.uri.startsWith('mock://') ? custom.uri : undefined;
+    if (remoteUrl) {
+      if (includedRemote.has(remoteUrl) || seenMissingRemote.has(remoteUrl)) continue;
+      seenMissingRemote.add(remoteUrl);
+      omitted += 1;
+    } else if (localUri) {
+      if (includedLocal.has(localUri) || seenMissingLocal.has(localUri)) continue;
+      seenMissingLocal.add(localUri);
+      omitted += 1;
+    }
+  }
+  return omitted;
+}
+
 export function compileRemakePrompt(
   identity: Pick<StreamerIdentity, 'name' | 'polishLabel' | 'makeupLabel' | 'has360' | 'viewMode'>,
   overrides: StyleOverrides,
   presetLabels: Partial<Record<StyleDimensionId, string>>,
   imageRefs?: MotionPromptReference[],
+  customPrompt?: string,
 ): string {
   const safeName = sanitizeMotionPrompt(identity.name) || '主播形象';
   const followDims = getFollowStyleDimensions(overrides, imageRefs);
@@ -740,7 +837,7 @@ export function compileRemakePrompt(
   for (const ref of imageRefs ?? []) {
     if (ref.imageIndex <= 1) continue;
     const role = ref.roleLabel.includes('参考') ? ref.roleLabel : `${ref.roleLabel}参考`;
-    const detail = ref.detail ? `（${ref.detail}）` : '';
+    const detail = ref.detail && ref.detail !== ref.roleLabel ? `（${ref.detail}）` : '';
     parts.push(`${role} @图片${ref.imageIndex}${detail}`);
   }
 
@@ -761,13 +858,33 @@ export function compileRemakePrompt(
     parts.push(`${DIM_LABELS[dim]}采用 ${label}`);
   });
 
+  const cleanCustomPrompt = customPrompt
+    ? sanitizeMotionPrompt(customPrompt).slice(0, REMAKE_CUSTOM_PROMPT_MAX_LENGTH).trim()
+    : '';
+  const customImageRefs = (imageRefs ?? []).filter(
+    (ref) => ref.kind === 'custom' && !ref.dim && ref.imageIndex > 1,
+  );
+  const hasCustomSupplement = Boolean(cleanCustomPrompt) || customImageRefs.length > 0;
+  if (customImageRefs.length > 0) {
+    const customTags = customImageRefs.map((ref) => `@图片${ref.imageIndex}`).join('、');
+    parts.push(`自定义参考图 ${customTags} 仅用于补充对应视觉元素、光影或画面氛围，严格保持 @图片1 人物面部五官与身份一致`);
+  }
+  if (cleanCustomPrompt) {
+    parts.push(`补充画面与造型要求：${cleanCustomPrompt}`);
+  }
+
   if (followDims.length > 0) {
     const followLabels = followDims.map((dim) => DIM_LABELS[dim]).join('、');
-    parts.push(`${followLabels}严格参考原视频并按原视频实际画面完整还原`);
+    if (hasCustomSupplement) {
+      parts.push(`除上述补充要求与自定义参考图外，${followLabels}参考原视频实际画面自然还原`);
+    } else {
+      parts.push(`${followLabels}严格参考原视频并按原视频实际画面完整还原`);
+    }
   }
 
   const hasSecondaryOverride =
     hasCustomStyleOverrides(overrides) ||
+    hasCustomSupplement ||
     (imageRefs ?? []).some((ref) => Boolean(ref.dim) && ref.imageIndex > 1);
   if (hasSecondaryOverride) {
     parts.push(REMAKE_RELIGHTING_FUSION_DIRECTIVE);

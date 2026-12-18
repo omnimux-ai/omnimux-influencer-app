@@ -121,10 +121,13 @@ import {
   CUSTOM_STYLE_OVERRIDE_ID,
   DEFAULT_STYLE_OVERRIDES,
   FOLLOW_STYLE_OVERRIDE_ID,
+  REMAKE_CUSTOM_MAX_IMAGES,
+  REMAKE_CUSTOM_PROMPT_MAX_LENGTH,
   applyStyleCustomImage,
   applyStyleOverrideState,
   buildMotionReferencePlan,
   compileRemakePrompt,
+  countOmittedCustomRefImages,
   motionPromptReferences,
   pinDefaultIdentityFirst,
   prepareRemakeStyleReferences,
@@ -403,6 +406,9 @@ function collectStyleSnapshotUris(snapshot: StyleSessionSnapshot): Set<string> {
   for (const rec of Object.values(snapshot.styleExtracts)) {
     if (rec?.sourceUri) uris.add(rec.sourceUri);
     if (rec?.extractedUri) uris.add(rec.extractedUri);
+  }
+  for (const item of snapshot.remakeCustomImages ?? []) {
+    if (item?.uri) uris.add(item.uri);
   }
   return uris;
 }
@@ -683,6 +689,8 @@ interface WorkbenchState {
   publicStyleSelections: Partial<Record<StyleDimensionId, PublicStyleSelection>>;
   publicStyleAssets: Partial<Record<StyleDimensionId, PublicStyleAsset>>;
   styleSelectionOrder: StyleDimensionId[];
+  remakeCustomPrompt: string;
+  remakeCustomImages: RefImageItem[];
   remakeScrollTarget: RemakeScrollTarget;
   remakeAutoOpenPicker: boolean;
 
@@ -798,6 +806,8 @@ interface WorkbenchState {
     asset?: PublicStyleAsset,
   ) => void;
   resetStyleOverrides: () => void;
+  setRemakeCustomDraft: (draft: { prompt: string; images: RefImageItem[] }) => void;
+  clearRemakeCustomDraft: () => void;
   pinStyleSessionSnapshot: (snapshot: StyleSessionSnapshot) => void;
   releaseStyleSessionSnapshot: () => void;
   restoreStyleSessionSnapshot: (snapshot: StyleSessionSnapshot) => void;
@@ -1725,6 +1735,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   publicStyleSelections: {},
   publicStyleAssets: {},
   styleSelectionOrder: [],
+  remakeCustomPrompt: '',
+  remakeCustomImages: [],
   remakeScrollTarget: null,
   remakeAutoOpenPicker: false,
 
@@ -1808,6 +1820,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       localVideoUploadCache.clearAll();
     }
 
+    const rawCustomImages = currentStyle.remakeCustomImages ?? [];
+    const nextCustomImages = rawCustomImages
+      .filter((img) => {
+        if (mode === 'live') {
+          return Boolean(img.uri && !img.uri.startsWith('mock://'));
+        }
+        return Boolean(img.uri);
+      })
+      .map((img) => {
+        if (scopeChanged && img.remoteUrl) {
+          const { remoteUrl: _drop, ...rest } = img;
+          return rest;
+        }
+        return img;
+      });
+
     set({
       styleOverrides: overrides,
       styleExtracts: {},
@@ -1818,6 +1846,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         currentStyle.styleCustomImages,
         {},
       ),
+      remakeCustomImages: nextCustomImages,
       syncingTasks: false,
       loadingMoreTasks: false,
       tasksLoadMoreError: null,
@@ -3778,6 +3807,36 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       publicStyleSelections: {},
       publicStyleAssets: {},
       styleSelectionOrder: [],
+      remakeCustomPrompt: '',
+      remakeCustomImages: [],
+    });
+  },
+
+  setRemakeCustomDraft(draft) {
+    const nextPrompt = draft.prompt.trim().slice(0, REMAKE_CUSTOM_PROMPT_MAX_LENGTH);
+    const seenUris = new Set<string>();
+    const nextImages: RefImageItem[] = [];
+    for (const item of draft.images) {
+      const cleanUri = item.uri.trim();
+      if (!cleanUri || seenUris.has(cleanUri)) continue;
+      seenUris.add(cleanUri);
+      nextImages.push({
+        ...item,
+        uri: cleanUri,
+        label: item.label || '自定义参考图',
+      });
+      if (nextImages.length >= REMAKE_CUSTOM_MAX_IMAGES) break;
+    }
+    set({
+      remakeCustomPrompt: nextPrompt,
+      remakeCustomImages: nextImages,
+    });
+  },
+
+  clearRemakeCustomDraft() {
+    set({
+      remakeCustomPrompt: '',
+      remakeCustomImages: [],
     });
   },
 
@@ -3797,6 +3856,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       styleCustomImages: curr.styleCustomImages,
       styleExtracts: curr.styleExtracts,
       styleSelectionOrder: curr.styleSelectionOrder,
+      remakeCustomPrompt: curr.remakeCustomPrompt,
+      remakeCustomImages: curr.remakeCustomImages,
     });
     for (const uri of previouslyProtected) {
       if (!activeUris.has(uri)) {
@@ -3829,6 +3890,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       styleCustomImages: { ...snapshot.styleCustomImages },
       styleExtracts: { ...snapshot.styleExtracts },
       styleSelectionOrder: [...snapshot.styleSelectionOrder],
+      ...(snapshot.remakeCustomPrompt !== undefined
+        ? { remakeCustomPrompt: snapshot.remakeCustomPrompt }
+        : {}),
+      ...(snapshot.remakeCustomImages !== undefined
+        ? { remakeCustomImages: snapshot.remakeCustomImages.map((img) => ({ ...img })) }
+        : {}),
     });
   },
 
@@ -4447,7 +4514,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const refPlan = buildMotionReferencePlan({
       identity: activeIdentity,
       styleRefs,
+      customRefs: state.remakeCustomImages,
     });
+    if (countOmittedCustomRefImages({ plan: refPlan, customRefs: state.remakeCustomImages }) > 0) {
+      useToastStore.getState().show('参考图总数超过 10 张上限，请移除部分自定义或造型参考图', 'error');
+      return false;
+    }
 
     if (auth.dataMode === 'mock') {
       if (auth.credits < needed) {
@@ -4475,7 +4547,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           : state.styleOverrides.outfit !== FOLLOW_STYLE_OVERRIDE_ID
             ? STYLE_PRESETS.outfit.find((x) => x.id === state.styleOverrides.outfit)?.asset
             : undefined;
-      const cover = sceneAsset ?? outfitAsset ?? state.refVideo.cover ?? activeIdentity.previewAsset;
+      const cover =
+        sceneAsset ??
+        outfitAsset ??
+        state.refVideo.cover ??
+        state.remakeCustomImages[0]?.uri ??
+        activeIdentity.previewAsset;
+      const mockPrompt = compileRemakePrompt(
+        activeIdentity,
+        state.styleOverrides,
+        presetLabels,
+        refPlan,
+        state.remakeCustomPrompt,
+      );
 
       const taskId = createIdempotentRequestId('vid', makeHexToken());
       const cleanTitle = state.refVideo.fileName.replace(/\.[^.]+$/, '') || activeIdentity.name;
@@ -4493,6 +4577,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           mode: resolvedMode,
           resolution: targetResolution,
           duration_sec: billableDuration,
+          prompt: mockPrompt,
         },
         params: [activeIdentity.name, '深度动捕', targetResolution, `${billableDuration} 秒`],
       };
@@ -4553,12 +4638,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const snapshotRefVideo = state.refVideo;
     const snapshotOverrides = { ...state.styleOverrides };
     const snapshotPresetLabels = { ...presetLabels };
+    const snapshotCustomPrompt = state.remakeCustomPrompt;
     const snapshotRefPlan = refPlan;
     const snapshotSourceImportId = snapshotRefVideo.sourceImportId;
 
     const cleanTitle =
       snapshotRefVideo.fileName.replace(/\.[^.]+$/, '') || snapshotIdentity.name;
-    const localCover = snapshotRefVideo.cover ?? snapshotIdentity.previewAsset;
+    const localCover =
+      snapshotRefVideo.cover ?? state.remakeCustomImages[0]?.uri ?? snapshotIdentity.previewAsset;
     const requestId = createIdempotentRequestId('vid', makeHexToken());
 
     const isUploadsReady = (scope: IdentityStorageScope | null): boolean => {
@@ -4609,6 +4696,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             resolvedUrl?: string;
             identityCacheUpdate?: { slot: ShotSlotId; url: string };
             styleCustomCacheUpdate?: { dim: StyleDimensionId; localUri: string; url: string };
+            customRefCacheUpdate?: { customId?: string; localUri: string; url: string };
           };
 
           const resolveImagesPromise = runWithConcurrencyLimit(
@@ -4618,6 +4706,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               let resolvedUrl = planItem.remoteUrl;
               let identityCacheUpdate: ResolvedPlanEntry['identityCacheUpdate'];
               let styleCustomCacheUpdate: ResolvedPlanEntry['styleCustomCacheUpdate'];
+              let customRefCacheUpdate: ResolvedPlanEntry['customRefCacheUpdate'];
 
               if (!resolvedUrl && planItem.localUri) {
                 const uploadedUrl = await uploadLocalOrAssetImageToGateway({
@@ -4643,6 +4732,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                     localUri: planItem.localUri,
                     url: resolvedUrl,
                   };
+                } else if (planItem.kind === 'custom' && !planItem.dim) {
+                  customRefCacheUpdate = {
+                    customId: planItem.customId,
+                    localUri: planItem.localUri,
+                    url: resolvedUrl,
+                  };
                 }
               }
 
@@ -4651,6 +4746,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 resolvedUrl,
                 identityCacheUpdate,
                 styleCustomCacheUpdate,
+                customRefCacheUpdate,
               };
             },
           );
@@ -4681,6 +4777,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             localUri: string;
             url: string;
           }[] = [];
+          const pendingCustomRefCacheUpdates: {
+            customId?: string;
+            localUri: string;
+            url: string;
+          }[] = [];
 
           for (const entry of resolvedEntries) {
             if (entry.identityCacheUpdate) {
@@ -4689,6 +4790,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             }
             if (entry.styleCustomCacheUpdate) {
               pendingStyleCacheUpdates.push(entry.styleCustomCacheUpdate);
+            }
+            if (entry.customRefCacheUpdate) {
+              pendingCustomRefCacheUpdates.push(entry.customRefCacheUpdate);
             }
             if (entry.resolvedUrl) {
               let index = uploadedImgs.indexOf(entry.resolvedUrl);
@@ -4732,6 +4836,20 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             }
           }
 
+          if (pendingCustomRefCacheUpdates.length > 0 && isJobActive()) {
+            let changedCustomRefs = false;
+            const nextCustomRefs = get().remakeCustomImages.map((img) => {
+              const hit = pendingCustomRefCacheUpdates.find(
+                (u) => (u.customId ? u.customId === img.id : true) && u.localUri === img.uri,
+              );
+              if (!hit || img.remoteUrl === hit.url) return img;
+              changedCustomRefs = true;
+              return { ...img, remoteUrl: hit.url };
+            });
+            if (changedCustomRefs) {
+              set({ remakeCustomImages: nextCustomRefs });
+            }
+          }
           const latestRef = get().refVideo;
           if (
             latestRef &&
@@ -4756,6 +4874,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             snapshotOverrides,
             snapshotPresetLabels,
             motionPromptReferences(uploadedRefs),
+            snapshotCustomPrompt,
           );
 
           const liveSourceImportId =
