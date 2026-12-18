@@ -614,6 +614,11 @@ describe('ui cleanliness contract', () => {
     expect(remakeDockSrc).not.toContain('跟随原片');
     expect(remakeDockSrc).not.toContain('catalogSearch');
     expect(remakeDockSrc).not.toContain('TextInput');
+    expect(remakeDockSrc).toContain('FOLLOW_STYLE_OVERRIDE_ID');
+    expect(remakeDockSrc).toContain('FOLLOW_STYLE_OVERRIDE_LABEL');
+    expect(remakeDockSrc).toContain('resolveStyleDockLeadingSlotKinds');
+    expect(remakeDockSrc).toContain("kind: 'follow'");
+    expect(remakeDockSrc).toContain('styles.followBox');
     expect(remakeSrc).toContain('shouldShowCustomStyleSlot');
   });
 

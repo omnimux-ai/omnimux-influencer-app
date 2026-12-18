@@ -6,12 +6,14 @@ import {
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
   DEFAULT_STYLE_OVERRIDES,
+  FOLLOW_STYLE_OVERRIDE_ID,
   FORBIDDEN_MOTION_EDIT_WORDS,
   applyStyleCustomImage,
   applyStyleOverrideState,
   buildMotionReferencePlan,
   compileRemakePrompt,
   countIdentityShots,
+  getFollowStyleDimensions,
   hasCustomStyleOverrides,
   isPlayableVideoThumbnailUri,
   parseExtractLink,
@@ -490,5 +492,113 @@ describe('converged motion MVP remake recipe', () => {
     expect(pinDefaultIdentityFirst(original, undefined).map((x) => x.id)).toEqual(snapshot);
     expect(pinDefaultIdentityFirst([], 'id_a')).toEqual([]);
     expect(pinDefaultIdentityFirst([{ id: 'only' }], 'id_a')).toEqual([{ id: 'only' }]);
+  });
+
+  it('scopes @图片1 strictly to subject identity and instructs unspecified dimensions to follow the original video', () => {
+    expect(getFollowStyleDimensions(DEFAULT_STYLE_OVERRIDES)).toEqual([
+      'outfit',
+      'hair',
+      'accessory',
+      'scene',
+      'style',
+    ]);
+
+    const defaultPrompt = compileRemakePrompt(
+      {
+        name: '本人日常妆',
+        polishLabel: '自然保真',
+        makeupLabel: '清透淡妆',
+        has360: false,
+      },
+      DEFAULT_STYLE_OVERRIDES,
+      {},
+      [{ imageIndex: 1, kind: 'identity', roleLabel: '主出镜形象' }],
+    );
+    expect(defaultPrompt).toContain('@图片1 仅用于锁定人物面部五官、骨相与体型特征');
+    expect(defaultPrompt).toContain('服装、发型、配饰、场景、风格严格参考原视频并按原视频实际画面完整还原');
+    expect(defaultPrompt).not.toContain('·');
+    expect(defaultPrompt).not.toMatch(/不穿|不戴|不佩戴/);
+    for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
+      expect(defaultPrompt).not.toContain(word);
+    }
+
+    const multiPanelPrompt = compileRemakePrompt(
+      {
+        name: '三视图女主',
+        polishLabel: '三视图',
+        makeupLabel: 'Nano Banana 3',
+        has360: false,
+        viewMode: 'turnaround_3',
+      },
+      DEFAULT_STYLE_OVERRIDES,
+      {},
+      [{ imageIndex: 1, kind: 'identity', roleLabel: '主出镜形象' }],
+    );
+    expect(multiPanelPrompt).toContain('仅提取 @图片1 中人物的面部外貌与身份特征');
+    expect(multiPanelPrompt).not.toContain('外貌与穿搭');
+    expect(multiPanelPrompt).toContain('服装、发型、配饰、场景、风格严格参考原视频并按原视频实际画面完整还原');
+
+    const partialOverrides = {
+      ...DEFAULT_STYLE_OVERRIDES,
+      outfit: 'velvet',
+      scene: CUSTOM_STYLE_OVERRIDE_ID,
+    };
+    const partialRefs = [
+      { imageIndex: 1, kind: 'identity' as const, roleLabel: '主出镜形象' },
+      { imageIndex: 2, kind: 'style' as const, roleLabel: '服装参考', detail: '丝绒礼服', dim: 'outfit' as const },
+      { imageIndex: 3, kind: 'style' as const, roleLabel: '场景参考', detail: '自选场景', dim: 'scene' as const },
+    ];
+    expect(getFollowStyleDimensions(partialOverrides, partialRefs)).toEqual([
+      'hair',
+      'accessory',
+      'style',
+    ]);
+    const partialPrompt = compileRemakePrompt(
+      {
+        name: '晚宴本尊',
+        polishLabel: '冷白通透',
+        makeupLabel: '财阀千金',
+        has360: true,
+      },
+      partialOverrides,
+      { outfit: '丝绒礼服', scene: '自选场景' },
+      partialRefs,
+    );
+    expect(partialPrompt).toContain('服装采用 丝绒礼服');
+    expect(partialPrompt).toContain('场景以 @图片3 为准');
+    expect(partialPrompt).toContain('发型、配饰、风格严格参考原视频并按原视频实际画面完整还原');
+    expect(partialPrompt).not.toMatch(/服装[^，]*严格参考原视频/);
+    expect(partialPrompt).not.toMatch(/场景[^，]*严格参考原视频/);
+    for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
+      expect(partialPrompt).not.toContain(word);
+    }
+
+    const allOverridden = {
+      outfit: 'velvet',
+      hair: 'wave',
+      accessory: 'gala_pearl',
+      scene: 'gala_hall',
+      style: 'porcelain',
+    };
+    expect(getFollowStyleDimensions(allOverridden)).toEqual([]);
+    const allOverriddenPrompt = compileRemakePrompt(
+      {
+        name: '全改本尊',
+        polishLabel: '冷白通透',
+        makeupLabel: '财阀千金',
+        has360: false,
+      },
+      allOverridden,
+      {
+        outfit: '丝绒礼服',
+        hair: '法式波浪',
+        accessory: '晚宴珍珠',
+        scene: '晚宴大厅',
+        style: '冷白精修',
+      },
+    );
+    expect(allOverriddenPrompt).toContain('@图片1 仅用于锁定人物面部五官、骨相与体型特征');
+    expect(allOverriddenPrompt).not.toContain('严格参考原视频');
+    expect(FOLLOW_STYLE_OVERRIDE_ID).toBe('follow');
   });
 });

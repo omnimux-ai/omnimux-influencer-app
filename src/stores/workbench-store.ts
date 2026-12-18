@@ -109,6 +109,7 @@ import {
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
   DEFAULT_STYLE_OVERRIDES,
+  FOLLOW_STYLE_OVERRIDE_ID,
   applyStyleCustomImage,
   applyStyleOverrideState,
   buildMotionReferencePlan,
@@ -1226,11 +1227,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const nextPublicAssets = mode === 'mock' ? {} : { ...currentStyle.publicStyleAssets };
     for (const dim of Object.keys(overrides) as StyleDimensionId[]) {
       const preset = overrides[dim];
-      if (!preset || preset === 'follow' || preset === CUSTOM_STYLE_OVERRIDE_ID) continue;
+      if (!preset || preset === FOLLOW_STYLE_OVERRIDE_ID || preset === CUSTOM_STYLE_OVERRIDE_ID) continue;
       const selected = currentStyle.publicStyleSelections[dim];
       if ((mode === 'live' && (selected?.market !== APP_PUBLIC_ASSET_MARKET || publicStyleReferenceKey(selected.ref) !== preset)) ||
           (mode === 'mock' && selected)) {
-        overrides[dim] = 'follow';
+        overrides[dim] = FOLLOW_STYLE_OVERRIDE_ID;
         delete nextPublicAssets[dim];
       }
     }
@@ -2857,13 +2858,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   setStyleOverride(dim, presetId) {
     const prevRec = get().styleExtracts[dim];
+    const prevCustom = get().styleCustomImages[dim];
+    const isFollow = presetId === FOLLOW_STYLE_OVERRIDE_ID;
     const shouldClearExtract =
       presetId !== CUSTOM_STYLE_OVERRIDE_ID &&
-      (presetId === 'follow' ||
+      (isFollow ||
         isStyleExtractActiveStatus(prevRec?.status) ||
         prevRec?.status === 'failed');
     if (shouldClearExtract) {
-      cancelStyleExtractRun(dim, presetId === 'follow' ? prevRec?.sourceUri : null);
+      cancelStyleExtractRun(dim, isFollow ? prevRec?.sourceUri : null);
+    }
+    if (isFollow && prevCustom?.uri && prevCustom.uri !== prevRec?.sourceUri) {
+      cleanupStyleUriIfUnprotected(prevCustom.uri);
     }
     set((state) => {
       const selections = { ...state.publicStyleSelections };
@@ -2883,7 +2889,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         styleSelectionOrder: updateStyleSelectionOrder(
           state.styleSelectionOrder,
           dim,
-          presetId !== 'follow',
+          !isFollow,
         ),
       };
     });
@@ -3613,13 +3619,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const sceneAsset =
         state.styleOverrides.scene === CUSTOM_STYLE_OVERRIDE_ID
           ? state.styleCustomImages.scene?.uri
-          : state.styleOverrides.scene !== 'follow'
+          : state.styleOverrides.scene !== FOLLOW_STYLE_OVERRIDE_ID
             ? STYLE_PRESETS.scene.find((x) => x.id === state.styleOverrides.scene)?.asset
             : undefined;
       const outfitAsset =
         state.styleOverrides.outfit === CUSTOM_STYLE_OVERRIDE_ID
           ? state.styleCustomImages.outfit?.uri
-          : state.styleOverrides.outfit !== 'follow'
+          : state.styleOverrides.outfit !== FOLLOW_STYLE_OVERRIDE_ID
             ? STYLE_PRESETS.outfit.find((x) => x.id === state.styleOverrides.outfit)?.asset
             : undefined;
       const cover = sceneAsset ?? outfitAsset ?? state.refVideo.cover ?? activeIdentity.previewAsset;

@@ -31,13 +31,15 @@ import type {
 } from './types';
 
 export const CUSTOM_STYLE_OVERRIDE_ID = 'custom';
+export const FOLLOW_STYLE_OVERRIDE_ID = 'follow';
+export const FOLLOW_STYLE_OVERRIDE_LABEL = '原视频';
 
 export const DEFAULT_STYLE_OVERRIDES: StyleOverrides = {
-  outfit: 'follow',
-  hair: 'follow',
-  accessory: 'follow',
-  scene: 'follow',
-  style: 'follow',
+  outfit: FOLLOW_STYLE_OVERRIDE_ID,
+  hair: FOLLOW_STYLE_OVERRIDE_ID,
+  accessory: FOLLOW_STYLE_OVERRIDE_ID,
+  scene: FOLLOW_STYLE_OVERRIDE_ID,
+  style: FOLLOW_STYLE_OVERRIDE_ID,
 };
 
 const DIM_LABELS: Record<StyleDimensionId, string> = {
@@ -109,17 +111,17 @@ export function resolveRemakeMotionMode(_overrides: StyleOverrides): MotionMode 
 
 export function hasCustomStyleOverrides(overrides: StyleOverrides): boolean {
   return (
-    overrides.outfit !== 'follow' ||
-    overrides.hair !== 'follow' ||
-    overrides.accessory !== 'follow' ||
-    overrides.scene !== 'follow' ||
-    overrides.style !== 'follow'
+    overrides.outfit !== FOLLOW_STYLE_OVERRIDE_ID ||
+    overrides.hair !== FOLLOW_STYLE_OVERRIDE_ID ||
+    overrides.accessory !== FOLLOW_STYLE_OVERRIDE_ID ||
+    overrides.scene !== FOLLOW_STYLE_OVERRIDE_ID ||
+    overrides.style !== FOLLOW_STYLE_OVERRIDE_ID
   );
 }
 
 /**
  * Sets a per-category custom reference image and activates `custom` override for that category
- * so it replaces the default "跟随原片" option.
+ * so it replaces the default "原视频" option.
  */
 export function applyStyleCustomImage(
   overrides: StyleOverrides,
@@ -140,7 +142,7 @@ export function applyStyleCustomImage(
 }
 
 /**
- * Removes a category's custom reference image and restores "跟随原片" when `custom` was active.
+ * Removes a category's custom reference image and restores "原视频" when `custom` was active.
  */
 export function removeStyleCustomImageState(
   overrides: StyleOverrides,
@@ -151,7 +153,7 @@ export function removeStyleCustomImageState(
   delete nextCustomImages[dim];
   const nextOverrides =
     overrides[dim] === CUSTOM_STYLE_OVERRIDE_ID
-      ? { ...overrides, [dim]: 'follow' }
+      ? { ...overrides, [dim]: FOLLOW_STYLE_OVERRIDE_ID }
       : overrides;
   return {
     styleOverrides: nextOverrides,
@@ -160,8 +162,8 @@ export function removeStyleCustomImageState(
 }
 
 /**
- * Updates a category's active style override; explicitly returning to "跟随原片" clears any
- * custom image on that category so "跟随原片" stays visible and consistent.
+ * Updates a category's active style override; explicitly returning to "原视频" clears any
+ * custom image on that category so "原视频" stays visible and consistent.
  */
 export function applyStyleOverrideState(
   overrides: StyleOverrides,
@@ -173,7 +175,7 @@ export function applyStyleOverrideState(
     ...overrides,
     [dim]: presetId,
   };
-  if (presetId === 'follow' && customImages[dim]) {
+  if (presetId === FOLLOW_STYLE_OVERRIDE_ID && customImages[dim]) {
     const nextCustomImages = { ...customImages };
     delete nextCustomImages[dim];
     return {
@@ -296,7 +298,7 @@ export function prepareRemakeStyleReferences(params: {
 
   for (const dim of STYLE_REFERENCE_ORDER) {
     const selectedId = params.overrides[dim];
-    if (!selectedId || selectedId === 'follow') continue;
+    if (!selectedId || selectedId === FOLLOW_STYLE_OVERRIDE_ID) continue;
 
     if (selectedId === CUSTOM_STYLE_OVERRIDE_ID) {
       const item = params.customImages[dim];
@@ -585,6 +587,23 @@ export function motionPromptReferences(
   ];
 }
 
+/**
+ * Lists styling dimensions still set to follow the original video and not explicitly
+ * bound to a secondary reference image (`@图片2..N`).
+ */
+export function getFollowStyleDimensions(
+  overrides: StyleOverrides,
+  imageRefs?: readonly Pick<MotionImageRefPlanItem, 'imageIndex' | 'dim'>[],
+): StyleDimensionId[] {
+  return STYLE_REFERENCE_ORDER.filter((dim) => {
+    const overrideId = overrides[dim];
+    if (overrideId && overrideId !== FOLLOW_STYLE_OVERRIDE_ID) {
+      return false;
+    }
+    return !(imageRefs ?? []).some((ref) => ref.dim === dim && ref.imageIndex > 1);
+  });
+}
+
 export function compileRemakePrompt(
   identity: Pick<StreamerIdentity, 'name' | 'polishLabel' | 'makeupLabel' | 'has360' | 'viewMode'>,
   overrides: StyleOverrides,
@@ -592,8 +611,10 @@ export function compileRemakePrompt(
   imageRefs?: MotionPromptReference[],
 ): string {
   const safeName = sanitizeMotionPrompt(identity.name) || '主播形象';
+  const followDims = getFollowStyleDimensions(overrides, imageRefs);
   const parts: string[] = [
     `主出镜形象严格参考 @图片1（${safeName}）`,
+    '@图片1 仅用于锁定人物面部五官、骨相与体型特征',
     identity.polishLabel === ALBUM_IMPORT_POLISH_LABEL
       ? '画面质感保持 原图自然保真'
       : `精修质感保持 ${identity.polishLabel}`,
@@ -603,7 +624,7 @@ export function compileRemakePrompt(
     parts.push('人物面部与骨相保持 360° 一致性');
   }
   if (isMultiPanelViewMode(identity.viewMode)) {
-    parts.push('仅提取 @图片1 中人物的外貌与穿搭，输出单一连续实拍镜头，禁止分屏或白底拼接布局');
+    parts.push('仅提取 @图片1 中人物的面部外貌与身份特征，输出单一连续实拍镜头，禁止分屏或白底拼接布局');
   }
 
   for (const ref of imageRefs ?? []) {
@@ -615,7 +636,7 @@ export function compileRemakePrompt(
 
   (Object.keys(DIM_LABELS) as StyleDimensionId[]).forEach((dim) => {
     const val = overrides[dim];
-    if (!val || val === 'follow') return;
+    if (!val || val === FOLLOW_STYLE_OVERRIDE_ID) return;
     if (val === CUSTOM_STYLE_OVERRIDE_ID) {
       const matched = (imageRefs ?? []).find((r) => r.dim === dim && r.imageIndex > 1);
       if (matched) {
@@ -628,6 +649,11 @@ export function compileRemakePrompt(
     const label = presetLabels[dim] || val;
     parts.push(`${DIM_LABELS[dim]}采用 ${label}`);
   });
+
+  if (followDims.length > 0) {
+    const followLabels = followDims.map((dim) => DIM_LABELS[dim]).join('、');
+    parts.push(`${followLabels}严格参考原视频并按原视频实际画面完整还原`);
+  }
 
   return sanitizeMotionPrompt(parts.join('，'));
 }

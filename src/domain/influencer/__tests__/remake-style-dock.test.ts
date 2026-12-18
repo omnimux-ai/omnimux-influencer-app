@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'bun:test';
-import { DEFAULT_STYLE_OVERRIDES, CUSTOM_STYLE_OVERRIDE_ID } from '../remake-recipe';
+import {
+  CUSTOM_STYLE_OVERRIDE_ID,
+  DEFAULT_STYLE_OVERRIDES,
+  FOLLOW_STYLE_OVERRIDE_ID,
+} from '../remake-recipe';
 import {
   computeStyleDrawerHeights,
   createStyleSessionSnapshot,
   isStyleDimensionActive,
+  resolveStyleDockLeadingSlotKinds,
   resolveStyleDrawerDetentFromGrabberDrag,
   resolveStyleDrawerDetentFromScroll,
   shouldShowCustomStyleSlot,
@@ -198,5 +203,55 @@ describe('remake style dock domain rules', () => {
       expect(tallHeight - mediumHeight).toBeGreaterThanOrEqual(140);
       expect(mediumOffsetY).toBe(tallHeight - mediumHeight);
     }
+  });
+
+  it('pins 原视频 first and switches Slot 2 between 添加参考 and custom across all states', () => {
+    expect(
+      resolveStyleDockLeadingSlotKinds({
+        selectedOverrideId: FOLLOW_STYLE_OVERRIDE_ID,
+        hasCustomImage: false,
+        extractStatus: null,
+      }),
+    ).toEqual(['follow', 'add']);
+
+    expect(
+      resolveStyleDockLeadingSlotKinds({
+        selectedOverrideId: 'knit',
+        hasCustomImage: true,
+        extractStatus: 'succeeded',
+      }),
+    ).toEqual(['follow', 'add']);
+
+    expect(
+      resolveStyleDockLeadingSlotKinds({
+        selectedOverrideId: FOLLOW_STYLE_OVERRIDE_ID,
+        hasCustomImage: true,
+        extractStatus: null,
+      }),
+    ).toEqual(['follow', 'add']);
+
+    expect(
+      resolveStyleDockLeadingSlotKinds({
+        selectedOverrideId: CUSTOM_STYLE_OVERRIDE_ID,
+        hasCustomImage: true,
+        extractStatus: null,
+      }),
+    ).toEqual(['follow', 'custom']);
+
+    expect(
+      resolveStyleDockLeadingSlotKinds({
+        selectedOverrideId: CUSTOM_STYLE_OVERRIDE_ID,
+        hasCustomImage: false,
+        extractStatus: 'running',
+      }),
+    ).toEqual(['follow', 'custom']);
+
+    expect(
+      resolveStyleDockLeadingSlotKinds({
+        selectedOverrideId: CUSTOM_STYLE_OVERRIDE_ID,
+        hasCustomImage: false,
+        extractStatus: 'failed',
+      }),
+    ).toEqual(['follow', 'custom']);
   });
 });

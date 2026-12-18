@@ -1,4 +1,8 @@
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import {
+  FOLLOW_STYLE_OVERRIDE_ID,
+  FOLLOW_STYLE_OVERRIDE_LABEL,
+} from '@/domain/influencer/remake-recipe';
 import type {
   IdentityViewMode,
   InfluencerTask,
@@ -60,7 +64,7 @@ export const STYLE_DIMS: { id: StyleDimensionId; label: string }[] = [
 
 export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
   outfit: [
-    { id: 'follow', name: '跟随原片' },
+    { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
     { id: 'knit', name: '露肩针织', asset: MEDIA_ASSETS.starmiroHomeKnit as number },
     { id: 'velvet', name: '丝绒礼服', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
     { id: 'kpop', name: '女团打歌', asset: MEDIA_ASSETS.starmiroKpopStage as number },
@@ -69,7 +73,7 @@ export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
     { id: 'suit', name: '廓形西装', asset: MEDIA_ASSETS.starmiroStreetOotd as number },
   ],
   hair: [
-    { id: 'follow', name: '跟随原片' },
+    { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
     { id: 'wave', name: '法式波浪', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
     { id: 'straight', name: '原生黑直', asset: MEDIA_ASSETS.starmiroModelBase as number },
     { id: 'bun', name: '高颅丸子', asset: MEDIA_ASSETS.starmiroKpopStage as number },
@@ -77,7 +81,7 @@ export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
     { id: 'curl', name: '慵懒微卷', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
   ],
   accessory: [
-    { id: 'follow', name: '跟随原片' },
+    { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
     { id: 'gala_pearl', name: '晚宴珍珠', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
     { id: 'metal_hoop', name: '冷银耳饰', asset: MEDIA_ASSETS.starmiroStreetOotd as number },
     { id: 'stage_choker', name: '舞台锁骨链', asset: MEDIA_ASSETS.starmiroKpopStage as number },
@@ -85,7 +89,7 @@ export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
     { id: 'sun_shades', name: '度假墨镜', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
   ],
   scene: [
-    { id: 'follow', name: '跟随原片' },
+    { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
     { id: 'warm_home', name: '暖调居家', asset: MEDIA_ASSETS.starmiroHomeKnit as number },
     { id: 'gala_hall', name: '晚宴大厅', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
     { id: 'stage', name: '打歌舞台', asset: MEDIA_ASSETS.starmiroKpopStage as number },
@@ -94,7 +98,7 @@ export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
     { id: 'street', name: '都市街头', asset: MEDIA_ASSETS.starmiroStreetOotd as number },
   ],
   style: [
-    { id: 'follow', name: '跟随原片' },
+    { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
     { id: 'cream', name: '奶油柔焦', asset: MEDIA_ASSETS.starmiroHomeKnit as number },
     { id: 'porcelain', name: '冷白精修', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
     { id: 'cool', name: '清冷氛围', asset: MEDIA_ASSETS.starmiroVirtualCool as number },

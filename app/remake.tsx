@@ -61,6 +61,7 @@ import {
 } from '@/domain/influencer/remake-quality';
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
+  FOLLOW_STYLE_OVERRIDE_ID,
   pinDefaultIdentityFirst,
   resolveActiveRemakeIdentity,
 } from '@/domain/influencer/remake-recipe';
@@ -470,7 +471,7 @@ export default function RemakeModalScreen() {
     gatewayCapabilities.styleExtract?.creditsPerExtract,
   );
   const nonFollowPresets = useMemo(
-    () => (STYLE_PRESETS[activeStyleDim] ?? []).filter((item) => item.id !== 'follow'),
+    () => (STYLE_PRESETS[activeStyleDim] ?? []).filter((item) => item.id !== FOLLOW_STYLE_OVERRIDE_ID),
     [activeStyleDim],
   );
 
@@ -518,17 +519,9 @@ export default function RemakeModalScreen() {
 
   const clearStyleDim = useCallback(
     (dim: StyleDimensionId) => {
-      if (
-        styleOverrides[dim] === CUSTOM_STYLE_OVERRIDE_ID ||
-        styleCustomImages[dim] ||
-        styleExtracts[dim]
-      ) {
-        removeStyleCustomImage(dim);
-      } else {
-        setStyleOverride(dim, 'follow');
-      }
+      setStyleOverride(dim, FOLLOW_STYLE_OVERRIDE_ID);
     },
-    [styleOverrides, styleCustomImages, styleExtracts, removeStyleCustomImage, setStyleOverride],
+    [setStyleOverride],
   );
 
   const resolveUpperStyleCard = useCallback(

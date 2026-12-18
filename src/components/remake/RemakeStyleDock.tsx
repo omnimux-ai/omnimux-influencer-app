@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { Check, Plus, RefreshCw, X } from 'lucide-react-native';
+import { Check, Film, Plus, RefreshCw, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -29,9 +29,14 @@ import type {
   PublicStyleCard,
   PublicStyleSelection,
 } from '@/domain/influencer/public-style-assets';
-import { CUSTOM_STYLE_OVERRIDE_ID } from '@/domain/influencer/remake-recipe';
+import {
+  CUSTOM_STYLE_OVERRIDE_ID,
+  FOLLOW_STYLE_OVERRIDE_ID,
+  FOLLOW_STYLE_OVERRIDE_LABEL,
+} from '@/domain/influencer/remake-recipe';
 import {
   computeStyleDrawerHeights,
+  resolveStyleDockLeadingSlotKinds,
   resolveStyleDrawerDetentFromGrabberDrag,
   resolveStyleDrawerDetentFromScroll,
   type StyleDrawerDetent,
@@ -45,6 +50,7 @@ import type { StylePresetItem } from '@/services/api/starmiro-catalog';
 import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export type StyleGridItem =
+  | { kind: 'follow'; id: string }
   | { kind: 'custom'; id: string }
   | { kind: 'add'; id: string }
   | { kind: 'live'; id: string; card: PublicStyleCard }
@@ -280,21 +286,38 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
   });
 
   const gridItems = useMemo<StyleGridItem[]>(() => {
-    const items: StyleGridItem[] = [
-      props.showCustomCard ? { kind: 'custom', id: 'custom' } : { kind: 'add', id: 'add' },
-    ];
+    const leadingKinds = resolveStyleDockLeadingSlotKinds({
+      selectedOverrideId: props.selectedOverrideId,
+      hasCustomImage: props.showCustomCard && Boolean(props.customImage?.uri),
+      extractStatus: props.showCustomCard ? props.extractRecord?.status : null,
+    });
+    const items: StyleGridItem[] = leadingKinds.map((kind) =>
+      kind === 'follow'
+        ? { kind: 'follow', id: FOLLOW_STYLE_OVERRIDE_ID }
+        : kind === 'custom'
+          ? { kind: 'custom', id: 'custom' }
+          : { kind: 'add', id: 'add' },
+    );
     if (props.dataMode === 'live') {
       for (const card of liveCatalog.cards) {
         items.push({ kind: 'live', id: card.key, card });
       }
     } else {
       for (const preset of props.mockPresets) {
-        if (preset.id === 'follow') continue;
+        if (preset.id === FOLLOW_STYLE_OVERRIDE_ID) continue;
         items.push({ kind: 'mock', id: `mock-${preset.id}`, preset });
       }
     }
     return items;
-  }, [props.showCustomCard, props.dataMode, liveCatalog.cards, props.mockPresets]);
+  }, [
+    props.selectedOverrideId,
+    props.showCustomCard,
+    props.customImage?.uri,
+    props.extractRecord?.status,
+    props.dataMode,
+    liveCatalog.cards,
+    props.mockPresets,
+  ]);
 
   const handleListScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -477,6 +500,43 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
           ) : undefined
         }
         renderItem={({ item }) => {
+          if (item.kind === 'follow') {
+            const selected =
+              !props.selectedOverrideId || props.selectedOverrideId === FOLLOW_STYLE_OVERRIDE_ID;
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`${props.activeDimLabel}参考${FOLLOW_STYLE_OVERRIDE_LABEL}`}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  if (!selected) {
+                    props.onClearDim(props.activeDim);
+                  }
+                }}
+                style={({ pressed }) => [
+                  styles.recipeCard,
+                  { width: cardWidth },
+                  selected && styles.recipeCardSelected,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <View style={styles.followBox}>
+                  <Film
+                    size={24}
+                    color={selected ? COLORS.brandRose : COLORS.textSecondary}
+                  />
+                </View>
+                <Text
+                  style={[styles.recipeName, selected && styles.recipeNameSelected]}
+                  numberOfLines={1}
+                >
+                  {FOLLOW_STYLE_OVERRIDE_LABEL}
+                </Text>
+              </Pressable>
+            );
+          }
+
           if (item.kind === 'custom') {
             const selected = props.selectedOverrideId === CUSTOM_STYLE_OVERRIDE_ID;
             return (
@@ -802,6 +862,14 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: COLORS.glassBar,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  followBox: {
+    width: '100%',
+    aspectRatio: 3 / 4,
+    borderRadius: RADII.chip,
+    backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
   },
