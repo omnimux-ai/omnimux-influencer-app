@@ -140,6 +140,7 @@ describe('remake style dock domain rules', () => {
   it('creates an isolated transactional session snapshot', () => {
     const draftOverrides = { ...DEFAULT_STYLE_OVERRIDES, outfit: 'knit' };
     const draftOrder = ['outfit' as const];
+    const draftCustomImages = [{ id: 'c1', label: '自定义参考图', uri: 'file:///custom-1.jpg' }];
     const snapshot = createStyleSessionSnapshot({
       styleOverrides: draftOverrides,
       publicStyleSelections: {},
@@ -147,15 +148,23 @@ describe('remake style dock domain rules', () => {
       styleCustomImages: {},
       styleExtracts: {},
       styleSelectionOrder: draftOrder,
+      remakeCustomPrompt: '暖调窗光',
+      remakeCustomImages: draftCustomImages,
     });
 
     draftOverrides.outfit = 'velvet';
     draftOverrides.scene = 'street';
     draftOrder.push('scene' as never);
+    draftCustomImages[0].uri = 'file:///mutated.jpg';
+    draftCustomImages.push({ id: 'c2', label: '自定义参考图', uri: 'file:///custom-2.jpg' });
 
     expect(snapshot.styleOverrides.outfit).toBe('knit');
     expect(snapshot.styleOverrides.scene).toBe('follow');
     expect(snapshot.styleSelectionOrder).toEqual(['outfit']);
+    expect(snapshot.remakeCustomPrompt).toBe('暖调窗光');
+    expect(snapshot.remakeCustomImages).toEqual([
+      { id: 'c1', label: '自定义参考图', uri: 'file:///custom-1.jpg' },
+    ]);
   });
 
   it('resolves two-detent drawer transitions cleanly on scroll and grabber drag', () => {

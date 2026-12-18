@@ -39,6 +39,7 @@ import {
   resolveStyleDockLeadingSlotKinds,
   resolveStyleDrawerDetentFromGrabberDrag,
   resolveStyleDrawerDetentFromScroll,
+  type StyleDockTabId,
   type StyleDrawerDetent,
 } from '@/domain/influencer/remake-style-dock';
 import type {
@@ -66,7 +67,7 @@ export interface RemakeStyleDockProps {
   onDetentChange: (next: StyleDrawerDetent) => void;
   activeDim: StyleDimensionId;
   activeDimLabel: string;
-  dimOptions: SegmentedOption<StyleDimensionId>[];
+  dimOptions: SegmentedOption<StyleDockTabId>[];
   dataMode: DataMode;
   browseSeed?: string;
   selectedOverrideId: string;
@@ -91,6 +92,7 @@ export interface RemakeStyleDockProps {
     loadMore: () => Promise<void>;
   };
   onChangeDim: (dim: StyleDimensionId) => void;
+  onOpenCustom: () => void;
   onCancel: () => void;
   onConfirm: () => void;
   onReset: () => void;
@@ -355,7 +357,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
 
   return (
     <Animated.View
-      accessibilityViewIsModal={props.detent === 'tall'}
+      accessibilityViewIsModal={props.detent === 'tall' && !props.blockHardwareBack}
       style={[
         styles.drawer,
         {
@@ -433,9 +435,15 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
       </View>
 
       <View style={styles.trackWrap}>
-        <SegmentedTrack<StyleDimensionId>
+        <SegmentedTrack<StyleDockTabId>
           value={props.activeDim}
-          onChange={props.onChangeDim}
+          onChange={(next) => {
+            if (next === 'custom') {
+              props.onOpenCustom();
+            } else {
+              props.onChangeDim(next);
+            }
+          }}
           options={props.dimOptions}
         />
       </View>

@@ -13,6 +13,7 @@ import {
   Sparkles,
   Upload,
   User,
+  WandSparkles,
   X,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
@@ -32,6 +33,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
 import { RecentProjectPickerSheet } from '@/components/remake/RecentProjectPickerSheet';
+import { RemakeCustomSheet } from '@/components/remake/RemakeCustomSheet';
 import { RemakeGenerateSheet } from '@/components/remake/RemakeGenerateSheet';
 import { RemakeStyleDock } from '@/components/remake/RemakeStyleDock';
 import { StyleReferenceSheet } from '@/components/remake/StyleReferenceSheet';
@@ -42,7 +44,7 @@ import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCarousel';
-import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { SegmentedTrack, type SegmentedOption } from '@/components/ui/SegmentedTrack';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { buildTemplateRefVideo, shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
 import { SHOT_SLOT_ORDER } from '@/domain/influencer/identity-design';
@@ -63,7 +65,10 @@ import {
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
   FOLLOW_STYLE_OVERRIDE_ID,
+  computeRemainingRemakeCustomImageSlots,
+  hasRemakeCustomDraft,
   pinDefaultIdentityFirst,
+  prepareRemakeStyleReferences,
   resolveActiveRemakeIdentity,
 } from '@/domain/influencer/remake-recipe';
 import {
@@ -71,6 +76,7 @@ import {
   createStyleSessionSnapshot,
   shouldShowCustomStyleSlot,
   syncStyleSelectionOrder,
+  type StyleDockTabId,
   type StyleDrawerDetent,
   type StyleSessionSnapshot,
 } from '@/domain/influencer/remake-style-dock';
@@ -99,7 +105,7 @@ import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
-type UpperGridSlotId = 'identity' | 'video' | StyleDimensionId;
+type UpperGridSlotId = 'identity' | 'video' | StyleDimensionId | 'custom';
 
 const PICKER_LIST_SEP = () => <View style={styles.pickerSeparator} />;
 
@@ -153,6 +159,7 @@ export default function RemakeModalScreen() {
   const styleOverrides = useWorkbenchStore((s) => s.styleOverrides);
   const setStyleOverride = useWorkbenchStore((s) => s.setStyleOverride);
   const publicStyleSelections = useWorkbenchStore((s) => s.publicStyleSelections);
+  const publicStyleAssets = useWorkbenchStore((s) => s.publicStyleAssets);
   const setPublicStyleSelection = useWorkbenchStore((s) => s.setPublicStyleSelection);
   const resetStyleOverrides = useWorkbenchStore((s) => s.resetStyleOverrides);
   const pinStyleSessionSnapshot = useWorkbenchStore((s) => s.pinStyleSessionSnapshot);
@@ -162,6 +169,10 @@ export default function RemakeModalScreen() {
   const removeStyleCustomImage = useWorkbenchStore((s) => s.removeStyleCustomImage);
   const styleExtracts = useWorkbenchStore((s) => s.styleExtracts);
   const styleSelectionOrder = useWorkbenchStore((s) => s.styleSelectionOrder);
+  const remakeCustomPrompt = useWorkbenchStore((s) => s.remakeCustomPrompt);
+  const remakeCustomImages = useWorkbenchStore((s) => s.remakeCustomImages);
+  const setRemakeCustomDraft = useWorkbenchStore((s) => s.setRemakeCustomDraft);
+  const clearRemakeCustomDraft = useWorkbenchStore((s) => s.clearRemakeCustomDraft);
   const applyStyleDirectImage = useWorkbenchStore((s) => s.applyStyleDirectImage);
   const startStyleElementExtract = useWorkbenchStore((s) => s.startStyleElementExtract);
   const commitStyleExtractMode = useWorkbenchStore((s) => s.commitStyleExtractMode);
@@ -207,6 +218,7 @@ export default function RemakeModalScreen() {
   const [linkError, setLinkError] = useState<string | null>(null);
   const [styleSheetOpen, setStyleSheetOpen] = useState(false);
   const [styleSheetMode, setStyleSheetMode] = useState<'add' | 'edit'>('add');
+  const [customSheetOpen, setCustomSheetOpen] = useState(false);
   const [styleDrawerOpen, setStyleDrawerOpen] = useState(false);
   const [styleDrawerDetent, setStyleDrawerDetent] = useState<StyleDrawerDetent>('medium');
   const [detailStyleDim, setDetailStyleDim] = useState<StyleDimensionId | null>(null);
@@ -220,6 +232,7 @@ export default function RemakeModalScreen() {
 
   if (prevDataMode !== dataMode) {
     setPrevDataMode(dataMode);
+    setCustomSheetOpen(false);
     setStyleDrawerOpen(false);
     setStyleDrawerDetent('medium');
     setDetailStyleDim(null);
@@ -327,7 +340,15 @@ export default function RemakeModalScreen() {
         });
       }
     }
-  }, [activeIdentity, dataMode, isGuest, preuploadLocalImage, styleCustomImages]);
+    for (const item of remakeCustomImages) {
+      if (item && !item.remoteUrl && typeof item.uri === 'string') {
+        preuploadLocalImage(item.uri, {
+          tag: 'remake_custom',
+          knownMeta: { bytes: item.bytes, mimeType: item.mimeType },
+        });
+      }
+    }
+  }, [activeIdentity, dataMode, isGuest, preuploadLocalImage, remakeCustomImages, styleCustomImages]);
 
   const openStyleDrawer = useCallback(
     (dim: StyleDimensionId, initialDetent: StyleDrawerDetent = 'medium') => {
@@ -341,7 +362,11 @@ export default function RemakeModalScreen() {
             curr.styleOverrides,
             curr.styleCustomImages,
             curr.styleExtracts,
-          ).length > 0;
+          ).length > 0 ||
+          hasRemakeCustomDraft({
+            prompt: curr.remakeCustomPrompt,
+            images: curr.remakeCustomImages,
+          });
         const snapshot = createStyleSessionSnapshot({
           styleOverrides: curr.styleOverrides,
           publicStyleSelections: curr.publicStyleSelections,
@@ -349,6 +374,8 @@ export default function RemakeModalScreen() {
           styleCustomImages: curr.styleCustomImages,
           styleExtracts: curr.styleExtracts,
           styleSelectionOrder: curr.styleSelectionOrder,
+          remakeCustomPrompt: curr.remakeCustomPrompt,
+          remakeCustomImages: curr.remakeCustomImages,
         });
         styleSnapshotRef.current = snapshot;
         pinStyleSessionSnapshot(snapshot);
@@ -470,7 +497,36 @@ export default function RemakeModalScreen() {
       ),
     [styleSelectionOrder, styleOverrides, styleCustomImages, styleExtracts],
   );
-  const hasStyleCustomized = activeStyleDims.length > 0;
+  const hasCustomDraft = useMemo(
+    () =>
+      hasRemakeCustomDraft({
+        prompt: remakeCustomPrompt,
+        images: remakeCustomImages,
+      }),
+    [remakeCustomImages, remakeCustomPrompt],
+  );
+  const hasStyleCustomized = activeStyleDims.length > 0 || hasCustomDraft;
+  const { remainingTotal: remainingCustomTotal, allowedCustomMax } = useMemo(() => {
+    const { styleRefs } = prepareRemakeStyleReferences({
+      mode: dataMode,
+      overrides: styleOverrides,
+      customImages: styleCustomImages,
+      publicSelections: publicStyleSelections,
+      publicAssets: publicStyleAssets,
+      mockPresets: STYLE_PRESETS,
+    });
+    return computeRemainingRemakeCustomImageSlots({
+      identity: activeIdentity,
+      styleRefs,
+    });
+  }, [
+    activeIdentity,
+    dataMode,
+    publicStyleAssets,
+    publicStyleSelections,
+    styleCustomImages,
+    styleOverrides,
+  ]);
   const templateItems = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
 
   const activeDimLabel = STYLE_DIMS.find((d) => d.id === activeStyleDim)?.label ?? '造型';
@@ -499,47 +555,58 @@ export default function RemakeModalScreen() {
     [activeStyleDim],
   );
 
-  const styleDimOptions = useMemo(
-    () =>
-      STYLE_DIMS.map((d) => ({
+  const styleDimOptions = useMemo<SegmentedOption<StyleDockTabId>[]>(
+    () => [
+      ...STYLE_DIMS.map((d) => ({
         value: d.id,
         label: d.label,
         hasDot:
           activeStyleDims.includes(d.id) ||
           isStyleExtractActiveStatus(styleExtracts[d.id]?.status),
       })),
-    [activeStyleDims, styleExtracts],
+      {
+        value: 'custom',
+        label: '自定义',
+        hasDot: hasCustomDraft,
+      },
+    ],
+    [activeStyleDims, hasCustomDraft, styleExtracts],
   );
 
   const upperGridRows = useMemo(() => {
-    const items: UpperGridSlotId[] = ['identity', 'video', ...activeStyleDims];
+    const items: UpperGridSlotId[] = [
+      'identity',
+      'video',
+      ...activeStyleDims,
+      ...(hasCustomDraft ? (['custom'] as const) : []),
+    ];
     const rows: [UpperGridSlotId, UpperGridSlotId | null][] = [];
     for (let i = 0; i < items.length; i += 2) {
       rows.push([items[i], items[i + 1] ?? null]);
     }
     return rows;
-  }, [activeStyleDims]);
+  }, [activeStyleDims, hasCustomDraft]);
 
   const { mediumHeight } = useMemo(
     () => computeStyleDrawerHeights({ windowHeight, topInset: insets.top }),
     [windowHeight, insets.top],
   );
 
-  const prevStyleCountRef = useRef(activeStyleDims.length);
+  const activeUpperStyleCount = activeStyleDims.length + (hasCustomDraft ? 1 : 0);
+  const prevStyleCountRef = useRef(activeUpperStyleCount);
   useEffect(() => {
     const prevCount = prevStyleCountRef.current;
-    prevStyleCountRef.current = activeStyleDims.length;
+    prevStyleCountRef.current = activeUpperStyleCount;
     if (
-      activeStyleDims.length > prevCount &&
-      styleDrawerOpen &&
-      styleDrawerDetent === 'medium'
+      activeUpperStyleCount > prevCount &&
+      (!styleDrawerOpen || styleDrawerDetent === 'medium')
     ) {
       const timer = setTimeout(() => {
         scrollRef.current?.scrollToEnd({ animated: true });
       }, 90);
       return () => clearTimeout(timer);
     }
-  }, [activeStyleDims.length, styleDrawerOpen, styleDrawerDetent]);
+  }, [activeUpperStyleCount, styleDrawerOpen, styleDrawerDetent]);
 
   const clearStyleDim = useCallback(
     (dim: StyleDimensionId) => {
@@ -934,10 +1001,70 @@ export default function RemakeModalScreen() {
     );
   };
 
+  const renderCustomSlot = () => {
+    const trimmedPrompt = remakeCustomPrompt.trim();
+    const imageCount = remakeCustomImages.length;
+    return (
+      <View style={styles.slotCol}>
+        <View style={styles.slotHeader}>
+          <View style={styles.slotTitleGroup}>
+            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <WandSparkles size={14} color={COLORS.textMuted} />
+            </View>
+            <Text style={styles.slotTitle} numberOfLines={1}>
+              自定义
+            </Text>
+          </View>
+          {imageCount > 1 ? (
+            <Text style={styles.slotMeta} numberOfLines={1}>
+              {`${imageCount} 张`}
+            </Text>
+          ) : null}
+        </View>
+
+        <View style={styles.mediaSlotFilled}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="编辑自定义参考"
+            onPress={() => {
+              void Haptics.selectionAsync().catch(() => undefined);
+              setCustomSheetOpen(true);
+            }}
+            style={styles.slotPreviewFill}
+          >
+            {imageCount > 0 ? (
+              <MediaSlotPreview imageSource={remakeCustomImages[0].uri} emptyKind="image" />
+            ) : (
+              <View style={styles.customTextCard}>
+                <WandSparkles size={18} color={COLORS.brandRose} />
+                <Text style={styles.customTextPreview} numberOfLines={6}>
+                  {trimmedPrompt}
+                </Text>
+              </View>
+            )}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="移除自定义参考"
+            hitSlop={10}
+            onPress={() => {
+              void Haptics.selectionAsync().catch(() => undefined);
+              clearRemakeCustomDraft();
+            }}
+            style={({ pressed }) => [styles.slotRemoveBtn, pressed && styles.pressed]}
+          >
+            <X size={14} color={COLORS.textPrimary} />
+          </Pressable>
+        </View>
+      </View>
+    );
+  };
+
   const renderUpperSlot = (slotId: UpperGridSlotId | null) => {
     if (!slotId) return <View style={styles.slotCol} />;
     if (slotId === 'identity') return renderIdentitySlot();
     if (slotId === 'video') return renderVideoSlot();
+    if (slotId === 'custom') return renderCustomSlot();
     return renderStyleSlot(slotId);
   };
 
@@ -947,6 +1074,7 @@ export default function RemakeModalScreen() {
     !pickerOpen &&
     !albumImportOpen &&
     !styleSheetOpen &&
+    !customSheetOpen &&
     !generateSheetOpen &&
     !detailStyleDim &&
     !(styleDrawerOpen && styleDrawerDetent === 'tall');
@@ -1067,11 +1195,15 @@ export default function RemakeModalScreen() {
           ) : null}
         </View>
 
-        <SegmentedTrack<StyleDimensionId>
+        <SegmentedTrack<StyleDockTabId>
           value={null}
-          onChange={(dim) => {
+          onChange={(tab) => {
             void Haptics.selectionAsync().catch(() => undefined);
-            openStyleDrawer(dim, 'medium');
+            if (tab === 'custom') {
+              setCustomSheetOpen(true);
+            } else {
+              openStyleDrawer(tab, 'medium');
+            }
           }}
           options={styleDimOptions}
         />
@@ -1082,6 +1214,7 @@ export default function RemakeModalScreen() {
         visible={styleDrawerOpen}
         blockHardwareBack={
           styleSheetOpen ||
+          customSheetOpen ||
           generateSheetOpen ||
           Boolean(detailStyleDim) ||
           pickerOpen ||
@@ -1107,6 +1240,7 @@ export default function RemakeModalScreen() {
         mockPresets={nonFollowPresets}
         liveCatalog={publicCatalog}
         onChangeDim={setActiveStyleDim}
+        onOpenCustom={() => setCustomSheetOpen(true)}
         onCancel={handleCancelStyleDrawer}
         onConfirm={handleConfirmStyleDrawer}
         onReset={resetStyleOverrides}
@@ -1439,6 +1573,16 @@ export default function RemakeModalScreen() {
         onCommitMode={commitStyleExtractMode}
       />
 
+      <RemakeCustomSheet
+        visible={customSheetOpen}
+        initialPrompt={remakeCustomPrompt}
+        initialImages={remakeCustomImages}
+        allowedCustomMax={allowedCustomMax}
+        remainingTotal={remainingCustomTotal}
+        onClose={() => setCustomSheetOpen(false)}
+        onSave={setRemakeCustomDraft}
+      />
+
       <RecentProjectPickerSheet
         visible={isRecentPickerVisible}
         initialTab={resolvedRecentPickerTab}
@@ -1572,6 +1716,18 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.glassBar,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  customTextCard: {
+    flex: 1,
+    padding: 14,
+    backgroundColor: COLORS.surfaceCard,
+    justifyContent: 'flex-start',
+    gap: 14,
+  },
+  customTextPreview: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: COLORS.textSecondary,
   },
   mediaSlotHighlight: {
     borderColor: COLORS.brandRoseBorder,
