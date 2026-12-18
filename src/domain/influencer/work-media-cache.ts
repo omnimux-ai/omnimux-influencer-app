@@ -1,6 +1,7 @@
 import type { AccountStorageScope } from './identity-scope';
 import { isLocalImportedTask } from './local-works';
 import { inferSaveFileExtension, isDirectHttpMediaUrl } from './media-save';
+import { isOptimisticTask } from './optimistic-tasks';
 import type { InfluencerTask } from './types';
 import { isVideoTaskKind } from './upscale';
 
@@ -168,9 +169,9 @@ export function doesCacheRecordMatchRemoteUrl(
   );
 }
 
-function isCacheableGatewayWork(task: InfluencerTask | null | undefined): boolean {
+export function isCacheableGatewayWork(task: InfluencerTask | null | undefined): boolean {
   if (!task || !task.task_id) return false;
-  if (isLocalImportedTask(task)) return false;
+  if (isLocalImportedTask(task) || isOptimisticTask(task)) return false;
   if (task.kind === 'style_extract') return false;
   return task.status === 'succeeded';
 }

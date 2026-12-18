@@ -150,6 +150,7 @@ export function areTaskListsEqual(a: InfluencerTask[], b: InfluencerTask[]): boo
       left.task_id !== right.task_id ||
       left.kind !== right.kind ||
       left.status !== right.status ||
+      left.submission_phase !== right.submission_phase ||
       left.progress !== right.progress ||
       left.title !== right.title ||
       left.image_uri !== right.image_uri ||

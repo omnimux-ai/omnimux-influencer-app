@@ -403,6 +403,24 @@ describe('work preview domain helpers', () => {
   });
 
   it('formats active task status labels cleanly for both full cards and compact home strips', () => {
+    expect(formatActiveTaskStatusLabel({ status: 'waiting', submission_phase: 'uploading', progress: 10 })).toBe(
+      '上传素材中',
+    );
+    expect(
+      formatActiveTaskStatusLabel(
+        { status: 'waiting', submission_phase: 'uploading', progress: 10 },
+        { compact: true },
+      ),
+    ).toBe('上传中');
+    expect(formatActiveTaskStatusLabel({ status: 'waiting', submission_phase: 'creating', progress: 24 })).toBe(
+      '提交任务中',
+    );
+    expect(
+      formatActiveTaskStatusLabel(
+        { status: 'waiting', submission_phase: 'creating', progress: 24 },
+        { compact: true },
+      ),
+    ).toBe('提交中');
     expect(formatActiveTaskStatusLabel({ status: 'queued', progress: 15 })).toBe('排队中');
     expect(formatActiveTaskStatusLabel({ status: 'waiting', progress: 5 })).toBe('排队中');
     expect(formatActiveTaskStatusLabel({ status: 'analyzing', progress: 45 })).toBe('拆解中 45%');

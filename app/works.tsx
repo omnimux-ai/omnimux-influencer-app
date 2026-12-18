@@ -20,6 +20,7 @@ import {
   hasActiveGatewayTasks,
   isActiveTaskStatus,
 } from '@/domain/influencer/live-adapters';
+import { isOptimisticTask } from '@/domain/influencer/optimistic-tasks';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import { isImageTaskKind, isVideoTaskKind } from '@/domain/influencer/upscale';
 import {
@@ -64,6 +65,7 @@ export default function WorksScreen() {
   const loadMoreLiveTasks = useWorkbenchStore((s) => s.loadMoreLiveTasks);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
+  const retryOptimisticTask = useWorkbenchStore((s) => s.retryOptimisticTask);
 
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
   const listRef = useRef<FlatList<AdaptiveGridRow<InfluencerTask>>>(null);
@@ -190,6 +192,10 @@ export default function WorksScreen() {
               label="去充值"
               onPress={() =>
                 openPaywall(item.needed_credits ?? 35, async () => {
+                  if (isOptimisticTask(item)) {
+                    await retryOptimisticTask(item.task_id);
+                    return;
+                  }
                   showToast('充值到账后可重新提交', 'success');
                 })
               }
@@ -201,6 +207,7 @@ export default function WorksScreen() {
     }
 
     if (item.status === 'failed') {
+      const optimisticFailed = isOptimisticTask(item);
       return (
         <Pressable
           key={item.task_id}
@@ -210,7 +217,7 @@ export default function WorksScreen() {
         >
           <View style={styles.statusHeader}>
             <Text style={[styles.statusText, { color: COLORS.error }]} numberOfLines={1}>
-              已退回星钻
+              {optimisticFailed ? '提交失败' : '已退回星钻'}
             </Text>
           </View>
           <View style={styles.centerBox}>
@@ -218,7 +225,7 @@ export default function WorksScreen() {
             <Text style={styles.cardFailTitle} numberOfLines={1}>
               {item.title}
             </Text>
-            <Text style={styles.failHint}>点击查看原因</Text>
+            <Text style={styles.failHint}>{optimisticFailed ? '点击查看或重试' : '点击查看原因'}</Text>
           </View>
         </Pressable>
       );

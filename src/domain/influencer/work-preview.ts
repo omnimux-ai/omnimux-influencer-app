@@ -467,9 +467,15 @@ export function resolveRemakeFromTaskPlan(
  * Formats localized active progress labels for running tasks in Works and Home recent strip.
  */
 export function formatActiveTaskStatusLabel(
-  task: Pick<InfluencerTask, 'status' | 'progress'>,
+  task: Pick<InfluencerTask, 'status' | 'progress' | 'submission_phase'>,
   opts?: { compact?: boolean },
 ): string {
+  if (task.submission_phase === 'uploading') {
+    return opts?.compact ? '上传中' : '上传素材中';
+  }
+  if (task.submission_phase === 'creating') {
+    return opts?.compact ? '提交中' : '提交任务中';
+  }
   const rawProgress = Number.isFinite(task.progress) ? Math.round(task.progress) : 0;
   const progress = Math.min(100, Math.max(0, rawProgress));
   if (task.status === 'queued' || task.status === 'waiting') {

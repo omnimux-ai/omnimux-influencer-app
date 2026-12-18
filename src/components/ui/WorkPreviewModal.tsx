@@ -34,6 +34,7 @@ import {
   resolveWorkPreviewMeasuredRatio,
 } from '@/domain/influencer/media-framing';
 import { resolveTaskSaveTarget } from '@/domain/influencer/media-save';
+import { isOptimisticTask } from '@/domain/influencer/optimistic-tasks';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import {
   buildUpscaleImageSourceFromTask,
@@ -89,6 +90,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const generateMultiViewForTask = useWorkbenchStore((s) => s.generateMultiViewForTask);
   const saveTaskAsIdentity = useWorkbenchStore((s) => s.saveTaskAsIdentity);
   const deleteWork = useWorkbenchStore((s) => s.deleteWork);
+  const retryOptimisticTask = useWorkbenchStore((s) => s.retryOptimisticTask);
   const touchWorkMediaCache = useWorkbenchStore((s) => s.touchWorkMediaCache);
   const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
 
@@ -378,6 +380,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const isSheetPreview = Boolean(task && !isImagePreview);
   const isFullscreenSheet = !confirmingDelete && task?.status !== 'failed';
   const isLocalTask = isLocalImportedTask(task);
+  const isOptimistic = isOptimisticTask(task);
 
   const handleModalClose = () => {
     if (confirmingDelete) {
@@ -394,9 +397,11 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const deleteConfirmDesc = task
     ? isLocalTask
       ? `删除后将从本机移除「${task.title}」。`
-      : dataMode === 'live'
-        ? `删除后将从本机作品列表移除「${task.title}」，刷新后也不会重新出现。`
-        : `删除后将从本地作品列表移除「${task.title}」。`
+      : isOptimistic
+        ? `删除后将从列表移除「${task.title}」。`
+        : dataMode === 'live'
+          ? `删除后将从本机作品列表移除「${task.title}」，刷新后也不会重新出现。`
+          : `删除后将从本地作品列表移除「${task.title}」。`
     : '';
 
   const deleteConfirmFooter = task ? (
@@ -654,8 +659,14 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
             style={{ flex: 1 }}
           />
           <InkButton
-            label="重新生成"
+            label={isOptimistic ? '重试提交' : '重新生成'}
             onPress={() => {
+              if (isOptimistic) {
+                const retryId = task.task_id;
+                closeModal();
+                void retryOptimisticTask(retryId);
+                return;
+              }
               const targetKind = task.kind;
               closeAndRunAfterDismiss(() => {
                 if (targetKind === 'character' || targetKind === 'multiview') {
@@ -804,7 +815,10 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
           ) : task.status === 'failed' ? (
             <View style={styles.failDetailCard}>
               <Text style={styles.failReason}>
-                {task.fail_reason || '生成超时，系统已自动退回星钻。'}
+                {task.fail_reason ||
+                  (isOptimistic
+                    ? '提交失败，未扣除星钻，可重试提交。'
+                    : '生成超时，系统已自动退回星钻。')}
               </Text>
             </View>
           ) : playableVideoUri ? (

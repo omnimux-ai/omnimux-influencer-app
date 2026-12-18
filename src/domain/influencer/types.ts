@@ -219,6 +219,8 @@ export type TaskStatus =
   | 'failed'
   | 'failed_credits';
 
+export type OptimisticSubmissionPhase = 'uploading' | 'creating';
+
 export interface TaskArtifact {
   key?: string;
   type: 'image' | 'video' | string;
@@ -266,6 +268,7 @@ export interface InfluencerTask {
   request_id?: string;
   kind: TaskKind;
   status: TaskStatus;
+  submission_phase?: OptimisticSubmissionPhase;
   progress: number;
   title: string;
   mode?: MotionMode;
