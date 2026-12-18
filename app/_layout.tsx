@@ -8,6 +8,7 @@ import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { GlobalAppUpdateModal } from '@/components/ui/AppUpdateModal';
 import { GlobalAuthAndPaywallModals } from '@/components/ui/PaywallModal';
 import { ToastHost } from '@/components/ui/ToastHost';
 import {
@@ -18,6 +19,7 @@ import {
 } from '@/domain/influencer/link-telemetry';
 import { parseShareDeepLink } from '@/native/share-intake';
 import { gatewayApi } from '@/services/api/gateway-client';
+import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -43,6 +45,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     void bootstrap();
+    void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });
   }, [bootstrap]);
 
   useEffect(() => {
@@ -58,6 +61,7 @@ export default function RootLayout() {
       appStateRef.current = nextState;
       if (wasBg && nextState === 'active') {
         void checkWalletResume();
+        void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });
       }
     });
     if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') {
@@ -69,6 +73,7 @@ export default function RootLayout() {
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
         void checkWalletResume();
+        void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });
       }
     };
     window.addEventListener('focus', onFocus);
@@ -243,6 +248,7 @@ export default function RootLayout() {
             <Stack.Screen name="works" />
           </Stack>
           <GlobalAuthAndPaywallModals />
+          <GlobalAppUpdateModal />
           <ToastHost />
         </QueryClientProvider>
       </SafeAreaProvider>

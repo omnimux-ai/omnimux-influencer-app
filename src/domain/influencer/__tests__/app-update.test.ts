@@ -2,15 +2,22 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { getUpdateCheckUrl, getWebBuildId } from '../../../config/env';
 import {
   APP_ABOUT_COPY,
+  AUTO_UPDATE_CHECK_COOLDOWN_MS,
   buildUpdateCheckRequestUrl,
   compareSemver,
   evaluateAppUpdate,
+  formatAppReleaseKey,
   formatAppVersionLabel,
   formatUpdateCheckErrorMessage,
+  hasAvailableAppUpdate,
   normalizeSafeUpdateUrl,
   parsePositiveBuildNumber,
   parseSemver,
+  parseStoredAppUpdatePrefs,
   parseVersionManifest,
+  shouldPresentAutoUpdatePrompt,
+  shouldRunAutoUpdateCheck,
+  shouldShowHomeUpdateBadge,
 } from '../app-update';
 import { RequestTimeoutError } from '../network-resilience';
 
@@ -164,6 +171,8 @@ describe('app version and update check contract', () => {
       status: 'update_available',
       currentLabel: '1.0.0 (4)',
       latestLabel: '1.0.0 (5)',
+      releaseKey: 'ios:1.0.0+5',
+      isForced: false,
       updateUrl: 'https://testflight.apple.com/join/starmiro',
       notes: ['优化稳定性'],
       canReloadWeb: false,
@@ -190,6 +199,8 @@ describe('app version and update check contract', () => {
       status: 'update_available',
       currentLabel: '1.0.0 (1)',
       latestLabel: '1.1.0 (2)',
+      releaseKey: 'android:1.1.0+2',
+      isForced: false,
       updateUrl: null,
       notes: ['优化稳定性'],
       canReloadWeb: false,
@@ -207,6 +218,8 @@ describe('app version and update check contract', () => {
       status: 'update_available',
       currentLabel: '1.0.0',
       latestLabel: '1.0.0',
+      releaseKey: 'web:1.0.0+sha-new',
+      isForced: false,
       updateUrl: null,
       notes: ['优化稳定性'],
       canReloadWeb: true,
@@ -291,16 +304,290 @@ describe('app version and update check contract', () => {
     expect(headersText).toContain('Access-Control-Allow-Origin: *');
   });
 
-  it('wires /about route, Me screen entry, and About screen design & copy contracts', async () => {
-    const [layoutSrc, meSrc, aboutSrc] = await Promise.all([
+  it('validates and evaluates force-update bounds across semver, build numbers, and force flags', () => {
+    expect(
+      parseVersionManifest({
+        schemaVersion: 1,
+        version: '1.1.0',
+        minVersion: 'not-semver',
+      }),
+    ).toBeNull();
+    expect(
+      parseVersionManifest({
+        schemaVersion: 1,
+        version: '1.1.0',
+        force: 'yes',
+      }),
+    ).toBeNull();
+    expect(
+      parseVersionManifest({
+        schemaVersion: 1,
+        version: '1.1.0',
+        ios: { version: '1.1.0', buildNumber: '25', minBuildNumber: '0' },
+      }),
+    ).toBeNull();
+    expect(
+      parseVersionManifest({
+        schemaVersion: 1,
+        version: '1.1.0',
+        android: { version: '1.1.0', versionCode: 10, minVersionCode: -1 },
+      }),
+    ).toBeNull();
+
+    const minBuildManifest = parseVersionManifest({
+      schemaVersion: 1,
+      version: '1.0.0',
+      ios: {
+        version: '1.0.0',
+        buildNumber: '22',
+        minBuildNumber: '20',
+        updateUrl: 'https://testflight.apple.com/join/starmiro',
+      },
+      android: {
+        version: '1.2.0',
+        versionCode: 12,
+        minVersion: '1.1.0',
+        minVersionCode: 10,
+      },
+      web: {
+        version: '1.2.0',
+        buildId: 'sha-120',
+        minVersion: '1.1.0',
+      },
+      notes: ['强制兼容升级'],
+    })!;
+
+    // Below minBuildNumber -> forced
+    const forcedIos = evaluateAppUpdate(
+      { platform: 'ios', version: '1.0.0', buildNumber: '19' },
+      minBuildManifest,
+      2000,
+    );
+    expect(forcedIos.status).toBe('update_available');
+    if (forcedIos.status === 'update_available') {
+      expect(forcedIos.isForced).toBe(true);
+      expect(forcedIos.releaseKey).toBe('ios:1.0.0+22');
+    }
+
+    // Equal to minBuildNumber but below latest -> optional update
+    const optionalIos = evaluateAppUpdate(
+      { platform: 'ios', version: '1.0.0', buildNumber: '20' },
+      minBuildManifest,
+      2000,
+    );
+    expect(optionalIos.status).toBe('update_available');
+    if (optionalIos.status === 'update_available') {
+      expect(optionalIos.isForced).toBe(false);
+    }
+
+    // Already on latest build -> up_to_date even when minBuildNumber exists
+    expect(
+      evaluateAppUpdate(
+        { platform: 'ios', version: '1.0.0', buildNumber: '22' },
+        minBuildManifest,
+        2000,
+      ).status,
+    ).toBe('up_to_date');
+
+    // Android below minVersionCode at minVersion -> forced; at minVersionCode -> optional
+    const forcedAndroid = evaluateAppUpdate(
+      { platform: 'android', version: '1.1.0', buildNumber: '9' },
+      minBuildManifest,
+      2000,
+    );
+    expect(forcedAndroid.status === 'update_available' && forcedAndroid.isForced).toBe(true);
+    const optionalAndroid = evaluateAppUpdate(
+      { platform: 'android', version: '1.1.0', buildNumber: '10' },
+      minBuildManifest,
+      2000,
+    );
+    expect(optionalAndroid.status === 'update_available' && optionalAndroid.isForced).toBe(false);
+
+    // Web below minVersion -> forced
+    const forcedWeb = evaluateAppUpdate(
+      { platform: 'web', version: '1.0.5', buildNumber: null, webBuildId: 'old' },
+      minBuildManifest,
+      2000,
+    );
+    expect(forcedWeb.status === 'update_available' && forcedWeb.isForced).toBe(true);
+
+    // Top-level force flag makes update forced when update exists, but never when already up_to_date
+    const flagManifest = parseVersionManifest({
+      schemaVersion: 1,
+      version: '1.0.0',
+      force: true,
+      ios: { version: '1.0.0', buildNumber: '20' },
+      notes: [],
+    })!;
+    const flagForced = evaluateAppUpdate(
+      { platform: 'ios', version: '1.0.0', buildNumber: '19' },
+      flagManifest,
+      3000,
+    );
+    expect(flagForced.status === 'update_available' && flagForced.isForced).toBe(true);
+    expect(
+      evaluateAppUpdate({ platform: 'ios', version: '1.0.0', buildNumber: '20' }, flagManifest, 3000)
+        .status,
+    ).toBe('up_to_date');
+  });
+
+  it('handles release keys, cooldown throttling, prompt suppression, badges, and stored prefs', () => {
+    expect(formatAppReleaseKey('ios', 'v1.0.0', '20')).toBe('ios:1.0.0+20');
+    expect(formatAppReleaseKey('android', '1.2.0', '8')).toBe('android:1.2.0+8');
+    expect(formatAppReleaseKey('web', '1.0.0', null, 'sha-abc')).toBe('web:1.0.0+sha-abc');
+    expect(formatAppReleaseKey('web', '1.0.0', null, null)).toBe('web:1.0.0');
+
+    expect(parseStoredAppUpdatePrefs(null)).toEqual({ dismissedReleaseKey: null });
+    expect(parseStoredAppUpdatePrefs('bad-json')).toEqual({ dismissedReleaseKey: null });
+    expect(parseStoredAppUpdatePrefs(JSON.stringify({ dismissedReleaseKey: '   ' }))).toEqual({
+      dismissedReleaseKey: null,
+    });
+    expect(
+      parseStoredAppUpdatePrefs(JSON.stringify({ dismissedReleaseKey: ' ios:1.0.0+20 ' })),
+    ).toEqual({
+      dismissedReleaseKey: 'ios:1.0.0+20',
+    });
+
+    expect(
+      shouldRunAutoUpdateCheck({ isChecking: true, lastAttemptAt: null, now: 10_000, force: true }),
+    ).toBe(false);
+    expect(
+      shouldRunAutoUpdateCheck({ isChecking: false, lastAttemptAt: null, now: 10_000 }),
+    ).toBe(true);
+    expect(
+      shouldRunAutoUpdateCheck({
+        isChecking: false,
+        lastAttemptAt: 1_000,
+        now: 1_000 + AUTO_UPDATE_CHECK_COOLDOWN_MS - 1,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRunAutoUpdateCheck({
+        isChecking: false,
+        lastAttemptAt: 1_000,
+        now: 1_000 + AUTO_UPDATE_CHECK_COOLDOWN_MS,
+      }),
+    ).toBe(true);
+    expect(
+      shouldRunAutoUpdateCheck({
+        isChecking: false,
+        lastAttemptAt: 1_000,
+        now: 2_000,
+        force: true,
+      }),
+    ).toBe(true);
+
+    const optionalEval: Extract<
+      ReturnType<typeof evaluateAppUpdate>,
+      { status: 'update_available' }
+    > = {
+      status: 'update_available',
+      currentLabel: '1.0.0 (19)',
+      latestLabel: '1.0.0 (20)',
+      releaseKey: 'ios:1.0.0+20',
+      isForced: false,
+      updateUrl: 'https://testflight.apple.com/join/example',
+      notes: ['优化稳定性'],
+      canReloadWeb: false,
+      checkedAt: 1000,
+    };
+    const forcedEval = { ...optionalEval, isForced: true };
+    const upToDateEval: Extract<
+      ReturnType<typeof evaluateAppUpdate>,
+      { status: 'up_to_date' }
+    > = {
+      status: 'up_to_date',
+      currentLabel: '1.0.0 (20)',
+      latestLabel: '1.0.0 (20)',
+      checkedAt: 1000,
+    };
+
+    expect(
+      shouldPresentAutoUpdatePrompt({
+        evaluation: optionalEval,
+        dismissedReleaseKey: null,
+        snoozedReleaseKey: null,
+        isBlockingModalOpen: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldPresentAutoUpdatePrompt({
+        evaluation: optionalEval,
+        dismissedReleaseKey: 'ios:1.0.0+20',
+        snoozedReleaseKey: null,
+        isBlockingModalOpen: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldPresentAutoUpdatePrompt({
+        evaluation: optionalEval,
+        dismissedReleaseKey: null,
+        snoozedReleaseKey: 'ios:1.0.0+20',
+        isBlockingModalOpen: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldPresentAutoUpdatePrompt({
+        evaluation: optionalEval,
+        dismissedReleaseKey: null,
+        snoozedReleaseKey: null,
+        isBlockingModalOpen: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldPresentAutoUpdatePrompt({
+        evaluation: forcedEval,
+        dismissedReleaseKey: 'ios:1.0.0+20',
+        snoozedReleaseKey: 'ios:1.0.0+20',
+        isBlockingModalOpen: true,
+      }),
+    ).toBe(true);
+
+    expect(shouldShowHomeUpdateBadge(optionalEval, null)).toBe(true);
+    expect(shouldShowHomeUpdateBadge(optionalEval, 'ios:1.0.0+20')).toBe(false);
+    expect(shouldShowHomeUpdateBadge(forcedEval, 'ios:1.0.0+20')).toBe(true);
+    expect(shouldShowHomeUpdateBadge(upToDateEval, null)).toBe(false);
+
+    expect(hasAvailableAppUpdate(optionalEval)).toBe(true);
+    expect(hasAvailableAppUpdate(upToDateEval)).toBe(false);
+    expect(hasAvailableAppUpdate(null)).toBe(false);
+  });
+
+  it('wires /about route, Me screen entry, global auto-update modal, and design & copy contracts', async () => {
+    const [layoutSrc, meSrc, aboutSrc, indexSrc, modalSrc, sheetSrc] = await Promise.all([
       readRepoFile('app/_layout.tsx'),
       readRepoFile('app/me.tsx'),
       readRepoFile('app/about.tsx'),
+      readRepoFile('app/index.tsx'),
+      readRepoFile('src/components/ui/AppUpdateModal.tsx'),
+      readRepoFile('src/components/ui/BottomSheetModal.tsx'),
     ]);
 
     expect(layoutSrc).toContain('<Stack.Screen name="about" />');
+    expect(layoutSrc).toContain('<GlobalAppUpdateModal />');
+    expect(layoutSrc).toContain("checkForUpdate({ source: 'auto' })");
+
     expect(meSrc).toContain("router.push('/about')");
     expect(meSrc).toContain('关于');
+    expect(meSrc).toContain('hasAvailableAppUpdate');
+
+    expect(indexSrc).toContain('shouldShowHomeUpdateBadge');
+    expect(indexSrc).toContain('我的，有新版本');
+
+    expect(sheetSrc).toContain('dismissible');
+    expect(sheetSrc).toContain('overlayZIndex');
+
+    expect(modalSrc).toContain('发现新版本');
+    expect(modalSrc).toContain('需要升级版本');
+    expect(modalSrc).toContain('忽略此版本');
+    expect(modalSrc).toContain('稍后提醒');
+    expect(modalSrc).toContain('立即更新');
+    expect(modalSrc).toContain('刷新获取新版');
+    expect(modalSrc).toContain('重新检查');
+    expect(modalSrc).toContain('tabular-nums');
+    expect(modalSrc).not.toContain('·');
+    expect(modalSrc).not.toContain('✦');
+    expect(modalSrc).not.toContain('OmniMux');
 
     expect(aboutSrc).toContain('APP_ABOUT_COPY');
     expect(aboutSrc).toContain('TOUCH_TARGET_MIN');
@@ -315,5 +602,6 @@ describe('app version and update check contract', () => {
     expect(aboutSrc).not.toContain('✦');
     expect(APP_ABOUT_COPY.description).not.toContain('·');
     expect(APP_ABOUT_COPY.description).not.toContain('OmniMux');
+    expect(APP_ABOUT_COPY.forceUpdateHint).not.toContain('·');
   });
 });

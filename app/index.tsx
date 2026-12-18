@@ -44,6 +44,7 @@ import {
   filterTemplatesByCategory,
   shouldAutoLoadExplore,
 } from '@/domain/influencer/explore-adapter';
+import { shouldShowHomeUpdateBadge } from '@/domain/influencer/app-update';
 import {
   HERO_BASE_HEIGHT,
   HERO_BODY_OVERLAP,
@@ -67,6 +68,7 @@ import {
   shouldPreferVideoFirstFramePreview,
 } from '@/domain/influencer/work-preview';
 import { VIDEO_REF_TEMPLATES, type HeroTemplateItem } from '@/services/api/starmiro-catalog';
+import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -84,6 +86,9 @@ export default function HomeScreen() {
   const isGuest = useAuthStore((s) => s.isGuest);
   const token = useAuthStore((s) => s.token);
   const showToast = useToastStore((s) => s.show);
+  const updateEvaluation = useAppUpdateStore((s) => s.evaluation);
+  const dismissedReleaseKey = useAppUpdateStore((s) => s.dismissedReleaseKey);
+  const showHomeUpdateDot = shouldShowHomeUpdateBadge(updateEvaluation, dismissedReleaseKey);
 
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
@@ -328,11 +333,12 @@ export default function HomeScreen() {
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="我的"
+                  accessibilityLabel={showHomeUpdateDot ? '我的，有新版本' : '我的'}
                   onPress={() => router.push('/me')}
                   style={({ pressed }) => [styles.circleBtn, pressed && styles.pressed]}
                 >
                   <User size={20} color={COLORS.textPrimary} />
+                  {showHomeUpdateDot ? <View pointerEvents="none" style={styles.updateDot} /> : null}
                 </Pressable>
               </View>
             </View>
@@ -844,6 +850,17 @@ const styles = StyleSheet.create({
   diamondBtn: {
     backgroundColor: 'rgba(14, 14, 16, 0.72)',
     borderColor: COLORS.brandRoseBorder,
+  },
+  updateDot: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 8,
+    height: 8,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.brandRose,
+    borderWidth: 1.5,
+    borderColor: COLORS.bgApp,
   },
   body: {
     marginTop: -HERO_BODY_OVERLAP,

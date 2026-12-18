@@ -26,7 +26,7 @@
 - **多视角建模（`app/multiview-modeling.tsx`）**：从首页「热门工具」入口直接打开的独立工具，专注四视角参考照采集（`正脸` / `半身` / `全身` / `侧全身`）、五种输出视图模式（`双图建档`、`单人写真`、`标准三视`、`表情四格`、`全景定妆`）、默认 `GPT Image 2.6` 出图规格（标准版 Flare / 精修版 Sunburst 与 `1K` / `2K`）与形象归档，支持直接免费保存实拍形象或提交生成任务。
 - **超清视频与超清图片（`app/upscale-video.tsx` & `app/upscale-image.tsx`）**：首页「热门工具」支持直接进入或从作品预览一键带入已有成片（`source_task_id` 免重传），对接 `/api/influencer/v1/upscales` 与 `/api/influencer/v1/options` 动态能力门控及工作台费率 `billing_quote`（随服务端 `availability.image_upscale` / `video_upscale` 开关自动解锁，支持 `volc-video-upscale-gen` / `standard` / `fast` 与 `volc-image-upscale`，重聚焦时自动刷新未开启状态并按真实费率展示星钻估算）。
 - **作品中心（`app/works.tsx`）**：已完成生成的作品（成片视频、封面、形象与定妆图、超清结果）会自动按账号隔离缓存至本机并在重启或弱网/离线时随时点击播放；同时支持通过授权链接或系统相册导入素材并在本机保存展示，统一管理排队/拆解/生成中异步任务进度、成片预览与系统分享导出、由角色主图一键派生多视角定妆照（`360° 侧颜防崩定妆`）及失败自动退还额度提示。
-- **账户与星钻充值（`app/me.tsx`、`app/about.tsx`、`app/recharge.tsx` & `PaywallModal.tsx`）**：支持游客态免登录浏览与草稿暂存、账号授权登录、按次消耗额度计费、余额不足自动拦截与充值后任务无缝续传，并在「我的」中提供「关于」页面展示产品简介、版本号及基于公开版本清单（`public/version.json`，支持 `EXPO_PUBLIC_UPDATE_CHECK_URL` 覆盖）的更新检查。
+- **账户与星钻充值（`app/me.tsx`、`app/about.tsx`、`app/recharge.tsx` & `PaywallModal.tsx`）**：支持游客态免登录浏览与草稿暂存、账号授权登录、按次消耗额度计费、余额不足自动拦截与充值后任务无缝续传，并支持启动及回前台静默自动检查公开版本清单（`public/version.json`，支持 `EXPO_PUBLIC_UPDATE_CHECK_URL` 覆盖与 `minVersion`/`minBuildNumber`/`force` 强更门禁），发现新版时弹出 `AppUpdateModal`（可选版本支持「稍后提醒」与「忽略此版本」，「我的」和「关于」同步展示玫瑰粉红点）并可在「关于」页随时手动重检与更新。
 
 ---
 
@@ -35,7 +35,7 @@
 ```text
 omnimux-influencer-app/
 ├── app/                        # Expo Router 页面路由（平铺 Stack 导航）
-│   ├── _layout.tsx             # 全局根布局、分享链接接收与登录/充值弹窗挂载
+│   ├── _layout.tsx             # 全局根布局、分享链接接收与登录/充值/升级弹窗挂载
 │   ├── index.tsx               # 灵感首页（全屏爆款模板流）
 │   ├── remake.tsx              # 爆款复刻工作台（含授权链接导入、配方选择与任务提交）
 │   ├── identities.tsx          # 分身资产列表与管理
@@ -52,12 +52,12 @@ omnimux-influencer-app/
 │   └── market-research-and-brand-positioning.md  # 市场研究、品牌定位与运营白皮书
 ├── src/
 │   ├── assets/                 # 本地内置示例封面、角色与预设媒体映射
-│   ├── components/ui/          # 暗房视觉通用 UI 组件（InkButton, OverlayHeader, PaywallModal 等）
+│   ├── components/ui/          # 暗房视觉通用 UI 组件（InkButton, OverlayHeader, PaywallModal, AppUpdateModal 等）
 │   ├── config/                 # 环境变量与数据源模式读取
 │   ├── domain/influencer/      # 领域模型、计费公式、配方编译、素材校验与单元测试
 │   ├── native/                 # 系统分享导入（Share Intake）与视频裁剪原生桥接封装
 │   ├── services/               # OmniMux 网关 API 客户端、媒体上传、安全会话与离线 Mock 适配器
-│   ├── stores/                 # Zustand 状态管理（workbench-store, auth-store, toast-store）
+│   ├── stores/                 # Zustand 状态管理（workbench-store, auth-store, app-update-store, toast-store）
 │   └── theme/                  # 视觉设计 Token（色彩、间距、圆角、触控热区）
 ├── AGENTS.md                   # 仓库工程规范与 AI Agent 协作约定
 ├── DESIGN.md                   # 品牌视觉与全端 UI 设计规范（方向 A 高定影棚暗房单一真源）
