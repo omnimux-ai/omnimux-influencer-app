@@ -43,7 +43,7 @@ export function buildOptimisticStylingTask(params: {
   modelVersion?: IdentityModelVersion;
   resolution: IdentityResolution;
   aspectRatio: IdentityAspectRatio;
-  framing: IdentityFraming;
+  framing?: IdentityFraming;
   presetId?: string;
   prompt?: string;
   initialPhase?: OptimisticSubmissionPhase;
@@ -61,11 +61,12 @@ export function buildOptimisticStylingTask(params: {
     image_uri: params.imageUri,
     created_at: params.createdAt ?? Date.now(),
     input: {
+      ...(params.source === 'retouch' ? { mode: 'retouch' as const } : {}),
       model: params.modelId,
       ...(params.modelVersion ? { model_version: params.modelVersion } : {}),
       resolution: params.resolution,
       aspect_ratio: params.aspectRatio,
-      framing: params.framing,
+      ...(params.framing ? { framing: params.framing } : {}),
       ...(params.presetId ? { preset_id: params.presetId } : {}),
       ...(params.prompt ? { prompt: params.prompt } : {}),
     },

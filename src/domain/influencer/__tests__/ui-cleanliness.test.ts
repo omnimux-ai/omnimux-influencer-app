@@ -173,6 +173,24 @@ describe('ui cleanliness contract', () => {
     expect(composerSrc).toContain('请输入修图、改图要求，支持添加参考图');
   });
 
+  it('removes framing options and preset ratio overrides while rendering iconized aspect ratios in StylingWorkbench', async () => {
+    const [workbenchSrc, pickerSrc] = await Promise.all([
+      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readRepoText('src/components/ui/AspectRatioPicker.tsx'),
+    ]);
+    expect(workbenchSrc).not.toContain('构图景别');
+    expect(workbenchSrc).not.toContain('STYLING_FRAMINGS');
+    expect(workbenchSrc).not.toContain('setFraming');
+    expect(workbenchSrc).not.toContain('setAspectRatio(preset.aspectRatio)');
+    expect(workbenchSrc).toContain('DEFAULT_STYLING_ASPECT_RATIO');
+    expect(workbenchSrc).toContain('AspectRatioPicker');
+    expect(workbenchSrc).toContain('formatStylingAspectRatioLabel(effectiveAspectRatio)');
+    expect(pickerSrc).not.toContain('·');
+    expect(pickerSrc).not.toContain('✦');
+    expect(pickerSrc).toContain('accessibilityRole="radiogroup"');
+    expect(pickerSrc).toContain('TOUCH_TARGET_MIN');
+  });
+
   it('previews outfits before applying them in Live and in Mock with an original photo', async () => {
     const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).toMatch(

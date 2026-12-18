@@ -55,12 +55,12 @@ import {
   type FemalePropCategoryId,
 } from '@/domain/influencer/female-props';
 import {
+  DEFAULT_STYLING_ASPECT_RATIO,
   getMergedStylingCategory,
   isStylingSlotSupported,
   FALLBACK_STYLING_TAXONOMY,
   RETOUCH_PROMPT_SUGGESTIONS,
   STYLING_ASPECT_RATIOS,
-  STYLING_FRAMINGS,
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
   STYLING_RETOUCH_CATEGORY_ID,
@@ -74,6 +74,7 @@ import {
   compileStylingRequestPayload,
   filterStylingPresetsByCategory,
   findStylingOption,
+  formatStylingAspectRatioLabel,
   getAvailablePresetCategories,
   getStylingCategory,
   getStylingCategoryLabel,
@@ -105,7 +106,6 @@ import {
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import type {
   IdentityAspectRatio,
-  IdentityFraming,
   Selection,
   StylingRefSlot,
   StylingReferenceInput,
@@ -117,6 +117,7 @@ import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
+import { AspectRatioPicker } from '@/components/ui/AspectRatioPicker';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
@@ -294,8 +295,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [previewDraft, setPreviewTarget] = useState<PreviewTargetState | null>(null);
 
   const [tierId, setTierId] = useState<StylingGenerationTierId>('fast');
-  const [aspectRatio, setAspectRatio] = useState<IdentityAspectRatio>('3:4');
-  const [framing, setFraming] = useState<IdentityFraming>('half_body');
+  const [aspectRatio, setAspectRatio] = useState<IdentityAspectRatio>(DEFAULT_STYLING_ASPECT_RATIO);
   const [prompt, setPrompt] = useState('');
 
   const [retouchPrompt, setRetouchPrompt] = useState('');
@@ -355,6 +355,43 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const activeTierSpec = useMemo(
     () => resolveStylingTierSpec(tierId, gatewayCapabilities.styling),
     [gatewayCapabilities.styling, tierId],
+  );
+
+  const supportedAspectRatios = useMemo(() => {
+    if (dataMode !== 'live') return null;
+    const modelRatios = gatewayCapabilities.styling?.models?.find(
+      (m) => m.id === activeTierSpec.modelId,
+    )?.aspectRatios;
+    if (modelRatios?.length) return modelRatios;
+    const capRatios = gatewayCapabilities.styling?.aspectRatios;
+    return capRatios?.length ? capRatios : null;
+  }, [
+    activeTierSpec.modelId,
+    dataMode,
+    gatewayCapabilities.styling?.aspectRatios,
+    gatewayCapabilities.styling?.models,
+  ]);
+
+  const effectiveAspectRatio: IdentityAspectRatio = useMemo(() => {
+    if (!supportedAspectRatios?.length || supportedAspectRatios.includes(aspectRatio)) {
+      return aspectRatio;
+    }
+    if (supportedAspectRatios.includes(DEFAULT_STYLING_ASPECT_RATIO)) {
+      return DEFAULT_STYLING_ASPECT_RATIO;
+    }
+    return supportedAspectRatios[0];
+  }, [aspectRatio, supportedAspectRatios]);
+
+  const aspectRatioOptions = useMemo(
+    () =>
+      STYLING_ASPECT_RATIOS.map((item) => ({
+        value: item.value,
+        label: item.label,
+        disabled: Boolean(
+          supportedAspectRatios?.length && !supportedAspectRatios.includes(item.value),
+        ),
+      })),
+    [supportedAspectRatios],
   );
 
   const quotedCredits = useMemo(
@@ -626,8 +663,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       references: placeholderRefs,
       presetId: selectedPresetId,
       prompt: compiledPrompt,
-      aspectRatio,
-      framing,
+      aspectRatio: effectiveAspectRatio,
       modelId: activeTierSpec.modelId,
       modelVersion: activeTierSpec.modelVersion,
       resolution: activeTierSpec.resolution,
@@ -640,11 +676,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     activeTierSpec.modelId,
     activeTierSpec.modelVersion,
     activeTierSpec.resolution,
-    aspectRatio,
     baseRecipeId,
     customUploads,
     dataMode,
-    framing,
+    effectiveAspectRatio,
     gatewayCapabilities.styling?.models,
     gatewayCapabilities.styling?.referenceSlots,
     gatewayCapabilities.styling?.taxonomy,
@@ -813,8 +848,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     void Haptics.selectionAsync().catch(() => undefined);
     setSelectedPresetId(preset.id);
     setBaseRecipeId(preset.id);
-    setAspectRatio(preset.aspectRatio);
-    setFraming(preset.framing);
     const nextDraft = applyPresetToStylingDraft({
       preset: { ...preset, references: {} },
       prevSelection: selection,
@@ -936,8 +969,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           remoteSubjectUrl,
           subjectMeta,
           tierId,
-          aspectRatio,
-          framing,
+          aspectRatio: effectiveAspectRatio,
           selection: {},
           references: {},
           customUploadSlots:
@@ -1005,8 +1037,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           remoteSubjectUrl,
           subjectMeta,
           tierId,
-          aspectRatio,
-          framing,
+          aspectRatio: effectiveAspectRatio,
           selection,
           references: {},
           customUploadSlots: customUploads,
@@ -1240,7 +1271,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         setRetouchPrompt((prev) => applyRetouchPromptSuggestion(prev, suggestionId))
       }
       specResolution={activeTierSpec.resolution}
-      specAspectRatio={aspectRatio}
+      specAspectRatio={formatStylingAspectRatioLabel(effectiveAspectRatio)}
       quotedCreditsLabel={formatCredits(quotedCredits)}
       onOpenSpecSheet={() => {
         Keyboard.dismiss();
@@ -1268,20 +1299,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       </View>
 
       <View style={styles.sheetSection}>
-        <Text style={styles.sheetFieldLabel}>画幅比例</Text>
-        <SegmentedTrack<IdentityAspectRatio>
-          value={aspectRatio}
+        <Text style={styles.sheetFieldLabel}>画面比例</Text>
+        <AspectRatioPicker
+          value={effectiveAspectRatio}
           onChange={setAspectRatio}
-          options={STYLING_ASPECT_RATIOS.map((r) => ({ value: r.value, label: r.label }))}
-        />
-      </View>
-
-      <View style={styles.sheetSection}>
-        <Text style={styles.sheetFieldLabel}>构图景别</Text>
-        <SegmentedTrack<IdentityFraming>
-          value={framing}
-          onChange={setFraming}
-          options={STYLING_FRAMINGS.map((f) => ({ value: f.value, label: f.label }))}
+          options={aspectRatioOptions}
         />
       </View>
     </>

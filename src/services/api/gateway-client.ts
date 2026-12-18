@@ -34,6 +34,7 @@ import type {
   MotionMode,
   Selection,
   StyleDimensionId,
+  StylingPromptMode,
   TaskKind,
 } from '@/domain/influencer/types';
 
@@ -147,6 +148,7 @@ export interface CliTaskListResponse {
 
 export interface CreateStylingPayload {
   request_id: string;
+  mode?: StylingPromptMode;
   model?: string;
   model_version?: IdentityModelVersion;
   resolution?: IdentityResolution;

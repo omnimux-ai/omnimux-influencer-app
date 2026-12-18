@@ -60,6 +60,7 @@ import type {
   ShotSlotId,
 } from '@/domain/influencer/types';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
+import { parseAspectRatioString } from '@/domain/influencer/work-preview';
 import { SHOT_SLOTS } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -74,10 +75,7 @@ function formatCredits(value: number): string {
 }
 
 function ratioToNumeric(ratio: IdentityAspectRatio): number {
-  if (ratio === '9:16') return 9 / 16;
-  if (ratio === '3:4') return 3 / 4;
-  if (ratio === '1:1') return 1;
-  return 16 / 9;
+  return parseAspectRatioString(ratio) ?? 3 / 4;
 }
 
 function ShotGuideSvg(props: { slotId: ShotSlotId; size?: number; color?: string }) {

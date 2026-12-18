@@ -230,7 +230,7 @@ export interface TaskArtifact {
 }
 
 export interface GatewayTaskInput {
-  mode?: MotionMode;
+  mode?: MotionMode | StylingPromptMode;
   prompt?: string;
   resolution?: string;
   duration_sec?: number;
@@ -373,7 +373,20 @@ export type IdentityViewMode =
 
 export type IdentityFraming = 'closeup' | 'half_body' | 'full_body';
 
-export type IdentityAspectRatio = '3:4' | '9:16' | '1:1' | '16:9';
+export type IdentityAspectRatio =
+  | 'auto'
+  | '1:1'
+  | '3:2'
+  | '2:3'
+  | '4:3'
+  | '3:4'
+  | '5:4'
+  | '4:5'
+  | '16:9'
+  | '9:16'
+  | '21:9';
+
+export type StylingPromptMode = 'styling' | 'retouch';
 
 export type IdentityResolution = '1K' | '1.5K' | '2K';
 
@@ -457,6 +470,7 @@ export interface StylingCapabilityOptions {
   taxonomy?: StylingTaxonomyData;
   taxonomyEtag?: string;
   defaultModel: string;
+  modes?: StylingPromptMode[];
   aspectRatios: IdentityAspectRatio[];
   defaultAspectRatio: IdentityAspectRatio;
   framings: IdentityFraming[];

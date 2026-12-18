@@ -13,6 +13,7 @@ import type {
   IdentityResolution,
   ImageUpscaleCapabilityOptions,
   InfluencerTask,
+  MotionMode,
   PolishLevel,
   Selection,
   StreamerIdentity,
@@ -20,11 +21,13 @@ import type {
   StyleExtractCapabilityOptions,
   StylingCapabilityOptions,
   StylingModelOption,
+  StylingPromptMode,
   StylingRefSlot,
   StylingTaxonomyData,
   VideoGenerationResolution,
   VideoUpscaleCapabilityOptions,
 } from './types';
+import { isValidIdentityAspectRatio } from './styling';
 import {
   STYLE_EXTRACT_ASPECT_RATIO,
   STYLE_EXTRACT_DEFAULT_CREDITS,
@@ -369,10 +372,7 @@ export function parseGatewayCapabilities(
         ? defaultResRaw
         : (rawResolutions[0] ?? '1K');
     const rawAspectRatios = Array.isArray(obj.aspect_ratios)
-      ? obj.aspect_ratios.filter(
-          (a): a is IdentityAspectRatio =>
-            a === '16:9' || a === '3:4' || a === '9:16' || a === '1:1',
-        )
+      ? obj.aspect_ratios.filter((a): a is IdentityAspectRatio => isValidIdentityAspectRatio(a))
       : [];
 
     const supportsReference =
@@ -424,10 +424,7 @@ export function parseGatewayCapabilities(
           ? defaultResRaw
           : (rawResolutions[0] ?? '1K');
       const rawAspectRatios = Array.isArray(obj.aspect_ratios)
-        ? obj.aspect_ratios.filter(
-            (a): a is IdentityAspectRatio =>
-              a === '16:9' || a === '3:4' || a === '9:16' || a === '1:1',
-          )
+        ? obj.aspect_ratios.filter((a): a is IdentityAspectRatio => isValidIdentityAspectRatio(a))
         : [];
       const verInfo = parseVersions(obj.versions, obj.default_version);
       stylingModels.push({
@@ -445,14 +442,18 @@ export function parseGatewayCapabilities(
         resolutions: rawResolutions.length > 0 ? rawResolutions : ['1K', '2K'],
         defaultResolution,
         aspectRatios:
-          rawAspectRatios.length > 0 ? rawAspectRatios : ['3:4', '9:16', '1:1', '16:9'],
+          rawAspectRatios.length > 0 ? rawAspectRatios : ['auto', '3:4', '9:16', '1:1', '16:9'],
       });
     }
 
     const validRatios = Array.isArray(stylingObj.aspect_ratios)
-      ? stylingObj.aspect_ratios.filter(
-          (a): a is IdentityAspectRatio =>
-            a === '16:9' || a === '3:4' || a === '9:16' || a === '1:1',
+      ? stylingObj.aspect_ratios.filter((a): a is IdentityAspectRatio =>
+          isValidIdentityAspectRatio(a),
+        )
+      : [];
+    const validModes = Array.isArray(stylingObj.modes)
+      ? stylingObj.modes.filter(
+          (m): m is StylingPromptMode => m === 'styling' || m === 'retouch',
         )
       : [];
     const validFramings = Array.isArray(stylingObj.framings)
@@ -489,13 +490,14 @@ export function parseGatewayCapabilities(
         typeof stylingObj.default_model === 'string' && stylingObj.default_model
           ? stylingObj.default_model
           : 'gpt-image-2.6',
-      aspectRatios: validRatios.length > 0 ? validRatios : ['3:4', '9:16', '1:1', '16:9'],
-      defaultAspectRatio:
-        stylingObj.default_aspect_ratio === '9:16' ||
-        stylingObj.default_aspect_ratio === '1:1' ||
-        stylingObj.default_aspect_ratio === '16:9'
-          ? stylingObj.default_aspect_ratio
-          : '3:4',
+      ...(validModes.length > 0 ? { modes: validModes } : {}),
+      aspectRatios:
+        validRatios.length > 0
+          ? validRatios
+          : ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '5:4', '4:5', '16:9', '9:16', '21:9'],
+      defaultAspectRatio: isValidIdentityAspectRatio(stylingObj.default_aspect_ratio)
+        ? stylingObj.default_aspect_ratio
+        : 'auto',
       framings: validFramings.length > 0 ? validFramings : ['closeup', 'half_body', 'full_body'],
       defaultFraming:
         stylingObj.default_framing === 'closeup' || stylingObj.default_framing === 'full_body'
@@ -548,11 +550,15 @@ export function parseGatewayCapabilities(
   };
 }
 
+function isMotionMode(val: unknown): val is MotionMode {
+  return val === 'motion' || val === 'replace' || val === 'recreate';
+}
+
 export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
   const artifacts = Array.isArray(task.artifacts) ? task.artifacts : [];
   const input = task.input && typeof task.input === 'object' ? task.input : undefined;
 
-  const mode = task.mode ?? input?.mode;
+  const mode = task.mode ?? (isMotionMode(input?.mode) ? input.mode : undefined);
   const durationSec = task.duration_sec ?? input?.duration_sec;
   const tier = task.tier ?? input?.tier;
   const parentTaskId = task.parent_task_id ?? input?.parent_task_id;
@@ -616,7 +622,7 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
       }
     } else if (task.kind === 'styling') {
       params = [
-        '真人妆造',
+        input?.mode === 'retouch' ? 'AI 修图' : '真人妆造',
         input?.model ? getIdentityModelMeta(input.model).label : '',
         input?.model_version || '',
         resolution || '',
@@ -658,7 +664,9 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
     task.kind === 'character'
       ? '专属形象'
       : task.kind === 'styling'
-        ? '形象妆造'
+        ? input?.mode === 'retouch'
+          ? 'AI 修图'
+          : '形象妆造'
         : task.kind === 'style_extract'
           ? '元素提取'
           : task.kind === 'multiview'
@@ -761,6 +769,7 @@ export function mergeLocalVideoTaskMetadata(
       task.title === '爆款成片' ||
       task.title === '专属形象' ||
       task.title === '形象妆造' ||
+      task.title === 'AI 修图' ||
       task.title === '360° 定妆图' ||
       task.title === '超清视频' ||
       task.title === '超清图片';
