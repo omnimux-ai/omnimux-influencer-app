@@ -8,6 +8,9 @@ import {
   DEFAULT_STYLE_OVERRIDES,
   FOLLOW_STYLE_OVERRIDE_ID,
   FORBIDDEN_MOTION_EDIT_WORDS,
+  REMAKE_CUSTOM_REFERENCE_SLOT_DIRECTIVES,
+  REMAKE_RELIGHTING_FUSION_DIRECTIVE,
+  VIDEO_REALISM_FIDELITY_ANCHOR,
   applyStyleCustomImage,
   applyStyleOverrideState,
   buildMotionReferencePlan,
@@ -24,7 +27,9 @@ import {
   resolveActiveRemakeIdentity,
   resolveMediaSlotSource,
   resolveNextSelectedIdentityId,
+  resolveRemakeMakeupDirective,
   resolveRemakeMotionMode,
+  resolveRemakePolishDirective,
 } from '../remake-recipe';
 import { groupAdaptiveGridRows } from '../work-preview';
 
@@ -694,5 +699,96 @@ describe('converged motion MVP remake recipe', () => {
         expect(compiled).not.toContain(word);
       }
     }
+  });
+
+  it('strips identity metadata pollution, neutralizes legacy beauty polish, and compiles video realism, isolation, and relighting anchors', () => {
+    expect(VIDEO_REALISM_FIDELITY_ANCHOR).not.toContain('·');
+    expect(VIDEO_REALISM_FIDELITY_ANCHOR).not.toContain('✦');
+    expect(REMAKE_RELIGHTING_FUSION_DIRECTIVE).not.toContain('·');
+    for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
+      expect(VIDEO_REALISM_FIDELITY_ANCHOR).not.toContain(word);
+      expect(REMAKE_RELIGHTING_FUSION_DIRECTIVE).not.toContain(word);
+      for (const dir of Object.values(REMAKE_CUSTOM_REFERENCE_SLOT_DIRECTIVES)) {
+        expect(dir).not.toContain(word);
+        expect(dir).not.toContain('·');
+      }
+    }
+
+    const pollutedIdentities = [
+      { name: '双图主播', polishLabel: '双图', makeupLabel: 'GPT Image 2.6', has360: false, viewMode: 'dual_sheet' as const },
+      { name: '三视主播', polishLabel: '三视图', makeupLabel: 'Nano Banana 3', has360: false, viewMode: 'turnaround_3' as const },
+      { name: '妆造主播', polishLabel: '真人妆造', makeupLabel: 'GPT Image 2.6', has360: false, viewMode: 'portrait' as const },
+      { name: '实拍主播', polishLabel: '实拍采集', makeupLabel: '4 视角', has360: false },
+      { name: '云端主播', polishLabel: '云端形象', makeupLabel: '已建档', has360: false },
+    ];
+    for (const identity of pollutedIdentities) {
+      const prompt = compileRemakePrompt(identity, DEFAULT_STYLE_OVERRIDES, {}, [
+        { imageIndex: 1, kind: 'identity', roleLabel: '主出镜形象' },
+      ]);
+      expect(prompt).not.toContain('GPT Image');
+      expect(prompt).not.toContain('Nano Banana');
+      expect(prompt).not.toContain('精修质感保持 双图');
+      expect(prompt).not.toContain('精修质感保持 三视图');
+      expect(prompt).not.toContain('精修质感保持 真人妆造');
+      expect(prompt).not.toContain('精修质感保持 实拍采集');
+      expect(prompt).not.toContain('精修质感保持 云端形象');
+      expect(prompt).not.toContain('妆容风格采用 4 视角');
+      expect(prompt).not.toContain('妆容风格采用 已建档');
+      expect(prompt).toContain('画面质感保持 原图自然保真');
+      expect(prompt).toContain('妆容严格延续 @图片1 原有妆面与自然质感');
+      expect(prompt).toContain(VIDEO_REALISM_FIDELITY_ANCHOR);
+      expect(prompt.length).toBeLessThanOrEqual(3800);
+      for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
+        expect(prompt).not.toContain(word);
+      }
+    }
+
+    expect(resolveRemakePolishDirective('网感精修')).toBe('画面质感保持 自然写实清透');
+    expect(resolveRemakePolishDirective('冷白通透')).toBe('画面质感保持 自然写实清透');
+    expect(resolveRemakeMakeupDirective('纯欲水光')).toBe('妆容风格采用 纯欲水光');
+
+    const customPlan = buildMotionReferencePlan({
+      identity: {
+        id: 'id_multi_angles',
+        shots: {
+          front: 'https://files.omnimux.ai/front.jpg',
+          half: 'https://files.omnimux.ai/half.jpg',
+          full: 'https://files.omnimux.ai/full.jpg',
+          side_full: 'https://files.omnimux.ai/side.jpg',
+        },
+        previewAsset: 'https://files.omnimux.ai/front.jpg',
+      },
+      styleRefs: [
+        { dim: 'outfit', label: '自选服装', remoteUrl: 'https://files.omnimux.ai/outfit.jpg' },
+        { dim: 'scene', label: '自选场景', remoteUrl: 'https://files.omnimux.ai/scene.jpg' },
+      ],
+    });
+    expect(customPlan[1]?.detail).toBe('半身');
+    expect(customPlan[2]?.detail).toBe('全身');
+    expect(customPlan[3]?.detail).toBe('侧全身');
+
+    const customPrompt = compileRemakePrompt(
+      {
+        name: '实拍女子',
+        polishLabel: '实拍采集',
+        makeupLabel: '4 视角',
+        has360: false,
+      },
+      {
+        ...DEFAULT_STYLE_OVERRIDES,
+        outfit: CUSTOM_STYLE_OVERRIDE_ID,
+        scene: CUSTOM_STYLE_OVERRIDE_ID,
+      },
+      { outfit: '自选服装', scene: '自选场景' },
+      customPlan,
+    );
+    expect(customPrompt).toContain('人物多视角参考 @图片2（半身）');
+    expect(customPrompt).toContain('人物多视角参考 @图片3（全身）');
+    expect(customPrompt).toContain('人物多视角参考 @图片4（侧全身）');
+    expect(customPrompt).toContain(REMAKE_CUSTOM_REFERENCE_SLOT_DIRECTIVES.outfit);
+    expect(customPrompt).toContain(REMAKE_CUSTOM_REFERENCE_SLOT_DIRECTIVES.scene);
+    expect(customPrompt).toContain(REMAKE_RELIGHTING_FUSION_DIRECTIVE);
+    expect(customPrompt).toContain(VIDEO_REALISM_FIDELITY_ANCHOR);
+    expect(customPrompt.length).toBeLessThanOrEqual(3800);
   });
 });

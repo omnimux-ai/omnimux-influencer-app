@@ -570,17 +570,19 @@ export function buildHairstyleTransferPromptFragment(params: {
   }
 
   if (params.selectedHairId) {
+    const hairlineRealism =
+      '完整替换原发型并自然贴合本人头型与发际线，保留发际线细碎胎毛与自然发丝层次，避免假发硬边与塑料光泽';
     const spec = getFemaleHairstyleById(params.selectedHairId);
     if (spec) {
-      return `发型采用${spec.titleZh}（${spec.stylingFragment}），完整替换原发型并自然贴合本人头型与发际线${colorClause}`;
+      return `发型采用${spec.titleZh}（${spec.stylingFragment}），${hairlineRealism}${colorClause}`;
     }
     const fallbackFragment = params.fallbackHairFragment?.replace(/·/g, ' ').trim();
     const fallbackLabel = params.fallbackHairLabel?.replace(/·/g, ' ').trim();
     if (fallbackFragment) {
-      return `发型采用${fallbackLabel || params.selectedHairId}（${fallbackFragment}），完整替换原发型并自然贴合本人头型与发际线${colorClause}`;
+      return `发型采用${fallbackLabel || params.selectedHairId}（${fallbackFragment}），${hairlineRealism}${colorClause}`;
     }
     if (fallbackLabel) {
-      return `发型采用${fallbackLabel}，完整替换原发型并自然贴合本人头型与发际线${colorClause}`;
+      return `发型采用${fallbackLabel}，${hairlineRealism}${colorClause}`;
     }
     return undefined;
   }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   DEFAULT_IMAGE_UPSCALE_OPTIONS,
   DEFAULT_VIDEO_UPSCALE_OPTIONS,
+  applyRecommendedVideoUpscaleDefaults,
   coerceImageUpscaleForm,
   coerceVideoUpscaleForm,
   compileImageUpscaleRequest,
@@ -16,6 +17,7 @@ import {
   quoteVideoUpscaleCredits,
   resolveActiveImageUpscaleModel,
   resolveActiveVideoUpscaleModel,
+  resolveRecommendedVideoUpscaleDefaults,
   shouldRefreshUpscaleCapabilitiesOnFocus,
   validateUpscaleImageCandidate,
   validateUpscaleVideoCandidate,
@@ -820,5 +822,61 @@ describe('upscale domain helpers', () => {
     expect(shouldRefreshUpscaleCapabilitiesOnFocus(null, true)).toBe(true);
     expect(shouldRefreshUpscaleCapabilitiesOnFocus(true, false)).toBe(true);
     expect(shouldRefreshUpscaleCapabilitiesOnFocus(true, true)).toBe(false);
+  });
+
+  it('recommends natural video upscale defaults by source kind without overwriting user selections', () => {
+    const genModel = DEFAULT_VIDEO_UPSCALE_OPTIONS.models[0];
+    const stdModel = DEFAULT_VIDEO_UPSCALE_OPTIONS.models[1];
+
+    expect(resolveRecommendedVideoUpscaleDefaults({ kind: 'task' }, stdModel)).toEqual({
+      scene: 'aigc',
+      enhanceStyle: 'natural',
+    });
+    expect(resolveRecommendedVideoUpscaleDefaults({ kind: 'local' }, stdModel)).toEqual({
+      scene: 'ugc',
+      enhanceStyle: 'natural',
+    });
+    expect(resolveRecommendedVideoUpscaleDefaults(null, stdModel)).toEqual({
+      scene: '',
+      enhanceStyle: 'natural',
+    });
+    expect(resolveRecommendedVideoUpscaleDefaults({ kind: 'task' }, genModel)).toEqual({
+      scene: '',
+      enhanceStyle: '',
+    });
+
+    const autoFilled = applyRecommendedVideoUpscaleDefaults(
+      {
+        modelId: stdModel.id,
+        resolution: '1080p',
+        resolutionLimit: '',
+        fps: '',
+        bitrateLevel: '',
+        bitrate: '',
+        scene: '',
+        enhanceStyle: '',
+      },
+      { kind: 'task' },
+      stdModel,
+    );
+    expect(autoFilled.scene).toBe('aigc');
+    expect(autoFilled.enhanceStyle).toBe('natural');
+
+    const preservedManual = applyRecommendedVideoUpscaleDefaults(
+      {
+        modelId: stdModel.id,
+        resolution: '1080p',
+        resolutionLimit: '',
+        fps: '',
+        bitrateLevel: '',
+        bitrate: '',
+        scene: 'short_series',
+        enhanceStyle: 'hd',
+      },
+      { kind: 'task' },
+      stdModel,
+    );
+    expect(preservedManual.scene).toBe('short_series');
+    expect(preservedManual.enhanceStyle).toBe('hd');
   });
 });

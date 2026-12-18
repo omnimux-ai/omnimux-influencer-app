@@ -4,8 +4,11 @@ import {
   type ImageModelPriceEntry,
 } from './pricing';
 import {
+  IDENTITY_MULTIVIEW_REALISM_ANCHOR,
+  STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR,
   STYLING_IDENTITY_FIDELITY_ANCHOR,
   STYLING_PRESETS,
+  isNonPhotorealStylePrompt,
   type StylingPresetAssetKey,
   type StylingPresetCategoryId,
   type StylingPresetFilterId,
@@ -378,9 +381,15 @@ export function filterIdentityPromptPresetsByCategory(
   return IDENTITY_PROMPT_PRESETS.filter((preset) => preset.category === filter);
 }
 
+function truncateIdentityPromptRunes(input: string, maxRunes: number): string {
+  const chars = Array.from(input.trim());
+  return chars.length <= maxRunes ? chars.join('') : chars.slice(0, maxRunes).join('');
+}
+
 /**
  * Expands a selected identity prompt preset into full structured 6-slot instructions on submit,
- * omitting outdoor pose/scene clutter for multi-panel turnaround and expression sheets.
+ * omitting outdoor pose/scene clutter for multi-panel turnaround and expression sheets, while
+ * guaranteeing photorealistic skin/lighting anchors when reference photos lock identity.
  */
 export function compileIdentitySubmissionPrompt(params: {
   prompt: string;
@@ -391,14 +400,32 @@ export function compileIdentitySubmissionPrompt(params: {
 }): string {
   const maxRunes = params.maxRunes ?? 4000;
   const trimmed = params.prompt.trim();
-  if (!trimmed) return '';
+  const modeRealismAnchor = isMultiPanelViewMode(params.viewMode)
+    ? IDENTITY_MULTIVIEW_REALISM_ANCHOR
+    : STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR;
+  const lockedAnchor = [STYLING_IDENTITY_FIDELITY_ANCHOR, modeRealismAnchor].join('。');
+
+  if (!trimmed) {
+    if (params.hasRefs && params.identityLock) {
+      return truncateIdentityPromptRunes(lockedAnchor, maxRunes);
+    }
+    return '';
+  }
 
   const matched = IDENTITY_PROMPT_PRESETS.find((preset) =>
     trimmed.includes(preset.snippet),
   );
   if (!matched) {
-    const rawRunes = Array.from(trimmed);
-    return rawRunes.length <= maxRunes ? trimmed : rawRunes.slice(0, maxRunes).join('');
+    if (params.hasRefs && params.identityLock && !isNonPhotorealStylePrompt(trimmed)) {
+      const userRunes = Array.from(trimmed);
+      if (userRunes.length >= maxRunes) {
+        return userRunes.slice(0, maxRunes).join('');
+      }
+      const anchorBudget = maxRunes - userRunes.length - 1;
+      const trimmedAnchor = truncateIdentityPromptRunes(lockedAnchor, Math.max(0, anchorBudget));
+      return trimmedAnchor ? `${trimmedAnchor}。${trimmed}` : trimmed;
+    }
+    return truncateIdentityPromptRunes(trimmed, maxRunes);
   }
 
   const extraText = removePromptSnippet(trimmed, matched.snippet);
@@ -420,15 +447,13 @@ export function compileIdentitySubmissionPrompt(params: {
   } else {
     parts.push(
       matched.promptSlots.style,
-      '干净纯色影棚中性背景，清晰展示人物妆发与服饰剪裁细节',
+      '干净纯色影棚中性背景，清晰展示人物妆发与服饰剪裁细节，各视角严格保持同一位女性的五官比例、脸颈手统一肤色与真实皮肤肌理',
     );
   }
   if (extraText) {
     parts.push(extraText);
   }
-  const compiled = parts.join('。');
-  const chars = Array.from(compiled);
-  return chars.length <= maxRunes ? compiled : chars.slice(0, maxRunes).join('');
+  return truncateIdentityPromptRunes(parts.join('。'), maxRunes);
 }
 
 export function countCapturedShots(shots: IdentityShots): number {

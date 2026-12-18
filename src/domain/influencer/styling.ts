@@ -119,7 +119,24 @@ export interface StylingRecipePromptSlots {
 }
 
 export const STYLING_IDENTITY_FIDELITY_ANCHOR =
-  '保留参考图人物的真实五官比例、骨相结构与个人辨识度，呈现未经磨皮的真实年轻女性皮肤肌理：鼻梁与面中可见细微毛孔、下颌极细绒毛、T区自然微油光与脸颊细腻哑光分区、眼下与嘴角保留真实肌肤折痕及脸颈自然肤色衔接；完全摒弃美颜磨皮、瓷白塑料光、商业精修假面感与多余手部动作';
+  '保留参考图人物的真实五官比例、骨相结构与个人辨识度，呈现未经磨皮的真实年轻女性皮肤肌理：鼻梁与面中可见细微毛孔、下颌极细绒毛、T区自然微油光与脸颊细腻哑光分区、眼下与嘴角保留真实肌肤折痕，脸、颈与手保持统一自然肤色底色与冷暖阴影衔接；完全摒弃美颜磨皮、假白塑料光、大眼瘦脸形变、HDR 过度锐化、商业精修假面感与多余手部动作';
+
+export const STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR =
+  '自然手机或 35mm 实拍光学质感，单向柔和自然光在面部形成立体明暗衰减，保留暗部轻微自然颗粒感与生活实拍景深，摒弃影楼均光精修与 HDR 锐化';
+
+export const STYLING_RETOUCH_REALISM_ANCHOR =
+  '保留原片人物真实骨相、五官比例与未磨皮自然年轻女性肤质（鼻周细微毛孔、脸颈手统一自然肤色与真实唇纹），新旧光影方向与冷暖色温自然融合，摒弃塑料磨皮、大眼瘦脸与 HDR 过度锐化';
+
+export const IDENTITY_MULTIVIEW_REALISM_ANCHOR =
+  '干净纯色中性影棚漫射自然光，所有视角严格保持同一位女性的五官骨相、发际线、脸颈手统一肤色与未磨皮真实皮肤肌理，保留细微毛孔与服装织物真实褶皱，摒弃塑料磨皮、假面精修与 HDR 锐化';
+
+const NON_PHOTOREAL_STYLE_RE =
+  /油画|漫画|动漫|二次元|插画|手绘|水彩|素描|赛博|像素|3D|盲盒|黏土|粘土|皮克斯|迪士尼|卡通|雕塑|浮世绘|水墨画/i;
+
+/** Returns true when user prompt explicitly requests a non-photorealistic artistic style. */
+export function isNonPhotorealStylePrompt(prompt: string | undefined): boolean {
+  return Boolean(prompt && NON_PHOTOREAL_STYLE_RE.test(prompt));
+}
 
 export const STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR =
   '严格保留基准原片人物的真实五官、骨相与身份特征，避免被参考图中的其他人物覆盖';
@@ -1111,13 +1128,30 @@ export function compileStylingRecipePrompt(params: {
   const customSlotSet = new Set(activeCustomSlots);
 
   if (!preset) {
+    const nonPhotoreal = isNonPhotorealStylePrompt(trimmedUser);
     if (params.source === 'retouch') {
       if (activeCustomSlots.length === 0) {
-        return trimmedUser ? truncateRunes(trimmedUser, maxRunes) : undefined;
+        if (!trimmedUser) return undefined;
+        if (nonPhotoreal) {
+          return truncateRunes(trimmedUser, maxRunes);
+        }
+        const userRunes = Array.from(trimmedUser);
+        if (userRunes.length >= maxRunes) {
+          return userRunes.slice(0, maxRunes).join('');
+        }
+        const anchorBudget = maxRunes - userRunes.length - 1;
+        const trimmedAnchor = truncateRunes(
+          STYLING_RETOUCH_REALISM_ANCHOR,
+          Math.max(0, anchorBudget),
+        );
+        return trimmedAnchor ? `${trimmedAnchor}。${trimmedUser}` : trimmedUser;
       }
+      const retouchAnchor = nonPhotoreal
+        ? STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR
+        : `${STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR}。${STYLING_RETOUCH_REALISM_ANCHOR}`;
       if (!trimmedUser) {
         return truncateRunes(
-          `${STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR}。参考所选参考图的整体氛围、光影色彩与造型元素进行自然人像修图`,
+          `${retouchAnchor}。参考所选参考图的整体氛围、光影色彩与造型元素进行自然人像修图`,
           maxRunes,
         );
       }
@@ -1126,10 +1160,7 @@ export function compileStylingRecipePrompt(params: {
         return userRunes.slice(0, maxRunes).join('');
       }
       const anchorBudget = maxRunes - userRunes.length - 1;
-      const trimmedAnchor = truncateRunes(
-        STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR,
-        Math.max(0, anchorBudget),
-      );
+      const trimmedAnchor = truncateRunes(retouchAnchor, Math.max(0, anchorBudget));
       return trimmedAnchor ? `${trimmedAnchor}。${trimmedUser}` : trimmedUser;
     }
 
@@ -1157,11 +1188,22 @@ export function compileStylingRecipePrompt(params: {
     if (directiveParts.length === 0) {
       return trimmedUser ? truncateRunes(trimmedUser, maxRunes) : undefined;
     }
-    const anchor =
+    const hasExplicitStyle =
+      customSlotSet.has('style') ||
+      Boolean(
+        params.selection.style?.some((p) => {
+          const t = p.trim();
+          return Boolean(t && t !== 'keep_original');
+        }),
+      );
+    if (!hasExplicitStyle && !nonPhotoreal) {
+      directiveParts.push(STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR);
+    }
+    const anchorParts =
       activeCustomSlots.length > 0
-        ? STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR
-        : STYLING_IDENTITY_FIDELITY_ANCHOR;
-    const body = [anchor, ...directiveParts].join('。');
+        ? [STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR, STYLING_IDENTITY_FIDELITY_ANCHOR]
+        : [STYLING_IDENTITY_FIDELITY_ANCHOR];
+    const body = [...anchorParts, ...directiveParts].join('。');
     if (!trimmedUser) {
       return truncateRunes(body, maxRunes);
     }
@@ -1249,8 +1291,10 @@ export function compileStylingRecipePrompt(params: {
     parts.push(buildCustomReferenceSlotPromptDirective('style'));
   } else if (sameSelectionPicks(params.selection.style, preset.selection.style)) {
     parts.push(preset.promptSlots.style);
-  } else {
+  } else if ((params.selection.style ?? []).some((p) => p.trim() && p.trim() !== 'keep_original')) {
     appendOptionPromptFragments(parts, 'style', params.selection.style, params.taxonomy);
+  } else if (!isNonPhotorealStylePrompt(trimmedUser)) {
+    parts.push(STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR);
   }
 
   const suffix = trimmedUser ? `补充要求：${trimmedUser}` : '';
@@ -2263,8 +2307,14 @@ export function buildMultiviewHandoffFromStyling(params: {
   resolution: '2K';
   identity_lock: true;
   reference_images: [{ url: string; slot: 'front' }];
-  prompt?: string;
+  prompt: string;
 } {
+  const trimmedUser = params.prompt?.trim();
+  const compiled = [
+    STYLING_IDENTITY_FIDELITY_ANCHOR,
+    IDENTITY_MULTIVIEW_REALISM_ANCHOR,
+    ...(trimmedUser ? [trimmedUser] : []),
+  ].join('。');
   return {
     request_id: params.requestId,
     model: 'gpt-image-2.6',
@@ -2274,7 +2324,7 @@ export function buildMultiviewHandoffFromStyling(params: {
     resolution: '2K',
     identity_lock: true,
     reference_images: [{ url: params.styledResultUrl, slot: 'front' }],
-    ...(params.prompt?.trim() ? { prompt: truncateRunes(params.prompt, 4000) } : {}),
+    prompt: truncateRunes(compiled, 4000),
   };
 }
 
