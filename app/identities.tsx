@@ -1,6 +1,5 @@
-import * as Haptics from 'expo-haptics';
 import { useIsFocused, useRouter } from 'expo-router';
-import { Check, Download, ImagePlus, Sparkles } from 'lucide-react-native';
+import { Check, Clapperboard, Download, ImagePlus, Orbit, Sparkles } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -10,14 +9,14 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
-  type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
-import { FullscreenImageViewer } from '@/components/ui/FullscreenImageViewer';
+import {
+  FullscreenImageViewer,
+  type FullscreenImageViewerActionItem,
+} from '@/components/ui/FullscreenImageViewer';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
@@ -29,15 +28,9 @@ import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import { useMediaSaveAction } from '@/components/ui/useMediaSaveAction';
 import { isMultiPanelViewMode } from '@/domain/influencer/identity-design';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
-import {
-  resolveAdaptiveMediaAspectRatio,
-  resolvePreviewBoxDimensions,
-} from '@/domain/influencer/media-framing';
 import { resolveIdentitySaveTarget } from '@/domain/influencer/media-save';
 import type { IdentityKind, StreamerIdentity } from '@/domain/influencer/types';
 import {
-  clampWideCardAspectRatio,
-  classifyMediaOrientation,
   groupAdaptiveGridRows,
   resolveIdentityMediaAspectRatio,
   shouldContainIdentityImage,
@@ -52,7 +45,6 @@ import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export default function IdentitiesLibraryScreen() {
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
   const router = useRouter();
   const focused = useIsFocused();
   const token = useAuthStore((s) => s.token);
@@ -81,8 +73,6 @@ export default function IdentitiesLibraryScreen() {
 
   const [previewIdentity, setPreviewIdentity] = useState<StreamerIdentity | null>(null);
   const [showingMultiView, setShowingMultiView] = useState(false);
-  const [imageViewerKey, setImageViewerKey] = useState<string | null>(null);
-  const [previewBodyWidth, setPreviewBodyWidth] = useState(0);
   const [pickingAlbum, setPickingAlbum] = useState(false);
   const saveAction = useMediaSaveAction({
     targetKey: previewIdentity
@@ -118,7 +108,6 @@ export default function IdentitiesLibraryScreen() {
 
   const closePreviewAndRun = (action: () => void) => {
     saveAction.reset();
-    setImageViewerKey(null);
     pendingPostDismissRef.current = action;
     setPreviewIdentity(null);
     if (pendingPostDismissTimerRef.current) {
@@ -158,14 +147,6 @@ export default function IdentitiesLibraryScreen() {
       ? previewIdentity.multiviewAsset
       : previewIdentity.previewAsset
     : null;
-  const currentPreviewImageKey = previewIdentity
-    ? `${previewIdentity.id}:${showingMultiView ? 'mv' : 'main'}`
-    : null;
-  const imageViewerVisible = Boolean(
-    currentPreviewImageKey &&
-      imageViewerKey === currentPreviewImageKey &&
-      activePreviewSource !== null,
-  );
   const previewMeasuredRatio = getRatio(activePreviewSource);
   const previewResolvedRatio = resolveIdentityMediaAspectRatio(
     previewIdentity,
@@ -174,30 +155,83 @@ export default function IdentitiesLibraryScreen() {
   const effectivePreviewRatio = showingMultiView
     ? (previewMeasuredRatio ?? 16 / 9)
     : previewResolvedRatio;
-  const previewUseContain = shouldContainIdentityImage(previewIdentity, {
-    showingMultiView,
-    measuredRatio: previewMeasuredRatio,
-  });
-  const isLandscapePreview =
-    classifyMediaOrientation(effectivePreviewRatio) === 'landscape';
-  const maxPreviewHeight = Math.round(Math.min(Math.max(windowHeight * 0.56, 320), 480));
-  const adaptivePreviewRatio = resolveAdaptiveMediaAspectRatio({
-    mediaWidth: effectivePreviewRatio ?? undefined,
-    mediaHeight: 1,
-    fallbackRatio: 3 / 4,
-  });
-  const previewBoxDims = resolvePreviewBoxDimensions({
-    availableWidth: previewBodyWidth,
-    maxHeight: maxPreviewHeight,
-    aspectRatio: adaptivePreviewRatio,
-  });
 
-  const handlePreviewBodyLayout = (event: LayoutChangeEvent) => {
-    const nextWidth = event.nativeEvent.layout.width;
-    if (nextWidth > 0 && Math.abs(nextWidth - previewBodyWidth) > 1) {
-      setPreviewBodyWidth(nextWidth);
-    }
+  const handleSaveIdentity = () => {
+    if (!previewIdentity) return;
+    void saveAction.runSave(
+      () => resolveIdentitySaveTarget(previewIdentity, showingMultiView),
+      token,
+    );
   };
+
+  const identityCenterActions: FullscreenImageViewerActionItem[] = previewIdentity
+    ? [
+        {
+          key: 'save',
+          label: saveAction.phase === 'idle' ? '保存' : saveAction.label,
+          accessibilityLabel: saveAction.label,
+          tone: saveAction.phase === 'saved' ? 'success' : 'default',
+          loading: savingMedia,
+          icon:
+            saveAction.phase === 'saved' ? (
+              <Check size={18} color={COLORS.success} strokeWidth={2.2} />
+            ) : (
+              <Download size={18} color={COLORS.textPrimary} strokeWidth={1.85} />
+            ),
+          onPress: handleSaveIdentity,
+        },
+        {
+          key: 'refine',
+          label: '微调重绘',
+          accessibilityLabel: '微调重绘',
+          disabled: savingMedia,
+          icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+          onPress: () => {
+            const targetId = previewIdentity.id;
+            const targetRoute = isMultiPanelViewMode(previewIdentity.viewMode)
+              ? '/multiview-modeling'
+              : '/identity-studio';
+            closePreviewAndRun(() => {
+              prepareStudio('prefill', targetId);
+              router.push(targetRoute);
+            });
+          },
+        },
+        ...(previewIdentity.multiviewAsset
+          ? [
+              {
+                key: 'multiview-toggle',
+                label: showingMultiView ? '看主图' : '360° 图',
+                accessibilityLabel: showingMultiView ? '查看主图' : '360° 定妆图',
+                tone: (showingMultiView ? 'active' : 'default') as 'active' | 'default',
+                disabled: savingMedia,
+                icon: (
+                  <Orbit
+                    size={18}
+                    color={showingMultiView ? COLORS.brandRose : COLORS.textPrimary}
+                    strokeWidth={1.85}
+                  />
+                ),
+                onPress: () => setShowingMultiView((v) => !v),
+              },
+            ]
+          : []),
+        {
+          key: 'remake',
+          label: '去复刻',
+          accessibilityLabel: '去复刻',
+          disabled: savingMedia,
+          icon: <Clapperboard size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+          onPress: () => {
+            const targetId = previewIdentity.id;
+            closePreviewAndRun(() => {
+              prepareRemake({ identityId: targetId });
+              router.push('/remake');
+            });
+          },
+        },
+      ]
+    : [];
 
   const handleStartAlbumImport = async () => {
     if (pickingAlbum || submitting) return;
@@ -218,14 +252,6 @@ export default function IdentitiesLibraryScreen() {
     } finally {
       setPickingAlbum(false);
     }
-  };
-
-  const handleSaveIdentity = () => {
-    if (!previewIdentity) return;
-    void saveAction.runSave(
-      () => resolveIdentitySaveTarget(previewIdentity, showingMultiView),
-      token,
-    );
   };
 
   const renderIdentityCard = (
@@ -422,30 +448,19 @@ export default function IdentitiesLibraryScreen() {
         }}
       />
 
-      <BottomSheetModal
+      <FullscreenImageViewer
         visible={previewIdentity !== null}
-        title={previewIdentity?.name ?? ''}
-        fullscreen
+        source={activePreviewSource}
+        aspectRatio={effectivePreviewRatio}
+        title={previewIdentity?.name}
+        presentation="modal"
         onClose={() => {
-          if (imageViewerVisible) {
-            setImageViewerKey(null);
-            return;
-          }
           saveAction.reset();
-          setImageViewerKey(null);
           setPreviewIdentity(null);
         }}
         onDismiss={flushPendingPostDismiss}
-        overlay={
-          <FullscreenImageViewer
-            visible={imageViewerVisible}
-            source={activePreviewSource}
-            aspectRatio={effectivePreviewRatio}
-            title={previewIdentity?.name}
-            presentation="overlay"
-            onClose={() => setImageViewerKey(null)}
-          />
-        }
+        onImageLoad={activePreviewSource !== null ? onImageLoad(activePreviewSource) : undefined}
+        centerActions={identityCenterActions}
         footerNotice={
           previewIdentity && saveAction.notice ? (
             <ModalActionNotice
@@ -457,118 +472,7 @@ export default function IdentitiesLibraryScreen() {
             />
           ) : undefined
         }
-        footerTop={
-          previewIdentity ? (
-            <>
-              <InkButton
-                label="微调重绘"
-                icon={<Sparkles size={15} color={COLORS.textPrimary} />}
-                variant="secondary"
-                disabled={savingMedia}
-                onPress={() => {
-                  const targetId = previewIdentity.id;
-                  const targetRoute = isMultiPanelViewMode(previewIdentity.viewMode)
-                    ? '/multiview-modeling'
-                    : '/identity-studio';
-                  closePreviewAndRun(() => {
-                    prepareStudio('prefill', targetId);
-                    router.push(targetRoute);
-                  });
-                }}
-                style={{ flex: 1 }}
-              />
-              {previewIdentity.multiviewAsset ? (
-                <InkButton
-                  label={showingMultiView ? '查看主图' : '360° 定妆图'}
-                  variant="secondary"
-                  disabled={savingMedia}
-                  onPress={() => setShowingMultiView((v) => !v)}
-                  style={{ flex: 1 }}
-                />
-              ) : null}
-            </>
-          ) : undefined
-        }
-        footer={
-          previewIdentity ? (
-            <>
-              <InkButton
-                label={saveAction.label}
-                variant={saveAction.phase === 'saved' ? 'success' : 'primary'}
-                icon={
-                  saveAction.phase === 'saved' ? (
-                    <Check size={15} color={COLORS.success} strokeWidth={2.4} />
-                  ) : (
-                    <Download size={15} color={COLORS.textOnInk} />
-                  )
-                }
-                loading={savingMedia}
-                loadingLabel={saveAction.label}
-                progress={
-                  saveAction.phase === 'downloading' ? saveAction.downloadProgress : null
-                }
-                onPress={handleSaveIdentity}
-                style={{ flex: 1 }}
-              />
-              <InkButton
-                label="去复刻"
-                variant="secondary"
-                disabled={savingMedia}
-                onPress={() => {
-                  const targetId = previewIdentity.id;
-                  closePreviewAndRun(() => {
-                    prepareRemake({ identityId: targetId });
-                    router.push('/remake');
-                  });
-                }}
-                style={{ flex: 1 }}
-              />
-            </>
-          ) : undefined
-        }
-      >
-        {previewIdentity && activePreviewSource !== null ? (
-          <View style={styles.previewBody} onLayout={handlePreviewBodyLayout}>
-            <View
-              style={
-                previewBoxDims
-                  ? [
-                      styles.previewMediaBox,
-                      { width: previewBoxDims.width, height: previewBoxDims.height },
-                    ]
-                  : isLandscapePreview
-                    ? [
-                        styles.previewMediaBox,
-                        styles.previewMediaBoxWide,
-                        { aspectRatio: clampWideCardAspectRatio(effectivePreviewRatio) },
-                      ]
-                    : styles.previewMediaBox
-              }
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="全屏查看图片"
-                onPress={() => {
-                  void Haptics.selectionAsync().catch(() => undefined);
-                  setImageViewerKey(currentPreviewImageKey);
-                }}
-                style={({ pressed }) => [
-                  StyleSheet.absoluteFill,
-                  pressed && styles.imagePressed,
-                ]}
-              >
-                <AmbientMediaImage
-                  source={activePreviewSource}
-                  fit={previewUseContain ? 'ambient-contain' : 'cover'}
-                  contentPosition={previewUseContain ? 'center' : 'top'}
-                  blurRadius={18}
-                  onLoad={onImageLoad(activePreviewSource)}
-                />
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
-      </BottomSheetModal>
+      />
     </View>
   );
 }
@@ -686,9 +590,6 @@ const styles = StyleSheet.create({
   pressed: {
     transform: [{ scale: 0.96 }],
   },
-  imagePressed: {
-    opacity: 0.92,
-  },
   emptyBox: {
     paddingTop: 72,
     alignItems: 'center',
@@ -696,25 +597,5 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 14,
     color: COLORS.textSecondary,
-  },
-  previewBody: {
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  previewMediaBox: {
-    alignSelf: 'center',
-    width: '100%',
-    height: 440,
-    borderRadius: RADII.card,
-    overflow: 'hidden',
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-  },
-  previewMediaBoxWide: {
-    height: undefined,
-    width: '100%',
-    backgroundColor: COLORS.surfaceCard,
   },
 });

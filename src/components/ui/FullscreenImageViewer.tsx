@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
-import { Image } from 'expo-image';
-import { RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Image, type ImageLoadEventData } from 'expo-image';
+import { ChevronLeft, MoreHorizontal } from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -29,27 +29,40 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AmbientMediaSource } from '@/components/ui/AmbientMediaImage';
 import { InkButton } from '@/components/ui/InkButton';
+import { ToastHost } from '@/components/ui/ToastHost';
 import {
   IMAGE_VIEWER_MAX_SCALE,
   IMAGE_VIEWER_MIN_SCALE,
   clampViewerTransform,
   computeDismissBackdropOpacity,
   computeDoubleTapTransform,
+  computeFullscreenFitBox,
   computePanBounds,
   computePinchTransform,
-  computeSteppedZoomTransform,
-  computeViewerBaseBox,
-  formatZoomScaleLabel,
-  normalizeRotationDeg,
-  resolveNextZoomStep,
+  shouldAutoHideChromeForScale,
   shouldDismissOnDragEnd,
   shouldPanDragDismiss,
-  type ImageViewerBaseBox,
+  type ImageViewerFitBox,
   type ImageViewerTransform,
-  type ImageViewerViewMode,
 } from '@/domain/influencer/image-viewer';
 import { isRemoteMediaSource } from '@/domain/influencer/media-framing';
+import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+
+export type FullscreenImageViewerActionTone = 'default' | 'active' | 'success' | 'danger';
+
+export interface FullscreenImageViewerActionItem {
+  key: string;
+  label: string;
+  accessibilityLabel?: string;
+  icon?: ReactNode;
+  trailingIcon?: ReactNode;
+  trailingLabel?: string;
+  tone?: FullscreenImageViewerActionTone;
+  loading?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}
 
 export interface FullscreenImageViewerProps {
   visible: boolean;
@@ -58,6 +71,14 @@ export interface FullscreenImageViewerProps {
   title?: string;
   presentation?: 'modal' | 'overlay';
   onClose: () => void;
+  onDismiss?: () => void;
+  leftAction?: FullscreenImageViewerActionItem | null;
+  centerActions?: FullscreenImageViewerActionItem[];
+  rightAction?: FullscreenImageViewerActionItem | null;
+  moreActions?: FullscreenImageViewerActionItem[];
+  footerNotice?: ReactNode;
+  overlay?: ReactNode;
+  onImageLoad?: (event: ImageLoadEventData) => void;
 }
 
 const DEFAULT_ASPECT_RATIO = 3 / 4;
@@ -80,6 +101,13 @@ function getSourceIdentityKey(source: AmbientMediaSource): string {
   return 'object-source';
 }
 
+function resolveToneColor(tone?: FullscreenImageViewerActionTone): string {
+  if (tone === 'success') return COLORS.success;
+  if (tone === 'active') return COLORS.brandRose;
+  if (tone === 'danger') return COLORS.error;
+  return COLORS.textPrimary;
+}
+
 interface FullscreenImageViewerStageProps {
   source: AmbientMediaSource;
   sourceKey: string;
@@ -87,10 +115,29 @@ interface FullscreenImageViewerStageProps {
   title?: string;
   presentation: 'modal' | 'overlay';
   onClose: () => void;
+  leftAction?: FullscreenImageViewerActionItem | null;
+  centerActions?: FullscreenImageViewerActionItem[];
+  rightAction?: FullscreenImageViewerActionItem | null;
+  moreActions?: FullscreenImageViewerActionItem[];
+  footerNotice?: ReactNode;
+  onImageLoad?: (event: ImageLoadEventData) => void;
 }
 
 function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
-  const { source, sourceKey, aspectRatio, title, presentation, onClose } = props;
+  const {
+    source,
+    sourceKey,
+    aspectRatio,
+    title,
+    presentation,
+    onClose,
+    leftAction,
+    centerActions,
+    rightAction,
+    moreActions,
+    footerNotice,
+    onImageLoad,
+  } = props;
   const insets = useSafeAreaInsets();
   const { width: winWidth, height: winHeight } = useWindowDimensions();
 
@@ -101,50 +148,37 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
   const [loaded, setLoaded] = useState(!isRemote);
   const [failed, setFailed] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
-  const [viewMode, setViewMode] = useState<ImageViewerViewMode>('fit');
-  const [rotationStep, setRotationStep] = useState(0);
   const [chromeVisible, setChromeVisible] = useState(true);
-  const [displayScale, setDisplayScale] = useState(IMAGE_VIEWER_MIN_SCALE);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
 
-  const viewportWidth = stageSize?.width ?? (Platform.OS === 'web' ? Math.min(winWidth, 430) : winWidth);
+  const viewportWidth =
+    stageSize?.width ?? (Platform.OS === 'web' ? Math.min(winWidth, 430) : winWidth);
   const viewportHeight = stageSize?.height ?? winHeight;
   const effectiveAspectRatio =
     measuredRatio ?? (isPositiveFinite(aspectRatio) ? aspectRatio : DEFAULT_ASPECT_RATIO);
-  const rotationDeg = normalizeRotationDeg(rotationStep);
-  const baseBox = computeViewerBaseBox({
+  const fitBox = computeFullscreenFitBox({
     viewportWidth,
     viewportHeight,
     imageAspectRatio: effectiveAspectRatio,
-    viewMode,
-    rotationDeg,
   });
 
   const [scaleAnim] = useState(() => new Animated.Value(IMAGE_VIEWER_MIN_SCALE));
   const [txAnim] = useState(() => new Animated.Value(0));
-  const [tyAnim] = useState(() => new Animated.Value(baseBox.initialTranslateY));
+  const [tyAnim] = useState(() => new Animated.Value(0));
   const [dismissYAnim] = useState(() => new Animated.Value(0));
   const [backdropOpacityAnim] = useState(() => new Animated.Value(1));
-  const [rotateAnim] = useState(() => new Animated.Value(0));
   const [chromeOpacityAnim] = useState(() => new Animated.Value(1));
 
   const combinedTranslateY = useMemo(
     () => Animated.add(tyAnim, dismissYAnim),
     [tyAnim, dismissYAnim],
   );
-  const rotateInterpolate = useMemo(
-    () =>
-      rotateAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: ['0deg', '90deg'],
-      }),
-    [rotateAnim],
-  );
 
   const transformRef = useRef<ImageViewerTransform>({
     scale: IMAGE_VIEWER_MIN_SCALE,
     translateX: 0,
-    translateY: baseBox.initialTranslateY,
+    translateY: 0,
   });
   const pinchStartRef = useRef<{
     transform: ImageViewerTransform;
@@ -162,14 +196,14 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
   });
   const isPinchingRef = useRef(false);
   const isDismissDraggingRef = useRef(false);
-  const hasUserMovedRef = useRef(false);
-  const lastDisplayScaleRef = useRef(IMAGE_VIEWER_MIN_SCALE);
-  const lastDisplayLabelRef = useRef(formatZoomScaleLabel(IMAGE_VIEWER_MIN_SCALE));
 
   const viewportRef = useRef({ width: viewportWidth, height: viewportHeight });
-  const baseBoxRef = useRef<ImageViewerBaseBox>(baseBox);
+  const fitBoxRef = useRef<ImageViewerFitBox>(fitBox);
   const reduceMotionRef = useRef(reduceMotion);
+  const chromeVisibleRef = useRef(chromeVisible);
+  const moreMenuOpenRef = useRef(moreMenuOpen);
   const onCloseRef = useRef(onClose);
+  const onImageLoadRef = useRef(onImageLoad);
 
   useEffect(() => {
     let mounted = true;
@@ -183,34 +217,55 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     };
   }, []);
 
+  const setChromeVisibility = useCallback(
+    (nextVisible: boolean) => {
+      chromeVisibleRef.current = nextVisible;
+      setChromeVisible(nextVisible);
+      if (!nextVisible) {
+        moreMenuOpenRef.current = false;
+        setMoreMenuOpen(false);
+      }
+      chromeOpacityAnim.stopAnimation();
+      if (reduceMotionRef.current) {
+        chromeOpacityAnim.setValue(nextVisible ? 1 : 0);
+        return;
+      }
+      Animated.timing(chromeOpacityAnim, {
+        toValue: nextVisible ? 1 : 0,
+        duration: 150,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    },
+    [chromeOpacityAnim],
+  );
+
+  const toggleChrome = useCallback(() => {
+    if (moreMenuOpenRef.current) {
+      moreMenuOpenRef.current = false;
+      setMoreMenuOpen(false);
+      return;
+    }
+    setChromeVisibility(!chromeVisibleRef.current);
+  }, [setChromeVisibility]);
+
   useEffect(() => {
     if (presentation !== 'overlay' || Platform.OS === 'web') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (moreMenuOpenRef.current) {
+        moreMenuOpenRef.current = false;
+        setMoreMenuOpen(false);
+        return true;
+      }
       onCloseRef.current();
       return true;
     });
     return () => sub.remove();
   }, [presentation]);
 
-  const syncDisplayScale = useCallback((scaleValue: number) => {
-    const nextLabel = formatZoomScaleLabel(scaleValue);
-    const prevScale = lastDisplayScaleRef.current;
-    const boundaryChanged =
-      (scaleValue <= 1.01) !== (prevScale <= 1.01) ||
-      (scaleValue > 1.05) !== (prevScale > 1.05) ||
-      (scaleValue >= 3.99) !== (prevScale >= 3.99);
-
-    if (nextLabel !== lastDisplayLabelRef.current || boundaryChanged) {
-      lastDisplayLabelRef.current = nextLabel;
-      lastDisplayScaleRef.current = scaleValue;
-      setDisplayScale(scaleValue);
-    }
-  }, []);
-
   const applyTransform = useCallback(
     (next: ImageViewerTransform, animated: boolean) => {
       transformRef.current = next;
-      syncDisplayScale(next.scale);
 
       if (!animated || reduceMotionRef.current) {
         scaleAnim.stopAnimation();
@@ -243,29 +298,18 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         }),
       ]).start();
     },
-    [scaleAnim, txAnim, tyAnim, syncDisplayScale],
+    [scaleAnim, txAnim, tyAnim],
   );
 
-  // Keep framing consistent as viewport measurements or natural aspect ratio settle.
+  // Keep zoomed translation clamped cleanly when stage layout or measured ratio settles.
   useEffect(() => {
     if (isPinchingRef.current || isDismissDraggingRef.current) return;
-    if (!hasUserMovedRef.current && transformRef.current.scale <= 1.01) {
-      applyTransform(
-        {
-          scale: IMAGE_VIEWER_MIN_SCALE,
-          translateX: 0,
-          translateY: baseBox.initialTranslateY,
-        },
-        false,
-      );
-      return;
-    }
     const clamped = clampViewerTransform({
       transform: transformRef.current,
       viewportWidth,
       viewportHeight,
-      visualWidth: baseBox.visualWidth,
-      visualHeight: baseBox.visualHeight,
+      visualWidth: fitBox.width,
+      visualHeight: fitBox.height,
     });
     if (
       Math.abs(clamped.scale - transformRef.current.scale) > 0.001 ||
@@ -274,198 +318,53 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     ) {
       applyTransform(clamped, false);
     }
-  }, [
-    viewportWidth,
-    viewportHeight,
-    baseBox.visualWidth,
-    baseBox.visualHeight,
-    baseBox.initialTranslateY,
-    applyTransform,
-  ]);
+  }, [viewportWidth, viewportHeight, fitBox.width, fitBox.height, applyTransform]);
 
-  const setChromeVisibility = useCallback(
-    (nextVisible: boolean) => {
-      setChromeVisible(nextVisible);
-      chromeOpacityAnim.stopAnimation();
-      if (reduceMotionRef.current) {
-        chromeOpacityAnim.setValue(nextVisible ? 1 : 0);
-        return;
-      }
-      Animated.timing(chromeOpacityAnim, {
-        toValue: nextVisible ? 1 : 0,
-        duration: 140,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start();
-    },
-    [chromeOpacityAnim],
-  );
-
-  const toggleChrome = useCallback(() => {
-    setChromeVisibility(!chromeVisible);
-  }, [chromeVisible, setChromeVisibility]);
-
-  const handleSelectViewMode = useCallback(
-    (nextMode: ImageViewerViewMode) => {
-      if (nextMode === viewMode) return;
-      void Haptics.selectionAsync().catch(() => undefined);
-      hasUserMovedRef.current = false;
-      setViewMode(nextMode);
-      const nextBox = computeViewerBaseBox({
-        viewportWidth: viewportRef.current.width,
-        viewportHeight: viewportRef.current.height,
-        imageAspectRatio: effectiveAspectRatio,
-        viewMode: nextMode,
-        rotationDeg,
-      });
-      applyTransform(
-        {
-          scale: IMAGE_VIEWER_MIN_SCALE,
-          translateX: 0,
-          translateY: nextBox.initialTranslateY,
-        },
-        true,
-      );
-    },
-    [viewMode, effectiveAspectRatio, rotationDeg, applyTransform],
-  );
-
-  const handleStepZoom = useCallback(
-    (direction: 'in' | 'out') => {
-      const targetScale = resolveNextZoomStep(transformRef.current.scale, direction);
-      if (Math.abs(targetScale - transformRef.current.scale) < 0.01) return;
-      void Haptics.selectionAsync().catch(() => undefined);
-      hasUserMovedRef.current = targetScale > 1.01;
-      const box = baseBoxRef.current;
-      const next = computeSteppedZoomTransform({
-        currentTransform: transformRef.current,
-        targetScale,
-        viewportWidth: viewportRef.current.width,
-        viewportHeight: viewportRef.current.height,
-        visualWidth: box.visualWidth,
-        visualHeight: box.visualHeight,
-        initialTranslateY: box.initialTranslateY,
-      });
-      applyTransform(next, true);
-    },
-    [applyTransform],
-  );
-
-  const handleResetOrZoom = useCallback(() => {
-    void Haptics.selectionAsync().catch(() => undefined);
-    const box = baseBoxRef.current;
-    const zoomingIn = transformRef.current.scale <= 1.05;
-    hasUserMovedRef.current = zoomingIn;
-    const next = computeSteppedZoomTransform({
-      currentTransform: transformRef.current,
-      targetScale: zoomingIn ? 2.5 : IMAGE_VIEWER_MIN_SCALE,
-      viewportWidth: viewportRef.current.width,
-      viewportHeight: viewportRef.current.height,
-      visualWidth: box.visualWidth,
-      visualHeight: box.visualHeight,
-      initialTranslateY: box.initialTranslateY,
-    });
-    applyTransform(next, true);
-  }, [applyTransform]);
-
-  const handleRotateClockwise = useCallback(() => {
-    void Haptics.selectionAsync().catch(() => undefined);
-    hasUserMovedRef.current = false;
-    const nextStep = rotationStep + 1;
-    setRotationStep(nextStep);
-    const nextDeg = normalizeRotationDeg(nextStep);
-    const nextBox = computeViewerBaseBox({
-      viewportWidth: viewportRef.current.width,
-      viewportHeight: viewportRef.current.height,
-      imageAspectRatio: effectiveAspectRatio,
-      viewMode,
-      rotationDeg: nextDeg,
-    });
-    rotateAnim.stopAnimation();
-    if (reduceMotionRef.current) {
-      rotateAnim.setValue(nextStep);
-    } else {
-      Animated.timing(rotateAnim, {
-        toValue: nextStep,
-        duration: 150,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start();
-    }
-    applyTransform(
-      {
-        scale: IMAGE_VIEWER_MIN_SCALE,
-        translateX: 0,
-        translateY: nextBox.initialTranslateY,
-      },
-      true,
-    );
-  }, [rotationStep, effectiveAspectRatio, viewMode, rotateAnim, applyTransform]);
-
-  const resetZoomToResting = useCallback(() => {
-    hasUserMovedRef.current = false;
-    const box = baseBoxRef.current;
-    applyTransform(
-      {
-        scale: IMAGE_VIEWER_MIN_SCALE,
-        translateX: 0,
-        translateY: box.initialTranslateY,
-      },
-      true,
-    );
-  }, [applyTransform]);
-
+  const setChromeVisibilityRef = useRef(setChromeVisibility);
   const toggleChromeRef = useRef(toggleChrome);
-  const stepZoomRef = useRef(handleStepZoom);
-  const rotateActionRef = useRef(handleRotateClockwise);
-  const resetZoomRef = useRef(resetZoomToResting);
 
   useEffect(() => {
     viewportRef.current = { width: viewportWidth, height: viewportHeight };
-    baseBoxRef.current = baseBox;
+    fitBoxRef.current = fitBox;
     reduceMotionRef.current = reduceMotion;
+    chromeVisibleRef.current = chromeVisible;
+    moreMenuOpenRef.current = moreMenuOpen;
     onCloseRef.current = onClose;
+    onImageLoadRef.current = onImageLoad;
+    setChromeVisibilityRef.current = setChromeVisibility;
     toggleChromeRef.current = toggleChrome;
-    stepZoomRef.current = handleStepZoom;
-    rotateActionRef.current = handleRotateClockwise;
-    resetZoomRef.current = resetZoomToResting;
   }, [
     viewportWidth,
     viewportHeight,
-    baseBox,
+    fitBox,
     reduceMotion,
+    chromeVisible,
+    moreMenuOpen,
     onClose,
+    onImageLoad,
+    setChromeVisibility,
     toggleChrome,
-    handleStepZoom,
-    handleRotateClockwise,
-    resetZoomToResting,
   ]);
 
+  // Support desktop Web Esc and pointer-anchored wheel zoom without visible zoom chrome.
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
+        if (moreMenuOpenRef.current) {
+          moreMenuOpenRef.current = false;
+          setMoreMenuOpen(false);
+          return;
+        }
         onCloseRef.current();
-      } else if (event.key === '+' || event.key === '=') {
-        event.preventDefault();
-        stepZoomRef.current('in');
-      } else if (event.key === '-') {
-        event.preventDefault();
-        stepZoomRef.current('out');
-      } else if (event.key === '0') {
-        event.preventDefault();
-        resetZoomRef.current();
-      } else if (event.key === 'r' || event.key === 'R') {
-        event.preventDefault();
-        rotateActionRef.current();
       }
     };
 
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY === 0) return;
       event.preventDefault();
-      const box = baseBoxRef.current;
+      const box = fitBoxRef.current;
       const { width: vw, height: vh } = viewportRef.current;
       const current = transformRef.current;
       const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
@@ -474,7 +373,6 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         Math.max(IMAGE_VIEWER_MIN_SCALE, current.scale * factor),
       );
       if (Math.abs(nextScale - current.scale) < 0.002) return;
-      hasUserMovedRef.current = nextScale > 1.01;
       const frameLeft = Math.max(0, (window.innerWidth - vw) / 2);
       const localX = Math.min(vw, Math.max(0, event.clientX - frameLeft));
       const localY = Math.min(vh, Math.max(0, event.clientY));
@@ -483,7 +381,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
       const focalY = localY - vh / 2;
       const unclamped: ImageViewerTransform =
         nextScale <= 1.01
-          ? { scale: IMAGE_VIEWER_MIN_SCALE, translateX: 0, translateY: box.initialTranslateY }
+          ? { scale: IMAGE_VIEWER_MIN_SCALE, translateX: 0, translateY: 0 }
           : {
               scale: nextScale,
               translateX: focalX - ratio * (focalX - current.translateX),
@@ -493,9 +391,12 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         transform: unclamped,
         viewportWidth: vw,
         viewportHeight: vh,
-        visualWidth: box.visualWidth,
-        visualHeight: box.visualHeight,
+        visualWidth: box.width,
+        visualHeight: box.height,
       });
+      if (shouldAutoHideChromeForScale(clamped.scale) && chromeVisibleRef.current) {
+        setChromeVisibilityRef.current(false);
+      }
       applyTransform(clamped, false);
     };
 
@@ -536,7 +437,6 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     enabled: !failed,
     onActivate: (event) => {
       isPinchingRef.current = true;
-      hasUserMovedRef.current = true;
       if (isDismissDraggingRef.current) {
         isDismissDraggingRef.current = false;
         snapDismissBack();
@@ -560,34 +460,35 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         viewportWidth: vw,
         viewportHeight: vh,
       });
+      if (shouldAutoHideChromeForScale(next.scale) && chromeVisibleRef.current) {
+        setChromeVisibilityRef.current(false);
+      }
       applyTransform(next, false);
     },
     onDeactivate: () => {
       if (!isPinchingRef.current) return;
       isPinchingRef.current = false;
-      const box = baseBoxRef.current;
+      const box = fitBoxRef.current;
       const clamped = clampViewerTransform({
         transform: transformRef.current,
         viewportWidth: viewportRef.current.width,
         viewportHeight: viewportRef.current.height,
-        visualWidth: box.visualWidth,
-        visualHeight: box.visualHeight,
+        visualWidth: box.width,
+        visualHeight: box.height,
       });
-      hasUserMovedRef.current = clamped.scale > 1.01;
       applyTransform(clamped, true);
     },
     onFinalize: () => {
       if (!isPinchingRef.current) return;
       isPinchingRef.current = false;
-      const box = baseBoxRef.current;
+      const box = fitBoxRef.current;
       const clamped = clampViewerTransform({
         transform: transformRef.current,
         viewportWidth: viewportRef.current.width,
         viewportHeight: viewportRef.current.height,
-        visualWidth: box.visualWidth,
-        visualHeight: box.visualHeight,
+        visualWidth: box.width,
+        visualHeight: box.height,
       });
-      hasUserMovedRef.current = clamped.scale > 1.01;
       applyTransform(clamped, true);
     },
   });
@@ -604,14 +505,14 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     },
     onUpdate: (event) => {
       if (isPinchingRef.current) return;
-      const box = baseBoxRef.current;
+      const box = fitBoxRef.current;
       const { width: vw, height: vh } = viewportRef.current;
       const start = panStartRef.current;
       const { maxY } = computePanBounds({
         viewportWidth: vw,
         viewportHeight: vh,
-        visualWidth: box.visualWidth,
-        visualHeight: box.visualHeight,
+        visualWidth: box.width,
+        visualHeight: box.height,
         scale: start.scale,
       });
       if (
@@ -619,7 +520,6 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         shouldPanDragDismiss({
           scale: start.scale,
           maxPanY: maxY,
-          currentTranslateY: start.translateY,
           translationY: event.translationY,
           translationX: event.translationX,
         })
@@ -630,7 +530,6 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         backdropOpacityAnim.setValue(computeDismissBackdropOpacity(dy, vh));
         return;
       }
-      hasUserMovedRef.current = true;
       const clamped = clampViewerTransform({
         transform: {
           scale: start.scale,
@@ -639,8 +538,8 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         },
         viewportWidth: vw,
         viewportHeight: vh,
-        visualWidth: box.visualWidth,
-        visualHeight: box.visualHeight,
+        visualWidth: box.width,
+        visualHeight: box.height,
       });
       applyTransform(clamped, false);
     },
@@ -674,18 +573,19 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     onDeactivate: (event) => {
       if (event.canceled) return;
       void Haptics.selectionAsync().catch(() => undefined);
-      const box = baseBoxRef.current;
+      const box = fitBoxRef.current;
       const next = computeDoubleTapTransform({
         currentTransform: transformRef.current,
         tapX: finiteNumber(event.x, viewportRef.current.width / 2),
         tapY: finiteNumber(event.y, viewportRef.current.height / 2),
         viewportWidth: viewportRef.current.width,
         viewportHeight: viewportRef.current.height,
-        visualWidth: box.visualWidth,
-        visualHeight: box.visualHeight,
-        initialTranslateY: box.initialTranslateY,
+        visualWidth: box.width,
+        visualHeight: box.height,
       });
-      hasUserMovedRef.current = next.scale > 1.01;
+      if (shouldAutoHideChromeForScale(next.scale) && chromeVisibleRef.current) {
+        setChromeVisibilityRef.current(false);
+      }
       applyTransform(next, true);
     },
   });
@@ -714,10 +614,37 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     );
   };
 
-  const displayLabel = formatZoomScaleLabel(displayScale);
-  const canZoomOut = displayScale > 1.01;
-  const canZoomIn = displayScale < 3.99;
-  const isZoomed = displayScale > 1.05;
+  const visibleCenterActions = centerActions ?? [];
+  const visibleMoreActions = moreActions ?? [];
+  const hasMoreActions = visibleMoreActions.length > 0;
+  const hasBottomChrome = Boolean(leftAction || visibleCenterActions.length > 0 || rightAction);
+  const topOffset = Math.max(insets.top + 8, 16);
+  const bottomOffset = Math.max(insets.bottom + 14, 22);
+  const noticeBottom = bottomOffset + (hasBottomChrome ? 64 : 12);
+
+  const renderCircleAction = (item: FullscreenImageViewerActionItem) => {
+    const disabled = Boolean(item.disabled || item.loading);
+    const toneColor = resolveToneColor(item.tone);
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={item.accessibilityLabel ?? item.label}
+        accessibilityState={{ disabled, busy: Boolean(item.loading) }}
+        disabled={disabled}
+        onPress={() => {
+          void Haptics.selectionAsync().catch(() => undefined);
+          item.onPress();
+        }}
+        style={({ pressed }) => [
+          styles.bottomCircleBtn,
+          disabled && !item.loading && styles.btnDisabled,
+          pressed && !disabled && styles.circleBtnPressed,
+        ]}
+      >
+        {item.loading ? <ActivityIndicator size="small" color={toneColor} /> : item.icon}
+      </Pressable>
+    );
+  };
 
   return (
     <View style={styles.root}>
@@ -749,13 +676,12 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
           ) : (
             <Animated.View
               style={{
-                width: baseBox.unrotatedWidth,
-                height: baseBox.unrotatedHeight,
+                width: fitBox.width,
+                height: fitBox.height,
                 transform: [
                   { translateX: txAnim },
                   { translateY: combinedTranslateY },
                   { scale: scaleAnim },
-                  { rotate: rotateInterpolate },
                 ],
               }}
             >
@@ -777,6 +703,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
                   if (isPositiveFinite(w) && isPositiveFinite(h)) {
                     setMeasuredRatio(w / h);
                   }
+                  onImageLoadRef.current?.(event);
                 }}
                 onError={() => {
                   setLoaded(true);
@@ -798,115 +725,175 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         pointerEvents={chromeVisible ? 'box-none' : 'none'}
         style={[styles.chromeLayer, { opacity: chromeOpacityAnim }]}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="退出全屏预览"
-          onPress={() => {
-            void Haptics.selectionAsync().catch(() => undefined);
-            onClose();
-          }}
-          style={({ pressed }) => [
-            styles.closeBtn,
-            { top: Math.max(insets.top + 8, 16) },
-            pressed && styles.pressed,
-          ]}
-        >
-          <X size={20} color={COLORS.textPrimary} strokeWidth={2} />
-        </Pressable>
+        <View pointerEvents="box-none" style={[styles.topBar, { top: topOffset }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="关闭"
+            onPress={() => {
+              void Haptics.selectionAsync().catch(() => undefined);
+              onClose();
+            }}
+            style={({ pressed }) => [styles.topCircleBtn, pressed && styles.circleBtnPressed]}
+          >
+            <ChevronLeft size={22} color={COLORS.textPrimary} strokeWidth={2} />
+          </Pressable>
 
-        <View
-          pointerEvents={chromeVisible ? 'box-none' : 'none'}
-          style={[styles.toolbarWrap, { bottom: Math.max(insets.bottom + 14, 22) }]}
-        >
-          <View style={styles.toolbar}>
-            <View style={styles.modeTrack} accessibilityRole="tablist">
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityLabel="适应屏幕"
-                accessibilityState={{ selected: viewMode === 'fit' }}
-                onPress={() => handleSelectViewMode('fit')}
-                style={({ pressed }) => [
-                  styles.modeBtn,
-                  viewMode === 'fit' && styles.modeBtnActive,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={[styles.modeText, viewMode === 'fit' && styles.modeTextActive]}>
-                  适应
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityLabel="铺满全屏"
-                accessibilityState={{ selected: viewMode === 'fill' }}
-                onPress={() => handleSelectViewMode('fill')}
-                style={({ pressed }) => [
-                  styles.modeBtn,
-                  viewMode === 'fill' && styles.modeBtnActive,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={[styles.modeText, viewMode === 'fill' && styles.modeTextActive]}>
-                  铺满
-                </Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.divider} />
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="缩小图片"
-              accessibilityState={{ disabled: !canZoomOut }}
-              disabled={!canZoomOut}
-              onPress={() => handleStepZoom('out')}
-              style={({ pressed }) => [
-                styles.iconBtn,
-                !canZoomOut && styles.btnDisabled,
-                pressed && canZoomOut && styles.pressed,
-              ]}
-            >
-              <ZoomOut size={18} color={COLORS.textPrimary} strokeWidth={1.75} />
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isZoomed ? `重置缩放 ${displayLabel}` : `快速放大 ${displayLabel}`}
-              onPress={handleResetOrZoom}
-              style={({ pressed }) => [styles.scaleBtn, pressed && styles.pressed]}
-            >
-              <Text style={[styles.scaleText, isZoomed && styles.scaleTextActive]}>
-                {displayLabel}
+          {title ? (
+            <View style={styles.titlePill}>
+              <Text style={styles.titleText} numberOfLines={1}>
+                {title}
               </Text>
-            </Pressable>
+            </View>
+          ) : (
+            <View style={styles.flex} />
+          )}
 
+          {hasMoreActions ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="放大图片"
-              accessibilityState={{ disabled: !canZoomIn }}
-              disabled={!canZoomIn}
-              onPress={() => handleStepZoom('in')}
-              style={({ pressed }) => [
-                styles.iconBtn,
-                !canZoomIn && styles.btnDisabled,
-                pressed && canZoomIn && styles.pressed,
+              accessibilityLabel="更多操作"
+              accessibilityState={{ expanded: moreMenuOpen }}
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => undefined);
+                setMoreMenuOpen((open) => !open);
+              }}
+              style={({ pressed }) => [styles.topCircleBtn, pressed && styles.circleBtnPressed]}
+            >
+              <MoreHorizontal size={20} color={COLORS.textPrimary} strokeWidth={2} />
+            </Pressable>
+          ) : (
+            <View style={styles.topSpacer} />
+          )}
+        </View>
+
+        {moreMenuOpen && chromeVisible && hasMoreActions ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="收起更多菜单"
+              onPress={() => setMoreMenuOpen(false)}
+              style={styles.popoverScrim}
+            />
+            <View
+              style={[
+                styles.morePopover,
+                { top: topOffset + TOUCH_TARGET_MIN + 8 },
               ]}
             >
-              <ZoomIn size={18} color={COLORS.textPrimary} strokeWidth={1.75} />
-            </Pressable>
+              {visibleMoreActions.map((item) => {
+                const disabled = Boolean(item.disabled || item.loading);
+                const toneColor = resolveToneColor(item.tone);
+                return (
+                  <Pressable
+                    key={item.key}
+                    accessibilityRole="menuitem"
+                    accessibilityLabel={item.accessibilityLabel ?? item.label}
+                    accessibilityState={{ disabled, busy: Boolean(item.loading) }}
+                    disabled={disabled}
+                    onPress={() => {
+                      void Haptics.selectionAsync().catch(() => undefined);
+                      setMoreMenuOpen(false);
+                      item.onPress();
+                    }}
+                    style={({ pressed }) => [
+                      styles.moreRow,
+                      item.tone === 'active' && styles.capsuleItemActive,
+                      disabled && !item.loading && styles.btnDisabled,
+                      pressed && !disabled && styles.capsuleItemPressed,
+                    ]}
+                  >
+                    <View style={styles.moreRowLeft}>
+                      {item.loading ? (
+                        <ActivityIndicator size="small" color={toneColor} />
+                      ) : (
+                        item.icon
+                      )}
+                      <Text style={[styles.moreRowLabel, { color: toneColor }]} numberOfLines={1}>
+                        {item.label}
+                      </Text>
+                    </View>
+                    {item.trailingIcon || item.trailingLabel ? (
+                      <View style={styles.moreRowRight}>
+                        {item.trailingIcon}
+                        {item.trailingLabel ? (
+                          <Text style={styles.moreRowMeta}>{item.trailingLabel}</Text>
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
 
-            <View style={styles.divider} />
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="旋转 90 度"
-              onPress={handleRotateClockwise}
-              style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
-            >
-              <RotateCw size={18} color={COLORS.textPrimary} strokeWidth={1.75} />
-            </Pressable>
+        {footerNotice ? (
+          <View pointerEvents="box-none" style={[styles.footerNoticeWrap, { bottom: noticeBottom }]}>
+            {footerNotice}
           </View>
-        </View>
+        ) : null}
+
+        {hasBottomChrome ? (
+          <View pointerEvents="box-none" style={[styles.bottomBar, { bottom: bottomOffset }]}>
+            {leftAction ? renderCircleAction(leftAction) : null}
+
+            {visibleCenterActions.length > 0 ? (
+              <View
+                style={[
+                  styles.centerCapsule,
+                  { maxWidth: leftAction || rightAction ? 260 : 358 },
+                ]}
+              >
+                {visibleCenterActions.map((item) => {
+                  const disabled = Boolean(item.disabled || item.loading);
+                  const toneColor = resolveToneColor(item.tone);
+                  return (
+                    <Pressable
+                      key={item.key}
+                      accessibilityRole="button"
+                      accessibilityLabel={item.accessibilityLabel ?? item.label}
+                      accessibilityState={{
+                        disabled,
+                        busy: Boolean(item.loading),
+                        selected: item.tone === 'active',
+                      }}
+                      disabled={disabled}
+                      onPress={() => {
+                        void Haptics.selectionAsync().catch(() => undefined);
+                        item.onPress();
+                      }}
+                      style={({ pressed }) => [
+                        styles.capsuleItem,
+                        item.tone === 'active' && styles.capsuleItemActive,
+                        disabled && !item.loading && styles.btnDisabled,
+                        pressed && !disabled && styles.capsuleItemPressed,
+                      ]}
+                    >
+                      {item.loading ? (
+                        <ActivityIndicator size="small" color={toneColor} />
+                      ) : (
+                        item.icon
+                      )}
+                      <Text
+                        style={[
+                          styles.capsuleLabel,
+                          { color: toneColor },
+                          (item.tone === 'active' || item.tone === 'success') &&
+                            styles.capsuleLabelStrong,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+
+            {rightAction ? renderCircleAction(rightAction) : null}
+          </View>
+        ) : null}
       </Animated.View>
     </View>
   );
@@ -914,7 +901,26 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
 
 export function FullscreenImageViewer(props: FullscreenImageViewerProps) {
   const presentation = props.presentation ?? 'overlay';
+  const insets = useSafeAreaInsets();
+  const registerModalToastHost = useToastStore((s) => s.registerModalToastHost);
+  const unregisterModalToastHost = useToastStore((s) => s.unregisterModalToastHost);
   const activeSourceKey = props.source ? getSourceIdentityKey(props.source) : 'none';
+  const isModalVisible = presentation === 'modal' && props.visible && props.source !== null;
+
+  useEffect(() => {
+    if (!isModalVisible) return;
+    registerModalToastHost();
+    return () => {
+      unregisterModalToastHost();
+    };
+  }, [isModalVisible, registerModalToastHost, unregisterModalToastHost]);
+
+  const hasBottomChrome = Boolean(
+    props.leftAction || (props.centerActions && props.centerActions.length > 0) || props.rightAction,
+  );
+  const bottomOffset = Math.max(insets.bottom + 14, 22);
+  const toastBottomOffset =
+    bottomOffset + (hasBottomChrome ? (props.footerNotice ? 140 : 72) : 16);
 
   if (presentation === 'modal') {
     return (
@@ -923,20 +929,31 @@ export function FullscreenImageViewer(props: FullscreenImageViewerProps) {
         transparent
         animationType={Platform.OS === 'web' ? 'none' : 'fade'}
         presentationStyle="overFullScreen"
+        onDismiss={props.onDismiss}
         onRequestClose={props.onClose}
       >
         <View style={styles.modalBackdrop}>
           <GestureHandlerRootView style={styles.modalRoot}>
             {props.visible && props.source !== null ? (
-              <FullscreenImageViewerStage
-                key={activeSourceKey}
-                source={props.source}
-                sourceKey={activeSourceKey}
-                aspectRatio={props.aspectRatio}
-                title={props.title}
-                presentation="modal"
-                onClose={props.onClose}
-              />
+              <>
+                <FullscreenImageViewerStage
+                  key={activeSourceKey}
+                  source={props.source}
+                  sourceKey={activeSourceKey}
+                  aspectRatio={props.aspectRatio}
+                  title={props.title}
+                  presentation="modal"
+                  onClose={props.onClose}
+                  leftAction={props.leftAction}
+                  centerActions={props.centerActions}
+                  rightAction={props.rightAction}
+                  moreActions={props.moreActions}
+                  footerNotice={props.footerNotice}
+                  onImageLoad={props.onImageLoad}
+                />
+                {props.overlay}
+                <ToastHost inModal bottomOffset={toastBottomOffset} />
+              </>
             ) : null}
           </GestureHandlerRootView>
         </View>
@@ -958,12 +975,22 @@ export function FullscreenImageViewer(props: FullscreenImageViewerProps) {
         title={props.title}
         presentation="overlay"
         onClose={props.onClose}
+        leftAction={props.leftAction}
+        centerActions={props.centerActions}
+        rightAction={props.rightAction}
+        moreActions={props.moreActions}
+        footerNotice={props.footerNotice}
+        onImageLoad={props.onImageLoad}
       />
+      {props.overlay}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   modalBackdrop: {
     flex: 1,
     ...(Platform.OS === 'web'
@@ -1035,93 +1062,164 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
   },
-  closeBtn: {
-    position: 'absolute',
-    right: 16,
-    width: TOUCH_TARGET_MIN,
-    height: TOUCH_TARGET_MIN,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.floatingChrome,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  toolbarWrap: {
+  topBar: {
     position: 'absolute',
     left: 16,
     right: 16,
-    alignItems: 'center',
-  },
-  toolbar: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 4,
-    gap: 2,
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  topCircleBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.floatingChrome,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
-  },
-  modeTrack: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  modeBtn: {
-    minWidth: 48,
-    height: TOUCH_TARGET_MIN,
-    paddingHorizontal: 10,
-    borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modeBtnActive: {
-    backgroundColor: COLORS.brandRoseBg,
-  },
-  modeText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textSecondary,
-  },
-  modeTextActive: {
-    color: COLORS.textPrimary,
-    fontWeight: '600',
-  },
-  divider: {
-    width: 1,
-    height: 20,
-    marginHorizontal: 4,
-    backgroundColor: COLORS.borderLight,
-  },
-  iconBtn: {
+  topSpacer: {
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
+  },
+  titlePill: {
+    minHeight: TOUCH_TARGET_MIN,
+    maxWidth: '64%',
+    flexShrink: 1,
+    paddingHorizontal: 16,
     borderRadius: RADII.pill,
+    backgroundColor: COLORS.floatingChrome,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scaleBtn: {
-    minWidth: 48,
-    height: TOUCH_TARGET_MIN,
-    paddingHorizontal: 4,
-    borderRadius: RADII.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
+  titleText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
   },
-  scaleText: {
+  popoverScrim: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'transparent',
+  },
+  morePopover: {
+    position: 'absolute',
+    right: 16,
+    minWidth: 184,
+    padding: 6,
+    gap: 2,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.floatingChrome,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+  },
+  moreRow: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 12,
+    borderRadius: RADII.track,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  moreRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  moreRowLabel: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  moreRowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  moreRowMeta: {
     fontSize: 13,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
-    color: COLORS.textPrimary,
+    color: COLORS.textSecondary,
   },
-  scaleTextActive: {
-    color: COLORS.brandRose,
+  footerNoticeWrap: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    zIndex: 40,
+  },
+  bottomBar: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  bottomCircleBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.floatingChrome,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  centerCapsule: {
+    flex: 1,
+    minHeight: 54,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.floatingChrome,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  capsuleItem: {
+    flex: 1,
+    minWidth: 56,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  capsuleItemActive: {
+    backgroundColor: COLORS.brandRoseBg,
+  },
+  capsuleItemPressed: {
+    backgroundColor: COLORS.surfaceTile,
+    transform: [{ scale: 0.96 }],
+  },
+  capsuleLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+  },
+  capsuleLabelStrong: {
+    fontWeight: '600',
   },
   btnDisabled: {
     opacity: 0.42,
   },
-  pressed: {
+  circleBtnPressed: {
+    backgroundColor: COLORS.surfaceTile,
     transform: [{ scale: 0.96 }],
   },
 });

@@ -371,7 +371,8 @@ describe('ui cleanliness contract', () => {
     expect(workPreviewSrc).toContain('footerTop={footerTop}');
     expect(workPreviewSrc).not.toContain('mvActionRow');
 
-    expect(identitiesSrc).toContain('footerTop={');
+    expect(identitiesSrc).toContain('FullscreenImageViewer');
+    expect(identitiesSrc).toContain('centerActions={identityCenterActions}');
     expect(identitiesSrc).not.toContain('previewActionsInline');
   });
 

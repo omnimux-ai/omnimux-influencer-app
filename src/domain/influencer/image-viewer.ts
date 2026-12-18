@@ -1,14 +1,11 @@
 export const IMAGE_VIEWER_MIN_SCALE = 1;
 export const IMAGE_VIEWER_MAX_SCALE = 4;
 export const IMAGE_VIEWER_DOUBLE_TAP_SCALE = 2.5;
-export const IMAGE_VIEWER_ZOOM_STEPS = [1, 1.5, 2.5, 4] as const;
 export const IMAGE_VIEWER_RUBBER_MIN_SCALE = 0.78;
 export const IMAGE_VIEWER_RUBBER_MAX_SCALE = 4.6;
 export const IMAGE_VIEWER_DISMISS_DISTANCE = 110;
 export const IMAGE_VIEWER_DISMISS_VELOCITY = 720;
-
-export type ImageViewerViewMode = 'fit' | 'fill';
-export type ImageViewerRotationDeg = 0 | 90 | 180 | 270;
+export const IMAGE_VIEWER_AUTO_HIDE_CHROME_SCALE = 1.05;
 
 export interface ImageViewerTransform {
   scale: number;
@@ -16,16 +13,12 @@ export interface ImageViewerTransform {
   translateY: number;
 }
 
-export interface ImageViewerBaseBox {
-  unrotatedWidth: number;
-  unrotatedHeight: number;
-  visualWidth: number;
-  visualHeight: number;
-  initialTranslateY: number;
+export interface ImageViewerFitBox {
+  width: number;
+  height: number;
 }
 
 const DEFAULT_IMAGE_ASPECT_RATIO = 3 / 4;
-const ZOOM_STEP_EPSILON = 0.06;
 
 function isPositiveFinite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -44,73 +37,29 @@ function normalizeZero(value: number): number {
 }
 
 /**
- * Normalizes any integer rotation step into clockwise quarter-turn degrees.
+ * Computes edge-to-edge full-viewport box dimensions for an uncropped photo at `1.0x` scale.
  */
-export function normalizeRotationDeg(rotationStep: number): ImageViewerRotationDeg {
-  if (!Number.isFinite(rotationStep)) return 0;
-  const mod = ((Math.trunc(rotationStep) % 4) + 4) % 4;
-  if (mod === 1) return 90;
-  if (mod === 2) return 180;
-  if (mod === 3) return 270;
-  return 0;
-}
-
-/**
- * Computes unrotated layout dimensions and screen-space visual bounds for
- * `fit` (contain) and `fill` (cover) modes across 90-degree rotations.
- */
-export function computeViewerBaseBox(params: {
+export function computeFullscreenFitBox(params: {
   viewportWidth: number;
   viewportHeight: number;
   imageAspectRatio: number;
-  viewMode: ImageViewerViewMode;
-  rotationDeg: ImageViewerRotationDeg;
-}): ImageViewerBaseBox {
+}): ImageViewerFitBox {
   const viewportWidth = isPositiveFinite(params.viewportWidth) ? params.viewportWidth : 1;
   const viewportHeight = isPositiveFinite(params.viewportHeight) ? params.viewportHeight : 1;
   const aspectRatio = isPositiveFinite(params.imageAspectRatio)
     ? params.imageAspectRatio
     : DEFAULT_IMAGE_ASPECT_RATIO;
 
-  const swapped = params.rotationDeg === 90 || params.rotationDeg === 270;
-  const visualRatio = swapped ? 1 / aspectRatio : aspectRatio;
   const viewportRatio = viewportWidth / viewportHeight;
-
-  let visualWidth: number;
-  let visualHeight: number;
-  if (params.viewMode === 'fit') {
-    if (visualRatio >= viewportRatio) {
-      visualWidth = viewportWidth;
-      visualHeight = viewportWidth / visualRatio;
-    } else {
-      visualHeight = viewportHeight;
-      visualWidth = viewportHeight * visualRatio;
-    }
-  } else if (visualRatio >= viewportRatio) {
-    visualHeight = viewportHeight;
-    visualWidth = viewportHeight * visualRatio;
-  } else {
-    visualWidth = viewportWidth;
-    visualHeight = viewportWidth / visualRatio;
+  if (aspectRatio >= viewportRatio) {
+    return {
+      width: viewportWidth,
+      height: viewportWidth / aspectRatio,
+    };
   }
-
-  const unrotatedWidth = swapped ? visualHeight : visualWidth;
-  const unrotatedHeight = swapped ? visualWidth : visualHeight;
-
-  // Bias initial fill framing slightly toward the upper portrait region so faces stay framed.
-  const initialTranslateY =
-    params.viewMode === 'fill' &&
-    params.rotationDeg === 0 &&
-    visualHeight > viewportHeight + 1
-      ? Math.round(((visualHeight - viewportHeight) / 2) * 0.35)
-      : 0;
-
   return {
-    unrotatedWidth,
-    unrotatedHeight,
-    visualWidth,
-    visualHeight,
-    initialTranslateY,
+    width: viewportHeight * aspectRatio,
+    height: viewportHeight,
   };
 }
 
@@ -209,7 +158,7 @@ export function computePinchTransform(params: {
 }
 
 /**
- * Toggles between resting scale (`1.0×`) and focal-anchored `2.5×` zoom on double-tap.
+ * Toggles between resting scale (`1.0x`) and focal-anchored `2.5x` zoom on double-tap.
  */
 export function computeDoubleTapTransform(params: {
   currentTransform: ImageViewerTransform;
@@ -219,18 +168,17 @@ export function computeDoubleTapTransform(params: {
   viewportHeight: number;
   visualWidth: number;
   visualHeight: number;
-  initialTranslateY?: number;
 }): ImageViewerTransform {
   const currentScale = isPositiveFinite(params.currentTransform.scale)
     ? params.currentTransform.scale
     : IMAGE_VIEWER_MIN_SCALE;
 
-  if (currentScale > 1.05) {
+  if (currentScale > IMAGE_VIEWER_AUTO_HIDE_CHROME_SCALE) {
     return clampViewerTransform({
       transform: {
         scale: IMAGE_VIEWER_MIN_SCALE,
         translateX: 0,
-        translateY: finiteOr(params.initialTranslateY, 0),
+        translateY: 0,
       },
       viewportWidth: params.viewportWidth,
       viewportHeight: params.viewportHeight,
@@ -262,76 +210,10 @@ export function computeDoubleTapTransform(params: {
 }
 
 /**
- * Resolves the next zoom preset step (`1 -> 1.5 -> 2.5 -> 4`) for button/keyboard controls.
+ * Returns true when interactive zoom exceeds the resting threshold and floating chrome should auto-hide.
  */
-export function resolveNextZoomStep(currentScale: number, direction: 'in' | 'out'): number {
-  const scale = isPositiveFinite(currentScale) ? currentScale : IMAGE_VIEWER_MIN_SCALE;
-  if (direction === 'in') {
-    for (const step of IMAGE_VIEWER_ZOOM_STEPS) {
-      if (step > scale + ZOOM_STEP_EPSILON) {
-        return step;
-      }
-    }
-    return IMAGE_VIEWER_MAX_SCALE;
-  }
-
-  for (let i = IMAGE_VIEWER_ZOOM_STEPS.length - 1; i >= 0; i -= 1) {
-    const step = IMAGE_VIEWER_ZOOM_STEPS[i];
-    if (step < scale - ZOOM_STEP_EPSILON) {
-      return step;
-    }
-  }
-  return IMAGE_VIEWER_MIN_SCALE;
-}
-
-/**
- * Computes a clamped transform when stepping zoom scale via toolbar buttons or wheel.
- */
-export function computeSteppedZoomTransform(params: {
-  currentTransform: ImageViewerTransform;
-  targetScale: number;
-  viewportWidth: number;
-  viewportHeight: number;
-  visualWidth: number;
-  visualHeight: number;
-  initialTranslateY?: number;
-}): ImageViewerTransform {
-  const targetScale = clamp(
-    finiteOr(params.targetScale, IMAGE_VIEWER_MIN_SCALE),
-    IMAGE_VIEWER_MIN_SCALE,
-    IMAGE_VIEWER_MAX_SCALE,
-  );
-
-  if (targetScale <= 1.01) {
-    return clampViewerTransform({
-      transform: {
-        scale: IMAGE_VIEWER_MIN_SCALE,
-        translateX: 0,
-        translateY: finiteOr(params.initialTranslateY, 0),
-      },
-      viewportWidth: params.viewportWidth,
-      viewportHeight: params.viewportHeight,
-      visualWidth: params.visualWidth,
-      visualHeight: params.visualHeight,
-    });
-  }
-
-  const currentScale = isPositiveFinite(params.currentTransform.scale)
-    ? params.currentTransform.scale
-    : IMAGE_VIEWER_MIN_SCALE;
-  const ratio = targetScale / currentScale;
-
-  return clampViewerTransform({
-    transform: {
-      scale: targetScale,
-      translateX: finiteOr(params.currentTransform.translateX, 0) * ratio,
-      translateY: finiteOr(params.currentTransform.translateY, 0) * ratio,
-    },
-    viewportWidth: params.viewportWidth,
-    viewportHeight: params.viewportHeight,
-    visualWidth: params.visualWidth,
-    visualHeight: params.visualHeight,
-  });
+export function shouldAutoHideChromeForScale(scale: number): boolean {
+  return isPositiveFinite(scale) && scale > IMAGE_VIEWER_AUTO_HIDE_CHROME_SCALE;
 }
 
 /**
@@ -340,7 +222,6 @@ export function computeSteppedZoomTransform(params: {
 export function shouldPanDragDismiss(params: {
   scale: number;
   maxPanY: number;
-  currentTranslateY: number;
   translationY: number;
   translationX: number;
 }): boolean {
@@ -383,16 +264,4 @@ export function computeDismissBackdropOpacity(
   const distance = isPositiveFinite(viewportHeight) ? viewportHeight * 0.45 : 360;
   const progress = Math.min(1, translationY / distance);
   return Number((1 - progress * 0.65).toFixed(4));
-}
-
-/**
- * Formats zoom scale into a tabular readout label (for example `1.0×` or `2.5×`).
- */
-export function formatZoomScaleLabel(scale: number): string {
-  const clamped = clamp(
-    finiteOr(scale, IMAGE_VIEWER_MIN_SCALE),
-    IMAGE_VIEWER_MIN_SCALE,
-    IMAGE_VIEWER_MAX_SCALE,
-  );
-  return `${clamped.toFixed(1)}×`;
 }

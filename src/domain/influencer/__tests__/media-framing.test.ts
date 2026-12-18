@@ -543,7 +543,6 @@ describe('no-letterbox preview contract across App and H5', () => {
     const ambientConsumers = [
       'src/components/identity/StylingWorkbench.tsx',
       'src/components/ui/MediaSlotPreview.tsx',
-      'src/components/ui/WorkPreviewModal.tsx',
       'src/components/ui/VideoCardPreview.tsx',
       'app/remake.tsx',
       'app/identities.tsx',
@@ -570,6 +569,7 @@ describe('no-letterbox preview contract across App and H5', () => {
     expect(videoSizeHookSrc).toContain('readNativePlayerSize');
 
     const workModalSrc = await readRepoText('src/components/ui/WorkPreviewModal.tsx');
+    expect(workModalSrc).toContain('FullscreenImageViewer');
     expect(workModalSrc).toContain('resolveWorkPreviewMeasuredRatio');
     expect(workModalSrc).toContain('clampWideCardAspectRatio(effectiveRatio)');
 
