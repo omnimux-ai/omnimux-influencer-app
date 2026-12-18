@@ -114,7 +114,7 @@ class FemalePropsCatalogAndSlicerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             sheet_img = tmp / "sheet_01_cafe_drinks_3x3.png"
-            im = Image.new("RGB", (1800, 1800), (212, 212, 212))
+            im = Image.new("RGB", (1800, 1800), (180, 180, 180))
             for r in range(3):
                 for c in range(3):
                     _draw_centered_shape(im, c * 600, r * 600, 600, r * 3 + c)
@@ -148,9 +148,9 @@ class FemalePropsCatalogAndSlicerTests(unittest.TestCase):
                 self.assertTrue(item_path.is_file(), msg=f"Missing {item_path}")
                 with Image.open(item_path) as out_im:
                     self.assertEqual(out_im.size, (600, 600))
-                    # Verify ~12% outer padding stays pure #D4D4D4 background.
-                    self.assertEqual(out_im.getpixel((10, 10)), (212, 212, 212))
-                    self.assertEqual(out_im.getpixel((589, 589)), (212, 212, 212))
+                    # Verify ~12% outer padding stays pure #B4B4B4 background.
+                    self.assertEqual(out_im.getpixel((10, 10)), (180, 180, 180))
+                    self.assertEqual(out_im.getpixel((589, 589)), (180, 180, 180))
                     if idx == 0:
                         # Pure-white interior of dark-rimmed cup must remain white, not punched out.
                         center_px = out_im.getpixel((300, 300))
@@ -160,7 +160,7 @@ class FemalePropsCatalogAndSlicerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             grid_path = tmp / "qa_test_2x2.png"
-            im = Image.new("RGB", (1200, 1200), (212, 212, 212))
+            im = Image.new("RGB", (1200, 1200), (180, 180, 180))
             draw = ImageDraw.Draw(im)
 
             # (0, 0): clean centered prop -> PASS
@@ -238,16 +238,65 @@ class FemalePropsCatalogAndSlicerTests(unittest.TestCase):
                 str(out_dir),
                 "--normalize-bg",
                 "--target-bg",
-                "#D4D4D4",
+                "#B4B4B4",
                 "--format",
                 "png",
             )
             self.assertEqual(res.returncode, 0, msg=res.stderr)
 
+            report = json.loads((out_dir / "qa-report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["items"][0]["composite_mode"], "exterior_cutout")
+
             with Image.open(out_dir / "items" / "rose_prop.png") as out_im:
-                self.assertEqual(out_im.getpixel((0, 0)), (212, 212, 212))
-                self.assertEqual(out_im.getpixel((599, 599)), (212, 212, 212))
+                self.assertEqual(out_im.getpixel((0, 0)), (180, 180, 180))
+                self.assertEqual(out_im.getpixel((599, 599)), (180, 180, 180))
                 self.assertEqual(out_im.getpixel((300, 300)), (242, 155, 181))
+
+    def test_preserve_feather_protects_cream_and_transparent_highlights(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            cell_path = tmp / "preserve_1x1.png"
+            im = Image.new("RGB", (600, 600), (182, 182, 182))  # #B6B6B6 (bg_diff=2 <= 6)
+            draw = ImageDraw.Draw(im)
+            # Dark lower base + translucent near-bg center + bright cream highlight on top without dark border
+            draw.rectangle([160, 220, 440, 440], fill=(186, 186, 186), outline=(55, 55, 60), width=8)
+            draw.rectangle([200, 150, 400, 220], fill=(235, 232, 226))
+            im.save(cell_path, format="PNG")
+
+            out_dir = tmp / "preserve_out"
+            res = _run_cli(
+                "slice",
+                "--input",
+                str(cell_path),
+                "--rows",
+                "1",
+                "--cols",
+                "1",
+                "--names",
+                "cream_chair",
+                "--out-dir",
+                str(out_dir),
+                "--normalize-bg",
+                "--target-bg",
+                "#B4B4B4",
+                "--format",
+                "png",
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+            report = json.loads((out_dir / "qa-report.json").read_text(encoding="utf-8"))
+            item_rep = report["items"][0]
+            self.assertEqual(item_rep["status"], "PASS")
+            self.assertEqual(item_rep["composite_mode"], "preserve_feather")
+
+            with Image.open(out_dir / "items" / "cream_chair.png") as out_im:
+                self.assertEqual(out_im.getpixel((0, 0)), (180, 180, 180))
+                self.assertEqual(out_im.getpixel((599, 599)), (180, 180, 180))
+                # Near-bg translucent interior (186) and bright cream highlight (235, 232, 226) stay intact.
+                translucent_px = out_im.getpixel((300, 360))
+                cream_px = out_im.getpixel((300, 130))
+                self.assertGreater(translucent_px[0], 183)
+                self.assertGreater(cream_px[0], 228)
 
     def test_batch_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -257,7 +306,7 @@ class FemalePropsCatalogAndSlicerTests(unittest.TestCase):
             out_dir = tmp / "batch_out"
 
             for sid in ("sheet_05_cafe_seating_2x2", "sheet_10_new_chinese_female_2x2"):
-                im = Image.new("RGB", (1200, 1200), (212, 212, 212))
+                im = Image.new("RGB", (1200, 1200), (180, 180, 180))
                 for r in range(2):
                     for c in range(2):
                         _draw_centered_shape(im, c * 600, r * 600, 600, r * 2 + c + 1)

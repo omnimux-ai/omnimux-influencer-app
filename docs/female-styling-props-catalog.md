@@ -14,7 +14,7 @@
    - **`3x3`（4 张，共 36 件）**：用于紧凑型手持饮品、花束、复古数码相机、居家桌麦与美妆摆件，2K 原图单格约 `680px`，自动紧裁居中输出 `600x600` WebP 预览图。
    - **`2x2`（6 张，共 24 件）**：用于高挑/大体积坐具、全身落地镜、挂衣架、石膏柱、雨伞阳伞、乐器与古风长道具，2K 原图单格约 `1024px`，兼顾细长纵横比，同时保留 8 件强造型单品在需要时作为参考图（`prompt_or_ref`）的高清底图条件。
 4. **统一影棚底与预览提交同源约束**：
-   - 网格原图统一采用无边框、无分割线、无人物手部遮挡的 `#D4D4D4` 均匀浅灰影棚底。
+   - 网格原图统一采用无边框、无分割线、无人物手部遮挡的 `#B4B4B4` 均匀中灰影棚底（与奶油白、纯白、透明材质拉开足够色差），限定单品占单格 `60%` 至 `72%` 且仅保留物体正下方接触阴影、禁长侧影。
    - 每件道具的预览外观（`grid_item_prompt`）与提交生图指令（`submit_prompt_zh`）共享同一份材质、色调与廓形描述，并在提交段补充女性主体自然持握、倚坐或桌面置景交互约束，避免“预览图是银色卡片机、出片变成黑单反”的货不对板。
 
 ---
@@ -160,7 +160,9 @@
 Create a crisp 1:1 2K studio product photography reference sheet arranged as an exact 3x3 grid of 9 equal-sized square cells (3 rows, 3 columns).
 STRICT LAYOUT & BACKGROUND RULES:
 - Every single item must be completely isolated and centered inside its own virtual grid cell with generous empty background margin (at least 12% to 15% clear padding on all 4 sides of each cell).
-- Uniform seamless solid neutral light-grey studio backdrop (#D4D4D4) across the entire canvas, consistent soft diffused overhead studio lighting.
+- Scale each item cleanly to occupy roughly 60% to 72% of its virtual cell width and height so no handle, rim, utensil, or shadow approaches cell boundaries.
+- Uniform seamless solid neutral medium-grey studio backdrop (#B4B4B4) across the entire canvas, consistent soft diffused overhead studio lighting — clean separation for white, cream, and transparent items.
+- Subtle tight ambient occlusion contact shadow directly underneath each item's base ONLY; ZERO long sideways cast shadows or floor gradients extending toward cell edges.
 - ZERO visible grid lines, ZERO cell borders, ZERO frames, ZERO dividers, ZERO drop shadows crossing into adjacent cells.
 - ZERO text, ZERO numbers, ZERO labels, ZERO brand logos, ZERO watermarks, and ZERO hands, fingers, or human body parts.
 ITEM POSITIONS (饮品甜品氛围手持 / Cafe Drinks & Pastries):
@@ -181,7 +183,9 @@ ITEM POSITIONS (饮品甜品氛围手持 / Cafe Drinks & Pastries):
 Create a crisp 1:1 2K studio product photography reference sheet arranged as an exact 3x3 grid of 9 equal-sized square cells (3 rows, 3 columns).
 STRICT LAYOUT & BACKGROUND RULES:
 - Every single item must be completely isolated and centered inside its own virtual grid cell with generous empty background margin (at least 12% to 15% clear padding on all 4 sides of each cell).
-- Uniform seamless solid neutral light-grey studio backdrop (#D4D4D4) across the entire canvas, consistent soft diffused overhead studio lighting.
+- Scale each item cleanly to occupy roughly 60% to 72% of its virtual cell width and height so no handle, rim, utensil, or shadow approaches cell boundaries.
+- Uniform seamless solid neutral medium-grey studio backdrop (#B4B4B4) across the entire canvas, consistent soft diffused overhead studio lighting — clean separation for white, cream, and transparent items.
+- Subtle tight ambient occlusion contact shadow directly underneath each item's base ONLY; ZERO long sideways cast shadows or floor gradients extending toward cell edges.
 - ZERO visible grid lines, ZERO cell borders, ZERO frames, ZERO dividers, ZERO drop shadows crossing into adjacent cells.
 - ZERO text, ZERO numbers, ZERO labels, ZERO brand logos, ZERO watermarks, and ZERO hands, fingers, or human body parts.
 ITEM POSITIONS (花艺手捧花与野餐 / Floral Bouquets & Picnic):
@@ -202,7 +206,9 @@ ITEM POSITIONS (花艺手捧花与野餐 / Floral Bouquets & Picnic):
 Create a crisp 1:1 2K studio product photography reference sheet arranged as an exact 3x3 grid of 9 equal-sized square cells (3 rows, 3 columns).
 STRICT LAYOUT & BACKGROUND RULES:
 - Every single item must be completely isolated and centered inside its own virtual grid cell with generous empty background margin (at least 12% to 15% clear padding on all 4 sides of each cell).
-- Uniform seamless solid neutral light-grey studio backdrop (#D4D4D4) across the entire canvas, consistent soft diffused overhead studio lighting.
+- Scale each item cleanly to occupy roughly 60% to 72% of its virtual cell width and height so no handle, rim, utensil, or shadow approaches cell boundaries.
+- Uniform seamless solid neutral medium-grey studio backdrop (#B4B4B4) across the entire canvas, consistent soft diffused overhead studio lighting — clean separation for white, cream, and transparent items.
+- Subtle tight ambient occlusion contact shadow directly underneath each item's base ONLY; ZERO long sideways cast shadows or floor gradients extending toward cell edges.
 - ZERO visible grid lines, ZERO cell borders, ZERO frames, ZERO dividers, ZERO drop shadows crossing into adjacent cells.
 - ZERO text, ZERO numbers, ZERO labels, ZERO brand logos, ZERO watermarks, and ZERO hands, fingers, or human body parts.
 ITEM POSITIONS (复古数码与生活方式 / Retro Tech & Lifestyle):
@@ -223,7 +229,9 @@ ITEM POSITIONS (复古数码与生活方式 / Retro Tech & Lifestyle):
 Create a crisp 1:1 2K studio product photography reference sheet arranged as an exact 3x3 grid of 9 equal-sized square cells (3 rows, 3 columns).
 STRICT LAYOUT & BACKGROUND RULES:
 - Every single item must be completely isolated and centered inside its own virtual grid cell with generous empty background margin (at least 12% to 15% clear padding on all 4 sides of each cell).
-- Uniform seamless solid neutral light-grey studio backdrop (#D4D4D4) across the entire canvas, consistent soft diffused overhead studio lighting.
+- Scale each item cleanly to occupy roughly 60% to 72% of its virtual cell width and height so no handle, rim, utensil, or shadow approaches cell boundaries.
+- Uniform seamless solid neutral medium-grey studio backdrop (#B4B4B4) across the entire canvas, consistent soft diffused overhead studio lighting — clean separation for white, cream, and transparent items.
+- Subtle tight ambient occlusion contact shadow directly underneath each item's base ONLY; ZERO long sideways cast shadows or floor gradients extending toward cell edges.
 - ZERO visible grid lines, ZERO cell borders, ZERO frames, ZERO dividers, ZERO drop shadows crossing into adjacent cells.
 - ZERO text, ZERO numbers, ZERO labels, ZERO brand logos, ZERO watermarks, and ZERO hands, fingers, or human body parts.
 ITEM POSITIONS (直播间桌麦与居家美妆 / Bedroom Cozy & Beauty Props):
@@ -244,7 +252,9 @@ ITEM POSITIONS (直播间桌麦与居家美妆 / Bedroom Cozy & Beauty Props):
 Create a crisp 1:1 2K studio product photography reference sheet arranged as an exact 2x2 grid of 4 equal-sized square cells (2 rows, 2 columns).
 STRICT LAYOUT & BACKGROUND RULES:
 - Every single item must be completely isolated and centered inside its own virtual grid cell with generous empty background margin (at least 12% to 15% clear padding on all 4 sides of each cell).
-- Uniform seamless solid neutral light-grey studio backdrop (#D4D4D4) across the entire canvas, consistent soft diffused overhead studio lighting.
+- Scale each item cleanly to occupy roughly 60% to 72% of its virtual cell width and height so no handle, rim, utensil, or shadow approaches cell boundaries.
+- Uniform seamless solid neutral medium-grey studio backdrop (#B4B4B4) across the entire canvas, consistent soft diffused overhead studio lighting — clean separation for white, cream, and transparent items.
+- Subtle tight ambient occlusion contact shadow directly underneath each item's base ONLY; ZERO long sideways cast shadows or floor gradients extending toward cell edges.
 - ZERO visible grid lines, ZERO cell borders, ZERO frames, ZERO dividers, ZERO drop shadows crossing into adjacent cells.
 - ZERO text, ZERO numbers, ZERO labels, ZERO brand logos, ZERO watermarks, and ZERO hands, fingers, or human body parts.
 ITEM POSITIONS (网红咖啡与法式坐具 / Cafe & French Seating):
@@ -260,7 +270,9 @@ ITEM POSITIONS (网红咖啡与法式坐具 / Cafe & French Seating):
 Create a crisp 1:1 2K studio product photography reference sheet arranged as an exact 2x2 grid of 4 equal-sized square cells (2 rows, 2 columns).
 STRICT LAYOUT & BACKGROUND RULES:
 - Every single item must be completely isolated and centered inside its own virtual grid cell with generous empty background margin (at least 12% to 15% clear padding on all 4 sides of each cell).
-- Uniform seamless solid neutral light-grey studio backdrop (#D4D4D4) across the entire canvas, consistent soft diffused overhead studio lighting.
+- Scale each item cleanly to occupy roughly 60% to 72% of its virtual cell width and height so no handle, rim, utensil, or shadow approaches cell boundaries.
+- Uniform seamless solid neutral medium-grey studio backdrop (#B4B4B4) across the entire canvas, consistent soft diffused overhead studio lighting — clean separation for white, cream, and transparent items.
+- Subtle tight ambient occlusion contact shadow directly underneath each item's base ONLY; ZERO long sideways cast shadows or floor gradients extending toward cell edges.
 - ZERO visible grid lines, ZERO cell borders, ZERO frames, ZERO dividers, ZERO drop shadows crossing into adjacent cells.
 - ZERO text, ZERO numbers, ZERO labels, ZERO brand logos, ZERO watermarks, and ZERO hands, fingers, or human body parts.
 ITEM POSITIONS (轻奢晚宴与显腿长坐具 / Luxury & High Stool Seating):
@@ -276,7 +288,9 @@ ITEM POSITIONS (轻奢晚宴与显腿长坐具 / Luxury & High Stool Seating):
 Create a crisp 1:1 2K studio product photography reference sheet arranged as an exact 2x2 grid of 4 equal-sized square cells (2 rows, 2 columns).
 STRICT LAYOUT & BACKGROUND RULES:
 - Every single item must be completely isolated and centered inside its own virtual grid cell with generous empty background margin (at least 12% to 15% clear padding on all 4 sides of each cell).
-- Uniform seamless solid neutral light-grey studio backdrop (#D4D4D4) across the entire canvas, consistent soft diffused overhead studio lighting.
+- Scale each item cleanly to occupy roughly 60% to 72% of its virtual cell width and height so no handle, rim, utensil, or shadow approaches cell boundaries.
+- Uniform seamless solid neutral medium-grey studio backdrop (#B4B4B4) across the entire canvas, consistent soft diffused overhead studio lighting — clean separation for white, cream, and transparent items.
+- Subtle tight ambient occlusion contact shadow directly underneath each item's base ONLY; ZERO long sideways cast shadows or floor gradients extending toward cell edges.
 - ZERO visible grid lines, ZERO cell borders, ZERO frames, ZERO dividers, ZERO drop shadows crossing into adjacent cells.
 - ZERO text, ZERO numbers, ZERO labels, ZERO brand logos, ZERO watermarks, and ZERO hands, fingers, or human body parts.
 ITEM POSITIONS (女装店播与棚拍竖长置景 / OOTD Mirrors & Studio Sets):
@@ -292,7 +306,9 @@ ITEM POSITIONS (女装店播与棚拍竖长置景 / OOTD Mirrors & Studio Sets):
 Create a crisp 1:1 2K studio product photography reference sheet arranged as an exact 2x2 grid of 4 equal-sized square cells (2 rows, 2 columns).
 STRICT LAYOUT & BACKGROUND RULES:
 - Every single item must be completely isolated and centered inside its own virtual grid cell with generous empty background margin (at least 12% to 15% clear padding on all 4 sides of each cell).
-- Uniform seamless solid neutral light-grey studio backdrop (#D4D4D4) across the entire canvas, consistent soft diffused overhead studio lighting.
+- Scale each item cleanly to occupy roughly 60% to 72% of its virtual cell width and height so no handle, rim, utensil, or shadow approaches cell boundaries.
+- Uniform seamless solid neutral medium-grey studio backdrop (#B4B4B4) across the entire canvas, consistent soft diffused overhead studio lighting — clean separation for white, cream, and transparent items.
+- Subtle tight ambient occlusion contact shadow directly underneath each item's base ONLY; ZERO long sideways cast shadows or floor gradients extending toward cell edges.
 - ZERO visible grid lines, ZERO cell borders, ZERO frames, ZERO dividers, ZERO drop shadows crossing into adjacent cells.
 - ZERO text, ZERO numbers, ZERO labels, ZERO brand logos, ZERO watermarks, and ZERO hands, fingers, or human body parts.
 ITEM POSITIONS (棚拍几何道具与雨伞阳伞 / Studio Blocks & Umbrellas):
@@ -308,7 +324,9 @@ ITEM POSITIONS (棚拍几何道具与雨伞阳伞 / Studio Blocks & Umbrellas):
 Create a crisp 1:1 2K studio product photography reference sheet arranged as an exact 2x2 grid of 4 equal-sized square cells (2 rows, 2 columns).
 STRICT LAYOUT & BACKGROUND RULES:
 - Every single item must be completely isolated and centered inside its own virtual grid cell with generous empty background margin (at least 12% to 15% clear padding on all 4 sides of each cell).
-- Uniform seamless solid neutral light-grey studio backdrop (#D4D4D4) across the entire canvas, consistent soft diffused overhead studio lighting.
+- Scale each item cleanly to occupy roughly 60% to 72% of its virtual cell width and height so no handle, rim, utensil, or shadow approaches cell boundaries.
+- Uniform seamless solid neutral medium-grey studio backdrop (#B4B4B4) across the entire canvas, consistent soft diffused overhead studio lighting — clean separation for white, cream, and transparent items.
+- Subtle tight ambient occlusion contact shadow directly underneath each item's base ONLY; ZERO long sideways cast shadows or floor gradients extending toward cell edges.
 - ZERO visible grid lines, ZERO cell borders, ZERO frames, ZERO dividers, ZERO drop shadows crossing into adjacent cells.
 - ZERO text, ZERO numbers, ZERO labels, ZERO brand logos, ZERO watermarks, and ZERO hands, fingers, or human body parts.
 ITEM POSITIONS (才艺女主播立麦与乐器 / Talent Mic & Instruments):
@@ -324,7 +342,9 @@ ITEM POSITIONS (才艺女主播立麦与乐器 / Talent Mic & Instruments):
 Create a crisp 1:1 2K studio product photography reference sheet arranged as an exact 2x2 grid of 4 equal-sized square cells (2 rows, 2 columns).
 STRICT LAYOUT & BACKGROUND RULES:
 - Every single item must be completely isolated and centered inside its own virtual grid cell with generous empty background margin (at least 12% to 15% clear padding on all 4 sides of each cell).
-- Uniform seamless solid neutral light-grey studio backdrop (#D4D4D4) across the entire canvas, consistent soft diffused overhead studio lighting.
+- Scale each item cleanly to occupy roughly 60% to 72% of its virtual cell width and height so no handle, rim, utensil, or shadow approaches cell boundaries.
+- Uniform seamless solid neutral medium-grey studio backdrop (#B4B4B4) across the entire canvas, consistent soft diffused overhead studio lighting — clean separation for white, cream, and transparent items.
+- Subtle tight ambient occlusion contact shadow directly underneath each item's base ONLY; ZERO long sideways cast shadows or floor gradients extending toward cell edges.
 - ZERO visible grid lines, ZERO cell borders, ZERO frames, ZERO dividers, ZERO drop shadows crossing into adjacent cells.
 - ZERO text, ZERO numbers, ZERO labels, ZERO brand logos, ZERO watermarks, and ZERO hands, fingers, or human body parts.
 ITEM POSITIONS (女性向新中式雅集道具 / New Chinese Female Props):
@@ -369,6 +389,6 @@ python3 scripts/props/slice_prop_grid.py batch \
 | :--- | :--- | :--- | :--- |
 | `EMPTY_CELL` | `FAIL` | 单元格无前景或前景占比低于 `1.5%` | 该格漏生成，需重抽或局部重绘该网格格位 |
 | `OVERFLOW_TOP` / `OVERFLOW_BOTTOM` / `OVERFLOW_LEFT` / `OVERFLOW_RIGHT` | `FAIL` | 前景贴近单元格 `6px` 安全边且接触比例超过 `2%` 或连续像素 `>= 12px` | 道具出界或跨格，优先调大提示词留白重新生成该张网格图；若仅为 AI 绘制的极细外框线可尝试 `--gutter-trim 0.02` |
-| `BG_NON_UNIFORM` | `WARN` | 去除前景后的四边背景像素通道标准差超过 `18.0` 或纯背景边缘不足 `25%` | 存在背景渐变或暗角；默认 `--normalize-bg` 会无缝替换为 `#D4D4D4`，可结合 `qa-contact-sheet.png` 目视确认边缘是否干净 |
+| `BG_NON_UNIFORM` | `WARN` | 去除前景后的四边背景像素通道标准差超过 `18.0` 或纯背景边缘不足 `25%` | 存在背景渐变或暗角；默认 `--normalize-bg` 会切换为 `exterior_cutout` 替换为 `#B4B4B4`（均匀背景且与目标色差 `<=6` 时走 `preserve_feather` 完整保护奶油/透明高光） |
 | `OVERSIZED_CELL` | `WARN` | 前景包围盒宽度或高度超过单格尺寸的 `94%` | 主体过满但未出界，检查是否贴边截断 |
 | `LOW_RESOLUTION` | `WARN` | 原始单格最小边长低于 `480px` | 建议使用 2K 原图生成后重新切分，避免放大发糊 |

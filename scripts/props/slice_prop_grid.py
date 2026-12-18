@@ -309,7 +309,9 @@ def build_sheet_prompt_text(sheet: dict[str, Any], items_by_id: dict[str, dict[s
         f"Create a crisp {aspect_ratio} {resolution} studio product photography reference sheet arranged as an exact {rows}x{cols} grid of {total} equal-sized square cells ({rows} rows, {cols} columns).",
         "STRICT LAYOUT & BACKGROUND RULES:",
         "- Every single item must be completely isolated and centered inside its own virtual grid cell with generous empty background margin (at least 12% to 15% clear padding on all 4 sides of each cell).",
-        "- Uniform seamless solid neutral light-grey studio backdrop (#D4D4D4) across the entire canvas, consistent soft diffused overhead studio lighting.",
+        "- Scale each item cleanly to occupy roughly 60% to 72% of its virtual cell width and height so no handle, rim, utensil, or shadow approaches cell boundaries.",
+        "- Uniform seamless solid neutral medium-grey studio backdrop (#B4B4B4) across the entire canvas, consistent soft diffused overhead studio lighting — clean separation for white, cream, and transparent items.",
+        "- Subtle tight ambient occlusion contact shadow directly underneath each item's base ONLY; ZERO long sideways cast shadows or floor gradients extending toward cell edges.",
         "- ZERO visible grid lines, ZERO cell borders, ZERO frames, ZERO dividers, ZERO drop shadows crossing into adjacent cells.",
         "- ZERO text, ZERO numbers, ZERO labels, ZERO brand logos, ZERO watermarks, and ZERO hands, fingers, or human body parts.",
         f"ITEM POSITIONS ({sheet['title_zh']} / {sheet['title_en']}):",
@@ -323,6 +325,44 @@ def build_sheet_prompt_text(sheet: dict[str, Any], items_by_id: dict[str, dict[s
         lines.append(f"- {slot_name} [{item['title_zh']}]: {item['grid_item_prompt']}")
 
     return "\n".join(lines)
+
+
+def _get_pixels(im: Image.Image) -> list[Any]:
+    if hasattr(im, "get_flattened_data"):
+        return list(im.get_flattened_data())
+    return list(im.getdata())
+
+
+def _build_rect_feather_mask(
+    w: int, h: int, fl: int, ft: int, fr: int, fb: int
+) -> Image.Image:
+    rx = [1.0] * w
+    for x in range(w):
+        f = 1.0
+        if fl > 0 and x < fl:
+            f = min(f, x / fl)
+        if fr > 0 and x >= w - fr:
+            f = min(f, (w - 1 - x) / fr)
+        rx[x] = max(0.0, min(1.0, f))
+
+    ry = [1.0] * h
+    for y in range(h):
+        f = 1.0
+        if ft > 0 and y < ft:
+            f = min(f, y / ft)
+        if fb > 0 and y >= h - fb:
+            f = min(f, (h - 1 - y) / fb)
+        ry[y] = max(0.0, min(1.0, f))
+
+    row_bytes = bytes(round(255 * rx[x]) for x in range(w))
+    buf = bytearray()
+    for y in range(h):
+        cy = ry[y]
+        if cy >= 1.0:
+            buf.extend(row_bytes)
+        else:
+            buf.extend(round(255 * min(rx[x], cy)) for x in range(w))
+    return Image.frombytes("L", (w, h), bytes(buf))
 
 
 def _channel_trimmed_std(values: list[int]) -> float:
@@ -353,7 +393,7 @@ def _patch_rgb_stats(
     cell: Image.Image, x0: int, y0: int, x1: int, y1: int
 ) -> tuple[tuple[int, int, int], float]:
     patch = cell.crop((x0, y0, x1, y1))
-    data = list(patch.getdata())
+    data = _get_pixels(patch)
     rs = [p[0] for p in data]
     gs = [p[1] for p in data]
     bs = [p[2] for p in data]
@@ -461,25 +501,25 @@ def _scan_edge_strip(
         m = min(strip_px, h)
         strip = fg_mask.crop((0, 0, w, m))
         sw, sh = w, m
-        data = list(strip.getdata())
+        data = _get_pixels(strip)
         flags = [any(data[y * sw + x] > 0 for y in range(sh)) for x in range(sw)]
     elif side == "bottom":
         m = min(strip_px, h)
         strip = fg_mask.crop((0, h - m, w, h))
         sw, sh = w, m
-        data = list(strip.getdata())
+        data = _get_pixels(strip)
         flags = [any(data[y * sw + x] > 0 for y in range(sh)) for x in range(sw)]
     elif side == "left":
         m = min(strip_px, w)
         strip = fg_mask.crop((0, 0, m, h))
         sw, sh = m, h
-        data = list(strip.getdata())
+        data = _get_pixels(strip)
         flags = [any(data[y * sw + x] > 0 for x in range(sw)) for y in range(sh)]
     elif side == "right":
         m = min(strip_px, w)
         strip = fg_mask.crop((w - m, 0, w, h))
         sw, sh = m, h
-        data = list(strip.getdata())
+        data = _get_pixels(strip)
         flags = [any(data[y * sw + x] > 0 for x in range(sw)) for y in range(sh)]
     else:
         raise ValueError(f"Unknown side: {side}")
@@ -611,13 +651,16 @@ def process_cell(
     canvas = Image.new("RGB", (out_size, out_size), target_bg_rgb)
 
     if not is_empty and bbox is not None:
-        pad_px = 2
+        bg_diff = _max_rgb_diff(bg_rgb, target_bg_rgb)
+        use_preserve_feather = bool(
+            options["normalize_bg"] and bg_std <= 6.0 and bg_diff <= 6
+        )
+        pad_px = 6 if use_preserve_feather else 2
         bx0 = max(0, bbox[0] - pad_px)
         by0 = max(0, bbox[1] - pad_px)
         bx1 = min(cell_w, bbox[2] + pad_px)
         by1 = min(cell_h, bbox[3] + pad_px)
         obj_rgb = cell.crop((bx0, by0, bx1, by1))
-        obj_mask = fg_mask.crop((bx0, by0, bx1, by1))
 
         target_span = max(1, round(out_size * (1.0 - 2.0 * padding)))
         scale = target_span / max(1, max(obj_rgb.width, obj_rgb.height))
@@ -628,13 +671,25 @@ def process_cell(
         px = (out_size - new_w) // 2
         py = (out_size - new_h) // 2
 
-        if options["normalize_bg"]:
+        if use_preserve_feather:
+            composite_mode = "preserve_feather"
+            fl = min(6, math.floor((bbox[0] - bx0) * scale))
+            ft = min(6, math.floor((bbox[1] - by0) * scale))
+            fr = min(6, math.floor((bx1 - bbox[2]) * scale))
+            fb = min(6, math.floor((by1 - bbox[3]) * scale))
+            rect_mask = _build_rect_feather_mask(new_w, new_h, fl, ft, fr, fb)
+            canvas.paste(obj_rgb_resized, (px, py), mask=rect_mask)
+        elif options["normalize_bg"]:
+            composite_mode = "exterior_cutout"
+            obj_mask = fg_mask.crop((bx0, by0, bx1, by1))
             obj_mask_resized = obj_mask.resize((new_w, new_h), Image.Resampling.LANCZOS)
             soft_mask = obj_mask_resized.filter(ImageFilter.GaussianBlur(radius=0.8))
             canvas.paste(obj_rgb_resized, (px, py), mask=soft_mask)
         else:
+            composite_mode = "direct"
             canvas.paste(obj_rgb_resized, (px, py))
     else:
+        composite_mode = "empty_fallback"
         # Preserve raw resized cell visually so blank/corrupt cells are obvious on review.
         canvas = cell.resize((out_size, out_size), Image.Resampling.LANCZOS)
 
@@ -653,6 +708,7 @@ def process_cell(
         "col": col,
         "status": status,
         "issues": issues,
+        "composite_mode": composite_mode,
         "output_file": str(out_item_path.name),
         "raw_cell_size": [cell_w, cell_h],
         "output_size": [out_size, out_size],
@@ -823,7 +879,7 @@ def _add_shared_slice_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--size", type=int, default=600, help="Output square image size in px (default: 600)")
     parser.add_argument("--padding", type=float, default=0.12, help="Outer padding ratio per side (default: 0.12)")
     parser.add_argument("--gutter-trim", type=float, default=0.0, help="Inward border trim ratio 0.0-0.15 (default: 0.0)")
-    parser.add_argument("--bg-threshold", type=int, default=22, help="Per-channel RGB tolerance for bg floodfill (default: 22)")
+    parser.add_argument("--bg-threshold", type=int, default=14, help="Per-channel RGB tolerance for bg floodfill (default: 14)")
     parser.add_argument("--edge-margin-px", type=int, default=6, help="Border safety strip width in px (default: 6)")
     parser.add_argument("--max-edge-ratio", type=float, default=0.02, help="Max edge touch ratio before OVERFLOW (default: 0.02)")
     parser.add_argument("--max-edge-run", type=int, default=12, help="Max contiguous foreground run along edge (default: 12)")
@@ -837,7 +893,7 @@ def _add_shared_slice_args(parser: argparse.ArgumentParser) -> None:
         default=True,
         help="Normalize exterior background seamlessly to --target-bg (default: enabled)",
     )
-    parser.add_argument("--target-bg", default="#D4D4D4", help="Target background hex color (default: #D4D4D4)")
+    parser.add_argument("--target-bg", default="#B4B4B4", help="Target background hex color (default: #B4B4B4)")
     parser.add_argument("--format", choices=["webp", "png"], default="webp", help="Output image format (default: webp)")
     parser.add_argument("--quality", type=int, default=88, help="WebP quality 1-100 (default: 88)")
     parser.add_argument("--strict", action="store_true", help="Exit with code 2 if any cell status is FAIL")

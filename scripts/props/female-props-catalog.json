@@ -4,7 +4,7 @@
   "default_output": {
     "size": 600,
     "padding_ratio": 0.12,
-    "background_hex": "#D4D4D4",
+    "background_hex": "#B4B4B4",
     "format": "webp",
     "quality": 88
   },
