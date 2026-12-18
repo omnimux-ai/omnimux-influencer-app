@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  DEFAULT_STYLING_ASPECT_RATIO,
   DEFAULT_STYLING_PRESET,
   FALLBACK_STYLING_TAXONOMY,
   IDENTITY_MULTIVIEW_REALISM_ANCHOR,
   RETOUCH_PROMPT_SUGGESTIONS,
+  STYLING_ASPECT_RATIOS,
   STYLING_BODY_TYPE_ASSET_KEYS,
   STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES,
   STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR,
@@ -14,7 +16,6 @@ import {
   STYLING_PRESET_CATEGORIES,
   STYLING_REF_SLOTS,
   STYLING_RETOUCH_CATEGORY_ID,
-  STYLING_RETOUCH_REALISM_ANCHOR,
   applyCustomUploadToDraft,
   applyRetouchPromptSuggestion,
   applyStylingOptionToDraft,
@@ -25,9 +26,11 @@ import {
   clearStylingCategoryDraft,
   compileStylingRecipePrompt,
   compileStylingRequestPayload,
+  computeAspectRatioIconSize,
   computeCompareSplitCardSize,
   filterStylingPresetsByCategory,
   findStylingOption,
+  formatStylingAspectRatioLabel,
   getAvailablePresetCategories,
   getGalleryTemplateDisplayTitle,
   getGalleryVariantLabel,
@@ -42,6 +45,7 @@ import {
   isStylingPreviewSelected,
   isStylingSlotSupported,
   isSystemTemplateReference,
+  isValidIdentityAspectRatio,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
   resolveRetouchOverlayLayout,
@@ -95,6 +99,8 @@ describe('styling domain compiler and presets', () => {
     expect(STYLING_MENU_CATEGORIES.length).toBe(12);
 
     for (const preset of STYLING_PRESETS) {
+      expect(preset).not.toHaveProperty('framing');
+      expect(preset).not.toHaveProperty('aspectRatio');
       for (const [catId, picks] of Object.entries(preset.selection)) {
         const cat = catMap.get(catId);
         expect(cat).toBeDefined();
@@ -723,7 +729,6 @@ describe('styling domain compiler and presets', () => {
     for (const anchor of [
       STYLING_IDENTITY_FIDELITY_ANCHOR,
       STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR,
-      STYLING_RETOUCH_REALISM_ANCHOR,
       IDENTITY_MULTIVIEW_REALISM_ANCHOR,
     ]) {
       expect(anchor).not.toContain('·');
@@ -1789,14 +1794,21 @@ describe('styling domain compiler and presets', () => {
     expect(resolveRetouchOverlayLayout({ stageHeight: 480, hasSubject: false, keyboardVisible: false })).toBe('horizontal');
     expect(resolveRetouchOverlayLayout({ stageHeight: 280, hasSubject: false, keyboardVisible: true })).toBe('hidden');
 
-    // compileStylingRecipePrompt in AI 修图 mode: injects photorealistic retouch anchor by default,
-    // yields when user requests non-photoreal art style, and never leaks style-slot isolation directive
+    // compileStylingRecipePrompt in AI 修图 mode: passes user prompt verbatim without injecting
+    // portrait/skin/framing wrappers so direct edit commands like 提取服饰 work cleanly.
+    const retouchExtractGarment = compileStylingRecipePrompt({
+      source: 'retouch',
+      selection: {},
+      userPrompt: '  提取服饰  ',
+    });
+    expect(retouchExtractGarment).toBe('提取服饰');
+
     const retouchPromptOnly = compileStylingRecipePrompt({
       source: 'retouch',
       selection: {},
       userPrompt: '柔和窗光淡妆，保留肤质',
     });
-    expect(retouchPromptOnly).toBe(`${STYLING_RETOUCH_REALISM_ANCHOR}。柔和窗光淡妆，保留肤质`);
+    expect(retouchPromptOnly).toBe('柔和窗光淡妆，保留肤质');
 
     const retouchNonPhotoreal = compileStylingRecipePrompt({
       source: 'retouch',
@@ -1818,32 +1830,63 @@ describe('styling domain compiler and presets', () => {
       },
       userPrompt: '换午后咖啡馆背景并保留穿搭',
     });
-    expect(retouchPromptWithRef).toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
-    expect(retouchPromptWithRef).toContain(STYLING_RETOUCH_REALISM_ANCHOR);
-    expect(retouchPromptWithRef).toContain('换午后咖啡馆背景并保留穿搭');
+    expect(retouchPromptWithRef).toBe('换午后咖啡馆背景并保留穿搭');
+    expect(retouchPromptWithRef).not.toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
     expect(retouchPromptWithRef).not.toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.style);
-    expect(retouchPromptWithRef).not.toContain('忽略该参考图中的人物五官、发型、服饰');
 
     const retouchRefOnly = compileStylingRecipePrompt({
       source: 'retouch',
       selection: {},
       customUploadSlots: { style: { uri: 'file:///retouch-ref.jpg' } },
     });
-    expect(retouchRefOnly).toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
-    expect(retouchRefOnly).toContain(STYLING_RETOUCH_REALISM_ANCHOR);
-    expect(retouchRefOnly).toContain('整体氛围');
-    expect(retouchRefOnly).not.toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.style);
+    expect(retouchRefOnly).toBe('参考所选参考图的风格与视觉元素对原图进行自然修图');
 
-    // Payload compilation for prompt-only, reference-only, and prompt + reference
+    // Extended aspect ratios & icon geometry helpers (auto + all 10 gpt-image-2.6 explicit ratios)
+    expect(DEFAULT_STYLING_ASPECT_RATIO).toBe('auto');
+    expect(STYLING_ASPECT_RATIOS.map((item) => item.value)).toEqual([
+      'auto',
+      '1:1',
+      '3:4',
+      '4:3',
+      '9:16',
+      '16:9',
+      '2:3',
+      '3:2',
+      '4:5',
+      '5:4',
+      '21:9',
+    ]);
+    expect(formatStylingAspectRatioLabel('auto')).toBe('自动');
+    expect(formatStylingAspectRatioLabel('21:9')).toBe('21:9');
+    expect(isValidIdentityAspectRatio('auto')).toBe(true);
+    expect(isValidIdentityAspectRatio('21:9')).toBe(true);
+    expect(isValidIdentityAspectRatio('32:9')).toBe(false);
+
+    const squareIcon = computeAspectRatioIconSize('1:1');
+    const portraitIcon = computeAspectRatioIconSize('9:16');
+    const wideIcon = computeAspectRatioIconSize('21:9');
+    expect(squareIcon.width).toBe(squareIcon.height);
+    expect(portraitIcon.height).toBeGreaterThan(portraitIcon.width);
+    expect(wideIcon.width).toBeGreaterThan(wideIcon.height);
+    for (const item of STYLING_ASPECT_RATIOS) {
+      if (item.value === 'auto') continue;
+      const box = computeAspectRatioIconSize(item.value);
+      expect(box.width).toBeGreaterThanOrEqual(8);
+      expect(box.height).toBeGreaterThanOrEqual(8);
+      expect(box.width).toBeLessThanOrEqual(22);
+      expect(box.height).toBeLessThanOrEqual(18);
+    }
+
+    // Payload compilation for retouch direct mode, all ratios, reference-only, and prompt + reference
     const subject = 'https://omnimux.ai/api/influencer/v1/media/subj_1';
     const refUrl = 'https://omnimux.ai/api/influencer/v1/media/retouch_ref_1';
 
     const promptOnly = compileStylingRequestPayload({
+      mode: 'retouch',
       subjectImages: [subject],
       selection: {},
-      prompt: '柔和窗光淡妆，保留肤质',
-      aspectRatio: '3:4',
-      framing: 'half_body',
+      prompt: '提取服饰',
+      aspectRatio: 'auto',
       modelId: 'gpt-image-2.6',
       modelVersion: 'flare',
       resolution: '1K',
@@ -1851,19 +1894,24 @@ describe('styling domain compiler and presets', () => {
     expect(promptOnly).toMatchObject({
       ok: true,
       payload: {
+        mode: 'retouch',
+        aspect_ratio: 'auto',
         subject_images: [subject],
         selection: {},
         references: [],
-        prompt: '柔和窗光淡妆，保留肤质',
+        prompt: '提取服饰',
       },
     });
+    if (promptOnly.ok) {
+      expect(promptOnly.payload).not.toHaveProperty('framing');
+    }
 
     const refOnly = compileStylingRequestPayload({
+      mode: 'retouch',
       subjectImages: [subject],
       selection: {},
       references: { style: { slot: 'style', url: refUrl, title: '修图参考图' } },
-      aspectRatio: '3:4',
-      framing: 'half_body',
+      aspectRatio: '4:5',
       modelId: 'gpt-image-2.6',
       modelVersion: 'flare',
       resolution: '1K',
@@ -1871,6 +1919,8 @@ describe('styling domain compiler and presets', () => {
     expect(refOnly).toMatchObject({
       ok: true,
       payload: {
+        mode: 'retouch',
+        aspect_ratio: '4:5',
         subject_images: [subject],
         selection: {},
         references: [{ slot: 'style', url: refUrl, title: '修图参考图' }],
@@ -1882,8 +1932,7 @@ describe('styling domain compiler and presets', () => {
       selection: {},
       references: { style: { slot: 'style', url: refUrl, title: '修图参考图' } },
       prompt: s0.prompt,
-      aspectRatio: '9:16',
-      framing: 'closeup',
+      aspectRatio: '21:9',
       modelId: 'nano-banana-3',
       resolution: '2K',
     });
@@ -1892,14 +1941,56 @@ describe('styling domain compiler and presets', () => {
       payload: {
         model: 'nano-banana-3',
         resolution: '2K',
-        aspect_ratio: '9:16',
-        framing: 'closeup',
+        aspect_ratio: '21:9',
         subject_images: [subject],
         selection: {},
         references: [{ slot: 'style', url: refUrl, title: '修图参考图' }],
         prompt: s0.prompt,
       },
     });
+    if (promptAndRef.ok) {
+      expect(promptAndRef.payload).not.toHaveProperty('mode');
+      expect(promptAndRef.payload).not.toHaveProperty('framing');
+    }
+
+    const retouchSelectionOnlyRejected = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: [subject],
+      selection: { makeup: ['soft_glam'] },
+      aspectRatio: 'auto',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+    });
+    expect(retouchSelectionOnlyRejected.ok).toBe(false);
+
+    const retouchDropsSelection = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: [subject],
+      selection: { makeup: ['soft_glam'] },
+      prompt: '提取服饰',
+      aspectRatio: 'auto',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+    });
+    expect(retouchDropsSelection).toMatchObject({
+      ok: true,
+      payload: {
+        mode: 'retouch',
+        selection: {},
+        prompt: '提取服饰',
+      },
+    });
+
+    const unsupportedModelRatio = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: [subject],
+      selection: {},
+      prompt: '提取服饰',
+      aspectRatio: '4:5',
+      modelId: 'nano-banana-2-lite',
+      resolution: '1K',
+    });
+    expect(unsupportedModelRatio.ok).toBe(false);
   });
 
   it('integrates all 60 female styling props with verbatim prompts, bundled assets, category filtering, and payload parity', async () => {

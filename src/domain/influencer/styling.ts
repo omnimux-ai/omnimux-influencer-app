@@ -24,6 +24,7 @@ import type {
   Selection,
   StylingCapabilityOptions,
   StylingModelOption,
+  StylingPromptMode,
   StylingRefSlot,
   StylingReferenceInput,
   StylingTaxonomyCategory,
@@ -124,9 +125,6 @@ export const STYLING_IDENTITY_FIDELITY_ANCHOR =
 export const STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR =
   '自然手机或 35mm 实拍光学质感，单向柔和自然光在面部形成立体明暗衰减，保留暗部轻微自然颗粒感与生活实拍景深，摒弃影楼均光精修与 HDR 锐化';
 
-export const STYLING_RETOUCH_REALISM_ANCHOR =
-  '保留原片人物真实骨相、五官比例与未磨皮自然年轻女性肤质（鼻周细微毛孔、脸颈手统一自然肤色与真实唇纹），新旧光影方向与冷暖色温自然融合，摒弃塑料磨皮、大眼瘦脸与 HDR 过度锐化';
-
 export const IDENTITY_MULTIVIEW_REALISM_ANCHOR =
   '干净纯色中性影棚漫射自然光，所有视角严格保持同一位女性的五官骨相、发际线、脸颈手统一肤色与未磨皮真实皮肤肌理，保留细微毛孔与服装织物真实褶皱，摒弃塑料磨皮、假面精修与 HDR 锐化';
 
@@ -192,8 +190,6 @@ export interface StylingPresetSpec {
   scenario: 'short_video' | 'graphic_post' | 'both';
   summaryZh: string;
   previewAssetKey: StylingPresetAssetKey;
-  aspectRatio: IdentityAspectRatio;
-  framing: IdentityFraming;
   selection: Selection;
   references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   promptSlots: StylingRecipePromptSlots;
@@ -208,13 +204,14 @@ export interface StylingTierOptionSpec {
 }
 
 export interface StylingCompileInput {
+  mode?: StylingPromptMode;
   subjectImages: string[];
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   presetId?: string;
   prompt?: string;
   aspectRatio: IdentityAspectRatio;
-  framing: IdentityFraming;
+  framing?: IdentityFraming;
   modelId: string;
   modelVersion?: IdentityModelVersion;
   resolution: IdentityResolution;
@@ -224,11 +221,12 @@ export interface StylingCompileInput {
 }
 
 export interface CompiledStylingRequest {
+  mode?: StylingPromptMode;
   model: string;
   model_version?: IdentityModelVersion;
   resolution: IdentityResolution;
   aspect_ratio: IdentityAspectRatio;
-  framing: IdentityFraming;
+  framing?: IdentityFraming;
   subject_images: string[];
   references: (Omit<StylingReferenceInput, 'url'> & { url?: string })[];
   selection: Selection;
@@ -247,17 +245,62 @@ export const STYLING_REF_SLOTS: readonly StylingRefSlot[] = [
   'animal',
 ];
 
+export const DEFAULT_STYLING_ASPECT_RATIO: IdentityAspectRatio = 'auto';
+
 export const STYLING_ASPECT_RATIOS: readonly { value: IdentityAspectRatio; label: string }[] = [
-  { value: '3:4', label: '3:4' },
-  { value: '9:16', label: '9:16' },
+  { value: 'auto', label: '自动' },
   { value: '1:1', label: '1:1' },
+  { value: '3:4', label: '3:4' },
+  { value: '4:3', label: '4:3' },
+  { value: '9:16', label: '9:16' },
+  { value: '16:9', label: '16:9' },
+  { value: '2:3', label: '2:3' },
+  { value: '3:2', label: '3:2' },
+  { value: '4:5', label: '4:5' },
+  { value: '5:4', label: '5:4' },
+  { value: '21:9', label: '21:9' },
 ];
 
-export const STYLING_FRAMINGS: readonly { value: IdentityFraming; label: string }[] = [
-  { value: 'closeup', label: '特写' },
-  { value: 'half_body', label: '半身' },
-  { value: 'full_body', label: '全身' },
-];
+const VALID_IDENTITY_ASPECT_RATIO_SET = new Set<string>(
+  STYLING_ASPECT_RATIOS.map((item) => item.value),
+);
+
+/** Checks whether a value is a supported styling aspect ratio (`auto` or 10 explicit ratios). */
+export function isValidIdentityAspectRatio(val: unknown): val is IdentityAspectRatio {
+  return typeof val === 'string' && VALID_IDENTITY_ASPECT_RATIO_SET.has(val.trim());
+}
+
+/** Formats an aspect ratio token for UI pills and accessibility labels (`auto` -> `自动`). */
+export function formatStylingAspectRatioLabel(ratio: IdentityAspectRatio): string {
+  return ratio === 'auto' ? '自动' : ratio;
+}
+
+/** Computes optical icon box dimensions inside the aspect ratio tile grid. */
+export function computeAspectRatioIconSize(
+  ratio: Exclude<IdentityAspectRatio, 'auto'>,
+  opts?: { targetArea?: number; maxWidth?: number; maxHeight?: number; minSide?: number },
+): { width: number; height: number } {
+  const targetArea = opts?.targetArea ?? 210;
+  const maxWidth = opts?.maxWidth ?? 22;
+  const maxHeight = opts?.maxHeight ?? 18;
+  const minSide = opts?.minSide ?? 8;
+  const [wStr, hStr] = ratio.split(':');
+  const wPart = Number(wStr);
+  const hPart = Number(hStr);
+  const r = Number.isFinite(wPart) && Number.isFinite(hPart) && wPart > 0 && hPart > 0 ? wPart / hPart : 1;
+
+  let w = Math.sqrt(targetArea * r);
+  let h = Math.sqrt(targetArea / r);
+  const scale = Math.min(1, maxWidth / w, maxHeight / h);
+  w *= scale;
+  h *= scale;
+
+  const snap = (v: number) => Math.max(minSide, Math.round(v * 2) / 2);
+  return {
+    width: snap(w),
+    height: snap(h),
+  };
+}
 
 export const STYLING_MENU_CATEGORIES: readonly StylingMenuCategorySpec[] = [
   { id: 'retouch', label: 'AI 修图' },
@@ -379,7 +422,7 @@ export const STYLING_OPTION_LABELS_ZH: Record<string, string> = {
 
 export const FALLBACK_STYLING_TAXONOMY: StylingTaxonomyData = {
   version: 2,
-  aspect_ratios: ['3:4', '9:16', '1:1', '16:9'],
+  aspect_ratios: STYLING_ASPECT_RATIOS.map((r) => r.value),
   framings: [
     { id: 'closeup', label_en: 'Close-up' },
     { id: 'half_body', label_en: 'Half body' },
@@ -580,8 +623,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'both',
     summaryZh: '35mm 胶片中式院落实拍，未磨皮真实肤质与哑光豆沙唇纹，低挽黑发碎发配素雅玉簪，藕粉提花立领盘扣上衣配阴天青砖庭院竹影',
     previewAssetKey: 'starmiroChineseStyle',
-    aspectRatio: '3:4',
-    framing: 'half_body',
     selection: {
       makeup: ['soft_glam'],
       hair: ['low_bun'],
@@ -609,8 +650,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'short_video',
     summaryZh: '夜间 iPhone 后置原相机卧室抓拍，真实年轻肤质与细微毛孔，微乱黑茶碎发配奶油露肩针织毛衣褶皱，亚麻床榻暖调台灯生活感',
     previewAssetKey: 'starmiroHomeKnit',
-    aspectRatio: '9:16',
-    framing: 'half_body',
     selection: {
       makeup: ['soft_glam'],
       hair: ['soft_waves'],
@@ -637,8 +676,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'short_video',
     summaryZh: '35mm 后台侧台手持直拍，真实肤质微毛孔与微汗光泽，微乱碎发高马尾配白色短打歌服、耳返线与金属链，演出灯架杂物实景',
     previewAssetKey: 'starmiroKpopStage',
-    aspectRatio: '9:16',
-    framing: 'full_body',
     selection: {
       makeup: ['cool_smoky'],
       hair: ['high_ponytail'],
@@ -664,8 +701,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'short_video',
     summaryZh: '28mm 夜间便利店街头直闪抓拍，真实直闪鼻梁反光与细微毛孔，单手轻撩耳后碎发配黑色露肩针织，暗砖墙硬阴影与街灯车尾灯',
     previewAssetKey: 'starmiroNightFlash',
-    aspectRatio: '9:16',
-    framing: 'half_body',
     selection: {
       makeup: ['soft_glam'],
       hair: ['soft_waves'],
@@ -692,8 +727,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'graphic_post',
     summaryZh: 'iPhone 26mm 窗边原相机直出，素颜微毛孔、下颌细绒毛与自然唇纹，微乱黑茶碎发拨至耳后，水洗白亚麻衬衫配阴天窗景',
     previewAssetKey: 'starmiroBareClean',
-    aspectRatio: '3:4',
-    framing: 'half_body',
     selection: {
       makeup: ['no_makeup'],
       hair: ['sleek_straight'],
@@ -720,8 +753,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'graphic_post',
     summaryZh: '35mm 柯达胶片咖啡馆对面谈话抓拍，真实肌理与微孔，杂乱碎发配燕麦麻花毛衣，带水珠冰拿铁、扣放手机、纸巾与窗外街景实拍',
     previewAssetKey: 'starmiroCafeFilm',
-    aspectRatio: '3:4',
-    framing: 'half_body',
     selection: {
       makeup: ['no_makeup'],
       hair: ['soft_waves'],
@@ -747,8 +778,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'graphic_post',
     summaryZh: '50mm 日系富士胶片清晨窗光特写，可见细微毛孔与发际绒毛，零散刘海碎发配米杏粗针织毛衣，铝合金旧磨砂窗框与真实微冷暗部过渡',
     previewAssetKey: 'starmiroJpWindow',
-    aspectRatio: '3:4',
-    framing: 'closeup',
     selection: {
       makeup: ['fresh_daily'],
       hair: ['wolf_cut'],
@@ -774,8 +803,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'graphic_post',
     summaryZh: '满画幅家用口袋机直闪抓拍（无边框水印），闪光灯直照真实毛孔与鼻尖反光，杂乱黑茶发配海蓝白条纹粗针毛衣，门框挂钩等家居实景',
     previewAssetKey: 'starmiroPolaroidDiary',
-    aspectRatio: '3:4',
-    framing: 'half_body',
     selection: {
       makeup: ['fresh_daily'],
       hair: ['soft_waves'],
@@ -801,8 +828,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'both',
     summaryZh: '35mm 酒店走廊晚宴暗光纪实抓拍，真实年轻肤质保留毛孔与自然肩颈皮肤色调，黑绒珠绣礼服配小巧水滴耳饰与手包，暖钨丝壁灯走廊',
     previewAssetKey: 'starmiroGalaVelvet',
-    aspectRatio: '9:16',
-    framing: 'half_body',
     selection: {
       makeup: ['editorial_bold'],
       hair: ['soft_waves'],
@@ -828,8 +853,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'both',
     summaryZh: '35mm 日落海边木栈道逆光实拍，海风吹乱碎发与真实日晒暖感肤质，香槟色真丝斜裁吊带裙风吹褶皱，真实海浪沙滩护栏，禁止正面假补光',
     previewAssetKey: 'starmiroSunsetBeach',
-    aspectRatio: '9:16',
-    framing: 'half_body',
     selection: {
       makeup: ['soft_glam'],
       hair: ['soft_waves'],
@@ -856,8 +879,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'both',
     summaryZh: '1990s 香港夜市街道 35mm 胶片实拍，未磨皮细孔肌理与雾面正红唇纹，风吹乌黑大波浪配宽松炭灰羊毛西装、潮湿绿瓷砖旧墙、港牌霓虹与红色的士',
     previewAssetKey: 'starmiroHkRetro',
-    aspectRatio: '3:4',
-    framing: 'half_body',
     selection: {
       makeup: ['retro_red_lip'],
       hair: ['soft_waves'],
@@ -884,8 +905,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'both',
     summaryZh: '阴天微雪城市街拍直出，微冻红鼻尖及两颊真实毛孔、轻落真实细雪碎发、燕麦色双排扣羊毛大衣配粗绞花羊毛围巾、双手插兜湿冷砖墙人行道',
     previewAssetKey: 'starmiroWinterSnow',
-    aspectRatio: '3:4',
-    framing: 'half_body',
     selection: {
       makeup: ['fresh_daily'],
       hair: ['soft_waves'],
@@ -911,8 +930,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'both',
     summaryZh: '35mm 阴天都市斑马线街头抓拍 OOTD，真实素淡底妆毛孔细节，深棕羊毛西装叠白罗纹打底衫、炭灰西裤与斜挎黑包一手轻提肩带一兜插手实景',
     previewAssetKey: 'starmiroStreetOotd',
-    aspectRatio: '3:4',
-    framing: 'full_body',
     selection: {
       makeup: ['fresh_daily'],
       hair: ['sleek_straight'],
@@ -938,8 +955,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'graphic_post',
     summaryZh: '35mm 洞石书店咖啡一角抓拍，低饱和裸哑光真实肤质，微卷发轻别耳后露极简金耳钉，燕麦羊绒高领披搭驼色针织、单手拎棕皮托特包、单侧天光阴影',
     previewAssetKey: 'starmiroQuietLuxury',
-    aspectRatio: '3:4',
-    framing: 'half_body',
     selection: {
       makeup: ['fresh_daily'],
       hair: ['soft_waves'],
@@ -967,8 +982,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'short_video',
     summaryZh: '蓝色暮色街头 28mm CCD 机顶直闪抓拍，直闪微孔真实肤质与黑直碎发，黑白拼皮短夹克配白背心及水洗阔腿牛仔银腰链、单手插兜，卷帘门与亮灯便利店',
     previewAssetKey: 'starmiroY2kStreet',
-    aspectRatio: '9:16',
-    framing: 'full_body',
     selection: {
       makeup: ['cool_smoky'],
       hair: ['sleek_straight'],
@@ -995,8 +1008,6 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     scenario: 'graphic_post',
     summaryZh: '首尔 50mm f/2.8 单侧大型窗光自然轻肖像，保留健康年轻皮肤微孔、发际碎绒毛与自然唇纹，浅驼轻西装叠白棉T恤配小珍珠耳钉，浅灰实墙柔和阴影衰减',
     previewAssetKey: 'starmiroKrPortrait',
-    aspectRatio: '3:4',
-    framing: 'closeup',
     selection: {
       makeup: ['fresh_daily'],
       hair: ['sleek_straight'],
@@ -1128,41 +1139,16 @@ export function compileStylingRecipePrompt(params: {
   const customSlotSet = new Set(activeCustomSlots);
 
   if (!preset) {
-    const nonPhotoreal = isNonPhotorealStylePrompt(trimmedUser);
     if (params.source === 'retouch') {
-      if (activeCustomSlots.length === 0) {
-        if (!trimmedUser) return undefined;
-        if (nonPhotoreal) {
-          return truncateRunes(trimmedUser, maxRunes);
-        }
-        const userRunes = Array.from(trimmedUser);
-        if (userRunes.length >= maxRunes) {
-          return userRunes.slice(0, maxRunes).join('');
-        }
-        const anchorBudget = maxRunes - userRunes.length - 1;
-        const trimmedAnchor = truncateRunes(
-          STYLING_RETOUCH_REALISM_ANCHOR,
-          Math.max(0, anchorBudget),
-        );
-        return trimmedAnchor ? `${trimmedAnchor}。${trimmedUser}` : trimmedUser;
+      if (trimmedUser) {
+        return truncateRunes(trimmedUser, maxRunes);
       }
-      const retouchAnchor = nonPhotoreal
-        ? STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR
-        : `${STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR}。${STYLING_RETOUCH_REALISM_ANCHOR}`;
-      if (!trimmedUser) {
-        return truncateRunes(
-          `${retouchAnchor}。参考所选参考图的整体氛围、光影色彩与造型元素进行自然人像修图`,
-          maxRunes,
-        );
+      if (activeCustomSlots.length > 0) {
+        return '参考所选参考图的风格与视觉元素对原图进行自然修图';
       }
-      const userRunes = Array.from(trimmedUser);
-      if (userRunes.length >= maxRunes) {
-        return userRunes.slice(0, maxRunes).join('');
-      }
-      const anchorBudget = maxRunes - userRunes.length - 1;
-      const trimmedAnchor = truncateRunes(retouchAnchor, Math.max(0, anchorBudget));
-      return trimmedAnchor ? `${trimmedAnchor}。${trimmedUser}` : trimmedUser;
+      return undefined;
     }
+    const nonPhotoreal = isNonPhotorealStylePrompt(trimmedUser);
 
     const directiveParts: string[] = [];
     for (const catId of STYLING_PROMPT_CATEGORY_ORDER) {
@@ -1399,7 +1385,7 @@ export const DEFAULT_STYLING_MODELS: readonly StylingModelOption[] = [
     maxReferenceImages: 16,
     resolutions: ['1K', '2K'],
     defaultResolution: '1K',
-    aspectRatios: ['3:4', '9:16', '1:1', '16:9'],
+    aspectRatios: STYLING_ASPECT_RATIOS.map((r) => r.value),
   },
   {
     id: 'nano-banana-3',
@@ -1407,7 +1393,7 @@ export const DEFAULT_STYLING_MODELS: readonly StylingModelOption[] = [
     maxReferenceImages: 14,
     resolutions: ['1K', '2K'],
     defaultResolution: '1K',
-    aspectRatios: ['3:4', '9:16', '1:1', '16:9'],
+    aspectRatios: STYLING_ASPECT_RATIOS.map((r) => r.value),
   },
   {
     id: 'nano-banana-2-lite',
@@ -1415,7 +1401,7 @@ export const DEFAULT_STYLING_MODELS: readonly StylingModelOption[] = [
     maxReferenceImages: 14,
     resolutions: ['1K'],
     defaultResolution: '1K',
-    aspectRatios: ['3:4', '9:16', '1:1', '16:9'],
+    aspectRatios: ['auto', '3:4', '9:16', '1:1', '16:9'],
   },
   {
     id: 'nano-banana-2',
@@ -1423,7 +1409,7 @@ export const DEFAULT_STYLING_MODELS: readonly StylingModelOption[] = [
     maxReferenceImages: 14,
     resolutions: ['1K', '2K'],
     defaultResolution: '1K',
-    aspectRatios: ['3:4', '9:16', '1:1', '16:9'],
+    aspectRatios: ['auto', '3:4', '9:16', '1:1', '16:9'],
   },
   {
     id: 'nano-banana-pro',
@@ -1431,7 +1417,7 @@ export const DEFAULT_STYLING_MODELS: readonly StylingModelOption[] = [
     maxReferenceImages: 14,
     resolutions: ['1K', '2K'],
     defaultResolution: '1K',
-    aspectRatios: ['3:4', '9:16', '1:1', '16:9'],
+    aspectRatios: ['auto', '3:4', '9:16', '1:1', '16:9'],
   },
 ];
 
@@ -1695,24 +1681,26 @@ export function compileStylingRequestPayload(
   }
 
   const cleanSelection: Selection = {};
-  for (const [catId, rawPicks] of Object.entries(input.selection)) {
-    const catSpec = validCategories.get(catId);
-    if (!catSpec || !Array.isArray(rawPicks)) continue;
-    const slotForCat = catSpec.template_slot ?? (catId === 'hair' ? 'hair' : undefined);
-    if (slotForCat && usedRefSlots.has(slotForCat)) {
-      continue;
-    }
-    const validIds = new Set(catSpec.options.map((o) => o.id));
-    const maxN = Math.max(1, catSpec.max || 1);
-    const filtered: string[] = [];
-    for (const pick of rawPicks) {
-      const id = pick.trim();
-      if (!id || id === 'keep_original' || !validIds.has(id) || filtered.includes(id)) continue;
-      filtered.push(id);
-      if (filtered.length >= maxN) break;
-    }
-    if (filtered.length > 0) {
-      cleanSelection[catId] = filtered;
+  if (input.mode !== 'retouch') {
+    for (const [catId, rawPicks] of Object.entries(input.selection)) {
+      const catSpec = validCategories.get(catId);
+      if (!catSpec || !Array.isArray(rawPicks)) continue;
+      const slotForCat = catSpec.template_slot ?? (catId === 'hair' ? 'hair' : undefined);
+      if (slotForCat && usedRefSlots.has(slotForCat)) {
+        continue;
+      }
+      const validIds = new Set(catSpec.options.map((o) => o.id));
+      const maxN = Math.max(1, catSpec.max || 1);
+      const filtered: string[] = [];
+      for (const pick of rawPicks) {
+        const id = pick.trim();
+        if (!id || id === 'keep_original' || !validIds.has(id) || filtered.includes(id)) continue;
+        filtered.push(id);
+        if (filtered.length >= maxN) break;
+      }
+      if (filtered.length > 0) {
+        cleanSelection[catId] = filtered;
+      }
     }
   }
 
@@ -1724,11 +1712,26 @@ export function compileStylingRequestPayload(
       prompt: trimmedPrompt,
     })
   ) {
-    return { ok: false, reason: '请至少选择一项妆造参数、模板或补充描述' };
+    return {
+      ok: false,
+      reason:
+        input.mode === 'retouch'
+          ? '请输入修图要求或上传参考图'
+          : '请至少选择一项妆造参数、模板或补充描述',
+    };
   }
 
   const models = input.models?.length ? input.models : DEFAULT_STYLING_MODELS;
   const modelSpec = models.find((m) => m.id === input.modelId) ?? models[0];
+  if (
+    !isValidIdentityAspectRatio(input.aspectRatio) ||
+    (modelSpec.aspectRatios.length > 0 && !modelSpec.aspectRatios.includes(input.aspectRatio))
+  ) {
+    return {
+      ok: false,
+      reason: '当前出图模型不支持所选画面比例，请切换比例或档位',
+    };
+  }
   let resolvedResolution: IdentityResolution = modelSpec.resolutions.includes(input.resolution)
     ? input.resolution
     : modelSpec.defaultResolution;
@@ -1748,11 +1751,12 @@ export function compileStylingRequestPayload(
   return {
     ok: true,
     payload: {
+      ...(input.mode === 'retouch' ? { mode: 'retouch' as const } : {}),
       model: modelSpec.id,
       ...(resolvedModelVersion ? { model_version: resolvedModelVersion } : {}),
       resolution: resolvedResolution,
       aspect_ratio: input.aspectRatio,
-      framing: input.framing,
+      ...(input.framing ? { framing: input.framing } : {}),
       subject_images: subjects,
       references,
       selection: cleanSelection,

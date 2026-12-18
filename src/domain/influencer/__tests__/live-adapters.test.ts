@@ -856,10 +856,9 @@ describe('live gateway domain adapters', () => {
       styling: {
         taxonomy_etag: 'etag-v2',
         default_model: 'gpt-image-2.6',
-        aspect_ratios: ['3:4', '9:16', '1:1', '16:9'],
-        default_aspect_ratio: '3:4',
-        framings: ['closeup', 'half_body', 'full_body'],
-        default_framing: 'half_body',
+        modes: ['styling', 'retouch'],
+        aspect_ratios: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '5:4', '4:5', '16:9', '9:16', '21:9'],
+        default_aspect_ratio: 'auto',
         reference_slots: ['costume', 'pose', 'scene', 'style', 'accessory', 'furniture', 'animal'],
         max_subject_images: 3,
         max_reference_images: 7,
@@ -873,7 +872,7 @@ describe('live gateway domain adapters', () => {
             max_reference_images: 16,
             resolutions: ['1K', '2K'],
             default_resolution: '1K',
-            aspect_ratios: ['3:4', '9:16', '1:1'],
+            aspect_ratios: ['auto', '1:1', '3:4', '21:9'],
           },
         ],
       },
@@ -888,10 +887,14 @@ describe('live gateway domain adapters', () => {
     expect(caps.styling).toMatchObject({
       taxonomyEtag: 'etag-v2',
       defaultModel: 'gpt-image-2.6',
+      defaultAspectRatio: 'auto',
+      modes: ['styling', 'retouch'],
+      aspectRatios: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '5:4', '4:5', '16:9', '9:16', '21:9'],
       maxSubjectImages: 3,
       maxReferenceImages: 7,
     });
     expect(caps.styling?.models[0]?.versions).toEqual(['flare', 'sunburst']);
+    expect(caps.styling?.models[0]?.aspectRatios).toEqual(['auto', '1:1', '3:4', '21:9']);
     expect(caps.styling?.referenceSlots).not.toContain('hair');
 
     const capsWithHair = parseGatewayCapabilities({
@@ -917,6 +920,43 @@ describe('live gateway domain adapters', () => {
     expect(stylingTask.title).toBe('形象妆造');
     expect(stylingTask.image_uri).toBe('https://files.omnimux.ai/styl.png');
     expect(stylingTask.params).toEqual(['真人妆造', 'GPT Image 2.6', 'sunburst', '2K']);
+
+    const retouchTask = normalizeGatewayTask({
+      task_id: 'task_retouch_1',
+      kind: 'styling',
+      status: 'succeeded',
+      progress: 100,
+      title: '',
+      input: {
+        mode: 'retouch',
+        model: 'gpt-image-2.6',
+        resolution: '1K',
+        aspect_ratio: 'auto',
+      },
+      artifacts: [{ key: 'image', type: 'image', content_url: 'https://files.omnimux.ai/retouch.png' }],
+    });
+    expect(retouchTask.title).toBe('AI 修图');
+    expect(retouchTask.mode).toBeUndefined();
+    expect(retouchTask.image_uri).toBe('https://files.omnimux.ai/retouch.png');
+    expect(retouchTask.params).toEqual(['AI 修图', 'GPT Image 2.6', '1K']);
+
+    const renamedRetouch = mergeLocalVideoTaskMetadata([retouchTask], {
+      task_retouch_1: { title: '提取服饰', cover: 'https://files.omnimux.ai/cover.png' },
+    });
+    expect(renamedRetouch[0]?.title).toBe('提取服饰');
+
+    const capsModelFallback = parseGatewayCapabilities({
+      styling: {
+        models: [{ id: 'gpt-image-2.6', available: true }],
+      },
+    });
+    expect(capsModelFallback.styling?.models[0]?.aspectRatios).toEqual([
+      'auto',
+      '3:4',
+      '9:16',
+      '1:1',
+      '16:9',
+    ]);
   });
 
   it('normalizes video_upscale and image_upscale tasks and includes video_upscale in recent completed videos', () => {

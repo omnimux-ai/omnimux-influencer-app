@@ -590,7 +590,7 @@ export interface StylingHistoryEntry {
   modelVersion?: IdentityModelVersion;
   resolution: IdentityResolution;
   aspectRatio: IdentityAspectRatio;
-  framing: IdentityFraming;
+  framing?: IdentityFraming;
   presetId?: string;
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
@@ -604,7 +604,7 @@ export interface StylingGenerationInput {
   subjectMeta?: { bytes?: number; mimeType?: string };
   tierId: StylingGenerationTierId;
   aspectRatio: IdentityAspectRatio;
-  framing: IdentityFraming;
+  framing?: IdentityFraming;
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   customUploadSlots?: Partial<
@@ -1375,13 +1375,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       });
 
       const compiled = compileStylingRequestPayload({
+        mode: input.source === 'retouch' ? 'retouch' : undefined,
         subjectImages: [subjectUrl],
         selection: input.selection,
         references: resolvedRefs,
         presetId: input.presetId,
         prompt: compiledPrompt,
         aspectRatio: input.aspectRatio,
-        framing: input.framing,
+        ...(input.framing ? { framing: input.framing } : {}),
         modelId: tierSpec.modelId,
         modelVersion: tierSpec.modelVersion,
         resolution: tierSpec.resolution,
@@ -2345,13 +2346,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     });
 
     const preCheck = compileStylingRequestPayload({
+      mode: input.source === 'retouch' ? 'retouch' : undefined,
       subjectImages: ['https://placeholder.invalid/subject.jpg'],
       selection: input.selection,
       references: preCheckRefs,
       presetId: input.presetId,
       prompt: preCheckPrompt,
       aspectRatio: input.aspectRatio,
-      framing: input.framing,
+      ...(input.framing ? { framing: input.framing } : {}),
       modelId: tierSpec.modelId,
       modelVersion: tierSpec.modelVersion,
       resolution: tierSpec.resolution,
@@ -2394,11 +2396,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         title: historyTitle,
         image_uri: input.subjectUri,
         input: {
+          ...(input.source === 'retouch' ? { mode: 'retouch' as const } : {}),
           model: tierSpec.modelId,
           ...(tierSpec.modelVersion ? { model_version: tierSpec.modelVersion } : {}),
           resolution: tierSpec.resolution,
           aspect_ratio: input.aspectRatio,
-          framing: input.framing,
+          ...(input.framing ? { framing: input.framing } : {}),
           ...(input.presetId ? { preset_id: input.presetId } : {}),
           ...(preCheckPrompt ? { prompt: preCheckPrompt } : {}),
         },
@@ -2454,7 +2457,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ...(tierSpec.modelVersion ? { modelVersion: tierSpec.modelVersion } : {}),
           resolution: tierSpec.resolution,
           aspectRatio: input.aspectRatio,
-          framing: input.framing,
+          ...(input.framing ? { framing: input.framing } : {}),
           ...(input.presetId ? { presetId: input.presetId } : {}),
           selection: input.selection,
           references: input.references ?? {},
@@ -2500,7 +2503,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       modelVersion: tierSpec.modelVersion,
       resolution: tierSpec.resolution,
       aspectRatio: input.aspectRatio,
-      framing: input.framing,
+      ...(input.framing ? { framing: input.framing } : {}),
       presetId: input.presetId,
       prompt: preCheckPrompt,
       initialPhase,
@@ -2593,7 +2596,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       modelId: entry.modelId,
       ...(entry.prompt ? { prompt: entry.prompt } : {}),
       aspectRatio: entry.aspectRatio,
-      framing: entry.framing,
+      ...(entry.framing ? { framing: entry.framing } : {}),
       resolution: entry.resolution,
       identityLock: true,
       isDemo: false,

@@ -39,8 +39,7 @@ describe('optimistic submission tasks and scoped upload cache', () => {
       modelLabel: 'GPT Image 2.6',
       modelVersion: 'flare',
       resolution: '1K',
-      aspectRatio: '3:4',
-      framing: 'half_body',
+      aspectRatio: 'auto',
       prompt: '柔和自然窗光',
       initialPhase: 'uploading',
       createdAt: 1_700_000_000_000,
@@ -53,6 +52,9 @@ describe('optimistic submission tasks and scoped upload cache', () => {
     expect(uploadingTask.status).toBe('waiting');
     expect(uploadingTask.submission_phase).toBe('uploading');
     expect(uploadingTask.progress).toBe(10);
+    expect(uploadingTask.input?.mode).toBe('retouch');
+    expect(uploadingTask.input?.aspect_ratio).toBe('auto');
+    expect(uploadingTask.input).not.toHaveProperty('framing');
     expect(uploadingTask.params).toEqual(['AI 修图', 'GPT Image 2.6', 'flare', '1K']);
     expect(isOptimisticTaskId(uploadingTask.task_id)).toBe(true);
     expect(isOptimisticTask(uploadingTask)).toBe(true);
@@ -65,8 +67,7 @@ describe('optimistic submission tasks and scoped upload cache', () => {
       modelId: 'nano-banana-3',
       modelLabel: 'Nano Banana 3',
       resolution: '2K',
-      aspectRatio: '3:4',
-      framing: 'half_body',
+      aspectRatio: '4:5',
       presetId: 'hk_retro',
       initialPhase: 'creating',
       createdAt: 1_700_000_001_000,
@@ -74,6 +75,9 @@ describe('optimistic submission tasks and scoped upload cache', () => {
 
     expect(creatingTask.submission_phase).toBe('creating');
     expect(creatingTask.progress).toBe(24);
+    expect(creatingTask.input?.mode).toBeUndefined();
+    expect(creatingTask.input?.aspect_ratio).toBe('4:5');
+    expect(creatingTask.input).not.toHaveProperty('framing');
     expect(creatingTask.params).toEqual(['真人妆造', 'Nano Banana 3', '2K']);
     expect(creatingTask.input?.preset_id).toBe('hk_retro');
 
