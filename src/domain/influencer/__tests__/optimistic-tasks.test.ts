@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  EAGER_VIDEO_PREUPLOAD_MAX_BYTES,
   LOCAL_UPLOAD_CACHE_MAX_ENTRIES,
+  LOCAL_VIDEO_UPLOAD_CACHE_MAX_ENTRIES,
   OPTIMISTIC_TASK_PREFIX,
   buildOptimisticStylingTask,
+  buildOptimisticTask,
   buildScopedLocalUploadCacheKey,
+  buildScopedVideoSourceCacheKey,
   createOptimisticTaskId,
   createScopedUploadCache,
   filterUnreplacedOptimisticTasks,
   isOptimisticTask,
   isOptimisticTaskId,
   mergeWorksWithOptimisticTasks,
+  shouldEagerPreuploadLocalVideo,
 } from '../optimistic-tasks';
 import type { InfluencerTask } from '../types';
 import {
@@ -285,30 +290,158 @@ describe('optimistic submission tasks and scoped upload cache', () => {
     ]);
   });
 
+  it('builds generalized optimistic tasks for video, character, multiview, and upscale flows', () => {
+    const videoOpt = buildOptimisticTask({
+      requestId: 'vid_req_1',
+      kind: 'video',
+      title: '财阀千金晚宴回眸',
+      imageUri: 'file:///ref/cover.jpg',
+      mode: 'motion',
+      durationSec: 8,
+      credits: 21,
+      initialPhase: 'uploading',
+      input: { mode: 'motion', resolution: '720p', duration_sec: 8 },
+      params: ['默认形象', '深度动捕', '720p', '8 秒'],
+    });
+    expect(videoOpt.task_id).toBe(createOptimisticTaskId('vid_req_1'));
+    expect(videoOpt.kind).toBe('video');
+    expect(videoOpt.submission_phase).toBe('uploading');
+    expect(videoOpt.progress).toBe(10);
+    expect(videoOpt.mode).toBe('motion');
+    expect(videoOpt.duration_sec).toBe(8);
+    expect(videoOpt.credits).toBe(21);
+
+    const charOpt = buildOptimisticTask({
+      requestId: 'char_req_1',
+      kind: 'character',
+      title: '日常开播形象',
+      imageUri: 'file:///shots/front.jpg',
+      initialPhase: 'uploading',
+      params: ['5视角定妆', 'GPT Image 2.6', '2K'],
+    });
+    expect(charOpt.kind).toBe('character');
+    expect(charOpt.submission_phase).toBe('uploading');
+
+    const mvOpt = buildOptimisticTask({
+      requestId: 'mv_req_1',
+      kind: 'multiview',
+      title: '日常开播形象 360°',
+      imageUri: 'https://files.omnimux.ai/char.jpg',
+      parentTaskId: 'gw_char_1',
+      initialPhase: 'creating',
+    });
+    expect(mvOpt.kind).toBe('multiview');
+    expect(mvOpt.parent_task_id).toBe('gw_char_1');
+    expect(mvOpt.submission_phase).toBe('creating');
+    expect(mvOpt.progress).toBe(24);
+
+    const vidUpOpt = buildOptimisticTask({
+      requestId: 'up_v_1',
+      kind: 'video_upscale',
+      title: '清晰度增强测试',
+      durationSec: 12,
+      initialPhase: 'uploading',
+      params: ['细节精修', '1080P'],
+    });
+    expect(vidUpOpt.kind).toBe('video_upscale');
+    expect(vidUpOpt.duration_sec).toBe(12);
+
+    const imgUpOpt = buildOptimisticTask({
+      requestId: 'up_i_1',
+      kind: 'image_upscale',
+      title: '批量超清 3 张',
+      imageUri: 'file:///img/1.png',
+      initialPhase: 'creating',
+    });
+    expect(imgUpOpt.kind).toBe('image_upscale');
+    expect(imgUpOpt.submission_phase).toBe('creating');
+    expect(imgUpOpt.progress).toBe(24);
+  });
+
+  it('builds scoped video cache keys and enforces eager preupload size cap', () => {
+    expect(buildScopedVideoSourceCacheKey('mock', 'file:///clip.mp4')).toBeNull();
+    expect(buildScopedVideoSourceCacheKey('guest', 'file:///clip.mp4')).toBeNull();
+    expect(buildScopedVideoSourceCacheKey('user_1', 'mock://demo.mp4')).toBeNull();
+    expect(buildScopedVideoSourceCacheKey('user_1', 'file:///clip.mp4')).toBe(
+      'user_1::vid::file:///clip.mp4',
+    );
+    expect(
+      buildScopedVideoSourceCacheKey('user_1', 'https://extract.example.com/stream.mp4'),
+    ).toBe('user_1::vid::https://extract.example.com/stream.mp4');
+    expect(LOCAL_VIDEO_UPLOAD_CACHE_MAX_ENTRIES).toBe(6);
+
+    expect(shouldEagerPreuploadLocalVideo(undefined)).toBe(false);
+    expect(shouldEagerPreuploadLocalVideo(0)).toBe(false);
+    expect(shouldEagerPreuploadLocalVideo(EAGER_VIDEO_PREUPLOAD_MAX_BYTES)).toBe(true);
+    expect(shouldEagerPreuploadLocalVideo(EAGER_VIDEO_PREUPLOAD_MAX_BYTES + 1)).toBe(false);
+  });
+
   it('wires concurrent upload, optimistic jump, pre-upload, and failed retry across store and UI', async () => {
-    const [storeSrc, workbenchSrc, worksSrc, previewModalSrc] = await Promise.all([
+    const [
+      storeSrc,
+      workbenchSrc,
+      remakeSrc,
+      multiviewSrc,
+      upscaleVideoSrc,
+      upscaleImageSrc,
+      styleSheetSrc,
+      worksSrc,
+      previewModalSrc,
+    ] = await Promise.all([
       readRepoText('src/stores/workbench-store.ts'),
       readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readRepoText('app/remake.tsx'),
+      readRepoText('app/multiview-modeling.tsx'),
+      readRepoText('app/upscale-video.tsx'),
+      readRepoText('app/upscale-image.tsx'),
+      readRepoText('src/components/remake/StyleReferenceSheet.tsx'),
       readRepoText('app/works.tsx'),
       readRepoText('src/components/ui/WorkPreviewModal.tsx'),
     ]);
 
     expect(storeSrc).toContain('localImageUploadCache');
-    expect(storeSrc).toContain('optimisticStylingJobs');
+    expect(storeSrc).toContain('localVideoUploadCache');
+    expect(storeSrc).toContain('optimisticSubmissionJobs');
+    expect(storeSrc).toContain('dispatchOptimisticJob');
     expect(storeSrc).toContain('mergeWorksWithOptimisticTasks');
     expect(storeSrc).toContain('Promise.all([subjectPromise, refsPromise])');
+    expect(storeSrc).toContain('Promise.all([\n            resolveImagesPromise,\n            resolveVideoPromise,');
     expect(storeSrc).toContain('retryOptimisticTask');
     expect(storeSrc).toContain('preuploadLocalImage');
+    expect(storeSrc).toContain('preuploadLocalVideo');
+    expect(storeSrc).toContain('preuploadRefVideo');
+    expect(storeSrc).toContain('preuploadUpscaleImage');
+    expect(storeSrc).toContain('onRollback');
     expect(storeSrc).toContain('!isOptimisticTask(w) && hasActiveGatewayTasks([w])');
 
     expect(workbenchSrc).toContain('preuploadLocalImage');
     expect(workbenchSrc).toContain('stylingSubmitGuardRef');
     expect(workbenchSrc).toContain('dispatchingSubmit');
 
+    expect(remakeSrc).toContain('preuploadLocalImage');
+    expect(remakeSrc).toContain('preuploadRefVideo');
+    expect(remakeSrc).toContain('remakeSubmitGuardRef');
+    expect(remakeSrc).toContain('dispatchingSubmit');
+
+    expect(multiviewSrc).toContain('preuploadLocalImage');
+    expect(multiviewSrc).toContain('identitySubmitGuardRef');
+    expect(multiviewSrc).toContain('dispatchingSubmit');
+
+    expect(upscaleVideoSrc).toContain('preuploadLocalVideo');
+    expect(upscaleVideoSrc).toContain('upscaleSubmitGuardRef');
+    expect(upscaleVideoSrc).toContain('dispatchingSubmit');
+
+    expect(upscaleImageSrc).toContain('preuploadUpscaleImage');
+    expect(upscaleImageSrc).toContain('upscaleSubmitGuardRef');
+    expect(upscaleImageSrc).toContain('dispatchingSubmit');
+
+    expect(styleSheetSrc).toContain('preuploadLocalImage');
+
     expect(worksSrc).toContain('isOptimisticTask');
     expect(worksSrc).toContain('retryOptimisticTask');
     expect(worksSrc).toContain('提交失败');
     expect(worksSrc).toContain('点击查看或重试');
+    expect(worksSrc).toContain('余额不足，充值后重试');
 
     expect(previewModalSrc).toContain('isOptimisticTask');
     expect(previewModalSrc).toContain('retryOptimisticTask');

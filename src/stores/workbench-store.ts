@@ -61,13 +61,17 @@ import {
   type ValidatedLocalWorkAlbumItem,
 } from '@/domain/influencer/local-works';
 import {
+  LOCAL_VIDEO_UPLOAD_CACHE_MAX_ENTRIES,
   buildOptimisticStylingTask,
+  buildOptimisticTask,
   buildScopedLocalUploadCacheKey,
+  buildScopedVideoSourceCacheKey,
   createScopedUploadCache,
   filterUnreplacedOptimisticTasks,
   isOptimisticTask,
   isOptimisticTaskId,
   mergeWorksWithOptimisticTasks,
+  shouldEagerPreuploadLocalVideo,
 } from '@/domain/influencer/optimistic-tasks';
 import {
   buildLinkImportTelemetryHeaders,
@@ -162,6 +166,7 @@ import {
   type StylingGenerationTierId,
 } from '@/domain/influencer/styling';
 import type {
+  ExtractSourceKind,
   ExtractedVideoInfo,
   IdentityAspectRatio,
   IdentityFraming,
@@ -171,6 +176,7 @@ import type {
   IdentityResolution,
   IdentityShots,
   IdentityViewMode,
+  ImageUpscaleModelOption,
   InfluencerTask,
   MediaVideoMeta,
   OptimisticSubmissionPhase,
@@ -184,6 +190,8 @@ import type {
   StyleOverrides,
   StylingRefSlot,
   StylingReferenceInput,
+  TaskKind,
+  UpscaleImageItem,
   UpscaleImageSource,
   UpscaleVideoSource,
   VideoGenerationResolution,
@@ -284,17 +292,39 @@ const DEFAULT_GATEWAY_CAPABILITIES: GatewayCapabilities = {
 const DEMO_WORK_IDS = new Set(INITIAL_STARMIR_WORKS.map((w) => w.task_id));
 const uploadedBundledAssetUrls = new Map<number | string, string>();
 const localImageUploadCache = createScopedUploadCache();
+const localVideoUploadCache = createScopedUploadCache({
+  maxEntries: LOCAL_VIDEO_UPLOAD_CACHE_MAX_ENTRIES,
+});
 
-interface OptimisticStylingJob {
-  taskId: string;
+interface OptimisticJobContext {
+  token: string;
   requestId: string;
   scope: IdentityStorageScope | null;
-  input: StylingGenerationInput;
-  quotedCredits: number;
-  historyTitle: string;
+  isJobActive: () => boolean;
+  markCreating: () => void;
 }
 
-const optimisticStylingJobs = new Map<string, OptimisticStylingJob>();
+interface OptimisticJobResult {
+  created: InfluencerTask | null | undefined;
+  localMeta?: LocalTaskMetadata;
+  extraSuccessState?: Partial<WorkbenchState>;
+}
+
+interface OptimisticSubmissionJob {
+  taskId: string;
+  requestId: string;
+  kind: TaskKind;
+  scope: IdentityStorageScope | null;
+  quotedCredits: number;
+  parentTaskId?: string;
+  fallbackErrorMessage: string;
+  isUploadsReady: (scope: IdentityStorageScope | null) => boolean;
+  execute: (ctx: OptimisticJobContext) => Promise<OptimisticJobResult>;
+  onRetryStart?: (state: WorkbenchState) => Partial<WorkbenchState>;
+  onRollback?: (state: WorkbenchState) => Partial<WorkbenchState>;
+}
+
+const optimisticSubmissionJobs = new Map<string, OptimisticSubmissionJob>();
 let syncLiveTasksInFlight: Promise<void> | null = null;
 let loadMoreTasksInFlight: Promise<void> | null = null;
 let syncLiveTasksEpoch = 0;
@@ -724,6 +754,18 @@ interface WorkbenchState {
     source: string | number,
     opts?: { tag?: string; knownMeta?: { bytes?: number; mimeType?: string } },
   ) => void;
+  preuploadLocalVideo: (params: {
+    uri: string;
+    fileName: string;
+    container: 'mp4' | 'mov' | 'other' | string;
+    bytes?: number;
+    mimeType?: string;
+    maxBytes?: number;
+    sourcePlatform?: ExtractSourceKind;
+    force?: boolean;
+  }) => void;
+  preuploadRefVideo: (refVideo: MediaVideoMeta | null | undefined) => void;
+  preuploadUpscaleImage: (item: UpscaleImageItem, activeModel: ImageUpscaleModelOption) => void;
   generateStylingPreview: (
     input: StylingGenerationInput,
     opts?: SubmitNavigationOptions,
@@ -1105,6 +1147,7 @@ async function uploadStudioShotsToGateway(params: {
   shots: IdentityShots;
   remoteShots?: Partial<Record<ShotSlotId, string>>;
   shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
+  scope?: IdentityStorageScope | null;
 }): Promise<Partial<Record<ShotSlotId, string>>> {
   const result: Partial<Record<ShotSlotId, string>> = {
     ...(params.remoteShots ?? {}),
@@ -1129,6 +1172,7 @@ async function uploadStudioShotsToGateway(params: {
         source: raw,
         tag: `studio-${slot}`,
         knownMeta: params.shotMeta?.[slot],
+        scope: params.scope,
       });
       return { slot, uploadedUrl };
     },
@@ -1141,6 +1185,247 @@ async function uploadStudioShotsToGateway(params: {
   }
 
   return result;
+}
+
+async function uploadUpscaleLocalImageToGateway(params: {
+  token: string;
+  item: UpscaleImageItem;
+  activeModel: ImageUpscaleModelOption;
+  tag: string;
+  scope?: IdentityStorageScope | null;
+}): Promise<string> {
+  const { item } = params;
+  if (item.remoteUrl) {
+    return item.remoteUrl;
+  }
+  if (typeof item.uri === 'string' && item.uri.startsWith('mock://')) {
+    throw new GatewayError('Live 模式请选取真实图片文件');
+  }
+  if (typeof item.uri === 'string' && item.uri.startsWith('http')) {
+    return item.uri;
+  }
+  if (typeof item.uri !== 'string') {
+    throw new GatewayError('Live 模式请从相册或云端作品选择图片');
+  }
+  const sourceUri = item.uri;
+  const doUpload = async (): Promise<string> => {
+    const meta = await resolveLocalFileMeta({
+      uri: sourceUri,
+      knownBytes: item.bytes,
+      knownMime: item.mimeType,
+      fallbackMime: 'image/jpeg',
+    });
+    const check = validateUpscaleImageCandidate(
+      {
+        fileNameOrUri: item.fileName || sourceUri,
+        mimeType: meta.mimeType,
+        bytes: meta.bytes > 0 ? meta.bytes : undefined,
+        width: item.width,
+        height: item.height,
+      },
+      params.activeModel,
+    );
+    if (!check.ok) {
+      throw new GatewayError(check.reason);
+    }
+    const ext =
+      meta.mimeType === 'image/png'
+        ? 'png'
+        : meta.mimeType === 'image/webp'
+          ? 'webp'
+          : meta.mimeType === 'image/bmp'
+            ? 'bmp'
+            : 'jpg';
+    const uploaded = await uploadLocalMediaToGateway({
+      token: params.token,
+      localUri: sourceUri,
+      fileName: `${params.tag}.${ext}`,
+      mimeType: meta.mimeType,
+      fileSize: meta.bytes > 0 ? meta.bytes : undefined,
+    });
+    if (!uploaded.fileUrl) {
+      throw new GatewayError('图片上传失败，请重新选择图片');
+    }
+    return uploaded.fileUrl;
+  };
+  const cacheKey = buildScopedLocalUploadCacheKey(
+    params.scope ?? getCurrentStorageScope(),
+    sourceUri,
+  );
+  if (cacheKey) {
+    return await localImageUploadCache.getOrStart(cacheKey, doUpload);
+  }
+  return await doUpload();
+}
+
+async function uploadLocalVideoToGateway(params: {
+  token: string;
+  uri: string;
+  fileName: string;
+  container: 'mp4' | 'mov' | 'other' | string;
+  knownBytes?: number;
+  knownMime?: string;
+  maxBytes?: number;
+  sourcePlatform?: ExtractSourceKind;
+  scope?: IdentityStorageScope | null;
+}): Promise<{ fileUrl: string; bytes: number; mimeType: string }> {
+  const fallbackMime = params.container === 'mov' ? 'video/quicktime' : 'video/mp4';
+  if (isOwnedGatewayReferenceUrl(params.uri, getApiBaseUrl())) {
+    return {
+      fileUrl: params.uri,
+      bytes: params.knownBytes ?? 0,
+      mimeType: params.knownMime ?? fallbackMime,
+    };
+  }
+  let resolvedBytes = params.knownBytes ?? 0;
+  let resolvedMime = params.knownMime ?? fallbackMime;
+  const doUpload = async (): Promise<string> => {
+    const videoMeta = await resolveLocalFileMeta({
+      uri: params.uri,
+      knownBytes: params.knownBytes,
+      knownMime: params.knownMime,
+      fallbackMime,
+    });
+    if (videoMeta.bytes <= 0) {
+      throw new GatewayError('无法读取所选视频文件，请重新选取');
+    }
+    if (params.maxBytes && params.maxBytes > 0 && videoMeta.bytes > params.maxBytes) {
+      const mb = Math.max(1, Math.round(params.maxBytes / (1024 * 1024)));
+      throw new GatewayError(`视频大小不能超过 ${mb} MB`);
+    }
+    resolvedBytes = videoMeta.bytes;
+    resolvedMime = videoMeta.mimeType;
+    const safeFileName = buildSafeVideoUploadFileName(
+      params.fileName,
+      params.container === 'mov' ? 'mov' : 'mp4',
+      params.sourcePlatform,
+    );
+    const uploaded = await uploadLocalMediaToGateway({
+      token: params.token,
+      localUri: params.uri,
+      fileName: safeFileName,
+      mimeType: videoMeta.mimeType,
+      fileSize: videoMeta.bytes,
+    });
+    if (!uploaded.fileUrl) {
+      throw new GatewayError('视频上传失败，请重新选取');
+    }
+    return uploaded.fileUrl;
+  };
+  const cacheKey = buildScopedVideoSourceCacheKey(
+    params.scope ?? getCurrentStorageScope(),
+    params.uri,
+  );
+  const fileUrl = cacheKey
+    ? await localVideoUploadCache.getOrStart(cacheKey, doUpload)
+    : await doUpload();
+  return { fileUrl, bytes: resolvedBytes, mimeType: resolvedMime };
+}
+
+function isRefVideoReadyWithoutUpload(
+  refVideo: MediaVideoMeta,
+  scope: IdentityStorageScope | null,
+): boolean {
+  if (refVideo.uploadedGatewayUrl) return true;
+  if (
+    refVideo.sourceKind === 'explore' ||
+    (refVideo.sourceKind === 'work' && isDirectHttpMediaUrl(refVideo.uri)) ||
+    isOwnedGatewayReferenceUrl(refVideo.uri, getApiBaseUrl())
+  ) {
+    return true;
+  }
+  const cacheKey = buildScopedVideoSourceCacheKey(scope, refVideo.uri);
+  return Boolean(cacheKey && localVideoUploadCache.peekResolved(cacheKey));
+}
+
+async function resolveAndUploadRefVideoToGateway(params: {
+  token: string;
+  refVideo: MediaVideoMeta;
+  scope?: IdentityStorageScope | null;
+}): Promise<{ fileUrl: string; localUri: string; bytes: number; mimeType: string }> {
+  const { refVideo } = params;
+  const fallbackMime = refVideo.container === 'mov' ? 'video/quicktime' : 'video/mp4';
+  if (refVideo.uploadedGatewayUrl) {
+    return {
+      fileUrl: refVideo.uploadedGatewayUrl,
+      localUri: refVideo.uri,
+      bytes: refVideo.bytes ?? 0,
+      mimeType: refVideo.mimeType ?? fallbackMime,
+    };
+  }
+  if (
+    refVideo.sourceKind === 'explore' ||
+    (refVideo.sourceKind === 'work' && isDirectHttpMediaUrl(refVideo.uri)) ||
+    isOwnedGatewayReferenceUrl(refVideo.uri, getApiBaseUrl())
+  ) {
+    return {
+      fileUrl: refVideo.uri,
+      localUri: refVideo.uri,
+      bytes: refVideo.bytes ?? 0,
+      mimeType: refVideo.mimeType ?? fallbackMime,
+    };
+  }
+
+  let localVideoUri = refVideo.uri;
+  let knownBytes = refVideo.bytes;
+  let knownMime = refVideo.mimeType;
+
+  const doResolveAndUpload = async (): Promise<string> => {
+    if (isDirectHttpMediaUrl(localVideoUri)) {
+      const downloaded = await downloadExtractedVideoToCache({
+        downloadUrl: refVideo.downloadUrl || localVideoUri,
+        expiresAt: refVideo.mediaExpiresAt,
+        container: refVideo.container === 'mov' ? 'mov' : 'mp4',
+        cacheKey: refVideo.sourcePlatform ?? 'ref',
+      });
+      localVideoUri = downloaded.localUri;
+      knownBytes = downloaded.bytes;
+      knownMime = downloaded.mimeType;
+    }
+
+    const videoMeta = await resolveLocalFileMeta({
+      uri: localVideoUri,
+      knownBytes,
+      knownMime,
+      fallbackMime,
+    });
+    if (videoMeta.bytes <= 0) {
+      throw new GatewayError('无法读取参考视频文件，请重新提取或选取');
+    }
+    knownBytes = videoMeta.bytes;
+    knownMime = videoMeta.mimeType;
+    const safeFileName = buildSafeVideoUploadFileName(
+      refVideo.fileName,
+      refVideo.container === 'mov' ? 'mov' : 'mp4',
+      refVideo.sourcePlatform,
+    );
+    const uploadedVid = await uploadLocalMediaToGateway({
+      token: params.token,
+      localUri: localVideoUri,
+      fileName: safeFileName,
+      mimeType: videoMeta.mimeType,
+      fileSize: videoMeta.bytes,
+    });
+    if (!uploadedVid.fileUrl) {
+      throw new GatewayError('参考视频上传失败，请重新选取');
+    }
+    return uploadedVid.fileUrl;
+  };
+
+  const cacheKey = buildScopedVideoSourceCacheKey(
+    params.scope ?? getCurrentStorageScope(),
+    refVideo.uri,
+  );
+  const fileUrl = cacheKey
+    ? await localVideoUploadCache.getOrStart(cacheKey, doResolveAndUpload)
+    : await doResolveAndUpload();
+
+  return {
+    fileUrl,
+    localUri: localVideoUri,
+    bytes: knownBytes ?? 0,
+    mimeType: knownMime ?? fallbackMime,
+  };
 }
 
 function pickMockStylingResultAsset(input: StylingGenerationInput): number {
@@ -1231,7 +1516,11 @@ function reconcileRemainingOptimisticTasks(
     const remainingIds = new Set(remaining.map((t) => t.task_id));
     for (const oldOpt of prevOptimistic) {
       if (!remainingIds.has(oldOpt.task_id)) {
-        optimisticStylingJobs.delete(oldOpt.task_id);
+        const oldJob = optimisticSubmissionJobs.get(oldOpt.task_id);
+        if (oldJob?.parentTaskId) {
+          generatingMultiViewTaskIds.delete(oldJob.parentTaskId);
+        }
+        optimisticSubmissionJobs.delete(oldOpt.task_id);
       }
     }
   }
@@ -1248,168 +1537,80 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     }));
   };
 
-  const runOptimisticStylingJob = async (jobTaskId: string, activeToken: string) => {
-    const job = optimisticStylingJobs.get(jobTaskId);
+  const applyOptimisticStatePatch = (
+    taskId: string,
+    opts: {
+      taskPatch?: Partial<InfluencerTask>;
+      remove?: boolean;
+      extraTransform?: (state: WorkbenchState) => Partial<WorkbenchState>;
+    },
+  ) => {
+    set((s) => {
+      const extra = opts.extraTransform ? opts.extraTransform(s) : {};
+      const baseWorks = extra.works ?? s.works;
+      const baseOptimistic = extra.optimisticTasks ?? s.optimisticTasks;
+      const nextOptimistic = opts.remove
+        ? baseOptimistic.filter((t) => t.task_id !== taskId)
+        : opts.taskPatch
+          ? baseOptimistic.map((t) =>
+              t.task_id === taskId ? { ...t, ...opts.taskPatch } : t,
+            )
+          : baseOptimistic;
+      const nextWorks = opts.remove
+        ? baseWorks.filter((w) => w.task_id !== taskId)
+        : opts.taskPatch
+          ? baseWorks.map((w) =>
+              w.task_id === taskId ? { ...w, ...opts.taskPatch } : w,
+            )
+          : baseWorks;
+      return {
+        ...extra,
+        optimisticTasks: nextOptimistic,
+        works: nextWorks,
+      };
+    });
+  };
+
+  const runOptimisticJob = async (jobTaskId: string, activeToken: string) => {
+    const job = optimisticSubmissionJobs.get(jobTaskId);
     if (!job) return;
-    const { input, requestId, scope: startScope, quotedCredits: quoted, historyTitle } = job;
+    const { scope: startScope, quotedCredits: quoted } = job;
 
     const isJobActive = (): boolean => {
       const latestAuth = useAuthStore.getState();
       return (
-        optimisticStylingJobs.has(jobTaskId) &&
+        optimisticSubmissionJobs.has(jobTaskId) &&
         latestAuth.dataMode === 'live' &&
         latestAuth.token === activeToken &&
         doesOptimisticJobScopeMatch(startScope, getCurrentStorageScope())
       );
     };
 
-    try {
-      const auth = useAuthStore.getState();
-      const caps = get().gatewayCapabilities.styling;
-      const tierSpec = resolveStylingTierSpec(input.tierId, caps);
-      const recipePresetId = input.recipePresetId ?? input.presetId;
-
-      const customEntries = input.customUploadSlots
-        ? Object.entries(input.customUploadSlots).filter(
-            (entry): entry is [string, NonNullable<(typeof input.customUploadSlots)[StylingRefSlot]>] =>
-              Boolean(entry[1]),
-          )
-        : [];
-
-      const subjectPromise =
-        input.remoteSubjectUrl && input.remoteSubjectUrl.startsWith('http')
-          ? Promise.resolve<string | null>(input.remoteSubjectUrl)
-          : uploadLocalOrAssetImageToGateway({
-              token: activeToken,
-              source: input.subjectUri,
-              tag: 'styling-subject',
-              knownMeta: input.subjectMeta,
-              scope: startScope,
-            });
-
-      const refsPromise = runWithConcurrencyLimit(
-        customEntries,
-        DEFAULT_UPLOAD_CONCURRENCY,
-        async ([slotKey, custom]) => {
-          const slot = slotKey as StylingRefSlot;
-          const uploadedRefUrl = await uploadLocalOrAssetImageToGateway({
-            token: activeToken,
-            source: custom.uri,
-            tag: `styling-ref-${slot}`,
-            knownMeta: { bytes: custom.bytes, mimeType: custom.mimeType },
-            scope: startScope,
-          });
-          return { slot, uploadedRefUrl };
-        },
-      );
-
-      const [subjectUrl, uploadedSlots] = await Promise.all([subjectPromise, refsPromise]);
-      if (!subjectUrl) {
-        throw new GatewayError('原片上传失败，请重新选择照片');
-      }
-
-      if (
-        typeof input.subjectUri === 'string' &&
-        !input.subjectUri.startsWith('http') &&
-        isJobActive()
-      ) {
-        const persistScope = getCurrentStorageScope();
-        const identitiesNow = get().identities;
-        const hasMatch = identitiesNow.some(
-          (x) =>
-            (x.shots.front === input.subjectUri || x.previewAsset === input.subjectUri) &&
-            !x.remoteShots?.front,
-        );
-        if (hasMatch) {
-          const nextIdentities = identitiesNow.map((x) =>
-            (x.shots.front === input.subjectUri || x.previewAsset === input.subjectUri) &&
-            !x.remoteShots?.front
-              ? { ...x, remoteShots: { ...x.remoteShots, front: subjectUrl } }
-              : x,
-          );
-          set({ identities: nextIdentities });
-          if (isLiveAccountScope(persistScope)) {
-            void savePersistedIdentities(persistScope, nextIdentities, get().defaultIdentityId);
-          }
-        }
-      }
-
+    const markCreating = () => {
       if (!isJobActive()) return;
-
-      const resolvedRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
-      if (input.references) {
-        for (const [slotKey, ref] of Object.entries(input.references)) {
-          if (ref && !isSystemTemplateReference(ref)) {
-            resolvedRefs[slotKey as StylingRefSlot] = ref;
-          }
-        }
-      }
-      for (const { slot, uploadedRefUrl } of uploadedSlots) {
-        if (!uploadedRefUrl) {
-          throw new GatewayError('参考图上传失败，请重新选择图片');
-        }
-        resolvedRefs[slot] = {
-          slot,
-          url: uploadedRefUrl,
-          title:
-            input.source === 'retouch'
-              ? '修图参考图'
-              : `自选${getStylingCategoryLabel(slot)}`,
-        };
-      }
-
       patchOptimisticTask(jobTaskId, {
         status: 'waiting',
         submission_phase: 'creating',
         progress: 24,
       });
+    };
 
-      const compiledPrompt = compileStylingRecipePrompt({
-        source: input.source,
-        presetId: recipePresetId,
-        selection: input.selection,
-        references: resolvedRefs,
-        customUploadSlots: input.customUploadSlots,
-        userPrompt: input.prompt,
-        taxonomy: auth.dataMode === 'live' ? caps?.taxonomy : undefined,
-      });
-
-      const compiled = compileStylingRequestPayload({
-        mode: input.source === 'retouch' ? 'retouch' : undefined,
-        subjectImages: [subjectUrl],
-        selection: input.selection,
-        references: resolvedRefs,
-        presetId: input.presetId,
-        prompt: compiledPrompt,
-        aspectRatio: input.aspectRatio,
-        ...(input.framing ? { framing: input.framing } : {}),
-        modelId: tierSpec.modelId,
-        modelVersion: tierSpec.modelVersion,
-        resolution: tierSpec.resolution,
-        taxonomy: caps?.taxonomy,
-        models: caps?.models,
-        supportedReferenceSlots: auth.dataMode === 'live' ? caps?.referenceSlots : undefined,
-      });
-      if (!compiled.ok) {
-        throw new GatewayError(compiled.reason);
-      }
-
-      const created = await gatewayApi.createStyling(activeToken, {
-        request_id: requestId,
-        surface: 'app',
-        ...compiled.payload,
+    try {
+      const { created, localMeta, extraSuccessState } = await job.execute({
+        token: activeToken,
+        requestId: job.requestId,
+        scope: startScope,
+        isJobActive,
+        markCreating,
       });
 
       if (!isJobActive()) return;
-      optimisticStylingJobs.delete(jobTaskId);
+      optimisticSubmissionJobs.delete(jobTaskId);
 
-      const localMetaEntry: LocalTaskMetadata = {
-        title: historyTitle,
-        cover: input.subjectUri,
-      };
-      const nextMetaMap = created?.task_id
-        ? { ...get().localVideoMetaByTaskId, [created.task_id]: localMetaEntry }
-        : get().localVideoMetaByTaskId;
+      const nextMetaMap =
+        created?.task_id && localMeta
+          ? { ...get().localVideoMetaByTaskId, [created.task_id]: localMeta }
+          : get().localVideoMetaByTaskId;
       const normalizedCreated = created?.task_id
         ? mergeLocalVideoTaskMetadata([normalizeGatewayTask(created)], nextMetaMap)[0]
         : null;
@@ -1424,10 +1625,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ? prependTaskToWorks(baseWorks, normalizedCreated)
           : baseWorks;
         return {
+          ...extraSuccessState,
           localVideoMetaByTaskId: nextMetaMap,
           optimisticTasks: nextOptimistic,
           works: mergeWorksWithOptimisticTasks(nextOptimistic, s.localWorks, nextBase),
-          stylingGeneration: null,
         };
       });
 
@@ -1436,37 +1637,72 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     } catch (err) {
       if (!isJobActive()) return;
       if (isSessionExpiredError(err)) {
-        optimisticStylingJobs.delete(jobTaskId);
-        set((s) => ({
-          optimisticTasks: s.optimisticTasks.filter((t) => t.task_id !== jobTaskId),
-          works: s.works.filter((w) => w.task_id !== jobTaskId),
-          stylingGeneration: null,
-        }));
+        optimisticSubmissionJobs.delete(jobTaskId);
+        applyOptimisticStatePatch(jobTaskId, {
+          remove: true,
+          extraTransform: job.onRollback,
+        });
         await useAuthStore.getState().handleSessionExpired();
         return;
       }
       if (err instanceof GatewayError && err.isInsufficientCredits) {
-        patchOptimisticTask(jobTaskId, {
-          status: 'failed_credits',
-          submission_phase: undefined,
-          progress: 0,
-          needed_credits: quoted,
-          fail_reason: err.message || '星钻不足',
+        applyOptimisticStatePatch(jobTaskId, {
+          taskPatch: {
+            status: 'failed_credits',
+            submission_phase: undefined,
+            progress: 0,
+            ...(quoted > 0 ? { needed_credits: quoted } : {}),
+            fail_reason: err.message || '星钻不足',
+          },
+          extraTransform: job.onRollback,
         });
         useAuthStore.getState().openPaywall(quoted, async () => {
           await get().retryOptimisticTask(jobTaskId);
         });
         return;
       }
-      const message = err instanceof Error ? err.message : '造型生成失败';
-      patchOptimisticTask(jobTaskId, {
-        status: 'failed',
-        submission_phase: undefined,
-        progress: 0,
-        fail_reason: message,
+      const message = err instanceof Error ? err.message : job.fallbackErrorMessage;
+      applyOptimisticStatePatch(jobTaskId, {
+        taskPatch: {
+          status: 'failed',
+          submission_phase: undefined,
+          progress: 0,
+          fail_reason: message,
+        },
+        extraTransform: job.onRollback,
       });
       useToastStore.getState().show(message, 'error');
     }
+  };
+
+  const dispatchOptimisticJob = (
+    task: InfluencerTask,
+    job: OptimisticSubmissionJob,
+    activeToken: string,
+    extraInitialState?: Partial<WorkbenchState>,
+  ) => {
+    optimisticSubmissionJobs.set(task.task_id, job);
+    set((s) => {
+      const startPatch = job.onRetryStart ? job.onRetryStart(s) : {};
+      const worksAfterStart = startPatch.works ?? s.works;
+      const nextOptimistic = [
+        task,
+        ...(startPatch.optimisticTasks ?? s.optimisticTasks).filter(
+          (t) => t.task_id !== task.task_id,
+        ),
+      ];
+      const baseWorks = worksAfterStart.filter(
+        (t) => !isLocalImportedTask(t) && !isOptimisticTask(t),
+      );
+      return {
+        ...startPatch,
+        ...extraInitialState,
+        optimisticTasks: nextOptimistic,
+        works: mergeWorksWithOptimisticTasks(nextOptimistic, s.localWorks, baseWorks),
+        worksFilter: 'all' as WorksFilter,
+      };
+    });
+    void runOptimisticJob(task.task_id, activeToken);
   };
 
   return {
@@ -1566,8 +1802,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (scopeChanged) {
       rawLiveTaskPages = [];
       resetWorkCacheRuntimeState();
-      optimisticStylingJobs.clear();
+      optimisticSubmissionJobs.clear();
+      generatingMultiViewTaskIds.clear();
       localImageUploadCache.clearAll();
+      localVideoUploadCache.clearAll();
     }
 
     set({
@@ -1680,8 +1918,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       const baseMockWorks = nonLocalMockWorks.length > 0 ? nonLocalMockWorks : INITIAL_STARMIR_WORKS;
 
       rawLiveTaskPages = [];
-      optimisticStylingJobs.clear();
+      optimisticSubmissionJobs.clear();
+      generatingMultiViewTaskIds.clear();
       localImageUploadCache.clearAll();
+      localVideoUploadCache.clearAll();
       set({
         hydratedScope: 'mock',
         identities: merged,
@@ -1752,8 +1992,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       rawLiveTaskPages = [];
     }
     if (!token || scopeChanged) {
-      optimisticStylingJobs.clear();
+      optimisticSubmissionJobs.clear();
+      generatingMultiViewTaskIds.clear();
       localImageUploadCache.clearAll();
+      localVideoUploadCache.clearAll();
     }
     set({
       hydratedScope: targetScope,
@@ -1900,7 +2142,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   },
 
   async generateIdentityPreview(input, opts) {
-    if (get().submitting) return false;
     if (!isIdentityDesignReady({ prompt: input.prompt, shots: input.shots })) {
       useToastStore.getState().show('请先采集参考照', 'error');
       return false;
@@ -2105,90 +2346,126 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return false;
     }
 
+    const startScope = getCurrentStorageScope();
     const requestId = createIdempotentRequestId('char', makeHexToken());
-    set({ submitting: true });
+    const initialPhase: OptimisticSubmissionPhase =
+      refCount === 0 ||
+      SHOT_SLOT_ORDER.every((slot) => {
+        const raw = input.shots[slot];
+        if (raw === undefined || raw === null || raw === '') return true;
+        const remote = input.remoteShots?.[slot];
+        if (typeof remote === 'string' && remote.startsWith('http')) return true;
+        if (typeof raw === 'string' && raw.startsWith('http')) return true;
+        const key = buildScopedLocalUploadCacheKey(startScope, raw);
+        return Boolean(key && localImageUploadCache.peekResolved(key));
+      })
+        ? 'creating'
+        : 'uploading';
 
-    try {
-      const uploadedRemoteShots =
-        refCount > 0
-          ? await uploadStudioShotsToGateway({
-              token: activeToken,
-              shots: input.shots,
-              remoteShots: input.remoteShots,
-              shotMeta: input.shotMeta,
-            })
-          : {};
-
-      const referenceImages: IdentityReferenceUpload[] = [];
-      for (const slot of SHOT_SLOT_ORDER) {
-        const url = uploadedRemoteShots[slot];
-        if (typeof url === 'string' && url) {
-          referenceImages.push({ url, slot });
-        }
-      }
-
-      const created = await gatewayApi.createCharacter(activeToken, {
-        request_id: requestId,
+    const optimisticTask = buildOptimisticTask({
+      requestId,
+      kind: 'character',
+      title: finalTitle,
+      ...(coverWhileRunning !== undefined ? { imageUri: coverWhileRunning } : {}),
+      initialPhase,
+      input: {
+        view_mode: input.viewMode,
         model: input.modelId,
         ...(input.modelVersion && input.modelId === 'gpt-image-2.6'
           ? { model_version: input.modelVersion }
           : {}),
-        view_mode: input.viewMode,
         ...(submissionPrompt ? { prompt: submissionPrompt } : {}),
         aspect_ratio: input.aspectRatio,
         ...(input.viewMode === 'portrait' && input.framing ? { framing: input.framing } : {}),
         resolution: input.resolution,
-        ...(referenceImages.length > 0
-          ? {
-              reference_images: referenceImages,
-              identity_lock: input.identityLock,
+        identity_lock: input.identityLock,
+      },
+      params: [viewSpec.label, modelMeta.label, input.resolution],
+    });
+
+    dispatchOptimisticJob(
+      optimisticTask,
+      {
+        taskId: optimisticTask.task_id,
+        requestId,
+        kind: 'character',
+        scope: startScope,
+        quotedCredits: quoted,
+        fallbackErrorMessage: '形象生成失败',
+        isUploadsReady: (scope) =>
+          refCount === 0 ||
+          SHOT_SLOT_ORDER.every((slot) => {
+            const raw = input.shots[slot];
+            if (raw === undefined || raw === null || raw === '') return true;
+            const remote = input.remoteShots?.[slot];
+            if (typeof remote === 'string' && remote.startsWith('http')) return true;
+            if (typeof raw === 'string' && raw.startsWith('http')) return true;
+            const key = buildScopedLocalUploadCacheKey(scope, raw);
+            return Boolean(key && localImageUploadCache.peekResolved(key));
+          }),
+        execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
+          const uploadedRemoteShots =
+            refCount > 0
+              ? await uploadStudioShotsToGateway({
+                  token,
+                  shots: input.shots,
+                  remoteShots: input.remoteShots,
+                  shotMeta: input.shotMeta,
+                  scope,
+                })
+              : {};
+
+          if (!isJobActive()) {
+            return { created: null };
+          }
+
+          const referenceImages: IdentityReferenceUpload[] = [];
+          for (const slot of SHOT_SLOT_ORDER) {
+            const url = uploadedRemoteShots[slot];
+            if (typeof url === 'string' && url) {
+              referenceImages.push({ url, slot });
             }
-          : {}),
-      });
+          }
 
-      const localMetaEntry: LocalTaskMetadata = {
-        title: finalTitle,
-        ...(coverWhileRunning !== undefined ? { cover: coverWhileRunning } : {}),
-        identityKind: finalKind,
-      };
-      const nextMetaMap = created?.task_id
-        ? { ...get().localVideoMetaByTaskId, [created.task_id]: localMetaEntry }
-        : get().localVideoMetaByTaskId;
-      const normalizedCreated = created?.task_id
-        ? mergeLocalVideoTaskMetadata([normalizeGatewayTask(created)], nextMetaMap)[0]
-        : null;
+          markCreating();
 
-      bumpSyncTasksEpoch();
-      set((s) => ({
-        localVideoMetaByTaskId: nextMetaMap,
-        works: normalizedCreated ? prependTaskToWorks(s.works, normalizedCreated) : s.works,
-        worksFilter: 'all',
-        studioGeneration: null,
-      }));
+          const created = await gatewayApi.createCharacter(token, {
+            request_id: reqId,
+            model: input.modelId,
+            ...(input.modelVersion && input.modelId === 'gpt-image-2.6'
+              ? { model_version: input.modelVersion }
+              : {}),
+            view_mode: input.viewMode,
+            ...(submissionPrompt ? { prompt: submissionPrompt } : {}),
+            aspect_ratio: input.aspectRatio,
+            ...(input.viewMode === 'portrait' && input.framing ? { framing: input.framing } : {}),
+            resolution: input.resolution,
+            ...(referenceImages.length > 0
+              ? {
+                  reference_images: referenceImages,
+                  identity_lock: input.identityLock,
+                }
+              : {}),
+          });
 
-      void get().syncLiveTasks({ fresh: true });
-      void auth.refreshProfile();
-      useToastStore.getState().show('已提交形象生成任务', 'success');
-      return true;
-    } catch (err) {
-      if (isSessionExpiredError(err)) {
-        set({ studioGeneration: null });
-        await auth.handleSessionExpired();
-        return false;
-      }
-      if (err instanceof GatewayError && err.isInsufficientCredits) {
-        auth.openPaywall(quoted, async () => {
-          const ok = await get().generateIdentityPreview(input, opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
-      const message = err instanceof Error ? err.message : '形象生成失败';
-      useToastStore.getState().show(message, 'error');
-      return false;
-    } finally {
-      set({ submitting: false });
-    }
+          return {
+            created,
+            localMeta: {
+              title: finalTitle,
+              ...(coverWhileRunning !== undefined ? { cover: coverWhileRunning } : {}),
+              identityKind: finalKind,
+            },
+            extraSuccessState: {
+              studioGeneration: null,
+            },
+          };
+        },
+      },
+      activeToken,
+      { studioGeneration: null },
+    );
+
+    return true;
   },
 
   commitGeneratedIdentity({ name, kind, setAsDefault }) {
@@ -2296,6 +2573,125 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       knownMeta: opts?.knownMeta,
       scope,
     }).catch(() => undefined);
+  },
+
+  preuploadLocalVideo(params) {
+    const auth = useAuthStore.getState();
+    if (auth.dataMode !== 'live' || auth.isGuest || !auth.token) return;
+    if (!params.force && !shouldEagerPreuploadLocalVideo(params.bytes)) return;
+    const scope = getCurrentStorageScope();
+    if (!isLiveAccountScope(scope)) return;
+    if (!params.uri || params.uri.startsWith('mock://')) return;
+    const activeToken = auth.token;
+    void uploadLocalVideoToGateway({
+      token: activeToken,
+      uri: params.uri,
+      fileName: params.fileName,
+      container: params.container,
+      knownBytes: params.bytes,
+      knownMime: params.mimeType,
+      maxBytes: params.maxBytes,
+      sourcePlatform: params.sourcePlatform,
+      scope,
+    })
+      .then((res) => {
+        if (getCurrentStorageScope() !== scope || useAuthStore.getState().token !== activeToken) {
+          return;
+        }
+        const latestSource = get().upscaleVideoSource;
+        if (
+          latestSource?.kind === 'local' &&
+          latestSource.uri === params.uri &&
+          !latestSource.uploadedGatewayUrl
+        ) {
+          set({
+            upscaleVideoSource: {
+              ...latestSource,
+              ...(res.bytes > 0 ? { bytes: res.bytes } : {}),
+              mimeType: res.mimeType,
+              uploadedGatewayUrl: res.fileUrl,
+            },
+          });
+        }
+      })
+      .catch(() => undefined);
+  },
+
+  preuploadRefVideo(refVideo) {
+    const auth = useAuthStore.getState();
+    if (!refVideo || auth.dataMode !== 'live' || auth.isGuest || !auth.token) return;
+    const scope = getCurrentStorageScope();
+    if (!isLiveAccountScope(scope)) return;
+    if (refVideo.uri.startsWith('mock://') || isRefVideoReadyWithoutUpload(refVideo, scope)) {
+      return;
+    }
+    const activeToken = auth.token;
+    void resolveAndUploadRefVideoToGateway({
+      token: activeToken,
+      refVideo,
+      scope,
+    })
+      .then((res) => {
+        if (getCurrentStorageScope() !== scope || useAuthStore.getState().token !== activeToken) {
+          return;
+        }
+        const latestRef = get().refVideo;
+        if (latestRef && latestRef.uri === refVideo.uri && !latestRef.uploadedGatewayUrl) {
+          set({
+            refVideo: {
+              ...latestRef,
+              uri: res.localUri,
+              ...(res.bytes > 0 ? { bytes: res.bytes } : {}),
+              mimeType: res.mimeType,
+              uploadedGatewayUrl: res.fileUrl,
+            },
+          });
+        }
+      })
+      .catch(() => undefined);
+  },
+
+  preuploadUpscaleImage(item, activeModel) {
+    const auth = useAuthStore.getState();
+    if (auth.dataMode !== 'live' || auth.isGuest || !auth.token) return;
+    const scope = getCurrentStorageScope();
+    if (!isLiveAccountScope(scope)) return;
+    if (item.remoteUrl || typeof item.uri !== 'string' || item.uri.startsWith('http') || item.uri.startsWith('mock://')) {
+      return;
+    }
+    const activeToken = auth.token;
+    void uploadUpscaleLocalImageToGateway({
+      token: activeToken,
+      item,
+      activeModel,
+      tag: `upscale-img-pre-${Date.now()}`,
+      scope,
+    })
+      .then((fileUrl) => {
+        if (getCurrentStorageScope() !== scope || useAuthStore.getState().token !== activeToken) {
+          return;
+        }
+        const latestSource = get().upscaleImageSource;
+        if (latestSource?.kind === 'local') {
+          let changed = false;
+          const nextItems = latestSource.items.map((entry) => {
+            if (entry.uri === item.uri && !entry.remoteUrl) {
+              changed = true;
+              return { ...entry, remoteUrl: fileUrl };
+            }
+            return entry;
+          });
+          if (changed) {
+            set({
+              upscaleImageSource: {
+                kind: 'local',
+                items: nextItems,
+              },
+            });
+          }
+        }
+      })
+      .catch(() => undefined);
   },
 
   async generateStylingPreview(input, opts) {
@@ -2509,34 +2905,176 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       initialPhase,
     });
 
-    optimisticStylingJobs.set(optimisticTask.task_id, {
-      taskId: optimisticTask.task_id,
-      requestId,
-      scope: startScope,
-      input,
-      quotedCredits: quoted,
-      historyTitle,
-    });
+    dispatchOptimisticJob(
+      optimisticTask,
+      {
+        taskId: optimisticTask.task_id,
+        requestId,
+        kind: 'styling',
+        scope: startScope,
+        quotedCredits: quoted,
+        fallbackErrorMessage: '造型生成失败',
+        isUploadsReady: (scope) => areStylingUploadsReadyInCache(input, scope),
+        execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
+          const capsNow = get().gatewayCapabilities.styling;
+          const tierSpecNow = resolveStylingTierSpec(input.tierId, capsNow);
+          const recipePresetNow = input.recipePresetId ?? input.presetId;
 
-    set((s) => {
-      const nextOptimistic = [
-        optimisticTask,
-        ...s.optimisticTasks.filter((t) => t.task_id !== optimisticTask.task_id),
-      ];
-      return {
-        optimisticTasks: nextOptimistic,
-        works: prependTaskToWorks(s.works, optimisticTask),
-        worksFilter: 'all',
-        stylingGeneration: null,
-      };
-    });
+          const customEntries = input.customUploadSlots
+            ? Object.entries(input.customUploadSlots).filter(
+                (
+                  entry,
+                ): entry is [
+                  string,
+                  NonNullable<(typeof input.customUploadSlots)[StylingRefSlot]>,
+                ] => Boolean(entry[1]),
+              )
+            : [];
 
-    void runOptimisticStylingJob(optimisticTask.task_id, activeToken);
+          const subjectPromise =
+            input.remoteSubjectUrl && input.remoteSubjectUrl.startsWith('http')
+              ? Promise.resolve<string | null>(input.remoteSubjectUrl)
+              : uploadLocalOrAssetImageToGateway({
+                  token,
+                  source: input.subjectUri,
+                  tag: 'styling-subject',
+                  knownMeta: input.subjectMeta,
+                  scope,
+                });
+
+          const refsPromise = runWithConcurrencyLimit(
+            customEntries,
+            DEFAULT_UPLOAD_CONCURRENCY,
+            async ([slotKey, custom]) => {
+              const slot = slotKey as StylingRefSlot;
+              const uploadedRefUrl = await uploadLocalOrAssetImageToGateway({
+                token,
+                source: custom.uri,
+                tag: `styling-ref-${slot}`,
+                knownMeta: { bytes: custom.bytes, mimeType: custom.mimeType },
+                scope,
+              });
+              return { slot, uploadedRefUrl };
+            },
+          );
+
+          const [subjectUrl, uploadedSlots] = await Promise.all([subjectPromise, refsPromise]);
+          if (!subjectUrl) {
+            throw new GatewayError('原片上传失败，请重新选择照片');
+          }
+
+          if (
+            typeof input.subjectUri === 'string' &&
+            !input.subjectUri.startsWith('http') &&
+            isJobActive()
+          ) {
+            const persistScope = getCurrentStorageScope();
+            const identitiesNow = get().identities;
+            const hasMatch = identitiesNow.some(
+              (x) =>
+                (x.shots.front === input.subjectUri || x.previewAsset === input.subjectUri) &&
+                !x.remoteShots?.front,
+            );
+            if (hasMatch) {
+              const nextIdentities = identitiesNow.map((x) =>
+                (x.shots.front === input.subjectUri || x.previewAsset === input.subjectUri) &&
+                !x.remoteShots?.front
+                  ? { ...x, remoteShots: { ...x.remoteShots, front: subjectUrl } }
+                  : x,
+              );
+              set({ identities: nextIdentities });
+              if (isLiveAccountScope(persistScope)) {
+                void savePersistedIdentities(persistScope, nextIdentities, get().defaultIdentityId);
+              }
+            }
+          }
+
+          if (!isJobActive()) {
+            return { created: null };
+          }
+
+          const resolvedRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
+          if (input.references) {
+            for (const [slotKey, ref] of Object.entries(input.references)) {
+              if (ref && !isSystemTemplateReference(ref)) {
+                resolvedRefs[slotKey as StylingRefSlot] = ref;
+              }
+            }
+          }
+          for (const { slot, uploadedRefUrl } of uploadedSlots) {
+            if (!uploadedRefUrl) {
+              throw new GatewayError('参考图上传失败，请重新选择图片');
+            }
+            resolvedRefs[slot] = {
+              slot,
+              url: uploadedRefUrl,
+              title:
+                input.source === 'retouch'
+                  ? '修图参考图'
+                  : `自选${getStylingCategoryLabel(slot)}`,
+            };
+          }
+
+          markCreating();
+
+          const compiledPrompt = compileStylingRecipePrompt({
+            source: input.source,
+            presetId: recipePresetNow,
+            selection: input.selection,
+            references: resolvedRefs,
+            customUploadSlots: input.customUploadSlots,
+            userPrompt: input.prompt,
+            taxonomy: useAuthStore.getState().dataMode === 'live' ? capsNow?.taxonomy : undefined,
+          });
+
+          const compiled = compileStylingRequestPayload({
+            mode: input.source === 'retouch' ? 'retouch' : undefined,
+            subjectImages: [subjectUrl],
+            selection: input.selection,
+            references: resolvedRefs,
+            presetId: input.presetId,
+            prompt: compiledPrompt,
+            aspectRatio: input.aspectRatio,
+            ...(input.framing ? { framing: input.framing } : {}),
+            modelId: tierSpecNow.modelId,
+            modelVersion: tierSpecNow.modelVersion,
+            resolution: tierSpecNow.resolution,
+            taxonomy: capsNow?.taxonomy,
+            models: capsNow?.models,
+            supportedReferenceSlots:
+              useAuthStore.getState().dataMode === 'live' ? capsNow?.referenceSlots : undefined,
+          });
+          if (!compiled.ok) {
+            throw new GatewayError(compiled.reason);
+          }
+
+          const created = await gatewayApi.createStyling(token, {
+            request_id: reqId,
+            surface: 'app',
+            ...compiled.payload,
+          });
+
+          return {
+            created,
+            localMeta: {
+              title: historyTitle,
+              cover: input.subjectUri,
+            },
+            extraSuccessState: {
+              stylingGeneration: null,
+            },
+          };
+        },
+      },
+      activeToken,
+      { stylingGeneration: null },
+    );
+
     return true;
   },
 
   async retryOptimisticTask(taskId) {
-    const job = optimisticStylingJobs.get(taskId);
+    const job = optimisticSubmissionJobs.get(taskId);
     if (!job) return false;
     const auth = useAuthStore.getState();
     const currentScope = getCurrentStorageScope();
@@ -2551,20 +3089,20 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (!existing || existing.status === 'waiting') {
       return false;
     }
-    const initialPhase: OptimisticSubmissionPhase = areStylingUploadsReadyInCache(
-      job.input,
-      currentScope,
-    )
+    const initialPhase: OptimisticSubmissionPhase = job.isUploadsReady(currentScope)
       ? 'creating'
       : 'uploading';
-    patchOptimisticTask(taskId, {
-      status: 'waiting',
-      submission_phase: initialPhase,
-      progress: initialPhase === 'creating' ? 24 : 10,
-      fail_reason: undefined,
-      needed_credits: undefined,
+    applyOptimisticStatePatch(taskId, {
+      taskPatch: {
+        status: 'waiting',
+        submission_phase: initialPhase,
+        progress: initialPhase === 'creating' ? 24 : 10,
+        fail_reason: undefined,
+        needed_credits: undefined,
+      },
+      extraTransform: job.onRetryStart,
     });
-    void runOptimisticStylingJob(taskId, auth.token);
+    void runOptimisticJob(taskId, auth.token);
     return true;
   },
 
@@ -2628,7 +3166,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   },
 
   async generateMultiviewFromStylingResult(entry, opts) {
-    if (get().submitting) return false;
 
     const auth = useAuthStore.getState();
     if (requiresLoginForAction(auth)) {
@@ -2768,67 +3305,89 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return false;
     }
 
-    set({ submitting: true });
-    try {
-      const refUrl =
-        entry.remoteUrl ||
-        (await uploadLocalOrAssetImageToGateway({
-          token: activeToken,
-          source: entry.imageUri,
-          tag: 'styling-mv-front',
-        }));
-      if (!refUrl) {
-        throw new GatewayError('缺少可用造型成片地址，无法发起多视角建档');
-      }
-
-      const requestId = createIdempotentRequestId('char', makeHexToken());
-      const payload = buildMultiviewHandoffFromStyling({
-        requestId,
-        styledResultUrl: refUrl,
-        prompt: entry.prompt,
-      });
-      const created = await gatewayApi.createCharacter(activeToken, payload);
-
-      const localMetaEntry: LocalTaskMetadata = {
-        title: mvTitle,
-        cover: entry.imageUri,
-        identityKind: 'self',
-      };
-      const nextMetaMap = created?.task_id
-        ? { ...get().localVideoMetaByTaskId, [created.task_id]: localMetaEntry }
-        : get().localVideoMetaByTaskId;
-      const normalizedCreated = created?.task_id
-        ? mergeLocalVideoTaskMetadata([normalizeGatewayTask(created)], nextMetaMap)[0]
-        : null;
-
-      bumpSyncTasksEpoch();
-      set((s) => ({
-        localVideoMetaByTaskId: nextMetaMap,
-        works: normalizedCreated ? prependTaskToWorks(s.works, normalizedCreated) : s.works,
-        worksFilter: 'all',
-      }));
-
-      void get().syncLiveTasks({ fresh: true });
-      void auth.refreshProfile();
-      useToastStore.getState().show('已提交 360° 定妆任务', 'success');
-      return true;
-    } catch (err) {
-      if (isSessionExpiredError(err)) {
-        await auth.handleSessionExpired();
-        return false;
-      }
-      if (err instanceof GatewayError && err.isInsufficientCredits) {
-        auth.openPaywall(quoted, async () => {
-          const ok = await get().generateMultiviewFromStylingResult(entry, opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
-      useToastStore.getState().show(err instanceof Error ? err.message : '三视图生成失败', 'error');
+    if (get().gatewayCapabilities.creationEnabled === false) {
+      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
       return false;
-    } finally {
-      set({ submitting: false });
     }
+
+    if (!entry.remoteUrl && !entry.imageUri) {
+      useToastStore.getState().show('缺少可用造型成片地址，无法发起多视角建档', 'error');
+      return false;
+    }
+
+    const startScope = getCurrentStorageScope();
+    const requestId = createIdempotentRequestId('char', makeHexToken());
+    const isUploadsReady = (scope: IdentityStorageScope | null): boolean => {
+      if (entry.remoteUrl && entry.remoteUrl.startsWith('http')) return true;
+      if (typeof entry.imageUri === 'string' && entry.imageUri.startsWith('http')) return true;
+      const key = buildScopedLocalUploadCacheKey(scope, entry.imageUri);
+      return Boolean(key && localImageUploadCache.peekResolved(key));
+    };
+
+    const optimisticTask = buildOptimisticTask({
+      requestId,
+      kind: 'character',
+      title: mvTitle,
+      imageUri: entry.imageUri,
+      initialPhase: isUploadsReady(startScope) ? 'creating' : 'uploading',
+      input: {
+        view_mode: 'multiview_8',
+        model: 'gpt-image-2.6',
+        model_version: 'sunburst',
+        aspect_ratio: '16:9',
+        resolution: '2K',
+        identity_lock: true,
+        ...(entry.prompt ? { prompt: entry.prompt } : {}),
+      },
+      params: ['全景定妆', 'GPT Image 2.6', '2K'],
+    });
+
+    dispatchOptimisticJob(
+      optimisticTask,
+      {
+        taskId: optimisticTask.task_id,
+        requestId,
+        kind: 'character',
+        scope: startScope,
+        quotedCredits: quoted,
+        fallbackErrorMessage: '三视图生成失败',
+        isUploadsReady,
+        execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
+          const refUrl =
+            entry.remoteUrl ||
+            (await uploadLocalOrAssetImageToGateway({
+              token,
+              source: entry.imageUri,
+              tag: 'styling-mv-front',
+              scope,
+            }));
+          if (!refUrl) {
+            throw new GatewayError('缺少可用造型成片地址，无法发起多视角建档');
+          }
+          if (!isJobActive()) {
+            return { created: null };
+          }
+          markCreating();
+          const payload = buildMultiviewHandoffFromStyling({
+            requestId: reqId,
+            styledResultUrl: refUrl,
+            prompt: entry.prompt,
+          });
+          const created = await gatewayApi.createCharacter(token, payload);
+          return {
+            created,
+            localMeta: {
+              title: mvTitle,
+              cover: entry.imageUri,
+              identityKind: 'self',
+            },
+          };
+        },
+      },
+      activeToken,
+    );
+
+    return true;
   },
 
   saveTaskAsIdentity(taskId) {
@@ -2985,6 +3544,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         token: activeToken,
         shots: input.shots,
         shotMeta: input.shotMeta,
+        scope: startScope,
       });
       if (getCurrentStorageScope() !== startScope || useAuthStore.getState().token !== activeToken) {
         return false;
@@ -3788,7 +4348,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   },
 
   async submitRemakeGeneration(opts) {
-    if (get().submitting) return false;
     const auth = useAuthStore.getState();
     if (requiresLoginForAction(auth)) {
       auth.openLoginGate('generate');
@@ -3985,240 +4544,248 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return false;
     }
 
-    set({ submitting: true });
-    try {
-      if (!refPlan.some((item) => item.kind === 'identity' && (item.localUri || item.remoteUrl))) {
-        throw new GatewayError('请先采集或建档真实本人形象');
-      }
-      const uploadedImgs: string[] = [];
-      const uploadedRefs: { item: MotionImageRefPlanItem; imageIndex: number }[] = [];
-      const cachedRemoteShots: Partial<Record<ShotSlotId, string>> = {
-        ...(activeIdentity.remoteShots ?? {}),
-      };
-      let updatedIdentityCache = false;
-      const nextStyleCustomImages: StyleCustomImages = { ...state.styleCustomImages };
-      let updatedStyleCustomImages = false;
+    if (!refPlan.some((item) => item.kind === 'identity' && (item.localUri || item.remoteUrl))) {
+      useToastStore.getState().show('请先采集或建档真实本人形象', 'error');
+      return false;
+    }
 
-      type ResolvedPlanEntry = {
-        planItem: MotionImageRefPlanItem;
-        resolvedUrl?: string;
-        identityCacheUpdate?: { slot: ShotSlotId; url: string };
-        styleCustomCacheUpdate?: { dim: StyleDimensionId; localUri: string; url: string };
-      };
+    const snapshotIdentity = activeIdentity;
+    const snapshotRefVideo = state.refVideo;
+    const snapshotOverrides = { ...state.styleOverrides };
+    const snapshotPresetLabels = { ...presetLabels };
+    const snapshotRefPlan = refPlan;
+    const snapshotSourceImportId = snapshotRefVideo.sourceImportId;
 
-      const resolvedEntries = await runWithConcurrencyLimit(
-        refPlan,
-        DEFAULT_UPLOAD_CONCURRENCY,
-        async (planItem): Promise<ResolvedPlanEntry> => {
-          let resolvedUrl = planItem.remoteUrl;
-          let identityCacheUpdate: ResolvedPlanEntry['identityCacheUpdate'];
-          let styleCustomCacheUpdate: ResolvedPlanEntry['styleCustomCacheUpdate'];
+    const cleanTitle =
+      snapshotRefVideo.fileName.replace(/\.[^.]+$/, '') || snapshotIdentity.name;
+    const localCover = snapshotRefVideo.cover ?? snapshotIdentity.previewAsset;
+    const requestId = createIdempotentRequestId('vid', makeHexToken());
 
-          if (!resolvedUrl && planItem.localUri) {
-            const meta = await resolveLocalFileMeta({
-              uri: planItem.localUri,
-              knownBytes: planItem.bytes,
-              knownMime: planItem.mimeType,
-              fallbackMime: 'image/jpeg',
-            });
-            if (meta.bytes > 0) {
-              const check = validateImageCandidate(meta);
-              if (!check.ok) {
-                throw new GatewayError(check.reason || '参考图片校验失败');
+    const isUploadsReady = (scope: IdentityStorageScope | null): boolean => {
+      const imagesReady = snapshotRefPlan.every((planItem) => {
+        if (planItem.remoteUrl && planItem.remoteUrl.startsWith('http')) return true;
+        if (!planItem.localUri) return true;
+        const key = buildScopedLocalUploadCacheKey(scope, planItem.localUri);
+        return Boolean(key && localImageUploadCache.peekResolved(key));
+      });
+      return imagesReady && isRefVideoReadyWithoutUpload(snapshotRefVideo, scope);
+    };
+
+    const optimisticTask = buildOptimisticTask({
+      requestId,
+      kind: 'video',
+      title: cleanTitle,
+      ...(localCover !== undefined ? { imageUri: localCover } : {}),
+      mode: resolvedMode,
+      durationSec: billableDuration,
+      credits: needed,
+      initialPhase: isUploadsReady(startScope) ? 'creating' : 'uploading',
+      input: {
+        mode: resolvedMode,
+        resolution: targetResolution,
+        duration_sec: billableDuration,
+      },
+      params: [
+        snapshotIdentity.name,
+        '深度动捕',
+        targetResolution,
+        `${billableDuration} 秒`,
+      ],
+    });
+
+    dispatchOptimisticJob(
+      optimisticTask,
+      {
+        taskId: optimisticTask.task_id,
+        requestId,
+        kind: 'video',
+        scope: startScope,
+        quotedCredits: needed,
+        fallbackErrorMessage: '提交失败，请重试',
+        isUploadsReady,
+        execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
+          type ResolvedPlanEntry = {
+            planItem: MotionImageRefPlanItem;
+            resolvedUrl?: string;
+            identityCacheUpdate?: { slot: ShotSlotId; url: string };
+            styleCustomCacheUpdate?: { dim: StyleDimensionId; localUri: string; url: string };
+          };
+
+          const resolveImagesPromise = runWithConcurrencyLimit(
+            snapshotRefPlan,
+            DEFAULT_UPLOAD_CONCURRENCY,
+            async (planItem): Promise<ResolvedPlanEntry> => {
+              let resolvedUrl = planItem.remoteUrl;
+              let identityCacheUpdate: ResolvedPlanEntry['identityCacheUpdate'];
+              let styleCustomCacheUpdate: ResolvedPlanEntry['styleCustomCacheUpdate'];
+
+              if (!resolvedUrl && planItem.localUri) {
+                const uploadedUrl = await uploadLocalOrAssetImageToGateway({
+                  token,
+                  source: planItem.localUri,
+                  tag: planItem.fileName,
+                  knownMeta: {
+                    bytes: planItem.bytes,
+                    mimeType: planItem.mimeType,
+                  },
+                  scope,
+                });
+                if (!uploadedUrl) {
+                  throw new GatewayError('参考图片上传失败，请重新选择图片');
+                }
+                resolvedUrl = uploadedUrl;
+
+                if (planItem.kind === 'identity' && planItem.slot) {
+                  identityCacheUpdate = { slot: planItem.slot, url: resolvedUrl };
+                } else if (planItem.kind === 'style' && planItem.dim) {
+                  styleCustomCacheUpdate = {
+                    dim: planItem.dim,
+                    localUri: planItem.localUri,
+                    url: resolvedUrl,
+                  };
+                }
+              }
+
+              return {
+                planItem,
+                resolvedUrl,
+                identityCacheUpdate,
+                styleCustomCacheUpdate,
+              };
+            },
+          );
+
+          const resolveVideoPromise = resolveAndUploadRefVideoToGateway({
+            token,
+            refVideo: snapshotRefVideo,
+            scope,
+          });
+
+          const [resolvedEntries, resolvedVideo] = await Promise.all([
+            resolveImagesPromise,
+            resolveVideoPromise,
+          ]);
+
+          if (!isJobActive()) {
+            return { created: null };
+          }
+
+          const uploadedImgs: string[] = [];
+          const uploadedRefs: { item: MotionImageRefPlanItem; imageIndex: number }[] = [];
+          const cachedRemoteShots: Partial<Record<ShotSlotId, string>> = {
+            ...(snapshotIdentity.remoteShots ?? {}),
+          };
+          let updatedIdentityCache = false;
+          const pendingStyleCacheUpdates: {
+            dim: StyleDimensionId;
+            localUri: string;
+            url: string;
+          }[] = [];
+
+          for (const entry of resolvedEntries) {
+            if (entry.identityCacheUpdate) {
+              cachedRemoteShots[entry.identityCacheUpdate.slot] = entry.identityCacheUpdate.url;
+              updatedIdentityCache = true;
+            }
+            if (entry.styleCustomCacheUpdate) {
+              pendingStyleCacheUpdates.push(entry.styleCustomCacheUpdate);
+            }
+            if (entry.resolvedUrl) {
+              let index = uploadedImgs.indexOf(entry.resolvedUrl);
+              if (index < 0) index = uploadedImgs.push(entry.resolvedUrl) - 1;
+              uploadedRefs.push({ item: entry.planItem, imageIndex: index + 1 });
+            }
+          }
+
+          if (updatedIdentityCache && isJobActive()) {
+            const persistScope = getCurrentStorageScope();
+            const identitiesNow = get().identities;
+            const targetIdentity = identitiesNow.find((x) => x.id === snapshotIdentity.id);
+            if (targetIdentity) {
+              const mergedShots = { ...(targetIdentity.remoteShots ?? {}), ...cachedRemoteShots };
+              const nextIdentities = identitiesNow.map((x) =>
+                x.id === snapshotIdentity.id ? { ...x, remoteShots: mergedShots } : x,
+              );
+              set({ identities: nextIdentities });
+              if (persistScope) {
+                void savePersistedIdentities(persistScope, nextIdentities, get().defaultIdentityId);
               }
             }
-            const ext = meta.mimeType === 'image/png' ? 'png' : meta.mimeType === 'image/webp' ? 'webp' : 'jpg';
-            const uploaded = await uploadLocalMediaToGateway({
-              token: activeToken,
-              localUri: planItem.localUri,
-              fileName: `${planItem.fileName}.${ext}`,
-              mimeType: meta.mimeType,
-              fileSize: meta.bytes > 0 ? meta.bytes : undefined,
-            });
-            resolvedUrl = uploaded.fileUrl;
+          }
 
-            if (planItem.kind === 'identity' && planItem.slot) {
-              identityCacheUpdate = { slot: planItem.slot, url: resolvedUrl };
-            } else if (planItem.kind === 'style' && planItem.dim) {
-              styleCustomCacheUpdate = {
-                dim: planItem.dim,
-                localUri: planItem.localUri,
-                url: resolvedUrl,
-              };
+          if (pendingStyleCacheUpdates.length > 0 && isJobActive()) {
+            const currentStyleImages = get().styleCustomImages;
+            let styleUpdated = false;
+            const nextStyleCustomImages: StyleCustomImages = { ...currentStyleImages };
+            for (const { dim, localUri, url } of pendingStyleCacheUpdates) {
+              const existingCustom = nextStyleCustomImages[dim];
+              if (existingCustom && existingCustom.uri === localUri && !existingCustom.remoteUrl) {
+                nextStyleCustomImages[dim] = {
+                  ...existingCustom,
+                  remoteUrl: url,
+                };
+                styleUpdated = true;
+              }
+            }
+            if (styleUpdated) {
+              set({ styleCustomImages: nextStyleCustomImages });
             }
           }
-
-          return {
-            planItem,
-            resolvedUrl,
-            identityCacheUpdate,
-            styleCustomCacheUpdate,
-          };
-        },
-      );
-
-      for (const entry of resolvedEntries) {
-        if (entry.identityCacheUpdate) {
-          cachedRemoteShots[entry.identityCacheUpdate.slot] = entry.identityCacheUpdate.url;
-          updatedIdentityCache = true;
-        }
-        if (entry.styleCustomCacheUpdate) {
-          const { dim, localUri, url } = entry.styleCustomCacheUpdate;
-          if (nextStyleCustomImages[dim]?.uri === localUri) {
-            const existingCustom = nextStyleCustomImages[dim];
-            if (existingCustom) {
-              nextStyleCustomImages[dim] = {
-                ...existingCustom,
-                remoteUrl: url,
-              };
-              updatedStyleCustomImages = true;
-            }
-          }
-        }
-        if (entry.resolvedUrl) {
-          let index = uploadedImgs.indexOf(entry.resolvedUrl);
-          if (index < 0) index = uploadedImgs.push(entry.resolvedUrl) - 1;
-          uploadedRefs.push({ item: entry.planItem, imageIndex: index + 1 });
-        }
-      }
-
-      if (updatedIdentityCache && getCurrentStorageScope() === startScope) {
-        const nextIdentities = get().identities.map((x) =>
-          x.id === activeIdentity.id ? { ...x, remoteShots: cachedRemoteShots } : x,
-        );
-        set({ identities: nextIdentities });
-        void savePersistedIdentities(startScope, nextIdentities, get().defaultIdentityId);
-      }
-
-      if (updatedStyleCustomImages) {
-        set({ styleCustomImages: nextStyleCustomImages });
-      }
-
-      let videoUrl = state.refVideo.uploadedGatewayUrl ?? '';
-      if (!videoUrl) {
-        if (
-          state.refVideo.sourceKind === 'explore' ||
-          (state.refVideo.sourceKind === 'work' && isDirectHttpMediaUrl(state.refVideo.uri)) ||
-          isOwnedGatewayReferenceUrl(state.refVideo.uri, getApiBaseUrl())
-        ) {
-          videoUrl = state.refVideo.uri;
-        } else {
-          let localVideoUri = state.refVideo.uri;
-          let knownBytes = state.refVideo.bytes;
-          let knownMime = state.refVideo.mimeType;
-
-          if (isDirectHttpMediaUrl(localVideoUri)) {
-            const downloaded = await downloadExtractedVideoToCache({
-              downloadUrl: state.refVideo.downloadUrl || localVideoUri,
-              expiresAt: state.refVideo.mediaExpiresAt,
-              container: state.refVideo.container === 'mov' ? 'mov' : 'mp4',
-              cacheKey: state.refVideo.sourcePlatform ?? 'ref',
-            });
-            localVideoUri = downloaded.localUri;
-            knownBytes = downloaded.bytes;
-            knownMime = downloaded.mimeType;
-          }
-
-          const videoMeta = await resolveLocalFileMeta({
-            uri: localVideoUri,
-            knownBytes,
-            knownMime,
-            fallbackMime: state.refVideo.container === 'mov' ? 'video/quicktime' : 'video/mp4',
-          });
-          if (videoMeta.bytes <= 0) {
-            throw new GatewayError('无法读取参考视频文件，请重新提取或选取');
-          }
-          const safeFileName = buildSafeVideoUploadFileName(
-            state.refVideo.fileName,
-            state.refVideo.container === 'mov' ? 'mov' : 'mp4',
-            state.refVideo.sourcePlatform,
-          );
-          const uploadedVid = await uploadLocalMediaToGateway({
-            token: activeToken,
-            localUri: localVideoUri,
-            fileName: safeFileName,
-            mimeType: videoMeta.mimeType,
-            fileSize: videoMeta.bytes,
-          });
-          videoUrl = uploadedVid.fileUrl;
 
           const latestRef = get().refVideo;
-          if (latestRef && latestRef.uri === state.refVideo.uri) {
+          if (
+            latestRef &&
+            latestRef.uri === snapshotRefVideo.uri &&
+            !latestRef.uploadedGatewayUrl
+          ) {
             set({
               refVideo: {
                 ...latestRef,
-                uri: localVideoUri,
-                bytes: videoMeta.bytes,
-                mimeType: videoMeta.mimeType,
-                uploadedGatewayUrl: videoUrl,
+                uri: resolvedVideo.localUri,
+                ...(resolvedVideo.bytes > 0 ? { bytes: resolvedVideo.bytes } : {}),
+                mimeType: resolvedVideo.mimeType,
+                uploadedGatewayUrl: resolvedVideo.fileUrl,
               },
             });
           }
-        }
-      }
 
-      const finalMotionPrompt = compileRemakePrompt(
-        activeIdentity,
-        state.styleOverrides,
-        presetLabels,
-        motionPromptReferences(uploadedRefs),
-      );
+          markCreating();
 
-      const created = await gatewayApi.createVideo(activeToken, {
-        request_id: createIdempotentRequestId('vid', makeHexToken()),
-        mode: resolvedMode,
-        image_urls: uploadedImgs,
-        video_url: videoUrl,
-        resolution: targetResolution,
-        prompt: finalMotionPrompt,
-        ...buildSourceImportIdField(
-          get().refVideo?.sourceImportId ?? state.refVideo.sourceImportId,
-        ),
-      });
+          const finalMotionPrompt = compileRemakePrompt(
+            snapshotIdentity,
+            snapshotOverrides,
+            snapshotPresetLabels,
+            motionPromptReferences(uploadedRefs),
+          );
 
-      const cleanTitle = state.refVideo.fileName.replace(/\.[^.]+$/, '') || activeIdentity.name;
-      const localCover = state.refVideo.cover ?? activeIdentity.previewAsset;
-      const nextMetaMap = created?.task_id
-        ? {
-            ...get().localVideoMetaByTaskId,
-            [created.task_id]: {
+          const liveSourceImportId =
+            get().refVideo?.uri === snapshotRefVideo.uri
+              ? get().refVideo?.sourceImportId
+              : undefined;
+
+          const created = await gatewayApi.createVideo(token, {
+            request_id: reqId,
+            mode: resolvedMode,
+            image_urls: uploadedImgs,
+            video_url: resolvedVideo.fileUrl,
+            resolution: targetResolution,
+            prompt: finalMotionPrompt,
+            ...buildSourceImportIdField(liveSourceImportId ?? snapshotSourceImportId),
+          });
+
+          return {
+            created,
+            localMeta: {
               title: cleanTitle,
               cover: localCover,
             },
-          }
-        : get().localVideoMetaByTaskId;
-      const normalizedCreated = created?.task_id
-        ? mergeLocalVideoTaskMetadata([normalizeGatewayTask(created)], nextMetaMap)[0]
-        : null;
+          };
+        },
+      },
+      activeToken,
+    );
 
-      bumpSyncTasksEpoch();
-      set((s) => ({
-        localVideoMetaByTaskId: nextMetaMap,
-        works: normalizedCreated ? prependTaskToWorks(s.works, normalizedCreated) : s.works,
-        worksFilter: 'all',
-      }));
-
-      void get().syncLiveTasks({ fresh: true });
-      void auth.refreshProfile();
-      useToastStore.getState().show('已提交深度复刻任务', 'success');
-      return true;
-    } catch (err) {
-      if (isSessionExpiredError(err)) {
-        await auth.handleSessionExpired();
-        return false;
-      }
-      if (err instanceof GatewayError && err.isInsufficientCredits) {
-        auth.openPaywall(needed, async () => {
-          const ok = await get().submitRemakeGeneration(opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
-      useToastStore.getState().show(err instanceof Error ? err.message : '提交失败，请重试', 'error');
-      return false;
-    } finally {
-      set({ submitting: false });
-    }
+    return true;
   },
 
   async extractVideoFromUrl(rawUrl, opts) {
@@ -4791,7 +5358,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   },
 
   async submitVideoUpscale(form, opts) {
-    if (get().submittingUpscale) return false;
     const state = get();
     const source = state.upscaleVideoSource;
     if (!source) {
@@ -4905,128 +5471,143 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return false;
     }
 
-    set({ submittingUpscale: true });
-    try {
-      let sourceTaskId: string | undefined;
-      let videoUrl: string | undefined;
+    if (source.kind === 'local') {
+      if (source.uri.startsWith('mock://')) {
+        useToastStore.getState().show('Live 模式请选取真实视频文件', 'error');
+        return false;
+      }
+      if (
+        options.maxInputBytes > 0 &&
+        typeof source.bytes === 'number' &&
+        source.bytes > options.maxInputBytes
+      ) {
+        const mb = Math.max(1, Math.round(options.maxInputBytes / (1024 * 1024)));
+        useToastStore.getState().show(`视频大小不能超过 ${mb} MB`, 'error');
+        return false;
+      }
+    }
 
-      if (source.kind === 'task') {
-        sourceTaskId = source.taskId;
-      } else {
-        if (source.uri.startsWith('mock://')) {
-          throw new GatewayError('Live 模式请选取真实视频文件');
-        }
-        videoUrl = source.uploadedGatewayUrl;
-        if (!videoUrl) {
-          if (isOwnedGatewayReferenceUrl(source.uri, getApiBaseUrl())) {
-            videoUrl = source.uri;
+    const startScope = getCurrentStorageScope();
+    const requestId = createIdempotentRequestId('up', makeHexToken());
+    const rawTitle = source.kind === 'task' ? source.title : source.fileName;
+    const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || '超清视频';
+    const p = validationCompile.payload;
+    const params = [
+      getVideoUpscaleModelLabel(activeModel.id),
+      p.resolution_limit ? `短边 ${p.resolution_limit}px` : p.resolution ? p.resolution.toUpperCase() : '',
+      p.fps ? `${p.fps} fps` : '',
+      p.scene ? VIDEO_UPSCALE_SCENE_LABELS[p.scene] ?? p.scene : '',
+      p.enhance_style ? VIDEO_UPSCALE_STYLE_LABELS[p.enhance_style] ?? p.enhance_style : '',
+    ].filter(Boolean);
+
+    const isUploadsReady = (scope: IdentityStorageScope | null): boolean => {
+      if (source.kind === 'task') return true;
+      if (source.uploadedGatewayUrl || isOwnedGatewayReferenceUrl(source.uri, getApiBaseUrl())) {
+        return true;
+      }
+      const key = buildScopedVideoSourceCacheKey(scope, source.uri);
+      return Boolean(key && localVideoUploadCache.peekResolved(key));
+    };
+
+    const optimisticTask = buildOptimisticTask({
+      requestId,
+      kind: 'video_upscale',
+      title: cleanTitle,
+      ...(source.cover !== undefined ? { imageUri: source.cover } : {}),
+      ...(source.durationSec !== undefined ? { durationSec: source.durationSec } : {}),
+      initialPhase: isUploadsReady(startScope) ? 'creating' : 'uploading',
+      input: { ...p },
+      params,
+    });
+
+    dispatchOptimisticJob(
+      optimisticTask,
+      {
+        taskId: optimisticTask.task_id,
+        requestId,
+        kind: 'video_upscale',
+        scope: startScope,
+        quotedCredits: 0,
+        fallbackErrorMessage: '提交失败，请重试',
+        isUploadsReady,
+        execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
+          let sourceTaskId: string | undefined;
+          let videoUrl: string | undefined;
+
+          if (source.kind === 'task') {
+            sourceTaskId = source.taskId;
           } else {
-            const videoMeta = await resolveLocalFileMeta({
-              uri: source.uri,
-              knownBytes: source.bytes,
-              knownMime: source.mimeType,
-              fallbackMime: source.container === 'mov' ? 'video/quicktime' : 'video/mp4',
-            });
-            if (videoMeta.bytes <= 0) {
-              throw new GatewayError('无法读取所选视频文件，请重新选取');
-            }
-            if (options.maxInputBytes > 0 && videoMeta.bytes > options.maxInputBytes) {
-              const mb = Math.max(1, Math.round(options.maxInputBytes / (1024 * 1024)));
-              throw new GatewayError(`视频大小不能超过 ${mb} MB`);
-            }
-            const safeFileName = buildSafeVideoUploadFileName(
-              source.fileName,
-              source.container === 'mov' ? 'mov' : 'mp4',
-            );
-            const uploaded = await uploadLocalMediaToGateway({
-              token: activeToken,
-              localUri: source.uri,
-              fileName: safeFileName,
-              mimeType: videoMeta.mimeType,
-              fileSize: videoMeta.bytes,
-            });
-            videoUrl = uploaded.fileUrl;
-
-            const latestSource = get().upscaleVideoSource;
-            if (
-              latestSource?.kind === 'local' &&
-              latestSource.uri === source.uri
-            ) {
-              set({
-                upscaleVideoSource: {
-                  ...latestSource,
-                  bytes: videoMeta.bytes,
-                  mimeType: videoMeta.mimeType,
-                  uploadedGatewayUrl: videoUrl,
-                },
+            videoUrl = source.uploadedGatewayUrl;
+            if (!videoUrl) {
+              const uploaded = await uploadLocalVideoToGateway({
+                token,
+                uri: source.uri,
+                fileName: source.fileName,
+                container: source.container,
+                knownBytes: source.bytes,
+                knownMime: source.mimeType,
+                maxBytes: options.maxInputBytes,
+                scope,
               });
+              videoUrl = uploaded.fileUrl;
+
+              if (isJobActive()) {
+                const latestSource = get().upscaleVideoSource;
+                if (
+                  latestSource?.kind === 'local' &&
+                  latestSource.uri === source.uri &&
+                  !latestSource.uploadedGatewayUrl
+                ) {
+                  set({
+                    upscaleVideoSource: {
+                      ...latestSource,
+                      ...(uploaded.bytes > 0 ? { bytes: uploaded.bytes } : {}),
+                      mimeType: uploaded.mimeType,
+                      uploadedGatewayUrl: videoUrl,
+                    },
+                  });
+                }
+              }
             }
           }
-        }
-      }
 
-      const compiled = compileVideoUpscaleRequest({
-        sourceTaskId,
-        videoUrl,
-        model: activeModel,
-        form,
-      });
-      if (!compiled.ok) {
-        throw new GatewayError(compiled.message);
-      }
+          if (!isJobActive()) {
+            return { created: null };
+          }
 
-      const created = await gatewayApi.createUpscale(activeToken, {
-        request_id: createIdempotentRequestId('up', makeHexToken()),
-        ...compiled.payload,
-      });
+          const compiled = compileVideoUpscaleRequest({
+            sourceTaskId,
+            videoUrl,
+            model: activeModel,
+            form,
+          });
+          if (!compiled.ok) {
+            throw new GatewayError(compiled.message);
+          }
 
-      const rawTitle = source.kind === 'task' ? source.title : source.fileName;
-      const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || '超清视频';
-      const nextMetaMap = created?.task_id
-        ? {
-            ...get().localVideoMetaByTaskId,
-            [created.task_id]: {
+          markCreating();
+
+          const created = await gatewayApi.createUpscale(token, {
+            request_id: reqId,
+            ...compiled.payload,
+          });
+
+          return {
+            created,
+            localMeta: {
               title: cleanTitle,
               cover: source.cover,
             },
-          }
-        : get().localVideoMetaByTaskId;
-      const normalizedCreated = created?.task_id
-        ? mergeLocalVideoTaskMetadata([normalizeGatewayTask(created)], nextMetaMap)[0]
-        : null;
+          };
+        },
+      },
+      activeToken,
+    );
 
-      bumpSyncTasksEpoch();
-      set((s) => ({
-        localVideoMetaByTaskId: nextMetaMap,
-        works: normalizedCreated ? prependTaskToWorks(s.works, normalizedCreated) : s.works,
-        worksFilter: 'all',
-      }));
-
-      void get().syncLiveTasks({ fresh: true });
-      void auth.refreshProfile();
-      useToastStore.getState().show('已提交超清视频任务', 'success');
-      return true;
-    } catch (err) {
-      if (isSessionExpiredError(err)) {
-        await auth.handleSessionExpired();
-        return false;
-      }
-      if (err instanceof GatewayError && err.isInsufficientCredits) {
-        auth.openPaywall(0, async () => {
-          const ok = await get().submitVideoUpscale(form, opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
-      useToastStore.getState().show(err instanceof Error ? err.message : '提交失败，请重试', 'error');
-      return false;
-    } finally {
-      set({ submittingUpscale: false });
-    }
+    return true;
   },
 
   async submitImageUpscale(form, opts) {
-    if (get().submittingUpscale) return false;
     const state = get();
     const source = state.upscaleImageSource;
     if (!source || (source.kind === 'local' && source.items.length === 0)) {
@@ -5144,152 +5725,179 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return false;
     }
 
-    set({ submittingUpscale: true });
-    try {
-      let sourceTaskId: string | undefined;
-      let uploadedUrls: string[] | undefined;
-
-      if (source.kind === 'task') {
-        sourceTaskId = source.taskId;
-      } else {
-        const uploadBatchStamp = Date.now();
-        const uploadedEntries = await runWithConcurrencyLimit(
-          source.items,
-          DEFAULT_UPLOAD_CONCURRENCY,
-          async (item, index) => {
-            if (item.remoteUrl) {
-              return { url: item.remoteUrl, nextItem: item };
-            }
-            if (typeof item.uri === 'string' && item.uri.startsWith('mock://')) {
-              throw new GatewayError('Live 模式请选取真实图片文件');
-            }
-            if (typeof item.uri === 'string' && item.uri.startsWith('http')) {
-              return { url: item.uri, nextItem: { ...item, remoteUrl: item.uri } };
-            }
-            if (typeof item.uri !== 'string') {
-              throw new GatewayError('Live 模式请从相册或云端作品选择图片');
-            }
-            const meta = await resolveLocalFileMeta({
-              uri: item.uri,
-              knownBytes: item.bytes,
-              knownMime: item.mimeType,
-              fallbackMime: 'image/jpeg',
-            });
-            const check = validateUpscaleImageCandidate(
-              {
-                fileNameOrUri: item.fileName || item.uri,
-                mimeType: meta.mimeType,
-                bytes: meta.bytes > 0 ? meta.bytes : undefined,
-                width: item.width,
-                height: item.height,
-              },
-              activeModel,
-            );
-            if (!check.ok) {
-              throw new GatewayError(check.reason);
-            }
-            const ext =
-              meta.mimeType === 'image/png'
-                ? 'png'
-                : meta.mimeType === 'image/webp'
-                  ? 'webp'
-                  : meta.mimeType === 'image/bmp'
-                    ? 'bmp'
-                    : 'jpg';
-            const uploaded = await uploadLocalMediaToGateway({
-              token: activeToken,
-              localUri: item.uri,
-              fileName: `upscale-img-${uploadBatchStamp}-${index}.${ext}`,
-              mimeType: meta.mimeType,
-              fileSize: meta.bytes > 0 ? meta.bytes : undefined,
-            });
-            return {
-              url: uploaded.fileUrl,
-              nextItem: { ...item, remoteUrl: uploaded.fileUrl },
-            };
-          },
-        );
-        uploadedUrls = uploadedEntries.map((entry) => entry.url);
-        const latestSource = get().upscaleImageSource;
-        if (latestSource?.kind === 'local') {
-          set({
-            upscaleImageSource: {
-              kind: 'local',
-              items: uploadedEntries.map((entry) => entry.nextItem),
+    if (source.kind === 'local') {
+      for (const item of source.items) {
+        if (typeof item.uri === 'string' && item.uri.startsWith('mock://')) {
+          useToastStore.getState().show('Live 模式请选取真实图片文件', 'error');
+          return false;
+        }
+        if (
+          !item.remoteUrl &&
+          !(typeof item.uri === 'string' && item.uri.startsWith('http')) &&
+          typeof item.uri !== 'string'
+        ) {
+          useToastStore.getState().show('Live 模式请从相册或云端作品选择图片', 'error');
+          return false;
+        }
+        if (!item.remoteUrl && !(typeof item.uri === 'string' && item.uri.startsWith('http'))) {
+          const preCheck = validateUpscaleImageCandidate(
+            {
+              fileNameOrUri: item.fileName || String(item.uri),
+              mimeType: item.mimeType,
+              bytes: item.bytes && item.bytes > 0 ? item.bytes : undefined,
+              width: item.width,
+              height: item.height,
             },
-          });
+            activeModel,
+          );
+          if (!preCheck.ok) {
+            useToastStore.getState().show(preCheck.reason, 'error');
+            return false;
+          }
         }
       }
-
-      const compiled = compileImageUpscaleRequest({
-        sourceTaskId,
-        imageUrls: uploadedUrls,
-        model: activeModel,
-        form,
-      });
-      if (!compiled.ok) {
-        throw new GatewayError(compiled.message);
-      }
-
-      const created = await gatewayApi.createUpscale(activeToken, {
-        request_id: createIdempotentRequestId('up', makeHexToken()),
-        ...compiled.payload,
-      });
-
-      const rawTitle =
-        source.kind === 'task'
-          ? source.title
-          : source.items.length > 1
-            ? `批量超清 ${source.items.length} 张`
-            : source.items[0].fileName;
-      const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || '超清图片';
-      const nextMetaMap = created?.task_id
-        ? {
-            ...get().localVideoMetaByTaskId,
-            [created.task_id]: {
-              title: cleanTitle,
-              cover: source.kind === 'task' ? source.imageUri : source.items[0].uri,
-            },
-          }
-        : get().localVideoMetaByTaskId;
-      const normalizedCreated = created?.task_id
-        ? mergeLocalVideoTaskMetadata([normalizeGatewayTask(created)], nextMetaMap)[0]
-        : null;
-
-      bumpSyncTasksEpoch();
-      set((s) => ({
-        localVideoMetaByTaskId: nextMetaMap,
-        works: normalizedCreated ? prependTaskToWorks(s.works, normalizedCreated) : s.works,
-        worksFilter: 'all',
-      }));
-
-      void get().syncLiveTasks({ fresh: true });
-      void auth.refreshProfile();
-      useToastStore.getState().show('已提交超清图片任务', 'success');
-      return true;
-    } catch (err) {
-      if (isSessionExpiredError(err)) {
-        await auth.handleSessionExpired();
-        return false;
-      }
-      if (err instanceof GatewayError && err.isInsufficientCredits) {
-        auth.openPaywall(0, async () => {
-          const ok = await get().submitImageUpscale(form, opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
-      useToastStore.getState().show(err instanceof Error ? err.message : '提交失败，请重试', 'error');
-      return false;
-    } finally {
-      set({ submittingUpscale: false });
     }
+
+    const startScope = getCurrentStorageScope();
+    const requestId = createIdempotentRequestId('up', makeHexToken());
+    const rawTitle =
+      source.kind === 'task'
+        ? source.title
+        : source.items.length > 1
+          ? `批量超清 ${source.items.length} 张`
+          : source.items[0].fileName;
+    const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || '超清图片';
+    const coverUri = source.kind === 'task' ? source.imageUri : source.items[0].uri;
+    const p = validationCompile.payload;
+    const params = [
+      getImageUpscaleModelLabel(activeModel.id),
+      activeModel.id === 'volc-image-upscale' ? '2 倍' : p.resolution || '',
+      p.output_format ? p.output_format.toUpperCase() : '',
+    ].filter(Boolean);
+
+    const isUploadsReady = (scope: IdentityStorageScope | null): boolean => {
+      if (source.kind === 'task') return true;
+      return source.items.every((item) => {
+        if (item.remoteUrl) return true;
+        if (typeof item.uri === 'string' && item.uri.startsWith('http')) return true;
+        const key = buildScopedLocalUploadCacheKey(scope, item.uri);
+        return Boolean(key && localImageUploadCache.peekResolved(key));
+      });
+    };
+
+    const optimisticTask = buildOptimisticTask({
+      requestId,
+      kind: 'image_upscale',
+      title: cleanTitle,
+      imageUri: coverUri,
+      initialPhase: isUploadsReady(startScope) ? 'creating' : 'uploading',
+      input: { ...p },
+      params,
+    });
+
+    dispatchOptimisticJob(
+      optimisticTask,
+      {
+        taskId: optimisticTask.task_id,
+        requestId,
+        kind: 'image_upscale',
+        scope: startScope,
+        quotedCredits: 0,
+        fallbackErrorMessage: '提交失败，请重试',
+        isUploadsReady,
+        execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
+          let sourceTaskId: string | undefined;
+          let uploadedUrls: string[] | undefined;
+
+          if (source.kind === 'task') {
+            sourceTaskId = source.taskId;
+          } else {
+            const uploadBatchStamp = Date.now();
+            const uploadedEntries = await runWithConcurrencyLimit(
+              source.items,
+              DEFAULT_UPLOAD_CONCURRENCY,
+              async (item, index) => {
+                const url = await uploadUpscaleLocalImageToGateway({
+                  token,
+                  item,
+                  activeModel,
+                  tag: `upscale-img-${uploadBatchStamp}-${index}`,
+                  scope,
+                });
+                return { uri: item.uri, url };
+              },
+            );
+            uploadedUrls = uploadedEntries.map((entry) => entry.url);
+
+            if (isJobActive()) {
+              const latestSource = get().upscaleImageSource;
+              if (latestSource?.kind === 'local') {
+                const urlByUri = new Map(uploadedEntries.map((e) => [e.uri, e.url]));
+                let changed = false;
+                const nextItems = latestSource.items.map((item) => {
+                  const nextUrl = urlByUri.get(item.uri);
+                  if (nextUrl && !item.remoteUrl) {
+                    changed = true;
+                    return { ...item, remoteUrl: nextUrl };
+                  }
+                  return item;
+                });
+                if (changed) {
+                  set({
+                    upscaleImageSource: {
+                      kind: 'local',
+                      items: nextItems,
+                    },
+                  });
+                }
+              }
+            }
+          }
+
+          if (!isJobActive()) {
+            return { created: null };
+          }
+
+          const compiled = compileImageUpscaleRequest({
+            sourceTaskId,
+            imageUrls: uploadedUrls,
+            model: activeModel,
+            form,
+          });
+          if (!compiled.ok) {
+            throw new GatewayError(compiled.message);
+          }
+
+          markCreating();
+
+          const created = await gatewayApi.createUpscale(token, {
+            request_id: reqId,
+            ...compiled.payload,
+          });
+
+          return {
+            created,
+            localMeta: {
+              title: cleanTitle,
+              cover: coverUri,
+            },
+          };
+        },
+      },
+      activeToken,
+    );
+
+    return true;
   },
 
   async generateMultiViewForTask(taskId, opts) {
     const existingTarget = get().works.find((w) => w.task_id === taskId);
+    const hasPendingOptimisticChild = Array.from(optimisticSubmissionJobs.values()).some(
+      (job) => job.parentTaskId === taskId,
+    );
     if (
       generatingMultiViewTaskIds.has(taskId) ||
+      hasPendingOptimisticChild ||
       existingTarget?.multiview_status === 'running'
     ) {
       return { status: 'failed' };
@@ -5351,69 +5959,82 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }
       return { status: 'login_required', reason: 'generate' };
     }
-    generatingMultiViewTaskIds.add(taskId);
-    try {
-      const created = await gatewayApi.createMultiView(
-        auth.token,
-        taskId,
-        createIdempotentRequestId('mv', makeHexToken()),
-      );
-      const parentTask = get().works.find((w) => w.task_id === taskId);
-      const nextMetaMap = created?.task_id && parentTask
-        ? {
-            ...get().localVideoMetaByTaskId,
-            [created.task_id]: {
-              title: `${parentTask.title || '专属形象'} 360°`,
-              cover: parentTask.image_uri,
-            },
-          }
-        : get().localVideoMetaByTaskId;
-      const normalizedCreated = created?.task_id
-        ? mergeLocalVideoTaskMetadata([normalizeGatewayTask(created)], nextMetaMap)[0]
-        : null;
-
-      bumpSyncTasksEpoch();
-      set((s) => {
-        const updatedWorks = s.works.map((w) =>
-          w.task_id === taskId ? { ...w, multiview_status: 'running' as const } : w,
-        );
-        return {
-          localVideoMetaByTaskId: nextMetaMap,
-          works: normalizedCreated ? prependTaskToWorks(updatedWorks, normalizedCreated) : updatedWorks,
-          worksFilter: 'all',
-        };
-      });
-
-      void get().syncLiveTasks({ fresh: true });
-      useToastStore.getState().show('360° 定妆图已提交', 'success');
-      return { status: 'submitted' };
-    } catch (err) {
-      if (isSessionExpiredError(err)) {
-        await auth.handleSessionExpired({ deferGate: opts?.deferGate });
-        return { status: 'login_required', reason: 'session_expired' };
-      }
-      if (err instanceof GatewayError && err.isInsufficientCredits) {
-        if (!opts?.deferGate) {
-          auth.openPaywall(lockCredits, async () => {
-            await get().generateMultiViewForTask(taskId);
-          });
-        }
-        return { status: 'paywall_required', requiredCredits: lockCredits };
-      }
-      useToastStore.getState().show(err instanceof Error ? err.message : '生成失败', 'error');
+    if (get().gatewayCapabilities.creationEnabled === false) {
+      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
       return { status: 'failed' };
-    } finally {
-      generatingMultiViewTaskIds.delete(taskId);
     }
+
+    const startScope = getCurrentStorageScope();
+    const requestId = createIdempotentRequestId('mv', makeHexToken());
+    const mvTitle = `${existingTarget?.title || '专属形象'} 360°`;
+    const mvCover = existingTarget?.image_uri;
+    const prevParentStatus = existingTarget?.multiview_status ?? 'none';
+
+    const optimisticTask = buildOptimisticTask({
+      requestId,
+      kind: 'multiview',
+      title: mvTitle,
+      ...(mvCover !== undefined ? { imageUri: mvCover } : {}),
+      parentTaskId: taskId,
+      initialPhase: 'creating',
+    });
+
+    dispatchOptimisticJob(
+      optimisticTask,
+      {
+        taskId: optimisticTask.task_id,
+        requestId,
+        kind: 'multiview',
+        scope: startScope,
+        quotedCredits: lockCredits,
+        parentTaskId: taskId,
+        fallbackErrorMessage: '生成失败',
+        isUploadsReady: () => true,
+        onRetryStart: (s) => {
+          generatingMultiViewTaskIds.add(taskId);
+          return {
+            works: s.works.map((w) =>
+              w.task_id === taskId ? { ...w, multiview_status: 'running' as const } : w,
+            ),
+          };
+        },
+        onRollback: (s) => {
+          generatingMultiViewTaskIds.delete(taskId);
+          return {
+            works: s.works.map((w) =>
+              w.task_id === taskId ? { ...w, multiview_status: prevParentStatus } : w,
+            ),
+          };
+        },
+        execute: async ({ token, requestId: reqId }) => {
+          try {
+            const created = await gatewayApi.createMultiView(token, taskId, reqId);
+            return {
+              created,
+              localMeta: {
+                title: mvTitle,
+                cover: mvCover,
+              },
+            };
+          } finally {
+            generatingMultiViewTaskIds.delete(taskId);
+          }
+        },
+      },
+      auth.token,
+    );
+
+    return { status: 'submitted' };
   },
 
   deleteWork(taskId) {
     if (isOptimisticTaskId(taskId) || get().optimisticTasks.some((w) => w.task_id === taskId)) {
-      optimisticStylingJobs.delete(taskId);
-      set((s) => ({
-        optimisticTasks: s.optimisticTasks.filter((w) => w.task_id !== taskId),
-        works: s.works.filter((w) => w.task_id !== taskId),
-      }));
+      const job = optimisticSubmissionJobs.get(taskId);
+      optimisticSubmissionJobs.delete(taskId);
+      applyOptimisticStatePatch(taskId, {
+        remove: true,
+        extraTransform: job?.onRollback,
+      });
       useToastStore.getState().show('已删除作品', 'success');
       return;
     }

@@ -79,7 +79,7 @@ export default function UpscaleVideoScreen() {
   const refreshLivePricing = useWorkbenchStore((s) => s.refreshLivePricing);
   const upscaleVideoSource = useWorkbenchStore((s) => s.upscaleVideoSource);
   const setUpscaleVideoSource = useWorkbenchStore((s) => s.setUpscaleVideoSource);
-  const submittingUpscale = useWorkbenchStore((s) => s.submittingUpscale);
+  const preuploadLocalVideo = useWorkbenchStore((s) => s.preuploadLocalVideo);
   const submitVideoUpscale = useWorkbenchStore((s) => s.submitVideoUpscale);
 
   const [form, setForm] = useState<VideoUpscaleFormState>({
@@ -95,6 +95,8 @@ export default function UpscaleVideoScreen() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [workPickerOpen, setWorkPickerOpen] = useState(false);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
+  const [dispatchingSubmit, setDispatchingSubmit] = useState(false);
+  const upscaleSubmitGuardRef = useRef(false);
 
   const handleRefreshCapabilities = async () => {
     if (refreshingStatus) return;
@@ -239,8 +241,27 @@ export default function UpscaleVideoScreen() {
     );
   };
 
+  useEffect(() => {
+    if (
+      dataMode !== 'live' ||
+      isGuest ||
+      upscaleVideoSource?.kind !== 'local' ||
+      upscaleVideoSource.uploadedGatewayUrl
+    ) {
+      return;
+    }
+    preuploadLocalVideo({
+      uri: upscaleVideoSource.uri,
+      fileName: upscaleVideoSource.fileName,
+      container: upscaleVideoSource.container,
+      bytes: upscaleVideoSource.bytes,
+      mimeType: upscaleVideoSource.mimeType,
+      maxBytes: options.maxInputBytes,
+    });
+  }, [dataMode, isGuest, options.maxInputBytes, preuploadLocalVideo, upscaleVideoSource]);
+
   const handlePickAlbumVideo = async () => {
-    if (submittingUpscale) return;
+    if (dispatchingSubmit) return;
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['videos'],
@@ -315,11 +336,19 @@ export default function UpscaleVideoScreen() {
   };
 
   const handleSubmit = async () => {
-    const ok = await submitVideoUpscale(normalizedForm, {
-      onRetrySubmitted: () => router.dismissTo('/works'),
-    });
-    if (ok) {
-      router.dismissTo('/works');
+    if (upscaleSubmitGuardRef.current) return;
+    upscaleSubmitGuardRef.current = true;
+    setDispatchingSubmit(true);
+    try {
+      const ok = await submitVideoUpscale(normalizedForm, {
+        onRetrySubmitted: () => router.dismissTo('/works'),
+      });
+      if (ok) {
+        router.dismissTo('/works');
+      }
+    } finally {
+      upscaleSubmitGuardRef.current = false;
+      setDispatchingSubmit(false);
     }
   };
 
@@ -403,7 +432,7 @@ export default function UpscaleVideoScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="移除原片视频"
                   hitSlop={10}
-                  disabled={submittingUpscale}
+                  disabled={dispatchingSubmit}
                   onPress={() => setUpscaleVideoSource(null)}
                   style={({ pressed }) => [styles.removeBtn, pressed && styles.pressed]}
                 >
@@ -417,7 +446,7 @@ export default function UpscaleVideoScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="重新选取原片视频"
-                  disabled={submittingUpscale}
+                  disabled={dispatchingSubmit}
                   onPress={() => void handlePickAlbumVideo()}
                   style={({ pressed }) => [styles.changeBtn, pressed && styles.pressed]}
                 >
@@ -430,7 +459,7 @@ export default function UpscaleVideoScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="从相册选取视频"
-                disabled={submittingUpscale}
+                disabled={dispatchingSubmit}
                 onPress={() => void handlePickAlbumVideo()}
                 style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
               >
@@ -440,7 +469,7 @@ export default function UpscaleVideoScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="从作品选视频"
-                disabled={submittingUpscale}
+                disabled={dispatchingSubmit}
                 onPress={() => setWorkPickerOpen(true)}
                 style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
               >
@@ -660,8 +689,8 @@ export default function UpscaleVideoScreen() {
           label="提升画质"
           trailingIcon={upscaleQuote ? <Gem size={13} color={COLORS.textOnInk} /> : undefined}
           trailingLabel={upscaleQuote ? formatUpscaleCredits(upscaleQuote.credits) : undefined}
-          disabled={!canSubmit}
-          loading={submittingUpscale}
+          disabled={!canSubmit || dispatchingSubmit}
+          loading={dispatchingSubmit}
           onPress={() => void handleSubmit()}
           style={{ flex: 1 }}
         />

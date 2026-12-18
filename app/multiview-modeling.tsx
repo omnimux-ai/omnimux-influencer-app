@@ -39,6 +39,7 @@ import {
   IDENTITY_PORTRAIT_RATIOS,
   IDENTITY_RESOLUTION_LABELS,
   IDENTITY_VIEW_MODES,
+  SHOT_SLOT_ORDER,
   countCapturedShots,
   getViewModeSpec,
   isIdentityDesignReady,
@@ -245,6 +246,7 @@ export default function MultiviewModelingScreen() {
   const submitting = useWorkbenchStore((s) => s.submitting);
 
   const clearStudioGeneration = useWorkbenchStore((s) => s.clearStudioGeneration);
+  const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
   const generateIdentityPreview = useWorkbenchStore((s) => s.generateIdentityPreview);
   const commitGeneratedIdentity = useWorkbenchStore((s) => s.commitGeneratedIdentity);
   const saveNewIdentity = useWorkbenchStore((s) => s.saveNewIdentity);
@@ -256,6 +258,8 @@ export default function MultiviewModelingScreen() {
   }, [studioEntryMode, studioPrefillIdentityId, identities, defaultIdentityId]);
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const identitySubmitGuardRef = useRef(false);
+  const [dispatchingSubmit, setDispatchingSubmit] = useState(false);
 
   const [viewMode, setViewMode] = useState<IdentityViewMode>(() =>
     studioEntryMode === 'prefill'
@@ -413,7 +417,7 @@ export default function MultiviewModelingScreen() {
   const isGeneratingPreview =
     studioGeneration?.status === 'uploading' ||
     studioGeneration?.status === 'generating';
-  const isBusy = submitting || isGeneratingPreview;
+  const isBusy = dispatchingSubmit || submitting || isGeneratingPreview;
   const hasSucceededPreview =
     studioGeneration?.status === 'succeeded' && Boolean(studioGeneration.imageUri);
   const showGenerationStage =
@@ -442,6 +446,19 @@ export default function MultiviewModelingScreen() {
     setResolution(resolveDefaultResolutionForSelection(nextMode, nextModel));
   };
 
+  useEffect(() => {
+    if (dataMode !== 'live') return;
+    for (const slot of SHOT_SLOT_ORDER) {
+      const raw = shots[slot];
+      if (typeof raw === 'string' && !remoteShots[slot]) {
+        preuploadLocalImage(raw, {
+          tag: `studio-${slot}`,
+          knownMeta: shotMeta[slot],
+        });
+      }
+    }
+  }, [dataMode, preuploadLocalImage, remoteShots, shotMeta, shots]);
+
   const applyPickedPhotoAsset = async (
     slotId: ShotSlotId,
     asset: { uri: string; fileSize?: number; mimeType?: string },
@@ -459,6 +476,16 @@ export default function MultiviewModelingScreen() {
         return;
       }
     }
+    const nextMeta = {
+      bytes: slotMetaInfo.bytes > 0 ? slotMetaInfo.bytes : asset.fileSize,
+      mimeType: slotMetaInfo.mimeType,
+    };
+    if (dataMode === 'live') {
+      preuploadLocalImage(asset.uri, {
+        tag: `studio-${slotId}`,
+        knownMeta: nextMeta,
+      });
+    }
     setShots((prev) => ({ ...prev, [slotId]: asset.uri }));
     setRemoteShots((prev) => {
       const next = { ...prev };
@@ -467,10 +494,7 @@ export default function MultiviewModelingScreen() {
     });
     setShotMeta((prev) => ({
       ...prev,
-      [slotId]: {
-        bytes: slotMetaInfo.bytes > 0 ? slotMetaInfo.bytes : asset.fileSize,
-        mimeType: slotMetaInfo.mimeType,
-      },
+      [slotId]: nextMeta,
     }));
     setCaptureSlotId(null);
   };
@@ -570,26 +594,34 @@ export default function MultiviewModelingScreen() {
   };
 
   const handleGenerate = async () => {
-    const ok = await generateIdentityPreview(
-      {
-        viewMode,
-        modelId: effectiveModelId,
-        ...(effectiveModelVersion ? { modelVersion: effectiveModelVersion } : {}),
-        prompt: '',
-        aspectRatio: activeAspectRatio,
-        ...(viewMode === 'portrait' ? { framing } : {}),
-        resolution: effectiveResolution,
-        identityLock,
-        shots,
-        remoteShots,
-        shotMeta,
-        title: nameInput.trim() || namePlaceholder,
-        kind,
-      },
-      { onRetrySubmitted: () => router.dismissTo('/works') },
-    );
-    if (ok) {
-      router.dismissTo('/works');
+    if (identitySubmitGuardRef.current || isGeneratingPreview) return;
+    identitySubmitGuardRef.current = true;
+    setDispatchingSubmit(true);
+    try {
+      const ok = await generateIdentityPreview(
+        {
+          viewMode,
+          modelId: effectiveModelId,
+          ...(effectiveModelVersion ? { modelVersion: effectiveModelVersion } : {}),
+          prompt: '',
+          aspectRatio: activeAspectRatio,
+          ...(viewMode === 'portrait' ? { framing } : {}),
+          resolution: effectiveResolution,
+          identityLock,
+          shots,
+          remoteShots,
+          shotMeta,
+          title: nameInput.trim() || namePlaceholder,
+          kind,
+        },
+        { onRetrySubmitted: () => router.dismissTo('/works') },
+      );
+      if (ok) {
+        router.dismissTo('/works');
+      }
+    } finally {
+      identitySubmitGuardRef.current = false;
+      setDispatchingSubmit(false);
     }
   };
 

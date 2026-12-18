@@ -63,6 +63,7 @@ import {
 } from '@/services/media/video-frame-capture';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
+import { useWorkbenchStore } from '@/stores/workbench-store';
 import type { StyleReferenceInput } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
@@ -296,7 +297,9 @@ function ScrubberPlayerHost(props: ScrubberPlayerHostProps) {
 function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visible'>) {
   const showToast = useToastStore((s) => s.show);
   const clearToast = useToastStore((s) => s.clear);
+  const dataMode = useAuthStore((s) => s.dataMode);
   const authToken = useAuthStore((s) => s.token);
+  const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
   const dimMeta = getStyleExtractDimMeta(props.dim);
 
   const [initial] = useState(() =>
@@ -327,6 +330,17 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     existingSourceUriRef.current = props.existingRecord?.sourceUri;
     existingCustomUriRef.current = props.existingCustomImage?.uri;
   }, [filmstrip, props.existingCustomImage?.uri, props.existingRecord?.sourceUri]);
+
+  useEffect(() => {
+    if (dataMode !== 'live' || !draftInput?.uri || draftInput.remoteUrl) return;
+    preuploadLocalImage(draftInput.uri, {
+      tag: `style-extract-${props.dim}`,
+      knownMeta: {
+        bytes: draftInput.bytes,
+        mimeType: draftInput.mimeType,
+      },
+    });
+  }, [dataMode, draftInput, preuploadLocalImage, props.dim]);
 
   const releaseAllStripFrames = useCallback(() => {
     setFilmstrip((prev) => {

@@ -45,6 +45,7 @@ import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCaro
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { buildTemplateRefVideo, shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
+import { SHOT_SLOT_ORDER } from '@/domain/influencer/identity-design';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
 import { normalizeBillableVideoDurationSec } from '@/domain/influencer/pricing';
 import {
@@ -178,6 +179,8 @@ export default function RemakeModalScreen() {
   const works = useWorkbenchStore((s) => s.works);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
   const submitting = useWorkbenchStore((s) => s.submitting);
+  const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
+  const preuploadRefVideo = useWorkbenchStore((s) => s.preuploadRefVideo);
   const submitRemakeGeneration = useWorkbenchStore((s) => s.submitRemakeGeneration);
   const importReferenceLinkToRemake = useWorkbenchStore((s) => s.importReferenceLinkToRemake);
 
@@ -185,6 +188,7 @@ export default function RemakeModalScreen() {
   const styleSnapshotRef = useRef<StyleSessionSnapshot | null>(null);
   const slotsSectionYRef = useRef(0);
   const styleOpenScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remakeSubmitGuardRef = useRef(false);
 
   const [highlightRefCard, setHighlightRefCard] = useState(false);
   const [recentPickerOpen, setRecentPickerOpen] = useState(false);
@@ -212,6 +216,7 @@ export default function RemakeModalScreen() {
   );
   const [prevDataMode, setPrevDataMode] = useState(dataMode);
   const [styleBrowseSeed, setStyleBrowseSeed] = useState<string>();
+  const [dispatchingSubmit, setDispatchingSubmit] = useState(false);
 
   if (prevDataMode !== dataMode) {
     setPrevDataMode(dataMode);
@@ -300,6 +305,29 @@ export default function RemakeModalScreen() {
     () => resolveActiveRemakeIdentity(identities, selectedIdentityId, defaultIdentityId),
     [identities, selectedIdentityId, defaultIdentityId],
   );
+
+  useEffect(() => {
+    if (dataMode !== 'live' || isGuest) return;
+    if (activeIdentity) {
+      for (const slot of SHOT_SLOT_ORDER) {
+        const raw = activeIdentity.shots[slot];
+        if (typeof raw === 'string' && !activeIdentity.remoteShots?.[slot]) {
+          preuploadLocalImage(raw, {
+            tag: `identity_${slot}`,
+            knownMeta: activeIdentity.shotMeta?.[slot],
+          });
+        }
+      }
+    }
+    for (const [dim, item] of Object.entries(styleCustomImages)) {
+      if (item && !item.remoteUrl && typeof item.uri === 'string') {
+        preuploadLocalImage(item.uri, {
+          tag: `style_${dim}`,
+          knownMeta: { bytes: item.bytes, mimeType: item.mimeType },
+        });
+      }
+    }
+  }, [activeIdentity, dataMode, isGuest, preuploadLocalImage, styleCustomImages]);
 
   const openStyleDrawer = useCallback(
     (dim: StyleDimensionId, initialDetent: StyleDrawerDetent = 'medium') => {
@@ -653,10 +681,13 @@ export default function RemakeModalScreen() {
   };
 
   const handleOpenGenerateSheet = () => {
-    if (!canSubmit || submitting) return;
+    if (!canSubmit || dispatchingSubmit) return;
     void Haptics.selectionAsync().catch(() => undefined);
     if (styleDrawerOpen) {
       handleConfirmStyleDrawer();
+    }
+    if (dataMode === 'live' && refVideo) {
+      preuploadRefVideo(refVideo);
     }
     setSelectedResolution(effectiveResolution);
     if (dataMode === 'live' && !pricingConfig.isLiveSynced) {
@@ -666,17 +697,24 @@ export default function RemakeModalScreen() {
   };
 
   const handleConfirmGenerate = async () => {
-    if (!effectiveResolution || submitting) return;
-    const ok = await submitRemakeGeneration({
-      resolution: effectiveResolution,
-      onRetrySubmitted: () => {
+    if (!effectiveResolution || remakeSubmitGuardRef.current) return;
+    remakeSubmitGuardRef.current = true;
+    setDispatchingSubmit(true);
+    try {
+      const ok = await submitRemakeGeneration({
+        resolution: effectiveResolution,
+        onRetrySubmitted: () => {
+          setGenerateSheetOpen(false);
+          router.dismissTo('/works');
+        },
+      });
+      if (ok) {
         setGenerateSheetOpen(false);
         router.dismissTo('/works');
-      },
-    });
-    if (ok) {
-      setGenerateSheetOpen(false);
-      router.dismissTo('/works');
+      }
+    } finally {
+      remakeSubmitGuardRef.current = false;
+      setDispatchingSubmit(false);
     }
   };
 
@@ -926,16 +964,16 @@ export default function RemakeModalScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="生成视频"
-            accessibilityState={{ disabled: !canSubmit || submitting, busy: submitting }}
-            disabled={!canSubmit || submitting}
+            accessibilityState={{ disabled: !canSubmit || dispatchingSubmit, busy: dispatchingSubmit }}
+            disabled={!canSubmit || dispatchingSubmit}
             onPress={handleOpenGenerateSheet}
             style={({ pressed }) => [
               styles.headerGenerateBtn,
-              (!canSubmit || submitting) && styles.headerGenerateBtnDisabled,
-              pressed && canSubmit && !submitting && styles.pressed,
+              (!canSubmit || dispatchingSubmit) && styles.headerGenerateBtnDisabled,
+              pressed && canSubmit && !dispatchingSubmit && styles.pressed,
             ]}
           >
-            {submitting ? (
+            {dispatchingSubmit ? (
               <ActivityIndicator size="small" color={COLORS.textOnInk} />
             ) : (
               <Text style={styles.headerGenerateText}>生成</Text>
@@ -1381,7 +1419,7 @@ export default function RemakeModalScreen() {
         durationSec={billableDurationSec}
         options={qualityOptions}
         selectedResolution={effectiveResolution}
-        submitting={submitting}
+        submitting={dispatchingSubmit}
         onSelectResolution={setSelectedResolution}
         onClose={() => setGenerateSheetOpen(false)}
         onConfirm={() => void handleConfirmGenerate()}
