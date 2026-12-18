@@ -56,11 +56,19 @@ import {
   extractDirectVideoTitleFromUrl,
   filterLocalWorksForScope,
   isLocalImportedTask,
-  mergeWorksWithLocalImports,
   resolveNextWorksFilterAfterImport,
   sanitizeImportedWorkTitle,
   type ValidatedLocalWorkAlbumItem,
 } from '@/domain/influencer/local-works';
+import {
+  buildOptimisticStylingTask,
+  buildScopedLocalUploadCacheKey,
+  createScopedUploadCache,
+  filterUnreplacedOptimisticTasks,
+  isOptimisticTask,
+  isOptimisticTaskId,
+  mergeWorksWithOptimisticTasks,
+} from '@/domain/influencer/optimistic-tasks';
 import {
   buildLinkImportTelemetryHeaders,
   buildSourceImportIdField,
@@ -165,6 +173,7 @@ import type {
   IdentityViewMode,
   InfluencerTask,
   MediaVideoMeta,
+  OptimisticSubmissionPhase,
   RefImageItem,
   Selection,
   ShotSlotId,
@@ -274,6 +283,18 @@ const DEFAULT_GATEWAY_CAPABILITIES: GatewayCapabilities = {
 };
 const DEMO_WORK_IDS = new Set(INITIAL_STARMIR_WORKS.map((w) => w.task_id));
 const uploadedBundledAssetUrls = new Map<number | string, string>();
+const localImageUploadCache = createScopedUploadCache();
+
+interface OptimisticStylingJob {
+  taskId: string;
+  requestId: string;
+  scope: IdentityStorageScope | null;
+  input: StylingGenerationInput;
+  quotedCredits: number;
+  historyTitle: string;
+}
+
+const optimisticStylingJobs = new Map<string, OptimisticStylingJob>();
 let syncLiveTasksInFlight: Promise<void> | null = null;
 let loadMoreTasksInFlight: Promise<void> | null = null;
 let syncLiveTasksEpoch = 0;
@@ -648,6 +669,7 @@ interface WorkbenchState {
   extractError: string | null;
 
   worksFilter: WorksFilter;
+  optimisticTasks: InfluencerTask[];
   localWorks: InfluencerTask[];
   works: InfluencerTask[];
   hiddenWorkIds: string[];
@@ -698,10 +720,15 @@ interface WorkbenchState {
     setAsDefault?: boolean;
   }) => StreamerIdentity | null;
   clearStylingGeneration: () => void;
+  preuploadLocalImage: (
+    source: string | number,
+    opts?: { tag?: string; knownMeta?: { bytes?: number; mimeType?: string } },
+  ) => void;
   generateStylingPreview: (
     input: StylingGenerationInput,
     opts?: SubmitNavigationOptions,
   ) => Promise<boolean>;
+  retryOptimisticTask: (taskId: string) => Promise<boolean>;
   commitStylingLook: (opts: {
     entryId?: string;
     name?: string;
@@ -1013,6 +1040,7 @@ async function uploadLocalOrAssetImageToGateway(params: {
   source: string | number;
   tag: string;
   knownMeta?: { bytes?: number; mimeType?: string };
+  scope?: IdentityStorageScope | null;
 }): Promise<string | null> {
   const { source } = params;
   if (source === undefined || source === null || source === '') return null;
@@ -1021,28 +1049,41 @@ async function uploadLocalOrAssetImageToGateway(params: {
       return source;
     }
     if (source.startsWith('mock://')) return null;
-    const meta = await resolveLocalFileMeta({
-      uri: source,
-      knownBytes: params.knownMeta?.bytes,
-      knownMime: params.knownMeta?.mimeType,
-      fallbackMime: 'image/jpeg',
-    });
-    if (meta.bytes > 0) {
-      const check = validateImageCandidate(meta);
-      if (!check.ok) {
-        throw new GatewayError(check.reason || '图片校验失败');
+    const doUpload = async (): Promise<string> => {
+      const meta = await resolveLocalFileMeta({
+        uri: source,
+        knownBytes: params.knownMeta?.bytes,
+        knownMime: params.knownMeta?.mimeType,
+        fallbackMime: 'image/jpeg',
+      });
+      if (meta.bytes > 0) {
+        const check = validateImageCandidate(meta);
+        if (!check.ok) {
+          throw new GatewayError(check.reason || '图片校验失败');
+        }
       }
+      const ext =
+        meta.mimeType === 'image/png' ? 'png' : meta.mimeType === 'image/webp' ? 'webp' : 'jpg';
+      const uploaded = await uploadLocalMediaToGateway({
+        token: params.token,
+        localUri: source,
+        fileName: `${params.tag}-${Date.now()}.${ext}`,
+        mimeType: meta.mimeType,
+        fileSize: meta.bytes > 0 ? meta.bytes : undefined,
+      });
+      if (!uploaded.fileUrl) {
+        throw new GatewayError('图片上传失败，请重新选择图片');
+      }
+      return uploaded.fileUrl;
+    };
+    const cacheKey = buildScopedLocalUploadCacheKey(
+      params.scope ?? getCurrentStorageScope(),
+      source,
+    );
+    if (cacheKey) {
+      return await localImageUploadCache.getOrStart(cacheKey, doUpload);
     }
-    const ext =
-      meta.mimeType === 'image/png' ? 'png' : meta.mimeType === 'image/webp' ? 'webp' : 'jpg';
-    const uploaded = await uploadLocalMediaToGateway({
-      token: params.token,
-      localUri: source,
-      fileName: `${params.tag}-${Date.now()}.${ext}`,
-      mimeType: meta.mimeType,
-      fileSize: meta.bytes > 0 ? meta.bytes : undefined,
-    });
-    return uploaded.fileUrl;
+    return await doUpload();
   }
   let fileUrl = uploadedBundledAssetUrls.get(source);
   if (!fileUrl) {
@@ -1144,7 +1185,290 @@ function pickMockStylingResultAsset(input: StylingGenerationInput): number {
   return MEDIA_ASSETS.starmiroHomeKnit as number;
 }
 
-export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
+function areStylingUploadsReadyInCache(
+  input: StylingGenerationInput,
+  scope: IdentityStorageScope | null,
+): boolean {
+  const subjectReady =
+    Boolean(input.remoteSubjectUrl && input.remoteSubjectUrl.startsWith('http')) ||
+    (typeof input.subjectUri === 'string' && input.subjectUri.startsWith('http')) ||
+    (() => {
+      const key = buildScopedLocalUploadCacheKey(scope, input.subjectUri);
+      return Boolean(key && localImageUploadCache.peekResolved(key));
+    })();
+  if (!subjectReady) return false;
+
+  if (input.customUploadSlots) {
+    for (const custom of Object.values(input.customUploadSlots)) {
+      if (!custom) continue;
+      if (typeof custom.uri === 'string' && custom.uri.startsWith('http')) {
+        continue;
+      }
+      const key = buildScopedLocalUploadCacheKey(scope, custom.uri);
+      if (!key || !localImageUploadCache.peekResolved(key)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function doesOptimisticJobScopeMatch(
+  jobScope: IdentityStorageScope | null,
+  currentScope: IdentityStorageScope | null,
+): boolean {
+  return jobScope === null
+    ? currentScope === null || isLiveAccountScope(currentScope)
+    : currentScope === jobScope;
+}
+
+function reconcileRemainingOptimisticTasks(
+  prevOptimistic: readonly InfluencerTask[],
+  serverTasks: readonly InfluencerTask[],
+): InfluencerTask[] {
+  const remaining = filterUnreplacedOptimisticTasks(prevOptimistic, serverTasks);
+  if (remaining.length !== prevOptimistic.length) {
+    const remainingIds = new Set(remaining.map((t) => t.task_id));
+    for (const oldOpt of prevOptimistic) {
+      if (!remainingIds.has(oldOpt.task_id)) {
+        optimisticStylingJobs.delete(oldOpt.task_id);
+      }
+    }
+  }
+  return remaining;
+}
+
+export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
+  const patchOptimisticTask = (taskId: string, patch: Partial<InfluencerTask>) => {
+    set((s) => ({
+      optimisticTasks: s.optimisticTasks.map((t) =>
+        t.task_id === taskId ? { ...t, ...patch } : t,
+      ),
+      works: s.works.map((w) => (w.task_id === taskId ? { ...w, ...patch } : w)),
+    }));
+  };
+
+  const runOptimisticStylingJob = async (jobTaskId: string, activeToken: string) => {
+    const job = optimisticStylingJobs.get(jobTaskId);
+    if (!job) return;
+    const { input, requestId, scope: startScope, quotedCredits: quoted, historyTitle } = job;
+
+    const isJobActive = (): boolean => {
+      const latestAuth = useAuthStore.getState();
+      return (
+        optimisticStylingJobs.has(jobTaskId) &&
+        latestAuth.dataMode === 'live' &&
+        latestAuth.token === activeToken &&
+        doesOptimisticJobScopeMatch(startScope, getCurrentStorageScope())
+      );
+    };
+
+    try {
+      const auth = useAuthStore.getState();
+      const caps = get().gatewayCapabilities.styling;
+      const tierSpec = resolveStylingTierSpec(input.tierId, caps);
+      const recipePresetId = input.recipePresetId ?? input.presetId;
+
+      const customEntries = input.customUploadSlots
+        ? Object.entries(input.customUploadSlots).filter(
+            (entry): entry is [string, NonNullable<(typeof input.customUploadSlots)[StylingRefSlot]>] =>
+              Boolean(entry[1]),
+          )
+        : [];
+
+      const subjectPromise =
+        input.remoteSubjectUrl && input.remoteSubjectUrl.startsWith('http')
+          ? Promise.resolve<string | null>(input.remoteSubjectUrl)
+          : uploadLocalOrAssetImageToGateway({
+              token: activeToken,
+              source: input.subjectUri,
+              tag: 'styling-subject',
+              knownMeta: input.subjectMeta,
+              scope: startScope,
+            });
+
+      const refsPromise = runWithConcurrencyLimit(
+        customEntries,
+        DEFAULT_UPLOAD_CONCURRENCY,
+        async ([slotKey, custom]) => {
+          const slot = slotKey as StylingRefSlot;
+          const uploadedRefUrl = await uploadLocalOrAssetImageToGateway({
+            token: activeToken,
+            source: custom.uri,
+            tag: `styling-ref-${slot}`,
+            knownMeta: { bytes: custom.bytes, mimeType: custom.mimeType },
+            scope: startScope,
+          });
+          return { slot, uploadedRefUrl };
+        },
+      );
+
+      const [subjectUrl, uploadedSlots] = await Promise.all([subjectPromise, refsPromise]);
+      if (!subjectUrl) {
+        throw new GatewayError('原片上传失败，请重新选择照片');
+      }
+
+      if (
+        typeof input.subjectUri === 'string' &&
+        !input.subjectUri.startsWith('http') &&
+        isJobActive()
+      ) {
+        const persistScope = getCurrentStorageScope();
+        const identitiesNow = get().identities;
+        const hasMatch = identitiesNow.some(
+          (x) =>
+            (x.shots.front === input.subjectUri || x.previewAsset === input.subjectUri) &&
+            !x.remoteShots?.front,
+        );
+        if (hasMatch) {
+          const nextIdentities = identitiesNow.map((x) =>
+            (x.shots.front === input.subjectUri || x.previewAsset === input.subjectUri) &&
+            !x.remoteShots?.front
+              ? { ...x, remoteShots: { ...x.remoteShots, front: subjectUrl } }
+              : x,
+          );
+          set({ identities: nextIdentities });
+          if (isLiveAccountScope(persistScope)) {
+            void savePersistedIdentities(persistScope, nextIdentities, get().defaultIdentityId);
+          }
+        }
+      }
+
+      if (!isJobActive()) return;
+
+      const resolvedRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
+      if (input.references) {
+        for (const [slotKey, ref] of Object.entries(input.references)) {
+          if (ref && !isSystemTemplateReference(ref)) {
+            resolvedRefs[slotKey as StylingRefSlot] = ref;
+          }
+        }
+      }
+      for (const { slot, uploadedRefUrl } of uploadedSlots) {
+        if (!uploadedRefUrl) {
+          throw new GatewayError('参考图上传失败，请重新选择图片');
+        }
+        resolvedRefs[slot] = {
+          slot,
+          url: uploadedRefUrl,
+          title:
+            input.source === 'retouch'
+              ? '修图参考图'
+              : `自选${getStylingCategoryLabel(slot)}`,
+        };
+      }
+
+      patchOptimisticTask(jobTaskId, {
+        status: 'waiting',
+        submission_phase: 'creating',
+        progress: 24,
+      });
+
+      const compiledPrompt = compileStylingRecipePrompt({
+        source: input.source,
+        presetId: recipePresetId,
+        selection: input.selection,
+        references: resolvedRefs,
+        customUploadSlots: input.customUploadSlots,
+        userPrompt: input.prompt,
+        taxonomy: auth.dataMode === 'live' ? caps?.taxonomy : undefined,
+      });
+
+      const compiled = compileStylingRequestPayload({
+        subjectImages: [subjectUrl],
+        selection: input.selection,
+        references: resolvedRefs,
+        presetId: input.presetId,
+        prompt: compiledPrompt,
+        aspectRatio: input.aspectRatio,
+        framing: input.framing,
+        modelId: tierSpec.modelId,
+        modelVersion: tierSpec.modelVersion,
+        resolution: tierSpec.resolution,
+        taxonomy: caps?.taxonomy,
+        models: caps?.models,
+        supportedReferenceSlots: auth.dataMode === 'live' ? caps?.referenceSlots : undefined,
+      });
+      if (!compiled.ok) {
+        throw new GatewayError(compiled.reason);
+      }
+
+      const created = await gatewayApi.createStyling(activeToken, {
+        request_id: requestId,
+        surface: 'app',
+        ...compiled.payload,
+      });
+
+      if (!isJobActive()) return;
+      optimisticStylingJobs.delete(jobTaskId);
+
+      const localMetaEntry: LocalTaskMetadata = {
+        title: historyTitle,
+        cover: input.subjectUri,
+      };
+      const nextMetaMap = created?.task_id
+        ? { ...get().localVideoMetaByTaskId, [created.task_id]: localMetaEntry }
+        : get().localVideoMetaByTaskId;
+      const normalizedCreated = created?.task_id
+        ? mergeLocalVideoTaskMetadata([normalizeGatewayTask(created)], nextMetaMap)[0]
+        : null;
+
+      bumpSyncTasksEpoch();
+      set((s) => {
+        const nextOptimistic = s.optimisticTasks.filter((t) => t.task_id !== jobTaskId);
+        const baseWorks = s.works.filter(
+          (t) => t.task_id !== jobTaskId && !isLocalImportedTask(t) && !isOptimisticTask(t),
+        );
+        const nextBase = normalizedCreated
+          ? prependTaskToWorks(baseWorks, normalizedCreated)
+          : baseWorks;
+        return {
+          localVideoMetaByTaskId: nextMetaMap,
+          optimisticTasks: nextOptimistic,
+          works: mergeWorksWithOptimisticTasks(nextOptimistic, s.localWorks, nextBase),
+          stylingGeneration: null,
+        };
+      });
+
+      void get().syncLiveTasks({ fresh: true });
+      void useAuthStore.getState().refreshProfile();
+    } catch (err) {
+      if (!isJobActive()) return;
+      if (isSessionExpiredError(err)) {
+        optimisticStylingJobs.delete(jobTaskId);
+        set((s) => ({
+          optimisticTasks: s.optimisticTasks.filter((t) => t.task_id !== jobTaskId),
+          works: s.works.filter((w) => w.task_id !== jobTaskId),
+          stylingGeneration: null,
+        }));
+        await useAuthStore.getState().handleSessionExpired();
+        return;
+      }
+      if (err instanceof GatewayError && err.isInsufficientCredits) {
+        patchOptimisticTask(jobTaskId, {
+          status: 'failed_credits',
+          submission_phase: undefined,
+          progress: 0,
+          needed_credits: quoted,
+          fail_reason: err.message || '星钻不足',
+        });
+        useAuthStore.getState().openPaywall(quoted, async () => {
+          await get().retryOptimisticTask(jobTaskId);
+        });
+        return;
+      }
+      const message = err instanceof Error ? err.message : '造型生成失败';
+      patchOptimisticTask(jobTaskId, {
+        status: 'failed',
+        submission_phase: undefined,
+        progress: 0,
+        fail_reason: message,
+      });
+      useToastStore.getState().show(message, 'error');
+    }
+  };
+
+  return {
   hydratedScope: null,
   identities: pinDefaultIdentityFirst(createInitialIdentities(), 'id_knit'),
   defaultIdentityId: 'id_knit',
@@ -1180,6 +1504,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   extractError: null,
 
   worksFilter: 'all',
+  optimisticTasks: [],
   localWorks: [],
   works: INITIAL_STARMIR_WORKS,
   hiddenWorkIds: [],
@@ -1240,6 +1565,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (scopeChanged) {
       rawLiveTaskPages = [];
       resetWorkCacheRuntimeState();
+      optimisticStylingJobs.clear();
+      localImageUploadCache.clearAll();
     }
 
     set({
@@ -1264,6 +1591,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
                   identities: pinDefaultIdentityFirst(createInitialIdentities(), 'id_knit'),
                   defaultIdentityId: 'id_knit',
                   selectedIdentityId: 'id_knit',
+                  optimisticTasks: [],
                   localWorks: [],
                   works: INITIAL_STARMIR_WORKS,
                   refVideo: currRefVideo ?? getDefaultRefVideo(),
@@ -1272,6 +1600,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
                   identities: [],
                   defaultIdentityId: '',
                   selectedIdentityId: null,
+                  optimisticTasks: [],
                   localWorks: [],
                   works: [],
                   ...preLiveDrafts,
@@ -1350,14 +1679,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const baseMockWorks = nonLocalMockWorks.length > 0 ? nonLocalMockWorks : INITIAL_STARMIR_WORKS;
 
       rawLiveTaskPages = [];
+      optimisticStylingJobs.clear();
+      localImageUploadCache.clearAll();
       set({
         hydratedScope: 'mock',
         identities: merged,
         defaultIdentityId: defId,
         selectedIdentityId: selId,
         refVideo: get().refVideo ?? getDefaultRefVideo(),
+        optimisticTasks: [],
         localWorks: mergedLocalWorks,
-        works: mergeWorksWithLocalImports(mergedLocalWorks, baseMockWorks),
+        works: mergeWorksWithOptimisticTasks([], mergedLocalWorks, baseMockWorks),
         hiddenWorkIds: [],
         tasksSyncError: null,
         tasksLoadedOnce: false,
@@ -1390,7 +1722,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     const postLiveDrafts = sanitizeLiveMediaDrafts(get(), scopeChanged);
     const existingWorks = get().works;
-    const nonLocalExistingWorks = existingWorks.filter((w) => !isLocalImportedTask(w));
+    const nonLocalExistingWorks = existingWorks.filter(
+      (w) => !isLocalImportedTask(w) && !isOptimisticTask(w),
+    );
+    const preservedOptimistic = !token || scopeChanged ? [] : get().optimisticTasks;
     const onlyDemoWorks =
       nonLocalExistingWorks.length > 0 &&
       nonLocalExistingWorks.every((w) => DEMO_WORK_IDS.has(w.task_id));
@@ -1415,6 +1750,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (!token || scopeChanged || onlyDemoWorks) {
       rawLiveTaskPages = [];
     }
+    if (!token || scopeChanged) {
+      optimisticStylingJobs.clear();
+      localImageUploadCache.clearAll();
+    }
     set({
       hydratedScope: targetScope,
       identities: liveIdentities,
@@ -1427,8 +1766,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       ),
       hiddenWorkIds: persistedHiddenIds,
       workMediaCacheEntries: resolvedCacheEntries,
+      optimisticTasks: preservedOptimistic,
       localWorks: mergedLocalWorks,
-      works: mergeWorksWithLocalImports(mergedLocalWorks, baseLiveWorks),
+      works: mergeWorksWithOptimisticTasks(preservedOptimistic, mergedLocalWorks, baseLiveWorks),
       tasksSyncError: null,
       tasksLoadMoreError: null,
       loadingMoreTasks: false,
@@ -1941,8 +2281,23 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ stylingGeneration: null });
   },
 
+  preuploadLocalImage(source, opts) {
+    const auth = useAuthStore.getState();
+    if (auth.dataMode !== 'live' || auth.isGuest || !auth.token) return;
+    const scope = getCurrentStorageScope();
+    if (!isLiveAccountScope(scope)) return;
+    const cacheKey = buildScopedLocalUploadCacheKey(scope, source);
+    if (!cacheKey) return;
+    void uploadLocalOrAssetImageToGateway({
+      token: auth.token,
+      source,
+      tag: opts?.tag ?? 'styling-preupload',
+      knownMeta: opts?.knownMeta,
+      scope,
+    }).catch(() => undefined);
+  },
+
   async generateStylingPreview(input, opts) {
-    if (get().submitting) return false;
     const auth = useAuthStore.getState();
     if (!input.subjectUri || (auth.dataMode === 'live' && typeof input.subjectUri !== 'string')) {
       useToastStore.getState().show('请先上传素颜原片', 'error');
@@ -2130,144 +2485,84 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return false;
     }
 
+    const startScope = getCurrentStorageScope();
     const requestId = createIdempotentRequestId('styl', makeHexToken());
-    set({ submitting: true });
+    const initialPhase: OptimisticSubmissionPhase = areStylingUploadsReadyInCache(input, startScope)
+      ? 'creating'
+      : 'uploading';
+    const optimisticTask = buildOptimisticStylingTask({
+      requestId,
+      title: historyTitle,
+      imageUri: input.subjectUri,
+      source: input.source,
+      modelId: tierSpec.modelId,
+      modelLabel: getIdentityModelMeta(tierSpec.modelId).label,
+      modelVersion: tierSpec.modelVersion,
+      resolution: tierSpec.resolution,
+      aspectRatio: input.aspectRatio,
+      framing: input.framing,
+      presetId: input.presetId,
+      prompt: preCheckPrompt,
+      initialPhase,
+    });
 
-    try {
-      const subjectUrl =
-        input.remoteSubjectUrl && input.remoteSubjectUrl.startsWith('http')
-          ? input.remoteSubjectUrl
-          : await uploadLocalOrAssetImageToGateway({
-              token: activeToken,
-              source: input.subjectUri,
-              tag: 'styling-subject',
-              knownMeta: input.subjectMeta,
-            });
-      if (!subjectUrl) {
-        throw new GatewayError('原片上传失败，请重新选择照片');
-      }
+    optimisticStylingJobs.set(optimisticTask.task_id, {
+      taskId: optimisticTask.task_id,
+      requestId,
+      scope: startScope,
+      input,
+      quotedCredits: quoted,
+      historyTitle,
+    });
 
-      const resolvedRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
-      if (input.references) {
-        for (const [slotKey, ref] of Object.entries(input.references)) {
-          if (ref && !isSystemTemplateReference(ref)) {
-            resolvedRefs[slotKey as StylingRefSlot] = ref;
-          }
-        }
-      }
-      if (input.customUploadSlots) {
-        const customEntries = Object.entries(input.customUploadSlots).filter(
-          (entry): entry is [string, NonNullable<(typeof input.customUploadSlots)[StylingRefSlot]>] =>
-            Boolean(entry[1]),
-        );
-        const uploadedSlots = await runWithConcurrencyLimit(
-          customEntries,
-          DEFAULT_UPLOAD_CONCURRENCY,
-          async ([slotKey, custom]) => {
-            const slot = slotKey as StylingRefSlot;
-            const uploadedRefUrl = await uploadLocalOrAssetImageToGateway({
-              token: activeToken,
-              source: custom.uri,
-              tag: `styling-ref-${slot}`,
-              knownMeta: { bytes: custom.bytes, mimeType: custom.mimeType },
-            });
-            return { slot, uploadedRefUrl };
-          },
-        );
-        for (const { slot, uploadedRefUrl } of uploadedSlots) {
-          if (!uploadedRefUrl) {
-            throw new GatewayError('参考图上传失败，请重新选择图片');
-          }
-          resolvedRefs[slot] = {
-            slot,
-            url: uploadedRefUrl,
-            title:
-              input.source === 'retouch'
-                ? '修图参考图'
-                : `自选${getStylingCategoryLabel(slot)}`,
-          };
-        }
-      }
-
-      const compiledPrompt = compileStylingRecipePrompt({
-        source: input.source,
-        presetId: recipePresetId,
-        selection: input.selection,
-        references: resolvedRefs,
-        customUploadSlots: input.customUploadSlots,
-        userPrompt: input.prompt,
-        taxonomy: auth.dataMode === 'live' ? caps?.taxonomy : undefined,
-      });
-
-      const compiled = compileStylingRequestPayload({
-        subjectImages: [subjectUrl],
-        selection: input.selection,
-        references: resolvedRefs,
-        presetId: input.presetId,
-        prompt: compiledPrompt,
-        aspectRatio: input.aspectRatio,
-        framing: input.framing,
-        modelId: tierSpec.modelId,
-        modelVersion: tierSpec.modelVersion,
-        resolution: tierSpec.resolution,
-        taxonomy: caps?.taxonomy,
-        models: caps?.models,
-        supportedReferenceSlots: auth.dataMode === 'live' ? caps?.referenceSlots : undefined,
-      });
-      if (!compiled.ok) {
-        throw new GatewayError(compiled.reason);
-      }
-
-      const created = await gatewayApi.createStyling(activeToken, {
-        request_id: requestId,
-        surface: 'app',
-        ...compiled.payload,
-      });
-
-      const localMetaEntry: LocalTaskMetadata = {
-        title: historyTitle,
-        cover: input.subjectUri,
-      };
-      const nextMetaMap = created?.task_id
-        ? { ...get().localVideoMetaByTaskId, [created.task_id]: localMetaEntry }
-        : get().localVideoMetaByTaskId;
-      const normalizedCreated = created?.task_id
-        ? mergeLocalVideoTaskMetadata([normalizeGatewayTask(created)], nextMetaMap)[0]
-        : null;
-
-      bumpSyncTasksEpoch();
-      set((s) => ({
-        localVideoMetaByTaskId: nextMetaMap,
-        works: normalizedCreated ? prependTaskToWorks(s.works, normalizedCreated) : s.works,
+    set((s) => {
+      const nextOptimistic = [
+        optimisticTask,
+        ...s.optimisticTasks.filter((t) => t.task_id !== optimisticTask.task_id),
+      ];
+      return {
+        optimisticTasks: nextOptimistic,
+        works: prependTaskToWorks(s.works, optimisticTask),
         worksFilter: 'all',
         stylingGeneration: null,
-      }));
+      };
+    });
 
-      void get().syncLiveTasks({ fresh: true });
-      void auth.refreshProfile();
-      useToastStore
-        .getState()
-        .show(input.source === 'retouch' ? '已提交 AI 修图任务' : '已提交妆造生成任务', 'success');
-      return true;
-    } catch (err) {
-      if (isSessionExpiredError(err)) {
-        set({ stylingGeneration: null });
-        await auth.handleSessionExpired();
-        return false;
-      }
-      if (err instanceof GatewayError && err.isInsufficientCredits) {
-        auth.openPaywall(quoted, async () => {
-          const ok = await get().generateStylingPreview(input, opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
-      const message = err instanceof Error ? err.message : '造型生成失败';
-      useToastStore.getState().show(message, 'error');
+    void runOptimisticStylingJob(optimisticTask.task_id, activeToken);
+    return true;
+  },
+
+  async retryOptimisticTask(taskId) {
+    const job = optimisticStylingJobs.get(taskId);
+    if (!job) return false;
+    const auth = useAuthStore.getState();
+    const currentScope = getCurrentStorageScope();
+    if (
+      auth.dataMode !== 'live' ||
+      !auth.token ||
+      !doesOptimisticJobScopeMatch(job.scope, currentScope)
+    ) {
       return false;
-    } finally {
-      set({ submitting: false });
     }
+    const existing = get().optimisticTasks.find((t) => t.task_id === taskId);
+    if (!existing || existing.status === 'waiting') {
+      return false;
+    }
+    const initialPhase: OptimisticSubmissionPhase = areStylingUploadsReadyInCache(
+      job.input,
+      currentScope,
+    )
+      ? 'creating'
+      : 'uploading';
+    patchOptimisticTask(taskId, {
+      status: 'waiting',
+      submission_phase: initialPhase,
+      progress: initialPhase === 'creating' ? 24 : 10,
+      fail_reason: undefined,
+      needed_credits: undefined,
+    });
+    void runOptimisticStylingJob(taskId, auth.token);
+    return true;
   },
 
   commitStylingLook({ entryId, name, kind, setAsDefault }) {
@@ -4233,10 +4528,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       set((s) => {
         const nextLocal = [task, ...s.localWorks.filter((w) => w.task_id !== task.task_id)];
         nextLocalSnapshot = nextLocal;
-        const nonLocal = s.works.filter((w) => !isLocalImportedTask(w));
+        const nonLocal = s.works.filter((w) => !isLocalImportedTask(w) && !isOptimisticTask(w));
         return {
           localWorks: nextLocal,
-          works: mergeWorksWithLocalImports(nextLocal, nonLocal),
+          works: mergeWorksWithOptimisticTasks(s.optimisticTasks, nextLocal, nonLocal),
           worksFilter: resolveNextWorksFilterAfterImport(s.worksFilter, [task]),
         };
       });
@@ -4306,10 +4601,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           ...s.localWorks.filter((w) => !createdIds.has(w.task_id)),
         ];
         nextLocalSnapshot = nextLocal;
-        const nonLocal = s.works.filter((w) => !isLocalImportedTask(w));
+        const nonLocal = s.works.filter((w) => !isLocalImportedTask(w) && !isOptimisticTask(w));
         return {
           localWorks: nextLocal,
-          works: mergeWorksWithLocalImports(nextLocal, nonLocal),
+          works: mergeWorksWithOptimisticTasks(s.optimisticTasks, nextLocal, nonLocal),
           worksFilter: resolveNextWorksFilterAfterImport(s.worksFilter, createdTasks),
         };
       });
@@ -5110,6 +5405,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   deleteWork(taskId) {
+    if (isOptimisticTaskId(taskId) || get().optimisticTasks.some((w) => w.task_id === taskId)) {
+      optimisticStylingJobs.delete(taskId);
+      set((s) => ({
+        optimisticTasks: s.optimisticTasks.filter((w) => w.task_id !== taskId),
+        works: s.works.filter((w) => w.task_id !== taskId),
+      }));
+      useToastStore.getState().show('已删除作品', 'success');
+      return;
+    }
     const target = get().works.find((w) => w.task_id === taskId);
     if (target?.multiview_status === 'running') {
       useToastStore.getState().show('定妆图生成中，完成后再删除', 'error');
@@ -5342,7 +5646,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
 
       const prevWorksNow = get().works;
-      const mergedWorks = mergeWorksWithLocalImports(get().localWorks, normalized);
+      const prevOptimistic = get().optimisticTasks;
+      const remainingOptimistic = reconcileRemainingOptimisticTasks(prevOptimistic, normalized);
+      const mergedWorks = mergeWorksWithOptimisticTasks(
+        remainingOptimistic,
+        get().localWorks,
+        normalized,
+      );
       const worksChanged = !areTaskListsEqual(prevWorksNow, mergedWorks);
       const identitiesChanged =
         orderedIdentities.length !== prevIdentities.length ||
@@ -5363,6 +5673,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         Object.keys(pendingMap).some((k) => pendingMap[k] !== prevPending[k]);
 
       set({
+        ...(remainingOptimistic.length !== prevOptimistic.length
+          ? { optimisticTasks: remainingOptimistic }
+          : {}),
         ...(worksChanged ? { works: mergedWorks } : {}),
         ...(identitiesChanged
           ? { identities: orderedIdentities, defaultIdentityId: nextDefaultId }
@@ -5424,7 +5737,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         const prevWorksAtStart = get().works;
         const prevActiveIds = new Set(
           prevWorksAtStart
-            .filter((w) => hasActiveGatewayTasks([w]))
+            .filter((w) => !isOptimisticTask(w) && hasActiveGatewayTasks([w]))
             .map((w) => w.task_id),
         );
         const hadActiveBefore = prevActiveIds.size > 0;
@@ -5534,7 +5847,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         const prevWorksAtStart = get().works;
         const prevActiveIds = new Set(
           prevWorksAtStart
-            .filter((w) => hasActiveGatewayTasks([w]))
+            .filter((w) => !isOptimisticTask(w) && hasActiveGatewayTasks([w]))
             .map((w) => w.task_id),
         );
         const hadActiveBefore = prevActiveIds.size > 0;
@@ -5601,7 +5914,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           }
         }
 
-        const mergedWorks = mergeWorksWithLocalImports(get().localWorks, normalized);
+        const prevOptimistic = get().optimisticTasks;
+        const remainingOptimistic = reconcileRemainingOptimisticTasks(prevOptimistic, normalized);
+        const mergedWorks = mergeWorksWithOptimisticTasks(
+          remainingOptimistic,
+          get().localWorks,
+          normalized,
+        );
         const worksChanged = !areTaskListsEqual(get().works, mergedWorks);
         const identitiesChanged =
           orderedIdentities.length !== prevIdentities.length ||
@@ -5619,6 +5938,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           nextDefaultId !== get().defaultIdentityId;
 
         set({
+          ...(remainingOptimistic.length !== prevOptimistic.length
+            ? { optimisticTasks: remainingOptimistic }
+            : {}),
           ...(worksChanged ? { works: mergedWorks } : {}),
           ...(identitiesChanged
             ? { identities: orderedIdentities, defaultIdentityId: nextDefaultId }
@@ -5687,4 +6009,5 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
     }
   },
-}));
+  };
+});

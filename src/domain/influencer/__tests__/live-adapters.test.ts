@@ -1054,6 +1054,25 @@ describe('live gateway domain adapters', () => {
     const t1: InfluencerTask = { task_id: 't1', kind: 'video', status: 'running', progress: 25, title: '一' };
     const t2: InfluencerTask = { task_id: 't2', kind: 'character', status: 'succeeded', progress: 100, title: '二' };
     const t1Updated: InfluencerTask = { ...t1, progress: 68 };
+    const optUploading: InfluencerTask = {
+      task_id: 'local_sub_1',
+      kind: 'styling',
+      status: 'waiting',
+      submission_phase: 'uploading',
+      progress: 10,
+      title: '修图',
+    };
+    const optCreating: InfluencerTask = {
+      ...optUploading,
+      submission_phase: 'creating',
+    };
+    const optQueued: InfluencerTask = {
+      task_id: 'local_sub_1',
+      kind: 'styling',
+      status: 'waiting',
+      progress: 10,
+      title: '修图',
+    };
 
     expect(prependTaskToWorks([t2, t1], t1Updated).map((x) => `${x.task_id}:${x.progress}`)).toEqual([
       't1:68',
@@ -1061,6 +1080,8 @@ describe('live gateway domain adapters', () => {
     ]);
     expect(areTaskListsEqual([t1, t2], [{ ...t1 }, { ...t2 }])).toBe(true);
     expect(areTaskListsEqual([t1, t2], [t1Updated, t2])).toBe(false);
+    expect(areTaskListsEqual([optUploading], [optCreating])).toBe(false);
+    expect(areTaskListsEqual([optCreating], [optQueued])).toBe(false);
 
     const stylingTask = normalizeGatewayTask({
       task_id: 'styl_meta',

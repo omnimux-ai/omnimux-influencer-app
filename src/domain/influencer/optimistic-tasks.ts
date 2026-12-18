@@ -1,0 +1,302 @@
+import { isLiveAccountScope, type IdentityStorageScope } from './identity-scope';
+import { mergeWorksWithLocalImports } from './local-works';
+import type {
+  IdentityAspectRatio,
+  IdentityFraming,
+  IdentityModelVersion,
+  IdentityResolution,
+  InfluencerTask,
+  OptimisticSubmissionPhase,
+} from './types';
+
+export const OPTIMISTIC_TASK_PREFIX = 'local_sub_';
+export const LOCAL_UPLOAD_CACHE_MAX_ENTRIES = 24;
+export const LOCAL_UPLOAD_CACHE_TTL_MS = 30 * 60 * 1000;
+
+/** Builds a deterministic local placeholder task ID bound to an idempotent request ID. */
+export function createOptimisticTaskId(requestId: string): string {
+  return `${OPTIMISTIC_TASK_PREFIX}${requestId}`;
+}
+
+/** Returns true when a task ID belongs to a client-side optimistic submission card. */
+export function isOptimisticTaskId(taskId: string | null | undefined): boolean {
+  return typeof taskId === 'string' && taskId.startsWith(OPTIMISTIC_TASK_PREFIX);
+}
+
+/** Returns true for client-side optimistic tasks before server task replacement. */
+export function isOptimisticTask(
+  task: Pick<InfluencerTask, 'task_id' | 'submission_phase'> | null | undefined,
+): boolean {
+  return Boolean(
+    task && (isOptimisticTaskId(task.task_id) || task.submission_phase !== undefined),
+  );
+}
+
+/** Creates an optimistic `/works` task card for immediate post-submit navigation. */
+export function buildOptimisticStylingTask(params: {
+  requestId: string;
+  title: string;
+  imageUri: string | number;
+  source?: 'styling' | 'retouch';
+  modelId: string;
+  modelLabel: string;
+  modelVersion?: IdentityModelVersion;
+  resolution: IdentityResolution;
+  aspectRatio: IdentityAspectRatio;
+  framing: IdentityFraming;
+  presetId?: string;
+  prompt?: string;
+  initialPhase?: OptimisticSubmissionPhase;
+  createdAt?: number;
+}): InfluencerTask {
+  const initialPhase: OptimisticSubmissionPhase = params.initialPhase ?? 'uploading';
+  return {
+    task_id: createOptimisticTaskId(params.requestId),
+    request_id: params.requestId,
+    kind: 'styling',
+    status: 'waiting',
+    submission_phase: initialPhase,
+    progress: initialPhase === 'creating' ? 24 : 10,
+    title: params.title,
+    image_uri: params.imageUri,
+    created_at: params.createdAt ?? Date.now(),
+    input: {
+      model: params.modelId,
+      ...(params.modelVersion ? { model_version: params.modelVersion } : {}),
+      resolution: params.resolution,
+      aspect_ratio: params.aspectRatio,
+      framing: params.framing,
+      ...(params.presetId ? { preset_id: params.presetId } : {}),
+      ...(params.prompt ? { prompt: params.prompt } : {}),
+    },
+    params: [
+      params.source === 'retouch' ? 'AI 修图' : '真人妆造',
+      params.modelLabel,
+      params.modelVersion || '',
+      params.resolution,
+    ].filter(Boolean),
+  };
+}
+
+/** Drops optimistic cards whose task ID or idempotent request ID already landed from the server. */
+export function filterUnreplacedOptimisticTasks(
+  optimisticTasks: readonly InfluencerTask[],
+  serverTasks: readonly InfluencerTask[],
+): InfluencerTask[] {
+  if (optimisticTasks.length === 0) return [];
+  if (serverTasks.length === 0) return [...optimisticTasks];
+
+  const serverTaskIds = new Set<string>();
+  const serverRequestIds = new Set<string>();
+  for (const task of serverTasks) {
+    if (isOptimisticTask(task)) continue;
+    if (task.task_id) {
+      serverTaskIds.add(task.task_id);
+    }
+    if (typeof task.request_id === 'string' && task.request_id.trim()) {
+      serverRequestIds.add(task.request_id.trim());
+    }
+  }
+
+  return optimisticTasks.filter((opt) => {
+    if (!opt.task_id || serverTaskIds.has(opt.task_id)) {
+      return false;
+    }
+    const reqId = typeof opt.request_id === 'string' ? opt.request_id.trim() : '';
+    if (reqId && serverRequestIds.has(reqId)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+function toEpochMs(ts: number | undefined): number | null {
+  if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) {
+    return null;
+  }
+  return ts < 1e12 ? ts * 1000 : ts;
+}
+
+/**
+ * Merges unreplaced optimistic tasks, locally imported works, and server/base works,
+ * pinning optimistic submissions at the top so clock skew or polling cannot hide them.
+ */
+export function mergeWorksWithOptimisticTasks(
+  optimisticTasks: readonly InfluencerTask[],
+  localWorks: readonly InfluencerTask[],
+  baseWorks: readonly InfluencerTask[],
+): InfluencerTask[] {
+  const unreplacedRaw = filterUnreplacedOptimisticTasks(optimisticTasks, baseWorks);
+  const seenOptimistic = new Set<string>();
+  const dedupedOptimistic: { task: InfluencerTask; idx: number }[] = [];
+  for (const task of unreplacedRaw) {
+    if (!task?.task_id || seenOptimistic.has(task.task_id)) continue;
+    seenOptimistic.add(task.task_id);
+    dedupedOptimistic.push({ task, idx: dedupedOptimistic.length });
+  }
+  dedupedOptimistic.sort((a, b) => {
+    const aMs = toEpochMs(a.task.created_at);
+    const bMs = toEpochMs(b.task.created_at);
+    if (aMs !== null && bMs !== null) {
+      if (bMs !== aMs) return bMs - aMs;
+      return a.idx - b.idx;
+    }
+    if (aMs !== null && bMs === null) return -1;
+    if (aMs === null && bMs !== null) return 1;
+    return a.idx - b.idx;
+  });
+  const orderedOptimistic = dedupedOptimistic.map((entry) => entry.task);
+
+  const cleanedBaseWorks = baseWorks.filter((task) => !isOptimisticTask(task));
+  const mergedRest = mergeWorksWithLocalImports(localWorks, cleanedBaseWorks).filter(
+    (task) => !seenOptimistic.has(task.task_id),
+  );
+
+  return [...orderedOptimistic, ...mergedRest];
+}
+
+/** Builds an account-scoped upload cache key only for live local file URIs. */
+export function buildScopedLocalUploadCacheKey(
+  scope: IdentityStorageScope | null,
+  source: string | number,
+): string | null {
+  if (!isLiveAccountScope(scope) || typeof source !== 'string') {
+    return null;
+  }
+  const trimmed = source.trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('mock://')
+  ) {
+    return null;
+  }
+  return `${scope}::${trimmed}`;
+}
+
+interface UploadCacheEntry {
+  promise: Promise<string>;
+  resolvedUrl?: string;
+  settledAt?: number;
+}
+
+export interface ScopedUploadCache {
+  peekResolved: (key: string) => string | undefined;
+  getOrStart: (key: string, factory: () => Promise<string>) => Promise<string>;
+  setResolved: (key: string, url: string) => void;
+  deleteKey: (key: string) => void;
+  clearScope: (scope: string) => void;
+  clearAll: () => void;
+}
+
+/**
+ * In-memory LRU + TTL cache that coalesces in-flight uploads and reuses recently
+ * uploaded gateway file URLs across pre-upload, concurrent submit, and retries.
+ */
+export function createScopedUploadCache(opts?: {
+  maxEntries?: number;
+  ttlMs?: number;
+  now?: () => number;
+}): ScopedUploadCache {
+  const maxEntries = Math.max(1, opts?.maxEntries ?? LOCAL_UPLOAD_CACHE_MAX_ENTRIES);
+  const ttlMs = Math.max(1, opts?.ttlMs ?? LOCAL_UPLOAD_CACHE_TTL_MS);
+  const now = opts?.now ?? (() => Date.now());
+  const entries = new Map<string, UploadCacheEntry>();
+
+  const isExpired = (entry: UploadCacheEntry): boolean => {
+    if (entry.settledAt === undefined) return false;
+    return now() - entry.settledAt > ttlMs;
+  };
+
+  const touchLru = (key: string, entry: UploadCacheEntry) => {
+    entries.delete(key);
+    entries.set(key, entry);
+  };
+
+  const trimOldest = () => {
+    while (entries.size > maxEntries) {
+      const oldestKey = entries.keys().next().value;
+      if (oldestKey === undefined) break;
+      entries.delete(oldestKey);
+    }
+  };
+
+  return {
+    peekResolved(key) {
+      const existing = entries.get(key);
+      if (!existing) return undefined;
+      if (isExpired(existing)) {
+        entries.delete(key);
+        return undefined;
+      }
+      if (existing.resolvedUrl === undefined) return undefined;
+      touchLru(key, existing);
+      return existing.resolvedUrl;
+    },
+
+    getOrStart(key, factory) {
+      const existing = entries.get(key);
+      if (existing && !isExpired(existing)) {
+        touchLru(key, existing);
+        return existing.promise;
+      }
+      if (existing) {
+        entries.delete(key);
+      }
+
+      const entry: UploadCacheEntry = {
+        promise: Promise.resolve(''),
+      };
+      const taskPromise = factory().then(
+        (url) => {
+          if (entries.get(key) === entry) {
+            entry.resolvedUrl = url;
+            entry.settledAt = now();
+            touchLru(key, entry);
+            trimOldest();
+          }
+          return url;
+        },
+        (err) => {
+          if (entries.get(key) === entry) {
+            entries.delete(key);
+          }
+          throw err;
+        },
+      );
+      entry.promise = taskPromise;
+      entries.set(key, entry);
+      trimOldest();
+      return taskPromise;
+    },
+
+    setResolved(key, url) {
+      const entry: UploadCacheEntry = {
+        promise: Promise.resolve(url),
+        resolvedUrl: url,
+        settledAt: now(),
+      };
+      entries.delete(key);
+      entries.set(key, entry);
+      trimOldest();
+    },
+
+    deleteKey(key) {
+      entries.delete(key);
+    },
+
+    clearScope(scope) {
+      const prefix = `${scope}::`;
+      for (const key of Array.from(entries.keys())) {
+        if (key.startsWith(prefix)) {
+          entries.delete(key);
+        }
+      }
+    },
+
+    clearAll() {
+      entries.clear();
+    },
+  };
+}

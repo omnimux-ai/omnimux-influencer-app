@@ -227,6 +227,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const submitting = useWorkbenchStore((s) => s.submitting);
 
   const clearStylingGeneration = useWorkbenchStore((s) => s.clearStylingGeneration);
+  const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
   const generateStylingPreview = useWorkbenchStore((s) => s.generateStylingPreview);
   const commitStylingLook = useWorkbenchStore((s) => s.commitStylingLook);
   const generateMultiviewFromStylingResult = useWorkbenchStore(
@@ -307,7 +308,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [confirmSheetOpen, setConfirmSheetOpen] = useState(false);
   const [multiviewSheetOpen, setMultiviewSheetOpen] = useState(false);
   const [multiviewSubmitting, setMultiviewSubmitting] = useState(false);
+  const [dispatchingSubmit, setDispatchingSubmit] = useState(false);
   const multiviewInFlightRef = useRef(false);
+  const stylingSubmitGuardRef = useRef(false);
   const cardsRailScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const propCardsRailRef = useRef<FlatList<StylingTaxonomyOption>>(null);
 
@@ -343,6 +346,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       clearStylingGeneration();
     };
   }, [clearStylingGeneration]);
+
+  useEffect(() => {
+    if (dataMode !== 'live' || typeof subjectUri !== 'string' || remoteSubjectUrl) return;
+    preuploadLocalImage(subjectUri, { tag: 'styling-subject', knownMeta: subjectMeta });
+  }, [dataMode, preuploadLocalImage, remoteSubjectUrl, subjectMeta, subjectUri]);
 
   const activeTierSpec = useMemo(
     () => resolveStylingTierSpec(tierId, gatewayCapabilities.styling),
@@ -428,6 +436,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     () => resolveRetouchReferenceSlot(dataMode, gatewayCapabilities.styling),
     [dataMode, gatewayCapabilities.styling],
   );
+  useEffect(() => {
+    if (dataMode !== 'live' || !retouchReference) return;
+    preuploadLocalImage(retouchReference.uri, {
+      tag: `styling-ref-${retouchRefSlot ?? 'style'}`,
+      knownMeta: { bytes: retouchReference.bytes, mimeType: retouchReference.mimeType },
+    });
+  }, [dataMode, preuploadLocalImage, retouchRefSlot, retouchReference]);
   const hasRetouchInput = hasRetouchDraftInput({
     prompt: retouchPrompt,
     reference: retouchReference,
@@ -727,6 +742,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     upload: NonNullable<StylingCustomUploadMap[StylingRefSlot]>,
   ) => {
     void Haptics.selectionAsync().catch(() => undefined);
+    if (dataMode === 'live') {
+      preuploadLocalImage(upload.uri, {
+        tag: `styling-ref-${slot}`,
+        knownMeta: { bytes: upload.bytes, mimeType: upload.mimeType },
+      });
+    }
     setImportedCustomUploads((prev) => ({ ...prev, [slot]: upload }));
     const nextDraft = applyCustomUploadToDraft({
       catId: slot,
@@ -892,41 +913,48 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   };
 
   const handleStartRetouchGenerate = async () => {
-    if (submitting || isGenerating || !hasRetouchInput) return;
+    if (stylingSubmitGuardRef.current || isGenerating || !hasRetouchInput) return;
     Keyboard.dismiss();
     if (!subjectUri) {
       showToast('请先上传需要修图的原片', 'info');
       setPhotoSheetOpen(true);
       return;
     }
-    const title = buildRetouchTaskTitle(retouchPrompt, Boolean(retouchReference));
-    const navigateToWorks = () => {
-      setRetouchSpecSheetOpen(false);
-      setPreviewTarget(null);
-      router.dismissTo('/works');
-    };
-    const ok = await generateStylingPreview(
-      {
-        source: 'retouch',
-        subjectUri,
-        remoteSubjectUrl,
-        subjectMeta,
-        tierId,
-        aspectRatio,
-        framing,
-        selection: {},
-        references: {},
-        customUploadSlots:
-          retouchReference && retouchRefSlot
-            ? { [retouchRefSlot]: retouchReference }
-            : undefined,
-        prompt: retouchPrompt,
-        title,
-      },
-      { onRetrySubmitted: navigateToWorks },
-    );
-    if (ok) {
-      navigateToWorks();
+    stylingSubmitGuardRef.current = true;
+    setDispatchingSubmit(true);
+    try {
+      const title = buildRetouchTaskTitle(retouchPrompt, Boolean(retouchReference));
+      const navigateToWorks = () => {
+        setRetouchSpecSheetOpen(false);
+        setPreviewTarget(null);
+        router.dismissTo('/works');
+      };
+      const ok = await generateStylingPreview(
+        {
+          source: 'retouch',
+          subjectUri,
+          remoteSubjectUrl,
+          subjectMeta,
+          tierId,
+          aspectRatio,
+          framing,
+          selection: {},
+          references: {},
+          customUploadSlots:
+            retouchReference && retouchRefSlot
+              ? { [retouchRefSlot]: retouchReference }
+              : undefined,
+          prompt: retouchPrompt,
+          title,
+        },
+        { onRetrySubmitted: navigateToWorks },
+      );
+      if (ok) {
+        navigateToWorks();
+      }
+    } finally {
+      stylingSubmitGuardRef.current = false;
+      setDispatchingSubmit(false);
     }
   };
 
@@ -952,42 +980,49 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   );
 
   const handleStartGenerate = async () => {
-    if (submitting) return;
+    if (stylingSubmitGuardRef.current || isGenerating) return;
     if (!subjectUri) {
       setConfirmSheetOpen(false);
       setPhotoSheetOpen(true);
       return;
     }
-    const activeRecipeId = selectedPresetId ?? baseRecipeId;
-    const activePreset = activeRecipeId
-      ? STYLING_PRESETS.find((p) => p.id === activeRecipeId)
-      : undefined;
-    const title = activePreset?.label ?? (activeRecipeTags[0]?.label || '定制妆造');
-    const navigateToWorks = () => {
-      setConfirmSheetOpen(false);
-      setPreviewTarget(null);
-      router.dismissTo('/works');
-    };
-    const ok = await generateStylingPreview(
-      {
-        subjectUri,
-        remoteSubjectUrl,
-        subjectMeta,
-        tierId,
-        aspectRatio,
-        framing,
-        selection,
-        references: {},
-        customUploadSlots: customUploads,
-        presetId: selectedPresetId,
-        recipePresetId: activeRecipeId,
-        prompt,
-        title,
-      },
-      { onRetrySubmitted: navigateToWorks },
-    );
-    if (ok) {
-      navigateToWorks();
+    stylingSubmitGuardRef.current = true;
+    setDispatchingSubmit(true);
+    try {
+      const activeRecipeId = selectedPresetId ?? baseRecipeId;
+      const activePreset = activeRecipeId
+        ? STYLING_PRESETS.find((p) => p.id === activeRecipeId)
+        : undefined;
+      const title = activePreset?.label ?? (activeRecipeTags[0]?.label || '定制妆造');
+      const navigateToWorks = () => {
+        setConfirmSheetOpen(false);
+        setPreviewTarget(null);
+        router.dismissTo('/works');
+      };
+      const ok = await generateStylingPreview(
+        {
+          subjectUri,
+          remoteSubjectUrl,
+          subjectMeta,
+          tierId,
+          aspectRatio,
+          framing,
+          selection,
+          references: {},
+          customUploadSlots: customUploads,
+          presetId: selectedPresetId,
+          recipePresetId: activeRecipeId,
+          prompt,
+          title,
+        },
+        { onRetrySubmitted: navigateToWorks },
+      );
+      if (ok) {
+        navigateToWorks();
+      }
+    } finally {
+      stylingSubmitGuardRef.current = false;
+      setDispatchingSubmit(false);
     }
   };
 
@@ -1211,8 +1246,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         Keyboard.dismiss();
         setRetouchSpecSheetOpen(true);
       }}
-      canSubmit={hasRetouchInput && !isGenerating}
-      submitting={submitting || isGenerating}
+      canSubmit={hasRetouchInput && !isGenerating && !dispatchingSubmit}
+      submitting={dispatchingSubmit || isGenerating}
       onSubmit={() => void handleStartRetouchGenerate()}
     />
   );
@@ -2206,7 +2241,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         title="确认生成清单"
         presentation="overlay"
         onClose={() => {
-          if (!submitting && !isGenerating) {
+          if (!dispatchingSubmit && !isGenerating) {
             setConfirmSheetOpen(false);
           }
         }}
@@ -2220,8 +2255,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             label="开始生成"
             trailingIcon={<Gem size={14} color={COLORS.textOnInk} />}
             trailingLabel={formatCredits(quotedCredits)}
-            loading={submitting || isGenerating}
-            disabled={!readinessCheck.ok || submitting || isGenerating}
+            loading={dispatchingSubmit || isGenerating}
+            disabled={!readinessCheck.ok || dispatchingSubmit || isGenerating}
             onPress={() => void handleStartGenerate()}
             style={{ flex: 1 }}
           />
