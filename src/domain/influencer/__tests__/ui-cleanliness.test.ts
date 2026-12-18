@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { STYLE_DIMENSION_ORDER } from '../remake-style-dock';
 import {
   STYLING_CATEGORY_LABELS_ZH,
   STYLING_MENU_CATEGORIES,
@@ -744,5 +745,28 @@ describe('ui cleanliness contract', () => {
       expect(doc).not.toContain('萌宠虚拟替身');
       expect(doc).not.toContain('pet virtual stand-in');
     }
+  });
+
+  it('scopes remake styling dock to the 4 concrete dimensions while preserving 风格 in 真人妆造', async () => {
+    expect(STYLE_DIMENSION_ORDER).toEqual(['outfit', 'hair', 'accessory', 'scene']);
+    expect(STYLING_MENU_CATEGORIES.find((c) => c.id === 'style')).toEqual({
+      id: 'style',
+      label: '风格',
+      slot: 'style',
+    });
+
+    const [remakeSrc, catalogSrc] = await Promise.all([
+      readRepoText('app/remake.tsx'),
+      readRepoText('src/services/api/starmiro-catalog.ts'),
+    ]);
+
+    expect(remakeSrc).not.toContain('Palette');
+    expect(remakeSrc).not.toContain("case 'style':");
+
+    const dimsMatch = catalogSrc.match(/export const STYLE_DIMS:[\s\S]*?\];/);
+    expect(dimsMatch).not.toBeNull();
+    const dimIds = Array.from(dimsMatch![0].matchAll(/id:\s*'([^']+)'/g), (m) => m[1]);
+    expect(dimIds).toEqual(['outfit', 'hair', 'accessory', 'scene']);
+    expect(dimIds).not.toContain('style');
   });
 });

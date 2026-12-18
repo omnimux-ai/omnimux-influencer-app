@@ -305,7 +305,6 @@ describe('public style asset catalog for App', () => {
       scene: [],
       hair: [],
       accessory: [],
-      style: [],
     };
     const overrides = { ...DEFAULT_STYLE_OVERRIDES, outfit: 'sample-outfit', scene: 'custom' };
     const customImages = {

@@ -15,7 +15,6 @@ export const STYLE_DIMENSION_ORDER: readonly StyleDimensionId[] = [
   'hair',
   'accessory',
   'scene',
-  'style',
 ];
 
 export interface StyleSessionSnapshot {

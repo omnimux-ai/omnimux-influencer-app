@@ -247,7 +247,7 @@ export interface GatewayTaskInput {
   subject_images?: string[];
   references?: StylingReferenceInput[];
   preset_id?: string;
-  dimension?: StyleDimensionId;
+  dimension?: StyleDimensionId | string;
   media_type?: UpscaleMediaType;
   source_task_id?: string;
   video_url?: string;
@@ -516,7 +516,7 @@ export interface IdentityModelOption {
 
 export type PolishLevel = 'natural' | 'studio' | 'porcelain';
 
-export type StyleDimensionId = 'outfit' | 'hair' | 'accessory' | 'scene' | 'style';
+export type StyleDimensionId = 'outfit' | 'hair' | 'accessory' | 'scene';
 
 export type StyleOverrides = Record<StyleDimensionId, string>;
 

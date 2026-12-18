@@ -26,7 +26,6 @@ export const STYLE_EXTRACT_DIMENSIONS: readonly StyleDimensionId[] = [
   'hair',
   'accessory',
   'scene',
-  'style',
 ];
 
 export interface StyleExtractDimMeta {
@@ -75,15 +74,6 @@ export const STYLE_EXTRACT_DIM_META: Record<StyleDimensionId, StyleExtractDimMet
     loadingLabel: '提取场景中',
     resultLabel: '场景参考图',
     summaryHint: '移除人物保留光影结构与空镜空间背景',
-  },
-  style: {
-    id: 'style',
-    label: '风格',
-    title: '风格参考',
-    extractBtnLabel: '提取风格',
-    loadingLabel: '提取风格中',
-    resultLabel: '风格参考图',
-    summaryHint: '萃取调色曲线、光影质感和颗粒氛围',
   },
 };
 

@@ -49,12 +49,12 @@ function makeExtractRecord(
 }
 
 describe('style-extract domain rules', () => {
-  it('locks model parameters and covers all 5 dimensions including accessory and scene', () => {
+  it('locks model parameters and covers the 4 remake dimensions (excluding style)', () => {
     expect(STYLE_EXTRACT_MODEL).toBe('gpt-image-2.6');
     expect(STYLE_EXTRACT_MODEL_VERSION).toBe('flare');
     expect(STYLE_EXTRACT_ASPECT_RATIO).toBe('3:4');
     expect(STYLE_EXTRACT_DEFAULT_CREDITS).toBe(0.11);
-    expect(STYLE_EXTRACT_DIMENSIONS).toEqual(['outfit', 'hair', 'accessory', 'scene', 'style']);
+    expect(STYLE_EXTRACT_DIMENSIONS).toEqual(['outfit', 'hair', 'accessory', 'scene']);
 
     for (const dim of STYLE_EXTRACT_DIMENSIONS) {
       expect(isStyleExtractDimension(dim)).toBe(true);
@@ -68,6 +68,7 @@ describe('style-extract domain rules', () => {
       extractBtnLabel: '提取配饰',
       resultLabel: '配饰参考图',
     });
+    expect(isStyleExtractDimension('style')).toBe(false);
     expect(isStyleExtractDimension('unknown')).toBe(false);
   });
 
@@ -267,7 +268,7 @@ describe('style-extract domain rules', () => {
       model: 'gpt-image-2.6',
       modelVersion: 'flare',
       aspectRatio: '3:4',
-      dimensions: ['outfit', 'hair', 'accessory', 'scene', 'style'],
+      dimensions: ['outfit', 'hair', 'accessory', 'scene'],
       creditsPerExtract: 0.11,
     });
 
@@ -282,6 +283,18 @@ describe('style-extract domain rules', () => {
     });
     expect(extractTask.title).toBe('元素提取');
     expect(extractTask.params).toEqual(['元素提取', '配饰', 'gpt-image-2.6']);
+
+    const historicalStyleTask = normalizeGatewayTask({
+      task_id: 'se_task_legacy_style',
+      kind: 'style_extract',
+      status: 'succeeded',
+      progress: 100,
+      title: '',
+      input: { dimension: 'style', model: 'gpt-image-2.6' },
+      artifacts: [{ type: 'image', content_url: 'https://files.omnimux.ai/style.png' }],
+    });
+    expect(historicalStyleTask.title).toBe('元素提取');
+    expect(historicalStyleTask.params).toEqual(['元素提取', 'gpt-image-2.6']);
 
     const tasks: InfluencerTask[] = [
       extractTask,
