@@ -1,3 +1,4 @@
+import { FEMALE_PROP_PROMPT_FRAGMENTS } from './female-props';
 import type { StylingTaxonomyOption } from './types';
 
 export const STYLING_PROMPT_CATEGORY_ORDER = [
@@ -137,6 +138,7 @@ export const STYLING_OPTION_PROMPT_FRAGMENTS: Readonly<
       '搭配一张原木色实心橡木餐椅，女性人物侧坐或反跨轻倚椅背，木质温润纹理自然融入日常家居抓拍氛围',
     step_ladder:
       '身旁置有一把带旧木纹的摄影木质小梯，女性人物自然坐于阶面或单脚轻踏其上微侧回头，构图极具片场随性感',
+    ...FEMALE_PROP_PROMPT_FRAGMENTS,
   },
   animal: {
     sitting_cat:

@@ -36,6 +36,7 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Keyboard,
   Platform,
   Pressable,
@@ -46,7 +47,13 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { getFemalePropMediaAsset } from '@/assets/female-prop-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import {
+  FEMALE_PROP_CATEGORIES,
+  filterFemalePropOptions,
+  type FemalePropCategoryId,
+} from '@/domain/influencer/female-props';
 import {
   getMergedStylingCategory,
   isStylingSlotSupported,
@@ -102,6 +109,7 @@ import type {
   Selection,
   StylingRefSlot,
   StylingReferenceInput,
+  StylingTaxonomyOption,
 } from '@/domain/influencer/types';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
@@ -137,10 +145,15 @@ interface PreviewTargetState {
   slot?: StylingRefSlot;
 }
 
-function resolveBuiltInOptionImage(category: string, optionId: string): number | undefined {
-  if (category !== 'body_type') return undefined;
-  const assetKey = resolveStylingBodyTypeAssetKey(optionId);
-  return assetKey ? (MEDIA_ASSETS[assetKey] as number) : undefined;
+function resolveBuiltInOptionImage(category: string, optionId: string): string | number | undefined {
+  if (category === 'body_type') {
+    const assetKey = resolveStylingBodyTypeAssetKey(optionId);
+    return assetKey ? (MEDIA_ASSETS[assetKey] as string | number) : undefined;
+  }
+  if (category === 'furniture') {
+    return getFemalePropMediaAsset(optionId) as string | number | undefined;
+  }
+  return undefined;
 }
 
 function formatCredits(value: number): string {
@@ -272,6 +285,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [baseRecipeId, setBaseRecipeId] = useState<string | undefined>(undefined);
   const [presetCategoryFilter, setPresetCategoryFilter] = useState<StylingPresetFilterId>('all');
   const [hairCategoryFilter, setHairCategoryFilter] = useState<FemaleHairstyleCategoryId>('all');
+  const [propCategoryFilter, setPropCategoryFilter] = useState<FemalePropCategoryId>('all');
   const [selection, setSelection] = useState<Selection>({});
   const [customUploads, setCustomUploads] = useState<StylingCustomUploadMap>({});
   const [importedCustomUploads, setImportedCustomUploads] = useState<StylingCustomUploadMap>({});
@@ -295,6 +309,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [multiviewSubmitting, setMultiviewSubmitting] = useState(false);
   const multiviewInFlightRef = useRef(false);
   const cardsRailScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const propCardsRailRef = useRef<FlatList<StylingTaxonomyOption>>(null);
 
   const [viewModeStage, setViewModeStage] = useState<'edit' | 'result'>('edit');
   const [compareMode, setCompareMode] = useState<CompareDisplayMode>('split');
@@ -373,7 +388,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   useEffect(() => {
     cardsRailScrollRef.current?.scrollTo({ x: 0, animated: false });
-  }, [activeCat, hairCategoryFilter]);
+    propCardsRailRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [activeCat, hairCategoryFilter, propCategoryFilter]);
 
   const presetCategories = useMemo(
     () => getAvailablePresetCategories(STYLING_PRESETS),
@@ -399,11 +415,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const visibleCategoryOptions = useMemo(() => {
     const opts = activeCategoryData?.options ?? [];
-    if (activeMenuSpec?.id !== 'hair' || hairCategoryFilter === 'all') {
-      return opts;
+    if (activeMenuSpec?.id === 'hair' && hairCategoryFilter !== 'all') {
+      return opts.filter((opt) => getFemaleHairstyleById(opt.id)?.category === hairCategoryFilter);
     }
-    return opts.filter((opt) => getFemaleHairstyleById(opt.id)?.category === hairCategoryFilter);
-  }, [activeCategoryData?.options, activeMenuSpec?.id, hairCategoryFilter]);
+    if (activeMenuSpec?.id === 'furniture') {
+      return filterFemalePropOptions(opts, propCategoryFilter);
+    }
+    return opts;
+  }, [activeCategoryData?.options, activeMenuSpec?.id, hairCategoryFilter, propCategoryFilter]);
 
   const retouchRefSlot = useMemo(
     () => resolveRetouchReferenceSlot(dataMode, gatewayCapabilities.styling),
@@ -503,13 +522,39 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         });
       }
     }
+    const furnitureOptId = !customUploads.furniture ? selection.furniture?.[0] : undefined;
+    if (furnitureOptId) {
+      const furnitureImg = resolveBuiltInOptionImage('furniture', furnitureOptId);
+      if (furnitureImg) {
+        const opt = findStylingOption(taxonomy, 'furniture', furnitureOptId);
+        items.push({
+          key: 'furniture',
+          label: getStylingOptionLabel(furnitureOptId, opt?.label_en),
+          source: furnitureImg,
+          isContain: true,
+        });
+      }
+    }
     return items;
-  }, [baseRecipeId, customUploads, selectedPresetId, selection.body_type, subjectUri, taxonomy]);
+  }, [
+    baseRecipeId,
+    customUploads,
+    selectedPresetId,
+    selection.body_type,
+    selection.furniture,
+    subjectUri,
+    taxonomy,
+  ]);
 
   const confirmPromptSummaryItems = useMemo(() => {
     const items: { key: string; categoryLabel: string; valueLabel: string; swatch?: string }[] = [];
     const hasBodyMedia = Boolean(
       selection.body_type?.[0] && resolveBuiltInOptionImage('body_type', selection.body_type[0]),
+    );
+    const hasFurnitureMedia = Boolean(
+      !customUploads.furniture &&
+        selection.furniture?.[0] &&
+        resolveBuiltInOptionImage('furniture', selection.furniture[0]),
     );
     for (const catId of [
       'makeup',
@@ -525,6 +570,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       'style',
     ]) {
       if (catId === 'body_type' && hasBodyMedia) continue;
+      if (catId === 'furniture' && hasFurnitureMedia) continue;
       const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
       if (slot && customUploads[slot]) continue;
       const optId = selection[catId]?.[0];
@@ -700,6 +746,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     );
     requestAnimationFrame(() => {
       cardsRailScrollRef.current?.scrollTo({ x: 0, animated: true });
+      propCardsRailRef.current?.scrollToOffset({ offset: 0, animated: true });
     });
   };
 
@@ -1241,7 +1288,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 priority="high"
                 fit={previewTarget.isContain ? 'ambient-contain' : 'cover'}
                 contentPosition={previewTarget.isContain ? 'center' : 'top'}
-                allowSlightHorizontalCover={previewTarget.isContain}
+                allowSlightHorizontalCover={
+                  previewTarget.isContain && previewTarget.catId !== 'furniture'
+                }
+                studioBackgroundColor={
+                  previewTarget.catId === 'furniture' ? COLORS.surfaceStudioGrey : undefined
+                }
+                loadingPlaceholder={
+                  previewTarget.catId === 'body_type' || previewTarget.catId === 'furniture'
+                    ? 'none'
+                    : undefined
+                }
                 blurRadius={16}
               />
               <View style={styles.stageTopBar}>
@@ -1784,14 +1841,20 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     )}
                   </View>
 
-                  {activeMenuSpec.id === 'hair' ? (
+                  {activeMenuSpec.id === 'hair' || activeMenuSpec.id === 'furniture' ? (
                     <ScrollView
                       horizontal
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.subStrip}
                     >
-                      {FEMALE_HAIRSTYLE_CATEGORIES.map((cat) => {
-                        const picked = hairCategoryFilter === cat.id;
+                      {(activeMenuSpec.id === 'hair'
+                        ? FEMALE_HAIRSTYLE_CATEGORIES
+                        : FEMALE_PROP_CATEGORIES
+                      ).map((cat) => {
+                        const picked =
+                          activeMenuSpec.id === 'hair'
+                            ? hairCategoryFilter === cat.id
+                            : propCategoryFilter === cat.id;
                         return (
                           <Pressable
                             key={cat.id}
@@ -1799,7 +1862,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                             accessibilityState={{ selected: picked }}
                             onPress={() => {
                               void Haptics.selectionAsync().catch(() => undefined);
-                              setHairCategoryFilter(cat.id);
+                              if (activeMenuSpec.id === 'hair') {
+                                setHairCategoryFilter(cat.id as FemaleHairstyleCategoryId);
+                              } else {
+                                setPropCategoryFilter(cat.id as FemalePropCategoryId);
+                              }
                             }}
                             style={[styles.subChip, picked && styles.subChipActive]}
                           >
@@ -1839,161 +1906,191 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     </ScrollView>
                   ) : null}
 
-                  <ScrollView
-                    ref={cardsRailScrollRef}
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.cardsRail}
-                  >
-                    {customUploadRailCard}
-                    {railMode === 'preset'
-                      ? availablePresets.map((preset) => {
-                          const picked = selectedPresetId === preset.id;
-                          const previewing =
-                            previewTarget?.catId === 'preset' && previewTarget.itemId === preset.id;
-                          const presetAsset = MEDIA_ASSETS[preset.previewAssetKey] as number;
-                          return (
-                            <Pressable
-                              key={preset.id}
-                              accessibilityRole="button"
-                              onPress={() => {
-                                if (dataMode === 'mock' && !subjectUri) {
-                                  applyPresetSelection(preset.id);
-                                }
-                                setPreviewTarget(buildPresetPreviewTarget(preset.id));
-                              }}
-                              style={styles.tplCard}
+                  {(() => {
+                    const renderTaxonomyOptionCard = (opt: StylingTaxonomyOption) => {
+                      const currentCatId = activeMenuSpec.id;
+                      const picked = selection[currentCatId]?.[0] === opt.id;
+                      const previewing =
+                        previewTarget?.catId === currentCatId && previewTarget.itemId === opt.id;
+                      const label = getStylingOptionLabel(opt.id, opt.label_en);
+                      const builtInImage = resolveBuiltInOptionImage(currentCatId, opt.id);
+                      const isPropCard = currentCatId === 'furniture';
+
+                      if (!builtInImage && !opt.swatch) {
+                        return (
+                          <Pressable
+                            key={opt.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={label}
+                            accessibilityState={{ selected: picked }}
+                            onPress={() =>
+                              toggleTaxonomyOption(currentCatId, opt.id, activeMenuSpec.slot)
+                            }
+                            style={[
+                              styles.subChip,
+                              styles.quickTextChip,
+                              picked && styles.subChipActive,
+                            ]}
+                          >
+                            <Text
+                              style={[styles.subChipText, picked && styles.subChipTextActive]}
                             >
+                              {label}
+                            </Text>
+                          </Pressable>
+                        );
+                      }
+
+                      return (
+                        <Pressable
+                          key={opt.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={label}
+                          accessibilityState={{ selected: picked }}
+                          onPress={() => {
+                            if (builtInImage) {
+                              void Haptics.selectionAsync().catch(() => undefined);
+                              setPreviewTarget({
+                                catId: currentCatId,
+                                itemId: opt.id,
+                                title: label,
+                                imageSource: builtInImage,
+                                isContain: true,
+                                slot: activeMenuSpec.slot,
+                              });
+                            } else {
+                              toggleTaxonomyOption(currentCatId, opt.id, activeMenuSpec.slot);
+                            }
+                          }}
+                          style={styles.tplCard}
+                        >
+                          <View
+                            style={[
+                              styles.tplThumb,
+                              builtInImage ? styles.tplThumbMedia : null,
+                              previewing && styles.tplThumbPreview,
+                              picked && styles.tplThumbPicked,
+                            ]}
+                          >
+                            {builtInImage ? (
+                              <AmbientMediaImage
+                                source={builtInImage}
+                                accessibilityLabel=""
+                                recyclingKey={`${currentCatId}:${opt.id}`}
+                                fit={isPropCard ? 'ambient-contain' : 'cover'}
+                                contentPosition="center"
+                                allowSlightHorizontalCover={false}
+                                studioBackgroundColor={
+                                  isPropCard ? COLORS.surfaceStudioGrey : undefined
+                                }
+                                loadingPlaceholder="none"
+                                blurRadius={8}
+                              />
+                            ) : (
                               <View
                                 style={[
-                                  styles.tplThumb,
-                                  previewing && styles.tplThumbPreview,
-                                  picked && styles.tplThumbPicked,
+                                  styles.swatchCardFill,
+                                  { backgroundColor: opt.swatch ?? COLORS.surfaceSoft },
                                 ]}
-                              >
-                                <Image
-                                  source={presetAsset}
-                                  accessibilityLabel=""
-                                  style={StyleSheet.absoluteFill}
-                                  contentFit="cover"
-                                  contentPosition="top"
-                                />
-                                {picked ? (
-                                  <View style={styles.checkBadge}>
-                                    <Check size={12} color={COLORS.textOnBrand} />
-                                  </View>
-                                ) : null}
+                              />
+                            )}
+                            {picked ? (
+                              <View style={styles.checkBadge}>
+                                <Check size={12} color={COLORS.textOnBrand} />
                               </View>
-                              <Text
-                                style={[styles.tplName, picked && styles.tplNamePicked]}
-                                numberOfLines={1}
-                              >
-                                {preset.label}
-                              </Text>
-                            </Pressable>
-                          );
-                        })
-                      : visibleCategoryOptions.map((opt) => {
-                          const currentCatId = activeMenuSpec.id;
-                          const picked = selection[currentCatId]?.[0] === opt.id;
-                          const previewing =
-                            previewTarget?.catId === currentCatId && previewTarget.itemId === opt.id;
-                          const label = getStylingOptionLabel(opt.id, opt.label_en);
-                          const builtInImage = resolveBuiltInOptionImage(currentCatId, opt.id);
+                            ) : null}
+                          </View>
+                          <Text
+                            style={[
+                              styles.tplName,
+                              (picked || previewing) && styles.tplNamePicked,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {label}
+                          </Text>
+                        </Pressable>
+                      );
+                    };
 
-                          if (!builtInImage && !opt.swatch) {
-                            return (
-                              <Pressable
-                                key={opt.id}
-                                accessibilityRole="button"
-                                accessibilityLabel={label}
-                                accessibilityState={{ selected: picked }}
-                                onPress={() =>
-                                  toggleTaxonomyOption(currentCatId, opt.id, activeMenuSpec.slot)
-                                }
-                                style={[
-                                  styles.subChip,
-                                  styles.quickTextChip,
-                                  picked && styles.subChipActive,
-                                ]}
-                              >
-                                <Text
-                                  style={[styles.subChipText, picked && styles.subChipTextActive]}
+                    if (railMode === 'taxonomy_options' && activeMenuSpec.id === 'furniture') {
+                      return (
+                        <FlatList<StylingTaxonomyOption>
+                          ref={propCardsRailRef}
+                          horizontal
+                          data={visibleCategoryOptions}
+                          keyExtractor={(opt) => opt.id}
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={styles.cardsRail}
+                          ListHeaderComponent={customUploadRailCard ?? undefined}
+                          initialNumToRender={8}
+                          maxToRenderPerBatch={8}
+                          windowSize={5}
+                          renderItem={({ item: opt }) => renderTaxonomyOptionCard(opt)}
+                        />
+                      );
+                    }
+
+                    return (
+                      <ScrollView
+                        ref={cardsRailScrollRef}
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.cardsRail}
+                      >
+                        {customUploadRailCard}
+                        {railMode === 'preset'
+                          ? availablePresets.map((preset) => {
+                              const picked = selectedPresetId === preset.id;
+                              const previewing =
+                                previewTarget?.catId === 'preset' &&
+                                previewTarget.itemId === preset.id;
+                              const presetAsset = MEDIA_ASSETS[preset.previewAssetKey] as number;
+                              return (
+                                <Pressable
+                                  key={preset.id}
+                                  accessibilityRole="button"
+                                  onPress={() => {
+                                    if (dataMode === 'mock' && !subjectUri) {
+                                      applyPresetSelection(preset.id);
+                                    }
+                                    setPreviewTarget(buildPresetPreviewTarget(preset.id));
+                                  }}
+                                  style={styles.tplCard}
                                 >
-                                  {label}
-                                </Text>
-                              </Pressable>
-                            );
-                          }
-
-                          return (
-                            <Pressable
-                              key={opt.id}
-                              accessibilityRole="button"
-                              accessibilityLabel={label}
-                              accessibilityState={{ selected: picked }}
-                              onPress={() => {
-                                if (builtInImage) {
-                                  void Haptics.selectionAsync().catch(() => undefined);
-                                  setPreviewTarget({
-                                    catId: currentCatId,
-                                    itemId: opt.id,
-                                    title: label,
-                                    imageSource: builtInImage,
-                                    isContain: true,
-                                    slot: activeMenuSpec.slot,
-                                  });
-                                } else {
-                                  toggleTaxonomyOption(currentCatId, opt.id, activeMenuSpec.slot);
-                                }
-                              }}
-                              style={styles.tplCard}
-                            >
-                              <View
-                                style={[
-                                  styles.tplThumb,
-                                  builtInImage ? styles.tplThumbMedia : null,
-                                  previewing && styles.tplThumbPreview,
-                                  picked && styles.tplThumbPicked,
-                                ]}
-                              >
-                                {builtInImage ? (
-                                  <AmbientMediaImage
-                                    source={builtInImage}
-                                    accessibilityLabel=""
-                                    recyclingKey={`${currentCatId}:${opt.id}`}
-                                    fit="cover"
-                                    contentPosition="center"
-                                    loadingPlaceholder="none"
-                                    blurRadius={8}
-                                  />
-                                ) : (
                                   <View
                                     style={[
-                                      styles.swatchCardFill,
-                                      { backgroundColor: opt.swatch ?? COLORS.surfaceSoft },
+                                      styles.tplThumb,
+                                      previewing && styles.tplThumbPreview,
+                                      picked && styles.tplThumbPicked,
                                     ]}
-                                  />
-                                )}
-                                {picked ? (
-                                  <View style={styles.checkBadge}>
-                                    <Check size={12} color={COLORS.textOnBrand} />
+                                  >
+                                    <Image
+                                      source={presetAsset}
+                                      accessibilityLabel=""
+                                      style={StyleSheet.absoluteFill}
+                                      contentFit="cover"
+                                      contentPosition="top"
+                                    />
+                                    {picked ? (
+                                      <View style={styles.checkBadge}>
+                                        <Check size={12} color={COLORS.textOnBrand} />
+                                      </View>
+                                    ) : null}
                                   </View>
-                                ) : null}
-                              </View>
-                              <Text
-                                style={[
-                                  styles.tplName,
-                                  (picked || previewing) && styles.tplNamePicked,
-                                ]}
-                                numberOfLines={1}
-                              >
-                                {label}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                  </ScrollView>
+                                  <Text
+                                    style={[styles.tplName, picked && styles.tplNamePicked]}
+                                    numberOfLines={1}
+                                  >
+                                    {preset.label}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })
+                          : visibleCategoryOptions.map((opt) => renderTaxonomyOptionCard(opt))}
+                      </ScrollView>
+                    );
+                  })()}
                 </View>
                 <View style={styles.dockHairline} />
               </>
@@ -2143,8 +2240,15 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     source={item.source}
                     fit={item.key === 'body_type' ? 'cover' : item.isContain ? 'ambient-contain' : 'cover'}
                     contentPosition={item.key === 'body_type' || item.isContain ? 'center' : 'top'}
-                    allowSlightHorizontalCover={item.key !== 'body_type' && item.isContain}
-                    loadingPlaceholder={item.key === 'body_type' ? 'none' : undefined}
+                    allowSlightHorizontalCover={
+                      item.key !== 'body_type' && item.key !== 'furniture' && item.isContain
+                    }
+                    studioBackgroundColor={
+                      item.key === 'furniture' ? COLORS.surfaceStudioGrey : undefined
+                    }
+                    loadingPlaceholder={
+                      item.key === 'body_type' || item.key === 'furniture' ? 'none' : undefined
+                    }
                     blurRadius={8}
                   />
                 </View>

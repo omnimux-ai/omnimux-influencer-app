@@ -52,6 +52,15 @@ import {
   resolveStylingTierSpec,
 } from '../styling';
 import {
+  FEMALE_PROPS,
+  FEMALE_PROP_CATEGORIES,
+  FEMALE_PROP_TAXONOMY_OPTIONS,
+  filterFemalePropOptions,
+  getFemalePropById,
+  isFemalePropId,
+  type FemalePropCategoryId,
+} from '../female-props';
+import {
   FEMALE_HAIRSTYLES,
   FEMALE_HAIRSTYLE_CATEGORIES,
   buildHairstyleTransferPromptFragment,
@@ -64,6 +73,17 @@ import {
 } from '../styling-prompt-catalog';
 import { readPublicStylePage } from '../public-style-assets';
 import type { StylingCapabilityOptions } from '../types';
+
+interface StylingTestBunRuntime {
+  file: (u: URL) => {
+    text: () => Promise<string>;
+    exists: () => Promise<boolean>;
+    size: number;
+  };
+}
+
+const stylingBunRuntime = (globalThis as unknown as { Bun: StylingTestBunRuntime }).Bun;
+const STYLING_TEST_REPO_ROOT = new URL('../../../../', import.meta.url);
 
 describe('styling domain compiler and presets', () => {
   it('validates all built-in styling presets against fallback taxonomy and trusted URLs', () => {
@@ -1836,6 +1856,170 @@ describe('styling domain compiler and presets', () => {
         prompt: s0.prompt,
       },
     });
+  });
+
+  it('integrates all 60 female styling props with verbatim prompts, bundled assets, category filtering, and payload parity', async () => {
+    expect(FEMALE_PROP_CATEGORIES.map((c) => c.id)).toEqual([
+      'all',
+      'cafe_floral',
+      'retro_lifestyle',
+      'streamer_bedroom',
+      'studio_seating_ootd',
+      'talent_new_chinese',
+    ]);
+    expect(FEMALE_PROPS).toHaveLength(60);
+    expect(new Set(FEMALE_PROPS.map((p) => p.id)).size).toBe(60);
+
+    const expectedCounts: Record<Exclude<FemalePropCategoryId, 'all'>, number> = {
+      cafe_floral: 18,
+      retro_lifestyle: 9,
+      streamer_bedroom: 9,
+      studio_seating_ootd: 16,
+      talent_new_chinese: 8,
+    };
+    expect(filterFemalePropOptions(FEMALE_PROP_TAXONOMY_OPTIONS, 'all')).toHaveLength(60);
+    for (const [catId, expectedCount] of Object.entries(expectedCounts)) {
+      const filtered = filterFemalePropOptions(
+        FEMALE_PROP_TAXONOMY_OPTIONS,
+        catId as FemalePropCategoryId,
+      );
+      expect(filtered).toHaveLength(expectedCount);
+    }
+
+    const catalogRaw = await stylingBunRuntime
+      .file(new URL('scripts/props/female-props-catalog.json', STYLING_TEST_REPO_ROOT))
+      .text();
+    const catalogJson = JSON.parse(catalogRaw) as {
+      items: { id: string; submit_prompt_zh: string }[];
+    };
+    expect(catalogJson.items).toHaveLength(60);
+    const catalogById = new Map(catalogJson.items.map((item) => [item.id, item]));
+
+    const propMediaSrc = await stylingBunRuntime
+      .file(new URL('src/assets/female-prop-media.ts', STYLING_TEST_REPO_ROOT))
+      .text();
+
+    for (const prop of FEMALE_PROPS) {
+      expect(isFemalePropId(prop.id)).toBe(true);
+      expect(getFemalePropById(prop.id)?.titleZh).toBe(prop.titleZh);
+      expect(prop.titleZh.length).toBeGreaterThanOrEqual(2);
+      expect(prop.titleZh.length).toBeLessThanOrEqual(6);
+      expect(prop.titleZh).not.toContain('·');
+      expect(prop.titleZh).not.toContain('✦');
+      expect(prop.promptZh).not.toContain('·');
+      expect(prop.promptZh).not.toContain('✦');
+
+      const catalogEntry = catalogById.get(prop.id);
+      expect(catalogEntry).toBeDefined();
+      expect(String(prop.promptZh)).toBe(catalogEntry!.submit_prompt_zh);
+      expect(propMediaSrc).toContain(
+        `require('../../assets/starmiro/props/${prop.id}.webp')`,
+      );
+
+      const webpFile = stylingBunRuntime.file(
+        new URL(`assets/starmiro/props/${prop.id}.webp`, STYLING_TEST_REPO_ROOT),
+      );
+      expect(await webpFile.exists()).toBe(true);
+      expect(webpFile.size).toBeGreaterThan(0);
+      expect(webpFile.size).toBeLessThanOrEqual(300 * 1024);
+    }
+
+    const legacyGatewayTaxonomy = {
+      ...FALLBACK_STYLING_TAXONOMY,
+      categories: FALLBACK_STYLING_TAXONOMY.categories.map((cat) =>
+        cat.id === 'furniture'
+          ? {
+              ...cat,
+              options: [
+                { id: 'ming_armchair', label_en: 'Ming armchair' },
+                { id: 'marble_table', label_en: 'Marble bistro table' },
+              ],
+            }
+          : cat,
+      ),
+    };
+    const mergedFurnitureCat = getMergedStylingCategory(legacyGatewayTaxonomy, 'furniture');
+    expect(mergedFurnitureCat?.template_slot).toBe('furniture');
+    expect(mergedFurnitureCat?.options).toHaveLength(60);
+    expect(mergedFurnitureCat?.options[0]?.id).toBe('prop_iced_latte');
+
+    // Standalone prop compiles into prompt and strips client-extended ID against legacy Gateway taxonomy
+    const standalonePropPrompt = compileStylingRecipePrompt({
+      selection: { furniture: ['prop_iced_latte'] },
+      taxonomy: legacyGatewayTaxonomy,
+    });
+    expect(standalonePropPrompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(standalonePropPrompt).toContain('冰拿铁');
+    expect(standalonePropPrompt).toContain(getFemalePropById('prop_iced_latte')!.promptZh);
+
+    const standalonePropPayload = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: { furniture: ['prop_iced_latte'] },
+      prompt: standalonePropPrompt,
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      taxonomy: legacyGatewayTaxonomy,
+    });
+    expect(standalonePropPayload.ok).toBe(true);
+    if (standalonePropPayload.ok) {
+      expect(standalonePropPayload.payload.references).toEqual([]);
+      expect(standalonePropPayload.payload.selection.furniture).toBeUndefined();
+      expect(standalonePropPayload.payload.prompt).toContain('冰拿铁');
+    }
+
+    // Preset + female prop combination keeps both preset recipe and prop interaction prompt
+    const cnPreset = STYLING_PRESETS[0];
+    const presetPlusPropPrompt = compileStylingRecipePrompt({
+      presetId: cnPreset.id,
+      selection: { ...cnPreset.selection, furniture: ['prop_cream_boucle_armchair'] },
+      taxonomy: FALLBACK_STYLING_TAXONOMY,
+    });
+    expect(presetPlusPropPrompt).toContain(cnPreset.promptSlots.costume);
+    expect(presetPlusPropPrompt).toContain(
+      getFemalePropById('prop_cream_boucle_armchair')!.promptZh,
+    );
+
+    // Legacy furniture ID still compiles cleanly
+    const legacyPrompt = compileStylingRecipePrompt({
+      selection: { furniture: ['marble_table'] },
+    });
+    expect(legacyPrompt).toContain('大理石圆桌');
+
+    // User-uploaded furniture reference overrides prop selection; selecting a built-in prop clears custom upload
+    const customFurniturePrompt = compileStylingRecipePrompt({
+      selection: { furniture: ['prop_iced_latte'] },
+      customUploadSlots: { furniture: { uri: 'file:///custom-prop.jpg' } },
+      references: {
+        furniture: {
+          slot: 'furniture',
+          url: 'https://omnimux.ai/api/influencer/v1/media/custom_prop_1',
+          title: '自选道具',
+        },
+      },
+    });
+    expect(customFurniturePrompt).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.furniture);
+    expect(customFurniturePrompt).not.toContain(getFemalePropById('prop_iced_latte')!.promptZh);
+
+    const clearedCustomDraft = applyStylingOptionToDraft({
+      catId: 'furniture',
+      optionId: 'prop_lace_parasol',
+      slot: 'furniture',
+      prevSelection: {},
+      prevReferences: {},
+      prevCustomUploads: { furniture: { uri: 'file:///custom-prop.jpg' } },
+    });
+    expect(clearedCustomDraft.selection.furniture).toEqual(['prop_lace_parasol']);
+    expect(clearedCustomDraft.customUploads.furniture).toBeUndefined();
+
+    // Preview CTA label for furniture props
+    expect(resolveStylingPreviewActionLabel({ catId: 'furniture', isSelected: false })).toBe(
+      '选用此道具',
+    );
+    expect(resolveStylingPreviewActionLabel({ catId: 'furniture', isSelected: true })).toBe(
+      '已选用',
+    );
   });
 });
 

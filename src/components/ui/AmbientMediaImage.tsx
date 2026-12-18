@@ -64,6 +64,7 @@ export interface AmbientMediaImageProps {
   allowSlightHorizontalCover?: boolean;
   blurRadius?: number;
   scrimOpacity?: number;
+  studioBackgroundColor?: string;
   opacity?: number;
   accessibilityLabel?: string;
   recyclingKey?: string;
@@ -100,6 +101,7 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
     allowSlightHorizontalCover = false,
     blurRadius = 20,
     scrimOpacity = 0,
+    studioBackgroundColor,
     opacity,
     accessibilityLabel,
     recyclingKey,
@@ -208,6 +210,7 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
     : 'cover';
 
   const overscan = resolveAmbientOverscan(blurRadius);
+  const hasStudioBackdrop = Boolean(studioBackgroundColor?.trim());
   const safeScrimOpacity = Number.isFinite(scrimOpacity)
     ? Math.min(1, Math.max(0, scrimOpacity))
     : 0;
@@ -216,10 +219,14 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
 
   return (
     <View
-      style={[styles.root, opacity !== undefined && { opacity }]}
+      style={[
+        styles.root,
+        hasStudioBackdrop && { backgroundColor: studioBackgroundColor },
+        opacity !== undefined && { opacity },
+      ]}
       onLayout={handleLayout}
     >
-      {isAmbient ? (
+      {isAmbient && !hasStudioBackdrop ? (
         <Image
           key="backdrop"
           source={source}
@@ -241,7 +248,7 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
           transition={effectiveTransition}
         />
       ) : null}
-      {isAmbient && safeScrimOpacity > 0 ? (
+      {isAmbient && !hasStudioBackdrop && safeScrimOpacity > 0 ? (
         <View
           key="scrim"
           pointerEvents="none"

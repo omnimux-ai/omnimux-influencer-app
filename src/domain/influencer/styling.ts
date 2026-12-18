@@ -1,4 +1,8 @@
 import {
+  FEMALE_PROP_LABELS_ZH,
+  FEMALE_PROP_TAXONOMY_OPTIONS,
+} from './female-props';
+import {
   FEMALE_HAIRSTYLE_CORE_TAXONOMY_OPTIONS,
   FEMALE_HAIRSTYLE_LABELS_ZH,
   buildHairstyleTransferPromptFragment,
@@ -346,6 +350,7 @@ export const STYLING_OPTION_LABELS_ZH: Record<string, string> = {
   marble_table: '大理石圆桌',
   oak_dining_chair: '橡木餐椅',
   step_ladder: '木质摄影梯',
+  ...FEMALE_PROP_LABELS_ZH,
   // animal (female portrait co-photo companions)
   sitting_cat: '乖巧坐猫',
   companion_dog: '温顺小狗',
@@ -529,14 +534,7 @@ export const FALLBACK_STYLING_TAXONOMY: StylingTaxonomyData = {
       max: 1,
       default_open: false,
       template_slot: 'furniture',
-      options: [
-        { id: 'ming_armchair', label_en: 'Ming armchair', imageUrl: 'https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F024_front.webp' },
-        { id: 'accent_armchair', label_en: 'Accent armchair', imageUrl: 'https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F003_front.webp' },
-        { id: 'rattan_chair', label_en: 'Rattan chair', imageUrl: 'https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F004_front.webp' },
-        { id: 'marble_table', label_en: 'Marble bistro table', imageUrl: 'https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F017_front.webp' },
-        { id: 'oak_dining_chair', label_en: 'Oak dining chair', imageUrl: 'https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F001_front.webp' },
-        { id: 'step_ladder', label_en: 'Wooden step ladder', imageUrl: 'https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F036_front.webp' },
-      ],
+      options: [...FEMALE_PROP_TAXONOMY_OPTIONS],
     },
     {
       id: 'animal',
@@ -1334,7 +1332,7 @@ export function resolveStylingBodyTypeAssetKey(
   return STYLING_BODY_TYPE_ASSET_KEYS[optionId.trim()];
 }
 
-/** Returns the confirmation CTA label for a previewed preset, body-type, template, or imported custom image. */
+/** Returns the confirmation CTA label for a previewed preset, body-type, prop, template, or imported custom image. */
 export function resolveStylingPreviewActionLabel(params: {
   catId: string;
   isSelected: boolean;
@@ -1344,6 +1342,7 @@ export function resolveStylingPreviewActionLabel(params: {
   if (params.isCustomUpload) return '选用此图';
   if (params.catId === 'preset') return '选用此套装';
   if (params.catId === 'body_type') return '选用此身形';
+  if (params.catId === 'furniture') return '选用此道具';
   return '选用此模板';
 }
 
@@ -1430,19 +1429,28 @@ export function getStylingCategory(
   return source.categories.find((c) => c.id === categoryId);
 }
 
-/** Returns a styling category merged with the built-in female hairstyle catalog when active. */
+/** Returns a styling category merged with built-in female hairstyle or prop catalogs when active. */
 export function getMergedStylingCategory(
   taxonomy: StylingTaxonomyData | undefined,
   categoryId: string,
 ): StylingTaxonomyCategory | undefined {
   const cat = getStylingCategory(taxonomy, categoryId);
   if (!cat) return undefined;
-  if (categoryId !== 'hair') return cat;
-  return {
-    ...cat,
-    template_slot: 'hair',
-    options: mergeFemaleHairstyleOptions(cat.options),
-  };
+  if (categoryId === 'hair') {
+    return {
+      ...cat,
+      template_slot: 'hair',
+      options: mergeFemaleHairstyleOptions(cat.options),
+    };
+  }
+  if (categoryId === 'furniture') {
+    return {
+      ...cat,
+      template_slot: 'furniture',
+      options: [...FEMALE_PROP_TAXONOMY_OPTIONS],
+    };
+  }
+  return cat;
 }
 
 /** Checks whether a reference upload/gallery slot is active in the current data mode and Gateway capabilities. */
