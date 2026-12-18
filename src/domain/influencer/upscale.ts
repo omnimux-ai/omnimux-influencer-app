@@ -719,6 +719,34 @@ export interface VideoUpscaleFormState {
   enhanceStyle: string;
 }
 
+export function resolveRecommendedVideoUpscaleDefaults(
+  source: Pick<UpscaleVideoSource, 'kind'> | null | undefined,
+  model: Pick<VideoUpscaleModelOption, 'scenes' | 'enhanceStyles'>,
+): { scene: string; enhanceStyle: string } {
+  let scene = '';
+  if (source?.kind === 'task' && model.scenes.includes('aigc')) {
+    scene = 'aigc';
+  } else if (source?.kind === 'local' && model.scenes.includes('ugc')) {
+    scene = 'ugc';
+  }
+  const enhanceStyle = model.enhanceStyles.includes('natural') ? 'natural' : '';
+  return { scene, enhanceStyle };
+}
+
+export function applyRecommendedVideoUpscaleDefaults(
+  form: VideoUpscaleFormState,
+  source: Pick<UpscaleVideoSource, 'kind'> | null | undefined,
+  model: VideoUpscaleModelOption,
+): VideoUpscaleFormState {
+  const coerced = coerceVideoUpscaleForm(form, model);
+  const rec = resolveRecommendedVideoUpscaleDefaults(source, model);
+  return {
+    ...coerced,
+    scene: coerced.scene || rec.scene,
+    enhanceStyle: coerced.enhanceStyle || rec.enhanceStyle,
+  };
+}
+
 export function coerceVideoUpscaleForm(
   form: VideoUpscaleFormState,
   model: VideoUpscaleModelOption,

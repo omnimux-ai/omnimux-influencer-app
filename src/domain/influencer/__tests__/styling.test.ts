@@ -2,16 +2,19 @@ import { describe, expect, it } from 'bun:test';
 import {
   DEFAULT_STYLING_PRESET,
   FALLBACK_STYLING_TAXONOMY,
+  IDENTITY_MULTIVIEW_REALISM_ANCHOR,
   RETOUCH_PROMPT_SUGGESTIONS,
   STYLING_BODY_TYPE_ASSET_KEYS,
   STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES,
   STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR,
+  STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR,
   STYLING_IDENTITY_FIDELITY_ANCHOR,
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
   STYLING_PRESET_CATEGORIES,
   STYLING_REF_SLOTS,
   STYLING_RETOUCH_CATEGORY_ID,
+  STYLING_RETOUCH_REALISM_ANCHOR,
   applyCustomUploadToDraft,
   applyRetouchPromptSuggestion,
   applyStylingOptionToDraft,
@@ -408,7 +411,16 @@ describe('styling domain compiler and presets', () => {
       reference_images: [
         { slot: 'front', url: 'https://omnimux.ai/api/influencer/v1/media/styl_out_1' },
       ],
+      prompt: `${STYLING_IDENTITY_FIDELITY_ANCHOR}。${IDENTITY_MULTIVIEW_REALISM_ANCHOR}`,
     });
+    const handoffWithNote = buildMultiviewHandoffFromStyling({
+      requestId: 'char_mv_12345679',
+      styledResultUrl: 'https://omnimux.ai/api/influencer/v1/media/styl_out_1',
+      prompt: '保留右耳小珍珠耳钉',
+    });
+    expect(handoffWithNote.prompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(handoffWithNote.prompt).toContain(IDENTITY_MULTIVIEW_REALISM_ANCHOR);
+    expect(handoffWithNote.prompt).toContain('保留右耳小珍珠耳钉');
   });
 
   it('clears stale custom uploads when picking taxonomy options or presets, while preserving locked custom uploads', () => {
@@ -706,6 +718,20 @@ describe('styling domain compiler and presets', () => {
     expect(STYLING_IDENTITY_FIDELITY_ANCHOR).toContain('毛孔');
     expect(STYLING_IDENTITY_FIDELITY_ANCHOR).toContain('绒毛');
     expect(STYLING_IDENTITY_FIDELITY_ANCHOR).toContain('多余手部动作');
+    expect(STYLING_IDENTITY_FIDELITY_ANCHOR).toContain('脸、颈与手');
+    expect(STYLING_IDENTITY_FIDELITY_ANCHOR).toContain('HDR 过度锐化');
+    for (const anchor of [
+      STYLING_IDENTITY_FIDELITY_ANCHOR,
+      STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR,
+      STYLING_RETOUCH_REALISM_ANCHOR,
+      IDENTITY_MULTIVIEW_REALISM_ANCHOR,
+    ]) {
+      expect(anchor).not.toContain('·');
+      expect(anchor).not.toContain('✦');
+      for (const cliche of bannedAiCliches) {
+        expect(anchor).not.toContain(cliche);
+      }
+    }
     for (const preset of STYLING_PRESETS) {
       expect(preset.label).not.toContain('·');
       expect(preset.label).not.toContain('✦');
@@ -1132,6 +1158,7 @@ describe('styling domain compiler and presets', () => {
       userPrompt: '保留左颊酒窝',
     });
     expect(mixPrompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(mixPrompt).not.toContain(STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR);
     expect(mixPrompt).toContain('丰盈圆润');
     expect(mixPrompt).toContain('港风');
     expect(mixPrompt).toContain('波尔多红');
@@ -1143,6 +1170,13 @@ describe('styling domain compiler and presets', () => {
     expect(mixPrompt).toContain('美术馆');
     expect(mixPrompt).toContain('Portra 胶片');
     expect(mixPrompt).toContain('补充要求：保留左颊酒窝');
+
+    // Free-mix without explicit style slot appends default optical realism anchor
+    const freeMixNoStyle = compileStylingRecipePrompt({
+      selection: { costume: ['smart_casual'], scene: ['sunlit_cafe'] },
+    });
+    expect(freeMixNoStyle).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(freeMixNoStyle).toContain(STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR);
   });
 
   it('detects active category picks and clears active category or unlocked preset selections cleanly', () => {
@@ -1755,13 +1789,21 @@ describe('styling domain compiler and presets', () => {
     expect(resolveRetouchOverlayLayout({ stageHeight: 480, hasSubject: false, keyboardVisible: false })).toBe('horizontal');
     expect(resolveRetouchOverlayLayout({ stageHeight: 280, hasSubject: false, keyboardVisible: true })).toBe('hidden');
 
-    // compileStylingRecipePrompt in AI 修图 mode: preserves subject anchor + user prompt without injecting contradictory style isolation directive
+    // compileStylingRecipePrompt in AI 修图 mode: injects photorealistic retouch anchor by default,
+    // yields when user requests non-photoreal art style, and never leaks style-slot isolation directive
     const retouchPromptOnly = compileStylingRecipePrompt({
       source: 'retouch',
       selection: {},
       userPrompt: '柔和窗光淡妆，保留肤质',
     });
-    expect(retouchPromptOnly).toBe('柔和窗光淡妆，保留肤质');
+    expect(retouchPromptOnly).toBe(`${STYLING_RETOUCH_REALISM_ANCHOR}。柔和窗光淡妆，保留肤质`);
+
+    const retouchNonPhotoreal = compileStylingRecipePrompt({
+      source: 'retouch',
+      selection: {},
+      userPrompt: '转成油画风格',
+    });
+    expect(retouchNonPhotoreal).toBe('转成油画风格');
 
     const retouchPromptWithRef = compileStylingRecipePrompt({
       source: 'retouch',
@@ -1777,6 +1819,7 @@ describe('styling domain compiler and presets', () => {
       userPrompt: '换午后咖啡馆背景并保留穿搭',
     });
     expect(retouchPromptWithRef).toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
+    expect(retouchPromptWithRef).toContain(STYLING_RETOUCH_REALISM_ANCHOR);
     expect(retouchPromptWithRef).toContain('换午后咖啡馆背景并保留穿搭');
     expect(retouchPromptWithRef).not.toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.style);
     expect(retouchPromptWithRef).not.toContain('忽略该参考图中的人物五官、发型、服饰');
@@ -1787,6 +1830,7 @@ describe('styling domain compiler and presets', () => {
       customUploadSlots: { style: { uri: 'file:///retouch-ref.jpg' } },
     });
     expect(retouchRefOnly).toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
+    expect(retouchRefOnly).toContain(STYLING_RETOUCH_REALISM_ANCHOR);
     expect(retouchRefOnly).toContain('整体氛围');
     expect(retouchRefOnly).not.toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.style);
 

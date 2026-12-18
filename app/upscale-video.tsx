@@ -31,6 +31,7 @@ import {
   VIDEO_UPSCALE_MODEL_LABELS,
   VIDEO_UPSCALE_SCENE_LABELS,
   VIDEO_UPSCALE_STYLE_LABELS,
+  applyRecommendedVideoUpscaleDefaults,
   buildUpscaleVideoSourceFromTask,
   coerceVideoUpscaleForm,
   compileVideoUpscaleRequest,
@@ -153,6 +154,19 @@ export default function UpscaleVideoScreen() {
     [options.models, options.defaultModel, form.modelId],
   );
 
+  const upscaleSourceKind = upscaleVideoSource?.kind;
+  const lastAppliedAutoDefaultsKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const key = `${upscaleSourceKind ?? 'none'}:${activeModel.id}:${activeModel.scenes.join(',')}:${activeModel.enhanceStyles.join(',')}`;
+    if (lastAppliedAutoDefaultsKeyRef.current === key) return;
+    lastAppliedAutoDefaultsKeyRef.current = key;
+    const sourceForDefaults = upscaleSourceKind ? { kind: upscaleSourceKind } : null;
+    setForm((prev) => {
+      const next = applyRecommendedVideoUpscaleDefaults(prev, sourceForDefaults, activeModel);
+      return next.scene !== prev.scene || next.enhanceStyle !== prev.enhanceStyle ? next : prev;
+    });
+  }, [upscaleSourceKind, activeModel]);
+
   const normalizedForm = useMemo(
     () => coerceVideoUpscaleForm(form, activeModel),
     [form, activeModel],
@@ -216,7 +230,13 @@ export default function UpscaleVideoScreen() {
   const handleSelectModel = (modelId: string) => {
     const nextModel =
       options.models.find((m) => m.id === modelId) ?? activeModel;
-    setForm((prev) => coerceVideoUpscaleForm({ ...prev, modelId: nextModel.id }, nextModel));
+    setForm((prev) =>
+      applyRecommendedVideoUpscaleDefaults(
+        { ...prev, modelId: nextModel.id },
+        upscaleVideoSource,
+        nextModel,
+      ),
+    );
   };
 
   const handlePickAlbumVideo = async () => {

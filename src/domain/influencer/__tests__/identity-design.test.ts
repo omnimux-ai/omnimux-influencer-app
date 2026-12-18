@@ -20,7 +20,12 @@ import {
   resolveSelectableIdentityModels,
   suggestIdentityName,
 } from '../identity-design';
-import { STYLING_IDENTITY_FIDELITY_ANCHOR, STYLING_PRESETS } from '../styling';
+import {
+  IDENTITY_MULTIVIEW_REALISM_ANCHOR,
+  STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR,
+  STYLING_IDENTITY_FIDELITY_ANCHOR,
+  STYLING_PRESETS,
+} from '../styling';
 
 describe('identity-design domain rules', () => {
   it('supports 4 shot slots including side_full and accurate counts', () => {
@@ -421,7 +426,7 @@ describe('identity-design domain rules', () => {
       expect(compiledMulti).toContain('补充耳饰细节');
     }
 
-    // Free-text without preset passes through cleanly
+    // Free-text without preset passes through cleanly when not identity-locked
     expect(
       compileIdentitySubmissionPrompt({
         prompt: '  定制极简摄影棚白衬衫造型  ',
@@ -430,6 +435,48 @@ describe('identity-design domain rules', () => {
         identityLock: false,
       }),
     ).toBe('定制极简摄影棚白衬衫造型');
+
+    // Empty prompt with locked refs still injects photorealistic skin & lighting anchors
+    for (const multiMode of ['dual_sheet', 'turnaround_3', 'multiview_8'] as const) {
+      const emptyMulti = compileIdentitySubmissionPrompt({
+        prompt: '',
+        viewMode: multiMode,
+        hasRefs: true,
+        identityLock: true,
+      });
+      expect(emptyMulti).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+      expect(emptyMulti).toContain(IDENTITY_MULTIVIEW_REALISM_ANCHOR);
+    }
+
+    const emptyPortrait = compileIdentitySubmissionPrompt({
+      prompt: '',
+      viewMode: 'portrait',
+      hasRefs: true,
+      identityLock: true,
+    });
+    expect(emptyPortrait).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(emptyPortrait).toContain(STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR);
+
+    // Custom photorealistic text with locked refs prepends fidelity anchor while preserving user text
+    const customLocked = compileIdentitySubmissionPrompt({
+      prompt: '保留右颊小梨涡',
+      viewMode: 'dual_sheet',
+      hasRefs: true,
+      identityLock: true,
+    });
+    expect(customLocked).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(customLocked).toContain(IDENTITY_MULTIVIEW_REALISM_ANCHOR);
+    expect(customLocked).toContain('保留右颊小梨涡');
+
+    // Non-photorealistic custom text bypasses photorealistic skin anchors
+    expect(
+      compileIdentitySubmissionPrompt({
+        prompt: '二次元动漫风格',
+        viewMode: 'portrait',
+        hasRefs: true,
+        identityLock: true,
+      }),
+    ).toBe('二次元动漫风格');
   });
 
   it('defaults to gpt-image-2.6 across view modes and refs, with Flare/Sunburst version quotes and live fallback', () => {

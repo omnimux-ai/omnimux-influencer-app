@@ -522,7 +522,7 @@ export function buildMotionReferencePlan(params: {
     pushIfRoom({
       kind: 'identity',
       roleLabel: isPrimary ? '主出镜形象' : '人物多视角参考',
-      ...(slot === 'side_full' && !isPrimary ? { detail: '侧全身' } : {}),
+      ...(!isPrimary ? { detail: IDENTITY_SHOT_DETAIL_LABELS[slot] } : {}),
       slot,
       remoteUrl,
       localUri,
@@ -649,6 +649,73 @@ export function getFollowStyleDimensions(
   });
 }
 
+const IDENTITY_SHOT_DETAIL_LABELS: Record<ShotSlotId, string> = {
+  front: '正脸',
+  half: '半身',
+  full: '全身',
+  side_full: '侧全身',
+};
+
+export const VIDEO_REALISM_FIDELITY_ANCHOR =
+  '呈现未磨皮真实年轻女性皮肤肌理与自然微毛孔，脸、颈与手保持统一自然肤色底色与真实阴影过渡，保持 1x 正常实拍速度与自然眨眼微呼吸，发丝碎发与衣物褶皱随动作呈现真实物理惯性与自然垂坠，保持单一自然实拍镜头质感与稳定曝光，避免过度磨皮、假白塑料感、大眼瘦脸、HDR 过度锐化、机械循环动作、慢动作、换脸漂移、多余手指、画面闪烁与文字水印';
+
+export const REMAKE_CUSTOM_REFERENCE_SLOT_DIRECTIVES: Record<StyleDimensionId, string> = {
+  outfit: '仅迁移服装参考图的款式版型、配色纹理与面料垂坠感，忽略参考图人物五官、发型、姿势与背景',
+  hair: '仅迁移发型参考图的轮廓长度、层次卷度与刘海细节并保留发际线自然碎发，忽略参考图五官、肤色、穿搭与背景',
+  accessory: '仅迁移配饰参考图的饰品造型、材质质感与佩戴位置，忽略参考图人物五官、穿搭与背景',
+  scene: '仅迁移场景参考图的空间陈设、环境景深与光线氛围，忽略参考图内可能出现的人物与无关前景',
+};
+
+export const REMAKE_RELIGHTING_FUSION_DIRECTIVE =
+  '人物面部与衣着受光方向、明暗衰减与冷暖色温随目标环境自然融合统一，避免抠图贴片感与影楼假补光';
+
+const NON_VISUAL_IDENTITY_META_LABELS = new Set([
+  '双图',
+  '写真',
+  '三视图',
+  '四格',
+  '360°',
+  '真人妆造',
+  '实拍采集',
+  '云端形象',
+  '全景定妆',
+  '已建档',
+  '相册导入',
+  '原图妆容',
+]);
+
+const MODEL_OR_SHOT_LABEL_RE = /^(?:GPT Image|Nano Banana|Seedream|Sunburst|\d+\s*视角)/i;
+const BEAUTY_FILTER_POLISH_LABELS = new Set(['网感精修', '冷白通透']);
+
+export function resolveRemakePolishDirective(polishLabel: string | undefined): string {
+  const clean = (polishLabel ?? '').replace(/·/g, ' ').trim();
+  if (
+    !clean ||
+    clean === ALBUM_IMPORT_POLISH_LABEL ||
+    clean === '自然保真' ||
+    NON_VISUAL_IDENTITY_META_LABELS.has(clean) ||
+    MODEL_OR_SHOT_LABEL_RE.test(clean)
+  ) {
+    return '画面质感保持 原图自然保真';
+  }
+  if (BEAUTY_FILTER_POLISH_LABELS.has(clean)) {
+    return '画面质感保持 自然写实清透';
+  }
+  return `画面质感保持 ${clean}`;
+}
+
+export function resolveRemakeMakeupDirective(makeupLabel: string | undefined): string {
+  const clean = (makeupLabel ?? '').replace(/·/g, ' ').trim();
+  if (
+    !clean ||
+    NON_VISUAL_IDENTITY_META_LABELS.has(clean) ||
+    MODEL_OR_SHOT_LABEL_RE.test(clean)
+  ) {
+    return '妆容严格延续 @图片1 原有妆面与自然质感';
+  }
+  return `妆容风格采用 ${clean}`;
+}
+
 export function compileRemakePrompt(
   identity: Pick<StreamerIdentity, 'name' | 'polishLabel' | 'makeupLabel' | 'has360' | 'viewMode'>,
   overrides: StyleOverrides,
@@ -660,10 +727,8 @@ export function compileRemakePrompt(
   const parts: string[] = [
     `主出镜形象严格参考 @图片1（${safeName}）`,
     '@图片1 仅用于锁定人物面部五官、骨相与体型特征',
-    identity.polishLabel === ALBUM_IMPORT_POLISH_LABEL
-      ? '画面质感保持 原图自然保真'
-      : `精修质感保持 ${identity.polishLabel}`,
-    `妆容风格采用 ${identity.makeupLabel}`,
+    resolveRemakePolishDirective(identity.polishLabel),
+    resolveRemakeMakeupDirective(identity.makeupLabel),
   ];
   if (identity.has360) {
     parts.push('人物面部与骨相保持 360° 一致性');
@@ -686,6 +751,7 @@ export function compileRemakePrompt(
       const matched = (imageRefs ?? []).find((r) => r.dim === dim && r.imageIndex > 1);
       if (matched) {
         parts.push(`${DIM_LABELS[dim]}以 @图片${matched.imageIndex} 为准`);
+        parts.push(REMAKE_CUSTOM_REFERENCE_SLOT_DIRECTIVES[dim]);
       } else {
         parts.push(`${DIM_LABELS[dim]}采用 自选${DIM_LABELS[dim]}`);
       }
@@ -699,6 +765,15 @@ export function compileRemakePrompt(
     const followLabels = followDims.map((dim) => DIM_LABELS[dim]).join('、');
     parts.push(`${followLabels}严格参考原视频并按原视频实际画面完整还原`);
   }
+
+  const hasSecondaryOverride =
+    hasCustomStyleOverrides(overrides) ||
+    (imageRefs ?? []).some((ref) => Boolean(ref.dim) && ref.imageIndex > 1);
+  if (hasSecondaryOverride) {
+    parts.push(REMAKE_RELIGHTING_FUSION_DIRECTIVE);
+  }
+
+  parts.push(VIDEO_REALISM_FIDELITY_ANCHOR);
 
   return sanitizeMotionPrompt(parts.join('，'));
 }
