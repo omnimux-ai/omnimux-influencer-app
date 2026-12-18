@@ -1,3 +1,4 @@
+import { FEMALE_HAIRSTYLES } from './hairstyles';
 import { ALBUM_IMPORT_POLISH_LABEL } from './identity-import';
 import {
   countCapturedShots,
@@ -8,9 +9,8 @@ import { MAX_REFERENCE_IMAGES } from './media-validation';
 import {
   APP_PUBLIC_ASSET_MARKET,
   PUBLIC_STYLE_USAGE,
-  PublicStyleCatalogError,
   publicStyleReferenceKey,
-  type PublicStyleReference,
+  type PublicStyleAsset,
   type PublicStyleSelection,
 } from './public-style-assets';
 import {
@@ -65,6 +65,103 @@ const STYLE_REFERENCE_ORDER: readonly StyleDimensionId[] = [
   'scene',
   'style',
 ];
+
+const REMAKE_PRESET_NOISE_TAGS = new Set([
+  'shisei',
+  'costume',
+  'outfit',
+  'hair',
+  'accessory',
+  'scene',
+  'style',
+  'pose',
+  'prop',
+  'furniture',
+  'animal',
+  'male',
+  'female',
+  'unisex',
+  'preview',
+  'all season',
+]);
+
+const HAIRSTYLE_REF_PREFIX_RE =
+  /^(?:female\s+hairstyle\s+reference|hairstyle\s+reference|reference)\s*[:：]\s*/i;
+
+function normalizePresetTokenKey(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+}
+
+/**
+ * Compiles a prompt-only preset label for remake styling options.
+ * Preview thumbnails in the dock/catalog never enter image_urls.
+ */
+export function buildRemakePresetPromptText(params: {
+  title: string;
+  prompt?: string;
+  asset?: Pick<PublicStyleAsset, 'id' | 'title' | 'titleEn' | 'description' | 'tags'>;
+}): string {
+  const baseTitle = params.title.trim();
+  const explicitPrompt = params.prompt?.trim();
+  if (explicitPrompt) {
+    return baseTitle ? `${baseTitle}（${explicitPrompt}）` : explicitPrompt;
+  }
+
+  const asset = params.asset;
+  if (asset) {
+    const rawDesc = asset.description?.trim();
+    if (rawDesc) {
+      const cleanedDesc = rawDesc.replace(HAIRSTYLE_REF_PREFIX_RE, '').trim();
+      if (cleanedDesc && cleanedDesc !== baseTitle) {
+        return baseTitle ? `${baseTitle}（${cleanedDesc}）` : cleanedDesc;
+      }
+    }
+
+    if (asset.id) {
+      const hairSpec = FEMALE_HAIRSTYLES.find((h) => h.assetId === asset.id);
+      const fragment = hairSpec?.stylingFragment?.trim();
+      if (fragment) {
+        return baseTitle ? `${baseTitle}（${fragment}）` : fragment;
+      }
+    }
+
+    const details: string[] = [];
+    const baseNorm = normalizePresetTokenKey(baseTitle);
+    const titleEn = asset.titleEn?.trim();
+    const enNorm = titleEn ? normalizePresetTokenKey(titleEn) : '';
+    if (titleEn && enNorm && enNorm !== baseNorm) {
+      details.push(titleEn);
+    }
+
+    const seenTagNorms = new Set<string>();
+    let addedTags = 0;
+    for (const rawTag of asset.tags ?? []) {
+      if (addedTags >= 5) break;
+      const cleanTag = rawTag.trim().replace(/_/g, ' ').replace(/\s+/g, ' ');
+      const tagNorm = normalizePresetTokenKey(cleanTag);
+      if (
+        !tagNorm ||
+        REMAKE_PRESET_NOISE_TAGS.has(tagNorm) ||
+        tagNorm === baseNorm ||
+        (tagNorm.length >= 2 && baseNorm.includes(tagNorm)) ||
+        (enNorm && enNorm.includes(tagNorm)) ||
+        seenTagNorms.has(tagNorm)
+      ) {
+        continue;
+      }
+      seenTagNorms.add(tagNorm);
+      details.push(cleanTag);
+      addedTags += 1;
+    }
+
+    if (details.length > 0) {
+      const joined = details.join('，');
+      return baseTitle ? `${baseTitle}（${joined}）` : joined;
+    }
+  }
+
+  return baseTitle;
+}
 
 export const FORBIDDEN_MOTION_EDIT_WORDS = [
   '替换',
@@ -260,25 +357,15 @@ export interface MotionImageRefPlanItem {
   localUri?: string;
   remoteUrl?: string;
   assetModule?: number | string;
-  catalogUses?: MotionCatalogUse[];
   styleOrder?: number;
   bytes?: number;
   mimeType?: string;
   fileName: string;
 }
 
-interface MotionCatalogUse {
-  ref: PublicStyleReference;
-  order: number;
-  dim: StyleDimensionId;
-  label: string;
-}
-
 export interface MotionStyleRefInput {
   dim: StyleDimensionId;
   label: string;
-  asset?: number | string;
-  catalogRef?: PublicStyleReference;
   localUri?: string;
   remoteUrl?: string;
   bytes?: number;
@@ -290,7 +377,15 @@ export function prepareRemakeStyleReferences(params: {
   overrides: StyleOverrides;
   customImages: StyleCustomImages;
   publicSelections?: Partial<Record<StyleDimensionId, PublicStyleSelection>>;
-  mockPresets?: Readonly<Partial<Record<StyleDimensionId, readonly { id: string; name: string; asset?: number | string }[]>>>;
+  publicAssets?: Partial<Record<StyleDimensionId, PublicStyleAsset>>;
+  mockPresets?: Readonly<
+    Partial<
+      Record<
+        StyleDimensionId,
+        readonly { id: string; name: string; prompt?: string; asset?: number | string }[]
+      >
+    >
+  >;
 }) {
   const presetLabels: Partial<Record<StyleDimensionId, string>> = {};
   const styleRefs: MotionStyleRefInput[] = [];
@@ -318,22 +413,27 @@ export function prepareRemakeStyleReferences(params: {
 
     if (params.mode === 'live') {
       const selected = params.publicSelections?.[dim];
-      if (selected?.market !== APP_PUBLIC_ASSET_MARKET || selected.ref.usage !== PUBLIC_STYLE_USAGE[dim] ||
-          selectedId !== publicStyleReferenceKey(selected.ref)) {
+      if (
+        selected?.market !== APP_PUBLIC_ASSET_MARKET ||
+        selected.ref.usage !== PUBLIC_STYLE_USAGE[dim] ||
+        selectedId !== publicStyleReferenceKey(selected.ref)
+      ) {
         unavailableDims.push(dim);
         continue;
       }
-      presetLabels[dim] = selected.title;
-      styleRefs.push({ dim, label: selected.title, catalogRef: selected.ref });
+      presetLabels[dim] = buildRemakePresetPromptText({
+        title: selected.title,
+        asset: params.publicAssets?.[dim],
+      });
       continue;
     }
 
     const item = params.mockPresets?.[dim]?.find((preset) => preset.id === selectedId);
     if (item) {
-      presetLabels[dim] = item.name;
-      if (typeof item.asset === 'number' || (typeof item.asset === 'string' && item.asset.length > 0)) {
-        styleRefs.push({ dim, label: item.name, asset: item.asset });
-      }
+      presetLabels[dim] = buildRemakePresetPromptText({
+        title: item.name,
+        prompt: item.prompt,
+      });
     }
   }
   return { presetLabels, styleRefs, unavailableDims };
@@ -356,24 +456,8 @@ export function buildMotionReferencePlan(params: {
   const seenRemoteUrls = new Set<string>();
   const seenLocalUris = new Set<string>();
   const seenAssetModules = new Set<number | string>();
-  const catalogImages = new Map<string, MotionImageRefPlanItem>();
 
   const pushIfRoom = (item: Omit<MotionImageRefPlanItem, 'imageIndex'>) => {
-    const catalogUse = item.catalogUses?.[0];
-    if (catalogUse) {
-      const catalogKey = publicStyleReferenceKey(catalogUse.ref);
-      const existing = catalogImages.get(catalogKey);
-      if (existing?.catalogUses) {
-        existing.catalogUses.push(catalogUse);
-        return;
-      }
-      if (plan.length >= maxImages) return;
-      const planned = { ...item, imageIndex: plan.length + 1 };
-      catalogImages.set(catalogKey, planned);
-      plan.push(planned);
-      return;
-    }
-
     if (plan.length >= maxImages) return;
     if (item.remoteUrl) {
       if (seenRemoteUrls.has(item.remoteUrl)) return;
@@ -475,21 +559,6 @@ export function buildMotionReferencePlan(params: {
   }
 
   for (const [styleOrder, styleRef] of (params.styleRefs ?? []).entries()) {
-    if (styleRef.catalogRef) {
-      if (styleRef.catalogRef.usage !== PUBLIC_STYLE_USAGE[styleRef.dim]) {
-        throw new PublicStyleCatalogError();
-      }
-      pushIfRoom({
-        kind: 'style',
-        roleLabel: STYLE_ROLE_LABELS[styleRef.dim],
-        detail: styleRef.label,
-        dim: styleRef.dim,
-        styleOrder,
-        catalogUses: [{ ref: styleRef.catalogRef, order: styleOrder, dim: styleRef.dim, label: styleRef.label }],
-        fileName: `style-${styleRef.dim}`,
-      });
-      continue;
-    }
     const remoteUrl =
       styleRef.remoteUrl && styleRef.remoteUrl.startsWith('http')
         ? styleRef.remoteUrl
@@ -500,19 +569,18 @@ export function buildMotionReferencePlan(params: {
       !remoteUrl && styleRef.localUri && !styleRef.localUri.startsWith('mock://')
         ? styleRef.localUri
         : undefined;
-    const isCustom = Boolean(remoteUrl || localUri);
+    if (!remoteUrl && !localUri) continue;
     pushIfRoom({
       kind: 'style',
       roleLabel: STYLE_ROLE_LABELS[styleRef.dim],
       detail: styleRef.label,
       dim: styleRef.dim,
       styleOrder,
-      ...(isCustom ? {} : { assetModule: styleRef.asset }),
       remoteUrl,
       localUri,
       bytes: styleRef.bytes,
       mimeType: styleRef.mimeType,
-      fileName: isCustom ? `style-${styleRef.dim}-custom` : `style-${styleRef.dim}`,
+      fileName: `style-${styleRef.dim}-custom`,
     });
   }
 
@@ -542,12 +610,6 @@ export function buildMotionReferencePlan(params: {
   return plan;
 }
 
-export function motionCatalogRequests(plan: readonly MotionImageRefPlanItem[]): PublicStyleReference[] {
-  return plan.flatMap((item) => item.catalogUses ?? [])
-    .sort((left, right) => left.order - right.order)
-    .map((use) => use.ref);
-}
-
 type MotionPromptReference =
   Pick<MotionImageRefPlanItem, 'imageIndex' | 'kind' | 'roleLabel' | 'detail' | 'dim'>;
 
@@ -560,19 +622,7 @@ export function motionPromptReferences(
 
   for (const { item, imageIndex } of submitted) {
     const reference = { imageIndex, kind: item.kind, roleLabel: item.roleLabel, detail: item.detail, dim: item.dim };
-    if (item.catalogUses) {
-      for (const use of item.catalogUses) {
-        styleRefs.push({
-          order: use.order,
-          reference: {
-            ...reference,
-            roleLabel: STYLE_ROLE_LABELS[use.dim],
-            detail: use.label,
-            dim: use.dim,
-          },
-        });
-      }
-    } else if (item.kind === 'style') {
+    if (item.kind === 'style') {
       styleRefs.push({ order: item.styleOrder ?? 0, reference });
     } else if (item.kind === 'identity') {
       identityRefs.push(reference);

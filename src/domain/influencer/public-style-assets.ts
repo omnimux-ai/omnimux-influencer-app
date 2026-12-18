@@ -35,6 +35,9 @@ export interface PublicStyleAsset {
   aliases?: string[];
   revision: string;
   title: string;
+  titleEn?: string;
+  description?: string;
+  tags?: string[];
   imageUrl?: string;
   defaultVariant: string;
   variants: PublicStyleVariant[];
@@ -132,6 +135,20 @@ function parseAsset(
   const id = key(item.id);
   const revision = key(item.revision);
   const title = label(item.title_zh) ?? label(item.title) ?? label(item.title_key);
+  const rawTitleEn = label(item.title);
+  const titleEn = rawTitleEn && rawTitleEn !== title ? rawTitleEn : undefined;
+  const description = label(item.description);
+  const tags: string[] = [];
+  const seenTags = new Set<string>();
+  if (Array.isArray(item.tags)) {
+    for (const rawTag of item.tags) {
+      const clean = label(rawTag);
+      if (clean && !seenTags.has(clean)) {
+        seenTags.add(clean);
+        tags.push(clean);
+      }
+    }
+  }
   const defaultVariant = key(item.default_variant);
   if (!id || !revision || !title || !defaultVariant || !Array.isArray(item.variants)) {
     throw new PublicStyleCatalogError();
@@ -170,6 +187,9 @@ function parseAsset(
     ...(aliases.length ? { aliases } : {}),
     revision,
     title,
+    ...(titleEn ? { titleEn } : {}),
+    ...(description ? { description } : {}),
+    ...(tags.length ? { tags } : {}),
     imageUrl: thumbnail && !originals.includes(thumbnail) ? thumbnail : undefined,
     defaultVariant,
     variants,

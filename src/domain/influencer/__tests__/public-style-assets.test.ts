@@ -14,7 +14,6 @@ import {
   DEFAULT_STYLE_OVERRIDES,
   buildMotionReferencePlan,
   compileRemakePrompt,
-  motionCatalogRequests,
   motionPromptReferences,
   prepareRemakeStyleReferences,
 } from '../remake-recipe';
@@ -66,7 +65,6 @@ const appCollections = {
 };
 
 const frontRef: PublicStyleReference = { asset_id: costume.id, revision: 'r1', variant: 'front', usage: 'costume' };
-const backdropRef: PublicStyleReference = { asset_id: 'scene-1', revision: 'r2', variant: 'default', usage: 'scene' };
 const person = {
   id: 'creator',
   name: '主播示例',
@@ -94,6 +92,32 @@ describe('public style asset catalog for App', () => {
     }, 'costume', apiBase);
     expect(parsed).toMatchObject({ version: 'release-1', page: 1, hasMore: true });
     expect(parsed.assets.map((item) => item.id)).toEqual([costume.id]);
+    expect(parsed.assets[0]).toMatchObject({
+      title: '新中式盘扣',
+      titleEn: 'New-Chinese silk jacket',
+    });
+    expect(parsed.assets[0].description).toBeUndefined();
+    expect(parsed.assets[0].tags).toBeUndefined();
+
+    const hairParsed = readPublicStylePage({
+      ...page,
+      items: [{
+        ...costume,
+        id: 'hair-test',
+        usages: ['hair'],
+        title: 'Hair Test',
+        title_zh: 'Hair Test',
+        description: 'Female hairstyle reference: layered bangs',
+        tags: ['分层', '分层', ''],
+      }],
+    }, 'hair', apiBase);
+    expect(hairParsed.assets[0]).toMatchObject({
+      title: 'Hair Test',
+      description: 'Female hairstyle reference: layered bangs',
+      tags: ['分层'],
+    });
+    expect(hairParsed.assets[0].titleEn).toBeUndefined();
+
     const back = selectPublicStyleAsset(parsed.assets[0], 'costume', 'back');
     expect(back).toEqual({
       title: '新中式盘扣',
@@ -275,9 +299,9 @@ describe('public style asset catalog for App', () => {
     }
   });
 
-  it('only reads fixture presets in Mock and preserves private custom images in Live', () => {
+  it('keeps Mock presets and Live catalog selections prompt-only while preserving manual custom images', () => {
     const mockPresets = {
-      outfit: [{ id: 'sample-outfit', name: '示例服装', asset: 1 }],
+      outfit: [{ id: 'sample-outfit', name: '示例服装', prompt: '利落西装剪裁', asset: 1 }],
       scene: [],
       hair: [],
       accessory: [],
@@ -285,59 +309,95 @@ describe('public style asset catalog for App', () => {
     };
     const overrides = { ...DEFAULT_STYLE_OVERRIDES, outfit: 'sample-outfit', scene: 'custom' };
     const customImages = {
-      scene: { id: 'private-scene', label: '我的图', dim: 'scene' as const, uri: 'file:///private/scene.webp' },
+      scene: { id: 'private-scene', label: '自选场景', dim: 'scene' as const, uri: 'file:///private/scene.webp' },
     };
     const mock = prepareRemakeStyleReferences({ mode: 'mock', overrides, mockPresets, customImages });
     const live = prepareRemakeStyleReferences({ mode: 'live', overrides, mockPresets, customImages });
-    expect(mock.styleRefs[0]).toMatchObject({ dim: 'outfit', asset: 1 });
+    expect(mock.presetLabels.outfit).toBe('示例服装（利落西装剪裁）');
+    expect(mock.styleRefs).toEqual([
+      { dim: 'scene', label: '自选场景', localUri: customImages.scene.uri, remoteUrl: undefined, bytes: undefined, mimeType: undefined },
+    ]);
     expect(live.unavailableDims).toEqual(['outfit']);
     expect(live.styleRefs).toHaveLength(1);
     expect(live.styleRefs[0]).toMatchObject({ dim: 'scene', localUri: customImages.scene.uri });
 
-    const selected = selectPublicStyleAsset(readPublicStylePage(page, 'costume', apiBase).assets[0], 'costume', 'back');
+    const asset = readPublicStylePage({
+      ...page,
+      items: [{ ...costume, tags: ['costume', 'new_chinese', 'silk', 'stand_collar'] }],
+    }, 'costume', apiBase).assets[0];
+    const selected = selectPublicStyleAsset(asset, 'costume', 'back');
     const current = prepareRemakeStyleReferences({
       mode: 'live',
       overrides: { ...overrides, outfit: publicStyleReferenceKey(selected.ref) },
       publicSelections: { outfit: selected },
+      publicAssets: { outfit: asset },
       mockPresets,
       customImages,
     });
     expect(current.unavailableDims).toEqual([]);
-    expect(current.styleRefs[0]).toMatchObject({ dim: 'outfit', catalogRef: selected.ref });
+    expect(current.presetLabels.outfit).toBe('新中式盘扣（New-Chinese silk jacket，stand collar）');
+    expect(current.styleRefs).toHaveLength(1);
+    expect(current.styleRefs[0]).toMatchObject({ dim: 'scene', localUri: customImages.scene.uri });
   });
 
-  it('deduplicates by asset, revision and variant while retaining each use in recipe order', () => {
-    const alsoStyle = { ...frontRef, usage: 'style' as const };
-    const back = { ...frontRef, variant: 'back', usage: 'hair' as const };
+  it('excludes catalog selections from buildMotionReferencePlan and keeps manual image refs only', () => {
+    const asset = readPublicStylePage(page, 'costume', apiBase).assets[0];
+    const selected = selectPublicStyleAsset(asset, 'costume', 'back');
+    const sceneSelected = selectPublicStyleAsset(
+      readPublicStylePage({
+        ...page,
+        items: [{
+          id: 'scene-warm-cafe',
+          market: 'cn',
+          revision: 'r2',
+          media_type: 'image',
+          title: 'Afternoon window cafe',
+          title_zh: '午后咖啡厅',
+          tags: ['scene', 'cafe', 'warm', 'indoor'],
+          safety: 'sfw',
+          usages: ['scene'],
+          surfaces: ['app'],
+          variants: [{ key: 'default', url: 'https://media.example/cafe.webp' }],
+          default_variant: 'default',
+        }],
+      }, 'scene', apiBase).assets[0],
+      'scene',
+      'default',
+    );
+    const overrides = {
+      ...DEFAULT_STYLE_OVERRIDES,
+      outfit: publicStyleReferenceKey(selected.ref),
+      scene: publicStyleReferenceKey(sceneSelected.ref),
+      hair: 'custom',
+    };
+    const prepared = prepareRemakeStyleReferences({
+      mode: 'live',
+      overrides,
+      publicSelections: { outfit: selected, scene: sceneSelected },
+      publicAssets: { outfit: asset },
+      customImages: {
+        hair: { id: 'h-custom', dim: 'hair', label: '自选发型', uri: 'file:///hair-custom.png' },
+      },
+    });
+    expect(prepared.styleRefs).toHaveLength(1);
+
     const plan = buildMotionReferencePlan({
       identity: person,
-      styleRefs: [
-        { dim: 'outfit', label: '服装正面', catalogRef: frontRef },
-        { dim: 'scene', label: '公用场景', catalogRef: backdropRef },
-        { dim: 'hair', label: '发型背面', catalogRef: back },
-        { dim: 'style', label: '同图服装风格', catalogRef: alsoStyle },
-      ],
-      maxImages: 4,
+      styleRefs: prepared.styleRefs,
     });
-    expect(plan.map((item) => item.imageIndex)).toEqual([1, 2, 3, 4]);
-    expect(motionCatalogRequests(plan)).toEqual([frontRef, backdropRef, back, alsoStyle]);
+    expect(plan.map((item) => [item.imageIndex, item.kind, item.dim])).toEqual([
+      [1, 'identity', undefined],
+      [2, 'style', 'hair'],
+    ]);
 
     const promptRefs = motionPromptReferences(plan.map((item) => ({ item, imageIndex: item.imageIndex })));
-    expect(promptRefs.slice(1).map(({ dim, imageIndex }) => [dim, imageIndex])).toEqual([
-      ['outfit', 2], ['scene', 3], ['hair', 4], ['style', 2],
-    ]);
-    const prompt = compileRemakePrompt(person, DEFAULT_STYLE_OVERRIDES, {}, promptRefs);
-    expect(prompt).toContain('服装参考 @图片2（服装正面）');
-    expect(prompt).toContain('风格参考 @图片2（同图服装风格）');
-
-    const prior = buildMotionReferencePlan({
-      identity: person,
-      styleRefs: [
-        { dim: 'outfit', label: '当前修订', catalogRef: frontRef },
-        { dim: 'style', label: '旧修订', catalogRef: { ...alsoStyle, revision: 'r0' } },
-      ],
-    });
-    expect(prior).toHaveLength(3);
+    const prompt = compileRemakePrompt(person, overrides, prepared.presetLabels, promptRefs);
+    expect(prompt).toContain('发型参考 @图片2（自选发型）');
+    expect(prompt).toContain('发型以 @图片2 为准');
+    expect(prompt).toContain('服装采用 新中式盘扣（New-Chinese silk jacket）');
+    expect(prompt).toContain('场景采用 午后咖啡厅');
+    expect(prompt).not.toContain('服装参考 @图片');
+    expect(prompt).not.toContain('场景参考 @图片');
   });
 });
 

@@ -94,7 +94,6 @@ import {
 import {
   APP_PUBLIC_ASSET_MARKET,
   PUBLIC_STYLE_USAGE,
-  PublicStyleCatalogError,
   publicStyleReferenceKey,
   type PublicStyleAsset,
   type PublicStyleReference,
@@ -114,7 +113,6 @@ import {
   applyStyleOverrideState,
   buildMotionReferencePlan,
   compileRemakePrompt,
-  motionCatalogRequests,
   motionPromptReferences,
   pinDefaultIdentityFirst,
   prepareRemakeStyleReferences,
@@ -3590,6 +3588,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       overrides: state.styleOverrides,
       customImages: state.styleCustomImages,
       publicSelections: state.publicStyleSelections,
+      publicAssets: state.publicStyleAssets,
       mockPresets: STYLE_PRESETS,
     });
     if (unavailableDims.length) {
@@ -3702,7 +3701,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if (!refPlan.some((item) => item.kind === 'identity' && (item.localUri || item.remoteUrl))) {
         throw new GatewayError('请先采集或建档真实本人形象');
       }
-      const publicUrls = await gatewayApi.resolvePublicStyleReferences(motionCatalogRequests(refPlan));
       const uploadedImgs: string[] = [];
       const uploadedRefs: { item: MotionImageRefPlanItem; imageIndex: number }[] = [];
       const cachedRemoteShots: Partial<Record<ShotSlotId, string>> = {
@@ -3727,11 +3725,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           let identityCacheUpdate: ResolvedPlanEntry['identityCacheUpdate'];
           let styleCustomCacheUpdate: ResolvedPlanEntry['styleCustomCacheUpdate'];
 
-          const catalogRef = planItem.catalogUses?.[0]?.ref;
-          if (catalogRef) {
-            resolvedUrl = publicUrls.get(publicStyleReferenceKey(catalogRef));
-            if (!resolvedUrl) throw new PublicStyleCatalogError();
-          } else if (!resolvedUrl && planItem.localUri) {
+          if (!resolvedUrl && planItem.localUri) {
             const meta = await resolveLocalFileMeta({
               uri: planItem.localUri,
               knownBytes: planItem.bytes,

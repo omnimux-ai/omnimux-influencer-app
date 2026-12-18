@@ -11,6 +11,7 @@ import {
   applyStyleCustomImage,
   applyStyleOverrideState,
   buildMotionReferencePlan,
+  buildRemakePresetPromptText,
   compileRemakePrompt,
   countIdentityShots,
   getFollowStyleDimensions,
@@ -18,6 +19,7 @@ import {
   isPlayableVideoThumbnailUri,
   parseExtractLink,
   pinDefaultIdentityFirst,
+  prepareRemakeStyleReferences,
   removeStyleCustomImageState,
   resolveActiveRemakeIdentity,
   resolveMediaSlotSource,
@@ -39,7 +41,7 @@ describe('converged motion MVP remake recipe', () => {
     expect(resolveRemakeMotionMode(sceneOverride)).toBe('motion');
   });
 
-  it('compiles @图片1..N references cleanly without forbidden motion edit words or middle dots', () => {
+  it('compiles @图片1..N only for identity and manual custom images while keeping presets prompt-only', () => {
     const plan = buildMotionReferencePlan({
       identity: {
         id: 'id_test',
@@ -48,8 +50,8 @@ describe('converged motion MVP remake recipe', () => {
         previewAsset: 'https://files.omnimux.ai/front.jpg',
       },
       styleRefs: [
-        { dim: 'outfit', label: '丝绒礼服', asset: 101 },
-        { dim: 'scene', label: '晚宴大厅', asset: 102 },
+        { dim: 'outfit', label: '自选服装', localUri: 'file:///custom-outfit.jpg' },
+        { dim: 'scene', label: '自选场景', remoteUrl: 'https://files.omnimux.ai/custom-scene.jpg' },
       ],
       customRefs: [
         { id: 'c1', label: '定制发饰', uri: 'file:///custom.png' },
@@ -59,8 +61,8 @@ describe('converged motion MVP remake recipe', () => {
     expect(plan).toHaveLength(5);
     expect(plan[0]).toMatchObject({ imageIndex: 1, kind: 'identity', roleLabel: '主出镜形象' });
     expect(plan[1]).toMatchObject({ imageIndex: 2, kind: 'identity', roleLabel: '人物多视角参考' });
-    expect(plan[2]).toMatchObject({ imageIndex: 3, kind: 'style', roleLabel: '服装参考', detail: '丝绒礼服' });
-    expect(plan[3]).toMatchObject({ imageIndex: 4, kind: 'style', roleLabel: '场景参考', detail: '晚宴大厅' });
+    expect(plan[2]).toMatchObject({ imageIndex: 3, kind: 'style', roleLabel: '服装参考', detail: '自选服装' });
+    expect(plan[3]).toMatchObject({ imageIndex: 4, kind: 'style', roleLabel: '场景参考', detail: '自选场景' });
     expect(plan[4]).toMatchObject({ imageIndex: 5, kind: 'custom', roleLabel: '自定义参考图' });
 
     const prompt = compileRemakePrompt(
@@ -70,19 +72,30 @@ describe('converged motion MVP remake recipe', () => {
         makeupLabel: '财阀千金',
         has360: true,
       },
-      { ...DEFAULT_STYLE_OVERRIDES, outfit: 'velvet', scene: 'gala_hall' },
-      { outfit: '丝绒礼服', scene: '晚宴大厅' },
+      {
+        ...DEFAULT_STYLE_OVERRIDES,
+        outfit: CUSTOM_STYLE_OVERRIDE_ID,
+        hair: 'wave',
+        scene: CUSTOM_STYLE_OVERRIDE_ID,
+      },
+      {
+        outfit: '自选服装',
+        hair: '法式波浪（蓬松侧分法式大波浪长卷发）',
+        scene: '自选场景',
+      },
       plan,
     );
 
     expect(prompt).toContain('@图片1');
     expect(prompt).toContain('人物多视角参考 @图片2');
-    expect(prompt).toContain('服装参考 @图片3（丝绒礼服）');
-    expect(prompt).toContain('场景参考 @图片4（晚宴大厅）');
+    expect(prompt).toContain('服装参考 @图片3（自选服装）');
+    expect(prompt).toContain('场景参考 @图片4（自选场景）');
     expect(prompt).toContain('自定义参考图 @图片5（定制发饰）');
     expect(prompt).toContain('360° 一致性');
-    expect(prompt).toContain('服装采用 丝绒礼服');
-    expect(prompt).toContain('场景采用 晚宴大厅');
+    expect(prompt).toContain('服装以 @图片3 为准');
+    expect(prompt).toContain('场景以 @图片4 为准');
+    expect(prompt).toContain('发型采用 法式波浪（蓬松侧分法式大波浪长卷发）');
+    expect(prompt).not.toContain('发型参考 @图片');
     expect(prompt).not.toContain('参考参考');
     expect(prompt).not.toContain('·');
     for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
@@ -90,13 +103,14 @@ describe('converged motion MVP remake recipe', () => {
     }
   });
 
-  it('deduplicates repeated style assets and enforces the 10-image gateway cap', () => {
+  it('deduplicates repeated custom style URLs and enforces the 10-image gateway cap', () => {
     const customRefs = Array.from({ length: 12 }, (_, idx) => ({
       id: `c_${idx}`,
       label: `图${idx}`,
       uri: `https://files.omnimux.ai/custom-${idx}.jpg`,
     }));
 
+    const sharedUrl = 'https://files.omnimux.ai/shared-custom.jpg';
     const plan = buildMotionReferencePlan({
       identity: {
         id: 'id_cap',
@@ -104,14 +118,14 @@ describe('converged motion MVP remake recipe', () => {
         previewAsset: 'https://files.omnimux.ai/front.jpg',
       },
       styleRefs: [
-        { dim: 'outfit', label: '丝绒', asset: 201 },
-        { dim: 'style', label: '同资产风格', asset: 201 },
+        { dim: 'outfit', label: '自选服装', remoteUrl: sharedUrl },
+        { dim: 'style', label: '同图风格', remoteUrl: sharedUrl },
       ],
       customRefs,
     });
 
     expect(plan).toHaveLength(10);
-    expect(plan.filter((item) => item.assetModule === 201)).toHaveLength(1);
+    expect(plan.filter((item) => item.remoteUrl === sharedUrl)).toHaveLength(1);
     expect(plan[9].imageIndex).toBe(10);
   });
 
@@ -379,12 +393,11 @@ describe('converged motion MVP remake recipe', () => {
       },
       styleRefs: [
         { dim: 'outfit', label: outfitCustom.label, localUri: outfitCustom.uri },
-        { dim: 'hair', label: '法式波浪', asset: 302 },
         { dim: 'scene', label: sceneCustom.label, remoteUrl: sceneCustom.uri },
       ],
     });
 
-    expect(plan).toHaveLength(4);
+    expect(plan).toHaveLength(3);
     expect(plan[1]).toMatchObject({
       imageIndex: 2,
       kind: 'style',
@@ -396,13 +409,6 @@ describe('converged motion MVP remake recipe', () => {
     });
     expect(plan[2]).toMatchObject({
       imageIndex: 3,
-      kind: 'style',
-      dim: 'hair',
-      roleLabel: '发型参考',
-      assetModule: 302,
-    });
-    expect(plan[3]).toMatchObject({
-      imageIndex: 4,
       kind: 'style',
       dim: 'scene',
       roleLabel: '场景参考',
@@ -419,16 +425,16 @@ describe('converged motion MVP remake recipe', () => {
         has360: false,
       },
       { ...DEFAULT_STYLE_OVERRIDES, outfit: CUSTOM_STYLE_OVERRIDE_ID, hair: 'wave', scene: CUSTOM_STYLE_OVERRIDE_ID },
-      { outfit: '自选服装', hair: '法式波浪', scene: '自选场景' },
+      { outfit: '自选服装', hair: '法式波浪（蓬松侧分法式大波浪长卷发）', scene: '自选场景' },
       plan,
     );
 
     expect(prompt).toContain('服装参考 @图片2（自选服装）');
     expect(prompt).toContain('服装以 @图片2 为准');
-    expect(prompt).toContain('发型参考 @图片3（法式波浪）');
-    expect(prompt).toContain('发型采用 法式波浪');
-    expect(prompt).toContain('场景参考 @图片4（自选场景）');
-    expect(prompt).toContain('场景以 @图片4 为准');
+    expect(prompt).not.toContain('发型参考 @图片');
+    expect(prompt).toContain('发型采用 法式波浪（蓬松侧分法式大波浪长卷发）');
+    expect(prompt).toContain('场景参考 @图片3（自选场景）');
+    expect(prompt).toContain('场景以 @图片3 为准');
     expect(prompt).not.toContain('·');
     for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
       expect(prompt).not.toContain(word);
@@ -545,8 +551,7 @@ describe('converged motion MVP remake recipe', () => {
     };
     const partialRefs = [
       { imageIndex: 1, kind: 'identity' as const, roleLabel: '主出镜形象' },
-      { imageIndex: 2, kind: 'style' as const, roleLabel: '服装参考', detail: '丝绒礼服', dim: 'outfit' as const },
-      { imageIndex: 3, kind: 'style' as const, roleLabel: '场景参考', detail: '自选场景', dim: 'scene' as const },
+      { imageIndex: 2, kind: 'style' as const, roleLabel: '场景参考', detail: '自选场景', dim: 'scene' as const },
     ];
     expect(getFollowStyleDimensions(partialOverrides, partialRefs)).toEqual([
       'hair',
@@ -565,7 +570,8 @@ describe('converged motion MVP remake recipe', () => {
       partialRefs,
     );
     expect(partialPrompt).toContain('服装采用 丝绒礼服');
-    expect(partialPrompt).toContain('场景以 @图片3 为准');
+    expect(partialPrompt).not.toContain('服装参考 @图片');
+    expect(partialPrompt).toContain('场景以 @图片2 为准');
     expect(partialPrompt).toContain('发型、配饰、风格严格参考原视频并按原视频实际画面完整还原');
     expect(partialPrompt).not.toMatch(/服装[^，]*严格参考原视频/);
     expect(partialPrompt).not.toMatch(/场景[^，]*严格参考原视频/);
@@ -600,5 +606,95 @@ describe('converged motion MVP remake recipe', () => {
     expect(allOverriddenPrompt).toContain('@图片1 仅用于锁定人物面部五官、骨相与体型特征');
     expect(allOverriddenPrompt).not.toContain('严格参考原视频');
     expect(FOLLOW_STYLE_OVERRIDE_ID).toBe('follow');
+  });
+
+  it('builds prompt-only preset text cleanly for catalog metadata, hairstyles, and mock presets', async () => {
+    expect(
+      buildRemakePresetPromptText({
+        title: '蝴蝶高层次剪',
+        asset: {
+          id: 'hair-butterfly-layers',
+          title: '蝴蝶高层次剪',
+          titleEn: 'Butterfly High-Layered Cut',
+          description: 'Female hairstyle reference: long butterfly layered haircut, lifted voluminous roots',
+          tags: ['蝴蝶剪', '显发量'],
+        },
+      }),
+    ).toBe('蝴蝶高层次剪（long butterfly layered haircut, lifted voluminous roots）');
+
+    expect(
+      buildRemakePresetPromptText({
+        title: '蝴蝶高层次剪',
+        asset: {
+          id: 'hair-butterfly-layers',
+          title: '蝴蝶高层次剪',
+          titleEn: 'Butterfly High-Layered Cut',
+        },
+      }),
+    ).toContain('long butterfly layered haircut');
+
+    expect(
+      buildRemakePresetPromptText({
+        title: '新中式客厅（白天）',
+        asset: {
+          id: 'shisei-scene-e003',
+          title: '新中式客厅（白天）',
+          titleEn: 'Neo-Chinese Living Room (Day)',
+          tags: ['shisei', 'scene', 'indoor', 'male', '新中式客厅（白天）', '居家', 'all_season', 't1', 't2', 't3', 't4', 't5'],
+        },
+      }),
+    ).toBe('新中式客厅（白天）（Neo-Chinese Living Room (Day)，indoor，居家，t1，t2，t3）');
+
+    expect(
+      buildRemakePresetPromptText({
+        title: '卡其风衣',
+        asset: {
+          id: 'costume-smart-trench',
+          title: '卡其风衣',
+          titleEn: 'Sand trench coat',
+          tags: ['costume', 'trench', 'urban', 'commute', 'autumn'],
+        },
+      }),
+    ).toBe('卡其风衣（Sand trench coat，urban，commute，autumn）');
+
+    expect(
+      buildRemakePresetPromptText({
+        title: '露肩针织',
+        prompt: '奶白色斜露肩细绒针织毛衣，宽松柔软剪裁与自然衣袖褶皱',
+      }),
+    ).toBe('露肩针织（奶白色斜露肩细绒针织毛衣，宽松柔软剪裁与自然衣袖褶皱）');
+
+    expect(buildRemakePresetPromptText({ title: '纯标题预设' })).toBe('纯标题预设');
+
+    const catalogUrl = new URL('../../../services/api/starmiro-catalog.ts', import.meta.url);
+    const catalogSrc = await (globalThis as unknown as { Bun: { file: (u: URL) => { text: () => Promise<string> } } }).Bun.file(catalogUrl).text();
+    const presetsMatch = catalogSrc.match(/export const STYLE_PRESETS:[\s\S]*?^\};/m);
+    expect(presetsMatch).not.toBeNull();
+    const presetsBlock = presetsMatch![0];
+    const promptMatches = Array.from(
+      presetsBlock.matchAll(/id:\s*'([^']+)',\s*\n\s*name:\s*'([^']+)',\s*\n\s*prompt:\s*'([^']+)'/g),
+    );
+    expect(promptMatches).toHaveLength(27);
+
+    for (const match of promptMatches) {
+      const id = match[1]!;
+      const name = match[2]!;
+      const promptText = match[3]!;
+      expect(promptText.trim().length).toBeGreaterThan(0);
+      const res = prepareRemakeStyleReferences({
+        mode: 'mock',
+        overrides: { ...DEFAULT_STYLE_OVERRIDES, outfit: id },
+        customImages: {},
+        mockPresets: { outfit: [{ id, name, prompt: promptText }] },
+      });
+      expect(res.styleRefs).toEqual([]);
+      const compiled = res.presetLabels.outfit;
+      expect(compiled).toBe(`${name}（${promptText}）`);
+      expect(compiled).not.toContain('·');
+      expect(compiled).not.toContain('✦');
+      for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
+        expect(compiled).not.toContain(word);
+      }
+    }
   });
 });
