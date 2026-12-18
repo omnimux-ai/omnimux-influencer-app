@@ -377,7 +377,9 @@ describe('ui cleanliness contract', () => {
     expect(sheetSrc).toContain('footerDock');
     expect(sheetSrc).toMatch(/bodyContentFull:\s*\{[\s\S]*?flexGrow:\s*1[\s\S]*?justifyContent:\s*'center'/);
 
-    expect(workPreviewSrc).toContain('footerTop={footerTop}');
+    expect(workPreviewSrc).toContain('FullscreenVideoViewer');
+    expect(workPreviewSrc).toContain('centerActions={videoCenterActions}');
+    expect(workPreviewSrc).not.toContain('previewMediaBox');
     expect(workPreviewSrc).not.toContain('mvActionRow');
 
     expect(identitiesSrc).toContain('FullscreenImageViewer');

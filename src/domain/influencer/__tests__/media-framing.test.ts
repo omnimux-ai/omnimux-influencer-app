@@ -570,8 +570,8 @@ describe('no-letterbox preview contract across App and H5', () => {
 
     const workModalSrc = await readRepoText('src/components/ui/WorkPreviewModal.tsx');
     expect(workModalSrc).toContain('FullscreenImageViewer');
+    expect(workModalSrc).toContain('FullscreenVideoViewer');
     expect(workModalSrc).toContain('resolveWorkPreviewMeasuredRatio');
-    expect(workModalSrc).toContain('clampWideCardAspectRatio(effectiveRatio)');
 
     const videoCardSrc = await readRepoText('src/components/ui/VideoCardPreview.tsx');
     expect(videoCardSrc).toContain('recyclingKey={props.uri}');

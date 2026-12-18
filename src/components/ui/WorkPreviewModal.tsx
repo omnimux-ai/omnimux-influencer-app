@@ -13,26 +13,13 @@ import {
   UserPlus,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  Platform,
-  Pressable,
-  Share,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-  type LayoutChangeEvent,
-} from 'react-native';
+import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import {
   isLocalImportedTask,
   isLocalWorkMediaUpscalable,
 } from '@/domain/influencer/local-works';
-import {
-  resolveAdaptiveMediaAspectRatio,
-  resolvePreviewBoxDimensions,
-  resolveWorkPreviewMeasuredRatio,
-} from '@/domain/influencer/media-framing';
+import { resolveWorkPreviewMeasuredRatio } from '@/domain/influencer/media-framing';
 import { resolveTaskSaveTarget } from '@/domain/influencer/media-save';
 import { isOptimisticTask } from '@/domain/influencer/optimistic-tasks';
 import type { InfluencerTask } from '@/domain/influencer/types';
@@ -44,8 +31,6 @@ import {
   isVideoTaskKind,
 } from '@/domain/influencer/upscale';
 import {
-  clampWideCardAspectRatio,
-  classifyMediaOrientation,
   resolvePlayableTaskVideoUri,
   resolveRemakeFromTaskPlan,
   resolveRemoteTaskVideoUri,
@@ -56,15 +41,15 @@ import { verifyCachedWorkFileExists } from '@/services/storage/work-media-cache-
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII } from '@/theme/tokens';
 import { BottomSheetModal } from './BottomSheetModal';
 import {
   FullscreenImageViewer,
   type FullscreenImageViewerActionItem,
 } from './FullscreenImageViewer';
+import { FullscreenVideoViewer } from './FullscreenVideoViewer';
 import { InkButton } from './InkButton';
 import { ModalActionNotice } from './ModalActionNotice';
-import { TaskVideoPlayer } from './TaskVideoPlayer';
 import { useMeasuredMediaRatios } from './useMeasuredMediaRatios';
 import { useMediaSaveAction } from './useMediaSaveAction';
 
@@ -77,7 +62,6 @@ interface WorkPreviewModalProps {
 export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const { task } = props;
   const router = useRouter();
-  const { height: windowHeight } = useWindowDimensions();
   const dataMode = useAuthStore((s) => s.dataMode);
   const token = useAuthStore((s) => s.token);
   const showToast = useToastStore((s) => s.show);
@@ -97,7 +81,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
   const [submittingMultiView, setSubmittingMultiView] = useState(false);
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
-  const [bodyWidth, setBodyWidth] = useState(0);
   const pendingPostDismissRef = useRef<(() => void) | null>(null);
   const pendingPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -147,26 +130,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   });
   const resolvedRatio = resolveTaskMediaAspectRatio(task, measuredRatio);
   const effectiveRatio = showingMultiView ? (measuredRatio ?? 16 / 9) : resolvedRatio;
-  const isLandscapePreview =
-    Boolean(playableVideoUri) && classifyMediaOrientation(effectiveRatio) === 'landscape';
-  const maxPreviewHeight = Math.round(Math.min(Math.max(windowHeight * 0.56, 360), 500));
-  const boxAspectRatio = resolveAdaptiveMediaAspectRatio({
-    mediaWidth: effectiveRatio ?? undefined,
-    mediaHeight: 1,
-    fallbackRatio: 3 / 4,
-  });
-  const previewBoxDims = resolvePreviewBoxDimensions({
-    availableWidth: bodyWidth,
-    maxHeight: maxPreviewHeight,
-    aspectRatio: boxAspectRatio,
-  });
-
-  const handlePreviewBodyLayout = (event: LayoutChangeEvent) => {
-    const nextWidth = event.nativeEvent.layout.width;
-    if (nextWidth > 0 && Math.abs(nextWidth - bodyWidth) > 1) {
-      setBodyWidth(nextWidth);
-    }
-  };
 
   const flushPendingPostDismiss = useCallback(() => {
     if (pendingPostDismissTimerRef.current) {
@@ -189,24 +152,27 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     };
   }, []);
 
-  const closeModal = () => {
+  const closeModal = useCallback(() => {
     saveAction.reset();
     setMultiViewTaskId(null);
     setConfirmDeleteTaskId(null);
     props.onClose();
-  };
+  }, [saveAction, props]);
 
-  const closeAndRunAfterDismiss = (action: () => void) => {
-    pendingPostDismissRef.current = action;
-    closeModal();
-    if (pendingPostDismissTimerRef.current) {
-      clearTimeout(pendingPostDismissTimerRef.current);
-    }
-    pendingPostDismissTimerRef.current = setTimeout(
-      flushPendingPostDismiss,
-      Platform.OS === 'ios' ? 380 : 60,
-    );
-  };
+  const closeAndRunAfterDismiss = useCallback(
+    (action: () => void) => {
+      pendingPostDismissRef.current = action;
+      closeModal();
+      if (pendingPostDismissTimerRef.current) {
+        clearTimeout(pendingPostDismissTimerRef.current);
+      }
+      pendingPostDismissTimerRef.current = setTimeout(
+        flushPendingPostDismiss,
+        Platform.OS === 'ios' ? 380 : 60,
+      );
+    },
+    [closeModal, flushPendingPostDismiss],
+  );
 
   const handleSavePreviewMedia = () => {
     if (!task) return;
@@ -377,8 +343,8 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   };
 
   const isImagePreview = Boolean(task && !playableVideoUri && task.status !== 'failed');
-  const isSheetPreview = Boolean(task && !isImagePreview);
-  const isFullscreenSheet = !confirmingDelete && task?.status !== 'failed';
+  const isVideoPreview = Boolean(task && playableVideoUri && task.status !== 'failed');
+  const isFailedSheet = Boolean(task && task.status === 'failed');
   const isLocalTask = isLocalImportedTask(task);
   const isOptimistic = isOptimisticTask(task);
 
@@ -424,7 +390,62 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     </>
   ) : null;
 
-  // Build iOS-Photos-style floating chrome actions when previewing an image work.
+  const sharedLeftAction: FullscreenImageViewerActionItem | null =
+    task && (isImagePreview || isVideoPreview)
+      ? {
+          key: 'share',
+          label: '分享',
+          accessibilityLabel: '分享',
+          icon: <Share2 size={20} color={COLORS.textPrimary} strokeWidth={1.85} />,
+          onPress: () => handleShare(),
+        }
+      : null;
+
+  const sharedRightAction: FullscreenImageViewerActionItem | null =
+    task && (isImagePreview || isVideoPreview)
+      ? {
+          key: 'delete',
+          label: '删除作品',
+          accessibilityLabel: '删除作品',
+          tone: 'danger',
+          disabled: savingMedia,
+          icon: <Trash2 size={20} color={COLORS.error} strokeWidth={1.85} />,
+          onPress: () => {
+            void Haptics.selectionAsync().catch(() => undefined);
+            setConfirmDeleteTaskId(task.task_id);
+          },
+        }
+      : null;
+
+  const baseCenterActions: FullscreenImageViewerActionItem[] =
+    task && (isImagePreview || isVideoPreview)
+      ? [
+          {
+            key: 'save',
+            label: saveAction.phase === 'idle' ? '保存' : saveAction.label,
+            accessibilityLabel: saveAction.label,
+            tone: saveAction.phase === 'saved' ? 'success' : 'default',
+            loading: savingMedia,
+            disabled: submittingMultiView,
+            icon:
+              saveAction.phase === 'saved' ? (
+                <Check size={18} color={COLORS.success} strokeWidth={2.2} />
+              ) : (
+                <Download size={18} color={COLORS.textPrimary} strokeWidth={1.85} />
+              ),
+            onPress: () => handleSavePreviewMedia(),
+          },
+          {
+            key: 'remake',
+            label: '拍同款',
+            accessibilityLabel: '拍同款',
+            disabled: savingMedia || submittingMultiView,
+            icon: <Clapperboard size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+            onPress: () => handleRemake(),
+          },
+        ]
+      : [];
+
   const canUpscaleCurrentImage = Boolean(
     task && isImagePreview && (isLocalTask ? canUpscaleLocal && !isVideoTaskKind(task.kind) : canUpscaleImage),
   );
@@ -454,56 +475,10 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       identities.some((x) => x.gatewayTaskId === task.task_id || x.id === `gw_${task.task_id}`),
   );
 
-  const imageLeftAction: FullscreenImageViewerActionItem | null =
-    task && isImagePreview
-      ? {
-          key: 'share',
-          label: '分享',
-          accessibilityLabel: '分享',
-          icon: <Share2 size={20} color={COLORS.textPrimary} strokeWidth={1.85} />,
-          onPress: handleShare,
-        }
-      : null;
-
-  const imageRightAction: FullscreenImageViewerActionItem | null =
-    task && isImagePreview
-      ? {
-          key: 'delete',
-          label: '删除作品',
-          accessibilityLabel: '删除作品',
-          tone: 'danger',
-          disabled: savingMedia,
-          icon: <Trash2 size={20} color={COLORS.error} strokeWidth={1.85} />,
-          onPress: () => setConfirmDeleteTaskId(task.task_id),
-        }
-      : null;
-
   const imageCenterActions: FullscreenImageViewerActionItem[] =
     task && isImagePreview
       ? [
-          {
-            key: 'save',
-            label: saveAction.phase === 'idle' ? '保存' : saveAction.label,
-            accessibilityLabel: saveAction.label,
-            tone: saveAction.phase === 'saved' ? 'success' : 'default',
-            loading: savingMedia,
-            disabled: submittingMultiView,
-            icon:
-              saveAction.phase === 'saved' ? (
-                <Check size={18} color={COLORS.success} strokeWidth={2.2} />
-              ) : (
-                <Download size={18} color={COLORS.textPrimary} strokeWidth={1.85} />
-              ),
-            onPress: handleSavePreviewMedia,
-          },
-          {
-            key: 'remake',
-            label: '拍同款',
-            accessibilityLabel: '拍同款',
-            disabled: savingMedia || submittingMultiView,
-            icon: <Clapperboard size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
-            onPress: () => handleRemake(),
-          },
+          ...baseCenterActions,
           ...(showCharacterMultiviewToggle
             ? [
                 {
@@ -603,54 +578,64 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
         ]
       : [];
 
-  // Build BottomSheetModal actions for video works and failed tasks.
-  let footerTop: ReactNode;
-  if (task && isSheetPreview && isFullscreenSheet) {
-    if (isLocalTask && canUpscaleLocal && isVideoTaskKind(task.kind)) {
-      const localVideoSource = buildUpscaleVideoSourceFromTask(task, dataMode);
-      if (localVideoSource) {
-        footerTop = (
-          <InkButton
-            label="提升画质"
-            variant="secondary"
-            disabled={savingMedia || submittingMultiView}
-            onPress={() => {
-              closeAndRunAfterDismiss(() => {
-                prepareUpscaleVideo(localVideoSource);
-                router.push('/upscale-video');
-              });
-            }}
-            style={{ flex: 1 }}
-          />
-        );
-      }
-    } else if (isVideoTaskKind(task.kind) && canUpscaleVideo) {
-      const videoSource = buildUpscaleVideoSourceFromTask(task, dataMode);
-      if (videoSource) {
-        footerTop = (
-          <InkButton
-            label="提升画质"
-            variant="secondary"
-            disabled={savingMedia || submittingMultiView}
-            onPress={() => {
-              closeAndRunAfterDismiss(() => {
-                prepareUpscaleVideo(videoSource);
-                router.push('/upscale-video');
-              });
-            }}
-            style={{ flex: 1 }}
-          />
-        );
-      }
-    }
-  }
+  const canUpscaleCurrentVideo = Boolean(
+    task && isVideoPreview && isVideoTaskKind(task.kind) && (isLocalTask ? canUpscaleLocal : canUpscaleVideo),
+  );
+  const videoUpscaleSource =
+    task && canUpscaleCurrentVideo ? buildUpscaleVideoSourceFromTask(task, dataMode) : null;
 
-  let footer: ReactNode;
-  if (task && isSheetPreview) {
+  const videoCenterActions: FullscreenImageViewerActionItem[] =
+    task && isVideoPreview
+      ? [
+          ...baseCenterActions,
+          ...(videoUpscaleSource
+            ? [
+                {
+                  key: 'upscale',
+                  label: '提升画质',
+                  accessibilityLabel: '提升画质',
+                  disabled: savingMedia || submittingMultiView,
+                  icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+                  onPress: () => {
+                    closeAndRunAfterDismiss(() => {
+                      prepareUpscaleVideo(videoUpscaleSource);
+                      router.push('/upscale-video');
+                    });
+                  },
+                },
+              ]
+            : []),
+        ]
+      : [];
+
+  const saveActionNoticeNode = saveAction.notice ? (
+    <ModalActionNotice
+      tone={saveAction.notice.tone}
+      message={saveAction.notice.message}
+      actionLabel={saveAction.actionLabel}
+      onAction={saveAction.actionLabel ? saveAction.handleNoticeAction : undefined}
+      onDismiss={saveAction.dismissNotice}
+    />
+  ) : undefined;
+
+  const confirmDeleteOverlayNode = confirmingDelete ? (
+    <BottomSheetModal
+      visible
+      presentation="overlay"
+      title="确认删除作品"
+      onClose={() => setConfirmDeleteTaskId(null)}
+      footer={deleteConfirmFooter}
+    >
+      <Text style={styles.confirmDesc}>{deleteConfirmDesc}</Text>
+    </BottomSheetModal>
+  ) : undefined;
+
+  let failedSheetFooter: ReactNode;
+  if (task && isFailedSheet) {
     if (confirmingDelete) {
-      footer = deleteConfirmFooter;
-    } else if (task.status === 'failed') {
-      footer = (
+      failedSheetFooter = deleteConfirmFooter;
+    } else {
+      failedSheetFooter = (
         <>
           <InkButton
             label="删除作品"
@@ -691,60 +676,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
           />
         </>
       );
-    } else {
-      footer = (
-        <>
-          <InkButton
-            label={saveAction.label}
-            variant={saveAction.phase === 'saved' ? 'success' : 'primary'}
-            icon={
-              saveAction.phase === 'saved' ? (
-                <Check size={15} color={COLORS.success} strokeWidth={2.4} />
-              ) : (
-                <Download size={15} color={COLORS.textOnInk} />
-              )
-            }
-            loading={savingMedia}
-            loadingLabel={saveAction.label}
-            progress={saveAction.phase === 'downloading' ? saveAction.downloadProgress : null}
-            disabled={submittingMultiView}
-            onPress={handleSavePreviewMedia}
-            style={{ flex: 1, paddingHorizontal: 12 }}
-          />
-          <InkButton
-            label="拍同款"
-            variant="secondary"
-            disabled={savingMedia || submittingMultiView}
-            onPress={handleRemake}
-            style={{ flex: 1, paddingHorizontal: 12 }}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="删除作品"
-            accessibilityState={{ disabled: savingMedia }}
-            disabled={savingMedia}
-            onPress={() => {
-              void Haptics.selectionAsync().catch(() => undefined);
-              setConfirmDeleteTaskId(task.task_id);
-            }}
-            style={({ pressed }) => [
-              styles.actionIconBtn,
-              savingMedia && styles.iconBtnDisabled,
-              pressed && !savingMedia && styles.pressed,
-            ]}
-          >
-            <Trash2 size={18} color={COLORS.error} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="分享"
-            onPress={handleShare}
-            style={({ pressed }) => [styles.actionIconBtn, pressed && styles.pressed]}
-          >
-            <Share2 size={18} color={COLORS.textPrimary} />
-          </Pressable>
-        </>
-      );
     }
   }
 
@@ -759,60 +690,62 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
         onClose={handleModalClose}
         onDismiss={flushPendingPostDismiss}
         onImageLoad={onImageLoad(activeImageSource)}
-        leftAction={imageLeftAction}
+        leftAction={sharedLeftAction}
         centerActions={imageCenterActions}
-        rightAction={imageRightAction}
+        rightAction={sharedRightAction}
         moreActions={imageMoreActions}
-        footerNotice={
-          isImagePreview && saveAction.notice ? (
-            <ModalActionNotice
-              tone={saveAction.notice.tone}
-              message={saveAction.notice.message}
-              actionLabel={saveAction.actionLabel}
-              onAction={saveAction.actionLabel ? saveAction.handleNoticeAction : undefined}
-              onDismiss={saveAction.dismissNotice}
-            />
-          ) : undefined
+        footerNotice={isImagePreview ? saveActionNoticeNode : undefined}
+        overlay={isImagePreview ? confirmDeleteOverlayNode : undefined}
+      />
+
+      <FullscreenVideoViewer
+        visible={isVideoPreview}
+        uri={playableVideoUri}
+        mediaKey={task?.task_id}
+        cachedUri={cachedVideoUri}
+        fallbackUri={
+          remoteVideoUri && remoteVideoUri !== playableVideoUri
+            ? remoteVideoUri
+            : null
         }
-        overlay={
-          isImagePreview && confirmingDelete ? (
-            <BottomSheetModal
-              visible
-              presentation="overlay"
-              title="确认删除作品"
-              onClose={() => setConfirmDeleteTaskId(null)}
-              footer={deleteConfirmFooter}
-            >
-              <Text style={styles.confirmDesc}>{deleteConfirmDesc}</Text>
-            </BottomSheetModal>
-          ) : undefined
-        }
+        authToken={token}
+        posterSource={posterSource}
+        aspectRatio={effectiveRatio}
+        durationSec={task?.duration_sec ?? null}
+        title={task?.title}
+        presentation="modal"
+        suspended={confirmingDelete}
+        onClose={handleModalClose}
+        onDismiss={flushPendingPostDismiss}
+        onCacheInvalidated={() => {
+          if (task) {
+            invalidateWorkMediaCache(task.task_id, 'video');
+          }
+        }}
+        onVideoSize={(size) => {
+          if (playableVideoUri) {
+            recordDimensions(playableVideoUri, size.width, size.height);
+          }
+        }}
+        leftAction={sharedLeftAction}
+        centerActions={videoCenterActions}
+        rightAction={sharedRightAction}
+        footerNotice={isVideoPreview ? saveActionNoticeNode : undefined}
+        overlay={isVideoPreview ? confirmDeleteOverlayNode : undefined}
       />
 
       <BottomSheetModal
-        visible={isSheetPreview}
+        visible={isFailedSheet}
         title={confirmingDelete ? '确认删除作品' : (task?.title ?? '')}
-        fullscreen={isFullscreenSheet}
+        fullscreen={false}
         onClose={handleModalClose}
         onDismiss={flushPendingPostDismiss}
-        footerTop={footerTop}
-        footer={footer}
-        footerNotice={
-          isSheetPreview && isFullscreenSheet && saveAction.notice ? (
-            <ModalActionNotice
-              tone={saveAction.notice.tone}
-              message={saveAction.notice.message}
-              actionLabel={saveAction.actionLabel}
-              onAction={saveAction.actionLabel ? saveAction.handleNoticeAction : undefined}
-              onDismiss={saveAction.dismissNotice}
-            />
-          ) : undefined
-        }
+        footer={failedSheetFooter}
       >
-        {task && isSheetPreview ? (
+        {task && isFailedSheet ? (
           confirmingDelete ? (
             <Text style={styles.confirmDesc}>{deleteConfirmDesc}</Text>
-          ) : task.status === 'failed' ? (
+          ) : (
             <View style={styles.failDetailCard}>
               <Text style={styles.failReason}>
                 {task.fail_reason ||
@@ -821,47 +754,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                     : '生成超时，系统已自动退回星钻。')}
               </Text>
             </View>
-          ) : playableVideoUri ? (
-            <View style={styles.previewBody} onLayout={handlePreviewBodyLayout}>
-              <View
-                style={
-                  previewBoxDims
-                    ? [
-                        styles.previewMediaBox,
-                        { width: previewBoxDims.width, height: previewBoxDims.height },
-                      ]
-                    : isLandscapePreview
-                      ? [
-                          styles.previewMediaBox,
-                          styles.previewMediaBoxWide,
-                          { aspectRatio: clampWideCardAspectRatio(effectiveRatio) },
-                        ]
-                      : [
-                          styles.previewMediaBox,
-                          { width: '100%', height: Math.min(400, maxPreviewHeight) },
-                        ]
-                }
-              >
-                <TaskVideoPlayer
-                  key={task.task_id}
-                  uri={playableVideoUri}
-                  cachedUri={cachedVideoUri}
-                  fallbackUri={
-                    remoteVideoUri && remoteVideoUri !== playableVideoUri
-                      ? remoteVideoUri
-                      : null
-                  }
-                  authToken={token}
-                  posterSource={posterSource}
-                  contentFit="contain"
-                  onCacheInvalidated={() => invalidateWorkMediaCache(task.task_id, 'video')}
-                  onVideoSize={(size) => {
-                    recordDimensions(playableVideoUri, size.width, size.height);
-                  }}
-                />
-              </View>
-            </View>
-          ) : null
+          )
         ) : null}
       </BottomSheetModal>
     </>
@@ -881,43 +774,9 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: COLORS.textPrimary,
   },
-  previewBody: {
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  previewMediaBox: {
-    alignSelf: 'center',
-    borderRadius: RADII.card,
-    overflow: 'hidden',
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-  },
-  previewMediaBoxWide: {
-    height: undefined,
-    width: '100%',
-    backgroundColor: COLORS.surfaceCard,
-  },
   confirmDesc: {
     fontSize: 14,
     lineHeight: 20,
     color: COLORS.textSecondary,
-  },
-  actionIconBtn: {
-    width: TOUCH_TARGET_MIN,
-    height: TOUCH_TARGET_MIN,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconBtnDisabled: {
-    opacity: 0.42,
-  },
-  pressed: {
-    transform: [{ scale: 0.96 }],
   },
 });

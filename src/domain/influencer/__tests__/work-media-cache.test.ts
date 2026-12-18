@@ -376,8 +376,9 @@ describe('work media cache domain contracts', () => {
   });
 
   it('wires store lifecycle, atomic cache storage, and resilient playback across components', async () => {
-    const [playerSrc, modalSrc, storeSrc, storageSrc] = await Promise.all([
+    const [playerSrc, videoViewerSrc, modalSrc, storeSrc, storageSrc] = await Promise.all([
       readRepoText('src/components/ui/TaskVideoPlayer.tsx'),
+      readRepoText('src/components/ui/FullscreenVideoViewer.tsx'),
       readRepoText('src/components/ui/WorkPreviewModal.tsx'),
       readRepoText('src/stores/workbench-store.ts'),
       readRepoText('src/services/storage/work-media-cache-storage.ts'),
@@ -394,7 +395,8 @@ describe('work media cache domain contracts', () => {
     expect(modalSrc).toContain('touchWorkMediaCache');
     expect(modalSrc).toContain('invalidateWorkMediaCache');
     expect(modalSrc).toContain('verifyCachedWorkFileExists');
-    expect(modalSrc).toContain('key={task.task_id}');
+    expect(modalSrc).toContain('mediaKey={task?.task_id}');
+    expect(videoViewerSrc).toContain('key={stageKey}');
 
     expect(storeSrc).toContain('loadWorkMediaCache');
     expect(storeSrc).toContain('enqueueAutoCacheWorks');
