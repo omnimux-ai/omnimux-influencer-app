@@ -7,6 +7,7 @@ import {
   Link2,
   MapPin,
   Plus,
+  RotateCcw,
   Scissors,
   Shirt,
   Sparkles,
@@ -1021,9 +1022,9 @@ export default function RemakeModalScreen() {
                 void Haptics.selectionAsync().catch(() => undefined);
                 resetStyleOverrides();
               }}
-              style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.resetIconBtn, pressed && styles.pressed]}
             >
-              <Text style={styles.headChipText}>重置</Text>
+              <RotateCcw size={17} color={COLORS.textPrimary} />
             </Pressable>
           ) : null}
         </View>
@@ -1613,6 +1614,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '500',
     color: COLORS.textPrimary,
+  },
+  resetIconBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   defaultTagText: {
     fontSize: 12,
