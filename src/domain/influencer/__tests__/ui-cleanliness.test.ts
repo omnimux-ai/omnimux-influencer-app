@@ -185,6 +185,8 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('DEFAULT_STYLING_ASPECT_RATIO');
     expect(workbenchSrc).toContain('AspectRatioPicker');
     expect(workbenchSrc).toContain('formatStylingAspectRatioLabel(effectiveAspectRatio)');
+    expect(workbenchSrc).not.toContain('>换原片<');
+    expect(workbenchSrc).toContain('>替换<');
     expect(pickerSrc).not.toContain('·');
     expect(pickerSrc).not.toContain('✦');
     expect(pickerSrc).toContain('accessibilityRole="radiogroup"');

@@ -1536,7 +1536,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   style={styles.glassPill}
                 >
                   <Upload size={14} color={COLORS.textPrimary} />
-                  <Text style={styles.glassPillText}>换原片</Text>
+                  <Text style={styles.glassPillText}>替换</Text>
                 </Pressable>
                 {!isRetouchMode ? (
                   <Pressable
