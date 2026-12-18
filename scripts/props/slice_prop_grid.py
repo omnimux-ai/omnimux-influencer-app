@@ -333,6 +333,23 @@ def _get_pixels(im: Image.Image) -> list[Any]:
     return list(im.getdata())
 
 
+def _build_bg_match_lut(
+    bg_rgb: tuple[int, int, int], target_rgb: tuple[int, int, int]
+) -> list[int]:
+    """Builds a 768-entry RGB LUT mapping bg_rgb -> target_rgb piecewise linearly."""
+    lut: list[int] = []
+    for src, dst in zip(bg_rgb, target_rgb):
+        for v in range(256):
+            if v == src:
+                mapped = dst
+            elif v < src:
+                mapped = round(v * dst / src) if src > 0 else v
+            else:
+                mapped = round(dst + (v - src) * (255 - dst) / (255 - src)) if src < 255 else v
+            lut.append(max(0, min(255, mapped)))
+    return lut
+
+
 def _build_rect_feather_mask(
     w: int, h: int, fl: int, ft: int, fr: int, fb: int
 ) -> Image.Image:
@@ -653,14 +670,16 @@ def process_cell(
     if not is_empty and bbox is not None:
         bg_diff = _max_rgb_diff(bg_rgb, target_bg_rgb)
         use_preserve_feather = bool(
-            options["normalize_bg"] and bg_std <= 6.0 and bg_diff <= 6
+            options["normalize_bg"] and bg_std <= 6.0 and bg_diff <= 12
         )
-        pad_px = 6 if use_preserve_feather else 2
+        pad_px = 8 if use_preserve_feather else 2
         bx0 = max(0, bbox[0] - pad_px)
         by0 = max(0, bbox[1] - pad_px)
         bx1 = min(cell_w, bbox[2] + pad_px)
         by1 = min(cell_h, bbox[3] + pad_px)
         obj_rgb = cell.crop((bx0, by0, bx1, by1))
+        if use_preserve_feather and bg_diff > 0:
+            obj_rgb = obj_rgb.point(_build_bg_match_lut(bg_rgb, target_bg_rgb))
 
         target_span = max(1, round(out_size * (1.0 - 2.0 * padding)))
         scale = target_span / max(1, max(obj_rgb.width, obj_rgb.height))
@@ -673,10 +692,10 @@ def process_cell(
 
         if use_preserve_feather:
             composite_mode = "preserve_feather"
-            fl = min(6, math.floor((bbox[0] - bx0) * scale))
-            ft = min(6, math.floor((bbox[1] - by0) * scale))
-            fr = min(6, math.floor((bx1 - bbox[2]) * scale))
-            fb = min(6, math.floor((by1 - bbox[3]) * scale))
+            fl = min(8, math.floor((bbox[0] - bx0) * scale))
+            ft = min(8, math.floor((bbox[1] - by0) * scale))
+            fr = min(8, math.floor((bx1 - bbox[2]) * scale))
+            fb = min(8, math.floor((by1 - bbox[3]) * scale))
             rect_mask = _build_rect_feather_mask(new_w, new_h, fl, ft, fr, fb)
             canvas.paste(obj_rgb_resized, (px, py), mask=rect_mask)
         elif options["normalize_bg"]:

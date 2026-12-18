@@ -256,10 +256,10 @@ class FemalePropsCatalogAndSlicerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             cell_path = tmp / "preserve_1x1.png"
-            im = Image.new("RGB", (600, 600), (182, 182, 182))  # #B6B6B6 (bg_diff=2 <= 6)
+            im = Image.new("RGB", (600, 600), (185, 185, 185))  # #B9B9B9 (bg_diff=5 <= 12)
             draw = ImageDraw.Draw(im)
             # Dark lower base + translucent near-bg center + bright cream highlight on top without dark border
-            draw.rectangle([160, 220, 440, 440], fill=(186, 186, 186), outline=(55, 55, 60), width=8)
+            draw.rectangle([160, 220, 440, 440], fill=(190, 190, 190), outline=(55, 55, 60), width=8)
             draw.rectangle([200, 150, 400, 220], fill=(235, 232, 226))
             im.save(cell_path, format="PNG")
 
@@ -292,10 +292,14 @@ class FemalePropsCatalogAndSlicerTests(unittest.TestCase):
             with Image.open(out_dir / "items" / "cream_chair.png") as out_im:
                 self.assertEqual(out_im.getpixel((0, 0)), (180, 180, 180))
                 self.assertEqual(out_im.getpixel((599, 599)), (180, 180, 180))
-                # Near-bg translucent interior (186) and bright cream highlight (235, 232, 226) stay intact.
+                # Interior crop background beside the narrower top bar must match #B4B4B4 (zero halo).
+                inner_bg_px = out_im.getpixel((100, 95))
+                for ch in inner_bg_px:
+                    self.assertLessEqual(abs(ch - 180), 1)
+                # Near-bg translucent interior (190) and bright cream highlight (235, 232, 226) stay intact.
                 translucent_px = out_im.getpixel((300, 360))
                 cream_px = out_im.getpixel((300, 130))
-                self.assertGreater(translucent_px[0], 183)
+                self.assertGreater(translucent_px[0], 182)
                 self.assertGreater(cream_px[0], 228)
 
     def test_batch_mode(self) -> None:

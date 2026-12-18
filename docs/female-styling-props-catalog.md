@@ -389,6 +389,6 @@ python3 scripts/props/slice_prop_grid.py batch \
 | :--- | :--- | :--- | :--- |
 | `EMPTY_CELL` | `FAIL` | 单元格无前景或前景占比低于 `1.5%` | 该格漏生成，需重抽或局部重绘该网格格位 |
 | `OVERFLOW_TOP` / `OVERFLOW_BOTTOM` / `OVERFLOW_LEFT` / `OVERFLOW_RIGHT` | `FAIL` | 前景贴近单元格 `6px` 安全边且接触比例超过 `2%` 或连续像素 `>= 12px` | 道具出界或跨格，优先调大提示词留白重新生成该张网格图；若仅为 AI 绘制的极细外框线可尝试 `--gutter-trim 0.02` |
-| `BG_NON_UNIFORM` | `WARN` | 去除前景后的四边背景像素通道标准差超过 `18.0` 或纯背景边缘不足 `25%` | 存在背景渐变或暗角；默认 `--normalize-bg` 会切换为 `exterior_cutout` 替换为 `#B4B4B4`（均匀背景且与目标色差 `<=6` 时走 `preserve_feather` 完整保护奶油/透明高光） |
+| `BG_NON_UNIFORM` | `WARN` | 去除前景后的四边背景像素通道标准差超过 `18.0` 或纯背景边缘不足 `25%` | 存在背景渐变或暗角；默认 `--normalize-bg` 会切换为 `exterior_cutout` 替换为 `#B4B4B4`（均匀背景且与目标色差 `<=12` 时走 `preserve_feather` 匹配底色并完整保护奶油/透明高光） |
 | `OVERSIZED_CELL` | `WARN` | 前景包围盒宽度或高度超过单格尺寸的 `94%` | 主体过满但未出界，检查是否贴边截断 |
 | `LOW_RESOLUTION` | `WARN` | 原始单格最小边长低于 `480px` | 建议使用 2K 原图生成后重新切分，避免放大发糊 |
