@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { Check, Film, Plus, RefreshCw, X } from 'lucide-react-native';
+import { Check, Film, Plus, RefreshCw, RotateCcw, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -414,7 +414,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 }}
                 style={({ pressed }) => [styles.resetBtn, pressed && styles.pressed]}
               >
-                <Text style={styles.resetBtnText}>重置</Text>
+                <RotateCcw size={17} color={COLORS.textPrimary} />
               </Pressable>
             ) : null}
             <Pressable
@@ -791,20 +791,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   resetBtn: {
-    minHeight: TOUCH_TARGET_MIN,
-    minWidth: TOUCH_TARGET_MIN,
-    paddingHorizontal: 14,
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  resetBtnText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textPrimary,
   },
   confirmIconBtn: {
     width: TOUCH_TARGET_MIN,

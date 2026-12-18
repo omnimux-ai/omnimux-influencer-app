@@ -498,7 +498,10 @@ describe('ui cleanliness contract', () => {
     expect(remakeSrc).not.toContain('>换形象<');
     expect(remakeSrc).toContain('accessibilityLabel="更换出镜形象"');
     expect(remakeSrc).toContain('>导入链接<');
-    expect(remakeSrc).toContain('>重置<');
+    expect(remakeSrc).toContain('accessibilityLabel="重置造型参考"');
+    expect(remakeSrc).toContain('<RotateCcw');
+    expect(remakeSrc).toContain('styles.resetIconBtn');
+    expect(remakeSrc).not.toContain('>重置<');
     expect(remakeSrc).toContain('fontSize: 16');
   });
 
@@ -621,6 +624,10 @@ describe('ui cleanliness contract', () => {
     const remakeDockSrc = await readRepoText('src/components/remake/RemakeStyleDock.tsx');
     expect(remakeDockSrc).toContain('取消造型参考更改');
     expect(remakeDockSrc).toContain('确认造型参考');
+    expect(remakeDockSrc).toContain('accessibilityLabel="重置造型参考"');
+    expect(remakeDockSrc).toContain('<RotateCcw');
+    expect(remakeDockSrc).not.toContain('>重置<');
+    expect(remakeDockSrc).not.toContain('resetBtnText');
     expect(remakeDockSrc).not.toContain('跟随原片');
     expect(remakeDockSrc).not.toContain('catalogSearch');
     expect(remakeDockSrc).not.toContain('TextInput');
