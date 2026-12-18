@@ -1,5 +1,5 @@
 import type { PublicStyleAsset, PublicStyleSelection } from './public-style-assets';
-import { CUSTOM_STYLE_OVERRIDE_ID } from './remake-recipe';
+import { CUSTOM_STYLE_OVERRIDE_ID, FOLLOW_STYLE_OVERRIDE_ID } from './remake-recipe';
 import { isStyleExtractActiveStatus } from './style-extract';
 import type {
   StyleCustomImages,
@@ -36,7 +36,7 @@ export function isStyleDimensionActive(params: {
   if (isStyleExtractActiveStatus(extractStatus)) {
     return true;
   }
-  if (!overrideId || overrideId === 'follow') {
+  if (!overrideId || overrideId === FOLLOW_STYLE_OVERRIDE_ID) {
     return false;
   }
   if (overrideId === CUSTOM_STYLE_OVERRIDE_ID) {
@@ -85,7 +85,7 @@ export function syncStyleSelectionOrder(
 }
 
 /**
- * Enforces strict Slot-1 mutual exclusivity in the styling picker:
+ * Enforces strict Slot-2 mutual exclusivity right after the pinned Slot-1 "原视频" card:
  * renders the custom card instead of "添加参考" only while a custom reference is selected/active/failed.
  */
 export function shouldShowCustomStyleSlot(params: {
@@ -101,6 +101,16 @@ export function shouldShowCustomStyleSlot(params: {
     isStyleExtractActiveStatus(params.extractStatus) ||
     params.extractStatus === 'failed'
   );
+}
+
+export type StyleDockLeadingSlotKind = 'follow' | 'custom' | 'add';
+
+export function resolveStyleDockLeadingSlotKinds(params: {
+  selectedOverrideId: string | undefined;
+  hasCustomImage: boolean;
+  extractStatus?: StyleExtractRecord['status'] | null;
+}): ['follow', 'custom' | 'add'] {
+  return ['follow', shouldShowCustomStyleSlot(params) ? 'custom' : 'add'];
 }
 
 export function createStyleSessionSnapshot(state: StyleSessionSnapshot): StyleSessionSnapshot {
