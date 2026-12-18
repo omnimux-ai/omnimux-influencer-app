@@ -405,52 +405,6 @@ describe('Gateway public style API adapter', () => {
   let restoreFetch: (() => void) | undefined;
   afterEach(() => restoreFetch?.());
 
-  const presetCostume = { slot: 'costume', template_id: costume.id, variant: 'back', url: 'https://example.invalid/preset.webp' } as const;
-  const presetScene = { slot: 'scene', template_id: 'old-scene', variant: 'back', url: 'https://example.invalid/scene.webp' } as const;
-  const scene = {
-    ...costume, id: 'scene-park', aliases: ['old-scene'], usages: ['scene'], revision: 'r2', title_zh: '公园',
-  };
-
-  it('pins exact outfit variants from App detail, keeping locked and unopened inputs out of the request', async () => {
-    const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
-      success: true, data: { version: 'release-1', item: scene },
-    }));
-    restoreFetch = () => fetch.mockRestore();
-    fetch.mockClear();
-
-    const references = await gatewayApi.fetchStylingPresetReferences({ costume: presetCostume, scene: presetScene }, { costume: true });
-    expect(references).toEqual({
-      scene: { slot: 'scene', market: 'cn', template_id: scene.id, revision: 'r2', variant: 'back', title: '公园', url: expect.stringMatching(/\/asset\/back$/) },
-    });
-    const paths = fetch.mock.calls.map(([input]) => new URL(String(input)));
-    expect(paths.map((url) => url.pathname + url.search)).toEqual(['/api/assets/v1/items/old-scene?surface=app&market=cn']);
-  });
-
-  it('rejects missing outfit variants, forbidden assets and mixed releases without falling back to preset URLs', async () => {
-    let sceneData = { version: 'release-1', item: scene };
-    const fetch = spyOn(globalThis, 'fetch').mockImplementation(async (input) => Response.json({
-      success: true,
-      data: new URL(String(input)).pathname.endsWith('/old-scene')
-        ? sceneData : { version: 'release-1', item: costume },
-    }));
-    restoreFetch = () => fetch.mockRestore();
-
-    await expect(gatewayApi.fetchStylingPresetReferences({ scene: { ...presetScene, variant: 'missing' } }, {}))
-      .rejects.toThrow(PublicStyleCatalogError);
-    sceneData = { version: 'release-1', item: { ...scene, surfaces: ['web'] } };
-    await expect(gatewayApi.fetchStylingPresetReferences({ scene: presetScene }, {}))
-      .rejects.toThrow(PublicStyleCatalogError);
-    for (const market of ['non-cn', 'unknown', undefined]) {
-      const item = { ...scene, market };
-      fetch.mockImplementationOnce(async () => Response.json({ success: true, data: { version: 'release-1', item } }));
-      await expect(gatewayApi.fetchStylingPresetReferences({ scene: presetScene }, {}))
-        .rejects.toThrow(PublicStyleCatalogError);
-    }
-    sceneData = { version: 'release-2', item: scene };
-    await expect(gatewayApi.fetchStylingPresetReferences({ costume: presetCostume, scene: presetScene }, {}))
-      .rejects.toThrow(PublicStyleCatalogError);
-  });
-
   it('lists an App image usage with a pinned release and resolves the exact selected revision', async () => {
     const calls: { url: URL; init: RequestInit | undefined }[] = [];
     const fakeFetch = spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {

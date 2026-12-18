@@ -13,7 +13,6 @@ import {
   STYLING_REF_SLOTS,
   STYLING_RETOUCH_CATEGORY_ID,
   applyCustomUploadToDraft,
-  applyGalleryTemplateToDraft,
   applyRetouchPromptSuggestion,
   applyStylingOptionToDraft,
   applyPresetToStylingDraft,
@@ -31,33 +30,38 @@ import {
   getGalleryVariantLabel,
   getMergedStylingCategory,
   getStylingCategoryLabel,
+  getStylingOptionLabel,
   hasAnyStylingDraftSelection,
   hasRetouchDraftInput,
   hasStylingCategorySelection,
   hasSubstantiveStylingChange,
-  isPublicCatalogCardPicked,
-  isPublicCatalogCardPreviewing,
   isRetouchPromptSuggestionActive,
   isStylingPreviewSelected,
   isStylingSlotSupported,
-  isTrustedTemplateOrCdnUrl,
+  isSystemTemplateReference,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
-  resolveLiveStylingRailMode,
   resolveRetouchOverlayLayout,
   resolveRetouchReferenceSlot,
   resolveStylingBodyTypeAssetKey,
   resolveStylingPresetPreview,
   resolveStylingPreviewActionLabel,
   resolveStylingPreviewSource,
+  resolveStylingRailMode,
   resolveStylingStageDisplayMode,
   resolveStylingTierSpec,
 } from '../styling';
 import {
   FEMALE_HAIRSTYLES,
   FEMALE_HAIRSTYLE_CATEGORIES,
+  buildHairstyleTransferPromptFragment,
   matchesFemaleHairstyleQuery,
 } from '../hairstyles';
+import {
+  STYLING_OPTION_PROMPT_FRAGMENTS,
+  STYLING_PROMPT_CATEGORY_ORDER,
+  getStylingOptionPromptFragment,
+} from '../styling-prompt-catalog';
 import { readPublicStylePage } from '../public-style-assets';
 import type { StylingCapabilityOptions } from '../types';
 
@@ -75,14 +79,11 @@ describe('styling domain compiler and presets', () => {
           expect(cat!.options.some((o) => o.id === id)).toBe(true);
         }
       }
-      for (const ref of Object.values(preset.references)) {
-        expect(ref).toBeDefined();
-        expect(isTrustedTemplateOrCdnUrl(ref!.url)).toBe(true);
-      }
+      expect(Object.keys(preset.references)).toEqual([]);
     }
   });
 
-  it('enforces subject_images bounds, rejects template subjects, and separates refs vs selection', () => {
+  it('enforces subject_images bounds, rejects template subjects, and strips system references while keeping user uploads', () => {
     const emptySubject = compileStylingRequestPayload({
       subjectImages: [],
       selection: { makeup: ['soft_glam'] },
@@ -114,12 +115,13 @@ describe('styling domain compiler and presets', () => {
     });
     expect(cdnSubject.ok).toBe(false);
 
-    // UI preview thumbnail under /influencer/options/ must never leak into references[].
-    const uiThumbLeak = compileStylingRequestPayload({
+    // System/template/CDN/UI-thumb references must all be stripped, while user-uploaded URLs pass through.
+    const refFilterResult = compileStylingRequestPayload({
       subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
       selection: {
         makeup: ['soft_glam'],
         costume: ['new_chinese'],
+        pose: ['relaxed_stand'],
         // Invalid/legacy keys must be stripped before dispatch.
         makeup_intensity: ['stage'],
         unknown_cat: ['x'],
@@ -138,6 +140,11 @@ describe('styling domain compiler and presets', () => {
           slot: 'furniture',
           url: 'https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F024_front.webp',
         },
+        pose: {
+          slot: 'pose',
+          url: 'https://omnimux.ai/api/influencer/v1/media/custom_pose_1',
+          title: '自选姿势',
+        },
       },
       presetId: 'styling-new-chinese-chic',
       prompt: '  Preserve mole under left eye.  ',
@@ -148,41 +155,81 @@ describe('styling domain compiler and presets', () => {
       resolution: '2K',
     });
 
-    expect(uiThumbLeak.ok).toBe(true);
-    if (!uiThumbLeak.ok) return;
-    expect(uiThumbLeak.payload.model).toBe('gpt-image-2.6');
-    expect(uiThumbLeak.payload.model_version).toBe('sunburst');
-    expect(uiThumbLeak.payload.resolution).toBe('2K');
-    // costume reference omits duplicate costume from selection; makeup remains; legacy keys dropped.
-    expect(uiThumbLeak.payload.selection).toEqual({ makeup: ['soft_glam'] });
-    expect(uiThumbLeak.payload.references.map((r) => r.slot)).toEqual(['costume', 'furniture']);
-    expect(uiThumbLeak.payload.prompt).toBe('Preserve mole under left eye.');
-    expect(uiThumbLeak.payload.preset_id).toBe('styling-new-chinese-chic');
+    expect(refFilterResult.ok).toBe(true);
+    if (!refFilterResult.ok) return;
+    expect(refFilterResult.payload.model).toBe('gpt-image-2.6');
+    expect(refFilterResult.payload.model_version).toBe('sunburst');
+    expect(refFilterResult.payload.resolution).toBe('2K');
+    // Stripped system costume ref leaves selection.costume intact; user pose upload deduplicates selection.pose.
+    expect(refFilterResult.payload.selection).toEqual({
+      makeup: ['soft_glam'],
+      costume: ['new_chinese'],
+    });
+    expect(refFilterResult.payload.references).toEqual([
+      {
+        slot: 'pose',
+        url: 'https://omnimux.ai/api/influencer/v1/media/custom_pose_1',
+        title: '自选姿势',
+      },
+    ]);
+    expect(refFilterResult.payload.prompt).toBe('Preserve mole under left eye.');
+    expect(refFilterResult.payload.preset_id).toBe('styling-new-chinese-chic');
   });
 
-  it('preserves a Gallery variant pin without sending its preview URL or replacing the subject', () => {
-    const ref = {
+  it('classifies system template/catalog references vs user uploads and compiles pure prompt taxonomy picks', () => {
+    expect(
+      isSystemTemplateReference({
+        slot: 'costume',
+        url: 'https://media.example/coats/back.webp',
+        template_id: 'costume-new-chinese',
+        market: 'cn',
+        revision: 'revision-1',
+        variant: 'back',
+      }),
+    ).toBe(true);
+    expect(
+      isSystemTemplateReference({
+        slot: 'costume',
+        url: '/api/reference-templates/costume-new-chinese/asset/front',
+      }),
+    ).toBe(true);
+    expect(
+      isSystemTemplateReference({
+        slot: 'scene',
+        url: 'https://files.omnimux.ai/influencer/options/abc.webp',
+      }),
+    ).toBe(true);
+    expect(
+      isSystemTemplateReference({
+        slot: 'costume',
+        url: 'https://omnimux.ai/api/influencer/v1/media/custom_costume_1',
+        title: '自选服饰',
+      }),
+    ).toBe(false);
+
+    const draft = applyStylingOptionToDraft({
       catId: 'costume',
-      slot: 'costume' as const,
-      templateId: 'costume-new-chinese',
-      market: 'cn' as const,
-      revision: 'revision-1',
-      variantKey: 'back',
-      url: 'https://media.example/coats/back.webp',
-      title: '新中式盘扣',
-      prevSelection: { makeup: ['soft_glam'], costume: ['new_chinese'] },
+      optionId: 'smart_casual',
+      slot: 'costume',
+      prevSelection: { costume: ['new_chinese'] },
       prevReferences: {},
       prevCustomUploads: { costume: { uri: 'file:///sample.jpg' } },
-    };
-    const applied = applyGalleryTemplateToDraft(ref);
-    expect(applied.references.costume).toMatchObject({ url: ref.url, revision: ref.revision, market: 'cn' });
-    expect(applied.selection).toEqual({ makeup: ['soft_glam'] });
-    expect(applied.customUploads).toEqual({});
-    const subject = 'https://images.example/portrait.jpg';
+    });
+    expect(draft.selection.costume).toEqual(['smart_casual']);
+    expect(draft.customUploads.costume).toBeUndefined();
+
+    const prompt = compileStylingRecipePrompt({
+      selection: draft.selection,
+      references: draft.references,
+    });
+    expect(prompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(prompt).toContain('针织');
+
     const payload = compileStylingRequestPayload({
-      subjectImages: [subject],
-      selection: { ...applied.selection, makeup: ['fresh_daily'] },
-      references: { costume: { ...applied.references.costume!, sourcePresetId: DEFAULT_STYLING_PRESET.id } },
+      subjectImages: ['https://images.example/portrait.jpg'],
+      selection: draft.selection,
+      references: draft.references,
+      prompt,
       aspectRatio: '3:4',
       framing: 'half_body',
       modelId: 'gpt-image-2.6',
@@ -191,24 +238,13 @@ describe('styling domain compiler and presets', () => {
     expect(payload).toMatchObject({
       ok: true,
       payload: {
-        subject_images: [subject],
-        references: [{
-          slot: 'costume', template_id: ref.templateId, revision: ref.revision, variant: 'back', title: ref.title,
-        }],
+        selection: { costume: ['smart_casual'] },
+        references: [],
       },
     });
     if (payload.ok) {
-      expect(payload.payload.references[0]).not.toHaveProperty('url');
-      expect(payload.payload.references[0]).not.toHaveProperty('sourcePresetId');
+      expect(payload.payload.prompt).toContain('针织');
     }
-    expect(isStylingPreviewSelected({
-      previewTarget: {
-        catId: 'costume', itemId: ref.templateId, activeVariantKey: 'back',
-        revision: 'revision-2', slot: 'costume', isGalleryTemplate: true,
-      },
-      references: applied.references,
-      selection: applied.selection,
-    })).toBe(false);
   });
 
   it('compiles a standalone Mock gallery option as a parameter without a network reference', () => {
@@ -355,14 +391,11 @@ describe('styling domain compiler and presets', () => {
     });
   });
 
-  it('tracks gallery template variants without corrupting selection or labels and clears stale custom uploads', () => {
-    const initialDraft = applyGalleryTemplateToDraft({
+  it('clears stale custom uploads when picking taxonomy options or presets, while preserving locked custom uploads', () => {
+    const initialDraft = applyStylingOptionToDraft({
       catId: 'pose',
+      optionId: 'editorial_lean',
       slot: 'pose',
-      templateId: 'pose-stand-front',
-      variantKey: 'mannequin',
-      url: '/api/reference-templates/pose-stand-front/asset/mannequin',
-      title: '正视站姿',
       prevSelection: { pose: ['relaxed_stand'], makeup: ['soft_glam'] },
       prevReferences: {},
       prevCustomUploads: {
@@ -370,40 +403,27 @@ describe('styling domain compiler and presets', () => {
         costume: { uri: 'file:///costume-locked.jpg' },
       },
     });
-    expect(initialDraft.selection).toEqual({ makeup: ['soft_glam'] });
+    expect(initialDraft.selection).toEqual({ makeup: ['soft_glam'], pose: ['editorial_lean'] });
     expect(initialDraft.customUploads.pose).toBeUndefined();
     expect(initialDraft.customUploads.costume).toEqual({ uri: 'file:///costume-locked.jpg' });
-    expect(initialDraft.references.pose).toEqual({
-      slot: 'pose',
-      url: '/api/reference-templates/pose-stand-front/asset/mannequin',
-      template_id: 'pose-stand-front',
-      variant: 'mannequin',
-      title: '正视站姿',
-    });
 
     expect(
       isStylingPreviewSelected({
         previewTarget: {
           catId: 'pose',
-          itemId: 'pose-stand-front',
+          itemId: 'editorial_lean',
           slot: 'pose',
-          isGalleryTemplate: true,
-          activeVariantKey: 'mannequin',
         },
         selection: initialDraft.selection,
         references: initialDraft.references,
       }),
     ).toBe(true);
-
-    // Switching variant in preview marks the new variant unselected until applied.
     expect(
       isStylingPreviewSelected({
         previewTarget: {
           catId: 'pose',
-          itemId: 'pose-stand-front',
+          itemId: 'seated_poise',
           slot: 'pose',
-          isGalleryTemplate: true,
-          activeVariantKey: 'depth',
         },
         selection: initialDraft.selection,
         references: initialDraft.references,
@@ -721,7 +741,7 @@ describe('styling domain compiler and presets', () => {
     expect(fullHkPrompt).toContain(hkPreset.promptSlots.style);
     expect(fullHkPrompt).toContain('补充要求：保留眼下小痣');
 
-    // Suppresses slots overridden by taxonomy picks, gallery references, or custom uploads
+    // Replaces slots overridden by taxonomy picks or custom uploads with new fragments, while dropping cleared preset slots
     const overriddenHkPrompt = compileStylingRecipePrompt({
       presetId: hkPreset.id,
       selection: {
@@ -729,23 +749,14 @@ describe('styling domain compiler and presets', () => {
         makeup: ['no_makeup'],
         hair_colour: ['hc_caramel'],
         pose: ['seated_poise'],
-      },
-      references: {
-        scene: {
-          slot: 'scene',
-          url: '/api/reference-templates/scene-warm-cafe/asset/default',
-          template_id: 'scene-warm-cafe',
-        },
-        style: {
-          slot: 'style',
-          url: '/api/reference-templates/style-mono-editorial/asset/default',
-          template_id: 'style-mono-editorial',
-        },
+        scene: ['sunlit_cafe'],
+        style: [],
       },
       customUploadSlots: {
         costume: { uri: 'file:///custom-dress.jpg' },
       },
     });
+    expect(overriddenHkPrompt).toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
     expect(overriddenHkPrompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
     expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.makeup);
     expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.hair);
@@ -753,30 +764,27 @@ describe('styling domain compiler and presets', () => {
     expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.pose);
     expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.scene);
     expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.style);
+    expect(overriddenHkPrompt).toContain('咖啡馆');
+    expect(overriddenHkPrompt).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.costume);
 
-    // Preserves legacy preset's own costume/pose references while suppressing if changed
+    // Untouched preset compiles full prompt prose; changing costume swaps costume prose while keeping pose prose
     const cnPreset = STYLING_PRESETS[0];
     const untouchedCn = compileStylingRecipePrompt({
       presetId: cnPreset.id,
       selection: cnPreset.selection,
-      references: cnPreset.references,
     });
     expect(untouchedCn).toContain(cnPreset.promptSlots.costume);
     expect(untouchedCn).toContain(cnPreset.promptSlots.pose);
 
     const swappedCnCostume = compileStylingRecipePrompt({
       presetId: cnPreset.id,
-      selection: cnPreset.selection,
-      references: {
-        ...cnPreset.references,
-        costume: {
-          slot: 'costume',
-          url: '/api/reference-templates/costume-streetwear/asset/front',
-          template_id: 'costume-streetwear',
-        },
+      selection: {
+        ...cnPreset.selection,
+        costume: ['streetwear'],
       },
     });
     expect(swappedCnCostume).not.toContain(cnPreset.promptSlots.costume);
+    expect(swappedCnCostume).toContain('街头机能潮搭');
     expect(swappedCnCostume).toContain(cnPreset.promptSlots.pose);
 
     // Truncates cleanly while preserving user suffix and handles missing/unknown presetId
@@ -932,19 +940,15 @@ describe('styling domain compiler and presets', () => {
       expect(compiledExtended.payload.prompt).toContain('蝴蝶高层次剪');
     }
 
-    // Hair reference strips selection.hair even when Gateway taxonomy lacks template_slot on hair
+    // User-uploaded hair reference strips selection.hair even when Gateway taxonomy lacks template_slot on hair
     const compiledWithHairRef = compileStylingRequestPayload({
       subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
       selection: { hair: ['sleek_straight'], makeup: ['soft_glam'] },
       references: {
         hair: {
           slot: 'hair',
-          template_id: 'hair-butterfly-layers',
-          revision: 'rev1',
-          variant: 'front',
-          market: 'cn',
-          url: 'https://omnimux.ai/api/reference-templates/hair-butterfly-layers/asset/front',
-          title: '蝴蝶高层次剪',
+          url: 'https://omnimux.ai/api/influencer/v1/media/custom_hair_1',
+          title: '自选发型',
         },
       },
       aspectRatio: '3:4',
@@ -1032,192 +1036,93 @@ describe('styling domain compiler and presets', () => {
     expect(randomizedUnlocked.selection.hair).toEqual(['boxer_braids']);
   });
 
-  it('resolves docked styling rail modes and CN catalog card selection/preview states', () => {
-    expect(
-      resolveLiveStylingRailMode({
-        activeCat: 'preset',
-        dataMode: 'live',
-        slotSupported: false,
-        catalogLoading: false,
-        catalogError: false,
-        catalogCardCount: 0,
-        hasTaxonomyOptions: false,
-      }),
-    ).toBe('preset');
+  it('resolves prompt-only styling rail modes, covers all 10 non-hair categories + 32 hairstyles, and compiles mix-and-match prompts', () => {
+    expect(resolveStylingRailMode('retouch')).toBe('retouch');
+    expect(resolveStylingRailMode('preset')).toBe('preset');
+    expect(resolveStylingRailMode('costume')).toBe('taxonomy_options');
+    expect(resolveStylingRailMode('hair')).toBe('taxonomy_options');
+    expect(resolveStylingRailMode('scene')).toBe('taxonomy_options');
 
-    expect(
-      resolveLiveStylingRailMode({
-        activeCat: 'costume',
-        dataMode: 'mock',
-        slotSupported: true,
-        catalogLoading: true,
-        catalogError: false,
-        catalogCardCount: 5,
-        hasTaxonomyOptions: true,
-      }),
-    ).toBe('taxonomy_options');
+    // Every non-hair category option in FALLBACK_STYLING_TAXONOMY (including hair_colour) resolves a clean Chinese fragment
+    for (const catId of [...STYLING_PROMPT_CATEGORY_ORDER, 'hair_colour']) {
+      if (catId === 'hair') continue;
+      const cat = FALLBACK_STYLING_TAXONOMY.categories.find((c) => c.id === catId);
+      expect(cat).toBeDefined();
+      for (const opt of cat!.options) {
+        if (opt.id === 'keep_original') continue;
+        const fragment = getStylingOptionPromptFragment(
+          catId,
+          opt.id,
+          opt,
+          getStylingOptionLabel(opt.id, opt.label_en),
+          getStylingCategoryLabel(catId),
+        );
+        expect(fragment).toBeTruthy();
+        expect(fragment).not.toContain('·');
+        expect(fragment).not.toContain('✦');
+        if (catId === 'animal') {
+          expect(fragment).toContain('女性');
+          expect(fragment).toContain('同框合拍');
+        }
+      }
+    }
+    expect(Object.keys(STYLING_OPTION_PROMPT_FRAGMENTS).length).toBeGreaterThanOrEqual(10);
 
-    // Unsupported hair slot falls back to 32 female hairstyles text options in Live mode
-    expect(
-      resolveLiveStylingRailMode({
-        activeCat: 'hair',
-        dataMode: 'live',
-        slotSupported: false,
-        catalogLoading: false,
-        catalogError: false,
-        catalogCardCount: 0,
-        hasTaxonomyOptions: true,
-      }),
-    ).toBe('taxonomy_options');
+    // Every one of the 32 female hairstyles compiles into a structured prompt fragment
+    for (const hairSpec of FEMALE_HAIRSTYLES) {
+      const fragment = buildHairstyleTransferPromptFragment({
+        hasHairReference: false,
+        selectedHairId: hairSpec.id,
+      });
+      expect(fragment).toContain(hairSpec.titleZh);
+      expect(fragment).not.toContain('·');
+    }
 
-    // Supported hair slot before CN hair items are published: loading -> fallback taxonomy options
+    // Hair-colour-only directive (no hair shape picked) + Gateway fallback support
     expect(
-      resolveLiveStylingRailMode({
-        activeCat: 'hair',
-        dataMode: 'live',
-        slotSupported: true,
-        catalogLoading: true,
-        catalogError: false,
-        catalogCardCount: 0,
-        hasTaxonomyOptions: true,
+      buildHairstyleTransferPromptFragment({
+        hasHairReference: false,
+        selectedHairColourLabel: '焦糖棕',
+        selectedHairColourFragment: STYLING_OPTION_PROMPT_FRAGMENTS.hair_colour.hc_caramel,
       }),
-    ).toBe('public_catalog_loading');
+    ).toContain('焦糖棕发色');
+    expect(
+      buildHairstyleTransferPromptFragment({
+        hasHairReference: false,
+        selectedHairId: 'gateway_exclusive_bob',
+        fallbackHairLabel: '法式一刀切',
+        fallbackHairFragment: 'clean chin-length blunt bob',
+      }),
+    ).toContain('法式一刀切');
 
-    expect(
-      resolveLiveStylingRailMode({
-        activeCat: 'hair',
-        dataMode: 'live',
-        slotSupported: true,
-        catalogLoading: false,
-        catalogError: false,
-        catalogCardCount: 0,
-        hasTaxonomyOptions: true,
-      }),
-    ).toBe('taxonomy_options');
-
-    // Supported slot with published CN catalog cards (even if featured collection errored)
-    expect(
-      resolveLiveStylingRailMode({
-        activeCat: 'costume',
-        dataMode: 'live',
-        slotSupported: true,
-        catalogLoading: false,
-        catalogError: true,
-        catalogCardCount: 4,
-        hasTaxonomyOptions: true,
-      }),
-    ).toBe('public_catalog_cards');
-
-    expect(
-      resolveLiveStylingRailMode({
-        activeCat: 'costume',
-        dataMode: 'live',
-        slotSupported: true,
-        catalogLoading: false,
-        catalogError: true,
-        catalogCardCount: 0,
-        hasTaxonomyOptions: true,
-      }),
-    ).toBe('public_catalog_error');
-
-    expect(
-      resolveLiveStylingRailMode({
-        activeCat: 'scene',
-        dataMode: 'live',
-        slotSupported: true,
-        catalogLoading: false,
-        catalogError: false,
-        catalogCardCount: 0,
-        hasTaxonomyOptions: false,
-      }),
-    ).toBe('public_catalog_cards');
-
-    const activeRef = {
-      slot: 'costume' as const,
-      market: 'cn' as const,
-      template_id: 'costume-new-chinese',
-      revision: 'rev1',
-      variant: 'front',
-      url: 'https://omnimux.ai/api/reference-templates/costume-new-chinese/asset/front',
-    };
-
-    // Featured card with explicit variant must match exact variant
-    expect(
-      isPublicCatalogCardPicked({
-        activeRef,
-        assetId: 'costume-new-chinese',
-        revision: 'rev1',
-        cardVariant: 'front',
-        defaultVariant: 'front',
-        market: 'cn',
-      }),
-    ).toBe(true);
-    expect(
-      isPublicCatalogCardPicked({
-        activeRef,
-        assetId: 'costume-new-chinese',
-        revision: 'rev1',
-        cardVariant: 'back',
-        defaultVariant: 'front',
-        market: 'cn',
-      }),
-    ).toBe(false);
-
-    // Ordinary card without cardVariant matches any variant at the same revision
-    expect(
-      isPublicCatalogCardPicked({
-        activeRef: { ...activeRef, variant: 'back' },
-        assetId: 'costume-new-chinese',
-        revision: 'rev1',
-        defaultVariant: 'front',
-        market: 'cn',
-      }),
-    ).toBe(true);
-
-    // Stale revision or non-cn reference does not highlight
-    expect(
-      isPublicCatalogCardPicked({
-        activeRef: { ...activeRef, revision: 'rev0' },
-        assetId: 'costume-new-chinese',
-        revision: 'rev1',
-        defaultVariant: 'front',
-        market: 'cn',
-      }),
-    ).toBe(false);
-
-    const previewTarget = {
-      catId: 'costume',
-      itemId: 'costume-new-chinese',
-      isGalleryTemplate: true,
-      revision: 'rev1',
-      activeVariantKey: 'back',
-    };
-    expect(
-      isPublicCatalogCardPreviewing({
-        previewTarget,
-        activeCat: 'costume',
-        assetId: 'costume-new-chinese',
-        revision: 'rev1',
-        cardVariant: 'back',
-      }),
-    ).toBe(true);
-    expect(
-      isPublicCatalogCardPreviewing({
-        previewTarget,
-        activeCat: 'costume',
-        assetId: 'costume-new-chinese',
-        revision: 'rev1',
-        cardVariant: 'front',
-      }),
-    ).toBe(false);
-    expect(
-      isPublicCatalogCardPreviewing({
-        previewTarget,
-        activeCat: 'costume',
-        assetId: 'costume-new-chinese',
-        revision: 'rev1',
-      }),
-    ).toBe(true);
+    // Pure mix-and-match compile prepends identity fidelity anchor and joins fragments across categories
+    const mixPrompt = compileStylingRecipePrompt({
+      selection: {
+        body_type: ['curvy'],
+        makeup: ['retro_red_lip'],
+        hair_colour: ['hc_burgundy'],
+        costume: ['french_chic'],
+        accessory: ['silk_scarf'],
+        pose: ['over_shoulder'],
+        furniture: ['marble_table'],
+        animal: ['sitting_cat'],
+        scene: ['art_gallery'],
+        style: ['film_35mm'],
+      },
+      userPrompt: '保留左颊酒窝',
+    });
+    expect(mixPrompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(mixPrompt).toContain('丰盈圆润');
+    expect(mixPrompt).toContain('港风');
+    expect(mixPrompt).toContain('波尔多红');
+    expect(mixPrompt).toContain('沙色长风衣');
+    expect(mixPrompt).toContain('真丝小丝巾');
+    expect(mixPrompt).toContain('回眸');
+    expect(mixPrompt).toContain('大理石圆桌');
+    expect(mixPrompt).toContain('同框合拍');
+    expect(mixPrompt).toContain('美术馆');
+    expect(mixPrompt).toContain('Portra 胶片');
+    expect(mixPrompt).toContain('补充要求：保留左颊酒窝');
   });
 
   it('detects active category picks and clears active category or unlocked preset selections cleanly', () => {
@@ -1597,6 +1502,7 @@ describe('styling domain compiler and presets', () => {
         animal: { uri: 'file:///album-cat.jpg' },
       },
     });
+    expect(presetWithCustom).toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
     expect(presetWithCustom).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
     expect(presetWithCustom).not.toContain(hkPreset.promptSlots.costume);
     expect(presetWithCustom).toContain(hkPreset.promptSlots.scene);
@@ -1798,17 +1704,7 @@ describe('styling domain compiler and presets', () => {
     ).toBe(false);
 
     // Rail mode and reference slot selection
-    expect(
-      resolveLiveStylingRailMode({
-        activeCat: 'retouch',
-        dataMode: 'live',
-        slotSupported: false,
-        catalogLoading: false,
-        catalogError: false,
-        catalogCardCount: 0,
-        hasTaxonomyOptions: false,
-      }),
-    ).toBe('retouch');
+    expect(resolveStylingRailMode('retouch')).toBe('retouch');
 
     expect(resolveRetouchReferenceSlot('mock')).toBe('style');
     expect(resolveRetouchReferenceSlot('live')).toBe('style');

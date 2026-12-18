@@ -2,12 +2,14 @@ import {
   FEMALE_HAIRSTYLE_CORE_TAXONOMY_OPTIONS,
   FEMALE_HAIRSTYLE_LABELS_ZH,
   buildHairstyleTransferPromptFragment,
-  getFemaleHairstyleById,
   mergeFemaleHairstyleOptions,
 } from './hairstyles';
 import type { ImageModelPriceEntry } from './pricing';
 import { quoteIdentityGenerationCredits } from './pricing';
-import { isPublicStyleKey } from './public-style-assets';
+import {
+  STYLING_PROMPT_CATEGORY_ORDER,
+  getStylingOptionPromptFragment,
+} from './styling-prompt-catalog';
 import type {
   IdentityAspectRatio,
   IdentityFraming,
@@ -142,6 +144,16 @@ export function buildCustomReferenceSlotPromptDirective(slot: StylingRefSlot): s
   return STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES[slot];
 }
 
+/** Returns true when a reference entry represents a system template or catalog asset rather than a user upload. */
+export function isSystemTemplateReference(ref: StylingReferenceInput): boolean {
+  if (ref.template_id?.trim() || ref.revision?.trim() || ref.market) return true;
+  const url = ref.url.trim();
+  if (!url || isTrustedTemplateOrCdnUrl(url) || url.includes('/influencer/options/')) {
+    return true;
+  }
+  return false;
+}
+
 function isCustomReferenceSlot(
   slot: StylingRefSlot,
   customUploadSlots?: StylingCustomUploadMap,
@@ -149,13 +161,7 @@ function isCustomReferenceSlot(
 ): boolean {
   if (customUploadSlots?.[slot]) return true;
   const ref = references?.[slot];
-  if (!ref) return false;
-  if (ref.template_id?.trim() || ref.revision?.trim() || ref.market) return false;
-  const url = ref.url.trim();
-  if (!url || isTrustedTemplateOrCdnUrl(url) || url.includes('/influencer/options/')) {
-    return false;
-  }
-  return true;
+  return Boolean(ref && !isSystemTemplateReference(ref));
 }
 
 export interface StylingPresetSpec {
@@ -565,26 +571,13 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
       makeup: ['soft_glam'],
       hair: ['low_bun'],
       hair_colour: ['hc_black'],
+      costume: ['new_chinese'],
       accessory: ['hair_clip'],
+      pose: ['relaxed_stand'],
       scene: ['garden_courtyard'],
       style: ['magazine_editorial'],
     },
-    references: {
-      costume: {
-        slot: 'costume',
-        template_id: 'costume-new-chinese',
-        variant: 'front',
-        url: '/api/reference-templates/costume-new-chinese/asset/front',
-        title: '新中式丝绸立领',
-      },
-      pose: {
-        slot: 'pose',
-        template_id: 'pose-stand-front',
-        variant: 'mannequin',
-        url: '/api/reference-templates/pose-stand-front/asset/mannequin',
-        title: '正视站姿',
-      },
-    },
+    references: {},
     promptSlots: {
       makeup: '东亚清冷淡妆，保留未磨皮的年轻真实肤质、鼻梁与面中可见细微毛孔、自然眼下纹路及低饱和哑光豆沙唇真实唇纹，绝无过度美颜或蜡像光泽',
       hair: '乌黑发丝自然低挽发髻，额前与鬓角散落几缕真实风吹碎发，发间斜插素雅浅绿玉簪',
@@ -717,38 +710,12 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     selection: {
       makeup: ['no_makeup'],
       hair: ['soft_waves'],
+      costume: ['smart_casual'],
       pose: ['seated_poise'],
+      scene: ['sunlit_cafe'],
+      style: ['film_35mm'],
     },
-    references: {
-      costume: {
-        slot: 'costume',
-        template_id: 'costume-summer-linen',
-        variant: 'default',
-        url: '/api/reference-templates/costume-summer-linen/asset/default',
-        title: '亚麻纯色套',
-      },
-      scene: {
-        slot: 'scene',
-        template_id: 'scene-warm-cafe',
-        variant: 'default',
-        url: '/api/reference-templates/scene-warm-cafe/asset/default',
-        title: '暖木咖啡窗',
-      },
-      style: {
-        slot: 'style',
-        template_id: 'style-film-35mm',
-        variant: 'default',
-        url: '/api/reference-templates/style-film-35mm/asset/default',
-        title: '35mm 胶片',
-      },
-      accessory: {
-        slot: 'accessory',
-        template_id: 'accessory-metal-sunglasses',
-        variant: 'default',
-        url: '/api/reference-templates/accessory-metal-sunglasses/asset/default',
-        title: '细框金属墨镜',
-      },
-    },
+    references: {},
     promptSlots: {
       makeup: '午后自然光下未磨皮年轻淡妆，面中及鼻周保留真实细微毛孔、双颊微暖气色、眼下轻微自然肌理与半哑光奶茶粉唇真实唇纹',
       hair: '深棕大波浪长发略显随意，几缕碎发贴在肩颈，斜射阳光照亮发丝表面真实绒毛',
@@ -824,31 +791,12 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     selection: {
       makeup: ['editorial_bold'],
       hair: ['soft_waves'],
+      costume: ['evening_gown'],
+      pose: ['walking_candid'],
       scene: ['art_gallery'],
+      style: ['cinematic_moody'],
     },
-    references: {
-      costume: {
-        slot: 'costume',
-        template_id: 'costume-evening-blazer',
-        variant: 'default',
-        url: '/api/reference-templates/costume-evening-blazer/asset/default',
-        title: '深宵丝绒礼服',
-      },
-      style: {
-        slot: 'style',
-        template_id: 'style-mono-editorial',
-        variant: 'default',
-        url: '/api/reference-templates/style-mono-editorial/asset/default',
-        title: '杂志轮廓光',
-      },
-      pose: {
-        slot: 'pose',
-        template_id: 'pose-editorial-walk',
-        variant: 'depth',
-        url: '/api/reference-templates/pose-editorial-walk/asset/depth',
-        title: '自然行进',
-      },
-    },
+    references: {},
     promptSlots: {
       makeup: '精致夜间晚宴轻熟骨相妆，保留未经强磨皮的真实肌肤纹理、鼻周细微毛孔与锁骨自然皮肤过渡，低饱和玫瑰深唇保留真实唇纹，绝不塑料发光',
       hair: '自然浓密深黑茶微卷长发披落双肩，头顶与肩窝散落几缕真实碎发，耳畔点缀小巧极简水滴钻饰',
@@ -953,31 +901,12 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     selection: {
       makeup: ['fresh_daily'],
       hair: ['sleek_straight'],
+      costume: ['minimal_office'],
+      pose: ['walking_candid'],
+      scene: ['city_street'],
       style: ['natural_photo'],
     },
-    references: {
-      costume: {
-        slot: 'costume',
-        template_id: 'costume-smart-trench',
-        variant: 'default',
-        url: '/api/reference-templates/costume-smart-trench/asset/default',
-        title: '沙色风衣',
-      },
-      scene: {
-        slot: 'scene',
-        template_id: 'scene-sunlit-studio',
-        variant: 'default',
-        url: '/api/reference-templates/scene-sunlit-studio/asset/default',
-        title: '日光纯底棚',
-      },
-      pose: {
-        slot: 'pose',
-        template_id: 'pose-stand-three-quarter',
-        variant: 'mannequin',
-        url: '/api/reference-templates/pose-stand-three-quarter/asset/mannequin',
-        title: '微侧四分之三',
-      },
-    },
+    references: {},
     promptSlots: {
       makeup: '极简日常都市女性真实淡妆，无厚重遮瑕痕迹，保留面中细微毛孔与轻微自然眼下折痕，配合低饱和干枯玫瑰哑光唇真实唇纹',
       hair: '偏分深棕长微卷发随步行摆动，发丝蓬松自然略带微风吹起的几根碎发',
@@ -1100,15 +1029,34 @@ export function getAvailablePresetCategories(
 
 function sameSelectionPicks(actual?: string[], presetPicks?: string[]): boolean {
   const normActual = (actual ?? []).map((x) => x.trim()).filter((x) => x && x !== 'keep_original');
-  if (normActual.length === 0) return true;
   const normPreset = (presetPicks ?? []).map((x) => x.trim()).filter((x) => x && x !== 'keep_original');
   if (normActual.length !== normPreset.length) return false;
   return normActual.every((val, idx) => val === normPreset[idx]);
 }
 
+function appendOptionPromptFragments(
+  parts: string[],
+  catId: string,
+  picks: string[] | undefined,
+  taxonomy?: StylingTaxonomyData,
+) {
+  if (!Array.isArray(picks) || picks.length === 0) return;
+  const catLabel = getStylingCategoryLabel(catId);
+  for (const rawPick of picks) {
+    const pick = rawPick.trim();
+    if (!pick || pick === 'keep_original') continue;
+    const opt = findStylingOption(taxonomy, catId, pick);
+    const label = getStylingOptionLabel(pick, opt?.label_en);
+    const fragment = getStylingOptionPromptFragment(catId, pick, opt, label, catLabel);
+    if (fragment) {
+      parts.push(fragment);
+    }
+  }
+}
+
 /**
- * Compiles a structured 6-slot recipe prompt for styling generation while suppressing
- * any slot overridden by user taxonomy picks, gallery references, or custom uploads.
+ * Compiles a structured photorealistic prompt for styling generation from system presets/taxonomy
+ * options while substituting category-scoped isolation directives when user custom uploads are present.
  */
 export function compileStylingRecipePrompt(params: {
   source?: 'styling' | 'retouch';
@@ -1126,30 +1074,43 @@ export function compileStylingRecipePrompt(params: {
     ? STYLING_PRESETS.find((p) => p.id === params.presetId)
     : undefined;
 
-  const hasHairReference = Boolean(params.customUploadSlots?.hair || params.references?.hair);
-  const selectedHairId = params.selection.hair?.[0]?.trim() || undefined;
-  const gatewayHairCat = params.taxonomy?.categories?.find((c) => c.id === 'hair');
-  const isSelectedHairInGatewayTaxonomy = !selectedHairId
-    ? true
-    : gatewayHairCat
-      ? gatewayHairCat.options.some((o) => o.id === selectedHairId)
-      : Boolean(getFemaleHairstyleById(selectedHairId)?.isExistingStylingId);
-  const selectedHairColourId = params.selection.hair_colour?.[0]?.trim() || undefined;
-  const selectedHairColourLabel = selectedHairColourId
-    ? getStylingOptionLabel(selectedHairColourId)
-    : undefined;
   const isCustomHairRef = isCustomReferenceSlot('hair', params.customUploadSlots, params.references);
+  const selectedHairId = params.selection.hair?.[0]?.trim() || undefined;
+  const hairOption = selectedHairId
+    ? findStylingOption(params.taxonomy, 'hair', selectedHairId)
+    : undefined;
+  const selectedHairColourId = params.selection.hair_colour?.[0]?.trim() || undefined;
+  const hairColourOption = selectedHairColourId
+    ? findStylingOption(params.taxonomy, 'hair_colour', selectedHairColourId)
+    : undefined;
+  const selectedHairColourLabel = selectedHairColourId
+    ? getStylingOptionLabel(selectedHairColourId, hairColourOption?.label_en)
+    : undefined;
+  const selectedHairColourFragment = selectedHairColourId
+    ? getStylingOptionPromptFragment(
+        'hair_colour',
+        selectedHairColourId,
+        hairColourOption,
+        selectedHairColourLabel,
+        getStylingCategoryLabel('hair_colour'),
+      )
+    : undefined;
   const hairDirective = buildHairstyleTransferPromptFragment({
-    hasHairReference,
-    hairRefTitle: isCustomHairRef ? undefined : params.references?.hair?.title,
+    hasHairReference: isCustomHairRef,
+    hairRefTitle: undefined,
     selectedHairId,
     selectedHairColourLabel,
-    isSelectedHairInGatewayTaxonomy,
+    selectedHairColourFragment,
+    fallbackHairLabel: selectedHairId
+      ? getStylingOptionLabel(selectedHairId, hairOption?.label_en)
+      : undefined,
+    fallbackHairFragment: hairOption?.fragment,
   });
 
   const activeCustomSlots = STYLING_REF_SLOTS.filter((slot) =>
     isCustomReferenceSlot(slot, params.customUploadSlots, params.references),
   );
+  const customSlotSet = new Set(activeCustomSlots);
 
   if (!preset) {
     if (params.source === 'retouch') {
@@ -1175,21 +1136,34 @@ export function compileStylingRecipePrompt(params: {
     }
 
     const directiveParts: string[] = [];
-    if (activeCustomSlots.length > 0) {
-      directiveParts.push(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
-    }
-    if (hairDirective) {
-      directiveParts.push(hairDirective);
-    }
-    for (const slot of activeCustomSlots) {
-      if (slot === 'hair') continue;
-      directiveParts.push(buildCustomReferenceSlotPromptDirective(slot));
+    for (const catId of STYLING_PROMPT_CATEGORY_ORDER) {
+      if (catId === 'hair') {
+        if (hairDirective) {
+          directiveParts.push(hairDirective);
+        }
+        continue;
+      }
+      const menuSlot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
+      if (menuSlot && customSlotSet.has(menuSlot)) {
+        directiveParts.push(buildCustomReferenceSlotPromptDirective(menuSlot));
+        continue;
+      }
+      appendOptionPromptFragments(
+        directiveParts,
+        catId,
+        params.selection[catId],
+        params.taxonomy,
+      );
     }
 
     if (directiveParts.length === 0) {
       return trimmedUser ? truncateRunes(trimmedUser, maxRunes) : undefined;
     }
-    const body = directiveParts.join('。');
+    const anchor =
+      activeCustomSlots.length > 0
+        ? STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR
+        : STYLING_IDENTITY_FIDELITY_ANCHOR;
+    const body = [anchor, ...directiveParts].join('。');
     if (!trimmedUser) {
       return truncateRunes(body, maxRunes);
     }
@@ -1203,24 +1177,18 @@ export function compileStylingRecipePrompt(params: {
     return trimmedBody ? `${trimmedBody}。${suffix}` : suffix;
   }
 
-  const refOverridden = (slot: StylingRefSlot): boolean => {
-    if (params.customUploadSlots?.[slot]) return true;
-    const actualRef = params.references?.[slot];
-    if (!actualRef) return false;
-    const presetRef = preset.references[slot];
-    if (!presetRef) return true;
-    if (actualRef.template_id && presetRef.template_id) {
-      return actualRef.template_id !== presetRef.template_id;
-    }
-    return actualRef.url !== presetRef.url;
-  };
-
-  const parts: string[] = [STYLING_IDENTITY_FIDELITY_ANCHOR];
+  const parts: string[] =
+    activeCustomSlots.length > 0
+      ? [STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR, STYLING_IDENTITY_FIDELITY_ANCHOR]
+      : [STYLING_IDENTITY_FIDELITY_ANCHOR];
+  appendOptionPromptFragments(parts, 'body_type', params.selection.body_type, params.taxonomy);
   if (sameSelectionPicks(params.selection.makeup, preset.selection.makeup)) {
     parts.push(preset.promptSlots.makeup);
+  } else {
+    appendOptionPromptFragments(parts, 'makeup', params.selection.makeup, params.taxonomy);
   }
   if (
-    !refOverridden('hair') &&
+    !customSlotSet.has('hair') &&
     sameSelectionPicks(params.selection.hair, preset.selection.hair) &&
     sameSelectionPicks(params.selection.hair_colour, preset.selection.hair_colour)
   ) {
@@ -1229,40 +1197,62 @@ export function compileStylingRecipePrompt(params: {
     parts.push(hairDirective);
   }
   if (
-    !refOverridden('costume') &&
-    !refOverridden('accessory') &&
+    !customSlotSet.has('costume') &&
+    !customSlotSet.has('accessory') &&
     sameSelectionPicks(params.selection.costume, preset.selection.costume) &&
     sameSelectionPicks(params.selection.accessory, preset.selection.accessory)
   ) {
     parts.push(preset.promptSlots.costume);
   } else {
-    if (isCustomReferenceSlot('costume', params.customUploadSlots, params.references)) {
+    if (customSlotSet.has('costume')) {
       parts.push(buildCustomReferenceSlotPromptDirective('costume'));
+    } else if (sameSelectionPicks(params.selection.costume, preset.selection.costume)) {
+      parts.push(preset.promptSlots.costume);
+    } else {
+      appendOptionPromptFragments(parts, 'costume', params.selection.costume, params.taxonomy);
     }
-    if (isCustomReferenceSlot('accessory', params.customUploadSlots, params.references)) {
+
+    if (customSlotSet.has('accessory')) {
       parts.push(buildCustomReferenceSlotPromptDirective('accessory'));
+    } else {
+      appendOptionPromptFragments(
+        parts,
+        'accessory',
+        params.selection.accessory,
+        params.taxonomy,
+      );
     }
   }
-  if (!refOverridden('pose') && sameSelectionPicks(params.selection.pose, preset.selection.pose)) {
-    parts.push(preset.promptSlots.pose);
-  } else if (isCustomReferenceSlot('pose', params.customUploadSlots, params.references)) {
+  if (customSlotSet.has('pose')) {
     parts.push(buildCustomReferenceSlotPromptDirective('pose'));
+  } else if (sameSelectionPicks(params.selection.pose, preset.selection.pose)) {
+    parts.push(preset.promptSlots.pose);
+  } else {
+    appendOptionPromptFragments(parts, 'pose', params.selection.pose, params.taxonomy);
   }
-  if (!refOverridden('scene') && sameSelectionPicks(params.selection.scene, preset.selection.scene)) {
-    parts.push(preset.promptSlots.scene);
-  } else if (isCustomReferenceSlot('scene', params.customUploadSlots, params.references)) {
-    parts.push(buildCustomReferenceSlotPromptDirective('scene'));
-  }
-  if (!refOverridden('style') && sameSelectionPicks(params.selection.style, preset.selection.style)) {
-    parts.push(preset.promptSlots.style);
-  } else if (isCustomReferenceSlot('style', params.customUploadSlots, params.references)) {
-    parts.push(buildCustomReferenceSlotPromptDirective('style'));
-  }
-  if (isCustomReferenceSlot('furniture', params.customUploadSlots, params.references)) {
+  if (customSlotSet.has('furniture')) {
     parts.push(buildCustomReferenceSlotPromptDirective('furniture'));
+  } else {
+    appendOptionPromptFragments(parts, 'furniture', params.selection.furniture, params.taxonomy);
   }
-  if (isCustomReferenceSlot('animal', params.customUploadSlots, params.references)) {
+  if (customSlotSet.has('animal')) {
     parts.push(buildCustomReferenceSlotPromptDirective('animal'));
+  } else {
+    appendOptionPromptFragments(parts, 'animal', params.selection.animal, params.taxonomy);
+  }
+  if (customSlotSet.has('scene')) {
+    parts.push(buildCustomReferenceSlotPromptDirective('scene'));
+  } else if (sameSelectionPicks(params.selection.scene, preset.selection.scene)) {
+    parts.push(preset.promptSlots.scene);
+  } else {
+    appendOptionPromptFragments(parts, 'scene', params.selection.scene, params.taxonomy);
+  }
+  if (customSlotSet.has('style')) {
+    parts.push(buildCustomReferenceSlotPromptDirective('style'));
+  } else if (sameSelectionPicks(params.selection.style, preset.selection.style)) {
+    parts.push(preset.promptSlots.style);
+  } else {
+    appendOptionPromptFragments(parts, 'style', params.selection.style, params.taxonomy);
   }
 
   const suffix = trimmedUser ? `补充要求：${trimmedUser}` : '';
@@ -1638,24 +1628,14 @@ export function compileStylingRequestPayload(
   if (input.references) {
     for (const slot of STYLING_REF_SLOTS) {
       const ref = input.references[slot];
-      if (!ref) continue;
+      if (!ref || isSystemTemplateReference(ref)) continue;
       const url = ref.url.trim();
-      if (ref.revision) {
-        if (!isPublicStyleKey(ref.template_id) || !isPublicStyleKey(ref.revision) ||
-            !isPublicStyleKey(ref.variant)) {
-          return { ok: false, reason: '请重新选择素材参考' };
-        }
-      } else if (!url || url.includes('/influencer/options/')) {
-        continue;
-      }
       if (input.supportedReferenceSlots?.length && !input.supportedReferenceSlots.includes(slot)) {
         return { ok: false, reason: '当前服务端暂未开启该参考图槽位，请改用内置选项或补充描述' };
       }
       references.push({
         slot,
-        ...(ref.revision ? { revision: ref.revision } : { url }),
-        ...(ref.template_id?.trim() ? { template_id: ref.template_id.trim() } : {}),
-        ...(ref.variant?.trim() ? { variant: ref.variant.trim() } : {}),
+        url,
         ...(ref.title?.trim() ? { title: ref.title.trim() } : {}),
       });
       usedRefSlots.add(slot);
@@ -2046,13 +2026,6 @@ export function randomizeUnlockedStylingDraft(params: {
     const pick = options[idx];
     if (!pick) continue;
     selection[cat.id] = [pick.id];
-    if (params.includeTemplateUrls !== false && slotForCat && pick.imageUrl && isTrustedTemplateOrCdnUrl(pick.imageUrl)) {
-      references[slotForCat] = {
-        slot: slotForCat,
-        url: pick.imageUrl,
-        title: getStylingOptionLabel(pick.id, pick.label_en),
-      };
-    }
   }
 
   return { selection, references, customUploads };
@@ -2077,45 +2050,6 @@ export function applyStylingOptionToDraft(params: {
     references,
     customUploads,
   };
-}
-
-export function applyGalleryTemplateToDraft(params: {
-  catId: string;
-  slot: StylingRefSlot;
-  templateId: string;
-  market?: StylingReferenceInput['market'];
-  revision?: string;
-  variantKey?: string;
-  url: string;
-  title: string;
-  prevSelection: Selection;
-  prevReferences: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
-  prevCustomUploads: StylingCustomUploadMap;
-}): {
-  selection: Selection;
-  references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
-  customUploads: StylingCustomUploadMap;
-} {
-  const selection = { ...params.prevSelection };
-  delete selection[params.catId];
-
-  const customUploads = { ...params.prevCustomUploads };
-  delete customUploads[params.slot];
-
-  const references: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
-    ...params.prevReferences,
-    [params.slot]: {
-      slot: params.slot,
-      url: params.url,
-      template_id: params.templateId,
-      ...(params.market ? { market: params.market } : {}),
-      ...(params.revision ? { revision: params.revision } : {}),
-      variant: params.variantKey || 'default',
-      title: params.title,
-    },
-  };
-
-  return { selection, references, customUploads };
 }
 
 /** Applies a custom album-imported slot image to the styling draft while clearing conflicting slot picks. */
@@ -2280,14 +2214,11 @@ export function isStylingPreviewSelected(params: {
     catId: string;
     itemId: string;
     slot?: StylingRefSlot;
-    isGalleryTemplate?: boolean;
     isCustomUpload?: boolean;
-    activeVariantKey?: string;
-    revision?: string;
   } | null;
   selectedPresetId?: string;
   selection: Selection;
-  references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   customUploads?: StylingCustomUploadMap;
 }): boolean {
   const { previewTarget } = params;
@@ -2299,88 +2230,16 @@ export function isStylingPreviewSelected(params: {
     const activeUpload = params.customUploads?.[previewTarget.slot];
     return Boolean(activeUpload) && String(activeUpload?.uri) === previewTarget.itemId;
   }
-  if (previewTarget.isGalleryTemplate && previewTarget.slot) {
-    const activeRef = params.references[previewTarget.slot];
-    if (!activeRef || activeRef.template_id !== previewTarget.itemId ||
-        activeRef.revision !== previewTarget.revision) return false;
-    if (!previewTarget.activeVariantKey) return true;
-    return (activeRef.variant || 'default') === previewTarget.activeVariantKey;
-  }
   return params.selection[previewTarget.catId]?.[0] === previewTarget.itemId;
 }
 
-export type LiveStylingRailMode =
-  | 'retouch'
-  | 'preset'
-  | 'public_catalog_loading'
-  | 'public_catalog_cards'
-  | 'public_catalog_error'
-  | 'taxonomy_options';
+export type StylingRailMode = 'retouch' | 'preset' | 'taxonomy_options';
 
-/** Determines which card strip or fallback state the docked styling rail renders. */
-export function resolveLiveStylingRailMode(params: {
-  activeCat: string;
-  dataMode: 'mock' | 'live';
-  slotSupported: boolean;
-  catalogLoading: boolean;
-  catalogError: boolean;
-  catalogCardCount: number;
-  hasTaxonomyOptions: boolean;
-}): LiveStylingRailMode {
-  if (params.activeCat === STYLING_RETOUCH_CATEGORY_ID) return 'retouch';
-  if (params.activeCat === 'preset') return 'preset';
-  if (params.dataMode !== 'live' || !params.slotSupported) return 'taxonomy_options';
-  if (params.catalogCardCount > 0) return 'public_catalog_cards';
-  if (params.catalogLoading) return 'public_catalog_loading';
-  if (params.catalogError) return 'public_catalog_error';
-  if (params.hasTaxonomyOptions) return 'taxonomy_options';
-  return 'public_catalog_cards';
-}
-
-/** Checks whether a CN public catalog card matches the currently selected slot reference. */
-export function isPublicCatalogCardPicked(params: {
-  activeRef: StylingReferenceInput | undefined;
-  assetId: string;
-  revision: string;
-  cardVariant?: string;
-  defaultVariant: string;
-  market?: StylingReferenceInput['market'];
-}): boolean {
-  const { activeRef } = params;
-  if (!activeRef) return false;
-  if (params.market !== undefined && activeRef.market !== params.market) return false;
-  if (activeRef.template_id !== params.assetId || activeRef.revision !== params.revision) {
-    return false;
-  }
-  if (!params.cardVariant) return true;
-  return (activeRef.variant || params.defaultVariant) === params.cardVariant;
-}
-
-/** Checks whether a CN public catalog card is currently open in the top stage preview. */
-export function isPublicCatalogCardPreviewing(params: {
-  previewTarget: {
-    catId: string;
-    itemId: string;
-    isGalleryTemplate?: boolean;
-    revision?: string;
-    activeVariantKey?: string;
-  } | null;
-  activeCat: string;
-  assetId: string;
-  revision: string;
-  cardVariant?: string;
-}): boolean {
-  const { previewTarget } = params;
-  if (!previewTarget?.isGalleryTemplate) return false;
-  if (
-    previewTarget.catId !== params.activeCat ||
-    previewTarget.itemId !== params.assetId ||
-    previewTarget.revision !== params.revision
-  ) {
-    return false;
-  }
-  if (!params.cardVariant) return true;
-  return previewTarget.activeVariantKey === params.cardVariant;
+/** Determines which docked rail mode renders for the active styling category. */
+export function resolveStylingRailMode(activeCat: string): StylingRailMode {
+  if (activeCat === STYLING_RETOUCH_CATEGORY_ID) return 'retouch';
+  if (activeCat === 'preset') return 'preset';
+  return 'taxonomy_options';
 }
 
 export function buildMultiviewHandoffFromStyling(params: {

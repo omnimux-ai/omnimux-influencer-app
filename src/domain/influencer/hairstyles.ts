@@ -543,23 +543,25 @@ export function matchesFemaleHairstyleQuery(
   return spec.keywords.some((kw) => kw.toLowerCase().includes(needle));
 }
 
-/** Compiles anti-identity-leakage hair reference and extended female hairstyle prompt directives. */
+/** Compiles anti-identity-leakage hair reference and female hairstyle/color prompt directives. */
 export function buildHairstyleTransferPromptFragment(params: {
   hasHairReference: boolean;
   hairRefTitle?: string;
   selectedHairId?: string;
   selectedHairColourLabel?: string;
-  isSelectedHairInGatewayTaxonomy: boolean;
+  selectedHairColourFragment?: string;
+  fallbackHairLabel?: string;
+  fallbackHairFragment?: string;
+  isSelectedHairInGatewayTaxonomy?: boolean;
 }): string | undefined {
-  const colorClause = params.selectedHairColourLabel
-    ? `；发色采用${params.selectedHairColourLabel}并保留自然发根层次与真实高光`
+  const colorLabel = params.selectedHairColourLabel?.trim();
+  const colorClause = colorLabel
+    ? `；发色采用${colorLabel}并保留自然发根层次与真实高光`
     : '';
 
   if (params.hasHairReference) {
     const titleHint = params.hairRefTitle?.trim() ? `（${params.hairRefTitle.trim()}）` : '';
-    const refColorOverride = params.selectedHairColourLabel
-      ? `${colorClause}，覆盖参考图原有发色`
-      : '';
+    const refColorOverride = colorLabel ? `${colorClause}，覆盖参考图原有发色` : '';
     return (
       `发型严格参考所选发型参考图${titleHint}，仅迁移参考图的发型轮廓、长度、层次、刘海、颅顶蓬松度与卷度纹理，` +
       `忽略参考图中的五官、肤色、妆容、服饰与背景，严格保持本人面部骨相与五官一致，` +
@@ -567,10 +569,27 @@ export function buildHairstyleTransferPromptFragment(params: {
     );
   }
 
-  if (params.selectedHairId && !params.isSelectedHairInGatewayTaxonomy) {
+  if (params.selectedHairId) {
     const spec = getFemaleHairstyleById(params.selectedHairId);
-    if (!spec) return undefined;
-    return `发型采用${spec.titleZh}（${spec.stylingFragment}），完整替换原发型并自然贴合本人头型与发际线${colorClause}`;
+    if (spec) {
+      return `发型采用${spec.titleZh}（${spec.stylingFragment}），完整替换原发型并自然贴合本人头型与发际线${colorClause}`;
+    }
+    const fallbackFragment = params.fallbackHairFragment?.replace(/·/g, ' ').trim();
+    const fallbackLabel = params.fallbackHairLabel?.replace(/·/g, ' ').trim();
+    if (fallbackFragment) {
+      return `发型采用${fallbackLabel || params.selectedHairId}（${fallbackFragment}），完整替换原发型并自然贴合本人头型与发际线${colorClause}`;
+    }
+    if (fallbackLabel) {
+      return `发型采用${fallbackLabel}，完整替换原发型并自然贴合本人头型与发际线${colorClause}`;
+    }
+    return undefined;
+  }
+
+  const colourDetail =
+    params.selectedHairColourFragment?.replace(/·/g, ' ').trim() ||
+    (colorLabel ? `${colorLabel}发色，保留自然发根层次与真实光泽` : '');
+  if (colourDetail) {
+    return `保持原有发型轮廓与长度，发色自然调整为${colourDetail}`;
   }
 
   return undefined;

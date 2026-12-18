@@ -126,7 +126,6 @@ describe('lazy-load UI & store contracts', () => {
 
   it('wires scroll-based lazy loading across catalogs, task lists, pickers, and home feed', async () => {
     const [
-      workbenchSrc,
       remakeSrc,
       remakeDockSrc,
       recentPickerSrc,
@@ -138,7 +137,6 @@ describe('lazy-load UI & store contracts', () => {
       catalogHookSrc,
       storeSrc,
     ] = await Promise.all([
-      readRepoText('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('app/remake.tsx'),
       readRepoText('src/components/remake/RemakeStyleDock.tsx'),
       readRepoText('src/components/remake/RecentProjectPickerSheet.tsx'),
@@ -150,14 +148,6 @@ describe('lazy-load UI & store contracts', () => {
       readRepoText('src/services/api/use-public-style-catalog.ts'),
       readRepoText('src/stores/workbench-store.ts'),
     ]);
-
-    expect(workbenchSrc).toContain('scrollable={false}');
-    expect(workbenchSrc).toContain('sheetSize="tall"');
-    expect(workbenchSrc).not.toContain('scrollEnabled={false}');
-    expect(workbenchSrc).toContain('<FlatList<PublicStyleCard>');
-    expect(workbenchSrc).toContain('onEndReached={railPagination.handleEndReached}');
-    expect(workbenchSrc).toContain('onEndReached={galleryPagination.handleEndReached}');
-    expect(workbenchSrc).toContain('<LazyLoadFooter');
 
     expect(remakeDockSrc).toContain('<FlatList<StyleGridItem>');
     expect(remakeDockSrc).toContain('onEndReached={gridPagination.handleEndReached}');
