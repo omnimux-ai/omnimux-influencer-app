@@ -1,6 +1,17 @@
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { Check, Download, Gem, Share2, Trash2 } from 'lucide-react-native';
+import {
+  Check,
+  Clapperboard,
+  Download,
+  Gem,
+  Orbit,
+  Share2,
+  Sparkles,
+  Trash2,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Platform,
@@ -13,7 +24,6 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import {
   isLocalImportedTask,
   isLocalWorkMediaUpscalable,
@@ -39,7 +49,6 @@ import {
   resolveRemakeFromTaskPlan,
   resolveRemoteTaskVideoUri,
   resolveTaskMediaAspectRatio,
-  shouldContainTaskImage,
   shouldPreferVideoFirstFramePreview,
 } from '@/domain/influencer/work-preview';
 import { verifyCachedWorkFileExists } from '@/services/storage/work-media-cache-storage';
@@ -48,7 +57,10 @@ import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { BottomSheetModal } from './BottomSheetModal';
-import { FullscreenImageViewer } from './FullscreenImageViewer';
+import {
+  FullscreenImageViewer,
+  type FullscreenImageViewerActionItem,
+} from './FullscreenImageViewer';
 import { InkButton } from './InkButton';
 import { ModalActionNotice } from './ModalActionNotice';
 import { TaskVideoPlayer } from './TaskVideoPlayer';
@@ -83,7 +95,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
   const [submittingMultiView, setSubmittingMultiView] = useState(false);
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
-  const [imageViewerKey, setImageViewerKey] = useState<string | null>(null);
   const [bodyWidth, setBodyWidth] = useState(0);
   const pendingPostDismissRef = useRef<(() => void) | null>(null);
   const pendingPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -134,9 +145,8 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   });
   const resolvedRatio = resolveTaskMediaAspectRatio(task, measuredRatio);
   const effectiveRatio = showingMultiView ? (measuredRatio ?? 16 / 9) : resolvedRatio;
-  const useContain = shouldContainTaskImage(task, { showingMultiView, measuredRatio });
-  const isLandscapeImage =
-    !playableVideoUri && classifyMediaOrientation(effectiveRatio) === 'landscape';
+  const isLandscapePreview =
+    Boolean(playableVideoUri) && classifyMediaOrientation(effectiveRatio) === 'landscape';
   const maxPreviewHeight = Math.round(Math.min(Math.max(windowHeight * 0.56, 360), 500));
   const boxAspectRatio = resolveAdaptiveMediaAspectRatio({
     mediaWidth: effectiveRatio ?? undefined,
@@ -181,7 +191,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     saveAction.reset();
     setMultiViewTaskId(null);
     setConfirmDeleteTaskId(null);
-    setImageViewerKey(null);
     props.onClose();
   };
 
@@ -328,18 +337,49 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     void Share.share({ message });
   };
 
-  const isFullscreenPreview = !confirmingDelete && task?.status !== 'failed';
-  const currentImageKey =
-    task && !playableVideoUri ? `${task.task_id}:${showingMultiView ? 'mv' : 'main'}` : null;
-  const imageViewerVisible = Boolean(
-    currentImageKey && imageViewerKey === currentImageKey && isFullscreenPreview,
-  );
+  const handleSubmitMultiView = async () => {
+    if (!task || submittingMultiView || savingMedia) return;
+    const targetTaskId = task.task_id;
+    setSubmittingMultiView(true);
+    try {
+      const res = await generateMultiViewForTask(targetTaskId, {
+        deferGate: true,
+      });
+      if (res.status === 'submitted') {
+        if (props.navigateToWorksOnSubmit) {
+          closeAndRunAfterDismiss(() => router.push('/works'));
+        } else {
+          closeModal();
+        }
+      } else if (res.status === 'login_required') {
+        closeAndRunAfterDismiss(() =>
+          useAuthStore.getState().openLoginGate(res.reason),
+        );
+      } else if (res.status === 'paywall_required') {
+        closeAndRunAfterDismiss(() =>
+          useAuthStore
+            .getState()
+            .openPaywall(res.requiredCredits, async () => {
+              const retried = await useWorkbenchStore
+                .getState()
+                .generateMultiViewForTask(targetTaskId);
+              if (retried.status === 'submitted' && props.navigateToWorksOnSubmit) {
+                router.push('/works');
+              }
+            }),
+        );
+      }
+    } finally {
+      setSubmittingMultiView(false);
+    }
+  };
+
+  const isImagePreview = Boolean(task && !playableVideoUri && task.status !== 'failed');
+  const isSheetPreview = Boolean(task && !isImagePreview);
+  const isFullscreenSheet = !confirmingDelete && task?.status !== 'failed';
+  const isLocalTask = isLocalImportedTask(task);
 
   const handleModalClose = () => {
-    if (imageViewerVisible) {
-      setImageViewerKey(null);
-      return;
-    }
     if (confirmingDelete) {
       setConfirmDeleteTaskId(null);
       return;
@@ -347,145 +387,238 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     closeModal();
   };
 
-  const isLocalTask = isLocalImportedTask(task);
-
   const canUpscaleVideo = Boolean(task && isUpscalableVideoTask(task, dataMode));
   const canUpscaleImage = Boolean(task && isUpscalableImageTask(task, dataMode));
   const canUpscaleLocal = Boolean(task && isLocalWorkMediaUpscalable(task, dataMode));
 
-  const renderImageUpscaleButton = () => {
-    if (!task || !canUpscaleImage) {
-      return null;
-    }
-    const source = buildUpscaleImageSourceFromTask(task, dataMode);
-    if (!source) {
-      return null;
-    }
-    return (
+  const deleteConfirmDesc = task
+    ? isLocalTask
+      ? `删除后将从本机移除「${task.title}」。`
+      : dataMode === 'live'
+        ? `删除后将从本机作品列表移除「${task.title}」，刷新后也不会重新出现。`
+        : `删除后将从本地作品列表移除「${task.title}」。`
+    : '';
+
+  const deleteConfirmFooter = task ? (
+    <>
       <InkButton
-        label="提升画质"
+        label="取消"
         variant="secondary"
-        disabled={savingMedia || submittingMultiView}
+        onPress={() => setConfirmDeleteTaskId(null)}
+        style={{ flex: 1 }}
+      />
+      <InkButton
+        label="确认删除"
+        variant="danger"
         onPress={() => {
-          closeAndRunAfterDismiss(() => {
-            prepareUpscaleImage(source);
-            router.push('/upscale-image');
-          });
+          deleteWork(task.task_id);
+          closeModal();
         }}
         style={{ flex: 1 }}
       />
-    );
-  };
+    </>
+  ) : null;
 
-  let footerTop: ReactNode;
-  if (task && isFullscreenPreview) {
-    if (isLocalTask) {
-      if (canUpscaleLocal) {
-        if (isVideoTaskKind(task.kind)) {
-          const localVideoSource = buildUpscaleVideoSourceFromTask(task, dataMode);
-          if (localVideoSource) {
-            footerTop = (
-              <InkButton
-                label="提升画质"
-                variant="secondary"
-                disabled={savingMedia || submittingMultiView}
-                onPress={() => {
-                  closeAndRunAfterDismiss(() => {
-                    prepareUpscaleVideo(localVideoSource);
-                    router.push('/upscale-video');
-                  });
-                }}
-                style={{ flex: 1 }}
-              />
-            );
-          }
-        } else {
-          const localImageSource = buildUpscaleImageSourceFromTask(task, dataMode);
-          if (localImageSource) {
-            footerTop = (
-              <InkButton
-                label="提升画质"
-                variant="secondary"
-                disabled={savingMedia || submittingMultiView}
-                onPress={() => {
-                  closeAndRunAfterDismiss(() => {
-                    prepareUpscaleImage(localImageSource);
-                    router.push('/upscale-image');
-                  });
-                }}
-                style={{ flex: 1 }}
-              />
-            );
-          }
+  // Build iOS-Photos-style floating chrome actions when previewing an image work.
+  const canUpscaleCurrentImage = Boolean(
+    task && isImagePreview && (isLocalTask ? canUpscaleLocal && !isVideoTaskKind(task.kind) : canUpscaleImage),
+  );
+  const imageUpscaleSource =
+    task && canUpscaleCurrentImage ? buildUpscaleImageSourceFromTask(task, dataMode) : null;
+  const showCharacterMultiviewToggle = Boolean(
+    task && isImagePreview && !isLocalTask && task.kind === 'character' && task.multiview_uri,
+  );
+  const showCharacterGenerateMultiview = Boolean(
+    task && isImagePreview && !isLocalTask && task.kind === 'character' && !task.multiview_uri,
+  );
+  const showStylingSaveIdentity = Boolean(
+    task &&
+      isImagePreview &&
+      !isLocalTask &&
+      task.kind === 'styling' &&
+      task.status === 'succeeded' &&
+      task.image_uri,
+  );
+  const putUpscaleInMore = Boolean(
+    imageUpscaleSource && (showCharacterMultiviewToggle || showStylingSaveIdentity),
+  );
+  const putUpscaleInCenter = Boolean(imageUpscaleSource && !putUpscaleInMore);
+  const savedAlready = Boolean(
+    task &&
+      showStylingSaveIdentity &&
+      identities.some((x) => x.gatewayTaskId === task.task_id || x.id === `gw_${task.task_id}`),
+  );
+
+  const imageLeftAction: FullscreenImageViewerActionItem | null =
+    task && isImagePreview
+      ? {
+          key: 'share',
+          label: '分享',
+          accessibilityLabel: '分享',
+          icon: <Share2 size={20} color={COLORS.textPrimary} strokeWidth={1.85} />,
+          onPress: handleShare,
         }
-      }
-    } else if (task.kind === 'character') {
-      const mvBtn = task.multiview_uri ? (
-        <InkButton
-          label={showingMultiView ? '查看主图' : '360° 定妆图'}
-          variant="secondary"
-          disabled={savingMedia || submittingMultiView}
-          onPress={() =>
-            setMultiViewTaskId((curr) => (curr === task.task_id ? null : task.task_id))
-          }
-          style={{ flex: 1 }}
-        />
-      ) : (
-        <InkButton
-          label="生成 360° 定妆"
-          trailingIcon={<Gem size={13} color={COLORS.textPrimary} />}
-          trailingLabel="4"
-          variant="secondary"
-          loading={submittingMultiView}
-          disabled={submittingMultiView || savingMedia}
-          onPress={async () => {
-            if (submittingMultiView || savingMedia) return;
-            const targetTaskId = task.task_id;
-            setSubmittingMultiView(true);
-            try {
-              const res = await generateMultiViewForTask(targetTaskId, {
-                deferGate: true,
+      : null;
+
+  const imageRightAction: FullscreenImageViewerActionItem | null =
+    task && isImagePreview
+      ? {
+          key: 'delete',
+          label: '删除作品',
+          accessibilityLabel: '删除作品',
+          tone: 'danger',
+          disabled: savingMedia,
+          icon: <Trash2 size={20} color={COLORS.error} strokeWidth={1.85} />,
+          onPress: () => setConfirmDeleteTaskId(task.task_id),
+        }
+      : null;
+
+  const imageCenterActions: FullscreenImageViewerActionItem[] =
+    task && isImagePreview
+      ? [
+          {
+            key: 'save',
+            label: saveAction.phase === 'idle' ? '保存' : saveAction.label,
+            accessibilityLabel: saveAction.label,
+            tone: saveAction.phase === 'saved' ? 'success' : 'default',
+            loading: savingMedia,
+            disabled: submittingMultiView,
+            icon:
+              saveAction.phase === 'saved' ? (
+                <Check size={18} color={COLORS.success} strokeWidth={2.2} />
+              ) : (
+                <Download size={18} color={COLORS.textPrimary} strokeWidth={1.85} />
+              ),
+            onPress: handleSavePreviewMedia,
+          },
+          {
+            key: 'remake',
+            label: '拍同款',
+            accessibilityLabel: '拍同款',
+            disabled: savingMedia || submittingMultiView,
+            icon: <Clapperboard size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+            onPress: () => handleRemake(),
+          },
+          ...(showCharacterMultiviewToggle
+            ? [
+                {
+                  key: 'multiview-toggle',
+                  label: showingMultiView ? '看主图' : '360° 图',
+                  accessibilityLabel: showingMultiView ? '查看主图' : '360° 定妆图',
+                  tone: (showingMultiView ? 'active' : 'default') as 'active' | 'default',
+                  disabled: savingMedia || submittingMultiView,
+                  icon: (
+                    <Orbit
+                      size={18}
+                      color={showingMultiView ? COLORS.brandRose : COLORS.textPrimary}
+                      strokeWidth={1.85}
+                    />
+                  ),
+                  onPress: () =>
+                    setMultiViewTaskId((curr) => (curr === task.task_id ? null : task.task_id)),
+                },
+              ]
+            : []),
+          ...(showStylingSaveIdentity
+            ? [
+                {
+                  key: 'save-identity',
+                  label: savedAlready ? '已存形象' : '存为形象',
+                  accessibilityLabel: savedAlready ? '已存形象库' : '存为形象',
+                  tone: (savedAlready ? 'active' : 'default') as 'active' | 'default',
+                  disabled: savedAlready || savingMedia || submittingMultiView,
+                  icon: savedAlready ? (
+                    <UserCheck size={18} color={COLORS.brandRose} strokeWidth={1.85} />
+                  ) : (
+                    <UserPlus size={18} color={COLORS.textPrimary} strokeWidth={1.85} />
+                  ),
+                  onPress: () => {
+                    saveTaskAsIdentity(task.task_id);
+                  },
+                },
+              ]
+            : []),
+          ...(putUpscaleInCenter && imageUpscaleSource
+            ? [
+                {
+                  key: 'upscale',
+                  label: '提升画质',
+                  accessibilityLabel: '提升画质',
+                  disabled: savingMedia || submittingMultiView,
+                  icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+                  onPress: () => {
+                    closeAndRunAfterDismiss(() => {
+                      prepareUpscaleImage(imageUpscaleSource);
+                      router.push('/upscale-image');
+                    });
+                  },
+                },
+              ]
+            : []),
+        ]
+      : [];
+
+  const imageMoreActions: FullscreenImageViewerActionItem[] =
+    task && isImagePreview
+      ? [
+          ...(showCharacterGenerateMultiview
+            ? [
+                {
+                  key: 'generate-multiview',
+                  label: '生成 360° 定妆',
+                  accessibilityLabel: '生成 360° 定妆 4',
+                  loading: submittingMultiView,
+                  disabled: submittingMultiView || savingMedia,
+                  icon: <Orbit size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+                  trailingIcon: <Gem size={13} color={COLORS.brandRose} />,
+                  trailingLabel: '4',
+                  onPress: () => {
+                    void handleSubmitMultiView();
+                  },
+                },
+              ]
+            : []),
+          ...(putUpscaleInMore && imageUpscaleSource
+            ? [
+                {
+                  key: 'upscale',
+                  label: '提升画质',
+                  accessibilityLabel: '提升画质',
+                  disabled: savingMedia || submittingMultiView,
+                  icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+                  onPress: () => {
+                    closeAndRunAfterDismiss(() => {
+                      prepareUpscaleImage(imageUpscaleSource);
+                      router.push('/upscale-image');
+                    });
+                  },
+                },
+              ]
+            : []),
+        ]
+      : [];
+
+  // Build BottomSheetModal actions for video works and failed tasks.
+  let footerTop: ReactNode;
+  if (task && isSheetPreview && isFullscreenSheet) {
+    if (isLocalTask && canUpscaleLocal && isVideoTaskKind(task.kind)) {
+      const localVideoSource = buildUpscaleVideoSourceFromTask(task, dataMode);
+      if (localVideoSource) {
+        footerTop = (
+          <InkButton
+            label="提升画质"
+            variant="secondary"
+            disabled={savingMedia || submittingMultiView}
+            onPress={() => {
+              closeAndRunAfterDismiss(() => {
+                prepareUpscaleVideo(localVideoSource);
+                router.push('/upscale-video');
               });
-              if (res.status === 'submitted') {
-                if (props.navigateToWorksOnSubmit) {
-                  closeAndRunAfterDismiss(() => router.push('/works'));
-                } else {
-                  closeModal();
-                }
-              } else if (res.status === 'login_required') {
-                closeAndRunAfterDismiss(() =>
-                  useAuthStore.getState().openLoginGate(res.reason),
-                );
-              } else if (res.status === 'paywall_required') {
-                closeAndRunAfterDismiss(() =>
-                  useAuthStore
-                    .getState()
-                    .openPaywall(res.requiredCredits, async () => {
-                      const retried = await useWorkbenchStore
-                        .getState()
-                        .generateMultiViewForTask(targetTaskId);
-                      if (retried.status === 'submitted' && props.navigateToWorksOnSubmit) {
-                        router.push('/works');
-                      }
-                    }),
-                );
-              }
-            } finally {
-              setSubmittingMultiView(false);
-            }
-          }}
-          style={{ flex: 1 }}
-        />
-      );
-      const imgUpscaleBtn = renderImageUpscaleButton();
-      footerTop = imgUpscaleBtn ? (
-        <>
-          {mvBtn}
-          {imgUpscaleBtn}
-        </>
-      ) : (
-        mvBtn
-      );
+            }}
+            style={{ flex: 1 }}
+          />
+        );
+      }
     } else if (isVideoTaskKind(task.kind) && canUpscaleVideo) {
       const videoSource = buildUpscaleVideoSourceFromTask(task, dataMode);
       if (videoSource) {
@@ -504,57 +637,13 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
           />
         );
       }
-    } else if (task.kind === 'styling' && task.status === 'succeeded' && task.image_uri) {
-      const savedAlready = identities.some(
-        (x) => x.gatewayTaskId === task.task_id || x.id === `gw_${task.task_id}`,
-      );
-      const saveIdentityBtn = (
-        <InkButton
-          label={savedAlready ? '已存形象库' : '存为形象'}
-          variant="secondary"
-          disabled={savedAlready || savingMedia || submittingMultiView}
-          onPress={() => {
-            saveTaskAsIdentity(task.task_id);
-          }}
-          style={{ flex: 1 }}
-        />
-      );
-      const imgUpscaleBtn = renderImageUpscaleButton();
-      footerTop = imgUpscaleBtn ? (
-        <>
-          {saveIdentityBtn}
-          {imgUpscaleBtn}
-        </>
-      ) : (
-        saveIdentityBtn
-      );
-    } else if (canUpscaleImage) {
-      footerTop = renderImageUpscaleButton();
     }
   }
 
   let footer: ReactNode;
-  if (task) {
+  if (task && isSheetPreview) {
     if (confirmingDelete) {
-      footer = (
-        <>
-          <InkButton
-            label="取消"
-            variant="secondary"
-            onPress={() => setConfirmDeleteTaskId(null)}
-            style={{ flex: 1 }}
-          />
-          <InkButton
-            label="确认删除"
-            variant="danger"
-            onPress={() => {
-              deleteWork(task.task_id);
-              closeModal();
-            }}
-            style={{ flex: 1 }}
-          />
-        </>
-      );
+      footer = deleteConfirmFooter;
     } else if (task.status === 'failed') {
       footer = (
         <>
@@ -649,73 +738,96 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   }
 
   return (
-    <BottomSheetModal
-      visible={task !== null}
-      title={confirmingDelete ? '确认删除作品' : (task?.title ?? '')}
-      fullscreen={isFullscreenPreview}
-      onClose={handleModalClose}
-      onDismiss={flushPendingPostDismiss}
-      footerTop={footerTop}
-      footer={footer}
-      overlay={
-        <FullscreenImageViewer
-          visible={imageViewerVisible}
-          source={activeImageSource}
-          aspectRatio={effectiveRatio}
-          title={task?.title}
-          presentation="overlay"
-          onClose={() => setImageViewerKey(null)}
-        />
-      }
-      footerNotice={
-        isFullscreenPreview && saveAction.notice ? (
-          <ModalActionNotice
-            tone={saveAction.notice.tone}
-            message={saveAction.notice.message}
-            actionLabel={saveAction.actionLabel}
-            onAction={saveAction.actionLabel ? saveAction.handleNoticeAction : undefined}
-            onDismiss={saveAction.dismissNotice}
-          />
-        ) : undefined
-      }
-    >
-      {task ? (
-        confirmingDelete ? (
-          <Text style={styles.confirmDesc}>
-            {isLocalTask
-              ? `删除后将从本机移除「${task.title}」。`
-              : dataMode === 'live'
-                ? `删除后将从本机作品列表移除「${task.title}」，刷新后也不会重新出现。`
-                : `删除后将从本地作品列表移除「${task.title}」。`}
-          </Text>
-        ) : task.status === 'failed' ? (
-          <View style={styles.failDetailCard}>
-            <Text style={styles.failReason}>
-              {task.fail_reason || '生成超时，系统已自动退回星钻。'}
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.previewBody} onLayout={handlePreviewBodyLayout}>
-            <View
-              style={
-                previewBoxDims
-                  ? [
-                      styles.previewMediaBox,
-                      { width: previewBoxDims.width, height: previewBoxDims.height },
-                    ]
-                  : isLandscapeImage
+    <>
+      <FullscreenImageViewer
+        visible={isImagePreview}
+        source={activeImageSource}
+        aspectRatio={effectiveRatio}
+        title={task?.title}
+        presentation="modal"
+        onClose={handleModalClose}
+        onDismiss={flushPendingPostDismiss}
+        onImageLoad={onImageLoad(activeImageSource)}
+        leftAction={imageLeftAction}
+        centerActions={imageCenterActions}
+        rightAction={imageRightAction}
+        moreActions={imageMoreActions}
+        footerNotice={
+          isImagePreview && saveAction.notice ? (
+            <ModalActionNotice
+              tone={saveAction.notice.tone}
+              message={saveAction.notice.message}
+              actionLabel={saveAction.actionLabel}
+              onAction={saveAction.actionLabel ? saveAction.handleNoticeAction : undefined}
+              onDismiss={saveAction.dismissNotice}
+            />
+          ) : undefined
+        }
+        overlay={
+          isImagePreview && confirmingDelete ? (
+            <BottomSheetModal
+              visible
+              presentation="overlay"
+              title="确认删除作品"
+              onClose={() => setConfirmDeleteTaskId(null)}
+              footer={deleteConfirmFooter}
+            >
+              <Text style={styles.confirmDesc}>{deleteConfirmDesc}</Text>
+            </BottomSheetModal>
+          ) : undefined
+        }
+      />
+
+      <BottomSheetModal
+        visible={isSheetPreview}
+        title={confirmingDelete ? '确认删除作品' : (task?.title ?? '')}
+        fullscreen={isFullscreenSheet}
+        onClose={handleModalClose}
+        onDismiss={flushPendingPostDismiss}
+        footerTop={footerTop}
+        footer={footer}
+        footerNotice={
+          isSheetPreview && isFullscreenSheet && saveAction.notice ? (
+            <ModalActionNotice
+              tone={saveAction.notice.tone}
+              message={saveAction.notice.message}
+              actionLabel={saveAction.actionLabel}
+              onAction={saveAction.actionLabel ? saveAction.handleNoticeAction : undefined}
+              onDismiss={saveAction.dismissNotice}
+            />
+          ) : undefined
+        }
+      >
+        {task && isSheetPreview ? (
+          confirmingDelete ? (
+            <Text style={styles.confirmDesc}>{deleteConfirmDesc}</Text>
+          ) : task.status === 'failed' ? (
+            <View style={styles.failDetailCard}>
+              <Text style={styles.failReason}>
+                {task.fail_reason || '生成超时，系统已自动退回星钻。'}
+              </Text>
+            </View>
+          ) : playableVideoUri ? (
+            <View style={styles.previewBody} onLayout={handlePreviewBodyLayout}>
+              <View
+                style={
+                  previewBoxDims
                     ? [
                         styles.previewMediaBox,
-                        styles.previewMediaBoxWide,
-                        { aspectRatio: clampWideCardAspectRatio(effectiveRatio) },
+                        { width: previewBoxDims.width, height: previewBoxDims.height },
                       ]
-                    : [
-                        styles.previewMediaBox,
-                        { width: '100%', height: Math.min(400, maxPreviewHeight) },
-                      ]
-              }
-            >
-              {playableVideoUri ? (
+                    : isLandscapePreview
+                      ? [
+                          styles.previewMediaBox,
+                          styles.previewMediaBoxWide,
+                          { aspectRatio: clampWideCardAspectRatio(effectiveRatio) },
+                        ]
+                      : [
+                          styles.previewMediaBox,
+                          { width: '100%', height: Math.min(400, maxPreviewHeight) },
+                        ]
+                }
+              >
                 <TaskVideoPlayer
                   key={task.task_id}
                   uri={playableVideoUri}
@@ -733,33 +845,12 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                     recordDimensions(playableVideoUri, size.width, size.height);
                   }}
                 />
-              ) : (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="全屏查看图片"
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => undefined);
-                    setImageViewerKey(currentImageKey);
-                  }}
-                  style={({ pressed }) => [
-                    StyleSheet.absoluteFill,
-                    pressed && styles.imagePressed,
-                  ]}
-                >
-                  <AmbientMediaImage
-                    source={activeImageSource}
-                    fit={useContain ? 'ambient-contain' : 'cover'}
-                    contentPosition={useContain ? 'center' : 'top'}
-                    blurRadius={18}
-                    onLoad={onImageLoad(activeImageSource)}
-                  />
-                </Pressable>
-              )}
+              </View>
             </View>
-          </View>
-        )
-      ) : null}
-    </BottomSheetModal>
+          ) : null
+        ) : null}
+      </BottomSheetModal>
+    </>
   );
 }
 
@@ -814,8 +905,5 @@ const styles = StyleSheet.create({
   },
   pressed: {
     transform: [{ scale: 0.96 }],
-  },
-  imagePressed: {
-    opacity: 0.92,
   },
 });

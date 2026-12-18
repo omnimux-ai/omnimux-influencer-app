@@ -71,7 +71,7 @@
      - [`ModalActionNotice.tsx`](./src/components/ui/ModalActionNotice.tsx) — 弹窗底栏上方非流式浮层提示条（承载权限引导、下载重试及特殊回执动作）。
      - [`ToastHost.tsx`](./src/components/ui/ToastHost.tsx) — 非布局挤动浮层轻提示宿主。
      - [`PaywallModal.tsx`](./src/components/ui/PaywallModal.tsx) — 全局设备登录门禁与星钻充值引导浮层（`GlobalAuthAndPaywallModals`）。
-     - 媒体与预览组件：`AmbientMediaImage.tsx`、`FullscreenImageViewer.tsx`、`MediaSlotPreview.tsx`、`ReferenceTemplateCarousel.tsx`、`TaskVideoPlayer.tsx`、`TemplateVideoPreviewModal.tsx`、`VideoCardPreview.tsx`、`WorkPreviewModal.tsx`、`GradientScrim.tsx`、`useMeasuredMediaRatios.ts`、`useVideoNaturalSize.ts`。
+     - 媒体与预览组件：`AmbientMediaImage.tsx`、`FullscreenImageViewer.tsx`（原生 iOS 照片式默认全屏画布 + 手势缩放 + 单击显隐悬浮胶囊菜单）、`MediaSlotPreview.tsx`、`ReferenceTemplateCarousel.tsx`、`TaskVideoPlayer.tsx`、`TemplateVideoPreviewModal.tsx`、`VideoCardPreview.tsx`、`WorkPreviewModal.tsx`、`GradientScrim.tsx`、`useMeasuredMediaRatios.ts`、`useVideoNaturalSize.ts`。
    - **形象业务组件（[`src/components/identity/`](./src/components/identity/)）**：
      - `AlbumImportSheet.tsx`、`BeforeAfterCompare.tsx`、`RetouchComposer.tsx`、`StylingWorkbench.tsx`。
 4. **全路由视觉角色映射（`app/`）**：
