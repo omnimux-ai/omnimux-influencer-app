@@ -197,10 +197,13 @@ describe('ui cleanliness contract', () => {
     expect(remakeSrc).toContain('usePublicStyleCatalog');
   });
 
-  it('renders FEMALE_HAIRSTYLE_CATEGORIES, uniform 44pt text chips, local body_type clay models, and structured confirm summary in StylingWorkbench', async () => {
+  it('renders FEMALE_HAIRSTYLE_CATEGORIES, FEMALE_PROP_CATEGORIES, uniform 44pt text chips, local body_type/prop previews, and structured confirm summary in StylingWorkbench', async () => {
     const src = await readRepoText('src/components/identity/StylingWorkbench.tsx');
     expect(src).toContain('FEMALE_HAIRSTYLE_CATEGORIES');
+    expect(src).toContain('FEMALE_PROP_CATEGORIES');
     expect(src).toContain('setHairCategoryFilter');
+    expect(src).toContain('setPropCategoryFilter');
+    expect(src).toContain('getFemalePropMediaAsset');
     expect(src).toContain('resolveStylingBodyTypeAssetKey');
     expect(src).toContain('styles.subChip');
     expect(src).toContain('styles.quickTextChip');
@@ -210,6 +213,9 @@ describe('ui cleanliness contract', () => {
     expect(src).toMatch(/promptField:\s*\{[\s\S]*?fontSize:\s*16/);
     expect(src).not.toContain('opt.imageUrl');
     expect(src).not.toContain('opt?.imageUrl');
+
+    const stylingDomainSrc = await readRepoText('src/domain/influencer/styling.ts');
+    expect(stylingDomainSrc).toContain('选用此道具');
   });
 
   it('frames the original photo PiP card full-bleed with GradientScrim and without opaque dark edge bars', async () => {

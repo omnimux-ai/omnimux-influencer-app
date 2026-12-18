@@ -9,6 +9,7 @@ export const COLORS = {
   surfaceSoft: '#18181B',
   surfaceControl: '#1C1C20',
   surfaceMedia: '#0B0B0D',
+  surfaceStudioGrey: '#B4B4B4',
   surfaceHistory: '#222222',
   surfaceInk: '#F8F7F4',
   surfaceInkHover: '#ECEAE5',
