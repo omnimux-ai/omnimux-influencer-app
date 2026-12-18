@@ -92,9 +92,11 @@ bun install
 - **真实网关模式（Live）**：在 **「我的」** 页面切换至 `Live 网关`（或在 `.env` 中配置 `EXPO_PUBLIC_DATA_MODE=live` 与 `EXPO_PUBLIC_API_BASE_URL`），通过 RFC 8628 设备授权流程接入 OmniMux 后端网关。
   - 星镜拍原生 App 与 H5 的首页「爆款模板」和「爆款复刻」视频列表共用 `/api/influencer/explore?surface=app`，按同一份清单展示分类和视频。
   - Live 模式下创建角色与视频需确保网关已开启 `INFLUENCER_CLI_CREATION_ENABLED=true`。
-  - 爆款复刻的造型参考与形象设计的模板库读取 Gateway 公共素材目录 `/api/assets/v1/items` 和 App 精选 `/api/assets/v1/collections`。App 固定使用中文目录 `surface=app&market=cn`。素材须明确标记 `cn`，并允许 App 对应的创作用途。跟随原片、自选图片、本人照片和社区灵感沿用各自入口。
+  - 动作复刻的造型参考与形象设计的模板库均读取 Gateway 公共素材目录 `/api/assets/v1/items` 和 App 精选 `/api/assets/v1/collections`（固定使用中文目录 `surface=app&market=cn`，素材须明确标记 `cn` 并允许 App 对应的创作用途）。
+  - 两者在生成提交时的引用边界不同：
+    - **动作复刻（`app/remake.tsx`）**：底部 5 维（服装、发型、配饰、场景、风格）的所有公共素材卡片与 Mock 预设项均只作为 **Prompt 预设**（图片仅用于 UI 预览，不调用 `/api/assets/v1/resolve`、不入 `image_urls`、不分配 `@图片N`）；仅用户通过「添加参考」手动添加的相册图、截帧图或提取结果图会进入 `image_urls` 与 `@图片N`。
+    - **形象设计 / 真人妆造（`StylingWorkbench`）**：选中的公共素材会保留素材 ID、修订号和图片变体，提交前由 `/api/assets/v1/resolve` 核验用途及 `cn` 标记。Live 套装的全部参考图通过同一目录校验后才会出现在套装列表，封面仅供展示；选用套装时解析当前修订和指定变体，保留已锁定的输入。已开启的参考槽位在底部快捷栏与模板库直接展示中文公共素材有图卡片，未开启槽位或暂无公共素材的维度保留参数选项（如妆容色卡与内置女性发型列表），图片也可由自选图入口上传。Mock 模式保留包内演示图片。
   - 普通素材按每次打开时生成的 `shuffle_seed` 浏览，后续页面沿用同一目录版本和种子。搜索和精选使用目录原有顺序。随机展示依赖 Gateway 的 `shuffle_seed` 支持。
-  - 选中的公共素材会保留素材 ID、修订号和图片变体。提交前由 `/api/assets/v1/resolve` 核验用途及 `cn` 标记。Live 套装的全部参考图通过同一目录校验后才会出现在套装列表，封面仅供展示。选用套装时解析当前修订和指定变体，保留已锁定的输入。形象设计已开启的参考槽位在底部快捷栏与模板库直接展示中文公共素材有图卡片，未开启槽位或暂无公共素材的维度保留参数选项（如妆容色卡与内置女性发型列表），图片也可由自选图入口上传。Mock 模式保留包内演示图片。
   - 素材列表、精选和引用解析只要求公共目录可读；生成仍需用户登录，且网关已启用移动端创建和相关模型路由。
 - **H5 Live 部署与自动发布**：
   - **PR 导出门禁（[`.github/workflows/ci.yml`](./.github/workflows/ci.yml)）**：每次 PR 都会运行 `bun run export:web`（`EXPO_PUBLIC_DATA_MODE=live`），校验 `dist/index.html` 与 SPA 回退配置 `dist/_redirects` 生成正常。

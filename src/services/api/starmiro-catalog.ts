@@ -51,6 +51,7 @@ export const DEMO_VIDEOS: { title: string; duration: number; coverAsset: number 
 export interface StylePresetItem {
   id: string;
   name: string;
+  prompt?: string;
   asset?: number | string;
 }
 
@@ -65,45 +66,180 @@ export const STYLE_DIMS: { id: StyleDimensionId; label: string }[] = [
 export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
   outfit: [
     { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
-    { id: 'knit', name: '露肩针织', asset: MEDIA_ASSETS.starmiroHomeKnit as number },
-    { id: 'velvet', name: '丝绒礼服', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
-    { id: 'kpop', name: '女团打歌', asset: MEDIA_ASSETS.starmiroKpopStage as number },
-    { id: 'silk', name: '真丝吊带', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
-    { id: 'hanfu', name: '宋锦汉服', asset: MEDIA_ASSETS.starmiroChineseStyle as number },
-    { id: 'suit', name: '廓形西装', asset: MEDIA_ASSETS.starmiroStreetOotd as number },
+    {
+      id: 'knit',
+      name: '露肩针织',
+      prompt: '奶白色斜露肩细绒针织毛衣，宽松柔软剪裁与自然衣袖褶皱',
+      asset: MEDIA_ASSETS.starmiroHomeKnit as number,
+    },
+    {
+      id: 'velvet',
+      name: '丝绒礼服',
+      prompt: '黑色哑光修身丝绒晚礼服裙，领缘点缀克制细珠绣',
+      asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
+    },
+    {
+      id: 'kpop',
+      name: '女团打歌',
+      prompt: '白色修身短款舞台上衣搭配高腰百褶短裙与银色腰链',
+      asset: MEDIA_ASSETS.starmiroKpopStage as number,
+    },
+    {
+      id: 'silk',
+      name: '真丝吊带',
+      prompt: '香槟色斜裁真丝细吊带连衣裙，垂坠质感随动作自然摆动',
+      asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
+    },
+    {
+      id: 'hanfu',
+      name: '宋锦汉服',
+      prompt: '浅藕粉暗花提花立领盘扣新中式宋锦上衣与素雅长裙',
+      asset: MEDIA_ASSETS.starmiroChineseStyle as number,
+    },
+    {
+      id: 'suit',
+      name: '廓形西装',
+      prompt: '深棕粗呢羊毛廓形女式西装外套叠穿纯白打底与高腰褶裥西裤',
+      asset: MEDIA_ASSETS.starmiroStreetOotd as number,
+    },
   ],
   hair: [
     { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
-    { id: 'wave', name: '法式波浪', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
-    { id: 'straight', name: '原生黑直', asset: MEDIA_ASSETS.starmiroModelBase as number },
-    { id: 'bun', name: '高颅丸子', asset: MEDIA_ASSETS.starmiroKpopStage as number },
-    { id: 'updo', name: '古典盘发', asset: MEDIA_ASSETS.starmiroChineseStyle as number },
-    { id: 'curl', name: '慵懒微卷', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+    {
+      id: 'wave',
+      name: '法式波浪',
+      prompt: '蓬松侧分法式大波浪长卷发，发丝顺肩垂落带自然八字刘海碎发',
+      asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
+    },
+    {
+      id: 'straight',
+      name: '原生黑直',
+      prompt: '高颅顶中分黑长直垂顺秀发，光泽柔顺且发尾轻盈自然',
+      asset: MEDIA_ASSETS.starmiroModelBase as number,
+    },
+    {
+      id: 'bun',
+      name: '高颅丸子',
+      prompt: '高颅顶蓬松扎发丸子头，额前与鬓角留自然轻薄胎毛碎发',
+      asset: MEDIA_ASSETS.starmiroKpopStage as number,
+    },
+    {
+      id: 'updo',
+      name: '古典盘发',
+      prompt: '新中式低挽优雅发髻，颈侧与颧骨旁保留柔和碎发弧度',
+      asset: MEDIA_ASSETS.starmiroChineseStyle as number,
+    },
+    {
+      id: 'curl',
+      name: '慵懒微卷',
+      prompt: '长发自然松散微卷，发丝轻盈蓬松带微风拂动质感',
+      asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
+    },
   ],
   accessory: [
     { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
-    { id: 'gala_pearl', name: '晚宴珍珠', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
-    { id: 'metal_hoop', name: '冷银耳饰', asset: MEDIA_ASSETS.starmiroStreetOotd as number },
-    { id: 'stage_choker', name: '舞台锁骨链', asset: MEDIA_ASSETS.starmiroKpopStage as number },
-    { id: 'jade_pin', name: '新中式发簪', asset: MEDIA_ASSETS.starmiroChineseStyle as number },
-    { id: 'sun_shades', name: '度假墨镜', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+    {
+      id: 'gala_pearl',
+      name: '晚宴珍珠',
+      prompt: '温润小巧天然珍珠耳钉与极简细链，衬托肩颈线条',
+      asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
+    },
+    {
+      id: 'metal_hoop',
+      name: '冷银耳饰',
+      prompt: '极简哑光冷银小圆环耳饰，质感利落日常百搭',
+      asset: MEDIA_ASSETS.starmiroStreetOotd as number,
+    },
+    {
+      id: 'stage_choker',
+      name: '舞台锁骨链',
+      prompt: '贴合颈部的细钻与银链锁骨配饰，聚光下呈现克制闪耀',
+      asset: MEDIA_ASSETS.starmiroKpopStage as number,
+    },
+    {
+      id: 'jade_pin',
+      name: '新中式发簪',
+      prompt: '素雅浅翠玉质发簪斜插于低挽发髻间，点缀东方清冷韵味',
+      asset: MEDIA_ASSETS.starmiroChineseStyle as number,
+    },
+    {
+      id: 'sun_shades',
+      name: '度假墨镜',
+      prompt: '轻盈细框金属度假墨镜，修饰面部比例与出行氛围',
+      asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
+    },
   ],
   scene: [
     { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
-    { id: 'warm_home', name: '暖调居家', asset: MEDIA_ASSETS.starmiroHomeKnit as number },
-    { id: 'gala_hall', name: '晚宴大厅', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
-    { id: 'stage', name: '打歌舞台', asset: MEDIA_ASSETS.starmiroKpopStage as number },
-    { id: 'beach', name: '落日海岛', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
-    { id: 'garden', name: '中式园林', asset: MEDIA_ASSETS.starmiroChineseStyle as number },
-    { id: 'street', name: '都市街头', asset: MEDIA_ASSETS.starmiroStreetOotd as number },
+    {
+      id: 'warm_home',
+      name: '暖调居家',
+      prompt: '日常温馨卧室室内实景，亚麻织物、柔光纱帘与暖黄台灯氛围',
+      asset: MEDIA_ASSETS.starmiroHomeKnit as number,
+    },
+    {
+      id: 'gala_hall',
+      name: '晚宴大厅',
+      prompt: '偏暗调奢华酒店大理石走廊与暖色壁灯实景，景深层次分明',
+      asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
+    },
+    {
+      id: 'stage',
+      name: '打歌舞台',
+      prompt: '女团打歌现场舞台环境，顶侧光束、舞台灯架与真实演出现场氛围',
+      asset: MEDIA_ASSETS.starmiroKpopStage as number,
+    },
+    {
+      id: 'beach',
+      name: '落日海岛',
+      prompt: '傍晚金色夕阳海岸木栈道与细沙滩海浪实景，天际云彩柔和',
+      asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
+    },
+    {
+      id: 'garden',
+      name: '中式园林',
+      prompt: '阴天微湿青石板与深木雕花檐廊的中式庭院竹影实景',
+      asset: MEDIA_ASSETS.starmiroChineseStyle as number,
+    },
+    {
+      id: 'street',
+      name: '都市街头',
+      prompt: '现代城市临街石砖人行道、斑马线与玻璃橱窗街拍实景',
+      asset: MEDIA_ASSETS.starmiroStreetOotd as number,
+    },
   ],
   style: [
     { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
-    { id: 'cream', name: '奶油柔焦', asset: MEDIA_ASSETS.starmiroHomeKnit as number },
-    { id: 'porcelain', name: '冷白精修', asset: MEDIA_ASSETS.starmiroGalaVelvet as number },
-    { id: 'cool', name: '清冷氛围', asset: MEDIA_ASSETS.starmiroVirtualCool as number },
-    { id: 'golden', name: '暖金逆光', asset: MEDIA_ASSETS.starmiroSunsetBeach as number },
-    { id: 'ink', name: '国风画意', asset: MEDIA_ASSETS.starmiroChineseStyle as number },
+    {
+      id: 'cream',
+      name: '奶油柔焦',
+      prompt: '柔和通透自然漫射光与奶油暖调色调，保留真实皮肤肌理无塑料磨皮',
+      asset: MEDIA_ASSETS.starmiroHomeKnit as number,
+    },
+    {
+      id: 'porcelain',
+      name: '冷白精修',
+      prompt: '清透冷白高级人像影调，明暗过渡干净立体且细节锐利自然',
+      asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
+    },
+    {
+      id: 'cool',
+      name: '清冷氛围',
+      prompt: '低饱和清冷电影色调，单侧自然光塑造深邃轮廓与微妙胶片颗粒',
+      asset: MEDIA_ASSETS.starmiroVirtualCool as number,
+    },
+    {
+      id: 'golden',
+      name: '暖金逆光',
+      prompt: '黄金时刻低角度暖金侧逆光，勾勒发丝轮廓光晕与胶片自然质感',
+      asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
+    },
+    {
+      id: 'ink',
+      name: '国风画意',
+      prompt: '克制雅致的东方胶片质感，青灰与藕粉柔和对比营造中式留白意境',
+      asset: MEDIA_ASSETS.starmiroChineseStyle as number,
+    },
   ],
 };
 

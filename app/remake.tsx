@@ -80,7 +80,6 @@ import {
   quoteStyleExtractCredits,
   resolveActiveCustomRefMedia,
 } from '@/domain/influencer/style-extract';
-import { getGalleryVariantLabel } from '@/domain/influencer/styling';
 import type { StyleDimensionId, VideoGenerationResolution } from '@/domain/influencer/types';
 import { shouldContainIdentityImage } from '@/domain/influencer/work-preview';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
@@ -155,7 +154,6 @@ export default function RemakeModalScreen() {
   const styleOverrides = useWorkbenchStore((s) => s.styleOverrides);
   const setStyleOverride = useWorkbenchStore((s) => s.setStyleOverride);
   const publicStyleSelections = useWorkbenchStore((s) => s.publicStyleSelections);
-  const publicStyleAssets = useWorkbenchStore((s) => s.publicStyleAssets);
   const setPublicStyleSelection = useWorkbenchStore((s) => s.setPublicStyleSelection);
   const resetStyleOverrides = useWorkbenchStore((s) => s.resetStyleOverrides);
   const pinStyleSessionSnapshot = useWorkbenchStore((s) => s.pinStyleSessionSnapshot);
@@ -552,8 +550,6 @@ export default function RemakeModalScreen() {
           isError: failed,
           generating,
           imageSource: generating || failed ? extractRec?.sourceUri : (resolvedCustom?.uri ?? customImg?.uri),
-          asset: undefined,
-          selectedVariantKey: undefined,
           extractRec,
           customImg,
         };
@@ -561,20 +557,13 @@ export default function RemakeModalScreen() {
 
       if (dataMode === 'live') {
         const sel = publicStyleSelections[dim];
-        const asset = publicStyleAssets[dim];
-        const activeVariant =
-          asset && asset.variants.length > 1 && sel
-            ? asset.variants.find((v) => v.key === sel.ref.variant)
-            : undefined;
         return {
           dimLabel,
           title: sel?.title ?? dimLabel,
-          meta: activeVariant ? getGalleryVariantLabel(activeVariant) : null,
+          meta: null,
           isError: false,
           generating: false,
           imageSource: sel?.imageUrl,
-          asset,
-          selectedVariantKey: sel?.ref.variant,
           extractRec: undefined,
           customImg: undefined,
         };
@@ -588,13 +577,11 @@ export default function RemakeModalScreen() {
         isError: false,
         generating: false,
         imageSource: preset?.asset,
-        asset: undefined,
-        selectedVariantKey: undefined,
         extractRec: undefined,
         customImg: undefined,
       };
     },
-    [dataMode, publicStyleAssets, publicStyleSelections, styleCustomImages, styleExtracts, styleOverrides],
+    [dataMode, publicStyleSelections, styleCustomImages, styleExtracts, styleOverrides],
   );
 
   const activeDetailData = useMemo(() => {
@@ -1107,7 +1094,7 @@ export default function RemakeModalScreen() {
         onClearDim={clearStyleDim}
       />
 
-      {/* Styling Card Preview / Variant Detail Sheet */}
+      {/* Styling Card Preview Detail Sheet */}
       <BottomSheetModal
         visible={Boolean(activeDetailData)}
         title={activeDetailData ? `${activeDetailData.dimLabel}参考` : '造型参考'}
@@ -1154,54 +1141,6 @@ export default function RemakeModalScreen() {
               )}
             </View>
             <Text style={styles.detailTitle}>{activeDetailData.title}</Text>
-
-            {activeDetailData.asset && activeDetailData.asset.variants.length > 1 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.detailVariantRow}
-              >
-                {activeDetailData.asset.variants.map((variant) => {
-                  const isActiveVariant = variant.key === activeDetailData.selectedVariantKey;
-                  const asset = activeDetailData.asset;
-                  if (!asset) return null;
-                  return (
-                    <Pressable
-                      key={variant.key}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: isActiveVariant }}
-                      onPress={() => {
-                        void Haptics.selectionAsync().catch(() => undefined);
-                        setPublicStyleSelection(
-                          activeDetailData.dim,
-                          selectPublicStyleAsset(
-                            asset,
-                            PUBLIC_STYLE_USAGE[activeDetailData.dim],
-                            variant.key,
-                            activeDetailData.title,
-                          ),
-                          asset,
-                        );
-                      }}
-                      style={({ pressed }) => [
-                        styles.detailVariantChip,
-                        isActiveVariant && styles.detailVariantChipSelected,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.detailVariantText,
-                          isActiveVariant && styles.detailVariantTextSelected,
-                        ]}
-                      >
-                        {getGalleryVariantLabel(variant)}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            ) : null}
 
             {activeDetailData.extractRec?.status === 'succeeded' &&
             (activeDetailData.extractRec.extractedUri ||
@@ -1701,31 +1640,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.textPrimary,
-  },
-  detailVariantRow: {
-    gap: 8,
-  },
-  detailVariantChip: {
-    minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 14,
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceControl,
-  },
-  detailVariantChipSelected: {
-    borderColor: COLORS.brandRoseBorder,
-    backgroundColor: COLORS.brandRoseBg,
-  },
-  detailVariantText: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  detailVariantTextSelected: {
-    color: COLORS.textPrimary,
-    fontWeight: '600',
   },
   headerGenerateBtn: {
     minHeight: TOUCH_TARGET_MIN,

@@ -620,6 +620,18 @@ describe('ui cleanliness contract', () => {
     expect(remakeDockSrc).toContain("kind: 'follow'");
     expect(remakeDockSrc).toContain('styles.followBox');
     expect(remakeSrc).toContain('shouldShowCustomStyleSlot');
+    expect(remakeSrc).not.toContain('detailVariantRow');
+    expect(remakeSrc).not.toContain('detailVariantChip');
+
+    const storeSrc = await readRepoText('src/stores/workbench-store.ts');
+    expect(storeSrc).not.toContain('motionCatalogRequests');
+    const remakeSubmitStart = storeSrc.indexOf('async submitRemakeGeneration(');
+    const remakeSubmitEnd = storeSrc.indexOf('async extractVideoFromUrl(', remakeSubmitStart);
+    expect(remakeSubmitStart).toBeGreaterThan(-1);
+    expect(remakeSubmitEnd).toBeGreaterThan(remakeSubmitStart);
+    expect(storeSrc.slice(remakeSubmitStart, remakeSubmitEnd)).not.toContain(
+      'resolvePublicStyleReferences',
+    );
   });
 
   it('enforces iOS HIG touch target floors, bottom safe-area clearance, keyboard handling, and VoiceOver states', async () => {
