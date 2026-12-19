@@ -79,6 +79,7 @@ import {
   getStylingOptionPromptFragment,
 } from '../styling-prompt-catalog';
 import { readPublicStylePage } from '../public-style-assets';
+import { FORBIDDEN_MOTION_EDIT_WORDS } from '../remake-recipe';
 import type { StylingCapabilityOptions } from '../types';
 
 interface StylingTestBunRuntime {
@@ -862,7 +863,7 @@ describe('styling domain compiler and presets', () => {
     ).toBeUndefined();
   });
 
-  it('supports 32 female hairstyles, hair reference slot gating, and anti-identity-leakage hair prompt compilation', () => {
+  it('supports 38 female hairstyles, hair reference slot gating, and anti-identity-leakage hair prompt compilation', () => {
     expect(STYLING_REF_SLOTS).toContain('hair');
     const hairMenu = STYLING_MENU_CATEGORIES.find((m) => m.id === 'hair');
     expect(hairMenu).toEqual({
@@ -873,13 +874,25 @@ describe('styling domain compiler and presets', () => {
     });
 
     expect(FEMALE_HAIRSTYLE_CATEGORIES).toHaveLength(6);
-    expect(FEMALE_HAIRSTYLES).toHaveLength(32);
-    expect(new Set(FEMALE_HAIRSTYLES.map((h) => h.id)).size).toBe(32);
+    expect(FEMALE_HAIRSTYLES).toHaveLength(38);
+    expect(new Set(FEMALE_HAIRSTYLES.map((h) => h.id)).size).toBe(38);
+    expect(new Set(FEMALE_HAIRSTYLES.map((h) => h.assetId)).size).toBe(38);
     expect(FEMALE_HAIRSTYLES.filter((h) => h.isExistingStylingId)).toHaveLength(8);
+    const hardcodedHairColorRe = /深黑|乌黑|黑色|深棕|棕色|金色|酒红/;
     for (const hair of FEMALE_HAIRSTYLES) {
       expect(hair.titleZh).not.toContain('·');
       expect(hair.titleZh).not.toContain('✦');
       expect(hair.stylingFragment.trim().length).toBeGreaterThan(20);
+      expect(hair.stylingFragment).not.toContain('·');
+      expect(hair.stylingFragment).not.toContain('✦');
+      expect(hair.promptZh.trim().length).toBeGreaterThan(25);
+      expect(hair.promptZh).not.toContain('·');
+      expect(hair.promptZh).not.toContain('✦');
+      expect(hardcodedHairColorRe.test(hair.promptZh)).toBe(false);
+      for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
+        expect(hair.promptZh).not.toContain(word);
+      }
+      expect(STYLING_OPTION_PROMPT_FRAGMENTS.hair[hair.id]).toBe(hair.promptZh);
       expect(matchesFemaleHairstyleQuery(hair, hair.titleZh, hair.titleEn, hair.titleZh)).toBe(true);
     }
     expect(
@@ -890,6 +903,25 @@ describe('styling domain compiler and presets', () => {
         '辛芷蕾',
       ),
     ).toBe(true);
+
+    const collectedHairQueries: [string, string][] = [
+      ['高马尾', 'high_ponytail'],
+      ['公主切', 'classic_hime_cut'],
+      ['大波浪', 'soft_waves'],
+      ['半扎发', 'classic_half_up'],
+      ['超短发', 'chin_inward_short_bob'],
+      ['麻花辫', 'side_loose_braid'],
+      ['黑长直', 'sleek_straight'],
+      ['丸子头', 'classic_high_bun'],
+      ['水波纹', 'side_part_water_waves'],
+    ];
+    for (const [query, expectedId] of collectedHairQueries) {
+      const target = FEMALE_HAIRSTYLES.find((h) => h.id === expectedId);
+      expect(target).toBeDefined();
+      expect(
+        matchesFemaleHairstyleQuery(target, target!.titleZh, target!.titleEn, query),
+      ).toBe(true);
+    }
 
     // Capability gating for hair reference slot in Mock vs Live
     expect(isStylingSlotSupported('hair', 'mock')).toBe(true);
@@ -923,7 +955,7 @@ describe('styling domain compiler and presets', () => {
       }),
     ).toBe(true);
 
-    // Merges legacy 8-option gateway taxonomy with all 32 female hairstyles cleanly
+    // Merges legacy 8-option gateway taxonomy with all 38 female hairstyles cleanly
     const legacyIds = new Set([
       'sleek_straight',
       'soft_waves',
@@ -948,7 +980,7 @@ describe('styling domain compiler and presets', () => {
     };
     const mergedHairCat = getMergedStylingCategory(legacyGatewayTaxonomy, 'hair');
     expect(mergedHairCat?.template_slot).toBe('hair');
-    expect(mergedHairCat?.options.length).toBeGreaterThanOrEqual(32);
+    expect(mergedHairCat?.options.length).toBeGreaterThanOrEqual(38);
 
     // Preset hair slot is suppressed and replaced with hair-transfer directive + hair_colour override
     const cnPreset = STYLING_PRESETS[0];
@@ -963,16 +995,58 @@ describe('styling domain compiler and presets', () => {
     expect(refOverridePrompt).toContain('忽略参考图中的五官、肤色、妆容、服饰与背景');
     expect(refOverridePrompt).toContain('焦糖棕');
 
-    // Extended female hairstyle ID compiles into prompt & strips unknown enum ID against legacy Gateway taxonomy
+    // Extended female hairstyle ID compiles into Chinese prompt & strips unknown enum ID against legacy Gateway taxonomy
     const extendedPrompt = compileStylingRecipePrompt({
       selection: { hair: ['butterfly_layers'], hair_colour: ['hc_darkbrown'] },
       userPrompt: '保留眉峰弧度',
       taxonomy: legacyGatewayTaxonomy,
     });
     expect(extendedPrompt).toContain('蝴蝶高层次剪');
-    expect(extendedPrompt).toContain('butterfly layered haircut');
+    expect(extendedPrompt).toContain('高层次蝴蝶剪长发');
+    expect(extendedPrompt).toContain('颧骨');
     expect(extendedPrompt).toContain('深黑茶');
     expect(extendedPrompt).toContain('保留眉峰弧度');
+
+    // All 6 newly added + 3 enriched collected hairstyles compile with hair_colour override and strip unknown IDs cleanly
+    const collectedNewIds = new Set([
+      'classic_hime_cut',
+      'side_part_water_waves',
+      'chin_inward_short_bob',
+      'classic_half_up',
+      'side_loose_braid',
+      'classic_high_bun',
+    ]);
+    for (const [, hairId] of collectedHairQueries) {
+      const spec = FEMALE_HAIRSTYLES.find((h) => h.id === hairId)!;
+      const compiledPrompt = compileStylingRecipePrompt({
+        selection: { hair: [hairId], hair_colour: ['hc_caramel'] },
+        taxonomy: legacyGatewayTaxonomy,
+      });
+      expect(compiledPrompt).toContain(spec.titleZh);
+      expect(compiledPrompt).toContain(spec.promptZh);
+      expect(compiledPrompt).toContain('焦糖棕');
+
+      const compiledPayload = compileStylingRequestPayload({
+        subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+        selection: { hair: [hairId], hair_colour: ['hc_caramel'] },
+        prompt: compiledPrompt,
+        aspectRatio: '3:4',
+        framing: 'half_body',
+        modelId: 'gpt-image-2.6',
+        resolution: '1K',
+        taxonomy: legacyGatewayTaxonomy,
+      });
+      expect(compiledPayload.ok).toBe(true);
+      if (compiledPayload.ok) {
+        if (collectedNewIds.has(hairId)) {
+          expect(compiledPayload.payload.selection.hair).toBeUndefined();
+        } else {
+          expect(compiledPayload.payload.selection.hair).toEqual([hairId]);
+        }
+        expect(compiledPayload.payload.selection.hair_colour).toEqual(['hc_caramel']);
+        expect(compiledPayload.payload.prompt).toContain(spec.promptZh);
+      }
+    }
 
     const compiledExtended = compileStylingRequestPayload({
       subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
@@ -1059,7 +1133,7 @@ describe('styling domain compiler and presets', () => {
       expect(compiledWithFallbackTaxonomy.payload.prompt).toContain('蝴蝶高层次剪');
     }
 
-    // Randomize preserves locked hair ref even when Gateway taxonomy lacks template_slot, and picks across all 32 unlocked hairstyles
+    // Randomize preserves locked hair ref even when Gateway taxonomy lacks template_slot, and picks across all 38 unlocked hairstyles
     const lockedHairRef = {
       slot: 'hair' as const,
       url: 'https://omnimux.ai/api/influencer/v1/media/custom_hair',
@@ -1087,7 +1161,7 @@ describe('styling domain compiler and presets', () => {
     expect(randomizedUnlocked.selection.hair).toEqual(['boxer_braids']);
   });
 
-  it('resolves prompt-only styling rail modes, covers all 10 non-hair categories + 32 hairstyles, and compiles mix-and-match prompts', () => {
+  it('resolves prompt-only styling rail modes, covers all 10 non-hair categories + 38 hairstyles, and compiles mix-and-match prompts', () => {
     expect(resolveStylingRailMode('retouch')).toBe('retouch');
     expect(resolveStylingRailMode('preset')).toBe('preset');
     expect(resolveStylingRailMode('costume')).toBe('taxonomy_options');
@@ -1119,13 +1193,14 @@ describe('styling domain compiler and presets', () => {
     }
     expect(Object.keys(STYLING_OPTION_PROMPT_FRAGMENTS).length).toBeGreaterThanOrEqual(10);
 
-    // Every one of the 32 female hairstyles compiles into a structured prompt fragment
+    // Every one of the 38 female hairstyles compiles into a structured Chinese prompt fragment
     for (const hairSpec of FEMALE_HAIRSTYLES) {
       const fragment = buildHairstyleTransferPromptFragment({
         hasHairReference: false,
         selectedHairId: hairSpec.id,
       });
       expect(fragment).toContain(hairSpec.titleZh);
+      expect(fragment).toContain(hairSpec.promptZh);
       expect(fragment).not.toContain('·');
     }
 
