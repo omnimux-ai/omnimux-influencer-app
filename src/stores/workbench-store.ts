@@ -35,7 +35,9 @@ import {
   DEFAULT_MODULE_RESOLUTION,
   MODULE_CARD_LABELS,
   buildModuleBaseFullbodyPrompt,
+  buildModuleCardStylingRequest,
   buildModuleFaceCardPrompt,
+  buildModuleLegacyStylingCompositePrompt,
   buildModuleStylingCompositePrompt,
   collectModuleSubTaskIds,
   getFemaleBodyPreset,
@@ -43,6 +45,7 @@ import {
   normalizeIdentityModuleName,
   quoteIdentityModuleCredits,
   reconcileModuleIdentitiesWithTasks,
+  resolveModuleStylingGatewayCaps,
   suggestModuleName,
 } from '@/domain/influencer/identity-module';
 import {
@@ -181,6 +184,7 @@ import {
 } from '@/domain/influencer/style-extract';
 import {
   STYLING_PRESETS,
+  STYLING_REF_SLOTS,
   buildMultiviewHandoffFromStyling,
   compileStylingRecipePrompt,
   compileStylingRequestPayload,
@@ -2841,47 +2845,98 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       taxonomy: auth.dataMode === 'live' ? caps?.taxonomy : undefined,
     });
 
+    const moduleCaps = activeModuleMeta
+      ? resolveModuleStylingGatewayCaps(caps, tierSpec.modelId)
+      : undefined;
     const preCheckRefsForPayload: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
       ...preCheckRefs,
     };
-    const preCheckHasModuleCostume = Boolean(activeModuleMeta && preCheckRefsForPayload.costume);
+    const preCheckHasModuleCostume = Boolean(
+      activeModuleMeta && moduleCaps?.supportsRetouchMode && preCheckRefsForPayload.costume,
+    );
     if (preCheckHasModuleCostume) {
       delete preCheckRefsForPayload.costume;
     }
+    const preCheckHasLegacyPose = Boolean(
+      activeModuleMeta && !moduleCaps?.supportsRetouchMode && !preCheckRefsForPayload.pose,
+    );
+    if (preCheckHasLegacyPose) {
+      preCheckRefsForPayload.pose = {
+        slot: 'pose',
+        url: 'https://placeholder.invalid/pose.jpg',
+        title: '身材姿态白模',
+      };
+    }
+    const preCheckOrderedRefSlots = STYLING_REF_SLOTS.filter((slot) =>
+      Boolean(preCheckRefsForPayload[slot]?.url?.trim()),
+    );
+    const preCheckPoseIdx = preCheckOrderedRefSlots.indexOf('pose');
     const preCheckPrompt = activeModuleMeta
-      ? buildModuleStylingCompositePrompt({
-          bodyPresetId: activeModuleMeta.bodyPresetId,
-          hasCustomCostumeImage: preCheckHasModuleCostume,
-          hasSceneSelection: hasNonStudioSceneSelection({
-            selection: input.selection,
-            presetId: recipePresetId,
-          }),
-          extraSlotOrder: Object.keys(preCheckRefsForPayload) as StylingRefSlot[],
-          stylingRecipePrompt: rawPreCheckPrompt,
-        })
+      ? moduleCaps?.supportsRetouchMode
+        ? buildModuleStylingCompositePrompt({
+            bodyPresetId: activeModuleMeta.bodyPresetId,
+            hasCustomCostumeImage: preCheckHasModuleCostume,
+            hasSceneSelection: hasNonStudioSceneSelection({
+              selection: input.selection,
+              presetId: recipePresetId,
+            }),
+            extraSlotOrder: preCheckOrderedRefSlots,
+            stylingRecipePrompt: rawPreCheckPrompt,
+          })
+        : buildModuleLegacyStylingCompositePrompt({
+            bodyPresetId: activeModuleMeta.bodyPresetId,
+            hasPoseRef: preCheckHasLegacyPose,
+            poseImageIndex:
+              preCheckHasLegacyPose && preCheckPoseIdx >= 0 ? 2 + preCheckPoseIdx : undefined,
+            hasSceneRef: Boolean(preCheckRefsForPayload.scene),
+            hasSceneSelection: hasNonStudioSceneSelection({
+              selection: input.selection,
+              presetId: recipePresetId,
+            }),
+            stylingRecipePrompt: rawPreCheckPrompt,
+          })
       : rawPreCheckPrompt;
     const preCheckSubjectImages = activeModuleMeta
-      ? preCheckHasModuleCostume
-        ? [
-            'https://placeholder.invalid/pose.jpg',
-            'https://placeholder.invalid/costume.jpg',
-            'https://placeholder.invalid/face.jpg',
-          ]
-        : [
-            'https://placeholder.invalid/pose.jpg',
-            'https://placeholder.invalid/face.jpg',
-          ]
+      ? moduleCaps?.supportsRetouchMode
+        ? preCheckHasModuleCostume
+          ? [
+              'https://placeholder.invalid/pose.jpg',
+              'https://placeholder.invalid/costume.jpg',
+              'https://placeholder.invalid/face.jpg',
+            ]
+          : [
+              'https://placeholder.invalid/pose.jpg',
+              'https://placeholder.invalid/face.jpg',
+            ]
+        : ['https://placeholder.invalid/face.jpg']
       : ['https://placeholder.invalid/subject.jpg'];
+    const preCheckModelRatios =
+      caps?.models?.find((m) => m.id === tierSpec.modelId)?.aspectRatios ?? caps?.aspectRatios;
+    const preCheckAspectRatio =
+      activeModuleMeta &&
+      moduleCaps &&
+      preCheckModelRatios &&
+      preCheckModelRatios.length > 0 &&
+      !preCheckModelRatios.includes(input.aspectRatio)
+        ? moduleCaps.aspectRatio
+        : input.aspectRatio;
+    const preCheckFraming =
+      activeModuleMeta && !moduleCaps?.supportsRetouchMode
+        ? (input.framing ?? 'full_body')
+        : input.framing;
 
     const preCheck = compileStylingRequestPayload({
-      mode: input.source === 'retouch' || Boolean(activeModuleMeta) ? 'retouch' : undefined,
+      mode:
+        input.source === 'retouch' || Boolean(activeModuleMeta && moduleCaps?.supportsRetouchMode)
+          ? 'retouch'
+          : undefined,
       subjectImages: preCheckSubjectImages,
       selection: input.selection,
       references: preCheckRefsForPayload,
       presetId: input.presetId,
       prompt: preCheckPrompt,
-      aspectRatio: input.aspectRatio,
-      ...(input.framing ? { framing: input.framing } : {}),
+      aspectRatio: preCheckAspectRatio,
+      ...(preCheckFraming ? { framing: preCheckFraming } : {}),
       modelId: tierSpec.modelId,
       modelVersion: tierSpec.modelVersion,
       resolution: tierSpec.resolution,
@@ -3188,8 +3243,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           let subjectImagesForPayload: string[] = [subjectUrl];
           let compiledPrompt = rawCompiledPrompt;
           let payloadMode: 'retouch' | undefined = input.source === 'retouch' ? 'retouch' : undefined;
+          let payloadAspectRatio: IdentityAspectRatio = input.aspectRatio;
+          let payloadFraming: IdentityFraming | undefined = input.framing;
 
           if (activeModuleMeta) {
+            const moduleCapsNow = resolveModuleStylingGatewayCaps(capsNow, tierSpecNow.modelId);
             const presetSpec = getFemaleBodyPreset(activeModuleMeta.bodyPresetId);
             const poseSource = MEDIA_ASSETS[presetSpec.poseAssetKey] as number;
             const faceCard = activeModuleMeta.cards.face;
@@ -3197,13 +3255,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               faceCard?.status === 'ready'
                 ? (faceCard.remoteUrl ?? faceCard.uri)
                 : (activeModuleMeta.sourceFrontRemoteUrl ?? activeModuleMeta.sourceFrontUri ?? subjectUrl);
+            const needsPoseUpload =
+              moduleCapsNow.supportsRetouchMode || !refsForPayload.pose?.url?.trim();
             const [poseUrl, faceUrl] = await Promise.all([
-              uploadLocalOrAssetImageToGateway({
-                token,
-                source: poseSource,
-                tag: `module-pose-${presetSpec.id}`,
-                scope,
-              }),
+              needsPoseUpload
+                ? uploadLocalOrAssetImageToGateway({
+                    token,
+                    source: poseSource,
+                    tag: `module-pose-${presetSpec.id}`,
+                    scope,
+                  })
+                : Promise.resolve<string | null>(null),
               typeof faceCandidate === 'string' && faceCandidate.startsWith('http')
                 ? Promise.resolve<string | null>(faceCandidate)
                 : faceCandidate !== undefined && faceCandidate !== ''
@@ -3215,30 +3277,72 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                     })
                   : Promise.resolve<string | null>(subjectUrl),
             ]);
-            if (!poseUrl || !faceUrl) {
+            if ((needsPoseUpload && !poseUrl) || !faceUrl) {
               throw new GatewayError('模组参考卡上传失败，请稍后重试');
             }
             if (!isJobActive()) {
               return { created: null };
             }
-            const moduleCostumeUrl = refsForPayload.costume?.url?.trim();
-            if (moduleCostumeUrl) {
-              delete refsForPayload.costume;
-              subjectImagesForPayload = [poseUrl, moduleCostumeUrl, faceUrl];
+            if (moduleCapsNow.supportsRetouchMode) {
+              const moduleCostumeUrl = refsForPayload.costume?.url?.trim();
+              if (moduleCostumeUrl) {
+                delete refsForPayload.costume;
+                subjectImagesForPayload = [poseUrl!, moduleCostumeUrl, faceUrl];
+              } else {
+                subjectImagesForPayload = [poseUrl!, faceUrl];
+              }
+              const orderedExtraSlots = STYLING_REF_SLOTS.filter((slot) =>
+                Boolean(refsForPayload[slot]?.url?.trim()),
+              );
+              compiledPrompt = buildModuleStylingCompositePrompt({
+                bodyPresetId: activeModuleMeta.bodyPresetId,
+                hasCustomCostumeImage: Boolean(moduleCostumeUrl),
+                hasSceneSelection: hasNonStudioSceneSelection({
+                  selection: input.selection,
+                  presetId: recipePresetNow,
+                }),
+                extraSlotOrder: orderedExtraSlots,
+                stylingRecipePrompt: rawCompiledPrompt,
+              });
+              payloadMode = 'retouch';
             } else {
-              subjectImagesForPayload = [poseUrl, faceUrl];
+              subjectImagesForPayload = [faceUrl];
+              const injectedPose = Boolean(!refsForPayload.pose?.url?.trim() && poseUrl);
+              if (injectedPose && poseUrl) {
+                refsForPayload.pose = {
+                  slot: 'pose',
+                  url: poseUrl,
+                  title: '身材姿态白模',
+                };
+              }
+              const orderedSlotsNow = STYLING_REF_SLOTS.filter((slot) =>
+                Boolean(refsForPayload[slot]?.url?.trim()),
+              );
+              const poseIdxNow = orderedSlotsNow.indexOf('pose');
+              compiledPrompt = buildModuleLegacyStylingCompositePrompt({
+                bodyPresetId: activeModuleMeta.bodyPresetId,
+                hasPoseRef: injectedPose,
+                poseImageIndex: injectedPose && poseIdxNow >= 0 ? 2 + poseIdxNow : undefined,
+                hasSceneRef: Boolean(refsForPayload.scene),
+                hasSceneSelection: hasNonStudioSceneSelection({
+                  selection: input.selection,
+                  presetId: recipePresetNow,
+                }),
+                stylingRecipePrompt: rawCompiledPrompt,
+              });
+              payloadMode = undefined;
+              payloadFraming = input.framing ?? 'full_body';
             }
-            compiledPrompt = buildModuleStylingCompositePrompt({
-              bodyPresetId: activeModuleMeta.bodyPresetId,
-              hasCustomCostumeImage: Boolean(moduleCostumeUrl),
-              hasSceneSelection: hasNonStudioSceneSelection({
-                selection: input.selection,
-                presetId: recipePresetNow,
-              }),
-              extraSlotOrder: Object.keys(refsForPayload) as StylingRefSlot[],
-              stylingRecipePrompt: rawCompiledPrompt,
-            });
-            payloadMode = 'retouch';
+            const modelRatiosNow =
+              capsNow?.models?.find((m) => m.id === tierSpecNow.modelId)?.aspectRatios ??
+              capsNow?.aspectRatios;
+            if (
+              modelRatiosNow &&
+              modelRatiosNow.length > 0 &&
+              !modelRatiosNow.includes(input.aspectRatio)
+            ) {
+              payloadAspectRatio = moduleCapsNow.aspectRatio;
+            }
           }
 
           const compiled = compileStylingRequestPayload({
@@ -3248,8 +3352,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             references: refsForPayload,
             presetId: input.presetId,
             prompt: compiledPrompt,
-            aspectRatio: input.aspectRatio,
-            ...(input.framing ? { framing: input.framing } : {}),
+            aspectRatio: payloadAspectRatio,
+            ...(payloadFraming ? { framing: payloadFraming } : {}),
             modelId: tierSpecNow.modelId,
             modelVersion: tierSpecNow.modelVersion,
             resolution: tierSpecNow.resolution,
@@ -3708,19 +3812,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }
 
       const faceReqId = createIdempotentRequestId('styl', makeHexToken());
-      const created = await gatewayApi.createStyling(activeToken, {
-        request_id: faceReqId,
-        surface: 'app',
-        mode: 'retouch',
-        model: modelId,
-        model_version: modelVersion,
+      const facePayload = buildModuleCardStylingRequest({
+        slot: 'face',
+        requestId: faceReqId,
+        bodyPresetId,
+        modelId,
+        modelVersion,
         resolution,
-        aspect_ratio: '2:3',
-        subject_images: [frontUrl, ...(extraUrl ? [extraUrl] : [])],
-        references: [],
-        selection: {},
-        prompt: buildModuleFaceCardPrompt(Boolean(extraUrl)),
+        caps: get().gatewayCapabilities.styling,
+        frontUrl,
+        ...(extraUrl ? { extraUrl } : {}),
       });
+      const created = await gatewayApi.createStyling(activeToken, facePayload);
 
       const createdTask = normalizeGatewayTask(created);
       const moduleMeta: IdentityModuleMetadata = {
@@ -3736,7 +3839,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           face: {
             slot: 'face',
             label: MODULE_CARD_LABELS.face,
-            aspectRatio: '2:3',
+            aspectRatio: facePayload.aspect_ratio,
             status: 'running',
             taskId: createdTask.task_id,
             requestId: faceReqId,
@@ -3745,7 +3848,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           base_fullbody: {
             slot: 'base_fullbody',
             label: MODULE_CARD_LABELS.base_fullbody,
-            aspectRatio: '2:3',
+            aspectRatio: facePayload.aspect_ratio,
             status: 'pending',
             updatedAt: Date.now(),
           },
@@ -3787,7 +3890,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         sourceType: 'generated',
         viewMode: 'portrait',
         modelId,
-        aspectRatio: '2:3',
+        aspectRatio: facePayload.aspect_ratio,
         resolution,
         identityLock: true,
         isDemo: false,
@@ -3918,22 +4021,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }
 
       const reqId = createIdempotentRequestId('styl', makeHexToken());
-      const created = await gatewayApi.createStyling(activeToken, {
-        request_id: reqId,
-        surface: 'app',
-        mode: 'retouch',
-        model: mod.modelId,
-        model_version: mod.modelVersion,
+      const fullbodyPayload = buildModuleCardStylingRequest({
+        slot: 'base_fullbody',
+        requestId: reqId,
+        bodyPresetId: mod.bodyPresetId,
+        modelId: mod.modelId,
+        modelVersion: mod.modelVersion,
         resolution: mod.resolution,
-        aspect_ratio: '2:3',
-        subject_images: [poseUrl, faceUrl],
-        references: [],
-        selection: {},
-        prompt: buildModuleBaseFullbodyPrompt(mod.bodyPresetId),
+        caps: get().gatewayCapabilities.styling,
+        faceUrl,
+        poseUrl,
       });
+      const created = await gatewayApi.createStyling(activeToken, fullbodyPayload);
 
       const createdTask = normalizeGatewayTask(created);
       patchFullbodyCard({
+        aspectRatio: fullbodyPayload.aspect_ratio,
         status: 'running',
         taskId: createdTask.task_id,
         requestId: reqId,
@@ -4110,8 +4213,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     set({ submitting: true });
     try {
       const reqId = createIdempotentRequestId('styl', makeHexToken());
-      let subjectImages: string[];
-      let prompt: string;
+      let cardPayload: ReturnType<typeof buildModuleCardStylingRequest>;
 
       if (slot === 'face') {
         const srcFront = mod.sourceFrontRemoteUrl ?? mod.sourceFrontUri;
@@ -4143,8 +4245,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           useToastStore.getState().show('正脸参考照上传失败，请稍后重试', 'error');
           return false;
         }
-        subjectImages = [frontUrl, ...(extraUrl ? [extraUrl] : [])];
-        prompt = buildModuleFaceCardPrompt(Boolean(extraUrl));
+        cardPayload = buildModuleCardStylingRequest({
+          slot: 'face',
+          requestId: reqId,
+          bodyPresetId: mod.bodyPresetId,
+          modelId: mod.modelId,
+          modelVersion: mod.modelVersion,
+          resolution: mod.resolution,
+          caps: get().gatewayCapabilities.styling,
+          frontUrl,
+          ...(extraUrl ? { extraUrl } : {}),
+        });
       } else {
         const faceSource =
           mod.cards.face?.remoteUrl ??
@@ -4175,28 +4286,31 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           useToastStore.getState().show('姿态白模或人脸卡上传失败，请稍后重试', 'error');
           return false;
         }
-        subjectImages = [poseUrl, faceUrl];
-        prompt = buildModuleBaseFullbodyPrompt(mod.bodyPresetId);
+        cardPayload = buildModuleCardStylingRequest({
+          slot: 'base_fullbody',
+          requestId: reqId,
+          bodyPresetId: mod.bodyPresetId,
+          modelId: mod.modelId,
+          modelVersion: mod.modelVersion,
+          resolution: mod.resolution,
+          caps: get().gatewayCapabilities.styling,
+          faceUrl,
+          poseUrl,
+        });
       }
 
-      const created = await gatewayApi.createStyling(activeToken, {
-        request_id: reqId,
-        surface: 'app',
-        mode: 'retouch',
-        model: mod.modelId,
-        model_version: mod.modelVersion,
-        resolution: mod.resolution,
-        aspect_ratio: '2:3',
-        subject_images: subjectImages,
-        references: [],
-        selection: {},
-        prompt,
-      });
+      const created = await gatewayApi.createStyling(activeToken, cardPayload);
 
       const createdTask = normalizeGatewayTask(created);
       const slotLabel = slot === 'face' ? '人脸标准' : '素衣全身';
       patchCard(
-        { status: 'running', taskId: createdTask.task_id, requestId: reqId, failReason: undefined },
+        {
+          aspectRatio: cardPayload.aspect_ratio,
+          status: 'running',
+          taskId: createdTask.task_id,
+          requestId: reqId,
+          failReason: undefined,
+        },
         startScope,
       );
       set((s) => ({

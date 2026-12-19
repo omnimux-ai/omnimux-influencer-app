@@ -31,12 +31,10 @@ import { FullscreenImageViewer } from '@/components/ui/FullscreenImageViewer';
 import { InkButton } from '@/components/ui/InkButton';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
-import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useSafeBack } from '@/components/ui/useSafeBack';
 import { canUseFreeOnboardingMultiview } from '@/domain/influencer/app-billing';
 import {
   DEFAULT_IDENTITY_MODEL_ID,
-  IDENTITY_RESOLUTION_LABELS,
   pickDefaultIdentityModel,
   resolveSelectableIdentityModels,
 } from '@/domain/influencer/identity-design';
@@ -51,8 +49,6 @@ import {
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import type {
   FemaleBodyPresetId,
-  IdentityModelVersion,
-  IdentityResolution,
   IdentityShots,
   ShotSlotId,
 } from '@/domain/influencer/types';
@@ -213,18 +209,6 @@ export default function MultiviewModelingScreen() {
       ? prefillIdentity.module.bodyPresetId
       : DEFAULT_FEMALE_BODY_PRESET_ID,
   );
-  const [modelVersion, setModelVersion] = useState<IdentityModelVersion>(() =>
-    studioEntryMode === 'prefill' && prefillIdentity?.module?.modelVersion
-      ? prefillIdentity.module.modelVersion
-      : DEFAULT_MODULE_MODEL_VERSION,
-  );
-  const [resolution, setResolution] = useState<IdentityResolution>(() =>
-    shouldPresetOnboardingFree
-      ? '2K'
-      : studioEntryMode === 'prefill' && prefillIdentity?.module?.resolution
-        ? prefillIdentity.module.resolution
-        : DEFAULT_MODULE_RESOLUTION,
-  );
   const [nameInput, setNameInput] = useState<string>(() =>
     studioEntryMode === 'prefill' && prefillIdentity
       ? `${prefillIdentity.name}新模组`
@@ -259,36 +243,8 @@ export default function MultiviewModelingScreen() {
     [selectableModels],
   );
   const effectiveModelId = selectedModel?.id ?? DEFAULT_IDENTITY_MODEL_ID;
-  const availableModelVersions = useMemo(() => {
-    const versions = selectedModel?.versions ?? [];
-    if (versions.length > 0) return versions;
-    return effectiveModelId === 'gpt-image-2.6'
-      ? (['flare', 'sunburst'] as IdentityModelVersion[])
-      : ([] as IdentityModelVersion[]);
-  }, [effectiveModelId, selectedModel?.versions]);
-  const effectiveModelVersion =
-    availableModelVersions.length > 0
-      ? availableModelVersions.includes(modelVersion)
-        ? modelVersion
-        : availableModelVersions.includes(DEFAULT_MODULE_MODEL_VERSION)
-          ? DEFAULT_MODULE_MODEL_VERSION
-          : (selectedModel?.defaultVersion ?? availableModelVersions[0])
-      : DEFAULT_MODULE_MODEL_VERSION;
-
-  const availableResolutions = useMemo(() => {
-    const base = selectedModel?.resolutions ?? ['1K', '2K'];
-    return base.length > 0 ? base : (['1K', '2K'] as IdentityResolution[]);
-  }, [selectedModel]);
-
-  const effectiveResolution = useMemo<IdentityResolution>(
-    () =>
-      availableResolutions.includes(resolution)
-        ? resolution
-        : availableResolutions.includes(DEFAULT_MODULE_RESOLUTION)
-          ? DEFAULT_MODULE_RESOLUTION
-          : availableResolutions[0],
-    [availableResolutions, resolution],
-  );
+  const effectiveModelVersion = DEFAULT_MODULE_MODEL_VERSION;
+  const effectiveResolution = DEFAULT_MODULE_RESOLUTION;
 
   const moduleCredits = useMemo(
     () =>
@@ -324,14 +280,13 @@ export default function MultiviewModelingScreen() {
       Boolean(shots.front) &&
       canUseFreeOnboardingMultiview(billingMe, {
         modelId: effectiveModelId,
-        modelVersion: effectiveModelVersion,
+        modelVersion: 'flare',
         resolution: effectiveResolution,
         viewMode: 'turnaround_3',
       }),
     [
       billingMe,
       effectiveModelId,
-      effectiveModelVersion,
       effectiveResolution,
       shouldPresetOnboardingFree,
       shots.front,
@@ -516,7 +471,7 @@ export default function MultiviewModelingScreen() {
           {
             viewMode: 'turnaround_3',
             modelId: effectiveModelId,
-            modelVersion: effectiveModelVersion,
+            modelVersion: 'flare',
             prompt: '',
             aspectRatio: '16:9',
             resolution: effectiveResolution,
@@ -765,32 +720,7 @@ export default function MultiviewModelingScreen() {
           </ScrollView>
         </View>
 
-        {/* Section 3: 出图规格 */}
-        <View style={styles.panelCard}>
-          <Text style={styles.panelTitle}>出图规格</Text>
-          {availableModelVersions.length > 1 ? (
-            <SegmentedTrack<IdentityModelVersion>
-              value={effectiveModelVersion}
-              onChange={setModelVersion}
-              options={[
-                { value: 'flare', label: '标准版 Flare' },
-                { value: 'sunburst', label: '精修版 Sunburst' },
-              ]}
-            />
-          ) : null}
-          {availableResolutions.length > 1 ? (
-            <SegmentedTrack<IdentityResolution>
-              value={effectiveResolution}
-              onChange={setResolution}
-              options={availableResolutions.map((res) => ({
-                value: res,
-                label: IDENTITY_RESOLUTION_LABELS[res],
-              }))}
-            />
-          ) : null}
-        </View>
-
-        {/* Section 4: 形象名称 */}
+        {/* Section 3: 形象名称 */}
         <View style={styles.panelCard}>
           <Text style={styles.panelTitle}>形象名称</Text>
           <TextInput

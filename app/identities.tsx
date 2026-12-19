@@ -853,7 +853,7 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(24, 24, 27, 0.86)',
+    backgroundColor: 'rgba(24, 24, 27, 0.90)',
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     flexDirection: 'row',
@@ -862,7 +862,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   moduleSlotPillSelected: {
-    backgroundColor: COLORS.brandRoseBg,
+    backgroundColor: 'rgba(24, 24, 27, 0.94)',
     borderColor: COLORS.brandRose,
   },
   moduleStatusDot: {
