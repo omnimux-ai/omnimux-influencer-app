@@ -1,7 +1,9 @@
 import { quoteIdentityGenerationCredits, type ImageModelPriceEntry } from './pricing';
 import type {
   FemaleBodyPresetId,
+  IdentityAspectRatio,
   IdentityAssetKind,
+  IdentityFraming,
   IdentityImageModelId,
   IdentityModelVersion,
   IdentityModuleCard,
@@ -11,6 +13,8 @@ import type {
   InfluencerTask,
   ShotSlotId,
   StreamerIdentity,
+  StylingCapabilityOptions,
+  StylingPromptMode,
   StylingRefSlot,
 } from './types';
 
@@ -198,13 +202,48 @@ export function quoteIdentityModuleCredits(params: {
   return Math.round(perCard * 2 * 100) / 100;
 }
 
-export function buildModuleFaceCardPrompt(hasExtraRef = false): string {
+export interface ModuleStylingGatewayCaps {
+  supportsRetouchMode: boolean;
+  aspectRatio: IdentityAspectRatio;
+}
+
+/**
+ * Resolves module styling capabilities from `/api/influencer/v1/options`.
+ * Gateways that omit `styling.modes` do not accept `mode: "retouch"` and must use
+ * the legacy `subject_images` + `references` styling contract and a supported portrait ratio.
+ */
+export function resolveModuleStylingGatewayCaps(
+  caps?: StylingCapabilityOptions,
+  modelId: IdentityImageModelId | string = DEFAULT_MODULE_MODEL_ID,
+): ModuleStylingGatewayCaps {
+  const supportsRetouchMode = Boolean(caps?.modes?.includes('retouch'));
+  const modelRatios = caps?.models?.find((m) => m.id === modelId)?.aspectRatios;
+  const ratios =
+    modelRatios && modelRatios.length > 0 ? modelRatios : (caps?.aspectRatios ?? []);
+  const aspectRatio: IdentityAspectRatio = ratios.includes('2:3')
+    ? '2:3'
+    : ratios.includes('3:4')
+      ? '3:4'
+      : (ratios.find((r) => r !== 'auto') ?? '3:4');
+  return { supportsRetouchMode, aspectRatio };
+}
+
+function formatAntiMannequinDirectiveForImage(poseImageIndex: number): string {
+  return poseImageIndex === 1
+    ? MODULE_ANTI_MANNEQUIN_DIRECTIVE
+    : MODULE_ANTI_MANNEQUIN_DIRECTIVE.replace('图 1 ', `图 ${poseImageIndex} `);
+}
+
+export function buildModuleFaceCardPrompt(
+  hasExtraRef = false,
+  aspectRatio: IdentityAspectRatio = '2:3',
+): string {
   const extraClause = hasExtraRef
     ? '\n图 2 仅作辅助面部立体感与侧面轮廓参考，忽略图 2 的服饰、发饰、背景与光线差异。'
     : '';
   return truncateRunes(
     [
-      '2:3 竖幅、纯白无影棚背景（#FFFFFF）的高清半身正脸「人脸资产标准卡」。',
+      `${aspectRatio} 竖幅、纯白无影棚背景（#FFFFFF）的高清半身正脸「人脸资产标准卡」。`,
       '严格提取并 1:1 保留图 1 人物的五官长相、面部骨相、自然淡妆与基准发型，人物正面平视镜头、表情自然松弛。',
       '彻底剥离图 1 原环境背景、复杂彩光、帽子、墨镜与夸张耳饰，统一换穿素色纯白基础圆领短袖 T 恤。',
       extraClause.trim(),
@@ -216,11 +255,14 @@ export function buildModuleFaceCardPrompt(hasExtraRef = false): string {
   );
 }
 
-export function buildModuleBaseFullbodyPrompt(bodyPresetId: FemaleBodyPresetId): string {
+export function buildModuleBaseFullbodyPrompt(
+  bodyPresetId: FemaleBodyPresetId,
+  aspectRatio: IdentityAspectRatio = '2:3',
+): string {
   const preset = getFemaleBodyPreset(bodyPresetId);
   return truncateRunes(
     [
-      '2:3 竖幅（严格与图 1 画幅比例一致）、纯白无影棚背景（#FFFFFF）的高清商业全身定妆照。',
+      `${aspectRatio} 竖幅（严格与图 1 画幅比例一致）、纯白无影棚背景（#FFFFFF）的高清商业全身定妆照。`,
       '',
       '【图 1：姿态、身高体型与头颈比例锁定】',
       `严格遵循图 1 姿态白模的全身动作姿态、头部偏转、肩胯扭转、手臂与手指形态、身高画幅占比与头顶留白、真实肩腰臀与四肢围度体态（${preset.bodyDesc}）、以及双脚踩地位置与脚尖朝向。同步保留图 1 的头部大小与自然脖子比例，不要擅自缩放头身比或拉高拉窄。`,
@@ -237,6 +279,121 @@ export function buildModuleBaseFullbodyPrompt(bodyPresetId: FemaleBodyPresetId):
     ].join('\n'),
     MODULE_PROMPT_MAX_RUNES,
   );
+}
+
+export function buildModuleLegacyBaseFullbodyPrompt(
+  bodyPresetId: FemaleBodyPresetId,
+  aspectRatio: IdentityAspectRatio = '3:4',
+): string {
+  const preset = getFemaleBodyPreset(bodyPresetId);
+  return truncateRunes(
+    [
+      `${aspectRatio} 竖幅、纯白无影棚背景（#FFFFFF）的高清商业全身定妆照。`,
+      '',
+      '【图 1：人脸与发型锁定】',
+      '严格提取并保留图 1 人物的五官长相、面部骨相、真实自然肤质与基准发型，忽略图 1 原背景与原衣服，表情自然松弛平视镜头，自然匹配图 2 的头部比例与朝向。',
+      '',
+      '【图 2：姿态、身高体型与头颈比例锁定】',
+      `严格遵循图 2 姿态白模的全身动作姿态、头部偏转、肩胯扭转、手臂与手指形态、身高画幅占比与头顶留白、真实肩腰臀与四肢围度体态（${preset.bodyDesc}）、以及双脚踩地位置与脚尖朝向。同步保留图 2 的头部大小与自然脖子比例，不要擅自缩放头身比或拉高拉窄。`,
+      '',
+      formatAntiMannequinDirectiveForImage(2),
+      '',
+      '【基础素衣穿搭设定】',
+      '统一换穿极简干净的基础素衣定妆套装：素色纯白合身圆领短袖棉质 T 恤（下摆自然轻收或贴合高腰线）、中蓝色直筒九分牛仔裤、干净纯白低帮平底小白鞋，无多余标志与饰品，便于后续换装与视频参考。',
+      '',
+      '干净明亮的商业影棚柔光，背景纯白（#FFFFFF），双鞋底带柔和真实的地面接触投影，皮肤、面料与材质纹理清晰真实，无文字、无水印。',
+    ].join('\n'),
+    MODULE_PROMPT_MAX_RUNES,
+  );
+}
+
+export interface ModuleCardStylingRequestPayload {
+  request_id: string;
+  surface: 'app';
+  mode?: StylingPromptMode;
+  model: string;
+  model_version: IdentityModelVersion;
+  resolution: IdentityResolution;
+  aspect_ratio: IdentityAspectRatio;
+  framing?: IdentityFraming;
+  subject_images: string[];
+  references: { slot: StylingRefSlot; url: string; title?: string }[];
+  selection: Record<string, string[]>;
+  prompt: string;
+}
+
+export interface BuildModuleCardStylingRequestInput {
+  slot: 'face' | 'base_fullbody';
+  requestId: string;
+  bodyPresetId: FemaleBodyPresetId;
+  modelId: IdentityImageModelId | string;
+  modelVersion: IdentityModelVersion;
+  resolution: IdentityResolution;
+  caps?: StylingCapabilityOptions;
+  frontUrl?: string;
+  extraUrl?: string;
+  faceUrl?: string;
+  poseUrl?: string;
+}
+
+export function buildModuleCardStylingRequest(
+  input: BuildModuleCardStylingRequestInput,
+): ModuleCardStylingRequestPayload {
+  const { supportsRetouchMode, aspectRatio } = resolveModuleStylingGatewayCaps(
+    input.caps,
+    input.modelId,
+  );
+
+  if (input.slot === 'face') {
+    const subjectImages = [input.frontUrl, input.extraUrl]
+      .map((u) => u?.trim() ?? '')
+      .filter(Boolean);
+    return {
+      request_id: input.requestId,
+      surface: 'app',
+      ...(supportsRetouchMode ? { mode: 'retouch' as const } : { framing: 'half_body' as const }),
+      model: input.modelId,
+      model_version: input.modelVersion,
+      resolution: input.resolution,
+      aspect_ratio: aspectRatio,
+      subject_images: subjectImages,
+      references: [],
+      selection: {},
+      prompt: buildModuleFaceCardPrompt(Boolean(input.extraUrl?.trim()), aspectRatio),
+    };
+  }
+
+  const faceUrl = input.faceUrl?.trim() ?? '';
+  const poseUrl = input.poseUrl?.trim() ?? '';
+  if (supportsRetouchMode) {
+    return {
+      request_id: input.requestId,
+      surface: 'app',
+      mode: 'retouch',
+      model: input.modelId,
+      model_version: input.modelVersion,
+      resolution: input.resolution,
+      aspect_ratio: aspectRatio,
+      subject_images: [poseUrl, faceUrl].filter(Boolean),
+      references: [],
+      selection: {},
+      prompt: buildModuleBaseFullbodyPrompt(input.bodyPresetId, aspectRatio),
+    };
+  }
+
+  return {
+    request_id: input.requestId,
+    surface: 'app',
+    model: input.modelId,
+    model_version: input.modelVersion,
+    resolution: input.resolution,
+    aspect_ratio: aspectRatio,
+    framing: 'full_body',
+    subject_images: faceUrl ? [faceUrl] : [],
+    references: poseUrl ? [{ slot: 'pose', url: poseUrl, title: '身材姿态白模' }] : [],
+    selection: {},
+    prompt: buildModuleLegacyBaseFullbodyPrompt(input.bodyPresetId, aspectRatio),
+  };
 }
 
 export function buildModulePoseFusionPrompt(bodyPresetId: FemaleBodyPresetId): string {
@@ -339,6 +496,56 @@ export function buildModuleStylingCompositePrompt(params: {
         : `图 ${startIdx + i} 仅作${EXTRA_SLOT_LABEL_ZH[slot]}，严禁带入无关人物五官。`,
     );
     blocks.push('【补充参考图约束】', extraLines.join(' '));
+  }
+
+  if (recipe) {
+    const staticText = blocks.join('\n');
+    const recipeHeader = '【妆造与画面要求】\n';
+    const remaining = maxRunes - Array.from(staticText).length - Array.from(recipeHeader).length - 2;
+    if (remaining > 20) {
+      blocks.push(`${recipeHeader}${truncateRunes(recipe, remaining)}`);
+    }
+  }
+
+  return truncateRunes(blocks.join('\n'), maxRunes);
+}
+
+/**
+ * Builds the composite styling prompt for Gateways without `mode: "retouch"`, where
+ * `subject_images` contains `[faceUrl]` (图 1) and the pose mannequin is passed via `references`.
+ */
+export function buildModuleLegacyStylingCompositePrompt(params: {
+  bodyPresetId: FemaleBodyPresetId;
+  hasPoseRef: boolean;
+  poseImageIndex?: number;
+  hasSceneRef?: boolean;
+  hasSceneSelection?: boolean;
+  stylingRecipePrompt?: string;
+  maxRunes?: number;
+}): string {
+  const maxRunes = params.maxRunes ?? MODULE_PROMPT_MAX_RUNES;
+  const preset = getFemaleBodyPreset(params.bodyPresetId);
+  const recipe = params.stylingRecipePrompt?.trim() ?? '';
+  const hasSceneContext =
+    Boolean(params.hasSceneRef) ||
+    Boolean(params.hasSceneSelection) ||
+    hasRealSceneIntentInPrompt(recipe);
+
+  const blocks: string[] = [
+    hasSceneContext
+      ? '高清真实全身人像实拍，构图自然完整，保留头部与鞋履，人物自然融入目标环境的光线方向、环境色温反色、真实景深与统一暗部黑位，严禁强行保留纯白棚拍底色或人物抠图白边。'
+      : '高清商业全身定妆照，纯白无影棚背景（#FFFFFF），构图自然完整。',
+    '【图 1：人脸与发型锁定】',
+    '严格提取并保留图 1 人物的五官长相、面部骨相、自然肤色质感与基准发型，忽略图 1 原白 T 恤与背景。',
+  ];
+
+  if (params.hasPoseRef) {
+    const poseIdx = params.poseImageIndex ?? 2;
+    blocks.push(
+      `【图 ${poseIdx}：姿态、身高体型与头颈比例锁定】`,
+      `严格遵循图 ${poseIdx} 姿态白模的全身动作姿态、头部偏转、肩胯扭转、手臂与手指形态、身高画幅占比与头顶留白、真实肩腰臀与四肢围度体态（${preset.bodyDesc}）、以及双脚踩地位置与脚尖朝向。同步保留图 ${poseIdx} 的头部大小与自然脖子比例，不要擅自缩放头身比或拉高拉窄。`,
+      formatAntiMannequinDirectiveForImage(poseIdx),
+    );
   }
 
   if (recipe) {

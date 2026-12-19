@@ -9,7 +9,10 @@ import {
   MODULE_CARD_ORDER,
   MODULE_PROMPT_MAX_RUNES,
   buildModuleBaseFullbodyPrompt,
+  buildModuleCardStylingRequest,
   buildModuleFaceCardPrompt,
+  buildModuleLegacyBaseFullbodyPrompt,
+  buildModuleLegacyStylingCompositePrompt,
   buildModuleOutfitCardPrompt,
   buildModulePoseFusionPrompt,
   buildModuleStylingCompositePrompt,
@@ -20,6 +23,7 @@ import {
   normalizeIdentityModuleName,
   quoteIdentityModuleCredits,
   reconcileModuleIdentitiesWithTasks,
+  resolveModuleStylingGatewayCaps,
   resolveModuleVideoHumanCards,
   suggestModuleName,
 } from '../identity-module';
@@ -31,7 +35,7 @@ import {
   compileRemakePrompt,
   motionPromptReferences,
 } from '../remake-recipe';
-import type { InfluencerTask, StreamerIdentity } from '../types';
+import type { InfluencerTask, StreamerIdentity, StylingCapabilityOptions } from '../types';
 
 interface BunFileLike {
   size: number;
@@ -373,5 +377,144 @@ describe('identity-module domain invariants', () => {
     });
     expect(saveTarget?.source).toBe('https://cdn.example.com/face.png');
     expect(saveTarget?.label).toBe('开播日常模组-人脸标准');
+  });
+
+  it('gates mode: "retouch" and 2:3 ratio cleanly between legacy and modern Gateways', () => {
+    const legacyCaps: StylingCapabilityOptions = {
+      defaultModel: 'gpt-image-2.6',
+      aspectRatios: ['3:4', '9:16', '1:1', '16:9'],
+      defaultAspectRatio: '3:4',
+      framings: ['closeup', 'half_body', 'full_body'],
+      defaultFraming: 'half_body',
+      referenceSlots: ['costume', 'pose', 'scene', 'style', 'accessory', 'furniture', 'animal', 'hair'],
+      maxSubjectImages: 3,
+      maxReferenceImages: 7,
+      maxPromptCharacters: 2000,
+      models: [
+        {
+          id: 'gpt-image-2.6',
+          available: true,
+          versions: ['flare', 'sunburst'],
+          defaultVersion: 'flare',
+          maxReferenceImages: 7,
+          resolutions: ['1K', '2K'],
+          defaultResolution: '1K',
+          aspectRatios: ['3:4', '9:16', '1:1', '16:9'],
+        },
+      ],
+    };
+    const modernCaps: StylingCapabilityOptions = {
+      ...legacyCaps,
+      modes: ['styling', 'retouch'],
+      aspectRatios: ['2:3', '3:4', '9:16'],
+      models: [
+        {
+          ...legacyCaps.models[0],
+          aspectRatios: ['2:3', '3:4', '9:16'],
+        },
+      ],
+    };
+
+    expect(resolveModuleStylingGatewayCaps(undefined)).toEqual({
+      supportsRetouchMode: false,
+      aspectRatio: '3:4',
+    });
+    expect(resolveModuleStylingGatewayCaps(legacyCaps)).toEqual({
+      supportsRetouchMode: false,
+      aspectRatio: '3:4',
+    });
+    expect(resolveModuleStylingGatewayCaps(modernCaps)).toEqual({
+      supportsRetouchMode: true,
+      aspectRatio: '2:3',
+    });
+
+    const legacyFace = buildModuleCardStylingRequest({
+      slot: 'face',
+      requestId: 'styl_face_legacy',
+      bodyPresetId: 'female_164_standard',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'sunburst',
+      resolution: '2K',
+      caps: legacyCaps,
+      frontUrl: 'https://cdn.example.com/front.jpg',
+      extraUrl: 'https://cdn.example.com/side.jpg',
+    });
+    expect(legacyFace.mode).toBeUndefined();
+    expect('mode' in legacyFace).toBe(false);
+    expect(legacyFace.framing).toBe('half_body');
+    expect(legacyFace.aspect_ratio).toBe('3:4');
+    expect(legacyFace.subject_images).toEqual([
+      'https://cdn.example.com/front.jpg',
+      'https://cdn.example.com/side.jpg',
+    ]);
+    expect(legacyFace.references).toEqual([]);
+    expect(legacyFace.prompt).toContain('3:4 竖幅');
+
+    const legacyFull = buildModuleCardStylingRequest({
+      slot: 'base_fullbody',
+      requestId: 'styl_full_legacy',
+      bodyPresetId: 'female_164_curvy',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'sunburst',
+      resolution: '2K',
+      caps: legacyCaps,
+      faceUrl: 'https://cdn.example.com/face.png',
+      poseUrl: 'https://cdn.example.com/pose.webp',
+    });
+    expect('mode' in legacyFull).toBe(false);
+    expect(legacyFull.framing).toBe('full_body');
+    expect(legacyFull.aspect_ratio).toBe('3:4');
+    expect(legacyFull.subject_images).toEqual(['https://cdn.example.com/face.png']);
+    expect(legacyFull.references).toEqual([
+      { slot: 'pose', url: 'https://cdn.example.com/pose.webp', title: '身材姿态白模' },
+    ]);
+    expect(legacyFull.prompt).toContain('【图 1：人脸与发型锁定】');
+    expect(legacyFull.prompt).toContain('【图 2：姿态、身高体型与头颈比例锁定】');
+    expect(legacyFull.prompt).toContain('图 2 仅作为姿态、身高与体型围度的结构参考');
+    expect(legacyFull.prompt).not.toContain('·');
+
+    const modernFull = buildModuleCardStylingRequest({
+      slot: 'base_fullbody',
+      requestId: 'styl_full_modern',
+      bodyPresetId: 'female_164_curvy',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'sunburst',
+      resolution: '2K',
+      caps: modernCaps,
+      faceUrl: 'https://cdn.example.com/face.png',
+      poseUrl: 'https://cdn.example.com/pose.webp',
+    });
+    expect(modernFull.mode).toBe('retouch');
+    expect(modernFull.framing).toBeUndefined();
+    expect(modernFull.aspect_ratio).toBe('2:3');
+    expect(modernFull.subject_images).toEqual([
+      'https://cdn.example.com/pose.webp',
+      'https://cdn.example.com/face.png',
+    ]);
+    expect(modernFull.references).toEqual([]);
+    expect(modernFull.prompt).toContain('2:3 竖幅');
+
+    const legacyCompositeWithCostume = buildModuleLegacyStylingCompositePrompt({
+      bodyPresetId: 'female_164_standard',
+      hasPoseRef: true,
+      poseImageIndex: 3,
+      hasSceneRef: true,
+      stylingRecipePrompt: '法式茶歇裙',
+    });
+    expect(legacyCompositeWithCostume).toContain('【图 1：人脸与发型锁定】');
+    expect(legacyCompositeWithCostume).toContain('【图 3：姿态、身高体型与头颈比例锁定】');
+    expect(legacyCompositeWithCostume).toContain('图 3 仅作为姿态、身高与体型围度的结构参考');
+    expect(legacyCompositeWithCostume).toContain('法式茶歇裙');
+    expect(legacyCompositeWithCostume).not.toContain('·');
+
+    const legacyCompositeCustomPose = buildModuleLegacyStylingCompositePrompt({
+      bodyPresetId: 'female_164_standard',
+      hasPoseRef: false,
+      stylingRecipePrompt: '自然站姿',
+    });
+    expect(legacyCompositeCustomPose).not.toContain('防白模串味');
+    expect(Array.from(buildModuleLegacyBaseFullbodyPrompt('female_175_tall')).length).toBeLessThanOrEqual(
+      MODULE_PROMPT_MAX_RUNES,
+    );
   });
 });

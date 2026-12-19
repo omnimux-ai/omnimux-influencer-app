@@ -183,7 +183,12 @@ function sanitizeModuleForStorage(
       cards[slot] = {
         slot,
         label: rawCard.label || MODULE_CARD_LABELS[slot],
-        aspectRatio: rawCard.aspectRatio === '1:1' ? '1:1' : '2:3',
+        aspectRatio:
+          rawCard.aspectRatio === '1:1'
+            ? '1:1'
+            : rawCard.aspectRatio === '3:4'
+              ? '3:4'
+              : '2:3',
         status,
         ...(isPreset ? { isPreset: true } : {}),
         ...(cleanUri ? { uri: cleanUri } : {}),

@@ -301,7 +301,6 @@ describe('ui cleanliness contract', () => {
 
     const captureIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>采集照片</Text>');
     const bodyPresetIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>身材标尺</Text>');
-    const specIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>出图规格</Text>');
     const archiveIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>形象名称</Text>');
     expect(multiviewSrc).not.toContain('模组归档');
     expect(multiviewSrc).not.toContain('虚拟分身');
@@ -309,19 +308,18 @@ describe('ui cleanliness contract', () => {
 
     expect(captureIdx).toBeGreaterThan(-1);
     expect(bodyPresetIdx).toBeGreaterThan(captureIdx);
-    expect(specIdx).toBeGreaterThan(bodyPresetIdx);
-    expect(archiveIdx).toBeGreaterThan(specIdx);
+    expect(archiveIdx).toBeGreaterThan(bodyPresetIdx);
   });
 
-  it('defaults 形象建模 to gpt-image-2.6 sunburst 2K and removes the image model picker strip', async () => {
+  it('locks 形象建模 to gpt-image-2.6 sunburst 2K without model or spec pickers in UI', async () => {
     const multiviewSrc = await readRepoText('app/multiview-modeling.tsx');
     expect(multiviewSrc).toContain('DEFAULT_IDENTITY_MODEL_ID');
     expect(multiviewSrc).toContain('DEFAULT_MODULE_MODEL_VERSION');
     expect(multiviewSrc).toContain('DEFAULT_MODULE_RESOLUTION');
-    expect(multiviewSrc).toContain('<Text style={styles.panelTitle}>出图规格</Text>');
-    expect(multiviewSrc).toContain('标准版 Flare');
-    expect(multiviewSrc).toContain('精修版 Sunburst');
-    expect(multiviewSrc).toContain('availableResolutions');
+    expect(multiviewSrc).not.toContain('出图规格');
+    expect(multiviewSrc).not.toContain('标准版 Flare');
+    expect(multiviewSrc).not.toContain('精修版 Sunburst');
+    expect(multiviewSrc).not.toContain('availableResolutions');
     expect(multiviewSrc).not.toContain('生图模型');
     expect(multiviewSrc).not.toContain('handleSelectModel');
     expect(multiviewSrc).not.toContain('modelCard');

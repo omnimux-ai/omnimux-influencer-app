@@ -595,7 +595,7 @@ export interface IdentityModuleCard {
   remoteUrl?: string;
   taskId?: string;
   requestId?: string;
-  aspectRatio: '2:3' | '1:1';
+  aspectRatio: IdentityAspectRatio;
   status: IdentityModuleCardStatus;
   isPreset?: boolean;
   failReason?: string;
