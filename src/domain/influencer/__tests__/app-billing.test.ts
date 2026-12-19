@@ -3,9 +3,11 @@ import {
   canUseFreeOnboardingMultiview,
   formatBillingRenewalDisclosure,
   formatCnyFromCents,
+  formatRestorePurchasesFeedback,
   formatWeeklyEquivalentCny,
   resolveEffectiveCredits,
   selectRecommendedPlanSku,
+  selectRestoreTransactionIdsToFinish,
   shouldPromptFreeOnboardingMultiview,
   shouldShowDailyFreeStylingBadge,
   shouldShowUnlimitedImageUpscaleBadge,
@@ -166,5 +168,138 @@ describe('app-billing domain helpers', () => {
       }),
     ).toBe(false);
     expect(selectRecommendedPlanSku([baseProduct])).toBe('starmiro_weekly_pro');
+  });
+
+  it('finishes only server-verified restore transactions and fails closed on legacy payloads', () => {
+    expect(
+      selectRestoreTransactionIdsToFinish(
+        [
+          { transactionId: 'tx-1' },
+          { transactionId: 'tx-2' },
+          { transactionId: 'tx-1' },
+          { transactionId: '   ' },
+          { transactionId: 'tx-3' },
+        ],
+        {
+          restored_count: 1,
+          replayed_count: 1,
+          failed_count: 1,
+          verified_transaction_ids: [' tx-1 ', 'tx-2'],
+        },
+      ),
+    ).toEqual(['tx-1', 'tx-2']);
+
+    expect(
+      selectRestoreTransactionIdsToFinish([{ transactionId: 'tx-1' }], {
+        restored_count: 0,
+        replayed_count: 0,
+        failed_count: 1,
+        verified_transaction_ids: [],
+      }),
+    ).toEqual([]);
+
+    expect(
+      selectRestoreTransactionIdsToFinish(
+        [{ transactionId: 'tx-1' }, { transactionId: 'tx-2' }, { transactionId: 'tx-1' }],
+        {
+          restored_count: 1,
+          replayed_count: 1,
+          failed_count: 0,
+        },
+      ),
+    ).toEqual(['tx-1', 'tx-2']);
+
+    expect(
+      selectRestoreTransactionIdsToFinish(
+        [{ transactionId: 'tx-1' }, { transactionId: 'tx-2' }],
+        {
+          restored_count: 1,
+          replayed_count: 0,
+          failed_count: 1,
+        },
+      ),
+    ).toEqual([]);
+
+    expect(
+      selectRestoreTransactionIdsToFinish(
+        [{ transactionId: 'tx-1' }, { transactionId: 'tx-2' }],
+        {
+          restored_count: 1,
+          replayed_count: 0,
+          failed_count: 0,
+        },
+      ),
+    ).toEqual([]);
+
+    expect(
+      selectRestoreTransactionIdsToFinish([], {
+        restored_count: 0,
+        replayed_count: 0,
+        failed_count: 0,
+        verified_transaction_ids: ['tx-extra'],
+      }),
+    ).toEqual([]);
+
+    expect(
+      selectRestoreTransactionIdsToFinish([{ transactionId: 'tx-1' }], {
+        restored_count: 1,
+        replayed_count: 0,
+        failed_count: 0,
+        verified_transaction_ids: ['tx-1', 'tx-extra', 123 as unknown as string],
+      }),
+    ).toEqual(['tx-1']);
+  });
+
+  it('formats restore purchase feedback for synced, empty, partial failure, full failure, and malformed states', () => {
+    const ok = formatRestorePurchasesFeedback({
+      restored_count: 2,
+      replayed_count: 1,
+      failed_count: 0,
+    });
+    expect(ok).toEqual({ message: '已同步 3 笔购买记录', tone: 'success', ok: true });
+
+    const empty = formatRestorePurchasesFeedback({
+      restored_count: 0,
+      replayed_count: 0,
+      failed_count: 0,
+    });
+    expect(empty).toEqual({ message: '未发现可恢复的购买记录', tone: 'info', ok: true });
+
+    const partial = formatRestorePurchasesFeedback({
+      restored_count: 1,
+      replayed_count: 0,
+      failed_count: 2,
+    });
+    expect(partial).toEqual({
+      message: '已同步 1 笔购买记录，另有 2 笔核验失败，请稍后重试',
+      tone: 'error',
+      ok: false,
+    });
+
+    const allFailed = formatRestorePurchasesFeedback({
+      restored_count: 0,
+      replayed_count: 0,
+      failed_count: 1,
+    });
+    expect(allFailed).toEqual({
+      message: '1 笔购买记录核验失败，请稍后重试',
+      tone: 'error',
+      ok: false,
+    });
+
+    const malformed = formatRestorePurchasesFeedback({
+      restored_count: undefined as unknown as number,
+      replayed_count: 0,
+      failed_count: 0,
+    });
+    expect(malformed).toEqual({
+      message: '购买记录同步结果异常，请稍后重试',
+      tone: 'error',
+      ok: false,
+    });
+
+    for (const item of [ok, empty, partial, allFailed, malformed]) {
+      expect(item.message).not.toContain('·');
+    }
   });
 });

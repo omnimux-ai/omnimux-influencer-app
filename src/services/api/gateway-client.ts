@@ -21,6 +21,7 @@ import type {
   AppBillingCatalog,
   AppBillingMe,
   AppBillingOrder,
+  AppBillingRestoreResult,
 } from '@/domain/influencer/app-billing';
 import type { LinkImportReportPayload } from '@/domain/influencer/link-telemetry';
 import type {
@@ -498,15 +499,14 @@ export const gatewayApi = {
   },
 
   restoreApplePurchases(token: string, signedTransactions: string[]) {
-    return requestJson<{
-      restored_count: number;
-      replayed_count: number;
-      failed_count: number;
-      billing: AppBillingMe;
-    }>('/api/influencer/v1/billing/apple/restore', token, {
-      method: 'POST',
-      body: JSON.stringify({ signed_transactions: signedTransactions }),
-    });
+    return requestJson<AppBillingRestoreResult>(
+      '/api/influencer/v1/billing/apple/restore',
+      token,
+      {
+        method: 'POST',
+        body: JSON.stringify({ signed_transactions: signedTransactions }),
+      },
+    );
   },
 
   fetchBillingOrders(token: string, page = 1, pageSize = 20) {
