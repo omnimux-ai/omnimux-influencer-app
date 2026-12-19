@@ -1,4 +1,5 @@
 import { FEMALE_PROP_PROMPT_FRAGMENTS } from './female-props';
+import { FEMALE_HAIRSTYLE_PROMPT_FRAGMENTS } from './hairstyles';
 import type { StylingTaxonomyOption } from './types';
 
 export const STYLING_PROMPT_CATEGORY_ORDER = [
@@ -39,6 +40,7 @@ export const STYLING_OPTION_PROMPT_FRAGMENTS: Readonly<
     cool_smoky:
       '冷调小烟熏女团妆容，利落细眼线与微烟熏灰棕眼影下保留真实皮肤质感与细微毛孔，配合低饱和浆果裸粉唇真实唇纹',
   },
+  hair: FEMALE_HAIRSTYLE_PROMPT_FRAGMENTS,
   hair_colour: {
     hc_black: '自然深邃曜石黑发色，保留真实发根层次与柔和自然光泽',
     hc_darkbrown: '低调高级深黑茶发色，光线照射下泛出极克制暖棕质感与真实发根衔接',
