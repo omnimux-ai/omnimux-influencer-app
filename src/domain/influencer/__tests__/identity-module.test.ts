@@ -17,6 +17,7 @@ import {
   buildModulePoseFusionPrompt,
   buildModuleStylingCompositePrompt,
   collectModuleSubTaskIds,
+  formatIdentityModuleSummaryLabel,
   getFemaleBodyPreset,
   hasRealSceneIntentInPrompt,
   isIdentityModule,
@@ -516,5 +517,23 @@ describe('identity-module domain invariants', () => {
     expect(Array.from(buildModuleLegacyBaseFullbodyPrompt('female_175_tall')).length).toBeLessThanOrEqual(
       MODULE_PROMPT_MAX_RUNES,
     );
+  });
+
+  it('deduplicates repeated body-preset tokens when formatting module summary labels', () => {
+    const cases: [string, Parameters<typeof formatIdentityModuleSummaryLabel>[1], string][] = [
+      ['我的形象 164', 'female_164_standard', '我的形象 164 匀称'],
+      ['我的形象 164 2', 'female_164_curvy', '我的形象 164 2 丰润'],
+      ['我的形象 164 匀称', 'female_164_standard', '我的形象 164 匀称'],
+      ['开播日常模组', 'female_168_balanced', '开播日常模组 168 舒展'],
+      ['我的形象 1640', 'female_164_standard', '我的形象 1640 164 匀称'],
+      ['164cm 日常', 'female_164_standard', '164cm 日常 匀称'],
+      ['  ', 'female_158_petite', '158 娇小'],
+    ];
+
+    for (const [name, presetId, expected] of cases) {
+      const result = formatIdentityModuleSummaryLabel(name, presetId);
+      expect(result).toBe(expected);
+      expect(result).not.toContain('·');
+    }
   });
 });

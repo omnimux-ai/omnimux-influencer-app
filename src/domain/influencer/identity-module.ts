@@ -176,6 +176,28 @@ export function suggestModuleName(
   return base;
 }
 
+/** Formats the module display name with missing body-preset tokens without duplicating height/label segments. */
+export function formatIdentityModuleSummaryLabel(
+  name: string,
+  bodyPresetId: FemaleBodyPresetId,
+): string {
+  const preset = getFemaleBodyPreset(bodyPresetId);
+  const cleanName = normalizeIdentityModuleName(name);
+  if (!cleanName) {
+    return preset.label;
+  }
+  const missingTokens = preset.label
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((token) => {
+      if (/^\d+$/.test(token)) {
+        return !new RegExp(`(?:^|\\D)${token}(?:\\D|$)`).test(cleanName);
+      }
+      return !cleanName.includes(token);
+    });
+  return missingTokens.length > 0 ? `${cleanName} ${missingTokens.join(' ')}` : cleanName;
+}
+
 export function quoteIdentityModuleCredits(params: {
   modelId?: string;
   modelVersion?: IdentityModelVersion;
