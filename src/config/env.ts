@@ -42,3 +42,17 @@ export function getWebBuildId(): string | null {
   const raw = process.env.EXPO_PUBLIC_WEB_BUILD_ID?.trim();
   return raw || null;
 }
+
+const DEFAULT_TERMS_OF_USE_URL =
+  'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
+
+export function getTermsOfUseUrl(): string {
+  return normalizeOriginUrl(process.env.EXPO_PUBLIC_TERMS_URL, DEFAULT_TERMS_OF_USE_URL);
+}
+
+export function getPrivacyPolicyUrl(): string {
+  return normalizeOriginUrl(
+    process.env.EXPO_PUBLIC_PRIVACY_URL,
+    `${getApiBaseUrl()}/privacy`,
+  );
+}

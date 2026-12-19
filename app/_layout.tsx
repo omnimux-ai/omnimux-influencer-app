@@ -8,6 +8,7 @@ import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { FreeMultiviewGuideSheet } from '@/components/onboarding/FreeMultiviewGuideSheet';
 import { GlobalAppUpdateModal } from '@/components/ui/AppUpdateModal';
 import { GlobalAuthAndPaywallModals } from '@/components/ui/PaywallModal';
 import { ToastHost } from '@/components/ui/ToastHost';
@@ -19,6 +20,7 @@ import {
 } from '@/domain/influencer/link-telemetry';
 import { parseShareDeepLink } from '@/native/share-intake';
 import { gatewayApi } from '@/services/api/gateway-client';
+import { StarmiroStoreKit } from '../modules/starmiro-storekit';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -47,6 +49,18 @@ export default function RootLayout() {
     void bootstrap();
     void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });
   }, [bootstrap]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const sub = StarmiroStoreKit.addTransactionUpdateListener((payload) => {
+      void useAuthStore
+        .getState()
+        .handleStoreKitTransactionUpdate(payload.jwsRepresentation, payload.transactionId);
+    });
+    return () => {
+      sub?.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (!initialized) return;
@@ -248,6 +262,7 @@ export default function RootLayout() {
             <Stack.Screen name="works" />
           </Stack>
           <GlobalAuthAndPaywallModals />
+          <FreeMultiviewGuideSheet />
           <GlobalAppUpdateModal />
           <ToastHost />
         </QueryClientProvider>

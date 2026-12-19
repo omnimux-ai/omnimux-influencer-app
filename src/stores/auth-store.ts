@@ -3,6 +3,12 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { getApiBaseUrl, getInitialDataMode, type DataMode } from '@/config/env';
 import {
+  resolveEffectiveCredits,
+  type AppBillingCatalog,
+  type AppBillingMe,
+  type AppBillingProduct,
+} from '@/domain/influencer/app-billing';
+import {
   classifyDeviceBrowserResult,
   type LoginGateReason,
 } from '@/domain/influencer/auth-gate';
@@ -18,6 +24,8 @@ import {
   type PendingPaywallSubmission,
 } from '@/domain/influencer/wallet-recovery';
 import { gatewayApi } from '@/services/api/gateway-client';
+import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
+import { StarmiroStoreKit } from '../../modules/starmiro-storekit';
 import {
   checkDeviceLoginTokenOnce,
   clearStoredToken,
@@ -46,6 +54,11 @@ interface AuthState {
   rawQuota: number;
   credits: number;
   bootstrapError: string | null;
+  billingCatalog: AppBillingCatalog | null;
+  billingMe: AppBillingMe | null;
+  billingBusy: boolean;
+  billingError: string | null;
+  onboardingGuideDismissed: boolean;
   loginGateOpen: boolean;
   loginGateReason: LoginGateReason;
   loginBusy: boolean;
@@ -67,6 +80,15 @@ interface AuthState {
   applyDevAuthToken: (token: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<number | null>;
+  refreshBilling: () => Promise<AppBillingMe | null>;
+  purchaseProduct: (product: AppBillingProduct) => Promise<boolean>;
+  restorePurchases: () => Promise<boolean>;
+  handleStoreKitTransactionUpdate: (
+    jwsRepresentation: string,
+    transactionId: string,
+  ) => Promise<void>;
+  dismissOnboardingGuide: () => void;
+  markMockOnboardingMultiviewConsumed: () => void;
   openPaywall: (requiredCredits: number, onResume: () => Promise<void>) => void;
   closePaywall: () => void;
   openWebWallet: () => Promise<void>;
@@ -78,6 +100,54 @@ interface AuthState {
 const INITIAL_MOCK_CREDITS = 40;
 const INITIAL_DATA_MODE = getInitialDataMode();
 
+function createInitialMockBillingMe(permanentCredits = INITIAL_MOCK_CREDITS): AppBillingMe {
+  const permQuota = permanentCredits * 50_000;
+  return {
+    enabled: true,
+    app_account_token: '00000000-0000-5000-8000-000000000000',
+    allow_gateway_wallet_fallback: true,
+    balances: {
+      subscription_quota: 0,
+      subscription_credits: 0,
+      subscription_resets_at: 0,
+      permanent_quota: permQuota,
+      permanent_credits: permanentCredits,
+      gateway_wallet_quota: 0,
+      gateway_wallet_credits: 0,
+      total_available_quota: permQuota,
+      total_available_credits: permanentCredits,
+    },
+    subscription: null,
+    onboarding: {
+      free_multiview_2k_available: true,
+      status: 'eligible',
+    },
+    benefits: {
+      daily_styling_1k_used: 0,
+      daily_styling_1k_limit: 0,
+      daily_styling_1k_remaining: 0,
+      unlimited_image_upscale: false,
+      image_upscale_daily_used: 0,
+      image_upscale_daily_soft_cap: 0,
+      quarterly_2k_multiview_remaining: 0,
+    },
+  };
+}
+
+async function fetchOptionalAppBilling(token: string): Promise<{
+  catalog: AppBillingCatalog | null;
+  me: AppBillingMe | null;
+}> {
+  const [catRes, meRes] = await Promise.allSettled([
+    gatewayApi.fetchBillingCatalog(token),
+    gatewayApi.fetchBillingMe(token),
+  ]);
+  return {
+    catalog: catRes.status === 'fulfilled' ? catRes.value : null,
+    me: meRes.status === 'fulfilled' ? meRes.value : null,
+  };
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   initialized: false,
   dataMode: INITIAL_DATA_MODE,
@@ -88,6 +158,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   rawQuota: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS * 50_000 : 0,
   credits: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS : 0,
   bootstrapError: null,
+  billingCatalog: INITIAL_DATA_MODE === 'mock' ? DEFAULT_APP_BILLING_CATALOG : null,
+  billingMe: INITIAL_DATA_MODE === 'mock' ? createInitialMockBillingMe() : null,
+  billingBusy: false,
+  billingError: null,
+  onboardingGuideDismissed: false,
   loginGateOpen: false,
   loginGateReason: 'generate',
   loginBusy: false,
@@ -135,6 +210,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     try {
       const me = await gatewayApi.fetchSelf(stored);
+      const billing = await fetchOptionalAppBilling(stored);
       if (epoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
       }
@@ -143,14 +219,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (epoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
       }
+      const effectiveQuota = billing.me?.enabled
+        ? billing.me.balances.total_available_quota
+        : me.quota;
       set({
         initialized: true,
         token: stored,
         accountKey: resolvedAccountKey,
         isGuest: false,
         username: me.display_name || me.username,
-        rawQuota: me.quota,
-        credits: rawQuotaToCredits(me.quota),
+        rawQuota: effectiveQuota,
+        credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
+        billingCatalog: billing.catalog,
+        billingMe: billing.me,
+        billingError: null,
         bootstrapError: null,
       });
     } catch (error) {
@@ -205,6 +287,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         username: '内测体验官',
         rawQuota: INITIAL_MOCK_CREDITS * 50_000,
         credits: INITIAL_MOCK_CREDITS,
+        billingCatalog: DEFAULT_APP_BILLING_CATALOG,
+        billingMe: createInitialMockBillingMe(),
+        billingBusy: false,
+        billingError: null,
+        onboardingGuideDismissed: false,
         bootstrapError: null,
         loginBusy: false,
         paywallOpen: false,
@@ -223,6 +310,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         username: '',
         rawQuota: 0,
         credits: 0,
+        billingCatalog: null,
+        billingMe: null,
+        billingBusy: false,
+        billingError: null,
+        onboardingGuideDismissed: false,
         bootstrapError: null,
         loginBusy: false,
         paywallOpen: false,
@@ -267,6 +359,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       username: '',
       credits: 0,
       rawQuota: 0,
+      billingCatalog: null,
+      billingMe: null,
+      billingError: null,
+      onboardingGuideDismissed: false,
       bootstrapError: null,
       awaitingWalletRefresh: false,
       userCodePrompt: null,
@@ -287,6 +383,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       username: '内测体验官',
       rawQuota: INITIAL_MOCK_CREDITS * 50_000,
       credits: INITIAL_MOCK_CREDITS,
+      billingCatalog: DEFAULT_APP_BILLING_CATALOG,
+      billingMe: createInitialMockBillingMe(INITIAL_MOCK_CREDITS),
+      onboardingGuideDismissed: false,
       bootstrapError: null,
       loginGateOpen: false,
       userCodePrompt: null,
@@ -415,6 +514,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       abortController.abort();
       const me = await gatewayApi.fetchSelf(resolvedToken);
+      const billing = await fetchOptionalAppBilling(resolvedToken);
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
       }
@@ -423,13 +523,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
       }
+      const effectiveQuota = billing.me?.enabled
+        ? billing.me.balances.total_available_quota
+        : me.quota;
       set({
         isGuest: false,
         token: resolvedToken,
         accountKey: resolvedAccountKey,
         username: me.display_name || me.username,
-        rawQuota: me.quota,
-        credits: rawQuotaToCredits(me.quota),
+        rawQuota: effectiveQuota,
+        credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
+        billingCatalog: billing.catalog,
+        billingMe: billing.me,
+        billingError: null,
+        onboardingGuideDismissed: false,
         bootstrapError: null,
         loginGateOpen: false,
         userCodePrompt: null,
@@ -461,6 +568,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       username: '',
       credits: 0,
       rawQuota: 0,
+      billingCatalog: null,
+      billingMe: null,
+      billingError: null,
+      onboardingGuideDismissed: false,
       bootstrapError: null,
       awaitingWalletRefresh: false,
     });
@@ -473,6 +584,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!token) return null;
     try {
       const me = await gatewayApi.fetchSelf(token);
+      const billing = await fetchOptionalAppBilling(token);
       if (get().dataMode !== 'live' || get().token !== token) {
         return null;
       }
@@ -480,14 +592,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (resolvedAccountKey !== get().accountKey) {
         void writeStoredAccountKey(resolvedAccountKey);
       }
+      const effectiveQuota = billing.me?.enabled
+        ? billing.me.balances.total_available_quota
+        : me.quota;
       set({
         accountKey: resolvedAccountKey,
-        rawQuota: me.quota,
-        credits: rawQuotaToCredits(me.quota),
+        rawQuota: effectiveQuota,
+        credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
+        billingCatalog: billing.catalog ?? get().billingCatalog,
+        billingMe: billing.me ?? get().billingMe,
         username: me.display_name || me.username,
         bootstrapError: null,
       });
-      return me.quota;
+      return effectiveQuota;
     } catch (error) {
       if (
         get().dataMode === 'live' &&
@@ -498,6 +615,272 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       return null;
     }
+  },
+
+  async refreshBilling() {
+    const { dataMode, token } = get();
+    if (dataMode === 'mock') return get().billingMe;
+    if (!token) return null;
+    try {
+      const billing = await fetchOptionalAppBilling(token);
+      if (get().dataMode !== 'live' || get().token !== token) {
+        return null;
+      }
+      const updates: Partial<AuthState> = {
+        billingCatalog: billing.catalog ?? get().billingCatalog,
+        billingMe: billing.me ?? get().billingMe,
+        billingError: null,
+      };
+      if (billing.me?.enabled) {
+        updates.rawQuota = billing.me.balances.total_available_quota;
+        updates.credits = billing.me.balances.total_available_credits;
+      }
+      set(updates);
+      return billing.me;
+    } catch (error) {
+      set({
+        billingError: error instanceof Error ? error.message : '会员状态同步失败',
+      });
+      return null;
+    }
+  },
+
+  async purchaseProduct(product) {
+    const state = get();
+    if (state.billingBusy) return false;
+    if (state.dataMode === 'mock') {
+      const prev = state.billingMe ?? createInitialMockBillingMe(state.credits);
+      const nowSec = Math.floor(Date.now() / 1000);
+      let nextMe: AppBillingMe;
+      if (product.product_type === 'addon_pack') {
+        const nextPerm = prev.balances.permanent_quota + product.grant_quota;
+        const nextTotal = prev.balances.subscription_quota + nextPerm + prev.balances.gateway_wallet_quota;
+        nextMe = {
+          ...prev,
+          balances: {
+            ...prev.balances,
+            permanent_quota: nextPerm,
+            permanent_credits: rawQuotaToCredits(nextPerm),
+            total_available_quota: nextTotal,
+            total_available_credits: rawQuotaToCredits(nextTotal),
+          },
+        };
+      } else {
+        const durationSec =
+          product.billing_period === 'weekly'
+            ? 7 * 86400
+            : product.billing_period === 'quarterly'
+              ? 90 * 86400
+              : product.billing_period === 'yearly'
+                ? 365 * 86400
+                : 30 * 86400;
+        const nextTotal =
+          product.grant_quota + prev.balances.permanent_quota + prev.balances.gateway_wallet_quota;
+        nextMe = {
+          ...prev,
+          balances: {
+            ...prev.balances,
+            subscription_quota: product.grant_quota,
+            subscription_credits: rawQuotaToCredits(product.grant_quota),
+            subscription_resets_at: nowSec + Math.min(durationSec, 30 * 86400),
+            total_available_quota: nextTotal,
+            total_available_credits: rawQuotaToCredits(nextTotal),
+          },
+          subscription: {
+            id: 1,
+            sku_code: product.sku_code,
+            provider: 'apple_iap',
+            status: 'active',
+            auto_renew: true,
+            is_intro_offer: product.intro_price_cents > 0,
+            current_period_start: nowSec,
+            current_period_end: nowSec + durationSec,
+            allowance_total: product.grant_quota,
+            allowance_used: 0,
+            allowance_remaining: product.grant_quota,
+            allowance_credits: product.grant_credits,
+            next_allowance_reset_at: nowSec + Math.min(durationSec, 30 * 86400),
+            benefits: product.benefits,
+          },
+          benefits: {
+            daily_styling_1k_used: 0,
+            daily_styling_1k_limit: product.benefits.daily_free_styling_1k,
+            daily_styling_1k_remaining: product.benefits.daily_free_styling_1k,
+            unlimited_image_upscale: product.benefits.unlimited_image_upscale,
+            image_upscale_daily_used: 0,
+            image_upscale_daily_soft_cap: product.benefits.image_upscale_daily_soft_cap,
+            quarterly_2k_multiview_remaining: product.benefits.quarterly_free_multiview,
+          },
+        };
+      }
+      const resumeFn = get().pendingPaywallResumeFn;
+      const { shouldResume, nextPending } = evaluateWalletResume(
+        get().pendingPaywall,
+        nextMe.balances.total_available_quota,
+      );
+      set({
+        billingMe: nextMe,
+        rawQuota: nextMe.balances.total_available_quota,
+        credits: nextMe.balances.total_available_credits,
+        billingError: null,
+        ...(shouldResume
+          ? {
+              pendingPaywall: nextPending,
+              paywallOpen: false,
+              paywallAwaiting: false,
+              pendingPaywallResumeFn: null,
+            }
+          : {}),
+      });
+      useToastStore.getState().show(`已模拟开通 ${product.title}`, 'success');
+      if (shouldResume && resumeFn) {
+        await resumeFn();
+      }
+      return true;
+    }
+
+    if (!state.token || state.isGuest) {
+      state.openLoginGate('account');
+      return false;
+    }
+    if (!product.apple_product_id) {
+      useToastStore.getState().show('当前套餐暂未配置内购商品', 'error');
+      return false;
+    }
+    if (!StarmiroStoreKit.isNativeAvailable()) {
+      useToastStore
+        .getState()
+        .show('真机或 TestFlight 安装包支持 Apple 内购，可切换 Mock 模式演示', 'info');
+      return false;
+    }
+    set({ billingBusy: true, billingError: null });
+    try {
+      const appToken = state.billingMe?.app_account_token ?? '';
+      const tx = await StarmiroStoreKit.purchase(product.apple_product_id, appToken);
+      if (tx.status === 'cancelled') {
+        return false;
+      }
+      if (tx.status === 'pending') {
+        useToastStore.getState().show('订单等待系统确认，完成后将自动到账', 'info');
+        return false;
+      }
+      if (tx.status !== 'verified') {
+        useToastStore.getState().show('交易未完成，请稍后重试', 'error');
+        return false;
+      }
+      const verified = await gatewayApi.verifyAppleTransaction(
+        state.token,
+        tx.jwsRepresentation,
+      );
+      await StarmiroStoreKit.finishTransaction(tx.transactionId);
+      const nextQuota = verified.billing.balances.total_available_quota;
+      const resumeFn = get().pendingPaywallResumeFn;
+      const { shouldResume, nextPending } = evaluateWalletResume(get().pendingPaywall, nextQuota);
+      set({
+        billingMe: verified.billing,
+        rawQuota: nextQuota,
+        credits: verified.billing.balances.total_available_credits,
+        billingError: null,
+        ...(shouldResume
+          ? {
+              pendingPaywall: nextPending,
+              paywallOpen: false,
+              paywallAwaiting: false,
+              awaitingWalletRefresh: false,
+              pendingPaywallResumeFn: null,
+            }
+          : {}),
+      });
+      if (shouldResume && resumeFn) {
+        await resumeFn();
+      }
+      return true;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '内购核验失败，请稍后重试';
+      set({ billingError: msg });
+      useToastStore.getState().show(msg, 'error');
+      return false;
+    } finally {
+      set({ billingBusy: false });
+    }
+  },
+
+  async restorePurchases() {
+    const state = get();
+    if (state.billingBusy) return false;
+    if (state.dataMode === 'mock') {
+      useToastStore.getState().show('当前为演示模式，无需恢复购买', 'info');
+      return true;
+    }
+    if (!state.token || state.isGuest) {
+      state.openLoginGate('account');
+      return false;
+    }
+    if (!StarmiroStoreKit.isNativeAvailable()) {
+      useToastStore.getState().show('请在 iOS 真机或 TestFlight 中恢复购买', 'info');
+      return false;
+    }
+    set({ billingBusy: true, billingError: null });
+    try {
+      const items = await StarmiroStoreKit.restorePurchases();
+      const jwsList = items.map((i) => i.jwsRepresentation).filter(Boolean);
+      const res = await gatewayApi.restoreApplePurchases(state.token, jwsList);
+      for (const item of items) {
+        await StarmiroStoreKit.finishTransaction(item.transactionId).catch(() => undefined);
+      }
+      set({
+        billingMe: res.billing,
+        rawQuota: res.billing.balances.total_available_quota,
+        credits: res.billing.balances.total_available_credits,
+        billingError: null,
+      });
+      useToastStore
+        .getState()
+        .show(`已同步 ${res.restored_count + res.replayed_count} 笔购买记录`, 'success');
+      return true;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '恢复购买失败，请稍后重试';
+      set({ billingError: msg });
+      useToastStore.getState().show(msg, 'error');
+      return false;
+    } finally {
+      set({ billingBusy: false });
+    }
+  },
+
+  async handleStoreKitTransactionUpdate(jwsRepresentation, transactionId) {
+    const { dataMode, token, isGuest } = get();
+    if (dataMode !== 'live' || !token || isGuest || !jwsRepresentation) return;
+    try {
+      const verified = await gatewayApi.verifyAppleTransaction(token, jwsRepresentation);
+      await StarmiroStoreKit.finishTransaction(transactionId);
+      set({
+        billingMe: verified.billing,
+        rawQuota: verified.billing.balances.total_available_quota,
+        credits: verified.billing.balances.total_available_credits,
+      });
+    } catch {
+      // Leave transaction unfinished so StoreKit retries on next launch.
+    }
+  },
+
+  dismissOnboardingGuide() {
+    set({ onboardingGuideDismissed: true });
+  },
+
+  markMockOnboardingMultiviewConsumed() {
+    const prev = get().billingMe;
+    if (!prev || get().dataMode !== 'mock') return;
+    set({
+      billingMe: {
+        ...prev,
+        onboarding: {
+          free_multiview_2k_available: false,
+          status: 'consumed',
+        },
+      },
+      onboardingGuideDismissed: true,
+    });
   },
 
   openPaywall(requiredCredits, onResume) {
@@ -536,11 +919,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   async simulateMockTopup(addedCredits = 100) {
     const currentRaw = get().rawQuota;
     const nextRaw = currentRaw + addedCredits * 50_000;
+    const prevMe = get().billingMe;
+    const addedQuota = addedCredits * 50_000;
+    const nextBillingMe =
+      get().dataMode === 'mock' && prevMe
+        ? {
+            ...prevMe,
+            balances: {
+              ...prevMe.balances,
+              permanent_quota: prevMe.balances.permanent_quota + addedQuota,
+              permanent_credits: rawQuotaToCredits(prevMe.balances.permanent_quota + addedQuota),
+              total_available_quota: prevMe.balances.total_available_quota + addedQuota,
+              total_available_credits: rawQuotaToCredits(
+                prevMe.balances.total_available_quota + addedQuota,
+              ),
+            },
+          }
+        : prevMe;
     const resumeFn = get().pendingPaywallResumeFn;
     const { shouldResume, nextPending } = evaluateWalletResume(get().pendingPaywall, nextRaw);
     set({
       rawQuota: nextRaw,
       credits: rawQuotaToCredits(nextRaw),
+      billingMe: nextBillingMe,
       pendingPaywall: nextPending,
       paywallOpen: false,
       paywallAwaiting: false,
@@ -557,6 +958,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       rawQuota: INITIAL_MOCK_CREDITS * 50_000,
       credits: INITIAL_MOCK_CREDITS,
+      billingMe: createInitialMockBillingMe(INITIAL_MOCK_CREDITS),
+      onboardingGuideDismissed: false,
     });
     useToastStore.getState().show('已重置为 40 星钻', 'info');
   },

@@ -4,7 +4,12 @@ import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { getOrCreateInstallDeviceId } from '@/services/auth/device-id';
 import { getApiBaseUrl, type DataMode } from '@/config/env';
+import {
+  canUseFreeOnboardingMultiview,
+  shouldShowDailyFreeStylingBadge,
+} from '@/domain/influencer/app-billing';
 import {
   isSessionExpiredError,
   requiresLoginForAction,
@@ -591,6 +596,7 @@ export interface StudioGenerationInput {
   shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
   title?: string;
   kind?: IdentityKind;
+  useFreeOnboardingMultiview?: boolean;
 }
 
 export interface StudioGenerationDraft {
@@ -2196,6 +2202,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return false;
     }
 
+    const isFreeOnboarding =
+      Boolean(input.useFreeOnboardingMultiview) &&
+      canUseFreeOnboardingMultiview(auth.billingMe, {
+        modelId: input.modelId,
+        modelVersion: input.modelVersion,
+        resolution: input.resolution,
+        viewMode: input.viewMode,
+      }) &&
+      refCount > 0;
+
     const pricing = get().pricingConfig;
     const quoted = quoteIdentityGenerationCredits({
       modelId: input.modelId,
@@ -2228,18 +2244,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const modelMeta = getIdentityModelMeta(input.modelId);
 
     if (auth.dataMode === 'mock') {
-      if (auth.credits < quoted) {
-        auth.openPaywall(quoted, async () => {
-          const ok = await get().generateIdentityPreview(input, opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
+      if (isFreeOnboarding) {
+        auth.markMockOnboardingMultiviewConsumed();
+      } else {
+        if (auth.credits < quoted) {
+          auth.openPaywall(quoted, async () => {
+            const ok = await get().generateIdentityPreview(input, opts);
+            if (ok) opts?.onRetrySubmitted?.();
+          });
+          return false;
+        }
 
-      useAuthStore.setState({
-        rawQuota: Math.max(0, auth.rawQuota - quoted * 50_000),
-        credits: Math.max(0, Math.round((auth.credits - quoted) * 100) / 100),
-      });
+        useAuthStore.setState({
+          rawQuota: Math.max(0, auth.rawQuota - quoted * 50_000),
+          credits: Math.max(0, Math.round((auth.credits - quoted) * 100) / 100),
+        });
+      }
 
       const taskId = createIdempotentRequestId('char', makeHexToken());
       const newTask = normalizeGatewayTask({
@@ -2458,24 +2478,30 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
           markCreating();
 
-          const created = await gatewayApi.createCharacter(token, {
-            request_id: reqId,
-            model: input.modelId,
-            ...(input.modelVersion && input.modelId === 'gpt-image-2.6'
-              ? { model_version: input.modelVersion }
-              : {}),
-            view_mode: input.viewMode,
-            ...(submissionPrompt ? { prompt: submissionPrompt } : {}),
-            aspect_ratio: input.aspectRatio,
-            ...(input.viewMode === 'portrait' && input.framing ? { framing: input.framing } : {}),
-            resolution: input.resolution,
-            ...(referenceImages.length > 0
-              ? {
-                  reference_images: referenceImages,
-                  identity_lock: input.identityLock,
-                }
-              : {}),
-          });
+          const deviceId = isFreeOnboarding ? await getOrCreateInstallDeviceId() : undefined;
+          const created = await gatewayApi.createCharacter(
+            token,
+            {
+              request_id: reqId,
+              model: input.modelId,
+              ...(input.modelVersion && input.modelId === 'gpt-image-2.6'
+                ? { model_version: input.modelVersion }
+                : {}),
+              view_mode: input.viewMode,
+              ...(submissionPrompt ? { prompt: submissionPrompt } : {}),
+              aspect_ratio: input.aspectRatio,
+              ...(input.viewMode === 'portrait' && input.framing ? { framing: input.framing } : {}),
+              resolution: input.resolution,
+              ...(isFreeOnboarding ? { use_free_onboarding_multiview: true } : {}),
+              ...(referenceImages.length > 0
+                ? {
+                    reference_images: referenceImages,
+                    identity_lock: input.identityLock,
+                  }
+                : {}),
+            },
+            deviceId ? { deviceId } : undefined,
+          );
 
           return {
             created,
@@ -2799,18 +2825,37 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const historyTitle = (input.title || '').trim() || '定妆新造型';
 
     if (auth.dataMode === 'mock') {
-      if (auth.credits < quoted) {
-        auth.openPaywall(quoted, async () => {
-          const ok = await get().generateStylingPreview(input, opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
-
-      useAuthStore.setState({
-        rawQuota: Math.max(0, auth.rawQuota - quoted * 50_000),
-        credits: Math.max(0, Math.round((auth.credits - quoted) * 100) / 100),
+      const dailyFree = shouldShowDailyFreeStylingBadge(auth.billingMe, {
+        modelId: tierSpec.modelId,
+        resolution: tierSpec.resolution,
       });
+      if (dailyFree.free && auth.billingMe) {
+        const nextUsed = auth.billingMe.benefits.daily_styling_1k_used + 1;
+        const nextRemaining = Math.max(0, auth.billingMe.benefits.daily_styling_1k_limit - nextUsed);
+        useAuthStore.setState({
+          billingMe: {
+            ...auth.billingMe,
+            benefits: {
+              ...auth.billingMe.benefits,
+              daily_styling_1k_used: nextUsed,
+              daily_styling_1k_remaining: nextRemaining,
+            },
+          },
+        });
+      } else {
+        if (auth.credits < quoted) {
+          auth.openPaywall(quoted, async () => {
+            const ok = await get().generateStylingPreview(input, opts);
+            if (ok) opts?.onRetrySubmitted?.();
+          });
+          return false;
+        }
+
+        useAuthStore.setState({
+          rawQuota: Math.max(0, auth.rawQuota - quoted * 50_000),
+          credits: Math.max(0, Math.round((auth.credits - quoted) * 100) / 100),
+        });
+      }
 
       const taskId = createIdempotentRequestId('styl', makeHexToken());
       const newTask = normalizeGatewayTask({

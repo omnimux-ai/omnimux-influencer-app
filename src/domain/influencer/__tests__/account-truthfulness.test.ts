@@ -26,18 +26,17 @@ describe('Batch 3 account truthfulness, error recovery, and shared 44pt contract
     expect(src).not.toContain('✦');
   });
 
-  it('keeps Live recharge honest via web wallet redirect and balance refresh in app/recharge.tsx', async () => {
+  it('wires StoreKit 2 subscription and add-on pack billing cleanly in app/recharge.tsx', async () => {
     const src = await readRepoFile('app/recharge.tsx');
 
     expect(src).toContain("dataMode === 'live'");
-    expect(src).toContain('RECHARGE_PACKS');
-    expect(src).toContain('前往网页钱包充值');
-    expect(src).toContain('登录后充值');
-    expect(src).toContain('模拟充值');
-    expect(src).toContain('网页钱包充值');
+    expect(src).toContain('SubscriptionPaywallSheet');
+    expect(src).toContain('purchaseProduct');
+    expect(src).toContain('restorePurchases');
     expect(src).toContain('refreshProfile');
-    expect(src).toContain('openingWallet');
     expect(src).toContain('TOUCH_TARGET_MIN');
+    expect(src).not.toContain('openWebWallet');
+    expect(src).not.toContain('前往网页钱包充值');
     expect(src).not.toContain('·');
     expect(src).not.toContain('✦');
   });
