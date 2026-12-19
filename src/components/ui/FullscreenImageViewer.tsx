@@ -77,6 +77,7 @@ export interface FullscreenImageViewerProps {
   rightAction?: FullscreenImageViewerActionItem | null;
   moreActions?: FullscreenImageViewerActionItem[];
   footerNotice?: ReactNode;
+  footerTopAccessory?: ReactNode;
   overlay?: ReactNode;
   onImageLoad?: (event: ImageLoadEventData) => void;
 }
@@ -120,6 +121,7 @@ interface FullscreenImageViewerStageProps {
   rightAction?: FullscreenImageViewerActionItem | null;
   moreActions?: FullscreenImageViewerActionItem[];
   footerNotice?: ReactNode;
+  footerTopAccessory?: ReactNode;
   onImageLoad?: (event: ImageLoadEventData) => void;
 }
 
@@ -136,6 +138,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     rightAction,
     moreActions,
     footerNotice,
+    footerTopAccessory,
     onImageLoad,
   } = props;
   const insets = useSafeAreaInsets();
@@ -620,7 +623,8 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
   const hasBottomChrome = Boolean(leftAction || visibleCenterActions.length > 0 || rightAction);
   const topOffset = Math.max(insets.top + 8, 16);
   const bottomOffset = Math.max(insets.bottom + 14, 22);
-  const noticeBottom = bottomOffset + (hasBottomChrome ? 64 : 12);
+  const noticeBottom =
+    bottomOffset + (hasBottomChrome ? 64 : 12) + (footerTopAccessory ? 52 : 0);
 
   const renderCircleAction = (item: FullscreenImageViewerActionItem) => {
     const disabled = Boolean(item.disabled || item.loading);
@@ -827,6 +831,18 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
           </>
         ) : null}
 
+        {footerTopAccessory ? (
+          <View
+            pointerEvents="box-none"
+            style={[
+              styles.footerNoticeWrap,
+              { bottom: bottomOffset + (hasBottomChrome ? 62 : 10) },
+            ]}
+          >
+            {footerTopAccessory}
+          </View>
+        ) : null}
+
         {footerNotice ? (
           <View pointerEvents="box-none" style={[styles.footerNoticeWrap, { bottom: noticeBottom }]}>
             {footerNotice}
@@ -949,6 +965,7 @@ export function FullscreenImageViewer(props: FullscreenImageViewerProps) {
                   rightAction={props.rightAction}
                   moreActions={props.moreActions}
                   footerNotice={props.footerNotice}
+                  footerTopAccessory={props.footerTopAccessory}
                   onImageLoad={props.onImageLoad}
                 />
                 {props.overlay}
@@ -980,6 +997,7 @@ export function FullscreenImageViewer(props: FullscreenImageViewerProps) {
         rightAction={props.rightAction}
         moreActions={props.moreActions}
         footerNotice={props.footerNotice}
+        footerTopAccessory={props.footerTopAccessory}
         onImageLoad={props.onImageLoad}
       />
       {props.overlay}

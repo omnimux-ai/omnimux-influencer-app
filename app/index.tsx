@@ -606,7 +606,7 @@ export default function HomeScreen() {
 
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="多视角建模"
+                      accessibilityLabel="形象建模"
                       onPress={() => {
                         prepareStudio('fresh');
                         router.push('/multiview-modeling');
@@ -620,7 +620,7 @@ export default function HomeScreen() {
                         adjustsFontSizeToFit
                         minimumFontScale={0.85}
                       >
-                        多视角建模
+                        形象建模
                       </Text>
                     </Pressable>
                   </View>

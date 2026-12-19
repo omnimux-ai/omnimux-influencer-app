@@ -573,6 +573,49 @@ export interface StyleExtractCapabilityOptions {
   unitPriceUsd?: number;
 }
 
+export type IdentityAssetKind = 'module' | 'single';
+
+export type FemaleBodyPresetId =
+  | 'female_158_petite'
+  | 'female_164_standard'
+  | 'female_164_curvy'
+  | 'female_168_balanced'
+  | 'female_175_tall';
+
+export type IdentityModuleCardSlot =
+  | 'face'
+  | 'base_fullbody'
+  | 'body_mannequin'
+  | 'pose_mannequin';
+
+export type IdentityModuleCardStatus = 'ready' | 'pending' | 'running' | 'failed';
+
+export interface IdentityModuleCard {
+  slot: IdentityModuleCardSlot;
+  label: string;
+  uri?: string | number;
+  remoteUrl?: string;
+  taskId?: string;
+  requestId?: string;
+  aspectRatio: '2:3' | '1:1';
+  status: IdentityModuleCardStatus;
+  isPreset?: boolean;
+  failReason?: string;
+  updatedAt?: number;
+}
+
+export interface IdentityModuleMetadata {
+  bodyPresetId: FemaleBodyPresetId;
+  modelId: IdentityImageModelId | string;
+  modelVersion: IdentityModelVersion;
+  resolution: IdentityResolution;
+  sourceFrontUri?: string | number;
+  sourceFrontRemoteUrl?: string;
+  sourceExtraUri?: string | number;
+  sourceExtraRemoteUrl?: string;
+  cards: Partial<Record<IdentityModuleCardSlot, IdentityModuleCard>>;
+}
+
 export interface StreamerIdentity {
   id: string;
   kind: IdentityKind;
@@ -590,6 +633,8 @@ export interface StreamerIdentity {
   remoteShots?: Partial<Record<ShotSlotId, string>>;
   shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
   sourceType?: 'generated' | 'photo';
+  assetKind?: IdentityAssetKind;
+  module?: IdentityModuleMetadata;
   viewMode?: IdentityViewMode;
   modelId?: string;
   prompt?: string;

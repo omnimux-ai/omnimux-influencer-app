@@ -29,6 +29,23 @@ import {
   type AlbumPhotoCandidate,
 } from '@/domain/influencer/identity-import';
 import {
+  DEFAULT_FEMALE_BODY_PRESET_ID,
+  DEFAULT_MODULE_MODEL_ID,
+  DEFAULT_MODULE_MODEL_VERSION,
+  DEFAULT_MODULE_RESOLUTION,
+  MODULE_CARD_LABELS,
+  buildModuleBaseFullbodyPrompt,
+  buildModuleFaceCardPrompt,
+  buildModuleStylingCompositePrompt,
+  collectModuleSubTaskIds,
+  getFemaleBodyPreset,
+  isIdentityModule,
+  normalizeIdentityModuleName,
+  quoteIdentityModuleCredits,
+  reconcileModuleIdentitiesWithTasks,
+  suggestModuleName,
+} from '@/domain/influencer/identity-module';
+import {
   compileIdentitySubmissionPrompt,
   countCapturedShots,
   getIdentityModelMeta,
@@ -176,10 +193,13 @@ import {
 import type {
   ExtractSourceKind,
   ExtractedVideoInfo,
+  FemaleBodyPresetId,
   IdentityAspectRatio,
   IdentityFraming,
   IdentityKind,
   IdentityModelVersion,
+  IdentityModuleCardSlot,
+  IdentityModuleMetadata,
   IdentityReferenceUpload,
   IdentityResolution,
   IdentityShots,
@@ -340,6 +360,7 @@ let hydrateSessionEpoch = 0;
 let rawLiveTaskPages: InfluencerTask[][] = [];
 let pricingRefreshEpoch = 0;
 const generatingMultiViewTaskIds = new Set<string>();
+const moduleFullbodyDispatchInFlight = new Set<string>();
 let workCacheEpoch = 0;
 let pendingWorkCacheQueue: WorkMediaCacheJob[] = [];
 let activeWorkCacheWorkers = 0;
@@ -639,11 +660,28 @@ export interface StylingHistoryEntry {
   prompt?: string;
 }
 
+export interface CreateIdentityModuleInput {
+  name?: string;
+  kind?: IdentityKind;
+  bodyPresetId: FemaleBodyPresetId;
+  modelId?: string;
+  modelVersion?: IdentityModelVersion;
+  resolution?: IdentityResolution;
+  frontUri: string | number;
+  frontRemoteUrl?: string;
+  frontMeta?: { bytes?: number; mimeType?: string };
+  extraUri?: string | number;
+  extraRemoteUrl?: string;
+  extraMeta?: { bytes?: number; mimeType?: string };
+  setAsDefault?: boolean;
+}
+
 export interface StylingGenerationInput {
   source?: 'styling' | 'retouch';
   subjectUri: string | number;
   remoteSubjectUrl?: string;
   subjectMeta?: { bytes?: number; mimeType?: string };
+  moduleIdentityId?: string;
   tierId: StylingGenerationTierId;
   aspectRatio: IdentityAspectRatio;
   framing?: IdentityFraming;
@@ -798,6 +836,20 @@ interface WorkbenchState {
   saveTaskAsIdentity: (taskId: string) => StreamerIdentity | null;
   saveNewIdentity: (input: SaveIdentityInput) => Promise<boolean>;
   importAlbumIdentity: (input: ImportAlbumIdentityInput) => Promise<StreamerIdentity | null>;
+  createIdentityModule: (
+    input: CreateIdentityModuleInput,
+    opts?: SubmitNavigationOptions,
+  ) => Promise<boolean>;
+  triggerModuleBaseFullbodyCard: (
+    moduleId: string,
+    faceRemoteUrl?: string,
+  ) => Promise<boolean>;
+  regenerateModuleCard: (
+    identityId: string,
+    slot: Extract<IdentityModuleCardSlot, 'face' | 'base_fullbody'>,
+    opts?: SubmitNavigationOptions,
+  ) => Promise<boolean>;
+  renameIdentity: (identityId: string, nextName: string) => boolean;
 
   prepareRemake: (opts?: PrepareRemakeOpts) => void;
   clearRemakeScrollTarget: () => void;
@@ -1490,6 +1542,9 @@ function areStylingUploadsReadyInCache(
   input: StylingGenerationInput,
   scope: IdentityStorageScope | null,
 ): boolean {
+  if (input.moduleIdentityId && input.source !== 'retouch') {
+    return false;
+  }
   const subjectReady =
     Boolean(input.remoteSubjectUrl && input.remoteSubjectUrl.startsWith('http')) ||
     (typeof input.subjectUri === 'string' && input.subjectUri.startsWith('http')) ||
@@ -1822,6 +1877,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       resetWorkCacheRuntimeState();
       optimisticSubmissionJobs.clear();
       generatingMultiViewTaskIds.clear();
+      moduleFullbodyDispatchInFlight.clear();
       localImageUploadCache.clearAll();
       localVideoUploadCache.clearAll();
     }
@@ -1955,6 +2011,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       rawLiveTaskPages = [];
       optimisticSubmissionJobs.clear();
       generatingMultiViewTaskIds.clear();
+      moduleFullbodyDispatchInFlight.clear();
       localImageUploadCache.clearAll();
       localVideoUploadCache.clearAll();
       set({
@@ -2029,6 +2086,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (!token || scopeChanged) {
       optimisticSubmissionJobs.clear();
       generatingMultiViewTaskIds.clear();
+      moduleFullbodyDispatchInFlight.clear();
       localImageUploadCache.clearAll();
       localVideoUploadCache.clearAll();
     }
@@ -2785,8 +2843,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }
     }
 
+    const activeModuleIdentity =
+      input.moduleIdentityId && input.source !== 'retouch'
+        ? get().identities.find(
+            (item) => item.id === input.moduleIdentityId && isIdentityModule(item),
+          )
+        : undefined;
+    const activeModuleMeta = activeModuleIdentity?.module;
+
     const recipePresetId = input.recipePresetId ?? input.presetId;
-    const preCheckPrompt = compileStylingRecipePrompt({
+    const rawPreCheckPrompt = compileStylingRecipePrompt({
       source: input.source,
       presetId: recipePresetId,
       selection: input.selection,
@@ -2796,11 +2862,39 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       taxonomy: auth.dataMode === 'live' ? caps?.taxonomy : undefined,
     });
 
+    const preCheckRefsForPayload: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
+      ...preCheckRefs,
+    };
+    const preCheckHasModuleCostume = Boolean(activeModuleMeta && preCheckRefsForPayload.costume);
+    if (preCheckHasModuleCostume) {
+      delete preCheckRefsForPayload.costume;
+    }
+    const preCheckPrompt = activeModuleMeta
+      ? buildModuleStylingCompositePrompt({
+          bodyPresetId: activeModuleMeta.bodyPresetId,
+          hasCustomCostumeImage: preCheckHasModuleCostume,
+          extraSlotOrder: Object.keys(preCheckRefsForPayload) as StylingRefSlot[],
+          stylingRecipePrompt: rawPreCheckPrompt,
+        })
+      : rawPreCheckPrompt;
+    const preCheckSubjectImages = activeModuleMeta
+      ? preCheckHasModuleCostume
+        ? [
+            'https://placeholder.invalid/pose.jpg',
+            'https://placeholder.invalid/costume.jpg',
+            'https://placeholder.invalid/face.jpg',
+          ]
+        : [
+            'https://placeholder.invalid/pose.jpg',
+            'https://placeholder.invalid/face.jpg',
+          ]
+      : ['https://placeholder.invalid/subject.jpg'];
+
     const preCheck = compileStylingRequestPayload({
-      mode: input.source === 'retouch' ? 'retouch' : undefined,
-      subjectImages: ['https://placeholder.invalid/subject.jpg'],
+      mode: input.source === 'retouch' || Boolean(activeModuleMeta) ? 'retouch' : undefined,
+      subjectImages: preCheckSubjectImages,
       selection: input.selection,
-      references: preCheckRefs,
+      references: preCheckRefsForPayload,
       presetId: input.presetId,
       prompt: preCheckPrompt,
       aspectRatio: input.aspectRatio,
@@ -2876,7 +2970,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ...(preCheckPrompt ? { prompt: preCheckPrompt } : {}),
         },
         params: [
-          input.source === 'retouch' ? 'AI 修图' : '真人妆造',
+          input.source === 'retouch'
+            ? 'AI 修图'
+            : activeModuleMeta
+              ? '模组换装'
+              : '真人妆造',
           getIdentityModelMeta(tierSpec.modelId).label,
           tierSpec.modelVersion || '',
           tierSpec.resolution,
@@ -3091,7 +3189,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
           markCreating();
 
-          const compiledPrompt = compileStylingRecipePrompt({
+          const rawCompiledPrompt = compileStylingRecipePrompt({
             source: input.source,
             presetId: recipePresetNow,
             selection: input.selection,
@@ -3101,11 +3199,66 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             taxonomy: useAuthStore.getState().dataMode === 'live' ? capsNow?.taxonomy : undefined,
           });
 
+          const refsForPayload: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
+            ...resolvedRefs,
+          };
+          let subjectImagesForPayload: string[] = [subjectUrl];
+          let compiledPrompt = rawCompiledPrompt;
+          let payloadMode: 'retouch' | undefined = input.source === 'retouch' ? 'retouch' : undefined;
+
+          if (activeModuleMeta) {
+            const presetSpec = getFemaleBodyPreset(activeModuleMeta.bodyPresetId);
+            const poseSource = MEDIA_ASSETS[presetSpec.poseAssetKey] as number;
+            const faceCard = activeModuleMeta.cards.face;
+            const faceCandidate =
+              faceCard?.status === 'ready'
+                ? (faceCard.remoteUrl ?? faceCard.uri)
+                : (activeModuleMeta.sourceFrontRemoteUrl ?? activeModuleMeta.sourceFrontUri ?? subjectUrl);
+            const [poseUrl, faceUrl] = await Promise.all([
+              uploadLocalOrAssetImageToGateway({
+                token,
+                source: poseSource,
+                tag: `module-pose-${presetSpec.id}`,
+                scope,
+              }),
+              typeof faceCandidate === 'string' && faceCandidate.startsWith('http')
+                ? Promise.resolve<string | null>(faceCandidate)
+                : faceCandidate !== undefined && faceCandidate !== ''
+                  ? uploadLocalOrAssetImageToGateway({
+                      token,
+                      source: faceCandidate,
+                      tag: 'module-face',
+                      scope,
+                    })
+                  : Promise.resolve<string | null>(subjectUrl),
+            ]);
+            if (!poseUrl || !faceUrl) {
+              throw new GatewayError('模组参考卡上传失败，请稍后重试');
+            }
+            if (!isJobActive()) {
+              return { created: null };
+            }
+            const moduleCostumeUrl = refsForPayload.costume?.url?.trim();
+            if (moduleCostumeUrl) {
+              delete refsForPayload.costume;
+              subjectImagesForPayload = [poseUrl, moduleCostumeUrl, faceUrl];
+            } else {
+              subjectImagesForPayload = [poseUrl, faceUrl];
+            }
+            compiledPrompt = buildModuleStylingCompositePrompt({
+              bodyPresetId: activeModuleMeta.bodyPresetId,
+              hasCustomCostumeImage: Boolean(moduleCostumeUrl),
+              extraSlotOrder: Object.keys(refsForPayload) as StylingRefSlot[],
+              stylingRecipePrompt: rawCompiledPrompt,
+            });
+            payloadMode = 'retouch';
+          }
+
           const compiled = compileStylingRequestPayload({
-            mode: input.source === 'retouch' ? 'retouch' : undefined,
-            subjectImages: [subjectUrl],
+            mode: payloadMode,
+            subjectImages: subjectImagesForPayload,
             selection: input.selection,
-            references: resolvedRefs,
+            references: refsForPayload,
             presetId: input.presetId,
             prompt: compiledPrompt,
             aspectRatio: input.aspectRatio,
@@ -3202,6 +3355,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       makeupLabel: getIdentityModelMeta(entry.modelId).label,
       previewAsset: entry.imageUri,
       shots: { front: entry.imageUri },
+      assetKind: 'single',
       ...(entry.remoteUrl ? { remoteShots: { front: entry.remoteUrl } } : {}),
       sourceType: 'generated',
       viewMode: 'portrait',
@@ -3237,6 +3391,889 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       .getState()
       .show(setAsDefault !== false ? '已存入形象库并设为默认' : '已存入形象库', 'success');
     return identityRecord;
+  },
+
+  async createIdentityModule(input, opts) {
+    if (!input.frontUri) {
+      useToastStore.getState().show('请先上传正脸参考照', 'error');
+      return false;
+    }
+
+    const auth = useAuthStore.getState();
+    if (requiresLoginForAction(auth)) {
+      auth.openLoginGate('generate');
+      return false;
+    }
+
+    const bodyPresetId: FemaleBodyPresetId = input.bodyPresetId ?? DEFAULT_FEMALE_BODY_PRESET_ID;
+    const preset = getFemaleBodyPreset(bodyPresetId);
+    const modelId = input.modelId ?? DEFAULT_MODULE_MODEL_ID;
+    const modelVersion = input.modelVersion ?? DEFAULT_MODULE_MODEL_VERSION;
+    const resolution = input.resolution ?? DEFAULT_MODULE_RESOLUTION;
+    const finalKind: IdentityKind = input.kind ?? 'self';
+    const existingNames = get().identities.map((x) => x.name);
+    const finalName =
+      normalizeIdentityModuleName(input.name ?? '') ||
+      suggestModuleName(bodyPresetId, existingNames);
+
+    const pricing = get().pricingConfig;
+    const quoted = quoteIdentityModuleCredits({
+      modelId,
+      modelVersion,
+      resolution,
+      groupRatio: pricing.groupRatio,
+      imageModelPricesUsd: get().imageModelPricesUsd,
+      imageModelVersionPricesUsd: get().imageModelVersionPricesUsd,
+      characterUnitPriceUsd: pricing.characterUnitPriceUsd,
+    });
+
+    const now = Date.now();
+    const moduleId = `mod_${now}_${makeHexToken().slice(0, 6)}`;
+    const bodyAsset = MEDIA_ASSETS[preset.bodyAssetKey] as number;
+    const poseAsset = MEDIA_ASSETS[preset.poseAssetKey] as number;
+
+    if (auth.dataMode === 'mock') {
+      if (auth.credits < quoted) {
+        auth.openPaywall(quoted, async () => {
+          const ok = await get().createIdentityModule(input, opts);
+          if (ok) opts?.onRetrySubmitted?.();
+        });
+        return false;
+      }
+
+      useAuthStore.setState({
+        rawQuota: Math.max(0, auth.rawQuota - quoted * 50_000),
+        credits: Math.max(0, Math.round((auth.credits - quoted) * 100) / 100),
+      });
+
+      const faceTaskId = createIdempotentRequestId('styl', makeHexToken());
+      const fullbodyTaskId = createIdempotentRequestId('styl', makeHexToken());
+      const initialModuleMeta: IdentityModuleMetadata = {
+        bodyPresetId,
+        modelId,
+        modelVersion,
+        resolution,
+        sourceFrontUri: input.frontUri,
+        ...(input.extraUri ? { sourceExtraUri: input.extraUri } : {}),
+        cards: {
+          face: {
+            slot: 'face',
+            label: MODULE_CARD_LABELS.face,
+            aspectRatio: '2:3',
+            status: 'running',
+            taskId: faceTaskId,
+            updatedAt: now,
+          },
+          base_fullbody: {
+            slot: 'base_fullbody',
+            label: MODULE_CARD_LABELS.base_fullbody,
+            aspectRatio: '2:3',
+            status: 'pending',
+            updatedAt: now,
+          },
+          body_mannequin: {
+            slot: 'body_mannequin',
+            label: MODULE_CARD_LABELS.body_mannequin,
+            aspectRatio: '1:1',
+            status: 'ready',
+            uri: bodyAsset,
+            isPreset: true,
+            updatedAt: now,
+          },
+          pose_mannequin: {
+            slot: 'pose_mannequin',
+            label: MODULE_CARD_LABELS.pose_mannequin,
+            aspectRatio: '2:3',
+            status: 'ready',
+            uri: poseAsset,
+            isPreset: true,
+            updatedAt: now,
+          },
+        },
+      };
+
+      const record: StreamerIdentity = {
+        id: moduleId,
+        kind: finalKind,
+        name: finalName,
+        shotsCount: 1,
+        has360: false,
+        polishLevel: 'studio',
+        polishLabel: '形象模组',
+        makeupId: modelId,
+        makeupLabel: preset.label,
+        previewAsset: input.frontUri,
+        shots: { front: input.frontUri },
+        assetKind: 'module',
+        module: initialModuleMeta,
+        sourceType: 'generated',
+        viewMode: 'portrait',
+        modelId,
+        aspectRatio: '2:3',
+        resolution,
+        identityLock: true,
+        isDemo: false,
+      };
+
+      const faceTask = normalizeGatewayTask({
+        task_id: faceTaskId,
+        kind: 'styling',
+        status: 'running',
+        progress: 30,
+        title: `${finalName} 人脸标准`,
+        image_uri: input.frontUri,
+        input: {
+          mode: 'retouch',
+          model: modelId,
+          model_version: modelVersion,
+          resolution,
+          aspect_ratio: '2:3',
+          prompt: buildModuleFaceCardPrompt(Boolean(input.extraUri)),
+        },
+        params: ['形象建模', '人脸标准', modelVersion, resolution],
+      });
+
+      const nextDefaultId =
+        input.setAsDefault !== false ? moduleId : get().defaultIdentityId || moduleId;
+      const nextIdentities = pinDefaultIdentityFirst(
+        dedupeIdentities([record, ...get().identities]),
+        nextDefaultId,
+      );
+
+      bumpSyncTasksEpoch();
+      set((s) => ({
+        identities: nextIdentities,
+        defaultIdentityId: nextDefaultId,
+        selectedIdentityId: moduleId,
+        identityLibTab: finalKind,
+        works: prependTaskToWorks(s.works, faceTask),
+        worksFilter: 'all',
+        localVideoMetaByTaskId: {
+          ...s.localVideoMetaByTaskId,
+          [faceTaskId]: { title: `${finalName} 人脸标准`, cover: input.frontUri },
+        },
+      }));
+      void savePersistedIdentities('mock', nextIdentities, nextDefaultId);
+      useToastStore.getState().show('已提交形象模组生成任务', 'success');
+
+      const updateModuleCard = (
+        slot: 'face' | 'base_fullbody',
+        patch: Partial<NonNullable<IdentityModuleMetadata['cards']['face']>>,
+        coverUri?: string | number,
+      ) => {
+        const currentList = get().identities;
+        const updatedList = currentList.map((item) => {
+          if (item.id !== moduleId || !item.module) return item;
+          const prevCard = item.module.cards[slot] ?? {
+            slot,
+            label: MODULE_CARD_LABELS[slot],
+            aspectRatio: '2:3' as const,
+            status: 'pending' as const,
+          };
+          const nextModule: IdentityModuleMetadata = {
+            ...item.module,
+            cards: {
+              ...item.module.cards,
+              [slot]: { ...prevCard, ...patch, updatedAt: Date.now() },
+            },
+          };
+          const nextShots = { ...item.shots };
+          if (slot === 'face' && patch.status === 'ready' && patch.uri) {
+            nextShots.front = patch.uri;
+          }
+          if (slot === 'base_fullbody' && patch.status === 'ready' && patch.uri) {
+            nextShots.full = patch.uri;
+          }
+          return {
+            ...item,
+            ...(coverUri ? { previewAsset: coverUri } : {}),
+            shots: nextShots,
+            shotsCount: Math.max(
+              1,
+              (nextModule.cards.face?.status === 'ready' ? 1 : 0) +
+                (nextModule.cards.base_fullbody?.status === 'ready' ? 1 : 0),
+            ),
+            module: nextModule,
+          };
+        });
+        set({ identities: updatedList });
+        void savePersistedIdentities('mock', updatedList, get().defaultIdentityId || null);
+      };
+
+      const startMockFullbody = () => {
+        if (getCurrentStorageScope() !== 'mock') return;
+        const fullbodyTask = normalizeGatewayTask({
+          task_id: fullbodyTaskId,
+          kind: 'styling',
+          status: 'running',
+          progress: 30,
+          title: `${finalName} 素衣全身`,
+          image_uri: poseAsset,
+          input: {
+            mode: 'retouch',
+            model: modelId,
+            model_version: modelVersion,
+            resolution,
+            aspect_ratio: '2:3',
+            prompt: buildModuleBaseFullbodyPrompt(bodyPresetId),
+          },
+          params: ['形象建模', '素衣全身', modelVersion, resolution],
+        });
+        set((s) => ({
+          works: prependTaskToWorks(s.works, fullbodyTask),
+          localVideoMetaByTaskId: {
+            ...s.localVideoMetaByTaskId,
+            [fullbodyTaskId]: { title: `${finalName} 素衣全身`, cover: input.frontUri },
+          },
+        }));
+        updateModuleCard('base_fullbody', { status: 'running', taskId: fullbodyTaskId });
+
+        const tickFullbody = () => {
+          if (getCurrentStorageScope() !== 'mock') return;
+          const current = get().works.find((w) => w.task_id === fullbodyTaskId);
+          if (!current || current.status === 'succeeded' || current.status === 'failed') return;
+          const nextProg = Math.min(100, current.progress + 35);
+          if (nextProg < 100) {
+            set((s) => ({
+              works: s.works.map((w) =>
+                w.task_id === fullbodyTaskId ? { ...w, progress: nextProg } : w,
+              ),
+            }));
+            setTimeout(tickFullbody, 1400);
+            return;
+          }
+          const resultAsset = MEDIA_ASSETS.starmiroHomeKnit as number;
+          set((s) => ({
+            works: s.works.map((w) =>
+              w.task_id === fullbodyTaskId
+                ? { ...w, progress: 100, status: 'succeeded', image_uri: resultAsset }
+                : w,
+            ),
+          }));
+          updateModuleCard('base_fullbody', { status: 'ready', uri: resultAsset }, resultAsset);
+          useToastStore.getState().show(`「${finalName}」模组已生成完成`, 'success');
+        };
+        setTimeout(tickFullbody, 1400);
+      };
+
+      const tickFace = () => {
+        if (getCurrentStorageScope() !== 'mock') return;
+        const current = get().works.find((w) => w.task_id === faceTaskId);
+        if (!current || current.status === 'succeeded' || current.status === 'failed') return;
+        const nextProg = Math.min(100, current.progress + 35);
+        if (nextProg < 100) {
+          set((s) => ({
+            works: s.works.map((w) =>
+              w.task_id === faceTaskId ? { ...w, progress: nextProg } : w,
+            ),
+          }));
+          setTimeout(tickFace, 1400);
+          return;
+        }
+        const faceResult = input.frontUri;
+        set((s) => ({
+          works: s.works.map((w) =>
+            w.task_id === faceTaskId
+              ? { ...w, progress: 100, status: 'succeeded', image_uri: faceResult }
+              : w,
+          ),
+        }));
+        updateModuleCard('face', { status: 'ready', uri: faceResult });
+        startMockFullbody();
+      };
+      setTimeout(tickFace, 1400);
+      return true;
+    }
+
+    const activeToken = auth.token;
+    const startScope = getCurrentStorageScope();
+    if (!activeToken || !isLiveAccountScope(startScope)) {
+      auth.openLoginGate('generate');
+      return false;
+    }
+    if (get().gatewayCapabilities.creationEnabled === false) {
+      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
+      return false;
+    }
+
+    set({ submitting: true });
+    try {
+      const frontUploadPromise =
+        input.frontRemoteUrl && input.frontRemoteUrl.startsWith('http')
+          ? Promise.resolve<string | null>(input.frontRemoteUrl)
+          : uploadLocalOrAssetImageToGateway({
+              token: activeToken,
+              source: input.frontUri,
+              tag: 'module-src-front',
+              knownMeta: input.frontMeta,
+              scope: startScope,
+            });
+      const extraUploadPromise = input.extraUri
+        ? input.extraRemoteUrl && input.extraRemoteUrl.startsWith('http')
+          ? Promise.resolve<string | null>(input.extraRemoteUrl)
+          : uploadLocalOrAssetImageToGateway({
+              token: activeToken,
+              source: input.extraUri,
+              tag: 'module-src-extra',
+              knownMeta: input.extraMeta,
+              scope: startScope,
+            })
+        : Promise.resolve<string | null>(null);
+
+      const [frontUrl, extraUrl] = await Promise.all([frontUploadPromise, extraUploadPromise]);
+      if (!frontUrl) {
+        useToastStore.getState().show('正脸参考照上传失败，请重新选择', 'error');
+        return false;
+      }
+
+      const faceReqId = createIdempotentRequestId('styl', makeHexToken());
+      const created = await gatewayApi.createStyling(activeToken, {
+        request_id: faceReqId,
+        surface: 'app',
+        mode: 'retouch',
+        model: modelId,
+        model_version: modelVersion,
+        resolution,
+        aspect_ratio: '2:3',
+        subject_images: [frontUrl, ...(extraUrl ? [extraUrl] : [])],
+        references: [],
+        selection: {},
+        prompt: buildModuleFaceCardPrompt(Boolean(extraUrl)),
+      });
+
+      const createdTask = normalizeGatewayTask(created);
+      const moduleMeta: IdentityModuleMetadata = {
+        bodyPresetId,
+        modelId,
+        modelVersion,
+        resolution,
+        sourceFrontUri: input.frontUri,
+        sourceFrontRemoteUrl: frontUrl,
+        ...(input.extraUri ? { sourceExtraUri: input.extraUri } : {}),
+        ...(extraUrl ? { sourceExtraRemoteUrl: extraUrl } : {}),
+        cards: {
+          face: {
+            slot: 'face',
+            label: MODULE_CARD_LABELS.face,
+            aspectRatio: '2:3',
+            status: 'running',
+            taskId: createdTask.task_id,
+            requestId: faceReqId,
+            updatedAt: Date.now(),
+          },
+          base_fullbody: {
+            slot: 'base_fullbody',
+            label: MODULE_CARD_LABELS.base_fullbody,
+            aspectRatio: '2:3',
+            status: 'pending',
+            updatedAt: Date.now(),
+          },
+          body_mannequin: {
+            slot: 'body_mannequin',
+            label: MODULE_CARD_LABELS.body_mannequin,
+            aspectRatio: '1:1',
+            status: 'ready',
+            uri: bodyAsset,
+            isPreset: true,
+            updatedAt: Date.now(),
+          },
+          pose_mannequin: {
+            slot: 'pose_mannequin',
+            label: MODULE_CARD_LABELS.pose_mannequin,
+            aspectRatio: '2:3',
+            status: 'ready',
+            uri: poseAsset,
+            isPreset: true,
+            updatedAt: Date.now(),
+          },
+        },
+      };
+
+      const record: StreamerIdentity = {
+        id: moduleId,
+        kind: finalKind,
+        name: finalName,
+        shotsCount: 1,
+        has360: false,
+        polishLevel: 'studio',
+        polishLabel: '形象模组',
+        makeupId: modelId,
+        makeupLabel: preset.label,
+        previewAsset: input.frontUri,
+        shots: { front: input.frontUri },
+        remoteShots: { front: frontUrl },
+        assetKind: 'module',
+        module: moduleMeta,
+        sourceType: 'generated',
+        viewMode: 'portrait',
+        modelId,
+        aspectRatio: '2:3',
+        resolution,
+        identityLock: true,
+        isDemo: false,
+      };
+
+      const nextDefaultId =
+        input.setAsDefault !== false ? moduleId : get().defaultIdentityId || moduleId;
+      const nextIdentities = pinDefaultIdentityFirst(
+        dedupeIdentities([record, ...get().identities]),
+        nextDefaultId,
+      );
+
+      bumpSyncTasksEpoch();
+      set((s) => ({
+        identities: nextIdentities,
+        defaultIdentityId: nextDefaultId,
+        selectedIdentityId: moduleId,
+        identityLibTab: finalKind,
+        works: prependTaskToWorks(s.works, createdTask),
+        worksFilter: 'all',
+        localVideoMetaByTaskId: {
+          ...s.localVideoMetaByTaskId,
+          [createdTask.task_id]: { title: `${finalName} 人脸标准`, cover: input.frontUri },
+        },
+      }));
+      void savePersistedIdentities(startScope, nextIdentities, nextDefaultId);
+      void useAuthStore.getState().refreshProfile();
+      useToastStore.getState().show('已提交形象模组，人脸完成后将自动合成全身卡', 'success');
+      return true;
+    } catch (err) {
+      if (isSessionExpiredError(err)) {
+        auth.handleSessionExpired();
+        return false;
+      }
+      if (err instanceof GatewayError && err.isInsufficientCredits) {
+        useAuthStore.getState().openPaywall(quoted, async () => {
+          const ok = await get().createIdentityModule(input, opts);
+          if (ok) opts?.onRetrySubmitted?.();
+        });
+        return false;
+      }
+      const msg = err instanceof Error ? err.message : '形象模组提交失败';
+      useToastStore.getState().show(msg, 'error');
+      return false;
+    } finally {
+      set({ submitting: false });
+    }
+  },
+
+  async triggerModuleBaseFullbodyCard(moduleId, faceRemoteUrl) {
+    if (moduleFullbodyDispatchInFlight.has(moduleId)) {
+      return false;
+    }
+    const auth = useAuthStore.getState();
+    const startScope = getCurrentStorageScope();
+    if (auth.dataMode !== 'live' || !auth.token || !isLiveAccountScope(startScope)) {
+      return false;
+    }
+    const target = get().identities.find((x) => x.id === moduleId && isIdentityModule(x));
+    const mod = target?.module;
+    if (!target || !mod) return false;
+    const faceSource =
+      (faceRemoteUrl && faceRemoteUrl.startsWith('http') ? faceRemoteUrl : undefined) ??
+      mod.cards.face?.remoteUrl ??
+      mod.cards.face?.uri ??
+      mod.sourceFrontRemoteUrl ??
+      mod.sourceFrontUri;
+    if (!faceSource) return false;
+
+    moduleFullbodyDispatchInFlight.add(moduleId);
+    const activeToken = auth.token;
+    const preset = getFemaleBodyPreset(mod.bodyPresetId);
+    const poseAsset = MEDIA_ASSETS[preset.poseAssetKey] as number;
+
+    const patchFullbodyCard = (patch: Partial<NonNullable<IdentityModuleMetadata['cards']['base_fullbody']>>) => {
+      const currList = get().identities;
+      const nextList = currList.map((item) => {
+        if (item.id !== moduleId || !item.module) return item;
+        const prevCard = item.module.cards.base_fullbody ?? {
+          slot: 'base_fullbody' as const,
+          label: MODULE_CARD_LABELS.base_fullbody,
+          aspectRatio: '2:3' as const,
+          status: 'pending' as const,
+        };
+        return {
+          ...item,
+          module: {
+            ...item.module,
+            cards: {
+              ...item.module.cards,
+              base_fullbody: {
+                ...prevCard,
+                ...patch,
+                updatedAt: Date.now(),
+              },
+            },
+          },
+        };
+      });
+      set({ identities: nextList });
+      void savePersistedIdentities(startScope, nextList, get().defaultIdentityId || null);
+    };
+
+    try {
+      const [poseUrl, faceUrl] = await Promise.all([
+        uploadLocalOrAssetImageToGateway({
+          token: activeToken,
+          source: poseAsset,
+          tag: `module-pose-${preset.id}`,
+          scope: startScope,
+        }),
+        typeof faceSource === 'string' && faceSource.startsWith('http')
+          ? Promise.resolve<string | null>(faceSource)
+          : uploadLocalOrAssetImageToGateway({
+              token: activeToken,
+              source: faceSource,
+              tag: 'module-face',
+              scope: startScope,
+            }),
+      ]);
+
+      if (!poseUrl || !faceUrl) {
+        patchFullbodyCard({ status: 'failed', failReason: '姿态白模或人脸卡上传失败' });
+        return false;
+      }
+
+      if (getCurrentStorageScope() !== startScope || useAuthStore.getState().token !== activeToken) {
+        return false;
+      }
+
+      const reqId = createIdempotentRequestId('styl', makeHexToken());
+      const created = await gatewayApi.createStyling(activeToken, {
+        request_id: reqId,
+        surface: 'app',
+        mode: 'retouch',
+        model: mod.modelId,
+        model_version: mod.modelVersion,
+        resolution: mod.resolution,
+        aspect_ratio: '2:3',
+        subject_images: [poseUrl, faceUrl],
+        references: [],
+        selection: {},
+        prompt: buildModuleBaseFullbodyPrompt(mod.bodyPresetId),
+      });
+
+      const createdTask = normalizeGatewayTask(created);
+      patchFullbodyCard({
+        status: 'running',
+        taskId: createdTask.task_id,
+        requestId: reqId,
+        failReason: undefined,
+      });
+      set((s) => ({
+        works: prependTaskToWorks(s.works, createdTask),
+        localVideoMetaByTaskId: {
+          ...s.localVideoMetaByTaskId,
+          [createdTask.task_id]: {
+            title: `${target.name} 素衣全身`,
+            cover: mod.cards.face?.uri ?? target.previewAsset,
+          },
+        },
+      }));
+      return true;
+    } catch (err) {
+      if (isSessionExpiredError(err)) {
+        auth.handleSessionExpired();
+        return false;
+      }
+      const msg =
+        err instanceof GatewayError && err.isInsufficientCredits
+          ? err.message || '星钻不足'
+          : err instanceof Error
+            ? err.message
+            : '素衣全身卡提交失败';
+      patchFullbodyCard({ status: 'failed', failReason: msg });
+      useToastStore.getState().show(msg, 'error');
+      return false;
+    } finally {
+      moduleFullbodyDispatchInFlight.delete(moduleId);
+    }
+  },
+
+  async regenerateModuleCard(identityId, slot, opts) {
+    const target = get().identities.find((x) => x.id === identityId && isIdentityModule(x));
+    const mod = target?.module;
+    if (!target || !mod) {
+      useToastStore.getState().show('未找到对应形象模组', 'error');
+      return false;
+    }
+
+    const auth = useAuthStore.getState();
+    if (requiresLoginForAction(auth)) {
+      auth.openLoginGate('generate');
+      return false;
+    }
+
+    const pricing = get().pricingConfig;
+    const perCardCredits = quoteIdentityGenerationCredits({
+      modelId: mod.modelId,
+      modelVersion: mod.modelVersion,
+      resolution: mod.resolution,
+      groupRatio: pricing.groupRatio,
+      imageModelPricesUsd: get().imageModelPricesUsd,
+      imageModelVersionPricesUsd: get().imageModelVersionPricesUsd,
+      characterUnitPriceUsd: pricing.characterUnitPriceUsd,
+    });
+    const preset = getFemaleBodyPreset(mod.bodyPresetId);
+    const poseAsset = MEDIA_ASSETS[preset.poseAssetKey] as number;
+
+    const patchCard = (
+      patch: Partial<NonNullable<IdentityModuleMetadata['cards']['face']>>,
+      scope: IdentityStorageScope | null,
+      coverUri?: string | number,
+    ) => {
+      const nextList = get().identities.map((item) => {
+        if (item.id !== identityId || !item.module) return item;
+        const prevCard = item.module.cards[slot] ?? { slot, status: 'pending' as const };
+        const nextModule: IdentityModuleMetadata = {
+          ...item.module,
+          cards: {
+            ...item.module.cards,
+            [slot]: { ...prevCard, ...patch, updatedAt: Date.now() },
+          },
+        };
+        const nextShots = { ...item.shots };
+        if (slot === 'face' && patch.status === 'ready' && patch.uri) {
+          nextShots.front = patch.uri;
+        }
+        if (slot === 'base_fullbody' && patch.status === 'ready' && patch.uri) {
+          nextShots.full = patch.uri;
+        }
+        return {
+          ...item,
+          ...(coverUri ? { previewAsset: coverUri } : {}),
+          shots: nextShots,
+          module: nextModule,
+        };
+      });
+      set({ identities: nextList });
+      void savePersistedIdentities(scope, nextList, get().defaultIdentityId || null);
+    };
+
+    if (auth.dataMode === 'mock') {
+      if (auth.credits < perCardCredits) {
+        auth.openPaywall(perCardCredits, async () => {
+          const ok = await get().regenerateModuleCard(identityId, slot, opts);
+          if (ok) opts?.onRetrySubmitted?.();
+        });
+        return false;
+      }
+
+      useAuthStore.setState({
+        rawQuota: Math.max(0, auth.rawQuota - perCardCredits * 50_000),
+        credits: Math.max(0, Math.round((auth.credits - perCardCredits) * 100) / 100),
+      });
+
+      const taskId = createIdempotentRequestId('styl', makeHexToken());
+      const slotLabel = slot === 'face' ? '人脸标准' : '素衣全身';
+      const newTask = normalizeGatewayTask({
+        task_id: taskId,
+        kind: 'styling',
+        status: 'running',
+        progress: 40,
+        title: `${target.name} 重洗${slotLabel}`,
+        image_uri: slot === 'face' ? mod.sourceFrontUri ?? target.previewAsset : poseAsset,
+        input: {
+          mode: 'retouch',
+          model: mod.modelId,
+          model_version: mod.modelVersion,
+          resolution: mod.resolution,
+          aspect_ratio: '2:3',
+          prompt:
+            slot === 'face'
+              ? buildModuleFaceCardPrompt(Boolean(mod.sourceExtraUri))
+              : buildModuleBaseFullbodyPrompt(mod.bodyPresetId),
+        },
+        params: ['形象建模', `重洗${slotLabel}`, mod.modelVersion, mod.resolution],
+      });
+
+      patchCard({ status: 'running', taskId, failReason: undefined }, 'mock');
+      set((s) => ({
+        works: prependTaskToWorks(s.works, newTask),
+        worksFilter: 'all',
+      }));
+      useToastStore.getState().show(`已重新提交${slotLabel}`, 'success');
+
+      setTimeout(() => {
+        if (getCurrentStorageScope() !== 'mock') return;
+        const resultAsset: string | number =
+          slot === 'face'
+            ? (mod.sourceFrontUri ?? (MEDIA_ASSETS.starmiroModelBase as number))
+            : (MEDIA_ASSETS.starmiroHomeKnit as number);
+        set((s) => ({
+          works: s.works.map((w) =>
+            w.task_id === taskId
+              ? { ...w, progress: 100, status: 'succeeded', image_uri: resultAsset }
+              : w,
+          ),
+        }));
+        patchCard(
+          { status: 'ready', uri: resultAsset, failReason: undefined },
+          'mock',
+          slot === 'base_fullbody' ? resultAsset : undefined,
+        );
+        useToastStore.getState().show(`「${target.name}」${slotLabel}已更新`, 'success');
+      }, 1800);
+      return true;
+    }
+
+    const activeToken = auth.token;
+    const startScope = getCurrentStorageScope();
+    if (!activeToken || !isLiveAccountScope(startScope)) {
+      auth.openLoginGate('generate');
+      return false;
+    }
+    if (get().gatewayCapabilities.creationEnabled === false) {
+      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
+      return false;
+    }
+
+    set({ submitting: true });
+    try {
+      const reqId = createIdempotentRequestId('styl', makeHexToken());
+      let subjectImages: string[];
+      let prompt: string;
+
+      if (slot === 'face') {
+        const srcFront = mod.sourceFrontRemoteUrl ?? mod.sourceFrontUri;
+        if (!srcFront) {
+          useToastStore.getState().show('缺少原始正脸参考照，无法重洗人脸卡', 'error');
+          return false;
+        }
+        const [frontUrl, extraUrl] = await Promise.all([
+          typeof srcFront === 'string' && srcFront.startsWith('http')
+            ? Promise.resolve<string | null>(srcFront)
+            : uploadLocalOrAssetImageToGateway({
+                token: activeToken,
+                source: srcFront,
+                tag: 'module-src-front',
+                scope: startScope,
+              }),
+          mod.sourceExtraRemoteUrl || mod.sourceExtraUri
+            ? mod.sourceExtraRemoteUrl && mod.sourceExtraRemoteUrl.startsWith('http')
+              ? Promise.resolve<string | null>(mod.sourceExtraRemoteUrl)
+              : uploadLocalOrAssetImageToGateway({
+                  token: activeToken,
+                  source: mod.sourceExtraUri!,
+                  tag: 'module-src-extra',
+                  scope: startScope,
+                })
+            : Promise.resolve<string | null>(null),
+        ]);
+        if (!frontUrl) {
+          useToastStore.getState().show('正脸参考照上传失败，请稍后重试', 'error');
+          return false;
+        }
+        subjectImages = [frontUrl, ...(extraUrl ? [extraUrl] : [])];
+        prompt = buildModuleFaceCardPrompt(Boolean(extraUrl));
+      } else {
+        const faceSource =
+          mod.cards.face?.remoteUrl ??
+          mod.cards.face?.uri ??
+          mod.sourceFrontRemoteUrl ??
+          mod.sourceFrontUri;
+        if (!faceSource) {
+          useToastStore.getState().show('缺少人脸参考图，请先完成人脸卡', 'error');
+          return false;
+        }
+        const [poseUrl, faceUrl] = await Promise.all([
+          uploadLocalOrAssetImageToGateway({
+            token: activeToken,
+            source: poseAsset,
+            tag: `module-pose-${preset.id}`,
+            scope: startScope,
+          }),
+          typeof faceSource === 'string' && faceSource.startsWith('http')
+            ? Promise.resolve<string | null>(faceSource)
+            : uploadLocalOrAssetImageToGateway({
+                token: activeToken,
+                source: faceSource,
+                tag: 'module-face',
+                scope: startScope,
+              }),
+        ]);
+        if (!poseUrl || !faceUrl) {
+          useToastStore.getState().show('姿态白模或人脸卡上传失败，请稍后重试', 'error');
+          return false;
+        }
+        subjectImages = [poseUrl, faceUrl];
+        prompt = buildModuleBaseFullbodyPrompt(mod.bodyPresetId);
+      }
+
+      const created = await gatewayApi.createStyling(activeToken, {
+        request_id: reqId,
+        surface: 'app',
+        mode: 'retouch',
+        model: mod.modelId,
+        model_version: mod.modelVersion,
+        resolution: mod.resolution,
+        aspect_ratio: '2:3',
+        subject_images: subjectImages,
+        references: [],
+        selection: {},
+        prompt,
+      });
+
+      const createdTask = normalizeGatewayTask(created);
+      const slotLabel = slot === 'face' ? '人脸标准' : '素衣全身';
+      patchCard(
+        { status: 'running', taskId: createdTask.task_id, requestId: reqId, failReason: undefined },
+        startScope,
+      );
+      set((s) => ({
+        works: prependTaskToWorks(s.works, createdTask),
+        worksFilter: 'all',
+        localVideoMetaByTaskId: {
+          ...s.localVideoMetaByTaskId,
+          [createdTask.task_id]: {
+            title: `${target.name} 重洗${slotLabel}`,
+            cover: mod.cards.face?.uri ?? target.previewAsset,
+          },
+        },
+      }));
+      void useAuthStore.getState().refreshProfile();
+      useToastStore.getState().show(`已重新提交${slotLabel}`, 'success');
+      return true;
+    } catch (err) {
+      if (isSessionExpiredError(err)) {
+        auth.handleSessionExpired();
+        return false;
+      }
+      if (err instanceof GatewayError && err.isInsufficientCredits) {
+        useAuthStore.getState().openPaywall(perCardCredits, async () => {
+          const ok = await get().regenerateModuleCard(identityId, slot, opts);
+          if (ok) opts?.onRetrySubmitted?.();
+        });
+        return false;
+      }
+      const msg = err instanceof Error ? err.message : '重洗提交失败';
+      useToastStore.getState().show(msg, 'error');
+      return false;
+    } finally {
+      set({ submitting: false });
+    }
+  },
+
+  renameIdentity(identityId, nextName) {
+    const normalized = normalizeIdentityModuleName(nextName);
+    if (!normalized) {
+      useToastStore.getState().show('名称不能为空', 'error');
+      return false;
+    }
+    const currList = get().identities;
+    if (!currList.some((x) => x.id === identityId)) {
+      return false;
+    }
+    const nextList = currList.map((item) =>
+      item.id === identityId ? { ...item, name: normalized } : item,
+    );
+    set({ identities: nextList });
+    void savePersistedIdentities(
+      getCurrentStorageScope(),
+      nextList,
+      get().defaultIdentityId || null,
+    );
+    return true;
   },
 
   async generateMultiviewFromStylingResult(entry, opts) {
@@ -6399,17 +7436,27 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       );
 
       const prevIdentities = get().identities;
+      const moduleSubTaskIds = collectModuleSubTaskIds(prevIdentities);
+      const tasksForCharacterMerge =
+        moduleSubTaskIds.size > 0
+          ? normalized.filter((t) => !moduleSubTaskIds.has(t.task_id))
+          : normalized;
       const mergedIdentities = mergeGatewayCharactersIntoIdentities(
         prevIdentities,
-        normalized,
+        tasksForCharacterMerge,
         metaMap,
       );
+      const moduleReconcile = reconcileModuleIdentitiesWithTasks(
+        mergedIdentities,
+        normalized,
+      );
+      const reconciledIdentities = moduleReconcile.identities;
       const nextDefaultId =
         get().defaultIdentityId &&
-        mergedIdentities.some((x) => x.id === get().defaultIdentityId)
+        reconciledIdentities.some((x) => x.id === get().defaultIdentityId)
           ? get().defaultIdentityId
-          : mergedIdentities[0]?.id ?? '';
-      const orderedIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
+          : reconciledIdentities[0]?.id ?? '';
+      const orderedIdentities = pinDefaultIdentityFirst(reconciledIdentities, nextDefaultId);
       const nextSelectedId = resolveNextSelectedIdentityId(
         orderedIdentities,
         get().selectedIdentityId,
@@ -6443,6 +7490,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       );
       const worksChanged = !areTaskListsEqual(prevWorksNow, mergedWorks);
       const identitiesChanged =
+        moduleReconcile.changed ||
         orderedIdentities.length !== prevIdentities.length ||
         orderedIdentities.some((item, idx) => {
           const prevItem = prevIdentities[idx];
@@ -6452,7 +7500,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             item.previewAsset !== prevItem.previewAsset ||
             item.multiviewAsset !== prevItem.multiviewAsset ||
             item.has360 !== prevItem.has360 ||
-            item.name !== prevItem.name
+            item.name !== prevItem.name ||
+            item.module !== prevItem.module
           );
         }) ||
         nextDefaultId !== get().defaultIdentityId;
@@ -6516,6 +7565,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             return get().syncLiveTasks({ fresh: true });
           })
           .catch(() => undefined);
+      }
+
+      for (const readyMod of moduleReconcile.modulesReadyForFullbody) {
+        if (!moduleFullbodyDispatchInFlight.has(readyMod.id)) {
+          void get().triggerModuleBaseFullbodyCard(
+            readyMod.id,
+            readyMod.module?.cards.face?.remoteUrl,
+          );
+        }
+      }
+
+      for (const doneMod of moduleReconcile.newlyCompletedModules) {
+        useToastStore.getState().show(`「${doneMod.name}」模组已生成完成`, 'success');
       }
     };
 

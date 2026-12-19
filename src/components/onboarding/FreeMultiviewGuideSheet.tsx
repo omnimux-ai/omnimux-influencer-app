@@ -9,7 +9,7 @@ import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 
 const GUIDE_POINTS = [
-  '上传一张正脸原照，生成 2K 多视角定妆图',
+  '上传一张正脸原照，创建 2K 个人形象模组',
   '完成后自动设为默认出镜形象',
   '若生成失败，本次免费次数自动退回',
 ];
@@ -52,7 +52,7 @@ export function FreeMultiviewGuideSheet() {
   return (
     <BottomSheetModal
       visible={visible}
-      title="首张多视角定妆图免费"
+      title="首次形象建模免费"
       presentation="overlay"
       onClose={dismissOnboardingGuide}
       footer={
