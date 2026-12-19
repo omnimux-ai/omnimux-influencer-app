@@ -6,6 +6,7 @@ import {
   IDENTITY_MULTIVIEW_REALISM_ANCHOR,
   RETOUCH_PROMPT_SUGGESTIONS,
   STYLING_ASPECT_RATIOS,
+  STYLING_BACKGROUND_FUSION_ANCHOR,
   STYLING_BODY_TYPE_ASSET_KEYS,
   STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES,
   STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR,
@@ -38,6 +39,7 @@ import {
   getStylingCategoryLabel,
   getStylingOptionLabel,
   hasAnyStylingDraftSelection,
+  hasNonStudioSceneSelection,
   hasRetouchDraftInput,
   hasStylingCategorySelection,
   hasSubstantiveStylingChange,
@@ -682,8 +684,8 @@ describe('styling domain compiler and presets', () => {
     });
   });
 
-  it('provides 16 unique female recipes across 5 categories and compiles slot-aware prompts', () => {
-    expect(STYLING_PRESETS).toHaveLength(16);
+  it('provides 17 unique female recipes across 5 categories and compiles slot-aware prompts', async () => {
+    expect(STYLING_PRESETS).toHaveLength(17);
     expect(STYLING_PRESET_CATEGORIES.map((c) => c.id)).toEqual([
       'all',
       'live_warmup',
@@ -694,7 +696,7 @@ describe('styling domain compiler and presets', () => {
     ]);
 
     const previewKeys = STYLING_PRESETS.map((p) => p.previewAssetKey);
-    expect(new Set(previewKeys).size).toBe(16);
+    expect(new Set(previewKeys).size).toBe(17);
 
     const legacyIds = new Set([
       'styling-new-chinese-chic',
@@ -720,6 +722,11 @@ describe('styling domain compiler and presets', () => {
       '分毫毕现',
       '通透健康',
       '纯净通透',
+      '奶油虚化',
+      '大光圈虚化',
+      '模糊行人',
+      '其余食客',
+      '车灯散景',
     ];
     const realismCuePattern = /毛孔|肤质|唇纹|噪点|颗粒|原相机|直闪|自然光|窗光|实拍|肌理/;
     expect(STYLING_IDENTITY_FIDELITY_ANCHOR).toContain('毛孔');
@@ -727,9 +734,24 @@ describe('styling domain compiler and presets', () => {
     expect(STYLING_IDENTITY_FIDELITY_ANCHOR).toContain('多余手部动作');
     expect(STYLING_IDENTITY_FIDELITY_ANCHOR).toContain('脸、颈与手');
     expect(STYLING_IDENTITY_FIDELITY_ANCHOR).toContain('HDR 过度锐化');
+    expect(STYLING_BACKGROUND_FUSION_ANCHOR).toContain('景深');
+    expect(STYLING_BACKGROUND_FUSION_ANCHOR).toContain('反色');
+    expect(STYLING_BACKGROUND_FUSION_ANCHOR).toContain('CMOS');
+    expect(STYLING_BACKGROUND_FUSION_ANCHOR).toContain('暗部黑位');
+    expect(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.scene).toContain('反色');
+    expect(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.scene).toContain('暗部黑位');
+    const bgBannedTerms = ['奶油虚化', '大光圈虚化', '模糊行人', '其余食客', '车灯散景'];
+    for (const [catId, entries] of Object.entries(STYLING_OPTION_PROMPT_FRAGMENTS)) {
+      for (const [optId, frag] of Object.entries(entries)) {
+        for (const bad of bgBannedTerms) {
+          expect(frag, `${catId}.${optId} contains ${bad}`).not.toContain(bad);
+        }
+      }
+    }
     for (const anchor of [
       STYLING_IDENTITY_FIDELITY_ANCHOR,
       STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR,
+      STYLING_BACKGROUND_FUSION_ANCHOR,
       IDENTITY_MULTIVIEW_REALISM_ANCHOR,
     ]) {
       expect(anchor).not.toContain('·');
@@ -762,12 +784,29 @@ describe('styling domain compiler and presets', () => {
       }
     }
 
-    expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'all')).toHaveLength(16);
+    expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'all')).toHaveLength(17);
     expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'live_warmup')).toHaveLength(3);
     expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'post_cover')).toHaveLength(4);
     expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'editorial_mood')).toHaveLength(5);
-    expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'ootd_fashion')).toHaveLength(3);
+    expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'ootd_fashion')).toHaveLength(4);
     expect(filterStylingPresetsByCategory(STYLING_PRESETS, 'studio_portrait')).toHaveLength(1);
+
+    const asphaltPreset = STYLING_PRESETS.find((p) => p.id === 'styling-asphalt-05x')!;
+    expect(asphaltPreset).toBeDefined();
+    expect(asphaltPreset.category).toBe('ootd_fashion');
+    expect(asphaltPreset.label).toBe('0.5x 柏油街拍');
+    expect(asphaltPreset.previewAssetKey).toBe('starmiroAsphaltStreet');
+    const bunFile = (globalThis as unknown as { Bun: { file: (u: URL) => { size: number; exists: () => Promise<boolean> } } }).Bun.file(
+      new URL('../../../../assets/starmiro/look_asphalt_05x.webp', import.meta.url),
+    );
+    expect(await bunFile.exists()).toBe(true);
+    expect(bunFile.size).toBeGreaterThan(1024);
+    expect(bunFile.size).toBeLessThanOrEqual(300 * 1024);
+
+    expect(hasNonStudioSceneSelection({ selection: { scene: ['sunlit_cafe'] } })).toBe(true);
+    expect(hasNonStudioSceneSelection({ selection: { scene: ['clean_studio'] } })).toBe(false);
+    expect(hasNonStudioSceneSelection({ presetId: 'styling-sweet-home-knit' })).toBe(true);
+    expect(hasNonStudioSceneSelection({ presetId: 'styling-kr-portrait' })).toBe(false);
 
     expect(getAvailablePresetCategories(STYLING_PRESETS)).toHaveLength(6);
     expect(getAvailablePresetCategories(STYLING_PRESETS.slice(0, 1))).toEqual([]);
@@ -785,6 +824,7 @@ describe('styling domain compiler and presets', () => {
       userPrompt: '保留眼下小痣',
     });
     expect(fullHkPrompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(fullHkPrompt).toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
     expect(fullHkPrompt).toContain(hkPreset.promptSlots.makeup);
     expect(fullHkPrompt).toContain(hkPreset.promptSlots.hair);
     expect(fullHkPrompt).toContain(hkPreset.promptSlots.costume);
@@ -810,6 +850,7 @@ describe('styling domain compiler and presets', () => {
     });
     expect(overriddenHkPrompt).toContain(STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR);
     expect(overriddenHkPrompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(overriddenHkPrompt).toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
     expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.makeup);
     expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.hair);
     expect(overriddenHkPrompt).not.toContain(hkPreset.promptSlots.costume);
@@ -848,6 +889,25 @@ describe('styling domain compiler and presets', () => {
     });
     expect(Array.from(truncated ?? '').length).toBeLessThanOrEqual(48);
     expect(truncated).toContain('补充要求：保留左颊酒窝');
+
+    expect(
+      compileStylingRecipePrompt({
+        selection: { scene: ['sunlit_cafe'] },
+        userPrompt: '二次元动漫风格',
+      }),
+    ).not.toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
+    expect(
+      compileStylingRecipePrompt({
+        source: 'retouch',
+        selection: { scene: ['sunlit_cafe'] },
+        userPrompt: '保留原图光线',
+      }),
+    ).toBe('保留原图光线');
+    expect(
+      compileStylingRecipePrompt({
+        selection: { scene: ['city_street'] },
+      }),
+    ).toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
 
     expect(
       compileStylingRecipePrompt({

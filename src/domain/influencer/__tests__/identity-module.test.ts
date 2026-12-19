@@ -15,6 +15,7 @@ import {
   buildModuleStylingCompositePrompt,
   collectModuleSubTaskIds,
   getFemaleBodyPreset,
+  hasRealSceneIntentInPrompt,
   isIdentityModule,
   normalizeIdentityModuleName,
   quoteIdentityModuleCredits,
@@ -190,13 +191,38 @@ describe('identity-module domain invariants', () => {
     expect(tryOnWithCostume).toContain('【图 2：服装、鞋饰与道具 1:1 锁定】');
     expect(tryOnWithCostume).toContain('【图 3：人脸与发型锁定】');
     expect(tryOnWithCostume).toContain('图 4 仅作场景参考');
+    expect(tryOnWithCostume).toContain('暗部黑位');
+    expect(tryOnWithCostume).toContain('反色晕染');
+    expect(tryOnWithCostume).not.toContain('纯白无影棚背景（#FFFFFF）');
 
     const tryOnWithoutCostume = buildModuleStylingCompositePrompt({
       bodyPresetId: 'female_158_petite',
       hasCustomCostumeImage: false,
     });
+    expect(tryOnWithoutCostume).toContain('纯白无影棚背景（#FFFFFF）');
     expect(tryOnWithoutCostume).toContain('【图 2：人脸与发型锁定】');
     expect(tryOnWithoutCostume).not.toContain('【图 3：人脸与发型锁定】');
+
+    expect(hasRealSceneIntentInPrompt('真实木框玻璃窗旁旧咖啡馆餐桌')).toBe(true);
+    expect(hasRealSceneIntentInPrompt('深灰城市柏油路面与白色道路标线')).toBe(true);
+    expect(hasRealSceneIntentInPrompt('纯白无影棚背景（#FFFFFF）咖啡馆风格服装')).toBe(false);
+    expect(hasRealSceneIntentInPrompt('')).toBe(false);
+
+    const tryOnWithRecipeScene = buildModuleStylingCompositePrompt({
+      bodyPresetId: 'female_164_standard',
+      hasCustomCostumeImage: false,
+      stylingRecipePrompt: '午后咖啡馆窗边自然光实拍',
+    });
+    expect(tryOnWithRecipeScene).not.toContain('纯白无影棚背景（#FFFFFF）');
+    expect(tryOnWithRecipeScene).toContain('严禁强行保留纯白棚拍底色');
+
+    const tryOnWithSceneSelection = buildModuleStylingCompositePrompt({
+      bodyPresetId: 'female_164_standard',
+      hasCustomCostumeImage: false,
+      hasSceneSelection: true,
+    });
+    expect(tryOnWithSceneSelection).not.toContain('纯白无影棚背景（#FFFFFF）');
+    expect(tryOnWithSceneSelection).toContain('环境色温反色');
   });
 
   it('strictly excludes cold-grey mannequin cards from video motion references', () => {

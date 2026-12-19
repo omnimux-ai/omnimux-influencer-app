@@ -22,6 +22,7 @@ import {
 } from '../identity-design';
 import {
   IDENTITY_MULTIVIEW_REALISM_ANCHOR,
+  STYLING_BACKGROUND_FUSION_ANCHOR,
   STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR,
   STYLING_IDENTITY_FIDELITY_ANCHOR,
   STYLING_PRESETS,
@@ -313,10 +314,10 @@ describe('identity-design domain rules', () => {
     ).toBe('锁脸三视图');
   });
 
-  it('syncs 16 female recipes with styling presets, filters categories, and compiles mode-aware prompts', () => {
-    expect(IDENTITY_PROMPT_PRESETS).toHaveLength(16);
+  it('syncs 17 female recipes with styling presets, filters categories, and compiles mode-aware prompts', () => {
+    expect(IDENTITY_PROMPT_PRESETS).toHaveLength(17);
     const keys = IDENTITY_PROMPT_PRESETS.map((p) => p.previewAssetKey);
-    expect(new Set(keys).size).toBe(16);
+    expect(new Set(keys).size).toBe(17);
     expect(IDENTITY_PROMPT_PRESETS.map((p) => p.id)).toEqual(
       STYLING_PRESETS.map((p) => p.id),
     );
@@ -330,11 +331,11 @@ describe('identity-design domain rules', () => {
       expect(IDENTITY_PROMPT_PRESETS[i].label).not.toContain('男');
     }
 
-    expect(filterIdentityPromptPresetsByCategory('all')).toHaveLength(16);
+    expect(filterIdentityPromptPresetsByCategory('all')).toHaveLength(17);
     expect(filterIdentityPromptPresetsByCategory('live_warmup')).toHaveLength(3);
     expect(filterIdentityPromptPresetsByCategory('post_cover')).toHaveLength(4);
     expect(filterIdentityPromptPresetsByCategory('editorial_mood')).toHaveLength(5);
-    expect(filterIdentityPromptPresetsByCategory('ootd_fashion')).toHaveLength(3);
+    expect(filterIdentityPromptPresetsByCategory('ootd_fashion')).toHaveLength(4);
     expect(filterIdentityPromptPresetsByCategory('studio_portrait')).toHaveLength(1);
 
     const sweet = IDENTITY_PROMPT_PRESETS.find((p) => p.id === 'styling-sweet-home-knit')!;
@@ -395,6 +396,7 @@ describe('identity-design domain rules', () => {
     expect(portraitLocked).toContain(hkRetro.promptSlots.pose);
     expect(portraitLocked).toContain(hkRetro.promptSlots.scene);
     expect(portraitLocked).toContain(hkRetro.promptSlots.style);
+    expect(portraitLocked).toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
     expect(portraitLocked).toContain('保留左眼下泪痣');
 
     // Portrait without refs omits reference-image fidelity anchor
@@ -423,6 +425,7 @@ describe('identity-design domain rules', () => {
       expect(compiledMulti).not.toContain(hkRetro.promptSlots.pose);
       expect(compiledMulti).not.toContain(hkRetro.promptSlots.scene);
       expect(compiledMulti).toContain('干净纯色影棚中性背景');
+      expect(compiledMulti).not.toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
       expect(compiledMulti).toContain('补充耳饰细节');
     }
 
