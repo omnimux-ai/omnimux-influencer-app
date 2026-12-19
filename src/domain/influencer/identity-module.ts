@@ -280,9 +280,23 @@ const EXTRA_SLOT_LABEL_ZH: Record<StylingRefSlot, string> = {
   animal: '动物同框参考',
 };
 
+const REAL_SCENE_INTENT_RE =
+  /咖啡馆|街道|街景|街拍|人行道|柏油路|沥青|庭院|海岸|沙滩|海边|卧室|公寓|沙发|起居室|酒店|走廊|美术馆|书店|舞台|后台|骑楼|斑马线|便利店|夜市|窗外|雪景|飘雪|户外|树影|石板路|木栈道|卷帘门|玻璃橱窗/;
+
+const EXPLICIT_WHITE_STUDIO_RE = /#FFFFFF|纯白无影棚|纯白无影底/i;
+
+/** Detects whether a styling recipe prompt targets a real-world scene instead of a pure white studio backdrop. */
+export function hasRealSceneIntentInPrompt(prompt: string | undefined): boolean {
+  const text = prompt?.trim() ?? '';
+  if (!text) return false;
+  if (EXPLICIT_WHITE_STUDIO_RE.test(text)) return false;
+  return REAL_SCENE_INTENT_RE.test(text);
+}
+
 export function buildModuleStylingCompositePrompt(params: {
   bodyPresetId: FemaleBodyPresetId;
   hasCustomCostumeImage: boolean;
+  hasSceneSelection?: boolean;
   extraSlotOrder?: readonly StylingRefSlot[];
   stylingRecipePrompt?: string;
   maxRunes?: number;
@@ -292,10 +306,12 @@ export function buildModuleStylingCompositePrompt(params: {
   const faceIndex = params.hasCustomCostumeImage ? 3 : 2;
   const hasCustomScene = Boolean(params.extraSlotOrder?.includes('scene'));
   const recipe = params.stylingRecipePrompt?.trim() ?? '';
+  const hasSceneContext =
+    hasCustomScene || Boolean(params.hasSceneSelection) || hasRealSceneIntentInPrompt(recipe);
 
   const blocks: string[] = [
-    hasCustomScene
-      ? '高清商业全身人像大片，构图自然完整，保留头部与鞋履。'
+    hasSceneContext
+      ? '高清真实全身人像实拍，构图自然完整，保留头部与鞋履，人物自然融入目标环境的光线方向、环境色温反色、真实景深与统一暗部黑位，严禁强行保留纯白棚拍底色或人物抠图白边。'
       : '高清商业全身定妆照，纯白无影棚背景（#FFFFFF），构图自然完整。',
     '【图 1：姿态、身高体型与头颈比例锁定】',
     `严格遵循图 1 姿态白模的全身动作姿态、头部偏转、肩胯扭转、手臂与手指形态、身高画幅占比与头顶留白、真实肩腰臀与四肢围度体态（${preset.bodyDesc}）、以及双脚踩地位置与脚尖朝向。同步保留图 1 的头部大小与自然脖子比例，不要擅自缩放头身比或拉高拉窄。`,
@@ -317,8 +333,10 @@ export function buildModuleStylingCompositePrompt(params: {
   const extraSlots = params.extraSlotOrder ?? [];
   if (extraSlots.length > 0) {
     const startIdx = faceIndex + 1;
-    const extraLines = extraSlots.map(
-      (slot, i) => `图 ${startIdx + i} 仅作${EXTRA_SLOT_LABEL_ZH[slot]}，严禁带入无关人物五官。`,
+    const extraLines = extraSlots.map((slot, i) =>
+      slot === 'scene'
+        ? `图 ${startIdx + i} 仅作场景参考，采样其暗部黑位、对比度、噪点基底与环境光源色温并自然反色晕染到人物脸颊、发丝边缘与衣领，严禁带入无关人物五官。`
+        : `图 ${startIdx + i} 仅作${EXTRA_SLOT_LABEL_ZH[slot]}，严禁带入无关人物五官。`,
     );
     blocks.push('【补充参考图约束】', extraLines.join(' '));
   }

@@ -5,6 +5,7 @@ import {
 } from './pricing';
 import {
   IDENTITY_MULTIVIEW_REALISM_ANCHOR,
+  STYLING_BACKGROUND_FUSION_ANCHOR,
   STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR,
   STYLING_IDENTITY_FIDELITY_ANCHOR,
   STYLING_PRESETS,
@@ -444,6 +445,9 @@ export function compileIdentitySubmissionPrompt(params: {
       matched.promptSlots.scene,
       matched.promptSlots.style,
     );
+    if (!isNonPhotorealStylePrompt(extraText)) {
+      parts.push(STYLING_BACKGROUND_FUSION_ANCHOR);
+    }
   } else {
     parts.push(
       matched.promptSlots.style,

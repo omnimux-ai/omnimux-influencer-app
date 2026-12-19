@@ -57,6 +57,7 @@ export const MEDIA_ASSETS = {
   starmiroWinterSnow: unwrapBundledAsset(require('../../assets/starmiro/look_winter_snow.webp')),
   starmiroQuietLuxury: unwrapBundledAsset(require('../../assets/starmiro/look_quiet_luxury.webp')),
   starmiroY2kStreet: unwrapBundledAsset(require('../../assets/starmiro/look_y2k_street.webp')),
+  starmiroAsphaltStreet: unwrapBundledAsset(require('../../assets/starmiro/look_asphalt_05x.webp')),
   starmiroKrPortrait: unwrapBundledAsset(require('../../assets/starmiro/look_kr_portrait.webp')),
   bodyTypeSlim: unwrapBundledAsset(require('../../assets/starmiro/body_type_slim.webp')),
   bodyTypeAthletic: unwrapBundledAsset(require('../../assets/starmiro/body_type_athletic.webp')),

@@ -85,6 +85,7 @@ export type StylingPresetAssetKey =
   | 'starmiroStreetOotd'
   | 'starmiroQuietLuxury'
   | 'starmiroY2kStreet'
+  | 'starmiroAsphaltStreet'
   | 'starmiroKrPortrait';
 
 export type StylingPresetCategoryId =
@@ -125,6 +126,9 @@ export const STYLING_IDENTITY_FIDELITY_ANCHOR =
 export const STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR =
   '自然手机或 35mm 实拍光学质感，单向柔和自然光在面部形成立体明暗衰减，保留暗部轻微自然颗粒感与生活实拍景深，摒弃影楼均光精修与 HDR 锐化';
 
+export const STYLING_BACKGROUND_FUSION_ANCHOR =
+  '保持手机或实拍镜头真实适度景深，背景墙面、陈设与环境结构保留柔和可辨轮廓而非假单反奶油大虚化；环境光方向与色温自然反色晕染到近光侧脸颊、碎发边缘与衣领，深色衣物边缘自然融入环境阴影，严禁人物周边出现独立白边或抠图轮廓光；人物面部与背景环境共享同一层相机 CMOS 细腻数码颗粒与一致暗部黑位，杜绝脸部精修磨皮与背景噪点割裂';
+
 export const IDENTITY_MULTIVIEW_REALISM_ANCHOR =
   '干净纯色中性影棚漫射自然光，所有视角严格保持同一位女性的五官骨相、发际线、脸颈手统一肤色与未磨皮真实皮肤肌理，保留细微毛孔与服装织物真实褶皱，摒弃塑料磨皮、假面精修与 HDR 锐化';
 
@@ -147,7 +151,7 @@ export const STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES: Record<StylingRefSlot, st
   accessory:
     '饰品仅提取饰品参考图中的配饰主体造型、材质色泽与佩戴位置并自然搭配在基准原片人物身上；忽略该参考图中的人物五官、发型、妆容、服装、姿势与背景环境，避免引入无关元素',
   scene:
-    '场景仅参考场景参考图中的空间布局、环境陈设、建筑景物与自然环境光氛围，将基准原片人物自然融入该环境；忽略该参考图中可能出现的人物、穿搭、姿势与无关前景元素，严禁带入参考图内的人物',
+    '场景仅参考场景参考图中的空间布局、环境陈设、建筑景物与自然环境光氛围，将基准原片人物自然融入该环境；采样场景参考图的暗部黑位、对比度与噪点基底，将附近光源的方向与环境色温自然反色晕染到人物近光侧脸颊、碎发边缘与衣领，深色衣物边缘自然沉入环境阴影，严禁人物边缘出现抠图白边或独立轮廓光；忽略该参考图中可能出现的人物、穿搭、姿势与无关前景元素，严禁带入参考图内的人物',
   style:
     '视觉风格仅参考风格参考图的色彩基调、光影层次、质感纹理与镜头氛围并应用于成片；严格忽略该参考图中的人物五官、发型、服饰、姿势、道具与具体背景内容，避免画面内容污染',
   pose:
@@ -665,8 +669,8 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
       hair: '深黑茶微卷长发松散披落肩前，头顶绒毛与贴颊几缕碎发真实不刻意，自然垂落修饰下颌线',
       costume: '奶白色偏一字露肩细绒毛衣，清晰可见蓬松毛海绒纤维纹理与肘部自然堆积褶皱，质感温暖真实',
       pose: '手机 26mm 朋友视角微俯拍居家聊天抓拍，斜靠揉皱亚麻床品上微侧倾身看镜头带松弛浅笑，单手自然平放床面枕旁，绝不做比心等僵硬手势',
-      scene: '真实日常居家卧室环境，揉皱的亚麻被枕、棉质窗帘褶皱与暖木床头柜上的陶瓷杯及叠放书籍在 f/2.2 适度景深中自然可见',
-      style: 'iPhone 后置 26mm 原相机夜间直出（f/2.2），床头暖黄钨丝台灯单侧照明使远侧脸颊自然落入柔和阴影，保留夜间暗部轻微数码噪点与真实生活感',
+      scene: '日常居家公寓卧室环境，普通哑光墙面、揉皱的亚麻被枕与棉质窗帘褶皱，以及暖木床头柜上的陶瓷杯与叠放书籍在 26mm 手机大景深中柔和可辨，彻底摒弃精装样板间空旷感',
+      style: 'iPhone 后置 26mm 原相机夜间直出（f/2.2），床头暖黄钨丝台灯单侧照明将暖色温自然反色晕染到近光发丝与针织衣领，远侧脸颊与墙面自然落入柔和阴影，保留全图一致的室内暗部 CMOS 噪点',
     },
   },
   {
@@ -716,8 +720,8 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
       hair: '深棕微卷长发随夜风微散，发丝在机顶硬直闪下映出清晰高光与头顶细碎绒毛',
       costume: '简洁黑色罗纹针织斜露肩修身上衣配黑色细肩带小斜挎包与银色小圆环耳饰，显露出真实针织罗纹肌理与受力褶皱',
       pose: '夜间马路牙子漫步中途微回头抓拍，单手轻抬将散落发丝拨向耳后，另一侧手臂自然垂下画面外不额外入境，眼神放松略带不经意感',
-      scene: '真实夜间城市街道便利店旁，玻璃窗内货架灯光透出、远处夜街模糊红色车尾灯与身后深灰瓷砖墙面上一道清晰的直闪硬投影',
-      style: '28mm 消费级口袋机与手机机顶硬直闪实拍（f/4），人物面部直闪通亮并与暗沉夜色形成强自然衰减对比，暗部带明显高感光颗粒与数码噪点',
+      scene: '真实夜间城市街道便利店旁与风化水泥路沿，玻璃窗内货架暖光透出并映出微弱反射，身后深灰瓷砖墙面留有一道清晰的直闪硬投影，远处夜街结构轮廓柔和可辨且无人工虚化光球或杂乱人群',
+      style: '28mm 消费级口袋机与手机机顶硬直闪实拍（f/4），人物面部直闪通亮并与暗沉夜色形成强自然衰减对比，发丝与黑色针织边缘自然吃进夜色阴影无独立白边，全图共享一致高感光颗粒与暗部黑位',
     },
   },
   {
@@ -751,7 +755,7 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     label: '午后咖啡胶片',
     category: 'post_cover',
     scenario: 'graphic_post',
-    summaryZh: '35mm 柯达胶片咖啡馆对面谈话抓拍，真实肌理与微孔，杂乱碎发配燕麦麻花毛衣，带水珠冰拿铁、扣放手机、纸巾与窗外街景实拍',
+    summaryZh: '咖啡馆木框窗边实拍，真实肌理与微孔，杂乱碎发配燕麦麻花毛衣，前景冰美式水珠与窗外微过曝街景，无多余食客',
     previewAssetKey: 'starmiroCafeFilm',
     selection: {
       makeup: ['no_makeup'],
@@ -766,9 +770,9 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
       makeup: '午后自然光下未磨皮年轻淡妆，面中及鼻周保留真实细微毛孔、双颊微暖气色、眼下轻微自然肌理与半哑光奶茶粉唇真实唇纹',
       hair: '深棕大波浪长发略显随意，几缕碎发贴在肩颈，斜射阳光照亮发丝表面真实绒毛',
       costume: '燕麦米色圆领粗棒针罗纹羊毛衫，清晰呈现毛衣针织纱线纹理、微起球感与手臂弯曲处的真实衣袖折痕',
-      pose: '朋友坐对面交谈中随手按下的抓拍瞬间，坐姿微偏靠旧木桌旁，一手轻搭稳放桌面的带水珠冰拿铁玻璃杯与吸管，视线望向桌对面露自然浅笑，绝非摆拍',
-      scene: '真实木框玻璃窗旁旧咖啡馆餐桌，桌面留有划痕木纹、反光面朝下扣放的智能手机、折起餐巾纸与金属小勺；窗外可见街道建筑与店内木椅及其余食客（f/2.8 实拍景深）',
-      style: '35mm 口袋胶片机实拍（Portra 400 色彩与 f/2.8），单侧午后斜阳掠过肩膀发际同时脸部另一侧处于暖暗室内混合光阴影中，细腻胶片颗粒与亮部轻微光晕',
+      pose: '白天朋友坐对面交谈中用手机随手按下的抓拍瞬间，坐姿微偏靠旧木桌旁，视线望向桌对面或窗侧露自然浅笑，绝非摆拍',
+      scene: '真实木框玻璃窗旁旧咖啡馆餐桌，画面底角带入半杯透明塑料杯装冰美式（可见冰块与杯壁冷凝水珠）、磨损划痕木纹桌面、扣放手机与折起餐巾纸；窗外晴朗东亚街景与绿树因室内优先保人脸测光自然轻微过曝发白，窗框与木椅轮廓柔和可辨且无多余人群',
+      style: '28mm 手机主摄与 35mm 胶片质感实拍，单侧午后自然窗光柔和照亮近窗脸颊与发丝碎毛，远侧顺滑落入暖暗室内阴影，全图共享一致的细腻数码颗粒与暗部黑位',
     },
   },
   {
@@ -894,8 +898,8 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
       hair: '丰厚乌黑大波浪卷发随潮湿夜风微乱，额角与耳后垂下自然发丝贴面细节',
       costume: '复古宽松剪裁深炭灰粗呢羊毛西装外套，内搭解开两粒扣的白真丝领衬衫，真实呈现呢料纤维颗感与领口衣袖自然折叠皱褶',
       pose: '微侧斜靠港风街道旧瓷砖墙角立柱，双手自然插入西装外套兜内，神态随性冷静略微偏望画面一侧，散发老港片街头片场纪实感',
-      scene: '怀旧香港夜街骑楼转角，贴着残缺旧招贴纸的湿润墨绿白瓷砖立柱、冷色骑楼日光灯管、远处霓虹招牌及经过的红色香港老的士车灯散景（f/2.5）',
-      style: '35mm CineStill 夜景电影胶片实拍，商铺内暖灯与街面冷绿荧光混合照明导致半边面部自然沉入阴影，带细腻夜景颗粒与轻微灯光晕染',
+      scene: '怀旧香港夜街骑楼转角，贴着残缺旧招贴纸的湿润墨绿白瓷砖立柱、冷色骑楼日光灯管、低饱和远处灯牌与湿润路面反光，纵深街道轮廓柔和可辨且无人工发光光球或杂乱人群',
+      style: '35mm CineStill 夜景电影胶片实拍，商铺内暖灯与街面冷绿荧光形成双色温环境反色晕染到近光脸颊、碎发边缘与西装翻领，背光侧及深炭灰羊毛自然沉入夜色阴影，全图共享统一夜景颗粒与暗部黑位',
     },
   },
   {
@@ -944,7 +948,7 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
       hair: '偏分深棕长微卷发随步行摆动，发丝蓬松自然略带微风吹起的几根碎发',
       costume: '重磅暖深棕粗呢羊毛廓形西装外套内搭纯白罗纹圆领 T 恤，高腰炭灰褶裥西裤配细黑皮带与使用过带真实皮纹的黑单肩包，走路褶皱自然',
       pose: '朋友同行街拍步行中途抓拍，身体微迈步向正前略偏心视角望来，左手轻扣单肩包带、右手自然插入西裤侧袋，比例利落松弛',
-      scene: '城市现代临街石砖人行道、真实灰色斑马线、玻璃橱窗倒影与行道树梧桐树干及模糊行人背景（f/2.8 真实景深）',
+      scene: '城市现代临街石砖人行道、真实灰色斑马线、玻璃橱窗倒影与梧桐树干，街景建筑结构柔和可辨且无拥挤路人或扭曲文字招牌（28mm 实拍大景深）',
       style: '35mm 纪实街头 OOTD 摄影风格，阴天均匀散射自然天光客观呈现服装材质纹理、人体日常皮肤与地面灰调水泥实拍感',
     },
   },
@@ -1002,6 +1006,33 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
     },
   },
   {
+    id: 'styling-asphalt-05x',
+    label: '0.5x 柏油街拍',
+    category: 'ootd_fashion',
+    scenario: 'both',
+    summaryZh: '0.5x 超广角约 50 度高机位俯拍，阴天真实肤质微毛孔，黑羊毛长款大衣配皮革托特包与银圆环耳饰，深灰颗粒柏油路与磨损白线极简画布',
+    previewAssetKey: 'starmiroAsphaltStreet',
+    selection: {
+      makeup: ['fresh_daily'],
+      hair: ['soft_waves'],
+      hair_colour: ['hc_darkbrown'],
+      costume: ['minimal_office'],
+      accessory: ['minimal_earrings'],
+      pose: ['relaxed_stand'],
+      scene: ['city_street'],
+      style: ['natural_photo'],
+    },
+    references: {},
+    promptSlots: {
+      makeup: '户外阴天极简日常淡妆，保留鼻梁与面中细微毛孔、自然眼下肌理及哑光玫瑰唇真实唇纹，拒绝平光假白磨皮',
+      hair: '深棕微卷长发随微风自然略散，发顶留有真实细碎绒毛，抬头望向高机位镜头时轮廓利落',
+      costume: '宽松哑光黑色羊毛长款大衣，肩背带自然皮纹折痕的黑色皮革托特包，耳畔点缀小巧极简银色圆环耳饰，清晰呈现羊毛织物纹理与日常垂坠褶皱',
+      pose: '0.5x 超广角手机自头顶斜上方约 50 度俯拍抓拍，站在深灰柏油路面中央抬头自然轻看镜头，双肩放松、单手轻扣托特包肩带，另一臂自然垂落无僵硬摆拍',
+      scene: '高机位俯拍视角下的颗粒感深灰城市柏油路面与干净磨损白色道路标线构成极简画布，彻底清空杂乱路人、拥挤街景与扭曲文字招牌',
+      style: '阴天城市开放阴影下的均匀柔和自然昼光，真实超广角透视与路面粗糙颗粒感，保留哑光黑大衣织物层次，严禁死黑平涂或影楼打光',
+    },
+  },
+  {
     id: 'styling-kr-portrait',
     label: '韩系轻肖像',
     category: 'studio_portrait',
@@ -1031,6 +1062,29 @@ export const STYLING_PRESETS: readonly StylingPresetSpec[] = [
 ];
 
 export const DEFAULT_STYLING_PRESET: StylingPresetSpec = STYLING_PRESETS[0];
+
+/** Returns true when styling selections or preset target a real-world scene instead of a pure white studio. */
+export function hasNonStudioSceneSelection(params: {
+  selection?: Selection;
+  presetId?: string;
+}): boolean {
+  const scenePicks = params.selection?.scene;
+  if (Array.isArray(scenePicks)) {
+    for (const raw of scenePicks) {
+      const id = raw.trim();
+      if (id && id !== 'keep_original' && id !== 'clean_studio') {
+        return true;
+      }
+    }
+  }
+  if (params.presetId) {
+    const preset = STYLING_PRESETS.find((p) => p.id === params.presetId);
+    if (preset && preset.category !== 'studio_portrait') {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** Filters styling presets by scenario category; `'all'` returns the full list. */
 export function filterStylingPresetsByCategory(
@@ -1185,6 +1239,9 @@ export function compileStylingRecipePrompt(params: {
     if (!hasExplicitStyle && !nonPhotoreal) {
       directiveParts.push(STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR);
     }
+    if (!nonPhotoreal) {
+      directiveParts.push(STYLING_BACKGROUND_FUSION_ANCHOR);
+    }
     const anchorParts =
       activeCustomSlots.length > 0
         ? [STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR, STYLING_IDENTITY_FIDELITY_ANCHOR]
@@ -1281,6 +1338,9 @@ export function compileStylingRecipePrompt(params: {
     appendOptionPromptFragments(parts, 'style', params.selection.style, params.taxonomy);
   } else if (!isNonPhotorealStylePrompt(trimmedUser)) {
     parts.push(STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR);
+  }
+  if (!isNonPhotorealStylePrompt(trimmedUser)) {
+    parts.push(STYLING_BACKGROUND_FUSION_ANCHOR);
   }
 
   const suffix = trimmedUser ? `补充要求：${trimmedUser}` : '';

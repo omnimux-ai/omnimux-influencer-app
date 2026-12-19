@@ -185,6 +185,7 @@ import {
   compileStylingRecipePrompt,
   compileStylingRequestPayload,
   getStylingCategoryLabel,
+  hasNonStudioSceneSelection,
   isSystemTemplateReference,
   quoteStylingGenerationCredits,
   resolveStylingTierSpec,
@@ -2873,6 +2874,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       ? buildModuleStylingCompositePrompt({
           bodyPresetId: activeModuleMeta.bodyPresetId,
           hasCustomCostumeImage: preCheckHasModuleCostume,
+          hasSceneSelection: hasNonStudioSceneSelection({
+            selection: input.selection,
+            presetId: recipePresetId,
+          }),
           extraSlotOrder: Object.keys(preCheckRefsForPayload) as StylingRefSlot[],
           stylingRecipePrompt: rawPreCheckPrompt,
         })
@@ -3248,6 +3253,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             compiledPrompt = buildModuleStylingCompositePrompt({
               bodyPresetId: activeModuleMeta.bodyPresetId,
               hasCustomCostumeImage: Boolean(moduleCostumeUrl),
+              hasSceneSelection: hasNonStudioSceneSelection({
+                selection: input.selection,
+                presetId: recipePresetNow,
+              }),
               extraSlotOrder: Object.keys(refsForPayload) as StylingRefSlot[],
               stylingRecipePrompt: rawCompiledPrompt,
             });
