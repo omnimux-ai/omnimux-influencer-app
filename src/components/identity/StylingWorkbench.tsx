@@ -50,7 +50,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getFemalePropMediaAsset } from '@/assets/female-prop-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { shouldShowDailyFreeStylingBadge } from '@/domain/influencer/app-billing';
-import { getFemaleBodyPreset, isIdentityModule } from '@/domain/influencer/identity-module';
+import {
+  formatIdentityModuleSummaryLabel,
+  getFemaleBodyPreset,
+  isIdentityModule,
+} from '@/domain/influencer/identity-module';
 import {
   FEMALE_PROP_CATEGORIES,
   filterFemalePropOptions,
@@ -660,11 +664,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const confirmPromptSummaryItems = useMemo(() => {
     const items: { key: string; categoryLabel: string; valueLabel: string; swatch?: string }[] = [];
     if (activeModule?.module) {
-      const preset = getFemaleBodyPreset(activeModule.module.bodyPresetId);
       items.push({
         key: 'module',
         categoryLabel: '形象模组',
-        valueLabel: `${activeModule.name} ${preset.label}`,
+        valueLabel: formatIdentityModuleSummaryLabel(
+          activeModule.name,
+          activeModule.module.bodyPresetId,
+        ),
       });
     }
     const hasBodyMedia = Boolean(
