@@ -2843,6 +2843,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       customUploadSlots: input.customUploadSlots,
       userPrompt: input.prompt,
       taxonomy: auth.dataMode === 'live' ? caps?.taxonomy : undefined,
+      preserveUnselectedOriginal: !activeModuleMeta,
     });
 
     const moduleCaps = activeModuleMeta
@@ -3235,6 +3236,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             customUploadSlots: input.customUploadSlots,
             userPrompt: input.prompt,
             taxonomy: useAuthStore.getState().dataMode === 'live' ? capsNow?.taxonomy : undefined,
+            preserveUnselectedOriginal: !activeModuleMeta,
           });
 
           const refsForPayload: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
