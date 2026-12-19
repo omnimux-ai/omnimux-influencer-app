@@ -240,9 +240,9 @@ export const FEMALE_HAIRSTYLES: readonly FemaleHairstyleSpec[] = [
     xhsTier: 'S',
     keywords: ['公主切', '经典公主切', '齐眉厚刘海', '阶梯发束', '清冷优雅'],
     stylingFragment:
-      'classic waist-length straight hime cut paired with neat thick brow-skimming blunt bangs, distinct stepped jaw-length side locks framing both cheeks cleanly, long sleek straight back hair draping smoothly down',
+      'classic waist-length sleek straight hime cut with dense opaque full brow-skimming blunt straight bangs covering the forehead cleanly rather than wispy air bangs, sharp flat-cut stepped jaw-length side locks framing both cheeks, smooth straight back hair draping neatly down',
     promptZh:
-      '及腰顺滑直发搭配整齐饱满的齐眉厚刘海，双颊两侧裁出利落分明的阶梯式公主切发束并垂至下颌附近修饰脸部轮廓，后方长直发细腻服帖自然垂落，整体呈现清冷优雅的立体线条感',
+      '及腰顺滑直发搭配密度饱满、不露额头的厚实平切齐眉刘海（发帘齐整密实而非轻薄空气刘海），双颊两侧裁出利落分明、切口平直的阶梯式公主切发束垂至下颌附近修饰脸部轮廓，后方长直发细腻服帖笔直垂落，呈现清冷优雅的立体线条感',
   },
   {
     id: 'air_cushion_lob',
@@ -376,9 +376,9 @@ export const FEMALE_HAIRSTYLES: readonly FemaleHairstyleSpec[] = [
     xhsTier: 'S',
     keywords: ['水波纹', '偏分水波纹', '中长水波纹', '发尾外翻', '温柔妩媚'],
     stylingFragment:
-      'medium-long hair with a natural side part, continuous fine S-shaped water-ripple waves running evenly from roots to ends, airy lightweight layered volume and gently outward-flipped tips',
+      'medium-long hair with a natural side part and no bangs, continuous uniform parallel horizontal S-shaped crimped water-ripple waves starting high near the roots above the temples rather than loose big curls, airy layered volume and clearly outward-flipped ends',
     promptZh:
-      '中长发采用自然偏分无厚重刘海，自发根向下延伸出连续细密的S形水波纹卷度，卷纹柔和均匀且发丝蓬松轻盈、层次丰富，发尾随波纹自然微外翻，展现温柔妩媚的成熟女性韵味',
+      '中长发采用自然偏分无刘海，自发根与太阳穴上方即起始的横向波峰清晰、平行等距的连续细密S形水波纹蛋卷烫纹理，发束成片起伏饱满蓬松而非松散大卷，中下段层次丰盈，发尾随波纹明显自然外翻，呈现温柔妩媚的成熟女性韵味',
   },
   {
     id: 'french_bob',
@@ -561,9 +561,9 @@ export const FEMALE_HAIRSTYLES: readonly FemaleHairstyleSpec[] = [
     xhsTier: 'S',
     keywords: ['半扎发', '经典半扎', '披肩半扎发', '温婉长发', '后脑勺蓬松'],
     stylingFragment:
-      'classic sleek long half-up half-down hairstyle, upper crown and side sections pulled back and secured neatly with soft natural occiput volume, remaining long smooth hair draping gently over shoulders and back with delicate wispy face-framing strands',
+      'classic sleek long half-up half-down hairstyle, upper crown and side sections pulled back tidily and secured neatly with soft natural occiput volume, remaining long smooth straight hair draping sleekly over both shoulders and back rather than wavy curls, minimal soft wisps around forehead and ears, clean polished hair silhouette',
     promptZh:
-      '长发采用经典温婉半扎结构，将头顶与双耳上方发束向后收拢固定并在后脑勺形成自然饱满的蓬松弧度，其余柔顺长发披散垂落肩背两侧，额角与耳旁保留轻柔碎发，整体端庄温柔又显精致',
+      '长发采用经典半扎结构，将头顶与双耳上方发束向后收拢固定得整洁服帖并在后脑勺形成自然饱满的蓬松弧度，其余长发呈顺滑垂坠的直发质感自然披散于肩背两侧而非卷发波浪，额角与耳旁仅保留少量轻柔碎发，整体发型轮廓干净利落且柔顺自然',
   },
   {
     id: 'side_loose_braid',

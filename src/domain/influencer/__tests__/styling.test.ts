@@ -1108,6 +1108,21 @@ describe('styling domain compiler and presets', () => {
       }
     }
 
+    // Sharpened geometric anchors for hime cut bangs, water-ripple waves, and sleek straight half-up
+    const himePrompt = compileStylingRecipePrompt({ selection: { hair: ['classic_hime_cut'] } });
+    expect(himePrompt).toContain('厚实平切齐眉刘海');
+    expect(himePrompt).toContain('阶梯式公主切发束');
+
+    const waterWavePrompt = compileStylingRecipePrompt({
+      selection: { hair: ['side_part_water_waves'] },
+    });
+    expect(waterWavePrompt).toContain('平行等距的连续细密S形水波纹蛋卷烫纹理');
+    expect(waterWavePrompt).toContain('发尾随波纹明显自然外翻');
+
+    const halfUpPrompt = compileStylingRecipePrompt({ selection: { hair: ['classic_half_up'] } });
+    expect(halfUpPrompt).toContain('顺滑垂坠的直发质感');
+    expect(halfUpPrompt).toContain('整洁服帖');
+
     const compiledExtended = compileStylingRequestPayload({
       subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
       selection: { hair: ['butterfly_layers'], hair_colour: ['hc_darkbrown'] },
