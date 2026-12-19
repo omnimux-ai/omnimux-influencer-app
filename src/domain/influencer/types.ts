@@ -358,8 +358,6 @@ export interface ExplorePresetItem {
   selection: Selection;
 }
 
-export type IdentityKind = 'self' | 'virtual';
-
 export type ShotSlotId = 'front' | 'half' | 'full' | 'side_full';
 
 export type IdentityShots = Partial<Record<ShotSlotId, string | number>>;
@@ -618,7 +616,6 @@ export interface IdentityModuleMetadata {
 
 export interface StreamerIdentity {
   id: string;
-  kind: IdentityKind;
   name: string;
   shotsCount: number;
   has360: boolean;

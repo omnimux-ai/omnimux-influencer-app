@@ -1423,7 +1423,6 @@ export default function RemakeModalScreen() {
       <AlbumImportSheet
         visible={albumImportOpen}
         initialPhotos={albumImportDrafts}
-        initialKind="self"
         defaultSetAsDefault={identities.length === 0}
         existingNames={identities.map((x) => x.name)}
         submitting={submitting}

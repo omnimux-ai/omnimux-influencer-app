@@ -117,7 +117,6 @@ describe('live gateway domain adapters', () => {
       {
         id: 'id_local',
         gatewayTaskId: 'c1',
-        kind: 'self',
         name: '本地新建妆',
         shotsCount: 2,
         has360: false,
@@ -1137,19 +1136,19 @@ describe('live gateway domain adapters', () => {
     expect(renamed[0]?.title).toBe('晚宴丝绒妆');
     expect(renamed[0]?.image_uri).toBe('file://sub.jpg');
 
-    const virtualChar = normalizeGatewayTask({
-      task_id: 'char_virt',
+    const charTask = normalizeGatewayTask({
+      task_id: 'char_custom',
       kind: 'character',
       status: 'succeeded',
       progress: 100,
       title: '专属形象',
       artifacts: [{ key: 'image', type: 'image', content_url: 'https://cdn.example.com/v.png' }],
     });
-    const mergedIdentities = mergeGatewayCharactersIntoIdentities([], [virtualChar], {
-      char_virt: { title: '赛博猫娘', identityKind: 'virtual' },
+    const mergedIdentities = mergeGatewayCharactersIntoIdentities([], [charTask], {
+      char_custom: { title: '冷白影棚妆' },
     });
-    expect(mergedIdentities[0]?.kind).toBe('virtual');
-    expect(mergedIdentities[0]?.name).toBe('赛博猫娘');
+    expect(mergedIdentities[0]?.name).toBe('冷白影棚妆');
+    expect(mergedIdentities[0] ? 'kind' in mergedIdentities[0] : true).toBe(false);
   });
 
   it('prefers server-computed options.billing_quote without double-multiplying user group ratio and keeps pricing fallback for guest/legacy responses', () => {

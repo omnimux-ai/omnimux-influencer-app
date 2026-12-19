@@ -7,7 +7,6 @@ import { VIDEO_GENERATION_RESOLUTIONS } from './pricing';
 import type {
   IdentityAspectRatio,
   IdentityFraming,
-  IdentityKind,
   IdentityModelOption,
   IdentityModelVersion,
   IdentityResolution,
@@ -751,7 +750,6 @@ export function hydrateMultiviewTasks(tasks: InfluencerTask[]): InfluencerTask[]
 export interface LocalTaskMetadata {
   title: string;
   cover?: string | number;
-  identityKind?: IdentityKind;
 }
 
 export function mergeLocalVideoTaskMetadata(
@@ -857,7 +855,6 @@ export function mergeGatewayCharactersIntoIdentities(
       next.push({
         id: `gw_${task.task_id}`,
         gatewayTaskId: task.task_id,
-        kind: localMeta?.identityKind ?? 'self',
         name: localMeta?.title || task.title || '专属形象',
         shotsCount: 1,
         has360: Boolean(multiviewUrl) || viewMode === 'multiview_8',

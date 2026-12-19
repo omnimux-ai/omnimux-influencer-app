@@ -46,7 +46,6 @@ export const MEDIA_ASSETS = {
   starmiroChineseStyle: unwrapBundledAsset(require('../../assets/starmiro/look_chinese_style.webp')),
   starmiroStreetOotd: unwrapBundledAsset(require('../../assets/starmiro/look_street_ootd.webp')),
   starmiroMultiview360: unwrapBundledAsset(require('../../assets/starmiro/look_multiview_360.webp')),
-  starmiroVirtualCool: unwrapBundledAsset(require('../../assets/starmiro/avatar_virtual_cool.webp')),
   starmiroPetCat: unwrapBundledAsset(require('../../assets/starmiro/avatar_pet_cat.webp')),
   starmiroNightFlash: unwrapBundledAsset(require('../../assets/starmiro/look_night_flash.webp')),
   starmiroBareClean: unwrapBundledAsset(require('../../assets/starmiro/look_bare_clean.webp')),

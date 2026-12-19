@@ -51,7 +51,6 @@ import {
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import type {
   FemaleBodyPresetId,
-  IdentityKind,
   IdentityModelVersion,
   IdentityResolution,
   IdentityShots,
@@ -225,9 +224,6 @@ export default function MultiviewModelingScreen() {
       : studioEntryMode === 'prefill' && prefillIdentity?.module?.resolution
         ? prefillIdentity.module.resolution
         : DEFAULT_MODULE_RESOLUTION,
-  );
-  const [kind, setKind] = useState<IdentityKind>(() =>
-    studioEntryMode === 'prefill' && prefillIdentity?.kind ? prefillIdentity.kind : 'self',
   );
   const [nameInput, setNameInput] = useState<string>(() =>
     studioEntryMode === 'prefill' && prefillIdentity
@@ -529,7 +525,6 @@ export default function MultiviewModelingScreen() {
             remoteShots,
             shotMeta,
             title: nameInput.trim() || namePlaceholder,
-            kind,
             useFreeOnboardingMultiview: true,
           },
           { onRetrySubmitted: () => router.dismissTo('/works') },
@@ -543,7 +538,6 @@ export default function MultiviewModelingScreen() {
       const ok = await createIdentityModule(
         {
           name: nameInput.trim() || namePlaceholder,
-          kind,
           bodyPresetId,
           modelId: effectiveModelId,
           modelVersion: effectiveModelVersion,
@@ -570,7 +564,6 @@ export default function MultiviewModelingScreen() {
   const handleCommitGenerated = () => {
     const saved = commitGeneratedIdentity({
       name: nameInput.trim() || namePlaceholder,
-      kind,
       setAsDefault: true,
     });
     if (saved) {
@@ -581,7 +574,6 @@ export default function MultiviewModelingScreen() {
   const handleDirectPhotoSave = async () => {
     const ok = await saveNewIdentity({
       name: nameInput.trim() || namePlaceholder,
-      kind,
       shots,
       shotMeta,
       setAsDefault: true,
@@ -798,20 +790,13 @@ export default function MultiviewModelingScreen() {
           ) : null}
         </View>
 
-        {/* Section 4: 模组归档 */}
+        {/* Section 4: 形象名称 */}
         <View style={styles.panelCard}>
-          <Text style={styles.panelTitle}>模组归档</Text>
-          <SegmentedTrack<IdentityKind>
-            value={kind}
-            onChange={setKind}
-            options={[
-              { value: 'self', label: '本人形象' },
-              { value: 'virtual', label: '虚拟分身' },
-            ]}
-          />
+          <Text style={styles.panelTitle}>形象名称</Text>
           <TextInput
             value={nameInput}
             onChangeText={setNameInput}
+            accessibilityLabel="形象名称"
             placeholder={namePlaceholder}
             placeholderTextColor={COLORS.textMuted}
             style={styles.textInput}

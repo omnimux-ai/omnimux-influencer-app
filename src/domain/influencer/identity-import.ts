@@ -3,7 +3,7 @@ import {
   normalizeUploadMimeType,
   validateImageCandidate,
 } from './media-validation';
-import type { IdentityKind, IdentityShots, ShotSlotId, StreamerIdentity } from './types';
+import type { IdentityShots, ShotSlotId, StreamerIdentity } from './types';
 
 export const MAX_ALBUM_IDENTITY_SHOTS = 3;
 export const ALBUM_SHOT_SLOTS: readonly ShotSlotId[] = ['front', 'half', 'full'];
@@ -141,13 +141,12 @@ export function mapAlbumPhotosToShots(photos: readonly AlbumPhotoCandidate[]): {
 }
 
 /**
- * Picks the smallest unused sequential default name (`相册形象 N` or `虚拟分身 N`).
+ * Picks the smallest unused sequential default name (`相册形象 N`).
  */
 export function buildDefaultAlbumIdentityName(
-  kind: IdentityKind,
   existingNames: readonly string[],
 ): string {
-  const prefix = kind === 'virtual' ? '虚拟分身' : '相册形象';
+  const prefix = '相册形象';
   const taken = new Set(existingNames.map((n) => n.trim()).filter(Boolean));
   let idx = 1;
   while (taken.has(`${prefix} ${idx}`)) {
@@ -158,7 +157,6 @@ export function buildDefaultAlbumIdentityName(
 
 export function buildAlbumImportedIdentity(params: {
   id: string;
-  kind: IdentityKind;
   name: string;
   existingNames: readonly string[];
   photos: readonly AlbumPhotoCandidate[];
@@ -168,12 +166,11 @@ export function buildAlbumImportedIdentity(params: {
   }
   const trimmedName = params.name.trim().slice(0, 16).trim();
   const resolvedName =
-    trimmedName || buildDefaultAlbumIdentityName(params.kind, params.existingNames);
+    trimmedName || buildDefaultAlbumIdentityName(params.existingNames);
   const { shots, shotMeta, shotsCount } = mapAlbumPhotosToShots(params.photos);
 
   return {
     id: params.id,
-    kind: params.kind,
     name: resolvedName,
     shotsCount,
     has360: false,
