@@ -129,6 +129,27 @@ export const STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR =
 export const STYLING_BACKGROUND_FUSION_ANCHOR =
   '保持手机或实拍镜头真实适度景深，背景墙面、陈设与环境结构保留柔和可辨轮廓而非假单反奶油大虚化；环境光方向与色温自然反色晕染到近光侧脸颊、碎发边缘与衣领，深色衣物边缘自然融入环境阴影，严禁人物周边出现独立白边或抠图轮廓光；人物面部与背景环境共享同一层相机 CMOS 细腻数码颗粒与一致暗部黑位，杜绝脸部精修磨皮与背景噪点割裂';
 
+export const STYLING_PRESERVE_ORIGINAL_COSTUME_ANCHOR =
+  '严格保持基准原片人物原有的衣服款式、颜色、领口与面料纹理完全不变，严禁更换服装、增减穿搭细节或改变衣着配色';
+
+export const STYLING_PRESERVE_ORIGINAL_SCENE_ANCHOR =
+  '严格保持基准原片原有的背景环境、墙面质感与原始光线角度不变，严禁重绘背景或凭空添加陈设、家具、窗景与杂物';
+
+const EXPLICIT_COSTUME_INTENT_RE =
+  /服装|衣服|穿搭|换装|外套|上衣|裙|裤|衬衫|毛衣|针织|西装|风衣|礼服|汉服|旗袍|吊带|牛仔|卫衣|T恤|短袖|长袖/i;
+
+const EXPLICIT_SCENE_INTENT_RE =
+  /背景|场景|环境|室外|户外|室内|咖啡馆|街道|街景|街拍|海边|海岸|沙滩|庭院|卧室|酒店|走廊|美术馆|书店|舞台|后台|雪景|窗边|墙面|换到|置身/i;
+
+function hasSelectedCategoryOption(picks: string[] | undefined): boolean {
+  return Boolean(
+    picks?.some((p) => {
+      const t = p.trim();
+      return Boolean(t && t !== 'keep_original');
+    }),
+  );
+}
+
 export const IDENTITY_MULTIVIEW_REALISM_ANCHOR =
   '干净纯色中性影棚漫射自然光，所有视角严格保持同一位女性的五官骨相、发际线、脸颈手统一肤色与未磨皮真实皮肤肌理，保留细微毛孔与服装织物真实褶皱，摒弃塑料磨皮、假面精修与 HDR 锐化';
 
@@ -1147,6 +1168,7 @@ export function compileStylingRecipePrompt(params: {
   userPrompt?: string;
   taxonomy?: StylingTaxonomyData;
   maxRunes?: number;
+  preserveUnselectedOriginal?: boolean;
 }): string | undefined {
   const maxRunes = params.maxRunes ?? 2000;
   const trimmedUser = (params.userPrompt ?? '').replace(/·/g, ' ').trim();
@@ -1228,18 +1250,32 @@ export function compileStylingRecipePrompt(params: {
     if (directiveParts.length === 0) {
       return trimmedUser ? truncateRunes(trimmedUser, maxRunes) : undefined;
     }
+    const hasExplicitCostume =
+      customSlotSet.has('costume') ||
+      hasSelectedCategoryOption(params.selection.costume) ||
+      EXPLICIT_COSTUME_INTENT_RE.test(trimmedUser);
+    const hasExplicitScene =
+      customSlotSet.has('scene') ||
+      hasSelectedCategoryOption(params.selection.scene) ||
+      customSlotSet.has('furniture') ||
+      hasSelectedCategoryOption(params.selection.furniture) ||
+      customSlotSet.has('animal') ||
+      hasSelectedCategoryOption(params.selection.animal) ||
+      EXPLICIT_SCENE_INTENT_RE.test(trimmedUser);
+    const preserveOriginal = params.preserveUnselectedOriginal !== false;
+    if (preserveOriginal && !hasExplicitCostume) {
+      directiveParts.push(STYLING_PRESERVE_ORIGINAL_COSTUME_ANCHOR);
+    }
+    if (preserveOriginal && !hasExplicitScene) {
+      directiveParts.push(STYLING_PRESERVE_ORIGINAL_SCENE_ANCHOR);
+    }
     const hasExplicitStyle =
       customSlotSet.has('style') ||
-      Boolean(
-        params.selection.style?.some((p) => {
-          const t = p.trim();
-          return Boolean(t && t !== 'keep_original');
-        }),
-      );
+      hasSelectedCategoryOption(params.selection.style);
     if (!hasExplicitStyle && !nonPhotoreal) {
       directiveParts.push(STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR);
     }
-    if (!nonPhotoreal) {
+    if (!nonPhotoreal && hasExplicitScene) {
       directiveParts.push(STYLING_BACKGROUND_FUSION_ANCHOR);
     }
     const anchorParts =

@@ -14,6 +14,8 @@ import {
   STYLING_IDENTITY_FIDELITY_ANCHOR,
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
+  STYLING_PRESERVE_ORIGINAL_COSTUME_ANCHOR,
+  STYLING_PRESERVE_ORIGINAL_SCENE_ANCHOR,
   STYLING_PRESET_CATEGORIES,
   STYLING_REF_SLOTS,
   STYLING_RETOUCH_CATEGORY_ID,
@@ -908,6 +910,58 @@ describe('styling domain compiler and presets', () => {
         selection: { scene: ['city_street'] },
       }),
     ).toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
+
+    // Locks unselected original costume and scene without injecting background-fusion furnishings
+    const hairOnlyLocked = compileStylingRecipePrompt({
+      selection: { hair: ['classic_high_bun'], hair_colour: ['hc_silver'] },
+    });
+    expect(hairOnlyLocked).toContain(STYLING_PRESERVE_ORIGINAL_COSTUME_ANCHOR);
+    expect(hairOnlyLocked).toContain(STYLING_PRESERVE_ORIGINAL_SCENE_ANCHOR);
+    expect(hairOnlyLocked).not.toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
+
+    const costumeOnlyLocked = compileStylingRecipePrompt({
+      selection: { costume: ['smart_casual'] },
+    });
+    expect(costumeOnlyLocked).not.toContain(STYLING_PRESERVE_ORIGINAL_COSTUME_ANCHOR);
+    expect(costumeOnlyLocked).toContain(STYLING_PRESERVE_ORIGINAL_SCENE_ANCHOR);
+    expect(costumeOnlyLocked).not.toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
+
+    const sceneOnlyLocked = compileStylingRecipePrompt({
+      selection: { scene: ['city_street'] },
+    });
+    expect(sceneOnlyLocked).toContain(STYLING_PRESERVE_ORIGINAL_COSTUME_ANCHOR);
+    expect(sceneOnlyLocked).not.toContain(STYLING_PRESERVE_ORIGINAL_SCENE_ANCHOR);
+    expect(sceneOnlyLocked).toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
+
+    const costumeAndScene = compileStylingRecipePrompt({
+      selection: { costume: ['smart_casual'], scene: ['sunlit_cafe'] },
+    });
+    expect(costumeAndScene).not.toContain(STYLING_PRESERVE_ORIGINAL_COSTUME_ANCHOR);
+    expect(costumeAndScene).not.toContain(STYLING_PRESERVE_ORIGINAL_SCENE_ANCHOR);
+    expect(costumeAndScene).toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
+
+    const userCostumeIntent = compileStylingRecipePrompt({
+      selection: { hair: ['classic_high_bun'] },
+      userPrompt: '换上黑色西装外套',
+    });
+    expect(userCostumeIntent).not.toContain(STYLING_PRESERVE_ORIGINAL_COSTUME_ANCHOR);
+    expect(userCostumeIntent).toContain(STYLING_PRESERVE_ORIGINAL_SCENE_ANCHOR);
+
+    const userSceneIntent = compileStylingRecipePrompt({
+      selection: { hair: ['classic_high_bun'] },
+      userPrompt: '背景放到咖啡馆窗边',
+    });
+    expect(userSceneIntent).toContain(STYLING_PRESERVE_ORIGINAL_COSTUME_ANCHOR);
+    expect(userSceneIntent).not.toContain(STYLING_PRESERVE_ORIGINAL_SCENE_ANCHOR);
+    expect(userSceneIntent).toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
+
+    const moduleCompositeBypass = compileStylingRecipePrompt({
+      selection: { hair: ['classic_high_bun'] },
+      preserveUnselectedOriginal: false,
+    });
+    expect(moduleCompositeBypass).not.toContain(STYLING_PRESERVE_ORIGINAL_COSTUME_ANCHOR);
+    expect(moduleCompositeBypass).not.toContain(STYLING_PRESERVE_ORIGINAL_SCENE_ANCHOR);
+    expect(moduleCompositeBypass).not.toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
 
     expect(
       compileStylingRecipePrompt({
