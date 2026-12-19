@@ -21,6 +21,7 @@ import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
+import { shouldShowUnlimitedImageUpscaleBadge } from '@/domain/influencer/app-billing';
 import {
   DEFAULT_IMAGE_UPSCALE_OPTIONS,
   IMAGE_UPSCALE_MODEL_LABELS,
@@ -50,6 +51,7 @@ export default function UpscaleImageScreen() {
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
+  const billingMe = useAuthStore((s) => s.billingMe);
   const showToast = useToastStore((s) => s.show);
 
   const works = useWorkbenchStore((s) => s.works);
@@ -166,6 +168,7 @@ export default function UpscaleImageScreen() {
 
   const imageCount = getUpscaleImageSourceCount(upscaleImageSource);
   const canSubmit = Boolean(imageCount > 0 && !serviceUnavailable);
+  const isMemberFreeUpscale = shouldShowUnlimitedImageUpscaleBadge(billingMe, activeModel.id);
   const upscaleQuote = useMemo(
     () =>
       (dataMode === 'live' && isGuest) || serviceUnavailable
@@ -560,8 +563,20 @@ export default function UpscaleImageScreen() {
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
         <InkButton
           label="提升画质"
-          trailingIcon={upscaleQuote ? <Gem size={13} color={COLORS.textOnInk} /> : undefined}
-          trailingLabel={upscaleQuote ? formatUpscaleCredits(upscaleQuote.credits) : undefined}
+          trailingIcon={
+            isMemberFreeUpscale
+              ? undefined
+              : upscaleQuote
+                ? <Gem size={13} color={COLORS.textOnInk} />
+                : undefined
+          }
+          trailingLabel={
+            isMemberFreeUpscale
+              ? '会员免费'
+              : upscaleQuote
+                ? formatUpscaleCredits(upscaleQuote.credits)
+                : undefined
+          }
           disabled={!canSubmit || dispatchingSubmit}
           loading={dispatchingSubmit}
           onPress={() => void handleSubmit()}

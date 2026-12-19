@@ -49,6 +49,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getFemalePropMediaAsset } from '@/assets/female-prop-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { shouldShowDailyFreeStylingBadge } from '@/domain/influencer/app-billing';
 import {
   FEMALE_PROP_CATEGORIES,
   filterFemalePropOptions,
@@ -215,6 +216,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const showToast = useToastStore((s) => s.show);
 
   const dataMode = useAuthStore((s) => s.dataMode);
+  const billingMe = useAuthStore((s) => s.billingMe);
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
   const studioEntryMode = useWorkbenchStore((s) => s.studioEntryMode);
@@ -403,6 +405,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       }),
     [activeTierSpec, imageModelPricesUsd, imageModelVersionPricesUsd, pricingConfig.groupRatio],
   );
+  const dailyFreeStyling = useMemo(
+    () =>
+      shouldShowDailyFreeStylingBadge(billingMe, {
+        modelId: activeTierSpec.modelId,
+        resolution: activeTierSpec.resolution,
+      }),
+    [activeTierSpec.modelId, activeTierSpec.resolution, billingMe],
+  );
+  const stylingPriceLabel = dailyFreeStyling.free
+    ? `今日免费 剩余 ${dailyFreeStyling.remaining}/${dailyFreeStyling.limit}`
+    : formatCredits(quotedCredits);
 
   const isGenerating =
     stylingGeneration?.status === 'uploading' || stylingGeneration?.status === 'generating';
@@ -1271,7 +1284,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       }
       specResolution={activeTierSpec.resolution}
       specAspectRatio={formatStylingAspectRatioLabel(effectiveAspectRatio)}
-      quotedCreditsLabel={formatCredits(quotedCredits)}
+      quotedCreditsLabel={stylingPriceLabel}
       onOpenSpecSheet={() => {
         Keyboard.dismiss();
         setRetouchSpecSheetOpen(true);
@@ -2274,8 +2287,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         footer={
           <InkButton
             label="开始生成"
-            trailingIcon={<Gem size={14} color={COLORS.textOnInk} />}
-            trailingLabel={formatCredits(quotedCredits)}
+            trailingIcon={
+              dailyFreeStyling.free ? undefined : <Gem size={14} color={COLORS.textOnInk} />
+            }
+            trailingLabel={stylingPriceLabel}
             loading={dispatchingSubmit || isGenerating}
             disabled={!readinessCheck.ok || dispatchingSubmit || isGenerating}
             onPress={() => void handleStartGenerate()}

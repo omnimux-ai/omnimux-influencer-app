@@ -72,14 +72,16 @@ describe('Batch 2 workflow ergonomics and recovery contracts', () => {
     expect(src).toMatch(/recentRetryBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
   });
 
-  it('provides loading locks and honest feedback in PaywallModal while keeping summaryCard', async () => {
+  it('provides StoreKit 2 quick-pick billing and loading locks in PaywallModal while keeping summaryCard', async () => {
     const src = await readRepoFile('src/components/ui/PaywallModal.tsx');
 
     expect(src).toContain('summaryCard');
-    expect(src).toContain('checkingResume');
-    expect(src).toContain('openingWallet');
-    expect(src).toContain('loading={checkingResume}');
-    expect(src).toContain('loading={openingWallet}');
-    expect(src).toContain('星钻暂未到账，请稍后重试');
+    expect(src).toContain('billingBusy');
+    expect(src).toContain('purchaseProduct');
+    expect(src).toContain('restorePurchases');
+    expect(src).toContain('loading={billingBusy}');
+    expect(src).not.toContain('openWebWallet');
+    expect(src).not.toContain('前往网页钱包充值');
+    expect(src).not.toContain('·');
   });
 });

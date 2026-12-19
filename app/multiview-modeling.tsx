@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   AlertCircle,
   Camera,
@@ -32,6 +32,7 @@ import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useSafeBack } from '@/components/ui/useSafeBack';
+import { canUseFreeOnboardingMultiview } from '@/domain/influencer/app-billing';
 import {
   DEFAULT_IDENTITY_MODEL_ID,
   DEFAULT_IDENTITY_VIEW_MODE,
@@ -230,10 +231,12 @@ function ViewModeWireframeSvg(props: {
 export default function MultiviewModelingScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { onboardingFree } = useLocalSearchParams<{ onboardingFree?: string }>();
   const goBack = useSafeBack('/');
   const showToast = useToastStore((s) => s.show);
 
   const dataMode = useAuthStore((s) => s.dataMode);
+  const billingMe = useAuthStore((s) => s.billingMe);
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
   const studioEntryMode = useWorkbenchStore((s) => s.studioEntryMode);
@@ -261,10 +264,16 @@ export default function MultiviewModelingScreen() {
   const identitySubmitGuardRef = useRef(false);
   const [dispatchingSubmit, setDispatchingSubmit] = useState(false);
 
+  const shouldPresetOnboardingFree =
+    onboardingFree === '1' &&
+    Boolean(billingMe?.enabled && billingMe.onboarding.free_multiview_2k_available);
+
   const [viewMode, setViewMode] = useState<IdentityViewMode>(() =>
-    studioEntryMode === 'prefill'
-      ? (prefillIdentity?.viewMode ?? DEFAULT_IDENTITY_VIEW_MODE)
-      : DEFAULT_IDENTITY_VIEW_MODE,
+    shouldPresetOnboardingFree
+      ? 'turnaround_3'
+      : studioEntryMode === 'prefill'
+        ? (prefillIdentity?.viewMode ?? DEFAULT_IDENTITY_VIEW_MODE)
+        : DEFAULT_IDENTITY_VIEW_MODE,
   );
   const [portraitRatio, setPortraitRatio] = useState<IdentityAspectRatio>(() =>
     studioEntryMode === 'prefill' && prefillIdentity?.viewMode === 'portrait' && prefillIdentity.aspectRatio
@@ -300,13 +309,15 @@ export default function MultiviewModelingScreen() {
   );
   const [modelVersion, setModelVersion] = useState<IdentityModelVersion>('flare');
   const [resolution, setResolution] = useState<IdentityResolution>(() =>
-    studioEntryMode === 'prefill' && prefillIdentity?.resolution
-      ? prefillIdentity.resolution
-      : getViewModeSpec(
-          studioEntryMode === 'prefill'
-            ? (prefillIdentity?.viewMode ?? DEFAULT_IDENTITY_VIEW_MODE)
-            : DEFAULT_IDENTITY_VIEW_MODE,
-        ).defaultResolution,
+    shouldPresetOnboardingFree
+      ? '2K'
+      : studioEntryMode === 'prefill' && prefillIdentity?.resolution
+        ? prefillIdentity.resolution
+        : getViewModeSpec(
+            studioEntryMode === 'prefill'
+              ? (prefillIdentity?.viewMode ?? DEFAULT_IDENTITY_VIEW_MODE)
+              : DEFAULT_IDENTITY_VIEW_MODE,
+          ).defaultResolution,
   );
   const [kind, setKind] = useState<IdentityKind>(() =>
     studioEntryMode === 'prefill' && prefillIdentity?.kind ? prefillIdentity.kind : 'self',
@@ -404,6 +415,18 @@ export default function MultiviewModelingScreen() {
         hasRefs: refCount > 0,
       }),
     [viewMode, identityLock, refCount],
+  );
+
+  const isFreeOnboardingActive = useMemo(
+    () =>
+      refCount > 0 &&
+      canUseFreeOnboardingMultiview(billingMe, {
+        modelId: effectiveModelId,
+        modelVersion: effectiveModelVersion,
+        resolution: effectiveResolution,
+        viewMode,
+      }),
+    [billingMe, effectiveModelId, effectiveModelVersion, effectiveResolution, refCount, viewMode],
   );
 
   const canGenerate =
@@ -613,6 +636,7 @@ export default function MultiviewModelingScreen() {
           shotMeta,
           title: nameInput.trim() || namePlaceholder,
           kind,
+          ...(isFreeOnboardingActive ? { useFreeOnboardingMultiview: true } : {}),
         },
         { onRetrySubmitted: () => router.dismissTo('/works') },
       );
@@ -952,8 +976,12 @@ export default function MultiviewModelingScreen() {
             />
             <InkButton
               label="生成形象"
-              trailingIcon={<Gem size={13} color={COLORS.textOnInk} />}
-              trailingLabel={formatCredits(generationCredits)}
+              trailingIcon={
+                isFreeOnboardingActive ? undefined : (
+                  <Gem size={13} color={COLORS.textOnInk} />
+                )
+              }
+              trailingLabel={isFreeOnboardingActive ? '本次免费' : formatCredits(generationCredits)}
               icon={<Sparkles size={14} color={COLORS.textOnInk} />}
               variant="primary"
               loading={isBusy}
@@ -965,8 +993,12 @@ export default function MultiviewModelingScreen() {
         ) : (
           <InkButton
             label="生成形象"
-            trailingIcon={<Gem size={13} color={COLORS.textOnInk} />}
-            trailingLabel={formatCredits(generationCredits)}
+            trailingIcon={
+              isFreeOnboardingActive ? undefined : (
+                <Gem size={13} color={COLORS.textOnInk} />
+              )
+            }
+            trailingLabel={isFreeOnboardingActive ? '本次免费' : formatCredits(generationCredits)}
             icon={<Sparkles size={15} color={COLORS.textOnInk} />}
             variant="primary"
             loading={isBusy}

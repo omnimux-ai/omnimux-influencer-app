@@ -17,6 +17,11 @@ import {
   type PublicStyleReference,
   type PublicStyleUsage,
 } from '@/domain/influencer/public-style-assets';
+import type {
+  AppBillingCatalog,
+  AppBillingMe,
+  AppBillingOrder,
+} from '@/domain/influencer/app-billing';
 import type { LinkImportReportPayload } from '@/domain/influencer/link-telemetry';
 import type {
   ResearchVideoGatewayDto,
@@ -332,10 +337,13 @@ export const gatewayApi = {
           reference_images?: IdentityReferenceUpload[];
           identity_lock?: boolean;
           tier?: CharacterTier;
+          use_free_onboarding_multiview?: boolean;
         },
+    opts?: { deviceId?: string },
   ) {
     return requestJson<InfluencerTask>('/api/influencer/v1/characters', token, {
       method: 'POST',
+      headers: opts?.deviceId ? { 'X-Starmiro-Device-Id': opts.deviceId } : undefined,
       body: JSON.stringify({ ...payload, surface: payload.surface ?? 'app' }),
     });
   },
@@ -468,5 +476,45 @@ export const gatewayApi = {
       },
       { timeoutMs: 8_000 },
     );
+  },
+
+  fetchBillingCatalog(token: string) {
+    return requestJson<AppBillingCatalog>('/api/influencer/v1/billing/catalog', token);
+  },
+
+  fetchBillingMe(token: string) {
+    return requestJson<AppBillingMe>('/api/influencer/v1/billing/me', token);
+  },
+
+  verifyAppleTransaction(token: string, signedTransactionInfo: string) {
+    return requestJson<{
+      replayed: boolean;
+      order: AppBillingOrder;
+      billing: AppBillingMe;
+    }>('/api/influencer/v1/billing/apple/verify', token, {
+      method: 'POST',
+      body: JSON.stringify({ signed_transaction_info: signedTransactionInfo }),
+    });
+  },
+
+  restoreApplePurchases(token: string, signedTransactions: string[]) {
+    return requestJson<{
+      restored_count: number;
+      replayed_count: number;
+      failed_count: number;
+      billing: AppBillingMe;
+    }>('/api/influencer/v1/billing/apple/restore', token, {
+      method: 'POST',
+      body: JSON.stringify({ signed_transactions: signedTransactions }),
+    });
+  },
+
+  fetchBillingOrders(token: string, page = 1, pageSize = 20) {
+    return requestJson<{
+      items: AppBillingOrder[];
+      total: number;
+      page: number;
+      page_size: number;
+    }>(`/api/influencer/v1/billing/orders?page=${page}&page_size=${pageSize}`, token);
   },
 };

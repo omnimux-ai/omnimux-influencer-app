@@ -1,14 +1,22 @@
-import { useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { useRouter } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  formatBillingRenewalDisclosure,
+  formatCnyFromCents,
+  formatWeeklyEquivalentCny,
+} from '@/domain/influencer/app-billing';
 import { resolveLoginGateCopy } from '@/domain/influencer/auth-gate';
+import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAuthStore } from '@/stores/auth-store';
-import { useToastStore } from '@/stores/toast-store';
-import { COLORS, RADII } from '@/theme/tokens';
+import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { BottomSheetModal } from './BottomSheetModal';
 import { InkButton } from './InkButton';
 
 export function GlobalAuthAndPaywallModals() {
+  const router = useRouter();
   const dataMode = useAuthStore((s) => s.dataMode);
   const credits = useAuthStore((s) => s.credits);
   const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
@@ -21,42 +29,33 @@ export function GlobalAuthAndPaywallModals() {
   const loginCopy = resolveLoginGateCopy(loginGateReason);
 
   const paywallOpen = useAuthStore((s) => s.paywallOpen);
-  const paywallAwaiting = useAuthStore((s) => s.paywallAwaiting);
   const pendingPaywall = useAuthStore((s) => s.pendingPaywall);
+  const billingCatalog = useAuthStore((s) => s.billingCatalog);
+  const billingBusy = useAuthStore((s) => s.billingBusy);
   const closePaywall = useAuthStore((s) => s.closePaywall);
-  const openWebWallet = useAuthStore((s) => s.openWebWallet);
-  const simulateMockTopup = useAuthStore((s) => s.simulateMockTopup);
-  const checkWalletResume = useAuthStore((s) => s.checkWalletResume);
+  const purchaseProduct = useAuthStore((s) => s.purchaseProduct);
+  const restorePurchases = useAuthStore((s) => s.restorePurchases);
 
-  const [checkingResume, setCheckingResume] = useState(false);
-  const [openingWallet, setOpeningWallet] = useState(false);
+  const quickPlans = useMemo(
+    () => (billingCatalog ?? DEFAULT_APP_BILLING_CATALOG).subscriptions.slice(0, 2),
+    [billingCatalog],
+  );
+  const [selectedSku, setSelectedSku] = useState<string>('');
+  const activePlan = useMemo(
+    () => quickPlans.find((p) => p.sku_code === selectedSku) ?? quickPlans[0] ?? null,
+    [quickPlans, selectedSku],
+  );
 
-  const handleOpenWallet = async () => {
-    if (openingWallet) return;
-    setOpeningWallet(true);
-    try {
-      await openWebWallet();
-    } finally {
-      setOpeningWallet(false);
-    }
+  const handlePurchase = async () => {
+    if (!activePlan || billingBusy) return;
+    await purchaseProduct(activePlan);
   };
 
-  const handleCheckPaid = async () => {
-    if (checkingResume) return;
-    if (dataMode === 'mock') {
-      await simulateMockTopup(100);
-      return;
-    }
-    setCheckingResume(true);
-    try {
-      const resumed = await checkWalletResume();
-      if (!resumed) {
-        useToastStore.getState().show('星钻暂未到账，请稍后重试', 'info');
-      }
-    } finally {
-      setCheckingResume(false);
-    }
-  };
+  const activePriceLabel = activePlan
+    ? activePlan.intro_price_cents > 0 && activePlan.intro_period === 'P1W'
+      ? `${formatCnyFromCents(activePlan.intro_price_cents)} 首周`
+      : formatCnyFromCents(activePlan.price_cents)
+    : undefined;
 
   return (
     <>
@@ -103,31 +102,27 @@ export function GlobalAuthAndPaywallModals() {
 
       <BottomSheetModal
         visible={paywallOpen}
-        title={paywallAwaiting ? '等待钱包到账' : '星钻不足'}
+        title="星钻不足"
         presentation="overlay"
         onClose={closePaywall}
         footer={
-          paywallAwaiting ? (
-            <>
-              <InkButton label="返回编辑" variant="secondary" onPress={closePaywall} style={{ flex: 1 }} />
-              <InkButton
-                label={dataMode === 'mock' ? '模拟支付到账' : '我已完成支付'}
-                loading={checkingResume}
-                onPress={() => void handleCheckPaid()}
-                style={{ flex: 1 }}
-              />
-            </>
-          ) : (
-            <>
-              <InkButton label="暂不充值" variant="secondary" onPress={closePaywall} style={{ flex: 1 }} />
-              <InkButton
-                label={dataMode === 'mock' ? '模拟跳转钱包' : '前往网页钱包充值'}
-                loading={openingWallet}
-                onPress={() => void handleOpenWallet()}
-                style={{ flex: 1 }}
-              />
-            </>
-          )
+          <>
+            <InkButton
+              label="暂不充值"
+              variant="secondary"
+              disabled={billingBusy}
+              onPress={closePaywall}
+              style={{ flex: 1 }}
+            />
+            <InkButton
+              label="立即开通"
+              trailingLabel={activePriceLabel}
+              loading={billingBusy}
+              disabled={!activePlan || billingBusy}
+              onPress={() => void handlePurchase()}
+              style={{ flex: 1.3 }}
+            />
+          </>
         }
       >
         <View style={styles.summaryCard}>
@@ -149,11 +144,80 @@ export function GlobalAuthAndPaywallModals() {
             ) : null}
           </View>
         </View>
-        {paywallAwaiting ? (
-          <View style={styles.card}>
-            <Text style={styles.cardDesc}>支付完成后将自动继续任务</Text>
-          </View>
+
+        <View style={styles.quickList}>
+          {quickPlans.map((plan) => {
+            const selected = plan.sku_code === (activePlan?.sku_code ?? '');
+            const isIntroWeekly =
+              plan.intro_price_cents > 0 && plan.intro_period === 'P1W';
+            const displayPrice = isIntroWeekly
+              ? formatCnyFromCents(plan.intro_price_cents)
+              : formatCnyFromCents(plan.price_cents);
+            const suffix = isIntroWeekly
+              ? '首周'
+              : plan.billing_period === 'quarterly'
+                ? '/季'
+                : '/周';
+            const meta = isIntroWeekly
+              ? `次周起 ${formatCnyFromCents(plan.price_cents)}/周`
+              : formatWeeklyEquivalentCny(plan);
+
+            return (
+              <Pressable
+                key={plan.sku_code}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected, disabled: billingBusy }}
+                disabled={billingBusy}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  setSelectedSku(plan.sku_code);
+                }}
+                style={({ pressed }) => [
+                  styles.planCard,
+                  selected && styles.planCardSelected,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <View style={styles.planLeft}>
+                  <Text style={styles.planTitle}>{plan.title}</Text>
+                  <Text style={styles.planMeta}>{meta}</Text>
+                </View>
+                <View style={styles.planPriceWrap}>
+                  <Text style={styles.planPrice}>{displayPrice}</Text>
+                  <Text style={styles.planSuffix}>{suffix}</Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {activePlan ? (
+          <Text style={styles.disclosure}>{formatBillingRenewalDisclosure(activePlan)}</Text>
         ) : null}
+
+        <View style={styles.linksRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="恢复购买"
+            disabled={billingBusy}
+            onPress={() => void restorePurchases()}
+            style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}
+          >
+            <Text style={styles.linkText}>恢复购买</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="全部套餐"
+            disabled={billingBusy}
+            onPress={() => {
+              closePaywall();
+              router.push('/recharge');
+            }}
+            style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}
+          >
+            <Text style={styles.linkText}>全部套餐</Text>
+          </Pressable>
+        </View>
       </BottomSheetModal>
     </>
   );
@@ -203,28 +267,102 @@ const styles = StyleSheet.create({
   summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
   },
   summaryCol: {
     flex: 1,
+    alignItems: 'center',
     gap: 4,
   },
   summaryDivider: {
-    width: 1,
-    alignSelf: 'stretch',
+    width: StyleSheet.hairlineWidth,
+    height: 30,
     backgroundColor: COLORS.borderLight,
   },
   summaryLabel: {
     fontSize: 12,
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
   },
   summaryValue: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '700',
     color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
   },
   summaryValueWarn: {
-    color: COLORS.warning,
+    color: COLORS.brandRose,
+  },
+  quickList: {
+    gap: 10,
+  },
+  planCard: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  planCardSelected: {
+    backgroundColor: COLORS.brandRoseBg,
+    borderColor: COLORS.brandRoseBorder,
+  },
+  planLeft: {
+    flex: 1,
+    gap: 3,
+  },
+  planTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  planMeta: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  planPriceWrap: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+  },
+  planPrice: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  planSuffix: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  disclosure: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  linksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 20,
+  },
+  linkBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  linkText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  pressed: {
+    transform: [{ scale: 0.96 }],
   },
 });

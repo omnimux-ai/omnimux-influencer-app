@@ -1,16 +1,45 @@
-import * as Haptics from 'expo-haptics';
 import { useIsFocused } from 'expo-router';
-import { ExternalLink, Gem, RefreshCw } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import { Gem, RefreshCw } from 'lucide-react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  SubscriptionPaywallSheet,
+  type BillingTab,
+} from '@/components/billing/SubscriptionPaywallSheet';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { useSafeBack } from '@/components/ui/useSafeBack';
+import { getPrivacyPolicyUrl, getTermsOfUseUrl } from '@/config/env';
+import {
+  formatCnyFromCents,
+  formatShortResetDate,
+  selectRecommendedPlanSku,
+  type AppBillingProduct,
+} from '@/domain/influencer/app-billing';
 import { requiresLoginForAction } from '@/domain/influencer/auth-gate';
-import { RECHARGE_PACKS } from '@/services/api/starmiro-catalog';
+import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
+import { openWebUrl } from '@/services/web/web-storage';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+
+function formatCreditsValue(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return Number.isInteger(rounded)
+    ? String(rounded)
+    : rounded.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+async function openExternalLegalUrl(url: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    if (!openWebUrl(url) && typeof window !== 'undefined') {
+      window.location.assign(url);
+    }
+    return;
+  }
+  await WebBrowser.openBrowserAsync(url);
+}
 
 export default function RechargeScreen() {
   const insets = useSafeAreaInsets();
@@ -19,21 +48,56 @@ export default function RechargeScreen() {
   const isGuest = useAuthStore((s) => s.isGuest);
   const credits = useAuthStore((s) => s.credits);
   const dataMode = useAuthStore((s) => s.dataMode);
+  const billingCatalog = useAuthStore((s) => s.billingCatalog);
+  const billingMe = useAuthStore((s) => s.billingMe);
+  const billingBusy = useAuthStore((s) => s.billingBusy);
   const openLoginGate = useAuthStore((s) => s.openLoginGate);
-  const simulateMockTopup = useAuthStore((s) => s.simulateMockTopup);
-  const openWebWallet = useAuthStore((s) => s.openWebWallet);
+  const purchaseProduct = useAuthStore((s) => s.purchaseProduct);
+  const restorePurchases = useAuthStore((s) => s.restorePurchases);
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
 
-  const [selectedPackId, setSelectedPackId] = useState(RECHARGE_PACKS[0].id);
-  const [openingWallet, setOpeningWallet] = useState(false);
+  const catalog = billingCatalog ?? DEFAULT_APP_BILLING_CATALOG;
+  const subscriptions = catalog.subscriptions;
+  const addonPacks = catalog.addon_packs;
+
+  const [tab, setTab] = useState<BillingTab>('subscription');
+  const [selectedSku, setSelectedSku] = useState<string>(() =>
+    selectRecommendedPlanSku(subscriptions, billingMe?.subscription?.sku_code),
+  );
   const [refreshingBalance, setRefreshingBalance] = useState(false);
-  const activePack = RECHARGE_PACKS.find((p) => p.id === selectedPackId) ?? RECHARGE_PACKS[0];
 
   useEffect(() => {
     if (focused && dataMode === 'live' && !isGuest) {
       void refreshProfile();
     }
   }, [focused, dataMode, isGuest, refreshProfile]);
+
+  const currentList: AppBillingProduct[] = tab === 'subscription' ? subscriptions : addonPacks;
+  const activeProduct = useMemo(
+    () => currentList.find((p) => p.sku_code === selectedSku) ?? currentList[0] ?? null,
+    [currentList, selectedSku],
+  );
+
+  const activeSubscriptionProduct = useMemo(() => {
+    const sku = billingMe?.subscription?.sku_code;
+    if (!sku) return null;
+    return subscriptions.find((s) => s.sku_code === sku) ?? null;
+  }, [billingMe?.subscription?.sku_code, subscriptions]);
+
+  const handleTabChange = (nextTab: BillingTab) => {
+    setTab(nextTab);
+    if (nextTab === 'subscription') {
+      const hasMatch = subscriptions.some((p) => p.sku_code === selectedSku);
+      if (!hasMatch) {
+        setSelectedSku(selectRecommendedPlanSku(subscriptions, billingMe?.subscription?.sku_code));
+      }
+      return;
+    }
+    const hasMatch = addonPacks.some((p) => p.sku_code === selectedSku);
+    if (!hasMatch && addonPacks[0]) {
+      setSelectedSku(addonPacks[0].sku_code);
+    }
+  };
 
   const handleRefreshBalance = async () => {
     if (refreshingBalance || dataMode !== 'live' || isGuest) return;
@@ -51,24 +115,33 @@ export default function RechargeScreen() {
       openLoginGate('account');
       return;
     }
-    if (dataMode === 'mock') {
-      await simulateMockTopup(activePack.diamonds);
+    if (!activeProduct || billingBusy) return;
+    const ok = await purchaseProduct(activeProduct);
+    if (ok && dataMode === 'mock') {
       goBack();
-      return;
-    }
-    if (openingWallet) return;
-    setOpeningWallet(true);
-    try {
-      await openWebWallet();
-    } finally {
-      setOpeningWallet(false);
     }
   };
+
+  const needsLogin = dataMode === 'live' && isGuest;
+  const primaryPriceLabel = activeProduct
+    ? activeProduct.product_type === 'subscription' &&
+      activeProduct.intro_price_cents > 0 &&
+      activeProduct.intro_period === 'P1W'
+      ? `${formatCnyFromCents(activeProduct.intro_price_cents)} 首周`
+      : formatCnyFromCents(activeProduct.price_cents)
+    : undefined;
+
+  const permanentTotal = billingMe
+    ? billingMe.balances.permanent_credits + billingMe.balances.gateway_wallet_credits
+    : 0;
+  const resetDateText = billingMe
+    ? formatShortResetDate(billingMe.balances.subscription_resets_at)
+    : '';
 
   return (
     <View style={styles.root}>
       <OverlayHeader
-        title="充值星钻"
+        title="会员与星钻"
         leftKind="back"
         fallbackHref="/"
       />
@@ -80,7 +153,7 @@ export default function RechargeScreen() {
       >
         <View style={styles.balanceHero}>
           <View style={styles.heroHeadRow}>
-            <Text style={styles.heroHint}>星钻余额</Text>
+            <Text style={styles.heroHint}>总可用星钻</Text>
             {dataMode === 'live' && !isGuest ? (
               <Pressable
                 accessibilityRole="button"
@@ -98,67 +171,69 @@ export default function RechargeScreen() {
               </Pressable>
             ) : null}
           </View>
+
           <View style={styles.balanceRow}>
-            <Gem size={26} color={COLORS.brandRose} />
-            <Text style={styles.balanceNum}>{isGuest ? 0 : credits}</Text>
+            <Gem size={24} color={COLORS.brandRose} />
+            <Text style={styles.balanceNum}>{isGuest ? 0 : formatCreditsValue(credits)}</Text>
           </View>
+
+          {!isGuest && billingMe?.enabled ? (
+            <View style={styles.breakdownBox}>
+              <View style={styles.breakdownRow}>
+                <Text style={styles.breakdownLabel}>本期订阅星钻</Text>
+                <Text style={styles.breakdownValue}>
+                  {formatCreditsValue(billingMe.balances.subscription_credits)}
+                  {resetDateText ? `  ${resetDateText}` : ''}
+                </Text>
+              </View>
+              <View style={styles.breakdownRow}>
+                <Text style={styles.breakdownLabel}>永久星钻</Text>
+                <Text style={styles.breakdownValue}>{formatCreditsValue(permanentTotal)}</Text>
+              </View>
+              {billingMe.subscription ? (
+                <View style={styles.breakdownRow}>
+                  <Text style={styles.breakdownLabel}>当前会员</Text>
+                  <Text style={styles.breakdownValueActive}>
+                    {activeSubscriptionProduct?.title ?? billingMe.subscription.sku_code}
+                    {billingMe.benefits.daily_styling_1k_limit > 0
+                      ? `  换装 ${billingMe.benefits.daily_styling_1k_remaining}/${billingMe.benefits.daily_styling_1k_limit}`
+                      : ''}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
-        {dataMode === 'live' ? (
-          <View style={styles.walletGuideCard}>
-            <Text style={styles.guideTitle}>网页钱包充值</Text>
-            <Text style={styles.guideBody}>
-              星钻充值在网页钱包完成，支付后返回应用将自动更新余额。
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.packList}>
-            {RECHARGE_PACKS.map((p) => {
-              const selected = p.id === selectedPackId;
-              return (
-                <Pressable
-                  key={p.id}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: selected }}
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => undefined);
-                    setSelectedPackId(p.id);
-                  }}
-                  style={({ pressed }) => [
-                    styles.packCard,
-                    selected && styles.packCardSelected,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <View style={styles.packLeft}>
-                    <Text style={styles.packName}>{p.name}</Text>
-                    <Text style={styles.packSub}>{p.diamonds} 星钻</Text>
-                  </View>
-                  <Text style={styles.packPrice}>{p.price}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
+        <SubscriptionPaywallSheet
+          tab={tab}
+          onTabChange={handleTabChange}
+          subscriptions={subscriptions}
+          addonPacks={addonPacks}
+          selectedSku={activeProduct?.sku_code ?? ''}
+          onSelectSku={setSelectedSku}
+          onRestorePurchases={() => void restorePurchases()}
+          onOpenTerms={() => void openExternalLegalUrl(getTermsOfUseUrl())}
+          onOpenPrivacy={() => void openExternalLegalUrl(getPrivacyPolicyUrl())}
+          busy={billingBusy}
+        />
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
-        {dataMode === 'live' ? (
-          <InkButton
-            label={isGuest ? '登录后充值' : '前往网页钱包充值'}
-            icon={!isGuest ? <ExternalLink size={15} color={COLORS.textOnInk} /> : undefined}
-            loading={openingWallet}
-            onPress={() => void handleConfirm()}
-            style={{ flex: 1 }}
-          />
-        ) : (
-          <InkButton
-            label="模拟充值"
-            trailingLabel={activePack.price}
-            onPress={() => void handleConfirm()}
-            style={{ flex: 1 }}
-          />
-        )}
+        <InkButton
+          label={
+            needsLogin
+              ? '登录后开通'
+              : activeProduct?.product_type === 'addon_pack'
+                ? '立即购买'
+                : '立即开通'
+          }
+          trailingLabel={!needsLogin ? primaryPriceLabel : undefined}
+          loading={billingBusy}
+          disabled={!activeProduct || billingBusy}
+          onPress={() => void handleConfirm()}
+          style={{ flex: 1 }}
+        />
       </View>
     </View>
   );
@@ -174,16 +249,16 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 16,
-    gap: 12,
+    gap: 14,
   },
   balanceHero: {
-    paddingVertical: 18,
+    paddingVertical: 16,
     paddingHorizontal: 16,
-    borderRadius: 18,
+    borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
-    gap: 8,
+    gap: 10,
   },
   heroHeadRow: {
     flexDirection: 'row',
@@ -207,24 +282,6 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.textSecondary,
   },
-  walletGuideCard: {
-    padding: 16,
-    borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    gap: 6,
-  },
-  guideTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  guideBody: {
-    fontSize: 13,
-    lineHeight: 20,
-    color: COLORS.textSecondary,
-  },
   balanceRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -236,43 +293,31 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-  packList: {
-    gap: 10,
+  breakdownBox: {
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.borderLight,
+    gap: 8,
   },
-  packCard: {
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+  breakdownRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
   },
-  packCardSelected: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRose,
-  },
-  packLeft: {
-    flex: 1,
-    gap: 4,
-  },
-  packName: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  packSub: {
+  breakdownLabel: {
     fontSize: 13,
     color: COLORS.textSecondary,
+  },
+  breakdownValue: {
+    fontSize: 13,
+    color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-  packPrice: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
+  breakdownValueActive: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.brandRose,
     fontVariant: ['tabular-nums'],
   },
   footer: {
