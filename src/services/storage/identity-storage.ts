@@ -304,7 +304,6 @@ function parsePersistedIdentityPayload(
 
       items.push({
         id: String(obj.id),
-        kind: obj.kind === 'virtual' ? 'virtual' : 'self',
         name: String(obj.name),
         shotsCount:
           measuredCount > 0
@@ -406,7 +405,6 @@ export async function savePersistedIdentities(
         : null;
     const serializable = scoped.map((item) => ({
       id: item.id,
-      kind: item.kind,
       name: item.name,
       shotsCount: item.shotsCount,
       has360: item.has360,

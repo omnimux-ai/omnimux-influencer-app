@@ -19,7 +19,7 @@ This is a **public repository**: every commit, PR, issue, and comment is immedia
 ## Product Positioning: Strictly Women-Only
 
 - **Exclusive target audience**: Starmiro (星镜拍) serves **women exclusively** — female live streamers (秀场/颜值/才艺女主播), female beauty/fashion/lifestyle bloggers (颜值/穿搭女博主), womenswear live-commerce hosts (女装店播), and MCN/guild operators managing female creators.
-- **Mandatory scope**: Every product/feature proposal, UX flow, UI screen/component, visual asset, copy/microcopy/placeholder, prompt preset, remake template, styling category/option, virtual persona, demo fixture, and marketing material in this repository **MUST target women exclusively**.
+- **Mandatory scope**: Every product/feature proposal, UX flow, UI screen/component, visual asset, copy/microcopy/placeholder, prompt preset, remake template, styling category/option, demo fixture, and marketing material in this repository **MUST target women exclusively**.
 - **Portrait Co-Photo Props vs. Subject Boundary**: The Styling Workbench keeps an optional `animal` reference slot (e.g., sitting cat, dog, rabbit, horse) strictly as a co-photo companion element alongside a female subject — just like `furniture` props — never as a pet stand-in or non-human protagonist.
 - **Hard Never (never propose or introduce)**:
   - Do **not** propose, design, or add male users/personas, male templates/presets, menswear, male hairstyles/grooming/makeup options, male demo works, animal stand-in characters, or gender-selector / "male & female" / "unisex" expansion plans unless the user explicitly instructs otherwise for a specific task.

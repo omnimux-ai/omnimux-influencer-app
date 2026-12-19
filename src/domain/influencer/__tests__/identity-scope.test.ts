@@ -22,7 +22,6 @@ const readRepoFile = (relPath: string) =>
 
 function makeIdentity(overrides: Partial<StreamerIdentity> & { id: string }): StreamerIdentity {
   return {
-    kind: 'self',
     name: '测试形象',
     shotsCount: 1,
     has360: false,

@@ -50,8 +50,10 @@ describe('Batch 2 workflow ergonomics and recovery contracts', () => {
 
     expect(src).toContain('onDismiss={flushPendingPostDismiss}');
     expect(src).toContain('closePreviewAndRun');
-    expect(src).toContain('暂无虚拟分身，可相册导入或新建形象');
-    expect(src).toContain('暂无本人形象，可相册导入或新建形象');
+    expect(src).toContain('暂无形象，可相册导入或新建形象');
+    expect(src).not.toContain('虚拟分身');
+    expect(src).not.toContain('本人形象');
+    expect(src).not.toContain('SegmentedTrack');
     expect(src).toMatch(/cardBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
     expect(src).not.toContain('minHeight: 36');
     expect(src).not.toContain('·');

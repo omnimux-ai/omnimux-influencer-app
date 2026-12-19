@@ -197,7 +197,6 @@ import type {
   FemaleBodyPresetId,
   IdentityAspectRatio,
   IdentityFraming,
-  IdentityKind,
   IdentityModelVersion,
   IdentityModuleCardSlot,
   IdentityModuleMetadata,
@@ -590,14 +589,12 @@ export interface StyleReferenceInput {
 
 export interface SaveIdentityInput {
   name: string;
-  kind?: IdentityKind;
   shots: IdentityShots;
   shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
   setAsDefault?: boolean;
 }
 
 export interface ImportAlbumIdentityInput {
-  kind: IdentityKind;
   name: string;
   photos: AlbumPhotoCandidate[];
   setAsDefault: boolean;
@@ -617,7 +614,6 @@ export interface StudioGenerationInput {
   remoteShots?: Partial<Record<ShotSlotId, string>>;
   shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
   title?: string;
-  kind?: IdentityKind;
   useFreeOnboardingMultiview?: boolean;
 }
 
@@ -663,7 +659,6 @@ export interface StylingHistoryEntry {
 
 export interface CreateIdentityModuleInput {
   name?: string;
-  kind?: IdentityKind;
   bodyPresetId: FemaleBodyPresetId;
   modelId?: string;
   modelVersion?: IdentityModelVersion;
@@ -719,7 +714,6 @@ interface WorkbenchState {
   identities: StreamerIdentity[];
   defaultIdentityId: string;
   selectedIdentityId: string | null;
-  identityLibTab: IdentityKind;
   studioEntryMode: StudioEntryMode;
   studioPrefillIdentityId: string | null;
   studioGeneration: StudioGenerationDraft | null;
@@ -790,7 +784,6 @@ interface WorkbenchState {
 
   setDefaultIdentity: (id: string) => void;
   selectIdentityForRemake: (id: string | null) => void;
-  setIdentityLibTab: (tab: IdentityKind) => void;
   prepareStudio: (mode: StudioEntryMode, identityId?: string) => void;
   clearStudioGeneration: () => void;
   generateIdentityPreview: (
@@ -799,7 +792,6 @@ interface WorkbenchState {
   ) => Promise<boolean>;
   commitGeneratedIdentity: (opts: {
     name: string;
-    kind?: IdentityKind;
     setAsDefault?: boolean;
   }) => StreamerIdentity | null;
   clearStylingGeneration: () => void;
@@ -827,7 +819,6 @@ interface WorkbenchState {
   commitStylingLook: (opts: {
     entryId?: string;
     name?: string;
-    kind?: IdentityKind;
     setAsDefault?: boolean;
   }) => StreamerIdentity | null;
   generateMultiviewFromStylingResult: (
@@ -1782,7 +1773,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   identities: pinDefaultIdentityFirst(createInitialIdentities(), 'id_knit'),
   defaultIdentityId: 'id_knit',
   selectedIdentityId: 'id_knit',
-  identityLibTab: 'self',
   studioEntryMode: 'fresh',
   studioPrefillIdentityId: null,
   studioGeneration: null,
@@ -2216,10 +2206,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     set({ selectedIdentityId: id });
   },
 
-  setIdentityLibTab(identityLibTab) {
-    set({ identityLibTab });
-  },
-
   prepareStudio(studioEntryMode, identityId) {
     set({
       studioEntryMode,
@@ -2297,7 +2283,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         identityLock: input.identityLock,
         hasRefs: refCount > 0,
       });
-    const finalKind: IdentityKind = input.kind ?? 'self';
     const coverWhileRunning = input.shots.front ?? input.shots.half ?? input.shots.full ?? input.shots.side_full;
     const viewSpec = getViewModeSpec(input.viewMode);
     const modelMeta = getIdentityModelMeta(input.modelId);
@@ -2353,7 +2338,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           [taskId]: {
             title: finalTitle,
             ...(coverWhileRunning !== undefined ? { cover: coverWhileRunning } : {}),
-            identityKind: finalKind,
           },
         },
       }));
@@ -2394,7 +2378,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         const identityRecord: StreamerIdentity = {
           id: newId,
           gatewayTaskId: taskId,
-          kind: finalKind,
           name: finalTitle,
           shotsCount: Math.max(1, countCapturedShots(nextShots)),
           has360: input.viewMode === 'multiview_8',
@@ -2434,7 +2417,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           identities: nextIdentities,
           defaultIdentityId: nextDefaultId,
           selectedIdentityId: newId,
-          identityLibTab: finalKind,
         }));
         void savePersistedIdentities('mock', nextIdentities, nextDefaultId);
         useToastStore.getState().show(`「${finalTitle}」已生成完成`, 'success');
@@ -2567,7 +2549,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             localMeta: {
               title: finalTitle,
               ...(coverWhileRunning !== undefined ? { cover: coverWhileRunning } : {}),
-              identityKind: finalKind,
             },
             extraSuccessState: {
               studioGeneration: null,
@@ -2582,13 +2563,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     return true;
   },
 
-  commitGeneratedIdentity({ name, kind, setAsDefault }) {
+  commitGeneratedIdentity({ name, setAsDefault }) {
     const draft = get().studioGeneration;
     if (!draft || draft.status !== 'succeeded' || !draft.imageUri) {
       return null;
     }
 
-    const finalKind: IdentityKind = kind ?? 'self';
     const viewSpec = getViewModeSpec(draft.viewMode);
     const modelMeta = getIdentityModelMeta(draft.modelId);
     const refCount = countCapturedShots(draft.shots);
@@ -2616,7 +2596,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const identityRecord: StreamerIdentity = {
       id: newId,
       ...(draft.taskId ? { gatewayTaskId: draft.taskId } : {}),
-      kind: finalKind,
       name: finalName,
       shotsCount: Math.max(1, countCapturedShots(nextShots)),
       has360: draft.viewMode === 'multiview_8',
@@ -2658,7 +2637,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       identities: nextIdentities,
       defaultIdentityId: nextDefaultId,
       selectedIdentityId: newId,
-      identityLibTab: finalKind,
       studioGeneration: null,
     });
 
@@ -3342,19 +3320,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     return true;
   },
 
-  commitStylingLook({ entryId, name, kind, setAsDefault }) {
+  commitStylingLook({ entryId, name, setAsDefault }) {
     const history = get().stylingHistory;
     const activeId = entryId ?? get().stylingGeneration?.activeHistoryId;
     const entry = history.find((h) => h.id === activeId) ?? history[0];
     if (!entry) return null;
 
-    const finalKind: IdentityKind = kind ?? 'self';
     const finalName = (name ?? '').trim() || entry.title || '定制妆造形象';
     const newId = entry.taskId ? `gw_${entry.taskId}` : `styl_${Date.now()}`;
     const identityRecord: StreamerIdentity = {
       id: newId,
       ...(entry.taskId ? { gatewayTaskId: entry.taskId } : {}),
-      kind: finalKind,
       name: finalName,
       shotsCount: 1,
       has360: false,
@@ -3393,7 +3369,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       identities: nextIdentities,
       defaultIdentityId: nextDefaultId,
       selectedIdentityId: newId,
-      identityLibTab: finalKind,
     });
     void savePersistedIdentities(scope, nextIdentities, nextDefaultId);
     useToastStore
@@ -3419,7 +3394,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const modelId = input.modelId ?? DEFAULT_MODULE_MODEL_ID;
     const modelVersion = input.modelVersion ?? DEFAULT_MODULE_MODEL_VERSION;
     const resolution = input.resolution ?? DEFAULT_MODULE_RESOLUTION;
-    const finalKind: IdentityKind = input.kind ?? 'self';
     const existingNames = get().identities.map((x) => x.name);
     const finalName =
       normalizeIdentityModuleName(input.name ?? '') ||
@@ -3503,7 +3477,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
       const record: StreamerIdentity = {
         id: moduleId,
-        kind: finalKind,
         name: finalName,
         shotsCount: 1,
         has360: false,
@@ -3554,7 +3527,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         identities: nextIdentities,
         defaultIdentityId: nextDefaultId,
         selectedIdentityId: moduleId,
-        identityLibTab: finalKind,
         works: prependTaskToWorks(s.works, faceTask),
         worksFilter: 'all',
         localVideoMetaByTaskId: {
@@ -3800,7 +3772,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
       const record: StreamerIdentity = {
         id: moduleId,
-        kind: finalKind,
         name: finalName,
         shotsCount: 1,
         has360: false,
@@ -3834,7 +3805,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         identities: nextIdentities,
         defaultIdentityId: nextDefaultId,
         selectedIdentityId: moduleId,
-        identityLibTab: finalKind,
         works: prependTaskToWorks(s.works, createdTask),
         worksFilter: 'all',
         localVideoMetaByTaskId: {
@@ -4348,7 +4318,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           [taskId]: {
             title: mvTitle,
             cover: entry.imageUri,
-            identityKind: 'self',
           },
         },
       }));
@@ -4383,7 +4352,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         const record: StreamerIdentity = {
           id: mvId,
           gatewayTaskId: taskId,
-          kind: 'self',
           name: mvTitle,
           shotsCount: 1,
           has360: true,
@@ -4499,7 +4467,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             localMeta: {
               title: mvTitle,
               cover: entry.imageUri,
-              identityKind: 'self',
             },
           };
         },
@@ -4531,7 +4498,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         identities: nextIdentities,
         defaultIdentityId: existing.id,
         selectedIdentityId: existing.id,
-        identityLibTab: existing.kind,
       });
       void savePersistedIdentities(scope, nextIdentities, existing.id);
       useToastStore.getState().show('已在形象库中设为默认形象', 'success');
@@ -4547,7 +4513,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const record: StreamerIdentity = {
       id: newId,
       gatewayTaskId: task.task_id,
-      kind: 'self',
       name: task.title || (task.kind === 'styling' ? '定制妆造形象' : '专属形象'),
       shotsCount: 1,
       has360: Boolean(multiviewAsset) || viewMode === 'multiview_8',
@@ -4578,7 +4543,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       identities: nextIdentities,
       defaultIdentityId: newId,
       selectedIdentityId: newId,
-      identityLibTab: record.kind,
     });
     void savePersistedIdentities(scope, nextIdentities, newId);
     useToastStore.getState().show('已存入形象库并设为默认', 'success');
@@ -4597,7 +4561,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return false;
     }
 
-    const finalKind: IdentityKind = input.kind ?? 'self';
     const shotsCount = countCapturedShots(input.shots);
     const finalName = input.name.trim() || `${shotsCount}视角实拍形象`;
 
@@ -4605,7 +4568,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       const newId = `id_${Date.now()}`;
       const newIdentity: StreamerIdentity = {
         id: newId,
-        kind: finalKind,
         name: finalName,
         shotsCount,
         has360: false,
@@ -4634,7 +4596,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           input.setAsDefault !== false || !get().selectedIdentityId
             ? newId
             : get().selectedIdentityId,
-        identityLibTab: finalKind,
         studioGeneration: null,
       });
 
@@ -4677,7 +4638,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       const newId = `id_${Date.now()}`;
       const newIdentity: StreamerIdentity = {
         id: newId,
-        kind: finalKind,
         name: finalName,
         shotsCount,
         has360: false,
@@ -4707,7 +4667,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           input.setAsDefault !== false || !get().selectedIdentityId
             ? newId
             : get().selectedIdentityId,
-        identityLibTab: finalKind,
         studioGeneration: null,
       });
 
@@ -4745,7 +4704,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }
       const newIdentity = buildAlbumImportedIdentity({
         id: newId,
-        kind: input.kind,
         name: input.name,
         existingNames: get().identities.map((x) => x.name),
         photos: persistedPhotos,
@@ -4770,7 +4728,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         identities: nextIdentities,
         defaultIdentityId: nextDefaultId,
         selectedIdentityId: nextSelectedId,
-        identityLibTab: input.kind,
       });
 
       await savePersistedIdentities(startScope, nextIdentities, nextDefaultId);
@@ -5721,7 +5678,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     }
 
     if (!refPlan.some((item) => item.kind === 'identity' && (item.localUri || item.remoteUrl))) {
-      useToastStore.getState().show('请先采集或建档真实本人形象', 'error');
+      useToastStore.getState().show('请先导入或创建出镜形象', 'error');
       return false;
     }
 

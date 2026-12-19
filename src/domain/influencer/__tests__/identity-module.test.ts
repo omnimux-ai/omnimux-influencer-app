@@ -47,7 +47,6 @@ const bunRuntime = (globalThis as unknown as { Bun: BunRuntime }).Bun;
 function makeSampleModule(overrides?: Partial<StreamerIdentity>): StreamerIdentity {
   return {
     id: 'mod_test_01',
-    kind: 'self',
     name: '开播日常模组',
     shotsCount: 2,
     has360: false,

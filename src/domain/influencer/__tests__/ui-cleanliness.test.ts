@@ -302,7 +302,10 @@ describe('ui cleanliness contract', () => {
     const captureIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>采集照片</Text>');
     const bodyPresetIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>身材标尺</Text>');
     const specIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>出图规格</Text>');
-    const archiveIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>模组归档</Text>');
+    const archiveIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>形象名称</Text>');
+    expect(multiviewSrc).not.toContain('模组归档');
+    expect(multiviewSrc).not.toContain('虚拟分身');
+    expect(multiviewSrc).not.toContain('本人形象');
 
     expect(captureIdx).toBeGreaterThan(-1);
     expect(bodyPresetIdx).toBeGreaterThan(captureIdx);
@@ -765,9 +768,29 @@ describe('ui cleanliness contract', () => {
     expect(catalogSrc).not.toContain('萌宠');
     expect(catalogSrc).not.toContain('软萌猫咪');
     expect(catalogSrc).not.toContain('乖巧狗狗');
-    expect(catalogSrc).toContain('清冷御姐');
-    expect(catalogSrc).toContain('氧气甜妹');
-    expect(catalogSrc).not.toMatch(/id:\s*'id_v_cool'[\s\S]{0,400}starmiroMultiview360/);
+    const [identitiesSrc, multiviewSrc, albumSheetSrc, storeSrc] = await Promise.all([
+      readRepoText('app/identities.tsx'),
+      readRepoText('app/multiview-modeling.tsx'),
+      readRepoText('src/components/identity/AlbumImportSheet.tsx'),
+      readRepoText('src/stores/workbench-store.ts'),
+    ]);
+    for (const src of [
+      catalogSrc,
+      mediaAssetsSrc,
+      identitiesSrc,
+      multiviewSrc,
+      albumSheetSrc,
+      storeSrc,
+    ]) {
+      expect(src).not.toContain('id_v_cool');
+      expect(src).not.toContain('id_v_sweet');
+      expect(src).not.toContain('虚拟分身');
+      expect(src).not.toContain('IdentityKind');
+      expect(src).not.toContain('identityLibTab');
+      expect(src).not.toContain('starmiroVirtualCool');
+    }
+    expect(albumSheetSrc).not.toContain('形象分类');
+    expect(albumSheetSrc).not.toContain('SegmentedTrack');
 
     expect(STYLING_MENU_CATEGORIES.find((c) => c.id === 'animal')?.label).toBe('动物');
     expect(STYLING_CATEGORY_LABELS_ZH.animal).toBe('动物');

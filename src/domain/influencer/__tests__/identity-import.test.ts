@@ -90,12 +90,10 @@ describe('album identity import domain rules', () => {
   });
 
   it('generates sequential default names and builds StreamerIdentity safely', () => {
-    expect(buildDefaultAlbumIdentityName('self', ['相册形象 1', '开播日常妆'])).toBe('相册形象 2');
-    expect(buildDefaultAlbumIdentityName('virtual', ['虚拟分身 1', '虚拟分身 2'])).toBe('虚拟分身 3');
+    expect(buildDefaultAlbumIdentityName(['相册形象 1', '开播日常妆'])).toBe('相册形象 2');
 
     const identity = buildAlbumImportedIdentity({
       id: 'id_album_1',
-      kind: 'self',
       name: '   ',
       existingNames: ['相册形象 1'],
       photos: [
@@ -105,7 +103,7 @@ describe('album identity import domain rules', () => {
     });
 
     expect(identity.id).toBe('id_album_1');
-    expect(identity.kind).toBe('self');
+    expect('kind' in identity).toBe(false);
     expect(identity.name).toBe('相册形象 2');
     expect(identity.shotsCount).toBe(2);
     expect(identity.has360).toBe(false);
@@ -116,7 +114,6 @@ describe('album identity import domain rules', () => {
 
     const clamped = buildAlbumImportedIdentity({
       id: 'id_album_2',
-      kind: 'virtual',
       name: '0123456789ABCDEFGH',
       existingNames: [],
       photos: [{ uri: 'file:///v.jpg', bytes: 512, mimeType: 'image/jpeg' }],
@@ -126,7 +123,6 @@ describe('album identity import domain rules', () => {
     expect(() =>
       buildAlbumImportedIdentity({
         id: 'empty',
-        kind: 'self',
         name: '空',
         existingNames: [],
         photos: [],

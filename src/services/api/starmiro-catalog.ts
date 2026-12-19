@@ -456,7 +456,6 @@ export function createInitialIdentities(): StreamerIdentity[] {
   return [
     {
       id: 'id_knit',
-      kind: 'self',
       name: '开播日常模组',
       shotsCount: 4,
       has360: true,
@@ -520,7 +519,6 @@ export function createInitialIdentities(): StreamerIdentity[] {
     },
     {
       id: 'id_gala',
-      kind: 'self',
       name: '晚宴千金妆',
       shotsCount: 2,
       has360: true,
@@ -538,7 +536,6 @@ export function createInitialIdentities(): StreamerIdentity[] {
     },
     {
       id: 'id_cn',
-      kind: 'self',
       name: '清冷国风妆',
       shotsCount: 1,
       has360: false,
@@ -551,34 +548,6 @@ export function createInitialIdentities(): StreamerIdentity[] {
       shots: {
         front: MEDIA_ASSETS.starmiroModelBase as number,
       },
-    },
-    {
-      id: 'id_v_cool',
-      kind: 'virtual',
-      name: '清冷御姐',
-      shotsCount: 1,
-      has360: false,
-      polishLevel: 'studio',
-      polishLabel: '网感精修',
-      makeupId: 'raw',
-      makeupLabel: '清冷淡妆',
-      previewAsset: MEDIA_ASSETS.starmiroVirtualCool as number,
-      isDemo: true,
-      shots: {},
-    },
-    {
-      id: 'id_v_sweet',
-      kind: 'virtual',
-      name: '氧气甜妹',
-      shotsCount: 1,
-      has360: false,
-      polishLevel: 'natural',
-      polishLabel: '自然保真',
-      makeupId: 'raw',
-      makeupLabel: '日系清透',
-      previewAsset: MEDIA_ASSETS.starmiroJpWindow as number,
-      isDemo: true,
-      shots: {},
     },
   ];
 }

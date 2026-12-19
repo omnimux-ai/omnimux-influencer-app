@@ -5,7 +5,6 @@ import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-nati
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
-import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import {
   MAX_ALBUM_IDENTITY_SHOTS,
   buildDefaultAlbumIdentityName,
@@ -13,7 +12,6 @@ import {
   promoteAlbumPhotoToPrimary,
   type AlbumPhotoCandidate,
 } from '@/domain/influencer/identity-import';
-import type { IdentityKind } from '@/domain/influencer/types';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -21,13 +19,11 @@ import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 interface AlbumImportSheetProps {
   visible: boolean;
   initialPhotos: AlbumPhotoCandidate[];
-  initialKind: IdentityKind;
   defaultSetAsDefault: boolean;
   existingNames: string[];
   submitting: boolean;
   onClose: () => void;
   onConfirm: (payload: {
-    kind: IdentityKind;
     name: string;
     photos: AlbumPhotoCandidate[];
     setAsDefault: boolean;
@@ -37,9 +33,7 @@ interface AlbumImportSheetProps {
 interface AlbumImportDraft {
   anchor: AlbumPhotoCandidate[];
   photos: AlbumPhotoCandidate[];
-  kind: IdentityKind;
   nameInput: string;
-  nameTouched: boolean;
   setAsDefault: boolean;
 }
 
@@ -55,13 +49,11 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
       : {
           anchor: props.initialPhotos,
           photos: props.initialPhotos,
-          kind: props.initialKind,
-          nameInput: buildDefaultAlbumIdentityName(props.initialKind, props.existingNames),
-          nameTouched: false,
+          nameInput: buildDefaultAlbumIdentityName(props.existingNames),
           setAsDefault: props.defaultSetAsDefault,
         };
 
-  const { photos, kind, nameInput, setAsDefault } = activeDraft;
+  const { photos, nameInput, setAsDefault } = activeDraft;
   const busy = props.submitting || pickingMore;
 
   const updateDraft = (updater: (curr: AlbumImportDraft) => AlbumImportDraft) => {
@@ -72,9 +64,7 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
           : {
               anchor: props.initialPhotos,
               photos: props.initialPhotos,
-              kind: props.initialKind,
-              nameInput: buildDefaultAlbumIdentityName(props.initialKind, props.existingNames),
-              nameTouched: false,
+              nameInput: buildDefaultAlbumIdentityName(props.existingNames),
               setAsDefault: props.defaultSetAsDefault,
             };
       return updater(base);
@@ -86,16 +76,6 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
     setDraft(null);
     setPickingMore(false);
     props.onClose();
-  };
-
-  const handleKindChange = (nextKind: IdentityKind) => {
-    updateDraft((curr) => ({
-      ...curr,
-      kind: nextKind,
-      nameInput: curr.nameTouched
-        ? curr.nameInput
-        : buildDefaultAlbumIdentityName(nextKind, props.existingNames),
-    }));
   };
 
   const handleRepick = async () => {
@@ -183,7 +163,6 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
             loading={props.submitting}
             onPress={() =>
               void props.onConfirm({
-                kind,
                 name: nameInput,
                 photos,
                 setAsDefault,
@@ -271,23 +250,11 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>形象分类</Text>
-        <SegmentedTrack<IdentityKind>
-          value={kind}
-          onChange={handleKindChange}
-          options={[
-            { value: 'self', label: '本人形象' },
-            { value: 'virtual', label: '虚拟分身' },
-          ]}
-        />
-      </View>
-
-      <View style={styles.section}>
         <Text style={styles.sectionTitle}>形象名称</Text>
         <TextInput
           value={nameInput}
           onChangeText={(txt) => {
-            updateDraft((curr) => ({ ...curr, nameTouched: true, nameInput: txt }));
+            updateDraft((curr) => ({ ...curr, nameInput: txt }));
           }}
           maxLength={16}
           placeholder="输入形象名称"

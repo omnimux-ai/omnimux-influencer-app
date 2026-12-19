@@ -189,7 +189,6 @@ describe('media save domain helpers', () => {
   it('resolves identity portrait and 360 turnaround save targets', () => {
     const identity: StreamerIdentity = {
       id: 'id_1',
-      kind: 'self',
       name: '纯欲水光',
       shotsCount: 3,
       has360: true,

@@ -34,7 +34,6 @@ import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { ModalActionNotice } from '@/components/ui/ModalActionNotice';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
-import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import { useMediaSaveAction } from '@/components/ui/useMediaSaveAction';
@@ -47,7 +46,6 @@ import {
 } from '@/domain/influencer/identity-module';
 import { resolveIdentitySaveTarget } from '@/domain/influencer/media-save';
 import type {
-  IdentityKind,
   IdentityModuleCardSlot,
   StreamerIdentity,
 } from '@/domain/influencer/types';
@@ -89,8 +87,6 @@ export default function IdentitiesLibraryScreen() {
 
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
-  const identityLibTab = useWorkbenchStore((s) => s.identityLibTab);
-  const setIdentityLibTab = useWorkbenchStore((s) => s.setIdentityLibTab);
   const setDefaultIdentity = useWorkbenchStore((s) => s.setDefaultIdentity);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
@@ -173,10 +169,7 @@ export default function IdentitiesLibraryScreen() {
     );
   };
 
-  const filtered = pinDefaultIdentityFirst(
-    identities.filter((x) => x.kind === identityLibTab),
-    defaultIdentityId,
-  );
+  const filtered = pinDefaultIdentityFirst(identities, defaultIdentityId);
   const rows = groupAdaptiveGridRows(filtered, {
     getKey: (item) => item.id,
     getAspectRatio: (item) =>
@@ -192,7 +185,7 @@ export default function IdentitiesLibraryScreen() {
     loadingMore: loadingMoreTasks,
     hasError: Boolean(tasksLoadMoreError),
     itemsCount: rows.length,
-    resetKey: `${dataMode}:${identityLibTab}`,
+    resetKey: dataMode,
     onLoadMore: loadMoreLiveTasks,
   });
 
@@ -601,17 +594,6 @@ export default function IdentitiesLibraryScreen() {
         fallbackHref="/"
       />
 
-      <View style={styles.tabWrap}>
-        <SegmentedTrack<IdentityKind>
-          value={identityLibTab}
-          onChange={setIdentityLibTab}
-          options={[
-            { value: 'self', label: '本人形象' },
-            { value: 'virtual', label: '虚拟分身' },
-          ]}
-        />
-      </View>
-
       <FlatList<AdaptiveGridRow<StreamerIdentity>>
         ref={listRef}
         data={rows}
@@ -632,11 +614,7 @@ export default function IdentitiesLibraryScreen() {
             </View>
           ) : (
             <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>
-                {identityLibTab === 'virtual'
-                  ? '暂无虚拟分身，可相册导入或新建形象'
-                  : '暂无本人形象，可相册导入或新建形象'}
-              </Text>
+              <Text style={styles.emptyText}>暂无形象，可相册导入或新建形象</Text>
             </View>
           )
         }
@@ -693,7 +671,6 @@ export default function IdentitiesLibraryScreen() {
       <AlbumImportSheet
         visible={importSheetOpen}
         initialPhotos={importDraftPhotos}
-        initialKind={identityLibTab}
         defaultSetAsDefault={identities.length === 0}
         existingNames={identities.map((x) => x.name)}
         submitting={submitting}
@@ -775,14 +752,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bgApp,
   },
-  tabWrap: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 6,
-  },
   gridContent: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 12,
     paddingBottom: 24,
     gap: 10,
   },

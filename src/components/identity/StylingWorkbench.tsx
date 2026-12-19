@@ -1133,7 +1133,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     const saved = commitStylingLook({
       entryId: activeResultEntry.id,
       name: activeResultEntry.title,
-      kind: 'self',
       setAsDefault: true,
     });
     if (saved) {
@@ -1146,7 +1145,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     const saved = commitStylingLook({
       entryId: activeResultEntry.id,
       name: activeResultEntry.title,
-      kind: 'self',
       setAsDefault: true,
     });
     if (saved) {
