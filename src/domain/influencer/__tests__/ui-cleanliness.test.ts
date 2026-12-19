@@ -272,22 +272,23 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).not.toContain('自传<');
   });
 
-  it('migrates 多视角建模 into a standalone route with a Home entry and removes SegmentedTrack from 形象设计', async () => {
+  it('migrates 形象建模 into a standalone route with a Home entry and removes SegmentedTrack from 形象设计', async () => {
     const [multiviewSrc, studioSrc, homeSrc] = await Promise.all([
       readRepoText('app/multiview-modeling.tsx'),
       readRepoText('app/identity-studio.tsx'),
       readRepoText('app/index.tsx'),
     ]);
-    expect(multiviewSrc).toContain('title="多视角建模"');
+    expect(multiviewSrc).toContain('title="形象建模"');
+    expect(multiviewSrc).not.toContain('多视角建模');
     expect(multiviewSrc).not.toContain('多视建档');
-    expect(homeSrc).toContain('多视角建模');
+    expect(homeSrc).toContain('形象建模');
     expect(homeSrc).toContain("router.push('/multiview-modeling')");
     expect(studioSrc).not.toContain('多视角建模');
     expect(studioSrc).not.toContain('多视建档');
     expect(studioSrc).not.toContain('SegmentedTrack');
   });
 
-  it('removes 形象描述 input and presets, removes idle wireframe blueprint, and orders multiview sections', async () => {
+  it('removes 形象描述 input and presets, removes idle wireframe blueprint, and orders module modeling sections', async () => {
     const multiviewSrc = await readRepoText('app/multiview-modeling.tsx');
     expect(multiviewSrc).not.toContain('形象描述');
     expect(multiviewSrc).not.toContain('promptInput');
@@ -299,19 +300,21 @@ describe('ui cleanliness contract', () => {
     expect(multiviewSrc).toContain('{showGenerationStage ? (');
 
     const captureIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>采集照片</Text>');
-    const viewModeIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>视图模式</Text>');
+    const bodyPresetIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>身材标尺</Text>');
     const specIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>出图规格</Text>');
-    const archiveIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>形象归档</Text>');
+    const archiveIdx = multiviewSrc.indexOf('<Text style={styles.panelTitle}>模组归档</Text>');
 
     expect(captureIdx).toBeGreaterThan(-1);
-    expect(viewModeIdx).toBeGreaterThan(captureIdx);
-    expect(specIdx).toBeGreaterThan(viewModeIdx);
+    expect(bodyPresetIdx).toBeGreaterThan(captureIdx);
+    expect(specIdx).toBeGreaterThan(bodyPresetIdx);
     expect(archiveIdx).toBeGreaterThan(specIdx);
   });
 
-  it('defaults multiview modeling to gpt-image-2.6 and removes the image model picker strip', async () => {
+  it('defaults 形象建模 to gpt-image-2.6 sunburst 2K and removes the image model picker strip', async () => {
     const multiviewSrc = await readRepoText('app/multiview-modeling.tsx');
     expect(multiviewSrc).toContain('DEFAULT_IDENTITY_MODEL_ID');
+    expect(multiviewSrc).toContain('DEFAULT_MODULE_MODEL_VERSION');
+    expect(multiviewSrc).toContain('DEFAULT_MODULE_RESOLUTION');
     expect(multiviewSrc).toContain('<Text style={styles.panelTitle}>出图规格</Text>');
     expect(multiviewSrc).toContain('标准版 Flare');
     expect(multiviewSrc).toContain('精修版 Sunburst');
@@ -334,7 +337,7 @@ describe('ui cleanliness contract', () => {
     expect(stageSlice).not.toContain('contentFit="cover"');
 
     const captureStart = multiviewSrc.indexOf('styles.shotRowsWrap');
-    const captureEnd = multiviewSrc.indexOf('锁本人脸', captureStart);
+    const captureEnd = multiviewSrc.indexOf('身材标尺', captureStart);
     expect(captureStart).toBeGreaterThan(-1);
     expect(captureEnd).toBeGreaterThan(captureStart);
     const captureSlice = multiviewSrc.slice(captureStart, captureEnd);
@@ -432,7 +435,7 @@ describe('ui cleanliness contract', () => {
 
     expect(homeSrc).toContain('热门工具');
     expect(homeSrc).toContain('我的形象');
-    expect(homeSrc).toContain('多视角建模');
+    expect(homeSrc).toContain('形象建模');
     expect(homeSrc).toContain('超清视频');
     expect(homeSrc).toContain('超清图片');
     expect(homeSrc).toContain("router.push('/multiview-modeling')");

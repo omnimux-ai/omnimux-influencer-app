@@ -1,6 +1,10 @@
 import { FEMALE_HAIRSTYLES } from './hairstyles';
 import { ALBUM_IMPORT_POLISH_LABEL } from './identity-import';
 import {
+  isIdentityModule,
+  resolveModuleVideoHumanCards,
+} from './identity-module';
+import {
   countCapturedShots,
   isMultiPanelViewMode,
   SHOT_SLOT_ORDER,
@@ -438,7 +442,15 @@ export function prepareRemakeStyleReferences(params: {
 export function buildMotionReferencePlan(params: {
   identity: Pick<
     StreamerIdentity,
-    'id' | 'shots' | 'remoteShots' | 'shotMeta' | 'previewAsset' | 'sourceType' | 'viewMode'
+    | 'id'
+    | 'shots'
+    | 'remoteShots'
+    | 'shotMeta'
+    | 'previewAsset'
+    | 'sourceType'
+    | 'viewMode'
+    | 'assetKind'
+    | 'module'
   >;
   styleRefs?: MotionStyleRefInput[];
   customRefs?: Pick<
@@ -473,7 +485,32 @@ export function buildMotionReferencePlan(params: {
     });
   };
 
-  if (params.identity.sourceType === 'generated') {
+  if (isIdentityModule(params.identity)) {
+    const humanCards = resolveModuleVideoHumanCards(params.identity as StreamerIdentity);
+    for (const card of humanCards) {
+      const remoteUrl =
+        card.remoteUrl && card.remoteUrl.startsWith('http')
+          ? card.remoteUrl
+          : typeof card.uri === 'string' && card.uri.startsWith('http')
+            ? card.uri
+            : undefined;
+      const localUri =
+        !remoteUrl && typeof card.uri === 'string' && !card.uri.startsWith('mock://')
+          ? card.uri
+          : undefined;
+      const assetModule = !remoteUrl && !localUri && typeof card.uri === 'number' ? card.uri : undefined;
+      if (!remoteUrl && !localUri && assetModule === undefined) continue;
+      pushIfRoom({
+        kind: 'identity',
+        roleLabel: card.roleLabel,
+        slot: card.mappedShotSlot,
+        remoteUrl,
+        localUri,
+        assetModule,
+        fileName: `${params.identity.id}-${card.slot}`,
+      });
+    }
+  } else if (params.identity.sourceType === 'generated') {
     const preview = params.identity.previewAsset;
     if (typeof preview === 'string' && preview) {
       if (preview.startsWith('http')) {
@@ -504,33 +541,35 @@ export function buildMotionReferencePlan(params: {
     }
   }
 
-  for (const slot of SHOT_SLOT_ORDER) {
-    const cachedRemote = params.identity.remoteShots?.[slot];
-    const rawShot = params.identity.shots[slot];
-    const remoteUrl =
-      cachedRemote && cachedRemote.startsWith('http')
-        ? cachedRemote
-        : typeof rawShot === 'string' && rawShot.startsWith('http')
+  if (!isIdentityModule(params.identity)) {
+    for (const slot of SHOT_SLOT_ORDER) {
+      const cachedRemote = params.identity.remoteShots?.[slot];
+      const rawShot = params.identity.shots[slot];
+      const remoteUrl =
+        cachedRemote && cachedRemote.startsWith('http')
+          ? cachedRemote
+          : typeof rawShot === 'string' && rawShot.startsWith('http')
+            ? rawShot
+            : undefined;
+      const localUri =
+        !remoteUrl && typeof rawShot === 'string' && !rawShot.startsWith('mock://')
           ? rawShot
           : undefined;
-    const localUri =
-      !remoteUrl && typeof rawShot === 'string' && !rawShot.startsWith('mock://')
-        ? rawShot
-        : undefined;
-    if (!remoteUrl && !localUri) continue;
+      if (!remoteUrl && !localUri) continue;
 
-    const isPrimary = plan.length === 0;
-    pushIfRoom({
-      kind: 'identity',
-      roleLabel: isPrimary ? '主出镜形象' : '人物多视角参考',
-      ...(!isPrimary ? { detail: IDENTITY_SHOT_DETAIL_LABELS[slot] } : {}),
-      slot,
-      remoteUrl,
-      localUri,
-      bytes: params.identity.shotMeta?.[slot]?.bytes,
-      mimeType: params.identity.shotMeta?.[slot]?.mimeType,
-      fileName: `${params.identity.id}-${slot}`,
-    });
+      const isPrimary = plan.length === 0;
+      pushIfRoom({
+        kind: 'identity',
+        roleLabel: isPrimary ? '主出镜形象' : '人物多视角参考',
+        ...(!isPrimary ? { detail: IDENTITY_SHOT_DETAIL_LABELS[slot] } : {}),
+        slot,
+        remoteUrl,
+        localUri,
+        bytes: params.identity.shotMeta?.[slot]?.bytes,
+        mimeType: params.identity.shotMeta?.[slot]?.mimeType,
+        fileName: `${params.identity.id}-${slot}`,
+      });
+    }
   }
 
   if (plan.length === 0 && typeof params.identity.previewAsset === 'string') {
@@ -827,6 +866,12 @@ export function compileRemakePrompt(
     resolveRemakePolishDirective(identity.polishLabel),
     resolveRemakeMakeupDirective(identity.makeupLabel),
   ];
+  const hasModuleFullbodyRef = (imageRefs ?? []).some(
+    (ref) => ref.kind === 'identity' && ref.roleLabel === '素衣全身卡' && ref.imageIndex > 1,
+  );
+  if (hasModuleFullbodyRef) {
+    parts.push('人物面部五官与肤质严格以 @图片1 为准，全身身高比例与体态参考素衣全身卡，保持真人实拍质感');
+  }
   if (identity.has360) {
     parts.push('人物面部与骨相保持 360° 一致性');
   }

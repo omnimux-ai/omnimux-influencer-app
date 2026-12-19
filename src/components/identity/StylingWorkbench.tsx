@@ -50,6 +50,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getFemalePropMediaAsset } from '@/assets/female-prop-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { shouldShowDailyFreeStylingBadge } from '@/domain/influencer/app-billing';
+import { getFemaleBodyPreset, isIdentityModule } from '@/domain/influencer/identity-module';
 import {
   FEMALE_PROP_CATEGORIES,
   filterFemalePropOptions,
@@ -245,22 +246,50 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     [dataMode, gatewayCapabilities.styling?.taxonomy],
   );
 
-  const initialSubject = useMemo(() => {
-    const prefillTarget =
+  const moduleIdentities = useMemo(
+    () => identities.filter((x) => isIdentityModule(x)),
+    [identities],
+  );
+
+  const initialPrefillTarget = useMemo(
+    () =>
       studioEntryMode === 'prefill'
-        ? identities.find((x) => x.id === (studioPrefillIdentityId ?? defaultIdentityId))
-        : null;
-    if (prefillTarget) {
-      const candidate = prefillTarget.shots.front ?? prefillTarget.previewAsset;
+        ? (identities.find((x) => x.id === (studioPrefillIdentityId ?? defaultIdentityId)) ?? null)
+        : null,
+    [defaultIdentityId, identities, studioEntryMode, studioPrefillIdentityId],
+  );
+
+  const initialModule =
+    initialPrefillTarget && isIdentityModule(initialPrefillTarget)
+      ? initialPrefillTarget
+      : null;
+
+  const initialSubject = useMemo(() => {
+    if (initialModule?.module) {
+      const faceCard = initialModule.module.cards.face;
+      const candidate =
+        (faceCard?.status === 'ready' && faceCard.uri ? faceCard.uri : undefined) ??
+        initialModule.module.sourceFrontUri ??
+        initialModule.previewAsset;
+      if (candidate && (dataMode === 'mock' || typeof candidate === 'string')) {
+        return {
+          uri: candidate,
+          remoteUrl: faceCard?.remoteUrl ?? initialModule.module.sourceFrontRemoteUrl ?? initialModule.remoteShots?.front,
+          meta: initialModule.shotMeta?.front,
+        };
+      }
+    }
+    if (initialPrefillTarget) {
+      const candidate = initialPrefillTarget.shots.front ?? initialPrefillTarget.previewAsset;
       if (
         candidate &&
         (dataMode === 'mock' ||
-          (typeof candidate === 'string' && !prefillTarget.isDemo && prefillTarget.viewMode !== 'multiview_8'))
+          (typeof candidate === 'string' && !initialPrefillTarget.isDemo && initialPrefillTarget.viewMode !== 'multiview_8'))
       ) {
         return {
           uri: candidate,
-          remoteUrl: prefillTarget.remoteShots?.front,
-          meta: prefillTarget.shotMeta?.front,
+          remoteUrl: initialPrefillTarget.remoteShots?.front,
+          meta: initialPrefillTarget.shotMeta?.front,
         };
       }
     }
@@ -272,8 +301,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       };
     }
     return { uri: null as string | number | null, remoteUrl: undefined, meta: undefined };
-  }, [dataMode, defaultIdentityId, identities, studioEntryMode, studioPrefillIdentityId]);
+  }, [dataMode, initialModule, initialPrefillTarget]);
 
+  const [activeModuleId, setActiveModuleId] = useState<string | null>(initialModule?.id ?? null);
   const [subjectUri, setSubjectUri] = useState<string | number | null>(initialSubject.uri);
   const [remoteSubjectUrl, setRemoteSubjectUrl] = useState<string | undefined>(
     initialSubject.remoteUrl,
@@ -282,6 +312,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     initialSubject.meta,
   );
   const [failedSubjectUri, setFailedSubjectUri] = useState<string | number | null>(null);
+
+  const activeModule = useMemo(
+    () => (activeModuleId ? (moduleIdentities.find((m) => m.id === activeModuleId) ?? null) : null),
+    [activeModuleId, moduleIdentities],
+  );
 
   const [activeCat, setActiveCat] = useState<string | null>('preset');
   const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(undefined);
@@ -295,7 +330,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [locks, setLocks] = useState<Record<string, boolean>>({});
   const [previewDraft, setPreviewTarget] = useState<PreviewTargetState | null>(null);
 
-  const [tierId, setTierId] = useState<StylingGenerationTierId>('fast');
+  const [tierId, setTierId] = useState<StylingGenerationTierId>(
+    initialModule ? 'studio' : 'fast',
+  );
   const [aspectRatio, setAspectRatio] = useState<IdentityAspectRatio>(DEFAULT_STYLING_ASPECT_RATIO);
   const [prompt, setPrompt] = useState('');
 
@@ -550,7 +587,16 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const confirmMediaItems = useMemo(() => {
     const items: { key: string; label: string; source: string | number; isContain?: boolean }[] = [];
     if (subjectUri) {
-      items.push({ key: 'subject', label: '原片', source: subjectUri });
+      items.push({ key: 'subject', label: activeModule ? '人脸标准' : '原片', source: subjectUri });
+    }
+    if (activeModule?.module) {
+      const preset = getFemaleBodyPreset(activeModule.module.bodyPresetId);
+      items.push({
+        key: 'module-pose',
+        label: '身材姿态',
+        source: MEDIA_ASSETS[preset.poseAssetKey] as number,
+        isContain: true,
+      });
     }
     const activeRecipeId = selectedPresetId ?? baseRecipeId;
     const activeRecipePreset = activeRecipeId
@@ -601,6 +647,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
     return items;
   }, [
+    activeModule,
     baseRecipeId,
     customUploads,
     selectedPresetId,
@@ -612,6 +659,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const confirmPromptSummaryItems = useMemo(() => {
     const items: { key: string; categoryLabel: string; valueLabel: string; swatch?: string }[] = [];
+    if (activeModule?.module) {
+      const preset = getFemaleBodyPreset(activeModule.module.bodyPresetId);
+      items.push({
+        key: 'module',
+        categoryLabel: '形象模组',
+        valueLabel: `${activeModule.name} ${preset.label}`,
+      });
+    }
     const hasBodyMedia = Boolean(
       selection.body_type?.[0] && resolveBuiltInOptionImage('body_type', selection.body_type[0]),
     );
@@ -648,7 +703,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       });
     }
     return items;
-  }, [customUploads, selection, taxonomy]);
+  }, [activeModule, customUploads, selection, taxonomy]);
 
   const readinessCheck = useMemo(() => {
     if (!subjectUri) return { ok: false, reason: '请先上传素颜原片' };
@@ -720,6 +775,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         return;
       }
     }
+    setActiveModuleId(null);
     setSubjectUri(asset.uri);
     setFailedSubjectUri(null);
     setRemoteSubjectUrl(undefined);
@@ -752,6 +808,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       showToast('请在相册选取本人正面照片', 'info');
       return;
     }
+    setActiveModuleId(null);
     setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
     setRemoteSubjectUrl(undefined);
     setSubjectMeta(undefined);
@@ -778,6 +835,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       showToast('相机不可用，请从相册选取照片', 'error');
       return;
     }
+    setActiveModuleId(null);
     setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
     setRemoteSubjectUrl(undefined);
     setSubjectMeta(undefined);
@@ -1048,6 +1106,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           subjectUri,
           remoteSubjectUrl,
           subjectMeta,
+          ...(activeModuleId ? { moduleIdentityId: activeModuleId } : {}),
           tierId,
           aspectRatio: effectiveAspectRatio,
           selection,
@@ -2231,6 +2290,75 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         onClose={() => setPhotoSheetOpen(false)}
       >
         <View style={styles.sheetGap}>
+          {moduleIdentities.length > 0 ? (
+            <View style={styles.sheetSection}>
+              <Text style={styles.sheetFieldLabel}>形象模组</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.modulePickStrip}
+              >
+                {moduleIdentities.map((mod) => {
+                  const selected = mod.id === activeModuleId;
+                  const preset = mod.module ? getFemaleBodyPreset(mod.module.bodyPresetId) : null;
+                  const thumb = mod.module?.cards.base_fullbody?.uri ?? mod.module?.cards.face?.uri ?? mod.previewAsset;
+                  return (
+                    <Pressable
+                      key={mod.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`使用模组 ${mod.name}`}
+                      accessibilityState={{ selected }}
+                      onPress={() => {
+                        const faceCard = mod.module?.cards.face;
+                        const nextUri =
+                          (faceCard?.status === 'ready' && faceCard.uri ? faceCard.uri : undefined) ??
+                          mod.module?.sourceFrontUri ??
+                          mod.previewAsset;
+                        const nextRemote =
+                          faceCard?.remoteUrl ?? mod.module?.sourceFrontRemoteUrl ?? mod.remoteShots?.front;
+                        setActiveModuleId(mod.id);
+                        setSubjectUri(nextUri);
+                        setFailedSubjectUri(null);
+                        setRemoteSubjectUrl(nextRemote);
+                        setSubjectMeta(mod.shotMeta?.front);
+                        setTierId('studio');
+                        setPhotoSheetOpen(false);
+                        setPreviewTarget(null);
+                      }}
+                      style={({ pressed }) => [
+                        styles.modulePickCard,
+                        selected && styles.modulePickCardActive,
+                        pressed && { opacity: 0.85 },
+                      ]}
+                    >
+                      <View style={styles.modulePickThumb}>
+                        <AmbientMediaImage
+                          source={thumb}
+                          fit="cover"
+                          contentPosition="top"
+                          loadingPlaceholder="none"
+                        />
+                      </View>
+                      <Text
+                        style={[
+                          styles.modulePickName,
+                          selected && styles.modulePickNameActive,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {mod.name}
+                      </Text>
+                      {preset ? (
+                        <Text style={styles.modulePickMeta} numberOfLines={1}>
+                          {preset.label}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
           <InkButton
             label="从相册选取"
             onPress={() => void handlePickSubjectFromAlbum()}
@@ -2245,6 +2373,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               label="加载示例原片"
               variant="secondary"
               onPress={() => {
+                setActiveModuleId(null);
                 setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
                 setRemoteSubjectUrl(undefined);
                 setSubjectMeta(undefined);
@@ -2256,6 +2385,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             <Pressable
               accessibilityRole="button"
               onPress={() => {
+                setActiveModuleId(null);
                 setSubjectUri(null);
                 setRemoteSubjectUrl(undefined);
                 setSubjectMeta(undefined);
@@ -2315,10 +2445,16 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       item.key !== 'body_type' && item.key !== 'furniture' && item.isContain
                     }
                     studioBackgroundColor={
-                      item.key === 'furniture' ? COLORS.surfaceStudioGrey : undefined
+                      item.key === 'furniture'
+                        ? COLORS.surfaceStudioGrey
+                        : item.key === 'module-pose'
+                          ? '#FFFFFF'
+                          : undefined
                     }
                     loadingPlaceholder={
-                      item.key === 'body_type' || item.key === 'furniture' ? 'none' : undefined
+                      item.key === 'body_type' || item.key === 'furniture' || item.key === 'module-pose'
+                        ? 'none'
+                        : undefined
                     }
                     blurRadius={8}
                   />
@@ -3002,6 +3138,45 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: COLORS.textSecondary,
+  },
+  modulePickStrip: {
+    gap: 10,
+    paddingVertical: 2,
+  },
+  modulePickCard: {
+    width: 84,
+    minHeight: TOUCH_TARGET_MIN,
+    padding: 5,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
+    gap: 4,
+  },
+  modulePickCardActive: {
+    backgroundColor: COLORS.brandRoseBg,
+    borderColor: COLORS.brandRose,
+  },
+  modulePickThumb: {
+    width: '100%',
+    aspectRatio: 3 / 4,
+    borderRadius: 8,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceMedia,
+  },
+  modulePickName: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  modulePickNameActive: {
+    color: COLORS.brandRose,
+  },
+  modulePickMeta: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
   },
   clearSubjectBtn: {
     minHeight: TOUCH_TARGET_MIN,

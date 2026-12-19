@@ -361,7 +361,15 @@ export function resolveTaskSaveTarget(
 export function resolveIdentitySaveTarget(
   identity: StreamerIdentity,
   showingMultiView: boolean,
+  override?: { source: string | number; label: string },
 ): ResolvedSaveTarget | null {
+  if (override && isUsableSource(override.source)) {
+    return {
+      source: typeof override.source === 'string' ? override.source.trim() : override.source,
+      mediaKind: 'image',
+      label: override.label,
+    };
+  }
   if (showingMultiView && isUsableSource(identity.multiviewAsset)) {
     return {
       source:
