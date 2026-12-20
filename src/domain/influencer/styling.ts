@@ -1107,6 +1107,30 @@ export function hasNonStudioSceneSelection(params: {
   return false;
 }
 
+/** Returns true when styling selections, preset, or user prompt explicitly specify an outfit. */
+export function hasExplicitCostumeSelection(params: {
+  selection?: Selection;
+  presetId?: string;
+  userPrompt?: string;
+}): boolean {
+  if (hasSelectedCategoryOption(params.selection?.costume)) {
+    return true;
+  }
+  if (params.presetId) {
+    const preset = STYLING_PRESETS.find((p) => p.id === params.presetId);
+    if (
+      preset &&
+      preset.promptSlots.costume.trim().length > 0 &&
+      (params.selection?.costume === undefined ||
+        sameSelectionPicks(params.selection.costume, preset.selection.costume))
+    ) {
+      return true;
+    }
+  }
+  const trimmedUser = params.userPrompt?.trim() ?? '';
+  return Boolean(trimmedUser && EXPLICIT_COSTUME_INTENT_RE.test(trimmedUser));
+}
+
 /** Filters styling presets by scenario category; `'all'` returns the full list. */
 export function filterStylingPresetsByCategory(
   presets: readonly StylingPresetSpec[],

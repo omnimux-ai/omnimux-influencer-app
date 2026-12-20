@@ -7,6 +7,7 @@ import {
   FEMALE_BODY_PRESETS,
   MODULE_ANTI_MANNEQUIN_DIRECTIVE,
   MODULE_CARD_ORDER,
+  MODULE_DEFAULT_PLAIN_OUTFIT_DIRECTIVE,
   MODULE_PROMPT_MAX_RUNES,
   buildModuleBaseFullbodyPrompt,
   buildModuleCardStylingRequest,
@@ -19,6 +20,7 @@ import {
   collectModuleSubTaskIds,
   formatIdentityModuleSummaryLabel,
   getFemaleBodyPreset,
+  hasCostumeIntentInPrompt,
   hasRealSceneIntentInPrompt,
   isIdentityModule,
   normalizeIdentityModuleName,
@@ -227,6 +229,65 @@ describe('identity-module domain invariants', () => {
     });
     expect(tryOnWithSceneSelection).not.toContain('纯白无影棚背景（#FFFFFF）');
     expect(tryOnWithSceneSelection).toContain('环境色温反色');
+
+    // Default plain-outfit fallback prevents grey mannequin bodysuit/barefoot leaks
+    expect(hasCostumeIntentInPrompt('复古水洗丹宁女装穿搭')).toBe(true);
+    expect(hasCostumeIntentInPrompt('女性利落极简廓形西装穿搭')).toBe(true);
+    expect(hasCostumeIntentInPrompt('高雅端庄适合礼服与晚宴')).toBe(false);
+    expect(hasCostumeIntentInPrompt('深色衣物边缘自然融入环境阴影')).toBe(false);
+    expect(hasCostumeIntentInPrompt('')).toBe(false);
+
+    expect(tryOnWithCostume).not.toContain(MODULE_DEFAULT_PLAIN_OUTFIT_DIRECTIVE);
+    expect(tryOnWithoutCostume).toContain(MODULE_DEFAULT_PLAIN_OUTFIT_DIRECTIVE);
+    expect(
+      buildModuleStylingCompositePrompt({
+        bodyPresetId: 'female_164_standard',
+        hasCustomCostumeImage: false,
+        stylingRecipePrompt: '发型采用编发盘髻（高雅端庄适合礼服与晚宴）',
+      }),
+    ).toContain(MODULE_DEFAULT_PLAIN_OUTFIT_DIRECTIVE);
+    expect(
+      buildModuleStylingCompositePrompt({
+        bodyPresetId: 'female_164_standard',
+        hasCustomCostumeImage: false,
+        hasCostumeSelection: true,
+        stylingRecipePrompt: '韩系淡妆',
+      }),
+    ).not.toContain(MODULE_DEFAULT_PLAIN_OUTFIT_DIRECTIVE);
+    expect(
+      buildModuleStylingCompositePrompt({
+        bodyPresetId: 'female_164_standard',
+        hasCustomCostumeImage: false,
+        stylingRecipePrompt: '复古水洗丹宁女装穿搭',
+      }),
+    ).not.toContain(MODULE_DEFAULT_PLAIN_OUTFIT_DIRECTIVE);
+
+    expect(
+      buildModuleLegacyStylingCompositePrompt({
+        bodyPresetId: 'female_164_standard',
+        hasPoseRef: true,
+        poseImageIndex: 2,
+        stylingRecipePrompt: '发型采用中分内扣短波波',
+      }),
+    ).toContain(MODULE_DEFAULT_PLAIN_OUTFIT_DIRECTIVE);
+    expect(
+      buildModuleLegacyStylingCompositePrompt({
+        bodyPresetId: 'female_164_standard',
+        hasPoseRef: true,
+        poseImageIndex: 2,
+        hasCostumeRef: true,
+        stylingRecipePrompt: '发型采用中分内扣短波波',
+      }),
+    ).not.toContain(MODULE_DEFAULT_PLAIN_OUTFIT_DIRECTIVE);
+    expect(
+      buildModuleLegacyStylingCompositePrompt({
+        bodyPresetId: 'female_164_standard',
+        hasPoseRef: true,
+        poseImageIndex: 2,
+        hasCostumeSelection: true,
+        stylingRecipePrompt: '女性利落极简廓形西装穿搭',
+      }),
+    ).not.toContain(MODULE_DEFAULT_PLAIN_OUTFIT_DIRECTIVE);
   });
 
   it('strictly excludes cold-grey mannequin cards from video motion references', () => {

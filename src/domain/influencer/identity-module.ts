@@ -120,6 +120,19 @@ export const FEMALE_BODY_PRESETS: readonly FemaleBodyPresetSpec[] = [
 export const MODULE_ANTI_MANNEQUIN_DIRECTIVE =
   '【真实人像渲染与防白模串味（不要删）】\n图 1 仅作为姿态、身高与体型围度的结构参考，将整个白模彻底渲染为有血有肉的真实人物，呈现自然真实肤色与肌肤纹理，不残留任何灰色雕塑材质、深灰打底或黑色关节线；衣服按真实面料厚度与版型自然垂坠，不把宽松衣裤裙摆紧身勒在白模腿部轮廓上。';
 
+export const MODULE_DEFAULT_PLAIN_OUTFIT_DIRECTIVE =
+  '统一换穿极简干净的基础素衣定妆套装：素色纯白合身圆领短袖棉质 T 恤（下摆自然轻收或贴合高腰线）、中蓝色直筒九分牛仔裤、干净纯白低帮平底小白鞋，无多余标志与饰品，严禁保留姿态白模上的深炭灰无痕背心平角打底或赤脚状态。';
+
+const MODULE_COSTUME_INTENT_RE =
+  /穿搭|换装|西装|风衣|针织衫|毛衣|衬衫|连衣裙|长裙|短裙|半身裙|修身礼服|晚礼服|汉服|旗袍|吊带|牛仔|丹宁|卫衣|工装|夹克|马甲|女装上衣|运动短款上衣|长裤|短裤|西裤|瑜伽裤|服饰仅参考|服装款式|基础素衣/;
+
+/** Detects whether a styling recipe prompt explicitly specifies an outfit. */
+export function hasCostumeIntentInPrompt(prompt: string | undefined): boolean {
+  const text = prompt?.trim() ?? '';
+  if (!text) return false;
+  return MODULE_COSTUME_INTENT_RE.test(text);
+}
+
 function truncateRunes(input: string, maxRunes: number): string {
   const chars = Array.from(input.trim());
   return chars.length <= maxRunes ? chars.join('') : chars.slice(0, maxRunes).join('');
@@ -475,6 +488,7 @@ export function hasRealSceneIntentInPrompt(prompt: string | undefined): boolean 
 export function buildModuleStylingCompositePrompt(params: {
   bodyPresetId: FemaleBodyPresetId;
   hasCustomCostumeImage: boolean;
+  hasCostumeSelection?: boolean;
   hasSceneSelection?: boolean;
   extraSlotOrder?: readonly StylingRefSlot[];
   stylingRecipePrompt?: string;
@@ -487,6 +501,10 @@ export function buildModuleStylingCompositePrompt(params: {
   const recipe = params.stylingRecipePrompt?.trim() ?? '';
   const hasSceneContext =
     hasCustomScene || Boolean(params.hasSceneSelection) || hasRealSceneIntentInPrompt(recipe);
+  const hasCostumeContext =
+    Boolean(params.hasCustomCostumeImage) ||
+    Boolean(params.hasCostumeSelection) ||
+    hasCostumeIntentInPrompt(recipe);
 
   const blocks: string[] = [
     hasSceneContext
@@ -502,6 +520,8 @@ export function buildModuleStylingCompositePrompt(params: {
       '【图 2：服装、鞋饰与道具 1:1 锁定】',
       '完整穿齐并精准还原图 2 服装参考中的全部单品、版型剪裁、露肤位置、印花纹理、鞋款与配饰细节；忽略图 2 的背景或多余人物残影。',
     );
+  } else if (!hasCostumeContext) {
+    blocks.push('【基础素衣兜底穿搭】', MODULE_DEFAULT_PLAIN_OUTFIT_DIRECTIVE);
   }
 
   blocks.push(
@@ -540,6 +560,8 @@ export function buildModuleLegacyStylingCompositePrompt(params: {
   bodyPresetId: FemaleBodyPresetId;
   hasPoseRef: boolean;
   poseImageIndex?: number;
+  hasCostumeRef?: boolean;
+  hasCostumeSelection?: boolean;
   hasSceneRef?: boolean;
   hasSceneSelection?: boolean;
   stylingRecipePrompt?: string;
@@ -552,6 +574,10 @@ export function buildModuleLegacyStylingCompositePrompt(params: {
     Boolean(params.hasSceneRef) ||
     Boolean(params.hasSceneSelection) ||
     hasRealSceneIntentInPrompt(recipe);
+  const hasCostumeContext =
+    Boolean(params.hasCostumeRef) ||
+    Boolean(params.hasCostumeSelection) ||
+    hasCostumeIntentInPrompt(recipe);
 
   const blocks: string[] = [
     hasSceneContext
@@ -568,6 +594,10 @@ export function buildModuleLegacyStylingCompositePrompt(params: {
       `严格遵循图 ${poseIdx} 姿态白模的全身动作姿态、头部偏转、肩胯扭转、手臂与手指形态、身高画幅占比与头顶留白、真实肩腰臀与四肢围度体态（${preset.bodyDesc}）、以及双脚踩地位置与脚尖朝向。同步保留图 ${poseIdx} 的头部大小与自然脖子比例，不要擅自缩放头身比或拉高拉窄。`,
       formatAntiMannequinDirectiveForImage(poseIdx),
     );
+  }
+
+  if (!hasCostumeContext) {
+    blocks.push('【基础素衣兜底穿搭】', MODULE_DEFAULT_PLAIN_OUTFIT_DIRECTIVE);
   }
 
   if (recipe) {

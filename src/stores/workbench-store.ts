@@ -189,6 +189,7 @@ import {
   compileStylingRecipePrompt,
   compileStylingRequestPayload,
   getStylingCategoryLabel,
+  hasExplicitCostumeSelection,
   hasNonStudioSceneSelection,
   isSystemTemplateReference,
   quoteStylingGenerationCredits,
@@ -2872,11 +2873,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       Boolean(preCheckRefsForPayload[slot]?.url?.trim()),
     );
     const preCheckPoseIdx = preCheckOrderedRefSlots.indexOf('pose');
+    const preCheckHasCostumeSelection = hasExplicitCostumeSelection({
+      selection: input.selection,
+      presetId: recipePresetId,
+      userPrompt: input.prompt,
+    });
     const preCheckPrompt = activeModuleMeta
       ? moduleCaps?.supportsRetouchMode
         ? buildModuleStylingCompositePrompt({
             bodyPresetId: activeModuleMeta.bodyPresetId,
             hasCustomCostumeImage: preCheckHasModuleCostume,
+            hasCostumeSelection: preCheckHasCostumeSelection,
             hasSceneSelection: hasNonStudioSceneSelection({
               selection: input.selection,
               presetId: recipePresetId,
@@ -2889,6 +2896,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             hasPoseRef: preCheckHasLegacyPose,
             poseImageIndex:
               preCheckHasLegacyPose && preCheckPoseIdx >= 0 ? 2 + preCheckPoseIdx : undefined,
+            hasCostumeRef: Boolean(preCheckRefsForPayload.costume),
+            hasCostumeSelection: preCheckHasCostumeSelection,
             hasSceneRef: Boolean(preCheckRefsForPayload.scene),
             hasSceneSelection: hasNonStudioSceneSelection({
               selection: input.selection,
@@ -3296,9 +3305,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               const orderedExtraSlots = STYLING_REF_SLOTS.filter((slot) =>
                 Boolean(refsForPayload[slot]?.url?.trim()),
               );
+              const hasCostumeSelectionNow = hasExplicitCostumeSelection({
+                selection: input.selection,
+                presetId: recipePresetNow,
+                userPrompt: input.prompt,
+              });
               compiledPrompt = buildModuleStylingCompositePrompt({
                 bodyPresetId: activeModuleMeta.bodyPresetId,
                 hasCustomCostumeImage: Boolean(moduleCostumeUrl),
+                hasCostumeSelection: hasCostumeSelectionNow,
                 hasSceneSelection: hasNonStudioSceneSelection({
                   selection: input.selection,
                   presetId: recipePresetNow,
@@ -3321,10 +3336,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 Boolean(refsForPayload[slot]?.url?.trim()),
               );
               const poseIdxNow = orderedSlotsNow.indexOf('pose');
+              const hasCostumeSelectionNow = hasExplicitCostumeSelection({
+                selection: input.selection,
+                presetId: recipePresetNow,
+                userPrompt: input.prompt,
+              });
               compiledPrompt = buildModuleLegacyStylingCompositePrompt({
                 bodyPresetId: activeModuleMeta.bodyPresetId,
                 hasPoseRef: injectedPose,
                 poseImageIndex: injectedPose && poseIdxNow >= 0 ? 2 + poseIdxNow : undefined,
+                hasCostumeRef: Boolean(refsForPayload.costume),
+                hasCostumeSelection: hasCostumeSelectionNow,
                 hasSceneRef: Boolean(refsForPayload.scene),
                 hasSceneSelection: hasNonStudioSceneSelection({
                   selection: input.selection,
