@@ -61,6 +61,7 @@ export interface TemplateVideoPreviewModalProps {
   onDislikeTemplate?: (template: HeroTemplateItem) => void;
   favoriteTemplateIds?: readonly string[];
   onToggleFavorite?: (template: HeroTemplateItem) => void;
+  primaryActionLabel?: string;
 }
 
 interface FullscreenVideoStageProps {
@@ -98,6 +99,7 @@ interface TemplatePreviewSlideProps {
   isFavorited: boolean;
   accentPrimary: string;
   onToggleFavorite?: (template: HeroTemplateItem) => void;
+  primaryActionLabel: string;
 }
 
 const BACKDROP_BLUR = 20;
@@ -257,6 +259,7 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
     isFavorited,
     accentPrimary,
     onToggleFavorite,
+    primaryActionLabel,
   } = props;
 
   const [coverSize, setCoverSize] = useState<{ id: string; width: number; height: number } | null>(
@@ -376,7 +379,7 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
                 </Pressable>
               </GlassSurface>
               <InkButton
-                label="做同款"
+                label={primaryActionLabel}
                 icon={<Play size={15} color={COLORS.textOnInk} fill={COLORS.textOnInk} />}
                 onPress={() => onRemake(template)}
                 style={styles.remakeCta}
@@ -384,7 +387,7 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
             </View>
           ) : (
             <InkButton
-              label="做同款"
+              label={primaryActionLabel}
               icon={<Play size={15} color={COLORS.textOnInk} fill={COLORS.textOnInk} />}
               onPress={() => onRemake(template)}
             />
@@ -933,6 +936,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
           isFavorited={favoriteIdSet.has(item.id)}
           accentPrimary={accent.primary}
           onToggleFavorite={props.onToggleFavorite ? handleToggleFavorite : undefined}
+          primaryActionLabel={props.primaryActionLabel ?? '做同款'}
         />
       );
     },
@@ -942,6 +946,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
       canvasSize?.width,
       props.active,
       props.onToggleFavorite,
+      props.primaryActionLabel,
       effectiveClosing,
       effectiveMuted,
       effectivePaused,

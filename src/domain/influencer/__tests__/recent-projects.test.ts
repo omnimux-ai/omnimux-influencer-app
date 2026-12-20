@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { LOCAL_WORK_TASK_PREFIX, buildLocalImportedWorkTask } from '../local-works';
 import {
   RECENT_PROJECT_TABS,
+  REFERENCE_PICKER_PRIMARY_TABS,
   buildRecentProjectItems,
   evaluateRecentVideoEligibility,
   formatPickerDuration,
@@ -9,6 +10,7 @@ import {
   normalizeEpochMs,
   normalizeMediaLibraryDurationSec,
   normalizeRecentSelectedWorkVideo,
+  resolveReferencePickerFooterSummary,
   selectEligibleWorkVideos,
   shouldAutoOpenRecentProjectPicker,
   type AlbumVideoSummary,
@@ -27,13 +29,64 @@ function readRepoText(relPath: string): Promise<string> {
 }
 
 describe('recent-projects domain rules', () => {
-  it('exposes the 4 category tabs in expected order', () => {
+  it('exposes the 2 level-1 primary tabs and 4 recent category tabs in expected order', () => {
+    expect(REFERENCE_PICKER_PRIMARY_TABS).toEqual([
+      { id: 'recent', label: '最近项目' },
+      { id: 'templates', label: '模板推荐' },
+    ]);
     expect(RECENT_PROJECT_TABS).toEqual([
       { id: 'all', label: '全部' },
       { id: 'album', label: '相册' },
       { id: 'works', label: '作品' },
       { id: 'link', label: '链接导入' },
     ]);
+  });
+
+  it('formats picker footer summaries cleanly across recent and templates primary tabs', () => {
+    expect(
+      resolveReferencePickerFooterSummary({
+        primaryTab: 'recent',
+        hasSelection: false,
+        selectedDurationLabel: '',
+      }),
+    ).toBe('选择 4 至 30 秒参考视频');
+    expect(
+      resolveReferencePickerFooterSummary({
+        primaryTab: 'recent',
+        hasSelection: true,
+        selectedDurationLabel: '00:12',
+      }),
+    ).toBe('已选 1 个视频 00:12');
+    expect(
+      resolveReferencePickerFooterSummary({
+        primaryTab: 'recent',
+        hasSelection: true,
+        selectedDurationLabel: '',
+      }),
+    ).toBe('已选 1 个视频');
+    expect(
+      resolveReferencePickerFooterSummary({
+        primaryTab: 'templates',
+        hasSelection: false,
+        selectedDurationLabel: '',
+      }),
+    ).toBe('选择推荐模板作为参考视频');
+    expect(
+      resolveReferencePickerFooterSummary({
+        primaryTab: 'templates',
+        hasSelection: true,
+        selectedDurationLabel: '00:15',
+        selectedTitle: '韩系女团卡点热舞',
+      }),
+    ).toBe('已选 韩系女团卡点热舞 00:15');
+    expect(
+      resolveReferencePickerFooterSummary({
+        primaryTab: 'templates',
+        hasSelection: true,
+        selectedDurationLabel: '00:12',
+        selectedTitle: '   ',
+      }),
+    ).toBe('已选 1 个模板 00:12');
   });
 
   it('normalizes expo-media-library millisecond durations to whole seconds', () => {
@@ -475,11 +528,31 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(remakeSrc).toContain("openRecentProjectPicker('all')");
   });
 
-  it('enforces overlay presentation, tabs, typography, touch targets, and neutral link rules in RecentProjectPickerSheet', async () => {
-    const sheetSrc = await readRepoText('src/components/remake/RecentProjectPickerSheet.tsx');
+  it('enforces overlay presentation, level-1 tabs, recommendation feed, typography, touch targets, and neutral link rules in RecentProjectPickerSheet', async () => {
+    const [sheetSrc, modalSrc] = await Promise.all([
+      readRepoText('src/components/remake/RecentProjectPickerSheet.tsx'),
+      readRepoText('src/components/ui/TemplateVideoPreviewModal.tsx'),
+    ]);
 
-    expect(sheetSrc).toContain('最新项目');
+    expect(sheetSrc).toContain('REFERENCE_PICKER_PRIMARY_TABS');
     expect(sheetSrc).toContain('RECENT_PROJECT_TABS');
+    expect(sheetSrc).toContain('resolveReferencePickerFooterSummary');
+    expect(sheetSrc).toContain('关闭最近项目');
+    expect(sheetSrc).toContain('extractHomeFeedCategories');
+    expect(sheetSrc).toContain('filterTemplatesByCategory');
+    expect(sheetSrc).toContain('rankTemplatesLocallyByPreferences');
+    expect(sheetSrc).toContain('resolveFavoriteCatalogTemplates');
+    expect(sheetSrc).toContain('buildTemplateRefVideo');
+    expect(sheetSrc).toContain('loadExploreFeed');
+    expect(sheetSrc).toContain('recordFeedEvent');
+    expect(sheetSrc).toContain('dislikeTemplate');
+    expect(sheetSrc).toContain('toggleFavoriteTemplate');
+    expect(sheetSrc).toContain('TemplateVideoPreviewModal');
+    expect(sheetSrc).toContain('primaryActionLabel="选用参考"');
+    expect(sheetSrc).toContain('RefreshControl');
+    expect(sheetSrc).toContain('LazyLoadFooter');
+    expect(sheetSrc).toContain('key="templates-feed-list"');
+    expect(sheetSrc).toContain('key="recent-grid-list"');
     expect(sheetSrc).toContain('StyleSheet.absoluteFill');
     expect(sheetSrc).not.toContain('<Modal');
     expect(sheetSrc).toContain('TOUCH_TARGET_MIN');
@@ -487,10 +560,12 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(sheetSrc).toContain('accessibilityRole="checkbox"');
     expect(sheetSrc).toContain('支持链接导入');
     expect(sheetSrc).toContain('我已获得使用该链接内容的必要授权，且依法有权对其进行使用。');
-    expect(sheetSrc).toContain('选择 4 至 30 秒参考视频');
     expect(sheetSrc).toContain('label="下一步"');
     expect(sheetSrc).toContain('label="导入"');
     expect(sheetSrc).toMatch(/linkInput:\s*\{[\s\S]*?fontSize:\s*16/);
+
+    expect(modalSrc).toContain('primaryActionLabel?: string;');
+    expect(modalSrc).toContain("props.primaryActionLabel ?? '做同款'");
 
     expect(sheetSrc).not.toContain('·');
     expect(sheetSrc).not.toContain('✦');
