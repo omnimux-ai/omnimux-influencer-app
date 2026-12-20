@@ -88,7 +88,7 @@ export function syncStyleSelectionOrder(
 }
 
 /**
- * Enforces strict Slot-2 mutual exclusivity right after the pinned Slot-1 "原视频" card:
+ * Enforces strict Slot-1 mutual exclusivity in the styling picker:
  * renders the custom card instead of "添加参考" only while a custom reference is selected/active/failed.
  */
 export function shouldShowCustomStyleSlot(params: {
@@ -106,14 +106,14 @@ export function shouldShowCustomStyleSlot(params: {
   );
 }
 
-export type StyleDockLeadingSlotKind = 'follow' | 'custom' | 'add';
+export type StyleDockLeadingSlotKind = 'custom' | 'add';
 
 export function resolveStyleDockLeadingSlotKinds(params: {
   selectedOverrideId: string | undefined;
   hasCustomImage: boolean;
   extractStatus?: StyleExtractRecord['status'] | null;
-}): ['follow', 'custom' | 'add'] {
-  return ['follow', shouldShowCustomStyleSlot(params) ? 'custom' : 'add'];
+}): [StyleDockLeadingSlotKind] {
+  return [shouldShowCustomStyleSlot(params) ? 'custom' : 'add'];
 }
 
 export function createStyleSessionSnapshot(state: StyleSessionSnapshot): StyleSessionSnapshot {

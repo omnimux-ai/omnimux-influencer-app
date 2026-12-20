@@ -216,14 +216,14 @@ describe('remake style dock domain rules', () => {
     }
   });
 
-  it('pins 原视频 first and switches Slot 2 between 添加参考 and custom across all states', () => {
+  it('switches Slot 1 between 添加参考 and custom across all states with no 原视频 card', () => {
     expect(
       resolveStyleDockLeadingSlotKinds({
         selectedOverrideId: FOLLOW_STYLE_OVERRIDE_ID,
         hasCustomImage: false,
         extractStatus: null,
       }),
-    ).toEqual(['follow', 'add']);
+    ).toEqual(['add']);
 
     expect(
       resolveStyleDockLeadingSlotKinds({
@@ -231,7 +231,7 @@ describe('remake style dock domain rules', () => {
         hasCustomImage: true,
         extractStatus: 'succeeded',
       }),
-    ).toEqual(['follow', 'add']);
+    ).toEqual(['add']);
 
     expect(
       resolveStyleDockLeadingSlotKinds({
@@ -239,7 +239,7 @@ describe('remake style dock domain rules', () => {
         hasCustomImage: true,
         extractStatus: null,
       }),
-    ).toEqual(['follow', 'add']);
+    ).toEqual(['add']);
 
     expect(
       resolveStyleDockLeadingSlotKinds({
@@ -247,7 +247,7 @@ describe('remake style dock domain rules', () => {
         hasCustomImage: true,
         extractStatus: null,
       }),
-    ).toEqual(['follow', 'custom']);
+    ).toEqual(['custom']);
 
     expect(
       resolveStyleDockLeadingSlotKinds({
@@ -255,7 +255,7 @@ describe('remake style dock domain rules', () => {
         hasCustomImage: false,
         extractStatus: 'running',
       }),
-    ).toEqual(['follow', 'custom']);
+    ).toEqual(['custom']);
 
     expect(
       resolveStyleDockLeadingSlotKinds({
@@ -263,6 +263,6 @@ describe('remake style dock domain rules', () => {
         hasCustomImage: false,
         extractStatus: 'failed',
       }),
-    ).toEqual(['follow', 'custom']);
+    ).toEqual(['custom']);
   });
 });

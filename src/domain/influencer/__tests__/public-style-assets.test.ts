@@ -390,9 +390,8 @@ describe('public style asset catalog for App', () => {
     ]);
 
     const promptRefs = motionPromptReferences(plan.map((item) => ({ item, imageIndex: item.imageIndex })));
-    const prompt = compileRemakePrompt(person, overrides, prepared.presetLabels, promptRefs);
-    expect(prompt).toContain('发型参考 @图片2（自选发型）');
-    expect(prompt).toContain('发型以 @图片2 为准');
+    const prompt = compileRemakePrompt(overrides, prepared.presetLabels, promptRefs);
+    expect(prompt).toContain('发型参考 @图片2');
     expect(prompt).toContain('服装采用 新中式盘扣（New-Chinese silk jacket）');
     expect(prompt).toContain('场景采用 午后咖啡厅');
     expect(prompt).not.toContain('服装参考 @图片');

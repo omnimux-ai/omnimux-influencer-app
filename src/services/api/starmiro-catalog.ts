@@ -1,9 +1,5 @@
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import type { AppBillingCatalog, AppBillingProduct } from '@/domain/influencer/app-billing';
-import {
-  FOLLOW_STYLE_OVERRIDE_ID,
-  FOLLOW_STYLE_OVERRIDE_LABEL,
-} from '@/domain/influencer/remake-recipe';
 import type {
   IdentityViewMode,
   InfluencerTask,
@@ -131,7 +127,6 @@ export const STYLE_DIMS: { id: StyleDimensionId; label: string }[] = [
 
 export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
   outfit: [
-    { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
     {
       id: 'knit',
       name: '露肩针织',
@@ -170,7 +165,6 @@ export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
     },
   ],
   hair: [
-    { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
     {
       id: 'wave',
       name: '法式波浪',
@@ -203,7 +197,6 @@ export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
     },
   ],
   accessory: [
-    { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
     {
       id: 'gala_pearl',
       name: '晚宴珍珠',
@@ -236,7 +229,6 @@ export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
     },
   ],
   scene: [
-    { id: FOLLOW_STYLE_OVERRIDE_ID, name: FOLLOW_STYLE_OVERRIDE_LABEL },
     {
       id: 'warm_home',
       name: '暖调居家',

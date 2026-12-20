@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { Check, Film, Plus, RefreshCw, RotateCcw, X } from 'lucide-react-native';
+import { Check, Plus, RefreshCw, RotateCcw, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -34,7 +34,6 @@ import type {
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
   FOLLOW_STYLE_OVERRIDE_ID,
-  FOLLOW_STYLE_OVERRIDE_LABEL,
 } from '@/domain/influencer/remake-recipe';
 import {
   computeStyleDrawerHeights,
@@ -54,7 +53,6 @@ import { COLORS, MOTION_SPRINGS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } fr
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export type StyleGridItem =
-  | { kind: 'follow'; id: string }
   | { kind: 'custom'; id: string }
   | { kind: 'add'; id: string }
   | { kind: 'live'; id: string; card: PublicStyleCard }
@@ -292,11 +290,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
       extractStatus: props.showCustomCard ? props.extractRecord?.status : null,
     });
     const items: StyleGridItem[] = leadingKinds.map((kind) =>
-      kind === 'follow'
-        ? { kind: 'follow', id: FOLLOW_STYLE_OVERRIDE_ID }
-        : kind === 'custom'
-          ? { kind: 'custom', id: 'custom' }
-          : { kind: 'add', id: 'add' },
+      kind === 'custom' ? { kind: 'custom', id: 'custom' } : { kind: 'add', id: 'add' },
     );
     if (props.dataMode === 'live') {
       for (const card of liveCatalog.cards) {
@@ -505,46 +499,6 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
           ) : undefined
         }
         renderItem={({ item }) => {
-          if (item.kind === 'follow') {
-            const selected =
-              !props.selectedOverrideId || props.selectedOverrideId === FOLLOW_STYLE_OVERRIDE_ID;
-            return (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`${props.activeDimLabel}参考${FOLLOW_STYLE_OVERRIDE_LABEL}`}
-                onPress={() => {
-                  void Haptics.selectionAsync().catch(() => undefined);
-                  if (!selected) {
-                    props.onClearDim(props.activeDim);
-                  }
-                }}
-                style={({ pressed }) => [
-                  styles.recipeCard,
-                  { width: cardWidth },
-                  selected && {
-                    borderColor: accent.border,
-                    backgroundColor: accent.container,
-                  },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <View style={styles.followBox}>
-                  <Film
-                    size={24}
-                    color={selected ? accent.primary : COLORS.textSecondary}
-                  />
-                </View>
-                <Text
-                  style={[styles.recipeName, selected && styles.recipeNameSelected]}
-                  numberOfLines={1}
-                >
-                  {FOLLOW_STYLE_OVERRIDE_LABEL}
-                </Text>
-              </Pressable>
-            );
-          }
-
           if (item.kind === 'custom') {
             const selected = props.selectedOverrideId === CUSTOM_STYLE_OVERRIDE_ID;
             return (
@@ -864,14 +818,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: COLORS.glassBar,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  followBox: {
-    width: '100%',
-    aspectRatio: 3 / 4,
-    borderRadius: RADII.chip,
-    backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
   },

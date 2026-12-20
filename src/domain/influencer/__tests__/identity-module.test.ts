@@ -35,6 +35,7 @@ import { quoteIdentityGenerationCredits } from '../pricing';
 import {
   DEFAULT_STYLE_OVERRIDES,
   buildMotionReferencePlan,
+  buildMotionImageTags,
   compileRemakePrompt,
   motionPromptReferences,
 } from '../remake-recipe';
@@ -305,13 +306,14 @@ describe('identity-module domain invariants', () => {
     expect(urls).not.toContain('101');
     expect(urls).not.toContain('102');
 
+    const submitted = plan.map((item) => ({ item, imageIndex: item.imageIndex }));
+    expect(buildMotionImageTags(submitted, plan.length)).toEqual(['人脸标准卡', '素衣全身卡']);
     const prompt = compileRemakePrompt(
-      mod,
       DEFAULT_STYLE_OVERRIDES,
       {},
-      motionPromptReferences(plan.map((item) => ({ item, imageIndex: item.imageIndex }))),
+      motionPromptReferences(submitted),
     );
-    expect(prompt).toContain('素衣全身卡');
+    expect(prompt).toBe('');
   });
 
   it('reconciles two-phase module generation tasks and triggers step 2 cleanly', () => {
