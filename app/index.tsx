@@ -21,6 +21,7 @@ import {
   FlatList,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -32,8 +33,12 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { GlassSurface } from '@/components/ui/GlassSurface';
 import { GradientScrim } from '@/components/ui/GradientScrim';
+import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { SpringPressable } from '@/components/ui/SpringPressable';
-import { TemplateVideoPreviewModal } from '@/components/ui/TemplateVideoPreviewModal';
+import {
+  TemplateVideoPreviewModal,
+  type TemplatePreviewOutcomePayload,
+} from '@/components/ui/TemplateVideoPreviewModal';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
 import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
 import { useActiveTasksPolling } from '@/components/ui/useActiveTasksPolling';
@@ -41,10 +46,12 @@ import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import {
   buildTemplateRefVideo,
   chunkTemplateRows,
-  extractExploreCategories,
+  extractHomeFeedCategories,
   filterTemplatesByCategory,
   shouldAutoLoadExplore,
 } from '@/domain/influencer/explore-adapter';
+import { buildImpressionDedupeKey } from '@/domain/influencer/recommendation-events';
+import { rankTemplatesLocallyByPreferences } from '@/domain/influencer/user-preferences';
 import { shouldShowHomeUpdateBadge } from '@/domain/influencer/app-update';
 import {
   HERO_BASE_HEIGHT,
@@ -78,6 +85,10 @@ import { useThemeAccent } from '@/theme/use-theme-accent';
 
 const HERO_POSTER_FRAMING = { width: 1080, height: 1440 } as const;
 const MAX_HOME_AUTOPLAY_CARDS = 4;
+const HOME_FEED_VIEWABILITY_CONFIG = {
+  itemVisiblePercentThreshold: 50,
+  minimumViewTime: 800,
+};
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -109,7 +120,20 @@ export default function HomeScreen() {
   const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
   const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
   const exploreError = useWorkbenchStore((s) => s.exploreError);
-  const loadLiveExplore = useWorkbenchStore((s) => s.loadLiveExplore);
+  const exploreCategory = useWorkbenchStore((s) => s.exploreCategory);
+  const exploreCategories = useWorkbenchStore((s) => s.exploreCategories);
+  const exploreHasMore = useWorkbenchStore((s) => s.exploreHasMore);
+  const loadingMoreExplore = useWorkbenchStore((s) => s.loadingMoreExplore);
+  const exploreLoadMoreError = useWorkbenchStore((s) => s.exploreLoadMoreError);
+  const exploreFeedMode = useWorkbenchStore((s) => s.exploreFeedMode);
+  const exploreSessionId = useWorkbenchStore((s) => s.exploreSessionId);
+  const dislikedTemplateIds = useWorkbenchStore((s) => s.dislikedTemplateIds);
+  const sessionSignals = useWorkbenchStore((s) => s.sessionSignals);
+  const userPreferences = useWorkbenchStore((s) => s.userPreferences);
+  const setExploreCategory = useWorkbenchStore((s) => s.setExploreCategory);
+  const loadExploreFeed = useWorkbenchStore((s) => s.loadExploreFeed);
+  const recordFeedEvent = useWorkbenchStore((s) => s.recordFeedEvent);
+  const dislikeTemplate = useWorkbenchStore((s) => s.dislikeTemplate);
 
   const recentWorks = selectHomeRecentWorks(works, 8);
   const hasActiveTasks =
@@ -121,7 +145,7 @@ export default function HomeScreen() {
     ? works.find((w) => w.task_id === previewWorkId) ?? null
     : null;
   const [previewTemplate, setPreviewTemplate] = useState<HeroTemplateItem | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
 
   const [scaleAnim] = useState(() => new Animated.Value(1));
@@ -129,6 +153,13 @@ export default function HomeScreen() {
 
   const pendingRemakeRef = useRef<HeroTemplateItem | null>(null);
   const pendingNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seenImpressionsRef = useRef<Set<string>>(new Set());
+  const impressionContextRef = useRef({
+    exploreSessionId,
+    activeCategory: exploreCategory,
+    focused,
+    recordFeedEvent,
+  });
 
   useActiveTasksPolling({
     enabled: focused && dataMode === 'live' && !isGuest,
@@ -147,7 +178,7 @@ export default function HomeScreen() {
         templateCount: liveExploreTemplates.length,
       })
     ) {
-      void loadLiveExplore();
+      void loadExploreFeed({ category: exploreCategory, refresh: false });
     }
   }, [
     focused,
@@ -156,7 +187,8 @@ export default function HomeScreen() {
     loadingExplore,
     exploreError,
     liveExploreTemplates.length,
-    loadLiveExplore,
+    exploreCategory,
+    loadExploreFeed,
   ]);
 
   useEffect(() => {
@@ -215,14 +247,174 @@ export default function HomeScreen() {
     return () => loop.stop();
   }, [focused, previewWork, previewTemplate, reduceMotion, scaleAnim, txAnim]);
 
-  const templateItems = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
-  const categories = useMemo(() => extractExploreCategories(templateItems), [templateItems]);
-  const activeCategory = categories.some((c) => c.id === selectedCategory) ? selectedCategory : 'all';
+  const rawTemplates = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
+  const shouldLocalRank = dataMode === 'mock' || exploreFeedMode === 'fallback_popular';
+  const baseTemplates = useMemo(() => {
+    const dislikedSet = new Set(dislikedTemplateIds);
+    const visible =
+      dislikedSet.size > 0
+        ? rawTemplates.filter((item) => !dislikedSet.has(item.id))
+        : rawTemplates;
+    return shouldLocalRank
+      ? rankTemplatesLocallyByPreferences(visible, {
+          preferences: userPreferences,
+          sessionSignals,
+          dislikedTemplateIds,
+        })
+      : visible;
+  }, [rawTemplates, shouldLocalRank, userPreferences, sessionSignals, dislikedTemplateIds]);
+
+  const categories = useMemo(
+    () =>
+      extractHomeFeedCategories(
+        baseTemplates,
+        dataMode === 'live' ? exploreCategories : undefined,
+      ),
+    [baseTemplates, dataMode, exploreCategories],
+  );
+  const activeCategory = categories.some((c) => c.id === exploreCategory)
+    ? exploreCategory
+    : 'recommended';
   const filteredTemplates = useMemo(
-    () => filterTemplatesByCategory(templateItems, activeCategory),
-    [templateItems, activeCategory],
+    () => filterTemplatesByCategory(baseTemplates, activeCategory),
+    [baseTemplates, activeCategory],
   );
   const templateRows = useMemo(() => chunkTemplateRows(filteredTemplates, 2), [filteredTemplates]);
+
+  useEffect(() => {
+    seenImpressionsRef.current.clear();
+  }, [exploreSessionId]);
+
+  useEffect(() => {
+    impressionContextRef.current = {
+      exploreSessionId,
+      activeCategory,
+      focused,
+      recordFeedEvent,
+    };
+  }, [exploreSessionId, activeCategory, focused, recordFeedEvent]);
+
+  const handleViewableItemsChanged = useCallback(
+    ({
+      viewableItems,
+    }: {
+      viewableItems: {
+        item: unknown;
+        index?: number | null;
+        isViewable: boolean;
+      }[];
+    }) => {
+      const ctx = impressionContextRef.current;
+      if (!ctx.focused) return;
+      for (const viewToken of viewableItems) {
+        if (!viewToken.isViewable || !Array.isArray(viewToken.item)) continue;
+        const rowIndex = viewToken.index ?? 0;
+        (viewToken.item as HeroTemplateItem[]).forEach((tpl, colIdx) => {
+          const key = buildImpressionDedupeKey(ctx.exploreSessionId, tpl.id, ctx.activeCategory);
+          if (seenImpressionsRef.current.has(key)) return;
+          seenImpressionsRef.current.add(key);
+          ctx.recordFeedEvent({
+            event_type: 'template_impression',
+            template_id: tpl.id,
+            rec_trace_id: tpl.recTraceId,
+            category: ctx.activeCategory,
+            tags: tpl.tags,
+            position: rowIndex * 2 + colIdx,
+          });
+        });
+      }
+    },
+    [],
+  );
+
+  const handleSelectCategory = useCallback(
+    (categoryId: string) => {
+      setExploreCategory(categoryId);
+      recordFeedEvent({
+        event_type: 'category_select',
+        category: categoryId,
+      });
+      if (dataMode === 'live') {
+        void loadExploreFeed({ category: categoryId, refresh: true });
+      }
+    },
+    [dataMode, loadExploreFeed, recordFeedEvent, setExploreCategory],
+  );
+
+  const handleRefreshExplore = useCallback(async () => {
+    if (dataMode !== 'live') return;
+    setManualRefreshing(true);
+    try {
+      await loadExploreFeed({ category: activeCategory, refresh: true });
+    } finally {
+      setManualRefreshing(false);
+    }
+  }, [dataMode, activeCategory, loadExploreFeed]);
+
+  const handleLoadMoreExplore = useCallback(() => {
+    if (
+      dataMode === 'live' &&
+      exploreHasMore &&
+      !loadingMoreExplore &&
+      !exploreLoadMoreError &&
+      !loadingExplore
+    ) {
+      void loadExploreFeed({ category: activeCategory, loadMore: true });
+    }
+  }, [
+    dataMode,
+    exploreHasMore,
+    loadingMoreExplore,
+    exploreLoadMoreError,
+    loadingExplore,
+    loadExploreFeed,
+    activeCategory,
+  ]);
+
+  const handleTemplateOpen = useCallback(
+    (tpl: HeroTemplateItem) => {
+      recordFeedEvent({
+        event_type: 'template_open',
+        template_id: tpl.id,
+        rec_trace_id: tpl.recTraceId,
+        category: tpl.category ?? activeCategory,
+        tags: tpl.tags,
+      });
+    },
+    [activeCategory, recordFeedEvent],
+  );
+
+  const handlePreviewOutcome = useCallback(
+    (payload: TemplatePreviewOutcomePayload) => {
+      recordFeedEvent({
+        event_type: payload.outcome,
+        template_id: payload.template.id,
+        rec_trace_id: payload.template.recTraceId,
+        category: payload.template.category ?? activeCategory,
+        tags: payload.template.tags,
+        watch_ms: payload.watchMs,
+        duration_ms: payload.durationMs,
+        loop_count: payload.loopCount,
+      });
+    },
+    [activeCategory, recordFeedEvent],
+  );
+
+  const handleDislikeTemplate = useCallback(
+    (tpl: HeroTemplateItem) => {
+      const currentIdx = filteredTemplates.findIndex((item) => item.id === tpl.id);
+      const remaining = filteredTemplates.filter((item) => item.id !== tpl.id);
+      dislikeTemplate(tpl);
+      if (previewTemplate?.id === tpl.id) {
+        setPreviewTemplate(
+          remaining.length === 0
+            ? null
+            : (remaining[Math.min(Math.max(currentIdx, 0), remaining.length - 1)] ?? null),
+        );
+      }
+    },
+    [dislikeTemplate, filteredTemplates, previewTemplate?.id, setPreviewTemplate],
+  );
 
   const flushPendingRemake = useCallback(() => {
     if (pendingNavTimerRef.current) {
@@ -246,6 +438,13 @@ export default function HomeScreen() {
   }, [dataMode, prepareRemake, router, showToast]);
 
   const handleTemplateRemake = (tpl: HeroTemplateItem) => {
+    recordFeedEvent({
+      event_type: 'remake_click',
+      template_id: tpl.id,
+      rec_trace_id: tpl.recTraceId,
+      category: tpl.category ?? activeCategory,
+      tags: tpl.tags,
+    });
     pendingRemakeRef.current = tpl;
     setPreviewTemplate(null);
     if (pendingNavTimerRef.current) {
@@ -278,7 +477,7 @@ export default function HomeScreen() {
     </Pressable>
   );
 
-  const showEmptyExplore = dataMode === 'live' && templateItems.length === 0;
+  const showEmptyExplore = dataMode === 'live' && baseTemplates.length === 0;
 
   return (
     <View style={styles.root}>
@@ -291,6 +490,29 @@ export default function HomeScreen() {
         initialNumToRender={4}
         maxToRenderPerBatch={4}
         windowSize={5}
+        refreshControl={
+          dataMode === 'live' ? (
+            <RefreshControl
+              refreshing={manualRefreshing}
+              onRefresh={() => void handleRefreshExplore()}
+              tintColor={accent.primary}
+              colors={[accent.primary]}
+            />
+          ) : undefined
+        }
+        onEndReachedThreshold={0.4}
+        onEndReached={handleLoadMoreExplore}
+        viewabilityConfig={HOME_FEED_VIEWABILITY_CONFIG}
+        onViewableItemsChanged={handleViewableItemsChanged}
+        ListFooterComponent={
+          dataMode === 'live' && !showEmptyExplore ? (
+            <LazyLoadFooter
+              loadingMore={loadingMoreExplore}
+              error={exploreLoadMoreError}
+              onRetry={() => void loadExploreFeed({ category: activeCategory, loadMore: true })}
+            />
+          ) : undefined
+        }
         ListHeaderComponent={
           <View>
             {/* Fixed Influencer Hero Poster */}
@@ -724,7 +946,7 @@ export default function HomeScreen() {
                           accessibilityLabel={`分类 ${cat.label}`}
                           hitSlop={{ top: 6, bottom: 6 }}
                           haptic
-                          onPress={() => setSelectedCategory(cat.id)}
+                          onPress={() => handleSelectCategory(cat.id)}
                           style={[
                             styles.categoryPill,
                             active && { backgroundColor: accent.primary },
@@ -761,7 +983,7 @@ export default function HomeScreen() {
                         accessibilityRole="button"
                         accessibilityLabel={exploreError ? '重试加载爆款模板' : '刷新爆款模板'}
                         hitSlop={4}
-                        onPress={() => void loadLiveExplore()}
+                        onPress={() => void loadExploreFeed({ category: activeCategory, refresh: true })}
                         style={({ pressed }) => [styles.templateRetryBtn, pressed && styles.pressed]}
                       >
                         <Text style={styles.templateRetryText}>
@@ -841,6 +1063,9 @@ export default function HomeScreen() {
         onClose={() => setPreviewTemplate(null)}
         onRemake={handleTemplateRemake}
         onDismiss={flushPendingRemake}
+        onTemplateOpen={handleTemplateOpen}
+        onPreviewOutcome={handlePreviewOutcome}
+        onDislikeTemplate={handleDislikeTemplate}
       />
     </View>
   );

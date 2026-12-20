@@ -15,7 +15,12 @@ import {
   requiresLoginForAction,
   type LoginGateReason,
 } from '@/domain/influencer/auth-gate';
-import { mapExploreSnapshotToTemplates } from '@/domain/influencer/explore-adapter';
+import {
+  mapExploreFeedResponseToTemplates,
+  mapExploreSnapshotToTemplates,
+  type ExploreCategoryOption,
+  type ExploreFeedMode,
+} from '@/domain/influencer/explore-adapter';
 import {
   filterIdentitiesForScope,
   isLiveAccountScope,
@@ -174,6 +179,13 @@ import {
 } from '@/domain/influencer/research-video';
 import { createIdempotentRequestId } from '@/domain/influencer/request-id';
 import {
+  MAX_SESSION_REALTIME_SIGNALS,
+  compactSessionSignals,
+  createFeedEvent,
+  type FeedEventType,
+  type SessionRealtimeSignal,
+} from '@/domain/influencer/recommendation-events';
+import {
   STYLE_EXTRACT_DIM_META,
   STYLE_EXTRACT_UNIT_USD,
   computeNextExtractPollDelayMs,
@@ -245,6 +257,7 @@ import {
   type ImageUpscaleFormState,
   type VideoUpscaleFormState,
 } from '@/domain/influencer/upscale';
+import { feedEventQueue } from '@/services/analytics/feed-event-queue';
 import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
 import {
   resolveBundledAssetToLocalFile,
@@ -307,6 +320,7 @@ import {
   createDefaultUserPreferences,
   fromUserPreferencesDto,
   mergeGuestAndAccountPreferences,
+  rankTemplatesLocallyByPreferences,
   toUserPreferencesDto,
   type UserCreatorPreferences,
 } from '@/domain/influencer/user-preferences';
@@ -376,6 +390,7 @@ let syncLiveTasksEpoch = 0;
 let hydrateSessionEpoch = 0;
 let rawLiveTaskPages: InfluencerTask[][] = [];
 let pricingRefreshEpoch = 0;
+let exploreFeedRequestEpoch = 0;
 const generatingMultiViewTaskIds = new Set<string>();
 const moduleFullbodyDispatchInFlight = new Set<string>();
 let workCacheEpoch = 0;
@@ -755,6 +770,16 @@ interface WorkbenchState {
   loadingExplore: boolean;
   exploreLoaded: boolean;
   exploreError: boolean;
+  exploreCategory: string;
+  exploreCategories: ExploreCategoryOption[];
+  exploreCursor: string | null;
+  exploreHasMore: boolean;
+  loadingMoreExplore: boolean;
+  exploreLoadMoreError: boolean;
+  exploreFeedMode: ExploreFeedMode;
+  exploreSessionId: string;
+  dislikedTemplateIds: string[];
+  sessionSignals: SessionRealtimeSignal[];
   userPreferences: UserCreatorPreferences | null;
   preferencesLoaded: boolean;
   gatewayCapabilities: GatewayCapabilities;
@@ -800,7 +825,27 @@ interface WorkbenchState {
   ) => Promise<void>;
   saveUserPreferences: (prefs: UserCreatorPreferences) => Promise<void>;
   skipCreatorOnboarding: () => Promise<void>;
+  setExploreCategory: (category: string) => void;
+  loadExploreFeed: (opts?: {
+    category?: string;
+    refresh?: boolean;
+    loadMore?: boolean;
+  }) => Promise<void>;
   loadLiveExplore: () => Promise<void>;
+  recordFeedEvent: (input: {
+    event_type: FeedEventType;
+    template_id?: string;
+    rec_trace_id?: string;
+    category?: string;
+    tags?: string[];
+    position?: number;
+    watch_ms?: number;
+    duration_ms?: number;
+    loop_count?: number;
+  }) => void;
+  dislikeTemplate: (
+    template: Pick<HeroTemplateItem, 'id' | 'category' | 'tags' | 'recTraceId'>,
+  ) => void;
   refreshLivePricing: () => Promise<boolean>;
 
   setDefaultIdentity: (id: string) => void;
@@ -1818,6 +1863,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   loadingExplore: false,
   exploreLoaded: false,
   exploreError: false,
+  exploreCategory: 'recommended',
+  exploreCategories: [],
+  exploreCursor: null,
+  exploreHasMore: false,
+  loadingMoreExplore: false,
+  exploreLoadMoreError: false,
+  exploreFeedMode: 'fallback_popular',
+  exploreSessionId: makeHexToken(),
+  dislikedTemplateIds: [],
+  sessionSignals: [],
   userPreferences: null,
   preferencesLoaded: false,
   gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
@@ -1894,7 +1949,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       moduleFullbodyDispatchInFlight.clear();
       localImageUploadCache.clearAll();
       localVideoUploadCache.clearAll();
+      feedEventQueue.clear();
+      exploreFeedRequestEpoch += 1;
     }
+    const activeExploreSessionId = scopeChanged ? makeHexToken() : currentStyle.exploreSessionId;
+    feedEventQueue.configureSession({
+      sessionId: activeExploreSessionId,
+      getAuth: () => {
+        const auth = useAuthStore.getState();
+        return {
+          dataMode: auth.dataMode,
+          isGuest: auth.isGuest,
+          token: auth.token,
+        };
+      },
+      getHeaders: () =>
+        buildLinkImportTelemetryHeaders({
+          clientSurface: Platform.OS,
+          appVersion: Constants.expoConfig?.version ?? '1.0.0',
+        }),
+    });
 
     const rawCustomImages = currentStyle.remakeCustomImages ?? [];
     const nextCustomImages = rawCustomImages
@@ -1955,6 +2029,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             stylingHistory: [],
             hiddenWorkIds: [],
             workMediaCacheEntries: {},
+            liveExploreHero: [],
+            liveExploreTemplates: [],
+            loadingExplore: false,
+            exploreLoaded: false,
+            exploreError: false,
+            exploreCategory: 'recommended',
+            exploreCategories: [],
+            exploreCursor: null,
+            exploreHasMore: false,
+            loadingMoreExplore: false,
+            exploreLoadMoreError: false,
+            exploreFeedMode: 'fallback_popular',
+            exploreSessionId: activeExploreSessionId,
+            dislikedTemplateIds: [],
+            sessionSignals: [],
             tasksSyncError: null,
             tasksLoadedOnce: false,
             tasksPage: 0,
@@ -2173,6 +2262,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         .upsertUserPreferences(auth.token, toUserPreferencesDto(prefs))
         .catch(() => undefined);
     }
+    if (auth.dataMode === 'live' && get().exploreLoaded) {
+      void get().loadExploreFeed({ category: get().exploreCategory, refresh: true });
+    }
   },
 
   async skipCreatorOnboarding() {
@@ -2187,27 +2279,192 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     useAuthStore.getState().dismissOnboardingGuide();
   },
 
-  async loadLiveExplore() {
-    if (get().loadingExplore) return;
-    set({ loadingExplore: true, exploreError: false });
-    try {
-      const token = useAuthStore.getState().token;
-      const snapshot = await gatewayApi.fetchExplore(token);
-      const { heroTemplates, allTemplates } = mapExploreSnapshotToTemplates(
-        snapshot,
-        getApiBaseUrl(),
-      );
+  setExploreCategory(category) {
+    const nextCategory = category.trim() || 'recommended';
+    set({ exploreCategory: nextCategory });
+  },
+
+  async loadExploreFeed(opts = {}) {
+    const isLoadMore = Boolean(opts.loadMore);
+    const state = get();
+    const targetCategory = opts.category?.trim() || state.exploreCategory || 'recommended';
+
+    if (isLoadMore) {
+      if (
+        state.loadingMoreExplore ||
+        state.loadingExplore ||
+        !state.exploreHasMore ||
+        !state.exploreCursor
+      ) {
+        return;
+      }
+      set({ loadingMoreExplore: true, exploreLoadMoreError: false });
+    } else {
       set({
-        liveExploreHero: heroTemplates,
-        liveExploreTemplates: allTemplates,
-        exploreLoaded: true,
+        exploreCategory: targetCategory,
+        loadingExplore: true,
+        loadingMoreExplore: false,
         exploreError: false,
+        exploreLoadMoreError: false,
       });
-    } catch {
-      set({ exploreError: true });
-    } finally {
-      set({ loadingExplore: false });
     }
+
+    const reqEpoch = isLoadMore ? exploreFeedRequestEpoch : ++exploreFeedRequestEpoch;
+    const token = useAuthStore.getState().token;
+    const headers = buildLinkImportTelemetryHeaders({
+      clientSurface: Platform.OS,
+      appVersion: Constants.expoConfig?.version ?? '1.0.0',
+    });
+
+    try {
+      const response = await gatewayApi.fetchExploreFeed(
+        token,
+        {
+          category: targetCategory,
+          cursor: isLoadMore ? state.exploreCursor : null,
+          pageSize: 20,
+          sessionId: state.exploreSessionId,
+          refresh: Boolean(opts.refresh),
+          sessionSignals:
+            state.sessionSignals.length > 0 ? state.sessionSignals : undefined,
+        },
+        headers,
+      );
+      if (reqEpoch !== exploreFeedRequestEpoch) {
+        return;
+      }
+      const mapped = mapExploreFeedResponseToTemplates(response, getApiBaseUrl());
+      const dislikedSet = new Set(get().dislikedTemplateIds);
+      const visibleItems =
+        dislikedSet.size > 0
+          ? mapped.items.filter((item) => !dislikedSet.has(item.id))
+          : mapped.items;
+      const visibleHero =
+        dislikedSet.size > 0
+          ? mapped.heroTemplates.filter((item) => !dislikedSet.has(item.id))
+          : mapped.heroTemplates;
+
+      if (isLoadMore) {
+        const existing = get().liveExploreTemplates;
+        const seenIds = new Set(existing.map((item) => item.id));
+        const appended = visibleItems.filter((item) => !seenIds.has(item.id));
+        set({
+          liveExploreTemplates: appended.length > 0 ? [...existing, ...appended] : existing,
+          exploreCursor: mapped.nextCursor,
+          exploreHasMore: mapped.hasMore,
+          exploreFeedMode: mapped.feedMode,
+          exploreLoaded: true,
+          exploreLoadMoreError: false,
+        });
+      } else {
+        const prevCategories = get().exploreCategories;
+        const nextCategories =
+          targetCategory === 'recommended' || prevCategories.length === 0
+            ? mapped.categories
+            : prevCategories;
+        set({
+          liveExploreHero: visibleHero,
+          liveExploreTemplates: visibleItems,
+          exploreCategories: nextCategories,
+          exploreCursor: mapped.nextCursor,
+          exploreHasMore: mapped.hasMore,
+          exploreFeedMode: mapped.feedMode,
+          exploreLoaded: true,
+          exploreError: false,
+          exploreLoadMoreError: false,
+        });
+      }
+    } catch (err) {
+      if (reqEpoch !== exploreFeedRequestEpoch) {
+        return;
+      }
+      if (!isLoadMore && err instanceof GatewayError && err.status === 404) {
+        try {
+          const snapshot = await gatewayApi.fetchExplore(token);
+          if (reqEpoch !== exploreFeedRequestEpoch) {
+            return;
+          }
+          const { heroTemplates, allTemplates } = mapExploreSnapshotToTemplates(
+            snapshot,
+            getApiBaseUrl(),
+          );
+          const current = get();
+          const rankedAll = rankTemplatesLocallyByPreferences(allTemplates, {
+            preferences: current.userPreferences,
+            sessionSignals: current.sessionSignals,
+            dislikedTemplateIds: current.dislikedTemplateIds,
+          });
+          const dislikedSet = new Set(current.dislikedTemplateIds);
+          const visibleHero =
+            dislikedSet.size > 0
+              ? heroTemplates.filter((item) => !dislikedSet.has(item.id))
+              : heroTemplates;
+          set({
+            liveExploreHero: visibleHero,
+            liveExploreTemplates: rankedAll,
+            exploreCategories: [],
+            exploreCursor: null,
+            exploreHasMore: false,
+            exploreFeedMode: 'fallback_popular',
+            exploreLoaded: true,
+            exploreError: false,
+            exploreLoadMoreError: false,
+          });
+        } catch {
+          if (reqEpoch === exploreFeedRequestEpoch) {
+            set({ exploreError: true });
+          }
+        }
+        return;
+      }
+      if (isLoadMore) {
+        set({ exploreLoadMoreError: true });
+      } else {
+        set({ exploreError: true });
+      }
+    } finally {
+      if (reqEpoch === exploreFeedRequestEpoch) {
+        set(isLoadMore ? { loadingMoreExplore: false } : { loadingExplore: false });
+      }
+    }
+  },
+
+  async loadLiveExplore() {
+    await get().loadExploreFeed({ category: get().exploreCategory, refresh: true });
+  },
+
+  recordFeedEvent(input) {
+    const ev = createFeedEvent(input);
+    feedEventQueue.enqueue(ev);
+    const [nextSig] = compactSessionSignals([ev], 1);
+    if (nextSig) {
+      const merged = [...get().sessionSignals, nextSig];
+      set({
+        sessionSignals:
+          merged.length > MAX_SESSION_REALTIME_SIGNALS
+            ? merged.slice(merged.length - MAX_SESSION_REALTIME_SIGNALS)
+            : merged,
+      });
+    }
+  },
+
+  dislikeTemplate(template) {
+    const id = template.id.trim();
+    if (!id) return;
+    const prevDisliked = get().dislikedTemplateIds;
+    const nextDisliked = prevDisliked.includes(id) ? prevDisliked : [...prevDisliked, id];
+    set({
+      dislikedTemplateIds: nextDisliked,
+      liveExploreTemplates: get().liveExploreTemplates.filter((item) => item.id !== id),
+      liveExploreHero: get().liveExploreHero.filter((item) => item.id !== id),
+    });
+    get().recordFeedEvent({
+      event_type: 'dislike_template',
+      template_id: id,
+      rec_trace_id: template.recTraceId,
+      category: template.category,
+      tags: template.tags,
+    });
   },
 
   async refreshLivePricing() {
@@ -5898,6 +6155,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const snapshotCustomPrompt = state.remakeCustomPrompt;
     const snapshotRefPlan = refPlan;
     const snapshotSourceImportId = snapshotRefVideo.sourceImportId;
+    const snapshotRecTraceId = snapshotRefVideo.recTraceId?.trim() || undefined;
 
     const cleanTitle =
       snapshotRefVideo.fileName.replace(/\.[^.]+$/, '') || snapshotIdentity.name;
@@ -6147,6 +6405,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             resolution: targetResolution,
             prompt: finalMotionPrompt,
             ...buildSourceImportIdField(liveSourceImportId ?? snapshotSourceImportId),
+            ...(snapshotRecTraceId ? { rec_trace_id: snapshotRecTraceId } : {}),
           });
 
           return {

@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { VideoView, useVideoPlayer, type VideoPlayer, type VideoPlayerStatus } from 'expo-video';
-import { Play, Volume2, VolumeX, X } from 'lucide-react-native';
+import { EyeOff, MoreHorizontal, Play, Volume2, VolumeX, X } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -36,8 +36,17 @@ import {
   resolveVerticalPagerIndex,
   type TemplateModalPlaybackState,
 } from '@/domain/influencer/media-framing';
+import { classifyPreviewWatchOutcome } from '@/domain/influencer/recommendation-events';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+
+export interface TemplatePreviewOutcomePayload {
+  template: HeroTemplateItem;
+  outcome: 'quick_skip' | 'preview_loop_ge2' | 'preview_complete';
+  watchMs: number;
+  durationMs: number;
+  loopCount: number;
+}
 
 export interface TemplateVideoPreviewModalProps {
   template: HeroTemplateItem | null;
@@ -46,6 +55,9 @@ export interface TemplateVideoPreviewModalProps {
   onClose: () => void;
   onRemake: (template: HeroTemplateItem) => void;
   onDismiss?: () => void;
+  onTemplateOpen?: (template: HeroTemplateItem) => void;
+  onPreviewOutcome?: (payload: TemplatePreviewOutcomePayload) => void;
+  onDislikeTemplate?: (template: HeroTemplateItem) => void;
 }
 
 interface FullscreenVideoStageProps {
@@ -56,6 +68,7 @@ interface FullscreenVideoStageProps {
   contentFit: 'cover' | 'contain';
   onVideoSize?: (size: { width: number; height: number }) => void;
   onFirstFrame?: () => void;
+  onLoop?: () => void;
   onTogglePause: () => void;
 }
 
@@ -77,6 +90,7 @@ interface TemplatePreviewSlideProps {
   paused: boolean;
   bottomInset: number;
   onTogglePause: () => void;
+  onLoop?: () => void;
   onRemake: (template: HeroTemplateItem) => void;
 }
 
@@ -101,11 +115,18 @@ function FullscreenVideoStage(props: FullscreenVideoStageProps) {
   const player = useVideoPlayer(props.uri, (instance) => {
     instance.loop = true;
     instance.muted = props.muted;
+    instance.timeUpdateEventInterval = 0.5;
     if (props.active && !props.paused) {
       instance.play();
     }
   });
   const [status, setStatus] = useState<VideoPlayerStatus>(player.status);
+  const onLoopRef = useRef(props.onLoop);
+  const lastTimeRef = useRef(0);
+  const lastLoopAtRef = useRef(0);
+  useEffect(() => {
+    onLoopRef.current = props.onLoop;
+  }, [props.onLoop]);
   const { handleFirstFrameRender } = useVideoNaturalSize({
     player,
     uri: props.uri,
@@ -114,10 +135,29 @@ function FullscreenVideoStage(props: FullscreenVideoStageProps) {
   });
 
   useEffect(() => {
-    const sub = player.addListener('statusChange', ({ status: nextStatus }) => {
+    const emitLoop = () => {
+      const now = Date.now();
+      if (now - lastLoopAtRef.current < 1500) return;
+      lastLoopAtRef.current = now;
+      onLoopRef.current?.();
+    };
+    const subStatus = player.addListener('statusChange', ({ status: nextStatus }) => {
       setStatus(nextStatus);
     });
-    return () => sub.remove();
+    const subEnd = player.addListener('playToEnd', emitLoop);
+    const subTime = player.addListener('timeUpdate', ({ currentTime }) => {
+      const duration = player.duration;
+      const prevTime = lastTimeRef.current;
+      lastTimeRef.current = currentTime;
+      if (duration > 0 && prevTime > duration * 0.7 && currentTime < prevTime - 1) {
+        emitLoop();
+      }
+    });
+    return () => {
+      subStatus.remove();
+      subEnd.remove();
+      subTime.remove();
+    };
   }, [player]);
 
   useEffect(() => {
@@ -206,6 +246,7 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
     paused,
     bottomInset,
     onTogglePause,
+    onLoop,
     onRemake,
   } = props;
 
@@ -292,6 +333,7 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
             setVideoSize({ id: template.id, width: size.width, height: size.height });
           }}
           onFirstFrame={() => setRenderedVideoUrl(remoteVideoUrl)}
+          onLoop={onLoop}
           onTogglePause={onTogglePause}
         />
       ) : null}
@@ -346,6 +388,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
     feed.items[feed.initialIndex]?.id ?? props.template?.id ?? null,
   );
   const [canvasSize, setCanvasSize] = useState<{ width: number; height: number } | null>(null);
+  const [menuOpenForId, setMenuOpenForId] = useState<string | null>(null);
 
   const incomingId = props.template?.id ?? null;
   let effectiveSessionKey = sessionAnchor.sessionKey;
@@ -421,12 +464,78 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
   const pendingInitialScrollIndexRef = useRef<number | null>(null);
   const prevAlignedHeightRef = useRef<number | null>(null);
   const prevAnchoredSessionKeyRef = useRef<number>(effectiveSessionKey);
+  const activeTrackedTemplateRef = useRef<HeroTemplateItem | null>(null);
+  const activeTrackedSessionKeyRef = useRef<number>(effectiveSessionKey);
+  const activeStartedAtRef = useRef<number | null>(null);
+  const activeLoopCountRef = useRef<number>(0);
+  const flushedTemplateKeyRef = useRef<string | null>(null);
+  const onTemplateOpenRef = useRef(props.onTemplateOpen);
+  const onPreviewOutcomeRef = useRef(props.onPreviewOutcome);
+
+  useEffect(() => {
+    onTemplateOpenRef.current = props.onTemplateOpen;
+    onPreviewOutcomeRef.current = props.onPreviewOutcome;
+  }, [props.onTemplateOpen, props.onPreviewOutcome]);
 
   useEffect(() => {
     pageHeightRef.current = pageHeight;
     activeIndexRef.current = effectiveActiveIndex;
     feedItemsRef.current = feed.items;
   }, [pageHeight, effectiveActiveIndex, feed.items]);
+
+  const flushActiveOutcome = useCallback((clickedRemake: boolean) => {
+    const tpl = activeTrackedTemplateRef.current;
+    const startedAt = activeStartedAtRef.current;
+    if (!tpl || startedAt === null) return;
+    const flushKey = `${activeTrackedSessionKeyRef.current}:${tpl.id}`;
+    if (flushedTemplateKeyRef.current === flushKey) return;
+    flushedTemplateKeyRef.current = flushKey;
+    const watchMs = Math.max(0, Date.now() - startedAt);
+    const durationMs = Math.max(0, Math.round((tpl.duration ?? 0) * 1000));
+    const loopCount = activeLoopCountRef.current;
+    activeStartedAtRef.current = null;
+    activeLoopCountRef.current = 0;
+    const outcome = classifyPreviewWatchOutcome({
+      watchMs,
+      durationMs,
+      loopCount,
+      clickedRemake,
+    });
+    if (outcome) {
+      onPreviewOutcomeRef.current?.({
+        template: tpl,
+        outcome,
+        watchMs,
+        durationMs,
+        loopCount,
+      });
+    }
+  }, []);
+
+  const menuOpen = Boolean(currentId && menuOpenForId === currentId);
+
+  useEffect(() => {
+    if (!activeTemplate || !props.active || effectiveClosing) {
+      flushActiveOutcome(false);
+      activeTrackedTemplateRef.current = null;
+      return;
+    }
+    const prevTpl = activeTrackedTemplateRef.current;
+    const prevSession = activeTrackedSessionKeyRef.current;
+    if (prevTpl && (prevTpl.id !== activeTemplate.id || prevSession !== effectiveSessionKey)) {
+      flushActiveOutcome(false);
+    }
+    if (!prevTpl || prevTpl.id !== activeTemplate.id || prevSession !== effectiveSessionKey) {
+      activeTrackedTemplateRef.current = activeTemplate;
+      activeTrackedSessionKeyRef.current = effectiveSessionKey;
+      activeStartedAtRef.current = Date.now();
+      activeLoopCountRef.current = 0;
+      flushedTemplateKeyRef.current = null;
+      onTemplateOpenRef.current?.(activeTemplate);
+    }
+  }, [activeTemplate, props.active, effectiveClosing, effectiveSessionKey, flushActiveOutcome]);
+
+  useEffect(() => () => flushActiveOutcome(false), [flushActiveOutcome]);
 
   const clearScrollTimers = useCallback(() => {
     if (dragSettleTimerRef.current) {
@@ -537,20 +646,44 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
 
   const handleClose = useCallback(() => {
     clearScrollTimers();
+    setMenuOpenForId(null);
+    flushActiveOutcome(false);
     setClosing(true);
     setPlaybackState({ id: currentId, muted: true, paused: true });
     props.onClose();
-  }, [clearScrollTimers, currentId, props]);
+  }, [clearScrollTimers, currentId, flushActiveOutcome, props]);
 
   const handleRemake = useCallback(
     (target: HeroTemplateItem) => {
       clearScrollTimers();
+      setMenuOpenForId(null);
+      flushActiveOutcome(true);
       setClosing(true);
       setPlaybackState({ id: target.id, muted: true, paused: true });
       props.onRemake(target);
     },
-    [clearScrollTimers, props],
+    [clearScrollTimers, flushActiveOutcome, props],
   );
+
+  const handleActiveLoop = useCallback(() => {
+    activeLoopCountRef.current += 1;
+  }, []);
+
+  const handleDislikeCurrent = useCallback(() => {
+    if (!activeTemplate || !props.onDislikeTemplate) return;
+    setMenuOpenForId(null);
+    flushedTemplateKeyRef.current = `${activeTrackedSessionKeyRef.current}:${activeTemplate.id}`;
+    activeStartedAtRef.current = null;
+    activeLoopCountRef.current = 0;
+    const wasLastItem = feedItemsRef.current.length <= 1;
+    props.onDislikeTemplate(activeTemplate);
+    if (wasLastItem) {
+      clearScrollTimers();
+      setClosing(true);
+      setPlaybackState({ id: activeTemplate.id, muted: true, paused: true });
+      props.onClose();
+    }
+  }, [activeTemplate, clearScrollTimers, props]);
 
   const handleTogglePause = useCallback((id: string) => {
     setPlaybackState((prev) => {
@@ -744,6 +877,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
           paused={isSlideActive ? effectivePaused : false}
           bottomInset={insets.bottom}
           onTogglePause={() => handleTogglePause(item.id)}
+          onLoop={isSlideActive ? handleActiveLoop : undefined}
           onRemake={handleRemake}
         />
       );
@@ -758,6 +892,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
       effectivePaused,
       insets.bottom,
       handleTogglePause,
+      handleActiveLoop,
       handleRemake,
     ],
   );
@@ -838,25 +973,66 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
                   </Pressable>
                 </GlassSurface>
 
-                {activeHasRemoteVideo ? (
-                  <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
+                <View style={styles.topRightGroup}>
+                  {activeHasRemoteVideo ? (
+                    <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={effectiveMuted ? '开启声音' : '静音'}
+                        onPress={handleToggleMute}
+                        style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
+                      >
+                        {effectiveMuted ? (
+                          <VolumeX size={19} color={COLORS.textPrimary} />
+                        ) : (
+                          <Volume2 size={19} color={COLORS.textPrimary} />
+                        )}
+                      </Pressable>
+                    </GlassSurface>
+                  ) : null}
+
+                  {props.onDislikeTemplate && activeTemplate ? (
+                    <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="更多操作"
+                        accessibilityState={{ expanded: menuOpen }}
+                        onPress={() => setMenuOpenForId((prev) => (prev === currentId ? null : currentId))}
+                        style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
+                      >
+                        <MoreHorizontal size={20} color={COLORS.textPrimary} />
+                      </Pressable>
+                    </GlassSurface>
+                  ) : null}
+                </View>
+              </View>
+
+              {menuOpen && activeTemplate && props.onDislikeTemplate ? (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="关闭更多操作菜单"
+                    onPress={() => setMenuOpenForId(null)}
+                    style={styles.menuBackdrop}
+                  />
+                  <View
+                    style={[
+                      styles.actionMenu,
+                      { top: Math.max(insets.top + 8, 16) + TOUCH_TARGET_MIN + 8 },
+                    ]}
+                  >
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={effectiveMuted ? '开启声音' : '静音'}
-                      onPress={handleToggleMute}
-                      style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
+                      accessibilityLabel="减少此类推荐"
+                      onPress={handleDislikeCurrent}
+                      style={({ pressed }) => [styles.actionMenuItem, pressed && styles.pressed]}
                     >
-                      {effectiveMuted ? (
-                        <VolumeX size={19} color={COLORS.textPrimary} />
-                      ) : (
-                        <Volume2 size={19} color={COLORS.textPrimary} />
-                      )}
+                      <EyeOff size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                      <Text style={styles.actionMenuText}>减少此类推荐</Text>
                     </Pressable>
-                  </GlassSurface>
-                ) : (
-                  <View style={styles.topSpacer} />
-                )}
-              </View>
+                  </View>
+                </>
+              ) : null}
             </>
           ) : null}
         </View>
@@ -940,9 +1116,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  topSpacer: {
-    width: TOUCH_TARGET_MIN,
-    height: TOUCH_TARGET_MIN,
+  topRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   glassCircleShell: {
     width: TOUCH_TARGET_MIN,
@@ -954,6 +1131,37 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  menuBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 18,
+  },
+  actionMenu: {
+    position: 'absolute',
+    right: 16,
+    zIndex: 20,
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder,
+    overflow: 'hidden',
+  },
+  actionMenuItem: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  actionMenuText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
   },
   bottomOverlay: {
     position: 'absolute',
