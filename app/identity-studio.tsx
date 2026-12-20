@@ -1,16 +1,19 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 import {
   StylingWorkbench,
   type StylingWorkbenchHandle,
 } from '@/components/identity/StylingWorkbench';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
+import { SpringPressable } from '@/components/ui/SpringPressable';
 import { useSafeBack } from '@/components/ui/useSafeBack';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export default function IdentityStudioModalScreen() {
+  const accent = useThemeAccent();
   const router = useRouter();
   const { styleHint } = useLocalSearchParams<{ styleHint?: string }>();
   const goBack = useSafeBack('/');
@@ -32,22 +35,26 @@ export default function IdentityStudioModalScreen() {
         onCreditsPress={() => router.push('/recharge')}
         rightAccessory={
           stylingResultMode || !stylingRetouchMode ? (
-            <Pressable
+            <SpringPressable
               accessibilityRole="button"
+              haptic
               onPress={() => stylingWorkbenchRef.current?.handleHeaderAction()}
-              style={({ pressed }) => [
-                stylingResultMode ? styles.headerSoftPill : styles.headerInkPill,
-                pressed && styles.pressed,
-              ]}
+              style={
+                stylingResultMode
+                  ? styles.headerSoftPill
+                  : [styles.headerInkPill, { backgroundColor: accent.primary }]
+              }
             >
               <Text
                 style={
-                  stylingResultMode ? styles.headerSoftPillText : styles.headerInkPillText
+                  stylingResultMode
+                    ? styles.headerSoftPillText
+                    : [styles.headerInkPillText, { color: accent.onPrimary }]
                 }
               >
                 {stylingResultMode ? '继续微调' : '生成'}
               </Text>
-            </Pressable>
+            </SpringPressable>
           ) : undefined
         }
       />
@@ -76,24 +83,20 @@ const styles = StyleSheet.create({
   },
   headerInkPill: {
     minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceInk,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerInkPillText: {
     fontSize: 14,
     fontWeight: '600',
-    color: COLORS.textOnInk,
   },
   headerSoftPill: {
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -101,8 +104,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: COLORS.textPrimary,
-  },
-  pressed: {
-    transform: [{ scale: 0.96 }],
   },
 });

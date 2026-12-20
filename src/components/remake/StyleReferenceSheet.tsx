@@ -65,7 +65,8 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import type { StyleReferenceInput } from '@/stores/workbench-store';
-import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 type SheetPhase = 'source' | 'scrubber' | 'ready' | 'compare' | 'error';
 
@@ -295,6 +296,7 @@ function ScrubberPlayerHost(props: ScrubberPlayerHostProps) {
 }
 
 function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visible'>) {
+  const accent = useThemeAccent();
   const showToast = useToastStore((s) => s.show);
   const clearToast = useToastStore((s) => s.clear);
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -716,7 +718,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
           <InkButton
             label={phase === 'error' ? '重新提取' : dimMeta.extractBtnLabel}
             trailingIcon={
-              props.extractAvailable ? <Gem size={14} color={COLORS.textOnInk} /> : undefined
+              props.extractAvailable ? <Gem size={14} color={accent.onPrimary} /> : undefined
             }
             trailingLabel={
               props.extractAvailable ? formatStyleExtractCredits(props.creditsCost) : undefined
@@ -781,7 +783,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
               </View>
               <View style={styles.heroMeta}>
                 <View style={styles.heroTitleRow}>
-                  <Film size={16} color={COLORS.brandRose} />
+                  <Film size={16} color={accent.primary} />
                   <Text style={styles.heroTitle}>从当前视频截取</Text>
                 </View>
                 <Text style={styles.heroSub} numberOfLines={1}>
@@ -927,7 +929,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
                 },
               ]}
             >
-              <View style={styles.playheadCap} />
+              <View style={[styles.playheadCap, { backgroundColor: accent.primary }]} />
             </View>
           </View>
         </View>
@@ -991,7 +993,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
                 accessibilityLabel={dimMeta.resultLabel}
               />
             ) : (
-              <ActivityIndicator color={COLORS.brandRose} />
+              <ActivityIndicator color={accent.primary} />
             )}
           </Pressable>
           <Text style={styles.hintText}>长按画面可临时查看提取前原图</Text>
@@ -1020,20 +1022,20 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   heroCard: {
+    ...SQUIRCLE,
     minHeight: 74,
     padding: SPACING.md,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
   },
   heroThumb: {
+    ...SQUIRCLE,
     width: 42,
     height: 56,
-    borderRadius: RADII.chip,
+    borderRadius: RADII.xs,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceMedia,
   },
@@ -1066,13 +1068,12 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   actionTile: {
+    ...SQUIRCLE,
     flex: 1,
     minHeight: 92,
     padding: SPACING.md,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
@@ -1087,6 +1088,7 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.xs,
   },
   scrubberStage: {
+    ...SQUIRCLE,
     width: '100%',
     maxWidth: 196,
     aspectRatio: 3 / 4,
@@ -1095,7 +1097,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceMedia,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: COLORS.mediaEdge,
   },
   transportRow: {
     flexDirection: 'row',
@@ -1108,8 +1110,6 @@ const styles = StyleSheet.create({
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1122,8 +1122,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1144,8 +1142,9 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   filmstripTrack: {
+    ...SQUIRCLE,
     height: 60,
-    borderRadius: RADII.chip,
+    borderRadius: RADII.xs,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
@@ -1181,8 +1180,7 @@ const styles = StyleSheet.create({
   playheadCap: {
     width: 10,
     height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.brandRose,
+    borderRadius: RADII.pill,
   },
   previewBody: {
     alignItems: 'center',
@@ -1194,6 +1192,7 @@ const styles = StyleSheet.create({
     maxWidth: 240,
   },
   previewFrame: {
+    ...SQUIRCLE,
     width: '100%',
     maxWidth: 196,
     aspectRatio: 3 / 4,
@@ -1201,7 +1200,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceMedia,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: COLORS.mediaEdge,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1212,12 +1211,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   errorBanner: {
+    ...SQUIRCLE,
     width: '100%',
     padding: SPACING.md,
-    borderRadius: RADII.chip,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.errorBg,
   },
   errorText: {
     fontSize: 13,

@@ -4,7 +4,6 @@ import { VideoView, useVideoPlayer, type VideoPlayer } from 'expo-video';
 import { Volume2, VolumeX } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AccessibilityInfo,
   Animated,
   Easing,
   PanResponder,
@@ -14,8 +13,10 @@ import {
   View,
 } from 'react-native';
 import { FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
+import { GlassSurface } from '@/components/ui/GlassSurface';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 interface ReferenceTemplateCarouselProps {
   items: HeroTemplateItem[];
@@ -80,9 +81,9 @@ function CarouselVideoOverlay({
 }
 
 export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps) {
+  const { reduceMotion } = useAccessibilityPrefs();
   const [index, setIndex] = useState(0);
   const [muted, setMuted] = useState(true);
-  const [reduceMotion, setReduceMotion] = useState(false);
 
   const [scaleAnim] = useState(() => new Animated.Value(1));
   const [txAnim] = useState(() => new Animated.Value(0));
@@ -98,12 +99,6 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
       ? current.remoteVideoUrl
       : null;
   const hasVideoPreview = Boolean(props.active && remoteVideoUrl);
-
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => sub.remove();
-  }, []);
 
   useEffect(() => {
     if (!props.active || reduceMotion || hasVideoPreview) {
@@ -220,20 +215,22 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
           ) : null}
         </Pressable>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={muted ? '开启声音' : '静音'}
-          onPress={() => setMuted((m) => !m)}
-          style={({ pressed }) => [styles.muteBtn, pressed && styles.pressed]}
-        >
-          {muted ? (
-            <VolumeX size={18} color="#FFFFFF" />
-          ) : (
-            <Volume2 size={18} color="#FFFFFF" />
-          )}
-        </Pressable>
+        <GlassSurface variant="clear" interactive style={styles.muteShell}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={muted ? '开启声音' : '静音'}
+            onPress={() => setMuted((m) => !m)}
+            style={({ pressed }) => [styles.muteBtn, pressed && styles.pressed]}
+          >
+            {muted ? (
+              <VolumeX size={18} color={COLORS.textPrimary} />
+            ) : (
+              <Volume2 size={18} color={COLORS.textPrimary} />
+            )}
+          </Pressable>
+        </GlassSurface>
 
-        <View style={styles.frostedBar}>
+        <GlassSurface variant="chrome" style={styles.frostedBar}>
           <Text style={styles.title} numberOfLines={1}>
             {current.title}
           </Text>
@@ -248,7 +245,7 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
           >
             <Text style={styles.remakeLabel}>做同款</Text>
           </Pressable>
-        </View>
+        </GlassSurface>
       </View>
     </View>
   );
@@ -260,13 +257,14 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   card: {
+    ...SQUIRCLE,
     width: 248,
     height: 314,
     borderRadius: RADII.media,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceCard,
   },
-  muteBtn: {
+  muteShell: {
     position: 'absolute',
     top: 10,
     right: 10,
@@ -274,9 +272,11 @@ const styles = StyleSheet.create({
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.48)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: COLORS.glassBorder,
+  },
+  muteBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -289,9 +289,6 @@ const styles = StyleSheet.create({
     height: 60,
     paddingLeft: 14,
     paddingRight: 12,
-    backgroundColor: COLORS.glassBar,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.glassBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -306,15 +303,13 @@ const styles = StyleSheet.create({
   remakeBtn: {
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 16,
-    borderRadius: 10,
+    borderRadius: RADII.pill,
     backgroundColor: COLORS.glassButton,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: COLORS.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   remakePressed: {
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
+    backgroundColor: COLORS.grabber,
     transform: [{ scale: 0.96 }],
   },
   remakeLabel: {

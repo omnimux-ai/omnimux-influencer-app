@@ -10,6 +10,7 @@ import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { SpringPressable } from '@/components/ui/SpringPressable';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
 import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
 import { useActiveTasksPolling } from '@/components/ui/useActiveTasksPolling';
@@ -37,10 +38,12 @@ import {
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore, type WorksFilter } from '@/stores/workbench-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export default function WorksScreen() {
   const insets = useSafeAreaInsets();
+  const accent = useThemeAccent();
   const router = useRouter();
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -161,7 +164,7 @@ export default function WorksScreen() {
             />
           ) : null}
           <View style={styles.statusHeader}>
-            <Text style={[styles.statusText, { color: COLORS.brandLight }]} numberOfLines={1}>
+            <Text style={[styles.statusText, { color: accent.light }]} numberOfLines={1}>
               {label}
             </Text>
           </View>
@@ -169,7 +172,12 @@ export default function WorksScreen() {
             {item.title}
           </Text>
           <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${item.progress}%` }]} />
+            <View
+              style={[
+                styles.progressFill,
+                { width: `${item.progress}%`, backgroundColor: accent.primary },
+              ]}
+            />
           </View>
         </View>
       );
@@ -247,12 +255,18 @@ export default function WorksScreen() {
       layout.kind === 'wide' || shouldContainTaskImage(item, { measuredRatio });
 
     return (
-      <Pressable
+      <SpringPressable
         key={item.task_id}
         accessibilityRole="button"
         accessibilityLabel={`查看作品 ${item.title}`}
+        haptic
+        pressScale={0.97}
         onPress={() => setPreviewTaskId(item.task_id)}
-        style={cardStyle}
+        containerStyle={layout.kind === 'wide' ? styles.cardWide : styles.pairSpacer}
+        style={[
+          cardStyle,
+          layout.kind === 'portrait' && styles.cardPortraitFill,
+        ]}
       >
         {effectivePosterSource !== null ? (
           <AmbientMediaImage
@@ -287,9 +301,9 @@ export default function WorksScreen() {
         ) : null}
         <GradientScrim
           stops={[
-            { offset: '0%', color: '#000000', opacity: 0.14 },
-            { offset: '48%', color: '#000000', opacity: 0 },
-            { offset: '100%', color: '#000000', opacity: 0.84 },
+            { offset: '0%', color: COLORS.pureBlack, opacity: 0.14 },
+            { offset: '48%', color: COLORS.pureBlack, opacity: 0 },
+            { offset: '100%', color: COLORS.pureBlack, opacity: 0.84 },
           ]}
         />
 
@@ -298,7 +312,7 @@ export default function WorksScreen() {
             {item.title}
           </Text>
         </View>
-      </Pressable>
+      </SpringPressable>
     );
   };
 
@@ -310,7 +324,7 @@ export default function WorksScreen() {
       if (dataMode === 'live' && !isGuest && loadingMoreTasks) {
         return (
           <View style={styles.emptyBox}>
-            <ActivityIndicator size="small" color={COLORS.brandRose} />
+            <ActivityIndicator size="small" color={accent.primary} />
           </View>
         );
       }
@@ -454,7 +468,7 @@ export default function WorksScreen() {
         refreshControl={
           <RefreshControl
             refreshing={manualRefreshing}
-            tintColor={COLORS.brandRose}
+            tintColor={accent.primary}
             onRefresh={() => void handleManualRefresh()}
           />
         }
@@ -501,8 +515,6 @@ const styles = StyleSheet.create({
     paddingRight: 14,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -522,21 +534,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 28,
-    gap: 8,
+    gap: 10,
   },
   gridRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
   },
   pairSpacer: {
     flex: 1,
   },
   card: {
-    borderRadius: 12,
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: COLORS.mediaEdge,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -545,6 +558,10 @@ const styles = StyleSheet.create({
   },
   cardPortrait: {
     flex: 1,
+    aspectRatio: 3 / 4,
+  },
+  cardPortraitFill: {
+    width: '100%',
     aspectRatio: 3 / 4,
   },
   statusHeader: {
@@ -558,7 +575,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
-    textShadowColor: 'rgba(0, 0, 0, 0.72)',
+    textShadowColor: COLORS.textShadow,
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
   },
@@ -575,11 +592,10 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     height: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: COLORS.progressTrackOnDark,
   },
   progressFill: {
     height: '100%',
-    backgroundColor: COLORS.brandLight,
   },
   centerBox: {
     alignItems: 'center',
@@ -617,14 +633,13 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   syncErrorBanner: {
+    ...SQUIRCLE,
     minHeight: TOUCH_TARGET_MIN,
     paddingLeft: 12,
     paddingRight: 6,
     paddingVertical: 4,
     borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: 'rgba(248, 113, 113, 0.35)',
+    backgroundColor: COLORS.errorBg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -650,7 +665,7 @@ const styles = StyleSheet.create({
   syncRetryText: {
     fontSize: 13,
     fontWeight: '600',
-    color: COLORS.brandRose,
+    color: COLORS.errorText,
   },
   emptyBox: {
     paddingTop: 72,

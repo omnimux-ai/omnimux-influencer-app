@@ -59,7 +59,8 @@ import {
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export interface RecentProjectPickerSheetProps {
   visible: boolean;
@@ -131,6 +132,7 @@ export function RecentProjectPickerSheet(props: RecentProjectPickerSheetProps) {
 }
 
 function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
+  const accent = useThemeAccent();
   const { initialTab = 'all' } = props;
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
@@ -486,8 +488,8 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
           <View pointerEvents="none" style={styles.tileBottomScrim}>
             <GradientScrim
               stops={[
-                { offset: '0%', color: '#09090B', opacity: 0 },
-                { offset: '100%', color: '#09090B', opacity: 0.56 },
+                { offset: '0%', color: COLORS.mediaScrim, opacity: 0 },
+                { offset: '100%', color: COLORS.mediaScrim, opacity: 0.56 },
               ]}
             />
           </View>
@@ -499,11 +501,26 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
           </Text>
         ) : null}
 
-        <View pointerEvents="none" style={[styles.radioCircle, selected && styles.radioCircleSelected]}>
-          {selected ? <Check size={14} color={COLORS.textOnBrand} strokeWidth={2.8} /> : null}
+        <View
+          pointerEvents="none"
+          style={[
+            styles.radioCircle,
+            selected && {
+              borderWidth: 1.5,
+              borderColor: COLORS.textPrimary,
+              backgroundColor: accent.primary,
+            },
+          ]}
+        >
+          {selected ? <Check size={14} color={accent.onPrimary} strokeWidth={2.8} /> : null}
         </View>
 
-        {selected ? <View pointerEvents="none" style={styles.tileSelectedBorder} /> : null}
+        {selected ? (
+          <View
+            pointerEvents="none"
+            style={[styles.tileSelectedBorder, { borderColor: accent.border }]}
+          />
+        ) : null}
       </Pressable>
     );
   };
@@ -675,7 +692,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                 onPress={() => void handleOpenLimitedPicker()}
                 style={({ pressed }) => [styles.pickMoreBtn, pressed && styles.pressed]}
               >
-                <Text style={styles.pickMoreText} numberOfLines={1}>
+                <Text style={[styles.pickMoreText, { color: accent.primary }]} numberOfLines={1}>
                   选择更多
                 </Text>
               </Pressable>
@@ -702,7 +719,9 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                 <Text style={[styles.tabText, active && styles.tabTextActive]} numberOfLines={1}>
                   {tab.label}
                 </Text>
-                {active ? <View style={styles.tabIndicator} /> : null}
+                {active ? (
+                  <View style={[styles.tabIndicator, { backgroundColor: accent.primary }]} />
+                ) : null}
               </Pressable>
             );
           })}
@@ -757,9 +776,14 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
               }}
               style={({ pressed }) => [styles.consentRow, pressed && styles.pressed]}
             >
-              <View style={[styles.consentBox, linkAuthorized && styles.consentBoxChecked]}>
+              <View
+                style={[
+                  styles.consentBox,
+                  linkAuthorized && { backgroundColor: accent.primary, borderColor: accent.primary },
+                ]}
+              >
                 {linkAuthorized ? (
-                  <Check size={12} color={COLORS.textOnBrand} strokeWidth={2.8} />
+                  <Check size={12} color={accent.onPrimary} strokeWidth={2.8} />
                 ) : null}
               </View>
               <Text style={styles.consentText}>
@@ -883,12 +907,9 @@ const styles = StyleSheet.create({
   pickMoreText: {
     fontSize: 14,
     fontWeight: '500',
-    color: COLORS.brandRose,
   },
   tabBar: {
     flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderLight,
     backgroundColor: COLORS.bgApp,
   },
   tabBtn: {
@@ -912,8 +933,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     width: 24,
     height: 2.5,
-    borderRadius: 2,
-    backgroundColor: COLORS.brandRose,
+    borderRadius: RADII.pill,
   },
   gridWrap: {
     flex: 1,
@@ -966,17 +986,12 @@ const styles = StyleSheet.create({
     right: 8,
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: RADII.pill,
     borderWidth: 1.75,
-    borderColor: 'rgba(255, 255, 255, 0.88)',
-    backgroundColor: 'rgba(9, 9, 11, 0.28)',
+    borderColor: COLORS.textPrimary,
+    backgroundColor: COLORS.mediaDim,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  radioCircleSelected: {
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.92)',
-    backgroundColor: COLORS.brandRose,
   },
   tileSelectedBorder: {
     position: 'absolute',
@@ -985,7 +1000,6 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     borderWidth: 2,
-    borderColor: COLORS.brandRoseBorder,
   },
   stateBox: {
     flex: 1,
@@ -1016,13 +1030,12 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   linkInput: {
+    ...SQUIRCLE,
     minHeight: 112,
     padding: SPACING.md,
     paddingRight: 38,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     color: COLORS.textPrimary,
     fontSize: 16,
     lineHeight: 22,
@@ -1051,6 +1064,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   consentBox: {
+    ...SQUIRCLE,
     width: 20,
     height: 20,
     borderRadius: 6,
@@ -1059,10 +1073,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceSoft,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  consentBoxChecked: {
-    backgroundColor: COLORS.brandRose,
-    borderColor: COLORS.brandRose,
   },
   consentText: {
     flex: 1,
@@ -1077,8 +1087,6 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.md,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderLight,
     backgroundColor: COLORS.surfaceCard,
   },
   footerSummary: {

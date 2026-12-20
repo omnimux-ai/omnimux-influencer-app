@@ -4,7 +4,6 @@ import { VideoView, useVideoPlayer, type VideoPlayer, type VideoPlayerStatus } f
 import { Play, Volume2, VolumeX, X } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AccessibilityInfo,
   ActivityIndicator,
   FlatList,
   Modal,
@@ -21,8 +20,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
+import { GlassSurface } from '@/components/ui/GlassSurface';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import { useVideoNaturalSize } from '@/components/ui/useVideoNaturalSize';
 import {
   INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
@@ -86,9 +87,9 @@ const WEB_SCROLL_SETTLE_DELAY_MS = 80;
 const INITIAL_SCROLL_GUARD_TIMEOUT_MS = 280;
 
 const BOTTOM_SCRIM_STOPS = [
-  { offset: '0%', color: '#09090B', opacity: 0 },
-  { offset: '42%', color: '#09090B', opacity: 0.48 },
-  { offset: '100%', color: '#09090B', opacity: 0.92 },
+  { offset: '0%', color: COLORS.mediaScrim, opacity: 0 },
+  { offset: '42%', color: COLORS.mediaScrim, opacity: 0.48 },
+  { offset: '100%', color: COLORS.mediaScrim, opacity: 0.92 },
 ];
 
 function applyPlayerMute(player: VideoPlayer, muted: boolean) {
@@ -179,14 +180,14 @@ function FullscreenVideoStage(props: FullscreenVideoStageProps) {
 
       {props.paused ? (
         <View pointerEvents="none" style={styles.centerOverlay}>
-          <View style={styles.pausedBadge}>
+          <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.pausedBadge}>
             <Play
               size={26}
               color={COLORS.textPrimary}
               fill={COLORS.textPrimary}
               style={styles.pausedIconOffset}
             />
-          </View>
+          </GlassSurface>
         </View>
       ) : null}
     </Pressable>
@@ -317,6 +318,7 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
 });
 
 export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps) {
+  const { reduceMotion } = useAccessibilityPrefs();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
 
@@ -344,7 +346,6 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
     feed.items[feed.initialIndex]?.id ?? props.template?.id ?? null,
   );
   const [canvasSize, setCanvasSize] = useState<{ width: number; height: number } | null>(null);
-  const [reduceMotion, setReduceMotion] = useState(false);
 
   const incomingId = props.template?.id ?? null;
   let effectiveSessionKey = sessionAnchor.sessionKey;
@@ -436,12 +437,6 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
       clearTimeout(webScrollTimerRef.current);
       webScrollTimerRef.current = null;
     }
-  }, []);
-
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => sub.remove();
   }, []);
 
   useEffect(() => clearScrollTimers, [clearScrollTimers]);
@@ -832,28 +827,32 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
                 pointerEvents="box-none"
                 style={[styles.topBar, { top: Math.max(insets.top + 8, 16) }]}
               >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="关闭模板预览"
-                  onPress={handleClose}
-                  style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
-                >
-                  <X size={20} color={COLORS.textPrimary} />
-                </Pressable>
-
-                {activeHasRemoteVideo ? (
+                <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={effectiveMuted ? '开启声音' : '静音'}
-                    onPress={handleToggleMute}
+                    accessibilityLabel="关闭模板预览"
+                    onPress={handleClose}
                     style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
                   >
-                    {effectiveMuted ? (
-                      <VolumeX size={19} color={COLORS.textPrimary} />
-                    ) : (
-                      <Volume2 size={19} color={COLORS.textPrimary} />
-                    )}
+                    <X size={20} color={COLORS.textPrimary} />
                   </Pressable>
+                </GlassSurface>
+
+                {activeHasRemoteVideo ? (
+                  <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={effectiveMuted ? '开启声音' : '静音'}
+                      onPress={handleToggleMute}
+                      style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
+                    >
+                      {effectiveMuted ? (
+                        <VolumeX size={19} color={COLORS.textPrimary} />
+                      ) : (
+                        <Volume2 size={19} color={COLORS.textPrimary} />
+                      )}
+                    </Pressable>
+                  </GlassSurface>
                 ) : (
                   <View style={styles.topSpacer} />
                 )}
@@ -869,7 +868,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
 const styles = StyleSheet.create({
   webBackdrop: {
     flex: 1,
-    backgroundColor: Platform.OS === 'web' ? '#050507' : '#000000',
+    backgroundColor: Platform.OS === 'web' ? COLORS.backdropFullWeb : COLORS.pureBlack,
     alignItems: 'center',
   },
   canvas: {
@@ -907,9 +906,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.56)',
-    borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    backgroundColor: COLORS.mediaDim,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -917,9 +914,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.72)',
-    borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    backgroundColor: COLORS.mediaOverlayDim,
   },
   errorChipText: {
     fontSize: 13,
@@ -930,9 +925,6 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.56)',
-    borderWidth: 1,
-    borderColor: COLORS.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -952,13 +944,14 @@ const styles = StyleSheet.create({
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
   },
-  glassCircleBtn: {
+  glassCircleShell: {
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.54)',
-    borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+  },
+  glassCircleBtn: {
+    flex: 1,
+    borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -979,7 +972,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     lineHeight: 23,
     color: COLORS.textPrimary,
-    textShadowColor: 'rgba(0, 0, 0, 0.65)',
+    textShadowColor: COLORS.textShadow,
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 6,
   },

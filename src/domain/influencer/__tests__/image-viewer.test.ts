@@ -245,7 +245,10 @@ describe('image-viewer domain math', () => {
 
 describe('FullscreenImageViewer iOS Photos contract', () => {
   it('removes legacy zoom toolbar chrome and enforces iOS Photos capsule viewer UI', async () => {
-    const src = await readRepoText('src/components/ui/FullscreenImageViewer.tsx');
+    const [src, a11yPrefsSrc] = await Promise.all([
+      readRepoText('src/components/ui/FullscreenImageViewer.tsx'),
+      readRepoText('src/components/ui/useAccessibilityPrefs.ts'),
+    ]);
 
     expect(src).not.toContain('适应');
     expect(src).not.toContain('铺满');
@@ -256,9 +259,12 @@ describe('FullscreenImageViewer iOS Photos contract', () => {
     expect(src).not.toContain('·');
 
     expect(src).toContain('disableReanimated: true');
-    expect(src).toContain('AccessibilityInfo.isReduceMotionEnabled');
+    expect(src).toContain('useAccessibilityPrefs');
+    expect(a11yPrefsSrc).toContain('AccessibilityInfo.isReduceMotionEnabled');
     expect(src).toContain('allowDownscaling={false}');
-    expect(src).toContain('COLORS.floatingChrome');
+    expect(src).toContain('<GlassSurface');
+    expect(src).toContain('allowLiquidGlass={false}');
+    expect(src).toContain('useThemeAccent');
     expect(src).toContain('registerModalToastHost');
     expect(src).toContain('<ToastHost inModal');
     expect(src).toContain('ChevronLeft');

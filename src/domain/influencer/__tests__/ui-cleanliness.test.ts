@@ -164,11 +164,11 @@ describe('ui cleanliness contract', () => {
 
     expect(composerSrc).not.toContain('·');
     expect(composerSrc).not.toContain('✦');
-    expect(composerSrc).toContain('COLORS.retouchSurface');
-    expect(composerSrc).toMatch(
-      /suggestionChipActive:\s*\{[\s\S]*?backgroundColor:\s*COLORS\.retouchSurface/,
-    );
-    expect(composerSrc).toContain('COLORS.surfaceInk');
+    expect(composerSrc).toContain('<GlassSurface variant="floating"');
+    expect(composerSrc).toContain('useThemeAccent');
+    expect(composerSrc).toContain('SpringPressable');
+    expect(composerSrc).toContain('accent.container');
+    expect(composerSrc).toContain('accent.primary');
     expect(composerSrc).toMatch(/promptInput:\s*\{[\s\S]*?fontSize:\s*16/);
     expect(composerSrc).toContain('请输入修图、改图要求，支持添加参考图');
   });
@@ -836,7 +836,8 @@ describe('ui cleanliness contract', () => {
     expect(dockSrc).not.toContain('TextInput');
     expect(dockSrc).toContain('onOpenCustom');
 
-    expect(customSheetSrc).toContain('COLORS.retouchSurface');
+    expect(customSheetSrc).toContain('COLORS.surfaceSoft');
+    expect(customSheetSrc).toContain('SQUIRCLE');
     expect(customSheetSrc).toContain('TOUCH_TARGET_MIN');
     expect(customSheetSrc).toMatch(/promptInput:\s*\{[\s\S]*?fontSize:\s*16/);
     expect(customSheetSrc).not.toContain('·');

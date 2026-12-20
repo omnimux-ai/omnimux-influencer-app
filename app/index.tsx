@@ -1077,7 +1077,6 @@ const styles = StyleSheet.create({
   recentRetryText: {
     fontSize: 13,
     fontWeight: '600',
-    color: COLORS.brandRose,
     textAlign: 'center',
   },
   section: {

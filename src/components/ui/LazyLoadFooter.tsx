@@ -1,6 +1,7 @@
 import { RefreshCw } from 'lucide-react-native';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { COLORS, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export interface LazyLoadFooterProps {
   loadingMore: boolean;
@@ -10,6 +11,7 @@ export interface LazyLoadFooterProps {
 }
 
 export function LazyLoadFooter(props: LazyLoadFooterProps) {
+  const accent = useThemeAccent();
   const orientation = props.orientation ?? 'vertical';
 
   if (props.loadingMore) {
@@ -18,7 +20,7 @@ export function LazyLoadFooter(props: LazyLoadFooterProps) {
         style={orientation === 'horizontal' ? styles.horizontalLoading : styles.verticalLoading}
         accessibilityLabel="正在加载更多"
       >
-        <ActivityIndicator size="small" color={COLORS.brandRose} />
+        <ActivityIndicator size="small" color={accent.primary} />
       </View>
     );
   }
@@ -47,7 +49,7 @@ export function LazyLoadFooter(props: LazyLoadFooterProps) {
           onPress={props.onRetry}
           style={({ pressed }) => [styles.verticalRetryBtn, pressed && styles.pressed]}
         >
-          <Text style={styles.verticalRetryText}>重试</Text>
+          <Text style={[styles.verticalRetryText, { color: accent.primary }]}>重试</Text>
         </Pressable>
       </View>
     );
@@ -83,7 +85,6 @@ const styles = StyleSheet.create({
   verticalRetryText: {
     fontSize: 13,
     fontWeight: '600',
-    color: COLORS.brandRose,
   },
   horizontalLoading: {
     width: 48,
@@ -93,12 +94,11 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
   },
   horizontalRetryCard: {
+    ...SQUIRCLE,
     width: 94,
     marginLeft: 10,
     padding: 8,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: COLORS.borderLight,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceCard,
     minHeight: TOUCH_TARGET_MIN,
     alignSelf: 'stretch',

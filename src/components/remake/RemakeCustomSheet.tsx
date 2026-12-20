@@ -21,7 +21,8 @@ import {
 import type { RefImageItem } from '@/domain/influencer/types';
 import { pickValidatedAlbumImages } from '@/services/api/album-picker';
 import { useToastStore } from '@/stores/toast-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export interface RemakeCustomSheetProps {
   visible: boolean;
@@ -34,6 +35,7 @@ export interface RemakeCustomSheetProps {
 }
 
 function RemakeCustomSheetContent(props: Omit<RemakeCustomSheetProps, 'visible'>) {
+  const accent = useThemeAccent();
   const showToast = useToastStore((s) => s.show);
   const [draftPrompt, setDraftPrompt] = useState(props.initialPrompt);
   const [draftImages, setDraftImages] = useState<RefImageItem[]>(() =>
@@ -146,7 +148,12 @@ function RemakeCustomSheetContent(props: Omit<RemakeCustomSheetProps, 'visible'>
             const isOverflow = idx >= props.allowedCustomMax;
             return (
               <View key={img.uri} style={styles.refSlotWrap}>
-                <View style={[styles.refThumbFrame, isOverflow && styles.refThumbFrameError]}>
+                <View
+                  style={[
+                    styles.refThumbFrame,
+                    { borderColor: isOverflow ? COLORS.errorBorder : accent.border },
+                  ]}
+                >
                   <Image
                     source={img.uri}
                     accessibilityLabel={`已选第 ${idx + 1} 张参考图`}
@@ -234,10 +241,9 @@ export function RemakeCustomSheet(props: RemakeCustomSheetProps) {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: RADII.media,
-    backgroundColor: COLORS.retouchSurface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceSoft,
     padding: 12,
     gap: 12,
   },
@@ -253,26 +259,22 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   refThumbFrame: {
+    ...SQUIRCLE,
     width: 54,
     height: 54,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceTile,
     borderWidth: 1,
-    borderColor: COLORS.brandRoseBorder,
-  },
-  refThumbFrameError: {
-    borderColor: COLORS.errorBorder,
   },
   refAddBtn: {
+    ...SQUIRCLE,
     width: 54,
     height: 54,
     minWidth: TOUCH_TARGET_MIN,
     minHeight: TOUCH_TARGET_MIN,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceTile,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -286,9 +288,7 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },

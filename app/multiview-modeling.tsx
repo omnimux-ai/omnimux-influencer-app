@@ -58,7 +58,8 @@ import { SHOT_SLOTS } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 type ModuleCaptureSlotId = 'front' | 'half';
 
@@ -90,7 +91,7 @@ function formatCredits(value: number): string {
 
 function ShotGuideSvg(props: { slotId: ModuleCaptureSlotId; size?: number; color?: string }) {
   const size = props.size ?? 52;
-  const color = props.color ?? 'rgba(255, 255, 255, 0.44)';
+  const color = props.color ?? COLORS.textMuted;
   if (props.slotId === 'front') {
     return (
       <Svg width={size} height={size * 1.15} viewBox="0 0 80 100">
@@ -140,6 +141,7 @@ function ShotGuideSvg(props: { slotId: ModuleCaptureSlotId; size?: number; color
 
 export default function MultiviewModelingScreen() {
   const insets = useSafeAreaInsets();
+  const accent = useThemeAccent();
   const router = useRouter();
   const { onboardingFree, bodyPreset } = useLocalSearchParams<{
     onboardingFree?: string;
@@ -591,7 +593,7 @@ export default function MultiviewModelingScreen() {
                   </Pressable>
                 ) : isGeneratingPreview ? (
                   <View style={styles.stageOverlayContent}>
-                    <ActivityIndicator size="small" color={COLORS.brandRose} />
+                    <ActivityIndicator size="small" color={accent.primary} />
                     <Text style={styles.stageStatusText}>
                       {studioGeneration?.status === 'uploading'
                         ? '上传参考照中'
@@ -601,7 +603,10 @@ export default function MultiviewModelingScreen() {
                       <View
                         style={[
                           styles.progressFill,
-                          { width: `${Math.max(12, studioGeneration?.progress ?? 12)}%` },
+                          {
+                            width: `${Math.max(12, studioGeneration?.progress ?? 12)}%`,
+                            backgroundColor: accent.primary,
+                          },
                         ]}
                       />
                     </View>
@@ -656,7 +661,7 @@ export default function MultiviewModelingScreen() {
                     onPress={() => setCaptureSlotId(slot.id)}
                     style={({ pressed }) => [
                       styles.shotCard,
-                      captured ? styles.shotCardFilled : null,
+                      captured ? [styles.shotCardFilled, { borderColor: accent.border }] : null,
                       pressed && styles.pressed,
                     ]}
                   >
@@ -701,7 +706,10 @@ export default function MultiviewModelingScreen() {
                   }}
                   style={({ pressed }) => [
                     styles.bodyPresetCard,
-                    selected && styles.bodyPresetCardSelected,
+                    selected && {
+                      backgroundColor: accent.container,
+                      borderColor: accent.border,
+                    },
                     pressed && styles.pressed,
                   ]}
                 >
@@ -709,14 +717,14 @@ export default function MultiviewModelingScreen() {
                     <AmbientMediaImage
                       source={MEDIA_ASSETS[preset.bodyAssetKey] as number}
                       fit="ambient-contain"
-                      studioBackgroundColor="#FFFFFF"
+                      studioBackgroundColor={COLORS.textPrimary}
                       loadingPlaceholder="none"
                     />
                   </View>
                   <Text
                     style={[
                       styles.bodyPresetLabel,
-                      selected && styles.bodyPresetLabelSelected,
+                      selected && { color: accent.onContainer },
                     ]}
                     numberOfLines={1}
                   >
@@ -827,7 +835,7 @@ export default function MultiviewModelingScreen() {
                 <ShotGuideSvg
                   slotId={activeCaptureSlot.id}
                   size={132}
-                  color={COLORS.brandRose}
+                  color={accent.primary}
                 />
               )}
             </View>
@@ -901,30 +909,31 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   stagePanel: {
+    ...SQUIRCLE,
     padding: 12,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     gap: 10,
   },
   stageFrame: {
+    ...SQUIRCLE,
     height: 214,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.bgApp,
-    borderRadius: 14,
+    borderRadius: RADII.sm,
     padding: 10,
   },
   stageCanvas: {
+    ...SQUIRCLE,
     width: '100%',
     maxWidth: '100%',
     maxHeight: '100%',
-    borderRadius: 12,
+    borderRadius: RADII.sm,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceMedia,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.mediaEdge,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -944,13 +953,12 @@ const styles = StyleSheet.create({
     width: 140,
     height: 4,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: COLORS.progressTrackOnDark,
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.brand,
   },
   stageErrorText: {
     fontSize: 12,
@@ -961,9 +969,7 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceControl,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -980,18 +986,17 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: COLORS.mediaOverlayDim,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   panelCard: {
-    padding: 14,
+    ...SQUIRCLE,
+    padding: 16,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     gap: 12,
   },
   panelHead: {
@@ -1001,34 +1006,31 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   panelTitle: {
-    fontSize: 14,
-    fontWeight: '600',
+    ...TYPOGRAPHY.cardTitle,
     color: COLORS.textPrimary,
   },
   hStrip: {
     gap: 10,
   },
   bodyPresetCard: {
+    ...SQUIRCLE,
     width: 98,
     minHeight: TOUCH_TARGET_MIN,
     padding: 6,
-    borderRadius: 12,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: 'transparent',
     alignItems: 'center',
     gap: 6,
   },
-  bodyPresetCardSelected: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRose,
-  },
   bodyPresetThumb: {
+    ...SQUIRCLE,
     width: '100%',
     aspectRatio: 1,
-    borderRadius: 8,
+    borderRadius: RADII.xs,
     overflow: 'hidden',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: COLORS.textPrimary,
   },
   bodyPresetLabel: {
     fontSize: 12,
@@ -1036,22 +1038,17 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-  bodyPresetLabelSelected: {
-    color: COLORS.brandRose,
-  },
   demoLink: {
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.brandRoseBg,
-    borderWidth: 1,
-    borderColor: COLORS.brandRoseBorder,
+    backgroundColor: COLORS.surfaceControl,
     justifyContent: 'center',
   },
   demoLinkText: {
     fontSize: 12,
     fontWeight: '600',
-    color: COLORS.brandRose,
+    color: COLORS.textPrimary,
   },
   shotRowsWrap: {
     gap: 10,
@@ -1061,18 +1058,18 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   shotCard: {
+    ...SQUIRCLE,
     flex: 1,
     aspectRatio: 4 / 5,
-    borderRadius: 12,
+    borderRadius: RADII.sm,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: 'rgba(255, 255, 255, 0.22)',
+    borderColor: COLORS.borderStrong,
   },
   shotCardFilled: {
     borderStyle: 'solid',
-    borderColor: COLORS.brandRoseBorder,
   },
   shotMediaArea: {
     flex: 1,
@@ -1087,7 +1084,7 @@ const styles = StyleSheet.create({
     width: '100%',
     paddingVertical: 7,
     paddingHorizontal: 10,
-    backgroundColor: 'rgba(9, 9, 11, 0.72)',
+    backgroundColor: COLORS.mediaOverlayDim,
     alignItems: 'center',
   },
   shotLabel: {
@@ -1096,9 +1093,10 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   textInput: {
+    ...SQUIRCLE,
     minHeight: 44,
     paddingHorizontal: 12,
-    borderRadius: 12,
+    borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     backgroundColor: COLORS.surfaceSoft,
@@ -1108,8 +1106,6 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: 16,
     paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderLight,
     backgroundColor: COLORS.bgApp,
     flexDirection: 'row',
     gap: 10,
@@ -1118,12 +1114,13 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   viewfinderBox: {
+    ...SQUIRCLE,
     height: 248,
-    borderRadius: 18,
+    borderRadius: RADII.card,
     overflow: 'hidden',
     backgroundColor: COLORS.bgApp,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.mediaEdge,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1131,11 +1128,10 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   removeBtn: {
+    ...SQUIRCLE,
     minHeight: TOUCH_TARGET_MIN,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(248, 113, 113, 0.35)',
-    backgroundColor: 'rgba(248, 113, 113, 0.08)',
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.errorBg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

@@ -41,12 +41,14 @@ import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 const PICKER_LIST_SEP = () => <View style={styles.pickerSeparator} />;
 
 export default function UpscaleImageScreen() {
   const insets = useSafeAreaInsets();
+  const accent = useThemeAccent();
   const router = useRouter();
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -609,7 +611,7 @@ export default function UpscaleImageScreen() {
           ListEmptyComponent={
             dataMode === 'live' && !isGuest && loadingMoreTasks ? (
               <View style={styles.pickerEmpty}>
-                <ActivityIndicator size="small" color={COLORS.brandRose} />
+                <ActivityIndicator size="small" color={accent.primary} />
               </View>
             ) : (
               <View style={styles.pickerEmpty}>
@@ -664,7 +666,10 @@ export default function UpscaleImageScreen() {
                 }}
                 style={({ pressed }) => [
                   styles.pickerItem,
-                  selected && styles.pickerItemSelected,
+                  selected && {
+                    borderColor: accent.border,
+                    backgroundColor: accent.container,
+                  },
                   pressed && styles.pressed,
                 ]}
               >
@@ -677,7 +682,7 @@ export default function UpscaleImageScreen() {
                 <Text style={styles.pickerTitle} numberOfLines={1}>
                   {item.title}
                 </Text>
-                {selected ? <Check size={16} color={COLORS.brandRose} /> : null}
+                {selected ? <Check size={16} color={accent.primary} /> : null}
               </Pressable>
             );
           }}
@@ -701,11 +706,10 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
   },
   unavailableBanner: {
+    ...SQUIRCLE,
     padding: 12,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -721,11 +725,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   panelCard: {
-    padding: 14,
+    ...SQUIRCLE,
+    padding: 16,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     gap: 12,
   },
   panelHead: {
@@ -738,17 +741,14 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   panelTitle: {
-    fontSize: 15,
-    fontWeight: '600',
+    ...TYPOGRAPHY.cardTitle,
     color: COLORS.textPrimary,
   },
   headChipBtn: {
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    backgroundColor: COLORS.surfaceControl,
     justifyContent: 'center',
   },
   headChipText: {
@@ -761,12 +761,11 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   emptyBtn: {
+    ...SQUIRCLE,
     flex: 1,
     minHeight: 88,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
@@ -780,13 +779,14 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   singleMediaBox: {
+    ...SQUIRCLE,
     width: '100%',
     height: 204,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: COLORS.mediaEdge,
     position: 'relative',
   },
   removeBtn: {
@@ -796,8 +796,8 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.72)',
-    borderWidth: 1,
+    backgroundColor: COLORS.mediaOverlayDim,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: COLORS.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
@@ -817,9 +817,7 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    backgroundColor: COLORS.surfaceControl,
     justifyContent: 'center',
   },
   changeBtnText: {
@@ -835,13 +833,14 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   multiCard: {
+    ...SQUIRCLE,
     width: 88,
     height: 116,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: COLORS.mediaEdge,
     position: 'relative',
   },
   multiRemoveBtn: {
@@ -851,19 +850,18 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.72)',
-    borderWidth: 1,
+    backgroundColor: COLORS.mediaOverlayDim,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: COLORS.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   multiAddCard: {
+    ...SQUIRCLE,
     width: 88,
     height: 116,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
@@ -901,8 +899,6 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: 16,
     paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderLight,
     backgroundColor: COLORS.bgApp,
     flexDirection: 'row',
   },
@@ -925,18 +921,15 @@ const styles = StyleSheet.create({
     height: 8,
   },
   pickerItem: {
+    ...SQUIRCLE,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     padding: 8,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
-  },
-  pickerItemSelected: {
-    borderColor: COLORS.brandRoseBorder,
-    backgroundColor: COLORS.brandRoseBg,
+    borderColor: 'transparent',
   },
   pickerThumb: {
     width: 48,

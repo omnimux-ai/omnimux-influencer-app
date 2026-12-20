@@ -23,11 +23,13 @@ import {
 import type { FemaleBodyPresetId } from '@/domain/influencer/types';
 import { useAuthStore } from '@/stores/auth-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 type OnboardingStep = 1 | 2 | 3;
 
 export function CreatorOnboardingSheet() {
+  const accent = useThemeAccent();
   const router = useRouter();
   const pathname = usePathname();
   const initialized = useAuthStore((s) => s.initialized);
@@ -170,7 +172,7 @@ export function CreatorOnboardingSheet() {
       <View style={styles.footerCol}>
         <InkButton
           label="上传照片免费建模"
-          icon={<Sparkles size={15} color={COLORS.textOnInk} />}
+          icon={<Sparkles size={15} color={accent.onPrimary} />}
           onPress={() => void handleStartModeling()}
         />
         <InkButton
@@ -230,7 +232,7 @@ export function CreatorOnboardingSheet() {
           return (
             <View
               key={idx}
-              style={[styles.progressSegment, filled && styles.progressSegmentActive]}
+              style={[styles.progressSegment, filled && { backgroundColor: accent.primary }]}
             />
           );
         })}
@@ -256,7 +258,11 @@ export function CreatorOnboardingSheet() {
                   }}
                   style={({ pressed }) => [
                     styles.roleCard,
-                    selected && styles.roleCardSelected,
+                    selected && {
+                      backgroundColor: accent.container,
+                      borderWidth: 1,
+                      borderColor: accent.border,
+                    },
                     pressed && styles.pressed,
                   ]}
                 >
@@ -265,8 +271,8 @@ export function CreatorOnboardingSheet() {
                     <Text style={styles.roleDesc}>{role.description}</Text>
                   </View>
                   {selected ? (
-                    <View style={styles.checkCircle}>
-                      <Check size={14} color={COLORS.textOnInk} strokeWidth={2.6} />
+                    <View style={[styles.checkCircle, { backgroundColor: accent.primary }]}>
+                      <Check size={14} color={accent.onPrimary} strokeWidth={2.6} />
                     </View>
                   ) : null}
                 </Pressable>
@@ -294,7 +300,10 @@ export function CreatorOnboardingSheet() {
                   <View
                     style={[
                       styles.styleImageFrame,
-                      selected && styles.styleImageFrameSelected,
+                      selected && {
+                        borderWidth: 1.5,
+                        borderColor: accent.border,
+                      },
                     ]}
                   >
                     <Image
@@ -336,14 +345,18 @@ export function CreatorOnboardingSheet() {
                     }}
                     style={({ pressed }) => [
                       styles.bodyPresetPill,
-                      selected && styles.bodyPresetPillSelected,
+                      selected && {
+                        backgroundColor: accent.container,
+                        borderWidth: 1,
+                        borderColor: accent.border,
+                      },
                       pressed && styles.pressed,
                     ]}
                   >
                     <Text
                       style={[
                         styles.bodyPresetText,
-                        selected && styles.bodyPresetTextSelected,
+                        selected && { color: accent.onContainer, fontWeight: '600' },
                       ]}
                     >
                       {preset.label}
@@ -436,9 +449,6 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     backgroundColor: COLORS.borderLight,
   },
-  progressSegmentActive: {
-    backgroundColor: COLORS.brandRose,
-  },
   stepBody: {
     gap: 12,
   },
@@ -452,21 +462,16 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   roleCard: {
+    ...SQUIRCLE,
     minHeight: 60,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.md,
-  },
-  roleCardSelected: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRoseBorder,
   },
   roleTextCol: {
     flex: 1,
@@ -485,7 +490,6 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.brandRose,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -500,17 +504,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   styleImageFrame: {
+    ...SQUIRCLE,
     width: '100%',
     aspectRatio: 3 / 4,
     borderRadius: RADII.card,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceMedia,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
-  },
-  styleImageFrameSelected: {
-    borderWidth: 1.5,
-    borderColor: COLORS.brandRoseBorder,
+    borderColor: COLORS.mediaEdge,
   },
   styleCardLabel: {
     marginTop: 6,
@@ -541,14 +542,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  bodyPresetPillSelected: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRoseBorder,
   },
   bodyPresetText: {
     fontSize: 13,
@@ -556,16 +551,13 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontVariant: ['tabular-nums'],
   },
-  bodyPresetTextSelected: {
-    color: COLORS.textPrimary,
-    fontWeight: '600',
-  },
   finishCopy: {
     fontSize: 14,
     lineHeight: 22,
     color: COLORS.textSecondary,
   },
   summaryRows: {
+    ...SQUIRCLE,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
     paddingHorizontal: SPACING.lg,

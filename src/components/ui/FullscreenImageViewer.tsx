@@ -3,7 +3,6 @@ import { Image, type ImageLoadEventData } from 'expo-image';
 import { ChevronLeft, MoreHorizontal } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   BackHandler,
@@ -28,8 +27,10 @@ import {
 } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AmbientMediaSource } from '@/components/ui/AmbientMediaImage';
+import { GlassSurface } from '@/components/ui/GlassSurface';
 import { InkButton } from '@/components/ui/InkButton';
 import { ToastHost } from '@/components/ui/ToastHost';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import {
   IMAGE_VIEWER_MAX_SCALE,
   IMAGE_VIEWER_MIN_SCALE,
@@ -47,7 +48,8 @@ import {
 } from '@/domain/influencer/image-viewer';
 import { isRemoteMediaSource } from '@/domain/influencer/media-framing';
 import { useToastStore } from '@/stores/toast-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export type FullscreenImageViewerActionTone = 'default' | 'active' | 'success' | 'danger';
 
@@ -102,9 +104,9 @@ function getSourceIdentityKey(source: AmbientMediaSource): string {
   return 'object-source';
 }
 
-function resolveToneColor(tone?: FullscreenImageViewerActionTone): string {
+function resolveToneColor(tone: FullscreenImageViewerActionTone | undefined, accentPrimary: string): string {
   if (tone === 'success') return COLORS.success;
-  if (tone === 'active') return COLORS.brandRose;
+  if (tone === 'active') return accentPrimary;
   if (tone === 'danger') return COLORS.error;
   return COLORS.textPrimary;
 }
@@ -141,6 +143,8 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     footerTopAccessory,
     onImageLoad,
   } = props;
+  const accent = useThemeAccent();
+  const { reduceMotion } = useAccessibilityPrefs();
   const insets = useSafeAreaInsets();
   const { width: winWidth, height: winHeight } = useWindowDimensions();
 
@@ -153,7 +157,6 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
   const [retryKey, setRetryKey] = useState(0);
   const [chromeVisible, setChromeVisible] = useState(true);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(false);
 
   const viewportWidth =
     stageSize?.width ?? (Platform.OS === 'web' ? Math.min(winWidth, 430) : winWidth);
@@ -207,18 +210,6 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
   const moreMenuOpenRef = useRef(moreMenuOpen);
   const onCloseRef = useRef(onClose);
   const onImageLoadRef = useRef(onImageLoad);
-
-  useEffect(() => {
-    let mounted = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (mounted) setReduceMotion(enabled);
-    });
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => {
-      mounted = false;
-      sub.remove();
-    };
-  }, []);
 
   const setChromeVisibility = useCallback(
     (nextVisible: boolean) => {
@@ -628,25 +619,27 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
 
   const renderCircleAction = (item: FullscreenImageViewerActionItem) => {
     const disabled = Boolean(item.disabled || item.loading);
-    const toneColor = resolveToneColor(item.tone);
+    const toneColor = resolveToneColor(item.tone, accent.primary);
     return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={item.accessibilityLabel ?? item.label}
-        accessibilityState={{ disabled, busy: Boolean(item.loading) }}
-        disabled={disabled}
-        onPress={() => {
-          void Haptics.selectionAsync().catch(() => undefined);
-          item.onPress();
-        }}
-        style={({ pressed }) => [
-          styles.bottomCircleBtn,
-          disabled && !item.loading && styles.btnDisabled,
-          pressed && !disabled && styles.circleBtnPressed,
-        ]}
-      >
-        {item.loading ? <ActivityIndicator size="small" color={toneColor} /> : item.icon}
-      </Pressable>
+      <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.bottomCircleShell}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={item.accessibilityLabel ?? item.label}
+          accessibilityState={{ disabled, busy: Boolean(item.loading) }}
+          disabled={disabled}
+          onPress={() => {
+            void Haptics.selectionAsync().catch(() => undefined);
+            item.onPress();
+          }}
+          style={({ pressed }) => [
+            styles.bottomCircleBtn,
+            disabled && !item.loading && styles.btnDisabled,
+            pressed && !disabled && styles.circleBtnPressed,
+          ]}
+        >
+          {item.loading ? <ActivityIndicator size="small" color={toneColor} /> : item.icon}
+        </Pressable>
+      </GlassSurface>
     );
   };
 
@@ -730,41 +723,45 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         style={[styles.chromeLayer, { opacity: chromeOpacityAnim }]}
       >
         <View pointerEvents="box-none" style={[styles.topBar, { top: topOffset }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="关闭"
-            onPress={() => {
-              void Haptics.selectionAsync().catch(() => undefined);
-              onClose();
-            }}
-            style={({ pressed }) => [styles.topCircleBtn, pressed && styles.circleBtnPressed]}
-          >
-            <ChevronLeft size={22} color={COLORS.textPrimary} strokeWidth={2} />
-          </Pressable>
+          <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.topCircleShell}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="关闭"
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => undefined);
+                onClose();
+              }}
+              style={({ pressed }) => [styles.topCircleBtn, pressed && styles.circleBtnPressed]}
+            >
+              <ChevronLeft size={22} color={COLORS.textPrimary} strokeWidth={2} />
+            </Pressable>
+          </GlassSurface>
 
           {title ? (
-            <View style={styles.titlePill}>
+            <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.titlePill}>
               <Text style={styles.titleText} numberOfLines={1}>
                 {title}
               </Text>
-            </View>
+            </GlassSurface>
           ) : (
             <View style={styles.flex} />
           )}
 
           {hasMoreActions ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="更多操作"
-              accessibilityState={{ expanded: moreMenuOpen }}
-              onPress={() => {
-                void Haptics.selectionAsync().catch(() => undefined);
-                setMoreMenuOpen((open) => !open);
-              }}
-              style={({ pressed }) => [styles.topCircleBtn, pressed && styles.circleBtnPressed]}
-            >
-              <MoreHorizontal size={20} color={COLORS.textPrimary} strokeWidth={2} />
-            </Pressable>
+            <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.topCircleShell}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="更多操作"
+                accessibilityState={{ expanded: moreMenuOpen }}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  setMoreMenuOpen((open) => !open);
+                }}
+                style={({ pressed }) => [styles.topCircleBtn, pressed && styles.circleBtnPressed]}
+              >
+                <MoreHorizontal size={20} color={COLORS.textPrimary} strokeWidth={2} />
+              </Pressable>
+            </GlassSurface>
           ) : (
             <View style={styles.topSpacer} />
           )}
@@ -778,7 +775,9 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
               onPress={() => setMoreMenuOpen(false)}
               style={styles.popoverScrim}
             />
-            <View
+            <GlassSurface
+              variant="clear"
+              allowLiquidGlass={false}
               style={[
                 styles.morePopover,
                 { top: topOffset + TOUCH_TARGET_MIN + 8 },
@@ -786,7 +785,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
             >
               {visibleMoreActions.map((item) => {
                 const disabled = Boolean(item.disabled || item.loading);
-                const toneColor = resolveToneColor(item.tone);
+                const toneColor = resolveToneColor(item.tone, accent.primary);
                 return (
                   <Pressable
                     key={item.key}
@@ -801,7 +800,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
                     }}
                     style={({ pressed }) => [
                       styles.moreRow,
-                      item.tone === 'active' && styles.capsuleItemActive,
+                      item.tone === 'active' && { backgroundColor: accent.container },
                       disabled && !item.loading && styles.btnDisabled,
                       pressed && !disabled && styles.capsuleItemPressed,
                     ]}
@@ -827,7 +826,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
                   </Pressable>
                 );
               })}
-            </View>
+            </GlassSurface>
           </>
         ) : null}
 
@@ -854,7 +853,9 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
             {leftAction ? renderCircleAction(leftAction) : null}
 
             {visibleCenterActions.length > 0 ? (
-              <View
+              <GlassSurface
+                variant="clear"
+                allowLiquidGlass={false}
                 style={[
                   styles.centerCapsule,
                   { maxWidth: leftAction || rightAction ? 260 : 358 },
@@ -862,7 +863,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
               >
                 {visibleCenterActions.map((item) => {
                   const disabled = Boolean(item.disabled || item.loading);
-                  const toneColor = resolveToneColor(item.tone);
+                  const toneColor = resolveToneColor(item.tone, accent.primary);
                   return (
                     <Pressable
                       key={item.key}
@@ -880,7 +881,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
                       }}
                       style={({ pressed }) => [
                         styles.capsuleItem,
-                        item.tone === 'active' && styles.capsuleItemActive,
+                        item.tone === 'active' && { backgroundColor: accent.container },
                         disabled && !item.loading && styles.btnDisabled,
                         pressed && !disabled && styles.capsuleItemPressed,
                       ]}
@@ -904,7 +905,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
                     </Pressable>
                   );
                 })}
-              </View>
+              </GlassSurface>
             ) : null}
 
             {rightAction ? renderCircleAction(rightAction) : null}
@@ -1013,7 +1014,7 @@ const styles = StyleSheet.create({
     flex: 1,
     ...(Platform.OS === 'web'
       ? {
-          backgroundColor: '#050507',
+          backgroundColor: COLORS.backdropFullWeb,
           alignItems: 'center',
         }
       : null),
@@ -1060,12 +1061,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   errorCard: {
+    ...SQUIRCLE,
     paddingHorizontal: 20,
     paddingVertical: 18,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     gap: 12,
   },
@@ -1089,13 +1089,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  topCircleBtn: {
+  topCircleShell: {
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.floatingChrome,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+  },
+  topCircleBtn: {
+    flex: 1,
+    borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1109,9 +1110,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     paddingHorizontal: 16,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.floatingChrome,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1129,20 +1127,19 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   morePopover: {
+    ...SQUIRCLE,
     position: 'absolute',
     right: 16,
     minWidth: 184,
     padding: 6,
     gap: 2,
     borderRadius: RADII.card,
-    backgroundColor: COLORS.floatingChrome,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
   },
   moreRow: {
+    ...SQUIRCLE,
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 12,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1183,13 +1180,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 10,
   },
-  bottomCircleBtn: {
+  bottomCircleShell: {
     width: 48,
     height: 48,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.floatingChrome,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+  },
+  bottomCircleBtn: {
+    flex: 1,
+    borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1199,9 +1197,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 4,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.floatingChrome,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1217,9 +1212,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-  },
-  capsuleItemActive: {
-    backgroundColor: COLORS.brandRoseBg,
   },
   capsuleItemPressed: {
     backgroundColor: COLORS.surfaceTile,

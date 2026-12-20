@@ -60,7 +60,8 @@ import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 function pickInitialModuleSlot(item: StreamerIdentity): IdentityModuleCardSlot {
   const cards = item.module?.cards;
@@ -78,6 +79,7 @@ function pickInitialModuleSlot(item: StreamerIdentity): IdentityModuleCardSlot {
 
 export default function IdentitiesLibraryScreen() {
   const insets = useSafeAreaInsets();
+  const accent = useThemeAccent();
   const router = useRouter();
   const focused = useIsFocused();
   const token = useAuthStore((s) => s.token);
@@ -346,7 +348,7 @@ export default function IdentitiesLibraryScreen() {
                   icon: (
                     <Orbit
                       size={18}
-                      color={showingMultiView ? COLORS.brandRose : COLORS.textPrimary}
+                      color={showingMultiView ? accent.primary : COLORS.textPrimary}
                       strokeWidth={1.85}
                     />
                   ),
@@ -413,7 +415,7 @@ export default function IdentitiesLibraryScreen() {
             status === 'failed'
               ? COLORS.error
               : status === 'running'
-                ? COLORS.brandRose
+                ? accent.primary
                 : status === 'pending'
                   ? COLORS.textMuted
                   : null;
@@ -429,7 +431,10 @@ export default function IdentitiesLibraryScreen() {
               }}
               style={({ pressed }) => [
                 styles.moduleSlotPill,
-                selected && styles.moduleSlotPillSelected,
+                selected && {
+                  backgroundColor: accent.container,
+                  borderColor: accent.border,
+                },
                 pressed && styles.pressed,
               ]}
             >
@@ -437,7 +442,7 @@ export default function IdentitiesLibraryScreen() {
               <Text
                 style={[
                   styles.moduleSlotText,
-                  selected && styles.moduleSlotTextSelected,
+                  selected && { color: accent.onContainer },
                 ]}
                 numberOfLines={1}
               >
@@ -518,7 +523,7 @@ export default function IdentitiesLibraryScreen() {
         style={[
           styles.card,
           isWide ? styles.cardWide : styles.cardPortrait,
-          isDef && styles.cardDefault,
+          isDef && { borderColor: accent.border },
         ]}
       >
         <Pressable
@@ -547,8 +552,8 @@ export default function IdentitiesLibraryScreen() {
           <View style={styles.scrimBox}>
             <GradientScrim
               stops={[
-                { offset: '0%', color: '#09090B', opacity: 0 },
-                { offset: '100%', color: '#09090B', opacity: 0.9 },
+                { offset: '0%', color: COLORS.mediaScrim, opacity: 0 },
+                { offset: '100%', color: COLORS.mediaScrim, opacity: 0.9 },
               ]}
             />
             <Text style={styles.cardTitle} numberOfLines={1}>
@@ -565,9 +570,12 @@ export default function IdentitiesLibraryScreen() {
               setDefaultIdentity(item.id);
               listRef.current?.scrollToOffset({ offset: 0, animated: true });
             }}
-            style={[styles.cardBtn, isDef && styles.cardBtnDisabled]}
+            style={[
+              styles.cardBtn,
+              isDef && { backgroundColor: accent.container, borderColor: accent.border },
+            ]}
           >
-            <Text style={[styles.cardBtnText, isDef && styles.cardBtnTextDisabled]}>
+            <Text style={[styles.cardBtnText, isDef && { color: accent.onContainer }]}>
               {isDef ? '当前默认' : '设为默认'}
             </Text>
           </Pressable>
@@ -577,9 +585,13 @@ export default function IdentitiesLibraryScreen() {
               prepareRemake({ identityId: item.id });
               router.push('/remake');
             }}
-            style={({ pressed }) => [styles.cardBtn, styles.cardBtnPrimary, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.cardBtn,
+              { backgroundColor: accent.primary },
+              pressed && styles.pressed,
+            ]}
           >
-            <Text style={styles.cardBtnPrimaryText}>去复刻</Text>
+            <Text style={[styles.cardBtnPrimaryText, { color: accent.onPrimary }]}>去复刻</Text>
           </Pressable>
         </View>
       </View>
@@ -610,7 +622,7 @@ export default function IdentitiesLibraryScreen() {
         ListEmptyComponent={
           dataMode === 'live' && !isGuest && loadingMoreTasks ? (
             <View style={styles.emptyBox}>
-              <ActivityIndicator size="small" color={COLORS.brandRose} />
+              <ActivityIndicator size="small" color={accent.primary} />
             </View>
           ) : (
             <View style={styles.emptyBox}>
@@ -766,20 +778,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   card: {
+    ...SQUIRCLE,
     borderRadius: RADII.card,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: COLORS.mediaEdge,
   },
   cardWide: {
     width: '100%',
   },
   cardPortrait: {
     flex: 1,
-  },
-  cardDefault: {
-    borderColor: COLORS.brandRose,
   },
   mediaBox: {
     aspectRatio: 3 / 4,
@@ -809,39 +819,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 6,
     backgroundColor: COLORS.surfaceCard,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderLight,
   },
   cardBtn: {
+    ...SQUIRCLE,
     flex: 1,
     minHeight: TOUCH_TARGET_MIN,
-    borderRadius: 9,
-    backgroundColor: COLORS.surfaceSoft,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surfaceControl,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  cardBtnDisabled: {
-    opacity: 0.72,
-    borderColor: COLORS.brandRoseBorder,
-  },
-  cardBtnPrimary: {
-    backgroundColor: COLORS.surfaceInk,
-    borderColor: 'transparent',
   },
   cardBtnText: {
     fontSize: 12,
     fontWeight: '600',
     color: COLORS.textSecondary,
   },
-  cardBtnTextDisabled: {
-    color: COLORS.brandRose,
-  },
   cardBtnPrimaryText: {
     fontSize: 12,
     fontWeight: '600',
-    color: COLORS.textOnInk,
   },
   moduleSlotStrip: {
     paddingHorizontal: 12,
@@ -853,17 +850,13 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(24, 24, 27, 0.90)',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.floatingChrome,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.glassBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-  },
-  moduleSlotPillSelected: {
-    backgroundColor: 'rgba(24, 24, 27, 0.94)',
-    borderColor: COLORS.brandRose,
   },
   moduleStatusDot: {
     width: 6,
@@ -875,13 +868,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textSecondary,
   },
-  moduleSlotTextSelected: {
-    color: COLORS.brandRose,
-  },
   renameInput: {
+    ...SQUIRCLE,
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 12,
-    borderRadius: 12,
+    borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     backgroundColor: COLORS.surfaceSoft,
@@ -891,8 +882,6 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: 16,
     paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderLight,
     backgroundColor: COLORS.bgApp,
     flexDirection: 'row',
     gap: 10,

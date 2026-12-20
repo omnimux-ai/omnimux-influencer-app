@@ -17,7 +17,7 @@ import {
   VIDEO_VIEWER_TIME_UPDATE_INTERVAL_SEC,
   resolveVideoDurationSeconds,
 } from '@/domain/influencer/video-viewer';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export interface TaskVideoPlaybackSnapshot {
   status: VideoPlayerStatus;
@@ -541,19 +541,16 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.56)',
-    borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    backgroundColor: COLORS.mediaDim,
     alignItems: 'center',
     justifyContent: 'center',
   },
   errorCard: {
+    ...SQUIRCLE,
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderRadius: RADII.card,
-    backgroundColor: 'rgba(9, 9, 11, 0.78)',
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    backgroundColor: COLORS.mediaOverlayDim,
     alignItems: 'center',
     gap: 10,
   },
@@ -567,8 +564,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },

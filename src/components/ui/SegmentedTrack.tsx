@@ -132,7 +132,7 @@ const styles = StyleSheet.create({
   track: {
     padding: TRACK_PADDING,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceCard,
+    backgroundColor: COLORS.surfaceTile,
   },
   innerRow: {
     flexDirection: 'row',
