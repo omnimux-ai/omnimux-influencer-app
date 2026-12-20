@@ -1,5 +1,5 @@
 import { X } from 'lucide-react-native';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   Animated,
   BackHandler,
@@ -11,10 +11,19 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
+  type GestureResponderEvent,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  computeFocusedInputScrollOffset,
+  computeKeyboardSheetMaxHeight,
+} from '@/domain/influencer/sheet-keyboard';
 import { useToastStore } from '@/stores/toast-store';
 import {
   COLORS,
@@ -44,7 +53,11 @@ interface BottomSheetModalProps {
   dismissible?: boolean;
   scrollable?: boolean;
   sheetSize?: 'auto' | 'medium' | 'tall';
+  /** Disable when an ancestor KeyboardAvoidingView already shrinks this overlay above the keyboard. */
+  avoidKeyboard?: boolean;
 }
+
+type FocusedInputHandle = ReturnType<typeof TextInput.State.currentlyFocusedInput>;
 
 export function BottomSheetModal(props: BottomSheetModalProps) {
   const presentation = props.presentation ?? 'modal';
@@ -52,6 +65,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   const overlayZIndex = props.overlayZIndex ?? 900;
   const scrollable = props.scrollable ?? true;
   const sheetSize = props.sheetSize ?? 'auto';
+  const avoidKeyboard = props.avoidKeyboard ?? true;
   const insets = useSafeAreaInsets();
   const { reduceMotion } = useAccessibilityPrefs();
   const registerModalToastHost = useToastStore((s) => s.registerModalToastHost);
@@ -62,21 +76,273 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   );
   const [prevVisible, setPrevVisible] = useState(props.visible);
   const [closingOut, setClosingOut] = useState(false);
+  const [keyboardVisibleRaw, setKeyboardVisible] = useState(false);
+  const keyboardVisible = props.visible && keyboardVisibleRaw;
+  const [backdropHeight, setBackdropHeight] = useState(0);
+  const [backdropWindowY, setBackdropWindowY] = useState(0);
 
   const onCloseRef = useRef(props.onClose);
   const visibleRef = useRef(props.visible);
+  const reduceMotionRef = useRef(reduceMotion);
+  const keyboardVisibleRef = useRef(false);
+  const backdropContainerRef = useRef<ComponentRef<typeof View>>(null);
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrollOffsetYRef = useRef(0);
+  const scrollViewportHeightRef = useRef(0);
+  const scrollContentHeightRef = useRef(0);
+  const pendingFocusScrollRef = useRef(false);
+  const lastScrolledInputRef = useRef<FocusedInputHandle>(null);
+  const isDraggingScrollRef = useRef(false);
+  const focusScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusScrollRafRef = useRef<number | null>(null);
+  const touchCheckRafRef = useRef<number | null>(null);
+  const touchCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sheetTranslateY] = useState(() => new Animated.Value(props.visible ? 0 : 48));
   const [backdropOpacity] = useState(() => new Animated.Value(props.visible ? 1 : 0));
 
   if (presentation === 'overlay' && prevVisible !== props.visible) {
     setPrevVisible(props.visible);
     setClosingOut(!props.visible);
+    if (!props.visible) {
+      setKeyboardVisible(false);
+    }
+  } else if (presentation !== 'overlay' && prevVisible !== props.visible) {
+    setPrevVisible(props.visible);
+    if (!props.visible) {
+      setKeyboardVisible(false);
+    }
   }
+
+  const clearScheduledFocusScroll = useCallback(() => {
+    if (focusScrollTimerRef.current !== null) {
+      clearTimeout(focusScrollTimerRef.current);
+      focusScrollTimerRef.current = null;
+    }
+    if (focusScrollRafRef.current !== null) {
+      cancelAnimationFrame(focusScrollRafRef.current);
+      focusScrollRafRef.current = null;
+    }
+    if (touchCheckRafRef.current !== null) {
+      cancelAnimationFrame(touchCheckRafRef.current);
+      touchCheckRafRef.current = null;
+    }
+    if (touchCheckTimerRef.current !== null) {
+      clearTimeout(touchCheckTimerRef.current);
+      touchCheckTimerRef.current = null;
+    }
+  }, []);
+
+  const scrollFocusedInputIntoView = useCallback(
+    (animatedOverride?: boolean) => {
+      if (!visibleRef.current || !scrollable || Platform.OS === 'web') return;
+      const scrollView = scrollViewRef.current;
+      const innerView = scrollView?.getInnerViewRef?.();
+      const focusedInput = TextInput.State.currentlyFocusedInput?.();
+      if (!scrollView || !innerView || !focusedInput) return;
+      if (typeof focusedInput.measureLayout !== 'function') return;
+
+      const animated = animatedOverride ?? !reduceMotionRef.current;
+      focusedInput.measureLayout(
+        innerView,
+        (_left, top, _width, height) => {
+          if (!visibleRef.current) return;
+          const nextY = computeFocusedInputScrollOffset({
+            inputTop: top,
+            inputHeight: height,
+            currentOffsetY: scrollOffsetYRef.current,
+            viewportHeight: scrollViewportHeightRef.current,
+            contentHeight: scrollContentHeightRef.current,
+          });
+          lastScrolledInputRef.current = focusedInput;
+          if (nextY !== null) {
+            scrollOffsetYRef.current = nextY;
+            scrollView.scrollTo({ y: nextY, animated });
+          }
+        },
+        () => undefined,
+      );
+    },
+    [scrollable],
+  );
+
+  const scheduleFocusScroll = useCallback(
+    (delayMs = 0) => {
+      if (focusScrollTimerRef.current !== null) {
+        clearTimeout(focusScrollTimerRef.current);
+        focusScrollTimerRef.current = null;
+      }
+      if (focusScrollRafRef.current !== null) {
+        cancelAnimationFrame(focusScrollRafRef.current);
+        focusScrollRafRef.current = null;
+      }
+      const enqueueRaf = () => {
+        focusScrollRafRef.current = requestAnimationFrame(() => {
+          focusScrollRafRef.current = null;
+          scrollFocusedInputIntoView();
+        });
+      };
+      if (delayMs > 0) {
+        focusScrollTimerRef.current = setTimeout(() => {
+          focusScrollTimerRef.current = null;
+          enqueueRaf();
+        }, delayMs);
+      } else {
+        enqueueRaf();
+      }
+    },
+    [scrollFocusedInputIntoView],
+  );
+
+  const measureBackdropWindowY = useCallback(() => {
+    if (Platform.OS === 'web') return;
+    backdropContainerRef.current?.measureInWindow((_x, y) => {
+      if (Number.isFinite(y)) {
+        setBackdropWindowY(y);
+      }
+    });
+  }, []);
+
+  const handleBackdropLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const nextHeight = Math.round(event.nativeEvent.layout.height);
+      if (nextHeight > 0) {
+        setBackdropHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+      }
+      measureBackdropWindowY();
+    },
+    [measureBackdropWindowY],
+  );
+
+  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffsetYRef.current = event.nativeEvent.contentOffset.y;
+  }, []);
+
+  const handleScrollLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const nextHeight = event.nativeEvent.layout.height;
+      const prevHeight = scrollViewportHeightRef.current;
+      scrollViewportHeightRef.current = nextHeight;
+      if (
+        keyboardVisibleRef.current &&
+        nextHeight > 0 &&
+        (pendingFocusScrollRef.current || (prevHeight > 0 && nextHeight < prevHeight - 1))
+      ) {
+        pendingFocusScrollRef.current = false;
+        scheduleFocusScroll(0);
+      }
+    },
+    [scheduleFocusScroll],
+  );
+
+  const handleScrollContentSizeChange = useCallback(
+    (_width: number, nextHeight: number) => {
+      const prevHeight = scrollContentHeightRef.current;
+      scrollContentHeightRef.current = nextHeight;
+      if (
+        keyboardVisibleRef.current &&
+        prevHeight > 0 &&
+        nextHeight > prevHeight + 1 &&
+        !isDraggingScrollRef.current
+      ) {
+        scheduleFocusScroll(0);
+      }
+    },
+    [scheduleFocusScroll],
+  );
+
+  const handleScrollTouchEndCapture = useCallback(
+    (event: GestureResponderEvent) => {
+      if (!scrollable || isDraggingScrollRef.current || Platform.OS === 'web') return;
+      const touchTarget = event.target;
+      if (touchCheckRafRef.current !== null) {
+        cancelAnimationFrame(touchCheckRafRef.current);
+      }
+      if (touchCheckTimerRef.current !== null) {
+        clearTimeout(touchCheckTimerRef.current);
+      }
+      const checkFocusedInput = () => {
+        if (!visibleRef.current || isDraggingScrollRef.current) return;
+        const focusedInput = TextInput.State.currentlyFocusedInput?.();
+        if (!focusedInput) return;
+        if (
+          focusedInput !== lastScrolledInputRef.current ||
+          (touchTarget != null && touchTarget === focusedInput)
+        ) {
+          scrollFocusedInputIntoView();
+        }
+      };
+      touchCheckRafRef.current = requestAnimationFrame(() => {
+        touchCheckRafRef.current = null;
+        checkFocusedInput();
+        touchCheckTimerRef.current = setTimeout(() => {
+          touchCheckTimerRef.current = null;
+          checkFocusedInput();
+        }, 60);
+      });
+    },
+    [scrollable, scrollFocusedInputIntoView],
+  );
 
   useEffect(() => {
     onCloseRef.current = props.onClose;
     visibleRef.current = props.visible;
-  }, [props.onClose, props.visible]);
+    reduceMotionRef.current = reduceMotion;
+  }, [props.onClose, props.visible, reduceMotion]);
+
+  useEffect(() => {
+    if (!props.visible) {
+      keyboardVisibleRef.current = false;
+      pendingFocusScrollRef.current = false;
+      lastScrolledInputRef.current = null;
+      isDraggingScrollRef.current = false;
+      scrollOffsetYRef.current = 0;
+      clearScheduledFocusScroll();
+    }
+    return () => {
+      clearScheduledFocusScroll();
+    };
+  }, [props.visible, clearScheduledFocusScroll]);
+
+  useEffect(() => {
+    if (!props.visible || Platform.OS === 'web') return;
+    const handleShow = () => {
+      keyboardVisibleRef.current = true;
+      pendingFocusScrollRef.current = true;
+      setKeyboardVisible(true);
+      measureBackdropWindowY();
+      if (Platform.OS !== 'ios') {
+        scheduleFocusScroll(40);
+      }
+    };
+    const handleDidShow = () => {
+      keyboardVisibleRef.current = true;
+      pendingFocusScrollRef.current = false;
+      setKeyboardVisible(true);
+      measureBackdropWindowY();
+      scheduleFocusScroll(0);
+    };
+    const handleHide = () => {
+      keyboardVisibleRef.current = false;
+      pendingFocusScrollRef.current = false;
+      lastScrolledInputRef.current = null;
+      setKeyboardVisible(false);
+      clearScheduledFocusScroll();
+    };
+    const subs =
+      Platform.OS === 'ios'
+        ? [
+            Keyboard.addListener('keyboardWillShow', handleShow),
+            Keyboard.addListener('keyboardDidShow', handleDidShow),
+            Keyboard.addListener('keyboardWillHide', handleHide),
+          ]
+        : [
+            Keyboard.addListener('keyboardDidShow', handleShow),
+            Keyboard.addListener('keyboardDidHide', handleHide),
+          ];
+    return () => {
+      subs.forEach((sub) => sub.remove());
+    };
+  }, [props.visible, clearScheduledFocusScroll, measureBackdropWindowY, scheduleFocusScroll]);
 
   useEffect(() => {
     if (presentation !== 'modal' || !props.visible) return;
@@ -131,7 +397,13 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   }, [presentation, props.visible, props.fullscreen, closingOut, reduceMotion, sheetTranslateY, backdropOpacity]);
 
   useEffect(() => {
-    if (presentation !== 'overlay' || !props.visible || Platform.OS === 'web') return;
+    if (presentation !== 'overlay' || Platform.OS === 'web') return;
+    if (!props.visible) {
+      if (closingOut) {
+        Keyboard.dismiss();
+      }
+      return;
+    }
     Keyboard.dismiss();
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (dismissible) {
@@ -140,22 +412,42 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
       return true;
     });
     return () => sub.remove();
-  }, [dismissible, presentation, props.visible]);
+  }, [closingOut, dismissible, presentation, props.visible]);
 
   if (presentation === 'overlay' && !props.visible && !closingOut) {
     return null;
   }
 
+  const keyboardSheetMaxHeight =
+    keyboardVisible && !props.fullscreen && sheetSize === 'auto'
+      ? computeKeyboardSheetMaxHeight({
+          backdropHeight,
+          safeAreaTop: insets.top,
+          containerWindowY: backdropWindowY,
+        })
+      : null;
+
   const noticeBottom = (hasFooter ? Math.max(footerHeight, 72) : Math.max(insets.bottom, 16)) + 10;
 
   const sheetCardContent = (
     <SafeAreaView
-      edges={props.fullscreen ? (hasFooter ? ['top'] : ['top', 'bottom']) : ['bottom']}
+      edges={
+        props.fullscreen
+          ? hasFooter || keyboardVisible
+            ? ['top']
+            : ['top', 'bottom']
+          : keyboardVisible
+            ? []
+            : ['bottom']
+      }
       style={[
         styles.sheet,
         !props.fullscreen && presentation === 'modal' && styles.sheetModalMax,
         !props.fullscreen && presentation === 'modal' && sheetSize === 'medium' && styles.sheetMedium,
         !props.fullscreen && presentation === 'modal' && sheetSize === 'tall' && styles.sheetTall,
+        !props.fullscreen &&
+          presentation === 'modal' &&
+          keyboardSheetMaxHeight !== null && { maxHeight: keyboardSheetMaxHeight },
         !props.fullscreen && presentation === 'overlay' && sheetSize !== 'auto' && styles.flex,
         props.fullscreen && styles.sheetFull,
       ]}
@@ -183,11 +475,27 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
       </View>
       {scrollable ? (
         <ScrollView
+          ref={scrollViewRef}
           style={props.fullscreen ? styles.bodyScrollFull : styles.bodyScroll}
           contentContainerStyle={
             props.fullscreen ? styles.bodyContentFull : styles.bodyContent
           }
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          scrollEventThrottle={16}
+          onScroll={handleScroll}
+          onScrollBeginDrag={() => {
+            isDraggingScrollRef.current = true;
+          }}
+          onScrollEndDrag={() => {
+            isDraggingScrollRef.current = false;
+          }}
+          onMomentumScrollEnd={() => {
+            isDraggingScrollRef.current = false;
+          }}
+          onLayout={handleScrollLayout}
+          onContentSizeChange={handleScrollContentSizeChange}
+          onTouchEndCapture={handleScrollTouchEndCapture}
         >
           {props.children}
         </ScrollView>
@@ -214,7 +522,9 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
           }}
           style={[
             styles.footerDock,
-            props.fullscreen && { paddingBottom: Math.max(insets.bottom + 8, 16) },
+            props.fullscreen && {
+              paddingBottom: keyboardVisible ? 14 : Math.max(insets.bottom + 8, 16),
+            },
           ]}
         >
           {props.footerTop ? <View style={styles.footerRow}>{props.footerTop}</View> : null}
@@ -227,37 +537,46 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   const sheetBody = (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      enabled={avoidKeyboard}
       style={styles.flex}
     >
-      <Animated.View
-        style={[
-          styles.backdrop,
-          props.fullscreen && styles.backdropFull,
-          presentation === 'overlay' && { opacity: backdropOpacity },
-        ]}
+      <View
+        ref={backdropContainerRef}
+        onLayout={handleBackdropLayout}
+        style={styles.flex}
       >
-        {!props.fullscreen ? (
-          dismissible ? (
-            <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel="关闭弹窗" />
+        <Animated.View
+          style={[
+            styles.backdrop,
+            props.fullscreen && styles.backdropFull,
+            presentation === 'overlay' && { opacity: backdropOpacity },
+          ]}
+        >
+          {!props.fullscreen ? (
+            dismissible ? (
+              <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel="关闭弹窗" />
+            ) : (
+              <View style={styles.dismissArea} />
+            )
+          ) : null}
+          {presentation === 'overlay' ? (
+            <Animated.View
+              style={[
+                props.fullscreen ? styles.flex : styles.overlaySheetWrap,
+                !props.fullscreen && sheetSize === 'medium' && styles.sheetMedium,
+                !props.fullscreen && sheetSize === 'tall' && styles.sheetTall,
+                !props.fullscreen &&
+                  keyboardSheetMaxHeight !== null && { maxHeight: keyboardSheetMaxHeight },
+                !reduceMotion && { transform: [{ translateY: sheetTranslateY }] },
+              ]}
+            >
+              {sheetCardContent}
+            </Animated.View>
           ) : (
-            <View style={styles.dismissArea} />
-          )
-        ) : null}
-        {presentation === 'overlay' ? (
-          <Animated.View
-            style={[
-              props.fullscreen ? styles.flex : styles.overlaySheetWrap,
-              !props.fullscreen && sheetSize === 'medium' && styles.sheetMedium,
-              !props.fullscreen && sheetSize === 'tall' && styles.sheetTall,
-              !reduceMotion && { transform: [{ translateY: sheetTranslateY }] },
-            ]}
-          >
-            {sheetCardContent}
-          </Animated.View>
-        ) : (
-          sheetCardContent
-        )}
-      </Animated.View>
+            sheetCardContent
+          )}
+        </Animated.View>
+      </View>
     </KeyboardAvoidingView>
   );
 

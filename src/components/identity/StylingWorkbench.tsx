@@ -2419,10 +2419,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       ) : null}
 
       {/* Photo Source Sheet */}
+      {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
       <BottomSheetModal
         visible={photoSheetOpen}
         title="素颜基准原片"
         presentation="overlay"
+        avoidKeyboard={false}
         onClose={() => setPhotoSheetOpen(false)}
       >
         <View style={styles.sheetGap}>
@@ -2536,10 +2538,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       </BottomSheetModal>
 
       {/* Pre-Generate Confirm Sheet */}
+      {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
       <BottomSheetModal
         visible={confirmSheetOpen}
         title="确认生成清单"
         presentation="overlay"
+        avoidKeyboard={false}
         onClose={() => {
           if (!dispatchingSubmit && !isGenerating) {
             setConfirmSheetOpen(false);
@@ -2635,10 +2639,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       </BottomSheetModal>
 
       {/* AI Retouch Spec Settings Sheet */}
+      {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
       <BottomSheetModal
         visible={retouchSpecSheetOpen}
         title="出图设置"
         presentation="overlay"
+        avoidKeyboard={false}
         onClose={() => setRetouchSpecSheetOpen(false)}
         footer={
           <InkButton
@@ -2652,10 +2658,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       </BottomSheetModal>
 
       {/* 360 Multiview Handoff Sheet */}
+      {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
       <BottomSheetModal
         visible={multiviewSheetOpen}
         title="转全景三视图"
         presentation="overlay"
+        avoidKeyboard={false}
         onClose={() => {
           if (!isMultiviewBusy) setMultiviewSheetOpen(false);
         }}
