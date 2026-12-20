@@ -268,6 +268,9 @@ export interface InfluencerTask {
   request_id?: string;
   kind: TaskKind;
   status: TaskStatus;
+  stage?: 'upscaling';
+  delivered_resolution?: VideoGenerationResolution;
+  resolution_degraded?: boolean;
   submission_phase?: OptimisticSubmissionPhase;
   progress: number;
   title: string;

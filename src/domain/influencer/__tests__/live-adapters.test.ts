@@ -1139,6 +1139,34 @@ describe('live gateway domain adapters', () => {
     expect(areTaskListsEqual([optUploading], [optCreating])).toBe(false);
     expect(areTaskListsEqual([optCreating], [optQueued])).toBe(false);
 
+    const upscalingBase: InfluencerTask = {
+      task_id: 'vid_synth_1',
+      kind: 'video',
+      status: 'running',
+      progress: undefined as unknown as number,
+      title: '1080p 复刻',
+      input: { mode: 'motion', resolution: '1080p', duration_sec: 10 },
+    };
+    const normUpscaling = normalizeGatewayTask({ ...upscalingBase, stage: 'upscaling' });
+    expect(normUpscaling.progress).toBe(85);
+    expect(areTaskListsEqual([upscalingBase], [normUpscaling])).toBe(false);
+
+    const normDegraded = normalizeGatewayTask({
+      ...upscalingBase,
+      status: 'succeeded',
+      progress: 100,
+      delivered_resolution: '720p',
+      resolution_degraded: true,
+    });
+    expect(normDegraded.params).toContain('720p');
+    expect(normDegraded.params).not.toContain('1080p');
+    expect(
+      areTaskListsEqual(
+        [normDegraded],
+        [{ ...normDegraded, delivered_resolution: '1080p', resolution_degraded: false }],
+      ),
+    ).toBe(false);
+
     const stylingTask = normalizeGatewayTask({
       task_id: 'styl_meta',
       kind: 'styling',

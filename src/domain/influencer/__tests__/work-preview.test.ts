@@ -434,6 +434,15 @@ describe('work preview domain helpers', () => {
     );
     expect(formatActiveTaskStatusLabel({ status: 'running', progress: 140 })).toBe('生成中 100%');
     expect(formatActiveTaskStatusLabel({ status: 'running', progress: -5 })).toBe('生成中 0%');
+    expect(formatActiveTaskStatusLabel({ status: 'running', progress: 85, stage: 'upscaling' })).toBe(
+      '超清增强中',
+    );
+    expect(
+      formatActiveTaskStatusLabel(
+        { status: 'running', progress: 85, stage: 'upscaling' },
+        { compact: true },
+      ),
+    ).toBe('超清增强');
   });
 
   it('prefers video first-frame preview only for succeeded cloud video works and builds stable thumbnail cache keys', () => {
