@@ -110,6 +110,7 @@ import {
   type FemaleHairstyleCategoryId,
 } from '@/domain/influencer/hairstyles';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
+import { resolveOnboardingStylePresetHint } from '@/domain/influencer/recommendation-taxonomy';
 import type {
   IdentityAspectRatio,
   Selection,
@@ -137,6 +138,7 @@ export interface StylingWorkbenchHandle {
 
 interface StylingWorkbenchProps {
   active: boolean;
+  onboardingStyleHint?: string;
   workbenchRef?: Ref<StylingWorkbenchHandle>;
   onResultModeChange?: (isResultMode: boolean) => void;
   onRetouchModeChange?: (isRetouchMode: boolean) => void;
@@ -330,6 +332,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [propCategoryFilter, setPropCategoryFilter] = useState<FemalePropCategoryId>('all');
   const [selection, setSelection] = useState<Selection>({});
   const [customUploads, setCustomUploads] = useState<StylingCustomUploadMap>({});
+  const [styleHintDismissed, setStyleHintDismissed] = useState(false);
   const [importedCustomUploads, setImportedCustomUploads] = useState<StylingCustomUploadMap>({});
   const [locks, setLocks] = useState<Record<string, boolean>>({});
   const [previewDraft, setPreviewTarget] = useState<PreviewTargetState | null>(null);
@@ -933,6 +936,42 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     });
     setSelection(nextDraft.selection);
     setCustomUploads(nextDraft.customUploads);
+  };
+
+  const styleHintSpec = useMemo(
+    () => resolveOnboardingStylePresetHint(props.onboardingStyleHint),
+    [props.onboardingStyleHint],
+  );
+  const showStyleHintStrip = Boolean(
+    styleHintSpec &&
+      !styleHintDismissed &&
+      viewModeStage !== 'result' &&
+      !isRetouchMode &&
+      !hasAnyStylingDraftSelection({ selection, references: {}, customUploads }),
+  );
+
+  const handleApplyStyleHint = () => {
+    if (!styleHintSpec) return;
+    void Haptics.selectionAsync().catch(() => undefined);
+    setSelectedPresetId(undefined);
+    const withCostume = applyStylingOptionToDraft({
+      catId: 'costume',
+      optionId: styleHintSpec.costumeId,
+      slot: 'costume',
+      prevSelection: selection,
+      prevReferences: {},
+      prevCustomUploads: customUploads,
+    });
+    const withMakeup = applyStylingOptionToDraft({
+      catId: 'makeup',
+      optionId: styleHintSpec.makeupId,
+      prevSelection: withCostume.selection,
+      prevReferences: {},
+      prevCustomUploads: withCostume.customUploads,
+    });
+    setSelection(withMakeup.selection);
+    setCustomUploads(withMakeup.customUploads);
+    setStyleHintDismissed(true);
   };
 
   const toggleTaxonomyOption = (
@@ -1857,6 +1896,33 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           </>
         ) : (
           <>
+            {showStyleHintStrip && styleHintSpec ? (
+              <View style={styles.styleHintStrip}>
+                <Text style={styles.styleHintText} numberOfLines={1}>
+                  {`偏好风格 ${styleHintSpec.label}`}
+                </Text>
+                <View style={styles.styleHintActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`套用偏好风格 ${styleHintSpec.label}`}
+                    hitSlop={4}
+                    onPress={handleApplyStyleHint}
+                    style={({ pressed }) => [styles.styleHintApplyBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.styleHintApplyText}>套用</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="收起偏好提示"
+                    hitSlop={8}
+                    onPress={() => setStyleHintDismissed(true)}
+                    style={({ pressed }) => [styles.styleHintCloseBtn, pressed && styles.pressed]}
+                  >
+                    <X size={14} color={COLORS.textSecondary} />
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
             {activeCat !== null &&
             activeMenuSpec !== null &&
             activeMenuSpec.id !== STYLING_RETOUCH_CATEGORY_ID ? (
@@ -2861,6 +2927,51 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceCard,
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
+  },
+  styleHintStrip: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  styleHintText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  styleHintActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  styleHintApplyBtn: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceInk,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  styleHintApplyText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textOnInk,
+  },
+  styleHintCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: {
+    transform: [{ scale: 0.96 }],
   },
   templateTray: {
     paddingTop: 6,

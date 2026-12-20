@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
@@ -12,6 +12,7 @@ import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export default function IdentityStudioModalScreen() {
   const router = useRouter();
+  const { styleHint } = useLocalSearchParams<{ styleHint?: string }>();
   const goBack = useSafeBack('/');
   const dataMode = useAuthStore((s) => s.dataMode);
   const stylingWorkbenchRef = useRef<StylingWorkbenchHandle>(null);
@@ -55,6 +56,7 @@ export default function IdentityStudioModalScreen() {
         <StylingWorkbench
           key={dataMode}
           active
+          onboardingStyleHint={styleHint}
           workbenchRef={stylingWorkbenchRef}
           onResultModeChange={setStylingResultMode}
           onRetouchModeChange={setStylingRetouchMode}

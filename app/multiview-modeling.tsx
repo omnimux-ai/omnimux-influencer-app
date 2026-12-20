@@ -43,6 +43,7 @@ import {
   DEFAULT_MODULE_MODEL_VERSION,
   DEFAULT_MODULE_RESOLUTION,
   FEMALE_BODY_PRESETS,
+  isFemaleBodyPresetId,
   quoteIdentityModuleCredits,
   suggestModuleName,
 } from '@/domain/influencer/identity-module';
@@ -140,7 +141,10 @@ function ShotGuideSvg(props: { slotId: ModuleCaptureSlotId; size?: number; color
 export default function MultiviewModelingScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { onboardingFree } = useLocalSearchParams<{ onboardingFree?: string }>();
+  const { onboardingFree, bodyPreset } = useLocalSearchParams<{
+    onboardingFree?: string;
+    bodyPreset?: string;
+  }>();
   const goBack = useSafeBack('/');
   const showToast = useToastStore((s) => s.show);
 
@@ -204,11 +208,15 @@ export default function MultiviewModelingScreen() {
       : {},
   );
 
-  const [bodyPresetId, setBodyPresetId] = useState<FemaleBodyPresetId>(() =>
-    studioEntryMode === 'prefill' && prefillIdentity?.module?.bodyPresetId
-      ? prefillIdentity.module.bodyPresetId
-      : DEFAULT_FEMALE_BODY_PRESET_ID,
-  );
+  const [bodyPresetId, setBodyPresetId] = useState<FemaleBodyPresetId>(() => {
+    if (studioEntryMode === 'prefill' && prefillIdentity?.module?.bodyPresetId) {
+      return prefillIdentity.module.bodyPresetId;
+    }
+    if (isFemaleBodyPresetId(bodyPreset)) {
+      return bodyPreset;
+    }
+    return DEFAULT_FEMALE_BODY_PRESET_ID;
+  });
   const [nameInput, setNameInput] = useState<string>(() =>
     studioEntryMode === 'prefill' && prefillIdentity
       ? `${prefillIdentity.name}新模组`
