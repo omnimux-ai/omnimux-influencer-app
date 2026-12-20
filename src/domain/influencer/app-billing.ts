@@ -343,3 +343,118 @@ export function formatShortResetDate(unixSeconds: number): string {
   const day = d.getDate();
   return `${m} 月 ${day} 日重置`;
 }
+
+export type PlanBenefitIconKey =
+  | 'credits'
+  | 'styling'
+  | 'upscale'
+  | 'identities'
+  | 'multiview'
+  | 'priority';
+
+export interface PlanBenefitItem {
+  id: PlanBenefitIconKey;
+  title: string;
+  value: string;
+  included: boolean;
+  highlighted: boolean;
+}
+
+/**
+ * Projects an AppBillingProduct's real contract entitlements onto a fixed
+ * 6-item benefit grid so switching plans updates state without fabricating perks.
+ */
+export function buildSubscriptionBenefitGrid(product: AppBillingProduct): PlanBenefitItem[] {
+  const { benefits } = product;
+  return [
+    {
+      id: 'credits',
+      title: '周期星钻',
+      value:
+        product.billing_period === 'weekly'
+          ? `每周 ${product.grant_credits} 星钻`
+          : `每月 ${product.grant_credits} 星钻`,
+      included: true,
+      highlighted: true,
+    },
+    {
+      id: 'styling',
+      title: '免费换装',
+      value:
+        benefits.daily_free_styling_1k > 0
+          ? `每日 ${benefits.daily_free_styling_1k} 次 1K`
+          : '按量计费',
+      included: benefits.daily_free_styling_1k > 0,
+      highlighted: false,
+    },
+    {
+      id: 'upscale',
+      title: '图片超清',
+      value: benefits.unlimited_image_upscale ? '超清不限次' : '按量计费',
+      included: benefits.unlimited_image_upscale,
+      highlighted: false,
+    },
+    {
+      id: 'identities',
+      title: '形象席位',
+      value: benefits.max_identities > 0 ? `可存 ${benefits.max_identities} 套` : '基础席位',
+      included: benefits.max_identities > 0,
+      highlighted: benefits.max_identities >= 10,
+    },
+    {
+      id: 'multiview',
+      title: '2K 多视角',
+      value:
+        benefits.quarterly_free_multiview > 0
+          ? `每季赠 ${benefits.quarterly_free_multiview} 次`
+          : '未包含',
+      included: benefits.quarterly_free_multiview > 0,
+      highlighted: benefits.quarterly_free_multiview > 0,
+    },
+    {
+      id: 'priority',
+      title: '优先通道',
+      value: benefits.priority_queue ? '高峰优先' : '未包含',
+      included: benefits.priority_queue,
+      highlighted: benefits.priority_queue,
+    },
+  ];
+}
+
+export function formatPlanCardSubLabel(product: AppBillingProduct): string {
+  if (product.product_type === 'addon_pack') {
+    return '永久有效';
+  }
+  if (product.intro_price_cents > 0 && product.intro_period === 'P1W') {
+    return `首周 ${product.grant_credits} 星钻`;
+  }
+  if (product.billing_period === 'weekly') {
+    return `每周 ${product.grant_credits} 星钻`;
+  }
+  return `每月 ${product.grant_credits} 星钻`;
+}
+
+export function formatPlanCardFooterLabel(product: AppBillingProduct): string {
+  if (product.product_type === 'addon_pack') {
+    if (product.grant_credits > 0) {
+      return `约 ¥${(product.price_cents / 100 / product.grant_credits).toFixed(2)}/钻`;
+    }
+    return '';
+  }
+  if (product.intro_price_cents > 0 && product.intro_period === 'P1W') {
+    return `次周 ${formatCnyFromCents(product.price_cents)}/周`;
+  }
+  if (product.billing_period === 'yearly' && product.benefits.quarterly_free_multiview > 0) {
+    return '含年度权益';
+  }
+  const weeks =
+    product.billing_period === 'yearly'
+      ? 52
+      : product.billing_period === 'quarterly'
+        ? 13
+        : product.billing_period === 'monthly'
+          ? 4.33
+          : 1;
+  const weeklyCny = product.price_cents / 100 / weeks;
+  return `约 ¥${weeklyCny.toFixed(1)}/周`;
+}

@@ -1,15 +1,25 @@
-import { Check } from 'lucide-react-native';
+import {
+  Gem,
+  ImageUp,
+  Rotate3d,
+  Sparkles,
+  Users,
+  Zap,
+} from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import {
+  buildSubscriptionBenefitGrid,
   formatBillingRenewalDisclosure,
   formatCnyFromCents,
-  formatWeeklyEquivalentCny,
+  formatPlanCardFooterLabel,
+  formatPlanCardSubLabel,
   type AppBillingProduct,
+  type PlanBenefitIconKey,
 } from '@/domain/influencer/app-billing';
-import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export type BillingTab = 'subscription' | 'addon_pack';
@@ -28,23 +38,21 @@ interface SubscriptionPaywallSheetProps {
   busy?: boolean;
 }
 
-function buildPlanPerks(product: AppBillingProduct): string[] {
-  const perks: string[] = [];
-  if (product.billing_period === 'weekly') {
-    perks.push(`每周到账 ${product.grant_credits} 星钻`);
-  } else {
-    perks.push(`每月刷新 ${product.grant_credits} 星钻`);
+function renderBenefitIcon(id: PlanBenefitIconKey, color: string) {
+  switch (id) {
+    case 'credits':
+      return <Gem size={19} color={color} strokeWidth={1.8} />;
+    case 'styling':
+      return <Sparkles size={19} color={color} strokeWidth={1.8} />;
+    case 'upscale':
+      return <ImageUp size={19} color={color} strokeWidth={1.8} />;
+    case 'identities':
+      return <Users size={19} color={color} strokeWidth={1.8} />;
+    case 'multiview':
+      return <Rotate3d size={19} color={color} strokeWidth={1.8} />;
+    case 'priority':
+      return <Zap size={19} color={color} strokeWidth={1.8} />;
   }
-  if (product.benefits.daily_free_styling_1k > 0) {
-    perks.push(`每日 ${product.benefits.daily_free_styling_1k} 次 1K 免费换装`);
-  }
-  if (product.benefits.unlimited_image_upscale) {
-    perks.push('图片超清不限次');
-  }
-  if (product.benefits.quarterly_free_multiview > 0) {
-    perks.push(`每季赠 ${product.benefits.quarterly_free_multiview} 次 2K 多视角`);
-  }
-  return perks;
 }
 
 export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
@@ -66,6 +74,10 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
   const items = tab === 'subscription' ? subscriptions : addonPacks;
   const activeProduct =
     items.find((p) => p.sku_code === selectedSku) ?? items[0] ?? null;
+  const benefitItems =
+    tab === 'subscription' && activeProduct
+      ? buildSubscriptionBenefitGrid(activeProduct)
+      : [];
 
   return (
     <View style={styles.root}>
@@ -78,78 +90,165 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
         ]}
       />
 
-      <View style={styles.list}>
-        {items.length === 0 && emptyContent ? emptyContent : null}
-        {items.map((product) => {
-          const selected = product.sku_code === (activeProduct?.sku_code ?? '');
-          const isIntroWeekly =
-            product.product_type === 'subscription' &&
-            product.intro_price_cents > 0 &&
-            product.intro_period === 'P1W';
-          const primaryPrice = isIntroWeekly
-            ? formatCnyFromCents(product.intro_price_cents)
-            : formatCnyFromCents(product.price_cents);
-          const periodSuffix =
-            product.billing_period === 'weekly'
-              ? isIntroWeekly
-                ? '首周'
-                : '/周'
-              : product.billing_period === 'quarterly'
-                ? '/季'
-                : product.billing_period === 'yearly'
-                  ? '/年'
-                  : '';
-          const metaText =
-            product.product_type === 'addon_pack'
-              ? `${product.grant_credits} 星钻 永久有效`
-              : isIntroWeekly
-                ? `次周起 ${formatCnyFromCents(product.price_cents)}/周`
-                : formatWeeklyEquivalentCny(product);
-          const perks =
-            product.product_type === 'subscription' ? buildPlanPerks(product) : [];
+      {benefitItems.length > 0 ? (
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeaderRow}>
+            <View style={styles.headerHairline} />
+            <Text style={styles.sectionHeaderTitle}>专享权益</Text>
+            <View style={styles.headerHairline} />
+          </View>
+          <View style={styles.benefitPanel}>
+            <View style={styles.benefitGrid}>
+              {benefitItems.map((item) => {
+                const iconColor = item.included
+                  ? item.highlighted
+                    ? accent.primary
+                    : COLORS.textPrimary
+                  : COLORS.textMuted;
+                const titleColor = item.included ? COLORS.textPrimary : COLORS.textMuted;
+                const valueColor = item.highlighted
+                  ? accent.light
+                  : item.included
+                    ? COLORS.textSecondary
+                    : COLORS.textMuted;
 
-          return (
-            <SpringPressable
-              key={product.sku_code}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected, disabled: Boolean(busy) }}
-              disabled={busy}
-              haptic
-              pressScale={0.97}
-              onPress={() => onSelectSku(product.sku_code)}
-              style={[
-                styles.card,
-                selected && {
-                  backgroundColor: accent.container,
-                  borderColor: accent.border,
-                },
-              ]}
-            >
-              <View style={styles.cardTopRow}>
-                <View style={styles.cardLeft}>
-                  <Text style={styles.cardTitle}>{product.title}</Text>
-                  <Text style={styles.cardMeta}>{metaText}</Text>
-                </View>
-                <View style={styles.priceWrap}>
-                  <Text style={styles.priceValue}>{primaryPrice}</Text>
-                  {periodSuffix ? (
-                    <Text style={styles.priceSuffix}>{periodSuffix}</Text>
-                  ) : null}
-                </View>
-              </View>
-              {perks.length > 0 ? (
-                <View style={styles.perkList}>
-                  {perks.map((perk) => (
-                    <View key={perk} style={styles.perkRow}>
-                      <Check size={14} color={selected ? accent.primary : COLORS.textMuted} />
-                      <Text style={styles.perkText}>{perk}</Text>
+                return (
+                  <View key={item.id} style={styles.benefitCell}>
+                    <View style={styles.benefitIconSlot}>
+                      {renderBenefitIcon(item.id, iconColor)}
                     </View>
-                  ))}
-                </View>
-              ) : null}
-            </SpringPressable>
-          );
-        })}
+                    <Text style={[styles.benefitTitle, { color: titleColor }]} numberOfLines={1}>
+                      {item.title}
+                    </Text>
+                    <Text style={[styles.benefitValue, { color: valueColor }]} numberOfLines={1}>
+                      {item.value}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      ) : null}
+
+      <View style={styles.sectionBlock}>
+        <View style={styles.sectionHeaderRow}>
+          <View style={styles.headerHairline} />
+          <Text style={styles.sectionHeaderTitle}>
+            {tab === 'subscription' ? '选择套餐' : '选择加油包'}
+          </Text>
+          <View style={styles.headerHairline} />
+        </View>
+
+        {items.length === 0 && emptyContent ? emptyContent : null}
+
+        {items.length > 0 ? (
+          <View style={styles.planGrid}>
+            {items.map((product) => {
+              const selected = product.sku_code === (activeProduct?.sku_code ?? '');
+              const isIntroWeekly =
+                product.product_type === 'subscription' &&
+                product.intro_price_cents > 0 &&
+                product.intro_period === 'P1W';
+              const rawPrice = isIntroWeekly
+                ? formatCnyFromCents(product.intro_price_cents)
+                : formatCnyFromCents(product.price_cents);
+              const numericPrice = rawPrice.replace(/^¥/, '');
+              const cardTitle =
+                product.product_type === 'addon_pack'
+                  ? `${product.grant_credits} 星钻`
+                  : product.title;
+              const subLabel = formatPlanCardSubLabel(product);
+              const footerLabel = formatPlanCardFooterLabel(product);
+
+              return (
+                <SpringPressable
+                  key={product.sku_code}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${cardTitle} ${rawPrice} ${subLabel}${footerLabel ? ` ${footerLabel}` : ''}`}
+                  accessibilityState={{ checked: selected, disabled: Boolean(busy) }}
+                  disabled={busy}
+                  haptic
+                  pressScale={0.97}
+                  onPress={() => onSelectSku(product.sku_code)}
+                  containerStyle={styles.planCell}
+                  style={[
+                    styles.planCard,
+                    selected && {
+                      backgroundColor: accent.container,
+                      borderColor: accent.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.planBody}>
+                    <Text
+                      style={[
+                        styles.planTitle,
+                        selected && { color: accent.onContainer },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {cardTitle}
+                    </Text>
+
+                    <View style={styles.planPriceRow}>
+                      <Text
+                        style={[
+                          styles.planCurrency,
+                          selected && { color: accent.onContainer },
+                        ]}
+                      >
+                        ¥
+                      </Text>
+                      <Text
+                        style={[
+                          styles.planPriceNum,
+                          selected && { color: accent.onContainer },
+                        ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.78}
+                      >
+                        {numericPrice}
+                      </Text>
+                    </View>
+
+                    <Text
+                      style={[
+                        styles.planSubLabel,
+                        selected ? styles.planSubLabelActive : styles.planSubLabelIdle,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {subLabel}
+                    </Text>
+                  </View>
+
+                  {footerLabel ? (
+                    <View
+                      style={[
+                        styles.planFooterStrip,
+                        {
+                          backgroundColor: selected ? accent.primary : COLORS.surfaceControl,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.planFooterText,
+                          { color: selected ? accent.onPrimary : COLORS.textSecondary },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {footerLabel}
+                      </Text>
+                    </View>
+                  ) : null}
+                </SpringPressable>
+              );
+            })}
+          </View>
+        ) : null}
       </View>
 
       {activeProduct ? (
@@ -195,66 +294,136 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
 
 const styles = StyleSheet.create({
   root: {
-    gap: 14,
-  },
-  list: {
-    gap: 10,
-  },
-  card: {
-    ...SQUIRCLE,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    gap: 8,
-  },
-  cardTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 12,
   },
-  cardLeft: {
-    flex: 1,
-    gap: 4,
+  sectionBlock: {
+    gap: SPACING.sm,
   },
-  cardTitle: {
-    ...TYPOGRAPHY.cardTitle,
-    color: COLORS.textPrimary,
-  },
-  cardMeta: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-  priceWrap: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 4,
-  },
-  priceValue: {
-    fontSize: 22,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-    fontVariant: ['tabular-nums'],
-  },
-  priceSuffix: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-  },
-  perkList: {
-    gap: 5,
-  },
-  perkRow: {
+  sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 12,
+    paddingHorizontal: 4,
   },
-  perkText: {
+  headerHairline: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: COLORS.borderLight,
+  },
+  sectionHeaderTitle: {
     fontSize: 13,
+    fontWeight: '600',
     color: COLORS.textSecondary,
+  },
+  benefitPanel: {
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    paddingVertical: 11,
+    paddingHorizontal: 10,
+  },
+  benefitGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 10,
+  },
+  benefitCell: {
+    width: '33.33%',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    gap: 4,
+  },
+  benefitIconSlot: {
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  benefitTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+  benefitValue: {
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  planGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  planCell: {
+    flex: 1,
+    minWidth: 100,
+  },
+  planCard: {
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1.5,
+    borderColor: COLORS.borderLight,
+    overflow: 'hidden',
+    justifyContent: 'space-between',
+    minHeight: 118,
+  },
+  planBody: {
+    paddingTop: 12,
+    paddingBottom: 10,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    gap: 5,
+  },
+  planTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+    color: COLORS.textPrimary,
+  },
+  planPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'center',
+    gap: 1,
+    maxWidth: '100%',
+  },
+  planCurrency: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  planPriceNum: {
+    fontSize: 24,
+    fontWeight: '700',
+    lineHeight: 28,
+    letterSpacing: -0.4,
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  planSubLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  planSubLabelActive: {
+    color: COLORS.textSecondary,
+  },
+  planSubLabelIdle: {
+    color: COLORS.textMuted,
+  },
+  planFooterStrip: {
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  planFooterText: {
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 16,
     fontVariant: ['tabular-nums'],
   },
   disclosure: {

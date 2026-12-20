@@ -2,8 +2,9 @@ import { useIsFocused } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { Gem, RefreshCw } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Line, Polygon } from 'react-native-svg';
 import {
   SubscriptionPaywallSheet,
   type BillingTab,
@@ -12,6 +13,7 @@ import { GlassSurface } from '@/components/ui/GlassSurface';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
+import { SpringPressable } from '@/components/ui/SpringPressable';
 import { useSafeBack } from '@/components/ui/useSafeBack';
 import { getPrivacyPolicyUrl, getTermsOfUseUrl } from '@/config/env';
 import {
@@ -141,18 +143,51 @@ export default function RechargeScreen() {
   const resetDateText = billingMe
     ? formatShortResetDate(billingMe.balances.subscription_resets_at)
     : '';
+  const hasActiveSubscription = Boolean(!isGuest && billingMe?.subscription);
+  const showBreakdown = Boolean(!isGuest && billingMe?.enabled);
 
   return (
     <View style={styles.root}>
+      <View pointerEvents="none" style={styles.heroGlowBackdrop}>
+        <GradientScrim
+          stops={[
+            { offset: '0%', color: accent.primary, opacity: 0.16 },
+            { offset: '55%', color: accent.primary, opacity: 0.04 },
+            { offset: '100%', color: COLORS.bgApp, opacity: 0 },
+          ]}
+        />
+      </View>
+
       <OverlayHeader
         title="星钻会员"
         leftKind="back"
         fallbackHref="/"
+        rightAccessory={
+          dataMode === 'live' && !isGuest ? (
+            <SpringPressable
+              accessibilityRole="button"
+              accessibilityLabel="刷新星钻余额"
+              disabled={refreshingBalance}
+              haptic
+              onPress={() => void handleRefreshBalance()}
+              style={styles.headerRefreshBtn}
+            >
+              {refreshingBalance ? (
+                <ActivityIndicator size="small" color={COLORS.textSecondary} />
+              ) : (
+                <RefreshCw size={18} color={COLORS.textPrimary} strokeWidth={2} />
+              )}
+            </SpringPressable>
+          ) : undefined
+        }
       />
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom + 24, 32) },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.balanceHero}>
@@ -162,54 +197,112 @@ export default function RechargeScreen() {
               { offset: '100%', color: accent.primary, opacity: 0 },
             ]}
           />
-          <View style={styles.heroHeadRow}>
-            <Text style={styles.heroHint}>总可用星钻</Text>
-            {dataMode === 'live' && !isGuest ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="刷新星钻余额"
-                disabled={refreshingBalance}
-                onPress={() => void handleRefreshBalance()}
-                style={({ pressed }) => [styles.refreshBtn, pressed && styles.pressed]}
-              >
-                {refreshingBalance ? (
-                  <ActivityIndicator size="small" color={COLORS.textSecondary} />
-                ) : (
-                  <RefreshCw size={14} color={COLORS.textSecondary} />
-                )}
-                <Text style={styles.refreshText}>刷新</Text>
-              </Pressable>
+          <View pointerEvents="none" style={styles.heroWatermark}>
+            <Svg width={116} height={116} viewBox="0 0 116 116">
+              <Polygon
+                points="58,10 98,38 58,106 18,38"
+                fill={accent.primary}
+                fillOpacity={0.07}
+                stroke={accent.primary}
+                strokeOpacity={0.28}
+                strokeWidth={1.25}
+              />
+              <Line
+                x1={18}
+                y1={38}
+                x2={98}
+                y2={38}
+                stroke={accent.primary}
+                strokeOpacity={0.22}
+                strokeWidth={1}
+              />
+              <Line
+                x1={58}
+                y1={10}
+                x2={42}
+                y2={38}
+                stroke={accent.primary}
+                strokeOpacity={0.2}
+                strokeWidth={1}
+              />
+              <Line
+                x1={58}
+                y1={10}
+                x2={74}
+                y2={38}
+                stroke={accent.primary}
+                strokeOpacity={0.2}
+                strokeWidth={1}
+              />
+              <Line
+                x1={42}
+                y1={38}
+                x2={58}
+                y2={106}
+                stroke={accent.primary}
+                strokeOpacity={0.18}
+                strokeWidth={1}
+              />
+              <Line
+                x1={74}
+                y1={38}
+                x2={58}
+                y2={106}
+                stroke={accent.primary}
+                strokeOpacity={0.18}
+                strokeWidth={1}
+              />
+            </Svg>
+          </View>
+
+          <View style={styles.heroStatusRow}>
+            <Text
+              style={[
+                styles.heroStatusText,
+                hasActiveSubscription && { color: accent.primary },
+              ]}
+              numberOfLines={1}
+            >
+              {hasActiveSubscription
+                ? activeSubscriptionProduct?.title ?? billingMe?.subscription?.sku_code ?? ''
+                : '星镜拍 星钻会员'}
+            </Text>
+            {hasActiveSubscription && resetDateText ? (
+              <Text style={styles.heroResetText} numberOfLines={1}>
+                {resetDateText}
+              </Text>
             ) : null}
           </View>
 
           <View style={styles.balanceRow}>
-            <Gem size={24} color={accent.primary} />
+            <Gem size={24} color={accent.primary} strokeWidth={2} />
             <Text style={styles.balanceNum}>{isGuest ? 0 : formatCreditsValue(credits)}</Text>
+            <Text style={styles.balanceUnit}>星钻</Text>
           </View>
 
-          {!isGuest && billingMe?.enabled ? (
-            <View style={styles.breakdownBox}>
-              <View style={styles.breakdownRow}>
-                <Text style={styles.breakdownLabel}>本期订阅星钻</Text>
-                <Text style={styles.breakdownValue}>
-                  {formatCreditsValue(billingMe.balances.subscription_credits)}
-                  {resetDateText ? `  ${resetDateText}` : ''}
+          {showBreakdown ? (
+            <View style={styles.statsStrip}>
+              <View style={styles.statItem}>
+                <Text style={styles.statLabel}>订阅星钻</Text>
+                <Text style={styles.statValue}>
+                  {formatCreditsValue(billingMe?.balances.subscription_credits ?? 0)}
                 </Text>
               </View>
-              <View style={styles.breakdownRow}>
-                <Text style={styles.breakdownLabel}>永久星钻</Text>
-                <Text style={styles.breakdownValue}>{formatCreditsValue(permanentTotal)}</Text>
+              <View style={styles.statDivider} />
+              <View style={styles.statItem}>
+                <Text style={styles.statLabel}>永久星钻</Text>
+                <Text style={styles.statValue}>{formatCreditsValue(permanentTotal)}</Text>
               </View>
-              {billingMe.subscription ? (
-                <View style={styles.breakdownRow}>
-                  <Text style={styles.breakdownLabel}>当前会员</Text>
-                  <Text style={[styles.breakdownValueActive, { color: accent.primary }]}>
-                    {activeSubscriptionProduct?.title ?? billingMe.subscription.sku_code}
-                    {billingMe.benefits.daily_styling_1k_limit > 0
-                      ? `  换装 ${billingMe.benefits.daily_styling_1k_remaining}/${billingMe.benefits.daily_styling_1k_limit}`
-                      : ''}
-                  </Text>
-                </View>
+              {(billingMe?.benefits.daily_styling_1k_limit ?? 0) > 0 ? (
+                <>
+                  <View style={styles.statDivider} />
+                  <View style={styles.statItem}>
+                    <Text style={styles.statLabel}>今日换装</Text>
+                    <Text style={[styles.statValue, { color: accent.light }]}>
+                      {`${billingMe?.benefits.daily_styling_1k_remaining ?? 0}/${billingMe?.benefits.daily_styling_1k_limit ?? 0}`}
+                    </Text>
+                  </View>
+                </>
               ) : null}
             </View>
           ) : null}
@@ -270,77 +363,103 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bgApp,
   },
+  heroGlowBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 280,
+  },
+  headerRefreshBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceTile,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   scroll: {
     flex: 1,
   },
   scrollContent: {
-    padding: SPACING.lg,
-    gap: 16,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: 10,
+    gap: 12,
   },
   balanceHero: {
     ...SQUIRCLE,
-    paddingVertical: 18,
+    paddingVertical: 13,
     paddingHorizontal: 18,
-    borderRadius: RADII.card,
+    borderRadius: RADII.media,
     backgroundColor: COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
     overflow: 'hidden',
-    gap: 10,
-  },
-  heroHeadRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  heroHint: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-  },
-  refreshBtn: {
-    minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 6,
   },
-  refreshText: {
+  heroWatermark: {
+    position: 'absolute',
+    right: -14,
+    top: -10,
+  },
+  heroStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingRight: 72,
+  },
+  heroStatusText: {
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: '600',
     color: COLORS.textSecondary,
+  },
+  heroResetText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
   },
   balanceRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+    alignItems: 'baseline',
+    gap: 8,
   },
   balanceNum: {
     ...TYPOGRAPHY.displayKpi,
     color: COLORS.textPrimary,
   },
-  breakdownBox: {
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.borderLight,
-    gap: 8,
-  },
-  breakdownRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  breakdownLabel: {
-    fontSize: 13,
+  balanceUnit: {
+    fontSize: 14,
+    fontWeight: '500',
     color: COLORS.textSecondary,
   },
-  breakdownValue: {
-    fontSize: 13,
-    color: COLORS.textPrimary,
-    fontVariant: ['tabular-nums'],
+  statsStrip: {
+    marginTop: 4,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.borderLight,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
-  breakdownValueActive: {
-    fontSize: 13,
+  statItem: {
+    flex: 1,
+    gap: 2,
+  },
+  statDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 26,
+    backgroundColor: COLORS.borderLight,
+    marginHorizontal: 12,
+  },
+  statLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textMuted,
+  },
+  statValue: {
+    fontSize: 14,
     fontWeight: '600',
+    color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
   },
   emptyCatalogCard: {
@@ -367,8 +486,5 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: COLORS.borderLight,
     flexDirection: 'row',
-  },
-  pressed: {
-    transform: [{ scale: 0.96 }],
   },
 });
