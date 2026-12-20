@@ -296,6 +296,7 @@ export interface InfluencerTask {
   import_source?: LocalWorkImportSource;
   source_url?: string;
   source_platform?: ExtractSourceKind;
+  source_import_id?: string;
   media_mime_type?: string;
   media_bytes?: number;
   media_width?: number;
@@ -324,6 +325,7 @@ export interface MediaVideoMeta {
   downloadUrl?: string;
   mediaExpiresAt?: string;
   sourceImportId?: string;
+  recTraceId?: string;
 }
 
 export interface RefImageItem {

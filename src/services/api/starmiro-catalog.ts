@@ -24,6 +24,12 @@ export interface HeroTemplateItem {
   height?: number;
   fps?: number;
   category?: string;
+  tags?: string[];
+  actionType?: string;
+  aestheticStyle?: string;
+  useCases?: string[];
+  recTraceId?: string;
+  poolStage?: 'cold_start' | 'active';
   mode?: MotionMode;
 }
 
@@ -35,12 +41,72 @@ export const HERO_TEMPLATES: HeroTemplateItem[] = [
 ];
 
 export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
-  { id: 'vt_gala', title: '财阀千金晚宴回眸', duration: 12, category: 'jazz', coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
-  { id: 'vt_knit', title: '纯欲针织手势舞', duration: 10, category: 'gesture', coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
-  { id: 'vt_kpop', title: '韩系女团卡点热舞', duration: 15, category: 'kpop', coverAsset: MEDIA_ASSETS.starmiroKpopStage as number },
-  { id: 'vt_beach', title: '落日海岛吊带漫步', duration: 12, category: 'jazz', coverAsset: MEDIA_ASSETS.starmiroSunsetBeach as number },
-  { id: 'vt_cn', title: '清冷新中式回眸', duration: 14, category: 'guofeng', coverAsset: MEDIA_ASSETS.starmiroChineseStyle as number },
-  { id: 'vt_street', title: '松弛街拍穿搭秀', duration: 10, category: 'kpop', coverAsset: MEDIA_ASSETS.starmiroStreetOotd as number },
+  {
+    id: 'vt_gala',
+    title: '财阀千金晚宴回眸',
+    duration: 12,
+    category: 'jazz',
+    tags: ['old_money_gala', 'slow_lookback', 'velvet', 'gala_hall', 'viral_transform'],
+    actionType: 'slow_lookback',
+    aestheticStyle: 'old_money_gala',
+    useCases: ['viral_transform'],
+    coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number,
+  },
+  {
+    id: 'vt_knit',
+    title: '纯欲针织手势舞',
+    duration: 10,
+    category: 'gesture',
+    tags: ['pure_desire', 'gesture_dance', 'knit', 'warm_home', 'pre_live_warmup'],
+    actionType: 'gesture_dance',
+    aestheticStyle: 'pure_desire',
+    useCases: ['pre_live_warmup', 'fan_reward'],
+    coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number,
+  },
+  {
+    id: 'vt_kpop',
+    title: '韩系女团卡点热舞',
+    duration: 15,
+    category: 'kpop',
+    tags: ['kpop_idol', 'kpop_beat', 'kpop', 'stage', 'fan_reward'],
+    actionType: 'kpop_beat',
+    aestheticStyle: 'kpop_idol',
+    useCases: ['fan_reward', 'pre_live_warmup'],
+    coverAsset: MEDIA_ASSETS.starmiroKpopStage as number,
+  },
+  {
+    id: 'vt_beach',
+    title: '落日海岛吊带漫步',
+    duration: 12,
+    category: 'vibe_transform',
+    tags: ['island_sunset', 'outfit_transition', 'silk', 'beach', 'viral_transform'],
+    actionType: 'outfit_transition',
+    aestheticStyle: 'island_sunset',
+    useCases: ['viral_transform'],
+    coverAsset: MEDIA_ASSETS.starmiroSunsetBeach as number,
+  },
+  {
+    id: 'vt_cn',
+    title: '清冷新中式回眸',
+    duration: 14,
+    category: 'guofeng',
+    tags: ['cool_guofeng', 'slow_lookback', 'hanfu', 'garden', 'viral_transform'],
+    actionType: 'slow_lookback',
+    aestheticStyle: 'cool_guofeng',
+    useCases: ['viral_transform'],
+    coverAsset: MEDIA_ASSETS.starmiroChineseStyle as number,
+  },
+  {
+    id: 'vt_street',
+    title: '松弛街拍穿搭秀',
+    duration: 10,
+    category: 'ootd',
+    tags: ['quiet_luxury', 'street_walk', 'suit', 'street', 'outfit_testing'],
+    actionType: 'street_walk',
+    aestheticStyle: 'quiet_luxury',
+    useCases: ['outfit_testing', 'viral_transform'],
+    coverAsset: MEDIA_ASSETS.starmiroStreetOotd as number,
+  },
 ];
 
 export const DEMO_VIDEOS: { title: string; duration: number; coverAsset: number }[] = [

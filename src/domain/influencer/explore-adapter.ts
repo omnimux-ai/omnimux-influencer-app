@@ -1,4 +1,8 @@
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS } from './pricing';
+import {
+  HOME_FEED_CATEGORY_ORDER,
+  normalizeExploreTags,
+} from './recommendation-taxonomy';
 import type { MediaVideoMeta, MotionMode } from './types';
 
 export interface GatewayExploreVideoMetadata {
@@ -24,7 +28,27 @@ export interface GatewayExploreItem {
   durationSec: number;
   category?: string;
   tags?: string[];
+  actionType?: string;
+  aestheticStyle?: string;
+  useCases?: string[];
+  recTraceId?: string;
+  poolStage?: 'cold_start' | 'active';
   videoMetadata?: GatewayExploreVideoMetadata;
+}
+
+export type ExploreFeedMode = 'personalized' | 'cold_start' | 'fallback_popular';
+
+export interface GatewayExploreFeedResponse {
+  version?: number;
+  surface?: string;
+  feed_mode?: ExploreFeedMode;
+  rec_trace_id?: string;
+  updated_at?: string;
+  hero?: string[];
+  categories?: ExploreCategoryOption[];
+  items?: GatewayExploreItem[];
+  next_cursor?: string | null;
+  has_more?: boolean;
 }
 
 export interface GatewayExploreSnapshot {
@@ -46,6 +70,12 @@ export interface ExploreCatalogTemplate {
   height?: number;
   fps?: number;
   category?: string;
+  tags?: string[];
+  actionType?: string;
+  aestheticStyle?: string;
+  useCases?: string[];
+  recTraceId?: string;
+  poolStage?: 'cold_start' | 'active';
   mode?: MotionMode;
 }
 
@@ -58,10 +88,13 @@ export const EXPLORE_CATEGORY_ORDER = ['guofeng', 'gesture', 'jazz', 'kpop'] as 
 
 const EXPLORE_CATEGORY_LABELS: Record<string, string> = {
   all: '全部',
+  recommended: '推荐',
   guofeng: '国风',
   gesture: '手势舞',
   jazz: '爵士',
   kpop: '女团',
+  vibe_transform: '氛围变装',
+  ootd: '穿搭街拍',
 };
 
 export function getExploreCategoryLabel(category: string): string {
@@ -124,12 +157,56 @@ export function extractExploreCategories<T extends { category?: string }>(
   ];
 }
 
+export function extractHomeFeedCategories<T extends { category?: string }>(
+  templates: readonly T[],
+  serverCategories?: readonly ExploreCategoryOption[],
+): ExploreCategoryOption[] {
+  const seen = new Set<string>();
+  const serverLabelById = new Map<string, string>();
+
+  for (const cat of serverCategories ?? []) {
+    const id = typeof cat?.id === 'string' ? cat.id.trim() : '';
+    if (!id || id === 'all' || id === 'recommended') continue;
+    seen.add(id);
+    if (typeof cat.label === 'string' && cat.label.trim()) {
+      serverLabelById.set(id, cat.label.trim());
+    }
+  }
+  for (const item of templates) {
+    const id = typeof item?.category === 'string' ? item.category.trim() : '';
+    if (!id || id === 'all' || id === 'recommended') continue;
+    seen.add(id);
+  }
+
+  const ordered: string[] = [];
+  for (const known of HOME_FEED_CATEGORY_ORDER) {
+    if (known === 'recommended') continue;
+    if (seen.has(known)) {
+      ordered.push(known);
+    }
+  }
+  const knownSet = new Set<string>(HOME_FEED_CATEGORY_ORDER);
+  for (const id of seen) {
+    if (!knownSet.has(id)) {
+      ordered.push(id);
+    }
+  }
+
+  return [
+    { id: 'recommended', label: getExploreCategoryLabel('recommended') },
+    ...ordered.map((id) => ({
+      id,
+      label: serverLabelById.get(id) ?? getExploreCategoryLabel(id),
+    })),
+  ];
+}
+
 export function filterTemplatesByCategory<T extends { category?: string }>(
   templates: T[],
   categoryId: string,
 ): T[] {
   const target = categoryId.trim();
-  if (!target || target === 'all') return templates;
+  if (!target || target === 'all' || target === 'recommended') return templates;
   return templates.filter((item) => (item.category ?? '').trim() === target);
 }
 
@@ -170,6 +247,7 @@ export function buildTemplateRefVideo(
       fps: template.fps ?? 30,
       cover: template.coverAsset,
       sourceKind: 'explore',
+      ...(template.recTraceId?.trim() ? { recTraceId: template.recTraceId.trim() } : {}),
     };
   }
 
@@ -184,6 +262,7 @@ export function buildTemplateRefVideo(
     fps: template.fps ?? 30,
     cover: template.coverAsset,
     sourceKind: 'mock',
+    ...(template.recTraceId?.trim() ? { recTraceId: template.recTraceId.trim() } : {}),
   };
 }
 
@@ -218,6 +297,59 @@ function resolveExploreDurationSec(item: GatewayExploreItem): number | null {
   return rounded;
 }
 
+function mapGatewayExploreItem(
+  item: GatewayExploreItem,
+  apiBaseUrl: string,
+  fallbackRecTraceId?: string,
+): ExploreCatalogTemplate | null {
+  if (!item || typeof item !== 'object') return null;
+  const id = typeof item.id === 'string' ? item.id.trim() : '';
+  const title = typeof item.title === 'string' ? item.title.trim() : '';
+  if (!id || !title) return null;
+  if (item.mode !== 'motion') return null;
+
+  const remoteVideoUrl = resolveHttpsMediaUrl(item.videoUrl, apiBaseUrl);
+  const coverAsset = resolveHttpsMediaUrl(item.thumbPath, apiBaseUrl);
+  const duration = resolveExploreDurationSec(item);
+  if (!remoteVideoUrl || !coverAsset || duration === null) return null;
+
+  const meta = item.videoMetadata;
+  const tags = normalizeExploreTags(item.tags);
+  const useCases = normalizeExploreTags(item.useCases);
+  const actionType = typeof item.actionType === 'string' ? item.actionType.trim().toLowerCase() : '';
+  const aestheticStyle =
+    typeof item.aestheticStyle === 'string' ? item.aestheticStyle.trim().toLowerCase() : '';
+  const recTraceId =
+    (typeof item.recTraceId === 'string' && item.recTraceId.trim()) ||
+    (typeof fallbackRecTraceId === 'string' && fallbackRecTraceId.trim()) ||
+    '';
+  const poolStage =
+    item.poolStage === 'cold_start' || item.poolStage === 'active' ? item.poolStage : undefined;
+
+  return {
+    id,
+    title,
+    duration,
+    coverAsset,
+    remoteVideoUrl,
+    mode: 'motion',
+    ...(typeof meta?.width === 'number' && meta.width > 0 ? { width: meta.width } : {}),
+    ...(typeof meta?.height === 'number' && meta.height > 0 ? { height: meta.height } : {}),
+    ...(typeof meta?.frame_rate === 'number' && meta.frame_rate > 0
+      ? { fps: Math.round(meta.frame_rate) }
+      : {}),
+    ...(typeof item.category === 'string' && item.category.trim()
+      ? { category: item.category.trim() }
+      : {}),
+    ...(tags.length > 0 ? { tags } : {}),
+    ...(actionType ? { actionType } : {}),
+    ...(aestheticStyle ? { aestheticStyle } : {}),
+    ...(useCases.length > 0 ? { useCases } : {}),
+    ...(recTraceId ? { recTraceId } : {}),
+    ...(poolStage ? { poolStage } : {}),
+  };
+}
+
 /**
  * Normalizes public `GET /api/influencer/explore?surface=app` items into
  * validated `motion` templates safe for direct submission as `video_url`.
@@ -238,34 +370,9 @@ export function mapExploreSnapshotToTemplates(
   const byId = new Map<string, ExploreCatalogTemplate>();
 
   for (const item of combined) {
-    if (!item || typeof item !== 'object') continue;
-    const id = typeof item.id === 'string' ? item.id.trim() : '';
-    const title = typeof item.title === 'string' ? item.title.trim() : '';
-    if (!id || !title || byId.has(id)) continue;
-    if (item.mode !== 'motion') continue;
-
-    const remoteVideoUrl = resolveHttpsMediaUrl(item.videoUrl, apiBaseUrl);
-    const coverAsset = resolveHttpsMediaUrl(item.thumbPath, apiBaseUrl);
-    const duration = resolveExploreDurationSec(item);
-    if (!remoteVideoUrl || !coverAsset || duration === null) continue;
-
-    const meta = item.videoMetadata;
-    byId.set(id, {
-      id,
-      title,
-      duration,
-      coverAsset,
-      remoteVideoUrl,
-      mode: 'motion',
-      ...(typeof meta?.width === 'number' && meta.width > 0 ? { width: meta.width } : {}),
-      ...(typeof meta?.height === 'number' && meta.height > 0 ? { height: meta.height } : {}),
-      ...(typeof meta?.frame_rate === 'number' && meta.frame_rate > 0
-        ? { fps: Math.round(meta.frame_rate) }
-        : {}),
-      ...(typeof item.category === 'string' && item.category.trim()
-        ? { category: item.category.trim() }
-        : {}),
-    });
+    const mapped = mapGatewayExploreItem(item, apiBaseUrl);
+    if (!mapped || byId.has(mapped.id)) continue;
+    byId.set(mapped.id, mapped);
   }
 
   const allTemplates = Array.from(byId.values());
@@ -286,5 +393,82 @@ export function mapExploreSnapshotToTemplates(
   return {
     heroTemplates: heroTemplates.length > 0 ? heroTemplates : allTemplates.slice(0, 5),
     allTemplates,
+  };
+}
+
+/**
+ * Normalizes paginated `GET /api/influencer/v1/explore/feed` responses with strict URL/duration guards.
+ */
+export function mapExploreFeedResponseToTemplates(
+  response: GatewayExploreFeedResponse | null | undefined,
+  apiBaseUrl: string,
+): {
+  heroTemplates: ExploreCatalogTemplate[];
+  items: ExploreCatalogTemplate[];
+  categories: ExploreCategoryOption[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  feedMode: ExploreFeedMode;
+  recTraceId: string | null;
+} {
+  if (!response || typeof response !== 'object') {
+    return {
+      heroTemplates: [],
+      items: [],
+      categories: extractHomeFeedCategories([]),
+      nextCursor: null,
+      hasMore: false,
+      feedMode: 'fallback_popular',
+      recTraceId: null,
+    };
+  }
+
+  const recTraceId =
+    typeof response.rec_trace_id === 'string' && response.rec_trace_id.trim()
+      ? response.rec_trace_id.trim()
+      : null;
+
+  const byId = new Map<string, ExploreCatalogTemplate>();
+  const rawItems = Array.isArray(response.items) ? response.items : [];
+  for (const item of rawItems) {
+    const mapped = mapGatewayExploreItem(item, apiBaseUrl, recTraceId ?? undefined);
+    if (!mapped || byId.has(mapped.id)) continue;
+    byId.set(mapped.id, mapped);
+  }
+
+  const items = Array.from(byId.values());
+  const heroIds = Array.isArray(response.hero) ? response.hero : [];
+  const heroTemplates: ExploreCatalogTemplate[] = [];
+  const seenHero = new Set<string>();
+  for (const rawHeroId of heroIds) {
+    const heroId = typeof rawHeroId === 'string' ? rawHeroId.trim() : '';
+    if (!heroId || seenHero.has(heroId)) continue;
+    const matched = byId.get(heroId);
+    if (matched) {
+      seenHero.add(heroId);
+      heroTemplates.push(matched);
+    }
+  }
+
+  const nextCursor =
+    typeof response.next_cursor === 'string' && response.next_cursor.trim()
+      ? response.next_cursor.trim()
+      : null;
+  const hasMore = Boolean(response.has_more && nextCursor);
+  const feedMode: ExploreFeedMode =
+    response.feed_mode === 'personalized' ||
+    response.feed_mode === 'cold_start' ||
+    response.feed_mode === 'fallback_popular'
+      ? response.feed_mode
+      : 'fallback_popular';
+
+  return {
+    heroTemplates: heroTemplates.length > 0 ? heroTemplates : items.slice(0, 5),
+    items,
+    categories: extractHomeFeedCategories(items, response.categories),
+    nextCursor,
+    hasMore,
+    feedMode,
+    recTraceId,
   };
 }

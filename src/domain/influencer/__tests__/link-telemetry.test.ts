@@ -111,7 +111,7 @@ describe('link import telemetry domain rules', () => {
   });
 
   it('keeps Me screen and link-import sheets free of switch/notice UI while keeping telemetry wiring intact', async () => {
-    const [remakeSrc, pickerSrc, worksSheetSrc, meSrc, workbenchSrc, layoutSrc, gatewayClientSrc] =
+    const [remakeSrc, pickerSrc, worksSheetSrc, meSrc, workbenchSrc, layoutSrc, gatewayClientSrc, localWorksStorageSrc] =
       await Promise.all([
         readRepoFile('app/remake.tsx'),
         readRepoFile('src/components/remake/RecentProjectPickerSheet.tsx'),
@@ -120,6 +120,7 @@ describe('link import telemetry domain rules', () => {
         readRepoFile('src/stores/workbench-store.ts'),
         readRepoFile('app/_layout.tsx'),
         readRepoFile('src/services/api/gateway-client.ts'),
+        readRepoFile('src/services/storage/local-works-storage.ts'),
       ]);
 
     for (const sheetSrc of [remakeSrc, pickerSrc, worksSheetSrc]) {
@@ -137,6 +138,8 @@ describe('link import telemetry domain rules', () => {
     expect(workbenchSrc).toContain('buildSourceImportIdField');
     expect(workbenchSrc).toContain('latestExtracted?.id === curr.id');
     expect(workbenchSrc).toContain('get().refVideo?.sourceImportId');
+    expect(workbenchSrc).toContain('sourceImportId: info.importId');
+    expect(localWorksStorageSrc).toContain('source_import_id');
     expect(workbenchSrc).toContain("entry_point: 'client_rejected'");
     expect(workbenchSrc).toContain("entry_point: 'direct_imported'");
     expect(gatewayClientSrc).toContain('source_import_id');

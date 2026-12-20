@@ -3,8 +3,10 @@ import {
   buildTemplateRefVideo,
   chunkTemplateRows,
   extractExploreCategories,
+  extractHomeFeedCategories,
   filterTemplatesByCategory,
   getExploreCategoryLabel,
+  mapExploreFeedResponseToTemplates,
   mapExploreSnapshotToTemplates,
   shouldAutoLoadExplore,
 } from '../explore-adapter';
@@ -237,5 +239,105 @@ describe('explore catalog adapter', () => {
       cover: 'https://omnimux.ai/thumb.webp',
       sourceKind: 'mock',
     });
+
+    expect(
+      buildTemplateRefVideo({ ...baseTemplate, recTraceId: 'rt_abc123' }, 'live')?.recTraceId,
+    ).toBe('rt_abc123');
+    expect(
+      buildTemplateRefVideo({ ...baseTemplate, recTraceId: 'rt_mock456' }, 'mock')?.recTraceId,
+    ).toBe('rt_mock456');
+  });
+
+  it('maps paginated explore feed responses, inherits rec_trace_id, filters invalid clips, and orders 推荐 first', () => {
+    const mapped = mapExploreFeedResponseToTemplates(
+      {
+        version: 2,
+        surface: 'app',
+        feed_mode: 'personalized',
+        rec_trace_id: 'rt_batch_01',
+        next_cursor: 'cur_page_2',
+        has_more: true,
+        hero: ['tpl_a'],
+        categories: [
+          { id: 'ootd', label: '穿搭街拍' },
+          { id: 'custom_season', label: '早春特辑' },
+        ],
+        items: [
+          {
+            id: 'tpl_a',
+            title: '清冷新中式回眸',
+            mode: 'motion',
+            videoUrl: 'https://files.omnimux.ai/a.mp4',
+            thumbPath: 'https://files.omnimux.ai/a.webp',
+            durationSec: 12,
+            category: 'guofeng',
+            tags: ['Cool_Guofeng', 'hanfu'],
+            actionType: 'slow_lookback',
+            aestheticStyle: 'cool_guofeng',
+            useCases: ['viral_transform'],
+            poolStage: 'active',
+          },
+          {
+            id: 'tpl_b',
+            title: '纯欲居家手势舞',
+            mode: 'motion',
+            videoUrl: 'https://files.omnimux.ai/b.mp4',
+            thumbPath: 'https://files.omnimux.ai/b.webp',
+            durationSec: 10,
+            category: 'gesture',
+            recTraceId: 'rt_item_override',
+            poolStage: 'cold_start',
+          },
+          {
+            id: 'tpl_bad_http',
+            title: '非法协议过滤',
+            mode: 'motion',
+            videoUrl: 'http://files.omnimux.ai/bad.mp4',
+            thumbPath: 'https://files.omnimux.ai/bad.webp',
+            durationSec: 10,
+          },
+          {
+            id: 'tpl_bad_dur',
+            title: '过短过滤',
+            mode: 'motion',
+            videoUrl: 'https://files.omnimux.ai/short.mp4',
+            thumbPath: 'https://files.omnimux.ai/short.webp',
+            durationSec: 2,
+          },
+        ],
+      },
+      'https://omnimux.ai',
+    );
+
+    expect(mapped.feedMode).toBe('personalized');
+    expect(mapped.recTraceId).toBe('rt_batch_01');
+    expect(mapped.nextCursor).toBe('cur_page_2');
+    expect(mapped.hasMore).toBe(true);
+    expect(mapped.items.map((item) => item.id)).toEqual(['tpl_a', 'tpl_b']);
+    expect(mapped.items[0]).toMatchObject({
+      tags: ['cool_guofeng', 'hanfu'],
+      actionType: 'slow_lookback',
+      aestheticStyle: 'cool_guofeng',
+      useCases: ['viral_transform'],
+      recTraceId: 'rt_batch_01',
+      poolStage: 'active',
+    });
+    expect(mapped.items[1].recTraceId).toBe('rt_item_override');
+    expect(mapped.categories).toEqual([
+      { id: 'recommended', label: '推荐' },
+      { id: 'gesture', label: '手势舞' },
+      { id: 'guofeng', label: '国风' },
+      { id: 'ootd', label: '穿搭街拍' },
+      { id: 'custom_season', label: '早春特辑' },
+    ]);
+
+    expect(extractHomeFeedCategories([{ category: 'jazz' }, { category: 'kpop' }])).toEqual([
+      { id: 'recommended', label: '推荐' },
+      { id: 'kpop', label: '女团' },
+      { id: 'jazz', label: '爵士' },
+    ]);
+    expect(
+      filterTemplatesByCategory(mapped.items, 'recommended').map((item) => item.id),
+    ).toEqual(['tpl_a', 'tpl_b']);
   });
 });

@@ -1,6 +1,7 @@
 import type { DataMode } from '@/config/env';
 import { isIdentityModule } from './identity-module';
 import { getViewModeSpec, isMultiPanelViewMode } from './identity-design';
+import { isValidResearchImportId } from './link-telemetry';
 import { isLocalImportedTask } from './local-works';
 import { resolvePickedVideoContainer } from './media-validation';
 import type { InfluencerTask, MediaVideoMeta, StreamerIdentity } from './types';
@@ -428,6 +429,9 @@ export function resolveRemakeFromTaskPlan(
           sourceKind: task.import_source === 'album' ? 'album' : 'extract',
           ...(task.source_url ? { sourceUrl: task.source_url } : {}),
           ...(task.source_platform ? { sourcePlatform: task.source_platform } : {}),
+          ...(isValidResearchImportId(task.source_import_id)
+            ? { sourceImportId: task.source_import_id.trim() }
+            : {}),
         },
       };
     }
@@ -443,6 +447,9 @@ export function resolveRemakeFromTaskPlan(
         height: task.media_height ?? 1920,
         cover,
         sourceKind: 'mock',
+        ...(isValidResearchImportId(task.source_import_id)
+          ? { sourceImportId: task.source_import_id.trim() }
+          : {}),
       },
     };
   }

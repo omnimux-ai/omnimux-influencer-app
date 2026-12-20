@@ -11,6 +11,7 @@ import {
   type LocalWorkMediaType,
 } from '@/domain/influencer/local-works';
 import { isResearchMediaExpired } from '@/domain/influencer/research-video';
+import { isValidResearchImportId } from '@/domain/influencer/link-telemetry';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import { isImageTaskKind, isVideoTaskKind } from '@/domain/influencer/upscale';
 import { EXTRACT_COVERS } from '@/services/api/starmiro-catalog';
@@ -245,6 +246,9 @@ function parsePersistedLocalWorksPayload(
       ...(obj.input && typeof obj.input === 'object' ? { input: obj.input } : {}),
       ...(typeof obj.source_url === 'string' && obj.source_url ? { source_url: obj.source_url } : {}),
       ...(typeof obj.source_platform === 'string' ? { source_platform: obj.source_platform } : {}),
+      ...(isValidResearchImportId(obj.source_import_id)
+        ? { source_import_id: obj.source_import_id.trim() }
+        : {}),
       ...(typeof obj.media_mime_type === 'string' ? { media_mime_type: obj.media_mime_type } : {}),
       ...(typeof obj.media_bytes === 'number' && Number.isFinite(obj.media_bytes) && obj.media_bytes > 0
         ? { media_bytes: Math.round(obj.media_bytes) }
@@ -316,6 +320,9 @@ export async function savePersistedLocalWorks(
       ...(item.input ? { input: item.input } : {}),
       ...(item.source_url ? { source_url: item.source_url } : {}),
       ...(item.source_platform ? { source_platform: item.source_platform } : {}),
+      ...(isValidResearchImportId(item.source_import_id)
+        ? { source_import_id: item.source_import_id.trim() }
+        : {}),
       ...(item.media_mime_type ? { media_mime_type: item.media_mime_type } : {}),
       ...(item.media_bytes !== undefined ? { media_bytes: item.media_bytes } : {}),
       ...(item.media_width !== undefined ? { media_width: item.media_width } : {}),

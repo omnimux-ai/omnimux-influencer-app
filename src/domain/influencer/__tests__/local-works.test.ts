@@ -460,4 +460,42 @@ describe('local works domain contracts', () => {
       isMock: false,
     });
   });
+
+  it('retains valid source_import_id on link-imported tasks and propagates it into remake plans', () => {
+    const validImportId = 'rvi_0123456789abcdef0123456789abcdef';
+    const withValidImport = buildLocalImportedWorkTask({
+      taskId: `${LOCAL_WORK_TASK_PREFIX}link_ok`,
+      mediaType: 'video',
+      importSource: 'link',
+      title: '抖音导入参考',
+      videoUri: 'file:///Documents/starmiro-local-works/link_ok.mp4',
+      sourceUrl: 'https://www.douyin.com/video/1234567890123456789',
+      sourcePlatform: 'douyin',
+      sourceImportId: validImportId,
+      durationSec: 12,
+    });
+    expect(withValidImport.source_import_id).toBe(validImportId);
+
+    const remakePlan = resolveRemakeFromTaskPlan(withValidImport, 'live', 999);
+    expect(remakePlan.needsLiveVideoPicker).toBe(false);
+    if (!remakePlan.needsLiveVideoPicker) {
+      expect(remakePlan.video.sourceImportId).toBe(validImportId);
+    }
+
+    const withInvalidImport = buildLocalImportedWorkTask({
+      taskId: `${LOCAL_WORK_TASK_PREFIX}link_bad`,
+      mediaType: 'video',
+      importSource: 'link',
+      title: '无效归因ID',
+      videoUri: 'file:///Documents/starmiro-local-works/link_bad.mp4',
+      sourceImportId: 'invalid_import_id',
+      durationSec: 12,
+    });
+    expect(withInvalidImport.source_import_id).toBeUndefined();
+    const invalidPlan = resolveRemakeFromTaskPlan(withInvalidImport, 'live', 999);
+    expect(invalidPlan.needsLiveVideoPicker).toBe(false);
+    if (!invalidPlan.needsLiveVideoPicker) {
+      expect(invalidPlan.video.sourceImportId).toBeUndefined();
+    }
+  });
 });

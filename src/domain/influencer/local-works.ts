@@ -1,5 +1,6 @@
 import type { DataMode } from '@/config/env';
 import type { IdentityStorageScope } from './identity-scope';
+import { isValidResearchImportId } from './link-telemetry';
 import { MAX_EXTRACTED_VIDEO_BYTES } from './research-video';
 import type {
   ExtractSourceKind,
@@ -300,6 +301,7 @@ export function buildLocalImportedWorkTask(params: {
   mimeType?: string;
   sourceUrl?: string;
   sourcePlatform?: ExtractSourceKind;
+  sourceImportId?: string;
   platformLabel?: string;
   mockCoverKey?: 'kpop' | 'knit' | 'beach' | 'gala';
   createdAt?: number;
@@ -346,6 +348,9 @@ export function buildLocalImportedWorkTask(params: {
     ...(params.mimeType ? { media_mime_type: params.mimeType } : {}),
     ...(params.sourceUrl ? { source_url: params.sourceUrl } : {}),
     ...(params.sourcePlatform ? { source_platform: params.sourcePlatform } : {}),
+    ...(isValidResearchImportId(params.sourceImportId)
+      ? { source_import_id: params.sourceImportId.trim() }
+      : {}),
     ...(params.mockCoverKey ? { mock_cover_key: params.mockCoverKey } : {}),
   };
 }
