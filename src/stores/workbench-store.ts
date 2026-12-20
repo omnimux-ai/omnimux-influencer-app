@@ -192,6 +192,7 @@ import {
   hasNonStudioSceneSelection,
   isSystemTemplateReference,
   quoteStylingGenerationCredits,
+  resolveStylingSupportedModes,
   resolveStylingTierSpec,
   type StylingGenerationTierId,
 } from '@/domain/influencer/styling';
@@ -2944,6 +2945,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       taxonomy: caps?.taxonomy,
       models: caps?.models,
       supportedReferenceSlots: auth.dataMode === 'live' ? caps?.referenceSlots : undefined,
+      supportedModes: resolveStylingSupportedModes(auth.dataMode, caps),
     });
     if (!preCheck.ok) {
       useToastStore.getState().show(preCheck.reason, 'error');
@@ -3363,6 +3365,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             models: capsNow?.models,
             supportedReferenceSlots:
               useAuthStore.getState().dataMode === 'live' ? capsNow?.referenceSlots : undefined,
+            supportedModes: resolveStylingSupportedModes(
+              useAuthStore.getState().dataMode,
+              capsNow,
+            ),
           });
           if (!compiled.ok) {
             throw new GatewayError(compiled.reason);
