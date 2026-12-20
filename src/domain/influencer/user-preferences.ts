@@ -299,6 +299,7 @@ export function rankTemplatesLocallyByPreferences<T extends RankableExploreTempl
     preferences?: UserCreatorPreferences | null;
     sessionSignals?: readonly SessionRealtimeSignal[];
     dislikedTemplateIds?: readonly string[];
+    favoriteTemplates?: readonly RankableExploreTemplate[];
   } = {},
 ): T[] {
   const dislikedSet = new Set(
@@ -319,9 +320,31 @@ export function rankTemplatesLocallyByPreferences<T extends RankableExploreTempl
   const signalCategoryWeights = new Map<string, number>();
   const dislikedTemplatesFromSignals = new Set<string>();
 
+  const hasAuthoritativeFavorites = Array.isArray(opts.favoriteTemplates);
+  const activeFavoritesById = new Map<string, RankableExploreTemplate>();
+  for (const fav of opts.favoriteTemplates ?? []) {
+    const id = fav.id?.trim();
+    if (id) {
+      activeFavoritesById.set(id, fav);
+    }
+  }
+
+  const signalFavoriteStates = new Map<string, { active: boolean; sig: SessionRealtimeSignal }>();
   for (const sig of opts.sessionSignals ?? []) {
     if (sig.event_type === 'dislike_template' && sig.template_id) {
       dislikedTemplatesFromSignals.add(sig.template_id.trim());
+      continue;
+    }
+    if (
+      (sig.event_type === 'template_favorite' || sig.event_type === 'template_unfavorite') &&
+      sig.template_id
+    ) {
+      if (!hasAuthoritativeFavorites) {
+        signalFavoriteStates.set(sig.template_id.trim(), {
+          active: sig.event_type === 'template_favorite',
+          sig,
+        });
+      }
       continue;
     }
     const weight = getSignalWeight(sig.event_type);
@@ -334,6 +357,44 @@ export function rankTemplatesLocallyByPreferences<T extends RankableExploreTempl
       signalTagWeights.set(tag, (signalTagWeights.get(tag) ?? 0) + weight);
     }
   }
+
+  if (!hasAuthoritativeFavorites) {
+    for (const [id, entry] of signalFavoriteStates.entries()) {
+      if (entry.active) {
+        activeFavoritesById.set(id, {
+          id,
+          category: entry.sig.category,
+          tags: entry.sig.tags,
+        });
+      }
+    }
+  }
+
+  const computeFavoriteBoost = (fav: RankableExploreTemplate) => {
+    const tagWeights = new Map<string, number>();
+    const favCat = fav.category?.trim().toLowerCase() ?? '';
+    const favAesthetic = fav.aestheticStyle?.trim().toLowerCase() ?? '';
+    const favAction = fav.actionType?.trim().toLowerCase() ?? '';
+    const strongTags = new Set<string>();
+    if (favAesthetic) {
+      strongTags.add(favAesthetic);
+      tagWeights.set(favAesthetic, 5);
+    }
+    if (favAction && favAction !== favAesthetic) {
+      strongTags.add(favAction);
+      tagWeights.set(favAction, 5);
+    }
+    for (const tag of normalizeExploreTags(fav.tags ?? [])) {
+      if (strongTags.has(tag)) continue;
+      tagWeights.set(tag, 2);
+    }
+    return { cat: favCat, tagWeights };
+  };
+
+  const favoriteBoosts = Array.from(activeFavoritesById.entries()).map(([id, fav]) => ({
+    id,
+    ...computeFavoriteBoost(fav),
+  }));
 
   const visibleCandidates = candidates.filter((item) => !dislikedTemplatesFromSignals.has(item.id));
   const scored = visibleCandidates.map((item, idx) => {
@@ -358,6 +419,28 @@ export function rankTemplatesLocallyByPreferences<T extends RankableExploreTempl
     }
     for (const tag of itemTags) {
       score += signalTagWeights.get(tag) ?? 0;
+    }
+
+    // Aggregate favorite affinity from OTHER saved templates so an already-favorited item
+    // never boosts itself above fresh similar candidates in the recommended feed.
+    const favTagTotals = new Map<string, number>();
+    let favCatTotal = 0;
+    for (const boost of favoriteBoosts) {
+      if (boost.id === item.id) continue;
+      if (itemCat && boost.cat === itemCat) {
+        favCatTotal = Math.min(6, favCatTotal + 2);
+      }
+      for (const [tag, weight] of boost.tagWeights.entries()) {
+        if (!itemTags.has(tag)) continue;
+        favTagTotals.set(tag, Math.min(10, (favTagTotals.get(tag) ?? 0) + weight));
+      }
+    }
+    score += favCatTotal;
+    for (const weight of favTagTotals.values()) {
+      score += weight;
+    }
+    if (activeFavoritesById.has(item.id)) {
+      score -= 0.4;
     }
 
     return { item, score, idx };

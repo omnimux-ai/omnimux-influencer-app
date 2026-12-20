@@ -89,6 +89,7 @@ export const EXPLORE_CATEGORY_ORDER = ['guofeng', 'gesture', 'jazz', 'kpop'] as 
 const EXPLORE_CATEGORY_LABELS: Record<string, string> = {
   all: '全部',
   recommended: '推荐',
+  favorites: '收藏',
   guofeng: '国风',
   gesture: '手势舞',
   jazz: '爵士',
@@ -160,13 +161,14 @@ export function extractExploreCategories<T extends { category?: string }>(
 export function extractHomeFeedCategories<T extends { category?: string }>(
   templates: readonly T[],
   serverCategories?: readonly ExploreCategoryOption[],
+  opts?: { hasFavorites?: boolean },
 ): ExploreCategoryOption[] {
   const seen = new Set<string>();
   const serverLabelById = new Map<string, string>();
 
   for (const cat of serverCategories ?? []) {
     const id = typeof cat?.id === 'string' ? cat.id.trim() : '';
-    if (!id || id === 'all' || id === 'recommended') continue;
+    if (!id || id === 'all' || id === 'recommended' || id === 'favorites') continue;
     seen.add(id);
     if (typeof cat.label === 'string' && cat.label.trim()) {
       serverLabelById.set(id, cat.label.trim());
@@ -174,7 +176,7 @@ export function extractHomeFeedCategories<T extends { category?: string }>(
   }
   for (const item of templates) {
     const id = typeof item?.category === 'string' ? item.category.trim() : '';
-    if (!id || id === 'all' || id === 'recommended') continue;
+    if (!id || id === 'all' || id === 'recommended' || id === 'favorites') continue;
     seen.add(id);
   }
 
@@ -194,6 +196,9 @@ export function extractHomeFeedCategories<T extends { category?: string }>(
 
   return [
     { id: 'recommended', label: getExploreCategoryLabel('recommended') },
+    ...(opts?.hasFavorites
+      ? [{ id: 'favorites', label: getExploreCategoryLabel('favorites') }]
+      : []),
     ...ordered.map((id) => ({
       id,
       label: serverLabelById.get(id) ?? getExploreCategoryLabel(id),

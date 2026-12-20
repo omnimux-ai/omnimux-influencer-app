@@ -598,7 +598,7 @@ describe('no-letterbox preview contract across App and H5', () => {
     expect(templateModalSrc).toContain('resolveAdjacentTemplateIndex');
     expect(templateModalSrc).toContain('resolveReconciledActiveTemplateIndex');
 
-    expect(homeSrc).toContain('templates={filteredTemplates}');
+    expect(homeSrc).toContain('templates={previewSessionTemplates ?? filteredTemplates}');
   });
 
   it('uses FULL_BLEED_VIDEO_STYLE and playsInline on every VideoView for Web H5 compatibility', async () => {
