@@ -4,6 +4,16 @@ import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS } from './pricing';
 import type { InfluencerTask, MediaVideoMeta } from './types';
 import { isUpscalableVideoTask, isVideoTaskKind } from './upscale';
 
+export type ReferencePickerPrimaryTab = 'recent' | 'templates';
+
+export const REFERENCE_PICKER_PRIMARY_TABS: readonly {
+  id: ReferencePickerPrimaryTab;
+  label: string;
+}[] = [
+  { id: 'recent', label: '最近项目' },
+  { id: 'templates', label: '模板推荐' },
+];
+
 export type RecentProjectTab = 'all' | 'album' | 'works' | 'link';
 
 export const RECENT_PROJECT_TABS: readonly { id: RecentProjectTab; label: string }[] = [
@@ -243,7 +253,29 @@ export function buildRecentProjectItems(params: {
 }
 
 /**
- * Determines whether `/remake` should automatically open the `最新项目` picker on focus.
+ * Formats the bottom summary label for the reference video picker footer.
+ */
+export function resolveReferencePickerFooterSummary(params: {
+  primaryTab: ReferencePickerPrimaryTab;
+  hasSelection: boolean;
+  selectedDurationLabel: string;
+  selectedTitle?: string | null;
+}): string {
+  if (!params.hasSelection) {
+    return params.primaryTab === 'templates'
+      ? '选择推荐模板作为参考视频'
+      : '选择 4 至 30 秒参考视频';
+  }
+  const durSuffix = params.selectedDurationLabel ? ` ${params.selectedDurationLabel}` : '';
+  if (params.primaryTab === 'templates') {
+    const title = params.selectedTitle?.trim();
+    return title ? `已选 ${title}${durSuffix}` : `已选 1 个模板${durSuffix}`;
+  }
+  return `已选 1 个视频${durSuffix}`;
+}
+
+/**
+ * Determines whether `/remake` should automatically open the `最近项目` picker on focus.
  */
 export function shouldAutoOpenRecentProjectPicker(params: {
   focused: boolean;
