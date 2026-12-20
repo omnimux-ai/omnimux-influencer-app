@@ -35,6 +35,8 @@ import {
   chunkTemplateRows,
   extractHomeFeedCategories,
   filterTemplatesByCategory,
+  isLiveExploreCategoryStale,
+  resolveVisibleLiveExploreTemplates,
   shouldAutoLoadExplore,
 } from '@/domain/influencer/explore-adapter';
 import {
@@ -187,6 +189,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
   const exploreError = useWorkbenchStore((s) => s.exploreError);
   const exploreCategory = useWorkbenchStore((s) => s.exploreCategory);
+  const exploreTemplatesCategory = useWorkbenchStore((s) => s.exploreTemplatesCategory);
   const exploreCategories = useWorkbenchStore((s) => s.exploreCategories);
   const exploreHasMore = useWorkbenchStore((s) => s.exploreHasMore);
   const loadingMoreExplore = useWorkbenchStore((s) => s.loadingMoreExplore);
@@ -356,6 +359,35 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     [gridItems, selectedKey],
   );
 
+  const catalogTemplates = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
+  const shouldLocalRank = dataMode === 'mock' || exploreFeedMode === 'fallback_popular';
+  const favoriteTemplateIds = useMemo(
+    () => favoriteTemplates.map((item) => item.id),
+    [favoriteTemplates],
+  );
+  const favoriteCatalogTemplates = useMemo(() => {
+    const dislikedSet = new Set(dislikedTemplateIds);
+    return resolveFavoriteCatalogTemplates(favoriteTemplates, catalogTemplates, dataMode).filter(
+      (item) => !dislikedSet.has(item.id),
+    );
+  }, [favoriteTemplates, catalogTemplates, dataMode, dislikedTemplateIds]);
+
+  const templateCategories = useMemo(
+    () =>
+      extractHomeFeedCategories(
+        catalogTemplates,
+        dataMode === 'live' ? exploreCategories : undefined,
+        { hasFavorites: favoriteCatalogTemplates.length > 0 },
+      ),
+    [catalogTemplates, dataMode, exploreCategories, favoriteCatalogTemplates.length],
+  );
+  const activeTemplateCategory = templateCategories.some((c) => c.id === exploreCategory)
+    ? exploreCategory
+    : 'recommended';
+  const isTemplateCategoryStale =
+    dataMode === 'live' &&
+    isLiveExploreCategoryStale(exploreTemplatesCategory, activeTemplateCategory);
+
   useEffect(() => {
     if (
       primaryTab === 'templates' &&
@@ -366,9 +398,10 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
         loadingExplore,
         exploreError,
         templateCount: liveExploreTemplates.length,
+        categoryMismatch: isTemplateCategoryStale,
       })
     ) {
-      void loadExploreFeed({ category: exploreCategory, refresh: false });
+      void loadExploreFeed({ category: activeTemplateCategory, refresh: false });
     }
   }, [
     primaryTab,
@@ -377,22 +410,22 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     loadingExplore,
     exploreError,
     liveExploreTemplates.length,
-    exploreCategory,
+    isTemplateCategoryStale,
+    activeTemplateCategory,
     loadExploreFeed,
   ]);
 
-  const rawTemplates = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
-  const shouldLocalRank = dataMode === 'mock' || exploreFeedMode === 'fallback_popular';
-  const favoriteTemplateIds = useMemo(
-    () => favoriteTemplates.map((item) => item.id),
-    [favoriteTemplates],
+  const rawTemplates = useMemo(
+    () =>
+      dataMode === 'live'
+        ? resolveVisibleLiveExploreTemplates(
+            liveExploreTemplates,
+            exploreTemplatesCategory,
+            activeTemplateCategory,
+          )
+        : VIDEO_REF_TEMPLATES,
+    [dataMode, liveExploreTemplates, exploreTemplatesCategory, activeTemplateCategory],
   );
-  const favoriteCatalogTemplates = useMemo(() => {
-    const dislikedSet = new Set(dislikedTemplateIds);
-    return resolveFavoriteCatalogTemplates(favoriteTemplates, rawTemplates, dataMode).filter(
-      (item) => !dislikedSet.has(item.id),
-    );
-  }, [favoriteTemplates, rawTemplates, dataMode, dislikedTemplateIds]);
 
   const baseTemplates = useMemo(() => {
     const dislikedSet = new Set(dislikedTemplateIds);
@@ -416,19 +449,6 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     dislikedTemplateIds,
     favoriteTemplates,
   ]);
-
-  const templateCategories = useMemo(
-    () =>
-      extractHomeFeedCategories(
-        baseTemplates,
-        dataMode === 'live' ? exploreCategories : undefined,
-        { hasFavorites: favoriteCatalogTemplates.length > 0 },
-      ),
-    [baseTemplates, dataMode, exploreCategories, favoriteCatalogTemplates.length],
-  );
-  const activeTemplateCategory = templateCategories.some((c) => c.id === exploreCategory)
-    ? exploreCategory
-    : 'recommended';
   const filteredTemplates = useMemo(
     () =>
       activeTemplateCategory === FAVORITE_TEMPLATE_FEED_CATEGORY_ID
@@ -1271,7 +1291,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
         {primaryTab === 'templates' ? (
           <View key="templates-panel" style={styles.gridWrap}>
             {showEmptyTemplates ? (
-              loadingExplore || (!exploreLoaded && !exploreError) ? (
+              loadingExplore || (isTemplateCategoryStale && !exploreError) || (!exploreLoaded && !exploreError) ? (
                 <View style={styles.templateLoadingWrap}>
                   <View style={styles.templateRow}>
                     <View style={styles.templatePlaceholderCard}>

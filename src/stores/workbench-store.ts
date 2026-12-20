@@ -16,8 +16,10 @@ import {
   type LoginGateReason,
 } from '@/domain/influencer/auth-gate';
 import {
+  EXPLORE_ALL_CATEGORIES_KEY,
   mapExploreFeedResponseToTemplates,
   mapExploreSnapshotToTemplates,
+  shouldResetExploreTemplatesOnCategoryLoad,
   type ExploreCategoryOption,
   type ExploreFeedMode,
 } from '@/domain/influencer/explore-adapter';
@@ -783,6 +785,7 @@ interface WorkbenchState {
   exploreLoaded: boolean;
   exploreError: boolean;
   exploreCategory: string;
+  exploreTemplatesCategory: string | null;
   exploreCategories: ExploreCategoryOption[];
   exploreCursor: string | null;
   exploreHasMore: boolean;
@@ -1879,6 +1882,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   exploreLoaded: false,
   exploreError: false,
   exploreCategory: 'recommended',
+  exploreTemplatesCategory: null,
   exploreCategories: [],
   exploreCursor: null,
   exploreHasMore: false,
@@ -2052,6 +2056,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             exploreLoaded: false,
             exploreError: false,
             exploreCategory: 'recommended',
+            exploreTemplatesCategory: null,
             exploreCategories: [],
             exploreCursor: null,
             exploreHasMore: false,
@@ -2346,8 +2351,20 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }
       set({ loadingMoreExplore: true, exploreLoadMoreError: false });
     } else {
+      const shouldResetTemplates = shouldResetExploreTemplatesOnCategoryLoad(
+        state.exploreTemplatesCategory,
+        targetCategory,
+      );
       set({
         exploreCategory: targetCategory,
+        ...(shouldResetTemplates
+          ? {
+              liveExploreTemplates: [],
+              exploreTemplatesCategory: null,
+              exploreCursor: null,
+              exploreHasMore: false,
+            }
+          : {}),
         loadingExplore: true,
         loadingMoreExplore: false,
         exploreError: false,
@@ -2411,6 +2428,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         set({
           liveExploreHero: visibleHero,
           liveExploreTemplates: visibleItems,
+          exploreTemplatesCategory: targetCategory,
           exploreCategories: nextCategories,
           exploreCursor: mapped.nextCursor,
           exploreHasMore: mapped.hasMore,
@@ -2448,6 +2466,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           set({
             liveExploreHero: visibleHero,
             liveExploreTemplates: rankedAll,
+            exploreTemplatesCategory: EXPLORE_ALL_CATEGORIES_KEY,
             exploreCategories: [],
             exploreCursor: null,
             exploreHasMore: false,

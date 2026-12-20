@@ -85,6 +85,7 @@ export interface ExploreCategoryOption {
 }
 
 export const EXPLORE_CATEGORY_ORDER = ['guofeng', 'gesture', 'jazz', 'kpop'] as const;
+export const EXPLORE_ALL_CATEGORIES_KEY = 'all';
 
 const EXPLORE_CATEGORY_LABELS: Record<string, string> = {
   all: '全部',
@@ -111,17 +112,49 @@ export interface ExploreAutoLoadState {
   loadingExplore: boolean;
   exploreError: boolean;
   templateCount: number;
+  categoryMismatch?: boolean;
 }
 
 export function shouldAutoLoadExplore(state: ExploreAutoLoadState): boolean {
-  return (
-    state.focused &&
-    state.dataMode === 'live' &&
-    !state.exploreLoaded &&
-    !state.loadingExplore &&
-    !state.exploreError &&
-    state.templateCount === 0
-  );
+  if (!state.focused || state.dataMode !== 'live' || state.loadingExplore || state.exploreError) {
+    return false;
+  }
+  if (state.categoryMismatch) {
+    return true;
+  }
+  return !state.exploreLoaded && state.templateCount === 0;
+}
+
+export function shouldResetExploreTemplatesOnCategoryLoad(
+  loadedCategory: string | null | undefined,
+  targetCategory: string,
+): boolean {
+  const loaded = typeof loadedCategory === 'string' ? loadedCategory.trim() : '';
+  const target = targetCategory.trim() || 'recommended';
+  if (loaded === EXPLORE_ALL_CATEGORIES_KEY) return false;
+  return loaded !== target;
+}
+
+export function isLiveExploreCategoryStale(
+  loadedCategory: string | null | undefined,
+  activeCategory: string,
+): boolean {
+  const active = activeCategory.trim();
+  if (!active || active === 'favorites') return false;
+  const loaded = typeof loadedCategory === 'string' ? loadedCategory.trim() : '';
+  if (!loaded || loaded === EXPLORE_ALL_CATEGORIES_KEY) return false;
+  return loaded !== active;
+}
+
+export function resolveVisibleLiveExploreTemplates<T>(
+  templates: readonly T[],
+  loadedCategory: string | null | undefined,
+  activeCategory: string,
+): T[] {
+  if (isLiveExploreCategoryStale(loadedCategory, activeCategory)) {
+    return [];
+  }
+  return [...templates];
 }
 
 export function extractExploreCategories<T extends { category?: string }>(
