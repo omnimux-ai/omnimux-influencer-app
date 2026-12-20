@@ -154,6 +154,9 @@ export function areTaskListsEqual(a: InfluencerTask[], b: InfluencerTask[]): boo
       left.task_id !== right.task_id ||
       left.kind !== right.kind ||
       left.status !== right.status ||
+      left.stage !== right.stage ||
+      left.delivered_resolution !== right.delivered_resolution ||
+      left.resolution_degraded !== right.resolution_degraded ||
       left.submission_phase !== right.submission_phase ||
       left.progress !== right.progress ||
       left.title !== right.title ||
@@ -621,9 +624,10 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
   let params = task.params;
   if (!params || params.length === 0) {
     if (task.kind === 'video') {
+      const effectiveResolution = task.delivered_resolution || resolution || '720p';
       params = [
         (mode && MODE_LABELS[mode]) || '视频复刻',
-        resolution || '720p',
+        effectiveResolution,
         typeof durationSec === 'number' && durationSec > 0 ? `${durationSec} 秒` : '',
       ].filter(Boolean);
     } else if (task.kind === 'character') {
@@ -700,7 +704,9 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
   const progress =
     typeof task.progress === 'number'
       ? task.progress
-      : (DEFAULT_PROGRESS_BY_STATUS[task.status] ?? 0);
+      : task.stage === 'upscaling'
+        ? 85
+        : (DEFAULT_PROGRESS_BY_STATUS[task.status] ?? 0);
 
   return {
     ...task,
