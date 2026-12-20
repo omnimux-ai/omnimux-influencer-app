@@ -8,6 +8,7 @@ export const COLORS = {
   surfaceCard: '#141416',
   surfaceSoft: '#18181B',
   surfaceControl: '#1C1C20',
+  surfaceElevated: '#24242A',
   surfaceMedia: '#0B0B0D',
   surfaceStudioGrey: '#B4B4B4',
   surfaceHistory: '#222222',
