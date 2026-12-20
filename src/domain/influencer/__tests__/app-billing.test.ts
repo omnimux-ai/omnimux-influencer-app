@@ -19,6 +19,8 @@ import {
   shouldPromptFreeOnboardingMultiview,
   shouldShowDailyFreeStylingBadge,
   shouldShowUnlimitedImageUpscaleBadge,
+  syncBillingCatalogEligibility,
+  type AppBillingCatalog,
   type AppBillingMe,
   type AppBillingProduct,
 } from '../app-billing';
@@ -691,5 +693,54 @@ describe('app-billing domain helpers', () => {
       expect(s).not.toContain('·');
       expect(s).not.toContain('✦');
     }
+  });
+
+  it('syncs new-user eligibility flags into billingCatalog without unnecessary copies', () => {
+    const starter: AppBillingProduct = {
+      ...baseProduct,
+      sku_code: 'starmiro_new_user_weekly',
+      billing_period: 'once',
+      eligible: true,
+      benefits: {
+        ...baseProduct.benefits,
+        tier_code: 'starter',
+        new_user_only: true,
+        non_renewing: true,
+        duration_days: 7,
+      },
+    };
+    const regular: AppBillingProduct = {
+      ...baseProduct,
+      sku_code: 'starmiro_weekly_cadence_monthly',
+      billing_period: 'monthly',
+      eligible: true,
+      benefits: { ...baseProduct.benefits, tier_code: 'weekly' },
+    };
+    const catalog: AppBillingCatalog = {
+      enabled: true,
+      allow_gateway_wallet_fallback: true,
+      subscriptions: [starter, regular],
+      addon_packs: [],
+    };
+
+    expect(syncBillingCatalogEligibility(null, baseMe)).toBeNull();
+    expect(syncBillingCatalogEligibility(catalog, baseMe)).toBe(catalog);
+    expect(
+      syncBillingCatalogEligibility(catalog, {
+        ...baseMe,
+        eligibility: { new_user_weekly_available: true },
+      }),
+    ).toBe(catalog);
+
+    const ineligibleMe: AppBillingMe = {
+      ...baseMe,
+      eligibility: { new_user_weekly_available: false },
+    };
+    const synced = syncBillingCatalogEligibility(catalog, ineligibleMe);
+    expect(synced).not.toBe(catalog);
+    expect(synced?.subscriptions[0]?.eligible).toBe(false);
+    expect(synced?.subscriptions[1]?.eligible).toBe(true);
+    expect(catalog.subscriptions[0]?.eligible).toBe(true);
+    expect(syncBillingCatalogEligibility(synced, ineligibleMe)).toBe(synced);
   });
 });
