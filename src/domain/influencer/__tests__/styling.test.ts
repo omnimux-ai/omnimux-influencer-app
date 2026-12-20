@@ -369,6 +369,22 @@ describe('styling domain compiler and presets', () => {
           defaultResolution: '1K',
           aspectRatios: ['3:4', '9:16', '1:1'],
         },
+        {
+          id: 'nano-banana-2-lite',
+          available: true,
+          maxReferenceImages: 14,
+          resolutions: ['1K'],
+          defaultResolution: '1K',
+          aspectRatios: ['3:4', '9:16', '1:1'],
+        },
+        {
+          id: 'nano-banana-pro',
+          available: true,
+          maxReferenceImages: 14,
+          resolutions: ['1K', '2K'],
+          defaultResolution: '1K',
+          aspectRatios: ['3:4', '9:16', '1:1'],
+        },
       ],
     };
 
@@ -377,15 +393,16 @@ describe('styling domain compiler and presets', () => {
       id: 'fast',
       label: '快速 1K',
       modelId: 'gpt-image-2.6',
-      modelVersion: 'flare',
+      modelVersion: 'sunburst',
       resolution: '1K',
     });
 
     const natSpec = resolveStylingTierSpec('natural', caps);
     expect(natSpec).toEqual({
-      id: 'natural',
-      label: '写实 2K',
-      modelId: 'nano-banana-3',
+      id: 'studio',
+      label: '精修 2K',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'sunburst',
       resolution: '2K',
     });
 

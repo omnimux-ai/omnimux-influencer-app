@@ -32,7 +32,7 @@ import type {
   StylingTaxonomyOption,
 } from './types';
 
-export type StylingGenerationTierId = 'fast' | 'natural' | 'studio';
+export type StylingGenerationTierId = 'fast' | 'studio';
 
 export const STYLING_RETOUCH_CATEGORY_ID = 'retouch' as const;
 
@@ -1642,79 +1642,37 @@ export function isGarmentOrDiagramStylingSlot(categoryId: string): boolean {
 }
 
 export function resolveStylingTierSpec(
-  tierId: StylingGenerationTierId,
+  tierId: StylingGenerationTierId | 'natural',
   capabilities?: StylingCapabilityOptions,
 ): StylingTierOptionSpec {
   const catalog = capabilities?.models?.length ? capabilities.models : DEFAULT_STYLING_MODELS;
   const hasAnyAvailable = catalog.some((m) => m.available);
   const availableList = hasAnyAvailable ? catalog.filter((m) => m.available) : catalog;
-  const findAvail = (id: string) => availableList.find((m) => m.id === id);
+  const gpt =
+    availableList.find((m) => m.id === 'gpt-image-2.6') ??
+    catalog.find((m) => m.id === 'gpt-image-2.6') ??
+    DEFAULT_STYLING_MODELS[0];
+  const modelVersion: IdentityModelVersion =
+    !gpt.versions?.length || gpt.versions.includes('sunburst')
+      ? 'sunburst'
+      : (gpt.defaultVersion ?? 'sunburst');
 
   if (tierId === 'fast') {
-    const gpt = findAvail('gpt-image-2.6');
-    if (gpt) {
-      return { id: 'fast', label: '快速 1K', modelId: gpt.id, modelVersion: 'flare', resolution: '1K' };
-    }
-    const lite = findAvail('nano-banana-2-lite');
-    if (lite) {
-      return { id: 'fast', label: '快速 1K', modelId: lite.id, resolution: '1K' };
-    }
-    const first = availableList[0] ?? DEFAULT_STYLING_MODELS[0];
     return {
       id: 'fast',
       label: '快速 1K',
-      modelId: first.id,
-      ...(first.defaultVersion ? { modelVersion: first.defaultVersion } : {}),
-      resolution: '1K',
+      modelId: 'gpt-image-2.6',
+      modelVersion,
+      resolution: gpt.resolutions.includes('1K') ? '1K' : gpt.defaultResolution,
     };
   }
 
-  if (tierId === 'natural') {
-    const nb3 = findAvail('nano-banana-3');
-    if (nb3) {
-      return {
-        id: 'natural',
-        label: '写实 2K',
-        modelId: nb3.id,
-        resolution: nb3.resolutions.includes('2K') ? '2K' : nb3.defaultResolution,
-      };
-    }
-    const pro = findAvail('nano-banana-pro') ?? findAvail('nano-banana-2') ?? findAvail('gpt-image-2.6');
-    if (pro) {
-      return {
-        id: 'natural',
-        label: '写实 2K',
-        modelId: pro.id,
-        ...(pro.id === 'gpt-image-2.6' ? { modelVersion: 'flare' as IdentityModelVersion } : {}),
-        resolution: pro.resolutions.includes('2K') ? '2K' : pro.defaultResolution,
-      };
-    }
-    const first = availableList[0] ?? DEFAULT_STYLING_MODELS[1];
-    return {
-      id: 'natural',
-      label: '写实 2K',
-      modelId: first.id,
-      resolution: first.resolutions.includes('2K') ? '2K' : first.defaultResolution,
-    };
-  }
-
-  const gpt = findAvail('gpt-image-2.6');
-  if (gpt && gpt.versions?.includes('sunburst')) {
-    return {
-      id: 'studio',
-      label: '精修 2K',
-      modelId: gpt.id,
-      modelVersion: 'sunburst',
-      resolution: gpt.resolutions.includes('2K') ? '2K' : gpt.defaultResolution,
-    };
-  }
-  const nb3 = findAvail('nano-banana-3') ?? findAvail('nano-banana-pro') ?? availableList[0] ?? DEFAULT_STYLING_MODELS[0];
   return {
     id: 'studio',
     label: '精修 2K',
-    modelId: nb3.id,
-    ...(nb3.id === 'gpt-image-2.6' ? { modelVersion: 'sunburst' as IdentityModelVersion } : {}),
-    resolution: nb3.resolutions.includes('2K') ? '2K' : nb3.defaultResolution,
+    modelId: 'gpt-image-2.6',
+    modelVersion,
+    resolution: gpt.resolutions.includes('2K') ? '2K' : gpt.defaultResolution,
   };
 }
 
