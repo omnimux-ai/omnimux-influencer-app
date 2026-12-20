@@ -381,7 +381,6 @@ describe('optimistic submission tasks and scoped upload cache', () => {
       storeSrc,
       workbenchSrc,
       remakeSrc,
-      multiviewSrc,
       upscaleVideoSrc,
       upscaleImageSrc,
       styleSheetSrc,
@@ -391,7 +390,6 @@ describe('optimistic submission tasks and scoped upload cache', () => {
       readRepoText('src/stores/workbench-store.ts'),
       readRepoText('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('app/remake.tsx'),
-      readRepoText('app/multiview-modeling.tsx'),
       readRepoText('app/upscale-video.tsx'),
       readRepoText('app/upscale-image.tsx'),
       readRepoText('src/components/remake/StyleReferenceSheet.tsx'),
@@ -422,10 +420,6 @@ describe('optimistic submission tasks and scoped upload cache', () => {
     expect(remakeSrc).toContain('preuploadRefVideo');
     expect(remakeSrc).toContain('remakeSubmitGuardRef');
     expect(remakeSrc).toContain('dispatchingSubmit');
-
-    expect(multiviewSrc).toContain('preuploadLocalImage');
-    expect(multiviewSrc).toContain('identitySubmitGuardRef');
-    expect(multiviewSrc).toContain('dispatchingSubmit');
 
     expect(upscaleVideoSrc).toContain('preuploadLocalVideo');
     expect(upscaleVideoSrc).toContain('upscaleSubmitGuardRef');

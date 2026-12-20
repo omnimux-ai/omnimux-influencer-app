@@ -79,7 +79,7 @@ describe('auth gate domain rules', () => {
     expect(authStoreSrc).not.toContain('pendingAfterLogin');
     expect(workbenchSrc).not.toMatch(/openLoginGate\(\s*\(/);
     expect(rechargeSrc).not.toMatch(/openLoginGate\(\s*\(/);
-    expect(workPreviewSrc).toContain('deferGate: true');
+    expect(workPreviewSrc).toContain('closeAndRunAfterDismiss');
     expect(workPreviewSrc).toContain('onDismiss=');
     expect(paywallSrc).toContain('resolveLoginGateCopy');
     expect(paywallSrc).not.toContain('登录后同步星钻与作品');

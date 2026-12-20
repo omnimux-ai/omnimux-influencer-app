@@ -1,5 +1,4 @@
 import type { DataMode } from '@/config/env';
-import { isIdentityModule } from './identity-module';
 import { getViewModeSpec, isMultiPanelViewMode } from './identity-design';
 import { isValidResearchImportId } from './link-telemetry';
 import { isLocalImportedTask } from './local-works';
@@ -163,18 +162,11 @@ export function shouldContainTaskImage(
  * Determines whether an identity's image should render uncropped (`contain` centered).
  */
 export function shouldContainIdentityImage(
-  identity: Pick<StreamerIdentity, 'aspectRatio' | 'viewMode' | 'assetKind' | 'module'> | null | undefined,
+  identity: Pick<StreamerIdentity, 'aspectRatio' | 'viewMode'> | null | undefined,
   options?: { showingMultiView?: boolean; measuredRatio?: number | null },
 ): boolean {
   if (options?.showingMultiView) {
     return true;
-  }
-  if (isIdentityModule(identity)) {
-    return (
-      classifyMediaOrientation(
-        resolveIdentityMediaAspectRatio(identity, options?.measuredRatio),
-      ) !== 'portrait'
-    );
   }
   if (isMultiPanelViewMode(identity?.viewMode)) {
     return true;

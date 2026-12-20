@@ -1,5 +1,5 @@
 import type { DataMode } from '@/config/env';
-import { isFemaleBodyPresetId } from './identity-module';
+import { isFemaleBodyPresetId } from './body-presets';
 import type { SessionRealtimeSignal } from './recommendation-events';
 import {
   CREATOR_ROLE_OPTIONS,

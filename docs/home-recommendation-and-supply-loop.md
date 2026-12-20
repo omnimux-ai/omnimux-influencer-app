@@ -70,13 +70,13 @@ flowchart TB
 | **首页模板流** | [app/index.tsx](../app/index.tsx) 通过 `GET /api/influencer/explore?surface=app` 一次性拉取静态快照；[explore-adapter.ts](../src/domain/influencer/explore-adapter.ts) 的 `GatewayExploreItem` 已预留 `tags?: string[]`，但 `ExploreCatalogTemplate` 目前仅保留 `category`（`guofeng` / `gesture` / `jazz` / `kpop`）并丢弃 `tags` | 演进为 `GET /api/influencer/v1/explore/feed` 分页个性化推荐流，首 Tab 为「推荐」，保留 `tags` 与 `recTraceId`，支持下拉会话微调与触底加载；后端未就绪返回 404 时显式降级回旧静态快照 + 端侧本地排序 |
 | **全屏模板预览** | [TemplateVideoPreviewModal.tsx](../src/components/ui/TemplateVideoPreviewModal.tsx) 已实现类抖音垂直分页上下滑预览与「拍同款」回调 | 计量单条 `watchMs` 与 `loopCount` 自动产出完播 / 秒划事件，透传 `recTraceId`，右上角提供极简「减少此类推荐」负反馈入口 |
 | **视频导入与归因** | 链接导入走 `POST /api/research/v1/video` 与 `POST /api/influencer/v1/link-imports`（支持 `X-Telemetry-Opt-Out: 1`），`POST /api/influencer/v1/videos` 已支持 `source_import_id`；但 [workbench-store.ts](../src/stores/workbench-store.ts) 中 `importWorkFromLink` 落盘本地作品时未保存 `info.importId`，二次复刻存在断链 | 修复 `sourceImportId` 断链；对接后端 `03:00` / `16:00` 导入视频抽样打标任务与 `04:00` 供需缺口定向采集任务 |
-| **新用户冷启动引导** | [FreeMultiviewGuideSheet.tsx](../src/components/onboarding/FreeMultiviewGuideSheet.tsx) 为单页免费 2K 建模弹窗，直接跳转 `/multiview-modeling?onboardingFree=1`，缺少创作角色、风格偏好与体型先验收集 | 升级为 30 秒 3 步视觉偏好引导（角色 → 风格样片与体型 → 免费建模 / 真人妆造 / 直达定制首页），支持跳过与 7 天冷却 |
+| **新用户冷启动引导** | [FreeMultiviewGuideSheet.tsx](../src/components/onboarding/FreeMultiviewGuideSheet.tsx) 复用 [CreatorOnboardingSheet.tsx](../src/components/onboarding/CreatorOnboardingSheet.tsx) | 3 步视觉偏好引导（角色 → 风格样片与体型 → 形象设计三视图 / 真人妆造 / 直达定制首页），支持跳过与 7 天冷却 |
 
 ---
 
 ## 2. 四端同源女性向标签体系（Unified Taxonomy）
 
-统一首页频道、新用户引导、导入视频打标、定向自动采集四端词表，避免“前端叫一套、打标吐一套、爬虫抓另一套”。词表直接对齐 [styling-prompt-catalog.ts](../src/domain/influencer/styling-prompt-catalog.ts)、[starmiro-catalog.ts](../src/services/api/starmiro-catalog.ts) 与 [identity-module.ts](../src/domain/influencer/identity-module.ts)。
+统一首页频道、新用户引导、导入视频打标、定向自动采集四端词表，避免“前端叫一套、打标吐一套、爬虫抓另一套”。词表直接对齐 [styling-prompt-catalog.ts](../src/domain/influencer/styling-prompt-catalog.ts)、[starmiro-catalog.ts](../src/services/api/starmiro-catalog.ts) 与 [body-presets.ts](../src/domain/influencer/body-presets.ts)。
 
 ### 2.1 标准枚举表
 
@@ -103,7 +103,7 @@ flowchart TB
 | `island_sunset` | 落日度假 | `island_sunset` | `outfit_transition` | `starmiroSunsetBeach` | `french_chic` | `soft_glam` |
 | `street_ootd` | 松弛街拍 | `quiet_luxury` | `street_walk` | `starmiroStreetOotd` | `minimal_office` | `no_makeup` |
 
-> 说明：体型单选直接复用 [identity-module.ts](../src/domain/influencer/identity-module.ts) 的 `FEMALE_BODY_PRESETS`（`female_158_petite` / `female_164_standard` / `female_164_curvy` / `female_168_balanced` / `female_175_tall`）。
+> 说明：体型单选直接复用 [body-presets.ts](../src/domain/influencer/body-presets.ts) 的 `FEMALE_BODY_PRESETS`（`female_158_petite` / `female_164_standard` / `female_164_curvy` / `female_168_balanced` / `female_175_tall`）。
 
 ---
 
@@ -117,7 +117,7 @@ flowchart LR
   B --> C["Step 2: 视觉选 1到3 个风格 + 5档体型"]
   C -->|"有免费 2K 建模权益"| D["Step 3: 承接首次形象设计"]
   C -->|"无免费建模权益"| G["保存偏好并刷新定制首页"]
-  D -->|"主按钮"| E["形象建模 /multiview-modeling?onboardingFree=1&bodyPreset=ID"]
+  D -->|"主按钮"| E["形象设计三视图 /identity-studio?view=three_view"]
   D -->|"次按钮"| F["真人妆造 /identity-studio?styleHint=STYLE"]
   D -->|"轻入口"| G
   E --> H["建档完成自动设默认形象"]
@@ -137,8 +137,7 @@ flowchart LR
 - **老用户不打扰**：已有真实形象的存量用户不自动弹出引导弹窗，避免打断日更出片流程。
 - **跳过机制**：每步右上角均提供「跳过」，点击后立即写入 `onboarding_status: 'skipped'` 与 `skippedAt` 时间戳（7 天内不重弹）。
 - **步骤承接**：
-  - Step 3 仅当 `billingMe.onboarding.free_multiview_2k_available === true` 时展示；
-  - 主按钮携带 `bodyPreset` 直达 `/multiview-modeling?onboardingFree=1&bodyPreset=<id>`；
+  - Step 3 主按钮直达 `/identity-studio?view=three_view`（携带 `styleHint`）；
   - 次按钮携带 `styleHint` 直达 `/identity-studio?styleHint=<style>`，高亮对应预设但不破坏工作台默认的空选契约；
   - 无免费建模权益时，Step 2 点击「开始体验」即保存偏好并直接落回定制首页。
 
@@ -264,8 +263,8 @@ $$S_{\text{conv}}(i) = \frac{\text{remake\_submits}_i + 50 \cdot p_0}{\text{impr
 #### 6.2.1 第一方形象资产 × 模板适配度（$S_{\text{identity\_fit}}$，P1）
 
 - **纯第一方信号来源（不爬外站本人主页）**：仅消费星镜拍端内已有结构化资产，规避外站账号隐私顾虑、平台反爬风控以及「旧作品风格锁死升级诉求」问题。
-- **维度 1 身材标尺 × 模板景别/动态匹配**：结合默认 `形象模组` 或偏好中的 `body_preset_id`（`female_158_petite` / `female_164_standard` / `female_164_curvy` / `female_168_balanced` / `female_175_tall`）与模板 `framing`（`closeup` / `half_body` / `full_body`）和 `motion_intensity`（`low` / `medium` / `high`），优先提权比例友好模板（如娇小身形提权近景/半身稳脸模板，高挑身形提权全身街拍与礼服长镜），对易造成身材比例失真的大幅跨体型模板轻度降权。
-- **维度 2 形象资产完备度 × 模板可复刻门槛**：区分完整 4 卡 `形象模组`（`素衣全身` / `人脸标准` / `身材标尺` / `姿态白模`）与仅单张正脸照。仅单正脸照用户优先提权 `remake_feasibility >= 0.80` 且非全身高动态模板，降低首次复刻「吃妆 / 发腮 / 肢体变形」失败率；完整 `形象模组` 用户解锁全身与高动态模板满额加权。
+- **维度 1 身材标尺 × 模板景别/动态匹配**：结合偏好中的 `body_preset_id`（`female_158_petite` / `female_164_standard` / `female_164_curvy` / `female_168_balanced` / `female_175_tall`）与模板 `framing`（`closeup` / `half_body` / `full_body`）和 `motion_intensity`（`low` / `medium` / `high`），优先提权比例友好模板（如娇小身形提权近景/半身稳脸模板，高挑身形提权全身街拍与礼服长镜），对易造成身材比例失真的大幅跨体型模板轻度降权。
+- **维度 2 形象资产完备度 × 模板可复刻门槛**：区分 `3:2` 人物三视图母版与仅单张正脸照。仅单正脸照用户优先提权 `remake_feasibility >= 0.80` 且非全身高动态模板，降低首次复刻「吃妆 / 发腮 / 肢体变形」失败率；三视图母版用户解锁全身与高动态模板满额加权。
 - **维度 3 端内妆造气质亲和度**：读取用户最近在 `真人妆造`（`identity-studio`）与 `动作复刻` 主动选用并保存的服装、发型、妆容偏好枚举，与模板的 `aesthetic_style`、`outfit_tags`、`scene_tags` 做软匹配加权。
 - **隐私与冷启降级边界**：仅消费结构化枚举属性（`body_preset_id`、`identity_kind`、脱敏妆造标签），严禁将用户私人原照或人脸特征写入公共特征池或公共采集指令；无真实形象且未选 `body_preset_id` 时取中性分 `0.5`。
 

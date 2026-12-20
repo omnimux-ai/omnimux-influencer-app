@@ -4,7 +4,6 @@ import {
   Check,
   Clapperboard,
   Download,
-  Gem,
   Orbit,
   Share2,
   Sparkles,
@@ -73,7 +72,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const prepareUpscaleVideo = useWorkbenchStore((s) => s.prepareUpscaleVideo);
   const prepareUpscaleImage = useWorkbenchStore((s) => s.prepareUpscaleImage);
-  const generateMultiViewForTask = useWorkbenchStore((s) => s.generateMultiViewForTask);
   const saveTaskAsIdentity = useWorkbenchStore((s) => s.saveTaskAsIdentity);
   const deleteWork = useWorkbenchStore((s) => s.deleteWork);
   const retryOptimisticTask = useWorkbenchStore((s) => s.retryOptimisticTask);
@@ -81,7 +79,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
 
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
-  const [submittingMultiView, setSubmittingMultiView] = useState(false);
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
   const pendingPostDismissRef = useRef<(() => void) | null>(null);
   const pendingPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -307,43 +304,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     void Share.share({ message });
   };
 
-  const handleSubmitMultiView = async () => {
-    if (!task || submittingMultiView || savingMedia) return;
-    const targetTaskId = task.task_id;
-    setSubmittingMultiView(true);
-    try {
-      const res = await generateMultiViewForTask(targetTaskId, {
-        deferGate: true,
-      });
-      if (res.status === 'submitted') {
-        if (props.navigateToWorksOnSubmit) {
-          closeAndRunAfterDismiss(() => router.push('/works'));
-        } else {
-          closeModal();
-        }
-      } else if (res.status === 'login_required') {
-        closeAndRunAfterDismiss(() =>
-          useAuthStore.getState().openLoginGate(res.reason),
-        );
-      } else if (res.status === 'paywall_required') {
-        closeAndRunAfterDismiss(() =>
-          useAuthStore
-            .getState()
-            .openPaywall(res.requiredCredits, async () => {
-              const retried = await useWorkbenchStore
-                .getState()
-                .generateMultiViewForTask(targetTaskId);
-              if (retried.status === 'submitted' && props.navigateToWorksOnSubmit) {
-                router.push('/works');
-              }
-            }),
-        );
-      }
-    } finally {
-      setSubmittingMultiView(false);
-    }
-  };
-
   const isImagePreview = Boolean(task && !playableVideoUri && task.status !== 'failed');
   const isVideoPreview = Boolean(task && playableVideoUri && task.status !== 'failed');
   const isFailedSheet = Boolean(task && task.status === 'failed');
@@ -428,7 +388,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
             accessibilityLabel: saveAction.label,
             tone: saveAction.phase === 'saved' ? 'success' : 'default',
             loading: savingMedia,
-            disabled: submittingMultiView,
             icon:
               saveAction.phase === 'saved' ? (
                 <Check size={18} color={COLORS.success} strokeWidth={2.2} />
@@ -441,7 +400,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
             key: 'remake',
             label: '拍同款',
             accessibilityLabel: '拍同款',
-            disabled: savingMedia || submittingMultiView,
+            disabled: savingMedia,
             icon: <Clapperboard size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
             onPress: () => handleRemake(),
           },
@@ -455,9 +414,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
     task && canUpscaleCurrentImage ? buildUpscaleImageSourceFromTask(task, dataMode) : null;
   const showCharacterMultiviewToggle = Boolean(
     task && isImagePreview && !isLocalTask && task.kind === 'character' && task.multiview_uri,
-  );
-  const showCharacterGenerateMultiview = Boolean(
-    task && isImagePreview && !isLocalTask && task.kind === 'character' && !task.multiview_uri,
   );
   const showStylingSaveIdentity = Boolean(
     task &&
@@ -488,7 +444,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   label: showingMultiView ? '看主图' : '360° 图',
                   accessibilityLabel: showingMultiView ? '查看主图' : '360° 定妆图',
                   tone: (showingMultiView ? 'active' : 'default') as 'active' | 'default',
-                  disabled: savingMedia || submittingMultiView,
+                  disabled: savingMedia,
                   icon: (
                     <Orbit
                       size={18}
@@ -508,7 +464,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   label: savedAlready ? '已存形象' : '存为形象',
                   accessibilityLabel: savedAlready ? '已存形象库' : '存为形象',
                   tone: (savedAlready ? 'active' : 'default') as 'active' | 'default',
-                  disabled: savedAlready || savingMedia || submittingMultiView,
+                  disabled: savedAlready || savingMedia,
                   icon: savedAlready ? (
                     <UserCheck size={18} color={accent.primary} strokeWidth={1.85} />
                   ) : (
@@ -526,7 +482,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   key: 'upscale',
                   label: '提升画质',
                   accessibilityLabel: '提升画质',
-                  disabled: savingMedia || submittingMultiView,
+                  disabled: savingMedia,
                   icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
                   onPress: () => {
                     closeAndRunAfterDismiss(() => {
@@ -543,30 +499,13 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const imageMoreActions: FullscreenImageViewerActionItem[] =
     task && isImagePreview
       ? [
-          ...(showCharacterGenerateMultiview
-            ? [
-                {
-                  key: 'generate-multiview',
-                  label: '生成 360° 定妆',
-                  accessibilityLabel: '生成 360° 定妆 4',
-                  loading: submittingMultiView,
-                  disabled: submittingMultiView || savingMedia,
-                  icon: <Orbit size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
-                  trailingIcon: <Gem size={13} color={accent.primary} />,
-                  trailingLabel: '4',
-                  onPress: () => {
-                    void handleSubmitMultiView();
-                  },
-                },
-              ]
-            : []),
           ...(putUpscaleInMore && imageUpscaleSource
             ? [
                 {
                   key: 'upscale',
                   label: '提升画质',
                   accessibilityLabel: '提升画质',
-                  disabled: savingMedia || submittingMultiView,
+                  disabled: savingMedia,
                   icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
                   onPress: () => {
                     closeAndRunAfterDismiss(() => {
@@ -596,7 +535,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   key: 'upscale',
                   label: '提升画质',
                   accessibilityLabel: '提升画质',
-                  disabled: savingMedia || submittingMultiView,
+                  disabled: savingMedia,
                   icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
                   onPress: () => {
                     closeAndRunAfterDismiss(() => {
@@ -658,7 +597,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
               closeAndRunAfterDismiss(() => {
                 if (targetKind === 'character' || targetKind === 'multiview') {
                   prepareStudio('fresh');
-                  router.push('/multiview-modeling');
+                  router.push('/identity-studio?view=three_view' as '/identity-studio');
                 } else if (targetKind === 'styling') {
                   prepareStudio('fresh');
                   router.push('/identity-studio');

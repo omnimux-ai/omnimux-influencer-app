@@ -250,10 +250,6 @@ export default function RootLayout() {
               options={{ animation: 'slide_from_bottom' }}
             />
             <Stack.Screen
-              name="multiview-modeling"
-              options={{ animation: 'slide_from_bottom' }}
-            />
-            <Stack.Screen
               name="upscale-video"
               options={{ animation: 'slide_from_bottom' }}
             />

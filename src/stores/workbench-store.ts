@@ -4,10 +4,8 @@ import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { getOrCreateInstallDeviceId } from '@/services/auth/device-id';
 import { getApiBaseUrl, type DataMode } from '@/config/env';
 import {
-  canUseFreeOnboardingMultiview,
   shouldShowDailyFreeStylingBadge,
 } from '@/domain/influencer/app-billing';
 import {
@@ -35,36 +33,10 @@ import {
   validateAlbumIdentityCandidates,
   type AlbumPhotoCandidate,
 } from '@/domain/influencer/identity-import';
+import { normalizeIdentityName } from '@/domain/influencer/body-presets';
 import {
-  DEFAULT_FEMALE_BODY_PRESET_ID,
-  DEFAULT_MODULE_MODEL_ID,
-  DEFAULT_MODULE_MODEL_VERSION,
-  DEFAULT_MODULE_RESOLUTION,
-  MODULE_CARD_LABELS,
-  buildModuleBaseFullbodyPrompt,
-  buildModuleCardStylingRequest,
-  buildModuleFaceCardPrompt,
-  buildModuleLegacyStylingCompositePrompt,
-  buildModuleStylingCompositePrompt,
-  collectModuleSubTaskIds,
-  getFemaleBodyPreset,
-  isIdentityModule,
-  normalizeIdentityModuleName,
-  quoteIdentityModuleCredits,
-  reconcileModuleIdentitiesWithTasks,
-  resolveModuleStylingGatewayCaps,
-  suggestModuleName,
-} from '@/domain/influencer/identity-module';
-import {
-  compileIdentitySubmissionPrompt,
-  countCapturedShots,
   getIdentityModelMeta,
   getViewModeSpec,
-  isIdentityDesignReady,
-  quoteIdentityGenerationCredits,
-  resolveSelectableIdentityModels,
-  SHOT_SLOT_ORDER,
-  suggestIdentityName,
   type ImageModelPriceEntry,
 } from '@/domain/influencer/identity-design';
 import {
@@ -199,32 +171,25 @@ import {
 } from '@/domain/influencer/style-extract';
 import {
   STYLING_PRESETS,
-  STYLING_REF_SLOTS,
-  buildMultiviewHandoffFromStyling,
+  THREE_VIEW_LOCKED_ASPECT_RATIO,
   compileStylingRecipePrompt,
   compileStylingRequestPayload,
   getStylingCategoryLabel,
-  hasExplicitCostumeSelection,
-  hasNonStudioSceneSelection,
+  isSlotAllowedInThreeView,
   isSystemTemplateReference,
   quoteStylingGenerationCredits,
   resolveStylingSupportedModes,
   resolveStylingTierSpec,
   type StylingGenerationTierId,
+  type StylingOutputViewMode,
 } from '@/domain/influencer/styling';
 import type {
   ExtractSourceKind,
   ExtractedVideoInfo,
-  FemaleBodyPresetId,
   IdentityAspectRatio,
   IdentityFraming,
   IdentityModelVersion,
-  IdentityModuleCardSlot,
-  IdentityModuleMetadata,
-  IdentityReferenceUpload,
   IdentityResolution,
-  IdentityShots,
-  IdentityViewMode,
   ImageUpscaleModelOption,
   InfluencerTask,
   MediaVideoMeta,
@@ -277,7 +242,6 @@ import {
   HERO_TEMPLATES,
   INITIAL_STARMIR_WORKS,
   STYLE_PRESETS,
-  VIEW_MODE_DEMO_ASSETS,
   createInitialIdentities,
   type HeroTemplateItem,
 } from '@/services/api/starmiro-catalog';
@@ -406,7 +370,6 @@ let rawLiveTaskPages: InfluencerTask[][] = [];
 let pricingRefreshEpoch = 0;
 let exploreFeedRequestEpoch = 0;
 const generatingMultiViewTaskIds = new Set<string>();
-const moduleFullbodyDispatchInFlight = new Set<string>();
 let workCacheEpoch = 0;
 let pendingWorkCacheQueue: WorkMediaCacheJob[] = [];
 let activeWorkCacheWorkers = 0;
@@ -633,56 +596,11 @@ export interface StyleReferenceInput {
   remoteUrl?: string;
 }
 
-export interface SaveIdentityInput {
-  name: string;
-  shots: IdentityShots;
-  shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
-  setAsDefault?: boolean;
-}
-
 export interface ImportAlbumIdentityInput {
   name: string;
   photos: AlbumPhotoCandidate[];
   setAsDefault: boolean;
   selectForRemake?: boolean;
-}
-
-export interface StudioGenerationInput {
-  viewMode: IdentityViewMode;
-  modelId: string;
-  modelVersion?: IdentityModelVersion;
-  prompt: string;
-  aspectRatio: IdentityAspectRatio;
-  framing?: IdentityFraming;
-  resolution: IdentityResolution;
-  identityLock: boolean;
-  shots: IdentityShots;
-  remoteShots?: Partial<Record<ShotSlotId, string>>;
-  shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
-  title?: string;
-  useFreeOnboardingMultiview?: boolean;
-}
-
-export interface StudioGenerationDraft {
-  status: 'idle' | 'uploading' | 'generating' | 'succeeded' | 'failed';
-  requestId?: string;
-  taskId?: string;
-  progress: number;
-  imageUri?: string | number;
-  remoteUrl?: string;
-  error?: string;
-  viewMode: IdentityViewMode;
-  modelId: string;
-  modelVersion?: IdentityModelVersion;
-  prompt: string;
-  aspectRatio: IdentityAspectRatio;
-  framing?: IdentityFraming;
-  resolution: IdentityResolution;
-  identityLock: boolean;
-  shots: IdentityShots;
-  remoteShots: Partial<Record<ShotSlotId, string>>;
-  shotMeta: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
-  creditsUsed?: number;
 }
 
 export interface StylingHistoryEntry {
@@ -703,27 +621,12 @@ export interface StylingHistoryEntry {
   prompt?: string;
 }
 
-export interface CreateIdentityModuleInput {
-  name?: string;
-  bodyPresetId: FemaleBodyPresetId;
-  modelId?: string;
-  modelVersion?: IdentityModelVersion;
-  resolution?: IdentityResolution;
-  frontUri: string | number;
-  frontRemoteUrl?: string;
-  frontMeta?: { bytes?: number; mimeType?: string };
-  extraUri?: string | number;
-  extraRemoteUrl?: string;
-  extraMeta?: { bytes?: number; mimeType?: string };
-  setAsDefault?: boolean;
-}
-
 export interface StylingGenerationInput {
   source?: 'styling' | 'retouch';
+  outputViewMode?: StylingOutputViewMode;
   subjectUri: string | number;
   remoteSubjectUrl?: string;
   subjectMeta?: { bytes?: number; mimeType?: string };
-  moduleIdentityId?: string;
   tierId: StylingGenerationTierId;
   aspectRatio: IdentityAspectRatio;
   framing?: IdentityFraming;
@@ -762,7 +665,6 @@ interface WorkbenchState {
   selectedIdentityId: string | null;
   studioEntryMode: StudioEntryMode;
   studioPrefillIdentityId: string | null;
-  studioGeneration: StudioGenerationDraft | null;
   stylingGeneration: StylingGenerationDraft | null;
   stylingHistory: StylingHistoryEntry[];
 
@@ -869,15 +771,6 @@ interface WorkbenchState {
   setDefaultIdentity: (id: string) => void;
   selectIdentityForRemake: (id: string | null) => void;
   prepareStudio: (mode: StudioEntryMode, identityId?: string) => void;
-  clearStudioGeneration: () => void;
-  generateIdentityPreview: (
-    input: StudioGenerationInput,
-    opts?: SubmitNavigationOptions,
-  ) => Promise<boolean>;
-  commitGeneratedIdentity: (opts: {
-    name: string;
-    setAsDefault?: boolean;
-  }) => StreamerIdentity | null;
   clearStylingGeneration: () => void;
   preuploadLocalImage: (
     source: string | number,
@@ -905,26 +798,8 @@ interface WorkbenchState {
     name?: string;
     setAsDefault?: boolean;
   }) => StreamerIdentity | null;
-  generateMultiviewFromStylingResult: (
-    entry: StylingHistoryEntry,
-    opts?: SubmitNavigationOptions,
-  ) => Promise<boolean>;
   saveTaskAsIdentity: (taskId: string) => StreamerIdentity | null;
-  saveNewIdentity: (input: SaveIdentityInput) => Promise<boolean>;
   importAlbumIdentity: (input: ImportAlbumIdentityInput) => Promise<StreamerIdentity | null>;
-  createIdentityModule: (
-    input: CreateIdentityModuleInput,
-    opts?: SubmitNavigationOptions,
-  ) => Promise<boolean>;
-  triggerModuleBaseFullbodyCard: (
-    moduleId: string,
-    faceRemoteUrl?: string,
-  ) => Promise<boolean>;
-  regenerateModuleCard: (
-    identityId: string,
-    slot: Extract<IdentityModuleCardSlot, 'face' | 'base_fullbody'>,
-    opts?: SubmitNavigationOptions,
-  ) => Promise<boolean>;
   renameIdentity: (identityId: string, nextName: string) => boolean;
 
   prepareRemake: (opts?: PrepareRemakeOpts) => void;
@@ -1286,51 +1161,6 @@ async function uploadLocalOrAssetImageToGateway(params: {
   return fileUrl;
 }
 
-async function uploadStudioShotsToGateway(params: {
-  token: string;
-  shots: IdentityShots;
-  remoteShots?: Partial<Record<ShotSlotId, string>>;
-  shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
-  scope?: IdentityStorageScope | null;
-}): Promise<Partial<Record<ShotSlotId, string>>> {
-  const result: Partial<Record<ShotSlotId, string>> = {
-    ...(params.remoteShots ?? {}),
-  };
-
-  const pendingSlots = SHOT_SLOT_ORDER.filter((slot) => {
-    const existing = result[slot];
-    if (typeof existing === 'string' && existing.startsWith('http')) {
-      return false;
-    }
-    const raw = params.shots[slot];
-    return raw !== undefined && raw !== null && raw !== '';
-  });
-
-  const uploadedPairs = await runWithConcurrencyLimit(
-    pendingSlots,
-    DEFAULT_UPLOAD_CONCURRENCY,
-    async (slot) => {
-      const raw = params.shots[slot]!;
-      const uploadedUrl = await uploadLocalOrAssetImageToGateway({
-        token: params.token,
-        source: raw,
-        tag: `studio-${slot}`,
-        knownMeta: params.shotMeta?.[slot],
-        scope: params.scope,
-      });
-      return { slot, uploadedUrl };
-    },
-  );
-
-  for (const { slot, uploadedUrl } of uploadedPairs) {
-    if (uploadedUrl) {
-      result[slot] = uploadedUrl;
-    }
-  }
-
-  return result;
-}
-
 async function uploadUpscaleLocalImageToGateway(params: {
   token: string;
   item: UpscaleImageItem;
@@ -1618,9 +1448,7 @@ function areStylingUploadsReadyInCache(
   input: StylingGenerationInput,
   scope: IdentityStorageScope | null,
 ): boolean {
-  if (input.moduleIdentityId && input.source !== 'retouch') {
-    return false;
-  }
+  const isThreeView = input.source !== 'retouch' && input.outputViewMode === 'three_view';
   const subjectReady =
     Boolean(input.remoteSubjectUrl && input.remoteSubjectUrl.startsWith('http')) ||
     (typeof input.subjectUri === 'string' && input.subjectUri.startsWith('http')) ||
@@ -1631,8 +1459,9 @@ function areStylingUploadsReadyInCache(
   if (!subjectReady) return false;
 
   if (input.customUploadSlots) {
-    for (const custom of Object.values(input.customUploadSlots)) {
+    for (const [slotKey, custom] of Object.entries(input.customUploadSlots)) {
       if (!custom) continue;
+      if (isThreeView && !isSlotAllowedInThreeView(slotKey as StylingRefSlot)) continue;
       if (typeof custom.uri === 'string' && custom.uri.startsWith('http')) {
         continue;
       }
@@ -1859,7 +1688,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   selectedIdentityId: 'id_knit',
   studioEntryMode: 'fresh',
   studioPrefillIdentityId: null,
-  studioGeneration: null,
   stylingGeneration: null,
   stylingHistory: [],
 
@@ -1967,7 +1795,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       resetWorkCacheRuntimeState();
       optimisticSubmissionJobs.clear();
       generatingMultiViewTaskIds.clear();
-      moduleFullbodyDispatchInFlight.clear();
       localImageUploadCache.clearAll();
       localVideoUploadCache.clearAll();
       feedEventQueue.clear();
@@ -2045,7 +1872,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   ...preLiveDrafts,
                 }),
             studioPrefillIdentityId: null,
-            studioGeneration: null,
             stylingGeneration: null,
             stylingHistory: [],
             hiddenWorkIds: [],
@@ -2147,7 +1973,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       rawLiveTaskPages = [];
       optimisticSubmissionJobs.clear();
       generatingMultiViewTaskIds.clear();
-      moduleFullbodyDispatchInFlight.clear();
       localImageUploadCache.clearAll();
       localVideoUploadCache.clearAll();
       set({
@@ -2226,7 +2051,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (!token || scopeChanged) {
       optimisticSubmissionJobs.clear();
       generatingMultiViewTaskIds.clear();
-      moduleFullbodyDispatchInFlight.clear();
       localImageUploadCache.clearAll();
       localVideoUploadCache.clearAll();
     }
@@ -2636,438 +2460,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         studioEntryMode === 'prefill'
           ? (identityId ?? get().selectedIdentityId ?? get().defaultIdentityId)
           : null,
-      studioGeneration: null,
     });
-  },
-
-  clearStudioGeneration() {
-    set({ studioGeneration: null });
-  },
-
-  async generateIdentityPreview(input, opts) {
-    if (!isIdentityDesignReady({ prompt: input.prompt, shots: input.shots })) {
-      useToastStore.getState().show('请先采集参考照', 'error');
-      return false;
-    }
-
-    const refCount = countCapturedShots(input.shots);
-    const selectable = resolveSelectableIdentityModels({
-      gatewayModels: get().gatewayCapabilities.identityModels,
-      refCount,
-      viewMode: input.viewMode,
-    });
-    const chosenModel = selectable.find((m) => m.id === input.modelId);
-    if (chosenModel && !chosenModel.eligible) {
-      useToastStore
-        .getState()
-        .show(chosenModel.disabledReason || '当前模型不支持此配置', 'error');
-      return false;
-    }
-
-    const auth = useAuthStore.getState();
-    if (requiresLoginForAction(auth)) {
-      auth.openLoginGate('generate');
-      return false;
-    }
-
-    const isFreeOnboarding =
-      Boolean(input.useFreeOnboardingMultiview) &&
-      canUseFreeOnboardingMultiview(auth.billingMe, {
-        modelId: input.modelId,
-        modelVersion: input.modelVersion,
-        resolution: input.resolution,
-        viewMode: input.viewMode,
-      }) &&
-      refCount > 0;
-
-    const pricing = get().pricingConfig;
-    const quoted = quoteIdentityGenerationCredits({
-      modelId: input.modelId,
-      modelVersion: input.modelVersion,
-      resolution: input.resolution,
-      groupRatio: pricing.groupRatio,
-      imageModelPricesUsd: get().imageModelPricesUsd,
-      imageModelVersionPricesUsd: get().imageModelVersionPricesUsd,
-      characterUnitPriceUsd: pricing.characterUnitPriceUsd,
-    });
-
-    const trimmedPrompt = input.prompt.trim();
-    const submissionPrompt = compileIdentitySubmissionPrompt({
-      prompt: trimmedPrompt,
-      viewMode: input.viewMode,
-      hasRefs: refCount > 0,
-      identityLock: input.identityLock,
-    });
-    const finalTitle =
-      (input.title || '').trim() ||
-      suggestIdentityName({
-        viewMode: input.viewMode,
-        prompt: trimmedPrompt,
-        identityLock: input.identityLock,
-        hasRefs: refCount > 0,
-      });
-    const coverWhileRunning = input.shots.front ?? input.shots.half ?? input.shots.full ?? input.shots.side_full;
-    const viewSpec = getViewModeSpec(input.viewMode);
-    const modelMeta = getIdentityModelMeta(input.modelId);
-
-    if (auth.dataMode === 'mock') {
-      if (isFreeOnboarding) {
-        auth.markMockOnboardingMultiviewConsumed();
-      } else {
-        if (auth.credits < quoted) {
-          auth.openPaywall(quoted, async () => {
-            const ok = await get().generateIdentityPreview(input, opts);
-            if (ok) opts?.onRetrySubmitted?.();
-          });
-          return false;
-        }
-
-        useAuthStore.setState({
-          rawQuota: Math.max(0, auth.rawQuota - quoted * 50_000),
-          credits: Math.max(0, Math.round((auth.credits - quoted) * 100) / 100),
-        });
-      }
-
-      const taskId = createIdempotentRequestId('char', makeHexToken());
-      const newTask = normalizeGatewayTask({
-        task_id: taskId,
-        kind: 'character',
-        status: 'running',
-        progress: 25,
-        title: finalTitle,
-        ...(coverWhileRunning !== undefined ? { image_uri: coverWhileRunning } : {}),
-        input: {
-          view_mode: input.viewMode,
-          model: input.modelId,
-          ...(input.modelVersion && input.modelId === 'gpt-image-2.6'
-            ? { model_version: input.modelVersion }
-            : {}),
-          ...(submissionPrompt ? { prompt: submissionPrompt } : {}),
-          aspect_ratio: input.aspectRatio,
-          ...(input.viewMode === 'portrait' && input.framing ? { framing: input.framing } : {}),
-          resolution: input.resolution,
-          identity_lock: input.identityLock,
-        },
-        params: [viewSpec.label, modelMeta.label, input.resolution],
-      });
-
-      bumpSyncTasksEpoch();
-      set((s) => ({
-        works: prependTaskToWorks(s.works, newTask),
-        worksFilter: 'all',
-        studioGeneration: null,
-        localVideoMetaByTaskId: {
-          ...s.localVideoMetaByTaskId,
-          [taskId]: {
-            title: finalTitle,
-            ...(coverWhileRunning !== undefined ? { cover: coverWhileRunning } : {}),
-          },
-        },
-      }));
-      useToastStore.getState().show('已提交形象生成任务', 'success');
-
-      const tick = () => {
-        if (getCurrentStorageScope() !== 'mock') return;
-        const current = get().works.find((w) => w.task_id === taskId);
-        if (!current || current.status === 'succeeded' || current.status === 'failed') return;
-        const nextProg = Math.min(100, current.progress + 25);
-        const done = nextProg >= 100;
-        const demoImage = VIEW_MODE_DEMO_ASSETS[input.viewMode];
-
-        if (!done) {
-          set((s) => ({
-            works: s.works.map((w) =>
-              w.task_id === taskId ? { ...w, progress: nextProg } : w,
-            ),
-          }));
-          setTimeout(tick, 1600);
-          return;
-        }
-
-        const completedTask: InfluencerTask = {
-          ...current,
-          progress: 100,
-          status: 'succeeded',
-          image_uri: demoImage,
-          ...(input.viewMode === 'multiview_8'
-            ? { multiview_uri: demoImage, multiview_status: 'succeeded' as const }
-            : {}),
-        };
-        const newId = `gw_${taskId}`;
-        const nextShots: IdentityShots = {
-          ...input.shots,
-          front: input.shots.front ?? demoImage,
-        };
-        const identityRecord: StreamerIdentity = {
-          id: newId,
-          gatewayTaskId: taskId,
-          name: finalTitle,
-          shotsCount: Math.max(1, countCapturedShots(nextShots)),
-          has360: input.viewMode === 'multiview_8',
-          polishLevel: 'studio',
-          polishLabel: viewSpec.badge,
-          makeupId: input.modelId,
-          makeupLabel: modelMeta.label,
-          previewAsset: demoImage,
-          shots: nextShots,
-          ...(Object.keys(input.remoteShots ?? {}).length > 0 ? { remoteShots: input.remoteShots } : {}),
-          ...(Object.keys(input.shotMeta ?? {}).length > 0 ? { shotMeta: input.shotMeta } : {}),
-          ...(input.viewMode === 'multiview_8' ? { multiviewAsset: demoImage } : {}),
-          sourceType: 'generated',
-          viewMode: input.viewMode,
-          modelId: input.modelId,
-          ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
-          aspectRatio: input.aspectRatio,
-          ...(input.viewMode === 'portrait' && input.framing ? { framing: input.framing } : {}),
-          resolution: input.resolution,
-          identityLock: input.identityLock,
-          isDemo: false,
-        };
-
-        const currentList = get().identities;
-        const existingIdx = currentList.findIndex(
-          (x) => x.id === newId || x.gatewayTaskId === taskId,
-        );
-        const mergedIdentities =
-          existingIdx >= 0
-            ? currentList.map((x, idx) => (idx === existingIdx ? identityRecord : x))
-            : [identityRecord, ...currentList];
-        const nextDefaultId = newId;
-        const nextIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
-
-        set((s) => ({
-          works: s.works.map((w) => (w.task_id === taskId ? completedTask : w)),
-          identities: nextIdentities,
-          defaultIdentityId: nextDefaultId,
-          selectedIdentityId: newId,
-        }));
-        void savePersistedIdentities('mock', nextIdentities, nextDefaultId);
-        useToastStore.getState().show(`「${finalTitle}」已生成完成`, 'success');
-      };
-      setTimeout(tick, 1600);
-      return true;
-    }
-
-    const activeToken = auth.token;
-    if (!activeToken) {
-      auth.openLoginGate('generate');
-      return false;
-    }
-
-    if (get().gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
-      return false;
-    }
-
-    const startScope = getCurrentStorageScope();
-    const requestId = createIdempotentRequestId('char', makeHexToken());
-    const initialPhase: OptimisticSubmissionPhase =
-      refCount === 0 ||
-      SHOT_SLOT_ORDER.every((slot) => {
-        const raw = input.shots[slot];
-        if (raw === undefined || raw === null || raw === '') return true;
-        const remote = input.remoteShots?.[slot];
-        if (typeof remote === 'string' && remote.startsWith('http')) return true;
-        if (typeof raw === 'string' && raw.startsWith('http')) return true;
-        const key = buildScopedLocalUploadCacheKey(startScope, raw);
-        return Boolean(key && localImageUploadCache.peekResolved(key));
-      })
-        ? 'creating'
-        : 'uploading';
-
-    const optimisticTask = buildOptimisticTask({
-      requestId,
-      kind: 'character',
-      title: finalTitle,
-      ...(coverWhileRunning !== undefined ? { imageUri: coverWhileRunning } : {}),
-      initialPhase,
-      input: {
-        view_mode: input.viewMode,
-        model: input.modelId,
-        ...(input.modelVersion && input.modelId === 'gpt-image-2.6'
-          ? { model_version: input.modelVersion }
-          : {}),
-        ...(submissionPrompt ? { prompt: submissionPrompt } : {}),
-        aspect_ratio: input.aspectRatio,
-        ...(input.viewMode === 'portrait' && input.framing ? { framing: input.framing } : {}),
-        resolution: input.resolution,
-        identity_lock: input.identityLock,
-      },
-      params: [viewSpec.label, modelMeta.label, input.resolution],
-    });
-
-    dispatchOptimisticJob(
-      optimisticTask,
-      {
-        taskId: optimisticTask.task_id,
-        requestId,
-        kind: 'character',
-        scope: startScope,
-        quotedCredits: quoted,
-        fallbackErrorMessage: '形象生成失败',
-        isUploadsReady: (scope) =>
-          refCount === 0 ||
-          SHOT_SLOT_ORDER.every((slot) => {
-            const raw = input.shots[slot];
-            if (raw === undefined || raw === null || raw === '') return true;
-            const remote = input.remoteShots?.[slot];
-            if (typeof remote === 'string' && remote.startsWith('http')) return true;
-            if (typeof raw === 'string' && raw.startsWith('http')) return true;
-            const key = buildScopedLocalUploadCacheKey(scope, raw);
-            return Boolean(key && localImageUploadCache.peekResolved(key));
-          }),
-        execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
-          const uploadedRemoteShots =
-            refCount > 0
-              ? await uploadStudioShotsToGateway({
-                  token,
-                  shots: input.shots,
-                  remoteShots: input.remoteShots,
-                  shotMeta: input.shotMeta,
-                  scope,
-                })
-              : {};
-
-          if (!isJobActive()) {
-            return { created: null };
-          }
-
-          const referenceImages: IdentityReferenceUpload[] = [];
-          for (const slot of SHOT_SLOT_ORDER) {
-            const url = uploadedRemoteShots[slot];
-            if (typeof url === 'string' && url) {
-              referenceImages.push({ url, slot });
-            }
-          }
-
-          markCreating();
-
-          const deviceId = isFreeOnboarding ? await getOrCreateInstallDeviceId() : undefined;
-          const created = await gatewayApi.createCharacter(
-            token,
-            {
-              request_id: reqId,
-              model: input.modelId,
-              ...(input.modelVersion && input.modelId === 'gpt-image-2.6'
-                ? { model_version: input.modelVersion }
-                : {}),
-              view_mode: input.viewMode,
-              ...(submissionPrompt ? { prompt: submissionPrompt } : {}),
-              aspect_ratio: input.aspectRatio,
-              ...(input.viewMode === 'portrait' && input.framing ? { framing: input.framing } : {}),
-              resolution: input.resolution,
-              ...(isFreeOnboarding ? { use_free_onboarding_multiview: true } : {}),
-              ...(referenceImages.length > 0
-                ? {
-                    reference_images: referenceImages,
-                    identity_lock: input.identityLock,
-                  }
-                : {}),
-            },
-            deviceId ? { deviceId } : undefined,
-          );
-
-          return {
-            created,
-            localMeta: {
-              title: finalTitle,
-              ...(coverWhileRunning !== undefined ? { cover: coverWhileRunning } : {}),
-            },
-            extraSuccessState: {
-              studioGeneration: null,
-            },
-          };
-        },
-      },
-      activeToken,
-      { studioGeneration: null },
-    );
-
-    return true;
-  },
-
-  commitGeneratedIdentity({ name, setAsDefault }) {
-    const draft = get().studioGeneration;
-    if (!draft || draft.status !== 'succeeded' || !draft.imageUri) {
-      return null;
-    }
-
-    const viewSpec = getViewModeSpec(draft.viewMode);
-    const modelMeta = getIdentityModelMeta(draft.modelId);
-    const refCount = countCapturedShots(draft.shots);
-    const finalName =
-      name.trim() ||
-      suggestIdentityName({
-        viewMode: draft.viewMode,
-        prompt: draft.prompt,
-        identityLock: draft.identityLock,
-        hasRefs: refCount > 0,
-      });
-
-    const newId = draft.taskId ? `gw_${draft.taskId}` : `id_${Date.now()}`;
-    const nextShots: IdentityShots = {
-      ...draft.shots,
-      front: draft.shots.front ?? draft.imageUri,
-    };
-    const nextRemoteShots: Partial<Record<ShotSlotId, string>> = {
-      ...draft.remoteShots,
-      ...(typeof draft.remoteUrl === 'string' && !draft.remoteShots.front
-        ? { front: draft.remoteUrl }
-        : {}),
-    };
-
-    const identityRecord: StreamerIdentity = {
-      id: newId,
-      ...(draft.taskId ? { gatewayTaskId: draft.taskId } : {}),
-      name: finalName,
-      shotsCount: Math.max(1, countCapturedShots(nextShots)),
-      has360: draft.viewMode === 'multiview_8',
-      polishLevel: 'studio',
-      polishLabel: viewSpec.badge,
-      makeupId: draft.modelId,
-      makeupLabel: modelMeta.label,
-      previewAsset: draft.imageUri,
-      shots: nextShots,
-      ...(Object.keys(nextRemoteShots).length > 0 ? { remoteShots: nextRemoteShots } : {}),
-      ...(Object.keys(draft.shotMeta).length > 0 ? { shotMeta: draft.shotMeta } : {}),
-      ...(draft.viewMode === 'multiview_8' ? { multiviewAsset: draft.imageUri } : {}),
-      sourceType: 'generated',
-      viewMode: draft.viewMode,
-      modelId: draft.modelId,
-      ...(draft.prompt ? { prompt: draft.prompt } : {}),
-      aspectRatio: draft.aspectRatio,
-      ...(draft.framing ? { framing: draft.framing } : {}),
-      resolution: draft.resolution,
-      identityLock: draft.identityLock,
-      isDemo: false,
-    };
-
-    const currentList = get().identities;
-    const existingIdx = currentList.findIndex(
-      (x) => x.id === newId || (draft.taskId && x.gatewayTaskId === draft.taskId),
-    );
-    const mergedIdentities =
-      existingIdx >= 0
-        ? currentList.map((x, idx) => (idx === existingIdx ? identityRecord : x))
-        : [identityRecord, ...currentList];
-
-    const nextDefaultId =
-      setAsDefault !== false ? newId : get().defaultIdentityId || newId;
-    const nextIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
-
-    const scope = getCurrentStorageScope();
-    set({
-      identities: nextIdentities,
-      defaultIdentityId: nextDefaultId,
-      selectedIdentityId: newId,
-      studioGeneration: null,
-    });
-
-    void savePersistedIdentities(scope, nextIdentities, nextDefaultId);
-    useToastStore
-      .getState()
-      .show(setAsDefault !== false ? '已存入形象库并设为默认' : '已存入形象库', 'success');
-    return identityRecord;
   },
 
   clearStylingGeneration() {
@@ -3226,145 +2619,58 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       imageModelVersionPricesUsd: get().imageModelVersionPricesUsd,
     });
 
+    const isThreeView = input.source !== 'retouch' && input.outputViewMode === 'three_view';
+    const effectiveOutputViewMode: StylingOutputViewMode = isThreeView ? 'three_view' : 'single';
+    const effectiveAspectRatio: IdentityAspectRatio = isThreeView
+      ? THREE_VIEW_LOCKED_ASPECT_RATIO
+      : input.aspectRatio;
+
     const preCheckRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
     if (input.references) {
       for (const [slotKey, ref] of Object.entries(input.references)) {
+        const slot = slotKey as StylingRefSlot;
+        if (isThreeView && !isSlotAllowedInThreeView(slot)) continue;
         if (ref && !isSystemTemplateReference(ref)) {
-          preCheckRefs[slotKey as StylingRefSlot] = ref;
+          preCheckRefs[slot] = ref;
         }
       }
     }
     if (input.customUploadSlots) {
       for (const [slotKey, custom] of Object.entries(input.customUploadSlots)) {
+        const slot = slotKey as StylingRefSlot;
+        if (isThreeView && !isSlotAllowedInThreeView(slot)) continue;
         if (custom) {
-          preCheckRefs[slotKey as StylingRefSlot] = {
-            slot: slotKey as StylingRefSlot,
+          preCheckRefs[slot] = {
+            slot,
             url: 'https://placeholder.invalid/ref.jpg',
           };
         }
       }
     }
 
-    const activeModuleIdentity =
-      input.moduleIdentityId && input.source !== 'retouch'
-        ? get().identities.find(
-            (item) => item.id === input.moduleIdentityId && isIdentityModule(item),
-          )
-        : undefined;
-    const activeModuleMeta = activeModuleIdentity?.module;
-
     const recipePresetId = input.recipePresetId ?? input.presetId;
-    const rawPreCheckPrompt = compileStylingRecipePrompt({
+    const preCheckPrompt = compileStylingRecipePrompt({
       source: input.source,
+      outputViewMode: effectiveOutputViewMode,
       presetId: recipePresetId,
       selection: input.selection,
       references: preCheckRefs,
       customUploadSlots: input.customUploadSlots,
       userPrompt: input.prompt,
       taxonomy: auth.dataMode === 'live' ? caps?.taxonomy : undefined,
-      preserveUnselectedOriginal: !activeModuleMeta,
+      preserveUnselectedOriginal: true,
     });
-
-    const moduleCaps = activeModuleMeta
-      ? resolveModuleStylingGatewayCaps(caps, tierSpec.modelId)
-      : undefined;
-    const preCheckRefsForPayload: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
-      ...preCheckRefs,
-    };
-    const preCheckHasModuleCostume = Boolean(
-      activeModuleMeta && moduleCaps?.supportsRetouchMode && preCheckRefsForPayload.costume,
-    );
-    if (preCheckHasModuleCostume) {
-      delete preCheckRefsForPayload.costume;
-    }
-    const preCheckHasLegacyPose = Boolean(
-      activeModuleMeta && !moduleCaps?.supportsRetouchMode && !preCheckRefsForPayload.pose,
-    );
-    if (preCheckHasLegacyPose) {
-      preCheckRefsForPayload.pose = {
-        slot: 'pose',
-        url: 'https://placeholder.invalid/pose.jpg',
-        title: '身材姿态白模',
-      };
-    }
-    const preCheckOrderedRefSlots = STYLING_REF_SLOTS.filter((slot) =>
-      Boolean(preCheckRefsForPayload[slot]?.url?.trim()),
-    );
-    const preCheckPoseIdx = preCheckOrderedRefSlots.indexOf('pose');
-    const preCheckHasCostumeSelection = hasExplicitCostumeSelection({
-      selection: input.selection,
-      presetId: recipePresetId,
-      userPrompt: input.prompt,
-    });
-    const preCheckPrompt = activeModuleMeta
-      ? moduleCaps?.supportsRetouchMode
-        ? buildModuleStylingCompositePrompt({
-            bodyPresetId: activeModuleMeta.bodyPresetId,
-            hasCustomCostumeImage: preCheckHasModuleCostume,
-            hasCostumeSelection: preCheckHasCostumeSelection,
-            hasSceneSelection: hasNonStudioSceneSelection({
-              selection: input.selection,
-              presetId: recipePresetId,
-            }),
-            extraSlotOrder: preCheckOrderedRefSlots,
-            stylingRecipePrompt: rawPreCheckPrompt,
-          })
-        : buildModuleLegacyStylingCompositePrompt({
-            bodyPresetId: activeModuleMeta.bodyPresetId,
-            hasPoseRef: preCheckHasLegacyPose,
-            poseImageIndex:
-              preCheckHasLegacyPose && preCheckPoseIdx >= 0 ? 2 + preCheckPoseIdx : undefined,
-            hasCostumeRef: Boolean(preCheckRefsForPayload.costume),
-            hasCostumeSelection: preCheckHasCostumeSelection,
-            hasSceneRef: Boolean(preCheckRefsForPayload.scene),
-            hasSceneSelection: hasNonStudioSceneSelection({
-              selection: input.selection,
-              presetId: recipePresetId,
-            }),
-            stylingRecipePrompt: rawPreCheckPrompt,
-          })
-      : rawPreCheckPrompt;
-    const preCheckSubjectImages = activeModuleMeta
-      ? moduleCaps?.supportsRetouchMode
-        ? preCheckHasModuleCostume
-          ? [
-              'https://placeholder.invalid/pose.jpg',
-              'https://placeholder.invalid/costume.jpg',
-              'https://placeholder.invalid/face.jpg',
-            ]
-          : [
-              'https://placeholder.invalid/pose.jpg',
-              'https://placeholder.invalid/face.jpg',
-            ]
-        : ['https://placeholder.invalid/face.jpg']
-      : ['https://placeholder.invalid/subject.jpg'];
-    const preCheckModelRatios =
-      caps?.models?.find((m) => m.id === tierSpec.modelId)?.aspectRatios ?? caps?.aspectRatios;
-    const preCheckAspectRatio =
-      activeModuleMeta &&
-      moduleCaps &&
-      preCheckModelRatios &&
-      preCheckModelRatios.length > 0 &&
-      !preCheckModelRatios.includes(input.aspectRatio)
-        ? moduleCaps.aspectRatio
-        : input.aspectRatio;
-    const preCheckFraming =
-      activeModuleMeta && !moduleCaps?.supportsRetouchMode
-        ? (input.framing ?? 'full_body')
-        : input.framing;
 
     const preCheck = compileStylingRequestPayload({
-      mode:
-        input.source === 'retouch' || Boolean(activeModuleMeta && moduleCaps?.supportsRetouchMode)
-          ? 'retouch'
-          : undefined,
-      subjectImages: preCheckSubjectImages,
+      mode: input.source === 'retouch' ? 'retouch' : undefined,
+      outputViewMode: effectiveOutputViewMode,
+      subjectImages: ['https://placeholder.invalid/subject.jpg'],
       selection: input.selection,
-      references: preCheckRefsForPayload,
+      references: preCheckRefs,
       presetId: input.presetId,
       prompt: preCheckPrompt,
-      aspectRatio: preCheckAspectRatio,
-      ...(preCheckFraming ? { framing: preCheckFraming } : {}),
+      aspectRatio: effectiveAspectRatio,
+      ...(input.framing && !isThreeView ? { framing: input.framing } : {}),
       modelId: tierSpec.modelId,
       modelVersion: tierSpec.modelVersion,
       resolution: tierSpec.resolution,
@@ -3383,7 +2689,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return false;
     }
 
-    const historyTitle = (input.title || '').trim() || '定妆新造型';
+    const rawTitle = (input.title || '').trim();
+    const historyTitle = isThreeView
+      ? rawTitle && rawTitle !== '定制妆造' && rawTitle !== '人物三视图'
+        ? `${rawTitle} 三视图`
+        : '人物三视图'
+      : rawTitle || '定妆新造型';
 
     if (auth.dataMode === 'mock') {
       const dailyFree = shouldShowDailyFreeStylingBadge(auth.billingMe, {
@@ -3427,20 +2738,20 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         title: historyTitle,
         image_uri: input.subjectUri,
         input: {
-          ...(input.source === 'retouch' ? { mode: 'retouch' as const } : {}),
+          ...(input.source === 'retouch' || isThreeView ? { mode: 'retouch' as const } : {}),
           model: tierSpec.modelId,
           ...(tierSpec.modelVersion ? { model_version: tierSpec.modelVersion } : {}),
           resolution: tierSpec.resolution,
-          aspect_ratio: input.aspectRatio,
-          ...(input.framing ? { framing: input.framing } : {}),
-          ...(input.presetId ? { preset_id: input.presetId } : {}),
+          aspect_ratio: effectiveAspectRatio,
+          ...(input.framing && !isThreeView ? { framing: input.framing } : {}),
+          ...(!isThreeView && input.presetId ? { preset_id: input.presetId } : {}),
           ...(preCheckPrompt ? { prompt: preCheckPrompt } : {}),
         },
         params: [
           input.source === 'retouch'
             ? 'AI 修图'
-            : activeModuleMeta
-              ? '模组换装'
+            : isThreeView
+              ? '三视图'
               : '真人妆造',
           getIdentityModelMeta(tierSpec.modelId).label,
           tierSpec.modelVersion || '',
@@ -3491,9 +2802,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           modelId: tierSpec.modelId,
           ...(tierSpec.modelVersion ? { modelVersion: tierSpec.modelVersion } : {}),
           resolution: tierSpec.resolution,
-          aspectRatio: input.aspectRatio,
-          ...(input.framing ? { framing: input.framing } : {}),
-          ...(input.presetId ? { presetId: input.presetId } : {}),
+          aspectRatio: effectiveAspectRatio,
+          ...(input.framing && !isThreeView ? { framing: input.framing } : {}),
+          ...(!isThreeView && input.presetId ? { presetId: input.presetId } : {}),
           selection: input.selection,
           references: input.references ?? {},
           ...(input.prompt?.trim() ? { prompt: input.prompt.trim() } : {}),
@@ -3533,13 +2844,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       title: historyTitle,
       imageUri: input.subjectUri,
       source: input.source,
+      outputViewMode: effectiveOutputViewMode,
       modelId: tierSpec.modelId,
       modelLabel: getIdentityModelMeta(tierSpec.modelId).label,
       modelVersion: tierSpec.modelVersion,
       resolution: tierSpec.resolution,
-      aspectRatio: input.aspectRatio,
-      ...(input.framing ? { framing: input.framing } : {}),
-      presetId: input.presetId,
+      aspectRatio: effectiveAspectRatio,
+      ...(input.framing && !isThreeView ? { framing: input.framing } : {}),
+      presetId: isThreeView ? undefined : input.presetId,
       prompt: preCheckPrompt,
       initialPhase,
     });
@@ -3566,7 +2878,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 ): entry is [
                   string,
                   NonNullable<(typeof input.customUploadSlots)[StylingRefSlot]>,
-                ] => Boolean(entry[1]),
+                ] =>
+                  Boolean(entry[1]) &&
+                  (!isThreeView || isSlotAllowedInThreeView(entry[0] as StylingRefSlot)),
               )
             : [];
 
@@ -3635,8 +2949,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           const resolvedRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
           if (input.references) {
             for (const [slotKey, ref] of Object.entries(input.references)) {
+              const slot = slotKey as StylingRefSlot;
+              if (isThreeView && !isSlotAllowedInThreeView(slot)) continue;
               if (ref && !isSystemTemplateReference(ref)) {
-                resolvedRefs[slotKey as StylingRefSlot] = ref;
+                resolvedRefs[slot] = ref;
               }
             }
           }
@@ -3656,147 +2972,28 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
           markCreating();
 
-          const rawCompiledPrompt = compileStylingRecipePrompt({
+          const compiledPrompt = compileStylingRecipePrompt({
             source: input.source,
+            outputViewMode: effectiveOutputViewMode,
             presetId: recipePresetNow,
             selection: input.selection,
             references: resolvedRefs,
             customUploadSlots: input.customUploadSlots,
             userPrompt: input.prompt,
             taxonomy: useAuthStore.getState().dataMode === 'live' ? capsNow?.taxonomy : undefined,
-            preserveUnselectedOriginal: !activeModuleMeta,
+            preserveUnselectedOriginal: true,
           });
 
-          const refsForPayload: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
-            ...resolvedRefs,
-          };
-          let subjectImagesForPayload: string[] = [subjectUrl];
-          let compiledPrompt = rawCompiledPrompt;
-          let payloadMode: 'retouch' | undefined = input.source === 'retouch' ? 'retouch' : undefined;
-          let payloadAspectRatio: IdentityAspectRatio = input.aspectRatio;
-          let payloadFraming: IdentityFraming | undefined = input.framing;
-
-          if (activeModuleMeta) {
-            const moduleCapsNow = resolveModuleStylingGatewayCaps(capsNow, tierSpecNow.modelId);
-            const presetSpec = getFemaleBodyPreset(activeModuleMeta.bodyPresetId);
-            const poseSource = MEDIA_ASSETS[presetSpec.poseAssetKey] as number;
-            const faceCard = activeModuleMeta.cards.face;
-            const faceCandidate =
-              faceCard?.status === 'ready'
-                ? (faceCard.remoteUrl ?? faceCard.uri)
-                : (activeModuleMeta.sourceFrontRemoteUrl ?? activeModuleMeta.sourceFrontUri ?? subjectUrl);
-            const needsPoseUpload =
-              moduleCapsNow.supportsRetouchMode || !refsForPayload.pose?.url?.trim();
-            const [poseUrl, faceUrl] = await Promise.all([
-              needsPoseUpload
-                ? uploadLocalOrAssetImageToGateway({
-                    token,
-                    source: poseSource,
-                    tag: `module-pose-${presetSpec.id}`,
-                    scope,
-                  })
-                : Promise.resolve<string | null>(null),
-              typeof faceCandidate === 'string' && faceCandidate.startsWith('http')
-                ? Promise.resolve<string | null>(faceCandidate)
-                : faceCandidate !== undefined && faceCandidate !== ''
-                  ? uploadLocalOrAssetImageToGateway({
-                      token,
-                      source: faceCandidate,
-                      tag: 'module-face',
-                      scope,
-                    })
-                  : Promise.resolve<string | null>(subjectUrl),
-            ]);
-            if ((needsPoseUpload && !poseUrl) || !faceUrl) {
-              throw new GatewayError('模组参考卡上传失败，请稍后重试');
-            }
-            if (!isJobActive()) {
-              return { created: null };
-            }
-            if (moduleCapsNow.supportsRetouchMode) {
-              const moduleCostumeUrl = refsForPayload.costume?.url?.trim();
-              if (moduleCostumeUrl) {
-                delete refsForPayload.costume;
-                subjectImagesForPayload = [poseUrl!, moduleCostumeUrl, faceUrl];
-              } else {
-                subjectImagesForPayload = [poseUrl!, faceUrl];
-              }
-              const orderedExtraSlots = STYLING_REF_SLOTS.filter((slot) =>
-                Boolean(refsForPayload[slot]?.url?.trim()),
-              );
-              const hasCostumeSelectionNow = hasExplicitCostumeSelection({
-                selection: input.selection,
-                presetId: recipePresetNow,
-                userPrompt: input.prompt,
-              });
-              compiledPrompt = buildModuleStylingCompositePrompt({
-                bodyPresetId: activeModuleMeta.bodyPresetId,
-                hasCustomCostumeImage: Boolean(moduleCostumeUrl),
-                hasCostumeSelection: hasCostumeSelectionNow,
-                hasSceneSelection: hasNonStudioSceneSelection({
-                  selection: input.selection,
-                  presetId: recipePresetNow,
-                }),
-                extraSlotOrder: orderedExtraSlots,
-                stylingRecipePrompt: rawCompiledPrompt,
-              });
-              payloadMode = 'retouch';
-            } else {
-              subjectImagesForPayload = [faceUrl];
-              const injectedPose = Boolean(!refsForPayload.pose?.url?.trim() && poseUrl);
-              if (injectedPose && poseUrl) {
-                refsForPayload.pose = {
-                  slot: 'pose',
-                  url: poseUrl,
-                  title: '身材姿态白模',
-                };
-              }
-              const orderedSlotsNow = STYLING_REF_SLOTS.filter((slot) =>
-                Boolean(refsForPayload[slot]?.url?.trim()),
-              );
-              const poseIdxNow = orderedSlotsNow.indexOf('pose');
-              const hasCostumeSelectionNow = hasExplicitCostumeSelection({
-                selection: input.selection,
-                presetId: recipePresetNow,
-                userPrompt: input.prompt,
-              });
-              compiledPrompt = buildModuleLegacyStylingCompositePrompt({
-                bodyPresetId: activeModuleMeta.bodyPresetId,
-                hasPoseRef: injectedPose,
-                poseImageIndex: injectedPose && poseIdxNow >= 0 ? 2 + poseIdxNow : undefined,
-                hasCostumeRef: Boolean(refsForPayload.costume),
-                hasCostumeSelection: hasCostumeSelectionNow,
-                hasSceneRef: Boolean(refsForPayload.scene),
-                hasSceneSelection: hasNonStudioSceneSelection({
-                  selection: input.selection,
-                  presetId: recipePresetNow,
-                }),
-                stylingRecipePrompt: rawCompiledPrompt,
-              });
-              payloadMode = undefined;
-              payloadFraming = input.framing ?? 'full_body';
-            }
-            const modelRatiosNow =
-              capsNow?.models?.find((m) => m.id === tierSpecNow.modelId)?.aspectRatios ??
-              capsNow?.aspectRatios;
-            if (
-              modelRatiosNow &&
-              modelRatiosNow.length > 0 &&
-              !modelRatiosNow.includes(input.aspectRatio)
-            ) {
-              payloadAspectRatio = moduleCapsNow.aspectRatio;
-            }
-          }
-
           const compiled = compileStylingRequestPayload({
-            mode: payloadMode,
-            subjectImages: subjectImagesForPayload,
+            mode: input.source === 'retouch' ? 'retouch' : undefined,
+            outputViewMode: effectiveOutputViewMode,
+            subjectImages: [subjectUrl],
             selection: input.selection,
-            references: refsForPayload,
+            references: resolvedRefs,
             presetId: input.presetId,
             prompt: compiledPrompt,
-            aspectRatio: payloadAspectRatio,
-            ...(payloadFraming ? { framing: payloadFraming } : {}),
+            aspectRatio: effectiveAspectRatio,
+            ...(input.framing && !isThreeView ? { framing: input.framing } : {}),
             modelId: tierSpecNow.modelId,
             modelVersion: tierSpecNow.modelVersion,
             resolution: tierSpecNow.resolution,
@@ -3891,7 +3088,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       makeupLabel: getIdentityModelMeta(entry.modelId).label,
       previewAsset: entry.imageUri,
       shots: { front: entry.imageUri },
-      assetKind: 'single',
       ...(entry.remoteUrl ? { remoteShots: { front: entry.remoteUrl } } : {}),
       sourceType: 'generated',
       viewMode: 'portrait',
@@ -3928,874 +3124,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     return identityRecord;
   },
 
-  async createIdentityModule(input, opts) {
-    if (!input.frontUri) {
-      useToastStore.getState().show('请先上传正脸参考照', 'error');
-      return false;
-    }
-
-    const auth = useAuthStore.getState();
-    if (requiresLoginForAction(auth)) {
-      auth.openLoginGate('generate');
-      return false;
-    }
-
-    const bodyPresetId: FemaleBodyPresetId = input.bodyPresetId ?? DEFAULT_FEMALE_BODY_PRESET_ID;
-    const preset = getFemaleBodyPreset(bodyPresetId);
-    const modelId = input.modelId ?? DEFAULT_MODULE_MODEL_ID;
-    const modelVersion = input.modelVersion ?? DEFAULT_MODULE_MODEL_VERSION;
-    const resolution = input.resolution ?? DEFAULT_MODULE_RESOLUTION;
-    const existingNames = get().identities.map((x) => x.name);
-    const finalName =
-      normalizeIdentityModuleName(input.name ?? '') ||
-      suggestModuleName(bodyPresetId, existingNames);
-
-    const pricing = get().pricingConfig;
-    const quoted = quoteIdentityModuleCredits({
-      modelId,
-      modelVersion,
-      resolution,
-      groupRatio: pricing.groupRatio,
-      imageModelPricesUsd: get().imageModelPricesUsd,
-      imageModelVersionPricesUsd: get().imageModelVersionPricesUsd,
-      characterUnitPriceUsd: pricing.characterUnitPriceUsd,
-    });
-
-    const now = Date.now();
-    const moduleId = `mod_${now}_${makeHexToken().slice(0, 6)}`;
-    const bodyAsset = MEDIA_ASSETS[preset.bodyAssetKey] as number;
-    const poseAsset = MEDIA_ASSETS[preset.poseAssetKey] as number;
-
-    if (auth.dataMode === 'mock') {
-      if (auth.credits < quoted) {
-        auth.openPaywall(quoted, async () => {
-          const ok = await get().createIdentityModule(input, opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
-
-      useAuthStore.setState({
-        rawQuota: Math.max(0, auth.rawQuota - quoted * 50_000),
-        credits: Math.max(0, Math.round((auth.credits - quoted) * 100) / 100),
-      });
-
-      const faceTaskId = createIdempotentRequestId('styl', makeHexToken());
-      const fullbodyTaskId = createIdempotentRequestId('styl', makeHexToken());
-      const initialModuleMeta: IdentityModuleMetadata = {
-        bodyPresetId,
-        modelId,
-        modelVersion,
-        resolution,
-        sourceFrontUri: input.frontUri,
-        ...(input.extraUri ? { sourceExtraUri: input.extraUri } : {}),
-        cards: {
-          face: {
-            slot: 'face',
-            label: MODULE_CARD_LABELS.face,
-            aspectRatio: '2:3',
-            status: 'running',
-            taskId: faceTaskId,
-            updatedAt: now,
-          },
-          base_fullbody: {
-            slot: 'base_fullbody',
-            label: MODULE_CARD_LABELS.base_fullbody,
-            aspectRatio: '2:3',
-            status: 'pending',
-            updatedAt: now,
-          },
-          body_mannequin: {
-            slot: 'body_mannequin',
-            label: MODULE_CARD_LABELS.body_mannequin,
-            aspectRatio: '1:1',
-            status: 'ready',
-            uri: bodyAsset,
-            isPreset: true,
-            updatedAt: now,
-          },
-          pose_mannequin: {
-            slot: 'pose_mannequin',
-            label: MODULE_CARD_LABELS.pose_mannequin,
-            aspectRatio: '2:3',
-            status: 'ready',
-            uri: poseAsset,
-            isPreset: true,
-            updatedAt: now,
-          },
-        },
-      };
-
-      const record: StreamerIdentity = {
-        id: moduleId,
-        name: finalName,
-        shotsCount: 1,
-        has360: false,
-        polishLevel: 'studio',
-        polishLabel: '形象模组',
-        makeupId: modelId,
-        makeupLabel: preset.label,
-        previewAsset: input.frontUri,
-        shots: { front: input.frontUri },
-        assetKind: 'module',
-        module: initialModuleMeta,
-        sourceType: 'generated',
-        viewMode: 'portrait',
-        modelId,
-        aspectRatio: '2:3',
-        resolution,
-        identityLock: true,
-        isDemo: false,
-      };
-
-      const faceTask = normalizeGatewayTask({
-        task_id: faceTaskId,
-        kind: 'styling',
-        status: 'running',
-        progress: 30,
-        title: `${finalName} 人脸标准`,
-        image_uri: input.frontUri,
-        input: {
-          mode: 'retouch',
-          model: modelId,
-          model_version: modelVersion,
-          resolution,
-          aspect_ratio: '2:3',
-          prompt: buildModuleFaceCardPrompt(Boolean(input.extraUri)),
-        },
-        params: ['形象建模', '人脸标准', modelVersion, resolution],
-      });
-
-      const nextDefaultId =
-        input.setAsDefault !== false ? moduleId : get().defaultIdentityId || moduleId;
-      const nextIdentities = pinDefaultIdentityFirst(
-        dedupeIdentities([record, ...get().identities]),
-        nextDefaultId,
-      );
-
-      bumpSyncTasksEpoch();
-      set((s) => ({
-        identities: nextIdentities,
-        defaultIdentityId: nextDefaultId,
-        selectedIdentityId: moduleId,
-        works: prependTaskToWorks(s.works, faceTask),
-        worksFilter: 'all',
-        localVideoMetaByTaskId: {
-          ...s.localVideoMetaByTaskId,
-          [faceTaskId]: { title: `${finalName} 人脸标准`, cover: input.frontUri },
-        },
-      }));
-      void savePersistedIdentities('mock', nextIdentities, nextDefaultId);
-      useToastStore.getState().show('已提交形象模组生成任务', 'success');
-
-      const updateModuleCard = (
-        slot: 'face' | 'base_fullbody',
-        patch: Partial<NonNullable<IdentityModuleMetadata['cards']['face']>>,
-        coverUri?: string | number,
-      ) => {
-        const currentList = get().identities;
-        const updatedList = currentList.map((item) => {
-          if (item.id !== moduleId || !item.module) return item;
-          const prevCard = item.module.cards[slot] ?? {
-            slot,
-            label: MODULE_CARD_LABELS[slot],
-            aspectRatio: '2:3' as const,
-            status: 'pending' as const,
-          };
-          const nextModule: IdentityModuleMetadata = {
-            ...item.module,
-            cards: {
-              ...item.module.cards,
-              [slot]: { ...prevCard, ...patch, updatedAt: Date.now() },
-            },
-          };
-          const nextShots = { ...item.shots };
-          if (slot === 'face' && patch.status === 'ready' && patch.uri) {
-            nextShots.front = patch.uri;
-          }
-          if (slot === 'base_fullbody' && patch.status === 'ready' && patch.uri) {
-            nextShots.full = patch.uri;
-          }
-          return {
-            ...item,
-            ...(coverUri ? { previewAsset: coverUri } : {}),
-            shots: nextShots,
-            shotsCount: Math.max(
-              1,
-              (nextModule.cards.face?.status === 'ready' ? 1 : 0) +
-                (nextModule.cards.base_fullbody?.status === 'ready' ? 1 : 0),
-            ),
-            module: nextModule,
-          };
-        });
-        set({ identities: updatedList });
-        void savePersistedIdentities('mock', updatedList, get().defaultIdentityId || null);
-      };
-
-      const startMockFullbody = () => {
-        if (getCurrentStorageScope() !== 'mock') return;
-        const fullbodyTask = normalizeGatewayTask({
-          task_id: fullbodyTaskId,
-          kind: 'styling',
-          status: 'running',
-          progress: 30,
-          title: `${finalName} 素衣全身`,
-          image_uri: poseAsset,
-          input: {
-            mode: 'retouch',
-            model: modelId,
-            model_version: modelVersion,
-            resolution,
-            aspect_ratio: '2:3',
-            prompt: buildModuleBaseFullbodyPrompt(bodyPresetId),
-          },
-          params: ['形象建模', '素衣全身', modelVersion, resolution],
-        });
-        set((s) => ({
-          works: prependTaskToWorks(s.works, fullbodyTask),
-          localVideoMetaByTaskId: {
-            ...s.localVideoMetaByTaskId,
-            [fullbodyTaskId]: { title: `${finalName} 素衣全身`, cover: input.frontUri },
-          },
-        }));
-        updateModuleCard('base_fullbody', { status: 'running', taskId: fullbodyTaskId });
-
-        const tickFullbody = () => {
-          if (getCurrentStorageScope() !== 'mock') return;
-          const current = get().works.find((w) => w.task_id === fullbodyTaskId);
-          if (!current || current.status === 'succeeded' || current.status === 'failed') return;
-          const nextProg = Math.min(100, current.progress + 35);
-          if (nextProg < 100) {
-            set((s) => ({
-              works: s.works.map((w) =>
-                w.task_id === fullbodyTaskId ? { ...w, progress: nextProg } : w,
-              ),
-            }));
-            setTimeout(tickFullbody, 1400);
-            return;
-          }
-          const resultAsset = MEDIA_ASSETS.starmiroHomeKnit as number;
-          set((s) => ({
-            works: s.works.map((w) =>
-              w.task_id === fullbodyTaskId
-                ? { ...w, progress: 100, status: 'succeeded', image_uri: resultAsset }
-                : w,
-            ),
-          }));
-          updateModuleCard('base_fullbody', { status: 'ready', uri: resultAsset }, resultAsset);
-          useToastStore.getState().show(`「${finalName}」模组已生成完成`, 'success');
-        };
-        setTimeout(tickFullbody, 1400);
-      };
-
-      const tickFace = () => {
-        if (getCurrentStorageScope() !== 'mock') return;
-        const current = get().works.find((w) => w.task_id === faceTaskId);
-        if (!current || current.status === 'succeeded' || current.status === 'failed') return;
-        const nextProg = Math.min(100, current.progress + 35);
-        if (nextProg < 100) {
-          set((s) => ({
-            works: s.works.map((w) =>
-              w.task_id === faceTaskId ? { ...w, progress: nextProg } : w,
-            ),
-          }));
-          setTimeout(tickFace, 1400);
-          return;
-        }
-        const faceResult = input.frontUri;
-        set((s) => ({
-          works: s.works.map((w) =>
-            w.task_id === faceTaskId
-              ? { ...w, progress: 100, status: 'succeeded', image_uri: faceResult }
-              : w,
-          ),
-        }));
-        updateModuleCard('face', { status: 'ready', uri: faceResult });
-        startMockFullbody();
-      };
-      setTimeout(tickFace, 1400);
-      return true;
-    }
-
-    const activeToken = auth.token;
-    const startScope = getCurrentStorageScope();
-    if (!activeToken || !isLiveAccountScope(startScope)) {
-      auth.openLoginGate('generate');
-      return false;
-    }
-    if (get().gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
-      return false;
-    }
-
-    set({ submitting: true });
-    try {
-      const frontUploadPromise =
-        input.frontRemoteUrl && input.frontRemoteUrl.startsWith('http')
-          ? Promise.resolve<string | null>(input.frontRemoteUrl)
-          : uploadLocalOrAssetImageToGateway({
-              token: activeToken,
-              source: input.frontUri,
-              tag: 'module-src-front',
-              knownMeta: input.frontMeta,
-              scope: startScope,
-            });
-      const extraUploadPromise = input.extraUri
-        ? input.extraRemoteUrl && input.extraRemoteUrl.startsWith('http')
-          ? Promise.resolve<string | null>(input.extraRemoteUrl)
-          : uploadLocalOrAssetImageToGateway({
-              token: activeToken,
-              source: input.extraUri,
-              tag: 'module-src-extra',
-              knownMeta: input.extraMeta,
-              scope: startScope,
-            })
-        : Promise.resolve<string | null>(null);
-
-      const [frontUrl, extraUrl] = await Promise.all([frontUploadPromise, extraUploadPromise]);
-      if (!frontUrl) {
-        useToastStore.getState().show('正脸参考照上传失败，请重新选择', 'error');
-        return false;
-      }
-
-      const faceReqId = createIdempotentRequestId('styl', makeHexToken());
-      const facePayload = buildModuleCardStylingRequest({
-        slot: 'face',
-        requestId: faceReqId,
-        bodyPresetId,
-        modelId,
-        modelVersion,
-        resolution,
-        caps: get().gatewayCapabilities.styling,
-        frontUrl,
-        ...(extraUrl ? { extraUrl } : {}),
-      });
-      const created = await gatewayApi.createStyling(activeToken, facePayload);
-
-      const createdTask = normalizeGatewayTask(created);
-      const moduleMeta: IdentityModuleMetadata = {
-        bodyPresetId,
-        modelId,
-        modelVersion,
-        resolution,
-        sourceFrontUri: input.frontUri,
-        sourceFrontRemoteUrl: frontUrl,
-        ...(input.extraUri ? { sourceExtraUri: input.extraUri } : {}),
-        ...(extraUrl ? { sourceExtraRemoteUrl: extraUrl } : {}),
-        cards: {
-          face: {
-            slot: 'face',
-            label: MODULE_CARD_LABELS.face,
-            aspectRatio: facePayload.aspect_ratio,
-            status: 'running',
-            taskId: createdTask.task_id,
-            requestId: faceReqId,
-            updatedAt: Date.now(),
-          },
-          base_fullbody: {
-            slot: 'base_fullbody',
-            label: MODULE_CARD_LABELS.base_fullbody,
-            aspectRatio: facePayload.aspect_ratio,
-            status: 'pending',
-            updatedAt: Date.now(),
-          },
-          body_mannequin: {
-            slot: 'body_mannequin',
-            label: MODULE_CARD_LABELS.body_mannequin,
-            aspectRatio: '1:1',
-            status: 'ready',
-            uri: bodyAsset,
-            isPreset: true,
-            updatedAt: Date.now(),
-          },
-          pose_mannequin: {
-            slot: 'pose_mannequin',
-            label: MODULE_CARD_LABELS.pose_mannequin,
-            aspectRatio: '2:3',
-            status: 'ready',
-            uri: poseAsset,
-            isPreset: true,
-            updatedAt: Date.now(),
-          },
-        },
-      };
-
-      const record: StreamerIdentity = {
-        id: moduleId,
-        name: finalName,
-        shotsCount: 1,
-        has360: false,
-        polishLevel: 'studio',
-        polishLabel: '形象模组',
-        makeupId: modelId,
-        makeupLabel: preset.label,
-        previewAsset: input.frontUri,
-        shots: { front: input.frontUri },
-        remoteShots: { front: frontUrl },
-        assetKind: 'module',
-        module: moduleMeta,
-        sourceType: 'generated',
-        viewMode: 'portrait',
-        modelId,
-        aspectRatio: facePayload.aspect_ratio,
-        resolution,
-        identityLock: true,
-        isDemo: false,
-      };
-
-      const nextDefaultId =
-        input.setAsDefault !== false ? moduleId : get().defaultIdentityId || moduleId;
-      const nextIdentities = pinDefaultIdentityFirst(
-        dedupeIdentities([record, ...get().identities]),
-        nextDefaultId,
-      );
-
-      bumpSyncTasksEpoch();
-      set((s) => ({
-        identities: nextIdentities,
-        defaultIdentityId: nextDefaultId,
-        selectedIdentityId: moduleId,
-        works: prependTaskToWorks(s.works, createdTask),
-        worksFilter: 'all',
-        localVideoMetaByTaskId: {
-          ...s.localVideoMetaByTaskId,
-          [createdTask.task_id]: { title: `${finalName} 人脸标准`, cover: input.frontUri },
-        },
-      }));
-      void savePersistedIdentities(startScope, nextIdentities, nextDefaultId);
-      void useAuthStore.getState().refreshProfile();
-      useToastStore.getState().show('已提交形象模组，人脸完成后将自动合成全身卡', 'success');
-      return true;
-    } catch (err) {
-      if (isSessionExpiredError(err)) {
-        auth.handleSessionExpired();
-        return false;
-      }
-      if (err instanceof GatewayError && err.isInsufficientCredits) {
-        useAuthStore.getState().openPaywall(quoted, async () => {
-          const ok = await get().createIdentityModule(input, opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
-      const msg = err instanceof Error ? err.message : '形象模组提交失败';
-      useToastStore.getState().show(msg, 'error');
-      return false;
-    } finally {
-      set({ submitting: false });
-    }
-  },
-
-  async triggerModuleBaseFullbodyCard(moduleId, faceRemoteUrl) {
-    if (moduleFullbodyDispatchInFlight.has(moduleId)) {
-      return false;
-    }
-    const auth = useAuthStore.getState();
-    const startScope = getCurrentStorageScope();
-    if (auth.dataMode !== 'live' || !auth.token || !isLiveAccountScope(startScope)) {
-      return false;
-    }
-    const target = get().identities.find((x) => x.id === moduleId && isIdentityModule(x));
-    const mod = target?.module;
-    if (!target || !mod) return false;
-    const faceSource =
-      (faceRemoteUrl && faceRemoteUrl.startsWith('http') ? faceRemoteUrl : undefined) ??
-      mod.cards.face?.remoteUrl ??
-      mod.cards.face?.uri ??
-      mod.sourceFrontRemoteUrl ??
-      mod.sourceFrontUri;
-    if (!faceSource) return false;
-
-    moduleFullbodyDispatchInFlight.add(moduleId);
-    const activeToken = auth.token;
-    const preset = getFemaleBodyPreset(mod.bodyPresetId);
-    const poseAsset = MEDIA_ASSETS[preset.poseAssetKey] as number;
-
-    const patchFullbodyCard = (patch: Partial<NonNullable<IdentityModuleMetadata['cards']['base_fullbody']>>) => {
-      const currList = get().identities;
-      const nextList = currList.map((item) => {
-        if (item.id !== moduleId || !item.module) return item;
-        const prevCard = item.module.cards.base_fullbody ?? {
-          slot: 'base_fullbody' as const,
-          label: MODULE_CARD_LABELS.base_fullbody,
-          aspectRatio: '2:3' as const,
-          status: 'pending' as const,
-        };
-        return {
-          ...item,
-          module: {
-            ...item.module,
-            cards: {
-              ...item.module.cards,
-              base_fullbody: {
-                ...prevCard,
-                ...patch,
-                updatedAt: Date.now(),
-              },
-            },
-          },
-        };
-      });
-      set({ identities: nextList });
-      void savePersistedIdentities(startScope, nextList, get().defaultIdentityId || null);
-    };
-
-    try {
-      const [poseUrl, faceUrl] = await Promise.all([
-        uploadLocalOrAssetImageToGateway({
-          token: activeToken,
-          source: poseAsset,
-          tag: `module-pose-${preset.id}`,
-          scope: startScope,
-        }),
-        typeof faceSource === 'string' && faceSource.startsWith('http')
-          ? Promise.resolve<string | null>(faceSource)
-          : uploadLocalOrAssetImageToGateway({
-              token: activeToken,
-              source: faceSource,
-              tag: 'module-face',
-              scope: startScope,
-            }),
-      ]);
-
-      if (!poseUrl || !faceUrl) {
-        patchFullbodyCard({ status: 'failed', failReason: '姿态白模或人脸卡上传失败' });
-        return false;
-      }
-
-      if (getCurrentStorageScope() !== startScope || useAuthStore.getState().token !== activeToken) {
-        return false;
-      }
-
-      const reqId = createIdempotentRequestId('styl', makeHexToken());
-      const fullbodyPayload = buildModuleCardStylingRequest({
-        slot: 'base_fullbody',
-        requestId: reqId,
-        bodyPresetId: mod.bodyPresetId,
-        modelId: mod.modelId,
-        modelVersion: mod.modelVersion,
-        resolution: mod.resolution,
-        caps: get().gatewayCapabilities.styling,
-        faceUrl,
-        poseUrl,
-      });
-      const created = await gatewayApi.createStyling(activeToken, fullbodyPayload);
-
-      const createdTask = normalizeGatewayTask(created);
-      patchFullbodyCard({
-        aspectRatio: fullbodyPayload.aspect_ratio,
-        status: 'running',
-        taskId: createdTask.task_id,
-        requestId: reqId,
-        failReason: undefined,
-      });
-      set((s) => ({
-        works: prependTaskToWorks(s.works, createdTask),
-        localVideoMetaByTaskId: {
-          ...s.localVideoMetaByTaskId,
-          [createdTask.task_id]: {
-            title: `${target.name} 素衣全身`,
-            cover: mod.cards.face?.uri ?? target.previewAsset,
-          },
-        },
-      }));
-      return true;
-    } catch (err) {
-      if (isSessionExpiredError(err)) {
-        auth.handleSessionExpired();
-        return false;
-      }
-      const msg =
-        err instanceof GatewayError && err.isInsufficientCredits
-          ? err.message || '星钻不足'
-          : err instanceof Error
-            ? err.message
-            : '素衣全身卡提交失败';
-      patchFullbodyCard({ status: 'failed', failReason: msg });
-      useToastStore.getState().show(msg, 'error');
-      return false;
-    } finally {
-      moduleFullbodyDispatchInFlight.delete(moduleId);
-    }
-  },
-
-  async regenerateModuleCard(identityId, slot, opts) {
-    const target = get().identities.find((x) => x.id === identityId && isIdentityModule(x));
-    const mod = target?.module;
-    if (!target || !mod) {
-      useToastStore.getState().show('未找到对应形象模组', 'error');
-      return false;
-    }
-
-    const auth = useAuthStore.getState();
-    if (requiresLoginForAction(auth)) {
-      auth.openLoginGate('generate');
-      return false;
-    }
-
-    const pricing = get().pricingConfig;
-    const perCardCredits = quoteIdentityGenerationCredits({
-      modelId: mod.modelId,
-      modelVersion: mod.modelVersion,
-      resolution: mod.resolution,
-      groupRatio: pricing.groupRatio,
-      imageModelPricesUsd: get().imageModelPricesUsd,
-      imageModelVersionPricesUsd: get().imageModelVersionPricesUsd,
-      characterUnitPriceUsd: pricing.characterUnitPriceUsd,
-    });
-    const preset = getFemaleBodyPreset(mod.bodyPresetId);
-    const poseAsset = MEDIA_ASSETS[preset.poseAssetKey] as number;
-
-    const patchCard = (
-      patch: Partial<NonNullable<IdentityModuleMetadata['cards']['face']>>,
-      scope: IdentityStorageScope | null,
-      coverUri?: string | number,
-    ) => {
-      const nextList = get().identities.map((item) => {
-        if (item.id !== identityId || !item.module) return item;
-        const prevCard = item.module.cards[slot] ?? { slot, status: 'pending' as const };
-        const nextModule: IdentityModuleMetadata = {
-          ...item.module,
-          cards: {
-            ...item.module.cards,
-            [slot]: { ...prevCard, ...patch, updatedAt: Date.now() },
-          },
-        };
-        const nextShots = { ...item.shots };
-        if (slot === 'face' && patch.status === 'ready' && patch.uri) {
-          nextShots.front = patch.uri;
-        }
-        if (slot === 'base_fullbody' && patch.status === 'ready' && patch.uri) {
-          nextShots.full = patch.uri;
-        }
-        return {
-          ...item,
-          ...(coverUri ? { previewAsset: coverUri } : {}),
-          shots: nextShots,
-          module: nextModule,
-        };
-      });
-      set({ identities: nextList });
-      void savePersistedIdentities(scope, nextList, get().defaultIdentityId || null);
-    };
-
-    if (auth.dataMode === 'mock') {
-      if (auth.credits < perCardCredits) {
-        auth.openPaywall(perCardCredits, async () => {
-          const ok = await get().regenerateModuleCard(identityId, slot, opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
-
-      useAuthStore.setState({
-        rawQuota: Math.max(0, auth.rawQuota - perCardCredits * 50_000),
-        credits: Math.max(0, Math.round((auth.credits - perCardCredits) * 100) / 100),
-      });
-
-      const taskId = createIdempotentRequestId('styl', makeHexToken());
-      const slotLabel = slot === 'face' ? '人脸标准' : '素衣全身';
-      const newTask = normalizeGatewayTask({
-        task_id: taskId,
-        kind: 'styling',
-        status: 'running',
-        progress: 40,
-        title: `${target.name} 重洗${slotLabel}`,
-        image_uri: slot === 'face' ? mod.sourceFrontUri ?? target.previewAsset : poseAsset,
-        input: {
-          mode: 'retouch',
-          model: mod.modelId,
-          model_version: mod.modelVersion,
-          resolution: mod.resolution,
-          aspect_ratio: '2:3',
-          prompt:
-            slot === 'face'
-              ? buildModuleFaceCardPrompt(Boolean(mod.sourceExtraUri))
-              : buildModuleBaseFullbodyPrompt(mod.bodyPresetId),
-        },
-        params: ['形象建模', `重洗${slotLabel}`, mod.modelVersion, mod.resolution],
-      });
-
-      patchCard({ status: 'running', taskId, failReason: undefined }, 'mock');
-      set((s) => ({
-        works: prependTaskToWorks(s.works, newTask),
-        worksFilter: 'all',
-      }));
-      useToastStore.getState().show(`已重新提交${slotLabel}`, 'success');
-
-      setTimeout(() => {
-        if (getCurrentStorageScope() !== 'mock') return;
-        const resultAsset: string | number =
-          slot === 'face'
-            ? (mod.sourceFrontUri ?? (MEDIA_ASSETS.starmiroModelBase as number))
-            : (MEDIA_ASSETS.starmiroHomeKnit as number);
-        set((s) => ({
-          works: s.works.map((w) =>
-            w.task_id === taskId
-              ? { ...w, progress: 100, status: 'succeeded', image_uri: resultAsset }
-              : w,
-          ),
-        }));
-        patchCard(
-          { status: 'ready', uri: resultAsset, failReason: undefined },
-          'mock',
-          slot === 'base_fullbody' ? resultAsset : undefined,
-        );
-        useToastStore.getState().show(`「${target.name}」${slotLabel}已更新`, 'success');
-      }, 1800);
-      return true;
-    }
-
-    const activeToken = auth.token;
-    const startScope = getCurrentStorageScope();
-    if (!activeToken || !isLiveAccountScope(startScope)) {
-      auth.openLoginGate('generate');
-      return false;
-    }
-    if (get().gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
-      return false;
-    }
-
-    set({ submitting: true });
-    try {
-      const reqId = createIdempotentRequestId('styl', makeHexToken());
-      let cardPayload: ReturnType<typeof buildModuleCardStylingRequest>;
-
-      if (slot === 'face') {
-        const srcFront = mod.sourceFrontRemoteUrl ?? mod.sourceFrontUri;
-        if (!srcFront) {
-          useToastStore.getState().show('缺少原始正脸参考照，无法重洗人脸卡', 'error');
-          return false;
-        }
-        const [frontUrl, extraUrl] = await Promise.all([
-          typeof srcFront === 'string' && srcFront.startsWith('http')
-            ? Promise.resolve<string | null>(srcFront)
-            : uploadLocalOrAssetImageToGateway({
-                token: activeToken,
-                source: srcFront,
-                tag: 'module-src-front',
-                scope: startScope,
-              }),
-          mod.sourceExtraRemoteUrl || mod.sourceExtraUri
-            ? mod.sourceExtraRemoteUrl && mod.sourceExtraRemoteUrl.startsWith('http')
-              ? Promise.resolve<string | null>(mod.sourceExtraRemoteUrl)
-              : uploadLocalOrAssetImageToGateway({
-                  token: activeToken,
-                  source: mod.sourceExtraUri!,
-                  tag: 'module-src-extra',
-                  scope: startScope,
-                })
-            : Promise.resolve<string | null>(null),
-        ]);
-        if (!frontUrl) {
-          useToastStore.getState().show('正脸参考照上传失败，请稍后重试', 'error');
-          return false;
-        }
-        cardPayload = buildModuleCardStylingRequest({
-          slot: 'face',
-          requestId: reqId,
-          bodyPresetId: mod.bodyPresetId,
-          modelId: mod.modelId,
-          modelVersion: mod.modelVersion,
-          resolution: mod.resolution,
-          caps: get().gatewayCapabilities.styling,
-          frontUrl,
-          ...(extraUrl ? { extraUrl } : {}),
-        });
-      } else {
-        const faceSource =
-          mod.cards.face?.remoteUrl ??
-          mod.cards.face?.uri ??
-          mod.sourceFrontRemoteUrl ??
-          mod.sourceFrontUri;
-        if (!faceSource) {
-          useToastStore.getState().show('缺少人脸参考图，请先完成人脸卡', 'error');
-          return false;
-        }
-        const [poseUrl, faceUrl] = await Promise.all([
-          uploadLocalOrAssetImageToGateway({
-            token: activeToken,
-            source: poseAsset,
-            tag: `module-pose-${preset.id}`,
-            scope: startScope,
-          }),
-          typeof faceSource === 'string' && faceSource.startsWith('http')
-            ? Promise.resolve<string | null>(faceSource)
-            : uploadLocalOrAssetImageToGateway({
-                token: activeToken,
-                source: faceSource,
-                tag: 'module-face',
-                scope: startScope,
-              }),
-        ]);
-        if (!poseUrl || !faceUrl) {
-          useToastStore.getState().show('姿态白模或人脸卡上传失败，请稍后重试', 'error');
-          return false;
-        }
-        cardPayload = buildModuleCardStylingRequest({
-          slot: 'base_fullbody',
-          requestId: reqId,
-          bodyPresetId: mod.bodyPresetId,
-          modelId: mod.modelId,
-          modelVersion: mod.modelVersion,
-          resolution: mod.resolution,
-          caps: get().gatewayCapabilities.styling,
-          faceUrl,
-          poseUrl,
-        });
-      }
-
-      const created = await gatewayApi.createStyling(activeToken, cardPayload);
-
-      const createdTask = normalizeGatewayTask(created);
-      const slotLabel = slot === 'face' ? '人脸标准' : '素衣全身';
-      patchCard(
-        {
-          aspectRatio: cardPayload.aspect_ratio,
-          status: 'running',
-          taskId: createdTask.task_id,
-          requestId: reqId,
-          failReason: undefined,
-        },
-        startScope,
-      );
-      set((s) => ({
-        works: prependTaskToWorks(s.works, createdTask),
-        worksFilter: 'all',
-        localVideoMetaByTaskId: {
-          ...s.localVideoMetaByTaskId,
-          [createdTask.task_id]: {
-            title: `${target.name} 重洗${slotLabel}`,
-            cover: mod.cards.face?.uri ?? target.previewAsset,
-          },
-        },
-      }));
-      void useAuthStore.getState().refreshProfile();
-      useToastStore.getState().show(`已重新提交${slotLabel}`, 'success');
-      return true;
-    } catch (err) {
-      if (isSessionExpiredError(err)) {
-        auth.handleSessionExpired();
-        return false;
-      }
-      if (err instanceof GatewayError && err.isInsufficientCredits) {
-        useAuthStore.getState().openPaywall(perCardCredits, async () => {
-          const ok = await get().regenerateModuleCard(identityId, slot, opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
-      const msg = err instanceof Error ? err.message : '重洗提交失败';
-      useToastStore.getState().show(msg, 'error');
-      return false;
-    } finally {
-      set({ submitting: false });
-    }
-  },
-
   renameIdentity(identityId, nextName) {
-    const normalized = normalizeIdentityModuleName(nextName);
+    const normalized = normalizeIdentityName(nextName);
     if (!normalized) {
       useToastStore.getState().show('名称不能为空', 'error');
       return false;
@@ -4813,228 +3143,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       nextList,
       get().defaultIdentityId || null,
     );
-    return true;
-  },
-
-  async generateMultiviewFromStylingResult(entry, opts) {
-
-    const auth = useAuthStore.getState();
-    if (requiresLoginForAction(auth)) {
-      auth.openLoginGate('generate');
-      return false;
-    }
-
-    const pricing = get().pricingConfig;
-    const quoted = quoteIdentityGenerationCredits({
-      modelId: 'gpt-image-2.6',
-      modelVersion: 'sunburst',
-      resolution: '2K',
-      groupRatio: pricing.groupRatio,
-      imageModelPricesUsd: get().imageModelPricesUsd,
-      imageModelVersionPricesUsd: get().imageModelVersionPricesUsd,
-      characterUnitPriceUsd: pricing.characterUnitPriceUsd,
-    });
-    const mvTitle = `${entry.title || '妆造'} 360°`;
-
-    if (auth.dataMode === 'mock') {
-      if (auth.credits < quoted) {
-        auth.openPaywall(quoted, async () => {
-          const ok = await get().generateMultiviewFromStylingResult(entry, opts);
-          if (ok) opts?.onRetrySubmitted?.();
-        });
-        return false;
-      }
-
-      useAuthStore.setState({
-        rawQuota: Math.max(0, auth.rawQuota - quoted * 50_000),
-        credits: Math.max(0, Math.round((auth.credits - quoted) * 100) / 100),
-      });
-
-      const taskId = createIdempotentRequestId('char', makeHexToken());
-      const newTask = normalizeGatewayTask({
-        task_id: taskId,
-        kind: 'character',
-        status: 'running',
-        progress: 25,
-        title: mvTitle,
-        image_uri: entry.imageUri,
-        input: {
-          view_mode: 'multiview_8',
-          model: 'gpt-image-2.6',
-          model_version: 'sunburst',
-          aspect_ratio: '16:9',
-          resolution: '2K',
-          identity_lock: true,
-          ...(entry.prompt ? { prompt: entry.prompt } : {}),
-        },
-        params: ['全景定妆', 'GPT Image 2.6', '2K'],
-      });
-
-      bumpSyncTasksEpoch();
-      set((s) => ({
-        works: prependTaskToWorks(s.works, newTask),
-        worksFilter: 'all',
-        localVideoMetaByTaskId: {
-          ...s.localVideoMetaByTaskId,
-          [taskId]: {
-            title: mvTitle,
-            cover: entry.imageUri,
-          },
-        },
-      }));
-      useToastStore.getState().show('已提交 360° 定妆任务', 'success');
-
-      const tick = () => {
-        if (getCurrentStorageScope() !== 'mock') return;
-        const current = get().works.find((w) => w.task_id === taskId);
-        if (!current || current.status === 'succeeded' || current.status === 'failed') return;
-        const nextProg = Math.min(100, current.progress + 25);
-        const done = nextProg >= 100;
-        if (!done) {
-          set((s) => ({
-            works: s.works.map((w) =>
-              w.task_id === taskId ? { ...w, progress: nextProg } : w,
-            ),
-          }));
-          setTimeout(tick, 1600);
-          return;
-        }
-
-        const mvAsset = MEDIA_ASSETS.starmiroMultiview360 as number;
-        const completedTask: InfluencerTask = {
-          ...current,
-          progress: 100,
-          status: 'succeeded',
-          image_uri: mvAsset,
-          multiview_uri: mvAsset,
-          multiview_status: 'succeeded',
-        };
-        const mvId = `gw_${taskId}`;
-        const record: StreamerIdentity = {
-          id: mvId,
-          gatewayTaskId: taskId,
-          name: mvTitle,
-          shotsCount: 1,
-          has360: true,
-          polishLevel: 'studio',
-          polishLabel: '360°',
-          makeupId: 'gpt-image-2.6',
-          makeupLabel: '全景定妆',
-          previewAsset: entry.imageUri,
-          shots: { front: entry.imageUri },
-          multiviewAsset: mvAsset,
-          sourceType: 'generated',
-          viewMode: 'multiview_8',
-          modelId: 'gpt-image-2.6',
-          aspectRatio: '16:9',
-          resolution: '2K',
-          identityLock: true,
-          isDemo: false,
-        };
-        const nextIdentities = pinDefaultIdentityFirst(
-          dedupeIdentities([record, ...get().identities]),
-          mvId,
-        );
-        set((s) => ({
-          works: s.works.map((w) => (w.task_id === taskId ? completedTask : w)),
-          identities: nextIdentities,
-          defaultIdentityId: mvId,
-          selectedIdentityId: mvId,
-        }));
-        void savePersistedIdentities('mock', nextIdentities, mvId);
-        useToastStore.getState().show(`「${mvTitle}」已生成完成`, 'success');
-      };
-      setTimeout(tick, 1600);
-      return true;
-    }
-
-    const activeToken = auth.token;
-    if (!activeToken) {
-      auth.openLoginGate('generate');
-      return false;
-    }
-
-    if (get().gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
-      return false;
-    }
-
-    if (!entry.remoteUrl && !entry.imageUri) {
-      useToastStore.getState().show('缺少可用造型成片地址，无法发起多视角建档', 'error');
-      return false;
-    }
-
-    const startScope = getCurrentStorageScope();
-    const requestId = createIdempotentRequestId('char', makeHexToken());
-    const isUploadsReady = (scope: IdentityStorageScope | null): boolean => {
-      if (entry.remoteUrl && entry.remoteUrl.startsWith('http')) return true;
-      if (typeof entry.imageUri === 'string' && entry.imageUri.startsWith('http')) return true;
-      const key = buildScopedLocalUploadCacheKey(scope, entry.imageUri);
-      return Boolean(key && localImageUploadCache.peekResolved(key));
-    };
-
-    const optimisticTask = buildOptimisticTask({
-      requestId,
-      kind: 'character',
-      title: mvTitle,
-      imageUri: entry.imageUri,
-      initialPhase: isUploadsReady(startScope) ? 'creating' : 'uploading',
-      input: {
-        view_mode: 'multiview_8',
-        model: 'gpt-image-2.6',
-        model_version: 'sunburst',
-        aspect_ratio: '16:9',
-        resolution: '2K',
-        identity_lock: true,
-        ...(entry.prompt ? { prompt: entry.prompt } : {}),
-      },
-      params: ['全景定妆', 'GPT Image 2.6', '2K'],
-    });
-
-    dispatchOptimisticJob(
-      optimisticTask,
-      {
-        taskId: optimisticTask.task_id,
-        requestId,
-        kind: 'character',
-        scope: startScope,
-        quotedCredits: quoted,
-        fallbackErrorMessage: '三视图生成失败',
-        isUploadsReady,
-        execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
-          const refUrl =
-            entry.remoteUrl ||
-            (await uploadLocalOrAssetImageToGateway({
-              token,
-              source: entry.imageUri,
-              tag: 'styling-mv-front',
-              scope,
-            }));
-          if (!refUrl) {
-            throw new GatewayError('缺少可用造型成片地址，无法发起多视角建档');
-          }
-          if (!isJobActive()) {
-            return { created: null };
-          }
-          markCreating();
-          const payload = buildMultiviewHandoffFromStyling({
-            requestId: reqId,
-            styledResultUrl: refUrl,
-            prompt: entry.prompt,
-          });
-          const created = await gatewayApi.createCharacter(token, payload);
-          return {
-            created,
-            localMeta: {
-              title: mvTitle,
-              cover: entry.imageUri,
-            },
-          };
-        },
-      },
-      activeToken,
-    );
-
     return true;
   },
 
@@ -5108,144 +3216,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     void savePersistedIdentities(scope, nextIdentities, newId);
     useToastStore.getState().show('已存入形象库并设为默认', 'success');
     return record;
-  },
-
-  async saveNewIdentity(input) {
-    if (!input.shots.front) {
-      useToastStore.getState().show('请先采集正脸照片', 'error');
-      return false;
-    }
-
-    const auth = useAuthStore.getState();
-    if (requiresLoginForAction(auth)) {
-      auth.openLoginGate('generate');
-      return false;
-    }
-
-    const shotsCount = countCapturedShots(input.shots);
-    const finalName = input.name.trim() || `${shotsCount}视角实拍形象`;
-
-    if (auth.dataMode === 'mock') {
-      const newId = `id_${Date.now()}`;
-      const newIdentity: StreamerIdentity = {
-        id: newId,
-        name: finalName,
-        shotsCount,
-        has360: false,
-        polishLevel: 'natural',
-        polishLabel: '实拍采集',
-        makeupId: 'raw',
-        makeupLabel: `${shotsCount} 视角`,
-        previewAsset: input.shots.front,
-        shots: { ...input.shots },
-        ...(input.shotMeta ? { shotMeta: input.shotMeta } : {}),
-        sourceType: 'photo',
-        isDemo: false,
-      };
-
-      const nextDefaultId =
-        input.setAsDefault !== false ? newId : get().defaultIdentityId || newId;
-      const nextIdentities = pinDefaultIdentityFirst(
-        [newIdentity, ...get().identities],
-        nextDefaultId,
-      );
-
-      set({
-        identities: nextIdentities,
-        defaultIdentityId: nextDefaultId,
-        selectedIdentityId:
-          input.setAsDefault !== false || !get().selectedIdentityId
-            ? newId
-            : get().selectedIdentityId,
-        studioGeneration: null,
-      });
-
-      void savePersistedIdentities('mock', nextIdentities, nextDefaultId);
-      useToastStore
-        .getState()
-        .show(`已免费保存 ${shotsCount} 视角实拍形象`, 'success');
-      return true;
-    }
-
-    // Live Gateway Mode (direct 4-angle real-shot save without calling image generation)
-    const activeToken = auth.token;
-    const startScope = getCurrentStorageScope();
-    if (!activeToken) {
-      auth.openLoginGate('generate');
-      return false;
-    }
-
-    if (typeof input.shots.front !== 'string') {
-      useToastStore.getState().show('Live 模式请拍摄或从相册选取真实正脸照', 'error');
-      return false;
-    }
-
-    set({ submitting: true });
-    try {
-      const remoteShots = await uploadStudioShotsToGateway({
-        token: activeToken,
-        shots: input.shots,
-        shotMeta: input.shotMeta,
-        scope: startScope,
-      });
-      if (getCurrentStorageScope() !== startScope || useAuthStore.getState().token !== activeToken) {
-        return false;
-      }
-      const frontUrl = remoteShots.front;
-      if (!frontUrl) {
-        throw new GatewayError('Live 模式请上传真实正脸照片');
-      }
-
-      const newId = `id_${Date.now()}`;
-      const newIdentity: StreamerIdentity = {
-        id: newId,
-        name: finalName,
-        shotsCount,
-        has360: false,
-        polishLevel: 'natural',
-        polishLabel: '实拍采集',
-        makeupId: 'raw',
-        makeupLabel: `${shotsCount} 视角`,
-        previewAsset: frontUrl,
-        shots: { ...input.shots },
-        shotMeta: input.shotMeta,
-        remoteShots,
-        sourceType: 'photo',
-        isDemo: false,
-      };
-
-      const nextDefaultId =
-        input.setAsDefault !== false ? newId : get().defaultIdentityId || newId;
-      const nextIdentities = pinDefaultIdentityFirst(
-        [newIdentity, ...get().identities],
-        nextDefaultId,
-      );
-
-      set({
-        identities: nextIdentities,
-        defaultIdentityId: nextDefaultId,
-        selectedIdentityId:
-          input.setAsDefault !== false || !get().selectedIdentityId
-            ? newId
-            : get().selectedIdentityId,
-        studioGeneration: null,
-      });
-
-      void savePersistedIdentities(startScope, nextIdentities, nextDefaultId);
-      useToastStore
-        .getState()
-        .show(`已免费保存 ${shotsCount} 视角实拍形象`, 'success');
-      return true;
-    } catch (err) {
-      if (isSessionExpiredError(err)) {
-        await auth.handleSessionExpired();
-        return false;
-      }
-      useToastStore.getState().show(err instanceof Error ? err.message : '保存实拍形象失败', 'error');
-      return false;
-    } finally {
-      set({ submitting: false });
-    }
   },
 
   async importAlbumIdentity(input) {
@@ -7976,27 +5946,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       );
 
       const prevIdentities = get().identities;
-      const moduleSubTaskIds = collectModuleSubTaskIds(prevIdentities);
-      const tasksForCharacterMerge =
-        moduleSubTaskIds.size > 0
-          ? normalized.filter((t) => !moduleSubTaskIds.has(t.task_id))
-          : normalized;
       const mergedIdentities = mergeGatewayCharactersIntoIdentities(
         prevIdentities,
-        tasksForCharacterMerge,
+        normalized,
         metaMap,
       );
-      const moduleReconcile = reconcileModuleIdentitiesWithTasks(
-        mergedIdentities,
-        normalized,
-      );
-      const reconciledIdentities = moduleReconcile.identities;
       const nextDefaultId =
         get().defaultIdentityId &&
-        reconciledIdentities.some((x) => x.id === get().defaultIdentityId)
+        mergedIdentities.some((x) => x.id === get().defaultIdentityId)
           ? get().defaultIdentityId
-          : reconciledIdentities[0]?.id ?? '';
-      const orderedIdentities = pinDefaultIdentityFirst(reconciledIdentities, nextDefaultId);
+          : mergedIdentities[0]?.id ?? '';
+      const orderedIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
       const nextSelectedId = resolveNextSelectedIdentityId(
         orderedIdentities,
         get().selectedIdentityId,
@@ -8030,7 +5990,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       );
       const worksChanged = !areTaskListsEqual(prevWorksNow, mergedWorks);
       const identitiesChanged =
-        moduleReconcile.changed ||
         orderedIdentities.length !== prevIdentities.length ||
         orderedIdentities.some((item, idx) => {
           const prevItem = prevIdentities[idx];
@@ -8040,8 +5999,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             item.previewAsset !== prevItem.previewAsset ||
             item.multiviewAsset !== prevItem.multiviewAsset ||
             item.has360 !== prevItem.has360 ||
-            item.name !== prevItem.name ||
-            item.module !== prevItem.module
+            item.name !== prevItem.name
           );
         }) ||
         nextDefaultId !== get().defaultIdentityId;
@@ -8105,19 +6063,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             return get().syncLiveTasks({ fresh: true });
           })
           .catch(() => undefined);
-      }
-
-      for (const readyMod of moduleReconcile.modulesReadyForFullbody) {
-        if (!moduleFullbodyDispatchInFlight.has(readyMod.id)) {
-          void get().triggerModuleBaseFullbodyCard(
-            readyMod.id,
-            readyMod.module?.cards.face?.remoteUrl,
-          );
-        }
-      }
-
-      for (const doneMod of moduleReconcile.newlyCompletedModules) {
-        useToastStore.getState().show(`「${doneMod.name}」模组已生成完成`, 'success');
       }
     };
 

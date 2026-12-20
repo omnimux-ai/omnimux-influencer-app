@@ -8,6 +8,7 @@ import {
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import { useSafeBack } from '@/components/ui/useSafeBack';
+import type { StylingOutputViewMode } from '@/domain/influencer/styling';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -15,7 +16,9 @@ import { useThemeAccent } from '@/theme/use-theme-accent';
 export default function IdentityStudioModalScreen() {
   const accent = useThemeAccent();
   const router = useRouter();
-  const { styleHint } = useLocalSearchParams<{ styleHint?: string }>();
+  const { styleHint, view } = useLocalSearchParams<{ styleHint?: string; view?: string }>();
+  const initialOutputViewMode: StylingOutputViewMode =
+    view === 'three_view' ? 'three_view' : 'single';
   const goBack = useSafeBack('/');
   const dataMode = useAuthStore((s) => s.dataMode);
   const stylingWorkbenchRef = useRef<StylingWorkbenchHandle>(null);
@@ -61,9 +64,10 @@ export default function IdentityStudioModalScreen() {
 
       <View style={styles.flex1}>
         <StylingWorkbench
-          key={dataMode}
+          key={`${dataMode}:${initialOutputViewMode}`}
           active
           onboardingStyleHint={styleHint}
+          initialOutputViewMode={initialOutputViewMode}
           workbenchRef={stylingWorkbenchRef}
           onResultModeChange={setStylingResultMode}
           onRetouchModeChange={setStylingRetouchMode}

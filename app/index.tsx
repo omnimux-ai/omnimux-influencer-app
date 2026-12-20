@@ -7,7 +7,6 @@ import {
   MonitorUp,
   Play,
   Plus,
-  Rotate3d,
   Sparkles,
   User,
   UserCheck,
@@ -942,99 +941,72 @@ export default function HomeScreen() {
               {/* Row 3: Popular Tools */}
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>热门工具</Text>
-                <View style={styles.toolsGrid}>
-                  <View style={styles.toolsRow}>
-                    <SpringPressable
-                      accessibilityRole="button"
-                      accessibilityLabel="我的形象"
-                      haptic
-                      onPress={() => router.push('/identities')}
-                      containerStyle={styles.toolCardWrap}
-                      style={styles.toolCard}
-                      pressedStyle={styles.toolCardPressed}
+                <View style={styles.toolsRow}>
+                  <SpringPressable
+                    accessibilityRole="button"
+                    accessibilityLabel="我的形象"
+                    haptic
+                    onPress={() => router.push('/identities')}
+                    containerStyle={styles.toolCardWrap}
+                    style={styles.toolCard}
+                    pressedStyle={styles.toolCardPressed}
+                  >
+                    <UserCheck size={15} color={COLORS.textPrimary} strokeWidth={1.9} />
+                    <Text
+                      style={styles.toolLabel}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
                     >
-                      <UserCheck size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                      <Text
-                        style={styles.toolLabel}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.85}
-                      >
-                        我的形象
-                      </Text>
-                    </SpringPressable>
+                      我的形象
+                    </Text>
+                  </SpringPressable>
 
-                    <SpringPressable
-                      accessibilityRole="button"
-                      accessibilityLabel="形象建模"
-                      haptic
-                      onPress={() => {
-                        prepareStudio('fresh');
-                        router.push('/multiview-modeling');
-                      }}
-                      containerStyle={styles.toolCardWrap}
-                      style={styles.toolCard}
-                      pressedStyle={styles.toolCardPressed}
+                  <SpringPressable
+                    accessibilityRole="button"
+                    accessibilityLabel="超清视频"
+                    haptic
+                    onPress={() => {
+                      prepareUpscaleVideo(null);
+                      router.push('/upscale-video');
+                    }}
+                    containerStyle={styles.toolCardWrap}
+                    style={styles.toolCard}
+                    pressedStyle={styles.toolCardPressed}
+                  >
+                    <MonitorUp size={15} color={COLORS.textPrimary} strokeWidth={1.9} />
+                    <Text
+                      style={styles.toolLabel}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
                     >
-                      <Rotate3d size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                      <Text
-                        style={styles.toolLabel}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.85}
-                      >
-                        形象建模
-                      </Text>
-                    </SpringPressable>
-                  </View>
+                      超清视频
+                    </Text>
+                  </SpringPressable>
 
-                  <View style={styles.toolsRow}>
-                    <SpringPressable
-                      accessibilityRole="button"
-                      accessibilityLabel="超清视频"
-                      haptic
-                      onPress={() => {
-                        prepareUpscaleVideo(null);
-                        router.push('/upscale-video');
-                      }}
-                      containerStyle={styles.toolCardWrap}
-                      style={styles.toolCard}
-                      pressedStyle={styles.toolCardPressed}
+                  <SpringPressable
+                    accessibilityRole="button"
+                    accessibilityLabel="超清图片"
+                    haptic
+                    onPress={() => {
+                      prepareUpscaleImage(null);
+                      router.push('/upscale-image');
+                    }}
+                    containerStyle={styles.toolCardWrap}
+                    style={styles.toolCard}
+                    pressedStyle={styles.toolCardPressed}
+                  >
+                    <Focus size={15} color={COLORS.textPrimary} strokeWidth={1.9} />
+                    <Text
+                      style={styles.toolLabel}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
                     >
-                      <MonitorUp size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                      <Text
-                        style={styles.toolLabel}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.85}
-                      >
-                        超清视频
-                      </Text>
-                    </SpringPressable>
-
-                    <SpringPressable
-                      accessibilityRole="button"
-                      accessibilityLabel="超清图片"
-                      haptic
-                      onPress={() => {
-                        prepareUpscaleImage(null);
-                        router.push('/upscale-image');
-                      }}
-                      containerStyle={styles.toolCardWrap}
-                      style={styles.toolCard}
-                      pressedStyle={styles.toolCardPressed}
-                    >
-                      <Focus size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                      <Text
-                        style={styles.toolLabel}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.85}
-                      >
-                        超清图片
-                      </Text>
-                    </SpringPressable>
-                  </View>
+                      超清图片
+                    </Text>
+                  </SpringPressable>
                 </View>
               </View>
 
@@ -1433,9 +1405,6 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.titleSection,
     color: COLORS.textPrimary,
   },
-  toolsGrid: {
-    gap: SPACING.sm,
-  },
   toolsRow: {
     flexDirection: 'row',
     gap: SPACING.sm,
@@ -1447,13 +1416,13 @@ const styles = StyleSheet.create({
     ...SQUIRCLE,
     minHeight: 50,
     paddingVertical: 12,
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
   },
   toolCardPressed: {
     backgroundColor: COLORS.surfaceElevated,

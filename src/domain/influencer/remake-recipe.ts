@@ -1,9 +1,5 @@
 import { FEMALE_HAIRSTYLES } from './hairstyles';
 import {
-  isIdentityModule,
-  resolveModuleVideoHumanCards,
-} from './identity-module';
-import {
   countCapturedShots,
   SHOT_SLOT_ORDER,
 } from './identity-design';
@@ -446,8 +442,6 @@ export function buildMotionReferencePlan(params: {
     | 'previewAsset'
     | 'sourceType'
     | 'viewMode'
-    | 'assetKind'
-    | 'module'
   >;
   styleRefs?: MotionStyleRefInput[];
   customRefs?: Pick<
@@ -482,32 +476,7 @@ export function buildMotionReferencePlan(params: {
     });
   };
 
-  if (isIdentityModule(params.identity)) {
-    const humanCards = resolveModuleVideoHumanCards(params.identity as StreamerIdentity);
-    for (const card of humanCards) {
-      const remoteUrl =
-        card.remoteUrl && card.remoteUrl.startsWith('http')
-          ? card.remoteUrl
-          : typeof card.uri === 'string' && card.uri.startsWith('http')
-            ? card.uri
-            : undefined;
-      const localUri =
-        !remoteUrl && typeof card.uri === 'string' && !card.uri.startsWith('mock://')
-          ? card.uri
-          : undefined;
-      const assetModule = !remoteUrl && !localUri && typeof card.uri === 'number' ? card.uri : undefined;
-      if (!remoteUrl && !localUri && assetModule === undefined) continue;
-      pushIfRoom({
-        kind: 'identity',
-        roleLabel: card.roleLabel,
-        slot: card.mappedShotSlot,
-        remoteUrl,
-        localUri,
-        assetModule,
-        fileName: `${params.identity.id}-${card.slot}`,
-      });
-    }
-  } else if (params.identity.sourceType === 'generated') {
+  if (params.identity.sourceType === 'generated') {
     const preview = params.identity.previewAsset;
     if (typeof preview === 'string' && preview) {
       if (preview.startsWith('http')) {
@@ -538,35 +507,33 @@ export function buildMotionReferencePlan(params: {
     }
   }
 
-  if (!isIdentityModule(params.identity)) {
-    for (const slot of SHOT_SLOT_ORDER) {
-      const cachedRemote = params.identity.remoteShots?.[slot];
-      const rawShot = params.identity.shots[slot];
-      const remoteUrl =
-        cachedRemote && cachedRemote.startsWith('http')
-          ? cachedRemote
-          : typeof rawShot === 'string' && rawShot.startsWith('http')
-            ? rawShot
-            : undefined;
-      const localUri =
-        !remoteUrl && typeof rawShot === 'string' && !rawShot.startsWith('mock://')
+  for (const slot of SHOT_SLOT_ORDER) {
+    const cachedRemote = params.identity.remoteShots?.[slot];
+    const rawShot = params.identity.shots[slot];
+    const remoteUrl =
+      cachedRemote && cachedRemote.startsWith('http')
+        ? cachedRemote
+        : typeof rawShot === 'string' && rawShot.startsWith('http')
           ? rawShot
           : undefined;
-      if (!remoteUrl && !localUri) continue;
+    const localUri =
+      !remoteUrl && typeof rawShot === 'string' && !rawShot.startsWith('mock://')
+        ? rawShot
+        : undefined;
+    if (!remoteUrl && !localUri) continue;
 
-      const isPrimary = plan.length === 0;
-      pushIfRoom({
-        kind: 'identity',
-        roleLabel: isPrimary ? '主出镜形象' : '人物多视角参考',
-        ...(!isPrimary ? { detail: IDENTITY_SHOT_DETAIL_LABELS[slot] } : {}),
-        slot,
-        remoteUrl,
-        localUri,
-        bytes: params.identity.shotMeta?.[slot]?.bytes,
-        mimeType: params.identity.shotMeta?.[slot]?.mimeType,
-        fileName: `${params.identity.id}-${slot}`,
-      });
-    }
+    const isPrimary = plan.length === 0;
+    pushIfRoom({
+      kind: 'identity',
+      roleLabel: isPrimary ? '主出镜形象' : '人物多视角参考',
+      ...(!isPrimary ? { detail: IDENTITY_SHOT_DETAIL_LABELS[slot] } : {}),
+      slot,
+      remoteUrl,
+      localUri,
+      bytes: params.identity.shotMeta?.[slot]?.bytes,
+      mimeType: params.identity.shotMeta?.[slot]?.mimeType,
+      fileName: `${params.identity.id}-${slot}`,
+    });
   }
 
   if (plan.length === 0 && typeof params.identity.previewAsset === 'string') {
