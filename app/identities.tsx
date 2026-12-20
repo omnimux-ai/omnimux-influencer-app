@@ -432,8 +432,8 @@ export default function IdentitiesLibraryScreen() {
               style={({ pressed }) => [
                 styles.moduleSlotPill,
                 selected && {
-                  backgroundColor: accent.container,
-                  borderColor: accent.border,
+                  backgroundColor: accent.primary,
+                  borderColor: accent.primary,
                 },
                 pressed && styles.pressed,
               ]}
@@ -442,7 +442,7 @@ export default function IdentitiesLibraryScreen() {
               <Text
                 style={[
                   styles.moduleSlotText,
-                  selected && { color: accent.onContainer },
+                  selected && { color: accent.onPrimary },
                 ]}
                 numberOfLines={1}
               >
@@ -866,7 +866,7 @@ const styles = StyleSheet.create({
   moduleSlotText: {
     fontSize: 12,
     fontWeight: '600',
-    color: COLORS.textSecondary,
+    color: COLORS.textPrimary,
   },
   renameInput: {
     ...SQUIRCLE,

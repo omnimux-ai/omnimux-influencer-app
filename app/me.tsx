@@ -1,21 +1,24 @@
 import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { AlertCircle, Check, ChevronRight, Gem } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
-import type { DataMode } from '@/config/env';
+import { getApiBaseUrl, type DataMode } from '@/config/env';
 import { hasAvailableAppUpdate } from '@/domain/influencer/app-update';
 import {
   THEME_ACCENT_ORDER,
   THEME_ACCENT_PALETTES,
 } from '@/domain/influencer/theme-accent';
+import { openWebUrl } from '@/services/web/web-storage';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useThemeStore } from '@/stores/theme-store';
@@ -48,6 +51,7 @@ export default function MeScreen() {
 
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const [retryingAccount, setRetryingAccount] = useState(false);
+  const [deleteSheetOpen, setDeleteSheetOpen] = useState(false);
   const tapCountRef = useRef(0);
   const tapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -285,6 +289,24 @@ export default function MeScreen() {
               <ChevronRight size={16} color={COLORS.textMuted} />
             </View>
           </SpringPressable>
+
+          {dataMode === 'live' && !isGuest ? (
+            <>
+              <View style={styles.groupedDivider} />
+              <SpringPressable
+                accessibilityRole="button"
+                accessibilityLabel="注销账号"
+                haptic
+                pressScale={0.985}
+                onPress={() => setDeleteSheetOpen(true)}
+                style={styles.groupedNavRow}
+                pressedStyle={styles.groupedNavRowPressed}
+              >
+                <Text style={[styles.rowTitle, { color: COLORS.error }]}>注销账号</Text>
+                <ChevronRight size={16} color={COLORS.textMuted} />
+              </SpringPressable>
+            </>
+          ) : null}
         </View>
 
         {devPanelOpen ? (
@@ -322,6 +344,46 @@ export default function MeScreen() {
           <Text style={styles.versionText}>{`星镜拍 ${appVersion}`}</Text>
         </Pressable>
       </ScrollView>
+
+      <BottomSheetModal
+        visible={deleteSheetOpen}
+        title="注销账号"
+        onClose={() => setDeleteSheetOpen(false)}
+        footer={
+          <View style={styles.deleteFooter}>
+            <InkButton
+              label="取消"
+              variant="secondary"
+              onPress={() => setDeleteSheetOpen(false)}
+              style={{ flex: 1 }}
+            />
+            <InkButton
+              label="前往安全中心"
+              onPress={() => {
+                setDeleteSheetOpen(false);
+                const securityUrl = `${getApiBaseUrl()}/security`;
+                if (Platform.OS === 'web') {
+                  if (!openWebUrl(securityUrl) && typeof window !== 'undefined') {
+                    window.location.assign(securityUrl);
+                  }
+                  return;
+                }
+                void WebBrowser.openBrowserAsync(securityUrl);
+              }}
+              style={{ flex: 1 }}
+            />
+          </View>
+        }
+      >
+        <View style={styles.deleteBody}>
+          <Text style={styles.deleteText}>
+            永久注销账号后，您的云端形象、历史作品与剩余星钻将被清空且无法恢复。
+          </Text>
+          <Text style={styles.deleteHint}>
+            如已开通 Apple 自动续费会员，请同时在 iPhone「设置」中取消对应订阅。
+          </Text>
+        </View>
+      </BottomSheetModal>
     </View>
   );
 }
@@ -544,6 +606,25 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.textMuted,
     fontVariant: ['tabular-nums'],
+  },
+  deleteBody: {
+    gap: 10,
+    paddingBottom: 6,
+  },
+  deleteText: {
+    fontSize: 14,
+    lineHeight: 21,
+    color: COLORS.textPrimary,
+  },
+  deleteHint: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: COLORS.textSecondary,
+  },
+  deleteFooter: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 10,
   },
   pressed: {
     transform: [{ scale: 0.97 }],
