@@ -242,7 +242,7 @@ flowchart TB
 
 ### 6.2 Phase 1 排序打分公式
 
-$$\text{Score}(u, i) = 0.35 \cdot S_{\text{tag}}(u, i) + 0.25 \cdot S_{\text{import}}(u, i) + 0.20 \cdot S_{\text{conv}}(i) + 0.10 \cdot S_{\text{fresh}}(i) + 0.10 \cdot S_{\text{ctx}}(u, i) + B_{\text{explore}}(u, i) - P_{\text{fatigue}}(u, i)$$
+$$\text{Score}(u, i) = 0.30 \cdot S_{\text{tag}}(u, i) + 0.22 \cdot S_{\text{import}}(u, i) + 0.18 \cdot S_{\text{conv}}(i) + 0.12 \cdot S_{\text{identity\_fit}}(u, i) + 0.08 \cdot S_{\text{fresh}}(i) + 0.10 \cdot S_{\text{ctx}}(u, i) + B_{\text{explore}}(u, i) - P_{\text{fatigue}}(u, i)$$
 
 - **标签匹配分** $S_{\text{tag}}(u, i)$：按维度系数加权求和（`aesthetic_style` 1.2、`action_type` 1.1、`outfit/scene` 0.8），除以 $\sqrt{|T_i|}$ 防止多标签模板占便宜。
 - **导入强化分** $S_{\text{import}}(u, i)$：命中近 14 天导入标签集合时额外加权；若为补齐用户曾导入缺口的新入库模板，在首次下发时给予一次性 Top 6 提权。
@@ -251,8 +251,17 @@ $$\text{Score}(u, i) = 0.35 \cdot S_{\text{tag}}(u, i) + 0.25 \cdot S_{\text{imp
 $$S_{\text{conv}}(i) = \frac{\text{remake\_submits}_i + 50 \cdot p_0}{\text{impressions}_i + 50}$$
 
   其中 $p_0$ 为同品类平均复刻转化率，平滑参数 $m = 50$ 用于避免小样本噪声。
+- **第一方形象资产适配分** $S_{\text{identity\_fit}}(u, i)$（P1）：详见 §6.2.1，基于端内结构化女性形象资产计算，无外站主页爬取依赖。
 - **时段与角色上下文** $S_{\text{ctx}}(u, i)$：`16:00–19:30` 对 `live_streamer` 提权 `short_le_10s` 与 `pre_live_warmup` 模板。
 - **疲劳与负反馈惩罚** $P_{\text{fatigue}}(u, i)$：近 7 天已复刻同模板 `-0.8`；近 72h 有效曝光 `>= 3` 次零点击 `-0.5`；已收藏单条模板在 `推荐` 流施加轻度去重降权 `-0.4`（提权同类风格/动作的新模板，避免已收藏单条霸屏首页，找回统一走 `收藏` Tab）；命中负向秒划/减少此类标签按权重扣减。
+
+#### 6.2.1 第一方形象资产 × 模板适配度（$S_{\text{identity\_fit}}$，P1）
+
+- **纯第一方信号来源（不爬外站本人主页）**：仅消费星镜拍端内已有结构化资产，规避外站账号隐私顾虑、平台反爬风控以及「旧作品风格锁死升级诉求」问题。
+- **维度 1 身材标尺 × 模板景别/动态匹配**：结合默认 `形象模组` 或偏好中的 `body_preset_id`（`female_158_petite` / `female_164_standard` / `female_164_curvy` / `female_168_balanced` / `female_175_tall`）与模板 `framing`（`closeup` / `half_body` / `full_body`）和 `motion_intensity`（`low` / `medium` / `high`），优先提权比例友好模板（如娇小身形提权近景/半身稳脸模板，高挑身形提权全身街拍与礼服长镜），对易造成身材比例失真的大幅跨体型模板轻度降权。
+- **维度 2 形象资产完备度 × 模板可复刻门槛**：区分完整 4 卡 `形象模组`（`素衣全身` / `人脸标准` / `身材标尺` / `姿态白模`）与仅单张正脸照。仅单正脸照用户优先提权 `remake_feasibility >= 0.80` 且非全身高动态模板，降低首次复刻「吃妆 / 发腮 / 肢体变形」失败率；完整 `形象模组` 用户解锁全身与高动态模板满额加权。
+- **维度 3 端内妆造气质亲和度**：读取用户最近在 `真人妆造`（`identity-studio`）与 `动作复刻` 主动选用并保存的服装、发型、妆容偏好枚举，与模板的 `aesthetic_style`、`outfit_tags`、`scene_tags` 做软匹配加权。
+- **隐私与冷启降级边界**：仅消费结构化枚举属性（`body_preset_id`、`identity_kind`、脱敏妆造标签），严禁将用户私人原照或人脸特征写入公共特征池或公共采集指令；无真实形象且未选 `body_preset_id` 时取中性分 `0.5`。
 
 ### 6.3 重排打散、赛马池与兜底策略
 
@@ -263,7 +272,7 @@ $$S_{\text{conv}}(i) = \frac{\text{remake\_submits}_i + 50 \cdot p_0}{\text{impr
 
 ### 6.4 算法分期演进路线
 
-- **Phase 1（P0 锁定落地）**：四端同源词表 + 3 步冷启动引导 + 规则多路召回 + 线性可调打分 + 打散与赛马池。
+- **Phase 1（P0 锁定落地，P1 纳入 `S_identity_fit`）**：四端同源词表 + 3 步冷启动引导 + 规则多路召回 + 线性可调打分（含 P1 第一方形象资产 × 模板适配度加权 $S_{\text{identity\_fit}}$）+ 打散与赛马池。
 - **Phase 2（模板 `>= 1000` 条、DAU `>= 5k`）**：引入视频/封面多模态向量做相似模板召回，基于真实 `remake_submit` 样本训练 LightGBM 轻精排。
 - **Phase 3（规模化增长期）**：双塔召回 + 多目标融合精排（同时建模点击、完播、复刻提交、成片保存率），配合在线 A/B 分桶持续迭代。
 
@@ -324,6 +333,8 @@ $$\text{GapScore}(t) = \frac{0.65 \cdot \log(1 + U_{\text{import}, 7d}(t)) + 0.3
 - `session_id`: `string`（客户端单次浏览会话 ID）
 - `refresh`: `'0' | '1'`（下拉刷新标记）
 - `session_signals`: `string`（可选，JSON 编码的最近 `<= 10` 条 `SessionRealtimeSignal`，URL 编码传输）
+- `body_preset_id`: `FemaleBodyPresetId`（可选，向后兼容；已登录服务端亦可直接从用户偏好与默认云端形象读取）
+- `identity_kind`: `'module' | 'single_photo' | 'none'`（可选，向后兼容；仅传递结构化资产完备度枚举，不传原照或特征向量）
 
 **Response `data` Schema**：
 
@@ -446,3 +457,4 @@ export interface FeedEventsBatchRequest {
   1. 早期模板池不足 80–150 条导致强个性化反复出现旧卡 → 靠阶梯兜底与 `>= 15%` 探索槽位破局。
   2. 单用户重度偏门导入污染公共爬虫 → 靠 K-匿名独立用户阈值 + 单人单日封顶 + 4 道质检门禁拦截。
   3. 仅追求停留时长或越界使用私人相册素材 → 排序锚定 `remake_submit` 与 `remake_feasibility`，并严格隔离渠道 A/B 与尊从 `X-Telemetry-Opt-Out`。
+  4. 不纳入「抓取并长期存储用户本人第三方账号主页与账号测评」→ 避免触碰主力大号隐私顾虑、将想转型升级的创作者锁死在旧作品风格中，以及承受主页列表反爬与合规成本；统一由第一方 $S_{\text{identity\_fit}}$ 适配加权与用户主动提交的单条链接导入信号承接。
