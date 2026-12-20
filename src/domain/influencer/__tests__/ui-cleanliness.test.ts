@@ -491,22 +491,26 @@ describe('ui cleanliness contract', () => {
     }
   });
 
-  it('enforces Atelier Darkroom v3.0 tokens, SegmentedTrack elevation, and remake structural subtraction', async () => {
+  it('enforces Atelier Glass & Tonal Motion v4.0 tokens, SegmentedTrack sliding indicator, and remake structural subtraction', async () => {
     const [tokensSrc, segmentedSrc, remakeSrc] = await Promise.all([
       readRepoText('src/theme/tokens.ts'),
       readRepoText('src/components/ui/SegmentedTrack.tsx'),
       readRepoText('app/remake.tsx'),
     ]);
 
-    for (const hex of ['#09090B', '#141416', '#18181B', '#1C1C20', '#0B0B0D', '#F8F7F4', '#F29BB5']) {
+    for (const hex of ['#09090B', '#131316', '#18181C', '#1E1E24', '#24242A', '#0B0B0D', '#F8F7F4', '#F29BB5']) {
       expect(tokensSrc).toContain(hex);
+    }
+    for (const requiredSymbol of ['SQUIRCLE', 'TYPOGRAPHY', 'MOTION_SPRINGS', 'MATERIALS']) {
+      expect(tokensSrc).toContain(requiredSymbol);
     }
     for (const forbidden of ['#7961F2', '#9E2BFF', '#E61CB5', '#FF2478']) {
       expect(tokensSrc).not.toContain(forbidden);
     }
 
-    expect(segmentedSrc).toContain('COLORS.surfaceHistory');
-    expect(segmentedSrc).toContain('COLORS.textPrimary');
+    expect(segmentedSrc).toContain('MOTION_SPRINGS.morph');
+    expect(segmentedSrc).toContain('accent.container');
+    expect(segmentedSrc).toContain('accent.onContainer');
     expect(segmentedSrc).not.toContain('backgroundColor: COLORS.surfaceInk');
 
     expect(remakeSrc).not.toContain('panelCard');

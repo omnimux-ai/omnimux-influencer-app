@@ -1,6 +1,16 @@
 import * as Haptics from 'expo-haptics';
-import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from 'react-native';
+import { COLORS, MOTION_SPRINGS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
+import { useAccessibilityPrefs } from './useAccessibilityPrefs';
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -16,73 +26,137 @@ interface SegmentedTrackProps<T extends string> {
   style?: ViewStyle;
 }
 
+const TRACK_PADDING = 4;
+
 export function SegmentedTrack<T extends string>(props: SegmentedTrackProps<T>) {
+  const accent = useThemeAccent();
+  const { reduceMotion } = useAccessibilityPrefs();
   const compact = props.options.length >= 5;
+  const [innerWidth, setInnerWidth] = useState(0);
+
+  const selectedIndex = props.options.findIndex((opt) => opt.value === props.value);
+  const count = Math.max(props.options.length, 1);
+  const segmentWidth = innerWidth > 0 ? innerWidth / count : 0;
+
+  const [translateX] = useState(() => new Animated.Value(0));
+  const hasInitializedRef = useRef(false);
+
+  useEffect(() => {
+    if (segmentWidth <= 0 || selectedIndex < 0) return;
+    const target = selectedIndex * segmentWidth;
+    if (!hasInitializedRef.current || reduceMotion) {
+      hasInitializedRef.current = true;
+      translateX.setValue(target);
+      return;
+    }
+    translateX.stopAnimation();
+    Animated.spring(translateX, {
+      toValue: target,
+      ...MOTION_SPRINGS.morph,
+    }).start();
+  }, [segmentWidth, selectedIndex, reduceMotion, translateX]);
+
   return (
-    <View style={[styles.track, props.style]} accessibilityRole="tablist">
-      {props.options.map((opt) => {
-        const active = opt.value === props.value;
-        const disabled = Boolean(opt.disabled);
-        return (
-          <Pressable
-            key={opt.value}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active, disabled }}
-            disabled={disabled}
-            onPress={() => {
-              if (active || disabled) return;
-              void Haptics.selectionAsync().catch(() => undefined);
-              props.onChange(opt.value);
-            }}
-            style={({ pressed }) => [
-              styles.btn,
-              compact && styles.btnCompact,
-              active && styles.btnActive,
-              disabled && styles.btnDisabled,
-              pressed && !disabled && styles.pressed,
+    <View
+      style={[styles.track, props.style]}
+      accessibilityRole="tablist"
+    >
+      <View
+        style={styles.innerRow}
+        onLayout={(event) => {
+          const w = event.nativeEvent.layout.width;
+          if (w > 0 && Math.abs(w - innerWidth) > 0.5) {
+            setInnerWidth(w);
+          }
+        }}
+      >
+        {segmentWidth > 0 && selectedIndex >= 0 ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.indicator,
+              {
+                width: segmentWidth,
+                backgroundColor: accent.container,
+                borderColor: accent.border,
+                transform: [{ translateX }],
+              },
             ]}
-          >
-            <View style={[styles.labelRow, compact && styles.labelRowCompact]}>
-              <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1}>
-                {opt.label}
-              </Text>
-              {opt.hasDot ? (
-                <View style={[styles.dot, active && styles.dotActive]} />
-              ) : null}
-            </View>
-          </Pressable>
-        );
-      })}
+          />
+        ) : null}
+
+        {props.options.map((opt) => {
+          const active = opt.value === props.value;
+          const disabled = Boolean(opt.disabled);
+          return (
+            <Pressable
+              key={opt.value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active, disabled }}
+              disabled={disabled}
+              onPress={() => {
+                if (active || disabled) return;
+                void Haptics.selectionAsync().catch(() => undefined);
+                props.onChange(opt.value);
+              }}
+              style={({ pressed }) => [
+                styles.btn,
+                compact && styles.btnCompact,
+                disabled && styles.btnDisabled,
+                pressed && !disabled && !reduceMotion && styles.pressed,
+              ]}
+            >
+              <View style={[styles.labelRow, compact && styles.labelRowCompact]}>
+                <Text
+                  style={[
+                    styles.label,
+                    active && { color: accent.onContainer, fontWeight: '600' },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {opt.label}
+                </Text>
+                {opt.hasDot ? (
+                  <View style={[styles.dot, { backgroundColor: accent.primary }]} />
+                ) : null}
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   track: {
-    flexDirection: 'row',
-    padding: 4,
-    borderRadius: 12,
+    padding: TRACK_PADDING,
+    borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceCard,
+  },
+  innerRow: {
+    flexDirection: 'row',
+    position: 'relative',
+  },
+  indicator: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    gap: 4,
   },
   btn: {
     flex: 1,
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 10,
-    borderRadius: RADII.chip,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
+    zIndex: 1,
   },
   btnCompact: {
     paddingHorizontal: 6,
-  },
-  btnActive: {
-    backgroundColor: COLORS.surfaceHistory,
-    borderColor: COLORS.borderStrong,
   },
   btnDisabled: {
     opacity: 0.42,
@@ -95,10 +169,6 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.textSecondary,
   },
-  labelActive: {
-    color: COLORS.textPrimary,
-    fontWeight: '600',
-  },
   labelRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -110,10 +180,6 @@ const styles = StyleSheet.create({
   dot: {
     width: 6,
     height: 6,
-    borderRadius: 999,
-    backgroundColor: COLORS.brandRose,
-  },
-  dotActive: {
-    backgroundColor: COLORS.brandRose,
+    borderRadius: RADII.pill,
   },
 });

@@ -1,59 +1,116 @@
-import * as Haptics from 'expo-haptics';
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+import { COLORS, RADII, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
+import { SpringPressable } from './SpringPressable';
 
 interface InkButtonProps {
   label: string;
   trailingIcon?: ReactNode;
   trailingLabel?: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary' | 'danger' | 'success';
+  variant?: 'primary' | 'secondary' | 'ink' | 'danger' | 'success';
   disabled?: boolean;
   loading?: boolean;
   loadingLabel?: string;
   progress?: number | null;
   icon?: ReactNode;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
+}
+
+const OUTER_LAYOUT_KEYS = new Set<keyof ViewStyle>([
+  'flex',
+  'flexGrow',
+  'flexShrink',
+  'flexBasis',
+  'alignSelf',
+  'width',
+  'minWidth',
+  'maxWidth',
+  'margin',
+  'marginTop',
+  'marginRight',
+  'marginBottom',
+  'marginLeft',
+  'marginHorizontal',
+  'marginVertical',
+  'position',
+  'top',
+  'right',
+  'bottom',
+  'left',
+  'zIndex',
+]);
+
+function splitButtonStyle(style?: StyleProp<ViewStyle>): {
+  outer: ViewStyle;
+  inner: ViewStyle;
+} {
+  const flat = StyleSheet.flatten(style);
+  const outer: ViewStyle = {};
+  const inner: ViewStyle = {};
+  if (!flat) return { outer, inner };
+  for (const [key, value] of Object.entries(flat)) {
+    if (OUTER_LAYOUT_KEYS.has(key as keyof ViewStyle)) {
+      (outer as Record<string, unknown>)[key] = value;
+    } else {
+      (inner as Record<string, unknown>)[key] = value;
+    }
+  }
+  return { outer, inner };
 }
 
 export function InkButton(props: InkButtonProps) {
+  const accent = useThemeAccent();
   const variant = props.variant ?? 'primary';
   const isLoading = Boolean(props.loading);
   const disabled = Boolean(props.disabled || isLoading);
   const visuallyDisabled = Boolean(props.disabled && !isLoading);
   const [progressTrackWidth, setProgressTrackWidth] = useState(0);
 
-  const handlePress = () => {
-    if (disabled) return;
-    void Haptics.selectionAsync().catch(() => undefined);
-    props.onPress();
-  };
-
-  const bgStyle =
+  const bgStyle: ViewStyle =
     variant === 'primary'
-      ? styles.primaryBg
-      : variant === 'danger'
-        ? styles.dangerBg
+      ? { backgroundColor: accent.primary }
+      : variant === 'ink'
+        ? { backgroundColor: COLORS.surfaceInk }
+        : variant === 'danger'
+          ? { backgroundColor: COLORS.error }
+          : variant === 'success'
+            ? { backgroundColor: COLORS.successBg }
+            : { backgroundColor: COLORS.surfaceControl };
+
+  const textColor =
+    variant === 'primary'
+      ? accent.onPrimary
+      : variant === 'ink' || variant === 'danger'
+        ? COLORS.textOnInk
         : variant === 'success'
-          ? styles.successBg
-          : styles.secondaryBg;
-  const textStyle =
-    variant === 'primary' || variant === 'danger'
-      ? styles.darkText
-      : variant === 'success'
-        ? styles.successText
-        : styles.lightText;
-  const spinnerColor =
-    variant === 'secondary' || variant === 'success' ? COLORS.textPrimary : COLORS.textOnInk;
+          ? COLORS.successText
+          : COLORS.textPrimary;
+
+  const progressTrackColor =
+    variant === 'primary' || variant === 'ink' || variant === 'danger'
+      ? COLORS.progressTrackOnInk
+      : COLORS.progressTrackOnDark;
+
   const showProgress =
     isLoading && typeof props.progress === 'number' && Number.isFinite(props.progress);
   const clampedRatio = showProgress ? Math.max(0, Math.min(1, props.progress! / 100)) : 0;
   const progressTranslateX =
     progressTrackWidth > 0 ? -((1 - clampedRatio) * progressTrackWidth) / 2 : 0;
 
+  const { outer, inner } = splitButtonStyle(props.style);
+  const hasLeadingIconOnly = Boolean(props.icon) && !props.trailingIcon && !props.trailingLabel;
+
   return (
-    <Pressable
+    <SpringPressable
       accessibilityRole="button"
       accessibilityLabel={
         isLoading && props.loadingLabel
@@ -64,21 +121,24 @@ export function InkButton(props: InkButtonProps) {
       }
       accessibilityState={{ disabled, busy: isLoading }}
       disabled={disabled}
-      onPress={handlePress}
-      style={({ pressed }) => [
+      haptic
+      pressScale={0.96}
+      onPress={props.onPress}
+      containerStyle={outer}
+      style={[
         styles.base,
+        hasLeadingIconOnly && styles.opticalLeading,
         bgStyle,
         showProgress && styles.clipOverflow,
         visuallyDisabled && styles.disabled,
-        pressed && !disabled && styles.pressed,
-        props.style,
+        inner,
       ]}
     >
       {isLoading ? (
         <>
-          <ActivityIndicator size="small" color={spinnerColor} />
+          <ActivityIndicator size="small" color={textColor} />
           {props.loadingLabel ? (
-            <Text style={[styles.label, textStyle, styles.tabular]} numberOfLines={1}>
+            <Text style={[styles.label, { color: textColor }, styles.tabular]} numberOfLines={1}>
               {props.loadingLabel}
             </Text>
           ) : null}
@@ -91,25 +151,14 @@ export function InkButton(props: InkButtonProps) {
                   setProgressTrackWidth(width);
                 }
               }}
-              style={[
-                styles.progressTrack,
-                {
-                  backgroundColor:
-                    variant === 'primary' || variant === 'danger'
-                      ? COLORS.progressTrackOnInk
-                      : COLORS.progressTrackOnDark,
-                },
-              ]}
+              style={[styles.progressTrack, { backgroundColor: progressTrackColor }]}
             >
               {progressTrackWidth > 0 ? (
                 <View
                   style={[
                     styles.progressFill,
                     {
-                      backgroundColor:
-                        variant === 'primary' || variant === 'danger'
-                          ? COLORS.textOnInk
-                          : COLORS.textPrimary,
+                      backgroundColor: textColor,
                       transform: [{ translateX: progressTranslateX }, { scaleX: clampedRatio }],
                     },
                   ]}
@@ -121,14 +170,14 @@ export function InkButton(props: InkButtonProps) {
       ) : (
         <>
           {props.icon}
-          <Text style={[styles.label, textStyle]} numberOfLines={1}>
+          <Text style={[styles.label, { color: textColor }]} numberOfLines={1}>
             {props.label}
           </Text>
           {props.trailingIcon || props.trailingLabel ? (
             <View style={styles.trailingWrap}>
               {props.trailingIcon}
               {props.trailingLabel ? (
-                <Text style={[styles.trailing, textStyle]} numberOfLines={1}>
+                <Text style={[styles.trailing, { color: textColor }]} numberOfLines={1}>
                   {props.trailingLabel}
                 </Text>
               ) : null}
@@ -136,7 +185,7 @@ export function InkButton(props: InkButtonProps) {
           ) : null}
         </>
       )}
-    </Pressable>
+    </SpringPressable>
   );
 }
 
@@ -150,34 +199,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
+  opticalLeading: {
+    paddingLeft: 16,
+    paddingRight: 18,
+  },
   clipOverflow: {
     overflow: 'hidden',
-  },
-  primaryBg: {
-    backgroundColor: COLORS.surfaceInk,
-  },
-  secondaryBg: {
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-  },
-  dangerBg: {
-    backgroundColor: COLORS.error,
-  },
-  successBg: {
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
   },
   disabled: {
     opacity: 0.42,
   },
-  pressed: {
-    transform: [{ scale: 0.96 }],
-  },
   label: {
-    fontSize: 14,
-    fontWeight: '600',
+    ...TYPOGRAPHY.label,
   },
   tabular: {
     fontVariant: ['tabular-nums'],
@@ -191,15 +224,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
-  },
-  darkText: {
-    color: COLORS.textOnInk,
-  },
-  lightText: {
-    color: COLORS.textPrimary,
-  },
-  successText: {
-    color: COLORS.successText,
   },
   progressTrack: {
     position: 'absolute',

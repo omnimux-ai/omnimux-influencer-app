@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
-import { AlertCircle, ChevronRight, Gem } from 'lucide-react-native';
+import { AlertCircle, Check, ChevronRight, Gem } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,17 +9,27 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { SpringPressable } from '@/components/ui/SpringPressable';
 import type { DataMode } from '@/config/env';
 import { hasAvailableAppUpdate } from '@/domain/influencer/app-update';
+import {
+  THEME_ACCENT_ORDER,
+  THEME_ACCENT_PALETTES,
+} from '@/domain/influencer/theme-accent';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
+import { useThemeStore } from '@/stores/theme-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export default function MeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const focused = useIsFocused();
+  const accent = useThemeAccent();
+  const accentId = useThemeStore((s) => s.accentId);
+  const setAccentId = useThemeStore((s) => s.setAccentId);
   const isGuest = useAuthStore((s) => s.isGuest);
   const username = useAuthStore((s) => s.username);
   const credits = useAuthStore((s) => s.credits);
@@ -117,7 +127,7 @@ export default function MeScreen() {
             onPress={() => router.push('/identities')}
             style={({ pressed }) => [styles.accountLeft, pressed && styles.pressed]}
           >
-            <View style={styles.avatar}>
+            <View style={[styles.avatar, { borderColor: accent.primary }]}>
               <Image
                 source={defaultIdentity?.previewAsset ?? MEDIA_ASSETS.starmiroHomeKnit}
                 style={StyleSheet.absoluteFill}
@@ -161,7 +171,9 @@ export default function MeScreen() {
               onPress={() => void handleRetryAccount()}
               style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
             >
-              <Text style={styles.retryText}>{retryingAccount ? '连接中' : '重试'}</Text>
+              <Text style={[styles.retryText, { color: accent.primary }]}>
+                {retryingAccount ? '连接中' : '重试'}
+              </Text>
             </Pressable>
           </View>
         ) : null}
@@ -169,7 +181,7 @@ export default function MeScreen() {
         <View style={styles.walletCard}>
           <Text style={styles.walletLabel}>星钻余额</Text>
           <View style={styles.walletValueRow}>
-            <Gem size={22} color={COLORS.brandRose} />
+            <Gem size={24} color={accent.primary} />
             <Text style={styles.walletNum}>{isGuest ? 0 : credits}</Text>
           </View>
           <InkButton
@@ -178,38 +190,102 @@ export default function MeScreen() {
           />
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="我的形象"
-          onPress={() => router.push('/identities')}
-          style={({ pressed }) => [styles.navCard, pressed && styles.navCardPressed]}
-        >
-          <Text style={styles.rowTitle}>我的形象</Text>
-          <ChevronRight size={15} color={COLORS.textSecondary} />
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="我的作品"
-          onPress={() => router.push('/works')}
-          style={({ pressed }) => [styles.navCard, pressed && styles.navCardPressed]}
-        >
-          <Text style={styles.rowTitle}>我的作品</Text>
-          <ChevronRight size={15} color={COLORS.textSecondary} />
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={hasAvailableUpdate ? '关于，有新版本' : '关于'}
-          onPress={() => router.push('/about')}
-          style={({ pressed }) => [styles.navCard, pressed && styles.navCardPressed]}
-        >
-          <Text style={styles.rowTitle}>关于</Text>
-          <View style={styles.navRight}>
-            {hasAvailableUpdate ? <View style={styles.updateDot} /> : null}
-            <ChevronRight size={15} color={COLORS.textSecondary} />
+        <View style={styles.themeCard}>
+          <Text style={styles.rowTitle}>主题色</Text>
+          <View accessibilityRole="radiogroup" style={styles.swatchRow}>
+            {THEME_ACCENT_ORDER.map((id) => {
+              const palette = THEME_ACCENT_PALETTES[id];
+              const selected = id === accentId;
+              return (
+                <SpringPressable
+                  key={id}
+                  accessibilityRole="radio"
+                  accessibilityLabel={palette.label}
+                  accessibilityState={{ checked: selected }}
+                  haptic
+                  pressScale={0.95}
+                  onPress={() => setAccentId(id)}
+                  containerStyle={styles.swatchItemWrap}
+                  style={[
+                    styles.swatchItem,
+                    selected && { backgroundColor: palette.container },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.swatchDot,
+                      { backgroundColor: palette.swatch },
+                      selected && styles.swatchDotSelected,
+                    ]}
+                  >
+                    {selected ? (
+                      <Check size={13} color={palette.onPrimary} strokeWidth={3} />
+                    ) : null}
+                  </View>
+                  <Text
+                    style={[
+                      styles.swatchLabel,
+                      selected && { color: palette.onContainer, fontWeight: '600' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {palette.label}
+                  </Text>
+                </SpringPressable>
+              );
+            })}
           </View>
-        </Pressable>
+        </View>
+
+        <View style={styles.groupedNavCard}>
+          <SpringPressable
+            accessibilityRole="button"
+            accessibilityLabel="我的形象"
+            haptic
+            pressScale={0.985}
+            onPress={() => router.push('/identities')}
+            style={styles.groupedNavRow}
+            pressedStyle={styles.groupedNavRowPressed}
+          >
+            <Text style={styles.rowTitle}>我的形象</Text>
+            <ChevronRight size={16} color={COLORS.textMuted} />
+          </SpringPressable>
+
+          <View style={styles.groupedDivider} />
+
+          <SpringPressable
+            accessibilityRole="button"
+            accessibilityLabel="我的作品"
+            haptic
+            pressScale={0.985}
+            onPress={() => router.push('/works')}
+            style={styles.groupedNavRow}
+            pressedStyle={styles.groupedNavRowPressed}
+          >
+            <Text style={styles.rowTitle}>我的作品</Text>
+            <ChevronRight size={16} color={COLORS.textMuted} />
+          </SpringPressable>
+
+          <View style={styles.groupedDivider} />
+
+          <SpringPressable
+            accessibilityRole="button"
+            accessibilityLabel={hasAvailableUpdate ? '关于，有新版本' : '关于'}
+            haptic
+            pressScale={0.985}
+            onPress={() => router.push('/about')}
+            style={styles.groupedNavRow}
+            pressedStyle={styles.groupedNavRowPressed}
+          >
+            <Text style={styles.rowTitle}>关于</Text>
+            <View style={styles.navRight}>
+              {hasAvailableUpdate ? (
+                <View style={[styles.updateDot, { backgroundColor: accent.primary }]} />
+              ) : null}
+              <ChevronRight size={16} color={COLORS.textMuted} />
+            </View>
+          </SpringPressable>
+        </View>
 
         {devPanelOpen ? (
           <View style={styles.card}>
@@ -259,16 +335,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    padding: 16,
-    gap: 12,
+    padding: SPACING.lg,
+    gap: 14,
     paddingBottom: 28,
   },
   accountCard: {
-    padding: 14,
+    ...SQUIRCLE,
+    padding: 16,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -283,34 +358,32 @@ const styles = StyleSheet.create({
   avatar: {
     width: 46,
     height: 46,
-    borderRadius: 23,
+    borderRadius: RADII.pill,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.brandRose,
+    borderWidth: 1.5,
     backgroundColor: COLORS.surfaceSoft,
   },
   accountName: {
-    fontSize: 15,
-    fontWeight: '600',
+    ...TYPOGRAPHY.cardTitle,
     color: COLORS.textPrimary,
   },
   accountSub: {
-    fontSize: 12,
+    ...TYPOGRAPHY.micro,
+    fontWeight: '400',
     color: COLORS.textSecondary,
     marginTop: 2,
   },
   walletCard: {
-    padding: 14,
+    ...SQUIRCLE,
+    padding: 16,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    gap: 10,
+    gap: 12,
   },
   walletLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
+    ...TYPOGRAPHY.caption,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
   },
   walletValueRow: {
     flexDirection: 'row',
@@ -318,17 +391,55 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   walletNum: {
-    fontSize: 28,
-    fontWeight: '600',
+    ...TYPOGRAPHY.displayKpi,
     color: COLORS.textPrimary,
-    fontVariant: ['tabular-nums'],
   },
-  card: {
-    padding: 14,
+  themeCard: {
+    ...SQUIRCLE,
+    padding: 16,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    gap: 12,
+  },
+  swatchRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  swatchItemWrap: {
+    flex: 1,
+  },
+  swatchItem: {
+    ...SQUIRCLE,
+    minHeight: TOUCH_TARGET_MIN + 20,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surfaceSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  swatchDot: {
+    width: 24,
+    height: 24,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swatchDotSelected: {
+    borderWidth: 2,
+    borderColor: COLORS.textPrimary,
+  },
+  swatchLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  card: {
+    ...SQUIRCLE,
+    padding: 16,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
     gap: 10,
   },
   rowBetween: {
@@ -338,27 +449,31 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   rowTitle: {
-    fontSize: 14,
-    fontWeight: '600',
+    ...TYPOGRAPHY.cardTitle,
     color: COLORS.textPrimary,
   },
-  navCard: {
-    minHeight: 54,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+  groupedNavCard: {
+    ...SQUIRCLE,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    overflow: 'hidden',
+  },
+  groupedNavRow: {
+    minHeight: 54,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
-  navCardPressed: {
-    backgroundColor: COLORS.surfaceSoft,
-    borderColor: COLORS.borderStrong,
-    transform: [{ scale: 0.985 }],
+  groupedNavRowPressed: {
+    backgroundColor: COLORS.surfaceElevated,
+  },
+  groupedDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 16,
+    backgroundColor: COLORS.borderLight,
   },
   navRight: {
     flexDirection: 'row',
@@ -369,17 +484,15 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.brandRose,
   },
   errorBanner: {
+    ...SQUIRCLE,
     minHeight: TOUCH_TARGET_MIN,
     paddingLeft: 12,
     paddingRight: 6,
     paddingVertical: 6,
     borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: 'rgba(248, 113, 113, 0.35)',
+    backgroundColor: COLORS.errorBg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -406,7 +519,6 @@ const styles = StyleSheet.create({
   retryText: {
     fontSize: 13,
     fontWeight: '600',
-    color: COLORS.brandRose,
   },
   collapseBtn: {
     minHeight: TOUCH_TARGET_MIN,
