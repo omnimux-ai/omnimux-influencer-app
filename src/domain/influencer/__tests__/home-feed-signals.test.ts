@@ -78,7 +78,18 @@ describe('home recommendation feed and preview signals contract', () => {
     expect(storeSrc).toContain('dislikeTemplate(');
     expect(storeSrc).toContain('rec_trace_id: snapshotRecTraceId');
     expect(storeSrc).toContain('exploreFeedRequestEpoch');
+    expect(storeSrc).toContain('exploreTemplatesCategory: string | null;');
+    expect(storeSrc).toContain('shouldResetExploreTemplatesOnCategoryLoad(');
+    expect(storeSrc).toContain('liveExploreTemplates: [],');
+    expect(storeSrc).toContain('exploreTemplatesCategory: targetCategory,');
+    expect(storeSrc).toContain('exploreTemplatesCategory: EXPLORE_ALL_CATEGORIES_KEY,');
     expect(storeSrc).toMatch(/loadingExplore:\s*true,\s*loadingMoreExplore:\s*false/);
+
+    const homeSrc = await readRepoText('app/index.tsx');
+    expect(homeSrc).toContain('exploreTemplatesCategory');
+    expect(homeSrc).toContain('isLiveExploreCategoryStale');
+    expect(homeSrc).toContain('resolveVisibleLiveExploreTemplates');
+    expect(homeSrc).toContain('categoryMismatch: isCategoryStale');
   });
 
   it('promotes matching women-only templates to the top row and hides disliked templates immediately', () => {

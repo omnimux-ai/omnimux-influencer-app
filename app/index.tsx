@@ -48,6 +48,8 @@ import {
   chunkTemplateRows,
   extractHomeFeedCategories,
   filterTemplatesByCategory,
+  isLiveExploreCategoryStale,
+  resolveVisibleLiveExploreTemplates,
   shouldAutoLoadExplore,
 } from '@/domain/influencer/explore-adapter';
 import { buildImpressionDedupeKey } from '@/domain/influencer/recommendation-events';
@@ -125,6 +127,7 @@ export default function HomeScreen() {
   const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
   const exploreError = useWorkbenchStore((s) => s.exploreError);
   const exploreCategory = useWorkbenchStore((s) => s.exploreCategory);
+  const exploreTemplatesCategory = useWorkbenchStore((s) => s.exploreTemplatesCategory);
   const exploreCategories = useWorkbenchStore((s) => s.exploreCategories);
   const exploreHasMore = useWorkbenchStore((s) => s.exploreHasMore);
   const loadingMoreExplore = useWorkbenchStore((s) => s.loadingMoreExplore);
@@ -175,30 +178,6 @@ export default function HomeScreen() {
     hasActiveTasks,
     onSync: syncLiveTasks,
   });
-
-  useEffect(() => {
-    if (
-      shouldAutoLoadExplore({
-        focused,
-        dataMode,
-        exploreLoaded,
-        loadingExplore,
-        exploreError,
-        templateCount: liveExploreTemplates.length,
-      })
-    ) {
-      void loadExploreFeed({ category: exploreCategory, refresh: false });
-    }
-  }, [
-    focused,
-    dataMode,
-    exploreLoaded,
-    loadingExplore,
-    exploreError,
-    liveExploreTemplates.length,
-    exploreCategory,
-    loadExploreFeed,
-  ]);
 
   useEffect(() => {
     void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
@@ -256,7 +235,7 @@ export default function HomeScreen() {
     return () => loop.stop();
   }, [focused, previewWork, previewTemplate, reduceMotion, scaleAnim, txAnim]);
 
-  const rawTemplates = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
+  const catalogTemplates = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
   const shouldLocalRank = dataMode === 'mock' || exploreFeedMode === 'fallback_popular';
   const favoriteTemplateIds = useMemo(
     () => favoriteTemplates.map((item) => item.id),
@@ -264,10 +243,63 @@ export default function HomeScreen() {
   );
   const favoriteCatalogTemplates = useMemo(() => {
     const dislikedSet = new Set(dislikedTemplateIds);
-    return resolveFavoriteCatalogTemplates(favoriteTemplates, rawTemplates, dataMode).filter(
+    return resolveFavoriteCatalogTemplates(favoriteTemplates, catalogTemplates, dataMode).filter(
       (item) => !dislikedSet.has(item.id),
     );
-  }, [favoriteTemplates, rawTemplates, dataMode, dislikedTemplateIds]);
+  }, [favoriteTemplates, catalogTemplates, dataMode, dislikedTemplateIds]);
+
+  const categories = useMemo(
+    () =>
+      extractHomeFeedCategories(
+        catalogTemplates,
+        dataMode === 'live' ? exploreCategories : undefined,
+        { hasFavorites: favoriteCatalogTemplates.length > 0 },
+      ),
+    [catalogTemplates, dataMode, exploreCategories, favoriteCatalogTemplates.length],
+  );
+  const activeCategory = categories.some((c) => c.id === exploreCategory)
+    ? exploreCategory
+    : 'recommended';
+  const isCategoryStale =
+    dataMode === 'live' && isLiveExploreCategoryStale(exploreTemplatesCategory, activeCategory);
+
+  useEffect(() => {
+    if (
+      shouldAutoLoadExplore({
+        focused,
+        dataMode,
+        exploreLoaded,
+        loadingExplore,
+        exploreError,
+        templateCount: liveExploreTemplates.length,
+        categoryMismatch: isCategoryStale,
+      })
+    ) {
+      void loadExploreFeed({ category: activeCategory, refresh: false });
+    }
+  }, [
+    focused,
+    dataMode,
+    exploreLoaded,
+    loadingExplore,
+    exploreError,
+    liveExploreTemplates.length,
+    isCategoryStale,
+    activeCategory,
+    loadExploreFeed,
+  ]);
+
+  const rawTemplates = useMemo(
+    () =>
+      dataMode === 'live'
+        ? resolveVisibleLiveExploreTemplates(
+            liveExploreTemplates,
+            exploreTemplatesCategory,
+            activeCategory,
+          )
+        : VIDEO_REF_TEMPLATES,
+    [dataMode, liveExploreTemplates, exploreTemplatesCategory, activeCategory],
+  );
 
   const baseTemplates = useMemo(() => {
     const dislikedSet = new Set(dislikedTemplateIds);
@@ -291,19 +323,6 @@ export default function HomeScreen() {
     dislikedTemplateIds,
     favoriteTemplates,
   ]);
-
-  const categories = useMemo(
-    () =>
-      extractHomeFeedCategories(
-        baseTemplates,
-        dataMode === 'live' ? exploreCategories : undefined,
-        { hasFavorites: favoriteCatalogTemplates.length > 0 },
-      ),
-    [baseTemplates, dataMode, exploreCategories, favoriteCatalogTemplates.length],
-  );
-  const activeCategory = categories.some((c) => c.id === exploreCategory)
-    ? exploreCategory
-    : 'recommended';
   const filteredTemplates = useMemo(
     () =>
       activeCategory === FAVORITE_TEMPLATE_FEED_CATEGORY_ID
@@ -1062,7 +1081,7 @@ export default function HomeScreen() {
                 ) : null}
 
                 {showEmptyExplore ? (
-                  loadingExplore || (!exploreLoaded && !exploreError) ? (
+                  loadingExplore || (isCategoryStale && !exploreError) || (!exploreLoaded && !exploreError) ? (
                     <View style={styles.templateRow}>
                       <View style={styles.templatePlaceholderCard}>
                         <ActivityIndicator size="small" color={COLORS.textSecondary} />

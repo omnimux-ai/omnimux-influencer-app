@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  EXPLORE_ALL_CATEGORIES_KEY,
   buildTemplateRefVideo,
   chunkTemplateRows,
   extractExploreCategories,
   extractHomeFeedCategories,
   filterTemplatesByCategory,
   getExploreCategoryLabel,
+  isLiveExploreCategoryStale,
   mapExploreFeedResponseToTemplates,
   mapExploreSnapshotToTemplates,
+  resolveVisibleLiveExploreTemplates,
   shouldAutoLoadExplore,
+  shouldResetExploreTemplatesOnCategoryLoad,
 } from '../explore-adapter';
 
 describe('explore catalog adapter', () => {
@@ -176,6 +180,70 @@ describe('explore catalog adapter', () => {
     expect(shouldAutoLoadExplore({ ...base, templateCount: 1 })).toBe(false);
     expect(shouldAutoLoadExplore({ ...base, dataMode: 'mock' })).toBe(false);
     expect(shouldAutoLoadExplore({ ...base, focused: false })).toBe(false);
+
+    expect(
+      shouldAutoLoadExplore({
+        ...base,
+        exploreLoaded: true,
+        templateCount: 12,
+        categoryMismatch: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldAutoLoadExplore({
+        ...base,
+        exploreLoaded: true,
+        templateCount: 12,
+        categoryMismatch: true,
+        loadingExplore: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoLoadExplore({
+        ...base,
+        exploreLoaded: true,
+        templateCount: 12,
+        categoryMismatch: true,
+        exploreError: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoLoadExplore({
+        ...base,
+        exploreLoaded: true,
+        templateCount: 12,
+        categoryMismatch: true,
+        dataMode: 'mock',
+      }),
+    ).toBe(false);
+  });
+
+  it('clears stale explore templates across category switches while preserving same-category refresh and full snapshots', () => {
+    expect(shouldResetExploreTemplatesOnCategoryLoad(null, 'recommended')).toBe(true);
+    expect(shouldResetExploreTemplatesOnCategoryLoad('guofeng', 'recommended')).toBe(true);
+    expect(shouldResetExploreTemplatesOnCategoryLoad('recommended', 'guofeng')).toBe(true);
+    expect(shouldResetExploreTemplatesOnCategoryLoad('guofeng', 'gesture')).toBe(true);
+    expect(shouldResetExploreTemplatesOnCategoryLoad('recommended', 'recommended')).toBe(false);
+    expect(shouldResetExploreTemplatesOnCategoryLoad('guofeng', 'guofeng')).toBe(false);
+    expect(
+      shouldResetExploreTemplatesOnCategoryLoad(EXPLORE_ALL_CATEGORIES_KEY, 'guofeng'),
+    ).toBe(false);
+
+    expect(isLiveExploreCategoryStale('guofeng', 'recommended')).toBe(true);
+    expect(isLiveExploreCategoryStale('guofeng', 'gesture')).toBe(true);
+    expect(isLiveExploreCategoryStale('recommended', 'recommended')).toBe(false);
+    expect(isLiveExploreCategoryStale('guofeng', 'favorites')).toBe(false);
+    expect(isLiveExploreCategoryStale(EXPLORE_ALL_CATEGORIES_KEY, 'guofeng')).toBe(false);
+    expect(isLiveExploreCategoryStale(null, 'recommended')).toBe(false);
+
+    const sample = [{ id: 't1' }, { id: 't2' }];
+    expect(resolveVisibleLiveExploreTemplates(sample, 'guofeng', 'recommended')).toEqual([]);
+    expect(resolveVisibleLiveExploreTemplates(sample, 'recommended', 'recommended')).toEqual(sample);
+    expect(resolveVisibleLiveExploreTemplates(sample, 'guofeng', 'favorites')).toEqual(sample);
+    expect(
+      resolveVisibleLiveExploreTemplates(sample, EXPLORE_ALL_CATEGORIES_KEY, 'guofeng'),
+    ).toEqual(sample);
+    expect(resolveVisibleLiveExploreTemplates(sample, null, 'recommended')).toEqual(sample);
   });
 
   it('chunks template lists into fixed-width grid rows cleanly', () => {

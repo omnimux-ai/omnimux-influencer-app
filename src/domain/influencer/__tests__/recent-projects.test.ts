@@ -601,4 +601,14 @@ describe('recent project picker architectural and UI contracts', () => {
       /useEffect\(\(\) => \{\s*if \(primaryTab === 'recent' && activeTab !== 'link'\) \{\s*recentListRef\.current\?\.scrollToOffset\(\{ offset: 0, animated: false \}\);\s*\}\s*\}, \[primaryTab, activeTab\]\);/,
     );
   });
+
+  it('guards against displaying stale cross-category templates while switching Live feed categories', async () => {
+    const sheetSrc = await readRepoText('src/components/remake/RecentProjectPickerSheet.tsx');
+
+    expect(sheetSrc).toContain('exploreTemplatesCategory');
+    expect(sheetSrc).toContain('isLiveExploreCategoryStale');
+    expect(sheetSrc).toContain('resolveVisibleLiveExploreTemplates');
+    expect(sheetSrc).toContain('categoryMismatch: isTemplateCategoryStale');
+    expect(sheetSrc).toContain('loadingExplore || (isTemplateCategoryStale && !exploreError)');
+  });
 });
