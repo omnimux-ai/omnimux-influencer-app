@@ -139,3 +139,10 @@ export function getUserPreferencesStorageFileName(scope: IdentityStorageScope): 
   }
   return `starmiro-user-prefs-v1-${scope}.json`;
 }
+
+export function getTemplateFavoritesStorageFileName(scope: IdentityStorageScope): string {
+  if (scope !== 'mock' && scope !== 'guest' && !VALID_ACCOUNT_KEY_RE.test(scope)) {
+    throw new Error(`Invalid template favorites storage scope: ${String(scope)}`);
+  }
+  return `starmiro-favorites-v1-${scope}.json`;
+}

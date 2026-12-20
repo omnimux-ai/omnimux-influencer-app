@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { VideoView, useVideoPlayer, type VideoPlayer, type VideoPlayerStatus } from 'expo-video';
-import { EyeOff, MoreHorizontal, Play, Volume2, VolumeX, X } from 'lucide-react-native';
+import { Bookmark, EyeOff, MoreHorizontal, Play, Volume2, VolumeX, X } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -39,6 +39,7 @@ import {
 import { classifyPreviewWatchOutcome } from '@/domain/influencer/recommendation-events';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export interface TemplatePreviewOutcomePayload {
   template: HeroTemplateItem;
@@ -58,6 +59,8 @@ export interface TemplateVideoPreviewModalProps {
   onTemplateOpen?: (template: HeroTemplateItem) => void;
   onPreviewOutcome?: (payload: TemplatePreviewOutcomePayload) => void;
   onDislikeTemplate?: (template: HeroTemplateItem) => void;
+  favoriteTemplateIds?: readonly string[];
+  onToggleFavorite?: (template: HeroTemplateItem) => void;
 }
 
 interface FullscreenVideoStageProps {
@@ -92,6 +95,9 @@ interface TemplatePreviewSlideProps {
   onTogglePause: () => void;
   onLoop?: () => void;
   onRemake: (template: HeroTemplateItem) => void;
+  isFavorited: boolean;
+  accentPrimary: string;
+  onToggleFavorite?: (template: HeroTemplateItem) => void;
 }
 
 const BACKDROP_BLUR = 20;
@@ -248,6 +254,9 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
     onTogglePause,
     onLoop,
     onRemake,
+    isFavorited,
+    accentPrimary,
+    onToggleFavorite,
   } = props;
 
   const [coverSize, setCoverSize] = useState<{ id: string; width: number; height: number } | null>(
@@ -348,11 +357,38 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
             {template.title}
           </Text>
 
-          <InkButton
-            label="做同款"
-            icon={<Play size={15} color={COLORS.textOnInk} fill={COLORS.textOnInk} />}
-            onPress={() => onRemake(template)}
-          />
+          {onToggleFavorite ? (
+            <View style={styles.bottomActionsRow}>
+              <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={isFavorited ? '取消收藏模板' : '收藏模板'}
+                  accessibilityState={{ selected: isFavorited }}
+                  onPress={() => onToggleFavorite(template)}
+                  style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
+                >
+                  <Bookmark
+                    size={20}
+                    color={isFavorited ? accentPrimary : COLORS.textPrimary}
+                    fill={isFavorited ? accentPrimary : 'none'}
+                    strokeWidth={1.9}
+                  />
+                </Pressable>
+              </GlassSurface>
+              <InkButton
+                label="做同款"
+                icon={<Play size={15} color={COLORS.textOnInk} fill={COLORS.textOnInk} />}
+                onPress={() => onRemake(template)}
+                style={styles.remakeCta}
+              />
+            </View>
+          ) : (
+            <InkButton
+              label="做同款"
+              icon={<Play size={15} color={COLORS.textOnInk} fill={COLORS.textOnInk} />}
+              onPress={() => onRemake(template)}
+            />
+          )}
         </View>
       </View>
     </View>
@@ -361,8 +397,14 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
 
 export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps) {
   const { reduceMotion } = useAccessibilityPrefs();
+  const accent = useThemeAccent();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+
+  const favoriteIdSet = useMemo(
+    () => new Set(props.favoriteTemplateIds ?? []),
+    [props.favoriteTemplateIds],
+  );
 
   const feed = useMemo(
     () =>
@@ -669,6 +711,15 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
     activeLoopCountRef.current += 1;
   }, []);
 
+  const handleToggleFavorite = useCallback(
+    (target: HeroTemplateItem) => {
+      if (!props.onToggleFavorite) return;
+      void Haptics.selectionAsync().catch(() => undefined);
+      props.onToggleFavorite(target);
+    },
+    [props],
+  );
+
   const handleDislikeCurrent = useCallback(() => {
     if (!activeTemplate || !props.onDislikeTemplate) return;
     setMenuOpenForId(null);
@@ -879,6 +930,9 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
           onTogglePause={() => handleTogglePause(item.id)}
           onLoop={isSlideActive ? handleActiveLoop : undefined}
           onRemake={handleRemake}
+          isFavorited={favoriteIdSet.has(item.id)}
+          accentPrimary={accent.primary}
+          onToggleFavorite={props.onToggleFavorite ? handleToggleFavorite : undefined}
         />
       );
     },
@@ -887,6 +941,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
       pageHeight,
       canvasSize?.width,
       props.active,
+      props.onToggleFavorite,
       effectiveClosing,
       effectiveMuted,
       effectivePaused,
@@ -894,6 +949,9 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
       handleTogglePause,
       handleActiveLoop,
       handleRemake,
+      favoriteIdSet,
+      accent.primary,
+      handleToggleFavorite,
     ],
   );
 
@@ -925,6 +983,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
                   paused: effectivePaused,
                   active: props.active,
                   closing: effectiveClosing,
+                  favoriteTemplateIds: props.favoriteTemplateIds,
                 }}
                 pagingEnabled
                 decelerationRate="fast"
@@ -1174,6 +1233,14 @@ const styles = StyleSheet.create({
   },
   bottomContent: {
     gap: 12,
+  },
+  bottomActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  remakeCta: {
+    flex: 1,
   },
   title: {
     fontSize: 17,

@@ -29,6 +29,8 @@
 
 若照搬泛娱乐平台单纯最大化停留时长，推荐系统会倾向推“好看但运镜复杂、多人干扰、换脸易崩”的视频，造成“光刷不拍”甚至拉低复刻成功率。因此，排序目标必须将**真实复刻转化率（`remake_submit`）**与**可复刻性评分（`remake_feasibility`）**放在高于停留时长的位置。
 
+对于高频回看需求，首页「爆款模板」采用**仅「收藏（Bookmark）」不做「点赞（Like）」**的克制交互：双列封面保持无遮挡（不叠加角标图标），仅在全屏预览弹窗底部 `做同款` 左侧提供圆形玻璃收藏按钮；当用户拥有至少 1 条已收藏模板时，首页分类条在 `推荐` 右侧动态插入 `收藏` Tab（`推荐 | 收藏 | 手势舞 ...`），无收藏时不占首屏空间。
+
 ### 1.3 Open-Core 端云职责边界
 
 ```mermaid
@@ -151,6 +153,7 @@ flowchart LR
 | **Tier 1 强转化** | `work_save` / `upscale` | 用户保存成片到本地或发起超清修复 | `+12` | 长期 + 短期 |
 | **Tier 1 强转化** | `remake_submit` | 服务端确认成功提交动作复刻任务（携带 `rec_trace_id`） | `+10` | 长期 + 短期 |
 | **Tier 1 主动需求** | `import_video_tag` | 每日定时分析任务命中用户导入视频标签（若该导入视频完成复刻再追加 `+6`） | `+8` | 长期 + 短期 |
+| **Tier 1 显式收藏** | `template_favorite` | 全屏预览底部点击收藏按钮（按 `(user_id, template_id)` 幂等净状态计入） | `+7` | 长期 + 短期 |
 | **Tier 1 显式定制** | `styling_or_remake_override` | 在妆造或复刻工作台主动选用特定服装 / 发型 / 场景预设 | `+5` | 长期 |
 | **Tier 2 兴趣先验** | `onboarding_prior` | 新用户引导 Step 2 主动勾选的风格标签 | `+6` | 初期先验（7–14 天衰减） |
 | **Tier 2 高意愿** | `preview_loop_ge2` | 全屏预览同一模板循环播放 `>= 2` 轮 | `+5` | 短期 |
@@ -159,6 +162,7 @@ flowchart LR
 | **Tier 2 点击** | `template_open` | 首页点击模板卡片打开全屏预览 | `+2` | 短期 |
 | **Tier 2 频道切换** | `category_select` | 首页主动点击某分类 Tab（单日同标签封顶 2 次） | `+1.5` | 短期 |
 | **Tier 3 负向与疲劳** | `quick_skip` | 全屏预览 `< 1500ms` 且未点「拍同款」划走 | `-1.5` | 短期 |
+| **Tier 3 取消收藏** | `template_unfavorite` | 取消已收藏模板时撤销该模板对标签的权重贡献（不叠加负分） | 回退权重 | 长期 + 短期 |
 | **Tier 3 负反馈** | `dislike_tag` | 对特定风格标签标记减少推荐 | `-4` | 长期 + 短期 |
 | **Tier 3 强负反馈** | `dislike_template` | 点击「减少此类推荐」，该模板 30 天内屏蔽不再召回 | `-6` | 长期 + 短期 |
 | **Tier 3 曝光疲劳** | `template_impression` | 近 72h 有效曝光（露出 `>= 50%` 且停留 `>= 800ms`）满 3 次零点击 | 触发疲劳降权 | 曝光去重队列 |
@@ -248,7 +252,7 @@ $$S_{\text{conv}}(i) = \frac{\text{remake\_submits}_i + 50 \cdot p_0}{\text{impr
 
   其中 $p_0$ 为同品类平均复刻转化率，平滑参数 $m = 50$ 用于避免小样本噪声。
 - **时段与角色上下文** $S_{\text{ctx}}(u, i)$：`16:00–19:30` 对 `live_streamer` 提权 `short_le_10s` 与 `pre_live_warmup` 模板。
-- **疲劳与负反馈惩罚** $P_{\text{fatigue}}(u, i)$：近 7 天已复刻同模板 `-0.8`；近 72h 有效曝光 `>= 3` 次零点击 `-0.5`；命中负向秒划/减少此类标签按权重扣减。
+- **疲劳与负反馈惩罚** $P_{\text{fatigue}}(u, i)$：近 7 天已复刻同模板 `-0.8`；近 72h 有效曝光 `>= 3` 次零点击 `-0.5`；已收藏单条模板在 `推荐` 流施加轻度去重降权 `-0.4`（提权同类风格/动作的新模板，避免已收藏单条霸屏首页，找回统一走 `收藏` Tab）；命中负向秒划/减少此类标签按权重扣减。
 
 ### 6.3 重排打散、赛马池与兜底策略
 
@@ -396,6 +400,8 @@ export interface FeedEventsBatchRequest {
     event_type:
       | 'template_impression'
       | 'template_open'
+      | 'template_favorite'
+      | 'template_unfavorite'
       | 'preview_complete'
       | 'preview_loop_ge2'
       | 'quick_skip'
@@ -421,6 +427,13 @@ export interface FeedEventsBatchRequest {
 ### 8.4 动作复刻归因透传：`POST /api/influencer/v1/videos`
 
 在现有请求体中新增可选字段 `rec_trace_id?: string`，与既有 `source_import_id?: string` 并存，由服务端直接补记高可信度的 `remake_submit` 转化事件。
+
+### 8.5 收藏模板同步：`GET / PUT / DELETE /api/influencer/v1/explore/favorites`
+
+- `GET /api/influencer/v1/explore/favorites?surface=app`：返回 `{ items: GatewayExploreFeedItem[] }`（附 `saved_at` 可选毫秒或 ISO 时间戳）。
+- `PUT /api/influencer/v1/explore/favorites/:templateId`（body `{ surface: 'app' }`）：按 `(user_id, template_id)` 幂等写入收藏记录。
+- `DELETE /api/influencer/v1/explore/favorites/:templateId?surface=app`：幂等取消收藏并回退对应净状态标签权重。
+- **兼容降级策略**：后端接口尚未上线返回 HTTP `404`（或请求失败）时，客户端保持账号作用域本地持久化（`starmiro-favorites-v1-<scope>.json`）与端侧本地偏好重排完全可用。
 
 ---
 

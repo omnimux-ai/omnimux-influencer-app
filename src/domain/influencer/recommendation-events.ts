@@ -4,6 +4,8 @@ import { normalizeExploreTags } from './recommendation-taxonomy';
 export type FeedEventType =
   | 'template_impression'
   | 'template_open'
+  | 'template_favorite'
+  | 'template_unfavorite'
   | 'preview_complete'
   | 'preview_loop_ge2'
   | 'quick_skip'

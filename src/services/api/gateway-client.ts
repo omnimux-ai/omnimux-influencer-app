@@ -280,6 +280,34 @@ export const gatewayApi = {
     });
   },
 
+  fetchFavoriteTemplates(token: string) {
+    return requestJson<{ items?: unknown[] }>(
+      '/api/influencer/v1/explore/favorites?surface=app',
+      token,
+    );
+  },
+
+  saveFavoriteTemplate(token: string, templateId: string) {
+    return requestJson<void>(
+      `/api/influencer/v1/explore/favorites/${encodeURIComponent(templateId)}`,
+      token,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ surface: 'app' }),
+      },
+    );
+  },
+
+  removeFavoriteTemplate(token: string, templateId: string) {
+    return requestJson<void>(
+      `/api/influencer/v1/explore/favorites/${encodeURIComponent(templateId)}?surface=app`,
+      token,
+      {
+        method: 'DELETE',
+      },
+    );
+  },
+
   reportFeedEvents(
     token: string,
     payload: FeedEventsBatchRequest,

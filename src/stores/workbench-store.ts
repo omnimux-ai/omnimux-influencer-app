@@ -317,6 +317,13 @@ import {
   saveWorkMediaCacheManifest,
 } from '@/services/storage/work-media-cache-storage';
 import {
+  FAVORITE_TEMPLATE_FEED_CATEGORY_ID,
+  mergeFavoriteTemplateLists,
+  parseGatewayFavoritesResponse,
+  toggleFavoriteTemplateList,
+  type FavoriteTemplateRecord,
+} from '@/domain/influencer/template-favorites';
+import {
   createDefaultUserPreferences,
   fromUserPreferencesDto,
   mergeGuestAndAccountPreferences,
@@ -324,6 +331,10 @@ import {
   toUserPreferencesDto,
   type UserCreatorPreferences,
 } from '@/domain/influencer/user-preferences';
+import {
+  loadStoredTemplateFavorites,
+  saveStoredTemplateFavorites,
+} from '@/services/storage/favorites-storage';
 import {
   loadStoredUserPreferences,
   saveStoredUserPreferences,
@@ -779,6 +790,8 @@ interface WorkbenchState {
   exploreFeedMode: ExploreFeedMode;
   exploreSessionId: string;
   dislikedTemplateIds: string[];
+  favoriteTemplates: FavoriteTemplateRecord[];
+  favoritesLoaded: boolean;
   sessionSignals: SessionRealtimeSignal[];
   userPreferences: UserCreatorPreferences | null;
   preferencesLoaded: boolean;
@@ -846,6 +859,7 @@ interface WorkbenchState {
   dislikeTemplate: (
     template: Pick<HeroTemplateItem, 'id' | 'category' | 'tags' | 'recTraceId'>,
   ) => void;
+  toggleFavoriteTemplate: (template: HeroTemplateItem) => Promise<boolean>;
   refreshLivePricing: () => Promise<boolean>;
 
   setDefaultIdentity: (id: string) => void;
@@ -1872,6 +1886,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   exploreFeedMode: 'fallback_popular',
   exploreSessionId: makeHexToken(),
   dislikedTemplateIds: [],
+  favoriteTemplates: [],
+  favoritesLoaded: false,
   sessionSignals: [],
   userPreferences: null,
   preferencesLoaded: false,
@@ -2043,6 +2059,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             exploreFeedMode: 'fallback_popular',
             exploreSessionId: activeExploreSessionId,
             dislikedTemplateIds: [],
+            favoriteTemplates: [],
+            favoritesLoaded: false,
             sessionSignals: [],
             tasksSyncError: null,
             tasksLoadedOnce: false,
@@ -2055,20 +2073,27 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         : {}),
     });
 
-    const [persisted, persistedHiddenIds, persistedLocalWorks, workCache, persistedPrefs] =
-      await Promise.all([
-        loadPersistedIdentities(targetScope),
-        isLiveAccountScope(targetScope)
-          ? loadHiddenWorkIds(targetScope)
-          : Promise.resolve<string[]>([]),
-        loadPersistedLocalWorks(targetScope),
-        isLiveAccountScope(targetScope)
-          ? loadWorkMediaCache(targetScope)
-          : Promise.resolve<WorkMediaCacheManifest | null>(null),
-        loadStoredUserPreferences(targetScope),
-        clearLegacyUnscopedIdentityStorage(),
-        clearLegacyUnscopedHiddenWorksStorage(),
-      ]);
+    const [
+      persisted,
+      persistedHiddenIds,
+      persistedLocalWorks,
+      workCache,
+      persistedPrefs,
+      persistedFavorites,
+    ] = await Promise.all([
+      loadPersistedIdentities(targetScope),
+      isLiveAccountScope(targetScope)
+        ? loadHiddenWorkIds(targetScope)
+        : Promise.resolve<string[]>([]),
+      loadPersistedLocalWorks(targetScope),
+      isLiveAccountScope(targetScope)
+        ? loadWorkMediaCache(targetScope)
+        : Promise.resolve<WorkMediaCacheManifest | null>(null),
+      loadStoredUserPreferences(targetScope),
+      loadStoredTemplateFavorites(targetScope),
+      clearLegacyUnscopedIdentityStorage(),
+      clearLegacyUnscopedHiddenWorksStorage(),
+    ]);
 
     const latestAuth = useAuthStore.getState();
     const latestScope = resolveIdentityStorageScope({
@@ -2141,6 +2166,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         exploreError: false,
         userPreferences: persistedPrefs,
         preferencesLoaded: true,
+        favoriteTemplates: persistedFavorites,
+        favoritesLoaded: true,
         gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
         pendingMultiviewTaskIds: {},
         stylingGeneration: null,
@@ -2211,6 +2238,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       workMediaCacheEntries: resolvedCacheEntries,
       userPreferences: persistedPrefs,
       preferencesLoaded: true,
+      favoriteTemplates: persistedFavorites,
+      favoritesLoaded: true,
       optimisticTasks: preservedOptimistic,
       localWorks: mergedLocalWorks,
       works: mergeWorksWithOptimisticTasks(preservedOptimistic, mergedLocalWorks, baseLiveWorks),
@@ -2244,6 +2273,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               }
             } catch {
               // Preferences endpoint is optional until Gateway rollout completes.
+            }
+          })(),
+        );
+        jobs.push(
+          (async () => {
+            try {
+              const dto = await gatewayApi.fetchFavoriteTemplates(token);
+              const remoteFavs = parseGatewayFavoritesResponse(dto, getApiBaseUrl());
+              if (remoteFavs.length === 0) return;
+              const currentAuth = useAuthStore.getState();
+              if (currentAuth.dataMode !== mode || currentAuth.token !== token) return;
+              const merged = mergeFavoriteTemplateLists(get().favoriteTemplates, remoteFavs);
+              set({ favoriteTemplates: merged, favoritesLoaded: true });
+              void saveStoredTemplateFavorites(targetScope, merged);
+            } catch {
+              // Favorites endpoint is optional until Gateway rollout completes.
             }
           })(),
         );
@@ -2465,6 +2510,36 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       category: template.category,
       tags: template.tags,
     });
+  },
+
+  async toggleFavoriteTemplate(template) {
+    const id = template.id.trim();
+    if (!id) return false;
+    const { next, favorited } = toggleFavoriteTemplateList(get().favoriteTemplates, template);
+    set({
+      favoriteTemplates: next,
+      favoritesLoaded: true,
+      ...(next.length === 0 && get().exploreCategory === FAVORITE_TEMPLATE_FEED_CATEGORY_ID
+        ? { exploreCategory: 'recommended' }
+        : {}),
+    });
+    const scope = getCurrentStorageScope();
+    void saveStoredTemplateFavorites(scope, next);
+    get().recordFeedEvent({
+      event_type: favorited ? 'template_favorite' : 'template_unfavorite',
+      template_id: id,
+      rec_trace_id: template.recTraceId,
+      category: template.category,
+      tags: template.tags,
+    });
+    const auth = useAuthStore.getState();
+    if (auth.dataMode === 'live' && !auth.isGuest && auth.token) {
+      const req = favorited
+        ? gatewayApi.saveFavoriteTemplate(auth.token, id)
+        : gatewayApi.removeFavoriteTemplate(auth.token, id);
+      void req.catch(() => undefined);
+    }
+    return favorited;
   },
 
   async refreshLivePricing() {
