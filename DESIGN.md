@@ -1,255 +1,551 @@
+---
+version: "4.0"
+name: "Starmiro Atelier Glass & Tonal Motion"
+description: "A darkroom-first mobile creative studio for women creators combining Apple optical clarity, continuous-curvature squircles, and generous whitespace with Google Material-inspired soft dynamic tonal accents, pill CTAs, and interruptible spring motion. Neutral obsidian surfaces protect female skin tones and garment color accuracy; translucent Liquid Glass and blur belong strictly to floating chrome."
+
+colors:
+  bg-app: "#09090B"
+  surface-card: "#131316"
+  surface-soft: "#18181C"
+  surface-control: "#1E1E24"
+  surface-elevated: "#24242A"
+  surface-media: "#0B0B0D"
+  surface-studio-grey: "#B4B4B4"
+  surface-ink: "#F8F7F4"
+  surface-ink-hover: "#ECEAE5"
+  text-primary: "#FFFFFF"
+  text-secondary: "rgba(255, 255, 255, 0.72)"
+  text-muted: "rgba(255, 255, 255, 0.56)"
+  text-disabled: "rgba(255, 255, 255, 0.30)"
+  text-on-ink: "#0B0B0D"
+  text-on-ink-muted: "rgba(11, 11, 13, 0.58)"
+  hairline: "rgba(255, 255, 255, 0.08)"
+  hairline-strong: "rgba(255, 255, 255, 0.16)"
+  glass-edge: "rgba(255, 255, 255, 0.18)"
+  media-edge: "rgba(255, 255, 255, 0.10)"
+  media-dim: "rgba(9, 9, 11, 0.44)"
+  media-scrim: "#09090B"
+  pure-black: "#000000"
+  backdrop-dim: "rgba(0, 0, 0, 0.68)"
+  backdrop-full-web: "#050507"
+  grabber: "rgba(255, 255, 255, 0.24)"
+  surface-tile: "rgba(255, 255, 255, 0.08)"
+  surface-tile-border: "rgba(255, 255, 255, 0.11)"
+  success: "#4ADE80"
+  success-bg: "rgba(74, 222, 128, 0.16)"
+  success-border: "rgba(74, 222, 128, 0.45)"
+  success-text: "#DCFCE7"
+  warning: "#FBBF24"
+  warning-border: "rgba(251, 191, 36, 0.48)"
+  error: "#F87171"
+  error-bg: "rgba(248, 113, 113, 0.16)"
+  error-border: "rgba(248, 113, 113, 0.50)"
+  error-text: "#FECACA"
+  progress-track-on-ink: "rgba(11, 11, 13, 0.16)"
+  progress-track-on-dark: "rgba(255, 255, 255, 0.16)"
+
+accents:
+  default: "studio-rose"
+  studio-rose:
+    label: "柔雾玫瑰"
+    primary: "#F29BB5"
+    on-primary: "#1A0B11"
+    light: "#F8C4D4"
+    container: "rgba(242, 155, 181, 0.18)"
+    on-container: "#FFD6E2"
+    border: "rgba(242, 155, 181, 0.68)"
+    glow: "rgba(242, 155, 181, 0.22)"
+  warm-peach:
+    label: "暖桃珊瑚"
+    primary: "#F5A98E"
+    on-primary: "#1A0E0A"
+    light: "#FCD0BF"
+    container: "rgba(245, 169, 142, 0.18)"
+    on-container: "#FFE0D4"
+    border: "rgba(245, 169, 142, 0.68)"
+    glow: "rgba(245, 169, 142, 0.22)"
+  champagne-gold:
+    label: "香槟流金"
+    primary: "#E6C79C"
+    on-primary: "#17120A"
+    light: "#F2DFC2"
+    container: "rgba(230, 199, 156, 0.18)"
+    on-container: "#F7E7CE"
+    border: "rgba(230, 199, 156, 0.68)"
+    glow: "rgba(230, 199, 156, 0.20)"
+  pearl-sage:
+    label: "雾青珠光"
+    primary: "#9ED9C5"
+    on-primary: "#091712"
+    light: "#C6EDE0"
+    container: "rgba(158, 217, 197, 0.18)"
+    on-container: "#D4F5E9"
+    border: "rgba(158, 217, 197, 0.68)"
+    glow: "rgba(158, 217, 197, 0.20)"
+
+materials:
+  glass-chrome:
+    liquid-glass-style: "regular"
+    blur-intensity: 48
+    tint-overlay: "rgba(14, 14, 18, 0.56)"
+    web-backdrop: "saturate(180%) blur(20px)"
+    web-tint: "rgba(14, 14, 18, 0.72)"
+    solid-fallback: "rgba(12, 12, 16, 0.94)"
+  glass-floating:
+    liquid-glass-style: "regular"
+    blur-intensity: 42
+    tint-overlay: "rgba(22, 22, 26, 0.62)"
+    web-backdrop: "saturate(180%) blur(20px)"
+    web-tint: "rgba(22, 22, 26, 0.78)"
+    solid-fallback: "rgba(22, 22, 26, 0.95)"
+  glass-clear:
+    liquid-glass-style: "clear"
+    blur-intensity: 28
+    tint-overlay: "rgba(9, 9, 11, 0.42)"
+    web-backdrop: "saturate(180%) blur(16px)"
+    web-tint: "rgba(14, 14, 16, 0.58)"
+    solid-fallback: "rgba(14, 14, 16, 0.88)"
+  sheet-surface:
+    solid-fallback: "rgba(19, 19, 22, 0.96)"
+
+typography:
+  display-kpi:
+    fontFamily: "System (SF Pro Display / PingFang SC)"
+    fontSize: 32px
+    fontWeight: 700
+    lineHeight: 1.12
+    letterSpacing: -0.6px
+    fontVariant: "tabular-nums"
+  title-hero:
+    fontFamily: "System (SF Pro Display / PingFang SC)"
+    fontSize: 22px
+    fontWeight: 700
+    lineHeight: 1.22
+    letterSpacing: -0.35px
+  title-page:
+    fontFamily: "System (SF Pro Text / PingFang SC)"
+    fontSize: 17px
+    fontWeight: 600
+    lineHeight: 1.25
+    letterSpacing: -0.2px
+  title-section:
+    fontFamily: "System (SF Pro Text / PingFang SC)"
+    fontSize: 16px
+    fontWeight: 700
+    lineHeight: 1.3
+    letterSpacing: -0.15px
+  card-title:
+    fontFamily: "System (SF Pro Text / PingFang SC)"
+    fontSize: 15px
+    fontWeight: 600
+    lineHeight: 1.33
+    letterSpacing: 0
+  body:
+    fontFamily: "System (SF Pro Text / PingFang SC)"
+    fontSize: 15px
+    fontWeight: 400
+    lineHeight: 1.5
+    letterSpacing: 0
+  label:
+    fontFamily: "System (SF Pro Text / PingFang SC)"
+    fontSize: 14px
+    fontWeight: 600
+    lineHeight: 1.28
+    letterSpacing: 0
+  caption:
+    fontFamily: "System (SF Pro Text / PingFang SC)"
+    fontSize: 13px
+    fontWeight: 400
+    lineHeight: 1.38
+    letterSpacing: 0
+  micro:
+    fontFamily: "System (SF Pro Text / PingFang SC)"
+    fontSize: 12px
+    fontWeight: 500
+    lineHeight: 1.33
+    letterSpacing: 0
+
+rounded:
+  none: 0px
+  xs: 8px
+  sm: 12px
+  card: 18px
+  media: 22px
+  input: 24px
+  sheet: 28px
+  pill: 999px
+
+spacing:
+  xs: 4px
+  sm: 8px
+  md: 12px
+  lg: 16px
+  xl: 24px
+  xxl: 32px
+  section: 28px
+
+motion:
+  spring-tactile:
+    damping: 22
+    stiffness: 420
+    mass: 0.8
+    pressScale: 0.96
+  spring-morph:
+    damping: 26
+    stiffness: 320
+    mass: 0.9
+  spring-sheet:
+    damping: 28
+    stiffness: 280
+    mass: 0.95
+  spring-toast:
+    damping: 24
+    stiffness: 340
+    mass: 0.85
+
+components:
+  button-primary-pill:
+    backgroundColor: "{accents.active.primary}"
+    textColor: "{accents.active.on-primary}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    minHeight: 44px
+    motion: "{motion.spring-tactile}"
+    border: none
+  button-tonal-pill:
+    backgroundColor: "{colors.surface-control}"
+    textColor: "{colors.text-primary}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    minHeight: 44px
+    motion: "{motion.spring-tactile}"
+    border: none
+  button-ink-pill:
+    backgroundColor: "{colors.surface-ink}"
+    textColor: "{colors.text-on-ink}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    minHeight: 44px
+    motion: "{motion.spring-tactile}"
+    border: none
+  header-glass:
+    material: "{materials.glass-chrome}"
+    textColor: "{colors.text-primary}"
+    typography: "{typography.title-page}"
+    borderBottom: "hairline {colors.hairline}"
+  sheet-glass:
+    backgroundColor: "{colors.surface-card}"
+    backdropColor: "{colors.backdrop-dim}"
+    roundedTop: "{rounded.sheet}"
+    borderCurve: "continuous"
+    grabberColor: "{colors.grabber}"
+    motion: "{motion.spring-sheet}"
+    border: none
+  segmented-pill:
+    trackBackground: "{colors.surface-card}"
+    indicatorBackground: "{accents.active.container}"
+    indicatorBorder: "{accents.active.border}"
+    activeTextColor: "{accents.active.on-container}"
+    inactiveTextColor: "{colors.text-secondary}"
+    rounded: "{rounded.pill}"
+    motion: "{motion.spring-morph}"
+  toast-glass:
+    material: "{materials.glass-floating}"
+    allowLiquidGlass: false
+    textColor: "{colors.text-primary}"
+    typography: "{typography.caption}"
+    rounded: "{rounded.pill}"
+    motion: "{motion.spring-toast}"
+  card-tonal:
+    backgroundColor: "{colors.surface-card}"
+    rounded: "{rounded.card}"
+    borderCurve: "continuous"
+    border: none
+  card-media:
+    backgroundColor: "{colors.surface-media}"
+    rounded: "{rounded.card}"
+    borderCurve: "continuous"
+    border: "1px {colors.media-edge}"
+  floating-icon-glass:
+    material: "{materials.glass-clear}"
+    size: 44px
+    rounded: "{rounded.pill}"
+    motion: "{motion.spring-tactile}"
+---
+
 # DESIGN.md — 星镜拍（Starmiro）品牌视觉与全端 UI 设计规范
 
-> **设计体系名称**：方向 A 高定影棚暗房（Atelier Darkroom v3.0）
+> **设计体系名称**：`Atelier Glass & Tonal Motion`（v4.0 高定光影暗房 × 活力交互）
 > **仓库范围**：`omnimux-influencer-app`（iOS / Android / Web H5 全端与品牌宣发视觉）
-> **权威地位**：本文件是星镜拍所有页面路由、共享组件、设计 Token、界面文案、App Icon 及对外宣发样机视觉的**单一真源（Single Source of Truth）**，并已在 [`AGENTS.md`](./AGENTS.md) 注册强制执行。
+> **方法论基准**：融合 `VoltAgent/awesome-design-md`（YAML 机器可读 Token 头 + `{token.ref}` 强引用 + 标准组件词典与缺口追踪）与 Apple 光学通透秩序、Google 动态色调及弹性交互语法。
+> **权威地位**：本文件是星镜拍所有页面路由、共享组件、设计 Token、界面文案、App Icon 及对外宣发样机视觉的**单一真源（Single Source of Truth）**，并在 [`AGENTS.md`](./AGENTS.md) 注册强制执行。
 
 ---
 
-## 1. 文档定位与生效边界（Scope & Authority）
+## 1. Overview & Authority
 
-1. **适用对象**：所有新增或修改 `app/` 路由页面、`src/components/` 组件、`src/theme/tokens.ts` 视觉变量、`assets/` 品牌图标，以及 `docs/` 对外宣传样机与交互原型的工作，动手前必须先核对本规范。
-2. **冲突裁决优先级**：
-   1. 用户在当前任务中明确提出的新需求或显式覆盖条件；
-   2. 本文件（`DESIGN.md`）与 [`AGENTS.md`](./AGENTS.md) 中的工程及 UI 契约；
-   3. 共享实现代码（[`src/theme/tokens.ts`](./src/theme/tokens.ts) 与 [`src/components/ui/`](./src/components/ui/)）；
-   4. 历史市场研究文档（[`docs/market-research-and-brand-positioning.md`](./docs/market-research-and-brand-positioning.md)）与旧版宣发样式稿。
-3. **当前实现状态与 v3.0 对齐进度（显式区分已落地与待迭代项）**：
+### 1.1 North Star
 
-| 模块 | 当前已落地状态（v3.0 对齐进度） | v3.0 高定影棚暗房待对齐项（后续专项 PR 实施） |
+**底层画布保持绝对中性的暗房秩序，让女性人像肤色与服装面料色准零干扰地呈现；悬浮控制层采用克制的光学通透玻璃材质与充裕留白，让导航与工具退居幕后；主按钮、选中容器、关键数字与交互反馈引入柔和明亮的动态主题色与物理弹簧动效，令产品既精致克制，又年轻友好、充满生命力。**
+
+### 1.2 Surface Archetype & Audience
+
+- **界面原型**：Mobile Native Creative Studio（iOS 375–430pt、Android、Web/H5 居中限宽 `430px`）。
+- **纯女性专属定位（Women-Only Boundary）**：
+  - 星镜拍（Starmiro）专为女性创作者打造（秀场/颜值/才艺女主播、颜值/穿搭女博主、女装店播主播及服务女主播的公会编导）。
+  - 所有产品方案、页面设计、视觉组件、爆款模板、妆造穿搭与发型预设、提示词示例、主题色板命名、内置人像素材、界面文案及对外宣发物料，主体一律为女性；不设虚拟分身或动物/宠物替身角色。
+  - 真人妆造工作台中的「动物」参考项（如猫咪、小狗、骏马）仅作为女性人像写真的同框合拍元素，主体始终是女性本人。
+  - 除用户在当前任务中明确指定外，严禁设计或引入男性人设、男性模板、男装与男性妆发预设、男性示例成片，以及性别切换、男女通用等扩展方案。
+- **使用场景锚点**：晚间 19:00–24:00 黄金开播间隙暗光操作（不刺眼、两步出片）+ 高审美博主内容创作（零电光紫、零荧光粉、零买量工具感）。
+
+### 1.3 Brand Mark & Icon Isolation Boundary
+
+- **App Icon（`assets/icon.svg`、`assets/icon.png`、`assets/logo.svg` 与自适应图标）**：保持纯黑底板 `{colors.pure-black}`、白色交错蝴蝶丝带主体及 `#9E2BFF` / `#E61CB5` / `#FF2478` / `#FF471A` 多层霓虹光晕（`assets/icon.png` 需满足 `1024×1024` 8-bit 无 Alpha `colorType: 2` PNG 且 `<= 300 KiB`）。
+- **端内视觉隔离**：霓虹渐变与发光效果**仅限品牌图标与 Favicon 资产**；App 端内所有页面路由、表面底色、描边、主 CTA 与控件严格执行本规范的中性暗房 + 柔和动态主题色系，严禁引入紫蓝光污染或霓虹发光按钮。
+- **对外宣发海报**：回归深邃暗房底调，内嵌手机样机必须忠实还原端内 `v4.0` 视觉语法（严禁端内与宣发割裂）。仅对外宣传海报主标题允许使用高对比宋体（`"Songti SC", "Noto Serif SC", serif`），App 端内统一使用系统无衬线体。
+
+### 1.4 Conflict Precedence & Styling Stack
+
+冲突裁决顺序（从高到低）：
+1. 用户在当前任务中的显式指令或覆盖条件；
+2. 本文件（`DESIGN.md`）与 [`AGENTS.md`](./AGENTS.md) 中的工程及 UI 契约；
+3. 共享实现（[`src/theme/tokens.ts`](./src/theme/tokens.ts) 与 [`src/components/ui/`](./src/components/ui/)）；
+4. 历史市场研究文档（[`docs/market-research-and-brand-positioning.md`](./docs/market-research-and-brand-positioning.md)）与旧版宣发稿。
+
+**唯一技术栈**：React Native `StyleSheet` + [`src/theme/tokens.ts`](./src/theme/tokens.ts)（Web 壳层配合 [`app/+html.tsx`](./app/+html.tsx)）+ `lucide-react-native` 单一图标库。严禁引入第二套 CSS/Tailwind/UI 组件库。
+
+### 1.5 Design Dials
+
+| 维度 | 档位 | 可观测工程约束 |
 | :--- | :--- | :--- |
-| **Token 系统（`src/theme/tokens.ts`）** | 已对齐 v3.0：纯中性暗底 `#09090B` / `#141416` / `#18181B`、新增 `surfaceControl` `#1C1C20`、`surfaceMedia` 归中性 `#0B0B0D`、象牙白主按钮 `#F8F7F4` / `#0B0B0D`、统一柔雾玫瑰粉 `#F29BB5` | 全部核心色彩、边框与热区常量已落地对齐，后续新增组件仅消费现有语义键 |
-| **共享组件（`src/components/ui/` 与 `src/components/identity/`）** | 已对齐 v3.0：`InkButton`、`OverlayHeader`、`BottomSheetModal`、`ToastHost`、`SegmentedTrack`、`AspectRatioPicker` 均已对齐；`PaywallModal` 已由双胶囊转为两栏摘要卡；`AlbumImportSheet` 已去除图片浮层胶囊并将标签下沉至 12pt；`BeforeAfterCompare` 与 `ReferenceTemplateCarousel` 已清除偏色底与顶部标签胶囊；`StylingWorkbench` 与 `RetouchComposer` 已对齐 16px 多行输入框、无圆角通栏预览台面、全未选初始态、类目 `清除` 按钮、统一 `44pt` 系统提示词标签、6 组女性发型分类筛选与 5 组女性道具分类筛选（本地 60 项中性影棚道具预览图）、最左侧「相册导入」自传图卡片、`确认生成清单` 真实参考图与非胶囊键值对摘要区、「AI 修图」中性磨砂暗房浮层输入卡（用户输入指令直传生成）及与底栏一体的暗房底座；全「形象设计」工作台移除「构图景别」选择与预设覆盖，出图比例默认「自动」并以 `AspectRatioPicker` 图标化展示 `gpt-image-2.6` 支持的 11 项比例 | 随新组件开发持续维持纯中性暗房底座与零非交互胶囊标准 |
-| **动作复刻工作台（`app/remake.tsx`）** | 已对齐 v3.0 5 项结构减法：去除双槽及造型区外层描边盒、双主槽采用图外顶置无框标题标识（「出镜形象」与「参考视频」+ 等宽时长）并去除下方操作行、点击已选人像或参考视频卡片直接更换、移除底部回声胶囊与选人「默认」胶囊边框、移除冗余成功 Toast、采用同心圆角与 16px 输入框；顶栏移除右上角星钻余额并将主「生成」动作置入右上角以释放底部画布空间，造型抽屉收敛为 4 个具象维度（「服装」「发型」「配饰」「场景」，视觉「风格」仅保留于「真人妆造」）并附带「自定义」补充参考图与要求浮层（`RemakeCustomSheet`），各维度默认选中「原视频」并支持导入或切换预设，点击「生成」拉起底部 `480P` / `720P` / `1080P` 画质与星钻确认弹窗后再由「确认生成」提交任务 | 保持并随其他工作台同步复用该开放式布局标准 |
-| **其余页面（`app/index.tsx`、`works.tsx`、`recharge.tsx`、`identities.tsx`、`identity-studio.tsx`、`multiview-modeling.tsx`、`me.tsx`、`about.tsx`、`upscale-*.tsx`）** | 已对齐 v3.0 底线：全量页面字体不低于 12pt、全量 `TextInput` 不低于 16px、全面清除紫蓝偏硬编码色值及旧版玫瑰 rgba、`works` 任务卡去除状态胶囊框、吸底操作栏统一为 `COLORS.bgApp` | 可按需继续对各子页次要卡片做结构减法精修 |
-| **品牌图标（`assets/icon.svg`、`assets/logo.svg`、`assets/icon.png`、`assets/android-icon-*.png`、`assets/favicon.png`）** | 回归霓虹蝴蝶丝带图标：纯黑底板 `#000000` + `#FFFFFF` 交错蝴蝶丝带 + `#9E2BFF` / `#E61CB5` / `#FF2478` / `#FF471A` 多层霓虹光晕（`assets/icon.png` 经无损压缩至 `<= 300 KiB` 并保持无 Alpha 通道 `colorType: 2` 以符合 App Store Connect 规范）；**端内页面与控件保持 Atelier Darkroom v3.0** | 按明确产品决策恢复霓虹蝴蝶品牌标识；端内 UI 继续维持 `#09090B` / `#F8F7F4` / `#F29BB5` |
-| **宣发物料（长图与宣传页）** | 旧版使用紫偏暗房 `#0D0914`、三色霓虹渐变 CTA 与背景紫红光斑 | 统一为无色偏 `#09090B` 暗房样机、象牙白主 CTA 与克制玫瑰粉选中环，消除三端视觉割裂 |
+| **密度（Density）** | `4.5/10` | 略宽松的移动创作节奏，优先用留白与色调分离替代框线 |
+| **版式变化度（Variance）** | `5/10` | 主视觉锚定清晰，主次操作卡比例拉开（`1.55 : 1`），人像构图稳定 |
+| **动效预算（Motion）** | `5/10` | 交互控件全量接入原生驱动物理弹簧按压、滑块形变与抽屉弹性过渡，无无意义循环漂浮 |
+| **能量（Energy）** | 低底高点 | 暗房背景极静，成片内容极亮，动态主题胶囊适度轻盈有活力 |
+| **质感（Finish）** | 光学通透 | 悬浮层用原生 Liquid Glass / 磨砂玻璃，内容层用哑光色调表面与连续曲率圆角 |
+| **色温（Temperature）** | 中性暗底 + 柔和动态色 | 零蓝紫偏中性黑底，4 套低眩光女性高定动态色板可选 |
 
 ---
 
-## 2. 品牌视觉北极星与目标人群坐标（North Star & Audience Coordinates）
+## 2. Colors & Dynamic Tonal Accents
 
-1. **纯女性专属定位（Women-Only Boundary）**：
-   - 星镜拍（Starmiro）专为女性创作者打造。所有产品方案、页面设计、视觉组件、爆款模板、妆造穿搭与发型预设、提示词示例、内置人像素材、界面文案及对外宣发物料，主体一律为女性；不再设虚拟分身或动物/宠物替身角色。
-   - 除用户在当前任务中明确指定外，严禁设计或引入男性人设、男性模板、男装与男性妆发预设、男性示例成片，以及性别切换、男女通用等扩展方案。
-   - 真人妆造工作台中的「动物」参考项（如猫咪、小狗、骏马等）仅作为女性人像写真的同框合拍元素，与「道具」同级，主体始终是女性本人，不作为角色分身使用。
-2. **目标用户画像与视觉敏感点**：
-   - **P0 核心受众（秀场 / 颜值 / 才艺女主播）**：多在晚间 19:00–24:00 黄金档开播间隙使用，需求是「暗光环境不刺眼、两步最快出片、不能显得廉价土味」。
-   - **P0 口碑裂变源（小红书 / 抖音颜值与穿搭女博主）**：审美极度挑剔，对**冷白皮通透感、妆容高光保真、丝绒/真丝服饰面料色准**极度敏感，本能排斥任何带有「电光紫 / 荧光粉 / 买量换脸马甲包 / 极客工具表单」气质的界面。
-   - **P1 / P2 受众（女装店播与服务女主播的公会编导）**：看重成片预览效率、档案复用清晰度与投产比数字可读性。
-3. **界面原型（Surface Archetype）**：
-   - **Mobile Native Creative Studio**：面向 iOS（375–430pt）、Android 及居中限宽 `430px` 的 Web/H5 移动工作台。
-4. **现实材质与场景锚点**：
-   - **时尚杂志影棚暗房灯箱**：绝对无色偏的炭黑哑光台面，让灯光只打在人物面部与服装成片上，边缘缀以低饱和玫瑰金属细节与象牙白纸墨主控钮。
-5. **北极星总纲（North Star）**：
-   - **屏幕中唯一的高饱和色彩来源永远是用户本人的肤色、妆容与服装成片；UI 自身退后为绝对中性的高定暗房台面，做到零紫光污染、零荧光发光、零套娃噪声。**
-6. **量化设计坐标（Engineering & Tone Dials）**：
-   - **密度（Density）**：`5/10`（移动工具平衡节奏，基于 `4 / 8pt` 网格）。
-   - **版式变化度（Variance）**：`4/10`（克制对齐、以人像与主预览作为主视觉锚点）。
-   - **动效预算（Motion）**：`3/10`（仅触觉反馈与短促状态过渡，不炫技）。
-   - **能量（Energy）**：低-中（界面静、内容亮）。
-   - **质感（Finish）**：精密哑光暗房（克制单层细边与明度阶梯）。
-   - **色温（Temperature）**：零蓝紫偏中性黑底 + 微暖象牙白主 CTA + 柔雾玫瑰粉点缀。
-7. **三端视觉强制统一规则**：
-   - 彻底终止「宣发样机（紫红霓虹）、App 端内（黑白暗房）、品牌定位文档（玫瑰金）」三套视觉割裂的现状。任何 App 截图、商店预览图、小红书长图中的手机 UI 必须忠实还原高定影棚暗房样式。
+> 核心原则：**暗房画布绝对中性（零紫蓝偏）；主按钮与选中态使用柔和明亮的动态主题色配深墨字；非人像区域强调色总面积 `<= 12%`（主按钮单屏最多 1 处突出）；主 CTA 零霓虹发光投影。**
 
----
+### 2.1 Neutral Darkroom Surface Ladder & Ink Roles
 
-## 3. 技术栈与共享组件清单（Styling Stack & Shared Primitives）
+| Token | Value | Use |
+| :--- | :--- | :--- |
+| `{colors.bg-app}` | `#09090B` | 全屏根画布与 `+html.tsx` 首屏底色 |
+| `{colors.surface-card}` | `#131316` | 一级无边框色调面板、BottomSheet 主体、分组列表容器 |
+| `{colors.surface-soft}` | `#18181C` | 二级柔和底面、未选中选项行、次要卡片 |
+| `{colors.surface-control}` | `#1E1E24` | 柔和次级胶囊按钮、未选中工具卡与星钻余额胶囊底面 |
+| `{colors.surface-elevated}` | `#24242A` | 激活态中性浮起表面、按压微提亮表面 |
+| `{colors.surface-media}` | `#0B0B0D` | 媒体容器加载占位底色（零蓝偏） |
+| `{colors.surface-studio-grey}` | `#B4B4B4` | 灰底标尺/影棚对比底面 |
+| `{colors.surface-ink}` / `{colors.surface-ink-hover}` | `#F8F7F4` / `#ECEAE5` | 中性高对比象牙白胶囊变体（保留用于少数需绝对无色偏主动作） |
+| `{colors.text-primary}` | `#FFFFFF` | 一级标题、核心数字、强操作文本（对 `bg-app` `19.90:1`） |
+| `{colors.text-secondary}` | `rgba(255, 255, 255, 0.72)` | 副标签、未选中 Tab、说明文案（对 `surface-card` `9.80:1`） |
+| `{colors.text-muted}` | `rgba(255, 255, 255, 0.56)` | 辅助元信息、时间戳、占位提示（对 `surface-card` `6.2+ : 1`） |
+| `{colors.text-disabled}` | `rgba(255, 255, 255, 0.30)` | 禁用文本（配合整体 `opacity: 0.42` 与原生 `disabled`） |
+| `{colors.text-on-ink}` / `{colors.text-on-ink-muted}` | `#0B0B0D` / `rgba(11, 11, 13, 0.58)` | 落在象牙白胶囊上的深墨主/次字色（`18.36:1`） |
+| `{colors.hairline}` / `{colors.hairline-strong}` | `rgba(255, 255, 255, 0.08)` / `rgba(255, 255, 255, 0.16)` | 极克制结构分隔细线、分组内缩进线与输入框边界 |
+| `{colors.media-edge}` | `rgba(255, 255, 255, 0.10)` | 人像/视频媒体框 `1px` 纯中性内描边（防止浅色影棚图融于暗底） |
+| `{colors.success}` / `{colors.warning}` / `{colors.error}` | `#4ADE80` / `#FBBF24` / `#F87171` | 仅用于真实成功、星钻预警、错误状态；禁止用作装饰色 |
 
-1. **样式与 Token 唯一入口**：
-   - 使用 React Native `StyleSheet` + [`src/theme/tokens.ts`](./src/theme/tokens.ts)（Web 壳层配合 [`app/+html.tsx`](./app/+html.tsx)）。
-   - **严禁**引入第二套 CSS/Tailwind/UI 组件库；**严禁**在 `app/*.tsx` 页面文件中散写裸 hex/rgba 颜色或重复定义圆角与间距常量（若缺少语义角色，先扩展 `tokens.ts` 或 `src/components/ui/`）。
-2. **图标体系**：
-   - 全端统一使用已安装的 `lucide-react-native` 单一图标家族。
-3. **现有共享 UI 基建清单**：
-   - **基础原语（[`src/components/ui/`](./src/components/ui/)）**：
-     - [`InkButton.tsx`](./src/components/ui/InkButton.tsx) — 主/次/警示胶囊按钮（内置 `44pt` 最小高度、`scale(0.96)` 按压、触觉反馈与 `tabular-nums` 额度显示）。
-     - [`OverlayHeader.tsx`](./src/components/ui/OverlayHeader.tsx) — 浮层及子页标准单行顶栏（关闭/返回按钮、居中标题、星钻余额胶囊）。
-     - [`SegmentedTrack.tsx`](./src/components/ui/SegmentedTrack.tsx) — 分段选项轨道（支持修改状态玫瑰粉圆点提示 `hasDot`）。
-     - [`AspectRatioPicker.tsx`](./src/components/ui/AspectRatioPicker.tsx) — 画面比例图标网格选择器（支持「自动」与 `1:1` / `3:4` / `4:3` / `9:16` / `16:9` / `2:3` / `3:2` / `4:5` / `5:4` / `21:9` 共 11 项等比框线图标与 `<= 2` 层描边选中态）。
-     - [`BottomSheetModal.tsx`](./src/components/ui/BottomSheetModal.tsx) — 底部弹窗与全屏模态容器（内置安全区、键盘避让、`430px` H5 居中约束及弹窗内浮层提示宿主）。
-     - [`ModalActionNotice.tsx`](./src/components/ui/ModalActionNotice.tsx) — 弹窗底栏上方非流式浮层提示条（承载权限引导、下载重试及特殊回执动作）。
-     - [`ToastHost.tsx`](./src/components/ui/ToastHost.tsx) — 非布局挤动浮层轻提示宿主。
-     - [`PaywallModal.tsx`](./src/components/ui/PaywallModal.tsx) — 全局设备登录门禁与星钻充值引导浮层（`GlobalAuthAndPaywallModals`）。
-     - [`AppUpdateModal.tsx`](./src/components/ui/AppUpdateModal.tsx) — 全局版本自动升级引导浮层（`GlobalAppUpdateModal`，承载可选提醒/忽略与不可关闭强更门禁）。
-     - 媒体与预览组件：`AmbientMediaImage.tsx`、`FullscreenImageViewer.tsx`（原生 iOS 照片式默认全屏画布 + 手势缩放 + 单击显隐悬浮胶囊菜单）、`FullscreenVideoViewer.tsx`（原生 iOS 照片式全屏视频画布 + 悬浮播放进度胶囊 + 单击显隐悬浮操作胶囊）、`MediaSlotPreview.tsx`、`ReferenceTemplateCarousel.tsx`、`TaskVideoPlayer.tsx`、`TemplateVideoPreviewModal.tsx`、`VideoCardPreview.tsx`、`WorkPreviewModal.tsx`、`GradientScrim.tsx`、`useMeasuredMediaRatios.ts`、`useVideoNaturalSize.ts`。
-   - **形象业务组件（[`src/components/identity/`](./src/components/identity/)）**：
-     - `AlbumImportSheet.tsx`、`BeforeAfterCompare.tsx`、`RetouchComposer.tsx`、`StylingWorkbench.tsx`。
-4. **全路由视觉角色映射（`app/`）**：
-   - `app/index.tsx`（灵感首页）：全屏沉浸式封面海报与爆款参考流；主视觉让位给动态视频卡片与成片。
-   - `app/remake.tsx`（动作复刻）：核心高频双槽 + 造型微调工作台；严格落实第 6 节五项减法与无遮罩人像。
-   - `app/identities.tsx` & `app/identity-studio.tsx`（我的形象与形象设计）：个人形象与形象模组画廊（支持四卡切换、重命名、单卡重洗与单卡保存）以及专注「真人妆造」单图生成的形象设计工作台（支持选用已建档形象模组换装）。
-   - `app/multiview-modeling.tsx`（形象建模）：从首页「热门工具」进入的独立形象建模工具，通过正脸与可选辅助参考照配合内置 5 档女性身材标尺，固定默认 `GPT Image 2.6`（`Sunburst`、`2K`，无 UI 规格切换）生成可命名、可复用的多图个人形象模组（`素衣全身` / `人脸标准` / `身材标尺` / `姿态白模`）。
-   - `app/upscale-video.tsx` & `app/upscale-image.tsx`（超清视频 / 超清图片）：单任务输入输出画质修复工作台，保持前后对比直观。
-   - `app/works.tsx`（作品）：任务队列、成片全屏预览与多视角派生。
-   - `app/me.tsx`、`app/about.tsx` & `app/recharge.tsx`（我的、关于与星钻充值）：简洁账户信息、产品说明与版本更新检查、星钻充值档位与开发者 Mock/Live 开关（对普通创作者隐藏底层技术术语）。
+### 2.2 Dynamic Women-Only Atelier Accent Palettes (4 Presets)
+
+借鉴 Google Material 3 的 **Tonal Color Roles** 机制，端内保持暗房大底不变，用户可在「我的」页自由切换 4 套面向女性创作者的高定柔和主题色板（本地持久化，实时全端生效，切换时遵循 Show, Don't Tell 不弹冗余 Toast）：
+
+| Palette ID | 中文名 | `primary` | `on-primary` | 实测主按钮对比度 | `container`（18% 柔和容器） | `on-container` | 实测容器文字对比度 | `border` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `studio-rose`（默认） | 柔雾玫瑰 | `#F29BB5` | `#1A0B11` | `9.21:1` (AAA) | `rgba(242, 155, 181, 0.18)` | `#FFD6E2` | `9.5+ : 1` (AAA) | `rgba(242, 155, 181, 0.68)` |
+| `warm-peach` | 暖桃珊瑚 | `#F5A98E` | `#1A0E0A` | `9.85:1` (AAA) | `rgba(245, 169, 142, 0.18)` | `#FFE0D4` | `9.8+ : 1` (AAA) | `rgba(245, 169, 142, 0.68)` |
+| `champagne-gold` | 香槟流金 | `#E6C79C` | `#17120A` | `11.54:1` (AAA) | `rgba(230, 199, 156, 0.18)` | `#F7E7CE` | `9.5+ : 1` (AAA) | `rgba(230, 199, 156, 0.68)` |
+| `pearl-sage` | 雾青珠光 | `#9ED9C5` | `#091712` | `11.54:1` (AAA) | `rgba(158, 217, 197, 0.18)` | `#D4F5E9` | `9.9+ : 1` (AAA) | `rgba(158, 217, 197, 0.68)` |
+
+> **颜色角色约束**：
+> - **主按钮**：使用 `{accents.active.primary}` 实底 + `{accents.active.on-primary}` 深墨字（禁止在浅亮主题色上使用纯白字）。
+> - **柔和选中容器与胶囊标签**：使用 `{accents.active.container}` + `{accents.active.on-container}`，常规状态无硬灰框；需要强选焦点时仅加单层 `1px` `{accents.active.border}`（`>= 3:1`）。
+> - **局部氛围微光（`glow`）**：仅限会员星钻总额卡片或关键状态焦点区以极柔和方式点缀，禁止铺满整页背景或做霓虹光斑。
+> - **人像对比与媒体浮条**：保持纯中性玻璃，避免主题色渗入用户肤色判断区。
+
+### 2.3 Contrast Floor (WCAG 2.1 AA/AAA)
+
+- 常规正文与按钮标签对所在底面对比度 **`>= 4.5:1`**；动态主题主按钮与柔雾容器文字目标 **`>= 7.0:1`**（由纯领域单测锁定）。
+- 大号标题（`>= 18pt` 或 `>= 14pt` 加粗）、功能图标与聚焦/选中环对比度 **`>= 3:1`**。
+- `{colors.hairline}` 与 `{colors.hairline-strong}` 对比度低于 `3:1`，**仅作装饰性微弱分层，严禁充当交互边界或选中状态的唯一区分信号**。
 
 ---
 
-## 4. 三层色彩与材质 Token 规范（Atelier Darkroom Color System）
+## 3. Materials, Elevation & Optical Depth
 
-> 核心原则：**零紫偏、零蓝偏、主按钮零发光、强调色可视面积 <= 8%**。
+### 3.1 Optical Glass & Liquid Glass Layering Rules
 
-| 层次与 Token 键名 | 现网值（v2.3） | v3.0 标准值 | 使用边界与约束 |
+借鉴 Apple Liquid Glass 与 HIG 材质分层约束，玻璃与磨砂材质**只允许用于悬浮在内容之上的功能铬件层（Floating Chrome）**，严禁放置在普通内容卡片、列表行、表格单元或全屏背景上：
+
+| Material Token | 实现层级 | 适用场景 | 禁止场景 |
 | :--- | :--- | :--- | :--- |
-| **第一层：暗房中性画布与表面** | | | **禁止使用带紫调（`#0D0914`）或强蓝调底板** |
-| `bgApp` | `#09090B` | `#09090B` | 全屏根画布与 `+html.tsx` 首屏底色 |
-| `surfaceCard` | `#141416` | `#141416` | 一级分组面板、底栏 Dock、BottomSheet 容器底色 |
-| `surfaceSoft` | `#18181B` | `#18181B` | 二级柔和底面、分段轨道底座、次级按钮底色 |
-| `surfaceControl` | *未定义* | `#1C1C20` | v3.0 新增：槽位下方操作钮、未选中造型卡面底色 |
-| `surfaceHistory` | `#222222` | `#222222` | 历史记录或更高一级压暗中性表面 |
-| `surfaceMedia` | `#080C14` | `#0B0B0D` | 媒体容器加载占位底色（v3.0 去除蓝调偏色） |
-| 模态与浮层底 | `rgba(0,0,0,0.72)` / `rgba(9,9,11,0.84)` / `rgba(9,9,11,0.96)` / `rgba(24,24,27,0.94)` | 保持一致 | Backdrop 遮罩、全屏图览浮条（`floatingChrome`）、顶栏玻璃与 `ToastHost` 胶囊底色 |
-| **第二层：纸墨文字与主 CTA** | | | **主 CTA 永久保持黑白纸墨高对比，禁用渐变与荧光投影** |
-| `textPrimary` | `#FFFFFF` | `#FFFFFF` | 一级标题、核心标签、控件主文本 |
-| `textSecondary` | `rgba(255,255,255,0.72)` | `rgba(255,255,255,0.72)` | 说明性文案、副标签、未选中 Tab 文本（对比度 >= 4.5:1） |
-| `textMuted` | `rgba(255,255,255,0.52)` | `rgba(255,255,255,0.52)` | 辅助元信息、时间戳、占位提示（非关键读数） |
-| `textDisabled` | `rgba(255,255,255,0.30)` | `rgba(255,255,255,0.30)` | 禁用状态文本 |
-| `surfaceInk` | `#FFFFFF` | `#F8F7F4` | 主行动 CTA 实心底色（v3.0 柔化为防眩象牙白，避免暗房刺眼纯白） |
-| `surfaceInkHover` | `#F0F0F2` | `#ECEAE5` | Web 悬停或微交互反馈底色 |
-| `textOnInk` | `#0C0F17` | `#0B0B0D` | 落在象牙白主 CTA 上的深墨主字色 |
-| `textOnInkMuted` | `rgba(12,15,23,0.56)` | `rgba(11,11,13,0.58)` | 落在浅色主按钮上的次要文字 |
-| **第三层：柔雾玫瑰金强调与状态色** | | | **品牌强调色总面积 <= 单屏 8%，禁止铺满整按钮或整块背景** |
-| `brandRose` | `#F4A2B8` | `#F29BB5` | 选中焦点描边、分段轨道已修改小圆点、星钻小图标 |
-| `brand` | `#F472B6` | `#F29BB5` | v3.0 统一合并为柔雾玫瑰粉，取消双粉混用 |
-| `brandLight` | `#F7B5CE` | `#F8C4D4` | 深底高亮授权码、星钻辅助强调文字 |
-| `brandRoseBg` | `rgba(244,162,184,0.16)` | `rgba(242,155,181,0.16)` | 选中造型卡微透底、轻高亮行底 |
-| `brandRoseBorder` | `rgba(244,162,184,0.42)` | `rgba(242,155,181,0.68)` | 选中卡外环、激活状态边框（>= 3:1 辨识度） |
-| `borderLight` | `rgba(255,255,255,0.08)` | `rgba(255,255,255,0.10)` | 分割细线、弱结构边界（v3.0 略提至 0.10 保障暗屏清晰度） |
-| `borderStrong` | `rgba(255,255,255,0.16)` | `rgba(255,255,255,0.18)` | 输入框边界、强交互控件边框、媒体框内描边 |
-| `success` / `warning` / `error` | `#4ADE80` / `#FBBF24` / `#F87171` | 保持一致 | 仅用于真实成功、星钻预警、错误提示；严禁当作装饰色使用 |
+| `{materials.glass-chrome}` | iOS 26+ `GlassView(regular)` / 旧 iOS `BlurView(48)` + 暗色色调层 / Web `saturate(180%) blur(20px)` | `OverlayHeader` 顶栏、吸底工作台工具 Dock（`RemakeStyleDock`、`remake` 底栏） | 普通卡片、列表容器、表单行 |
+| `{materials.glass-floating}` | 同上（`blurIntensity: 42`）；遇淡入淡出动画容器须设 `allowLiquidGlass: false` | `ToastHost`、AI 修图浮层输入卡（`RetouchComposer`）、弹窗内悬浮操作提示 | 静态页面正文区域 |
+| `{materials.glass-clear}` | iOS 26+ `GlassView(clear)` / 旧 iOS `BlurView(28)` + `42%` 暗遮罩 | 压在封面海报/全屏照片/视频之上的圆形导航与播放控制胶囊 | 白字易失可读性的杂乱背景（须加暗遮罩） |
 
-### 对比度与层级硬规则
+### 3.2 Platform Fallback & Pitfall Guardrails
 
-1. **WCAG AA 对比度底线**：常规正文与按钮标签对所在底面对比度 **>= 4.5:1**；大号标题（`>= 18pt` 或 `14pt` 加粗）、功能图标、控件边框、聚焦/选中环对比度 **>= 3:1**。弹窗与顶栏须对照真实底层滚动画面实测可读性。
-2. **暗底材质表达（无重阴影）**：深色界面中不使用大面积弥散黑阴影或彩色霓虹发光（`shadowRadius` 过大 + 洋红投影），统一用「表面明度阶梯（`#09090B -> #141416 -> #18181B -> #1C1C20`）+ 1px 半透明中性细边」建立前后层次。
+1. **`GlassView` 透明度坑点防护**：iOS 26 原生 `GlassView` 及其祖先节点在动画至 `opacity: 0` 时会出现渲染失效。凡需在 `opacity: 0 ↔ 1` 间切换的浮层（如 `ToastHost`、`FullscreenImageViewer`、`FullscreenVideoViewer`），**必须**传 `allowLiquidGlass={false}`，回退为 `BlurView` + 半透明暗底。
+2. **`Reduce Transparency` 与 Android 降级**：开启系统「降低透明度」或在 Android 平台运行时，所有 `GlassSurface` 自动回退至对应 `solid-fallback` 高对比不透明表面 + 极细光学边，保证清晰可读且零性能损耗。
+3. **禁止玻璃套玻璃**：避免在已有 `GlassSurface` 内部直接再叠一层大面积高模糊 `GlassSurface`；次级控件优先用 `{colors.surface-tile}` 或 `{colors.surface-control}` 色块区分。
+4. **阴影克制**：深色界面中**禁止**大面积弥散黑影（如 `shadowRadius: 18, shadowOpacity: 0.45`）和彩色霓虹发光投影；层级靠「表面明度阶梯 + 留白 + 悬浮光学玻璃」表达。
 
 ---
 
-## 5. 品牌标识与宣发对齐规范（Brand Mark & Marketing Alignment）
+## 4. Typography
 
-1. **App Icon 规范（`assets/icon.svg`、`assets/icon.png`、`assets/logo.svg` 及自适应图标）**：
-   - **底板**：纯黑背景 `#000000`（Android 自适应背景 `backgroundColor: '#000000'`；iOS `assets/icon.png` 须为 `1024×1024` 8-bit 无 Alpha `colorType: 2` PNG 且 `<= 300 KiB`）。
-   - **主体符号**：`#FFFFFF` 交错蝴蝶丝带轮廓，外围叠合 `#9E2BFF` -> `#E61CB5` -> `#FF2478` -> `#FF471A` 多层霓虹光晕（`feGaussianBlur`）。
-   - **端内视觉隔离边界**：霓虹渐变与发光效果**仅限品牌图标与 Favicon 资产**；App 端内所有页面路由、表面底色、描边、主 CTA 与控件严格执行本规范第 4、6、11 节（`#09090B` 暗底 + `#F8F7F4` 象牙白主按钮 + `#F29BB5` 玫瑰粉点缀，零紫光/霓虹污染）。
-2. **对外宣发海报与运营图规范（长图海报、商店预览与落地页）**：
-   - 海报背景需回归深邃影棚暗房黑调，可仅保留极克制的暗部微光层次，严禁使用强饱和电光紫/洋红光斑冲击人像肤色。
-   - 海报内嵌手机样机必须严格遵循本 `DESIGN.md` 第 4、6 节的界面形态（象牙白主 CTA、无重黑切脸遮罩、无四层套娃边框）。
-   - **字体区分边界**：仅对外宣传海报主标题允许使用高对比宋体（`"Songti SC", "Noto Serif SC", serif`）营造杂志刊头质感；App 端内保持纯净系统无衬线体。
+1. **字体族**：端内全界面使用系统默认无衬线体（iOS `SF Pro` / `PingFang SC`；Web 根节点启用 `-webkit-font-smoothing: antialiased` 与 `-moz-osx-font-smoothing: grayscale`）。禁止为展示数字引入第三套等宽字体。
+2. **命名排版阶梯（拉大标题/核心数据与正文字重对比）**：
+
+| Token | Size | Weight | Line Height | Tracking | Use |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `{typography.display-kpi}` | `32pt` | `700` | `1.12` | `-0.6px` | 会员/钱包总星钻余额（强制 `tabular-nums`） |
+| `{typography.title-hero}` | `22pt` | `700` | `1.22` | `-0.35px` | 首页核心主行动卡标题、重点引导标题 |
+| `{typography.title-page}` | `17pt` | `600` | `1.25` | `-0.2px` | `OverlayHeader` 页面标题、BottomSheet 标题 |
+| `{typography.title-section}` | `16pt` | `700` | `1.30` | `-0.15px` | 分区标题（中文 `<= 8–10` 字） |
+| `{typography.card-title}` | `15pt` | `600` | `1.33` | `0` | 卡片标题、分组列表行主标签 |
+| `{typography.body}` | `15pt` | `400` | `1.50` | `0` | 正文、说明与阅读段落 |
+| `{typography.label}` | `14pt` | `600` | `1.28` | `0` | 胶囊按钮标签、强交互控件 |
+| `{typography.caption}` | `13pt` | `400` | `1.38` | `0` | 次级标签、未选中 Tab、首屏辅助文字 |
+| `{typography.micro}` | `12pt` | `500` | `1.33` | `0` | 元数据、时长、缩略卡名（**中文绝对下限**） |
+
+3. **排版红线**：
+   - **Web/H5 所有 `<TextInput>` 硬性 `fontSize >= 16`**，防止 iOS Safari 聚焦自动放大。
+   - **严禁出现 `9–11pt` 微小灰字**；首屏关键可读内容 `>= 13pt`。
+   - **等宽数字（`tabular-nums`）**：星钻余额、消耗数值、视频时长（`12s`）、进度百分比、时间戳一律启用 `fontVariant: ['tabular-nums']`。
+   - **粗体克制**：正文中禁止大段加粗（`< 35%`），标题与关键数字果断拉开 `700` vs `400` 对比，避免整屏停留在平淡的 `500`。
+   - **中文排印**：数字与单位不跨行断开（如 `12 秒`、`35 星钻`）；中英文及数字间保留单个半角空格（保留 `3D`、`4K`、`H5`、`360°` 等紧凑惯例）；英文辅助标签使用 Sentence case，禁用拉宽字距的全大写微标。
 
 ---
 
-## 6. 空间、圆角、构图与工作台减法标准（Layout, Geometry & Media Framing）
+## 5. Layout & Whitespace
 
-1. **层次构建顺序（Space First, Lines Last）**：
-   - 必须按「**1. 邻近性与留白 -> 2. 字阶与字重 -> 3. 微弱表面明度差 -> 4. 单层细边分割线**」的顺序区分信息层级，能用留白和背景差分清时就不加边框。
-   - **嵌套边框硬上限 `<= 2` 层**：严禁在带边框的大面板内再包带边框的 Tab 轨道、带边框的小卡和带边框的缩略图（Card-ception）；严禁紧贴带边框卡片再加横分割线。
-2. **间距节奏（4 / 8pt 网格）**：
-   - 严格复用 `SPACING`（`xs: 4`、`sm: 8`、`md: 12`、`lg: 16`、`xl: 24`、`xxl: 32`）。
-   - 由父容器负责模块之间间距，子组件只管自身内部内边距，禁止三层包裹组件层层叠加 `padding`。
-3. **同心圆角（Concentric Radii）**：
-   - 紧密嵌套且 `padding <= 24pt` 的容器必须遵守 **`outerRadius = innerRadius + padding`**。
-   - 复用 `RADII`（`chip: 8`、`track: 10`、`card: 16`、`media: 20`、`input: 24`、`pill: 999`）。例：外卡圆角 `16pt` 且内边距 `4pt` 时，内部缩略图圆角应为 `12pt`（`16 - 4`）。
-4. **视觉光学对齐**：
-   - 图标加文字按钮：图标侧内边距比文本侧少 `2pt`。
-   - 播放三角图标等非对称图形：向右偏移 `+2pt` 以达成视觉居中。
+1. **分层优先级（Space First, Tonal Shift Second, Hairline Last）**：
+   - 必须按「**1. 邻近性与留白 → 2. 字阶与字重对比 → 3. 柔和表面色差（Tonal Shift） → 4. 极细单层分割线**」顺序建立结构。
+   - **能用色差和留白分清，就不加 `borderWidth: 1`**。同质分组列表（如「我的」「关于」页导航项）应合并为一张无外框 `{colors.surface-card}` 柔和面板，内部行间仅用左缩进 `hairline` 或留白分隔。
+   - **嵌套边框硬上限 `<= 2` 层**；严禁带边面板内再包带边轨道、带边小卡和带边缩略图（Card-ception）。
+2. **间距网格（4 / 8pt 基准）**：
+   - 统一复用 `SPACING`（`xs: 4`、`sm: 8`、`md: 12`、`lg: 16`、`xl: 24`、`xxl: 32`、`section: 28`）。
+   - 由父容器掌控模块间距，子组件只管内部 padding，禁止三层包裹叠加冗余留白。
+3. **人像与媒体构图（纯女性摄影核心区）**：
+   - 全部内置人像示例图、模板封面、造型预览图与宣发样机必须为女性出镜，严禁男性模特或动物替身。
+   - 人像槽位强制声明 `aspectRatio`（优先 `3/4` 或 `4/5`），以面部与肩颈为裁剪锚点，避免切头切脸。
+   - 媒体卡片仅使用 `1px` 纯中性 `{colors.media-edge}` 内描边，严禁在人像/视频封面上叠加非交互角标贴纸（如 `[6s]`、`[HD]`、`[默认]`）或超过卡片高度 `20%` 的重黑遮罩。
+4. **工作台 5 项减法标杆（以 `app/remake.tsx` 为蓝本）**：
+   1. **去套娃**：移除「造型参考」外层描边盒，用留白与底部磨砂抽屉通透展示；
+   2. **解放人像**：双主槽采用图外顶置无框标题（`出镜形象` / `参考视频` + 等宽时长），点击已选卡片直接更换；
+   3. **删回声**：移除选卡下方重复复述已选结果的胶囊标签；
+   4. **实态化**：不渲染静态规则说明书胶囊，仅在具备真实状态后呈现可交互入口；
+   5. **降噪 CTA**：主操作按钮采用柔和动态主题胶囊 + 等宽星钻数值，零荧光投影。
+
+---
+
+## 6. Shapes & Continuous Curvature
+
+采用 **Apple Squircle × Google Pill** 二元形状语法：
+
+1. **结构骨架 → Apple 连续曲率圆角（Squircle）**：
+   - 所有非胶囊、非纯圆形的卡片、媒体槽位、底部弹窗与分组面板在 iOS 上**强制启用 `borderCurve: 'continuous'`**（统一复用 `SQUIRCLE` 常量）。
+   - 紧密嵌套且 `padding <= 24pt` 的容器遵守同心圆角：**`outerRadius = innerRadius + padding`**（例如外卡 `card: 18`、内边距 `6` 时，内部缩略图圆角取 `sm: 12`）。
+2. **关键交互与标签 → Google 柔和胶囊（Pill）**：
+   - 主/次按钮、筛选标签、分段轨道与滑动指示器、星钻余额胶囊、Toast 轻提示、Grabber 拖拽条统一使用 `{rounded.pill}`（`999`）。
+
+| Token | Value | Use |
+| :--- | :--- | :--- |
+| `{rounded.none}` | `0px` | 通栏海报、全屏画布边缘 |
+| `{rounded.xs}` | `8px` | 紧贴内缩的微缩图/色块（需 `SQUIRCLE`） |
+| `{rounded.sm}` | `12px` | 卡片内缩略图、icon 底盒、小操作块（需 `SQUIRCLE`） |
+| `{rounded.card}` | `18px` | 通用内容卡、分组面板、模板卡、人像槽位（需 `SQUIRCLE`） |
+| `{rounded.media}` | `22px` | 首页主/次行动大卡、重点展示卡（需 `SQUIRCLE`） |
+| `{rounded.input}` | `24px` | 大型浮层输入卡（如 `RetouchComposer`）（需 `SQUIRCLE`） |
+| `{rounded.sheet}` | `28px` | `BottomSheetModal` 与 `RemakeStyleDock` 顶圆角（需 `SQUIRCLE`） |
+| `{rounded.pill}` | `999px` | 主/次按钮、筛选胶囊、SegmentedTrack、Toast、图标圆钮 |
+
+3. **光学对齐**：
+   - 图标加文字按钮：图标侧内边距比文本侧少 `2pt`（如左 `16`、右 `18`）。
+   - 播放三角等非对称图标：向右微移 `+1.5~2pt` 以达成视觉居中。
    - 图标与文本按大写字母视觉中线对齐。
-5. **人像与媒体构图规则（女性摄影核心区）**：
-   - **纯女性出镜主体**：所有内置人像示例图、参考模板封面、造型预览图与对外宣发样机，出镜人物必须全部为女性，严禁引入男性模特、男性分身或动物替身素材。
-   - **人像保真优先**：所有人像槽位强制声明明确 `aspectRatio`（优先 `3/4` 或 `4/5`）防止异步加载跳动；默认以面部与肩颈为裁剪锚点，避免人物头顶或核心服装结构被裁。
-   - **纯中性 `1px` 内描边**：媒体卡片在暗底上使用 `1px` 纯白低透明描边（`rgba(255,255,255,0.10)`）界定浅色影棚图边界，不使用带色偏边框。
-   - **严禁媒体叠层贴纸**：不得在头像、造型缩略图、视频封面上浮贴非交互角标（如 `[6s]`、`[HD]`、`[默认置顶]`）或高度超过卡片 `20%` 的重黑渐变遮罩。
-6. **核心工作台 5 项结构减法标杆（以 `app/remake.tsx` 为蓝本，全端对齐）**：
-   - **减法 1（去套娃）**：移除「造型参考」外层描边面板盒子，改用顶部微弱分割线与上下留白分隔，让 4 联造型真图直接通透展示。
-   - **减法 2（解放人像）**：撤销双主槽底部的重黑遮罩、叠层胶囊与卡槽下方操作行，改在卡槽正上方以图外无框文字标题标识「出镜形象」与「参考视频」（已选视频时右侧配等宽时长），点击已选人像或参考视频卡片直接更换，保持双卡人像与参考视频纯净无遮挡。
-   - **减法 3（删回声）**：移除 4 联卡下方重复复述已选造型的胶囊（如 `服装 丝绒礼服`），上方选卡高亮环与 Tab 小圆点已足够表达；将「素材库」归位到标题行右侧清晰动作位。
-   - **减法 4（实态化）**：顶栏或操作区不展示静态规则说明书胶囊（如 `4 到 30 秒裁剪`），仅在导入视频后呈现真实可点击操作项（如 `12s 裁剪`）。
-   - **减法 5（降噪 CTA）**：底部主行动按钮去掉紫粉渐变与发光投影，改为高对比象牙白实心胶囊配等宽星钻数值。
 
 ---
 
-## 7. 排版、字体与中文可读性底线（Typography & CJK Floor）
+## 7. Motion Physics & Tactile Feedback
 
-1. **字体族**：端内全界面使用系统默认无衬线体（iOS `PingFang SC` / SF；Web 根节点开启 `-webkit-font-smoothing: antialiased`）。严禁为了展示数字再引入第三套等宽字体。
-2. **字阶约束（正文最多 3 档字阶）**：
-   - **页面主标题**：`16–18pt`，`fontWeight: '600'`，紧凑行高 `1.25–1.35`（不得锁死单行固定像素高度，须兼容大字体缩放）。
-   - **区块 / 卡片标题**：`14–15pt`，`fontWeight: '600'`，中文 `<= 8–10` 字。
-   - **正文与核心操作标签**：`14–16pt`，`fontWeight: '400'` 或 `'500'`，行高 `1.5–1.65`。**Web/H5 所有 `<TextInput>` 字体硬性 `>= 16px`**，防止 iOS Safari 聚焦自动放大。
-   - **次级元数据 / 缩略卡名**：绝对下限 **`>= 12pt`**（首屏关键可读内容 **`>= 13pt`**）；严禁出现 `9–11pt` 微小灰字。
-   - **粗体克制**：避免大段正文加粗（`< 35%`）或所有并列数字同时重粗，靠字阶与明度对比拉层次。
-3. **等宽数字（`tabular-nums`）**：
-   - 凡是星钻余额、视频耗时（`12s`）、价格消耗（`35 星钻`）、任务进度百分比、时间戳，一律显式设置 `fontVariant: ['tabular-nums']`。
-4. **中文排印细节**：
-   - 数字与单位不可跨行断开（如 `12 秒`、`35 星钻`）；
-   - 中文与独立英文单词或数字间保留单个半角空格（如 `Live 网关`、`35 星钻`，保留 `3D`、`4K`、`H5`、`360°` 等紧凑惯例）；
-   - 英文辅助标签使用句首大写（Sentence case），禁用拉宽字距的全大写（`ALL CAPS`）微标。
+1. **物理弹簧驱动（替代生硬跳变与繁复水波纹）**：
+   - 交互热路径统一复用 RN 原生驱动（`useNativeDriver: true`）`Animated.spring` 预设，并强制在启动新动画前 `stopAnimation()` 保证**可随时打断**：
+     - **`{motion.spring-tactile}`**（`damping: 22, stiffness: 420, mass: 0.8`）：所有主/次按钮、工具卡、模板卡按压（`scale: 0.96`，禁止小于 `0.95`），松开带轻微回弹。
+     - **`{motion.spring-morph}`**（`damping: 26, stiffness: 320, mass: 0.9`）：`SegmentedTrack` 胶囊指示器滑动微变形与状态切换（首次挂载不闪跳）。
+     - **`{motion.spring-sheet}`**（`damping: 28, stiffness: 280, mass: 0.95`）：`BottomSheetModal` 与 `RemakeStyleDock` 抽屉弹出、吸附档位切换。
+     - **`{motion.spring-toast}`**（`damping: 24, stiffness: 340, mass: 0.85`）：`ToastHost` 浮层胶囊上浮进场。
+2. **性能与无障碍边界**：
+   - 仅动画合成属性（`transform`、`opacity`），严禁交互热路径动画 `width`、`height`、`padding`、`margin`。
+   - 禁止列表项、筛选结果逐行淡入或卡片/角标无意义循环漂浮。
+   - 统一通过 `AccessibilityInfo.isReduceMotionEnabled()` 订阅无障碍设置：开启减少动效时剥离位移与缩放，仅保留平稳透明度变化或瞬时直切。
+3. **Show, Don't Tell & Toast 严格作用域**：
+   - 开关切换、主题色板切换、造型点选、参数联动、模式路由等已经在控件/画面中直接呈现的变化，**严禁**再弹 Toast 或横幅重复播报。
+   - `ToastHost` 仅允许用于 3 类场景：① 阻塞或操作失败；② 需用户介入补救的异常（星钻不足、授权过期、通道不可用）；③ 原地无视觉变化的后台动作回执（已复制、已保存到相册）。
+   - 严禁往用户可见 UI 注入测试专用文案。
 
 ---
 
-## 8. 图标、触控人体工学与完整状态矩阵（Icons, Touch & Full States）
+## 8. Components
 
-1. **图标规范**：
-   - 仅限 `lucide-react-native`；
-   - 线宽随邻近字重匹配（`400` 文本配 `1.5–1.75`，`500–600` 文本配 `2`）；
-   - 优先使用 `14 / 16 / 20 / 24pt` 原生尺寸；通过颜色对比区分静止与激活态；
-   - 装饰性图标对屏幕阅读器隐藏，纯图标按钮必须提供准确 `accessibilityLabel`。
-2. **触控热区与安全区**：
-   - 所有可点击控件最小热区 **`TOUCH_TARGET_MIN = 44pt`**（Android `48dp` / Web `44px`），相邻触控目标间距 **`>= 8pt`**，严禁热区重叠。
-   - 顶栏、底栏与 BottomSheet 必须消费 `useSafeAreaInsets()`，避让刘海/灵动岛与底部 Home 指示条；包含文本输入的弹窗须配合 `KeyboardAvoidingView` 或自动滚动，确保输入框与提交按钮不被软键盘遮挡。
-   - H5 在桌面宽屏下维持居中移动视口（`maxWidth: 430`），所有交互仅靠点击完成，不依赖 hover。
-   - 避免把横向滑动卡片直接铺在 iOS 左边缘侧滑返回热区内引发手势冲突；拖拽/滑动功能需有明确点击替代入口。
-3. **全状态覆盖矩阵（严禁只画正常态）**：
+### 8.1 Shared Primitives Contract (`src/components/ui/`)
 
-| 状态 | 强制设计要求 |
+- **`button-primary-pill`（`InkButton` `variant="primary"`）**：`{accents.active.primary}` 实底 + `{accents.active.on-primary}` 深墨字，无描边、无发光阴影，最小高度 `44pt`，`{rounded.pill}`，内置 `SpringPressable` 与 `tabular-nums` trailing 星钻值。
+- **`button-tonal-pill`（`InkButton` `variant="secondary"`）**：`{colors.surface-control}` 无边框柔和色块 + `{colors.text-primary}`，最小高度 `44pt`，`{rounded.pill}`。
+- **`button-ink-pill`（`InkButton` `variant="ink"`）**：`{colors.surface-ink}` 象牙白 + `{colors.text-on-ink}`，专用于需绝对无色偏的少数高对比动作。
+- **`header-glass`（`OverlayHeader`）**：`{materials.glass-chrome}` 悬浮顶栏，去掉厚重纯黑底与粗 `1px` 底线（至多保留 `hairlineWidth` 光学边缘）；左返回/关闭圆钮与右星钻柔和胶囊均接入 `SpringPressable`。
+- **`sheet-glass`（`BottomSheetModal`）**：顶部 `28pt` 连续曲率圆角 + `36×4` Apple Grabber 拖拽条，去除顶/标题底/底栏顶 3 条冗余硬横线（以留白与色调差区分），弹簧进场。
+- **`segmented-pill`（`SegmentedTrack`）**：无双层描边的柔和轨道 `{colors.surface-card}` + 单一物理弹簧滑动胶囊指示器（`{accents.active.container}` + `{accents.active.border}` + `hasDot` 动态色圆点）。
+- **`toast-glass`（`ToastHost`）**：`{materials.glass-floating}`（`allowLiquidGlass: false`）悬浮胶囊 + 弹簧上浮进场，绝对定位不挤动布局。
+- **`card-tonal`**：无外框 `{colors.surface-card}` + `{rounded.card}` 连续曲率，同组多行以留白或左缩进 `hairline` 分隔。
+- **`card-media`**：`{colors.surface-media}` + `aspectRatio` + `{rounded.card}` 连续曲率 + `1px {colors.media-edge}` 纯中性边缘，无浮贴角标。
+- **`floating-icon-glass`**：`44×44` 圆形 `{materials.glass-clear}` 交互按钮，压在海报/全屏媒体上使用。
+
+### 8.2 Full Interactive State Matrix
+
+| 状态 | 强制要求 |
 | :--- | :--- |
-| **Default** | 使用变长真实中文标签、长用户名、多维度组合验证换行与截断 |
-| **Pressed / Active** | `scale(0.96)`（不小于 `0.95`）+ `Haptics.selectionAsync()`，禁止触发邻近元素位移 |
-| **Selected** | 暗房中通过 `brandRoseBorder` 描边 + `brandRoseBg` 微透底或轨道实块清晰区分 |
+| **Default** | 覆盖变长真实中文标签、长用户名与多维度组合，检查换行与截断 |
+| **Pressed / Active** | `scale(0.96)` 物理弹簧（不小于 `0.95`）+ `Haptics.selectionAsync()`，不触发邻近元素位移 |
+| **Selected** | `{accents.active.container}` 柔雾容器 + 可选单层 `{accents.active.border}` 焦点环或滑动指示块（非纯颜色区分，配合字重/图标/ARIA 状态） |
 | **Disabled** | `opacity: 0.42` + 原生 `disabled` / `accessibilityState={{ disabled: true }}` |
-| **Loading** | 保留卡片与图片精确几何占位（`aspectRatio` / 骨架高度），已知失败立刻停止转圈并退出 Loading |
-| **Empty** | 平静说明当前为空的原因 + 仅 1 个清晰的下一步行动按钮，不堆砌花哨插画或空洞标语 |
-| **Error** | 可恢复报错：说清「出了什么问题 + 怎么解决」，提供原地重试或前往充值/登录直达按钮 |
-| **Overlays & 390pt** | 所有弹窗、ActionSheet、选择器打开时，在 `390px` 窄屏下按钮与文案完整不截断 |
+| **Loading** | 保留几何占位（`aspectRatio` / 骨架高度），已知失败立即停止转圈 |
+| **Empty** | 平静说明原因 + 最多 1 个清晰下一步行动按钮，不堆插画与空洞口号 |
+| **Error** | 可恢复报错：说清「发生了什么 + 怎么解决」，提供原地重试或直达入口 |
+| **Overlays & 390pt** | 弹窗、ActionSheet、选择器在 `390px` 窄屏下按钮与文案完整不截断 |
+
+### 8.3 Route Visual Roles (`app/`)
+
+- `app/index.tsx`（灵感首页）：全屏封面海报、悬浮玻璃顶栏圆钮、动态主题主行动大卡 + 柔和次卡、去硬边近期作品条与热门工具、动态色分类胶囊与双列模板流。
+- `app/remake.tsx`（动作复刻）：双槽纯净人像/视频 + 底部磨砂造型 Dock 与两档弹簧抽屉 + 质量确认弹窗。
+- `app/identities.tsx` & `app/identity-studio.tsx`（我的形象 / 真人妆造）：无遮罩女性形象与模组画廊、专注单图换装的暗房工作台与磨砂 AI 修图输入浮层。
+- `app/multiview-modeling.tsx`（形象建模）：5 档女性身材标尺与多图模组生成工具。
+- `app/upscale-video.tsx` & `app/upscale-image.tsx`（超清视频 / 超清图片）：直观前后对比工作台。
+- `app/works.tsx`（作品）：任务队列、自适应网格与全屏玻璃控制条预览。
+- `app/me.tsx`、`app/about.tsx` & `app/recharge.tsx`（我的 / 关于 / 会员与星钻）：Apple 式柔和分组列表、4 色「主题色」切换器、高亮 `display-kpi` 星钻余额与无硬框会员套餐卡。
 
 ---
 
-## 9. 动效物理、触感与反馈契约（Motion & Show, Don't Tell）
+## 9. UI Copy, Naming & Controlled Glossary
 
-1. **短促可打断过渡**：
-   - 按压统一 `scale(0.96)`，过渡时长 `120–150ms`、`ease-out` 减速曲线；禁用 `ease-in` 与 `transition: all`。
-   - 仅允许动画合成属性（`transform`、`opacity`），严禁在交互热路径动画 `width`、`height`、`padding`、`margin`。
-   - 禁止列表项、筛选、Tab 切换出现逐行淡入或卡片/角标无意义循环漂浮。
-   - 尊重系统无障碍设置（`AccessibilityInfo.isReduceMotionEnabled()` / Web `prefers-reduced-motion`），开启减少动效时剥离位移与缩放，仅保留平稳透明度切换。
-2. **Show, Don't Tell（禁止冗余播报）**：
-   - 当开关切换、造型点选、参数联动、模式自动路由或视图切换已经在界面控件中直接呈现变化时，**严禁**再弹出 Toast、横幅或行内提示重复播报。
-3. **Toast 严格适用范围（`ToastHost.tsx`）**：
-   - 仅限绝对定位浮层展示，绝不插入正常文档流挤动页面；只允许用于以下 3 类情况：
-     1. 阻塞或操作失败提示；
-     2. 需要用户介入补救的异常状态（星钻不足、授权过期、模式不可用）；
-     3. 原地无明显视觉变化的后台动作回执（已复制、已保存到系统相册）。
-4. **禁止测试专用 UI 文案**：
-   - 自动化测试必须断言真实控件状态、值、`accessibilityLabel` 或元素几何属性，禁止往用户可见界面里塞测试专用状态文本。
-
----
-
-## 10. 界面文案规范与统一词表（UI Copy, Naming & Glossary）
-
-1. **彻底去极客化与女性向表达原则**：
-   - 对女性创作者完全隐藏 `OmniMux`、底层模型技术代号、美元计价与 Prompt 工程词（仅开发者调试入口在 `me.tsx` 保留清晰标识）。
-   - 全部界面文案、输入框占位提示、模板与预设命名、提示词示例及案例场景必须面向女性创作者与女性审美，严禁出现男性向示例或性别切换、男女通用表述。
+1. **去极客化与女性向表达**：对女性创作者完全隐藏 `OmniMux`、底层模型技术代号、美元计价与 Prompt 工程词（仅开发者调试面板内保留）。所有文案、占位提示、预设命名与案例面向女性创作者。
 2. **控件文案长度门控**：
-   - **主导航 / 顶栏标题**：`2–5 字`名词。
-   - **分段 Tab / 筛选胶囊**：`2–4 字`上位名词（同排保持一致字节律，**禁止用 `与 / 和 / 及` 拼接**）。
-   - **主 / 次按钮**：`2–6 字`清晰动宾短语（如 `生成视频`、`换形象`、`导入链接`、`保存图片`）；高危破坏性操作确认按钮必须用「动作 + 对象」（如 `删除分身`），**严禁裸用 `确定`、`确认`、`提交`、`OK`**。
-   - **卡片标题 / 区块标题**：卡片 `<= 8 字`、区块 `<= 10 字`，不加营销形容词与感叹号。
-3. **中文文案洁净规则**：
-   - **禁止使用中点（`·`）作界面分隔符**：一律改用间距、换行或明确次级文字，禁止 `开播预热 · 高完播` 或 `3 条 · 已完成` 这类拼串。
-   - **剔除容器废词与空洞修辞**：去掉无意义的 `管理 / 中心 / 工厂 / 列表 / 专区 / 大全`，去掉 `进行 + 动词`，去掉 `智能 / 极速 / 一键开启 / 极致体验 / 全方位` 等 AI 推销词。
-   - **消除翻译腔**：`你的设备` -> `本机`；`检测到` -> `发现`；`点击这里查看` -> `查看说明`；禁止句尾冗余感叹号或自夸文案。
-   - **实事求是**：文案不得承诺未上线功能或虚构战报数据。
-   - **报错公式**：用「发生了什么 + 原因 + 下一步操作」一句讲透，不裸抛 HTTP 状态码。
-4. **星镜拍官方 UI 统一词表（一概念一词，禁止同义混用）**：
+   - 主导航 / 顶栏标题：`2–5 字`名词。
+   - 分段 Tab / 筛选胶囊：`2–4 字`上位名词（同排节奏一致，禁止用 `与 / 和 / 及` 拼接）。
+   - 主 / 次按钮：`2–6 字`动宾短语（如 `生成视频`、`换形象`、`导入链接`、`保存图片`）；高危确认用「动作 + 对象」（如 `删除分身`），严禁裸用 `确定`、`确认`、`提交`、`OK`。
+   - 卡片标题 `<= 8 字`，区块标题 `<= 10 字`。
+3. **中文洁净规则**：
+   - **严禁使用中点（`·`）作界面分隔符**，改用间距、换行或独立次级文字。
+   - 剔除容器废词（`管理 / 中心 / 工厂 / 列表 / 专区 / 大全`）、`进行 + 动词`、推销词（`智能 / 极速 / 一键开启 / 极致体验 / 全方位`）及翻译腔（`你的设备` → `本机`，`检测到` → `发现`，`点击这里查看` → `查看说明`）。
+   - 报错公式：「发生了什么 + 原因 + 下一步操作」，不裸抛 HTTP 状态码。
+4. **星镜拍官方统一词表**：
 
 | 概念 | 标准用词 | 禁止混用词 |
 | :--- | :--- | :--- |
@@ -264,29 +560,60 @@
 | 成片任务页 | `作品` | 生成队列管理中心、Tasks |
 | 计费单位 | `星钻` | Credits、USD、积分点 |
 | 链接导入动作 | `导入链接` | 解析 URL、抓链 |
+| 界面配色切换 | `主题色`（`柔雾玫瑰` / `暖桃珊瑚` / `香槟流金` / `雾青珠光`） | 皮肤中心、换肤工厂、主题包 |
 
 ---
 
-## 11. 反 AI 味红线与交付验收门禁（Anti-Slop & Verification Gate）
+## 10. Do's, Don'ts & Responsive Behavior
 
-### 项目级禁止红线（Hard Never）
+### 10.1 Do's and Don'ts
 
-1. **禁紫光与霓虹**：禁止任何页面的背景、描边或主按钮使用 `#7961F2`、`#9E2BFF`、`#E61CB5`、`#FF2478` 或大面积彩色光晕投影。
-2. **禁套娃描边**：禁止超过 2 层的带边框盒子嵌套（Card-ception），禁止在有边卡片旁再画多余分割线。
-3. **禁切脸遮罩与媒体贴纸**：禁止在人像或视频缩略图上覆盖高黑渐变遮罩或浮贴非交互角标胶囊。
-4. **禁同屏信息回声**：同一选定结果、规格、时长或平台词在一屏内最多出现 1 次；下方不准再重复上方已选中卡的名称。
-5. **禁假选择器与单选项**：真实差异选项 `< 2` 时隐藏整个选择器，禁止渲染只有 1 个有效项的选项栏或重复标签胶囊。
-6. **禁非交互装饰胶囊**：把非按钮的静态说明写成胶囊外壳（如 `4 到 30 秒裁剪`）一律删除或改为纯文本。
-7. **禁冗余副标题与解释废话**：靠布局与控件自解释，不为每个模块配一行「你可以在这里…」的废话副标题。
-8. **禁 Emoji 充当 UI 图标**：导航、按钮、状态提示一律使用 `lucide-react-native` 矢量图标。
-9. **禁页内散写裸色值**：所有颜色、圆角、间距必须消费 [`src/theme/tokens.ts`](./src/theme/tokens.ts)。
-10. **禁跳过真机模拟器验收**：触及渲染 UI 的改动不得以 Expo Web 或单元测试替代真实 iOS Simulator 截图验收。
-11. **严守纯女性主体边界**：严禁在设计方案、模板、妆造/穿搭/发型预设、提示词示例、出镜人像或界面文案中引入男性人设、男性选项、性别切换、男女通用表述，以及动物替身角色（真人妆造里的「动物」仅限女性写真同框合拍元素）。
+**Do**
+- 保持根画布 `{colors.bg-app}` 与文字 `{colors.text-primary}` 绝对中性，让成片与女性肤色永远是最高饱和视觉重心。
+- 主操作胶囊统一使用 `{accents.active.primary}` 配深墨字 `{accents.active.on-primary}`，次要按钮使用无边框 `{colors.surface-control}` 柔和色块。
+- 仅在悬浮导航栏、底栏 Dock、Toast 与媒体悬浮控制钮上使用 `GlassSurface`（`{materials.glass-*}`）。
+- 卡片、面板、弹窗与媒体容器在 iOS 统一开启 `borderCurve: 'continuous'`，嵌套遵守 `outer = inner + padding`。
+- 交互反馈统一走原生驱动物理弹簧（`{motion.spring-*}`），快速连点可打断，并尊重 `Reduce Motion` 与 `Reduce Transparency`。
 
-### 交付前减法自检与工程闭环
+**Don't**
+- 禁止任何页面背景、描边或主按钮使用 `#7961F2`、`#9E2BFF`、`#E61CB5`、`#FF2478` 等紫光/霓虹色或发光阴影。
+- 禁止在浅亮动态主题色按钮上使用纯白文字（必须用深墨字保障 AAA 对比度）。
+- 禁止在普通内容卡片、列表行或图片背景上铺设玻璃模糊材质；禁止在淡入淡出动画层内直接渲染 `GlassView`。
+- 禁止超过 2 层的带边框嵌套（Card-ception），禁止在有边卡片紧邻处再画多余分割线。
+- 禁止在人像或视频封面上覆盖重黑渐变遮罩（`> 20%` 高度）或浮贴非交互角标贴纸。
+- 禁止同屏信息回声、假选项（真实差异选项 `< 2`）、非交互说明胶囊、冗余副标题及 Emoji 充当 UI 图标。
+- 禁止在 `app/` 或 `src/components/` 中散写裸 hex/rgba 或绕过 `RADII` 的零散圆角数字。
+- 禁止引入男性人设/模板/选项/性别选择器或动物替身角色。
 
-1. **上线前逐项追问**：「如果删掉这个角标、这层边框、这句副标题或这条 Toast，用户能否顺利完成核心操作？」——只要不影响，**立即删除**。
-2. **代码静态与单元测试**：在任务 worktree 内运行 `bun run typecheck`、`bun run lint`、`bun test`。
-3. **iOS Simulator 实机运行验收（UI 改动必跑）**：
-   - 通过 [`scripts/ops/sim-verify.mjs`](./scripts/ops/sim-verify.mjs)（`bun run sim:up` / `sim:down`）启动隔离端口的 iOS Simulator（含 390pt 窄屏、展开的 Sheet/Modal、空态/加载态/报错态），肉眼检查真实渲染截图无遮挡、无溢出、无切脸、对比度达标，并将关键截图存至仓库外会话目录后直接内联嵌入最终回复供人审阅。
-4. **公开仓库卫生扫描**：提交与推送前在 worktree 内运行 `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner` 确保零敏感信息泄漏。
+### 10.2 Responsive, Touch & Safe-Area Strategy
+
+- **视口范围**：iOS `375–430pt` 竖屏主视口（iPhone SE / 标准 / Pro Max）；Android 自适应全宽；Web/H5 在桌面宽屏下居中限宽 `maxWidth: 430`，所有交互仅靠点击完成，不依赖 hover。
+- **触控热区**：所有可点击控件最小热区 `TOUCH_TARGET_MIN = 44pt`（Android `48dp` / Web `44px`），相邻触控目标间距 `>= 8pt`，严禁热区重叠。
+- **安全区与键盘避让**：顶栏、底栏与 BottomSheet 必须消费 `useSafeAreaInsets()` 避让灵动岛/刘海与底部 Home 指示条；含 `<TextInput>` 的弹窗必须使用 `KeyboardAvoidingView` 保证输入框与提交钮不被软键盘遮挡。
+- **手势防冲突**：避免在 iOS 左边缘返回手势热区内放置强拦截横向滑动；拖拽/滑块功能须具备点击替代入口。
+
+---
+
+## 11. Iteration Guide & Known Gaps
+
+### 11.1 Single-Component Iteration Rules
+
+1. 每次修改聚焦 1 个共享原语或 1 个页面路由，优先通过 `{components.*}`、`{colors.*}`、`{accents.*}`、`{materials.*}`、`{typography.*}`、`{rounded.*}` 与 `{motion.*}` 对齐规范，不在页面散写魔法值。
+2. **交付前减法自检**：逐项追问「如果删掉这层边框、这个角标、这句副标题或这条 Toast，用户能否顺利完成核心操作？」——只要不影响，立即删除。
+3. **验证闭环**：
+   - 纯文档改动：`git diff --check`、路径与链接校验、`bun run check:hygiene`、`gitleaks`。
+   - UI / Token / 原语改动：`bun run check`（`typecheck` + `lint` + `bun test`）、`bun run check:hygiene`、`bun run check:versions`、`gitleaks`，以及通过 [`scripts/ops/sim-verify.mjs`](./scripts/ops/sim-verify.mjs) 在隔离端口 iOS Simulator（含 `390pt` 窄屏、展开 Sheet/抽屉、主题色切换前后）实看渲染截图，并将关键截图存至仓库外会话目录后内联嵌在最终回复正文中。
+
+### 11.2 Rollout Status & Known Gaps
+
+> 显式区分**本规范确立目标**与**当前代码仓落地进度**：
+
+| 模块 | 当前状态（基于主干代码核验） | 后续专项 PR 计划 |
+| :--- | :--- | :--- |
+| **`DESIGN.md` v4.0 规范** | 已确立（本文件） | 随 PR 2 / PR 3 落地回填实施状态 |
+| **Token 基建与动态 4 色主题** | 仍为 v3.0 静态 `tokens.ts`（无 `TYPOGRAPHY`、`MOTION_SPRINGS`、`MATERIALS`、`SQUIRCLE` 及动态主题存储） | PR 2 落地 `theme-accent.ts`、`theme-storage.ts`、`theme-store.ts` 与扩展 `tokens.ts` |
+| **光学玻璃与物理弹簧原语** | 全仓 `BlurView`/`GlassView`/`borderCurve` 为 0，`Animated.spring` 仅 2 处 | PR 2 引入 `expo-glass-effect` + `expo-blur`，新建 `GlassSurface` 与 `SpringPressable`，升级 5 个核心共享原语 |
+| **页面边框减法与硬编码清理** | 全仓 45 个 UI 文件存在 `166` 处 `borderWidth`、`84` 处硬编码色值、`51` 处裸圆角 | PR 2 改造 P0（首页、动作复刻、`我的`）；PR 3 改造 P1/P2 全量页面并清零漂移 |
+| **基于封面图自动采色** | 未实现 | 二期视动态主题色板真实体验反馈决定是否引入（须避免肤色冲撞） |
+| **浅色模式（Light Mode）** | 未实现 | 当前严格保持 Darkroom-First（`userInterfaceStyle: 'dark'`），保护晚间开播与人像色准 |
+| **Android 液态玻璃差异** | 未实现原生 blur | 按 HIG 与跨端最佳实践，Android 固定回退高对比不透明表面 |
