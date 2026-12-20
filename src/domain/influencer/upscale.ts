@@ -201,18 +201,8 @@ export const DEFAULT_VIDEO_UPSCALE_OPTIONS: VideoUpscaleCapabilityOptions = {
 };
 
 export const DEFAULT_IMAGE_UPSCALE_OPTIONS: ImageUpscaleCapabilityOptions = {
-  defaultModel: 'nano-banana-3',
+  defaultModel: 'volc-image-upscale',
   models: [
-    {
-      id: 'nano-banana-3',
-      available: true,
-      maxImages: 14,
-      resolutions: ['2K', '4K', '8K'],
-      defaultResolution: '2K',
-      outputFormats: ['png', 'jpeg'],
-      formats: ['png', 'jpg', 'jpeg', 'webp'],
-      maxBytes: 10 * 1024 * 1024,
-    },
     {
       id: 'volc-image-upscale',
       available: true,
@@ -238,6 +228,16 @@ export const DEFAULT_IMAGE_UPSCALE_OPTIONS: ImageUpscaleCapabilityOptions = {
           },
         },
       },
+    },
+    {
+      id: 'nano-banana-3',
+      available: true,
+      maxImages: 14,
+      resolutions: ['2K', '4K', '8K'],
+      defaultResolution: '2K',
+      outputFormats: ['png', 'jpeg'],
+      formats: ['png', 'jpg', 'jpeg', 'webp'],
+      maxBytes: 10 * 1024 * 1024,
     },
   ],
 };

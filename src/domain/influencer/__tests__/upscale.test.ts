@@ -23,6 +23,14 @@ import {
   validateUpscaleVideoCandidate,
 } from '../upscale';
 
+function getDefaultImageUpscaleModel(id: 'volc-image-upscale' | 'nano-banana-3') {
+  const model = DEFAULT_IMAGE_UPSCALE_OPTIONS.models.find((m) => m.id === id);
+  if (!model) {
+    throw new Error(`Missing default image upscale model: ${id}`);
+  }
+  return model;
+}
+
 const SAMPLE_GATEWAY_OPTIONS = {
   availability: {
     character: true,
@@ -199,21 +207,34 @@ describe('upscale domain helpers', () => {
       ).id,
     ).toBe(stdModel.id);
 
-    const volcImg = DEFAULT_IMAGE_UPSCALE_OPTIONS.models[1];
+    const volcImg = getDefaultImageUpscaleModel('volc-image-upscale');
+    const nb3 = getDefaultImageUpscaleModel('nano-banana-3');
     const coercedVolcImg = coerceImageUpscaleForm(
       { modelId: volcImg.id, resolution: '4K', outputFormat: 'png' },
       volcImg,
     );
     expect(coercedVolcImg.resolution).toBe('');
     expect(coercedVolcImg.outputFormat).toBe('');
+    expect(DEFAULT_IMAGE_UPSCALE_OPTIONS.defaultModel).toBe('volc-image-upscale');
+    expect(DEFAULT_IMAGE_UPSCALE_OPTIONS.models[0].id).toBe('volc-image-upscale');
     expect(
       resolveActiveImageUpscaleModel(
         [
-          { ...DEFAULT_IMAGE_UPSCALE_OPTIONS.models[0], available: false },
+          { ...nb3, available: false },
           { ...volcImg, available: true },
         ],
         'nano-banana-3',
         'nano-banana-3',
+      ).id,
+    ).toBe('volc-image-upscale');
+    expect(
+      resolveActiveImageUpscaleModel(
+        [
+          { ...volcImg, available: true },
+          { ...nb3, available: false },
+        ],
+        'volc-image-upscale',
+        'volc-image-upscale',
       ).id,
     ).toBe('volc-image-upscale');
   });
@@ -270,8 +291,8 @@ describe('upscale domain helpers', () => {
       ).ok,
     ).toBe(true);
 
-    const nb3 = DEFAULT_IMAGE_UPSCALE_OPTIONS.models[0];
-    const volcImg = DEFAULT_IMAGE_UPSCALE_OPTIONS.models[1];
+    const nb3 = getDefaultImageUpscaleModel('nano-banana-3');
+    const volcImg = getDefaultImageUpscaleModel('volc-image-upscale');
     expect(
       validateUpscaleImageCandidate({ fileNameOrUri: 'photo.webp', bytes: 8 * 1024 * 1024 }, nb3),
     ).toEqual({ ok: true });
@@ -424,8 +445,8 @@ describe('upscale domain helpers', () => {
   });
 
   it('compiles image upscale payloads for single, multi, task, and volc 2x modes', () => {
-    const nb3 = DEFAULT_IMAGE_UPSCALE_OPTIONS.models[0];
-    const volcImg = DEFAULT_IMAGE_UPSCALE_OPTIONS.models[1];
+    const nb3 = getDefaultImageUpscaleModel('nano-banana-3');
+    const volcImg = getDefaultImageUpscaleModel('volc-image-upscale');
 
     expect(
       compileImageUpscaleRequest({
@@ -580,7 +601,8 @@ describe('upscale domain helpers', () => {
   });
 
   it('quotes image and video upscale credits accurately and never fabricates missing inputs', () => {
-    const volcImg = DEFAULT_IMAGE_UPSCALE_OPTIONS.models[1];
+    const volcImg = getDefaultImageUpscaleModel('volc-image-upscale');
+    const nb3 = getDefaultImageUpscaleModel('nano-banana-3');
     const imgQuote = quoteImageUpscaleCredits(
       volcImg,
       { resolution: '' },
@@ -589,7 +611,7 @@ describe('upscale domain helpers', () => {
     expect(imgQuote).not.toBeNull();
     expect(formatUpscaleCredits(imgQuote!.credits)).toBe('0.0088');
     expect(
-      quoteImageUpscaleCredits(DEFAULT_IMAGE_UPSCALE_OPTIONS.models[0], { resolution: '2K' }, 2),
+      quoteImageUpscaleCredits(nb3, { resolution: '2K' }, 2),
     ).toBeNull();
 
     const stdVideo = DEFAULT_VIDEO_UPSCALE_OPTIONS.models[1];
@@ -661,7 +683,7 @@ describe('upscale domain helpers', () => {
     expect(
       quoteImageUpscaleCredits(
         {
-          ...DEFAULT_IMAGE_UPSCALE_OPTIONS.models[0],
+          ...getDefaultImageUpscaleModel('nano-banana-3'),
           available: true,
           billingQuote: {
             kind: 'tiered',
@@ -787,7 +809,7 @@ describe('upscale domain helpers', () => {
     expect(
       quoteImageUpscaleCredits(
         {
-          ...DEFAULT_IMAGE_UPSCALE_OPTIONS.models[0],
+          ...getDefaultImageUpscaleModel('nano-banana-3'),
           available: true,
           billingQuote: {
             kind: 'tiered',
