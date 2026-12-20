@@ -888,13 +888,17 @@ describe('ui cleanliness contract', () => {
     expect(contrast('#DCFCE7', '#24242A')).toBeGreaterThanOrEqual(7.0);
   });
 
-  it('uses unified 6-perk grid, horizontal 3-column plan cards, and atmospheric hero without slop on recharge paywall', async () => {
-    const [sheetSrc, rechargeSrc] = await Promise.all([
+  it('uses unified 6-perk grid, starter pass, cadence tier switcher, and atmospheric hero without slop on recharge paywall', async () => {
+    const [sheetSrc, rechargeSrc, paywallSrc] = await Promise.all([
       readRepoText('src/components/billing/SubscriptionPaywallSheet.tsx'),
       readRepoText('app/recharge.tsx'),
+      readRepoText('src/components/ui/PaywallModal.tsx'),
     ]);
 
     expect(sheetSrc).toContain('buildSubscriptionBenefitGrid');
+    expect(sheetSrc).toContain('partitionSubscriptionCatalog');
+    expect(sheetSrc).toContain('starterPassCard');
+    expect(sheetSrc).toContain('cadenceRow');
     expect(sheetSrc).toContain('formatPlanCardFooterLabel');
     expect(sheetSrc).toContain('formatPlanCardSubLabel');
     expect(sheetSrc).toContain('planGrid');
@@ -908,8 +912,13 @@ describe('ui cleanliness contract', () => {
     expect(rechargeSrc).toContain('heroWatermark');
     expect(rechargeSrc).toContain('heroGlowBackdrop');
     expect(rechargeSrc).toContain('rightAccessory');
+    expect(rechargeSrc).toContain('billingMe={billingMe}');
     expect(rechargeSrc).not.toContain('packTag');
     expect(rechargeSrc).not.toContain('·');
     expect(rechargeSrc).not.toContain('✦');
+
+    expect(paywallSrc).toContain('selectQuickPaywallPlans');
+    expect(paywallSrc).not.toContain('·');
+    expect(paywallSrc).not.toContain('✦');
   });
 });

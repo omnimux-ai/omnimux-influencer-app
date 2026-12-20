@@ -5,6 +5,8 @@ import {
   formatBillingRenewalDisclosure,
   formatCnyFromCents,
   formatWeeklyEquivalentCny,
+  isNonRenewingSubscription,
+  selectQuickPaywallPlans,
 } from '@/domain/influencer/app-billing';
 import { resolveLoginGateCopy } from '@/domain/influencer/auth-gate';
 import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
@@ -33,23 +35,43 @@ export function GlobalAuthAndPaywallModals() {
   const paywallOpen = useAuthStore((s) => s.paywallOpen);
   const pendingPaywall = useAuthStore((s) => s.pendingPaywall);
   const billingCatalog = useAuthStore((s) => s.billingCatalog);
+  const billingMe = useAuthStore((s) => s.billingMe);
   const billingBusy = useAuthStore((s) => s.billingBusy);
   const closePaywall = useAuthStore((s) => s.closePaywall);
   const purchaseProduct = useAuthStore((s) => s.purchaseProduct);
   const restorePurchases = useAuthStore((s) => s.restorePurchases);
 
   const quickPlans = useMemo(
-    () => (billingCatalog ?? DEFAULT_APP_BILLING_CATALOG).subscriptions.slice(0, 2),
-    [billingCatalog],
+    () =>
+      selectQuickPaywallPlans(
+        (billingCatalog ?? DEFAULT_APP_BILLING_CATALOG).subscriptions,
+        billingMe,
+        billingMe?.subscription?.sku_code,
+      ),
+    [billingCatalog, billingMe],
   );
+  const displayedPlans = useMemo(() => {
+    if (quickPlans.length > 0) return quickPlans;
+    return (billingCatalog ?? DEFAULT_APP_BILLING_CATALOG).addon_packs.slice(0, 2);
+  }, [billingCatalog, quickPlans]);
   const [selectedSku, setSelectedSku] = useState<string>('');
   const activePlan = useMemo(
-    () => quickPlans.find((p) => p.sku_code === selectedSku) ?? quickPlans[0] ?? null,
-    [quickPlans, selectedSku],
+    () => displayedPlans.find((p) => p.sku_code === selectedSku) ?? displayedPlans[0] ?? null,
+    [displayedPlans, selectedSku],
   );
+  const isAddonMode = activePlan?.product_type === 'addon_pack';
+
+  const handleOpenRecharge = () => {
+    closePaywall();
+    router.push('/recharge');
+  };
 
   const handlePurchase = async () => {
-    if (!activePlan || billingBusy) return;
+    if (billingBusy) return;
+    if (!activePlan) {
+      handleOpenRecharge();
+      return;
+    }
     await purchaseProduct(activePlan);
   };
 
@@ -117,10 +139,10 @@ export function GlobalAuthAndPaywallModals() {
               style={{ flex: 1 }}
             />
             <InkButton
-              label="立即开通"
-              trailingLabel={activePriceLabel}
+              label={activePlan ? (isAddonMode ? '立即购买' : '立即开通') : '查看全部套餐'}
+              trailingLabel={activePlan ? activePriceLabel : undefined}
               loading={billingBusy}
-              disabled={!activePlan || billingBusy}
+              disabled={billingBusy}
               onPress={() => void handlePurchase()}
               style={{ flex: 1.3 }}
             />
@@ -148,21 +170,44 @@ export function GlobalAuthAndPaywallModals() {
         </View>
 
         <View style={styles.quickList}>
-          {quickPlans.map((plan) => {
+          {displayedPlans.length === 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.cardDesc}>暂无可直接购买的方案，请前往全部套餐查看。</Text>
+            </View>
+          ) : null}
+          {displayedPlans.map((plan) => {
             const selected = plan.sku_code === (activePlan?.sku_code ?? '');
+            const isAddon = plan.product_type === 'addon_pack';
             const isIntroWeekly =
-              plan.intro_price_cents > 0 && plan.intro_period === 'P1W';
+              !isAddon && plan.intro_price_cents > 0 && plan.intro_period === 'P1W';
+            const isOncePass = !isAddon && isNonRenewingSubscription(plan);
             const displayPrice = isIntroWeekly
               ? formatCnyFromCents(plan.intro_price_cents)
               : formatCnyFromCents(plan.price_cents);
-            const suffix = isIntroWeekly
-              ? '首周'
-              : plan.billing_period === 'quarterly'
-                ? '/季'
-                : '/周';
-            const meta = isIntroWeekly
-              ? `次周起 ${formatCnyFromCents(plan.price_cents)}/周`
-              : formatWeeklyEquivalentCny(plan);
+            const suffix = isAddon
+              ? ''
+              : isIntroWeekly
+                ? '首周'
+                : isOncePass
+                  ? `${plan.benefits.duration_days || 7} 天`
+                  : plan.billing_period === 'monthly'
+                    ? '/月'
+                    : plan.billing_period === 'quarterly'
+                      ? '/季'
+                      : plan.billing_period === 'yearly'
+                        ? '/年'
+                        : '/周';
+            const meta = isAddon
+              ? `${plan.grant_credits} 星钻 永久有效`
+              : isIntroWeekly
+                ? `次周起 ${formatCnyFromCents(plan.price_cents)}/周`
+                : isOncePass
+                  ? `${plan.grant_credits} 星钻 不自动续费`
+                  : plan.billing_period === 'monthly'
+                    ? `每月 ${plan.grant_credits} 星钻`
+                    : plan.billing_period === 'yearly'
+                      ? `月均 ¥${(plan.price_cents / 100 / 12).toFixed(1)}`
+                      : formatWeeklyEquivalentCny(plan);
 
             return (
               <SpringPressable
@@ -187,7 +232,7 @@ export function GlobalAuthAndPaywallModals() {
                 </View>
                 <View style={styles.planPriceWrap}>
                   <Text style={styles.planPrice}>{displayPrice}</Text>
-                  <Text style={styles.planSuffix}>{suffix}</Text>
+                  {suffix ? <Text style={styles.planSuffix}>{suffix}</Text> : null}
                 </View>
               </SpringPressable>
             );
@@ -212,10 +257,7 @@ export function GlobalAuthAndPaywallModals() {
             accessibilityRole="button"
             accessibilityLabel="全部套餐"
             disabled={billingBusy}
-            onPress={() => {
-              closePaywall();
-              router.push('/recharge');
-            }}
+            onPress={handleOpenRecharge}
             style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}
           >
             <Text style={styles.linkText}>全部套餐</Text>

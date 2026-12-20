@@ -7,8 +7,13 @@ import {
   formatPlanCardFooterLabel,
   formatPlanCardSubLabel,
   formatRestorePurchasesFeedback,
+  formatShortResetDate,
   formatWeeklyEquivalentCny,
+  isNewUserWeeklyEligible,
+  isNonRenewingSubscription,
+  partitionSubscriptionCatalog,
   resolveEffectiveCredits,
+  selectQuickPaywallPlans,
   selectRecommendedPlanSku,
   selectRestoreTransactionIdsToFinish,
   shouldPromptFreeOnboardingMultiview,
@@ -468,6 +473,221 @@ describe('app-billing domain helpers', () => {
       formatPlanCardFooterLabel(pack),
     ];
     for (const s of allStrings) {
+      expect(s).not.toContain('·');
+      expect(s).not.toContain('✦');
+    }
+  });
+
+  it('partitions v3 starter pass and weekly/daily cadence tiers with non-renewing disclosures and dynamic savings', () => {
+    const starter: AppBillingProduct = {
+      ...baseProduct,
+      id: 1,
+      sku_code: 'starmiro_new_user_weekly',
+      billing_period: 'once',
+      title: '新人专享周卡',
+      price_cents: 3800,
+      intro_price_cents: 0,
+      intro_period: '',
+      grant_quota: 5_000_000,
+      grant_credits: 100,
+      benefits: {
+        ...baseProduct.benefits,
+        max_identities: 3,
+        tier_code: 'starter',
+        new_user_only: true,
+        non_renewing: true,
+        duration_days: 7,
+      },
+      apple_product_id: 'app.xingjingpai.pass.weekly.newuser',
+      eligible: true,
+    };
+    const weeklyMonthly: AppBillingProduct = {
+      ...starter,
+      id: 2,
+      sku_code: 'starmiro_weekly_cadence_monthly',
+      billing_period: 'monthly',
+      title: '周更版 包月',
+      price_cents: 13800,
+      grant_quota: 15_000_000,
+      grant_credits: 300,
+      benefits: {
+        ...baseProduct.benefits,
+        max_identities: 10,
+        tier_code: 'weekly',
+      },
+      apple_product_id: 'app.xingjingpai.sub.weekly_cadence.monthly',
+    };
+    const weeklyYearly: AppBillingProduct = {
+      ...weeklyMonthly,
+      id: 3,
+      sku_code: 'starmiro_weekly_cadence_yearly',
+      billing_period: 'yearly',
+      title: '周更版 包年',
+      price_cents: 108800,
+      allowance_reset_interval: 'monthly',
+      benefits: {
+        ...weeklyMonthly.benefits,
+        quarterly_free_multiview: 1,
+      },
+      apple_product_id: 'app.xingjingpai.sub.weekly_cadence.yearly',
+    };
+    const dailyMonthly: AppBillingProduct = {
+      ...weeklyMonthly,
+      id: 4,
+      sku_code: 'starmiro_daily_cadence_monthly',
+      title: '日更版 包月',
+      price_cents: 24800,
+      grant_quota: 30_000_000,
+      grant_credits: 600,
+      benefits: {
+        daily_free_styling_1k: 10,
+        unlimited_image_upscale: true,
+        image_upscale_daily_soft_cap: 50,
+        quarterly_free_multiview: 0,
+        max_identities: 30,
+        priority_queue: true,
+        tier_code: 'daily',
+      },
+      apple_product_id: 'app.xingjingpai.sub.daily_cadence.monthly',
+    };
+    const dailyYearly: AppBillingProduct = {
+      ...dailyMonthly,
+      id: 5,
+      sku_code: 'starmiro_daily_cadence_yearly',
+      billing_period: 'yearly',
+      title: '日更版 包年',
+      price_cents: 198800,
+      allowance_reset_interval: 'monthly',
+      benefits: {
+        ...dailyMonthly.benefits,
+        quarterly_free_multiview: 2,
+      },
+      apple_product_id: 'app.xingjingpai.sub.daily_cadence.yearly',
+    };
+    const v3Subs = [starter, weeklyMonthly, weeklyYearly, dailyMonthly, dailyYearly];
+
+    expect(isNonRenewingSubscription(starter)).toBe(true);
+    expect(isNonRenewingSubscription(weeklyMonthly)).toBe(false);
+
+    // Fresh user sees starter pass + 2 cadence tiers; starter is recommended first.
+    const freshMe: AppBillingMe = { ...baseMe, eligibility: { new_user_weekly_available: true } };
+    expect(isNewUserWeeklyEligible(starter, freshMe)).toBe(true);
+    const freshPart = partitionSubscriptionCatalog(v3Subs, freshMe);
+    expect(freshPart.starterPass?.sku_code).toBe('starmiro_new_user_weekly');
+    expect(freshPart.tiers.map((t) => t.id)).toEqual(['weekly', 'daily']);
+    expect(freshPart.legacyPlans).toHaveLength(0);
+    expect(selectRecommendedPlanSku(v3Subs, null, freshMe)).toBe('starmiro_new_user_weekly');
+    expect(selectQuickPaywallPlans(v3Subs, freshMe).map((p) => p.sku_code)).toEqual([
+      'starmiro_new_user_weekly',
+      'starmiro_weekly_cadence_monthly',
+    ]);
+
+    // Returning user (ineligible or with existing subscription) hides starter pass.
+    const returningMe: AppBillingMe = { ...baseMe, eligibility: { new_user_weekly_available: false } };
+    expect(isNewUserWeeklyEligible(starter, returningMe)).toBe(false);
+    const retPart = partitionSubscriptionCatalog(v3Subs, returningMe);
+    expect(retPart.starterPass).toBeNull();
+    expect(selectRecommendedPlanSku(v3Subs, 'starmiro_new_user_weekly', returningMe)).toBe(
+      'starmiro_weekly_cadence_yearly',
+    );
+    expect(selectRecommendedPlanSku(v3Subs, 'starmiro_daily_cadence_monthly', returningMe)).toBe(
+      'starmiro_daily_cadence_yearly',
+    );
+    expect(selectRecommendedPlanSku(v3Subs, 'starmiro_daily_cadence_yearly', returningMe)).toBe(
+      'starmiro_daily_cadence_yearly',
+    );
+    expect(selectQuickPaywallPlans(v3Subs, returningMe, 'starmiro_weekly_cadence_monthly').map((p) => p.sku_code)).toEqual([
+      'starmiro_weekly_cadence_yearly',
+      'starmiro_daily_cadence_monthly',
+    ]);
+    expect(selectQuickPaywallPlans(v3Subs, returningMe, 'starmiro_weekly_cadence_yearly').map((p) => p.sku_code)).toEqual([
+      'starmiro_daily_cadence_monthly',
+      'starmiro_daily_cadence_yearly',
+    ]);
+    expect(selectQuickPaywallPlans(v3Subs, returningMe, 'starmiro_daily_cadence_monthly').map((p) => p.sku_code)).toEqual([
+      'starmiro_daily_cadence_yearly',
+    ]);
+    expect(selectQuickPaywallPlans(v3Subs, returningMe, 'starmiro_daily_cadence_yearly')).toEqual([]);
+
+    // Ineligible starter pass with legacy / empty tiers never leaks into recommendation or quick paywall.
+    const ineligibleStarter: AppBillingProduct = { ...starter, eligible: false };
+    expect(selectRecommendedPlanSku([ineligibleStarter], null, returningMe)).toBe('');
+    expect(selectQuickPaywallPlans([ineligibleStarter], returningMe)).toEqual([]);
+    expect(selectQuickPaywallPlans([ineligibleStarter, baseProduct], returningMe).map((p) => p.sku_code)).toEqual([
+      'starmiro_weekly_pro',
+    ]);
+    // Ineligible non-starter tier SKU is skipped in tier fallback recommendation.
+    expect(
+      selectRecommendedPlanSku([{ ...dailyMonthly, eligible: false }, dailyYearly], null, returningMe),
+    ).toBe('starmiro_daily_cadence_yearly');
+    // Add-on pack disclosure stays accurate for PaywallModal fallback mode.
+    const addonPack: AppBillingProduct = {
+      ...baseProduct,
+      sku_code: 'starmiro_pack_90',
+      product_type: 'addon_pack',
+      billing_period: 'once',
+      title: '90 星钻加油包',
+      price_cents: 4800,
+      intro_price_cents: 0,
+      intro_period: '',
+      grant_credits: 90,
+    };
+    expect(formatBillingRenewalDisclosure(addonPack)).toContain('永久有效');
+    expect(formatBillingRenewalDisclosure(addonPack)).not.toContain('·');
+
+    // Legacy v2 catalog falls back cleanly to legacyPlans.
+    const legacyPart = partitionSubscriptionCatalog([baseProduct], freshMe);
+    expect(legacyPart.tiers).toHaveLength(0);
+    expect(legacyPart.legacyPlans).toHaveLength(1);
+    expect(legacyPart.starterPass).toBeNull();
+
+    // Starter & daily benefit projections and compact card labels.
+    const starterGrid = buildSubscriptionBenefitGrid(starter);
+    expect(starterGrid.find((b) => b.id === 'credits')?.value).toBe('7 天 100 星钻');
+    expect(starterGrid.find((b) => b.id === 'multiview')).toMatchObject({ value: '未包含', included: false });
+
+    const dailyGrid = buildSubscriptionBenefitGrid(dailyYearly);
+    expect(dailyGrid.find((b) => b.id === 'styling')).toMatchObject({
+      value: '每日 10 次 1K',
+      highlighted: true,
+    });
+    expect(dailyGrid.find((b) => b.id === 'multiview')).toMatchObject({
+      value: '每季赠 2 次',
+      highlighted: true,
+    });
+    expect(dailyGrid.find((b) => b.id === 'priority')).toMatchObject({
+      value: '高峰优先',
+      highlighted: true,
+    });
+
+    expect(formatPlanCardSubLabel(starter)).toBe('7 天 100 星钻');
+    expect(formatPlanCardFooterLabel(starter)).toBe('不自动续费');
+    expect(formatPlanCardFooterLabel(weeklyYearly, weeklyMonthly)).toBe('月均 ¥90.7 省 34%');
+    expect(formatPlanCardFooterLabel(dailyYearly, dailyMonthly)).toBe('月均 ¥165.7 省 33%');
+    expect(formatPlanCardFooterLabel(weeklyYearly)).toBe('月均 ¥90.7');
+    expect(formatPlanCardFooterLabel(weeklyMonthly)).toBe('约 ¥31.9/周');
+
+    const starterDisclosure = formatBillingRenewalDisclosure(starter);
+    expect(starterDisclosure).toContain('¥38');
+    expect(starterDisclosure).toContain('7 天');
+    expect(starterDisclosure).toContain('100 星钻');
+    expect(starterDisclosure).toContain('不自动续费');
+    expect(starterDisclosure).toContain('限新客首购 1 次');
+
+    expect(formatShortResetDate(1800000000, true)).toMatch(/^\d+ 月 \d+ 日到期$/);
+    expect(formatShortResetDate(1800000000, false)).toMatch(/^\d+ 月 \d+ 日重置$/);
+
+    const v3Strings = [
+      ...starterGrid.flatMap((i) => [i.title, i.value]),
+      ...dailyGrid.flatMap((i) => [i.title, i.value]),
+      starterDisclosure,
+      formatPlanCardSubLabel(starter),
+      formatPlanCardFooterLabel(starter),
+      formatPlanCardFooterLabel(weeklyYearly, weeklyMonthly),
+      formatPlanCardFooterLabel(dailyYearly, dailyMonthly),
+      formatShortResetDate(1800000000, true),
+    ];
+    for (const s of v3Strings) {
       expect(s).not.toContain('·');
       expect(s).not.toContain('✦');
     }
