@@ -39,12 +39,14 @@ import { RemakeStyleDock } from '@/components/remake/RemakeStyleDock';
 import { StyleReferenceSheet } from '@/components/remake/StyleReferenceSheet';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { GlassSurface } from '@/components/ui/GlassSurface';
 import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { ReferenceTemplateCarousel } from '@/components/ui/ReferenceTemplateCarousel';
 import { SegmentedTrack, type SegmentedOption } from '@/components/ui/SegmentedTrack';
+import { SpringPressable } from '@/components/ui/SpringPressable';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { buildTemplateRefVideo, shouldAutoLoadExplore } from '@/domain/influencer/explore-adapter';
 import { SHOT_SLOT_ORDER } from '@/domain/influencer/identity-design';
@@ -103,7 +105,8 @@ import {
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 type UpperGridSlotId = 'identity' | 'video' | StyleDimensionId | 'custom';
 
@@ -127,6 +130,7 @@ export default function RemakeModalScreen() {
   const { height: windowHeight } = useWindowDimensions();
   const router = useRouter();
   const focused = useIsFocused();
+  const accent = useThemeAccent();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
   const showToast = useToastStore((s) => s.show);
@@ -882,7 +886,7 @@ export default function RemakeModalScreen() {
         ) : null}
       </View>
       {refVideo ? (
-        <View style={[styles.mediaSlotFilled, highlightRefCard && styles.mediaSlotHighlight]}>
+        <View style={[styles.mediaSlotFilled, highlightRefCard && { borderColor: accent.border }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="更换参考视频"
@@ -909,7 +913,7 @@ export default function RemakeModalScreen() {
           </Pressable>
         </View>
       ) : (
-        <View style={[styles.mediaSlotEmpty, highlightRefCard && styles.mediaSlotHighlight]}>
+        <View style={[styles.mediaSlotEmpty, highlightRefCard && { borderColor: accent.border }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="选取参考视频"
@@ -980,7 +984,7 @@ export default function RemakeModalScreen() {
             <MediaSlotPreview imageSource={info.imageSource} emptyKind="image" />
             {info.generating ? (
               <View style={styles.slotPendingOverlay}>
-                <ActivityIndicator size="small" color={COLORS.brandRose} />
+                <ActivityIndicator size="small" color={accent.primary} />
               </View>
             ) : null}
           </Pressable>
@@ -1036,7 +1040,7 @@ export default function RemakeModalScreen() {
               <MediaSlotPreview imageSource={remakeCustomImages[0].uri} emptyKind="image" />
             ) : (
               <View style={styles.customTextCard}>
-                <WandSparkles size={18} color={COLORS.brandRose} />
+                <WandSparkles size={18} color={accent.primary} />
                 <Text style={styles.customTextPreview} numberOfLines={6}>
                   {trimmedPrompt}
                 </Text>
@@ -1089,24 +1093,25 @@ export default function RemakeModalScreen() {
         leftKind="close"
         fallbackHref="/"
         rightAccessory={
-          <Pressable
+          <SpringPressable
             accessibilityRole="button"
             accessibilityLabel="生成视频"
             accessibilityState={{ disabled: !canSubmit || dispatchingSubmit, busy: dispatchingSubmit }}
             disabled={!canSubmit || dispatchingSubmit}
+            haptic
             onPress={handleOpenGenerateSheet}
-            style={({ pressed }) => [
+            style={[
               styles.headerGenerateBtn,
+              { backgroundColor: accent.primary },
               (!canSubmit || dispatchingSubmit) && styles.headerGenerateBtnDisabled,
-              pressed && canSubmit && !dispatchingSubmit && styles.pressed,
             ]}
           >
             {dispatchingSubmit ? (
-              <ActivityIndicator size="small" color={COLORS.textOnInk} />
+              <ActivityIndicator size="small" color={accent.onPrimary} />
             ) : (
-              <Text style={styles.headerGenerateText}>生成</Text>
+              <Text style={[styles.headerGenerateText, { color: accent.onPrimary }]}>生成</Text>
             )}
-          </Pressable>
+          </SpringPressable>
         }
       />
 
@@ -1172,7 +1177,8 @@ export default function RemakeModalScreen() {
       </ScrollView>
 
       {/* Fixed Bottom Collapsed Styling Dock */}
-      <View
+      <GlassSurface
+        variant="chrome"
         style={[
           styles.styleSection,
           { paddingBottom: Math.max(insets.bottom + SPACING.sm, SPACING.lg) },
@@ -1181,24 +1187,21 @@ export default function RemakeModalScreen() {
         <View style={styles.panelHead}>
           <Text style={styles.panelTitle}>造型参考</Text>
           {hasStyleCustomized ? (
-            <Pressable
+            <SpringPressable
               accessibilityRole="button"
               accessibilityLabel="重置造型参考"
-              onPress={() => {
-                void Haptics.selectionAsync().catch(() => undefined);
-                resetStyleOverrides();
-              }}
-              style={({ pressed }) => [styles.resetIconBtn, pressed && styles.pressed]}
+              haptic
+              onPress={resetStyleOverrides}
+              style={styles.resetIconBtn}
             >
               <RotateCcw size={17} color={COLORS.textPrimary} />
-            </Pressable>
+            </SpringPressable>
           ) : null}
         </View>
 
         <SegmentedTrack<StyleDockTabId>
           value={null}
           onChange={(tab) => {
-            void Haptics.selectionAsync().catch(() => undefined);
             if (tab === 'custom') {
               setCustomSheetOpen(true);
             } else {
@@ -1207,7 +1210,7 @@ export default function RemakeModalScreen() {
           }}
           options={styleDimOptions}
         />
-      </View>
+      </GlassSurface>
 
       {/* Pull-up Two-Detent Transactional Styling Drawer */}
       <RemakeStyleDock
@@ -1398,7 +1401,13 @@ export default function RemakeModalScreen() {
                   selectIdentityForRemake(item.id);
                   setPickerOpen(false);
                 }}
-                style={[styles.pickerItem, selected && styles.pickerItemSelected]}
+                style={[
+                  styles.pickerItem,
+                  selected && {
+                    backgroundColor: accent.container,
+                    borderColor: accent.border,
+                  },
+                ]}
               >
                 <View style={styles.identityThumb}>
                   <AmbientMediaImage
@@ -1413,7 +1422,7 @@ export default function RemakeModalScreen() {
                 <Text style={styles.identityName} numberOfLines={1}>
                   {item.name}
                 </Text>
-                {isDef ? <Text style={styles.defaultTagText}>默认</Text> : null}
+                {isDef ? <Text style={[styles.defaultTagText, { color: accent.primary }]}>默认</Text> : null}
               </Pressable>
             );
           }}
@@ -1536,9 +1545,17 @@ export default function RemakeModalScreen() {
           }}
           style={({ pressed }) => [styles.consentRow, pressed && styles.pressed]}
         >
-          <View style={[styles.consentBox, linkAuthorized && styles.consentBoxChecked]}>
+          <View
+            style={[
+              styles.consentBox,
+              linkAuthorized && {
+                backgroundColor: accent.primary,
+                borderColor: accent.primary,
+              },
+            ]}
+          >
             {linkAuthorized ? (
-              <Check size={12} color={COLORS.textOnBrand} strokeWidth={2.8} />
+              <Check size={12} color={accent.onPrimary} strokeWidth={2.8} />
             ) : null}
           </View>
           <Text style={styles.consentText}>
@@ -1630,12 +1647,11 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   carouselPlaceholderCard: {
+    ...SQUIRCLE,
     width: 248,
     height: 314,
     borderRadius: RADII.media,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
@@ -1653,9 +1669,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.md,
     paddingBottom: SPACING.sm,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: COLORS.borderLight,
-    backgroundColor: COLORS.bgApp,
     gap: SPACING.sm,
   },
   dualSlotRow: {
@@ -1695,12 +1710,13 @@ const styles = StyleSheet.create({
     color: COLORS.error,
   },
   mediaSlotFilled: {
+    ...SQUIRCLE,
     width: '100%',
     aspectRatio: 3 / 4,
     borderRadius: RADII.card,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: COLORS.mediaEdge,
     backgroundColor: COLORS.surfaceMedia,
   },
   slotPreviewFill: {
@@ -1728,23 +1744,21 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: COLORS.textSecondary,
   },
-  mediaSlotHighlight: {
-    borderColor: COLORS.brandRoseBorder,
-  },
   slotRemoveBtn: {
     position: 'absolute',
     top: 8,
     right: 8,
     width: 28,
     height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(9, 9, 11, 0.78)',
-    borderWidth: 1,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.mediaOverlayDim,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: COLORS.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   mediaSlotEmpty: {
+    ...SQUIRCLE,
     width: '100%',
     aspectRatio: 3 / 4,
     borderRadius: RADII.card,
@@ -1768,8 +1782,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1798,8 +1810,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1813,15 +1823,12 @@ const styles = StyleSheet.create({
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
   defaultTagText: {
     fontSize: 12,
     fontWeight: '600',
-    color: COLORS.brandRose,
   },
   detailBody: {
     gap: SPACING.md,
@@ -1847,7 +1854,6 @@ const styles = StyleSheet.create({
     minWidth: 64,
     paddingHorizontal: 18,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceInk,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1857,7 +1863,6 @@ const styles = StyleSheet.create({
   headerGenerateText: {
     fontSize: 14,
     fontWeight: '600',
-    color: COLORS.textOnInk,
   },
   pickerFlatList: {
     flex: 1,
@@ -1870,27 +1875,25 @@ const styles = StyleSheet.create({
     height: 8,
   },
   pickerItem: {
+    ...SQUIRCLE,
     padding: 10,
-    borderRadius: 14,
+    borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: 'transparent',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
-  pickerItemSelected: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRoseBorder,
-  },
   identityThumb: {
+    ...SQUIRCLE,
     width: 51,
     height: 68,
-    borderRadius: 10,
+    borderRadius: RADII.xs,
     overflow: 'hidden',
     position: 'relative',
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.mediaEdge,
     backgroundColor: COLORS.surfaceSoft,
   },
   identityName: {
@@ -1947,10 +1950,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceSoft,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  consentBoxChecked: {
-    backgroundColor: COLORS.brand,
-    borderColor: COLORS.brand,
   },
   consentText: {
     flex: 1,

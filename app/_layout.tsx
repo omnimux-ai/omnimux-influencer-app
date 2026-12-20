@@ -23,6 +23,7 @@ import { gatewayApi } from '@/services/api/gateway-client';
 import { StarmiroStoreKit } from '../modules/starmiro-storekit';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
+import { useThemeStore } from '@/stores/theme-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS } from '@/theme/tokens';
@@ -46,6 +47,7 @@ export default function RootLayout() {
   const handledDevAuthNoncesRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    void useThemeStore.getState().hydrateThemeAccent();
     void bootstrap();
     void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });
   }, [bootstrap]);

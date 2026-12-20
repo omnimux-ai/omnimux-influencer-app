@@ -610,10 +610,10 @@ components:
 
 | 模块 | 当前状态（基于主干代码核验） | 后续专项 PR 计划 |
 | :--- | :--- | :--- |
-| **`DESIGN.md` v4.0 规范** | 已确立（本文件） | 随 PR 2 / PR 3 落地回填实施状态 |
-| **Token 基建与动态 4 色主题** | 仍为 v3.0 静态 `tokens.ts`（无 `TYPOGRAPHY`、`MOTION_SPRINGS`、`MATERIALS`、`SQUIRCLE` 及动态主题存储） | PR 2 落地 `theme-accent.ts`、`theme-storage.ts`、`theme-store.ts` 与扩展 `tokens.ts` |
-| **光学玻璃与物理弹簧原语** | 全仓 `BlurView`/`GlassView`/`borderCurve` 为 0，`Animated.spring` 仅 2 处 | PR 2 引入 `expo-glass-effect` + `expo-blur`，新建 `GlassSurface` 与 `SpringPressable`，升级 5 个核心共享原语 |
-| **页面边框减法与硬编码清理** | 全仓 45 个 UI 文件存在 `166` 处 `borderWidth`、`84` 处硬编码色值、`51` 处裸圆角 | PR 2 改造 P0（首页、动作复刻、`我的`）；PR 3 改造 P1/P2 全量页面并清零漂移 |
+| **`DESIGN.md` v4.0 规范** | 已落地（PR #183） | 持续随设计演化同步 |
+| **Token 基建与动态 4 色主题** | 已落地：`theme-accent.ts`、`theme-storage.ts`、`theme-store.ts`、`use-theme-accent.ts` 与扩展 `tokens.ts`（含 `TYPOGRAPHY`、`MOTION_SPRINGS`、`MATERIALS`、`SQUIRCLE`） | PR 3 迁移剩余页面消费 `useThemeAccent()` |
+| **光学玻璃与物理弹簧原语** | 已落地：`GlassSurface`（`expo-glass-effect` + `expo-blur` + 降级）、`SpringPressable`、`useAccessibilityPrefs` 及 5 个核心共享原语（`InkButton`、`OverlayHeader`、`BottomSheetModal`、`SegmentedTrack`、`ToastHost`） | PR 3 覆盖 `RetouchComposer` 与全屏预览浮条 |
+| **P0 页面与主题切换** | 已落地：`app/index.tsx`、`app/remake.tsx`、`RemakeStyleDock`、`RemakeGenerateSheet` 及 `app/me.tsx` 4 色主题切换器 | PR 3 完成 P1 / P2 全量页面边框减法与裸色/裸圆角清零 |
 | **基于封面图自动采色** | 未实现 | 二期视动态主题色板真实体验反馈决定是否引入（须避免肤色冲撞） |
 | **浅色模式（Light Mode）** | 未实现 | 当前严格保持 Darkroom-First（`userInterfaceStyle: 'dark'`），保护晚间开播与人像色准 |
 | **Android 液态玻璃差异** | 未实现原生 blur | 按 HIG 与跨端最佳实践，Android 固定回退高对比不透明表面 |

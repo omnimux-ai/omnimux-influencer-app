@@ -1,11 +1,12 @@
-import * as Haptics from 'expo-haptics';
 import { Gem } from 'lucide-react-native';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
+import { SpringPressable } from '@/components/ui/SpringPressable';
 import type { RemakeQualityOption } from '@/domain/influencer/remake-quality';
 import type { VideoGenerationResolution } from '@/domain/influencer/types';
-import { COLORS, RADII, SPACING } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export interface RemakeGenerateSheetProps {
   visible: boolean;
@@ -19,6 +20,7 @@ export interface RemakeGenerateSheetProps {
 }
 
 export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
+  const accent = useThemeAccent();
   const selectedOption =
     props.options.find(
       (opt) => opt.resolution === props.selectedResolution && opt.available,
@@ -44,7 +46,7 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
           label="确认生成"
           trailingIcon={
             selectedOption && selectedOption.credits !== null ? (
-              <Gem size={14} color={COLORS.textOnInk} />
+              <Gem size={14} color={accent.onPrimary} />
             ) : undefined
           }
           trailingLabel={
@@ -76,21 +78,22 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
                 : `${option.label} ${option.tierName} 按实际计费`;
 
             return (
-              <Pressable
+              <SpringPressable
                 key={option.resolution}
                 accessibilityRole="radio"
                 accessibilityLabel={accessibilityLabel}
                 accessibilityState={{ checked: selected, disabled }}
                 disabled={disabled}
-                onPress={() => {
-                  void Haptics.selectionAsync().catch(() => undefined);
-                  props.onSelectResolution(option.resolution);
-                }}
-                style={({ pressed }) => [
+                haptic
+                pressScale={0.97}
+                onPress={() => props.onSelectResolution(option.resolution)}
+                style={[
                   styles.optionRow,
-                  selected && styles.optionRowSelected,
+                  selected && {
+                    backgroundColor: accent.container,
+                    borderColor: accent.border,
+                  },
                   !option.available && styles.optionRowDisabled,
-                  pressed && !disabled && styles.pressed,
                 ]}
               >
                 <View style={styles.optionLeft}>
@@ -106,13 +109,13 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
                       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                         <Gem
                           size={14}
-                          color={selected ? COLORS.brandRose : COLORS.textMuted}
+                          color={selected ? accent.primary : COLORS.textMuted}
                         />
                       </View>
                       <Text
                         style={[
                           styles.optionCreditsText,
-                          selected && styles.optionCreditsTextSelected,
+                          selected && { color: accent.onContainer, fontWeight: '700' },
                         ]}
                       >
                         {`${option.credits} 星钻`}
@@ -122,7 +125,7 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
                     <Text style={styles.optionMutedText}>按实际计费</Text>
                   )}
                 </View>
-              </Pressable>
+              </SpringPressable>
             );
           })}
         </View>
@@ -156,21 +159,18 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   optionRow: {
+    ...SQUIRCLE,
     minHeight: 56,
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: 'transparent',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.md,
-  },
-  optionRowSelected: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRoseBorder,
   },
   optionRowDisabled: {
     opacity: 0.42,

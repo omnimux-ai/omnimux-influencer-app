@@ -1,14 +1,16 @@
-import * as Haptics from 'expo-haptics';
 import { ChevronLeft, Gem, X } from 'lucide-react-native';
 import { useRef, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   shouldIgnoreDuplicateBackPress,
   type FallbackBackHref,
 } from '@/domain/influencer/navigation';
 import { useAuthStore } from '@/stores/auth-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
+import { GlassSurface } from './GlassSurface';
+import { SpringPressable } from './SpringPressable';
 import { useSafeBack } from './useSafeBack';
 
 interface OverlayHeaderProps {
@@ -23,6 +25,7 @@ interface OverlayHeaderProps {
 
 export function OverlayHeader(props: OverlayHeaderProps) {
   const insets = useSafeAreaInsets();
+  const accent = useThemeAccent();
   const isGuest = useAuthStore((s) => s.isGuest);
   const credits = useAuthStore((s) => s.credits);
   const safeBack = useSafeBack(props.fallbackHref ?? '/');
@@ -34,7 +37,6 @@ export function OverlayHeader(props: OverlayHeaderProps) {
       return;
     }
     lastLeftPressAtRef.current = now;
-    void Haptics.selectionAsync().catch(() => undefined);
     if (props.onLeftPress) {
       props.onLeftPress();
       return;
@@ -43,21 +45,26 @@ export function OverlayHeader(props: OverlayHeaderProps) {
   };
 
   return (
-    <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 14) }]}>
+    <GlassSurface
+      variant="chrome"
+      style={[styles.header, { paddingTop: Math.max(insets.top + 6, 14) }]}
+    >
       <View style={styles.sideLeft}>
-        <Pressable
+        <SpringPressable
           accessibilityRole="button"
           accessibilityLabel={props.leftKind === 'close' ? '关闭窗口' : '返回'}
           hitSlop={8}
+          haptic
           onPress={handleLeftPress}
-          style={({ pressed }) => [styles.circleBtn, pressed && styles.circleBtnPressed]}
+          style={styles.circleBtn}
+          pressedStyle={styles.circleBtnPressed}
         >
           {props.leftKind === 'close' ? (
-            <X size={20} color={COLORS.textPrimary} />
+            <X size={20} color={COLORS.textPrimary} strokeWidth={2} />
           ) : (
-            <ChevronLeft size={22} color={COLORS.textPrimary} />
+            <ChevronLeft size={22} color={COLORS.textPrimary} strokeWidth={2} style={styles.backIconOffset} />
           )}
-        </Pressable>
+        </SpringPressable>
       </View>
 
       <Text style={styles.title} numberOfLines={1}>
@@ -68,18 +75,19 @@ export function OverlayHeader(props: OverlayHeaderProps) {
         {props.rightAccessory ? (
           props.rightAccessory
         ) : props.showCredits && props.onCreditsPress ? (
-          <Pressable
+          <SpringPressable
             accessibilityRole="button"
             accessibilityLabel="充值星钻"
+            haptic
             onPress={props.onCreditsPress}
-            style={({ pressed }) => [styles.creditPill, pressed && styles.pressed]}
+            style={styles.creditPill}
           >
-            <Gem size={14} color={COLORS.brandRose} />
+            <Gem size={14} color={accent.primary} strokeWidth={2} />
             <Text style={styles.creditText}>{isGuest ? 0 : credits}</Text>
-          </Pressable>
+          </SpringPressable>
         ) : null}
       </View>
-    </View>
+    </GlassSurface>
   );
 }
 
@@ -91,9 +99,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingBottom: 10,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: COLORS.borderLight,
-    backgroundColor: 'rgba(9, 9, 11, 0.96)',
   },
   sideLeft: {
     flex: 1,
@@ -108,28 +115,26 @@ const styles = StyleSheet.create({
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceTile,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
   circleBtnPressed: {
     backgroundColor: COLORS.glassButton,
-    transform: [{ scale: 0.96 }],
+  },
+  backIconOffset: {
+    marginRight: 1.5,
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
+    ...TYPOGRAPHY.titlePage,
     color: COLORS.textPrimary,
     textAlign: 'center',
   },
   creditPill: {
     minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 14,
+    paddingLeft: 12,
+    paddingRight: 14,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(20, 20, 22, 0.92)',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceControl,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -139,8 +144,5 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
-  },
-  pressed: {
-    transform: [{ scale: 0.96 }],
   },
 });

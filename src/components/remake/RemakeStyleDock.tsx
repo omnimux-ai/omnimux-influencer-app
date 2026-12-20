@@ -19,10 +19,12 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GlassSurface } from '@/components/ui/GlassSurface';
 import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { SegmentedTrack, type SegmentedOption } from '@/components/ui/SegmentedTrack';
+import { SpringPressable } from '@/components/ui/SpringPressable';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import type { DataMode } from '@/config/env';
 import type {
@@ -48,7 +50,8 @@ import type {
   StyleExtractRecord,
 } from '@/domain/influencer/types';
 import type { StylePresetItem } from '@/services/api/starmiro-catalog';
-import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, MOTION_SPRINGS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export type StyleGridItem =
   | { kind: 'follow'; id: string }
@@ -118,6 +121,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
   } = props;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const accent = useThemeAccent();
   const effectiveWidth = Platform.OS === 'web' ? Math.min(windowWidth, 430) : windowWidth;
   const cardWidth = Math.max(
     88,
@@ -201,10 +205,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
       }
       Animated.spring(translateY, {
         toValue: targetY,
-        damping: 26,
-        stiffness: 260,
-        mass: 0.9,
-        useNativeDriver: true,
+        ...MOTION_SPRINGS.sheet,
       }).start();
     } else {
       Animated.timing(translateY, {
@@ -259,10 +260,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
         } else {
           Animated.spring(translateY, {
             toValue: snapTo,
-            damping: 26,
-            stiffness: 260,
-            mass: 0.9,
-            useNativeDriver: true,
+            ...MOTION_SPRINGS.sheet,
           }).start();
         }
       },
@@ -366,6 +364,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
         },
       ]}
     >
+      <GlassSurface variant="chrome" style={StyleSheet.absoluteFill} />
       <View {...grabberPanResponder.panHandlers}>
         <Pressable
           accessibilityRole="button"
@@ -419,17 +418,15 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 <RotateCcw size={17} color={COLORS.textPrimary} />
               </Pressable>
             ) : null}
-            <Pressable
+            <SpringPressable
               accessibilityRole="button"
               accessibilityLabel="确认造型参考"
-              onPress={() => {
-                void Haptics.selectionAsync().catch(() => undefined);
-                onConfirm();
-              }}
-              style={({ pressed }) => [styles.confirmIconBtn, pressed && styles.pressed]}
+              haptic
+              onPress={onConfirm}
+              style={[styles.confirmIconBtn, { backgroundColor: accent.primary }]}
             >
-              <Check size={18} color={COLORS.textOnInk} strokeWidth={2.5} />
-            </Pressable>
+              <Check size={18} color={accent.onPrimary} strokeWidth={2.5} />
+            </SpringPressable>
           </View>
         </View>
       </View>
@@ -525,14 +522,17 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 style={({ pressed }) => [
                   styles.recipeCard,
                   { width: cardWidth },
-                  selected && styles.recipeCardSelected,
+                  selected && {
+                    borderColor: accent.border,
+                    backgroundColor: accent.container,
+                  },
                   pressed && styles.pressed,
                 ]}
               >
                 <View style={styles.followBox}>
                   <Film
                     size={24}
-                    color={selected ? COLORS.brandRose : COLORS.textSecondary}
+                    color={selected ? accent.primary : COLORS.textSecondary}
                   />
                 </View>
                 <Text
@@ -552,7 +552,10 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 style={[
                   styles.recipeCard,
                   { width: cardWidth },
-                  selected && styles.recipeCardSelected,
+                  selected && {
+                    borderColor: accent.border,
+                    backgroundColor: accent.container,
+                  },
                 ]}
               >
                 <Pressable
@@ -590,7 +593,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                     />
                     {props.extractGenerating ? (
                       <View style={styles.recipeMediaPendingOverlay}>
-                        <ActivityIndicator size="small" color={COLORS.brandRose} />
+                        <ActivityIndicator size="small" color={accent.primary} />
                       </View>
                     ) : null}
                   </View>
@@ -673,7 +676,10 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 style={({ pressed }) => [
                   styles.recipeCard,
                   { width: cardWidth },
-                  selected && styles.recipeCardSelected,
+                  selected && {
+                    borderColor: accent.border,
+                    backgroundColor: accent.container,
+                  },
                   pressed && styles.pressed,
                 ]}
               >
@@ -715,7 +721,10 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
               style={({ pressed }) => [
                 styles.recipeCard,
                 { width: cardWidth },
-                selected && styles.recipeCardSelected,
+                selected && {
+                  borderColor: accent.border,
+                  backgroundColor: accent.container,
+                },
                 pressed && styles.pressed,
               ]}
             >
@@ -744,17 +753,15 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
 
 const styles = StyleSheet.create({
   drawer: {
+    ...SQUIRCLE,
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
     zIndex: 40,
     elevation: 16,
-    backgroundColor: COLORS.surfaceCard,
-    borderTopLeftRadius: RADII.input,
-    borderTopRightRadius: RADII.input,
-    borderTopWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
     overflow: 'hidden',
   },
   grabberZone: {
@@ -765,8 +772,8 @@ const styles = StyleSheet.create({
   grabberBar: {
     width: 36,
     height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.grabber,
   },
   drawerHeader: {
     flexDirection: 'row',
@@ -781,8 +788,6 @@ const styles = StyleSheet.create({
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -803,8 +808,6 @@ const styles = StyleSheet.create({
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -812,7 +815,6 @@ const styles = StyleSheet.create({
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceInk,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -832,17 +834,14 @@ const styles = StyleSheet.create({
     gap: GRID_GAP,
   },
   recipeCard: {
+    ...SQUIRCLE,
     padding: 4,
-    borderRadius: 12,
+    borderRadius: RADII.sm,
     borderWidth: 1.5,
-    borderColor: COLORS.borderLight,
+    borderColor: 'transparent',
     backgroundColor: COLORS.surfaceSoft,
     alignItems: 'center',
     gap: 6,
-  },
-  recipeCardSelected: {
-    borderColor: COLORS.brandRoseBorder,
-    backgroundColor: COLORS.brandRoseBg,
   },
   recipeCardInner: {
     width: '100%',
@@ -850,9 +849,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   recipeMediaBox: {
+    ...SQUIRCLE,
     width: '100%',
     aspectRatio: 3 / 4,
-    borderRadius: RADII.chip,
+    borderRadius: RADII.xs,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceMedia,
     position: 'relative',
@@ -893,9 +893,9 @@ const styles = StyleSheet.create({
     right: 8,
     width: 24,
     height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(9, 9, 11, 0.78)',
-    borderWidth: 1,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.mediaOverlayDim,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: COLORS.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',

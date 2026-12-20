@@ -1,6 +1,7 @@
 import { X } from 'lucide-react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  Animated,
   BackHandler,
   Keyboard,
   KeyboardAvoidingView,
@@ -12,11 +13,20 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useToastStore } from '@/stores/toast-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import {
+  COLORS,
+  MOTION_SPRINGS,
+  RADII,
+  SQUIRCLE,
+  TOUCH_TARGET_MIN,
+  TYPOGRAPHY,
+} from '@/theme/tokens';
+import { SpringPressable } from './SpringPressable';
 import { ToastHost } from './ToastHost';
+import { useAccessibilityPrefs } from './useAccessibilityPrefs';
 
 interface BottomSheetModalProps {
   visible: boolean;
@@ -43,16 +53,30 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   const scrollable = props.scrollable ?? true;
   const sheetSize = props.sheetSize ?? 'auto';
   const insets = useSafeAreaInsets();
+  const { reduceMotion } = useAccessibilityPrefs();
   const registerModalToastHost = useToastStore((s) => s.registerModalToastHost);
   const unregisterModalToastHost = useToastStore((s) => s.unregisterModalToastHost);
   const hasFooter = Boolean(props.footerTop || props.footer);
   const [footerHeight, setFooterHeight] = useState(
     hasFooter ? (props.footerTop ? 124 : 74) : 0,
   );
+  const [prevVisible, setPrevVisible] = useState(props.visible);
+  const [closingOut, setClosingOut] = useState(false);
+
   const onCloseRef = useRef(props.onClose);
+  const visibleRef = useRef(props.visible);
+  const [sheetTranslateY] = useState(() => new Animated.Value(props.visible ? 0 : 48));
+  const [backdropOpacity] = useState(() => new Animated.Value(props.visible ? 1 : 0));
+
+  if (presentation === 'overlay' && prevVisible !== props.visible) {
+    setPrevVisible(props.visible);
+    setClosingOut(!props.visible);
+  }
+
   useEffect(() => {
     onCloseRef.current = props.onClose;
-  }, [props.onClose]);
+    visibleRef.current = props.visible;
+  }, [props.onClose, props.visible]);
 
   useEffect(() => {
     if (presentation !== 'modal' || !props.visible) return;
@@ -61,6 +85,50 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
       unregisterModalToastHost();
     };
   }, [presentation, props.visible, registerModalToastHost, unregisterModalToastHost]);
+
+  useEffect(() => {
+    if (presentation !== 'overlay') return;
+    if (!props.visible && !closingOut) return;
+
+    sheetTranslateY.stopAnimation();
+    backdropOpacity.stopAnimation();
+
+    if (props.visible) {
+      if (reduceMotion) {
+        sheetTranslateY.setValue(0);
+        backdropOpacity.setValue(1);
+        return;
+      }
+      Animated.parallel([
+        Animated.spring(sheetTranslateY, {
+          toValue: 0,
+          ...MOTION_SPRINGS.sheet,
+        }),
+        Animated.timing(backdropOpacity, {
+          toValue: 1,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else {
+      Animated.parallel([
+        Animated.timing(sheetTranslateY, {
+          toValue: props.fullscreen ? 24 : 48,
+          duration: reduceMotion ? 0 : 170,
+          useNativeDriver: true,
+        }),
+        Animated.timing(backdropOpacity, {
+          toValue: 0,
+          duration: reduceMotion ? 0 : 170,
+          useNativeDriver: true,
+        }),
+      ]).start(({ finished }) => {
+        if (finished && !visibleRef.current) {
+          setClosingOut(false);
+        }
+      });
+    }
+  }, [presentation, props.visible, props.fullscreen, closingOut, reduceMotion, sheetTranslateY, backdropOpacity]);
 
   useEffect(() => {
     if (presentation !== 'overlay' || !props.visible || Platform.OS === 'web') return;
@@ -74,18 +142,100 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
     return () => sub.remove();
   }, [dismissible, presentation, props.visible]);
 
-  if (presentation === 'overlay' && !props.visible) {
+  if (presentation === 'overlay' && !props.visible && !closingOut) {
     return null;
   }
 
   const noticeBottom = (hasFooter ? Math.max(footerHeight, 72) : Math.max(insets.bottom, 16)) + 10;
+
+  const sheetCardContent = (
+    <SafeAreaView
+      edges={props.fullscreen ? (hasFooter ? ['top'] : ['top', 'bottom']) : ['bottom']}
+      style={[
+        styles.sheet,
+        !props.fullscreen && presentation === 'modal' && styles.sheetModalMax,
+        !props.fullscreen && presentation === 'modal' && sheetSize === 'medium' && styles.sheetMedium,
+        !props.fullscreen && presentation === 'modal' && sheetSize === 'tall' && styles.sheetTall,
+        !props.fullscreen && presentation === 'overlay' && sheetSize !== 'auto' && styles.flex,
+        props.fullscreen && styles.sheetFull,
+      ]}
+    >
+      {!props.fullscreen ? (
+        <View pointerEvents="none" style={styles.grabberRow}>
+          <View style={styles.grabber} />
+        </View>
+      ) : null}
+      <View style={[styles.header, props.fullscreen && styles.headerFull]}>
+        <Text style={styles.title} numberOfLines={1}>
+          {props.title}
+        </Text>
+        {dismissible ? (
+          <SpringPressable
+            accessibilityRole="button"
+            accessibilityLabel="关闭"
+            haptic
+            onPress={props.onClose}
+            style={styles.closeBtn}
+          >
+            <X size={18} color={COLORS.textPrimary} strokeWidth={2} />
+          </SpringPressable>
+        ) : null}
+      </View>
+      {scrollable ? (
+        <ScrollView
+          style={props.fullscreen ? styles.bodyScrollFull : styles.bodyScroll}
+          contentContainerStyle={
+            props.fullscreen ? styles.bodyContentFull : styles.bodyContent
+          }
+          keyboardShouldPersistTaps="handled"
+        >
+          {props.children}
+        </ScrollView>
+      ) : (
+        <View style={styles.bodyFixed}>
+          {props.children}
+        </View>
+      )}
+      {props.footerNotice ? (
+        <View
+          pointerEvents="box-none"
+          style={[styles.footerNoticeOverlay, { bottom: noticeBottom }]}
+        >
+          {props.footerNotice}
+        </View>
+      ) : null}
+      {hasFooter ? (
+        <View
+          onLayout={(event) => {
+            const nextHeight = Math.round(event.nativeEvent.layout.height);
+            if (nextHeight > 0 && Math.abs(nextHeight - footerHeight) > 1) {
+              setFooterHeight(nextHeight);
+            }
+          }}
+          style={[
+            styles.footerDock,
+            props.fullscreen && { paddingBottom: Math.max(insets.bottom + 8, 16) },
+          ]}
+        >
+          {props.footerTop ? <View style={styles.footerRow}>{props.footerTop}</View> : null}
+          {props.footer ? <View style={styles.footerRow}>{props.footer}</View> : null}
+        </View>
+      ) : null}
+    </SafeAreaView>
+  );
 
   const sheetBody = (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={styles.flex}
     >
-      <View style={[styles.backdrop, props.fullscreen && styles.backdropFull]}>
+      <Animated.View
+        style={[
+          styles.backdrop,
+          props.fullscreen && styles.backdropFull,
+          presentation === 'overlay' && { opacity: backdropOpacity },
+        ]}
+      >
         {!props.fullscreen ? (
           dismissible ? (
             <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel="关闭弹窗" />
@@ -93,72 +243,21 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
             <View style={styles.dismissArea} />
           )
         ) : null}
-        <SafeAreaView
-          edges={props.fullscreen ? (hasFooter ? ['top'] : ['top', 'bottom']) : ['bottom']}
-          style={[
-            styles.sheet,
-            !props.fullscreen && sheetSize === 'medium' && styles.sheetMedium,
-            !props.fullscreen && sheetSize === 'tall' && styles.sheetTall,
-            props.fullscreen && styles.sheetFull,
-          ]}
-        >
-          <View style={styles.header}>
-            <Text style={styles.title} numberOfLines={1}>
-              {props.title}
-            </Text>
-            {dismissible ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="关闭"
-                onPress={props.onClose}
-                style={styles.closeBtn}
-              >
-                <X size={18} color={COLORS.textPrimary} />
-              </Pressable>
-            ) : null}
-          </View>
-          {scrollable ? (
-            <ScrollView
-              style={props.fullscreen ? styles.bodyScrollFull : styles.bodyScroll}
-              contentContainerStyle={
-                props.fullscreen ? styles.bodyContentFull : styles.bodyContent
-              }
-              keyboardShouldPersistTaps="handled"
-            >
-              {props.children}
-            </ScrollView>
-          ) : (
-            <View style={styles.bodyFixed}>
-              {props.children}
-            </View>
-          )}
-          {props.footerNotice ? (
-            <View
-              pointerEvents="box-none"
-              style={[styles.footerNoticeOverlay, { bottom: noticeBottom }]}
-            >
-              {props.footerNotice}
-            </View>
-          ) : null}
-          {hasFooter ? (
-            <View
-              onLayout={(event) => {
-                const nextHeight = Math.round(event.nativeEvent.layout.height);
-                if (nextHeight > 0 && Math.abs(nextHeight - footerHeight) > 1) {
-                  setFooterHeight(nextHeight);
-                }
-              }}
-              style={[
-                styles.footerDock,
-                props.fullscreen && { paddingBottom: Math.max(insets.bottom + 8, 16) },
-              ]}
-            >
-              {props.footerTop ? <View style={styles.footerRow}>{props.footerTop}</View> : null}
-              {props.footer ? <View style={styles.footerRow}>{props.footer}</View> : null}
-            </View>
-          ) : null}
-        </SafeAreaView>
-      </View>
+        {presentation === 'overlay' ? (
+          <Animated.View
+            style={[
+              props.fullscreen ? styles.flex : styles.overlaySheetWrap,
+              !props.fullscreen && sheetSize === 'medium' && styles.sheetMedium,
+              !props.fullscreen && sheetSize === 'tall' && styles.sheetTall,
+              !reduceMotion && { transform: [{ translateY: sheetTranslateY }] },
+            ]}
+          >
+            {sheetCardContent}
+          </Animated.View>
+        ) : (
+          sheetCardContent
+        )}
+      </Animated.View>
     </KeyboardAvoidingView>
   );
 
@@ -211,29 +310,36 @@ const styles = StyleSheet.create({
     zIndex: 900,
     elevation: 20,
   },
+  overlaySheetWrap: {
+    width: '100%',
+    maxHeight: '88%',
+  },
   backdrop: {
     flex: 1,
     width: '100%',
     height: '100%',
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    backgroundColor: COLORS.backdropDim,
   },
   backdropFull: {
-    backgroundColor: Platform.OS === 'web' ? '#050507' : COLORS.bgApp,
+    backgroundColor: Platform.OS === 'web' ? COLORS.backdropFullWeb : COLORS.bgApp,
   },
   dismissArea: {
     flex: 1,
   },
   sheet: {
+    ...SQUIRCLE,
     width: '100%',
     maxWidth: Platform.OS === 'web' ? 430 : undefined,
     alignSelf: 'center',
-    maxHeight: '88%',
+    maxHeight: '100%',
     backgroundColor: COLORS.surfaceCard,
-    borderTopLeftRadius: RADII.input,
-    borderTopRightRadius: RADII.input,
-    borderTopWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    overflow: 'hidden',
+  },
+  sheetModalMax: {
+    maxHeight: '88%',
   },
   sheetMedium: {
     height: '68%',
@@ -250,29 +356,41 @@ const styles = StyleSheet.create({
     maxHeight: '100%',
     borderTopLeftRadius: 0,
     borderTopRightRadius: 0,
-    borderTopWidth: 0,
     backgroundColor: COLORS.bgApp,
+  },
+  grabberRow: {
+    paddingTop: 10,
+    paddingBottom: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  grabber: {
+    width: 36,
+    height: 4,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.grabber,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderLight,
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 10,
+  },
+  headerFull: {
+    paddingTop: 14,
   },
   title: {
+    ...TYPOGRAPHY.titlePage,
     flex: 1,
-    fontSize: 16,
-    fontWeight: '600',
     color: COLORS.textPrimary,
   },
   closeBtn: {
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
+    backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -283,11 +401,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   bodyContent: {
-    padding: 16,
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 18,
     gap: 14,
   },
   bodyContentFull: {
-    padding: 16,
+    padding: 18,
     gap: 14,
     flexGrow: 1,
     justifyContent: 'center',
@@ -295,7 +415,9 @@ const styles = StyleSheet.create({
   bodyFixed: {
     flex: 1,
     minHeight: 0,
-    padding: 16,
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 18,
     gap: 14,
   },
   footerNoticeOverlay: {
@@ -306,10 +428,9 @@ const styles = StyleSheet.create({
   },
   footerDock: {
     gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderLight,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 14,
     backgroundColor: COLORS.surfaceCard,
   },
   footerRow: {

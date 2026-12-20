@@ -117,11 +117,16 @@ describe('back-navigation architectural contracts', () => {
   });
 
   it('hardens OverlayHeader with safe back fallback, double-tap guard, hitSlop, haptics, and zIndex', async () => {
-    const headerSrc = await readRepoText('src/components/ui/OverlayHeader.tsx');
+    const [headerSrc, springSrc] = await Promise.all([
+      readRepoText('src/components/ui/OverlayHeader.tsx'),
+      readRepoText('src/components/ui/SpringPressable.tsx'),
+    ]);
     expect(headerSrc).toContain('useSafeBack');
     expect(headerSrc).toContain('shouldIgnoreDuplicateBackPress');
     expect(headerSrc).toContain('hitSlop');
-    expect(headerSrc).toContain('Haptics.selectionAsync');
+    expect(headerSrc).toContain('SpringPressable');
+    expect(headerSrc).toContain('haptic');
+    expect(springSrc).toContain('Haptics.selectionAsync');
     expect(headerSrc).toContain('COLORS.surfaceTile');
     expect(headerSrc).toContain('COLORS.glassButton');
     expect(headerSrc).toContain('zIndex');

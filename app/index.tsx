@@ -1,4 +1,3 @@
-import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
 import {
@@ -31,7 +30,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
+import { GlassSurface } from '@/components/ui/GlassSurface';
 import { GradientScrim } from '@/components/ui/GradientScrim';
+import { SpringPressable } from '@/components/ui/SpringPressable';
 import { TemplateVideoPreviewModal } from '@/components/ui/TemplateVideoPreviewModal';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
 import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
@@ -72,7 +73,8 @@ import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 const HERO_POSTER_FRAMING = { width: 1080, height: 1440 } as const;
 const MAX_HOME_AUTOPLAY_CARDS = 4;
@@ -82,6 +84,7 @@ export default function HomeScreen() {
   const { height: windowHeight } = useWindowDimensions();
   const router = useRouter();
   const focused = useIsFocused();
+  const accent = useThemeAccent();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
   const token = useAuthStore((s) => s.token);
@@ -308,11 +311,11 @@ export default function HomeScreen() {
 
               <GradientScrim
                 stops={[
-                  { offset: '0%', color: '#09090B', opacity: 0.54 },
-                  { offset: '26%', color: '#09090B', opacity: 0 },
-                  { offset: '62%', color: '#09090B', opacity: 0 },
-                  { offset: '84%', color: '#09090B', opacity: 0.72 },
-                  { offset: '100%', color: '#09090B', opacity: 1 },
+                  { offset: '0%', color: COLORS.mediaScrim, opacity: 0.54 },
+                  { offset: '26%', color: COLORS.mediaScrim, opacity: 0 },
+                  { offset: '62%', color: COLORS.mediaScrim, opacity: 0 },
+                  { offset: '84%', color: COLORS.mediaScrim, opacity: 0.72 },
+                  { offset: '100%', color: COLORS.mediaScrim, opacity: 1 },
                 ]}
               />
             </View>
@@ -323,23 +326,33 @@ export default function HomeScreen() {
               style={[styles.navbar, { top: Math.max(insets.top + 6, 14) }]}
             >
               <View style={styles.navActions}>
-                <Pressable
+                <SpringPressable
                   accessibilityRole="button"
                   accessibilityLabel="充值星钻"
+                  haptic
                   onPress={() => router.push('/recharge')}
-                  style={({ pressed }) => [styles.circleBtn, styles.diamondBtn, pressed && styles.pressed]}
                 >
-                  <Gem size={20} color={COLORS.brandRose} />
-                </Pressable>
-                <Pressable
+                  <GlassSurface variant="clear" interactive style={styles.circleBtn}>
+                    <Gem size={20} color={accent.primary} strokeWidth={2} />
+                  </GlassSurface>
+                </SpringPressable>
+                <SpringPressable
                   accessibilityRole="button"
                   accessibilityLabel={showHomeUpdateDot ? '我的，有新版本' : '我的'}
+                  haptic
                   onPress={() => router.push('/me')}
-                  style={({ pressed }) => [styles.circleBtn, pressed && styles.pressed]}
+                  containerStyle={styles.circleBtnWrap}
                 >
-                  <User size={20} color={COLORS.textPrimary} />
-                  {showHomeUpdateDot ? <View pointerEvents="none" style={styles.updateDot} /> : null}
-                </Pressable>
+                  <GlassSurface variant="clear" interactive style={styles.circleBtn}>
+                    <User size={20} color={COLORS.textPrimary} strokeWidth={2} />
+                  </GlassSurface>
+                  {showHomeUpdateDot ? (
+                    <View
+                      pointerEvents="none"
+                      style={[styles.updateDot, { backgroundColor: accent.primary }]}
+                    />
+                  ) : null}
+                </SpringPressable>
               </View>
             </View>
 
@@ -347,42 +360,50 @@ export default function HomeScreen() {
             <View style={styles.body}>
               {/* Row 1: Asymmetric Primary (动作复刻) vs Secondary (形象设计) Creation Actions */}
               <View style={styles.heroActionRow}>
-                <Pressable
+                <SpringPressable
                   accessibilityRole="button"
                   accessibilityLabel="动作复刻"
+                  haptic
                   onPress={() => {
                     prepareRemake();
                     router.push('/remake');
                   }}
-                  style={({ pressed }) => [styles.primaryCard, pressed && styles.primaryCardPressed]}
+                  containerStyle={styles.primaryCardWrap}
+                  style={[styles.primaryCard, { backgroundColor: accent.primary }]}
                 >
-                  <View style={styles.primaryIconBox}>
-                    <Plus size={18} color={COLORS.surfaceInk} strokeWidth={2.4} />
+                  <View style={[styles.primaryIconBox, { backgroundColor: accent.onPrimary }]}>
+                    <Plus size={18} color={accent.primary} strokeWidth={2.5} />
                   </View>
                   <View style={styles.primaryCardFoot}>
-                    <Text style={styles.primaryCardLabel} numberOfLines={1}>
+                    <Text
+                      style={[styles.primaryCardLabel, { color: accent.onPrimary }]}
+                      numberOfLines={1}
+                    >
                       动作复刻
                     </Text>
-                    <ChevronRight size={17} color={COLORS.textOnInkMuted} strokeWidth={2.1} />
+                    <ChevronRight size={18} color={accent.onPrimary} strokeWidth={2.2} />
                   </View>
-                </Pressable>
+                </SpringPressable>
 
-                <Pressable
+                <SpringPressable
                   accessibilityRole="button"
                   accessibilityLabel="形象设计"
+                  haptic
                   onPress={() => {
                     prepareStudio('fresh');
                     router.push('/identity-studio');
                   }}
-                  style={({ pressed }) => [styles.secondaryCard, pressed && styles.secondaryCardPressed]}
+                  containerStyle={styles.secondaryCardWrap}
+                  style={styles.secondaryCard}
+                  pressedStyle={styles.secondaryCardPressed}
                 >
                   <View style={styles.secondaryIconBox}>
-                    <Sparkles size={17} color={COLORS.textPrimary} strokeWidth={2} />
+                    <Sparkles size={17} color={accent.primary} strokeWidth={2} />
                   </View>
                   <Text style={styles.secondaryCardLabel} numberOfLines={1}>
                     形象设计
                   </Text>
-                </Pressable>
+                </SpringPressable>
               </View>
 
               {/* Row 2: Unified Recent Works Card (Scrollable Portrait Items + Right-Edge 全部) */}
@@ -437,7 +458,7 @@ export default function HomeScreen() {
                               }}
                               style={({ pressed }) => [
                                 styles.recentCard,
-                                styles.recentRunningCard,
+                                { borderColor: accent.border },
                                 wideWidth !== undefined && { width: wideWidth },
                                 pressed && styles.pressed,
                               ]}
@@ -454,7 +475,7 @@ export default function HomeScreen() {
                                 />
                               ) : null}
                               <View pointerEvents="none" style={styles.recentRunningOverlay}>
-                                <ActivityIndicator size="small" color={COLORS.brandRose} />
+                                <ActivityIndicator size="small" color={accent.primary} />
                               </View>
                             </Pressable>
                           );
@@ -558,7 +579,7 @@ export default function HomeScreen() {
                         style={({ pressed }) => [styles.recentRetryBtn, pressed && styles.pressed]}
                       >
                         <Text
-                          style={styles.recentRetryText}
+                          style={[styles.recentRetryText, { color: accent.primary }]}
                           numberOfLines={1}
                           adjustsFontSizeToFit
                           minimumFontScale={0.85}
@@ -587,11 +608,14 @@ export default function HomeScreen() {
                 <Text style={styles.sectionTitle}>热门工具</Text>
                 <View style={styles.toolsGrid}>
                   <View style={styles.toolsRow}>
-                    <Pressable
+                    <SpringPressable
                       accessibilityRole="button"
                       accessibilityLabel="我的形象"
+                      haptic
                       onPress={() => router.push('/identities')}
-                      style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
+                      containerStyle={styles.toolCardWrap}
+                      style={styles.toolCard}
+                      pressedStyle={styles.toolCardPressed}
                     >
                       <UserCheck size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
                       <Text
@@ -602,16 +626,19 @@ export default function HomeScreen() {
                       >
                         我的形象
                       </Text>
-                    </Pressable>
+                    </SpringPressable>
 
-                    <Pressable
+                    <SpringPressable
                       accessibilityRole="button"
                       accessibilityLabel="形象建模"
+                      haptic
                       onPress={() => {
                         prepareStudio('fresh');
                         router.push('/multiview-modeling');
                       }}
-                      style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
+                      containerStyle={styles.toolCardWrap}
+                      style={styles.toolCard}
+                      pressedStyle={styles.toolCardPressed}
                     >
                       <Rotate3d size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
                       <Text
@@ -622,18 +649,21 @@ export default function HomeScreen() {
                       >
                         形象建模
                       </Text>
-                    </Pressable>
+                    </SpringPressable>
                   </View>
 
                   <View style={styles.toolsRow}>
-                    <Pressable
+                    <SpringPressable
                       accessibilityRole="button"
                       accessibilityLabel="超清视频"
+                      haptic
                       onPress={() => {
                         prepareUpscaleVideo(null);
                         router.push('/upscale-video');
                       }}
-                      style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
+                      containerStyle={styles.toolCardWrap}
+                      style={styles.toolCard}
+                      pressedStyle={styles.toolCardPressed}
                     >
                       <MonitorUp size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
                       <Text
@@ -644,16 +674,19 @@ export default function HomeScreen() {
                       >
                         超清视频
                       </Text>
-                    </Pressable>
+                    </SpringPressable>
 
-                    <Pressable
+                    <SpringPressable
                       accessibilityRole="button"
                       accessibilityLabel="超清图片"
+                      haptic
                       onPress={() => {
                         prepareUpscaleImage(null);
                         router.push('/upscale-image');
                       }}
-                      style={({ pressed }) => [styles.toolCard, pressed && styles.toolCardPressed]}
+                      containerStyle={styles.toolCardWrap}
+                      style={styles.toolCard}
+                      pressedStyle={styles.toolCardPressed}
                     >
                       <Focus size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
                       <Text
@@ -664,7 +697,7 @@ export default function HomeScreen() {
                       >
                         超清图片
                       </Text>
-                    </Pressable>
+                    </SpringPressable>
                   </View>
                 </View>
               </View>
@@ -684,26 +717,28 @@ export default function HomeScreen() {
                     {categories.map((cat) => {
                       const active = cat.id === activeCategory;
                       return (
-                        <Pressable
+                        <SpringPressable
                           key={cat.id}
                           accessibilityRole="tab"
                           accessibilityState={{ selected: active }}
                           accessibilityLabel={`分类 ${cat.label}`}
                           hitSlop={{ top: 6, bottom: 6 }}
-                          onPress={() => {
-                            void Haptics.selectionAsync().catch(() => undefined);
-                            setSelectedCategory(cat.id);
-                          }}
-                          style={({ pressed }) => [
+                          haptic
+                          onPress={() => setSelectedCategory(cat.id)}
+                          style={[
                             styles.categoryPill,
-                            active && styles.categoryPillActive,
-                            pressed && styles.pressed,
+                            active && { backgroundColor: accent.primary },
                           ]}
                         >
-                          <Text style={[styles.categoryText, active && styles.categoryTextActive]}>
+                          <Text
+                            style={[
+                              styles.categoryText,
+                              active && { color: accent.onPrimary, fontWeight: '600' },
+                            ]}
+                          >
                             {cat.label}
                           </Text>
-                        </Pressable>
+                        </SpringPressable>
                       );
                     })}
                   </ScrollView>
@@ -749,15 +784,15 @@ export default function HomeScreen() {
           >
             <View style={styles.templateRow}>
               {row.map((item) => (
-                <Pressable
+                <SpringPressable
                   key={item.id}
                   accessibilityRole="button"
                   accessibilityLabel={`播放爆款模板 ${item.title}`}
+                  haptic
+                  pressScale={0.97}
                   onPress={() => setPreviewTemplate(item)}
-                  style={({ pressed }) => [
-                    styles.templateCard,
-                    pressed && styles.templateCardPressed,
-                  ]}
+                  containerStyle={styles.templateCardWrap}
+                  style={styles.templateCard}
                 >
                   <Image
                     source={item.coverAsset}
@@ -765,24 +800,26 @@ export default function HomeScreen() {
                     contentFit="cover"
                     contentPosition="top"
                   />
-                  <View pointerEvents="none" style={styles.templatePlayBadge}>
-                    <Play
-                      size={12}
-                      color="#FFFFFF"
-                      fill="#FFFFFF"
-                      style={styles.templatePlayIconOffset}
-                    />
+                  <View pointerEvents="none" style={styles.templatePlayBadgeWrap}>
+                    <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.templatePlayBadge}>
+                      <Play
+                        size={12}
+                        color={COLORS.textPrimary}
+                        fill={COLORS.textPrimary}
+                        style={styles.templatePlayIconOffset}
+                      />
+                    </GlassSurface>
                   </View>
                   <GradientScrim
                     stops={[
-                      { offset: '55%', color: '#09090B', opacity: 0 },
-                      { offset: '100%', color: '#09090B', opacity: 0.82 },
+                      { offset: '55%', color: COLORS.mediaScrim, opacity: 0 },
+                      { offset: '100%', color: COLORS.mediaScrim, opacity: 0.82 },
                     ]}
                   />
                   <Text style={styles.templateTitle} numberOfLines={1}>
                     {item.title}
                   </Text>
-                </Pressable>
+                </SpringPressable>
               ))}
               {row.length === 1 ? <View style={styles.templateGridSpacer} /> : null}
             </View>
@@ -837,63 +874,51 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  circleBtnWrap: {
+    position: 'relative',
+  },
   circleBtn: {
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(14, 14, 16, 0.64)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  diamondBtn: {
-    backgroundColor: 'rgba(14, 14, 16, 0.72)',
-    borderColor: COLORS.brandRoseBorder,
   },
   updateDot: {
     position: 'absolute',
-    top: 8,
-    right: 8,
+    top: 7,
+    right: 7,
     width: 8,
     height: 8,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.brandRose,
     borderWidth: 1.5,
     borderColor: COLORS.bgApp,
   },
   body: {
     marginTop: -HERO_BODY_OVERLAP,
-    paddingHorizontal: 16,
-    gap: 14,
+    paddingHorizontal: SPACING.lg,
+    gap: SPACING.xl,
   },
   heroActionRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: SPACING.md,
+  },
+  primaryCardWrap: {
+    flex: 1.55,
   },
   primaryCard: {
-    flex: 1.55,
-    minHeight: 104,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
+    ...SQUIRCLE,
+    minHeight: 108,
+    paddingVertical: 15,
+    paddingHorizontal: 16,
     borderRadius: RADII.media,
-    backgroundColor: COLORS.surfaceInk,
     justifyContent: 'space-between',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.45,
-    shadowRadius: 18,
-    elevation: 6,
-  },
-  primaryCardPressed: {
-    backgroundColor: COLORS.surfaceInkHover,
-    transform: [{ scale: 0.97 }],
   },
   primaryIconBox: {
+    ...SQUIRCLE,
     width: 36,
     height: 36,
-    borderRadius: RADII.track,
-    backgroundColor: COLORS.textOnInk,
+    borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -904,49 +929,45 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   primaryCardLabel: {
-    fontSize: 18,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-    color: COLORS.textOnInk,
+    ...TYPOGRAPHY.titleHero,
+    fontSize: 19,
+    lineHeight: 24,
     flexShrink: 1,
   },
-  secondaryCard: {
+  secondaryCardWrap: {
     flex: 1,
-    minHeight: 104,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
+  },
+  secondaryCard: {
+    ...SQUIRCLE,
+    minHeight: 108,
+    paddingVertical: 15,
+    paddingHorizontal: 16,
     borderRadius: RADII.media,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     justifyContent: 'space-between',
   },
   secondaryCardPressed: {
-    backgroundColor: COLORS.surfaceHistory,
-    borderColor: COLORS.glassBorder,
-    transform: [{ scale: 0.97 }],
+    backgroundColor: COLORS.surfaceElevated,
   },
   secondaryIconBox: {
+    ...SQUIRCLE,
     width: 36,
     height: 36,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceTile,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
   secondaryCardLabel: {
+    ...TYPOGRAPHY.cardTitle,
     fontSize: 16,
-    fontWeight: '600',
     color: COLORS.textPrimary,
   },
   recentUnifiedCard: {
+    ...SQUIRCLE,
     height: 104,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.surfaceTileBorder,
     overflow: 'hidden',
     position: 'relative',
   },
@@ -965,16 +986,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   recentCard: {
+    ...SQUIRCLE,
     width: 62,
     height: 92,
-    borderRadius: 10,
+    borderRadius: RADII.sm,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
-  },
-  recentRunningCard: {
-    borderColor: COLORS.brandRoseBorder,
+    borderColor: COLORS.mediaEdge,
   },
   recentRunningOverlay: {
     position: 'absolute',
@@ -1062,7 +1081,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   section: {
-    gap: 8,
+    gap: SPACING.md,
   },
   sectionHead: {
     flexDirection: 'row',
@@ -1071,35 +1090,33 @@ const styles = StyleSheet.create({
     minHeight: 28,
   },
   sectionTitle: {
-    fontSize: 15,
-    fontWeight: '600',
+    ...TYPOGRAPHY.titleSection,
     color: COLORS.textPrimary,
   },
   toolsGrid: {
-    gap: 8,
+    gap: SPACING.sm,
   },
   toolsRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: SPACING.sm,
+  },
+  toolCardWrap: {
+    flex: 1,
   },
   toolCard: {
-    flex: 1,
-    minHeight: 48,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    ...SQUIRCLE,
+    minHeight: 50,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
     borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceTile,
-    borderWidth: 1,
-    borderColor: COLORS.surfaceTileBorder,
+    backgroundColor: COLORS.surfaceCard,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    gap: 8,
   },
   toolCardPressed: {
-    backgroundColor: COLORS.surfaceSoft,
-    borderColor: COLORS.borderStrong,
-    transform: [{ scale: 0.97 }],
+    backgroundColor: COLORS.surfaceElevated,
   },
   toolLabel: {
     fontSize: 13,
@@ -1117,58 +1134,50 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  categoryPillActive: {
-    backgroundColor: COLORS.surfaceInk,
-    borderColor: 'transparent',
   },
   categoryText: {
     fontSize: 13,
     fontWeight: '500',
     color: COLORS.textSecondary,
   },
-  categoryTextActive: {
-    color: COLORS.textOnInk,
-    fontWeight: '600',
-  },
   templateRowWrap: {
     paddingHorizontal: 16,
   },
   templateRowFirst: {
-    marginTop: 8,
+    marginTop: 10,
   },
   templateRowNext: {
-    marginTop: 10,
+    marginTop: 12,
   },
   templateRow: {
     flexDirection: 'row',
     gap: 10,
   },
-  templateCard: {
+  templateCardWrap: {
     flex: 1,
+  },
+  templateCard: {
+    ...SQUIRCLE,
+    width: '100%',
     aspectRatio: 2 / 3,
     borderRadius: RADII.card,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.10)',
+    borderColor: COLORS.mediaEdge,
   },
-  templateCardPressed: {
-    transform: [{ scale: 0.97 }],
-  },
-  templatePlayBadge: {
+  templatePlayBadgeWrap: {
     position: 'absolute',
     top: 10,
     right: 10,
     zIndex: 3,
+  },
+  templatePlayBadge: {
     width: 28,
     height: 28,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 9, 11, 0.52)',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: COLORS.glassBorder,
     alignItems: 'center',
@@ -1186,7 +1195,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: COLORS.textPrimary,
-    textShadowColor: 'rgba(0, 0, 0, 0.6)',
+    textShadowColor: COLORS.textShadow,
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,
   },
@@ -1194,21 +1203,19 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   templatePlaceholderCard: {
+    ...SQUIRCLE,
     flex: 1,
     aspectRatio: 2 / 3,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
   templateStateCard: {
+    ...SQUIRCLE,
     padding: 20,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
@@ -1222,9 +1229,7 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 18,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
   },
