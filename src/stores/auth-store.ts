@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { getApiBaseUrl, getInitialDataMode, type DataMode } from '@/config/env';
 import {
   formatRestorePurchasesFeedback,
+  isNonRenewingSubscription,
   resolveEffectiveCredits,
   selectRestoreTransactionIdsToFinish,
   type AppBillingCatalog,
@@ -123,6 +124,9 @@ function createInitialMockBillingMe(permanentCredits = INITIAL_MOCK_CREDITS): Ap
     onboarding: {
       free_multiview_2k_available: true,
       status: 'eligible',
+    },
+    eligibility: {
+      new_user_weekly_available: true,
     },
     benefits: {
       daily_styling_1k_used: 0,
@@ -668,14 +672,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           },
         };
       } else {
-        const durationSec =
-          product.billing_period === 'weekly'
+        if (
+          product.benefits.new_user_only &&
+          prev.eligibility &&
+          !prev.eligibility.new_user_weekly_available
+        ) {
+          useToastStore.getState().show('新人专享周卡仅限首次开通体验', 'info');
+          return false;
+        }
+        const nonRenewing = isNonRenewingSubscription(product);
+        const durationSec = nonRenewing
+          ? (product.benefits.duration_days || 7) * 86400
+          : product.billing_period === 'weekly'
             ? 7 * 86400
             : product.billing_period === 'quarterly'
               ? 90 * 86400
               : product.billing_period === 'yearly'
                 ? 365 * 86400
                 : 30 * 86400;
+        const nextResetAt =
+          product.allowance_reset_interval === 'monthly' ? nowSec + 30 * 86400 : 0;
         const nextTotal =
           product.grant_quota + prev.balances.permanent_quota + prev.balances.gateway_wallet_quota;
         nextMe = {
@@ -684,7 +700,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             ...prev.balances,
             subscription_quota: product.grant_quota,
             subscription_credits: rawQuotaToCredits(product.grant_quota),
-            subscription_resets_at: nowSec + Math.min(durationSec, 30 * 86400),
+            subscription_resets_at: nextResetAt || nowSec + durationSec,
             total_available_quota: nextTotal,
             total_available_credits: rawQuotaToCredits(nextTotal),
           },
@@ -693,7 +709,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             sku_code: product.sku_code,
             provider: 'apple_iap',
             status: 'active',
-            auto_renew: true,
+            auto_renew: !nonRenewing,
             is_intro_offer: product.intro_price_cents > 0,
             current_period_start: nowSec,
             current_period_end: nowSec + durationSec,
@@ -701,8 +717,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             allowance_used: 0,
             allowance_remaining: product.grant_quota,
             allowance_credits: product.grant_credits,
-            next_allowance_reset_at: nowSec + Math.min(durationSec, 30 * 86400),
+            next_allowance_reset_at: nextResetAt,
             benefits: product.benefits,
+          },
+          eligibility: {
+            new_user_weekly_available: false,
           },
           benefits: {
             daily_styling_1k_used: 0,
@@ -776,10 +795,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       );
       await StarmiroStoreKit.finishTransaction(tx.transactionId);
       const nextQuota = verified.billing.balances.total_available_quota;
+      const newUserEligible = verified.billing.eligibility?.new_user_weekly_available;
+      const currentCatalog = get().billingCatalog;
+      const nextCatalog =
+        currentCatalog && newUserEligible === false
+          ? {
+              ...currentCatalog,
+              subscriptions: currentCatalog.subscriptions.map((s) =>
+                s.benefits.new_user_only ? { ...s, eligible: false } : s,
+              ),
+            }
+          : currentCatalog;
       const resumeFn = get().pendingPaywallResumeFn;
       const { shouldResume, nextPending } = evaluateWalletResume(get().pendingPaywall, nextQuota);
       set({
         billingMe: verified.billing,
+        billingCatalog: nextCatalog,
         rawQuota: nextQuota,
         credits: verified.billing.balances.total_available_credits,
         billingError: null,

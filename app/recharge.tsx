@@ -19,6 +19,7 @@ import { getPrivacyPolicyUrl, getTermsOfUseUrl } from '@/config/env';
 import {
   formatCnyFromCents,
   formatShortResetDate,
+  isNewUserWeeklyEligible,
   selectRecommendedPlanSku,
   type AppBillingProduct,
 } from '@/domain/influencer/app-billing';
@@ -68,7 +69,7 @@ export default function RechargeScreen() {
 
   const [tab, setTab] = useState<BillingTab>('subscription');
   const [selectedSku, setSelectedSku] = useState<string>(() =>
-    selectRecommendedPlanSku(subscriptions, billingMe?.subscription?.sku_code),
+    selectRecommendedPlanSku(subscriptions, billingMe?.subscription?.sku_code, billingMe),
   );
   const [refreshingBalance, setRefreshingBalance] = useState(false);
 
@@ -79,10 +80,25 @@ export default function RechargeScreen() {
   }, [focused, dataMode, isGuest, refreshProfile]);
 
   const currentList: AppBillingProduct[] = tab === 'subscription' ? subscriptions : addonPacks;
-  const activeProduct = useMemo(
-    () => currentList.find((p) => p.sku_code === selectedSku) ?? currentList[0] ?? null,
-    [currentList, selectedSku],
-  );
+  const activeProduct = useMemo(() => {
+    const matched = currentList.find((p) => p.sku_code === selectedSku);
+    if (
+      matched &&
+      (tab !== 'subscription' || isNewUserWeeklyEligible(matched, billingMe))
+    ) {
+      return matched;
+    }
+    if (tab === 'subscription') {
+      const eligibleSubs = currentList.filter((p) => isNewUserWeeklyEligible(p, billingMe));
+      const recSku = selectRecommendedPlanSku(
+        subscriptions,
+        billingMe?.subscription?.sku_code,
+        billingMe,
+      );
+      return eligibleSubs.find((p) => p.sku_code === recSku) ?? eligibleSubs[0] ?? null;
+    }
+    return currentList[0] ?? null;
+  }, [billingMe, currentList, selectedSku, subscriptions, tab]);
 
   const activeSubscriptionProduct = useMemo(() => {
     const sku = billingMe?.subscription?.sku_code;
@@ -93,9 +109,11 @@ export default function RechargeScreen() {
   const handleTabChange = (nextTab: BillingTab) => {
     setTab(nextTab);
     if (nextTab === 'subscription') {
-      const hasMatch = subscriptions.some((p) => p.sku_code === selectedSku);
-      if (!hasMatch) {
-        setSelectedSku(selectRecommendedPlanSku(subscriptions, billingMe?.subscription?.sku_code));
+      const matched = subscriptions.find((p) => p.sku_code === selectedSku);
+      if (!matched || !isNewUserWeeklyEligible(matched, billingMe)) {
+        setSelectedSku(
+          selectRecommendedPlanSku(subscriptions, billingMe?.subscription?.sku_code, billingMe),
+        );
       }
       return;
     }
@@ -140,8 +158,18 @@ export default function RechargeScreen() {
   const permanentTotal = billingMe
     ? billingMe.balances.permanent_credits + billingMe.balances.gateway_wallet_credits
     : 0;
+  const isExpiringOnce = Boolean(
+    billingMe?.subscription &&
+      !billingMe.subscription.auto_renew &&
+      !billingMe.subscription.next_allowance_reset_at,
+  );
   const resetDateText = billingMe
-    ? formatShortResetDate(billingMe.balances.subscription_resets_at)
+    ? formatShortResetDate(
+        billingMe.balances.subscription_resets_at ||
+          billingMe.subscription?.current_period_end ||
+          0,
+        isExpiringOnce,
+      )
     : '';
   const hasActiveSubscription = Boolean(!isGuest && billingMe?.subscription);
   const showBreakdown = Boolean(!isGuest && billingMe?.enabled);
@@ -313,6 +341,7 @@ export default function RechargeScreen() {
           onTabChange={handleTabChange}
           subscriptions={subscriptions}
           addonPacks={addonPacks}
+          billingMe={billingMe}
           selectedSku={activeProduct?.sku_code ?? ''}
           onSelectSku={setSelectedSku}
           onRestorePurchases={() => void restorePurchases()}
@@ -383,12 +412,12 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: SPACING.lg,
-    paddingTop: 10,
-    gap: 12,
+    paddingTop: 8,
+    gap: 10,
   },
   balanceHero: {
     ...SQUIRCLE,
-    paddingVertical: 13,
+    paddingVertical: 10,
     paddingHorizontal: 18,
     borderRadius: RADII.media,
     backgroundColor: COLORS.surfaceCard,
@@ -435,7 +464,7 @@ const styles = StyleSheet.create({
   },
   statsStrip: {
     marginTop: 4,
-    paddingTop: 12,
+    paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: COLORS.borderLight,
     flexDirection: 'row',

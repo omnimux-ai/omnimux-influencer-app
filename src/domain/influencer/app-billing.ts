@@ -5,6 +5,10 @@ export interface AppProductBenefits {
   quarterly_free_multiview: number;
   max_identities: number;
   priority_queue: boolean;
+  tier_code?: 'starter' | 'weekly' | 'daily';
+  new_user_only?: boolean;
+  non_renewing?: boolean;
+  duration_days?: number;
 }
 
 export type AppBillingProductType = 'subscription' | 'addon_pack';
@@ -30,6 +34,7 @@ export interface AppBillingProduct {
   status: 'active' | 'inactive' | 'archived';
   sort_order: number;
   version: number;
+  eligible?: boolean;
 }
 
 export interface AppBillingCatalog {
@@ -90,6 +95,9 @@ export interface AppBillingMe {
   balances: AppBillingBalances;
   subscription: AppBillingSubscription | null;
   onboarding: AppBillingOnboardingState;
+  eligibility?: {
+    new_user_weekly_available: boolean;
+  };
   benefits: AppBillingBenefitsUsage;
 }
 
@@ -286,10 +294,128 @@ export function formatWeeklyEquivalentCny(product: AppBillingProduct): string {
   return `折合 ¥${weeklyCny.toFixed(1)}/周`;
 }
 
+export function isNonRenewingSubscription(product: AppBillingProduct): boolean {
+  return (
+    product.product_type === 'subscription' &&
+    (product.billing_period === 'once' || Boolean(product.benefits.non_renewing))
+  );
+}
+
+export function isNewUserWeeklyEligible(
+  product: AppBillingProduct,
+  me?: AppBillingMe | null,
+): boolean {
+  if (!product.benefits.new_user_only) {
+    return product.eligible !== false;
+  }
+  if (product.eligible === false) {
+    return false;
+  }
+  if (me?.eligibility && !me.eligibility.new_user_weekly_available) {
+    return false;
+  }
+  if (me?.subscription) {
+    return false;
+  }
+  return true;
+}
+
+export interface SubscriptionCadenceTier {
+  id: 'weekly' | 'daily';
+  label: string;
+  cadence: string;
+  plans: AppBillingProduct[];
+}
+
+export interface PartitionedSubscriptionCatalog {
+  starterPass: AppBillingProduct | null;
+  tiers: SubscriptionCadenceTier[];
+  legacyPlans: AppBillingProduct[];
+}
+
+function periodSortRank(period: AppBillingPeriod): number {
+  switch (period) {
+    case 'monthly':
+      return 1;
+    case 'quarterly':
+      return 2;
+    case 'yearly':
+      return 3;
+    default:
+      return 9;
+  }
+}
+
+/**
+ * Splits active subscription catalog entries into the optional eligible new-user
+ * starter pass plus weekly/daily cadence tiers. Falls back cleanly to legacyPlans
+ * when connected to an older Gateway returning v2 weekly/quarterly/yearly SKUs.
+ */
+export function partitionSubscriptionCatalog(
+  subscriptions: AppBillingProduct[],
+  me?: AppBillingMe | null,
+): PartitionedSubscriptionCatalog {
+  const starterCandidate = subscriptions.find(
+    (p) =>
+      p.benefits.tier_code === 'starter' ||
+      Boolean(p.benefits.new_user_only) ||
+      isNonRenewingSubscription(p),
+  );
+  const starterPass =
+    starterCandidate && isNewUserWeeklyEligible(starterCandidate, me)
+      ? starterCandidate
+      : null;
+
+  const weeklyPlans = subscriptions
+    .filter((p) => p.benefits.tier_code === 'weekly')
+    .sort((a, b) => periodSortRank(a.billing_period) - periodSortRank(b.billing_period));
+  const dailyPlans = subscriptions
+    .filter((p) => p.benefits.tier_code === 'daily')
+    .sort((a, b) => periodSortRank(a.billing_period) - periodSortRank(b.billing_period));
+
+  const tiers: SubscriptionCadenceTier[] = [];
+  if (weeklyPlans.length > 0) {
+    tiers.push({
+      id: 'weekly',
+      label: '周更版',
+      cadence: '每周 3 到 5 条',
+      plans: weeklyPlans,
+    });
+  }
+  if (dailyPlans.length > 0) {
+    tiers.push({
+      id: 'daily',
+      label: '日更版',
+      cadence: '每天 1 条',
+      plans: dailyPlans,
+    });
+  }
+
+  if (tiers.length === 0) {
+    return {
+      starterPass,
+      tiers: [],
+      legacyPlans: subscriptions.filter(
+        (p) => p.sku_code !== starterCandidate?.sku_code,
+      ),
+    };
+  }
+  return {
+    starterPass,
+    tiers,
+    legacyPlans: [],
+  };
+}
+
 export function formatBillingRenewalDisclosure(product: AppBillingProduct): string {
   const full = formatCnyFromCents(product.price_cents);
   if (product.product_type === 'addon_pack') {
     return `一次性支付 ${full} 购买 ${product.grant_credits} 星钻，永久有效，不会自动续费。`;
+  }
+  if (isNonRenewingSubscription(product)) {
+    const days = product.benefits.duration_days || 7;
+    const limitNote = product.benefits.new_user_only ? '，限新客首购 1 次' : '';
+    return `一次性支付 ${full} 开通 ${days} 天体验，含 ${product.grant_credits} 星钻，到期不自动续费${limitNote}。`;
   }
   const periodLabel =
     product.billing_period === 'weekly'
@@ -309,13 +435,82 @@ export function formatBillingRenewalDisclosure(product: AppBillingProduct): stri
 export function selectRecommendedPlanSku(
   subscriptions: AppBillingProduct[],
   currentSkuCode?: string | null,
+  me?: AppBillingMe | null,
 ): string {
+  const eligibleSubs = subscriptions.filter((p) => isNewUserWeeklyEligible(p, me));
+  const { starterPass, tiers } = partitionSubscriptionCatalog(subscriptions, me);
+  if (starterPass && !currentSkuCode) {
+    return starterPass.sku_code;
+  }
+  if (tiers.length > 0) {
+    if (
+      currentSkuCode === 'starmiro_new_user_weekly' ||
+      currentSkuCode === 'starmiro_weekly_cadence_monthly'
+    ) {
+      const target =
+        eligibleSubs.find((s) => s.sku_code === 'starmiro_weekly_cadence_yearly') ??
+        eligibleSubs.find((s) => s.sku_code === 'starmiro_weekly_cadence_monthly');
+      if (target) return target.sku_code;
+    }
+    if (
+      currentSkuCode === 'starmiro_daily_cadence_monthly' ||
+      currentSkuCode === 'starmiro_daily_cadence_yearly'
+    ) {
+      const target =
+        eligibleSubs.find((s) => s.sku_code === 'starmiro_daily_cadence_yearly') ??
+        eligibleSubs.find((s) => s.sku_code === 'starmiro_daily_cadence_monthly');
+      if (target) return target.sku_code;
+    }
+    const weeklyMonthly = eligibleSubs.find(
+      (s) => s.sku_code === 'starmiro_weekly_cadence_monthly',
+    );
+    return (
+      weeklyMonthly?.sku_code ??
+      tiers[0]?.plans.find((p) => isNewUserWeeklyEligible(p, me))?.sku_code ??
+      eligibleSubs[0]?.sku_code ??
+      ''
+    );
+  }
   if (currentSkuCode === 'starmiro_weekly_pro') {
-    const q = subscriptions.find((s) => s.sku_code === 'starmiro_quarterly_pro');
+    const q = eligibleSubs.find((s) => s.sku_code === 'starmiro_quarterly_pro');
     if (q) return q.sku_code;
   }
-  const weekly = subscriptions.find((s) => s.sku_code === 'starmiro_weekly_pro');
-  return weekly?.sku_code ?? subscriptions[0]?.sku_code ?? '';
+  const weekly = eligibleSubs.find((s) => s.sku_code === 'starmiro_weekly_pro');
+  return weekly?.sku_code ?? eligibleSubs[0]?.sku_code ?? '';
+}
+
+export function selectQuickPaywallPlans(
+  subscriptions: AppBillingProduct[],
+  me?: AppBillingMe | null,
+  currentSkuCode?: string | null,
+): AppBillingProduct[] {
+  const eligibleSubs = subscriptions.filter((p) => isNewUserWeeklyEligible(p, me));
+  const { starterPass, tiers } = partitionSubscriptionCatalog(subscriptions, me);
+  if (tiers.length === 0) {
+    return eligibleSubs.slice(0, 2);
+  }
+  const weeklyMonthly = eligibleSubs.find((s) => s.sku_code === 'starmiro_weekly_cadence_monthly');
+  const weeklyYearly = eligibleSubs.find((s) => s.sku_code === 'starmiro_weekly_cadence_yearly');
+  const dailyMonthly = eligibleSubs.find((s) => s.sku_code === 'starmiro_daily_cadence_monthly');
+  const dailyYearly = eligibleSubs.find((s) => s.sku_code === 'starmiro_daily_cadence_yearly');
+  if (starterPass) {
+    return [starterPass, weeklyMonthly ?? dailyMonthly].filter(
+      (p): p is AppBillingProduct => Boolean(p),
+    );
+  }
+  if (currentSkuCode === 'starmiro_weekly_cadence_monthly') {
+    return [weeklyYearly, dailyMonthly].filter((p): p is AppBillingProduct => Boolean(p));
+  }
+  if (currentSkuCode === 'starmiro_weekly_cadence_yearly') {
+    return [dailyMonthly, dailyYearly].filter((p): p is AppBillingProduct => Boolean(p));
+  }
+  if (currentSkuCode === 'starmiro_daily_cadence_monthly') {
+    return [dailyYearly].filter((p): p is AppBillingProduct => Boolean(p));
+  }
+  if (currentSkuCode === 'starmiro_daily_cadence_yearly') {
+    return [];
+  }
+  return [weeklyMonthly, dailyMonthly].filter((p): p is AppBillingProduct => Boolean(p));
 }
 
 export function shouldPromptFreeOnboardingMultiview(input: {
@@ -336,12 +531,12 @@ export function shouldPromptFreeOnboardingMultiview(input: {
   );
 }
 
-export function formatShortResetDate(unixSeconds: number): string {
+export function formatShortResetDate(unixSeconds: number, isExpiringOnce = false): string {
   if (!unixSeconds || unixSeconds <= 0) return '';
   const d = new Date(unixSeconds * 1000);
   const m = d.getMonth() + 1;
   const day = d.getDate();
-  return `${m} 月 ${day} 日重置`;
+  return isExpiringOnce ? `${m} 月 ${day} 日到期` : `${m} 月 ${day} 日重置`;
 }
 
 export type PlanBenefitIconKey =
@@ -370,8 +565,9 @@ export function buildSubscriptionBenefitGrid(product: AppBillingProduct): PlanBe
     {
       id: 'credits',
       title: '周期星钻',
-      value:
-        product.billing_period === 'weekly'
+      value: isNonRenewingSubscription(product)
+        ? `${product.benefits.duration_days || 7} 天 ${product.grant_credits} 星钻`
+        : product.billing_period === 'weekly'
           ? `每周 ${product.grant_credits} 星钻`
           : `每月 ${product.grant_credits} 星钻`,
       included: true,
@@ -385,7 +581,7 @@ export function buildSubscriptionBenefitGrid(product: AppBillingProduct): PlanBe
           ? `每日 ${benefits.daily_free_styling_1k} 次 1K`
           : '按量计费',
       included: benefits.daily_free_styling_1k > 0,
-      highlighted: false,
+      highlighted: benefits.daily_free_styling_1k >= 10,
     },
     {
       id: 'upscale',
@@ -425,6 +621,10 @@ export function formatPlanCardSubLabel(product: AppBillingProduct): string {
   if (product.product_type === 'addon_pack') {
     return '永久有效';
   }
+  if (isNonRenewingSubscription(product)) {
+    const days = product.benefits.duration_days || 7;
+    return `${days} 天 ${product.grant_credits} 星钻`;
+  }
   if (product.intro_price_cents > 0 && product.intro_period === 'P1W') {
     return `首周 ${product.grant_credits} 星钻`;
   }
@@ -434,18 +634,43 @@ export function formatPlanCardSubLabel(product: AppBillingProduct): string {
   return `每月 ${product.grant_credits} 星钻`;
 }
 
-export function formatPlanCardFooterLabel(product: AppBillingProduct): string {
+export function formatPlanCardFooterLabel(
+  product: AppBillingProduct,
+  monthlyPeer?: AppBillingProduct | null,
+): string {
   if (product.product_type === 'addon_pack') {
     if (product.grant_credits > 0) {
       return `约 ¥${(product.price_cents / 100 / product.grant_credits).toFixed(2)}/钻`;
     }
     return '';
   }
+  if (isNonRenewingSubscription(product)) {
+    return '不自动续费';
+  }
   if (product.intro_price_cents > 0 && product.intro_period === 'P1W') {
     return `次周 ${formatCnyFromCents(product.price_cents)}/周`;
   }
-  if (product.billing_period === 'yearly' && product.benefits.quarterly_free_multiview > 0) {
-    return '含年度权益';
+  if (product.billing_period === 'yearly') {
+    const monthlyVal = product.price_cents / 100 / 12;
+    const monthlyText = Number.isInteger(monthlyVal)
+      ? String(monthlyVal)
+      : monthlyVal.toFixed(1);
+    if (
+      monthlyPeer &&
+      monthlyPeer.price_cents > 0 &&
+      monthlyPeer.price_cents * 12 > product.price_cents
+    ) {
+      const savePct = Math.round(
+        (1 - product.price_cents / (monthlyPeer.price_cents * 12)) * 100,
+      );
+      return `月均 ¥${monthlyText} 省 ${savePct}%`;
+    }
+    if (product.benefits.tier_code) {
+      return `月均 ¥${monthlyText}`;
+    }
+    if (product.benefits.quarterly_free_multiview > 0) {
+      return '含年度权益';
+    }
   }
   const weeks =
     product.billing_period === 'yearly'
