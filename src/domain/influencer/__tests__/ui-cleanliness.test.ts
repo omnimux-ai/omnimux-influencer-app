@@ -887,4 +887,29 @@ describe('ui cleanliness contract', () => {
     expect(contrast('#FECACA', '#24242A')).toBeGreaterThanOrEqual(7.0);
     expect(contrast('#DCFCE7', '#24242A')).toBeGreaterThanOrEqual(7.0);
   });
+
+  it('uses unified 6-perk grid, horizontal 3-column plan cards, and atmospheric hero without slop on recharge paywall', async () => {
+    const [sheetSrc, rechargeSrc] = await Promise.all([
+      readRepoText('src/components/billing/SubscriptionPaywallSheet.tsx'),
+      readRepoText('app/recharge.tsx'),
+    ]);
+
+    expect(sheetSrc).toContain('buildSubscriptionBenefitGrid');
+    expect(sheetSrc).toContain('formatPlanCardFooterLabel');
+    expect(sheetSrc).toContain('formatPlanCardSubLabel');
+    expect(sheetSrc).toContain('planGrid');
+    expect(sheetSrc).not.toContain('iconCircle');
+    expect(sheetSrc).not.toContain('packTag');
+    expect(sheetSrc).not.toContain('textDisabled');
+    expect(sheetSrc).not.toContain('·');
+    expect(sheetSrc).not.toContain('✦');
+    expect(sheetSrc).not.toContain('总计');
+
+    expect(rechargeSrc).toContain('heroWatermark');
+    expect(rechargeSrc).toContain('heroGlowBackdrop');
+    expect(rechargeSrc).toContain('rightAccessory');
+    expect(rechargeSrc).not.toContain('packTag');
+    expect(rechargeSrc).not.toContain('·');
+    expect(rechargeSrc).not.toContain('✦');
+  });
 });

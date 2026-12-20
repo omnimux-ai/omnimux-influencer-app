@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  buildSubscriptionBenefitGrid,
   canUseFreeOnboardingMultiview,
   formatBillingRenewalDisclosure,
   formatCnyFromCents,
+  formatPlanCardFooterLabel,
+  formatPlanCardSubLabel,
   formatRestorePurchasesFeedback,
   formatWeeklyEquivalentCny,
   resolveEffectiveCredits,
@@ -300,6 +303,173 @@ describe('app-billing domain helpers', () => {
 
     for (const item of [ok, empty, partial, allFailed, malformed]) {
       expect(item.message).not.toContain('·');
+    }
+  });
+
+  it('projects real plan entitlements onto the 6-item benefit grid and compact card labels', () => {
+    const weekly = baseProduct;
+    const quarterly: AppBillingProduct = {
+      ...baseProduct,
+      id: 2,
+      sku_code: 'starmiro_quarterly_pro',
+      billing_period: 'quarterly',
+      title: '连续包季',
+      price_cents: 41800,
+      intro_price_cents: 0,
+      intro_period: '',
+      grant_credits: 360,
+      benefits: {
+        ...baseProduct.benefits,
+        max_identities: 10,
+      },
+    };
+    const yearly: AppBillingProduct = {
+      ...baseProduct,
+      id: 3,
+      sku_code: 'starmiro_annual_pro',
+      billing_period: 'yearly',
+      title: '连续包年',
+      price_cents: 118800,
+      intro_price_cents: 0,
+      intro_period: '',
+      grant_credits: 360,
+      benefits: {
+        ...baseProduct.benefits,
+        quarterly_free_multiview: 1,
+        max_identities: 30,
+        priority_queue: true,
+      },
+    };
+    const pack: AppBillingProduct = {
+      ...baseProduct,
+      id: 101,
+      sku_code: 'starmiro_pack_90',
+      product_type: 'addon_pack',
+      billing_period: 'once',
+      title: '90 星钻加油包',
+      price_cents: 4800,
+      intro_price_cents: 0,
+      intro_period: '',
+      grant_credits: 90,
+      benefits: {
+        daily_free_styling_1k: 0,
+        unlimited_image_upscale: false,
+        image_upscale_daily_soft_cap: 0,
+        quarterly_free_multiview: 0,
+        max_identities: 0,
+        priority_queue: false,
+      },
+    };
+
+    const weeklyGrid = buildSubscriptionBenefitGrid(weekly);
+    expect(weeklyGrid).toHaveLength(6);
+    expect(weeklyGrid.find((b) => b.id === 'credits')).toMatchObject({
+      value: '每周 90 星钻',
+      included: true,
+      highlighted: true,
+    });
+    expect(weeklyGrid.find((b) => b.id === 'styling')).toMatchObject({
+      value: '每日 5 次 1K',
+      included: true,
+    });
+    expect(weeklyGrid.find((b) => b.id === 'identities')).toMatchObject({
+      value: '可存 3 套',
+      included: true,
+      highlighted: false,
+    });
+    expect(weeklyGrid.find((b) => b.id === 'multiview')).toMatchObject({
+      value: '未包含',
+      included: false,
+      highlighted: false,
+    });
+    expect(weeklyGrid.find((b) => b.id === 'priority')).toMatchObject({
+      value: '未包含',
+      included: false,
+      highlighted: false,
+    });
+
+    const quarterlyGrid = buildSubscriptionBenefitGrid(quarterly);
+    expect(quarterlyGrid.find((b) => b.id === 'credits')?.value).toBe('每月 360 星钻');
+    expect(quarterlyGrid.find((b) => b.id === 'identities')).toMatchObject({
+      value: '可存 10 套',
+      highlighted: true,
+    });
+
+    const yearlyGrid = buildSubscriptionBenefitGrid(yearly);
+    expect(yearlyGrid.find((b) => b.id === 'multiview')).toMatchObject({
+      value: '每季赠 1 次',
+      included: true,
+      highlighted: true,
+    });
+    expect(yearlyGrid.find((b) => b.id === 'priority')).toMatchObject({
+      value: '高峰优先',
+      included: true,
+      highlighted: true,
+    });
+
+    expect(formatPlanCardSubLabel(weekly)).toBe('首周 90 星钻');
+    expect(formatPlanCardSubLabel(quarterly)).toBe('每月 360 星钻');
+    expect(formatPlanCardSubLabel(yearly)).toBe('每月 360 星钻');
+    expect(formatPlanCardSubLabel(pack)).toBe('永久有效');
+
+    expect(formatPlanCardFooterLabel(weekly)).toBe('次周 ¥48/周');
+    expect(formatPlanCardFooterLabel(quarterly)).toBe('约 ¥32.2/周');
+    expect(formatPlanCardFooterLabel(yearly)).toBe('含年度权益');
+    expect(formatPlanCardFooterLabel(pack)).toBe('约 ¥0.53/钻');
+
+    const zeroPack: AppBillingProduct = { ...pack, grant_credits: 0 };
+    expect(formatPlanCardFooterLabel(zeroPack)).toBe('');
+
+    const minimalYearly: AppBillingProduct = {
+      ...yearly,
+      benefits: {
+        daily_free_styling_1k: 0,
+        unlimited_image_upscale: false,
+        image_upscale_daily_soft_cap: 0,
+        quarterly_free_multiview: 0,
+        max_identities: 0,
+        priority_queue: false,
+      },
+    };
+    const minimalYearlyGrid = buildSubscriptionBenefitGrid(minimalYearly);
+    expect(minimalYearlyGrid.find((b) => b.id === 'styling')).toMatchObject({
+      value: '按量计费',
+      included: false,
+    });
+    expect(minimalYearlyGrid.find((b) => b.id === 'upscale')).toMatchObject({
+      value: '按量计费',
+      included: false,
+    });
+    expect(minimalYearlyGrid.find((b) => b.id === 'identities')).toMatchObject({
+      value: '基础席位',
+      included: false,
+    });
+    expect(minimalYearlyGrid.find((b) => b.id === 'multiview')).toMatchObject({
+      value: '未包含',
+      included: false,
+    });
+    expect(minimalYearlyGrid.find((b) => b.id === 'priority')).toMatchObject({
+      value: '未包含',
+      included: false,
+    });
+    expect(formatPlanCardFooterLabel(minimalYearly)).toBe('约 ¥22.8/周');
+
+    const allStrings = [
+      ...weeklyGrid.flatMap((i) => [i.title, i.value]),
+      ...quarterlyGrid.flatMap((i) => [i.title, i.value]),
+      ...yearlyGrid.flatMap((i) => [i.title, i.value]),
+      formatPlanCardSubLabel(weekly),
+      formatPlanCardSubLabel(quarterly),
+      formatPlanCardSubLabel(yearly),
+      formatPlanCardSubLabel(pack),
+      formatPlanCardFooterLabel(weekly),
+      formatPlanCardFooterLabel(quarterly),
+      formatPlanCardFooterLabel(yearly),
+      formatPlanCardFooterLabel(pack),
+    ];
+    for (const s of allStrings) {
+      expect(s).not.toContain('·');
+      expect(s).not.toContain('✦');
     }
   });
 });
