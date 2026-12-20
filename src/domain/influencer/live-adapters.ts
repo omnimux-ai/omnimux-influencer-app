@@ -67,6 +67,8 @@ export interface GatewayCapabilities {
   video1080pAvailable: boolean | null;
   videoDefaultResolution?: VideoGenerationResolution | null;
   videoResolutions?: Partial<Record<VideoGenerationResolution, boolean>>;
+  videoSupportsImageTags?: boolean;
+  videoMaxImageTagCharacters?: number;
   characterAvailable: boolean | null;
   referenceImageAvailable: boolean | null;
   multiviewAvailable: boolean | null;
@@ -269,6 +271,23 @@ export function parseGatewayCapabilities(
     typeof parsedVideoResolutions['1080p'] === 'boolean'
       ? parsedVideoResolutions['1080p']
       : null;
+  const videoSupportsImageTags =
+    videoObj &&
+    typeof videoObj === 'object' &&
+    typeof (videoObj as Record<string, unknown>).supports_image_tags === 'boolean'
+      ? ((videoObj as Record<string, unknown>).supports_image_tags as boolean)
+      : undefined;
+  const rawMaxImageTagChars =
+    videoObj && typeof videoObj === 'object'
+      ? (videoObj as Record<string, unknown>).max_image_tag_characters
+      : undefined;
+  const videoMaxImageTagCharacters =
+    typeof rawMaxImageTagChars === 'number' &&
+    Number.isFinite(rawMaxImageTagChars) &&
+    Number.isInteger(rawMaxImageTagChars) &&
+    rawMaxImageTagChars > 0
+      ? rawMaxImageTagChars
+      : undefined;
 
   const availabilityObj =
     optionsPayload.availability && typeof optionsPayload.availability === 'object'
@@ -529,6 +548,8 @@ export function parseGatewayCapabilities(
     video1080pAvailable,
     ...(videoDefaultResolution ? { videoDefaultResolution } : {}),
     ...(hasParsedVideoResolutions ? { videoResolutions: parsedVideoResolutions } : {}),
+    ...(videoSupportsImageTags !== undefined ? { videoSupportsImageTags } : {}),
+    ...(videoMaxImageTagCharacters !== undefined ? { videoMaxImageTagCharacters } : {}),
     characterAvailable,
     referenceImageAvailable,
     multiviewAvailable,

@@ -509,6 +509,7 @@ export const gatewayApi = {
       surface?: 'app';
       mode: MotionMode;
       image_urls: string[];
+      image_tags?: string[];
       video_url?: string;
       character_task_id?: string;
       video_task_id?: string;

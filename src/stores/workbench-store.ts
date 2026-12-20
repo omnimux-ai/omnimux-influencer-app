@@ -155,6 +155,7 @@ import {
   REMAKE_CUSTOM_PROMPT_MAX_LENGTH,
   applyStyleCustomImage,
   applyStyleOverrideState,
+  buildMotionImageTags,
   buildMotionReferencePlan,
   compileRemakePrompt,
   countOmittedCustomRefImages,
@@ -6143,7 +6144,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         state.remakeCustomImages[0]?.uri ??
         activeIdentity.previewAsset;
       const mockPrompt = compileRemakePrompt(
-        activeIdentity,
         state.styleOverrides,
         presetLabels,
         refPlan,
@@ -6166,7 +6166,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           mode: resolvedMode,
           resolution: targetResolution,
           duration_sec: billableDuration,
-          prompt: mockPrompt,
+          ...(mockPrompt ? { prompt: mockPrompt } : {}),
         },
         params: [activeIdentity.name, '深度动捕', targetResolution, `${billableDuration} 秒`],
       };
@@ -6460,12 +6460,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           markCreating();
 
           const finalMotionPrompt = compileRemakePrompt(
-            snapshotIdentity,
             snapshotOverrides,
             snapshotPresetLabels,
             motionPromptReferences(uploadedRefs),
             snapshotCustomPrompt,
           );
+          const videoCaps = get().gatewayCapabilities;
+          const imageTags = buildMotionImageTags(
+            uploadedRefs,
+            uploadedImgs.length,
+            videoCaps.videoMaxImageTagCharacters,
+          );
+          const sendImageTags =
+            videoCaps.videoSupportsImageTags === true &&
+            imageTags.length === uploadedImgs.length &&
+            imageTags.length > 0;
 
           const liveSourceImportId =
             get().refVideo?.uri === snapshotRefVideo.uri
@@ -6476,9 +6485,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             request_id: reqId,
             mode: resolvedMode,
             image_urls: uploadedImgs,
+            ...(sendImageTags ? { image_tags: imageTags } : {}),
             video_url: resolvedVideo.fileUrl,
             resolution: targetResolution,
-            prompt: finalMotionPrompt,
+            ...(finalMotionPrompt ? { prompt: finalMotionPrompt } : {}),
             ...buildSourceImportIdField(liveSourceImportId ?? snapshotSourceImportId),
             ...(snapshotRecTraceId ? { rec_trace_id: snapshotRecTraceId } : {}),
           });

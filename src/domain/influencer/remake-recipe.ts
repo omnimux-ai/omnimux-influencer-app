@@ -1,12 +1,10 @@
 import { FEMALE_HAIRSTYLES } from './hairstyles';
-import { ALBUM_IMPORT_POLISH_LABEL } from './identity-import';
 import {
   isIdentityModule,
   resolveModuleVideoHumanCards,
 } from './identity-module';
 import {
   countCapturedShots,
-  isMultiPanelViewMode,
   SHOT_SLOT_ORDER,
 } from './identity-design';
 import { MAX_REFERENCE_IMAGES } from './media-validation';
@@ -36,7 +34,6 @@ import type {
 
 export const CUSTOM_STYLE_OVERRIDE_ID = 'custom';
 export const FOLLOW_STYLE_OVERRIDE_ID = 'follow';
-export const FOLLOW_STYLE_OVERRIDE_LABEL = '原视频';
 
 export const DEFAULT_STYLE_OVERRIDES: StyleOverrides = {
   outfit: FOLLOW_STYLE_OVERRIDE_ID,
@@ -217,7 +214,7 @@ export function hasCustomStyleOverrides(overrides: StyleOverrides): boolean {
 
 /**
  * Sets a per-category custom reference image and activates `custom` override for that category
- * so it replaces the default "原视频" option.
+ * so it replaces the unselected default state.
  */
 export function applyStyleCustomImage(
   overrides: StyleOverrides,
@@ -238,7 +235,7 @@ export function applyStyleCustomImage(
 }
 
 /**
- * Removes a category's custom reference image and restores "原视频" when `custom` was active.
+ * Removes a category's custom reference image and restores unselected default when `custom` was active.
  */
 export function removeStyleCustomImageState(
   overrides: StyleOverrides,
@@ -258,8 +255,8 @@ export function removeStyleCustomImageState(
 }
 
 /**
- * Updates a category's active style override; explicitly returning to "原视频" clears any
- * custom image on that category so "原视频" stays visible and consistent.
+ * Updates a category's active style override; explicitly returning to unselected default clears any
+ * custom image on that category so state stays consistent.
  */
 export function applyStyleOverrideState(
   overrides: StyleOverrides,
@@ -673,22 +670,7 @@ export function motionPromptReferences(
   ];
 }
 
-/**
- * Lists styling dimensions still set to follow the original video and not explicitly
- * bound to a secondary reference image (`@图片2..N`).
- */
-export function getFollowStyleDimensions(
-  overrides: StyleOverrides,
-  imageRefs?: readonly Pick<MotionImageRefPlanItem, 'imageIndex' | 'dim'>[],
-): StyleDimensionId[] {
-  return STYLE_REFERENCE_ORDER.filter((dim) => {
-    const overrideId = overrides[dim];
-    if (overrideId && overrideId !== FOLLOW_STYLE_OVERRIDE_ID) {
-      return false;
-    }
-    return !(imageRefs ?? []).some((ref) => ref.dim === dim && ref.imageIndex > 1);
-  });
-}
+export const DEFAULT_MOTION_IMAGE_TAG_MAX_CHARS = 20;
 
 const IDENTITY_SHOT_DETAIL_LABELS: Record<ShotSlotId, string> = {
   front: '正脸',
@@ -697,70 +679,48 @@ const IDENTITY_SHOT_DETAIL_LABELS: Record<ShotSlotId, string> = {
   side_full: '侧全身',
 };
 
-export const VIDEO_REALISM_FIDELITY_ANCHOR =
-  '呈现未磨皮真实年轻女性皮肤肌理与自然微毛孔，脸、颈与手保持统一自然肤色底色与真实阴影过渡，保持 1x 正常实拍速度与自然眨眼微呼吸，发丝碎发与衣物褶皱随动作呈现真实物理惯性与自然垂坠，保持单一自然实拍镜头质感与稳定曝光，避免过度磨皮、假白塑料感、大眼瘦脸、HDR 过度锐化、机械循环动作、慢动作、换脸漂移、多余手指、画面闪烁与文字水印';
+/**
+ * Builds short structured `image_tags` aligned 1:1 with deduplicated `image_urls` (`1..imageCount`).
+ * First assigned role wins when multiple references deduplicate onto the same image index.
+ */
+export function buildMotionImageTags(
+  submitted: readonly { item: MotionImageRefPlanItem; imageIndex: number }[],
+  imageCount: number,
+  maxTagChars = DEFAULT_MOTION_IMAGE_TAG_MAX_CHARS,
+): string[] {
+  const safeCount = Math.max(0, imageCount);
+  const limit = Math.max(1, Math.floor(maxTagChars));
+  const tags: (string | undefined)[] = Array.from({ length: safeCount }, () => undefined);
 
-export const REMAKE_CUSTOM_REFERENCE_SLOT_DIRECTIVES: Record<StyleDimensionId, string> = {
-  outfit: '仅迁移服装参考图的款式版型、配色纹理与面料垂坠感，忽略参考图人物五官、发型、姿势与背景',
-  hair: '仅迁移发型参考图的轮廓长度、层次卷度与刘海细节并保留发际线自然碎发，忽略参考图五官、肤色、穿搭与背景',
-  accessory: '仅迁移配饰参考图的饰品造型、材质质感与佩戴位置，忽略参考图人物五官、穿搭与背景',
-  scene: '仅迁移场景参考图的空间陈设、环境景深与光线氛围，忽略参考图内可能出现的人物与无关前景',
-};
-
-export const REMAKE_RELIGHTING_FUSION_DIRECTIVE =
-  '人物面部与衣着受光方向、明暗衰减与冷暖色温随目标环境自然融合统一，避免抠图贴片感与影楼假补光';
-
-const NON_VISUAL_IDENTITY_META_LABELS = new Set([
-  '双图',
-  '写真',
-  '三视图',
-  '四格',
-  '360°',
-  '真人妆造',
-  '实拍采集',
-  '云端形象',
-  '全景定妆',
-  '已建档',
-  '相册导入',
-  '原图妆容',
-]);
-
-const MODEL_OR_SHOT_LABEL_RE = /^(?:GPT Image|Nano Banana|Seedream|Sunburst|\d+\s*视角)/i;
-const BEAUTY_FILTER_POLISH_LABELS = new Set(['网感精修', '冷白通透']);
-
-export function resolveRemakePolishDirective(polishLabel: string | undefined): string {
-  const clean = (polishLabel ?? '').replace(/·/g, ' ').trim();
-  if (
-    !clean ||
-    clean === ALBUM_IMPORT_POLISH_LABEL ||
-    clean === '自然保真' ||
-    NON_VISUAL_IDENTITY_META_LABELS.has(clean) ||
-    MODEL_OR_SHOT_LABEL_RE.test(clean)
-  ) {
-    return '画面质感保持 原图自然保真';
+  for (const { item, imageIndex } of submitted) {
+    const idx = imageIndex - 1;
+    if (idx < 0 || idx >= tags.length || tags[idx] !== undefined) continue;
+    let rawTag: string;
+    if (item.kind === 'identity') {
+      if (item.roleLabel === '人脸标准卡') {
+        rawTag = '人脸标准卡';
+      } else if (item.roleLabel === '素衣全身卡') {
+        rawTag = '素衣全身卡';
+      } else if (item.roleLabel === '人脸参考照') {
+        rawTag = '人脸参考';
+      } else if (item.roleLabel === '人物多视角参考') {
+        rawTag = item.detail ? `角色${item.detail}` : '角色多视角';
+      } else {
+        rawTag = '角色';
+      }
+    } else if (item.kind === 'style') {
+      rawTag = item.dim ? STYLE_ROLE_LABELS[item.dim] : '造型参考';
+    } else {
+      rawTag = item.dim ? STYLE_ROLE_LABELS[item.dim] : '自定义参考';
+    }
+    tags[idx] = Array.from(rawTag.trim()).slice(0, limit).join('');
   }
-  if (BEAUTY_FILTER_POLISH_LABELS.has(clean)) {
-    return '画面质感保持 自然写实清透';
-  }
-  return `画面质感保持 ${clean}`;
-}
 
-export function resolveRemakeMakeupDirective(makeupLabel: string | undefined): string {
-  const clean = (makeupLabel ?? '').replace(/·/g, ' ').trim();
-  if (
-    !clean ||
-    NON_VISUAL_IDENTITY_META_LABELS.has(clean) ||
-    MODEL_OR_SHOT_LABEL_RE.test(clean)
-  ) {
-    return '妆容严格延续 @图片1 原有妆面与自然质感';
-  }
-  return `妆容风格采用 ${clean}`;
+  return tags.map((tag, idx) => (tag && tag.length > 0 ? tag : idx === 0 ? '角色' : '参考图'));
 }
 
 export const REMAKE_CUSTOM_MAX_IMAGES = 3;
 export const REMAKE_CUSTOM_PROMPT_MAX_LENGTH = 500;
-export const REMAKE_CUSTOM_REFERENCE_GENERIC_DIRECTIVE =
-  '自定义参考图仅用于补充对应视觉元素、光影或画面氛围，严格保持 @图片1 人物面部五官与身份一致';
 
 export function hasRemakeCustomDraft(params: {
   prompt?: string;
@@ -851,91 +811,52 @@ export function countOmittedCustomRefImages(params: {
   return omitted;
 }
 
+/**
+ * Compiles only explicit user delta intent for gateway motion planning.
+ * Unselected defaults intentionally emit `""` so cloud planner rules handle completion.
+ */
 export function compileRemakePrompt(
-  identity: Pick<StreamerIdentity, 'name' | 'polishLabel' | 'makeupLabel' | 'has360' | 'viewMode'>,
   overrides: StyleOverrides,
   presetLabels: Partial<Record<StyleDimensionId, string>>,
   imageRefs?: MotionPromptReference[],
   customPrompt?: string,
 ): string {
-  const safeName = sanitizeMotionPrompt(identity.name) || '主播形象';
-  const followDims = getFollowStyleDimensions(overrides, imageRefs);
-  const parts: string[] = [
-    `主出镜形象严格参考 @图片1（${safeName}）`,
-    '@图片1 仅用于锁定人物面部五官、骨相与体型特征',
-    resolveRemakePolishDirective(identity.polishLabel),
-    resolveRemakeMakeupDirective(identity.makeupLabel),
-  ];
-  const hasModuleFullbodyRef = (imageRefs ?? []).some(
-    (ref) => ref.kind === 'identity' && ref.roleLabel === '素衣全身卡' && ref.imageIndex > 1,
-  );
-  if (hasModuleFullbodyRef) {
-    parts.push('人物面部五官与肤质严格以 @图片1 为准，全身身高比例与体态参考素衣全身卡，保持真人实拍质感');
-  }
-  if (identity.has360) {
-    parts.push('人物面部与骨相保持 360° 一致性');
-  }
-  if (isMultiPanelViewMode(identity.viewMode)) {
-    parts.push('仅提取 @图片1 中人物的面部外貌与身份特征，输出单一连续实拍镜头，禁止分屏或白底拼接布局');
-  }
+  const parts: string[] = [];
 
-  for (const ref of imageRefs ?? []) {
-    if (ref.imageIndex <= 1) continue;
-    const role = ref.roleLabel.includes('参考') ? ref.roleLabel : `${ref.roleLabel}参考`;
-    const detail = ref.detail && ref.detail !== ref.roleLabel ? `（${ref.detail}）` : '';
-    parts.push(`${role} @图片${ref.imageIndex}${detail}`);
-  }
-
-  (Object.keys(DIM_LABELS) as StyleDimensionId[]).forEach((dim) => {
+  for (const dim of STYLE_REFERENCE_ORDER) {
     const val = overrides[dim];
-    if (!val || val === FOLLOW_STYLE_OVERRIDE_ID) return;
+    if (!val || val === FOLLOW_STYLE_OVERRIDE_ID) continue;
     if (val === CUSTOM_STYLE_OVERRIDE_ID) {
       const matched = (imageRefs ?? []).find((r) => r.dim === dim && r.imageIndex > 1);
       if (matched) {
-        parts.push(`${DIM_LABELS[dim]}以 @图片${matched.imageIndex} 为准`);
-        parts.push(REMAKE_CUSTOM_REFERENCE_SLOT_DIRECTIVES[dim]);
+        parts.push(`${DIM_LABELS[dim]}参考 @图片${matched.imageIndex}`);
       } else {
         parts.push(`${DIM_LABELS[dim]}采用 自选${DIM_LABELS[dim]}`);
       }
-      return;
+      continue;
     }
     const label = presetLabels[dim] || val;
     parts.push(`${DIM_LABELS[dim]}采用 ${label}`);
-  });
+  }
+
+  const customImageRefs = (imageRefs ?? []).filter(
+    (ref) => ref.kind === 'custom' && !ref.dim && ref.imageIndex > 1,
+  );
+  if (customImageRefs.length > 0) {
+    const customTags = customImageRefs.map((ref) => `@图片${ref.imageIndex}`).join('、');
+    parts.push(`补充参考图 ${customTags}`);
+  }
 
   const cleanCustomPrompt = customPrompt
     ? sanitizeMotionPrompt(customPrompt).slice(0, REMAKE_CUSTOM_PROMPT_MAX_LENGTH).trim()
     : '';
-  const customImageRefs = (imageRefs ?? []).filter(
-    (ref) => ref.kind === 'custom' && !ref.dim && ref.imageIndex > 1,
-  );
-  const hasCustomSupplement = Boolean(cleanCustomPrompt) || customImageRefs.length > 0;
-  if (customImageRefs.length > 0) {
-    const customTags = customImageRefs.map((ref) => `@图片${ref.imageIndex}`).join('、');
-    parts.push(`自定义参考图 ${customTags} 仅用于补充对应视觉元素、光影或画面氛围，严格保持 @图片1 人物面部五官与身份一致`);
-  }
   if (cleanCustomPrompt) {
-    parts.push(`补充画面与造型要求：${cleanCustomPrompt}`);
+    parts.push(cleanCustomPrompt);
   }
 
-  if (followDims.length > 0) {
-    const followLabels = followDims.map((dim) => DIM_LABELS[dim]).join('、');
-    if (hasCustomSupplement) {
-      parts.push(`除上述补充要求与自定义参考图外，${followLabels}参考原视频实际画面自然还原`);
-    } else {
-      parts.push(`${followLabels}严格参考原视频并按原视频实际画面完整还原`);
-    }
+  if (parts.length === 0) {
+    return '';
   }
-
-  const hasSecondaryOverride =
-    hasCustomStyleOverrides(overrides) ||
-    hasCustomSupplement ||
-    (imageRefs ?? []).some((ref) => Boolean(ref.dim) && ref.imageIndex > 1);
-  if (hasSecondaryOverride) {
-    parts.push(REMAKE_RELIGHTING_FUSION_DIRECTIVE);
-  }
-
-  parts.push(VIDEO_REALISM_FIDELITY_ANCHOR);
 
   return sanitizeMotionPrompt(parts.join('，'));
 }

@@ -982,6 +982,23 @@ describe('live gateway domain adapters', () => {
     expect(caps.imageUpscaleAvailable).toBe(false);
     expect(caps.videoUpscale?.models[0]?.id).toBe('volc-video-upscale-gen');
 
+    const capsWithImageTags = parseGatewayCapabilities({
+      video: {
+        supports_image_tags: true,
+        max_image_tag_characters: 20,
+      },
+    });
+    expect(capsWithImageTags.videoSupportsImageTags).toBe(true);
+    expect(capsWithImageTags.videoMaxImageTagCharacters).toBe(20);
+
+    const capsWithoutImageTags = parseGatewayCapabilities({
+      video: {
+        resolutions: { '720p': { available: true } },
+      },
+    });
+    expect(capsWithoutImageTags.videoSupportsImageTags).toBeUndefined();
+    expect(capsWithoutImageTags.videoMaxImageTagCharacters).toBeUndefined();
+
     const upVideo = normalizeGatewayTask({
       task_id: 'up_v1',
       kind: 'video_upscale',
