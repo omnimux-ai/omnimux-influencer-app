@@ -21,7 +21,8 @@ import {
 } from '@/domain/influencer/app-update';
 import { getInstalledAppVersion } from '@/services/app-update-service';
 import { useAppUpdateStore } from '@/stores/app-update-store';
-import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 type AboutUpdateState =
   | { status: 'idle' }
@@ -31,6 +32,7 @@ type AboutUpdateState =
 
 export default function AboutScreen() {
   const insets = useSafeAreaInsets();
+  const accent = useThemeAccent();
   const installed = useMemo(() => getInstalledAppVersion(), []);
   const currentVersionLabel = formatAppVersionLabel(
     installed.version,
@@ -132,8 +134,8 @@ export default function AboutScreen() {
 
               {updateState.status === 'update_available' ? (
                 <>
-                  <ArrowUpCircle size={15} color={COLORS.brandRose} />
-                  <Text style={styles.statusRose}>有新版本</Text>
+                  <ArrowUpCircle size={15} color={accent.primary} />
+                  <Text style={[styles.statusRose, { color: accent.primary }]}>有新版本</Text>
                 </>
               ) : null}
 
@@ -148,7 +150,7 @@ export default function AboutScreen() {
         </View>
 
         {updateState.status === 'update_available' ? (
-          <View style={styles.updateCard}>
+          <View style={[styles.updateCard, { borderColor: accent.border }]}>
             <Text style={styles.updateTitle}>{`发现新版本 ${updateState.latestLabel}`}</Text>
             {updateState.notes.length > 0 ? (
               <View style={styles.notesList}>
@@ -165,13 +167,13 @@ export default function AboutScreen() {
             {updateState.canReloadWeb ? (
               <InkButton
                 label="刷新获取新版"
-                icon={<RefreshCw size={15} color={COLORS.textOnInk} />}
+                icon={<RefreshCw size={15} color={accent.onPrimary} />}
                 onPress={() => void handleOpenUpdate()}
               />
             ) : updateState.updateUrl ? (
               <InkButton
                 label="前往更新"
-                icon={<ExternalLink size={15} color={COLORS.textOnInk} />}
+                icon={<ExternalLink size={15} color={accent.onPrimary} />}
                 loading={openingUpdate}
                 onPress={() => void handleOpenUpdate()}
               />
@@ -223,12 +225,13 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   iconFrame: {
+    ...SQUIRCLE,
     width: 72,
     height: 72,
-    borderRadius: 18,
+    borderRadius: RADII.card,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: COLORS.mediaEdge,
     backgroundColor: COLORS.surfaceCard,
   },
   brandName: {
@@ -244,10 +247,9 @@ const styles = StyleSheet.create({
     maxWidth: 320,
   },
   infoCard: {
+    ...SQUIRCLE,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     overflow: 'hidden',
   },
   infoRow: {
@@ -260,9 +262,9 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   divider: {
-    height: 1,
+    height: StyleSheet.hairlineWidth,
     backgroundColor: COLORS.borderLight,
-    marginHorizontal: SPACING.lg,
+    marginLeft: SPACING.lg,
   },
   actionRow: {
     minHeight: 54,
@@ -304,7 +306,6 @@ const styles = StyleSheet.create({
   statusRose: {
     fontSize: 13,
     fontWeight: '500',
-    color: COLORS.brandRose,
     fontVariant: ['tabular-nums'],
   },
   statusError: {
@@ -313,11 +314,11 @@ const styles = StyleSheet.create({
     color: COLORS.error,
   },
   updateCard: {
+    ...SQUIRCLE,
     padding: SPACING.lg,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
-    borderColor: COLORS.brandRoseBorder,
     gap: 10,
   },
   updateTitle: {
@@ -340,14 +341,13 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   errorBanner: {
+    ...SQUIRCLE,
     minHeight: TOUCH_TARGET_MIN,
     paddingLeft: 12,
     paddingRight: 6,
     paddingVertical: 6,
     borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: 'rgba(248, 113, 113, 0.35)',
+    backgroundColor: COLORS.errorBg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -374,7 +374,7 @@ const styles = StyleSheet.create({
   retryText: {
     fontSize: 13,
     fontWeight: '600',
-    color: COLORS.brandRose,
+    color: COLORS.errorText,
   },
   pressed: {
     transform: [{ scale: 0.96 }],

@@ -9,7 +9,7 @@ import {
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { computeCompareSplitCardSize } from '@/domain/influencer/styling';
-import { COLORS, RADII } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE } from '@/theme/tokens';
 
 export type CompareDisplayMode = 'before' | 'split' | 'after';
 
@@ -197,12 +197,13 @@ const styles = StyleSheet.create({
     aspectRatio: 2 / 3,
   },
   splitCard: {
+    ...SQUIRCLE,
     position: 'relative',
     borderRadius: RADII.card,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceMedia,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: COLORS.mediaEdge,
   },
   splitCardAfter: {
     borderColor: COLORS.borderStrong,

@@ -10,13 +10,16 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { GlassSurface } from '@/components/ui/GlassSurface';
+import { SpringPressable } from '@/components/ui/SpringPressable';
 import {
   isRetouchPromptSuggestionActive,
   type RetouchChipsLayoutMode,
   type RetouchPromptSuggestion,
   type StylingCustomUploadItem,
 } from '@/domain/influencer/styling';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export interface RetouchComposerProps {
   prompt: string;
@@ -38,6 +41,7 @@ export interface RetouchComposerProps {
 }
 
 export function RetouchComposer(props: RetouchComposerProps) {
+  const accent = useThemeAccent();
   const sendActive = props.canSubmit && !props.submitting;
 
   const renderSuggestionChip = (item: RetouchPromptSuggestion) => {
@@ -54,12 +58,15 @@ export function RetouchComposer(props: RetouchComposerProps) {
         }}
         style={({ pressed }) => [
           styles.suggestionChip,
-          active && styles.suggestionChipActive,
+          active && { backgroundColor: accent.container },
           pressed && styles.pressed,
         ]}
       >
         <Text
-          style={[styles.suggestionText, active && styles.suggestionTextActive]}
+          style={[
+            styles.suggestionText,
+            active && { color: accent.onContainer, fontWeight: '600' },
+          ]}
           numberOfLines={1}
         >
           {item.label}
@@ -83,7 +90,7 @@ export function RetouchComposer(props: RetouchComposerProps) {
         </ScrollView>
       ) : null}
 
-      <View style={styles.card}>
+      <GlassSurface variant="floating" style={styles.card}>
         {props.referenceSupported ? (
           <View style={styles.refRow}>
             {props.reference ? (
@@ -95,7 +102,11 @@ export function RetouchComposer(props: RetouchComposerProps) {
                     void Haptics.selectionAsync().catch(() => undefined);
                     props.onPickReference();
                   }}
-                  style={({ pressed }) => [styles.refThumbBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [
+                    styles.refThumbBtn,
+                    { borderColor: accent.border },
+                    pressed && styles.pressed,
+                  ]}
                 >
                   <Image
                     source={props.reference.uri}
@@ -160,12 +171,12 @@ export function RetouchComposer(props: RetouchComposerProps) {
             <Text style={styles.specText}>{props.specResolution}</Text>
             <Text style={styles.specText}>{props.specAspectRatio}</Text>
             <View style={styles.creditWrap}>
-              <Gem size={12} color={COLORS.brandRose} />
+              <Gem size={12} color={accent.primary} />
               <Text style={styles.creditText}>{props.quotedCreditsLabel}</Text>
             </View>
           </Pressable>
 
-          <Pressable
+          <SpringPressable
             accessibilityRole="button"
             accessibilityLabel="开始 AI 修图"
             accessibilityState={{
@@ -174,24 +185,25 @@ export function RetouchComposer(props: RetouchComposerProps) {
             }}
             disabled={!props.canSubmit || props.submitting}
             onPress={props.onSubmit}
-            style={({ pressed }) => [
+            style={[
               styles.sendBtn,
-              sendActive || props.submitting ? styles.sendBtnActive : styles.sendBtnDisabled,
-              pressed && sendActive && styles.pressed,
+              sendActive || props.submitting
+                ? { backgroundColor: accent.primary }
+                : styles.sendBtnDisabled,
             ]}
           >
             {props.submitting ? (
-              <ActivityIndicator size="small" color={COLORS.textOnInk} />
+              <ActivityIndicator size="small" color={accent.onPrimary} />
             ) : (
               <ArrowUp
                 size={20}
-                color={sendActive ? COLORS.textOnInk : COLORS.textDisabled}
+                color={sendActive ? accent.onPrimary : COLORS.textDisabled}
                 strokeWidth={sendActive ? 2.25 : 2}
               />
             )}
-          </Pressable>
+          </SpringPressable>
         </View>
-      </View>
+      </GlassSurface>
     </View>
   );
 }
@@ -215,30 +227,18 @@ const styles = StyleSheet.create({
     minHeight: 38,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: RADII.pill,
     backgroundColor: COLORS.retouchChip,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     justifyContent: 'center',
-  },
-  suggestionChipActive: {
-    backgroundColor: COLORS.retouchSurface,
-    borderColor: COLORS.brandRoseBorder,
   },
   suggestionText: {
     fontSize: 13,
     fontWeight: '500',
     color: COLORS.textPrimary,
   },
-  suggestionTextActive: {
-    color: COLORS.brandLight,
-    fontWeight: '600',
-  },
   card: {
-    borderRadius: RADII.media,
-    backgroundColor: COLORS.retouchSurface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    ...SQUIRCLE,
+    borderRadius: RADII.input,
     padding: 10,
     gap: 10,
   },
@@ -252,23 +252,22 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   refAddBtn: {
+    ...SQUIRCLE,
     width: 54,
     height: 54,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceTile,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
   refThumbBtn: {
+    ...SQUIRCLE,
     width: 54,
     height: 54,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceTile,
     borderWidth: 1,
-    borderColor: COLORS.brandRoseBorder,
   },
   refRemoveBtn: {
     position: 'absolute',
@@ -277,9 +276,7 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -303,9 +300,7 @@ const styles = StyleSheet.create({
     paddingLeft: 10,
     paddingRight: 12,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    backgroundColor: COLORS.surfaceTile,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -333,9 +328,6 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  sendBtnActive: {
-    backgroundColor: COLORS.surfaceInk,
   },
   sendBtnDisabled: {
     backgroundColor: COLORS.surfaceControl,

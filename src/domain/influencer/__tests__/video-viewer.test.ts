@@ -148,18 +148,21 @@ describe('video-viewer domain helpers', () => {
 
 describe('FullscreenVideoViewer Apple Photos contract', () => {
   it('enforces Apple Photos floating video chrome, accessibility, and gesture hygiene', async () => {
-    const [viewerSrc, playerSrc, modalSrc] = await Promise.all([
+    const [viewerSrc, playerSrc, modalSrc, a11yPrefsSrc] = await Promise.all([
       readRepoText('src/components/ui/FullscreenVideoViewer.tsx'),
       readRepoText('src/components/ui/TaskVideoPlayer.tsx'),
       readRepoText('src/components/ui/WorkPreviewModal.tsx'),
+      readRepoText('src/components/ui/useAccessibilityPrefs.ts'),
     ]);
 
     expect(viewerSrc).not.toContain('·');
     expect(viewerSrc).toContain('disableReanimated: true');
-    expect(viewerSrc).toContain('AccessibilityInfo.isReduceMotionEnabled');
-    expect(viewerSrc).toContain('AccessibilityInfo.isReduceTransparencyEnabled');
-    expect(viewerSrc).toContain('COLORS.floatingChrome');
-    expect(viewerSrc).toContain('COLORS.surfaceInk');
+    expect(viewerSrc).toContain('useAccessibilityPrefs');
+    expect(a11yPrefsSrc).toContain('AccessibilityInfo.isReduceMotionEnabled');
+    expect(a11yPrefsSrc).toContain('AccessibilityInfo.isReduceTransparencyEnabled');
+    expect(viewerSrc).toContain('<GlassSurface');
+    expect(viewerSrc).toContain('allowLiquidGlass={false}');
+    expect(viewerSrc).toContain('useThemeAccent');
     expect(viewerSrc).toContain('TOUCH_TARGET_MIN');
     expect(viewerSrc).toContain('registerModalToastHost');
     expect(viewerSrc).toContain('<ToastHost inModal');

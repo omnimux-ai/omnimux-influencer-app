@@ -16,7 +16,8 @@ import type { InfluencerTask } from '@/domain/influencer/types';
 import { pickWorkMediaFromAlbum } from '@/services/api/work-album-picker';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export interface WorkImportSheetProps {
   visible: boolean;
@@ -27,6 +28,7 @@ export interface WorkImportSheetProps {
 type ImportSheetStep = 'choose' | 'link';
 
 function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
+  const accent = useThemeAccent();
   const showToast = useToastStore((s) => s.show);
   const importWorkFromLink = useWorkbenchStore((s) => s.importWorkFromLink);
   const importWorksFromAlbum = useWorkbenchStore((s) => s.importWorksFromAlbum);
@@ -177,7 +179,7 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
               ]}
             >
               {albumImporting ? (
-                <ActivityIndicator size="small" color={COLORS.brandRose} />
+                <ActivityIndicator size="small" color={accent.primary} />
               ) : (
                 <ImagePlus size={22} color={COLORS.textPrimary} strokeWidth={1.75} />
               )}
@@ -233,9 +235,14 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
             }}
             style={({ pressed }) => [styles.consentRow, pressed && styles.pressed]}
           >
-            <View style={[styles.consentBox, linkAuthorized && styles.consentBoxChecked]}>
+            <View
+              style={[
+                styles.consentBox,
+                linkAuthorized && { backgroundColor: accent.primary, borderColor: accent.primary },
+              ]}
+            >
               {linkAuthorized ? (
-                <Check size={12} color={COLORS.textOnBrand} strokeWidth={2.8} />
+                <Check size={12} color={accent.onPrimary} strokeWidth={2.8} />
               ) : null}
             </View>
             <Text style={styles.consentText}>
@@ -262,13 +269,12 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   actionTile: {
+    ...SQUIRCLE,
     flex: 1,
     minHeight: 92,
     padding: SPACING.md,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
@@ -285,13 +291,12 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   linkInput: {
+    ...SQUIRCLE,
     minHeight: 100,
     padding: 12,
     paddingRight: 38,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     color: COLORS.textPrimary,
     fontSize: 16,
     lineHeight: 22,
@@ -320,19 +325,16 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   consentBox: {
+    ...SQUIRCLE,
     width: 18,
     height: 18,
     marginTop: 2,
-    borderRadius: 5,
+    borderRadius: 6,
     borderWidth: 1.5,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surfaceSoft,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  consentBoxChecked: {
-    backgroundColor: COLORS.brand,
-    borderColor: COLORS.brand,
   },
   consentText: {
     flex: 1,

@@ -2,7 +2,6 @@ import * as Haptics from 'expo-haptics';
 import { ChevronLeft, MoreHorizontal, Pause, Play, Volume2, VolumeX } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   BackHandler,
@@ -31,12 +30,14 @@ import type {
   FullscreenImageViewerActionItem,
   FullscreenImageViewerActionTone,
 } from '@/components/ui/FullscreenImageViewer';
+import { GlassSurface } from '@/components/ui/GlassSurface';
 import {
   TaskVideoPlayer,
   type TaskVideoPlaybackSnapshot,
   type TaskVideoPlayerHandle,
 } from '@/components/ui/TaskVideoPlayer';
 import { ToastHost } from '@/components/ui/ToastHost';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import {
   IMAGE_VIEWER_MAX_SCALE,
   IMAGE_VIEWER_MIN_SCALE,
@@ -64,7 +65,8 @@ import {
   stepVideoPlaybackTime,
 } from '@/domain/influencer/video-viewer';
 import { useToastStore } from '@/stores/toast-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export interface FullscreenVideoViewerProps {
   visible: boolean;
@@ -101,9 +103,9 @@ function finiteNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-function resolveToneColor(tone?: FullscreenImageViewerActionTone): string {
+function resolveToneColor(tone: FullscreenImageViewerActionTone | undefined, accentPrimary: string): string {
   if (tone === 'success') return COLORS.success;
-  if (tone === 'active') return COLORS.brandRose;
+  if (tone === 'active') return accentPrimary;
   if (tone === 'danger') return COLORS.error;
   return COLORS.textPrimary;
 }
@@ -152,6 +154,8 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     moreActions,
     footerNotice,
   } = props;
+  const accent = useThemeAccent();
+  const { reduceMotion } = useAccessibilityPrefs();
   const insets = useSafeAreaInsets();
   const { width: winWidth, height: winHeight } = useWindowDimensions();
 
@@ -159,8 +163,6 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
   const [measuredVideoRatio, setMeasuredVideoRatio] = useState<number | null>(null);
   const [chromeVisible, setChromeVisible] = useState(true);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(false);
-  const [reduceTransparency, setReduceTransparency] = useState(false);
 
   const [playback, setPlayback] = useState<TaskVideoPlaybackSnapshot>(() => ({
     status: 'loading',
@@ -246,26 +248,6 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
   const onCloseRef = useRef(onClose);
   const onVideoSizeRef = useRef(onVideoSize);
   const onCacheInvalidatedRef = useRef(onCacheInvalidated);
-
-  useEffect(() => {
-    let mounted = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (mounted) setReduceMotion(enabled);
-    });
-    void AccessibilityInfo.isReduceTransparencyEnabled().then((enabled) => {
-      if (mounted) setReduceTransparency(enabled);
-    });
-    const motionSub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    const transparencySub = AccessibilityInfo.addEventListener(
-      'reduceTransparencyChanged',
-      setReduceTransparency,
-    );
-    return () => {
-      mounted = false;
-      motionSub.remove();
-      transparencySub.remove();
-    };
-  }, []);
 
   const setChromeVisibility = useCallback(
     (nextVisible: boolean) => {
@@ -850,30 +832,30 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
   const noticeBottom =
     bottomOffset +
     (hasBottomChrome ? (showPlaybackBar ? 124 : 64) : showPlaybackBar ? 60 : 12);
-  const chromeSurfaceBg = reduceTransparency ? COLORS.surfaceCard : COLORS.floatingChrome;
 
   const renderCircleAction = (item: FullscreenImageViewerActionItem) => {
     const disabled = Boolean(item.disabled || item.loading);
-    const toneColor = resolveToneColor(item.tone);
+    const toneColor = resolveToneColor(item.tone, accent.primary);
     return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={item.accessibilityLabel ?? item.label}
-        accessibilityState={{ disabled, busy: Boolean(item.loading) }}
-        disabled={disabled}
-        onPress={() => {
-          void Haptics.selectionAsync().catch(() => undefined);
-          item.onPress();
-        }}
-        style={({ pressed }) => [
-          styles.bottomCircleBtn,
-          { backgroundColor: chromeSurfaceBg },
-          disabled && !item.loading && styles.btnDisabled,
-          pressed && !disabled && styles.circleBtnPressed,
-        ]}
-      >
-        {item.loading ? <ActivityIndicator size="small" color={toneColor} /> : item.icon}
-      </Pressable>
+      <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.bottomCircleShell}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={item.accessibilityLabel ?? item.label}
+          accessibilityState={{ disabled, busy: Boolean(item.loading) }}
+          disabled={disabled}
+          onPress={() => {
+            void Haptics.selectionAsync().catch(() => undefined);
+            item.onPress();
+          }}
+          style={({ pressed }) => [
+            styles.bottomCircleBtn,
+            disabled && !item.loading && styles.btnDisabled,
+            pressed && !disabled && styles.circleBtnPressed,
+          ]}
+        >
+          {item.loading ? <ActivityIndicator size="small" color={toneColor} /> : item.icon}
+        </Pressable>
+      </GlassSurface>
     );
   };
 
@@ -928,49 +910,45 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
         style={[styles.chromeLayer, { opacity: chromeOpacityAnim }]}
       >
         <View pointerEvents="box-none" style={[styles.topBar, { top: topOffset }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="关闭"
-            onPress={() => {
-              void Haptics.selectionAsync().catch(() => undefined);
-              onClose();
-            }}
-            style={({ pressed }) => [
-              styles.topCircleBtn,
-              { backgroundColor: chromeSurfaceBg },
-              pressed && styles.circleBtnPressed,
-            ]}
-          >
-            <ChevronLeft size={22} color={COLORS.textPrimary} strokeWidth={2} />
-          </Pressable>
+          <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.topCircleShell}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="关闭"
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => undefined);
+                onClose();
+              }}
+              style={({ pressed }) => [styles.topCircleBtn, pressed && styles.circleBtnPressed]}
+            >
+              <ChevronLeft size={22} color={COLORS.textPrimary} strokeWidth={2} />
+            </Pressable>
+          </GlassSurface>
 
           {title ? (
-            <View style={[styles.titlePill, { backgroundColor: chromeSurfaceBg }]}>
+            <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.titlePill}>
               <Text style={styles.titleText} numberOfLines={1}>
                 {title}
               </Text>
-            </View>
+            </GlassSurface>
           ) : (
             <View style={styles.flex} />
           )}
 
           {hasMoreActions ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="更多操作"
-              accessibilityState={{ expanded: moreMenuOpen }}
-              onPress={() => {
-                void Haptics.selectionAsync().catch(() => undefined);
-                setMoreMenuOpen((open) => !open);
-              }}
-              style={({ pressed }) => [
-                styles.topCircleBtn,
-                { backgroundColor: chromeSurfaceBg },
-                pressed && styles.circleBtnPressed,
-              ]}
-            >
-              <MoreHorizontal size={20} color={COLORS.textPrimary} strokeWidth={2} />
-            </Pressable>
+            <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.topCircleShell}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="更多操作"
+                accessibilityState={{ expanded: moreMenuOpen }}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  setMoreMenuOpen((open) => !open);
+                }}
+                style={({ pressed }) => [styles.topCircleBtn, pressed && styles.circleBtnPressed]}
+              >
+                <MoreHorizontal size={20} color={COLORS.textPrimary} strokeWidth={2} />
+              </Pressable>
+            </GlassSurface>
           ) : (
             <View style={styles.topSpacer} />
           )}
@@ -984,18 +962,17 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
               onPress={() => setMoreMenuOpen(false)}
               style={styles.popoverScrim}
             />
-            <View
+            <GlassSurface
+              variant="clear"
+              allowLiquidGlass={false}
               style={[
                 styles.morePopover,
-                {
-                  top: topOffset + TOUCH_TARGET_MIN + 8,
-                  backgroundColor: chromeSurfaceBg,
-                },
+                { top: topOffset + TOUCH_TARGET_MIN + 8 },
               ]}
             >
               {visibleMoreActions.map((item) => {
                 const disabled = Boolean(item.disabled || item.loading);
-                const toneColor = resolveToneColor(item.tone);
+                const toneColor = resolveToneColor(item.tone, accent.primary);
                 return (
                   <Pressable
                     key={item.key}
@@ -1010,7 +987,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
                     }}
                     style={({ pressed }) => [
                       styles.moreRow,
-                      item.tone === 'active' && styles.capsuleItemActive,
+                      item.tone === 'active' && { backgroundColor: accent.container },
                       disabled && !item.loading && styles.btnDisabled,
                       pressed && !disabled && styles.capsuleItemPressed,
                     ]}
@@ -1036,7 +1013,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
                   </Pressable>
                 );
               })}
-            </View>
+            </GlassSurface>
           </>
         ) : null}
 
@@ -1047,13 +1024,12 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
         ) : null}
 
         {showPlaybackBar ? (
-          <View
+          <GlassSurface
+            variant="clear"
+            allowLiquidGlass={false}
             style={[
               styles.playbackPill,
-              {
-                bottom: playbackBarBottom,
-                backgroundColor: chromeSurfaceBg,
-              },
+              { bottom: playbackBarBottom },
             ]}
           >
             <Pressable
@@ -1124,12 +1100,18 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
               >
                 <View onLayout={handleScrubberInnerLayout} style={styles.scrubberTrackInner}>
                   <View style={[styles.scrubberRail, scrubbing && styles.scrubberRailActive]}>
-                    <View style={[styles.scrubberFill, { width: `${progressPct}%` }]} />
+                    <View
+                      style={[
+                        styles.scrubberFill,
+                        { width: `${progressPct}%`, backgroundColor: accent.primary },
+                      ]}
+                    />
                   </View>
                   <View pointerEvents="none" style={[styles.scrubberThumbAnchor, { left: `${progressPct}%` }]}>
                     <View
                       style={[
                         styles.scrubberThumb,
+                        { backgroundColor: accent.primary },
                         scrubbing && styles.scrubberThumbActive,
                       ]}
                     />
@@ -1161,7 +1143,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
                 <Volume2 size={18} color={COLORS.textPrimary} strokeWidth={2} />
               )}
             </Pressable>
-          </View>
+          </GlassSurface>
         ) : null}
 
         {hasBottomChrome ? (
@@ -1169,18 +1151,17 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
             {leftAction ? renderCircleAction(leftAction) : null}
 
             {visibleCenterActions.length > 0 ? (
-              <View
+              <GlassSurface
+                variant="clear"
+                allowLiquidGlass={false}
                 style={[
                   styles.centerCapsule,
-                  {
-                    backgroundColor: chromeSurfaceBg,
-                    maxWidth: leftAction || rightAction ? 260 : 358,
-                  },
+                  { maxWidth: leftAction || rightAction ? 260 : 358 },
                 ]}
               >
                 {visibleCenterActions.map((item) => {
                   const disabled = Boolean(item.disabled || item.loading);
-                  const toneColor = resolveToneColor(item.tone);
+                  const toneColor = resolveToneColor(item.tone, accent.primary);
                   return (
                     <Pressable
                       key={item.key}
@@ -1198,7 +1179,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
                       }}
                       style={({ pressed }) => [
                         styles.capsuleItem,
-                        item.tone === 'active' && styles.capsuleItemActive,
+                        item.tone === 'active' && { backgroundColor: accent.container },
                         disabled && !item.loading && styles.btnDisabled,
                         pressed && !disabled && styles.capsuleItemPressed,
                       ]}
@@ -1222,7 +1203,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
                     </Pressable>
                   );
                 })}
-              </View>
+              </GlassSurface>
             ) : null}
 
             {rightAction ? renderCircleAction(rightAction) : null}
@@ -1348,7 +1329,7 @@ const styles = StyleSheet.create({
     flex: 1,
     ...(Platform.OS === 'web'
       ? {
-          backgroundColor: '#050507',
+          backgroundColor: COLORS.backdropFullWeb,
           alignItems: 'center',
         }
       : null),
@@ -1401,12 +1382,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  topCircleBtn: {
+  topCircleShell: {
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+  },
+  topCircleBtn: {
+    flex: 1,
+    borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1420,8 +1403,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     paddingHorizontal: 16,
     borderRadius: RADII.pill,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1439,19 +1420,19 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   morePopover: {
+    ...SQUIRCLE,
     position: 'absolute',
     right: 16,
     minWidth: 184,
     padding: 6,
     gap: 2,
     borderRadius: RADII.card,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
   },
   moreRow: {
+    ...SQUIRCLE,
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 12,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1490,8 +1471,6 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 4,
     borderRadius: RADII.pill,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -1577,12 +1556,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 10,
   },
-  bottomCircleBtn: {
+  bottomCircleShell: {
     width: 48,
     height: 48,
     borderRadius: RADII.pill,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+  },
+  bottomCircleBtn: {
+    flex: 1,
+    borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1592,8 +1573,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 4,
     borderRadius: RADII.pill,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1609,9 +1588,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-  },
-  capsuleItemActive: {
-    backgroundColor: COLORS.brandRoseBg,
   },
   capsuleItemPressed: {
     backgroundColor: COLORS.surfaceTile,

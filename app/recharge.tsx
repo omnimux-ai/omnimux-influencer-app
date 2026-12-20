@@ -8,6 +8,8 @@ import {
   SubscriptionPaywallSheet,
   type BillingTab,
 } from '@/components/billing/SubscriptionPaywallSheet';
+import { GlassSurface } from '@/components/ui/GlassSurface';
+import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { useSafeBack } from '@/components/ui/useSafeBack';
@@ -22,7 +24,8 @@ import { requiresLoginForAction } from '@/domain/influencer/auth-gate';
 import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAuthStore } from '@/stores/auth-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 function formatCreditsValue(value: number): string {
   const rounded = Math.round(value * 100) / 100;
@@ -43,6 +46,7 @@ async function openExternalLegalUrl(url: string): Promise<void> {
 
 export default function RechargeScreen() {
   const insets = useSafeAreaInsets();
+  const accent = useThemeAccent();
   const goBack = useSafeBack('/');
   const focused = useIsFocused();
   const isGuest = useAuthStore((s) => s.isGuest);
@@ -141,7 +145,7 @@ export default function RechargeScreen() {
   return (
     <View style={styles.root}>
       <OverlayHeader
-        title="会员与星钻"
+        title="星钻会员"
         leftKind="back"
         fallbackHref="/"
       />
@@ -152,6 +156,12 @@ export default function RechargeScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.balanceHero}>
+          <GradientScrim
+            stops={[
+              { offset: '0%', color: accent.primary, opacity: 0.14 },
+              { offset: '100%', color: accent.primary, opacity: 0 },
+            ]}
+          />
           <View style={styles.heroHeadRow}>
             <Text style={styles.heroHint}>总可用星钻</Text>
             {dataMode === 'live' && !isGuest ? (
@@ -173,7 +183,7 @@ export default function RechargeScreen() {
           </View>
 
           <View style={styles.balanceRow}>
-            <Gem size={24} color={COLORS.brandRose} />
+            <Gem size={24} color={accent.primary} />
             <Text style={styles.balanceNum}>{isGuest ? 0 : formatCreditsValue(credits)}</Text>
           </View>
 
@@ -193,7 +203,7 @@ export default function RechargeScreen() {
               {billingMe.subscription ? (
                 <View style={styles.breakdownRow}>
                   <Text style={styles.breakdownLabel}>当前会员</Text>
-                  <Text style={styles.breakdownValueActive}>
+                  <Text style={[styles.breakdownValueActive, { color: accent.primary }]}>
                     {activeSubscriptionProduct?.title ?? billingMe.subscription.sku_code}
                     {billingMe.benefits.daily_styling_1k_limit > 0
                       ? `  换装 ${billingMe.benefits.daily_styling_1k_remaining}/${billingMe.benefits.daily_styling_1k_limit}`
@@ -219,7 +229,10 @@ export default function RechargeScreen() {
         />
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
+      <GlassSurface
+        variant="chrome"
+        style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}
+      >
         <InkButton
           label={
             needsLogin
@@ -234,7 +247,7 @@ export default function RechargeScreen() {
           onPress={() => void handleConfirm()}
           style={{ flex: 1 }}
         />
-      </View>
+      </GlassSurface>
     </View>
   );
 }
@@ -248,16 +261,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: 16,
-    gap: 14,
+    padding: SPACING.lg,
+    gap: 16,
   },
   balanceHero: {
-    paddingVertical: 16,
-    paddingHorizontal: 16,
+    ...SQUIRCLE,
+    paddingVertical: 18,
+    paddingHorizontal: 18,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    overflow: 'hidden',
     gap: 10,
   },
   heroHeadRow: {
@@ -268,7 +281,7 @@ const styles = StyleSheet.create({
   },
   heroHint: {
     fontSize: 13,
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
   },
   refreshBtn: {
     minHeight: TOUCH_TARGET_MIN,
@@ -288,10 +301,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   balanceNum: {
-    fontSize: 32,
-    fontWeight: '700',
+    ...TYPOGRAPHY.displayKpi,
     color: COLORS.textPrimary,
-    fontVariant: ['tabular-nums'],
   },
   breakdownBox: {
     paddingTop: 10,
@@ -316,16 +327,14 @@ const styles = StyleSheet.create({
   },
   breakdownValueActive: {
     fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.brandRose,
+    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
   footer: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SPACING.lg,
     paddingTop: 12,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: COLORS.borderLight,
-    backgroundColor: COLORS.bgApp,
     flexDirection: 'row',
   },
   pressed: {

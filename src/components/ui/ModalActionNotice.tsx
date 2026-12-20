@@ -1,7 +1,8 @@
 import * as Haptics from 'expo-haptics';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export interface ModalActionNoticeProps {
   tone: 'warning' | 'error' | 'info' | 'success';
@@ -12,14 +13,15 @@ export interface ModalActionNoticeProps {
 }
 
 export function ModalActionNotice(props: ModalActionNoticeProps) {
-  const borderColor =
+  const accent = useThemeAccent();
+  const bgColor =
     props.tone === 'warning'
-      ? COLORS.warningBorder
+      ? COLORS.surfaceElevated
       : props.tone === 'error'
-        ? COLORS.errorBorder
+        ? COLORS.errorBg
         : props.tone === 'success'
-          ? COLORS.successBorder
-          : COLORS.borderStrong;
+          ? COLORS.successBg
+          : COLORS.surfaceElevated;
 
   const accentColor =
     props.tone === 'warning'
@@ -28,7 +30,7 @@ export function ModalActionNotice(props: ModalActionNoticeProps) {
         ? COLORS.error
         : props.tone === 'success'
           ? COLORS.success
-          : COLORS.brandLight;
+          : accent.light;
 
   const renderIcon = () => {
     switch (props.tone) {
@@ -48,7 +50,7 @@ export function ModalActionNotice(props: ModalActionNoticeProps) {
     <View
       accessibilityRole="alert"
       accessibilityLiveRegion={props.tone === 'error' || props.tone === 'warning' ? 'assertive' : 'polite'}
-      style={[styles.card, { borderColor }]}
+      style={[styles.card, { backgroundColor: bgColor }]}
     >
       <View style={styles.iconWrap}>{renderIcon()}</View>
       <Text style={styles.message} numberOfLines={2}>
@@ -86,13 +88,12 @@ export function ModalActionNotice(props: ModalActionNoticeProps) {
 
 const styles = StyleSheet.create({
   card: {
+    ...SQUIRCLE,
     minHeight: TOUCH_TARGET_MIN,
     paddingLeft: 14,
     paddingRight: 4,
     paddingVertical: 4,
     borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

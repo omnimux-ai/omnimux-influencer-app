@@ -4,11 +4,13 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { APP_ABOUT_COPY } from '@/domain/influencer/app-update';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
-import { COLORS, RADII, SPACING, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 import { BottomSheetModal } from './BottomSheetModal';
 import { InkButton } from './InkButton';
 
 export function GlobalAppUpdateModal() {
+  const accent = useThemeAccent();
   const evaluation = useAppUpdateStore((s) => s.evaluation);
   const promptVisible = useAppUpdateStore((s) => s.promptVisible);
   const openingUpdate = useAppUpdateStore((s) => s.openingUpdate);
@@ -41,9 +43,9 @@ export function GlobalAppUpdateModal() {
 
   const primaryLabel = available?.canReloadWeb ? '刷新获取新版' : '立即更新';
   const primaryIcon = available?.canReloadWeb ? (
-    <RefreshCw size={15} color={COLORS.textOnInk} />
+    <RefreshCw size={15} color={accent.onPrimary} />
   ) : (
-    <ExternalLink size={15} color={COLORS.textOnInk} />
+    <ExternalLink size={15} color={accent.onPrimary} />
   );
 
   let footerTop: React.ReactNode = null;
@@ -62,7 +64,7 @@ export function GlobalAppUpdateModal() {
       ) : (
         <InkButton
           label="重新检查"
-          icon={<RefreshCw size={15} color={COLORS.textOnInk} />}
+          icon={<RefreshCw size={15} color={accent.onPrimary} />}
           loading={checkingMode === 'manual'}
           onPress={() => void checkForUpdate({ source: 'manual', forceCheck: true })}
           style={styles.flexBtn}
@@ -139,7 +141,7 @@ export function GlobalAppUpdateModal() {
               <View style={styles.summaryDivider} />
               <View style={styles.summaryCol}>
                 <Text style={styles.summaryLabel}>最新版本</Text>
-                <Text style={[styles.summaryValue, styles.summaryValueLatest]} numberOfLines={1}>
+                <Text style={[styles.summaryValue, { color: accent.primary }]} numberOfLines={1}>
                   {latestDisplay}
                 </Text>
               </View>
@@ -175,10 +177,9 @@ export function GlobalAppUpdateModal() {
 
 const styles = StyleSheet.create({
   summaryCard: {
+    ...SQUIRCLE,
     backgroundColor: COLORS.surfaceSoft,
     borderRadius: RADII.card,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     padding: 14,
   },
   summaryRow: {
@@ -204,9 +205,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
-  },
-  summaryValueLatest: {
-    color: COLORS.brandRose,
   },
   notesBlock: {
     gap: SPACING.sm,

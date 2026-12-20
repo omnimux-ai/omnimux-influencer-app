@@ -1,14 +1,15 @@
-import * as Haptics from 'expo-haptics';
 import { Check } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { SpringPressable } from '@/components/ui/SpringPressable';
 import {
   formatBillingRenewalDisclosure,
   formatCnyFromCents,
   formatWeeklyEquivalentCny,
   type AppBillingProduct,
 } from '@/domain/influencer/app-billing';
-import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export type BillingTab = 'subscription' | 'addon_pack';
 
@@ -45,6 +46,7 @@ function buildPlanPerks(product: AppBillingProduct): string[] {
 }
 
 export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
+  const accent = useThemeAccent();
   const {
     tab,
     onTabChange,
@@ -66,10 +68,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
     <View style={styles.root}>
       <SegmentedTrack<BillingTab>
         value={tab}
-        onChange={(next) => {
-          void Haptics.selectionAsync().catch(() => undefined);
-          onTabChange(next);
-        }}
+        onChange={onTabChange}
         options={[
           { value: 'subscription', label: '会员订阅' },
           { value: 'addon_pack', label: '星钻加油' },
@@ -106,19 +105,20 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
             product.product_type === 'subscription' ? buildPlanPerks(product) : [];
 
           return (
-            <Pressable
+            <SpringPressable
               key={product.sku_code}
               accessibilityRole="radio"
               accessibilityState={{ checked: selected, disabled: Boolean(busy) }}
               disabled={busy}
-              onPress={() => {
-                void Haptics.selectionAsync().catch(() => undefined);
-                onSelectSku(product.sku_code);
-              }}
-              style={({ pressed }) => [
+              haptic
+              pressScale={0.97}
+              onPress={() => onSelectSku(product.sku_code)}
+              style={[
                 styles.card,
-                selected && styles.cardSelected,
-                pressed && styles.pressed,
+                selected && {
+                  backgroundColor: accent.container,
+                  borderColor: accent.border,
+                },
               ]}
             >
               <View style={styles.cardTopRow}>
@@ -137,13 +137,13 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
                 <View style={styles.perkList}>
                   {perks.map((perk) => (
                     <View key={perk} style={styles.perkRow}>
-                      <Check size={14} color={selected ? COLORS.brandRose : COLORS.textMuted} />
+                      <Check size={14} color={selected ? accent.primary : COLORS.textMuted} />
                       <Text style={styles.perkText}>{perk}</Text>
                     </View>
                   ))}
                 </View>
               ) : null}
-            </Pressable>
+            </SpringPressable>
           );
         })}
       </View>
@@ -197,17 +197,14 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   card: {
-    paddingVertical: 12,
+    ...SQUIRCLE,
+    paddingVertical: 14,
     paddingHorizontal: 16,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: 'transparent',
     gap: 8,
-  },
-  cardSelected: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRoseBorder,
   },
   cardTopRow: {
     flexDirection: 'row',
@@ -220,8 +217,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   cardTitle: {
-    fontSize: 15,
-    fontWeight: '600',
+    ...TYPOGRAPHY.cardTitle,
     color: COLORS.textPrimary,
   },
   cardMeta: {

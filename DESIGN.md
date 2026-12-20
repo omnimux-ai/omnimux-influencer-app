@@ -242,7 +242,7 @@ components:
     motion: "{motion.spring-sheet}"
     border: none
   segmented-pill:
-    trackBackground: "{colors.surface-card}"
+    trackBackground: "{colors.surface-tile}"
     indicatorBackground: "{accents.active.container}"
     indicatorBorder: "{accents.active.border}"
     activeTextColor: "{accents.active.on-container}"
@@ -250,8 +250,8 @@ components:
     rounded: "{rounded.pill}"
     motion: "{motion.spring-morph}"
   toast-glass:
-    material: "{materials.glass-floating}"
-    allowLiquidGlass: false
+    backgroundColor: "{colors.surface-elevated}"
+    elevationShadow: "0 4px 8px rgba(0, 0, 0, 0.28)"
     textColor: "{colors.text-primary}"
     typography: "{typography.caption}"
     rounded: "{rounded.pill}"
@@ -502,8 +502,8 @@ components:
 - **`button-ink-pill`（`InkButton` `variant="ink"`）**：`{colors.surface-ink}` 象牙白 + `{colors.text-on-ink}`，专用于需绝对无色偏的少数高对比动作。
 - **`header-glass`（`OverlayHeader`）**：`{materials.glass-chrome}` 悬浮顶栏，去掉厚重纯黑底与粗 `1px` 底线（至多保留 `hairlineWidth` 光学边缘）；左返回/关闭圆钮与右星钻柔和胶囊均接入 `SpringPressable`。
 - **`sheet-glass`（`BottomSheetModal`）**：顶部 `28pt` 连续曲率圆角 + `36×4` Apple Grabber 拖拽条，去除顶/标题底/底栏顶 3 条冗余硬横线（以留白与色调差区分），弹簧进场。
-- **`segmented-pill`（`SegmentedTrack`）**：无双层描边的柔和轨道 `{colors.surface-card}` + 单一物理弹簧滑动胶囊指示器（`{accents.active.container}` + `{accents.active.border}` + `hasDot` 动态色圆点）。
-- **`toast-glass`（`ToastHost`）**：`{materials.glass-floating}`（`allowLiquidGlass: false`）悬浮胶囊 + 弹簧上浮进场，绝对定位不挤动布局。
+- **`segmented-pill`（`SegmentedTrack`）**：无双层描边的柔和轨道 `{colors.surface-tile}`（确保在深色玻璃 Dock 内仍具清晰边界）+ 单一物理弹簧滑动胶囊指示器（`{accents.active.container}` + `{accents.active.border}` + `hasDot` 动态色圆点）。
+- **`toast-glass`（`ToastHost`）**：采用不透明浮起表面 `{colors.surface-elevated}`（`#24242A`）配克制阴影（`shadowOpacity: 0.28, shadowRadius: 8`）保证全屏媒体上高对比可读性（沿用 PR #186 修复），叠加 `{motion.spring-toast}` 弹簧上浮进场，绝对定位不挤动布局。
 - **`card-tonal`**：无外框 `{colors.surface-card}` + `{rounded.card}` 连续曲率，同组多行以留白或左缩进 `hairline` 分隔。
 - **`card-media`**：`{colors.surface-media}` + `aspectRatio` + `{rounded.card}` 连续曲率 + `1px {colors.media-edge}` 纯中性边缘，无浮贴角标。
 - **`floating-icon-glass`**：`44×44` 圆形 `{materials.glass-clear}` 交互按钮，压在海报/全屏媒体上使用。
@@ -529,7 +529,7 @@ components:
 - `app/multiview-modeling.tsx`（形象建模）：5 档女性身材标尺与多图模组生成工具。
 - `app/upscale-video.tsx` & `app/upscale-image.tsx`（超清视频 / 超清图片）：直观前后对比工作台。
 - `app/works.tsx`（作品）：任务队列、自适应网格与全屏玻璃控制条预览。
-- `app/me.tsx`、`app/about.tsx` & `app/recharge.tsx`（我的 / 关于 / 会员与星钻）：Apple 式柔和分组列表、4 色「主题色」切换器、高亮 `display-kpi` 星钻余额与无硬框会员套餐卡。
+- `app/me.tsx`、`app/about.tsx` & `app/recharge.tsx`（我的 / 关于 / 星钻会员）：Apple 式柔和分组列表、4 色「主题色」切换器、高亮 `display-kpi` 星钻余额与无硬框会员套餐卡。
 
 ---
 
@@ -611,9 +611,9 @@ components:
 | 模块 | 当前状态（基于主干代码核验） | 后续专项 PR 计划 |
 | :--- | :--- | :--- |
 | **`DESIGN.md` v4.0 规范** | 已落地（PR #183） | 持续随设计演化同步 |
-| **Token 基建与动态 4 色主题** | 已落地：`theme-accent.ts`、`theme-storage.ts`、`theme-store.ts`、`use-theme-accent.ts` 与扩展 `tokens.ts`（含 `TYPOGRAPHY`、`MOTION_SPRINGS`、`MATERIALS`、`SQUIRCLE`） | PR 3 迁移剩余页面消费 `useThemeAccent()` |
-| **光学玻璃与物理弹簧原语** | 已落地：`GlassSurface`（`expo-glass-effect` + `expo-blur` + 降级）、`SpringPressable`、`useAccessibilityPrefs` 及 5 个核心共享原语（`InkButton`、`OverlayHeader`、`BottomSheetModal`、`SegmentedTrack`、`ToastHost`） | PR 3 覆盖 `RetouchComposer` 与全屏预览浮条 |
-| **P0 页面与主题切换** | 已落地：`app/index.tsx`、`app/remake.tsx`、`RemakeStyleDock`、`RemakeGenerateSheet` 及 `app/me.tsx` 4 色主题切换器 | PR 3 完成 P1 / P2 全量页面边框减法与裸色/裸圆角清零 |
+| **Token 基建与动态 4 色主题** | 已落地：`theme-accent.ts`、`theme-storage.ts`、`theme-store.ts`、`use-theme-accent.ts` 与扩展 `tokens.ts`（含 `TYPOGRAPHY`、`MOTION_SPRINGS`、`MATERIALS`、`SQUIRCLE`），全端页面与组件均接入 `useThemeAccent()` | 持续维护 |
+| **光学玻璃与物理弹簧原语** | 已落地：`GlassSurface`（`expo-glass-effect` + `expo-blur` + 降级）、`SpringPressable`、`useAccessibilityPrefs`、核心原语（`InkButton`、`OverlayHeader`、`BottomSheetModal`、`SegmentedTrack`、`ToastHost`），并覆盖 `RetouchComposer`、`ReferenceTemplateCarousel` 与全屏预览浮条（淡出动画祖先传 `allowLiquidGlass={false}`） | 持续维护 |
+| **P0 / P1 / P2 全端页面与组件迁移** | 已落地：P0（`app/index.tsx`、`app/remake.tsx`、`RemakeStyleDock`、`RemakeGenerateSheet`、`app/me.tsx`）与 P1/P2（`works`、`recharge`、`about`、`identities`、`identity-studio`、`upscale-video`、`upscale-image`、`multiview-modeling` 及全部弹层/预览/辅助组件）已完成连续曲率、边框减法、裸色与裸圆角收敛 | 持续维护 |
 | **基于封面图自动采色** | 未实现 | 二期视动态主题色板真实体验反馈决定是否引入（须避免肤色冲撞） |
 | **浅色模式（Light Mode）** | 未实现 | 当前严格保持 Darkroom-First（`userInterfaceStyle: 'dark'`），保护晚间开播与人像色准 |
 | **Android 液态玻璃差异** | 未实现原生 blur | 按 HIG 与跨端最佳实践，Android 固定回退高对比不透明表面 |

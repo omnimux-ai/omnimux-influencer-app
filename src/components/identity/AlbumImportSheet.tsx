@@ -14,7 +14,8 @@ import {
 } from '@/domain/influencer/identity-import';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import { useToastStore } from '@/stores/toast-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 interface AlbumImportSheetProps {
   visible: boolean;
@@ -38,6 +39,7 @@ interface AlbumImportDraft {
 }
 
 export function AlbumImportSheet(props: AlbumImportSheetProps) {
+  const accent = useThemeAccent();
   const showToast = useToastStore((s) => s.show);
 
   const [draft, setDraft] = useState<AlbumImportDraft | null>(null);
@@ -201,7 +203,12 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
                   pressed && !isPrimary && styles.pressed,
                 ]}
               >
-                <View style={[styles.photoTile, isPrimary && styles.photoTilePrimary]}>
+                <View
+                  style={[
+                    styles.photoTile,
+                    isPrimary && { borderWidth: 1.5, borderColor: accent.primary },
+                  ]}
+                >
                   <MediaSlotPreview imageSource={photo.uri} emptyKind="image" />
 
                   <Pressable
@@ -218,7 +225,10 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
 
                 {photos.length > 1 ? (
                   <Text
-                    style={[styles.photoCaption, isPrimary && styles.photoCaptionPrimary]}
+                    style={[
+                      styles.photoCaption,
+                      isPrimary && { fontWeight: '600', color: accent.primary },
+                    ]}
                     numberOfLines={1}
                   >
                     {isPrimary ? '主图' : '设为主图'}
@@ -269,7 +279,7 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
           accessibilityLabel="设为默认形象"
           value={setAsDefault}
           onValueChange={(val) => updateDraft((curr) => ({ ...curr, setAsDefault: val }))}
-          trackColor={{ false: COLORS.surfaceHistory, true: COLORS.brand }}
+          trackColor={{ false: COLORS.surfaceHistory, true: accent.primary }}
           thumbColor={COLORS.textPrimary}
         />
       </View>
@@ -296,9 +306,7 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceControl,
     justifyContent: 'center',
   },
   chipText: {
@@ -316,16 +324,14 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   photoTile: {
+    ...SQUIRCLE,
     width: '100%',
     aspectRatio: 3 / 4,
-    borderRadius: 14,
+    borderRadius: RADII.sm,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-  },
-  photoTilePrimary: {
-    borderColor: COLORS.brandRose,
+    borderColor: COLORS.mediaEdge,
   },
   photoCaption: {
     fontSize: 12,
@@ -333,27 +339,22 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     textAlign: 'center',
   },
-  photoCaptionPrimary: {
-    fontWeight: '600',
-    color: COLORS.brandRose,
-  },
   removeBtn: {
     position: 'absolute',
     top: 6,
     right: 6,
     width: 26,
     height: 26,
-    borderRadius: 13,
-    backgroundColor: 'rgba(9, 9, 11, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.floatingChrome,
     alignItems: 'center',
     justifyContent: 'center',
   },
   addTile: {
+    ...SQUIRCLE,
     width: '100%',
     aspectRatio: 3 / 4,
-    borderRadius: 14,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
     borderStyle: 'dashed',
@@ -371,12 +372,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   textInput: {
+    ...SQUIRCLE,
     minHeight: 46,
     paddingHorizontal: 14,
-    borderRadius: 12,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     color: COLORS.textPrimary,
     fontSize: 16,
   },

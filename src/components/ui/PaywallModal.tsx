@@ -1,4 +1,3 @@
-import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -11,11 +10,14 @@ import { resolveLoginGateCopy } from '@/domain/influencer/auth-gate';
 import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAuthStore } from '@/stores/auth-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 import { BottomSheetModal } from './BottomSheetModal';
 import { InkButton } from './InkButton';
+import { SpringPressable } from './SpringPressable';
 
 export function GlobalAuthAndPaywallModals() {
+  const accent = useThemeAccent();
   const router = useRouter();
   const dataMode = useAuthStore((s) => s.dataMode);
   const credits = useAuthStore((s) => s.credits);
@@ -90,9 +92,9 @@ export function GlobalAuthAndPaywallModals() {
       >
         <View style={styles.card}>
           {userCodePrompt ? (
-            <View style={styles.codeBox}>
+            <View style={[styles.codeBox, { borderColor: accent.border }]}>
               <Text style={styles.codeLabel}>设备授权码</Text>
-              <Text style={styles.codeValue}>{userCodePrompt}</Text>
+              <Text style={[styles.codeValue, { color: accent.light }]}>{userCodePrompt}</Text>
             </View>
           ) : (
             <Text style={styles.cardDesc}>{loginCopy.cardDesc}</Text>
@@ -136,7 +138,7 @@ export function GlobalAuthAndPaywallModals() {
                 <View style={styles.summaryDivider} />
                 <View style={styles.summaryCol}>
                   <Text style={styles.summaryLabel}>本次需要</Text>
-                  <Text style={[styles.summaryValue, styles.summaryValueWarn]}>
+                  <Text style={[styles.summaryValue, { color: accent.primary }]}>
                     {pendingPaywall.requiredCredits} 星钻
                   </Text>
                 </View>
@@ -163,19 +165,20 @@ export function GlobalAuthAndPaywallModals() {
               : formatWeeklyEquivalentCny(plan);
 
             return (
-              <Pressable
+              <SpringPressable
                 key={plan.sku_code}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected, disabled: billingBusy }}
                 disabled={billingBusy}
-                onPress={() => {
-                  void Haptics.selectionAsync().catch(() => undefined);
-                  setSelectedSku(plan.sku_code);
-                }}
-                style={({ pressed }) => [
+                haptic
+                pressScale={0.97}
+                onPress={() => setSelectedSku(plan.sku_code)}
+                style={[
                   styles.planCard,
-                  selected && styles.planCardSelected,
-                  pressed && styles.pressed,
+                  selected && {
+                    backgroundColor: accent.container,
+                    borderColor: accent.border,
+                  },
                 ]}
               >
                 <View style={styles.planLeft}>
@@ -186,7 +189,7 @@ export function GlobalAuthAndPaywallModals() {
                   <Text style={styles.planPrice}>{displayPrice}</Text>
                   <Text style={styles.planSuffix}>{suffix}</Text>
                 </View>
-              </Pressable>
+              </SpringPressable>
             );
           })}
         </View>
@@ -225,10 +228,9 @@ export function GlobalAuthAndPaywallModals() {
 
 const styles = StyleSheet.create({
   card: {
+    ...SQUIRCLE,
     backgroundColor: COLORS.surfaceSoft,
     borderRadius: RADII.card,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     padding: 14,
     gap: 8,
   },
@@ -238,12 +240,12 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   codeBox: {
+    ...SQUIRCLE,
     marginTop: 4,
     padding: 12,
-    borderRadius: RADII.chip,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.bgApp,
     borderWidth: 1,
-    borderColor: COLORS.brand,
     alignItems: 'center',
     gap: 4,
   },
@@ -255,13 +257,11 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700',
     letterSpacing: 2,
-    color: COLORS.brandLight,
   },
   summaryCard: {
+    ...SQUIRCLE,
     backgroundColor: COLORS.surfaceSoft,
     borderRadius: RADII.card,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     padding: 14,
   },
   summaryRow: {
@@ -288,28 +288,22 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-  summaryValueWarn: {
-    color: COLORS.brandRose,
-  },
   quickList: {
     gap: 10,
   },
   planCard: {
+    ...SQUIRCLE,
     minHeight: TOUCH_TARGET_MIN,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: 'transparent',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-  },
-  planCardSelected: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRoseBorder,
   },
   planLeft: {
     flex: 1,

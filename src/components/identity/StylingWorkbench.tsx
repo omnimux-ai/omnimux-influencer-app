@@ -122,10 +122,12 @@ import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { AspectRatioPicker } from '@/components/ui/AspectRatioPicker';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { GlassSurface } from '@/components/ui/GlassSurface';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
@@ -218,6 +220,7 @@ function renderCategoryIcon(catId: string, active: boolean): ReactNode {
 }
 
 export function StylingWorkbench(props: StylingWorkbenchProps) {
+  const accent = useThemeAccent();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const showToast = useToastStore((s) => s.show);
@@ -1343,7 +1346,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   styles.tplThumb,
                   styles.tplThumbMedia,
                   previewing && styles.tplThumbPreview,
-                  picked && styles.tplThumbPicked,
+                  picked && { borderColor: accent.primary },
                 ]}
               >
                 <AmbientMediaImage
@@ -1355,13 +1358,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   blurRadius={10}
                 />
                 {picked ? (
-                  <View style={styles.checkBadge}>
-                    <Check size={12} color={COLORS.textOnBrand} />
+                  <View style={[styles.checkBadge, { backgroundColor: accent.primary }]}>
+                    <Check size={12} color={accent.onPrimary} />
                   </View>
                 ) : null}
               </View>
               <Text
-                style={[styles.tplName, (picked || previewing) && styles.tplNamePicked]}
+                style={[styles.tplName, (picked || previewing) && { color: accent.light, fontWeight: '600' }]}
                 numberOfLines={1}
               >
                 相册导入
@@ -1508,33 +1511,39 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     </View>
                   </Pressable>
                 ) : previewTarget.catId === 'preset' ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setPhotoSheetOpen(true)}
-                    style={styles.glassPill}
-                  >
-                    <Upload size={14} color={COLORS.textPrimary} />
-                    <Text style={styles.glassPillText}>上传原片</Text>
-                  </Pressable>
+                  <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setPhotoSheetOpen(true)}
+                      style={styles.glassPill}
+                    >
+                      <Upload size={14} color={COLORS.textPrimary} />
+                      <Text style={styles.glassPillText}>上传原片</Text>
+                    </Pressable>
+                  </GlassSurface>
                 ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="关闭预览"
-                    onPress={() => setPreviewTarget(null)}
-                    style={styles.previewClose}
-                  >
-                    <X size={21} color={COLORS.textPrimary} />
-                  </Pressable>
+                  <GlassSurface variant="clear" interactive style={styles.previewCloseShell}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="关闭预览"
+                      onPress={() => setPreviewTarget(null)}
+                      style={styles.previewClose}
+                    >
+                      <X size={21} color={COLORS.textPrimary} />
+                    </Pressable>
+                  </GlassSurface>
                 )}
                 {previewTarget.catId === 'preset' && subjectUri ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={randomizeUnlocked}
-                    style={styles.glassPill}
-                  >
-                    <Shuffle size={14} color={COLORS.textPrimary} />
-                    <Text style={styles.glassPillText}>随机搭配</Text>
-                  </Pressable>
+                  <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={randomizeUnlocked}
+                      style={styles.glassPill}
+                    >
+                      <Shuffle size={14} color={COLORS.textPrimary} />
+                      <Text style={styles.glassPillText}>随机搭配</Text>
+                    </Pressable>
+                  </GlassSurface>
                 ) : null}
               </View>
               {previewTarget.catId === 'preset' && isPreviewSelected ? (
@@ -1553,16 +1562,19 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           setActiveCat(tag.targetCatId);
                           setPreviewTarget(null);
                         }}
-                        style={[styles.recipeChip, tag.locked && styles.recipeChipLocked]}
+                        style={[
+                          styles.recipeChip,
+                          tag.locked && { borderWidth: 1, borderColor: accent.border },
+                        ]}
                       >
-                        {tag.locked ? <Lock size={12} color={COLORS.brandRose} /> : null}
+                        {tag.locked ? <Lock size={12} color={accent.primary} /> : null}
                         <Text style={styles.recipeChipText}>{tag.label}</Text>
                       </Pressable>
                     ))}
                   </ScrollView>
                 ) : null
               ) : (
-                <View style={styles.previewFooter}>
+                <GlassSurface variant="floating" style={styles.previewFooter}>
                   <Text style={styles.previewTitle} numberOfLines={1}>
                     {previewTarget.title}
                   </Text>
@@ -1603,9 +1615,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         toggleTaxonomyOption(previewTarget.catId, previewTarget.itemId, previewTarget.slot);
                       }
                     }}
-                    style={[styles.pickBtn, isPreviewSelected && styles.pickBtnSelected]}
+                    style={[
+                      styles.pickBtn,
+                      isPreviewSelected && { backgroundColor: accent.primary },
+                    ]}
                   >
-                    <Text style={[styles.pickBtnText, isPreviewSelected && styles.pickBtnTextSelected]}>
+                    <Text
+                      style={[
+                        styles.pickBtnText,
+                        isPreviewSelected && { color: accent.onPrimary },
+                      ]}
+                    >
                       {resolveStylingPreviewActionLabel({
                         catId: previewTarget.catId,
                         isSelected: isPreviewSelected,
@@ -1613,7 +1633,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       })}
                     </Text>
                   </Pressable>
-                </View>
+                </GlassSurface>
               )}
             </View>
           ) : stageDisplayMode === 'subject' && subjectUri ? (
@@ -1644,23 +1664,27 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 />
               )}
               <View style={styles.stageTopBar}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setPhotoSheetOpen(true)}
-                  style={styles.glassPill}
-                >
-                  <Upload size={14} color={COLORS.textPrimary} />
-                  <Text style={styles.glassPillText}>替换</Text>
-                </Pressable>
-                {!isRetouchMode ? (
+                <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={randomizeUnlocked}
+                    onPress={() => setPhotoSheetOpen(true)}
                     style={styles.glassPill}
                   >
-                    <Shuffle size={14} color={COLORS.textPrimary} />
-                    <Text style={styles.glassPillText}>随机搭配</Text>
+                    <Upload size={14} color={COLORS.textPrimary} />
+                    <Text style={styles.glassPillText}>替换</Text>
                   </Pressable>
+                </GlassSurface>
+                {!isRetouchMode ? (
+                  <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={randomizeUnlocked}
+                      style={styles.glassPill}
+                    >
+                      <Shuffle size={14} color={COLORS.textPrimary} />
+                      <Text style={styles.glassPillText}>随机搭配</Text>
+                    </Pressable>
+                  </GlassSurface>
                 ) : null}
               </View>
               {isRetouchMode && !isSubjectImageFailed ? (
@@ -1689,9 +1713,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         setActiveCat(tag.targetCatId);
                         setPreviewTarget(null);
                       }}
-                      style={[styles.recipeChip, tag.locked && styles.recipeChipLocked]}
+                      style={[
+                        styles.recipeChip,
+                        tag.locked && { borderWidth: 1, borderColor: accent.border },
+                      ]}
                     >
-                      {tag.locked ? <Lock size={12} color={COLORS.brandRose} /> : null}
+                      {tag.locked ? <Lock size={12} color={accent.primary} /> : null}
                       <Text style={styles.recipeChipText}>{tag.label}</Text>
                     </Pressable>
                   ))}
@@ -1714,7 +1741,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   style={styles.emptyStagePress}
                 >
                   <View style={styles.emptyIconCircle}>
-                    <Camera size={24} color={COLORS.brandRose} />
+                    <Camera size={24} color={accent.primary} />
                   </View>
                   <Text style={styles.emptyTitle}>上传素颜原片</Text>
                   <View style={styles.emptyBtnsRow}>
@@ -1736,7 +1763,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       onPress={() => setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number)}
                       style={styles.sampleTextBtn}
                     >
-                      <Text style={styles.sampleTextLabel}>加载示例原片</Text>
+                      <Text style={[styles.sampleTextLabel, { color: accent.primary }]}>加载示例原片</Text>
                     </Pressable>
                   ) : null}
                 </Pressable>
@@ -1747,7 +1774,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             <View style={styles.emptyStageFill}>
               <View style={styles.emptyStage}>
                 <View style={styles.emptyIconCircle}>
-                  <Camera size={24} color={COLORS.brandRose} />
+                  <Camera size={24} color={accent.primary} />
                 </View>
                 <Text style={styles.emptyTitle}>上传素颜原片</Text>
                 <View style={styles.emptyBtnsRow}>
@@ -1769,7 +1796,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     onPress={() => setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number)}
                     style={styles.sampleTextBtn}
                   >
-                    <Text style={styles.sampleTextLabel}>加载示例原片</Text>
+                    <Text style={[styles.sampleTextLabel, { color: accent.primary }]}>加载示例原片</Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -1778,7 +1805,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
           {isGenerating ? (
             <View style={styles.generatingOverlay}>
-              <ActivityIndicator size="small" color={COLORS.brandRose} />
+              <ActivityIndicator size="small" color={accent.primary} />
               <Text style={styles.generatingTitle}>
                 {stylingGeneration?.status === 'uploading'
                   ? '上传原片中'
@@ -1788,7 +1815,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 <View
                   style={[
                     styles.progressFill,
-                    { width: `${Math.max(12, stylingGeneration?.progress ?? 12)}%` },
+                    {
+                      width: `${Math.max(12, stylingGeneration?.progress ?? 12)}%`,
+                      backgroundColor: accent.primary,
+                    },
                   ]}
                 />
               </View>
@@ -1843,7 +1873,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         onPress={() => setSelectedHistoryId(item.id)}
                         style={styles.historyCard}
                       >
-                        <View style={[styles.historyThumbWrap, active && styles.historyThumbActive]}>
+                        <View
+                          style={[
+                            styles.historyThumbWrap,
+                            active && { borderColor: accent.primary },
+                          ]}
+                        >
                           <Image
                             source={item.imageUri}
                             style={StyleSheet.absoluteFill}
@@ -1981,9 +2016,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                 void Haptics.selectionAsync().catch(() => undefined);
                                 setPresetCategoryFilter(cat.id);
                               }}
-                              style={[styles.subChip, picked && styles.subChipActive]}
+                              style={[
+                                styles.subChip,
+                                picked && { backgroundColor: accent.container },
+                              ]}
                             >
-                              <Text style={[styles.subChipText, picked && styles.subChipTextActive]}>
+                              <Text
+                                style={[
+                                  styles.subChipText,
+                                  picked && { color: accent.onContainer, fontWeight: '600' },
+                                ]}
+                              >
                                 {cat.label}
                               </Text>
                             </Pressable>
@@ -2004,12 +2047,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                             }}
                             style={({ pressed }) => [
                               styles.miniToolBtn,
-                              activeCatLocked && styles.miniToolBtnOn,
+                              activeCatLocked && { backgroundColor: accent.container },
                               pressed && styles.miniToolBtnPressed,
                             ]}
                           >
                             {activeCatLocked ? (
-                              <Lock size={16} color={COLORS.brandRose} />
+                              <Lock size={16} color={accent.primary} />
                             ) : (
                               <Unlock size={16} color={COLORS.textSecondary} />
                             )}
@@ -2024,13 +2067,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                             onPress={() => void handlePickCustomReference(activeSlot)}
                             style={({ pressed }) => [
                               styles.miniToolBtn,
-                              hasCustomSlotUpload && styles.miniToolBtnOn,
+                              hasCustomSlotUpload && { backgroundColor: accent.container },
                               pressed && styles.miniToolBtnPressed,
                             ]}
                           >
                             <Upload
                               size={16}
-                              color={hasCustomSlotUpload ? COLORS.brandRose : COLORS.textSecondary}
+                              color={hasCustomSlotUpload ? accent.primary : COLORS.textSecondary}
                             />
                           </Pressable>
                         ) : null}
@@ -2065,9 +2108,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                 setPropCategoryFilter(cat.id as FemalePropCategoryId);
                               }
                             }}
-                            style={[styles.subChip, picked && styles.subChipActive]}
+                            style={[
+                              styles.subChip,
+                              picked && { backgroundColor: accent.container },
+                            ]}
                           >
-                            <Text style={[styles.subChipText, picked && styles.subChipTextActive]}>
+                            <Text
+                              style={[
+                                styles.subChipText,
+                                picked && { color: accent.onContainer, fontWeight: '600' },
+                              ]}
+                            >
                               {cat.labelZh}
                             </Text>
                           </Pressable>
@@ -2089,12 +2140,20 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                             key={opt.id}
                             accessibilityRole="button"
                             onPress={() => toggleTaxonomyOption(activeSubCategoryData.id, opt.id)}
-                            style={[styles.subChip, picked && styles.subChipActive]}
+                            style={[
+                              styles.subChip,
+                              picked && { backgroundColor: accent.container },
+                            ]}
                           >
                             {opt.swatch ? (
                               <View style={[styles.swatchDot, { backgroundColor: opt.swatch }]} />
                             ) : null}
-                            <Text style={[styles.subChipText, picked && styles.subChipTextActive]}>
+                            <Text
+                              style={[
+                                styles.subChipText,
+                                picked && { color: accent.onContainer, fontWeight: '600' },
+                              ]}
+                            >
                               {getStylingOptionLabel(opt.id, opt.label_en)}
                             </Text>
                           </Pressable>
@@ -2126,11 +2185,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                             style={[
                               styles.subChip,
                               styles.quickTextChip,
-                              picked && styles.subChipActive,
+                              picked && { backgroundColor: accent.container },
                             ]}
                           >
                             <Text
-                              style={[styles.subChipText, picked && styles.subChipTextActive]}
+                              style={[
+                                styles.subChipText,
+                                picked && { color: accent.onContainer, fontWeight: '600' },
+                              ]}
                             >
                               {label}
                             </Text>
@@ -2166,7 +2228,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                               styles.tplThumb,
                               builtInImage ? styles.tplThumbMedia : null,
                               previewing && styles.tplThumbPreview,
-                              picked && styles.tplThumbPicked,
+                              picked && { borderColor: accent.primary },
                             ]}
                           >
                             {builtInImage ? (
@@ -2192,15 +2254,15 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                               />
                             )}
                             {picked ? (
-                              <View style={styles.checkBadge}>
-                                <Check size={12} color={COLORS.textOnBrand} />
+                              <View style={[styles.checkBadge, { backgroundColor: accent.primary }]}>
+                                <Check size={12} color={accent.onPrimary} />
                               </View>
                             ) : null}
                           </View>
                           <Text
                             style={[
                               styles.tplName,
-                              (picked || previewing) && styles.tplNamePicked,
+                              (picked || previewing) && { color: accent.light, fontWeight: '600' },
                             ]}
                             numberOfLines={1}
                           >
@@ -2259,7 +2321,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                     style={[
                                       styles.tplThumb,
                                       previewing && styles.tplThumbPreview,
-                                      picked && styles.tplThumbPicked,
+                                      picked && { borderColor: accent.primary },
                                     ]}
                                   >
                                     <Image
@@ -2270,13 +2332,16 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                       contentPosition="top"
                                     />
                                     {picked ? (
-                                      <View style={styles.checkBadge}>
-                                        <Check size={12} color={COLORS.textOnBrand} />
+                                      <View style={[styles.checkBadge, { backgroundColor: accent.primary }]}>
+                                        <Check size={12} color={accent.onPrimary} />
                                       </View>
                                     ) : null}
                                   </View>
                                   <Text
-                                    style={[styles.tplName, picked && styles.tplNamePicked]}
+                                    style={[
+                                      styles.tplName,
+                                      picked && { color: accent.light, fontWeight: '600' },
+                                    ]}
                                     numberOfLines={1}
                                   >
                                     {preset.label}
@@ -2340,7 +2405,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       <Text style={[styles.catMenuLabel, active && styles.catMenuLabelActive]}>
                         {cat.label}
                       </Text>
-                      {hasPick && cat.id !== 'preset' ? <View style={styles.catDot} /> : null}
+                      {hasPick && cat.id !== 'preset' ? (
+                        <View style={[styles.catDot, { backgroundColor: accent.primary }]} />
+                      ) : null}
                     </Pressable>
                   );
                 })}
@@ -2396,7 +2463,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       }}
                       style={({ pressed }) => [
                         styles.modulePickCard,
-                        selected && styles.modulePickCardActive,
+                        selected && { backgroundColor: accent.container, borderWidth: 1, borderColor: accent.primary },
                         pressed && { opacity: 0.85 },
                       ]}
                     >
@@ -2411,7 +2478,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       <Text
                         style={[
                           styles.modulePickName,
-                          selected && styles.modulePickNameActive,
+                          selected && { color: accent.onContainer },
                         ]}
                         numberOfLines={1}
                       >
@@ -2487,7 +2554,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           <InkButton
             label="开始生成"
             trailingIcon={
-              dailyFreeStyling.free ? undefined : <Gem size={14} color={COLORS.textOnInk} />
+              dailyFreeStyling.free ? undefined : <Gem size={14} color={accent.onPrimary} />
             }
             trailingLabel={stylingPriceLabel}
             loading={dispatchingSubmit || isGenerating}
@@ -2603,11 +2670,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         }
       >
         <View style={styles.sheetGap}>
-          <Image
-            source={MEDIA_ASSETS.starmiroMultiview360 as number}
-            style={styles.multiviewSampleImg}
-            contentFit="cover"
-          />
+          <View style={styles.multiviewSampleImg}>
+            <Image
+              source={MEDIA_ASSETS.starmiroMultiview360 as number}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+            />
+          </View>
           <Text style={styles.multiviewDesc}>
             以当前成片作为正脸基准，生成八视角定妆档案用于视频动作复刻。
           </Text>
@@ -2720,7 +2789,6 @@ const styles = StyleSheet.create({
   sampleTextLabel: {
     fontSize: 13,
     fontWeight: '600',
-    color: COLORS.brandRose,
   },
   stageTopBar: {
     position: 'absolute',
@@ -2733,11 +2801,13 @@ const styles = StyleSheet.create({
     gap: 8,
     zIndex: 6,
   },
+  glassPillShell: {
+    borderRadius: RADII.pill,
+  },
   glassPill: {
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 12,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(18, 18, 20, 0.82)',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -2748,10 +2818,11 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   pipButton: {
+    ...SQUIRCLE,
     width: 72,
     height: 96,
-    borderRadius: 12,
-    shadowColor: '#000000',
+    borderRadius: RADII.sm,
+    shadowColor: COLORS.pureBlack,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.28,
     shadowRadius: 8,
@@ -2762,10 +2833,11 @@ const styles = StyleSheet.create({
     opacity: 0.92,
   },
   pipMediaFrame: {
+    ...SQUIRCLE,
     flex: 1,
     width: '100%',
     height: '100%',
-    borderRadius: 12,
+    borderRadius: RADII.sm,
     overflow: 'hidden',
     position: 'relative',
   },
@@ -2794,21 +2866,23 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
     letterSpacing: 0.2,
-    textShadowColor: 'rgba(0, 0, 0, 0.45)',
+    textShadowColor: COLORS.textShadow,
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,
   },
   pipInsetBorder: {
+    ...SQUIRCLE,
     position: 'absolute',
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: 12,
+    borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.glassButton,
   },
   previewFooter: {
+    ...SQUIRCLE,
     position: 'absolute',
     left: 12,
     right: 12,
@@ -2819,8 +2893,7 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 16,
-    backgroundColor: 'rgba(9, 9, 11, 0.78)',
+    borderRadius: RADII.card,
   },
   previewTitle: {
     flex: 1,
@@ -2836,16 +2909,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pickBtnSelected: {
-    backgroundColor: COLORS.brand,
-  },
   pickBtnText: {
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.textOnInk,
-  },
-  pickBtnTextSelected: {
-    color: COLORS.textOnBrand,
   },
   recipeOverlay: {
     position: 'absolute',
@@ -2860,14 +2927,10 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 12,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(18, 18, 20, 0.82)',
+    backgroundColor: COLORS.floatingChrome,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-  },
-  recipeChipLocked: {
-    borderWidth: 1,
-    borderColor: COLORS.brandRoseBorder,
   },
   recipeChipText: {
     fontSize: 12,
@@ -2880,7 +2943,7 @@ const styles = StyleSheet.create({
     right: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: 'rgba(9, 9, 11, 0.78)',
+    backgroundColor: COLORS.mediaOverlayDim,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
@@ -2897,12 +2960,11 @@ const styles = StyleSheet.create({
     width: 148,
     height: 4,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: COLORS.progressTrackOnDark,
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
-    backgroundColor: COLORS.brand,
   },
   errorText: {
     fontSize: 13,
@@ -2925,8 +2987,6 @@ const styles = StyleSheet.create({
   },
   bottomDock: {
     backgroundColor: COLORS.surfaceCard,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderLight,
   },
   styleHintStrip: {
     minHeight: TOUCH_TARGET_MIN,
@@ -2994,8 +3054,6 @@ const styles = StyleSheet.create({
     paddingRight: 14,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -3005,7 +3063,6 @@ const styles = StyleSheet.create({
   clearCatBtnDisabled: {
     opacity: 0.42,
     backgroundColor: COLORS.surfaceSoft,
-    borderColor: 'transparent',
   },
   clearCatBtnText: {
     fontSize: 13,
@@ -3034,14 +3091,8 @@ const styles = StyleSheet.create({
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  miniToolBtnOn: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRoseBorder,
   },
   miniToolBtnPressed: {
     transform: [{ scale: 0.96 }],
@@ -3060,9 +3111,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  subChipActive: {
-    backgroundColor: COLORS.brandRoseBg,
-  },
   quickTextChip: {
     minWidth: TOUCH_TARGET_MIN,
     minHeight: TOUCH_TARGET_MIN,
@@ -3074,10 +3122,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     color: COLORS.textSecondary,
-  },
-  subChipTextActive: {
-    color: COLORS.brandRose,
-    fontWeight: '600',
   },
   swatchDot: {
     width: 12,
@@ -3097,9 +3141,10 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   tplThumb: {
+    ...SQUIRCLE,
     width: 76,
     height: 96,
-    borderRadius: 10,
+    borderRadius: RADII.xs,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceControl,
     borderWidth: 2,
@@ -3107,13 +3152,10 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   tplThumbMedia: {
-    borderColor: COLORS.borderLight,
+    borderColor: COLORS.mediaEdge,
   },
   tplThumbPreview: {
     borderColor: COLORS.surfaceInk,
-  },
-  tplThumbPicked: {
-    borderColor: COLORS.brand,
   },
   swatchCardFill: {
     flex: 1,
@@ -3125,7 +3167,6 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.brand,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -3133,10 +3174,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.textSecondary,
     textAlign: 'center',
-  },
-  tplNamePicked: {
-    color: COLORS.brandLight,
-    fontWeight: '600',
   },
   dockHairline: {
     height: StyleSheet.hairlineWidth,
@@ -3161,15 +3198,13 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   historyThumbWrap: {
+    ...SQUIRCLE,
     width: 72,
     height: 72,
-    borderRadius: 10,
+    borderRadius: RADII.xs,
     overflow: 'hidden',
     borderWidth: 2,
     borderColor: 'transparent',
-  },
-  historyThumbActive: {
-    borderColor: COLORS.brand,
   },
   historyLabel: {
     fontSize: 12,
@@ -3183,11 +3218,12 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   catMenuItem: {
+    ...SQUIRCLE,
     minWidth: 56,
     minHeight: 50,
     paddingHorizontal: 8,
     paddingVertical: 6,
-    borderRadius: 12,
+    borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
@@ -3212,7 +3248,6 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.brand,
   },
   resultFooter: {
     paddingHorizontal: 14,
@@ -3258,24 +3293,20 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   modulePickCard: {
+    ...SQUIRCLE,
     width: 84,
     minHeight: TOUCH_TARGET_MIN,
     padding: 5,
-    borderRadius: 12,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     gap: 4,
   },
-  modulePickCardActive: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRose,
-  },
   modulePickThumb: {
+    ...SQUIRCLE,
     width: '100%',
     aspectRatio: 3 / 4,
-    borderRadius: 8,
+    borderRadius: RADII.xs,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceMedia,
   },
@@ -3283,9 +3314,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: COLORS.textPrimary,
-  },
-  modulePickNameActive: {
-    color: COLORS.brandRose,
   },
   modulePickMeta: {
     fontSize: 12,
@@ -3295,7 +3323,7 @@ const styles = StyleSheet.create({
   clearSubjectBtn: {
     minHeight: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(248, 113, 113, 0.12)',
+    backgroundColor: COLORS.errorBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -3313,13 +3341,12 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   confirmThumb: {
+    ...SQUIRCLE,
     width: 64,
     height: 84,
-    borderRadius: 10,
+    borderRadius: RADII.xs,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     position: 'relative',
   },
   confirmItemLabel: {
@@ -3327,10 +3354,9 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   confirmSummaryBox: {
+    ...SQUIRCLE,
     backgroundColor: COLORS.surfaceSoft,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderRadius: RADII.sm,
     paddingHorizontal: 12,
     paddingVertical: 10,
     flexDirection: 'row',
@@ -3359,30 +3385,33 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   promptField: {
+    ...SQUIRCLE,
     minHeight: 76,
     maxHeight: 112,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceSoft,
     color: COLORS.textPrimary,
     fontSize: 16,
     lineHeight: 22,
+  },
+  previewCloseShell: {
+    borderRadius: RADII.pill,
   },
   previewClose: {
     minWidth: TOUCH_TARGET_MIN,
     minHeight: TOUCH_TARGET_MIN,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.surfaceSoft,
     borderRadius: RADII.pill,
   },
   multiviewSampleImg: {
+    ...SQUIRCLE,
     width: '100%',
     height: 180,
-    borderRadius: 12,
+    borderRadius: RADII.sm,
+    overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,
   },
   multiviewDesc: {

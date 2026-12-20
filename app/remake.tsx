@@ -1941,10 +1941,11 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   consentBox: {
+    ...SQUIRCLE,
     width: 18,
     height: 18,
     marginTop: 2,
-    borderRadius: 5,
+    borderRadius: 6,
     borderWidth: 1.5,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surfaceSoft,

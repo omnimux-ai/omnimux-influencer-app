@@ -41,7 +41,8 @@ import { verifyCachedWorkFileExists } from '@/services/storage/work-media-cache-
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 import { BottomSheetModal } from './BottomSheetModal';
 import {
   FullscreenImageViewer,
@@ -60,6 +61,7 @@ interface WorkPreviewModalProps {
 }
 
 export function WorkPreviewModal(props: WorkPreviewModalProps) {
+  const accent = useThemeAccent();
   const { task } = props;
   const router = useRouter();
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -490,7 +492,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   icon: (
                     <Orbit
                       size={18}
-                      color={showingMultiView ? COLORS.brandRose : COLORS.textPrimary}
+                      color={showingMultiView ? accent.primary : COLORS.textPrimary}
                       strokeWidth={1.85}
                     />
                   ),
@@ -508,7 +510,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   tone: (savedAlready ? 'active' : 'default') as 'active' | 'default',
                   disabled: savedAlready || savingMedia || submittingMultiView,
                   icon: savedAlready ? (
-                    <UserCheck size={18} color={COLORS.brandRose} strokeWidth={1.85} />
+                    <UserCheck size={18} color={accent.primary} strokeWidth={1.85} />
                   ) : (
                     <UserPlus size={18} color={COLORS.textPrimary} strokeWidth={1.85} />
                   ),
@@ -550,7 +552,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   loading: submittingMultiView,
                   disabled: submittingMultiView || savingMedia,
                   icon: <Orbit size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
-                  trailingIcon: <Gem size={13} color={COLORS.brandRose} />,
+                  trailingIcon: <Gem size={13} color={accent.primary} />,
                   trailingLabel: '4',
                   onPress: () => {
                     void handleSubmitMultiView();
@@ -763,11 +765,10 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
 
 const styles = StyleSheet.create({
   failDetailCard: {
+    ...SQUIRCLE,
     padding: 14,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
   },
   failReason: {
     fontSize: 14,

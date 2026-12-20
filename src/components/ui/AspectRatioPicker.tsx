@@ -3,7 +3,8 @@ import { Scan } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { computeAspectRatioIconSize } from '@/domain/influencer/styling';
 import type { IdentityAspectRatio } from '@/domain/influencer/types';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export interface AspectRatioOption {
   value: IdentityAspectRatio;
@@ -19,6 +20,7 @@ interface AspectRatioPickerProps {
 }
 
 export function AspectRatioPicker(props: AspectRatioPickerProps) {
+  const accent = useThemeAccent();
   const columns = Math.max(1, props.columns ?? 4);
   const rows: (AspectRatioOption | null)[][] = [];
   for (let i = 0; i < props.options.length; i += columns) {
@@ -39,7 +41,7 @@ export function AspectRatioPicker(props: AspectRatioPickerProps) {
             }
             const active = opt.value === props.value;
             const disabled = Boolean(opt.disabled);
-            const iconColor = active ? COLORS.brandRose : COLORS.textSecondary;
+            const iconColor = active ? accent.primary : COLORS.textSecondary;
             const frameSize =
               opt.value === 'auto' ? null : computeAspectRatioIconSize(opt.value);
 
@@ -57,7 +59,11 @@ export function AspectRatioPicker(props: AspectRatioPickerProps) {
                 }}
                 style={({ pressed }) => [
                   styles.tile,
-                  active && styles.tileActive,
+                  active && {
+                    backgroundColor: accent.container,
+                    borderWidth: 1,
+                    borderColor: accent.border,
+                  },
                   disabled && styles.tileDisabled,
                   pressed && !disabled && styles.pressed,
                 ]}
@@ -77,7 +83,7 @@ export function AspectRatioPicker(props: AspectRatioPickerProps) {
                         {
                           borderColor: iconColor,
                           borderWidth: active ? 1.75 : 1.5,
-                          backgroundColor: active ? COLORS.brandRoseBg : 'transparent',
+                          backgroundColor: active ? accent.container : 'transparent',
                         },
                       ]}
                     />
@@ -107,21 +113,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   tile: {
+    ...SQUIRCLE,
     flex: 1,
     minHeight: Math.max(56, TOUCH_TARGET_MIN),
     paddingVertical: 8,
     paddingHorizontal: 4,
-    borderRadius: RADII.track,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceControl,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-  },
-  tileActive: {
-    backgroundColor: COLORS.brandRoseBg,
-    borderColor: COLORS.brandRoseBorder,
   },
   tileDisabled: {
     opacity: 0.42,
@@ -135,7 +136,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   ratioFrame: {
-    borderRadius: 3,
+    borderRadius: 4,
   },
   label: {
     fontSize: 12,
