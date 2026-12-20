@@ -1367,7 +1367,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           onChange={setTierId}
           options={[
             { value: 'fast', label: '快速 1K' },
-            { value: 'natural', label: '写实 2K' },
             { value: 'studio', label: '精修 2K' },
           ]}
         />

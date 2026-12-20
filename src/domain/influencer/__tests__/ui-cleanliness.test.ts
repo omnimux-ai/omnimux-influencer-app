@@ -233,6 +233,9 @@ describe('ui cleanliness contract', () => {
     expect(src).toMatch(/promptField:\s*\{[\s\S]*?fontSize:\s*16/);
     expect(src).not.toContain('opt.imageUrl');
     expect(src).not.toContain('opt?.imageUrl');
+    expect(src).not.toContain('写实 2K');
+    expect(src).toContain('快速 1K');
+    expect(src).toContain('精修 2K');
 
     const stylingDomainSrc = await readRepoText('src/domain/influencer/styling.ts');
     expect(stylingDomainSrc).toContain('选用此道具');
