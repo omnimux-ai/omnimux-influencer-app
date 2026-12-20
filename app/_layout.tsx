@@ -19,6 +19,7 @@ import {
   shouldReportLinkTelemetry,
 } from '@/domain/influencer/link-telemetry';
 import { parseShareDeepLink } from '@/native/share-intake';
+import { feedEventQueue } from '@/services/analytics/feed-event-queue';
 import { gatewayApi } from '@/services/api/gateway-client';
 import { StarmiroStoreKit } from '../modules/starmiro-storekit';
 import { useAppUpdateStore } from '@/stores/app-update-store';
@@ -75,6 +76,9 @@ export default function RootLayout() {
     const sub = AppState.addEventListener('change', (nextState) => {
       const wasBg = appStateRef.current.match(/inactive|background/);
       appStateRef.current = nextState;
+      if (nextState === 'background' || nextState === 'inactive') {
+        void feedEventQueue.flush();
+      }
       if (wasBg && nextState === 'active') {
         void checkWalletResume();
         void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });

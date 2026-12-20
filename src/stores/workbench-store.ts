@@ -303,6 +303,17 @@ import {
   loadWorkMediaCache,
   saveWorkMediaCacheManifest,
 } from '@/services/storage/work-media-cache-storage';
+import {
+  createDefaultUserPreferences,
+  fromUserPreferencesDto,
+  mergeGuestAndAccountPreferences,
+  toUserPreferencesDto,
+  type UserCreatorPreferences,
+} from '@/domain/influencer/user-preferences';
+import {
+  loadStoredUserPreferences,
+  saveStoredUserPreferences,
+} from '@/services/storage/preferences-storage';
 import { useAuthStore } from './auth-store';
 import { useToastStore } from './toast-store';
 
@@ -744,6 +755,8 @@ interface WorkbenchState {
   loadingExplore: boolean;
   exploreLoaded: boolean;
   exploreError: boolean;
+  userPreferences: UserCreatorPreferences | null;
+  preferencesLoaded: boolean;
   gatewayCapabilities: GatewayCapabilities;
   localVideoMetaByTaskId: Record<string, LocalTaskMetadata>;
 
@@ -785,6 +798,8 @@ interface WorkbenchState {
     token: string | null,
     opts?: { isGuest?: boolean; accountKey?: string | null },
   ) => Promise<void>;
+  saveUserPreferences: (prefs: UserCreatorPreferences) => Promise<void>;
+  skipCreatorOnboarding: () => Promise<void>;
   loadLiveExplore: () => Promise<void>;
   refreshLivePricing: () => Promise<boolean>;
 
@@ -1803,6 +1818,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   loadingExplore: false,
   exploreLoaded: false,
   exploreError: false,
+  userPreferences: null,
+  preferencesLoaded: false,
   gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
   localVideoMetaByTaskId: {},
 
@@ -1949,18 +1966,20 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         : {}),
     });
 
-    const [persisted, persistedHiddenIds, persistedLocalWorks, workCache] = await Promise.all([
-      loadPersistedIdentities(targetScope),
-      isLiveAccountScope(targetScope)
-        ? loadHiddenWorkIds(targetScope)
-        : Promise.resolve<string[]>([]),
-      loadPersistedLocalWorks(targetScope),
-      isLiveAccountScope(targetScope)
-        ? loadWorkMediaCache(targetScope)
-        : Promise.resolve<WorkMediaCacheManifest | null>(null),
-      clearLegacyUnscopedIdentityStorage(),
-      clearLegacyUnscopedHiddenWorksStorage(),
-    ]);
+    const [persisted, persistedHiddenIds, persistedLocalWorks, workCache, persistedPrefs] =
+      await Promise.all([
+        loadPersistedIdentities(targetScope),
+        isLiveAccountScope(targetScope)
+          ? loadHiddenWorkIds(targetScope)
+          : Promise.resolve<string[]>([]),
+        loadPersistedLocalWorks(targetScope),
+        isLiveAccountScope(targetScope)
+          ? loadWorkMediaCache(targetScope)
+          : Promise.resolve<WorkMediaCacheManifest | null>(null),
+        loadStoredUserPreferences(targetScope),
+        clearLegacyUnscopedIdentityStorage(),
+        clearLegacyUnscopedHiddenWorksStorage(),
+      ]);
 
     const latestAuth = useAuthStore.getState();
     const latestScope = resolveIdentityStorageScope({
@@ -2031,6 +2050,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         pricingConfig: DEFAULT_PRICING_CONFIG,
         videoResolutionPricesUsd: {},
         exploreError: false,
+        userPreferences: persistedPrefs,
+        preferencesLoaded: true,
         gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
         pendingMultiviewTaskIds: {},
         stylingGeneration: null,
@@ -2099,6 +2120,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       ),
       hiddenWorkIds: persistedHiddenIds,
       workMediaCacheEntries: resolvedCacheEntries,
+      userPreferences: persistedPrefs,
+      preferencesLoaded: true,
       optimisticTasks: preservedOptimistic,
       localWorks: mergedLocalWorks,
       works: mergeWorksWithOptimisticTasks(preservedOptimistic, mergedLocalWorks, baseLiveWorks),
@@ -2117,9 +2140,51 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       jobs.push(get().refreshLivePricing());
       if (isLiveAccountScope(targetScope)) {
         jobs.push(get().syncLiveTasks());
+        jobs.push(
+          (async () => {
+            try {
+              const dto = await gatewayApi.fetchUserPreferences(token);
+              const remotePrefs = fromUserPreferencesDto(dto);
+              if (!remotePrefs) return;
+              const currentAuth = useAuthStore.getState();
+              if (currentAuth.dataMode !== mode || currentAuth.token !== token) return;
+              const merged = mergeGuestAndAccountPreferences(get().userPreferences, remotePrefs);
+              if (merged) {
+                set({ userPreferences: merged, preferencesLoaded: true });
+                void saveStoredUserPreferences(targetScope, merged);
+              }
+            } catch {
+              // Preferences endpoint is optional until Gateway rollout completes.
+            }
+          })(),
+        );
       }
     }
     await Promise.all(jobs);
+  },
+
+  async saveUserPreferences(prefs) {
+    set({ userPreferences: prefs, preferencesLoaded: true });
+    const scope = getCurrentStorageScope();
+    await saveStoredUserPreferences(scope, prefs);
+    const auth = useAuthStore.getState();
+    if (auth.dataMode === 'live' && !auth.isGuest && auth.token) {
+      void gatewayApi
+        .upsertUserPreferences(auth.token, toUserPreferencesDto(prefs))
+        .catch(() => undefined);
+    }
+  },
+
+  async skipCreatorOnboarding() {
+    const now = Date.now();
+    const prev = get().userPreferences ?? createDefaultUserPreferences(now);
+    await get().saveUserPreferences({
+      ...prev,
+      onboardingStatus: 'skipped',
+      skippedAt: now,
+      updatedAt: now,
+    });
+    useAuthStore.getState().dismissOnboardingGuide();
   },
 
   async loadLiveExplore() {
