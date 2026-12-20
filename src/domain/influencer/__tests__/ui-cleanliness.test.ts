@@ -844,4 +844,43 @@ describe('ui cleanliness contract', () => {
     expect(dimIds).toEqual(['outfit', 'hair', 'accessory', 'scene']);
     expect(dimIds).not.toContain('style');
   });
+
+  it('uses opaque surfaceElevated with restrained shadow and WCAG AAA contrast on ToastHost', async () => {
+    const [tokensSrc, toastSrc] = await Promise.all([
+      readRepoText('src/theme/tokens.ts'),
+      readRepoText('src/components/ui/ToastHost.tsx'),
+    ]);
+
+    expect(tokensSrc).toContain("surfaceElevated: '#24242A'");
+    expect(toastSrc).toContain('backgroundColor: COLORS.surfaceElevated');
+    expect(toastSrc).not.toContain('rgba(24, 24, 27, 0.94)');
+    expect(toastSrc).toContain('shadowOpacity: 0.28');
+    expect(toastSrc).toContain('shadowRadius: 8');
+    expect(toastSrc).toContain('elevation: 8');
+    expect(toastSrc).toContain('lineHeight: 18');
+    expect(toastSrc).toContain('accessibilityRole="alert"');
+    expect(toastSrc).toContain('accessibilityLiveRegion');
+    expect(toastSrc).toContain('AccessibilityInfo.announceForAccessibility');
+
+    const linearize = (channel: number): number => {
+      const s = channel / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    const luminance = (hex: string): number => {
+      const clean = hex.replace('#', '');
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
+    };
+    const contrast = (fg: string, bg: string): number => {
+      const l1 = luminance(fg);
+      const l2 = luminance(bg);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+
+    expect(contrast('#FFFFFF', '#24242A')).toBeGreaterThanOrEqual(7.0);
+    expect(contrast('#FECACA', '#24242A')).toBeGreaterThanOrEqual(7.0);
+    expect(contrast('#DCFCE7', '#24242A')).toBeGreaterThanOrEqual(7.0);
+  });
 });
