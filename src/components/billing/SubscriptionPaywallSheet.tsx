@@ -1,4 +1,5 @@
 import { Check } from 'lucide-react-native';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
@@ -23,6 +24,7 @@ interface SubscriptionPaywallSheetProps {
   onRestorePurchases: () => void;
   onOpenTerms?: () => void;
   onOpenPrivacy?: () => void;
+  emptyContent?: ReactNode;
   busy?: boolean;
 }
 
@@ -57,6 +59,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
     onRestorePurchases,
     onOpenTerms,
     onOpenPrivacy,
+    emptyContent,
     busy,
   } = props;
 
@@ -76,6 +79,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
       />
 
       <View style={styles.list}>
+        {items.length === 0 && emptyContent ? emptyContent : null}
         {items.map((product) => {
           const selected = product.sku_code === (activeProduct?.sku_code ?? '');
           const isIntroWeekly =

@@ -225,6 +225,19 @@ export default function RechargeScreen() {
           onRestorePurchases={() => void restorePurchases()}
           onOpenTerms={() => void openExternalLegalUrl(getTermsOfUseUrl())}
           onOpenPrivacy={() => void openExternalLegalUrl(getPrivacyPolicyUrl())}
+          emptyContent={
+            <View style={styles.emptyCatalogCard}>
+              <Text style={styles.emptyCatalogText}>当前暂无可购方案，请稍后重试</Text>
+              <InkButton
+                label="重新加载"
+                variant="secondary"
+                loading={refreshingBalance}
+                disabled={refreshingBalance || dataMode !== 'live' || isGuest}
+                onPress={() => void handleRefreshBalance()}
+                style={styles.emptyCatalogBtn}
+              />
+            </View>
+          }
           busy={billingBusy}
         />
       </ScrollView>
@@ -329,6 +342,24 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
+  },
+  emptyCatalogCard: {
+    ...SQUIRCLE,
+    paddingVertical: 24,
+    paddingHorizontal: 18,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    alignItems: 'center',
+    gap: 12,
+  },
+  emptyCatalogText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  emptyCatalogBtn: {
+    minWidth: 120,
   },
   footer: {
     paddingHorizontal: SPACING.lg,
