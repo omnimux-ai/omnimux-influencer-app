@@ -278,11 +278,10 @@ describe('FullscreenImageViewer iOS Photos contract', () => {
     expect(src).toContain('onDismiss');
   });
 
-  it('wires FullscreenImageViewer directly across WorkPreviewModal, identities, and multiview-modeling', async () => {
-    const [workPreviewSrc, identitiesSrc, multiviewSrc] = await Promise.all([
+  it('wires FullscreenImageViewer directly across WorkPreviewModal and identities', async () => {
+    const [workPreviewSrc, identitiesSrc] = await Promise.all([
       readRepoText('src/components/ui/WorkPreviewModal.tsx'),
       readRepoText('app/identities.tsx'),
-      readRepoText('app/multiview-modeling.tsx'),
     ]);
 
     expect(workPreviewSrc).toContain('<FullscreenImageViewer');
@@ -295,8 +294,5 @@ describe('FullscreenImageViewer iOS Photos contract', () => {
     expect(identitiesSrc).toContain('presentation="modal"');
     expect(identitiesSrc).toContain('centerActions={identityCenterActions}');
     expect(identitiesSrc).not.toContain('previewMediaBox');
-
-    expect(multiviewSrc).toContain('<FullscreenImageViewer');
-    expect(multiviewSrc).toContain('presentation="modal"');
   });
 });

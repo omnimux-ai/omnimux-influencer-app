@@ -1353,12 +1353,12 @@ export default function RemakeModalScreen() {
               style={{ flex: 1 }}
             />
             <InkButton
-              label="形象建模"
+              label="形象设计"
               disabled={pickingAlbumIdentity || submitting}
               onPress={() => {
                 closePickerAndRun(() => {
                   prepareStudio('fresh');
-                  router.push('/multiview-modeling');
+                  router.push('/identity-studio');
                 });
               }}
               style={{ flex: 1 }}

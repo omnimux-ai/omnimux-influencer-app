@@ -366,7 +366,7 @@ describe('research video extraction domain', () => {
     expect(layoutSrc).not.toContain('name="extract"');
     expect(layoutSrc).toContain('name="remake"');
     expect(layoutSrc).toContain('name="identity-studio"');
-    expect(layoutSrc).toContain('name="multiview-modeling"');
+    expect(layoutSrc).not.toContain('name="multiview-modeling"');
     expect(layoutSrc).toContain("animation: 'slide_from_bottom'");
 
     const stackIdx = layoutSrc.indexOf('</Stack>');

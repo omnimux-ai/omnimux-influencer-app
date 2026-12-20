@@ -24,7 +24,6 @@ import {
   applyStylingOptionToDraft,
   applyPresetToStylingDraft,
   buildCustomReferenceSlotPromptDirective,
-  buildMultiviewHandoffFromStyling,
   buildRetouchTaskTitle,
   clearStylingCategoryDraft,
   compileStylingRecipePrompt,
@@ -426,32 +425,6 @@ describe('styling domain compiler and presets', () => {
     expect(
       resolveStylingPreviewSource('/api/reference-templates/costume-new-chinese/asset/front', 'https://omnimux.ai/'),
     ).toBe('https://omnimux.ai/api/reference-templates/costume-new-chinese/asset/front');
-
-    const handoff = buildMultiviewHandoffFromStyling({
-      requestId: 'char_mv_12345678',
-      styledResultUrl: 'https://omnimux.ai/api/influencer/v1/media/styl_out_1',
-    });
-    expect(handoff).toEqual({
-      request_id: 'char_mv_12345678',
-      model: 'gpt-image-2.6',
-      model_version: 'sunburst',
-      view_mode: 'multiview_8',
-      aspect_ratio: '16:9',
-      resolution: '2K',
-      identity_lock: true,
-      reference_images: [
-        { slot: 'front', url: 'https://omnimux.ai/api/influencer/v1/media/styl_out_1' },
-      ],
-      prompt: `${STYLING_IDENTITY_FIDELITY_ANCHOR}。${IDENTITY_MULTIVIEW_REALISM_ANCHOR}`,
-    });
-    const handoffWithNote = buildMultiviewHandoffFromStyling({
-      requestId: 'char_mv_12345679',
-      styledResultUrl: 'https://omnimux.ai/api/influencer/v1/media/styl_out_1',
-      prompt: '保留右耳小珍珠耳钉',
-    });
-    expect(handoffWithNote.prompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
-    expect(handoffWithNote.prompt).toContain(IDENTITY_MULTIVIEW_REALISM_ANCHOR);
-    expect(handoffWithNote.prompt).toContain('保留右耳小珍珠耳钉');
   });
 
   it('clears stale custom uploads when picking taxonomy options or presets, while preserving locked custom uploads', () => {

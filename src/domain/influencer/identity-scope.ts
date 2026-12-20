@@ -1,5 +1,5 @@
 import type { DataMode } from '@/config/env';
-import type { StreamerIdentity } from './types';
+import type { IdentityShots, ShotSlotId, StreamerIdentity } from './types';
 
 export type AccountStorageScope = `user_${string}`;
 export type IdentityStorageScope = 'mock' | 'guest' | AccountStorageScope;
@@ -145,4 +145,238 @@ export function getTemplateFavoritesStorageFileName(scope: IdentityStorageScope)
     throw new Error(`Invalid template favorites storage scope: ${String(scope)}`);
   }
   return `starmiro-favorites-v1-${scope}.json`;
+}
+
+const PERSISTED_SHOT_SLOTS: readonly ShotSlotId[] = ['front', 'half', 'full', 'side_full'];
+
+interface LegacyPersistedModuleCard {
+  status?: unknown;
+  uri?: unknown;
+  remoteUrl?: unknown;
+}
+
+interface LegacyPersistedModulePayload {
+  sourceFrontUri?: unknown;
+  sourceFrontRemoteUrl?: unknown;
+  cards?: {
+    face?: LegacyPersistedModuleCard;
+    base_fullbody?: LegacyPersistedModuleCard;
+  };
+}
+
+interface LegacyPersistedIdentityEntry extends Partial<StreamerIdentity> {
+  assetKind?: unknown;
+  module?: LegacyPersistedModulePayload;
+}
+
+export interface PersistedIdentityPayloadResult {
+  identities: StreamerIdentity[];
+  defaultIdentityId: string | null;
+}
+
+function normalizePersistedUri(
+  raw: unknown,
+  reanchorUri?: (uri: string) => string,
+): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return reanchorUri ? reanchorUri(trimmed) : trimmed;
+}
+
+function normalizePersistedRemoteUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return trimmed.startsWith('http') ? trimmed : undefined;
+}
+
+function sanitizePersistedShots(
+  shots: IdentityShots,
+  reanchorUri?: (uri: string) => string,
+): Partial<Record<ShotSlotId, string>> {
+  const out: Partial<Record<ShotSlotId, string>> = {};
+  for (const slot of PERSISTED_SHOT_SLOTS) {
+    const val = shots[slot];
+    if (typeof val === 'string' && val.length > 0) {
+      out[slot] = reanchorUri ? reanchorUri(val) : val;
+    }
+  }
+  return out;
+}
+
+function sanitizePersistedShotMeta(
+  shotMeta: StreamerIdentity['shotMeta'],
+): StreamerIdentity['shotMeta'] | undefined {
+  if (!shotMeta || typeof shotMeta !== 'object') return undefined;
+  const out: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>> = {};
+  for (const slot of PERSISTED_SHOT_SLOTS) {
+    const raw = shotMeta[slot];
+    if (!raw || typeof raw !== 'object') continue;
+    const bytes =
+      typeof raw.bytes === 'number' && Number.isFinite(raw.bytes) && raw.bytes > 0
+        ? Math.round(raw.bytes)
+        : undefined;
+    const mimeType =
+      typeof raw.mimeType === 'string' && raw.mimeType.trim() ? raw.mimeType.trim() : undefined;
+    if (bytes !== undefined || mimeType !== undefined) {
+      out[slot] = {
+        ...(bytes !== undefined ? { bytes } : {}),
+        ...(mimeType !== undefined ? { mimeType } : {}),
+      };
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function countPersistedShots(shots: IdentityShots): number {
+  let count = 0;
+  for (const slot of PERSISTED_SHOT_SLOTS) {
+    if (shots[slot]) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Migrates legacy persisted `assetKind: 'module'` entries into standard portrait identities,
+ * preserving generated human face/full-body assets while dropping removed mannequin metadata.
+ */
+function migrateLegacyModuleEntry(
+  rawModule: LegacyPersistedModulePayload | undefined,
+  existingShots: Partial<Record<ShotSlotId, string>>,
+  existingRemoteShots: Partial<Record<ShotSlotId, string>>,
+  reanchorUri?: (uri: string) => string,
+): {
+  shots: Partial<Record<ShotSlotId, string>>;
+  remoteShots: Partial<Record<ShotSlotId, string>>;
+  preferredPreview?: string;
+} {
+  if (!rawModule || typeof rawModule !== 'object') {
+    return { shots: existingShots, remoteShots: existingRemoteShots };
+  }
+  const faceCard = rawModule.cards?.face;
+  const fullCard = rawModule.cards?.base_fullbody;
+
+  const readyFaceUri =
+    faceCard?.status === 'ready' ? normalizePersistedUri(faceCard.uri, reanchorUri) : undefined;
+  const readyFaceRemote =
+    faceCard?.status === 'ready' ? normalizePersistedRemoteUrl(faceCard.remoteUrl) : undefined;
+  const readyFullUri =
+    fullCard?.status === 'ready' ? normalizePersistedUri(fullCard.uri, reanchorUri) : undefined;
+  const readyFullRemote =
+    fullCard?.status === 'ready' ? normalizePersistedRemoteUrl(fullCard.remoteUrl) : undefined;
+  const sourceFrontUri = normalizePersistedUri(rawModule.sourceFrontUri, reanchorUri);
+  const sourceFrontRemote = normalizePersistedRemoteUrl(rawModule.sourceFrontRemoteUrl);
+
+  const nextShots: Partial<Record<ShotSlotId, string>> = { ...existingShots };
+  const nextRemoteShots: Partial<Record<ShotSlotId, string>> = { ...existingRemoteShots };
+
+  const frontUri =
+    nextShots.front ?? readyFaceUri ?? readyFaceRemote ?? sourceFrontUri ?? sourceFrontRemote;
+  if (frontUri) {
+    nextShots.front = frontUri;
+  }
+  const fullUri = nextShots.full ?? readyFullUri ?? readyFullRemote;
+  if (fullUri) {
+    nextShots.full = fullUri;
+  }
+  const frontRemote = nextRemoteShots.front ?? readyFaceRemote ?? sourceFrontRemote;
+  if (frontRemote) {
+    nextRemoteShots.front = frontRemote;
+  }
+  const fullRemote = nextRemoteShots.full ?? readyFullRemote;
+  if (fullRemote) {
+    nextRemoteShots.full = fullRemote;
+  }
+
+  const preferredPreview =
+    readyFullUri ??
+    readyFullRemote ??
+    readyFaceUri ??
+    readyFaceRemote ??
+    sourceFrontUri ??
+    sourceFrontRemote ??
+    nextShots.front;
+
+  return { shots: nextShots, remoteShots: nextRemoteShots, preferredPreview };
+}
+
+/** Parses persisted identities JSON and migrates any legacy module entries losslessly. */
+export function parsePersistedIdentityPayloadRaw(
+  raw: string,
+  options?: {
+    reanchorUri?: (uri: string) => string;
+    resolveFallbackPreview?: (makeupId: string) => string | number;
+  },
+): PersistedIdentityPayloadResult {
+  const reanchorUri = options?.reanchorUri;
+  const resolveFallbackPreview = options?.resolveFallbackPreview ?? (() => '');
+  const parsed = JSON.parse(raw) as {
+    identities?: unknown[];
+    defaultIdentityId?: unknown;
+  };
+  const items: StreamerIdentity[] = [];
+  if (Array.isArray(parsed.identities)) {
+    for (const entry of parsed.identities) {
+      if (!entry || typeof entry !== 'object') continue;
+      const obj = entry as LegacyPersistedIdentityEntry;
+      if (!obj.id || !obj.name) continue;
+      const baseShots = sanitizePersistedShots(obj.shots ?? {}, reanchorUri);
+      const baseRemoteShots = sanitizePersistedShots(obj.remoteShots ?? {});
+      const shotMeta = sanitizePersistedShotMeta(obj.shotMeta);
+      const migrated =
+        obj.assetKind === 'module'
+          ? migrateLegacyModuleEntry(obj.module, baseShots, baseRemoteShots, reanchorUri)
+          : { shots: baseShots, remoteShots: baseRemoteShots, preferredPreview: undefined };
+      const shots = migrated.shots;
+      const remoteShots = migrated.remoteShots;
+      const rawPreview = normalizePersistedUri(obj.previewAsset, reanchorUri);
+      const previewAsset =
+        obj.assetKind === 'module'
+          ? (migrated.preferredPreview ??
+            rawPreview ??
+            shots.front ??
+            resolveFallbackPreview(obj.makeupId ?? 'knit'))
+          : (rawPreview ?? shots.front ?? resolveFallbackPreview(obj.makeupId ?? 'knit'));
+      const measuredCount = countPersistedShots(shots);
+
+      items.push({
+        id: String(obj.id),
+        name: String(obj.name),
+        shotsCount:
+          measuredCount > 0
+            ? measuredCount
+            : typeof obj.shotsCount === 'number'
+              ? obj.shotsCount
+              : 1,
+        has360: Boolean(obj.has360),
+        polishLevel: obj.polishLevel ?? 'studio',
+        polishLabel: obj.polishLabel ?? '网感精修',
+        makeupId: obj.makeupId ?? 'knit',
+        makeupLabel: obj.makeupLabel ?? '纯欲水光',
+        previewAsset,
+        shots,
+        ...(shotMeta ? { shotMeta } : {}),
+        ...(Object.keys(remoteShots).length > 0 ? { remoteShots } : {}),
+        ...(obj.gatewayTaskId ? { gatewayTaskId: obj.gatewayTaskId } : {}),
+        ...(typeof obj.multiviewAsset === 'string' && obj.multiviewAsset
+          ? { multiviewAsset: obj.multiviewAsset }
+          : {}),
+        ...(obj.sourceType === 'generated' || obj.sourceType === 'photo'
+          ? { sourceType: obj.sourceType }
+          : {}),
+        ...(obj.viewMode ? { viewMode: obj.viewMode } : {}),
+        ...(obj.modelId ? { modelId: obj.modelId } : {}),
+        ...(obj.prompt ? { prompt: obj.prompt } : {}),
+        ...(obj.aspectRatio ? { aspectRatio: obj.aspectRatio } : {}),
+        ...(obj.framing ? { framing: obj.framing } : {}),
+        ...(obj.resolution ? { resolution: obj.resolution } : {}),
+        ...(typeof obj.identityLock === 'boolean' ? { identityLock: obj.identityLock } : {}),
+        isDemo: false,
+      });
+    }
+  }
+  return {
+    identities: items,
+    defaultIdentityId: typeof parsed.defaultIdentityId === 'string' ? parsed.defaultIdentityId : null,
+  };
 }

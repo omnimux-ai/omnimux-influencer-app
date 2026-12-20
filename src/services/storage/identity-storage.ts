@@ -1,17 +1,11 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
-import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { countCapturedShots, SHOT_SLOT_ORDER } from '@/domain/influencer/identity-design';
-import {
-  getFemaleBodyPreset,
-  isFemaleBodyPresetId,
-  MODULE_CARD_LABELS,
-  MODULE_CARD_ORDER,
-} from '@/domain/influencer/identity-module';
+import { SHOT_SLOT_ORDER } from '@/domain/influencer/identity-design';
 import {
   filterIdentitiesForScope,
   getIdentityStorageFileName,
   LEGACY_IDENTITY_STORAGE_KEY,
+  parsePersistedIdentityPayloadRaw,
   type IdentityStorageScope,
 } from '@/domain/influencer/identity-scope';
 import {
@@ -21,9 +15,6 @@ import {
   type AlbumPhotoCandidate,
 } from '@/domain/influencer/identity-import';
 import type {
-  IdentityModuleCard,
-  IdentityModuleCardSlot,
-  IdentityModuleMetadata,
   IdentityShots,
   ShotSlotId,
   StreamerIdentity,
@@ -152,206 +143,17 @@ function resolveMakeupPreviewAsset(makeupId: string): number {
   return (found ?? STUDIO_MAKEUPS[0]).asset;
 }
 
-function sanitizeModuleForStorage(
-  moduleMeta: StreamerIdentity['module'],
-  reanchorDirUri?: string,
-): IdentityModuleMetadata | undefined {
-  if (!moduleMeta || typeof moduleMeta !== 'object') return undefined;
-  const preset = getFemaleBodyPreset(
-    isFemaleBodyPresetId(moduleMeta.bodyPresetId) ? moduleMeta.bodyPresetId : undefined,
-  );
-  const cards: Partial<Record<IdentityModuleCardSlot, IdentityModuleCard>> = {};
-  if (moduleMeta.cards && typeof moduleMeta.cards === 'object') {
-    for (const slot of MODULE_CARD_ORDER) {
-      const rawCard = moduleMeta.cards[slot];
-      if (!rawCard || typeof rawCard !== 'object') continue;
-      const isPreset = Boolean(rawCard.isPreset);
-      const rawUri = rawCard.uri;
-      const cleanUri =
-        typeof rawUri === 'string' && rawUri.length > 0
-          ? reanchorDirUri
-            ? reanchorPersistedIdentityUri(rawUri, reanchorDirUri)
-            : rawUri
-          : undefined;
-      const status =
-        rawCard.status === 'ready' ||
-        rawCard.status === 'pending' ||
-        rawCard.status === 'running' ||
-        rawCard.status === 'failed'
-          ? rawCard.status
-          : 'pending';
-      cards[slot] = {
-        slot,
-        label: rawCard.label || MODULE_CARD_LABELS[slot],
-        aspectRatio:
-          rawCard.aspectRatio === '1:1'
-            ? '1:1'
-            : rawCard.aspectRatio === '3:4'
-              ? '3:4'
-              : '2:3',
-        status,
-        ...(isPreset ? { isPreset: true } : {}),
-        ...(cleanUri ? { uri: cleanUri } : {}),
-        ...(typeof rawCard.remoteUrl === 'string' && rawCard.remoteUrl.startsWith('http')
-          ? { remoteUrl: rawCard.remoteUrl }
-          : {}),
-        ...(typeof rawCard.taskId === 'string' && rawCard.taskId ? { taskId: rawCard.taskId } : {}),
-        ...(typeof rawCard.requestId === 'string' && rawCard.requestId
-          ? { requestId: rawCard.requestId }
-          : {}),
-        ...(typeof rawCard.failReason === 'string' && rawCard.failReason
-          ? { failReason: rawCard.failReason }
-          : {}),
-        ...(typeof rawCard.updatedAt === 'number' && Number.isFinite(rawCard.updatedAt)
-          ? { updatedAt: rawCard.updatedAt }
-          : {}),
-      };
-    }
-  }
-
-  const sourceFrontUri =
-    typeof moduleMeta.sourceFrontUri === 'string' && moduleMeta.sourceFrontUri.length > 0
-      ? reanchorDirUri
-        ? reanchorPersistedIdentityUri(moduleMeta.sourceFrontUri, reanchorDirUri)
-        : moduleMeta.sourceFrontUri
-      : undefined;
-  const sourceExtraUri =
-    typeof moduleMeta.sourceExtraUri === 'string' && moduleMeta.sourceExtraUri.length > 0
-      ? reanchorDirUri
-        ? reanchorPersistedIdentityUri(moduleMeta.sourceExtraUri, reanchorDirUri)
-        : moduleMeta.sourceExtraUri
-      : undefined;
-
-  return {
-    bodyPresetId: preset.id,
-    modelId: typeof moduleMeta.modelId === 'string' && moduleMeta.modelId ? moduleMeta.modelId : 'gpt-image-2.6',
-    modelVersion: moduleMeta.modelVersion === 'flare' ? 'flare' : 'sunburst',
-    resolution:
-      moduleMeta.resolution === '1K' || moduleMeta.resolution === '1.5K' || moduleMeta.resolution === '2K'
-        ? moduleMeta.resolution
-        : '2K',
-    ...(sourceFrontUri ? { sourceFrontUri } : {}),
-    ...(typeof moduleMeta.sourceFrontRemoteUrl === 'string' && moduleMeta.sourceFrontRemoteUrl.startsWith('http')
-      ? { sourceFrontRemoteUrl: moduleMeta.sourceFrontRemoteUrl }
-      : {}),
-    ...(sourceExtraUri ? { sourceExtraUri } : {}),
-    ...(typeof moduleMeta.sourceExtraRemoteUrl === 'string' && moduleMeta.sourceExtraRemoteUrl.startsWith('http')
-      ? { sourceExtraRemoteUrl: moduleMeta.sourceExtraRemoteUrl }
-      : {}),
-    cards,
-  };
-}
-
-function hydrateModulePresetAssets(
-  moduleMeta: IdentityModuleMetadata,
-): IdentityModuleMetadata {
-  const preset = getFemaleBodyPreset(moduleMeta.bodyPresetId);
-  const nextCards: Partial<Record<IdentityModuleCardSlot, IdentityModuleCard>> = {
-    ...moduleMeta.cards,
-  };
-  if (nextCards.body_mannequin?.isPreset || !nextCards.body_mannequin?.uri) {
-    nextCards.body_mannequin = {
-      slot: 'body_mannequin',
-      label: MODULE_CARD_LABELS.body_mannequin,
-      aspectRatio: '1:1',
-      status: 'ready',
-      isPreset: true,
-      uri: MEDIA_ASSETS[preset.bodyAssetKey] as number,
-    };
-  }
-  if (nextCards.pose_mannequin?.isPreset || !nextCards.pose_mannequin?.uri) {
-    nextCards.pose_mannequin = {
-      slot: 'pose_mannequin',
-      label: MODULE_CARD_LABELS.pose_mannequin,
-      aspectRatio: '2:3',
-      status: 'ready',
-      isPreset: true,
-      uri: MEDIA_ASSETS[preset.poseAssetKey] as number,
-    };
-  }
-  return { ...moduleMeta, cards: nextCards };
-}
-
-function parsePersistedIdentityPayload(
+/** Parses persisted identities JSON and migrates any legacy module entries losslessly. */
+export function parsePersistedIdentityPayload(
   raw: string,
   currentDirUri?: string,
 ): PersistedIdentityState {
-  const parsed = JSON.parse(raw) as {
-    identities?: unknown[];
-    defaultIdentityId?: unknown;
-  };
-  const items: StreamerIdentity[] = [];
-  if (Array.isArray(parsed.identities)) {
-    for (const entry of parsed.identities) {
-      if (!entry || typeof entry !== 'object') continue;
-      const obj = entry as Partial<StreamerIdentity>;
-      if (!obj.id || !obj.name) continue;
-      const shots = sanitizeShotsForStorage(obj.shots ?? {}, currentDirUri);
-      const remoteShots = sanitizeShotsForStorage(obj.remoteShots ?? {});
-      const shotMeta = sanitizeShotMetaForStorage(obj.shotMeta);
-      const sanitizedModule =
-        obj.assetKind === 'module' && obj.module
-          ? sanitizeModuleForStorage(obj.module, currentDirUri)
-          : undefined;
-      const hydratedModule = sanitizedModule
-        ? hydrateModulePresetAssets(sanitizedModule)
-        : undefined;
-      const previewAsset =
-        typeof obj.previewAsset === 'string' && obj.previewAsset
-          ? currentDirUri
-            ? reanchorPersistedIdentityUri(obj.previewAsset, currentDirUri)
-            : obj.previewAsset
-          : hydratedModule?.cards.base_fullbody?.uri ??
-            hydratedModule?.cards.face?.uri ??
-            shots.front ??
-            resolveMakeupPreviewAsset(obj.makeupId ?? 'knit');
-      const measuredCount = countCapturedShots(shots);
-
-      items.push({
-        id: String(obj.id),
-        name: String(obj.name),
-        shotsCount:
-          measuredCount > 0
-            ? measuredCount
-            : typeof obj.shotsCount === 'number'
-              ? obj.shotsCount
-              : 1,
-        has360: Boolean(obj.has360),
-        polishLevel: obj.polishLevel ?? 'studio',
-        polishLabel: obj.polishLabel ?? '网感精修',
-        makeupId: obj.makeupId ?? 'knit',
-        makeupLabel: obj.makeupLabel ?? '纯欲水光',
-        previewAsset,
-        shots,
-        ...(shotMeta ? { shotMeta } : {}),
-        ...(Object.keys(remoteShots).length > 0 ? { remoteShots } : {}),
-        ...(obj.gatewayTaskId ? { gatewayTaskId: obj.gatewayTaskId } : {}),
-        ...(typeof obj.multiviewAsset === 'string' && obj.multiviewAsset
-          ? { multiviewAsset: obj.multiviewAsset }
-          : {}),
-        ...(obj.sourceType === 'generated' || obj.sourceType === 'photo'
-          ? { sourceType: obj.sourceType }
-          : {}),
-        ...(obj.assetKind === 'module' && hydratedModule
-          ? { assetKind: 'module', module: hydratedModule }
-          : obj.assetKind === 'single'
-            ? { assetKind: 'single' }
-            : {}),
-        ...(obj.viewMode ? { viewMode: obj.viewMode } : {}),
-        ...(obj.modelId ? { modelId: obj.modelId } : {}),
-        ...(obj.prompt ? { prompt: obj.prompt } : {}),
-        ...(obj.aspectRatio ? { aspectRatio: obj.aspectRatio } : {}),
-        ...(obj.framing ? { framing: obj.framing } : {}),
-        ...(obj.resolution ? { resolution: obj.resolution } : {}),
-        ...(typeof obj.identityLock === 'boolean' ? { identityLock: obj.identityLock } : {}),
-        isDemo: false,
-      });
-    }
-  }
-  return {
-    identities: items,
-    defaultIdentityId: typeof parsed.defaultIdentityId === 'string' ? parsed.defaultIdentityId : null,
-  };
+  return parsePersistedIdentityPayloadRaw(raw, {
+    reanchorUri: currentDirUri
+      ? (uri) => reanchorPersistedIdentityUri(uri, currentDirUri)
+      : undefined,
+    resolveFallbackPreview: resolveMakeupPreviewAsset,
+  });
 }
 
 export async function loadPersistedIdentities(
@@ -424,8 +226,6 @@ export async function savePersistedIdentities(
       gatewayTaskId: item.gatewayTaskId,
       multiviewAsset: typeof item.multiviewAsset === 'string' ? item.multiviewAsset : undefined,
       sourceType: item.sourceType,
-      assetKind: item.assetKind,
-      module: item.module ? sanitizeModuleForStorage(item.module) : undefined,
       viewMode: item.viewMode,
       modelId: item.modelId,
       prompt: item.prompt,

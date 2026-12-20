@@ -6,7 +6,6 @@ import {
   ImagePlus,
   Orbit,
   Pencil,
-  RotateCcw,
   Sparkles,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,7 +14,6 @@ import {
   FlatList,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -39,16 +37,8 @@ import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import { useMediaSaveAction } from '@/components/ui/useMediaSaveAction';
 import { isMultiPanelViewMode } from '@/domain/influencer/identity-design';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
-import {
-  MODULE_CARD_LABELS,
-  MODULE_CARD_ORDER,
-  isIdentityModule,
-} from '@/domain/influencer/identity-module';
 import { resolveIdentitySaveTarget } from '@/domain/influencer/media-save';
-import type {
-  IdentityModuleCardSlot,
-  StreamerIdentity,
-} from '@/domain/influencer/types';
+import type { StreamerIdentity } from '@/domain/influencer/types';
 import {
   groupAdaptiveGridRows,
   resolveIdentityMediaAspectRatio,
@@ -62,20 +52,6 @@ import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
-
-function pickInitialModuleSlot(item: StreamerIdentity): IdentityModuleCardSlot {
-  const cards = item.module?.cards;
-  if (cards?.base_fullbody?.status === 'ready' && cards.base_fullbody.uri) {
-    return 'base_fullbody';
-  }
-  if (cards?.face?.status === 'ready' && cards.face.uri) {
-    return 'face';
-  }
-  if (cards?.body_mannequin?.uri) {
-    return 'body_mannequin';
-  }
-  return 'base_fullbody';
-}
 
 export default function IdentitiesLibraryScreen() {
   const insets = useSafeAreaInsets();
@@ -95,7 +71,6 @@ export default function IdentitiesLibraryScreen() {
   const submitting = useWorkbenchStore((s) => s.submitting);
   const importAlbumIdentity = useWorkbenchStore((s) => s.importAlbumIdentity);
   const renameIdentity = useWorkbenchStore((s) => s.renameIdentity);
-  const regenerateModuleCard = useWorkbenchStore((s) => s.regenerateModuleCard);
   const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
   const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
   const tasksHasMore = useWorkbenchStore((s) => s.tasksHasMore);
@@ -107,28 +82,19 @@ export default function IdentitiesLibraryScreen() {
   const { getRatio, onImageLoad } = useMeasuredMediaRatios();
 
   const [previewIdentityId, setPreviewIdentityId] = useState<string | null>(null);
-  const [activeModuleSlot, setActiveModuleSlot] = useState<IdentityModuleCardSlot>('base_fullbody');
   const [showingMultiView, setShowingMultiView] = useState(false);
   const [pickingAlbum, setPickingAlbum] = useState(false);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [dismissedStatusKey, setDismissedStatusKey] = useState<string | null>(null);
 
   const previewIdentity = useMemo(
     () => (previewIdentityId ? (identities.find((x) => x.id === previewIdentityId) ?? null) : null),
     [identities, previewIdentityId],
   );
-  const previewIsModule = isIdentityModule(previewIdentity);
-  const activeModuleCard =
-    previewIsModule && previewIdentity?.module
-      ? previewIdentity.module.cards[activeModuleSlot]
-      : undefined;
 
   const saveAction = useMediaSaveAction({
     targetKey: previewIdentity
-      ? previewIsModule
-        ? `${previewIdentity.id}:mod:${activeModuleSlot}`
-        : `${previewIdentity.id}:${showingMultiView ? 'mv' : 'main'}`
+      ? `${previewIdentity.id}:${showingMultiView ? 'mv' : 'main'}`
       : null,
   });
   const savingMedia = saveAction.busy;
@@ -192,39 +158,23 @@ export default function IdentitiesLibraryScreen() {
   });
 
   const activePreviewSource = previewIdentity
-    ? previewIsModule
-      ? (activeModuleCard?.uri ?? previewIdentity.previewAsset)
-      : showingMultiView && previewIdentity.multiviewAsset
-        ? previewIdentity.multiviewAsset
-        : previewIdentity.previewAsset
+    ? showingMultiView && previewIdentity.multiviewAsset
+      ? previewIdentity.multiviewAsset
+      : previewIdentity.previewAsset
     : null;
   const previewMeasuredRatio = getRatio(activePreviewSource);
   const previewResolvedRatio = resolveIdentityMediaAspectRatio(
     previewIdentity,
     previewMeasuredRatio,
   );
-  const effectivePreviewRatio = previewIsModule
-    ? activeModuleSlot === 'body_mannequin'
-      ? (previewMeasuredRatio ?? 1)
-      : (previewMeasuredRatio ?? 2 / 3)
-    : showingMultiView
-      ? (previewMeasuredRatio ?? 16 / 9)
-      : previewResolvedRatio;
-
-  const activeModuleCardReady = !previewIsModule || Boolean(activeModuleCard?.status === 'ready' && activeModuleCard.uri);
-  const canRerollActiveSlot =
-    previewIsModule && (activeModuleSlot === 'face' || activeModuleSlot === 'base_fullbody');
+  const effectivePreviewRatio = showingMultiView
+    ? (previewMeasuredRatio ?? 16 / 9)
+    : previewResolvedRatio;
 
   const handleSaveIdentity = () => {
-    if (!previewIdentity || !activeModuleCardReady || activePreviewSource === null) return;
+    if (!previewIdentity || activePreviewSource === null) return;
     void saveAction.runSave(
-      () =>
-        previewIsModule
-          ? resolveIdentitySaveTarget(previewIdentity, false, {
-              source: activePreviewSource,
-              label: `${previewIdentity.name}-${MODULE_CARD_LABELS[activeModuleSlot]}`,
-            })
-          : resolveIdentitySaveTarget(previewIdentity, showingMultiView),
+      () => resolveIdentitySaveTarget(previewIdentity, showingMultiView),
       token,
     );
   };
@@ -244,247 +194,89 @@ export default function IdentitiesLibraryScreen() {
     }
   };
 
-  const handleRerollModuleSlot = () => {
-    if (!previewIdentity || !canRerollActiveSlot || submitting) return;
-    const slot = activeModuleSlot as 'face' | 'base_fullbody';
-    void regenerateModuleCard(previewIdentity.id, slot);
-  };
-
   const identityCenterActions: FullscreenImageViewerActionItem[] = previewIdentity
-    ? previewIsModule
-      ? [
-          {
-            key: 'save',
-            label: saveAction.phase === 'idle' ? '保存' : saveAction.label,
-            accessibilityLabel: saveAction.label,
-            tone: saveAction.phase === 'saved' ? 'success' : 'default',
-            disabled: !activeModuleCardReady,
-            loading: savingMedia,
-            icon:
-              saveAction.phase === 'saved' ? (
-                <Check size={18} color={COLORS.success} strokeWidth={2.2} />
-              ) : (
-                <Download size={18} color={COLORS.textPrimary} strokeWidth={1.85} />
-              ),
-            onPress: handleSaveIdentity,
-          },
-          {
-            key: 'rename',
-            label: '重命名',
-            accessibilityLabel: '重命名模组',
-            disabled: savingMedia,
-            icon: <Pencil size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
-            onPress: () => openRenameForIdentity(previewIdentity),
-          },
-          {
-            key: 'styling',
-            label: '去妆造',
-            accessibilityLabel: '去妆造',
-            disabled: savingMedia,
-            icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
-            onPress: () => {
-              const targetId = previewIdentity.id;
-              closePreviewAndRun(() => {
-                prepareStudio('prefill', targetId);
-                router.push('/identity-studio');
-              });
-            },
-          },
-          {
-            key: 'remake',
-            label: '去复刻',
-            accessibilityLabel: '去复刻',
-            disabled: savingMedia,
-            icon: <Clapperboard size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
-            onPress: () => {
-              const targetId = previewIdentity.id;
-              closePreviewAndRun(() => {
-                prepareRemake({ identityId: targetId });
-                router.push('/remake');
-              });
-            },
-          },
-        ]
-      : [
-          {
-            key: 'save',
-            label: saveAction.phase === 'idle' ? '保存' : saveAction.label,
-            accessibilityLabel: saveAction.label,
-            tone: saveAction.phase === 'saved' ? 'success' : 'default',
-            loading: savingMedia,
-            icon:
-              saveAction.phase === 'saved' ? (
-                <Check size={18} color={COLORS.success} strokeWidth={2.2} />
-              ) : (
-                <Download size={18} color={COLORS.textPrimary} strokeWidth={1.85} />
-              ),
-            onPress: handleSaveIdentity,
-          },
-          {
-            key: 'refine',
-            label: '微调重绘',
-            accessibilityLabel: '微调重绘',
-            disabled: savingMedia,
-            icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
-            onPress: () => {
-              const targetId = previewIdentity.id;
-              const targetRoute = isMultiPanelViewMode(previewIdentity.viewMode)
-                ? '/multiview-modeling'
+    ? [
+        {
+          key: 'save',
+          label: saveAction.phase === 'idle' ? '保存' : saveAction.label,
+          accessibilityLabel: saveAction.label,
+          tone: saveAction.phase === 'saved' ? 'success' : 'default',
+          loading: savingMedia,
+          icon:
+            saveAction.phase === 'saved' ? (
+              <Check size={18} color={COLORS.success} strokeWidth={2.2} />
+            ) : (
+              <Download size={18} color={COLORS.textPrimary} strokeWidth={1.85} />
+            ),
+          onPress: handleSaveIdentity,
+        },
+        {
+          key: 'refine',
+          label: '微调重绘',
+          accessibilityLabel: '微调重绘',
+          disabled: savingMedia,
+          icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+          onPress: () => {
+            const targetId = previewIdentity.id;
+            const targetRoute =
+              previewIdentity.aspectRatio === '3:2' ||
+              isMultiPanelViewMode(previewIdentity.viewMode)
+                ? '/identity-studio?view=three_view'
                 : '/identity-studio';
-              closePreviewAndRun(() => {
-                prepareStudio('prefill', targetId);
-                router.push(targetRoute);
-              });
-            },
+            closePreviewAndRun(() => {
+              prepareStudio('prefill', targetId);
+              router.push(targetRoute as '/identity-studio');
+            });
           },
-          ...(previewIdentity.multiviewAsset
-            ? [
-                {
-                  key: 'multiview-toggle',
-                  label: showingMultiView ? '看主图' : '360° 图',
-                  accessibilityLabel: showingMultiView ? '查看主图' : '360° 定妆图',
-                  tone: (showingMultiView ? 'active' : 'default') as 'active' | 'default',
-                  disabled: savingMedia,
-                  icon: (
-                    <Orbit
-                      size={18}
-                      color={showingMultiView ? accent.primary : COLORS.textPrimary}
-                      strokeWidth={1.85}
-                    />
-                  ),
-                  onPress: () => setShowingMultiView((v) => !v),
-                },
-              ]
-            : []),
-          {
-            key: 'remake',
-            label: '去复刻',
-            accessibilityLabel: '去复刻',
-            disabled: savingMedia,
-            icon: <Clapperboard size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
-            onPress: () => {
-              const targetId = previewIdentity.id;
-              closePreviewAndRun(() => {
-                prepareRemake({ identityId: targetId });
-                router.push('/remake');
-              });
-            },
+        },
+        ...(previewIdentity.multiviewAsset
+          ? [
+              {
+                key: 'multiview-toggle',
+                label: showingMultiView ? '看主图' : '360° 图',
+                accessibilityLabel: showingMultiView ? '查看主图' : '360° 定妆图',
+                tone: (showingMultiView ? 'active' : 'default') as 'active' | 'default',
+                disabled: savingMedia,
+                icon: (
+                  <Orbit
+                    size={18}
+                    color={showingMultiView ? accent.primary : COLORS.textPrimary}
+                    strokeWidth={1.85}
+                  />
+                ),
+                onPress: () => setShowingMultiView((v) => !v),
+              },
+            ]
+          : []),
+        {
+          key: 'remake',
+          label: '去复刻',
+          accessibilityLabel: '去复刻',
+          disabled: savingMedia,
+          icon: <Clapperboard size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+          onPress: () => {
+            const targetId = previewIdentity.id;
+            closePreviewAndRun(() => {
+              prepareRemake({ identityId: targetId });
+              router.push('/remake');
+            });
           },
-        ]
+        },
+      ]
     : [];
 
   const identityMoreActions: FullscreenImageViewerActionItem[] = previewIdentity
-    ? previewIsModule
-      ? canRerollActiveSlot
-        ? [
-            {
-              key: 'reroll',
-              label: '重洗此卡',
-              accessibilityLabel: `重洗${MODULE_CARD_LABELS[activeModuleSlot]}`,
-              disabled: savingMedia || submitting || activeModuleCard?.status === 'running',
-              loading: activeModuleCard?.status === 'running',
-              icon: <RotateCcw size={16} color={COLORS.textPrimary} strokeWidth={1.9} />,
-              onPress: handleRerollModuleSlot,
-            },
-          ]
-        : []
-      : [
-          {
-            key: 'rename',
-            label: '重命名',
-            accessibilityLabel: '重命名形象',
-            disabled: savingMedia,
-            icon: <Pencil size={16} color={COLORS.textPrimary} strokeWidth={1.9} />,
-            onPress: () => openRenameForIdentity(previewIdentity),
-          },
-        ]
+    ? [
+        {
+          key: 'rename',
+          label: '重命名',
+          accessibilityLabel: '重命名形象',
+          disabled: savingMedia,
+          icon: <Pencil size={16} color={COLORS.textPrimary} strokeWidth={1.9} />,
+          onPress: () => openRenameForIdentity(previewIdentity),
+        },
+      ]
     : [];
-
-  const moduleSlotAccessory =
-    previewIdentity && previewIsModule ? (
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.moduleSlotStrip}
-      >
-        {MODULE_CARD_ORDER.map((slot) => {
-          const card = previewIdentity.module?.cards[slot];
-          const selected = slot === activeModuleSlot;
-          const status = card?.status;
-          const dotColor =
-            status === 'failed'
-              ? COLORS.error
-              : status === 'running'
-                ? accent.primary
-                : status === 'pending'
-                  ? COLORS.textMuted
-                  : null;
-          return (
-            <Pressable
-              key={slot}
-              accessibilityRole="button"
-              accessibilityLabel={`查看${MODULE_CARD_LABELS[slot]}`}
-              accessibilityState={{ selected }}
-              onPress={() => {
-                saveAction.reset();
-                setActiveModuleSlot(slot);
-              }}
-              style={({ pressed }) => [
-                styles.moduleSlotPill,
-                selected && {
-                  backgroundColor: accent.primary,
-                  borderColor: accent.primary,
-                },
-                pressed && styles.pressed,
-              ]}
-            >
-              {dotColor ? <View style={[styles.moduleStatusDot, { backgroundColor: dotColor }]} /> : null}
-              <Text
-                style={[
-                  styles.moduleSlotText,
-                  selected && { color: accent.onPrimary },
-                ]}
-                numberOfLines={1}
-              >
-                {MODULE_CARD_LABELS[slot]}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-    ) : undefined;
-
-  const moduleStatusKey =
-    previewIdentity && previewIsModule && activeModuleCard && activeModuleCard.status !== 'ready'
-      ? `${previewIdentity.id}:${activeModuleSlot}:${activeModuleCard.status}:${activeModuleCard.failReason ?? ''}`
-      : null;
-
-  const moduleStatusNotice =
-    previewIdentity &&
-    previewIsModule &&
-    activeModuleCard &&
-    activeModuleCard.status !== 'ready' &&
-    dismissedStatusKey !== moduleStatusKey
-      ? activeModuleCard.status === 'failed'
-        ? {
-            tone: 'error' as const,
-            message: activeModuleCard.failReason || '生成未完成，可点右侧重试',
-            actionLabel: canRerollActiveSlot ? '重洗此卡' : undefined,
-            onAction: canRerollActiveSlot ? handleRerollModuleSlot : undefined,
-            onDismiss: () => setDismissedStatusKey(moduleStatusKey),
-          }
-        : activeModuleCard.status === 'running'
-          ? {
-              tone: 'info' as const,
-              message: `${MODULE_CARD_LABELS[activeModuleSlot]}生成中`,
-              onDismiss: () => setDismissedStatusKey(moduleStatusKey),
-            }
-          : {
-              tone: 'info' as const,
-              message: '等待人脸标准完成后自动合成',
-              onDismiss: () => setDismissedStatusKey(moduleStatusKey),
-            }
-      : null;
 
   const handleStartAlbumImport = async () => {
     if (pickingAlbum || submitting) return;
@@ -531,9 +323,6 @@ export default function IdentitiesLibraryScreen() {
           accessibilityLabel={`预览形象 ${item.name}`}
           onPress={() => {
             setShowingMultiView(false);
-            if (isIdentityModule(item)) {
-              setActiveModuleSlot(pickInitialModuleSlot(item));
-            }
             setPreviewIdentityId(item.id);
           }}
           style={[
@@ -670,11 +459,11 @@ export default function IdentitiesLibraryScreen() {
           style={{ flex: 1 }}
         />
         <InkButton
-          label="形象建模"
+          label="形象设计"
           disabled={pickingAlbum || submitting}
           onPress={() => {
             prepareStudio('fresh');
-            router.push('/multiview-modeling');
+            router.push('/identity-studio');
           }}
           style={{ flex: 1 }}
         />
@@ -712,7 +501,7 @@ export default function IdentitiesLibraryScreen() {
         <TextInput
           value={renameDraft}
           onChangeText={setRenameDraft}
-          placeholder="输入形象或模组名称"
+          placeholder="输入形象名称"
           placeholderTextColor={COLORS.textMuted}
           maxLength={24}
           autoFocus
@@ -734,7 +523,6 @@ export default function IdentitiesLibraryScreen() {
         onImageLoad={activePreviewSource !== null ? onImageLoad(activePreviewSource) : undefined}
         centerActions={identityCenterActions}
         moreActions={identityMoreActions}
-        footerTopAccessory={moduleSlotAccessory}
         footerNotice={
           previewIdentity && saveAction.notice ? (
             <ModalActionNotice
@@ -743,14 +531,6 @@ export default function IdentitiesLibraryScreen() {
               actionLabel={saveAction.actionLabel}
               onAction={saveAction.actionLabel ? saveAction.handleNoticeAction : undefined}
               onDismiss={saveAction.dismissNotice}
-            />
-          ) : moduleStatusNotice ? (
-            <ModalActionNotice
-              tone={moduleStatusNotice.tone}
-              message={moduleStatusNotice.message}
-              actionLabel={moduleStatusNotice.actionLabel}
-              onAction={moduleStatusNotice.onAction}
-              onDismiss={moduleStatusNotice.onDismiss}
             />
           ) : undefined
         }
@@ -839,34 +619,6 @@ const styles = StyleSheet.create({
   cardBtnPrimaryText: {
     fontSize: 12,
     fontWeight: '600',
-  },
-  moduleSlotStrip: {
-    paddingHorizontal: 12,
-    gap: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  moduleSlotPill: {
-    minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 14,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.floatingChrome,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: COLORS.glassBorder,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  moduleStatusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: RADII.pill,
-  },
-  moduleSlotText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
   },
   renameInput: {
     ...SQUIRCLE,

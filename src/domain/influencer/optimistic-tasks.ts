@@ -80,6 +80,7 @@ export function buildOptimisticStylingTask(params: {
   title: string;
   imageUri: string | number;
   source?: 'styling' | 'retouch';
+  outputViewMode?: 'single' | 'three_view';
   modelId: string;
   modelLabel: string;
   modelVersion?: IdentityModelVersion;
@@ -99,7 +100,9 @@ export function buildOptimisticStylingTask(params: {
     initialPhase: params.initialPhase,
     createdAt: params.createdAt,
     input: {
-      ...(params.source === 'retouch' ? { mode: 'retouch' as const } : {}),
+      ...(params.source === 'retouch' || params.outputViewMode === 'three_view'
+        ? { mode: 'retouch' as const }
+        : {}),
       model: params.modelId,
       ...(params.modelVersion ? { model_version: params.modelVersion } : {}),
       resolution: params.resolution,
@@ -109,7 +112,11 @@ export function buildOptimisticStylingTask(params: {
       ...(params.prompt ? { prompt: params.prompt } : {}),
     },
     params: [
-      params.source === 'retouch' ? 'AI 修图' : '真人妆造',
+      params.source === 'retouch'
+        ? 'AI 修图'
+        : params.outputViewMode === 'three_view'
+          ? '三视图'
+          : '真人妆造',
       params.modelLabel,
       params.modelVersion || '',
       params.resolution,

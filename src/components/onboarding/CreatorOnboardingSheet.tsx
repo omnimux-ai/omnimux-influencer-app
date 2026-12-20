@@ -7,7 +7,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
-import { FEMALE_BODY_PRESETS } from '@/domain/influencer/identity-module';
+import { FEMALE_BODY_PRESETS } from '@/domain/influencer/body-presets';
 import {
   CREATOR_ROLE_OPTIONS,
   ONBOARDING_STYLE_CARDS,
@@ -35,7 +35,6 @@ export function CreatorOnboardingSheet() {
   const initialized = useAuthStore((s) => s.initialized);
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
-  const billingMe = useAuthStore((s) => s.billingMe);
   const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
   const paywallOpen = useAuthStore((s) => s.paywallOpen);
   const dismissed = useAuthStore((s) => s.onboardingGuideDismissed);
@@ -53,10 +52,7 @@ export function CreatorOnboardingSheet() {
   const [selectedStyles, setSelectedStyles] = useState<AestheticStyleTag[]>([]);
   const [selectedBody, setSelectedBody] = useState<FemaleBodyPresetId | null>(null);
 
-  const hasFreeMultiview = Boolean(
-    billingMe?.enabled && billingMe.onboarding.free_multiview_2k_available,
-  );
-  const totalSteps = hasFreeMultiview ? 3 : 2;
+  const totalSteps = 3;
 
   const visible =
     pathname === '/' &&
@@ -114,14 +110,15 @@ export function CreatorOnboardingSheet() {
     dismissOnboardingGuide();
   };
 
-  const handleStartModeling = async () => {
+  const handleStartThreeView = async () => {
     await saveUserPreferences(buildCompletedPreferences());
     dismissOnboardingGuide();
     prepareStudio('fresh');
-    const query = selectedBody
-      ? `/multiview-modeling?onboardingFree=1&bodyPreset=${encodeURIComponent(selectedBody)}`
-      : '/multiview-modeling?onboardingFree=1';
-    router.push(query as '/multiview-modeling');
+    const firstStyle = selectedStyles[0];
+    const query = firstStyle
+      ? `/identity-studio?view=three_view&styleHint=${encodeURIComponent(firstStyle)}`
+      : '/identity-studio?view=three_view';
+    router.push(query as '/identity-studio');
   };
 
   const handleStartStyling = async () => {
@@ -136,7 +133,7 @@ export function CreatorOnboardingSheet() {
   };
 
   const stepTitle =
-    step === 1 ? '选择创作身份' : step === 2 ? '挑选想拍风格' : '首次形象建模免费';
+    step === 1 ? '选择创作身份' : step === 2 ? '挑选想拍风格' : '创建专属人物形象';
 
   const footer =
     step === 1 ? (
@@ -150,30 +147,21 @@ export function CreatorOnboardingSheet() {
         }}
       />
     ) : step === 2 ? (
-      hasFreeMultiview ? (
-        <InkButton
-          label="下一步"
-          disabled={selectedStyles.length === 0}
-          style={styles.fullWidthBtn}
-          onPress={() => {
-            void Haptics.selectionAsync().catch(() => undefined);
-            setStep(3);
-          }}
-        />
-      ) : (
-        <InkButton
-          label="开启专属首页"
-          disabled={selectedStyles.length === 0}
-          style={styles.fullWidthBtn}
-          onPress={() => void handleFinishToHome()}
-        />
-      )
+      <InkButton
+        label="下一步"
+        disabled={selectedStyles.length === 0}
+        style={styles.fullWidthBtn}
+        onPress={() => {
+          void Haptics.selectionAsync().catch(() => undefined);
+          setStep(3);
+        }}
+      />
     ) : (
       <View style={styles.footerCol}>
         <InkButton
-          label="上传照片免费建模"
+          label="生成人物三视图"
           icon={<Sparkles size={15} color={accent.onPrimary} />}
-          onPress={() => void handleStartModeling()}
+          onPress={() => void handleStartThreeView()}
         />
         <InkButton
           label="先试一次真人妆造"
@@ -370,7 +358,7 @@ export function CreatorOnboardingSheet() {
       ) : (
         <View style={styles.stepBody}>
           <Text style={styles.finishCopy}>
-            偏好已就绪，上传一张正脸原照即可免费创建 2K 个人形象模组，完成后自动设为默认出镜形象。
+            偏好已就绪，上传一张正面原照即可一键生成人物三视图，完成后自动设为默认出镜形象。
           </Text>
           <View style={styles.summaryRows}>
             <View style={styles.summaryRow}>

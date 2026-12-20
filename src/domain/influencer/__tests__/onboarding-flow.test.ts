@@ -19,22 +19,22 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(sheetSrc).toContain('CREATOR_ROLE_OPTIONS');
     expect(sheetSrc).toContain('ONBOARDING_STYLE_CARDS');
     expect(sheetSrc).toContain('FEMALE_BODY_PRESETS');
-    expect(sheetSrc).toContain('/multiview-modeling?onboardingFree=1&bodyPreset=');
+    expect(sheetSrc).toContain('/identity-studio?view=three_view');
     expect(sheetSrc).toContain('/identity-studio?styleHint=');
+    expect(sheetSrc).not.toContain('/multiview-modeling');
     expect(sheetSrc).not.toContain('useToastStore');
 
     expect(guideSrc).toContain('CreatorOnboardingSheet');
     expect(layoutSrc).toContain('feedEventQueue.flush()');
   });
 
-  it('validates bodyPreset in multiview-modeling and forwards styleHint in identity-studio without altering default unselected state', async () => {
-    const [modelingSrc, studioSrc, workbenchSrc] = await Promise.all([
-      readRepoFile('app/multiview-modeling.tsx'),
+  it('forwards view and styleHint in identity-studio without altering default unselected state', async () => {
+    const [studioSrc, workbenchSrc] = await Promise.all([
       readRepoFile('app/identity-studio.tsx'),
       readRepoFile('src/components/identity/StylingWorkbench.tsx'),
     ]);
 
-    expect(modelingSrc).toContain('isFemaleBodyPresetId(bodyPreset)');
+    expect(studioSrc).toContain('initialOutputViewMode={initialOutputViewMode}');
     expect(studioSrc).toContain('onboardingStyleHint={styleHint}');
     expect(workbenchSrc).toContain('resolveOnboardingStylePresetHint');
     expect(workbenchSrc).toContain('useState<Selection>({})');

@@ -525,8 +525,7 @@ components:
 
 - `app/index.tsx`（灵感首页）：全屏封面海报、悬浮玻璃顶栏圆钮、动态主题主行动大卡 + 柔和次卡、去硬边近期作品条与热门工具、动态色分类胶囊与双列模板流。
 - `app/remake.tsx`（动作复刻）：双槽纯净人像/视频 + 底部磨砂造型 Dock 与两档弹簧抽屉 + 质量确认弹窗。
-- `app/identities.tsx` & `app/identity-studio.tsx`（我的形象 / 真人妆造）：无遮罩女性形象与模组画廊、专注单图换装的暗房工作台与磨砂 AI 修图输入浮层。
-- `app/multiview-modeling.tsx`（形象建模）：5 档女性身材标尺与多图模组生成工具。
+- `app/identities.tsx` & `app/identity-studio.tsx`（我的形象 / 形象设计）：无遮罩女性形象画廊（支持 `3:2` 横图自适应宽卡与历史 `360°` 只读切换）、专注妆造与 `单视图` / `三视图`（`3:2` 三格中灰棚拍母版）生成的暗房工作台与磨砂 AI 修图输入浮层。
 - `app/upscale-video.tsx` & `app/upscale-image.tsx`（超清视频 / 超清图片）：直观前后对比工作台。
 - `app/works.tsx`（作品）：任务队列、自适应网格与全屏玻璃控制条预览。
 - `app/me.tsx`、`app/about.tsx` & `app/recharge.tsx`（我的 / 关于 / 星钻会员）：Apple 式柔和分组列表、4 色「主题色」切换器、高亮 `display-kpi` 星钻余额与无硬框会员套餐卡。
@@ -555,7 +554,7 @@ components:
 | 视频输入槽 | `参考视频` | Source Video、原视频流 |
 | 造型微调区 | `造型参考` / `素材库` / `重置` / `添加参考` | Prompt 配方、魔改、滤镜工厂 |
 | 造型元素提取与对比 | `截取画面` / `选定画面` / `保存画面` / `直接用原图` / `提取后` / `提取前` / `生成中` | 抠图、特征剥离、AI 抽帧 |
-| 形象设计与建模工具 | `真人妆造` / `形象建模` / `形象模组` | 二次元滤镜、LoRA 建档 |
+| 形象设计工具 | `形象设计` / `真人妆造` / `单视图` / `三视图` | 形象建模、形象模组、二次元滤镜、LoRA 建档 |
 | 画质工具 | `超清视频` / `超清图片` | Upscale、超分算力引擎 |
 | 成片任务页 | `作品` | 生成队列管理中心、Tasks |
 | 计费单位 | `星钻` | Credits、USD、积分点 |
@@ -613,7 +612,7 @@ components:
 | **`DESIGN.md` v4.0 规范** | 已落地（PR #183） | 持续随设计演化同步 |
 | **Token 基建与动态 4 色主题** | 已落地：`theme-accent.ts`、`theme-storage.ts`、`theme-store.ts`、`use-theme-accent.ts` 与扩展 `tokens.ts`（含 `TYPOGRAPHY`、`MOTION_SPRINGS`、`MATERIALS`、`SQUIRCLE`），全端页面与组件均接入 `useThemeAccent()` | 持续维护 |
 | **光学玻璃与物理弹簧原语** | 已落地：`GlassSurface`（`expo-glass-effect` + `expo-blur` + 降级）、`SpringPressable`、`useAccessibilityPrefs`、核心原语（`InkButton`、`OverlayHeader`、`BottomSheetModal`、`SegmentedTrack`、`ToastHost`），并覆盖 `RetouchComposer`、`ReferenceTemplateCarousel` 与全屏预览浮条（淡出动画祖先传 `allowLiquidGlass={false}`） | 持续维护 |
-| **P0 / P1 / P2 全端页面与组件迁移** | 已落地：P0（`app/index.tsx`、`app/remake.tsx`、`RemakeStyleDock`、`RemakeGenerateSheet`、`app/me.tsx`）与 P1/P2（`works`、`recharge`、`about`、`identities`、`identity-studio`、`upscale-video`、`upscale-image`、`multiview-modeling` 及全部弹层/预览/辅助组件）已完成连续曲率、边框减法、裸色与裸圆角收敛 | 持续维护 |
+| **P0 / P1 / P2 全端页面与组件迁移** | 已落地：P0（`app/index.tsx`、`app/remake.tsx`、`RemakeStyleDock`、`RemakeGenerateSheet`、`app/me.tsx`）与 P1/P2（`works`、`recharge`、`about`、`identities`、`identity-studio` 含单视图/三视图、`upscale-video`、`upscale-image` 及全部弹层/预览/辅助组件）已完成连续曲率、边框减法、裸色与裸圆角收敛 | 持续维护 |
 | **基于封面图自动采色** | 未实现 | 二期视动态主题色板真实体验反馈决定是否引入（须避免肤色冲撞） |
 | **浅色模式（Light Mode）** | 未实现 | 当前严格保持 Darkroom-First（`userInterfaceStyle: 'dark'`），保护晚间开播与人像色准 |
 | **Android 液态玻璃差异** | 未实现原生 blur | 按 HIG 与跨端最佳实践，Android 固定回退高对比不透明表面 |
