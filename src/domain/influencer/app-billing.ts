@@ -320,6 +320,27 @@ export function isNewUserWeeklyEligible(
   return true;
 }
 
+export function syncBillingCatalogEligibility(
+  catalog: AppBillingCatalog | null,
+  me?: AppBillingMe | null,
+): AppBillingCatalog | null {
+  if (!catalog) {
+    return null;
+  }
+  if (me?.eligibility?.new_user_weekly_available !== false) {
+    return catalog;
+  }
+  let changed = false;
+  const subscriptions = catalog.subscriptions.map((sub) => {
+    if (sub.benefits.new_user_only && sub.eligible !== false) {
+      changed = true;
+      return { ...sub, eligible: false };
+    }
+    return sub;
+  });
+  return changed ? { ...catalog, subscriptions } : catalog;
+}
+
 export interface SubscriptionCadenceTier {
   id: 'weekly' | 'daily';
   label: string;

@@ -76,7 +76,7 @@ export function GlobalAuthAndPaywallModals() {
   };
 
   const activePriceLabel = activePlan
-    ? activePlan.intro_price_cents > 0 && activePlan.intro_period === 'P1W'
+    ? !isAddonMode && activePlan.intro_price_cents > 0 && activePlan.intro_period === 'P1W'
       ? `${formatCnyFromCents(activePlan.intro_price_cents)} 首周`
       : formatCnyFromCents(activePlan.price_cents)
     : undefined;
@@ -198,7 +198,9 @@ export function GlobalAuthAndPaywallModals() {
                         ? '/年'
                         : '/周';
             const meta = isAddon
-              ? `${plan.grant_credits} 星钻 永久有效`
+              ? plan.title.includes(String(plan.grant_credits))
+                ? '永久有效 不自动续费'
+                : `${plan.grant_credits} 星钻 永久有效`
               : isIntroWeekly
                 ? `次周起 ${formatCnyFromCents(plan.price_cents)}/周`
                 : isOncePass
@@ -253,15 +255,17 @@ export function GlobalAuthAndPaywallModals() {
           >
             <Text style={styles.linkText}>恢复购买</Text>
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="全部套餐"
-            disabled={billingBusy}
-            onPress={handleOpenRecharge}
-            style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}
-          >
-            <Text style={styles.linkText}>全部套餐</Text>
-          </Pressable>
+          {activePlan ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="全部套餐"
+              disabled={billingBusy}
+              onPress={handleOpenRecharge}
+              style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.linkText}>全部套餐</Text>
+            </Pressable>
+          ) : null}
         </View>
       </BottomSheetModal>
     </>

@@ -7,6 +7,7 @@ import {
   isNonRenewingSubscription,
   resolveEffectiveCredits,
   selectRestoreTransactionIdsToFinish,
+  syncBillingCatalogEligibility,
   type AppBillingCatalog,
   type AppBillingMe,
   type AppBillingProduct,
@@ -605,7 +606,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accountKey: resolvedAccountKey,
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
-        billingCatalog: billing.catalog ?? get().billingCatalog,
+        billingCatalog: syncBillingCatalogEligibility(
+          billing.catalog ?? get().billingCatalog,
+          billing.me ?? get().billingMe,
+        ),
         billingMe: billing.me ?? get().billingMe,
         username: me.display_name || me.username,
         bootstrapError: null,
@@ -633,7 +637,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return null;
       }
       const updates: Partial<AuthState> = {
-        billingCatalog: billing.catalog ?? get().billingCatalog,
+        billingCatalog: syncBillingCatalogEligibility(
+          billing.catalog ?? get().billingCatalog,
+          billing.me ?? get().billingMe,
+        ),
         billingMe: billing.me ?? get().billingMe,
         billingError: null,
       };
@@ -741,6 +748,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       );
       set({
         billingMe: nextMe,
+        billingCatalog: syncBillingCatalogEligibility(get().billingCatalog, nextMe),
         rawQuota: nextMe.balances.total_available_quota,
         credits: nextMe.balances.total_available_credits,
         billingError: null,
@@ -795,17 +803,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       );
       await StarmiroStoreKit.finishTransaction(tx.transactionId);
       const nextQuota = verified.billing.balances.total_available_quota;
-      const newUserEligible = verified.billing.eligibility?.new_user_weekly_available;
-      const currentCatalog = get().billingCatalog;
-      const nextCatalog =
-        currentCatalog && newUserEligible === false
-          ? {
-              ...currentCatalog,
-              subscriptions: currentCatalog.subscriptions.map((s) =>
-                s.benefits.new_user_only ? { ...s, eligible: false } : s,
-              ),
-            }
-          : currentCatalog;
+      const nextCatalog = syncBillingCatalogEligibility(get().billingCatalog, verified.billing);
       const resumeFn = get().pendingPaywallResumeFn;
       const { shouldResume, nextPending } = evaluateWalletResume(get().pendingPaywall, nextQuota);
       set({
@@ -866,6 +864,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const feedback = formatRestorePurchasesFeedback(res);
       set({
         billingMe: res.billing,
+        billingCatalog: syncBillingCatalogEligibility(get().billingCatalog, res.billing),
         rawQuota: res.billing.balances.total_available_quota,
         credits: res.billing.balances.total_available_credits,
         billingError: feedback.ok ? null : feedback.message,
@@ -890,6 +889,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await StarmiroStoreKit.finishTransaction(transactionId);
       set({
         billingMe: verified.billing,
+        billingCatalog: syncBillingCatalogEligibility(get().billingCatalog, verified.billing),
         rawQuota: verified.billing.balances.total_available_quota,
         credits: verified.billing.balances.total_available_credits,
       });
