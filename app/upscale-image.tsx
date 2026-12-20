@@ -72,8 +72,8 @@ export default function UpscaleImageScreen() {
 
   const [form, setForm] = useState<ImageUpscaleFormState>({
     modelId: DEFAULT_IMAGE_UPSCALE_OPTIONS.defaultModel,
-    resolution: '2K',
-    outputFormat: 'png',
+    resolution: '',
+    outputFormat: '',
   });
   const [workPickerOpen, setWorkPickerOpen] = useState(false);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
