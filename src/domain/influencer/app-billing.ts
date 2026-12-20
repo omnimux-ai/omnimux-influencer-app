@@ -107,6 +107,105 @@ export interface AppBillingOrder {
   refunded_at: number;
 }
 
+export interface AppBillingRestoreResult {
+  restored_count: number;
+  replayed_count: number;
+  failed_count: number;
+  verified_transaction_ids?: string[];
+  billing: AppBillingMe;
+}
+
+export interface RestorePurchasesFeedback {
+  message: string;
+  tone: 'success' | 'info' | 'error';
+  ok: boolean;
+}
+
+/**
+ * Selects only server-verified transaction IDs to finish in StoreKit 2.
+ * When connected to a legacy Gateway that omits `verified_transaction_ids`,
+ * fails closed (returns []) unless zero failures occurred and the synced count
+ * covers every submitted unique transaction ID.
+ */
+export function selectRestoreTransactionIdsToFinish(
+  items: readonly { transactionId: string }[],
+  result: Pick<
+    AppBillingRestoreResult,
+    'restored_count' | 'replayed_count' | 'failed_count' | 'verified_transaction_ids'
+  >,
+): string[] {
+  const uniqueItemIds: string[] = [];
+  const seenItemIds = new Set<string>();
+  for (const item of items) {
+    const id = item.transactionId.trim();
+    if (!id || seenItemIds.has(id)) continue;
+    seenItemIds.add(id);
+    uniqueItemIds.push(id);
+  }
+  if (uniqueItemIds.length === 0) {
+    return [];
+  }
+  if (Array.isArray(result.verified_transaction_ids)) {
+    const verifiedSet = new Set(
+      result.verified_transaction_ids
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim())
+        .filter(Boolean),
+    );
+    return uniqueItemIds.filter((id) => verifiedSet.has(id));
+  }
+  const synced = Math.max(0, result.restored_count) + Math.max(0, result.replayed_count);
+  const failed = Math.max(0, result.failed_count);
+  if (failed === 0 && synced >= uniqueItemIds.length) {
+    return uniqueItemIds;
+  }
+  return [];
+}
+
+export function formatRestorePurchasesFeedback(
+  result: Pick<AppBillingRestoreResult, 'restored_count' | 'replayed_count' | 'failed_count'>,
+): RestorePurchasesFeedback {
+  if (
+    !Number.isFinite(result.restored_count) ||
+    !Number.isFinite(result.replayed_count) ||
+    !Number.isFinite(result.failed_count)
+  ) {
+    return {
+      message: '购买记录同步结果异常，请稍后重试',
+      tone: 'error',
+      ok: false,
+    };
+  }
+  const synced = Math.max(0, result.restored_count) + Math.max(0, result.replayed_count);
+  const failed = Math.max(0, result.failed_count);
+  if (failed > 0 && synced > 0) {
+    return {
+      message: `已同步 ${synced} 笔购买记录，另有 ${failed} 笔核验失败，请稍后重试`,
+      tone: 'error',
+      ok: false,
+    };
+  }
+  if (failed > 0) {
+    return {
+      message: `${failed} 笔购买记录核验失败，请稍后重试`,
+      tone: 'error',
+      ok: false,
+    };
+  }
+  if (synced === 0) {
+    return {
+      message: '未发现可恢复的购买记录',
+      tone: 'info',
+      ok: true,
+    };
+  }
+  return {
+    message: `已同步 ${synced} 笔购买记录`,
+    tone: 'success',
+    ok: true,
+  };
+}
+
 export function formatCnyFromCents(cents: number): string {
   const safe = Math.max(0, Math.round(cents));
   const yuan = safe / 100;

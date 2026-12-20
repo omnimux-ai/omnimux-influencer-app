@@ -3,7 +3,9 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { getApiBaseUrl, getInitialDataMode, type DataMode } from '@/config/env';
 import {
+  formatRestorePurchasesFeedback,
   resolveEffectiveCredits,
+  selectRestoreTransactionIdsToFinish,
   type AppBillingCatalog,
   type AppBillingMe,
   type AppBillingProduct,
@@ -823,21 +825,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ billingBusy: true, billingError: null });
     try {
       const items = await StarmiroStoreKit.restorePurchases();
-      const jwsList = items.map((i) => i.jwsRepresentation).filter(Boolean);
+      const submittedItems = items.filter((i) => Boolean(i.jwsRepresentation?.trim()));
+      const jwsList = submittedItems.map((i) => i.jwsRepresentation);
       const res = await gatewayApi.restoreApplePurchases(state.token, jwsList);
-      for (const item of items) {
-        await StarmiroStoreKit.finishTransaction(item.transactionId).catch(() => undefined);
+      const finishIds = selectRestoreTransactionIdsToFinish(submittedItems, res);
+      for (const txId of finishIds) {
+        await StarmiroStoreKit.finishTransaction(txId).catch(() => undefined);
       }
+      const feedback = formatRestorePurchasesFeedback(res);
       set({
         billingMe: res.billing,
         rawQuota: res.billing.balances.total_available_quota,
         credits: res.billing.balances.total_available_credits,
-        billingError: null,
+        billingError: feedback.ok ? null : feedback.message,
       });
-      useToastStore
-        .getState()
-        .show(`已同步 ${res.restored_count + res.replayed_count} 笔购买记录`, 'success');
-      return true;
+      useToastStore.getState().show(feedback.message, feedback.tone);
+      return feedback.ok;
     } catch (error) {
       const msg = error instanceof Error ? error.message : '恢复购买失败，请稍后重试';
       set({ billingError: msg });
