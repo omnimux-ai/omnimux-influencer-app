@@ -576,4 +576,29 @@ describe('recent project picker architectural and UI contracts', () => {
       expect(Number(match[1])).toBeGreaterThanOrEqual(12);
     }
   });
+
+  it('resets template and recent FlatList scroll offsets to top on category/sub-tab switch', async () => {
+    const sheetSrc = await readRepoText('src/components/remake/RecentProjectPickerSheet.tsx');
+
+    expect(sheetSrc).toContain(
+      'const templateListRef = useRef<FlatList<HeroTemplateItem[]> | null>(null);',
+    );
+    expect(sheetSrc).toContain(
+      'const recentListRef = useRef<FlatList<RecentProjectItem> | null>(null);',
+    );
+    expect(sheetSrc).toContain('ref={templateListRef}');
+    expect(sheetSrc).toContain('ref={recentListRef}');
+    expect(sheetSrc).toContain(
+      'templateListRef.current?.scrollToOffset({ offset: 0, animated: false });',
+    );
+    expect(sheetSrc).toContain(
+      'recentListRef.current?.scrollToOffset({ offset: 0, animated: false });',
+    );
+    expect(sheetSrc).toMatch(
+      /useEffect\(\(\) => \{\s*if \(primaryTab === 'templates'\) \{\s*templateListRef\.current\?\.scrollToOffset\(\{ offset: 0, animated: false \}\);\s*\}\s*\}, \[primaryTab, activeTemplateCategory\]\);/,
+    );
+    expect(sheetSrc).toMatch(
+      /useEffect\(\(\) => \{\s*if \(primaryTab === 'recent' && activeTab !== 'link'\) \{\s*recentListRef\.current\?\.scrollToOffset\(\{ offset: 0, animated: false \}\);\s*\}\s*\}, \[primaryTab, activeTab\]\);/,
+    );
+  });
 });
