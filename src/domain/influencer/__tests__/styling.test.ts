@@ -61,7 +61,9 @@ import {
   resolveStylingPreviewSource,
   resolveStylingRailMode,
   resolveStylingStageDisplayMode,
+  resolveStylingSupportedModes,
   resolveStylingTierSpec,
+  supportsStylingRetouchMode,
 } from '../styling';
 import {
   FEMALE_PROPS,
@@ -2212,6 +2214,120 @@ describe('styling domain compiler and presets', () => {
       resolution: '1K',
     });
     expect(unsupportedModelRatio.ok).toBe(false);
+
+    // Gateway mode capability gating for retouch submissions
+    expect(supportsStylingRetouchMode(undefined)).toBe(false);
+    expect(supportsStylingRetouchMode({ modes: ['styling'] })).toBe(false);
+    expect(supportsStylingRetouchMode({ modes: ['styling', 'retouch'] })).toBe(true);
+    expect(resolveStylingSupportedModes('mock', undefined)).toBeUndefined();
+    expect(resolveStylingSupportedModes('live', undefined)).toEqual([]);
+    expect(resolveStylingSupportedModes('live', { modes: ['styling'] })).toEqual(['styling']);
+    expect(resolveStylingSupportedModes('live', { modes: ['styling', 'retouch'] })).toEqual([
+      'styling',
+      'retouch',
+    ]);
+
+    const gatedPromptOnly = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: [subject],
+      selection: {},
+      prompt: '提取服饰',
+      aspectRatio: '3:4',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'sunburst',
+      resolution: '2K',
+      supportedModes: [],
+    });
+    expect(gatedPromptOnly).toMatchObject({
+      ok: true,
+      payload: {
+        aspect_ratio: '3:4',
+        subject_images: [subject],
+        selection: {},
+        references: [],
+        prompt: '提取服饰',
+      },
+    });
+    if (gatedPromptOnly.ok) {
+      expect('mode' in gatedPromptOnly.payload).toBe(false);
+    }
+
+    const gatedRefOnly = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: [subject],
+      selection: {},
+      references: { style: { slot: 'style', url: refUrl, title: '修图参考图' } },
+      aspectRatio: '3:4',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'sunburst',
+      resolution: '2K',
+      supportedModes: [],
+    });
+    expect(gatedRefOnly).toMatchObject({
+      ok: true,
+      payload: {
+        subject_images: [subject],
+        selection: {},
+        references: [{ slot: 'style', url: refUrl, title: '修图参考图' }],
+      },
+    });
+    if (gatedRefOnly.ok) {
+      expect('mode' in gatedRefOnly.payload).toBe(false);
+    }
+
+    const gatedDropsSelection = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: [subject],
+      selection: { makeup: ['soft_glam'] },
+      prompt: '提取服饰',
+      aspectRatio: '3:4',
+      modelId: 'gpt-image-2.6',
+      resolution: '2K',
+      supportedModes: [],
+    });
+    expect(gatedDropsSelection).toMatchObject({
+      ok: true,
+      payload: {
+        selection: {},
+        prompt: '提取服饰',
+      },
+    });
+    if (gatedDropsSelection.ok) {
+      expect('mode' in gatedDropsSelection.payload).toBe(false);
+    }
+
+    const gatedEmptyRejected = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: [subject],
+      selection: {},
+      aspectRatio: '3:4',
+      modelId: 'gpt-image-2.6',
+      resolution: '2K',
+      supportedModes: [],
+    });
+    expect(gatedEmptyRejected).toEqual({
+      ok: false,
+      reason: '请输入修图要求或上传参考图',
+    });
+
+    const advertisedRetouchEmitsMode = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: [subject],
+      selection: {},
+      prompt: '提取服饰',
+      aspectRatio: '3:4',
+      modelId: 'gpt-image-2.6',
+      resolution: '2K',
+      supportedModes: ['styling', 'retouch'],
+    });
+    expect(advertisedRetouchEmitsMode).toMatchObject({
+      ok: true,
+      payload: {
+        mode: 'retouch',
+        selection: {},
+        prompt: '提取服饰',
+      },
+    });
   });
 
   it('integrates all 60 female styling props with verbatim prompts, bundled assets, category filtering, and payload parity', async () => {

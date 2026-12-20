@@ -243,6 +243,12 @@ export interface StylingCompileInput {
   taxonomy?: StylingTaxonomyData;
   models?: StylingModelOption[];
   supportedReferenceSlots?: readonly StylingRefSlot[];
+  /**
+   * Advertised server modes for `/api/influencer/v1/styling`. When provided (including `[]`),
+   * `mode: 'retouch'` is omitted from the compiled payload unless `'retouch'` is advertised,
+   * while retouch validation semantics (empty `selection`, retouch error reason) stay active.
+   */
+  supportedModes?: readonly StylingPromptMode[];
 }
 
 export interface CompiledStylingRequest {
@@ -1759,6 +1765,26 @@ function truncateRunes(input: string, maxRunes: number): string {
   return chars.length <= maxRunes ? chars.join('') : chars.slice(0, maxRunes).join('');
 }
 
+/** Returns true when `/api/influencer/v1/options` advertises `retouch` in `styling.modes`. */
+export function supportsStylingRetouchMode(
+  caps?: Pick<StylingCapabilityOptions, 'modes'>,
+): boolean {
+  return Boolean(caps?.modes?.includes('retouch'));
+}
+
+/**
+ * Resolves the mode allowlist for `compileStylingRequestPayload`.
+ * Live mode fails closed to `[]` when `/options` omits `styling.modes` so unsupported `mode`
+ * fields are omitted instead of triggering HTTP 400.
+ */
+export function resolveStylingSupportedModes(
+  dataMode: 'mock' | 'live',
+  caps?: Pick<StylingCapabilityOptions, 'modes'>,
+): readonly StylingPromptMode[] | undefined {
+  if (dataMode !== 'live') return undefined;
+  return caps?.modes ?? [];
+}
+
 export function compileStylingRequestPayload(
   input: StylingCompileInput,
 ): { ok: true; payload: CompiledStylingRequest } | { ok: false; reason: string } {
@@ -1867,11 +1893,14 @@ export function compileStylingRequestPayload(
       : undefined;
 
   const trimmedPresetId = input.presetId ? truncateRunes(input.presetId, 64) : undefined;
+  const emitRetouchMode =
+    input.mode === 'retouch' &&
+    (input.supportedModes === undefined || input.supportedModes.includes('retouch'));
 
   return {
     ok: true,
     payload: {
-      ...(input.mode === 'retouch' ? { mode: 'retouch' as const } : {}),
+      ...(emitRetouchMode ? { mode: 'retouch' as const } : {}),
       model: modelSpec.id,
       ...(resolvedModelVersion ? { model_version: resolvedModelVersion } : {}),
       resolution: resolvedResolution,

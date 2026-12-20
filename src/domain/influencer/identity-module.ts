@@ -1,4 +1,5 @@
 import { quoteIdentityGenerationCredits, type ImageModelPriceEntry } from './pricing';
+import { supportsStylingRetouchMode } from './styling';
 import type {
   FemaleBodyPresetId,
   IdentityAspectRatio,
@@ -251,7 +252,7 @@ export function resolveModuleStylingGatewayCaps(
   caps?: StylingCapabilityOptions,
   modelId: IdentityImageModelId | string = DEFAULT_MODULE_MODEL_ID,
 ): ModuleStylingGatewayCaps {
-  const supportsRetouchMode = Boolean(caps?.modes?.includes('retouch'));
+  const supportsRetouchMode = supportsStylingRetouchMode(caps);
   const modelRatios = caps?.models?.find((m) => m.id === modelId)?.aspectRatios;
   const ratios =
     modelRatios && modelRatios.length > 0 ? modelRatios : (caps?.aspectRatios ?? []);
