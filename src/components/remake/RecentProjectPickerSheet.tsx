@@ -230,6 +230,8 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
 
   const epochRef = useRef(0);
   const albumOffsetRef = useRef(0);
+  const templateListRef = useRef<FlatList<HeroTemplateItem[]> | null>(null);
+  const recentListRef = useRef<FlatList<RecentProjectItem> | null>(null);
   const onCloseRef = useRef(props.onClose);
   const onSyncWorksRef = useRef(props.onSyncWorks);
   const onSelectVideoRef = useRef(props.onSelectVideo);
@@ -444,6 +446,18 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     seenTemplateImpressionsRef.current.clear();
   }, [exploreSessionId]);
 
+  useEffect(() => {
+    if (primaryTab === 'templates') {
+      templateListRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }
+  }, [primaryTab, activeTemplateCategory]);
+
+  useEffect(() => {
+    if (primaryTab === 'recent' && activeTab !== 'link') {
+      recentListRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }
+  }, [primaryTab, activeTab]);
+
   const impressionContextRef = useRef({
     exploreSessionId,
     activeCategory: activeTemplateCategory,
@@ -494,6 +508,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
 
   const handleSelectTemplateCategory = useCallback(
     (categoryId: string) => {
+      templateListRef.current?.scrollToOffset({ offset: 0, animated: false });
       setSelectedTemplateId(null);
       setExploreCategory(categoryId);
       recordFeedEvent({
@@ -1189,6 +1204,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                     onPress={() => {
                       if (tab.id === activeTab) return;
                       void Haptics.selectionAsync().catch(() => undefined);
+                      recentListRef.current?.scrollToOffset({ offset: 0, animated: false });
                       setActiveTab(tab.id);
                       setSelectedKey(null);
                     }}
@@ -1297,6 +1313,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
               </View>
             ) : (
               <FlatList<HeroTemplateItem[]>
+                ref={templateListRef}
                 key="templates-feed-list"
                 data={templateRows}
                 keyExtractor={(row, idx) => row.map((item) => item.id).join('_') || `tpl_${idx}`}
@@ -1490,7 +1507,8 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
             {gridItems.length === 0 ? (
               renderEmptyOrLoading()
             ) : (
-              <FlatList
+              <FlatList<RecentProjectItem>
+                ref={recentListRef}
                 key="recent-grid-list"
                 data={gridItems}
                 numColumns={3}
