@@ -132,3 +132,10 @@ export function getWorkMediaCacheFileName(scope: AccountStorageScope): string {
   }
   return `starmiro-work-cache-v1-${scope}.json`;
 }
+
+export function getUserPreferencesStorageFileName(scope: IdentityStorageScope): string {
+  if (scope !== 'mock' && scope !== 'guest' && !VALID_ACCOUNT_KEY_RE.test(scope)) {
+    throw new Error(`Invalid user preferences storage scope: ${String(scope)}`);
+  }
+  return `starmiro-user-prefs-v1-${scope}.json`;
+}

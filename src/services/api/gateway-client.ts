@@ -6,7 +6,15 @@ import {
   isRequestTimeoutError,
 } from '@/domain/influencer/network-resilience';
 import type { CompiledStylingRequest } from '@/domain/influencer/styling';
-import type { GatewayExploreSnapshot } from '@/domain/influencer/explore-adapter';
+import type {
+  GatewayExploreFeedResponse,
+  GatewayExploreSnapshot,
+} from '@/domain/influencer/explore-adapter';
+import type {
+  FeedEventsBatchRequest,
+  SessionRealtimeSignal,
+} from '@/domain/influencer/recommendation-events';
+import type { UserPreferencesDto } from '@/domain/influencer/user-preferences';
 import {
   APP_PUBLIC_ASSET_MARKET,
   PublicStyleCatalogError,
@@ -223,6 +231,72 @@ export const gatewayApi = {
     return requestJson<GatewayExploreSnapshot>('/api/influencer/explore?surface=app', token);
   },
 
+  fetchExploreFeed(
+    token: string | null,
+    params: {
+      category?: string;
+      cursor?: string | null;
+      pageSize?: number;
+      sessionId?: string;
+      refresh?: boolean;
+      sessionSignals?: readonly SessionRealtimeSignal[];
+    } = {},
+    headers?: Record<string, string>,
+  ) {
+    const query = new URLSearchParams({ surface: 'app' });
+    if (params.category?.trim()) {
+      query.set('category', params.category.trim());
+    }
+    if (params.cursor?.trim()) {
+      query.set('cursor', params.cursor.trim());
+    }
+    if (typeof params.pageSize === 'number' && Number.isFinite(params.pageSize) && params.pageSize > 0) {
+      query.set('page_size', String(Math.round(params.pageSize)));
+    }
+    if (params.sessionId?.trim()) {
+      query.set('session_id', params.sessionId.trim());
+    }
+    if (params.refresh) {
+      query.set('refresh', '1');
+    }
+    if (params.sessionSignals && params.sessionSignals.length > 0) {
+      query.set('session_signals', JSON.stringify(params.sessionSignals));
+    }
+    return requestJson<GatewayExploreFeedResponse>(
+      `/api/influencer/v1/explore/feed?${query.toString()}`,
+      token,
+      { headers },
+    );
+  },
+
+  fetchUserPreferences(token: string) {
+    return requestJson<UserPreferencesDto>('/api/influencer/v1/profile/preferences', token);
+  },
+
+  upsertUserPreferences(token: string, payload: UserPreferencesDto) {
+    return requestJson<UserPreferencesDto>('/api/influencer/v1/profile/preferences', token, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  reportFeedEvents(
+    token: string,
+    payload: FeedEventsBatchRequest,
+    headers?: Record<string, string>,
+  ) {
+    return requestJson<void>(
+      '/api/influencer/v1/events/batch',
+      token,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      },
+      { timeoutMs: 8_000 },
+    );
+  },
+
   async fetchPublicStyleAssets(
     usage: PublicStyleUsage,
     options: {
@@ -415,6 +489,7 @@ export const gatewayApi = {
       prompt?: string;
       duration_sec?: number;
       source_import_id?: string;
+      rec_trace_id?: string;
     },
   ) {
     return requestJson<InfluencerTask>('/api/influencer/v1/videos', token, {

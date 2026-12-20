@@ -6334,6 +6334,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           height: info.height ?? 1920,
           sourceUrl: info.canonicalUrl,
           sourcePlatform: info.platformKey,
+          sourceImportId: info.importId,
           platformLabel: info.platform,
           mockCoverKey: presetKey,
         });
@@ -6395,6 +6396,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           mimeType: cached.mimeType,
           sourceUrl: info.canonicalUrl,
           sourcePlatform: info.platformKey,
+          sourceImportId: info.importId,
           platformLabel: info.platform,
         });
       }
