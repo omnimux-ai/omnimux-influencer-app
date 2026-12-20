@@ -41,6 +41,7 @@ import {
   getStylingCategoryLabel,
   getStylingOptionLabel,
   hasAnyStylingDraftSelection,
+  hasExplicitCostumeSelection,
   hasNonStudioSceneSelection,
   hasRetouchDraftInput,
   hasStylingCategorySelection,
@@ -962,6 +963,22 @@ describe('styling domain compiler and presets', () => {
     expect(moduleCompositeBypass).not.toContain(STYLING_PRESERVE_ORIGINAL_COSTUME_ANCHOR);
     expect(moduleCompositeBypass).not.toContain(STYLING_PRESERVE_ORIGINAL_SCENE_ANCHOR);
     expect(moduleCompositeBypass).not.toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
+
+    expect(hasExplicitCostumeSelection({ selection: { costume: ['minimal_office'] } })).toBe(true);
+    expect(hasExplicitCostumeSelection({ selection: { hair: ['classic_high_bun'] } })).toBe(false);
+    expect(hasExplicitCostumeSelection({ presetId: STYLING_PRESETS[0].id })).toBe(true);
+    expect(
+      hasExplicitCostumeSelection({
+        presetId: STYLING_PRESETS[0].id,
+        selection: { costume: [] },
+      }),
+    ).toBe(false);
+    expect(
+      hasExplicitCostumeSelection({
+        selection: { hair: ['classic_high_bun'] },
+        userPrompt: '换穿黑色风衣',
+      }),
+    ).toBe(true);
 
     expect(
       compileStylingRecipePrompt({
