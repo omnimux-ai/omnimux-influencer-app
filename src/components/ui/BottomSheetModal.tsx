@@ -21,8 +21,11 @@ import {
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  DEFAULT_OVERLAY_FULLSCREEN_OFFSET_PT,
+  DEFAULT_OVERLAY_SHEET_OPEN_OFFSET_PT,
   computeFocusedInputScrollOffset,
   computeKeyboardSheetMaxHeight,
+  computeOverlaySheetCloseTranslateY,
 } from '@/domain/influencer/sheet-keyboard';
 import { useToastStore } from '@/stores/toast-store';
 import {
@@ -87,6 +90,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   const reduceMotionRef = useRef(reduceMotion);
   const keyboardVisibleRef = useRef(false);
   const backdropContainerRef = useRef<ComponentRef<typeof View>>(null);
+  const backdropHeightRef = useRef(0);
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrollOffsetYRef = useRef(0);
   const scrollViewportHeightRef = useRef(0);
@@ -98,7 +102,10 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   const focusScrollRafRef = useRef<number | null>(null);
   const touchCheckRafRef = useRef<number | null>(null);
   const touchCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [sheetTranslateY] = useState(() => new Animated.Value(props.visible ? 0 : 48));
+  const closedOffset = props.fullscreen
+    ? DEFAULT_OVERLAY_FULLSCREEN_OFFSET_PT
+    : DEFAULT_OVERLAY_SHEET_OPEN_OFFSET_PT;
+  const [sheetTranslateY] = useState(() => new Animated.Value(props.visible ? 0 : closedOffset));
   const [backdropOpacity] = useState(() => new Animated.Value(props.visible ? 1 : 0));
 
   if (presentation === 'overlay' && prevVisible !== props.visible) {
@@ -207,6 +214,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
     (event: LayoutChangeEvent) => {
       const nextHeight = Math.round(event.nativeEvent.layout.height);
       if (nextHeight > 0) {
+        backdropHeightRef.current = nextHeight;
         setBackdropHeight((prev) => (prev === nextHeight ? prev : nextHeight));
       }
       measureBackdropWindowY();
@@ -357,6 +365,11 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
     if (presentation !== 'overlay') return;
     if (!props.visible && !closingOut) return;
 
+    const useNativeDriver = Platform.OS !== 'web';
+    const reopenOffset = props.fullscreen
+      ? DEFAULT_OVERLAY_FULLSCREEN_OFFSET_PT
+      : DEFAULT_OVERLAY_SHEET_OPEN_OFFSET_PT;
+
     sheetTranslateY.stopAnimation();
     backdropOpacity.stopAnimation();
 
@@ -370,27 +383,33 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
         Animated.spring(sheetTranslateY, {
           toValue: 0,
           ...MOTION_SPRINGS.sheet,
+          useNativeDriver,
         }),
         Animated.timing(backdropOpacity, {
           toValue: 1,
           duration: 180,
-          useNativeDriver: true,
+          useNativeDriver,
         }),
       ]).start();
     } else {
+      const closeToY = computeOverlaySheetCloseTranslateY({
+        fullscreen: props.fullscreen,
+        backdropHeight: backdropHeightRef.current,
+      });
       Animated.parallel([
         Animated.timing(sheetTranslateY, {
-          toValue: props.fullscreen ? 24 : 48,
+          toValue: closeToY,
           duration: reduceMotion ? 0 : 170,
-          useNativeDriver: true,
+          useNativeDriver,
         }),
         Animated.timing(backdropOpacity, {
           toValue: 0,
           duration: reduceMotion ? 0 : 170,
-          useNativeDriver: true,
+          useNativeDriver,
         }),
       ]).start(({ finished }) => {
         if (finished && !visibleRef.current) {
+          sheetTranslateY.setValue(reopenOffset);
           setClosingOut(false);
         }
       });
@@ -548,13 +567,15 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
         onLayout={handleBackdropLayout}
         style={styles.flex}
       >
-        <Animated.View
-          style={[
-            styles.backdrop,
-            props.fullscreen && styles.backdropFull,
-            presentation === 'overlay' && { opacity: backdropOpacity },
-          ]}
-        >
+        <View style={styles.backdropContainer}>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              props.fullscreen ? styles.backdropFull : styles.backdropScrim,
+              presentation === 'overlay' && { opacity: backdropOpacity },
+            ]}
+          />
           {!props.fullscreen ? (
             dismissible ? (
               <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel="关闭弹窗" />
@@ -565,12 +586,15 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
           {presentation === 'overlay' ? (
             <Animated.View
               style={[
-                props.fullscreen ? styles.flex : styles.overlaySheetWrap,
+                props.fullscreen ? styles.overlayFullWrap : styles.overlaySheetWrap,
                 !props.fullscreen && sheetSize === 'auto' && styles.sheetAuto,
                 !props.fullscreen && sheetSize === 'medium' && styles.sheetMedium,
                 !props.fullscreen && sheetSize === 'tall' && styles.sheetTall,
                 !props.fullscreen &&
                   keyboardSheetMaxHeight !== null && { maxHeight: keyboardSheetMaxHeight },
+                props.fullscreen || reduceMotion
+                  ? { opacity: backdropOpacity }
+                  : null,
                 !reduceMotion && { transform: [{ translateY: sheetTranslateY }] },
               ]}
             >
@@ -579,7 +603,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
           ) : (
             sheetCardContent
           )}
-        </Animated.View>
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
@@ -636,12 +660,20 @@ const styles = StyleSheet.create({
   overlaySheetWrap: {
     width: '100%',
     maxHeight: '88%',
+    zIndex: 2,
   },
-  backdrop: {
+  overlayFullWrap: {
+    flex: 1,
+    zIndex: 2,
+  },
+  backdropContainer: {
     flex: 1,
     width: '100%',
     height: '100%',
     justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  backdropScrim: {
     backgroundColor: COLORS.backdropDim,
   },
   backdropFull: {
@@ -649,6 +681,7 @@ const styles = StyleSheet.create({
   },
   dismissArea: {
     flex: 1,
+    zIndex: 1,
   },
   sheet: {
     ...SQUIRCLE,
@@ -660,6 +693,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: RADII.sheet,
     borderTopRightRadius: RADII.sheet,
     overflow: 'hidden',
+    zIndex: 2,
   },
   sheetModalMax: {
     maxHeight: '88%',
