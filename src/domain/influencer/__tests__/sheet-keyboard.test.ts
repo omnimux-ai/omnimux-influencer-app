@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import {
   DEFAULT_FOCUSED_INPUT_MARGIN_PT,
+  DEFAULT_OVERLAY_FULLSCREEN_OFFSET_PT,
+  DEFAULT_OVERLAY_SHEET_CLOSE_FALLBACK_PT,
   computeFocusedInputScrollOffset,
   computeKeyboardSheetMaxHeight,
   computeKeyboardSheetTopClearance,
+  computeOverlaySheetCloseTranslateY,
 } from '@/domain/influencer/sheet-keyboard';
 
 const readRepoText = (relPath: string): Promise<string> =>
@@ -229,6 +232,31 @@ describe('sheet-keyboard geometry helpers', () => {
       expect(workbenchSrc).toMatch(
         /title="确认生成清单"[\s\S]{0,120}presentation="overlay"[\s\S]{0,120}avoidKeyboard=\{false\}/,
       );
+    });
+
+    it('decouples overlay backdrop opacity from non-fullscreen sheet cards and slides sheets fully off-screen on close', async () => {
+      expect(computeOverlaySheetCloseTranslateY({ fullscreen: true, backdropHeight: 844 })).toBe(
+        DEFAULT_OVERLAY_FULLSCREEN_OFFSET_PT,
+      );
+      expect(computeOverlaySheetCloseTranslateY({})).toBe(DEFAULT_OVERLAY_SHEET_CLOSE_FALLBACK_PT);
+      expect(computeOverlaySheetCloseTranslateY({ backdropHeight: 0 })).toBe(
+        DEFAULT_OVERLAY_SHEET_CLOSE_FALLBACK_PT,
+      );
+      expect(computeOverlaySheetCloseTranslateY({ backdropHeight: 320 })).toBe(
+        DEFAULT_OVERLAY_SHEET_CLOSE_FALLBACK_PT,
+      );
+      expect(computeOverlaySheetCloseTranslateY({ backdropHeight: 844 })).toBe(844);
+
+      const sheetSrc = await readRepoText('src/components/ui/BottomSheetModal.tsx');
+      expect(sheetSrc).toContain('computeOverlaySheetCloseTranslateY');
+      expect(sheetSrc).toContain("const useNativeDriver = Platform.OS !== 'web';");
+      expect(sheetSrc).toMatch(
+        /<View style=\{styles\.backdropContainer\}>\s*<Animated\.View\s*pointerEvents="none"\s*style=\{\[\s*StyleSheet\.absoluteFill,\s*props\.fullscreen \? styles\.backdropFull : styles\.backdropScrim,\s*presentation === 'overlay' && \{ opacity: backdropOpacity \},/,
+      );
+      expect(sheetSrc).toMatch(
+        /props\.fullscreen \|\| reduceMotion\s*\?\s*\{\s*opacity:\s*backdropOpacity\s*\}\s*:\s*null/,
+      );
+      expect(sheetSrc).not.toContain('styles.backdrop,');
     });
   });
 });

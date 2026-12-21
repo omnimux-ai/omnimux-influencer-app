@@ -2,6 +2,9 @@ export const DEFAULT_FOCUSED_INPUT_MARGIN_PT = 16;
 export const DEFAULT_KEYBOARD_SHEET_MIN_DISMISS_PT = 12;
 export const DEFAULT_KEYBOARD_STATUS_BAR_GAP_PT = 8;
 export const DEFAULT_KEYBOARD_SHEET_MIN_HEIGHT_PT = 180;
+export const DEFAULT_OVERLAY_SHEET_OPEN_OFFSET_PT = 48;
+export const DEFAULT_OVERLAY_FULLSCREEN_OFFSET_PT = 24;
+export const DEFAULT_OVERLAY_SHEET_CLOSE_FALLBACK_PT = 480;
 
 export interface FocusedInputScrollParams {
   /** Y coordinate of the focused input relative to the ScrollView content origin. */
@@ -124,4 +127,24 @@ export function computeKeyboardSheetMaxHeight(
       : DEFAULT_KEYBOARD_SHEET_MIN_HEIGHT_PT;
   const topClearance = computeKeyboardSheetTopClearance(params);
   return Math.round(Math.max(Math.min(minHeight, backdropHeight), backdropHeight - topClearance));
+}
+
+/**
+ * Computes the exit translateY distance for overlay sheets so opaque bottom cards
+ * slide fully off-screen without fading into underlying controls.
+ */
+export function computeOverlaySheetCloseTranslateY(params: {
+  fullscreen?: boolean;
+  backdropHeight?: number;
+}): number {
+  if (params.fullscreen) {
+    return DEFAULT_OVERLAY_FULLSCREEN_OFFSET_PT;
+  }
+  const height =
+    typeof params.backdropHeight === 'number' &&
+    Number.isFinite(params.backdropHeight) &&
+    params.backdropHeight > 0
+      ? Math.round(params.backdropHeight)
+      : 0;
+  return Math.max(height, DEFAULT_OVERLAY_SHEET_CLOSE_FALLBACK_PT);
 }
