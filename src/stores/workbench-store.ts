@@ -171,6 +171,7 @@ import {
   resolveActiveCustomRefMedia,
 } from '@/domain/influencer/style-extract';
 import {
+  MAX_STYLE_REF_HISTORY_PER_DIM,
   buildRefImageFromStyleHistory,
   buildStyleExtractRecordFromHistory,
   collectStyleRefHistoryPersistedFileNames,
@@ -185,6 +186,17 @@ import {
   removeStyleReferenceHistoryItemFromMap,
   upsertStyleReferenceHistoryItem,
 } from '@/domain/influencer/style-reference-history';
+import {
+  applyStyleDefaultsToDraft,
+  filterStyleDefaultsForScope,
+  getStyleDefaultHistoryId,
+  getStyleDefaultKey,
+  isHistoryItemDefault,
+  resolveDefaultStyleEntryFromActive,
+  validateStyleDefaults,
+  type StyleDefaultEntry,
+  type StyleDefaultsByDim,
+} from '@/domain/influencer/style-defaults';
 import {
   STYLING_PRESETS,
   THREE_VIEW_LOCKED_ASPECT_RATIO,
@@ -332,6 +344,10 @@ import {
   persistStyleReferenceFile,
   savePersistedStyleReferenceHistory,
 } from '@/services/storage/style-reference-history-storage';
+import {
+  loadPersistedStyleDefaults,
+  savePersistedStyleDefaults,
+} from '@/services/storage/style-defaults-storage';
 import { useAuthStore } from './auth-store';
 import { useToastStore } from './toast-store';
 
@@ -733,6 +749,7 @@ interface WorkbenchState {
   styleCustomImages: StyleCustomImages;
   styleExtracts: Partial<Record<StyleDimensionId, StyleExtractRecord>>;
   styleReferenceHistory: StyleReferenceHistoryByDim;
+  styleDefaults: StyleDefaultsByDim;
   publicStyleSelections: Partial<Record<StyleDimensionId, PublicStyleSelection>>;
   publicStyleAssets: Partial<Record<StyleDimensionId, PublicStyleAsset>>;
   styleSelectionOrder: StyleDimensionId[];
@@ -889,6 +906,13 @@ interface WorkbenchState {
   removeStyleCustomImage: (dim: StyleDimensionId) => void;
   selectStyleReferenceHistoryItem: (dim: StyleDimensionId, historyId: string) => void;
   removeStyleReferenceHistoryItem: (dim: StyleDimensionId, historyId: string) => void;
+  setStyleDefault: (
+    dim: StyleDimensionId,
+    entry: StyleDefaultEntry,
+    opts?: { select?: boolean },
+  ) => void;
+  setActiveStyleAsDefault: (dim: StyleDimensionId) => void;
+  clearStyleDefault: (dim: StyleDimensionId) => void;
   applyStyleDirectImage: (dim: StyleDimensionId, input: StyleReferenceInput) => void;
   startStyleElementExtract: (dim: StyleDimensionId, input: StyleReferenceInput) => Promise<boolean>;
   setStyleExtractViewMode: (dim: StyleDimensionId, viewMode: 'extracted' | 'original') => void;
@@ -1901,6 +1925,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   styleCustomImages: {},
   styleExtracts: {},
   styleReferenceHistory: createEmptyStyleReferenceHistory(),
+  styleDefaults: {},
   publicStyleSelections: {},
   publicStyleAssets: {},
   styleSelectionOrder: [],
@@ -2060,7 +2085,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         nextStyleCustomImages,
         {},
       ),
-      ...(scopeChanged ? { styleReferenceHistory: createEmptyStyleReferenceHistory() } : {}),
+      ...(scopeChanged
+        ? {
+            styleReferenceHistory: createEmptyStyleReferenceHistory(),
+            styleDefaults: {},
+          }
+        : {}),
       remakeCustomImages: nextCustomImages,
       syncingTasks: false,
       loadingMoreTasks: false,
@@ -2132,6 +2162,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       persistedPrefs,
       persistedFavorites,
       persistedStyleHistory,
+      persistedStyleDefaults,
     ] = await Promise.all([
       loadPersistedIdentities(targetScope),
       isLiveAccountScope(targetScope)
@@ -2144,6 +2175,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       loadStoredUserPreferences(targetScope),
       loadStoredTemplateFavorites(targetScope),
       loadPersistedStyleReferenceHistory(targetScope),
+      loadPersistedStyleDefaults(targetScope),
       clearLegacyUnscopedIdentityStorage(),
       clearLegacyUnscopedHiddenWorksStorage(),
     ]);
@@ -2182,6 +2214,50 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         : mergeStyleReferenceHistoryByDim(get().styleReferenceHistory, persistedStyleHistory),
       targetScope,
     );
+
+    const mockPresetIdsByDim: Record<StyleDimensionId, string[]> = {
+      outfit: STYLE_PRESETS.outfit
+        .map((p) => p.id)
+        .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
+      hair: STYLE_PRESETS.hair
+        .map((p) => p.id)
+        .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
+      accessory: STYLE_PRESETS.accessory
+        .map((p) => p.id)
+        .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
+      scene: STYLE_PRESETS.scene
+        .map((p) => p.id)
+        .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
+    };
+    const validatedDefaults = validateStyleDefaults({
+      defaults: persistedStyleDefaults,
+      scope: targetScope,
+      history: mergedStyleHistory,
+      mockPresetIdsByDim: mode === 'mock' ? mockPresetIdsByDim : undefined,
+    });
+    const resolvedStyleDefaults: StyleDefaultsByDim = scopeChanged
+      ? filterStyleDefaultsForScope(
+          { ...validatedDefaults.validDefaults, ...get().styleDefaults },
+          targetScope,
+        )
+      : get().styleDefaults;
+    if (validatedDefaults.prunedDims.length > 0 && targetScope) {
+      void savePersistedStyleDefaults(targetScope, resolvedStyleDefaults);
+    }
+    const currentAfterAsync = get();
+    const draftWithDefaults = scopeChanged
+      ? applyStyleDefaultsToDraft({
+          defaults: resolvedStyleDefaults,
+          history: mergedStyleHistory,
+          currentOverrides: currentAfterAsync.styleOverrides,
+          currentCustomImages: currentAfterAsync.styleCustomImages,
+          currentExtracts: currentAfterAsync.styleExtracts,
+          currentPublicSelections: currentAfterAsync.publicStyleSelections,
+          currentPublicAssets: currentAfterAsync.publicStyleAssets,
+          currentSelectionOrder: currentAfterAsync.styleSelectionOrder,
+          onlyUnselectedDims: true,
+        })
+      : null;
 
     if (mode === 'mock') {
       const deduped = dedupeIdentities([
@@ -2228,6 +2304,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         favoriteTemplates: persistedFavorites,
         favoritesLoaded: true,
         styleReferenceHistory: mergedStyleHistory,
+        ...(scopeChanged
+          ? {
+              styleDefaults: resolvedStyleDefaults,
+              ...(draftWithDefaults
+                ? {
+                    styleOverrides: draftWithDefaults.styleOverrides,
+                    styleCustomImages: draftWithDefaults.styleCustomImages,
+                    styleExtracts: draftWithDefaults.styleExtracts,
+                    publicStyleSelections: draftWithDefaults.publicStyleSelections,
+                    publicStyleAssets: draftWithDefaults.publicStyleAssets,
+                    styleSelectionOrder: draftWithDefaults.styleSelectionOrder,
+                  }
+                : {}),
+            }
+          : {}),
         gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
         pendingMultiviewTaskIds: {},
         pendingAutoDefaultIdentityTaskIds: {},
@@ -2301,6 +2392,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       favoriteTemplates: persistedFavorites,
       favoritesLoaded: true,
       styleReferenceHistory: mergedStyleHistory,
+      ...(scopeChanged
+        ? {
+            styleDefaults: resolvedStyleDefaults,
+            ...(draftWithDefaults
+              ? {
+                  styleOverrides: draftWithDefaults.styleOverrides,
+                  styleCustomImages: draftWithDefaults.styleCustomImages,
+                  styleExtracts: draftWithDefaults.styleExtracts,
+                  publicStyleSelections: draftWithDefaults.publicStyleSelections,
+                  publicStyleAssets: draftWithDefaults.publicStyleAssets,
+                  styleSelectionOrder: draftWithDefaults.styleSelectionOrder,
+                }
+              : {}),
+          }
+        : {}),
       optimisticTasks: preservedOptimistic,
       localWorks: mergedLocalWorks,
       works: mergeWorksWithOptimisticTasks(preservedOptimistic, mergedLocalWorks, baseLiveWorks),
@@ -2315,6 +2421,116 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     });
 
     const jobs: Promise<unknown>[] = [get().loadLiveExplore()];
+    const publicDefaultEntries = STYLE_DIMENSION_ORDER.map((dim) => ({
+      dim,
+      entry: resolvedStyleDefaults[dim],
+    })).filter(
+      (
+        row,
+      ): row is {
+        dim: StyleDimensionId;
+        entry: Extract<StyleDefaultEntry, { kind: 'public' }>;
+      } => row.entry?.kind === 'public',
+    );
+    if (publicDefaultEntries.length > 0) {
+      jobs.push(
+        (async () => {
+          const results = await Promise.allSettled(
+            publicDefaultEntries.map(async ({ dim, entry }) => ({
+              dim,
+              entry,
+              outcome: await gatewayApi.verifyPublicStyleReference(entry.selection.ref),
+            })),
+          );
+          if (reqEpoch !== hydrateSessionEpoch || getCurrentStorageScope() !== targetScope) {
+            return;
+          }
+          let defaultsChanged = false;
+          let nextDefaults: StyleDefaultsByDim = { ...get().styleDefaults };
+          const stateSnapshot = get();
+          let nextOverrides = stateSnapshot.styleOverrides;
+          let nextPublicSelections = stateSnapshot.publicStyleSelections;
+          let nextPublicAssets = stateSnapshot.publicStyleAssets;
+          let nextOrder = stateSnapshot.styleSelectionOrder;
+          let draftChanged = false;
+
+          for (const settled of results) {
+            if (settled.status !== 'fulfilled') continue;
+            const { dim, entry, outcome } = settled.value;
+            const currentDefault = nextDefaults[dim];
+            if (getStyleDefaultKey(currentDefault) !== getStyleDefaultKey(entry)) {
+              continue;
+            }
+            const refKey = publicStyleReferenceKey(entry.selection.ref);
+
+            if (outcome.status === 'valid' && currentDefault?.kind === 'public') {
+              if (outcome.url !== currentDefault.selection.imageUrl) {
+                const updatedSelection: PublicStyleSelection = {
+                  ...currentDefault.selection,
+                  imageUrl: outcome.url,
+                };
+                nextDefaults = {
+                  ...nextDefaults,
+                  [dim]: {
+                    ...currentDefault,
+                    selection: updatedSelection,
+                  },
+                };
+                defaultsChanged = true;
+                const activeSel = nextPublicSelections[dim];
+                if (
+                  nextOverrides[dim] === refKey &&
+                  activeSel &&
+                  publicStyleReferenceKey(activeSel.ref) === refKey
+                ) {
+                  nextPublicSelections = {
+                    ...nextPublicSelections,
+                    [dim]: updatedSelection,
+                  };
+                  draftChanged = true;
+                }
+              }
+              continue;
+            }
+
+            if (outcome.status === 'unavailable') {
+              const pruned = { ...nextDefaults };
+              delete pruned[dim];
+              nextDefaults = pruned;
+              defaultsChanged = true;
+              if (nextOverrides[dim] === refKey) {
+                nextOverrides = { ...nextOverrides, [dim]: FOLLOW_STYLE_OVERRIDE_ID };
+                const selCopy = { ...nextPublicSelections };
+                delete selCopy[dim];
+                nextPublicSelections = selCopy;
+                const assetCopy = { ...nextPublicAssets };
+                delete assetCopy[dim];
+                nextPublicAssets = assetCopy;
+                nextOrder = updateStyleSelectionOrder(nextOrder, dim, false);
+                draftChanged = true;
+              }
+            }
+          }
+
+          if (defaultsChanged || draftChanged) {
+            set({
+              ...(defaultsChanged ? { styleDefaults: nextDefaults } : {}),
+              ...(draftChanged
+                ? {
+                    styleOverrides: nextOverrides,
+                    publicStyleSelections: nextPublicSelections,
+                    publicStyleAssets: nextPublicAssets,
+                    styleSelectionOrder: nextOrder,
+                  }
+                : {}),
+            });
+            if (defaultsChanged && targetScope) {
+              void savePersistedStyleDefaults(targetScope, nextDefaults);
+            }
+          }
+        })(),
+      );
+    }
     if (token) {
       jobs.push(get().refreshLivePricing());
       if (isLiveAccountScope(targetScope)) {
@@ -3860,6 +4076,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const persistScope = getCurrentStorageScope();
     let removedEntry: StyleReferenceHistoryItem | null = null;
     let nextHistorySnapshot: StyleReferenceHistoryByDim | null = null;
+    let defaultsCleared = false;
+    let nextDefaultsSnapshot: StyleDefaultsByDim | null = null;
 
     set((state) => {
       const removed = removeStyleReferenceHistoryItemFromMap(
@@ -3871,11 +4089,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       removedEntry = removed.removedItem;
       nextHistorySnapshot = removed.nextHistory;
 
+      let nextDefaults = state.styleDefaults;
+      if (isHistoryItemDefault(state.styleDefaults[dim], historyId)) {
+        nextDefaults = { ...state.styleDefaults };
+        delete nextDefaults[dim];
+        defaultsCleared = true;
+        nextDefaultsSnapshot = nextDefaults;
+      }
+
       const isActiveCustom =
         state.styleOverrides[dim] === CUSTOM_STYLE_OVERRIDE_ID &&
         state.styleCustomImages[dim]?.id === historyId;
       if (!isActiveCustom) {
-        return { styleReferenceHistory: removed.nextHistory };
+        return {
+          styleReferenceHistory: removed.nextHistory,
+          ...(defaultsCleared ? { styleDefaults: nextDefaults } : {}),
+        };
       }
 
       const nextExtracts = { ...state.styleExtracts };
@@ -3889,6 +4118,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         ...cleared,
         styleExtracts: nextExtracts,
         styleReferenceHistory: removed.nextHistory,
+        ...(defaultsCleared ? { styleDefaults: nextDefaults } : {}),
         styleSelectionOrder: syncStyleSelectionOrder(
           state.styleSelectionOrder,
           cleared.styleOverrides,
@@ -3901,10 +4131,75 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (!removedEntry || !nextHistorySnapshot) return;
     const latestHistory = nextHistorySnapshot;
     void savePersistedStyleReferenceHistory(persistScope, latestHistory);
+    if (defaultsCleared && nextDefaultsSnapshot) {
+      void savePersistedStyleDefaults(persistScope, nextDefaultsSnapshot);
+    }
     deletePersistedStyleReferenceFiles(
       [removedEntry],
       collectStyleRefHistoryPersistedFileNames(latestHistory),
     );
+  },
+
+  setStyleDefault(dim, entry, opts) {
+    const persistScope = getCurrentStorageScope();
+    const scoped = filterStyleDefaultsForScope({ [dim]: entry }, persistScope)[dim];
+    if (!scoped) return;
+
+    const current = get();
+    if (scoped.kind === 'history') {
+      const exists = (current.styleReferenceHistory[dim] ?? []).some(
+        (item) => item.id === scoped.historyId,
+      );
+      if (!exists) return;
+    } else if (scoped.kind === 'mock') {
+      const exists = (STYLE_PRESETS[dim] ?? []).some(
+        (preset) => preset.id === scoped.presetId && preset.id !== FOLLOW_STYLE_OVERRIDE_ID,
+      );
+      if (!exists) return;
+    }
+
+    const nextDefaults: StyleDefaultsByDim = {
+      ...current.styleDefaults,
+      [dim]: scoped,
+    };
+    set({ styleDefaults: nextDefaults });
+    void savePersistedStyleDefaults(persistScope, nextDefaults);
+
+    if (opts?.select !== false) {
+      if (scoped.kind === 'history') {
+        get().selectStyleReferenceHistoryItem(dim, scoped.historyId);
+      } else if (scoped.kind === 'mock') {
+        get().setStyleOverride(dim, scoped.presetId);
+      } else if (scoped.kind === 'public') {
+        get().setPublicStyleSelection(dim, scoped.selection, scoped.asset);
+      }
+    }
+  },
+
+  setActiveStyleAsDefault(dim) {
+    const state = get();
+    const mode = useAuthStore.getState().dataMode;
+    const entry = resolveDefaultStyleEntryFromActive({
+      dim,
+      mode,
+      overrideId: state.styleOverrides[dim],
+      customImage: state.styleCustomImages[dim] ?? null,
+      publicSelection: state.publicStyleSelections[dim] ?? null,
+      publicAsset: state.publicStyleAssets[dim] ?? null,
+      historyItems: state.styleReferenceHistory[dim] ?? [],
+    });
+    if (!entry) return;
+    get().setStyleDefault(dim, entry, { select: false });
+  },
+
+  clearStyleDefault(dim) {
+    const persistScope = getCurrentStorageScope();
+    const current = get().styleDefaults;
+    if (!current[dim]) return;
+    const nextDefaults: StyleDefaultsByDim = { ...current };
+    delete nextDefaults[dim];
+    set({ styleDefaults: nextDefaults });
+    void savePersistedStyleDefaults(persistScope, nextDefaults);
   },
 
   applyStyleDirectImage(dim, input) {
@@ -3940,7 +4235,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     let evictedForPersist: StyleReferenceHistoryItem[] = [];
 
     set((state) => {
-      const upserted = upsertStyleReferenceHistoryItem(state.styleReferenceHistory, candidateItem);
+      const upserted = upsertStyleReferenceHistoryItem(
+        state.styleReferenceHistory,
+        candidateItem,
+        MAX_STYLE_REF_HISTORY_PER_DIM,
+        getStyleDefaultHistoryId(state.styleDefaults[dim]),
+      );
       storedItemForPersist = upserted.storedItem;
       evictedForPersist = upserted.evictedItems;
 
@@ -4147,6 +4447,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             const upserted = upsertStyleReferenceHistoryItem(
               curr.styleReferenceHistory,
               candidateItem,
+              MAX_STYLE_REF_HISTORY_PER_DIM,
+              getStyleDefaultHistoryId(curr.styleDefaults[dim]),
             );
             storedItemForPersist = upserted.storedItem;
             evictedForPersist = upserted.evictedItems;
@@ -4284,6 +4586,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             const upserted = upsertStyleReferenceHistoryItem(
               curr.styleReferenceHistory,
               candidateItem,
+              MAX_STYLE_REF_HISTORY_PER_DIM,
+              getStyleDefaultHistoryId(curr.styleDefaults[dim]),
             );
             storedItemForPersist = upserted.storedItem;
             evictedForPersist = upserted.evictedItems;

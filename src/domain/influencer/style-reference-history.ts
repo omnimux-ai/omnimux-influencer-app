@@ -258,6 +258,7 @@ export function upsertStyleReferenceHistoryItem(
   history: StyleReferenceHistoryByDim,
   item: StyleReferenceHistoryItem,
   maxPerDim: number = MAX_STYLE_REF_HISTORY_PER_DIM,
+  pinnedId?: string | null,
 ): {
   nextHistory: StyleReferenceHistoryByDim;
   evictedItems: StyleReferenceHistoryItem[];
@@ -278,8 +279,24 @@ export function upsertStyleReferenceHistoryItem(
   }
 
   const combined = [storedItem, ...remaining];
-  const kept = combined.slice(0, safeMax);
-  const evictedItems = combined.slice(safeMax);
+  let kept: StyleReferenceHistoryItem[];
+  let evictedItems: StyleReferenceHistoryItem[];
+
+  if (combined.length <= safeMax) {
+    kept = combined;
+    evictedItems = [];
+  } else {
+    const pinnedIdx = pinnedId ? combined.findIndex((entry) => entry.id === pinnedId) : -1;
+    if (pinnedIdx >= safeMax) {
+      const pinnedItem = combined[pinnedIdx];
+      const keepCount = Math.max(0, safeMax - 1);
+      kept = [...combined.slice(0, keepCount), pinnedItem];
+      evictedItems = combined.filter((_, idx) => idx >= keepCount && idx !== pinnedIdx);
+    } else {
+      kept = combined.slice(0, safeMax);
+      evictedItems = combined.slice(safeMax);
+    }
+  }
 
   return {
     nextHistory: {
