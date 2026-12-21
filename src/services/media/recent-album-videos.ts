@@ -288,6 +288,9 @@ export async function pickSystemAlbumVideoToRefMeta(
       mediaTypes: ['videos'],
       allowsEditing: false,
       quality: 1,
+      videoExportPreset: ImagePicker.VideoExportPreset.Passthrough,
+      preferredAssetRepresentationMode:
+        ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
     });
     if (result.canceled || !result.assets?.[0]) {
       return { status: 'canceled' };

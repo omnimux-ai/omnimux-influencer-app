@@ -264,7 +264,16 @@ import {
   resolveLocalFileMeta,
 } from '@/services/api/media-probe';
 import { uploadLocalMediaToGateway } from '@/services/api/media-upload';
+import {
+  isGatewayVideoTimelineOrContainerError,
+  shouldCheckLocalVideoForNormalization,
+} from '@/domain/influencer/video-container-check';
 import { cleanupCapturedFrameFile } from '@/services/media/video-frame-capture';
+import {
+  inspectLocalVideoGatewayCompliance,
+  isVideoNormalizerAvailable,
+  normalizeReferenceVideoForGateway,
+} from '@/services/media/video-normalizer';
 import {
   downloadExtractedVideoToCache,
   type CachedExtractedVideo,
@@ -1410,40 +1419,62 @@ async function resolveAndUploadRefVideoToGateway(params: {
   token: string;
   refVideo: MediaVideoMeta;
   scope?: IdentityStorageScope | null;
-}): Promise<{ fileUrl: string; localUri: string; bytes: number; mimeType: string }> {
+}): Promise<{
+  fileUrl: string;
+  localUri: string;
+  bytes: number;
+  mimeType: string;
+  normalized: boolean;
+}> {
   const { refVideo } = params;
   const fallbackMime = refVideo.container === 'mov' ? 'video/quicktime' : 'video/mp4';
+  let bypassRemoteShortcut = false;
+
   if (refVideo.uploadedGatewayUrl) {
-    return {
-      fileUrl: refVideo.uploadedGatewayUrl,
-      localUri: refVideo.uri,
-      bytes: refVideo.bytes ?? 0,
-      mimeType: refVideo.mimeType ?? fallbackMime,
-    };
+    if (shouldCheckLocalVideoForNormalization(refVideo.uri)) {
+      const inspection = await inspectLocalVideoGatewayCompliance(refVideo.uri);
+      if (inspection && !inspection.compliant) {
+        bypassRemoteShortcut = true;
+      }
+    }
+    if (!bypassRemoteShortcut) {
+      return {
+        fileUrl: refVideo.uploadedGatewayUrl,
+        localUri: refVideo.uri,
+        bytes: refVideo.bytes ?? 0,
+        mimeType: refVideo.mimeType ?? fallbackMime,
+        normalized: false,
+      };
+    }
   }
   if (
-    refVideo.sourceKind === 'explore' ||
-    (refVideo.sourceKind === 'work' && isDirectHttpMediaUrl(refVideo.uri)) ||
-    isOwnedGatewayReferenceUrl(refVideo.uri, getApiBaseUrl())
+    !bypassRemoteShortcut &&
+    (refVideo.sourceKind === 'explore' ||
+      (refVideo.sourceKind === 'work' && isDirectHttpMediaUrl(refVideo.uri)) ||
+      isOwnedGatewayReferenceUrl(refVideo.uri, getApiBaseUrl()))
   ) {
     return {
       fileUrl: refVideo.uri,
       localUri: refVideo.uri,
       bytes: refVideo.bytes ?? 0,
       mimeType: refVideo.mimeType ?? fallbackMime,
+      normalized: false,
     };
   }
 
   let localVideoUri = refVideo.uri;
   let knownBytes = refVideo.bytes;
   let knownMime = refVideo.mimeType;
+  let effectiveContainer: 'mp4' | 'mov' = refVideo.container === 'mov' ? 'mov' : 'mp4';
+  let effectiveFileName = refVideo.fileName;
+  let didNormalize = false;
 
   const doResolveAndUpload = async (): Promise<string> => {
     if (isDirectHttpMediaUrl(localVideoUri)) {
       const downloaded = await downloadExtractedVideoToCache({
         downloadUrl: refVideo.downloadUrl || localVideoUri,
         expiresAt: refVideo.mediaExpiresAt,
-        container: refVideo.container === 'mov' ? 'mov' : 'mp4',
+        container: effectiveContainer,
         cacheKey: refVideo.sourcePlatform ?? 'ref',
       });
       localVideoUri = downloaded.localUri;
@@ -1451,11 +1482,26 @@ async function resolveAndUploadRefVideoToGateway(params: {
       knownMime = downloaded.mimeType;
     }
 
+    const normalized = await normalizeReferenceVideoForGateway({
+      localUri: localVideoUri,
+      fileName: effectiveFileName,
+      mimeType: knownMime,
+      bytes: knownBytes,
+    });
+    localVideoUri = normalized.uri;
+    effectiveFileName = normalized.fileName;
+    effectiveContainer = normalized.container;
+    knownMime = normalized.mimeType;
+    if (normalized.bytes && normalized.bytes > 0) {
+      knownBytes = normalized.bytes;
+    }
+    didNormalize = normalized.normalized;
+
     const videoMeta = await resolveLocalFileMeta({
       uri: localVideoUri,
       knownBytes,
       knownMime,
-      fallbackMime,
+      fallbackMime: effectiveContainer === 'mov' ? 'video/quicktime' : 'video/mp4',
     });
     if (videoMeta.bytes <= 0) {
       throw new GatewayError('无法读取参考视频文件，请重新提取或选取');
@@ -1463,8 +1509,8 @@ async function resolveAndUploadRefVideoToGateway(params: {
     knownBytes = videoMeta.bytes;
     knownMime = videoMeta.mimeType;
     const safeFileName = buildSafeVideoUploadFileName(
-      refVideo.fileName,
-      refVideo.container === 'mov' ? 'mov' : 'mp4',
+      effectiveFileName,
+      effectiveContainer,
       refVideo.sourcePlatform,
     );
     const uploadedVid = await uploadLocalMediaToGateway({
@@ -1484,6 +1530,9 @@ async function resolveAndUploadRefVideoToGateway(params: {
     params.scope ?? getCurrentStorageScope(),
     refVideo.uri,
   );
+  if (bypassRemoteShortcut && cacheKey) {
+    localVideoUploadCache.deleteKey(cacheKey);
+  }
   const fileUrl = cacheKey
     ? await localVideoUploadCache.getOrStart(cacheKey, doResolveAndUpload)
     : await doResolveAndUpload();
@@ -1492,7 +1541,8 @@ async function resolveAndUploadRefVideoToGateway(params: {
     fileUrl,
     localUri: localVideoUri,
     bytes: knownBytes ?? 0,
-    mimeType: knownMime ?? fallbackMime,
+    mimeType: knownMime ?? (effectiveContainer === 'mov' ? 'video/quicktime' : 'video/mp4'),
+    normalized: didNormalize,
   };
 }
 
@@ -5331,8 +5381,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               ? get().refVideo?.sourceImportId
               : undefined;
 
-          const created = await gatewayApi.createVideo(token, {
-            request_id: reqId,
+          const baseCreatePayload = {
             mode: resolvedMode,
             image_urls: uploadedImgs,
             ...(sendImageTags ? { image_tags: imageTags } : {}),
@@ -5341,7 +5390,90 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             ...(finalMotionPrompt ? { prompt: finalMotionPrompt } : {}),
             ...buildSourceImportIdField(liveSourceImportId ?? snapshotSourceImportId),
             ...(snapshotRecTraceId ? { rec_trace_id: snapshotRecTraceId } : {}),
-          });
+          };
+
+          let created: InfluencerTask;
+          try {
+            created = await gatewayApi.createVideo(token, {
+              request_id: reqId,
+              ...baseCreatePayload,
+            });
+          } catch (submitErr) {
+            const canSelfHealVideo =
+              isGatewayVideoTimelineOrContainerError(submitErr) &&
+              isVideoNormalizerAvailable() &&
+              !resolvedVideo.normalized;
+            if (!canSelfHealVideo) {
+              throw submitErr;
+            }
+            const sourceLocalUri = shouldCheckLocalVideoForNormalization(resolvedVideo.localUri)
+              ? resolvedVideo.localUri
+              : (
+                  await downloadExtractedVideoToCache({
+                    downloadUrl: resolvedVideo.fileUrl,
+                    container: snapshotRefVideo.container === 'mov' ? 'mov' : 'mp4',
+                    cacheKey: 'heal',
+                  })
+                ).localUri;
+            const healed = await normalizeReferenceVideoForGateway({
+              localUri: sourceLocalUri,
+              fileName: snapshotRefVideo.fileName,
+              mimeType: resolvedVideo.mimeType,
+              bytes: resolvedVideo.bytes,
+              force: true,
+            });
+            const healedMeta = await resolveLocalFileMeta({
+              uri: healed.uri,
+              knownBytes: healed.bytes,
+              knownMime: healed.mimeType,
+              fallbackMime: 'video/mp4',
+            });
+            if (healedMeta.bytes <= 0) {
+              throw submitErr;
+            }
+            const healedFileName = buildSafeVideoUploadFileName(
+              healed.fileName,
+              'mp4',
+              snapshotRefVideo.sourcePlatform,
+            );
+            const healedUpload = await uploadLocalMediaToGateway({
+              token,
+              localUri: healed.uri,
+              fileName: healedFileName,
+              mimeType: 'video/mp4',
+              fileSize: healedMeta.bytes,
+            });
+            if (!healedUpload.fileUrl) {
+              throw submitErr;
+            }
+            const latestAfterHeal = get().refVideo;
+            if (
+              isJobActive() &&
+              latestAfterHeal &&
+              latestAfterHeal.uri === snapshotRefVideo.uri
+            ) {
+              set({
+                refVideo: {
+                  ...latestAfterHeal,
+                  uri: healed.uri,
+                  container: 'mp4',
+                  bytes: healedMeta.bytes,
+                  mimeType: 'video/mp4',
+                  uploadedGatewayUrl: healedUpload.fileUrl,
+                },
+              });
+            }
+            const healCacheKey = buildScopedVideoSourceCacheKey(scope, snapshotRefVideo.uri);
+            if (healCacheKey) {
+              localVideoUploadCache.setResolved(healCacheKey, healedUpload.fileUrl);
+            }
+            const retryRequestId = createIdempotentRequestId('vid', makeHexToken());
+            created = await gatewayApi.createVideo(token, {
+              ...baseCreatePayload,
+              request_id: retryRequestId,
+              video_url: healedUpload.fileUrl,
+            });
+          }
 
           return {
             created,
