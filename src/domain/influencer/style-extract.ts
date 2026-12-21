@@ -8,6 +8,19 @@ import type {
   StyleOverrides,
 } from './types';
 
+export type StyleReferenceSheetPhase =
+  | 'source'
+  | 'link'
+  | 'template'
+  | 'scrubber'
+  | 'ready'
+  | 'compare'
+  | 'error';
+
+export type StyleScrubberOrigin = 'current' | 'album' | 'link' | 'template';
+
+export type StyleReferenceVideoContainer = 'mp4' | 'mov' | 'm4v' | 'other';
+
 export const STYLE_EXTRACT_MODEL = 'gpt-image-2.6';
 export const STYLE_EXTRACT_MODEL_VERSION = 'flare';
 export const STYLE_EXTRACT_RESOLUTION = '1K';
@@ -290,4 +303,114 @@ export function computeNextExtractPollDelayMs(
   if (attempt === 2) return 6000;
   if (attempt === 3) return 8000;
   return Math.min(STYLE_EXTRACT_MAX_POLL_MS, 10000);
+}
+
+export function inferPickedStyleMediaKind(asset: {
+  type?: string | null;
+  mimeType?: string | null;
+  fileName?: string | null;
+  uri?: string | null;
+}): 'image' | 'video' {
+  if (asset.type === 'video' || asset.type === 'pairedVideo') {
+    return 'video';
+  }
+  const mime = (asset.mimeType ?? '').trim().toLowerCase();
+  if (mime.startsWith('video/')) {
+    return 'video';
+  }
+  for (const candidate of [asset.fileName, asset.uri]) {
+    const clean = (candidate ?? '').split('?')[0].split('#')[0].trim().toLowerCase();
+    if (clean.endsWith('.mp4') || clean.endsWith('.mov') || clean.endsWith('.m4v')) {
+      return 'video';
+    }
+  }
+  return 'image';
+}
+
+export function resolveStyleReferenceContainer(input: {
+  uri?: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+}): StyleReferenceVideoContainer {
+  const strippedMime = (input.mimeType ?? '').split(';')[0].trim().toLowerCase();
+  if (strippedMime === 'video/quicktime' || strippedMime === 'video/x-quicktime') {
+    return 'mov';
+  }
+  if (strippedMime === 'video/x-m4v') {
+    return 'm4v';
+  }
+  if (strippedMime === 'video/mp4') {
+    return 'mp4';
+  }
+  for (const candidate of [input.fileName, input.uri]) {
+    const clean = (candidate ?? '').split('?')[0].split('#')[0].trim().toLowerCase();
+    if (clean.endsWith('.mov')) return 'mov';
+    if (clean.endsWith('.m4v')) return 'm4v';
+    if (clean.endsWith('.mp4')) return 'mp4';
+  }
+  return 'other';
+}
+
+/**
+ * Validates videos selected solely for local single-frame capture in style references.
+ * Deliberately omits min/max duration bounds because the full video is never uploaded or billed.
+ */
+export function validateStyleFrameVideoCandidate(input: {
+  container: StyleReferenceVideoContainer;
+  durationSec?: number | null;
+}): { ok: true; durationSec: number } | { ok: false; reason: string } {
+  if (input.container === 'other') {
+    return { ok: false, reason: '仅支持 MP4 或 MOV 格式视频' };
+  }
+  const durationSec =
+    typeof input.durationSec === 'number' &&
+    Number.isFinite(input.durationSec) &&
+    input.durationSec > 0
+      ? input.durationSec
+      : 10;
+  return { ok: true, durationSec };
+}
+
+function formatCompactDuration(durationSec: number | null | undefined): string {
+  if (durationSec == null || !Number.isFinite(durationSec) || durationSec <= 0) {
+    return '';
+  }
+  const total = Math.max(1, Math.round(durationSec));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function resolveStyleTemplateFooterSummary(
+  selectedTemplate: { title: string; duration?: number | null } | null,
+): string {
+  if (!selectedTemplate) {
+    return '选择模板截取画面';
+  }
+  const dur = formatCompactDuration(selectedTemplate.duration);
+  const durSuffix = dur ? ` ${dur}` : '';
+  const title = selectedTemplate.title.trim();
+  return title ? `已选 ${title}${durSuffix}` : `已选 1 个模板${durSuffix}`;
+}
+
+export function resolveStyleSheetBackPhase(params: {
+  phase: StyleReferenceSheetPhase;
+  scrubberOrigin: StyleScrubberOrigin;
+  draftFromVideo: boolean;
+}): StyleReferenceSheetPhase | null {
+  switch (params.phase) {
+    case 'link':
+    case 'template':
+      return 'source';
+    case 'scrubber':
+      if (params.scrubberOrigin === 'template') return 'template';
+      if (params.scrubberOrigin === 'link') return 'link';
+      return 'source';
+    case 'ready':
+      return params.draftFromVideo ? 'scrubber' : 'source';
+    case 'source':
+    case 'compare':
+    case 'error':
+      return null;
+  }
 }

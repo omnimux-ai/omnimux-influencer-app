@@ -201,7 +201,7 @@ async function loadWebVideoElement(sourceUri: string): Promise<{
       const onError = () => {
         clearTimeout(timer);
         cleanupListeners();
-        reject(new Error('当前视频跨域受限或无法解码，请上传本地视频或图片'));
+        reject(new Error('当前视频跨域受限或无法解码，请从相册选取图片或视频'));
       };
       const cleanupListeners = () => {
         video.removeEventListener('loadeddata', onLoaded);
@@ -269,7 +269,7 @@ async function renderWebVideoFrameCanvas(
   try {
     ctx.drawImage(video, 0, 0, width, height);
   } catch {
-    throw new Error('当前视频受跨域限制，请上传本地视频或图片');
+    throw new Error('当前视频受跨域限制，请从相册选取图片或视频');
   }
   return canvas;
 }
@@ -326,7 +326,7 @@ export async function captureWebVideoFrameToFile(
           0.92,
         );
       } catch {
-        reject(new Error('当前视频受跨域限制，请上传本地视频或图片'));
+        reject(new Error('当前视频受跨域限制，请从相册选取图片或视频'));
       }
     });
     const uri = URL.createObjectURL(blob);
