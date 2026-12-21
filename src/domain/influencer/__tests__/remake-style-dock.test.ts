@@ -92,7 +92,7 @@ describe('remake style dock domain rules', () => {
     ).toBe(true);
   });
 
-  it('enforces mutual exclusivity between 添加参考 and 自选 custom slot', () => {
+  it('shows transient custom slot only for extracting, failed, or unsaved active custom refs', () => {
     expect(
       shouldShowCustomStyleSlot({
         selectedOverrideId: 'follow',
@@ -119,13 +119,29 @@ describe('remake style dock domain rules', () => {
         selectedOverrideId: CUSTOM_STYLE_OVERRIDE_ID,
         hasCustomImage: true,
         extractStatus: null,
+        activeCustomInHistory: false,
       }),
     ).toBe(true);
     expect(
       shouldShowCustomStyleSlot({
         selectedOverrideId: CUSTOM_STYLE_OVERRIDE_ID,
+        hasCustomImage: true,
+        extractStatus: 'succeeded',
+        activeCustomInHistory: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowCustomStyleSlot({
+        selectedOverrideId: CUSTOM_STYLE_OVERRIDE_ID,
         hasCustomImage: false,
         extractStatus: 'submitting',
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowCustomStyleSlot({
+        selectedOverrideId: FOLLOW_STYLE_OVERRIDE_ID,
+        hasCustomImage: false,
+        extractStatus: 'running',
       }),
     ).toBe(true);
     expect(
@@ -216,7 +232,7 @@ describe('remake style dock domain rules', () => {
     }
   });
 
-  it('switches Slot 1 between 添加参考 and custom across all states with no 原视频 card', () => {
+  it('keeps 添加参考 pinned at Slot 1 and appends transient custom at Slot 2 when needed', () => {
     expect(
       resolveStyleDockLeadingSlotKinds({
         selectedOverrideId: FOLLOW_STYLE_OVERRIDE_ID,
@@ -246,8 +262,18 @@ describe('remake style dock domain rules', () => {
         selectedOverrideId: CUSTOM_STYLE_OVERRIDE_ID,
         hasCustomImage: true,
         extractStatus: null,
+        activeCustomInHistory: true,
       }),
-    ).toEqual(['custom']);
+    ).toEqual(['add']);
+
+    expect(
+      resolveStyleDockLeadingSlotKinds({
+        selectedOverrideId: CUSTOM_STYLE_OVERRIDE_ID,
+        hasCustomImage: true,
+        extractStatus: null,
+        activeCustomInHistory: false,
+      }),
+    ).toEqual(['add', 'custom']);
 
     expect(
       resolveStyleDockLeadingSlotKinds({
@@ -255,7 +281,7 @@ describe('remake style dock domain rules', () => {
         hasCustomImage: false,
         extractStatus: 'running',
       }),
-    ).toEqual(['custom']);
+    ).toEqual(['add', 'custom']);
 
     expect(
       resolveStyleDockLeadingSlotKinds({
@@ -263,6 +289,6 @@ describe('remake style dock domain rules', () => {
         hasCustomImage: false,
         extractStatus: 'failed',
       }),
-    ).toEqual(['custom']);
+    ).toEqual(['add', 'custom']);
   });
 });

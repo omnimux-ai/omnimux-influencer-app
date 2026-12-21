@@ -47,6 +47,7 @@ import type {
   RefImageItem,
   StyleDimensionId,
   StyleExtractRecord,
+  StyleReferenceHistoryItem,
 } from '@/domain/influencer/types';
 import type { StylePresetItem } from '@/services/api/starmiro-catalog';
 import { COLORS, MOTION_SPRINGS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -55,6 +56,7 @@ import { useThemeAccent } from '@/theme/use-theme-accent';
 export type StyleGridItem =
   | { kind: 'custom'; id: string }
   | { kind: 'add'; id: string }
+  | { kind: 'history'; id: string; item: StyleReferenceHistoryItem }
   | { kind: 'live'; id: string; card: PublicStyleCard }
   | { kind: 'mock'; id: string; preset: StylePresetItem };
 
@@ -79,6 +81,7 @@ export interface RemakeStyleDockProps {
   extractGenerating: boolean;
   extractFailed: boolean;
   hasStyleCustomized: boolean;
+  historyItems: readonly StyleReferenceHistoryItem[];
   mockPresets: readonly StylePresetItem[];
   liveCatalog: {
     cards: PublicStyleCard[];
@@ -101,6 +104,8 @@ export interface RemakeStyleDockProps {
   onOpenCustomSheet: () => void;
   onSelectCustomCard: () => void;
   onRemoveCustom: (dim: StyleDimensionId) => void;
+  onSelectHistoryItem: (dim: StyleDimensionId, historyId: string) => void;
+  onRemoveHistoryItem: (dim: StyleDimensionId, historyId: string) => void;
   onSelectLiveCard: (card: PublicStyleCard) => void;
   onSelectMockPreset: (presetId: string) => void;
   onClearDim: (dim: StyleDimensionId) => void;
@@ -138,6 +143,8 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
   const [prevVisible, setPrevVisible] = useState(visible);
   const [closingOut, setClosingOut] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
+  const [managingHistory, setManagingHistory] = useState(false);
+  const [prevActiveDim, setPrevActiveDim] = useState(props.activeDim);
   const [translateY] = useState(
     () => new Animated.Value(visible ? (detent === 'tall' ? 0 : mediumOffsetY) : tallHeight),
   );
@@ -145,7 +152,15 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
   if (prevVisible !== visible) {
     setPrevVisible(visible);
     setClosingOut(!visible);
+    if (!visible) {
+      setManagingHistory(false);
+    }
   }
+  if (prevActiveDim !== props.activeDim) {
+    setPrevActiveDim(props.activeDim);
+    setManagingHistory(false);
+  }
+  const isManagingHistory = managingHistory && props.historyItems.length > 0;
 
   const listRef = useRef<FlatList<StyleGridItem>>(null);
   const detentRef = useRef<StyleDrawerDetent>(detent);
@@ -153,13 +168,15 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
   const lastDetentChangeAtRef = useRef(0);
   const onDetentChangeRef = useRef(onDetentChange);
   const onCancelRef = useRef(onCancel);
+  const isManagingHistoryRef = useRef(isManagingHistory);
 
   useEffect(() => {
     detentRef.current = detent;
     visibleRef.current = visible;
     onDetentChangeRef.current = onDetentChange;
     onCancelRef.current = onCancel;
-  }, [detent, visible, onDetentChange, onCancel]);
+    isManagingHistoryRef.current = isManagingHistory;
+  }, [detent, visible, onDetentChange, onCancel, isManagingHistory]);
 
   useEffect(() => {
     let active = true;
@@ -221,6 +238,10 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
   useEffect(() => {
     if (!visible || blockHardwareBack || Platform.OS === 'web') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (isManagingHistoryRef.current) {
+        setManagingHistory(false);
+        return true;
+      }
       onCancelRef.current();
       return true;
     });
@@ -283,15 +304,28 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
     onLoadMore: liveCatalog.loadMore,
   });
 
+  const activeCustomInHistory = useMemo(
+    () =>
+      Boolean(
+        props.customImage?.id &&
+          props.historyItems.some((item) => item.id === props.customImage?.id),
+      ),
+    [props.customImage?.id, props.historyItems],
+  );
+
   const gridItems = useMemo<StyleGridItem[]>(() => {
     const leadingKinds = resolveStyleDockLeadingSlotKinds({
       selectedOverrideId: props.selectedOverrideId,
       hasCustomImage: props.showCustomCard && Boolean(props.customImage?.uri),
       extractStatus: props.showCustomCard ? props.extractRecord?.status : null,
+      activeCustomInHistory,
     });
     const items: StyleGridItem[] = leadingKinds.map((kind) =>
       kind === 'custom' ? { kind: 'custom', id: 'custom' } : { kind: 'add', id: 'add' },
     );
+    for (const historyItem of props.historyItems) {
+      items.push({ kind: 'history', id: `history-${historyItem.id}`, item: historyItem });
+    }
     if (props.dataMode === 'live') {
       for (const card of liveCatalog.cards) {
         items.push({ kind: 'live', id: card.key, card });
@@ -308,6 +342,8 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
     props.showCustomCard,
     props.customImage?.uri,
     props.extractRecord?.status,
+    activeCustomInHistory,
+    props.historyItems,
     props.dataMode,
     liveCatalog.cards,
     props.mockPresets,
@@ -373,55 +409,72 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
         </Pressable>
 
         <View style={styles.drawerHeader}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="取消造型参考更改"
-            onPress={() => {
-              void Haptics.selectionAsync().catch(() => undefined);
-              onCancel();
-            }}
-            style={({ pressed }) => [styles.cancelIconBtn, pressed && styles.pressed]}
-          >
-            <X size={18} color={COLORS.textPrimary} />
-          </Pressable>
+          {isManagingHistory ? (
+            <>
+              <Text style={styles.manageTitle}>移除历史素材</Text>
+              <SpringPressable
+                accessibilityRole="button"
+                accessibilityLabel="退出移除模式"
+                haptic
+                onPress={() => setManagingHistory(false)}
+                style={[styles.doneManageBtn, { backgroundColor: accent.primary }]}
+              >
+                <Text style={[styles.doneManageBtnText, { color: accent.onPrimary }]}>完成</Text>
+              </SpringPressable>
+            </>
+          ) : (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="取消造型参考更改"
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  onCancel();
+                }}
+                style={({ pressed }) => [styles.cancelIconBtn, pressed && styles.pressed]}
+              >
+                <X size={18} color={COLORS.textPrimary} />
+              </Pressable>
 
-          <View style={styles.drawerHeaderActions}>
-            {props.dataMode === 'live' ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="刷新素材"
-                onPress={() => {
-                  void Haptics.selectionAsync().catch(() => undefined);
-                  liveCatalog.refresh();
-                }}
-                style={({ pressed }) => [styles.refreshBtn, pressed && styles.pressed]}
-              >
-                <RefreshCw size={17} color={COLORS.textSecondary} />
-              </Pressable>
-            ) : null}
-            {props.hasStyleCustomized ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="重置造型参考"
-                onPress={() => {
-                  void Haptics.selectionAsync().catch(() => undefined);
-                  onReset();
-                }}
-                style={({ pressed }) => [styles.resetBtn, pressed && styles.pressed]}
-              >
-                <RotateCcw size={17} color={COLORS.textPrimary} />
-              </Pressable>
-            ) : null}
-            <SpringPressable
-              accessibilityRole="button"
-              accessibilityLabel="确认造型参考"
-              haptic
-              onPress={onConfirm}
-              style={[styles.confirmIconBtn, { backgroundColor: accent.primary }]}
-            >
-              <Check size={18} color={accent.onPrimary} strokeWidth={2.5} />
-            </SpringPressable>
-          </View>
+              <View style={styles.drawerHeaderActions}>
+                {props.dataMode === 'live' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="刷新素材"
+                    onPress={() => {
+                      void Haptics.selectionAsync().catch(() => undefined);
+                      liveCatalog.refresh();
+                    }}
+                    style={({ pressed }) => [styles.refreshBtn, pressed && styles.pressed]}
+                  >
+                    <RefreshCw size={17} color={COLORS.textSecondary} />
+                  </Pressable>
+                ) : null}
+                {props.hasStyleCustomized ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="重置造型参考"
+                    onPress={() => {
+                      void Haptics.selectionAsync().catch(() => undefined);
+                      onReset();
+                    }}
+                    style={({ pressed }) => [styles.resetBtn, pressed && styles.pressed]}
+                  >
+                    <RotateCcw size={17} color={COLORS.textPrimary} />
+                  </Pressable>
+                ) : null}
+                <SpringPressable
+                  accessibilityRole="button"
+                  accessibilityLabel="确认造型参考"
+                  haptic
+                  onPress={onConfirm}
+                  style={[styles.confirmIconBtn, { backgroundColor: accent.primary }]}
+                >
+                  <Check size={18} color={accent.onPrimary} strokeWidth={2.5} />
+                </SpringPressable>
+              </View>
+            </>
+          )}
         </View>
       </View>
 
@@ -429,6 +482,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
         <SegmentedTrack<StyleDockTabId>
           value={props.activeDim}
           onChange={(next) => {
+            setManagingHistory(false);
             if (next === 'custom') {
               props.onOpenCustom();
             } else {
@@ -442,6 +496,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
       <FlatList<StyleGridItem>
         ref={listRef}
         data={gridItems}
+        extraData={`${isManagingHistory ? '1' : '0'}:${props.selectedOverrideId}:${props.customImage?.id ?? ''}:${props.selectedPublicSelection?.ref.asset_id ?? ''}`}
         numColumns={GRID_COLUMNS}
         keyExtractor={(item) => item.id}
         style={styles.gridList}
@@ -500,12 +555,14 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
         }
         renderItem={({ item }) => {
           if (item.kind === 'custom') {
-            const selected = props.selectedOverrideId === CUSTOM_STYLE_OVERRIDE_ID;
+            const selected =
+              !isManagingHistory && props.selectedOverrideId === CUSTOM_STYLE_OVERRIDE_ID;
             return (
               <View
                 style={[
                   styles.recipeCard,
                   { width: cardWidth },
+                  isManagingHistory && styles.dimmedCard,
                   selected && {
                     borderColor: accent.border,
                     backgroundColor: accent.container,
@@ -523,6 +580,10 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   }
                   accessibilityState={{ selected }}
                   onPress={() => {
+                    if (isManagingHistory) {
+                      setManagingHistory(false);
+                      return;
+                    }
                     if (props.extractGenerating) return;
                     void Haptics.selectionAsync().catch(() => undefined);
                     if (props.extractFailed || selected) {
@@ -566,18 +627,20 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                         : `自选${props.activeDimLabel}`}
                   </Text>
                 </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`移除自选${props.activeDimLabel}`}
-                  hitSlop={11}
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => undefined);
-                    props.onRemoveCustom(props.activeDim);
-                  }}
-                  style={({ pressed }) => [styles.recipeRemoveBtn, pressed && styles.pressed]}
-                >
-                  <X size={12} color={COLORS.textPrimary} />
-                </Pressable>
+                {!isManagingHistory ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`移除自选${props.activeDimLabel}`}
+                    hitSlop={11}
+                    onPress={() => {
+                      void Haptics.selectionAsync().catch(() => undefined);
+                      props.onRemoveCustom(props.activeDim);
+                    }}
+                    style={({ pressed }) => [styles.recipeRemoveBtn, pressed && styles.pressed]}
+                  >
+                    <X size={12} color={COLORS.textPrimary} />
+                  </Pressable>
+                ) : null}
               </View>
             );
           }
@@ -588,12 +651,17 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 accessibilityRole="button"
                 accessibilityLabel={`添加${props.activeDimLabel}参考`}
                 onPress={() => {
+                  if (isManagingHistory) {
+                    setManagingHistory(false);
+                    return;
+                  }
                   void Haptics.selectionAsync().catch(() => undefined);
                   props.onOpenAddReference();
                 }}
                 style={({ pressed }) => [
                   styles.recipeCard,
                   { width: cardWidth },
+                  isManagingHistory && styles.dimmedCard,
                   pressed && styles.pressed,
                 ]}
               >
@@ -607,10 +675,101 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
             );
           }
 
+          if (item.kind === 'history') {
+            const historyItem = item.item;
+            const selected =
+              !isManagingHistory &&
+              props.selectedOverrideId === CUSTOM_STYLE_OVERRIDE_ID &&
+              props.customImage?.id === historyItem.id;
+            return (
+              <View
+                style={[
+                  styles.recipeCard,
+                  { width: cardWidth },
+                  selected && {
+                    borderColor: accent.border,
+                    backgroundColor: accent.container,
+                  },
+                  isManagingHistory && styles.historyCardRemoving,
+                ]}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={
+                    isManagingHistory ? `移除${historyItem.label}` : historyItem.label
+                  }
+                  accessibilityHint={isManagingHistory ? undefined : '长按可移除历史素材'}
+                  accessibilityActions={
+                    isManagingHistory
+                      ? undefined
+                      : [{ name: 'delete', label: `移除${historyItem.label}` }]
+                  }
+                  onAccessibilityAction={(event) => {
+                    if (event.nativeEvent.actionName === 'delete') {
+                      void Haptics.selectionAsync().catch(() => undefined);
+                      props.onRemoveHistoryItem(props.activeDim, historyItem.id);
+                    }
+                  }}
+                  delayLongPress={350}
+                  onLongPress={() => {
+                    if (isManagingHistory) return;
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
+                      () => undefined,
+                    );
+                    setManagingHistory(true);
+                  }}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    if (isManagingHistory) {
+                      props.onRemoveHistoryItem(props.activeDim, historyItem.id);
+                      return;
+                    }
+                    if (selected) {
+                      props.onClearDim(props.activeDim);
+                    } else {
+                      props.onSelectHistoryItem(props.activeDim, historyItem.id);
+                    }
+                  }}
+                  style={({ pressed }) => [styles.recipeCardInner, pressed && styles.pressed]}
+                >
+                  <View style={styles.recipeMediaBox}>
+                    <MediaSlotPreview imageSource={historyItem.uri} emptyKind="image" />
+                  </View>
+                  <Text
+                    style={[
+                      styles.recipeName,
+                      selected && styles.recipeNameSelected,
+                      isManagingHistory && styles.recipeNameRemove,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {isManagingHistory ? '移除' : historyItem.label}
+                  </Text>
+                </Pressable>
+                {isManagingHistory ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`移除${historyItem.label}`}
+                    hitSlop={10}
+                    onPress={() => {
+                      void Haptics.selectionAsync().catch(() => undefined);
+                      props.onRemoveHistoryItem(props.activeDim, historyItem.id);
+                    }}
+                    style={({ pressed }) => [styles.historyRemoveBtn, pressed && styles.pressed]}
+                  >
+                    <X size={13} color={COLORS.textOnInk} strokeWidth={2.6} />
+                  </Pressable>
+                ) : null}
+              </View>
+            );
+          }
+
           if (item.kind === 'live') {
             const { asset, variant, title } = item.card;
             const selectedRef = props.selectedPublicSelection?.ref;
             const selected =
+              !isManagingHistory &&
               selectedRef?.asset_id === asset.id &&
               selectedRef.revision === asset.revision &&
               (!variant || selectedRef.variant === variant);
@@ -620,6 +779,10 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 accessibilityState={{ selected }}
                 accessibilityLabel={title}
                 onPress={() => {
+                  if (isManagingHistory) {
+                    setManagingHistory(false);
+                    return;
+                  }
                   void Haptics.selectionAsync().catch(() => undefined);
                   if (selected) {
                     props.onClearDim(props.activeDim);
@@ -630,6 +793,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 style={({ pressed }) => [
                   styles.recipeCard,
                   { width: cardWidth },
+                  isManagingHistory && styles.dimmedCard,
                   selected && {
                     borderColor: accent.border,
                     backgroundColor: accent.container,
@@ -658,13 +822,17 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
           }
 
           const preset = item.preset;
-          const selected = preset.id === props.selectedOverrideId;
+          const selected = !isManagingHistory && preset.id === props.selectedOverrideId;
           return (
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ selected }}
               accessibilityLabel={preset.name}
               onPress={() => {
+                if (isManagingHistory) {
+                  setManagingHistory(false);
+                  return;
+                }
                 void Haptics.selectionAsync().catch(() => undefined);
                 if (selected) {
                   props.onClearDim(props.activeDim);
@@ -675,6 +843,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
               style={({ pressed }) => [
                 styles.recipeCard,
                 { width: cardWidth },
+                isManagingHistory && styles.dimmedCard,
                 selected && {
                   borderColor: accent.border,
                   backgroundColor: accent.container,
@@ -772,6 +941,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  manageTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  doneManageBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 18,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  doneManageBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
   trackWrap: {
     paddingHorizontal: SPACING.lg,
     paddingBottom: SPACING.md,
@@ -846,6 +1031,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  historyCardRemoving: {
+    borderColor: COLORS.errorBorder,
+    backgroundColor: COLORS.errorBg,
+  },
+  historyRemoveBtn: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 24,
+    height: 24,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.error,
+    borderWidth: 1.5,
+    borderColor: COLORS.bgApp,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dimmedCard: {
+    opacity: 0.42,
+  },
   recipeName: {
     paddingBottom: 2,
     paddingHorizontal: 2,
@@ -859,6 +1064,10 @@ const styles = StyleSheet.create({
   },
   recipeNameError: {
     color: COLORS.error,
+  },
+  recipeNameRemove: {
+    color: COLORS.error,
+    fontWeight: '600',
   },
   catalogState: {
     minHeight: TOUCH_TARGET_MIN,

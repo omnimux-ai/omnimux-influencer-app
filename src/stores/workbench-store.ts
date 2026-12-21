@@ -170,6 +170,21 @@ import {
   resolveActiveCustomRefMedia,
 } from '@/domain/influencer/style-extract';
 import {
+  buildRefImageFromStyleHistory,
+  buildStyleExtractRecordFromHistory,
+  collectStyleRefHistoryPersistedFileNames,
+  collectStyleRefHistoryUris,
+  createEmptyStyleReferenceHistory,
+  createStyleRefHistoryId,
+  filterStyleReferenceHistoryForScope,
+  getStyleRefHistoryDefaultLabel,
+  isStyleRefHistoryId,
+  mergeStyleReferenceHistoryByDim,
+  patchStyleReferenceHistoryItem,
+  removeStyleReferenceHistoryItemFromMap,
+  upsertStyleReferenceHistoryItem,
+} from '@/domain/influencer/style-reference-history';
+import {
   STYLING_PRESETS,
   THREE_VIEW_LOCKED_ASPECT_RATIO,
   compileStylingRecipePrompt,
@@ -204,6 +219,8 @@ import type {
   StyleDimensionId,
   StyleExtractRecord,
   StyleOverrides,
+  StyleReferenceHistoryByDim,
+  StyleReferenceHistoryItem,
   StylingRefSlot,
   StylingReferenceInput,
   TaskKind,
@@ -308,6 +325,12 @@ import {
   loadStoredUserPreferences,
   saveStoredUserPreferences,
 } from '@/services/storage/preferences-storage';
+import {
+  deletePersistedStyleReferenceFiles,
+  loadPersistedStyleReferenceHistory,
+  persistStyleReferenceFile,
+  savePersistedStyleReferenceHistory,
+} from '@/services/storage/style-reference-history-storage';
 import { useAuthStore } from './auth-store';
 import { useToastStore } from './toast-store';
 
@@ -450,8 +473,25 @@ function collectStyleSnapshotUris(snapshot: StyleSessionSnapshot): Set<string> {
   return uris;
 }
 
+function isStyleUriProtected(uri: string): boolean {
+  if (!uri) return true;
+  if (protectedStyleSessionUris.has(uri)) return true;
+  const state = useWorkbenchStore.getState();
+  if (collectStyleRefHistoryUris(state.styleReferenceHistory).has(uri)) return true;
+  for (const item of Object.values(state.styleCustomImages)) {
+    if (item?.uri === uri) return true;
+  }
+  for (const rec of Object.values(state.styleExtracts)) {
+    if (rec?.sourceUri === uri || rec?.extractedUri === uri) return true;
+  }
+  for (const item of state.remakeCustomImages ?? []) {
+    if (item?.uri === uri) return true;
+  }
+  return false;
+}
+
 function cleanupStyleUriIfUnprotected(uri?: string | null): void {
-  if (!uri || protectedStyleSessionUris.has(uri)) return;
+  if (!uri || isStyleUriProtected(uri)) return;
   cleanupCapturedFrameFile(uri);
 }
 
@@ -684,6 +724,7 @@ interface WorkbenchState {
   styleOverrides: StyleOverrides;
   styleCustomImages: StyleCustomImages;
   styleExtracts: Partial<Record<StyleDimensionId, StyleExtractRecord>>;
+  styleReferenceHistory: StyleReferenceHistoryByDim;
   publicStyleSelections: Partial<Record<StyleDimensionId, PublicStyleSelection>>;
   publicStyleAssets: Partial<Record<StyleDimensionId, PublicStyleAsset>>;
   styleSelectionOrder: StyleDimensionId[];
@@ -833,6 +874,8 @@ interface WorkbenchState {
   restoreStyleSessionSnapshot: (snapshot: StyleSessionSnapshot) => void;
   setStyleCustomImage: (dim: StyleDimensionId, item: RefImageItem) => void;
   removeStyleCustomImage: (dim: StyleDimensionId) => void;
+  selectStyleReferenceHistoryItem: (dim: StyleDimensionId, historyId: string) => void;
+  removeStyleReferenceHistoryItem: (dim: StyleDimensionId, historyId: string) => void;
   applyStyleDirectImage: (dim: StyleDimensionId, input: StyleReferenceInput) => void;
   startStyleElementExtract: (dim: StyleDimensionId, input: StyleReferenceInput) => Promise<boolean>;
   setStyleExtractViewMode: (dim: StyleDimensionId, viewMode: 'extracted' | 'original') => void;
@@ -1698,6 +1741,136 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     void runOptimisticJob(task.task_id, activeToken);
   };
 
+  const persistStyleHistoryRecordAsync = async (
+    targetScope: IdentityStorageScope | null,
+    dim: StyleDimensionId,
+    storedItem: StyleReferenceHistoryItem,
+    evictedItems: StyleReferenceHistoryItem[],
+  ) => {
+    const oldSourceUri = storedItem.sourceUri;
+    const oldExtractedUri = storedItem.extractedUri;
+    const [persistedSourceUri, persistedExtractedUri] = await Promise.all([
+      storedItem.sourceUri
+        ? persistStyleReferenceFile({
+            itemId: storedItem.id,
+            role: 'src',
+            sourceUri: storedItem.sourceUri,
+            mimeType: storedItem.sourceMimeType ?? storedItem.mimeType,
+          })
+        : Promise.resolve(storedItem.sourceUri),
+      storedItem.extractedUri
+        ? persistStyleReferenceFile({
+            itemId: storedItem.id,
+            role: 'ext',
+            sourceUri: storedItem.extractedUri,
+            mimeType: 'image/png',
+          })
+        : Promise.resolve(storedItem.extractedUri),
+    ]);
+
+    const copiedDraft: Pick<StyleReferenceHistoryItem, 'uri' | 'sourceUri' | 'extractedUri'> = {
+      uri:
+        storedItem.viewMode === 'extracted' && persistedExtractedUri
+          ? persistedExtractedUri
+          : persistedSourceUri,
+      sourceUri: persistedSourceUri,
+      extractedUri: persistedExtractedUri,
+    };
+
+    if (targetScope !== getCurrentStorageScope()) {
+      deletePersistedStyleReferenceFiles(
+        [copiedDraft],
+        collectStyleRefHistoryPersistedFileNames(get().styleReferenceHistory),
+      );
+      return;
+    }
+
+    const stillExists = (get().styleReferenceHistory[dim] ?? []).some(
+      (entry) => entry.id === storedItem.id,
+    );
+    if (!stillExists) {
+      deletePersistedStyleReferenceFiles(
+        [copiedDraft],
+        collectStyleRefHistoryPersistedFileNames(get().styleReferenceHistory),
+      );
+      return;
+    }
+
+    const didChangeUri =
+      persistedSourceUri !== oldSourceUri || persistedExtractedUri !== oldExtractedUri;
+
+    if (didChangeUri) {
+      set((curr) => {
+        const nextHistory = patchStyleReferenceHistoryItem(
+          curr.styleReferenceHistory,
+          dim,
+          storedItem.id,
+          (entry) => {
+            const nextSource = persistedSourceUri || entry.sourceUri;
+            const nextExtracted = persistedExtractedUri ?? entry.extractedUri;
+            const nextUri =
+              entry.viewMode === 'extracted' && nextExtracted ? nextExtracted : nextSource;
+            return {
+              ...entry,
+              uri: nextUri,
+              sourceUri: nextSource,
+              ...(nextExtracted ? { extractedUri: nextExtracted } : {}),
+            };
+          },
+        );
+        const activeCustom = curr.styleCustomImages[dim];
+        const nextCustomImages =
+          activeCustom?.id === storedItem.id
+            ? {
+                ...curr.styleCustomImages,
+                [dim]: {
+                  ...activeCustom,
+                  uri:
+                    curr.styleExtracts[dim]?.viewMode === 'extracted' && persistedExtractedUri
+                      ? persistedExtractedUri
+                      : persistedSourceUri,
+                },
+              }
+            : curr.styleCustomImages;
+        const activeRec = curr.styleExtracts[dim];
+        const nextExtracts =
+          activeCustom?.id === storedItem.id && activeRec
+            ? {
+                ...curr.styleExtracts,
+                [dim]: {
+                  ...activeRec,
+                  sourceUri: persistedSourceUri || activeRec.sourceUri,
+                  ...(persistedExtractedUri ? { extractedUri: persistedExtractedUri } : {}),
+                },
+              }
+            : curr.styleExtracts;
+        return {
+          styleReferenceHistory: nextHistory,
+          styleCustomImages: nextCustomImages,
+          styleExtracts: nextExtracts,
+        };
+      });
+    }
+
+    const latestHistory = get().styleReferenceHistory;
+    await savePersistedStyleReferenceHistory(targetScope, latestHistory);
+
+    if (evictedItems.length > 0) {
+      deletePersistedStyleReferenceFiles(
+        evictedItems,
+        collectStyleRefHistoryPersistedFileNames(latestHistory),
+      );
+    }
+
+    if (
+      oldSourceUri &&
+      persistedSourceUri !== oldSourceUri &&
+      !isStyleUriProtected(oldSourceUri)
+    ) {
+      cleanupCapturedFrameFile(oldSourceUri);
+    }
+  };
+
   return {
   hydratedScope: null,
   identities: pinDefaultIdentityFirst(createInitialIdentities(), 'id_knit'),
@@ -1713,6 +1886,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   styleOverrides: { ...DEFAULT_STYLE_OVERRIDES },
   styleCustomImages: {},
   styleExtracts: {},
+  styleReferenceHistory: createEmptyStyleReferenceHistory(),
   publicStyleSelections: {},
   publicStyleAssets: {},
   styleSelectionOrder: [],
@@ -1793,9 +1967,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     cancelAllStyleExtractRuns(currentStyle.styleExtracts);
     const overrides = { ...currentStyle.styleOverrides };
     const nextPublicAssets = mode === 'mock' ? {} : { ...currentStyle.publicStyleAssets };
+    const nextStyleCustomImages: StyleCustomImages = scopeChanged
+      ? {}
+      : { ...currentStyle.styleCustomImages };
     for (const dim of Object.keys(overrides) as StyleDimensionId[]) {
       const preset = overrides[dim];
-      if (!preset || preset === FOLLOW_STYLE_OVERRIDE_ID || preset === CUSTOM_STYLE_OVERRIDE_ID) continue;
+      if (!preset || preset === FOLLOW_STYLE_OVERRIDE_ID) continue;
+      if (preset === CUSTOM_STYLE_OVERRIDE_ID) {
+        if (scopeChanged) {
+          overrides[dim] = FOLLOW_STYLE_OVERRIDE_ID;
+        }
+        continue;
+      }
       const selected = currentStyle.publicStyleSelections[dim];
       if ((mode === 'live' && (selected?.market !== APP_PUBLIC_ASSET_MARKET || publicStyleReferenceKey(selected.ref) !== preset)) ||
           (mode === 'mock' && selected)) {
@@ -1853,14 +2036,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
     set({
       styleOverrides: overrides,
+      styleCustomImages: nextStyleCustomImages,
       styleExtracts: {},
       publicStyleAssets: nextPublicAssets,
       styleSelectionOrder: syncStyleSelectionOrder(
         currentStyle.styleSelectionOrder,
         overrides,
-        currentStyle.styleCustomImages,
+        nextStyleCustomImages,
         {},
       ),
+      ...(scopeChanged ? { styleReferenceHistory: createEmptyStyleReferenceHistory() } : {}),
       remakeCustomImages: nextCustomImages,
       syncingTasks: false,
       loadingMoreTasks: false,
@@ -1929,6 +2114,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       workCache,
       persistedPrefs,
       persistedFavorites,
+      persistedStyleHistory,
     ] = await Promise.all([
       loadPersistedIdentities(targetScope),
       isLiveAccountScope(targetScope)
@@ -1940,6 +2126,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         : Promise.resolve<WorkMediaCacheManifest | null>(null),
       loadStoredUserPreferences(targetScope),
       loadStoredTemplateFavorites(targetScope),
+      loadPersistedStyleReferenceHistory(targetScope),
       clearLegacyUnscopedIdentityStorage(),
       clearLegacyUnscopedHiddenWorksStorage(),
     ]);
@@ -1969,6 +2156,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const sameScopeLocalWorks = scopeChanged ? [] : get().localWorks;
     const mergedLocalWorks = filterLocalWorksForScope(
       dedupeTasksById([...sameScopeLocalWorks, ...persistedLocalWorks]),
+      targetScope,
+    );
+
+    const mergedStyleHistory = filterStyleReferenceHistoryForScope(
+      scopeChanged
+        ? persistedStyleHistory
+        : mergeStyleReferenceHistoryByDim(get().styleReferenceHistory, persistedStyleHistory),
       targetScope,
     );
 
@@ -2016,6 +2210,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         preferencesLoaded: true,
         favoriteTemplates: persistedFavorites,
         favoritesLoaded: true,
+        styleReferenceHistory: mergedStyleHistory,
         gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
         pendingMultiviewTaskIds: {},
         stylingGeneration: null,
@@ -2087,6 +2282,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       preferencesLoaded: true,
       favoriteTemplates: persistedFavorites,
       favoritesLoaded: true,
+      styleReferenceHistory: mergedStyleHistory,
       optimisticTasks: preservedOptimistic,
       localWorks: mergedLocalWorks,
       works: mergeWorksWithOptimisticTasks(preservedOptimistic, mergedLocalWorks, baseLiveWorks),
@@ -3462,8 +3658,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       remakeCustomPrompt: curr.remakeCustomPrompt,
       remakeCustomImages: curr.remakeCustomImages,
     });
+    const historyUris = collectStyleRefHistoryUris(curr.styleReferenceHistory);
     for (const uri of previouslyProtected) {
-      if (!activeUris.has(uri)) {
+      if (!activeUris.has(uri) && !historyUris.has(uri)) {
         cleanupCapturedFrameFile(uri);
       }
     }
@@ -3472,27 +3669,59 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   restoreStyleSessionSnapshot(snapshot) {
     protectedStyleSessionUris = new Set();
     const curr = get();
+    const historyUris = collectStyleRefHistoryUris(curr.styleReferenceHistory);
     const snapshotUris = collectStyleSnapshotUris(snapshot);
+    const nextOverrides: StyleOverrides = { ...snapshot.styleOverrides };
+    const nextCustomImages: StyleCustomImages = { ...snapshot.styleCustomImages };
+    const nextExtracts: Partial<Record<StyleDimensionId, StyleExtractRecord>> = {
+      ...snapshot.styleExtracts,
+    };
+
     for (const dim of STYLE_DIMENSION_ORDER) {
+      const snapCustom = nextCustomImages[dim];
+      if (
+        nextOverrides[dim] === CUSTOM_STYLE_OVERRIDE_ID &&
+        isStyleRefHistoryId(snapCustom?.id) &&
+        !(curr.styleReferenceHistory[dim] ?? []).some((item) => item.id === snapCustom?.id)
+      ) {
+        nextOverrides[dim] = FOLLOW_STYLE_OVERRIDE_ID;
+        delete nextCustomImages[dim];
+        delete nextExtracts[dim];
+      }
+
       const currRec = curr.styleExtracts[dim];
-      const snapRec = snapshot.styleExtracts[dim];
+      const snapRec = nextExtracts[dim];
       if (currRec && currRec.requestId !== snapRec?.requestId) {
         const discardUri =
-          currRec.sourceUri && !snapshotUris.has(currRec.sourceUri) ? currRec.sourceUri : null;
+          currRec.sourceUri &&
+          !snapshotUris.has(currRec.sourceUri) &&
+          !historyUris.has(currRec.sourceUri)
+            ? currRec.sourceUri
+            : null;
         cancelStyleExtractRun(dim, discardUri);
       }
       const currCustom = curr.styleCustomImages[dim];
-      if (currCustom?.uri && !snapshotUris.has(currCustom.uri)) {
+      if (
+        currCustom?.uri &&
+        !snapshotUris.has(currCustom.uri) &&
+        !historyUris.has(currCustom.uri)
+      ) {
         cleanupCapturedFrameFile(currCustom.uri);
       }
     }
+
     set({
-      styleOverrides: { ...snapshot.styleOverrides },
+      styleOverrides: nextOverrides,
       publicStyleSelections: { ...snapshot.publicStyleSelections },
       publicStyleAssets: { ...snapshot.publicStyleAssets },
-      styleCustomImages: { ...snapshot.styleCustomImages },
-      styleExtracts: { ...snapshot.styleExtracts },
-      styleSelectionOrder: [...snapshot.styleSelectionOrder],
+      styleCustomImages: nextCustomImages,
+      styleExtracts: nextExtracts,
+      styleSelectionOrder: syncStyleSelectionOrder(
+        snapshot.styleSelectionOrder,
+        nextOverrides,
+        nextCustomImages,
+        nextExtracts,
+      ),
       ...(snapshot.remakeCustomPrompt !== undefined
         ? { remakeCustomPrompt: snapshot.remakeCustomPrompt }
         : {}),
@@ -3541,38 +3770,139 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     });
   },
 
+  selectStyleReferenceHistoryItem(dim, historyId) {
+    const targetItem = (get().styleReferenceHistory[dim] ?? []).find(
+      (entry) => entry.id === historyId,
+    );
+    if (!targetItem) return;
+
+    const prevRec = get().styleExtracts[dim];
+    if (isStyleExtractActiveStatus(prevRec?.status) || prevRec?.status === 'failed') {
+      cancelStyleExtractRun(dim);
+    }
+
+    const customItem = buildRefImageFromStyleHistory(targetItem);
+    const extractRecord = buildStyleExtractRecordFromHistory(targetItem);
+    const now = Date.now();
+    const persistScope = getCurrentStorageScope();
+
+    set((state) => {
+      const selections = { ...state.publicStyleSelections };
+      delete selections[dim];
+      const nextAssets = { ...state.publicStyleAssets };
+      delete nextAssets[dim];
+      const nextHistory = patchStyleReferenceHistoryItem(
+        state.styleReferenceHistory,
+        dim,
+        historyId,
+        (entry) => ({ ...entry, lastUsedAt: now }),
+      );
+      return {
+        ...applyStyleCustomImage(state.styleOverrides, state.styleCustomImages, dim, customItem),
+        publicStyleSelections: selections,
+        publicStyleAssets: nextAssets,
+        styleExtracts: {
+          ...state.styleExtracts,
+          [dim]: extractRecord,
+        },
+        styleReferenceHistory: nextHistory,
+        styleSelectionOrder: updateStyleSelectionOrder(state.styleSelectionOrder, dim, true),
+      };
+    });
+
+    void savePersistedStyleReferenceHistory(persistScope, get().styleReferenceHistory);
+  },
+
+  removeStyleReferenceHistoryItem(dim, historyId) {
+    const persistScope = getCurrentStorageScope();
+    let removedEntry: StyleReferenceHistoryItem | null = null;
+    let nextHistorySnapshot: StyleReferenceHistoryByDim | null = null;
+
+    set((state) => {
+      const removed = removeStyleReferenceHistoryItemFromMap(
+        state.styleReferenceHistory,
+        dim,
+        historyId,
+      );
+      if (!removed.removedItem) return {};
+      removedEntry = removed.removedItem;
+      nextHistorySnapshot = removed.nextHistory;
+
+      const isActiveCustom =
+        state.styleOverrides[dim] === CUSTOM_STYLE_OVERRIDE_ID &&
+        state.styleCustomImages[dim]?.id === historyId;
+      if (!isActiveCustom) {
+        return { styleReferenceHistory: removed.nextHistory };
+      }
+
+      const nextExtracts = { ...state.styleExtracts };
+      delete nextExtracts[dim];
+      const cleared = removeStyleCustomImageState(
+        state.styleOverrides,
+        state.styleCustomImages,
+        dim,
+      );
+      return {
+        ...cleared,
+        styleExtracts: nextExtracts,
+        styleReferenceHistory: removed.nextHistory,
+        styleSelectionOrder: syncStyleSelectionOrder(
+          state.styleSelectionOrder,
+          cleared.styleOverrides,
+          cleared.styleCustomImages,
+          nextExtracts,
+        ),
+      };
+    });
+
+    if (!removedEntry || !nextHistorySnapshot) return;
+    const latestHistory = nextHistorySnapshot;
+    void savePersistedStyleReferenceHistory(persistScope, latestHistory);
+    deletePersistedStyleReferenceFiles(
+      [removedEntry],
+      collectStyleRefHistoryPersistedFileNames(latestHistory),
+    );
+  },
+
   applyStyleDirectImage(dim, input) {
     const prevRec = get().styleExtracts[dim];
     cancelStyleExtractRun(
       dim,
       prevRec?.sourceUri && prevRec.sourceUri !== input.uri ? prevRec.sourceUri : null,
     );
-    const customItem: RefImageItem = {
-      id: `custom-${dim}-${Date.now()}`,
+    const now = Date.now();
+    const persistScope = getCurrentStorageScope();
+    const candidateItem: StyleReferenceHistoryItem = {
+      id: createStyleRefHistoryId(dim, makeHexToken()),
       dim,
-      label: input.label,
-      uri: input.uri,
-      bytes: input.bytes,
-      mimeType: input.mimeType,
-      remoteUrl: input.remoteUrl,
-    };
-    const nextRecord: StyleExtractRecord = {
-      dim,
-      status: 'idle',
-      progress: 0,
+      label: getStyleRefHistoryDefaultLabel(dim, { hasExtracted: false, viewMode: 'original' }),
       sourceKind: input.sourceKind,
-      sourceLabel: input.label,
+      uri: input.uri,
+      ...(input.remoteUrl ? { remoteUrl: input.remoteUrl } : {}),
+      ...(input.mimeType ? { mimeType: input.mimeType } : {}),
+      ...(input.bytes !== undefined ? { bytes: input.bytes } : {}),
       sourceUri: input.uri,
-      sourceTimeSec: input.sourceTimeSec,
-      sourceDurationSec: input.sourceDurationSec,
-      sourceAspectRatio: input.sourceAspectRatio,
-      sourceMimeType: input.mimeType,
-      sourceBytes: input.bytes,
-      sourceRemoteUrl: input.remoteUrl,
+      ...(input.remoteUrl ? { sourceRemoteUrl: input.remoteUrl } : {}),
+      ...(input.mimeType ? { sourceMimeType: input.mimeType } : {}),
+      ...(input.bytes !== undefined ? { sourceBytes: input.bytes } : {}),
+      ...(input.sourceTimeSec !== undefined ? { sourceTimeSec: input.sourceTimeSec } : {}),
+      ...(input.sourceDurationSec !== undefined ? { sourceDurationSec: input.sourceDurationSec } : {}),
+      ...(input.sourceAspectRatio ? { sourceAspectRatio: input.sourceAspectRatio } : {}),
       viewMode: 'original',
-      updatedAt: Date.now(),
+      createdAt: now,
+      lastUsedAt: now,
     };
+
+    let storedItemForPersist: StyleReferenceHistoryItem | null = null;
+    let evictedForPersist: StyleReferenceHistoryItem[] = [];
+
     set((state) => {
+      const upserted = upsertStyleReferenceHistoryItem(state.styleReferenceHistory, candidateItem);
+      storedItemForPersist = upserted.storedItem;
+      evictedForPersist = upserted.evictedItems;
+
+      const customItem = buildRefImageFromStyleHistory(upserted.storedItem);
+      const nextRecord = buildStyleExtractRecordFromHistory(upserted.storedItem);
       const selections = { ...state.publicStyleSelections };
       delete selections[dim];
       const nextAssets = { ...state.publicStyleAssets };
@@ -3585,9 +3915,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ...state.styleExtracts,
           [dim]: nextRecord,
         },
+        styleReferenceHistory: upserted.nextHistory,
         styleSelectionOrder: updateStyleSelectionOrder(state.styleSelectionOrder, dim, true),
       };
     });
+
+    if (storedItemForPersist) {
+      void persistStyleHistoryRecordAsync(
+        persistScope,
+        dim,
+        storedItemForPersist,
+        evictedForPersist,
+      );
+    }
   },
 
   async startStyleElementExtract(dim, input) {
@@ -3717,9 +4057,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             rawQuota: Math.max(0, latestAuth.rawQuota - rawCost),
             credits: Math.max(0, Math.round((latestAuth.credits - cost) * 100) / 100),
           });
+          const persistScope = getCurrentStorageScope();
+          let storedItemForPersist: StyleReferenceHistoryItem | null = null;
+          let evictedForPersist: StyleReferenceHistoryItem[] = [];
           set((curr) => {
             const existing = curr.styleExtracts[dim];
             if (!existing || existing.requestId !== requestId) return {};
+            const now = Date.now();
             const completedRecord: StyleExtractRecord = {
               ...existing,
               status: 'succeeded',
@@ -3727,14 +4071,47 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               extractedUri,
               viewMode: 'extracted',
               errorMessage: undefined,
-              updatedAt: Date.now(),
+              updatedAt: now,
             };
             const media = resolveActiveCustomRefMedia({ record: completedRecord });
-            const customItem: RefImageItem = {
-              id: requestId,
+            const resolvedUri = media?.uri || extractedUri;
+            const candidateItem: StyleReferenceHistoryItem = {
+              id: createStyleRefHistoryId(dim, makeHexToken()),
               dim,
-              label: STYLE_EXTRACT_DIM_META[dim].resultLabel,
-              uri: media?.uri || extractedUri,
+              label: getStyleRefHistoryDefaultLabel(dim, {
+                hasExtracted: true,
+                viewMode: 'extracted',
+              }),
+              sourceKind: existing.sourceKind,
+              uri: resolvedUri,
+              ...(media?.mimeType ? { mimeType: media.mimeType } : {}),
+              sourceUri: existing.sourceUri,
+              ...(existing.sourceRemoteUrl ? { sourceRemoteUrl: existing.sourceRemoteUrl } : {}),
+              ...(existing.sourceMimeType ? { sourceMimeType: existing.sourceMimeType } : {}),
+              ...(existing.sourceBytes !== undefined ? { sourceBytes: existing.sourceBytes } : {}),
+              ...(existing.sourceTimeSec !== undefined ? { sourceTimeSec: existing.sourceTimeSec } : {}),
+              ...(existing.sourceDurationSec !== undefined
+                ? { sourceDurationSec: existing.sourceDurationSec }
+                : {}),
+              ...(existing.sourceAspectRatio
+                ? { sourceAspectRatio: existing.sourceAspectRatio }
+                : {}),
+              extractedUri,
+              viewMode: 'extracted',
+              createdAt: now,
+              lastUsedAt: now,
+            };
+            const upserted = upsertStyleReferenceHistoryItem(
+              curr.styleReferenceHistory,
+              candidateItem,
+            );
+            storedItemForPersist = upserted.storedItem;
+            evictedForPersist = upserted.evictedItems;
+            const customItem: RefImageItem = {
+              id: upserted.storedItem.id,
+              dim,
+              label: upserted.storedItem.label,
+              uri: resolvedUri,
               mimeType: media?.mimeType,
             };
             return {
@@ -3743,8 +4120,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 ...curr.styleExtracts,
                 [dim]: completedRecord,
               },
+              styleReferenceHistory: upserted.nextHistory,
             };
           });
+          if (storedItemForPersist) {
+            void persistStyleHistoryRecordAsync(
+              persistScope,
+              dim,
+              storedItemForPersist,
+              evictedForPersist,
+            );
+          }
         });
       };
 
@@ -3803,9 +4189,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             throw new GatewayError('元素提取未返回有效结果图，请重试');
           }
           activeStyleExtractTokens.delete(dim);
+          const persistScope = getCurrentStorageScope();
+          let storedItemForPersist: StyleReferenceHistoryItem | null = null;
+          let evictedForPersist: StyleReferenceHistoryItem[] = [];
           set((curr) => {
             const existing = curr.styleExtracts[dim];
             if (!existing || existing.requestId !== requestId) return {};
+            const now = Date.now();
             const completedRecord: StyleExtractRecord = {
               ...existing,
               taskId: normalizedTask.task_id || existing.taskId,
@@ -3815,12 +4205,49 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               extractedRemoteUrl: resultUrl,
               viewMode: 'extracted',
               errorMessage: undefined,
-              updatedAt: Date.now(),
+              updatedAt: now,
             };
-            const customItem: RefImageItem = {
-              id: normalizedTask.task_id || requestId,
+            const candidateItem: StyleReferenceHistoryItem = {
+              id: createStyleRefHistoryId(dim, makeHexToken()),
               dim,
-              label: STYLE_EXTRACT_DIM_META[dim].resultLabel,
+              label: getStyleRefHistoryDefaultLabel(dim, {
+                hasExtracted: true,
+                viewMode: 'extracted',
+              }),
+              sourceKind: existing.sourceKind,
+              uri: resultUrl,
+              remoteUrl: resultUrl,
+              mimeType: 'image/png',
+              sourceUri: existing.sourceUri,
+              ...(existing.sourceRemoteUrl ? { sourceRemoteUrl: existing.sourceRemoteUrl } : {}),
+              ...(existing.sourceMimeType ? { sourceMimeType: existing.sourceMimeType } : {}),
+              ...(existing.sourceBytes !== undefined ? { sourceBytes: existing.sourceBytes } : {}),
+              ...(existing.sourceTimeSec !== undefined ? { sourceTimeSec: existing.sourceTimeSec } : {}),
+              ...(existing.sourceDurationSec !== undefined
+                ? { sourceDurationSec: existing.sourceDurationSec }
+                : {}),
+              ...(existing.sourceAspectRatio
+                ? { sourceAspectRatio: existing.sourceAspectRatio }
+                : {}),
+              extractedUri: resultUrl,
+              extractedRemoteUrl: resultUrl,
+              ...(normalizedTask.task_id || existing.taskId
+                ? { extractTaskId: normalizedTask.task_id || existing.taskId }
+                : {}),
+              viewMode: 'extracted',
+              createdAt: now,
+              lastUsedAt: now,
+            };
+            const upserted = upsertStyleReferenceHistoryItem(
+              curr.styleReferenceHistory,
+              candidateItem,
+            );
+            storedItemForPersist = upserted.storedItem;
+            evictedForPersist = upserted.evictedItems;
+            const customItem: RefImageItem = {
+              id: upserted.storedItem.id,
+              dim,
+              label: upserted.storedItem.label,
               uri: resultUrl,
               remoteUrl: resultUrl,
               mimeType: 'image/png',
@@ -3831,8 +4258,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 ...curr.styleExtracts,
                 [dim]: completedRecord,
               },
+              styleReferenceHistory: upserted.nextHistory,
             };
           });
+          if (storedItemForPersist) {
+            void persistStyleHistoryRecordAsync(
+              persistScope,
+              dim,
+              storedItemForPersist,
+              evictedForPersist,
+            );
+          }
           void useAuthStore.getState().refreshProfile();
         };
 
@@ -3971,13 +4407,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   },
 
   commitStyleExtractMode(dim, viewMode) {
+    const persistScope = getCurrentStorageScope();
+    let historyChanged = false;
     set((curr) => {
       const existing = curr.styleExtracts[dim];
       if (!existing) return {};
+      const now = Date.now();
       const nextRecord: StyleExtractRecord = {
         ...existing,
         viewMode,
-        updatedAt: Date.now(),
+        updatedAt: now,
       };
       const media = resolveActiveCustomRefMedia({
         record: nextRecord,
@@ -3991,15 +4430,38 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           },
         };
       }
+      const activeId = curr.styleCustomImages[dim]?.id || existing.requestId || `custom-${dim}`;
+      const hasExtracted = Boolean(nextRecord.extractedUri || nextRecord.extractedRemoteUrl);
+      const nextLabel = isStyleRefHistoryId(activeId)
+        ? getStyleRefHistoryDefaultLabel(dim, { hasExtracted, viewMode })
+        : (media.label || STYLE_EXTRACT_DIM_META[dim].resultLabel);
       const nextCustomItem: RefImageItem = {
-        id: curr.styleCustomImages[dim]?.id || existing.requestId || `custom-${dim}`,
+        id: activeId,
         dim,
-        label: media.label || STYLE_EXTRACT_DIM_META[dim].resultLabel,
+        label: nextLabel,
         uri: media.uri,
         remoteUrl: media.remoteUrl,
         mimeType: media.mimeType,
         bytes: media.bytes,
       };
+      const nextHistory = isStyleRefHistoryId(activeId)
+        ? patchStyleReferenceHistoryItem(
+            curr.styleReferenceHistory,
+            dim,
+            activeId,
+            (entry) => ({
+              ...entry,
+              label: nextLabel,
+              uri: media.uri,
+              ...(media.remoteUrl ? { remoteUrl: media.remoteUrl } : { remoteUrl: undefined }),
+              ...(media.mimeType ? { mimeType: media.mimeType } : {}),
+              ...(media.bytes !== undefined ? { bytes: media.bytes } : {}),
+              viewMode,
+              lastUsedAt: now,
+            }),
+          )
+        : curr.styleReferenceHistory;
+      historyChanged = nextHistory !== curr.styleReferenceHistory;
       const selections = { ...curr.publicStyleSelections };
       delete selections[dim];
       const nextAssets = { ...curr.publicStyleAssets };
@@ -4012,9 +4474,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ...curr.styleExtracts,
           [dim]: nextRecord,
         },
+        styleReferenceHistory: nextHistory,
         styleSelectionOrder: updateStyleSelectionOrder(curr.styleSelectionOrder, dim, true),
       };
     });
+    if (historyChanged) {
+      void savePersistedStyleReferenceHistory(persistScope, get().styleReferenceHistory);
+    }
   },
 
   async submitRemakeGeneration(opts) {
@@ -4423,7 +4889,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           if (pendingStyleCacheUpdates.length > 0 && isJobActive()) {
             const currentStyleImages = get().styleCustomImages;
             let styleUpdated = false;
+            let historyRemoteUpdated = false;
             const nextStyleCustomImages: StyleCustomImages = { ...currentStyleImages };
+            let nextStyleHistory = get().styleReferenceHistory;
             for (const { dim, localUri, url } of pendingStyleCacheUpdates) {
               const existingCustom = nextStyleCustomImages[dim];
               if (existingCustom && existingCustom.uri === localUri && !existingCustom.remoteUrl) {
@@ -4432,10 +4900,32 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   remoteUrl: url,
                 };
                 styleUpdated = true;
+                if (isStyleRefHistoryId(existingCustom.id)) {
+                  const patched = patchStyleReferenceHistoryItem(
+                    nextStyleHistory,
+                    dim,
+                    existingCustom.id,
+                    (entry) => ({
+                      ...entry,
+                      remoteUrl: url,
+                      ...(entry.viewMode === 'original' ? { sourceRemoteUrl: url } : {}),
+                    }),
+                  );
+                  if (patched !== nextStyleHistory) {
+                    nextStyleHistory = patched;
+                    historyRemoteUpdated = true;
+                  }
+                }
               }
             }
             if (styleUpdated) {
-              set({ styleCustomImages: nextStyleCustomImages });
+              set({
+                styleCustomImages: nextStyleCustomImages,
+                ...(historyRemoteUpdated ? { styleReferenceHistory: nextStyleHistory } : {}),
+              });
+              if (historyRemoteUpdated) {
+                void savePersistedStyleReferenceHistory(getCurrentStorageScope(), nextStyleHistory);
+              }
             }
           }
 

@@ -567,6 +567,32 @@ export interface StyleExtractRecord {
   updatedAt: number;
 }
 
+export interface StyleReferenceHistoryItem {
+  id: string;
+  dim: StyleDimensionId;
+  label: string;
+  sourceKind: 'video_frame' | 'album' | 'preset';
+  uri: string;
+  remoteUrl?: string;
+  mimeType?: string;
+  bytes?: number;
+  sourceUri: string;
+  sourceRemoteUrl?: string;
+  sourceMimeType?: string;
+  sourceBytes?: number;
+  sourceTimeSec?: number;
+  sourceDurationSec?: number;
+  sourceAspectRatio?: string;
+  extractedUri?: string;
+  extractedRemoteUrl?: string;
+  extractTaskId?: string;
+  viewMode: 'extracted' | 'original';
+  createdAt: number;
+  lastUsedAt: number;
+}
+
+export type StyleReferenceHistoryByDim = Record<StyleDimensionId, StyleReferenceHistoryItem[]>;
+
 export interface StyleExtractCapabilityOptions {
   model: string;
   modelVersion: string;
