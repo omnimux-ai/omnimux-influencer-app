@@ -711,6 +711,11 @@ interface PrepareRemakeOpts {
   openVideoPicker?: boolean;
 }
 
+export interface StudioInitialSubjectDraft {
+  uri: string | number;
+  meta?: { bytes?: number; mimeType?: string };
+}
+
 interface WorkbenchState {
   hydratedScope: IdentityStorageScope | null;
   identities: StreamerIdentity[];
@@ -718,6 +723,7 @@ interface WorkbenchState {
   selectedIdentityId: string | null;
   studioEntryMode: StudioEntryMode;
   studioPrefillIdentityId: string | null;
+  studioInitialSubject: StudioInitialSubjectDraft | null;
   stylingGeneration: StylingGenerationDraft | null;
   stylingHistory: StylingHistoryEntry[];
 
@@ -825,7 +831,11 @@ interface WorkbenchState {
 
   setDefaultIdentity: (id: string) => void;
   selectIdentityForRemake: (id: string | null) => void;
-  prepareStudio: (mode: StudioEntryMode, identityId?: string) => void;
+  prepareStudio: (
+    mode: StudioEntryMode,
+    identityId?: string,
+    initialSubject?: StudioInitialSubjectDraft | null,
+  ) => void;
   clearStylingGeneration: () => void;
   preuploadLocalImage: (
     source: string | number,
@@ -1881,6 +1891,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   selectedIdentityId: 'id_knit',
   studioEntryMode: 'fresh',
   studioPrefillIdentityId: null,
+  studioInitialSubject: null,
   stylingGeneration: null,
   stylingHistory: [],
 
@@ -2078,6 +2089,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   ...preLiveDrafts,
                 }),
             studioPrefillIdentityId: null,
+            studioInitialSubject: null,
             stylingGeneration: null,
             stylingHistory: [],
             hiddenWorkIds: [],
@@ -2672,13 +2684,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     set({ selectedIdentityId: id });
   },
 
-  prepareStudio(studioEntryMode, identityId) {
+  prepareStudio(studioEntryMode, identityId, initialSubject) {
     set({
       studioEntryMode,
       studioPrefillIdentityId:
         studioEntryMode === 'prefill'
           ? (identityId ?? get().selectedIdentityId ?? get().defaultIdentityId)
           : null,
+      studioInitialSubject: initialSubject ?? null,
     });
   },
 

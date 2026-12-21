@@ -35,11 +35,15 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(sheetSrc).toContain('ONBOARDING_STYLE_CARDS');
     expect(sheetSrc).toContain('FEMALE_BODY_PRESETS');
     expect(sheetSrc).toContain('/identity-studio?view=single&guide=onboarding_live_portrait');
-    expect(sheetSrc).toContain('生成直播形象');
+    expect(sheetSrc).toContain('导入直播截图');
+    expect(sheetSrc).toContain('launchImageLibraryAsync');
+    expect(sheetSrc).toContain('validateImageCandidate');
+    expect(sheetSrc).toContain("prepareStudio('fresh', undefined, { uri: asset.uri, meta: pickedMeta })");
     expect(sheetSrc).toContain("router.push('/identity-studio')");
+    expect(sheetSrc).not.toContain('生成直播形象');
     expect(sheetSrc).not.toContain('/multiview-modeling');
     expect(sheetSrc).not.toContain('onboarding_three_view');
-    expect(sheetSrc).not.toContain('useToastStore');
+    expect(sheetSrc).not.toContain("'success'");
 
     expect(guideSrc).toContain('CreatorOnboardingSheet');
     expect(layoutSrc).toContain('feedEventQueue.flush()');
@@ -65,6 +69,7 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(workbenchSrc).toContain('resolveInitialStylingPrompt');
     expect(workbenchSrc).toContain('resolveOnboardingStudioGuideStep');
     expect(workbenchSrc).toContain('autoSaveAsDefaultIdentity: isOnboardingLivePortrait');
+    expect(workbenchSrc).toContain('studioInitialSubject');
     expect(workbenchSrc).toContain('上传直播截图');
     expect(workbenchSrc).toContain('useState<Selection>({})');
     expect(workbenchSrc).not.toContain('styleHint');
@@ -74,6 +79,8 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(workbenchSrc).not.toContain('·');
     expect(workbenchSrc).not.toContain('✦');
 
+    expect(storeSrc).toContain('StudioInitialSubjectDraft');
+    expect(storeSrc).toContain('studioInitialSubject: StudioInitialSubjectDraft | null');
     expect(storeSrc).toContain('autoSaveAsDefaultIdentity?: boolean');
     expect(storeSrc).toContain('pendingAutoDefaultIdentityTaskIds');
     expect(storeSrc).toContain('buildIdentityFromCompletedTask');
