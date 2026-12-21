@@ -11,6 +11,8 @@ import {
   Scissors,
   Shirt,
   Sparkles,
+  Star,
+  Trash2,
   Upload,
   User,
   WandSparkles,
@@ -25,6 +27,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   useWindowDimensions,
@@ -35,7 +38,7 @@ import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
 import { RecentProjectPickerSheet } from '@/components/remake/RecentProjectPickerSheet';
 import { RemakeCustomSheet } from '@/components/remake/RemakeCustomSheet';
 import { RemakeGenerateSheet } from '@/components/remake/RemakeGenerateSheet';
-import { RemakeStyleDock } from '@/components/remake/RemakeStyleDock';
+import { RemakeStyleDock, type StyleDockActionTarget } from '@/components/remake/RemakeStyleDock';
 import { StyleReferenceSheet } from '@/components/remake/StyleReferenceSheet';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
@@ -82,6 +85,14 @@ import {
   type StyleDrawerDetent,
   type StyleSessionSnapshot,
 } from '@/domain/influencer/remake-style-dock';
+import {
+  canSetActiveStyleAsDefault,
+  isActiveStyleSelectionDefault,
+  isHistoryItemDefault,
+  isMockPresetDefault,
+  isPublicCardDefault,
+  type StyleDefaultEntry,
+} from '@/domain/influencer/style-defaults';
 import {
   STYLE_EXTRACT_UNIT_USD,
   isRemakeSubmitBlockedByStyleExtracts,
@@ -173,6 +184,10 @@ export default function RemakeModalScreen() {
   const removeStyleCustomImage = useWorkbenchStore((s) => s.removeStyleCustomImage);
   const styleExtracts = useWorkbenchStore((s) => s.styleExtracts);
   const styleReferenceHistory = useWorkbenchStore((s) => s.styleReferenceHistory);
+  const styleDefaults = useWorkbenchStore((s) => s.styleDefaults);
+  const setStyleDefault = useWorkbenchStore((s) => s.setStyleDefault);
+  const setActiveStyleAsDefault = useWorkbenchStore((s) => s.setActiveStyleAsDefault);
+  const clearStyleDefault = useWorkbenchStore((s) => s.clearStyleDefault);
   const selectStyleReferenceHistoryItem = useWorkbenchStore(
     (s) => s.selectStyleReferenceHistoryItem,
   );
@@ -232,6 +247,8 @@ export default function RemakeModalScreen() {
   const [customSheetOpen, setCustomSheetOpen] = useState(false);
   const [styleDrawerOpen, setStyleDrawerOpen] = useState(false);
   const [styleDrawerDetent, setStyleDrawerDetent] = useState<StyleDrawerDetent>('medium');
+  const [managingHistory, setManagingHistory] = useState(false);
+  const [dockActionTarget, setDockActionTarget] = useState<StyleDockActionTarget | null>(null);
   const [detailStyleDim, setDetailStyleDim] = useState<StyleDimensionId | null>(null);
   const [generateSheetOpen, setGenerateSheetOpen] = useState(false);
   const [selectedResolution, setSelectedResolution] = useState<VideoGenerationResolution | null>(
@@ -246,6 +263,8 @@ export default function RemakeModalScreen() {
     setCustomSheetOpen(false);
     setStyleDrawerOpen(false);
     setStyleDrawerDetent('medium');
+    setManagingHistory(false);
+    setDockActionTarget(null);
     setDetailStyleDim(null);
     setGenerateSheetOpen(false);
     setSelectedResolution(null);
@@ -425,6 +444,8 @@ export default function RemakeModalScreen() {
     }
     setStyleDrawerOpen(false);
     setStyleDrawerDetent('medium');
+    setManagingHistory(false);
+    setDockActionTarget(null);
   }, [restoreStyleSessionSnapshot, releaseStyleSessionSnapshot]);
 
   const handleConfirmStyleDrawer = useCallback(() => {
@@ -432,6 +453,8 @@ export default function RemakeModalScreen() {
     releaseStyleSessionSnapshot();
     setStyleDrawerOpen(false);
     setStyleDrawerDetent('medium');
+    setManagingHistory(false);
+    setDockActionTarget(null);
   }, [releaseStyleSessionSnapshot]);
 
   useEffect(() => {
@@ -650,6 +673,28 @@ export default function RemakeModalScreen() {
         overrideId === CUSTOM_STYLE_OVERRIDE_ID &&
         extractRec?.status === 'failed' &&
         !customImg;
+      const isDefault =
+        !generating &&
+        !failed &&
+        isActiveStyleSelectionDefault({
+          dim,
+          mode: dataMode,
+          defaultEntry: styleDefaults[dim],
+          overrideId,
+          customImage: customImg ?? null,
+          publicSelection: publicStyleSelections[dim] ?? null,
+        });
+      const canSetDefault =
+        !generating &&
+        !failed &&
+        canSetActiveStyleAsDefault({
+          dim,
+          mode: dataMode,
+          overrideId,
+          customImage: customImg ?? null,
+          publicSelection: publicStyleSelections[dim] ?? null,
+          historyItems: styleReferenceHistory[dim] ?? [],
+        });
 
       if (overrideId === CUSTOM_STYLE_OVERRIDE_ID || generating || failed) {
         const resolvedCustom = resolveActiveCustomRefMedia({
@@ -663,8 +708,12 @@ export default function RemakeModalScreen() {
             ? `${Math.max(0, Math.min(99, extractRec?.progress ?? 0))}%`
             : failed
               ? '失败'
-              : null,
+              : isDefault
+                ? '默认'
+                : null,
           isError: failed,
+          isDefault,
+          canSetDefault,
           generating,
           imageSource: generating || failed ? extractRec?.sourceUri : (resolvedCustom?.uri ?? customImg?.uri),
           extractRec,
@@ -677,8 +726,10 @@ export default function RemakeModalScreen() {
         return {
           dimLabel,
           title: sel?.title ?? dimLabel,
-          meta: null,
+          meta: isDefault ? '默认' : null,
           isError: false,
+          isDefault,
+          canSetDefault,
           generating: false,
           imageSource: sel?.imageUrl,
           extractRec: undefined,
@@ -690,15 +741,126 @@ export default function RemakeModalScreen() {
       return {
         dimLabel,
         title: preset?.name ?? dimLabel,
-        meta: null,
+        meta: isDefault ? '默认' : null,
         isError: false,
+        isDefault,
+        canSetDefault,
         generating: false,
         imageSource: preset?.asset,
         extractRec: undefined,
         customImg: undefined,
       };
     },
-    [dataMode, publicStyleSelections, styleCustomImages, styleExtracts, styleOverrides],
+    [
+      dataMode,
+      publicStyleSelections,
+      styleCustomImages,
+      styleDefaults,
+      styleExtracts,
+      styleOverrides,
+      styleReferenceHistory,
+    ],
+  );
+
+  const activeDockAction = useMemo(() => {
+    if (!dockActionTarget) return null;
+    const dim = dockActionTarget.dim;
+    const dimLabel = STYLE_DIMS.find((d) => d.id === dim)?.label ?? '造型';
+    const currentDefault = styleDefaults[dim];
+
+    if (dockActionTarget.kind === 'history') {
+      const historyItem = dockActionTarget.item;
+      const isDefault = isHistoryItemDefault(currentDefault, historyItem.id);
+      return {
+        target: dockActionTarget,
+        dim,
+        dimLabel,
+        title: historyItem.label,
+        imageSource: historyItem.uri as string | number,
+        isDefault,
+        canBatchRemove: (styleReferenceHistory[dim]?.length ?? 0) > 1,
+      };
+    }
+
+    if (dockActionTarget.kind === 'live') {
+      const card = dockActionTarget.card;
+      const isDefault = isPublicCardDefault(currentDefault, card);
+      const selection = selectPublicStyleAsset(
+        card.asset,
+        PUBLIC_STYLE_USAGE[dim],
+        card.variant ?? card.asset.defaultVariant,
+        card.title,
+      );
+      return {
+        target: dockActionTarget,
+        dim,
+        dimLabel,
+        title: card.title,
+        imageSource: selection.imageUrl as string | number,
+        isDefault,
+        canBatchRemove: false,
+      };
+    }
+
+    const preset = dockActionTarget.preset;
+    const isDefault = isMockPresetDefault(currentDefault, preset.id);
+    return {
+      target: dockActionTarget,
+      dim,
+      dimLabel,
+      title: preset.name,
+      imageSource: preset.asset,
+      isDefault,
+      canBatchRemove: false,
+    };
+  }, [dockActionTarget, styleDefaults, styleReferenceHistory]);
+
+  const handleToggleDefaultFromDock = useCallback(
+    (target: StyleDockActionTarget) => {
+      const dim = target.dim;
+      const currentDefault = styleDefaults[dim];
+      const now = Date.now();
+      if (target.kind === 'history') {
+        if (isHistoryItemDefault(currentDefault, target.item.id)) {
+          clearStyleDefault(dim);
+        } else {
+          setStyleDefault(
+            dim,
+            { kind: 'history', historyId: target.item.id, updatedAt: now },
+            { select: true },
+          );
+        }
+        return;
+      }
+      if (target.kind === 'live') {
+        if (isPublicCardDefault(currentDefault, target.card)) {
+          clearStyleDefault(dim);
+        } else {
+          const selection = selectPublicStyleAsset(
+            target.card.asset,
+            PUBLIC_STYLE_USAGE[dim],
+            target.card.variant ?? target.card.asset.defaultVariant,
+            target.card.title,
+          );
+          setStyleDefault(
+            dim,
+            { kind: 'public', selection, asset: target.card.asset, updatedAt: now },
+            { select: true },
+          );
+        }
+        return;
+      }
+      if (isMockPresetDefault(currentDefault, target.preset.id)) {
+        clearStyleDefault(dim);
+      } else {
+        setStyleDefault(
+          dim,
+          { kind: 'mock', presetId: target.preset.id, updatedAt: now },
+          { select: true },
+        );
+      }
+    },
+    [clearStyleDefault, setStyleDefault, styleDefaults],
   );
 
   const activeDetailData = useMemo(() => {
@@ -725,6 +887,7 @@ export default function RemakeModalScreen() {
   };
 
   const handleOpenAddReference = () => {
+    setManagingHistory(false);
     setStyleSheetMode('add');
     setStyleSheetOpen(true);
   };
@@ -977,7 +1140,11 @@ export default function RemakeModalScreen() {
           </View>
           {info.meta ? (
             <Text
-              style={[styles.slotMeta, info.isError && styles.slotMetaError]}
+              style={[
+                styles.slotMeta,
+                info.isDefault && { color: accent.primary, fontWeight: '600' },
+                info.isError && styles.slotMetaError,
+              ]}
               numberOfLines={1}
             >
               {info.meta}
@@ -1101,6 +1268,7 @@ export default function RemakeModalScreen() {
     !customSheetOpen &&
     !generateSheetOpen &&
     !detailStyleDim &&
+    !dockActionTarget &&
     !(styleDrawerOpen && styleDrawerDetent === 'tall');
 
   return (
@@ -1240,6 +1408,7 @@ export default function RemakeModalScreen() {
           customSheetOpen ||
           generateSheetOpen ||
           Boolean(detailStyleDim) ||
+          Boolean(dockActionTarget) ||
           pickerOpen ||
           albumImportOpen ||
           linkImportOpen ||
@@ -1254,6 +1423,9 @@ export default function RemakeModalScreen() {
         browseSeed={styleBrowseSeed}
         selectedOverrideId={selectedPresetId}
         selectedPublicSelection={publicStyleSelections[activeStyleDim]}
+        defaultEntry={styleDefaults[activeStyleDim]}
+        managingHistory={managingHistory}
+        onManagingHistoryChange={setManagingHistory}
         showCustomCard={showCustomStyleCard}
         customImage={activeCustomImage}
         extractRecord={activeStyleStatusRecord}
@@ -1263,7 +1435,11 @@ export default function RemakeModalScreen() {
         historyItems={activeDimHistory}
         mockPresets={nonFollowPresets}
         liveCatalog={publicCatalog}
-        onChangeDim={setActiveStyleDim}
+        onChangeDim={(nextDim) => {
+          setManagingHistory(false);
+          setDockActionTarget(null);
+          setActiveStyleDim(nextDim);
+        }}
         onOpenCustom={() => setCustomSheetOpen(true)}
         onCancel={handleCancelStyleDrawer}
         onConfirm={handleConfirmStyleDrawer}
@@ -1273,7 +1449,17 @@ export default function RemakeModalScreen() {
         onSelectCustomCard={() => setStyleOverride(activeStyleDim, CUSTOM_STYLE_OVERRIDE_ID)}
         onRemoveCustom={removeStyleCustomImage}
         onSelectHistoryItem={selectStyleReferenceHistoryItem}
-        onRemoveHistoryItem={removeStyleReferenceHistoryItem}
+        onRemoveHistoryItem={(dim, historyId) => {
+          const remainingCount = (styleReferenceHistory[dim] ?? []).filter(
+            (item) => item.id !== historyId,
+          ).length;
+          removeStyleReferenceHistoryItem(dim, historyId);
+          if (remainingCount === 0) {
+            setManagingHistory(false);
+          }
+        }}
+        onLongPressItem={setDockActionTarget}
+        onToggleDefaultItem={handleToggleDefaultFromDock}
         onSelectLiveCard={(card) =>
           setPublicStyleSelection(
             activeStyleDim,
@@ -1338,6 +1524,28 @@ export default function RemakeModalScreen() {
             </View>
             <Text style={styles.detailTitle}>{activeDetailData.title}</Text>
 
+            {activeDetailData.canSetDefault ? (
+              <View style={styles.detailDefaultRow}>
+                <Text style={styles.detailDefaultLabel}>
+                  {`设为默认${activeDetailData.dimLabel}`}
+                </Text>
+                <Switch
+                  accessibilityLabel={`设为默认${activeDetailData.dimLabel}`}
+                  value={activeDetailData.isDefault}
+                  onValueChange={(nextVal) => {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    if (nextVal) {
+                      setActiveStyleAsDefault(activeDetailData.dim);
+                    } else {
+                      clearStyleDefault(activeDetailData.dim);
+                    }
+                  }}
+                  trackColor={{ false: COLORS.surfaceControl, true: accent.primary }}
+                  thumbColor={COLORS.textPrimary}
+                />
+              </View>
+            ) : null}
+
             {activeDetailData.extractRec?.status === 'succeeded' &&
             (activeDetailData.extractRec.extractedUri ||
               activeDetailData.extractRec.extractedRemoteUrl) ? (
@@ -1352,6 +1560,111 @@ export default function RemakeModalScreen() {
                 onChange={(mode) => commitStyleExtractMode(activeDetailData.dim, mode)}
               />
             ) : null}
+          </View>
+        ) : null}
+      </BottomSheetModal>
+
+      {/* Drawer Item Long-Press Action Sheet */}
+      <BottomSheetModal
+        visible={Boolean(activeDockAction)}
+        title={activeDockAction ? `${activeDockAction.dimLabel}选项` : '造型选项'}
+        presentation="overlay"
+        onClose={() => setDockActionTarget(null)}
+      >
+        {activeDockAction ? (
+          <View style={styles.dockActionBody}>
+            <View style={styles.dockActionPreviewRow}>
+              <View style={styles.dockActionThumb}>
+                <MediaSlotPreview
+                  imageSource={activeDockAction.imageSource}
+                  emptyKind="image"
+                />
+              </View>
+              <View style={styles.dockActionMeta}>
+                <Text style={styles.dockActionTitle} numberOfLines={1}>
+                  {activeDockAction.title}
+                </Text>
+                {activeDockAction.isDefault ? (
+                  <Text style={[styles.defaultTagText, { color: accent.primary }]}>
+                    当前默认
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.dockActionButtons}>
+              <InkButton
+                label={
+                  activeDockAction.isDefault
+                    ? `取消默认${activeDockAction.dimLabel}`
+                    : `设为默认${activeDockAction.dimLabel}`
+                }
+                variant={activeDockAction.isDefault ? 'secondary' : 'primary'}
+                icon={
+                  <Star
+                    size={16}
+                    color={activeDockAction.isDefault ? accent.primary : accent.onPrimary}
+                    fill={activeDockAction.isDefault ? accent.primary : 'none'}
+                    strokeWidth={2}
+                  />
+                }
+                onPress={() => {
+                  if (activeDockAction.isDefault) {
+                    clearStyleDefault(activeDockAction.dim);
+                  } else {
+                    const target = activeDockAction.target;
+                    const now = Date.now();
+                    const entry: StyleDefaultEntry =
+                      target.kind === 'history'
+                        ? { kind: 'history', historyId: target.item.id, updatedAt: now }
+                        : target.kind === 'live'
+                          ? {
+                              kind: 'public',
+                              selection: selectPublicStyleAsset(
+                                target.card.asset,
+                                PUBLIC_STYLE_USAGE[target.dim],
+                                target.card.variant ?? target.card.asset.defaultVariant,
+                                target.card.title,
+                              ),
+                              asset: target.card.asset,
+                              updatedAt: now,
+                            }
+                          : { kind: 'mock', presetId: target.preset.id, updatedAt: now };
+                    setStyleDefault(activeDockAction.dim, entry, { select: true });
+                  }
+                  setDockActionTarget(null);
+                }}
+              />
+
+              {activeDockAction.target.kind === 'history' ? (
+                <>
+                  <InkButton
+                    label="移除该素材"
+                    variant="secondary"
+                    icon={<Trash2 size={16} color={COLORS.error} strokeWidth={1.9} />}
+                    onPress={() => {
+                      removeStyleReferenceHistoryItem(
+                        activeDockAction.dim,
+                        activeDockAction.target.kind === 'history'
+                          ? activeDockAction.target.item.id
+                          : '',
+                      );
+                      setDockActionTarget(null);
+                    }}
+                  />
+                  {activeDockAction.canBatchRemove ? (
+                    <InkButton
+                      label="批量移除素材"
+                      variant="secondary"
+                      onPress={() => {
+                        setDockActionTarget(null);
+                        setManagingHistory(true);
+                      }}
+                    />
+                  ) : null}
+                </>
+              ) : null}
+            </View>
           </View>
         ) : null}
       </BottomSheetModal>
@@ -1871,6 +2184,48 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.textPrimary,
+  },
+  detailDefaultRow: {
+    minHeight: TOUCH_TARGET_MIN,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+  },
+  detailDefaultLabel: {
+    fontSize: 15,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+  },
+  dockActionBody: {
+    gap: SPACING.lg,
+  },
+  dockActionPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+  },
+  dockActionThumb: {
+    ...SQUIRCLE,
+    width: 52,
+    height: 68,
+    borderRadius: RADII.xs,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.mediaEdge,
+    backgroundColor: COLORS.surfaceMedia,
+  },
+  dockActionMeta: {
+    flex: 1,
+    gap: SPACING.xs,
+  },
+  dockActionTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  dockActionButtons: {
+    gap: SPACING.sm,
   },
   headerGenerateBtn: {
     minHeight: TOUCH_TARGET_MIN,

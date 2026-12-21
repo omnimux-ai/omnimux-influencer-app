@@ -3,6 +3,7 @@ import {
   filterIdentitiesForScope,
   getHiddenWorksStorageFileName,
   getIdentityStorageFileName,
+  getStyleDefaultsStorageFileName,
   isGatewayBackedIdentity,
   isLiveAccountScope,
   normalizeStoredAccountKey,
@@ -176,9 +177,14 @@ describe('identity scope and account isolation rules', () => {
     expect(getHiddenWorksStorageFileName('user_1')).not.toBe(
       getHiddenWorksStorageFileName('user_2'),
     );
+    expect(getStyleDefaultsStorageFileName('mock')).toBe('starmiro-style-defaults-v1-mock.json');
+    expect(getStyleDefaultsStorageFileName('user_1')).not.toBe(
+      getStyleDefaultsStorageFileName('user_2'),
+    );
 
     expect(() => getIdentityStorageFileName('../bad' as never)).toThrow();
     expect(() => getHiddenWorksStorageFileName('guest' as never)).toThrow();
+    expect(() => getStyleDefaultsStorageFileName('../bad' as never)).toThrow();
   });
 
   it('wires scoped identity/session isolation across layout, auth, storage, and workbench store', async () => {

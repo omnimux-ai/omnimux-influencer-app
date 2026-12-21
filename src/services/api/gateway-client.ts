@@ -18,6 +18,7 @@ import type { UserPreferencesDto } from '@/domain/influencer/user-preferences';
 import {
   APP_PUBLIC_ASSET_MARKET,
   PublicStyleCatalogError,
+  publicStyleReferenceKey,
   readPublicStyleCollections,
   readPublicStylePage,
   readResolvedPublicStyleUrls,
@@ -397,6 +398,30 @@ export const gatewayApi = {
       }
       if (error instanceof PublicStyleCatalogError) throw error;
       throw new PublicStyleCatalogError();
+    }
+  },
+
+  async verifyPublicStyleReference(
+    item: PublicStyleReference,
+  ): Promise<{ status: 'valid'; url: string } | { status: 'unavailable' } | { status: 'error' }> {
+    try {
+      const raw = await requestJson<unknown>(
+        `/api/assets/v1/resolve?market=${APP_PUBLIC_ASSET_MARKET}`,
+        null,
+        {
+          method: 'POST',
+          body: JSON.stringify({ surface: 'app', items: [item] }),
+        },
+        { timeoutMs: 12_000 },
+      );
+      const resolved = readResolvedPublicStyleUrls(raw, [item], getApiBaseUrl());
+      const url = resolved.get(publicStyleReferenceKey(item));
+      return url ? { status: 'valid', url } : { status: 'error' };
+    } catch (error) {
+      if (error instanceof GatewayError && (error.status === 404 || error.status === 410)) {
+        return { status: 'unavailable' };
+      }
+      return { status: 'error' };
     }
   },
 

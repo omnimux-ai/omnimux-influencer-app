@@ -380,4 +380,50 @@ describe('style-reference-history domain rules', () => {
       viewMode: 'original',
     });
   });
+
+  it('protects pinnedId from LRU eviction when history exceeds maxPerDim', () => {
+    let history = createEmptyStyleReferenceHistory();
+    const pinnedId = createStyleRefHistoryId('outfit', 'pinned_default');
+    history = upsertStyleReferenceHistoryItem(
+      history,
+      makeHistoryItem({
+        id: pinnedId,
+        dim: 'outfit',
+        uri: 'file:///cache/pinned.jpg',
+        sourceUri: 'file:///cache/pinned.jpg',
+        createdAt: 1,
+        lastUsedAt: 1,
+      }),
+      3,
+      pinnedId,
+    ).nextHistory;
+
+    const evictedAll: string[] = [];
+    for (let i = 1; i <= 4; i += 1) {
+      const res = upsertStyleReferenceHistoryItem(
+        history,
+        makeHistoryItem({
+          id: createStyleRefHistoryId('outfit', `item_${i}`),
+          dim: 'outfit',
+          uri: `file:///cache/item-${i}.jpg`,
+          sourceUri: `file:///cache/item-${i}.jpg`,
+          createdAt: i + 10,
+          lastUsedAt: i + 10,
+        }),
+        3,
+        pinnedId,
+      );
+      history = res.nextHistory;
+      evictedAll.push(...res.evictedItems.map((x) => x.id));
+    }
+
+    expect(history.outfit).toHaveLength(3);
+    expect(history.outfit.some((x) => x.id === pinnedId)).toBe(true);
+    expect(evictedAll).not.toContain(pinnedId);
+    expect(history.outfit.map((x) => x.id)).toEqual([
+      createStyleRefHistoryId('outfit', 'item_4'),
+      createStyleRefHistoryId('outfit', 'item_3'),
+      pinnedId,
+    ]);
+  });
 });

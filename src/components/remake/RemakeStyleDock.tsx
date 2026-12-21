@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { Check, Plus, RefreshCw, RotateCcw, X } from 'lucide-react-native';
+import { Check, Plus, RefreshCw, RotateCcw, Star, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -43,6 +43,16 @@ import {
   type StyleDockTabId,
   type StyleDrawerDetent,
 } from '@/domain/influencer/remake-style-dock';
+import {
+  getStyleDefaultKey,
+  isHistoryItemDefault,
+  isMockPresetDefault,
+  isPublicCardDefault,
+  pinDefaultHistoryFirst,
+  pinDefaultLiveCardFirst,
+  pinDefaultMockPresetFirst,
+  type StyleDefaultEntry,
+} from '@/domain/influencer/style-defaults';
 import type {
   RefImageItem,
   StyleDimensionId,
@@ -60,6 +70,11 @@ export type StyleGridItem =
   | { kind: 'live'; id: string; card: PublicStyleCard }
   | { kind: 'mock'; id: string; preset: StylePresetItem };
 
+export type StyleDockActionTarget =
+  | { kind: 'history'; dim: StyleDimensionId; item: StyleReferenceHistoryItem }
+  | { kind: 'live'; dim: StyleDimensionId; card: PublicStyleCard }
+  | { kind: 'mock'; dim: StyleDimensionId; preset: StylePresetItem };
+
 const GRID_COLUMNS = 3;
 const GRID_GAP = 10;
 
@@ -75,6 +90,9 @@ export interface RemakeStyleDockProps {
   browseSeed?: string;
   selectedOverrideId: string;
   selectedPublicSelection?: PublicStyleSelection;
+  defaultEntry?: StyleDefaultEntry;
+  managingHistory: boolean;
+  onManagingHistoryChange: (next: boolean) => void;
   showCustomCard: boolean;
   customImage: RefImageItem | null;
   extractRecord: StyleExtractRecord | null;
@@ -106,6 +124,8 @@ export interface RemakeStyleDockProps {
   onRemoveCustom: (dim: StyleDimensionId) => void;
   onSelectHistoryItem: (dim: StyleDimensionId, historyId: string) => void;
   onRemoveHistoryItem: (dim: StyleDimensionId, historyId: string) => void;
+  onLongPressItem: (target: StyleDockActionTarget) => void;
+  onToggleDefaultItem: (target: StyleDockActionTarget) => void;
   onSelectLiveCard: (card: PublicStyleCard) => void;
   onSelectMockPreset: (presetId: string) => void;
   onClearDim: (dim: StyleDimensionId) => void;
@@ -143,8 +163,6 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
   const [prevVisible, setPrevVisible] = useState(visible);
   const [closingOut, setClosingOut] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
-  const [managingHistory, setManagingHistory] = useState(false);
-  const [prevActiveDim, setPrevActiveDim] = useState(props.activeDim);
   const [translateY] = useState(
     () => new Animated.Value(visible ? (detent === 'tall' ? 0 : mediumOffsetY) : tallHeight),
   );
@@ -152,15 +170,9 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
   if (prevVisible !== visible) {
     setPrevVisible(visible);
     setClosingOut(!visible);
-    if (!visible) {
-      setManagingHistory(false);
-    }
   }
-  if (prevActiveDim !== props.activeDim) {
-    setPrevActiveDim(props.activeDim);
-    setManagingHistory(false);
-  }
-  const isManagingHistory = managingHistory && props.historyItems.length > 0;
+  const isManagingHistory = props.managingHistory && props.historyItems.length > 0;
+  const setManagingHistory = props.onManagingHistoryChange;
 
   const listRef = useRef<FlatList<StyleGridItem>>(null);
   const detentRef = useRef<StyleDrawerDetent>(detent);
@@ -169,6 +181,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
   const onDetentChangeRef = useRef(onDetentChange);
   const onCancelRef = useRef(onCancel);
   const isManagingHistoryRef = useRef(isManagingHistory);
+  const setManagingHistoryRef = useRef(setManagingHistory);
 
   useEffect(() => {
     detentRef.current = detent;
@@ -176,7 +189,8 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
     onDetentChangeRef.current = onDetentChange;
     onCancelRef.current = onCancel;
     isManagingHistoryRef.current = isManagingHistory;
-  }, [detent, visible, onDetentChange, onCancel, isManagingHistory]);
+    setManagingHistoryRef.current = setManagingHistory;
+  }, [detent, visible, onDetentChange, onCancel, isManagingHistory, setManagingHistory]);
 
   useEffect(() => {
     let active = true;
@@ -239,7 +253,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
     if (!visible || blockHardwareBack || Platform.OS === 'web') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (isManagingHistoryRef.current) {
-        setManagingHistory(false);
+        setManagingHistoryRef.current(false);
         return true;
       }
       onCancelRef.current();
@@ -323,16 +337,19 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
     const items: StyleGridItem[] = leadingKinds.map((kind) =>
       kind === 'custom' ? { kind: 'custom', id: 'custom' } : { kind: 'add', id: 'add' },
     );
-    for (const historyItem of props.historyItems) {
+    for (const historyItem of pinDefaultHistoryFirst(props.historyItems, props.defaultEntry)) {
       items.push({ kind: 'history', id: `history-${historyItem.id}`, item: historyItem });
     }
     if (props.dataMode === 'live') {
-      for (const card of liveCatalog.cards) {
+      const orderedLiveCards = pinDefaultLiveCardFirst(liveCatalog.cards, props.defaultEntry);
+      for (const card of orderedLiveCards) {
         items.push({ kind: 'live', id: card.key, card });
       }
     } else {
-      for (const preset of props.mockPresets) {
-        if (preset.id === FOLLOW_STYLE_OVERRIDE_ID) continue;
+      const filteredPresets = props.mockPresets.filter(
+        (preset) => preset.id !== FOLLOW_STYLE_OVERRIDE_ID,
+      );
+      for (const preset of pinDefaultMockPresetFirst(filteredPresets, props.defaultEntry)) {
         items.push({ kind: 'mock', id: `mock-${preset.id}`, preset });
       }
     }
@@ -344,6 +361,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
     props.extractRecord?.status,
     activeCustomInHistory,
     props.historyItems,
+    props.defaultEntry,
     props.dataMode,
     liveCatalog.cards,
     props.mockPresets,
@@ -496,7 +514,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
       <FlatList<StyleGridItem>
         ref={listRef}
         data={gridItems}
-        extraData={`${isManagingHistory ? '1' : '0'}:${props.selectedOverrideId}:${props.customImage?.id ?? ''}:${props.selectedPublicSelection?.ref.asset_id ?? ''}`}
+        extraData={`${isManagingHistory ? '1' : '0'}:${props.selectedOverrideId}:${props.customImage?.id ?? ''}:${props.selectedPublicSelection?.ref.asset_id ?? ''}:${getStyleDefaultKey(props.defaultEntry)}`}
         numColumns={GRID_COLUMNS}
         keyExtractor={(item) => item.id}
         style={styles.gridList}
@@ -681,6 +699,13 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
               !isManagingHistory &&
               props.selectedOverrideId === CUSTOM_STYLE_OVERRIDE_ID &&
               props.customImage?.id === historyItem.id;
+            const isDefault =
+              !isManagingHistory && isHistoryItemDefault(props.defaultEntry, historyItem.id);
+            const target: StyleDockActionTarget = {
+              kind: 'history',
+              dim: props.activeDim,
+              item: historyItem,
+            };
             return (
               <View
                 style={[
@@ -697,18 +722,33 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   accessibilityLabel={
-                    isManagingHistory ? `移除${historyItem.label}` : historyItem.label
+                    isManagingHistory
+                      ? `移除${historyItem.label}`
+                      : isDefault
+                        ? `${historyItem.label}，默认`
+                        : historyItem.label
                   }
-                  accessibilityHint={isManagingHistory ? undefined : '长按可移除历史素材'}
+                  accessibilityHint={isManagingHistory ? undefined : '长按可设为默认或移除素材'}
                   accessibilityActions={
                     isManagingHistory
                       ? undefined
-                      : [{ name: 'delete', label: `移除${historyItem.label}` }]
+                      : [
+                          {
+                            name: 'toggleDefault',
+                            label: isDefault
+                              ? `取消默认${props.activeDimLabel}`
+                              : `设为默认${props.activeDimLabel}`,
+                          },
+                          { name: 'delete', label: `移除${historyItem.label}` },
+                        ]
                   }
                   onAccessibilityAction={(event) => {
                     if (event.nativeEvent.actionName === 'delete') {
                       void Haptics.selectionAsync().catch(() => undefined);
                       props.onRemoveHistoryItem(props.activeDim, historyItem.id);
+                    } else if (event.nativeEvent.actionName === 'toggleDefault') {
+                      void Haptics.selectionAsync().catch(() => undefined);
+                      props.onToggleDefaultItem(target);
                     }
                   }}
                   delayLongPress={350}
@@ -717,7 +757,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
                       () => undefined,
                     );
-                    setManagingHistory(true);
+                    props.onLongPressItem(target);
                   }}
                   onPress={() => {
                     void Haptics.selectionAsync().catch(() => undefined);
@@ -736,16 +776,32 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   <View style={styles.recipeMediaBox}>
                     <MediaSlotPreview imageSource={historyItem.uri} emptyKind="image" />
                   </View>
-                  <Text
-                    style={[
-                      styles.recipeName,
-                      selected && styles.recipeNameSelected,
-                      isManagingHistory && styles.recipeNameRemove,
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {isManagingHistory ? '移除' : historyItem.label}
-                  </Text>
+                  <View style={styles.recipeNameRow}>
+                    {isDefault ? (
+                      <View
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                      >
+                        <Star
+                          size={11}
+                          color={accent.primary}
+                          fill={accent.primary}
+                          strokeWidth={2}
+                        />
+                      </View>
+                    ) : null}
+                    <Text
+                      style={[
+                        styles.recipeName,
+                        selected && styles.recipeNameSelected,
+                        isDefault && !selected && { color: accent.onContainer },
+                        isManagingHistory && styles.recipeNameRemove,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {isManagingHistory ? '移除' : historyItem.label}
+                    </Text>
+                  </View>
                 </Pressable>
                 {isManagingHistory ? (
                   <Pressable
@@ -773,11 +829,45 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
               selectedRef?.asset_id === asset.id &&
               selectedRef.revision === asset.revision &&
               (!variant || selectedRef.variant === variant);
+            const isDefault =
+              !isManagingHistory && isPublicCardDefault(props.defaultEntry, item.card);
+            const target: StyleDockActionTarget = {
+              kind: 'live',
+              dim: props.activeDim,
+              card: item.card,
+            };
             return (
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
-                accessibilityLabel={title}
+                accessibilityLabel={isDefault ? `${title}，默认` : title}
+                accessibilityHint={isManagingHistory ? undefined : '长按可设为默认'}
+                accessibilityActions={
+                  isManagingHistory
+                    ? undefined
+                    : [
+                        {
+                          name: 'toggleDefault',
+                          label: isDefault
+                            ? `取消默认${props.activeDimLabel}`
+                            : `设为默认${props.activeDimLabel}`,
+                        },
+                      ]
+                }
+                onAccessibilityAction={(event) => {
+                  if (event.nativeEvent.actionName === 'toggleDefault') {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    props.onToggleDefaultItem(target);
+                  }
+                }}
+                delayLongPress={350}
+                onLongPress={() => {
+                  if (isManagingHistory) return;
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
+                    () => undefined,
+                  );
+                  props.onLongPressItem(target);
+                }}
                 onPress={() => {
                   if (isManagingHistory) {
                     setManagingHistory(false);
@@ -811,23 +901,76 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                     emptyKind="image"
                   />
                 </View>
-                <Text
-                  style={[styles.recipeName, selected && styles.recipeNameSelected]}
-                  numberOfLines={1}
-                >
-                  {title}
-                </Text>
+                <View style={styles.recipeNameRow}>
+                  {isDefault ? (
+                    <View
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                    >
+                      <Star
+                        size={11}
+                        color={accent.primary}
+                        fill={accent.primary}
+                        strokeWidth={2}
+                      />
+                    </View>
+                  ) : null}
+                  <Text
+                    style={[
+                      styles.recipeName,
+                      selected && styles.recipeNameSelected,
+                      isDefault && !selected && { color: accent.onContainer },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {title}
+                  </Text>
+                </View>
               </Pressable>
             );
           }
 
           const preset = item.preset;
           const selected = !isManagingHistory && preset.id === props.selectedOverrideId;
+          const isDefault =
+            !isManagingHistory && isMockPresetDefault(props.defaultEntry, preset.id);
+          const target: StyleDockActionTarget = {
+            kind: 'mock',
+            dim: props.activeDim,
+            preset,
+          };
           return (
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ selected }}
-              accessibilityLabel={preset.name}
+              accessibilityLabel={isDefault ? `${preset.name}，默认` : preset.name}
+              accessibilityHint={isManagingHistory ? undefined : '长按可设为默认'}
+              accessibilityActions={
+                isManagingHistory
+                  ? undefined
+                  : [
+                      {
+                        name: 'toggleDefault',
+                        label: isDefault
+                          ? `取消默认${props.activeDimLabel}`
+                          : `设为默认${props.activeDimLabel}`,
+                      },
+                    ]
+              }
+              onAccessibilityAction={(event) => {
+                if (event.nativeEvent.actionName === 'toggleDefault') {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  props.onToggleDefaultItem(target);
+                }
+              }}
+              delayLongPress={350}
+              onLongPress={() => {
+                if (isManagingHistory) return;
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
+                  () => undefined,
+                );
+                props.onLongPressItem(target);
+              }}
               onPress={() => {
                 if (isManagingHistory) {
                   setManagingHistory(false);
@@ -860,12 +1003,31 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   contentPosition="top"
                 />
               </View>
-              <Text
-                style={[styles.recipeName, selected && styles.recipeNameSelected]}
-                numberOfLines={1}
-              >
-                {preset.name}
-              </Text>
+              <View style={styles.recipeNameRow}>
+                {isDefault ? (
+                  <View
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    <Star
+                      size={11}
+                      color={accent.primary}
+                      fill={accent.primary}
+                      strokeWidth={2}
+                    />
+                  </View>
+                ) : null}
+                <Text
+                  style={[
+                    styles.recipeName,
+                    selected && styles.recipeNameSelected,
+                    isDefault && !selected && { color: accent.onContainer },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {preset.name}
+                </Text>
+              </View>
             </Pressable>
           );
         }}
@@ -1051,9 +1213,17 @@ const styles = StyleSheet.create({
   dimmedCard: {
     opacity: 0.42,
   },
-  recipeName: {
+  recipeNameRow: {
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
     paddingBottom: 2,
     paddingHorizontal: 2,
+  },
+  recipeName: {
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '500',
     color: COLORS.textSecondary,

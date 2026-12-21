@@ -154,6 +154,13 @@ export function getStyleReferenceHistoryStorageFileName(scope: IdentityStorageSc
   return `starmiro-style-ref-history-v1-${scope}.json`;
 }
 
+export function getStyleDefaultsStorageFileName(scope: IdentityStorageScope): string {
+  if (scope !== 'mock' && scope !== 'guest' && !VALID_ACCOUNT_KEY_RE.test(scope)) {
+    throw new Error(`Invalid style defaults storage scope: ${String(scope)}`);
+  }
+  return `starmiro-style-defaults-v1-${scope}.json`;
+}
+
 const PERSISTED_SHOT_SLOTS: readonly ShotSlotId[] = ['front', 'half', 'full', 'side_full'];
 
 interface LegacyPersistedModuleCard {
