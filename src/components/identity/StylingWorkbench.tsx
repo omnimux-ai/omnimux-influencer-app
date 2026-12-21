@@ -90,10 +90,12 @@ import {
   hasRetouchDraftInput,
   hasStylingCategorySelection,
   isStylingPreviewSelected,
+  ONBOARDING_LIVE_SCREENSHOT_PROMPT,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
   resolveInitialStylingActiveCategory,
-  resolveOnboardingThreeViewGuideStep,
+  resolveInitialStylingPrompt,
+  resolveOnboardingStudioGuideStep,
   resolveRetouchOverlayLayout,
   resolveRetouchReferenceSlot,
   resolveStylingBodyTypeAssetKey,
@@ -102,7 +104,7 @@ import {
   resolveStylingRailMode,
   resolveStylingStageDisplayMode,
   resolveStylingTierSpec,
-  type OnboardingThreeViewGuideStep,
+  type OnboardingStudioGuideStep,
   type StylingCustomUploadItem,
   type StylingCustomUploadMap,
   type StylingGenerationTierId,
@@ -150,7 +152,7 @@ interface StylingWorkbenchProps {
   workbenchRef?: Ref<StylingWorkbenchHandle>;
   onResultModeChange?: (isResultMode: boolean) => void;
   onRetouchModeChange?: (isRetouchMode: boolean) => void;
-  onGuideStepChange?: (step: OnboardingThreeViewGuideStep | null) => void;
+  onGuideStepChange?: (step: OnboardingStudioGuideStep | null) => void;
 }
 
 interface PreviewTargetState {
@@ -282,7 +284,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         };
       }
     }
-    if (dataMode === 'mock' && props.guideMode !== 'onboarding_three_view') {
+    if (dataMode === 'mock' && props.guideMode !== 'onboarding_live_portrait') {
       return {
         uri: MEDIA_ASSETS.starmiroModelBase as number,
         remoteUrl: undefined,
@@ -323,7 +325,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const [tierId, setTierId] = useState<StylingGenerationTierId>('fast');
   const [aspectRatio, setAspectRatio] = useState<IdentityAspectRatio>(DEFAULT_STYLING_ASPECT_RATIO);
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(() => resolveInitialStylingPrompt(props.guideMode));
 
   const [retouchPrompt, setRetouchPrompt] = useState('');
   const [retouchReference, setRetouchReference] = useState<StylingCustomUploadItem | null>(null);
@@ -745,10 +747,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     taxonomy,
   ]);
 
-  const applyGuidedThreeViewAfterImport = () => {
-    if (props.guideMode === 'onboarding_three_view' && !guideDismissed) {
-      setOutputViewMode('three_view');
+  const applyGuidedLivePortraitAfterImport = () => {
+    if (props.guideMode === 'onboarding_live_portrait' && !guideDismissed) {
+      setOutputViewMode('single');
       setActiveCat(null);
+      setPrompt((prev) => (prev.trim() ? prev : ONBOARDING_LIVE_SCREENSHOT_PROMPT));
     }
   };
 
@@ -777,7 +780,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
       mimeType: metaInfo.mimeType,
     });
-    applyGuidedThreeViewAfterImport();
+    applyGuidedLivePortraitAfterImport();
     setPhotoSheetOpen(false);
     setPreviewTarget(null);
   };
@@ -924,7 +927,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const activeGuideStep = useMemo(
     () =>
-      resolveOnboardingThreeViewGuideStep({
+      resolveOnboardingStudioGuideStep({
         guideMode: props.guideMode,
         dismissed: guideDismissed,
         hasSubject: Boolean(subjectUri),
@@ -1114,7 +1117,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       const activePreset = activeRecipeId
         ? STYLING_PRESETS.find((p) => p.id === activeRecipeId)
         : undefined;
-      const title = activePreset?.label ?? (activeRecipeTags[0]?.label || '定制妆造');
+      const isOnboardingLivePortrait = props.guideMode === 'onboarding_live_portrait';
+      const title =
+        activePreset?.label ??
+        (activeRecipeTags[0]?.label || (isOnboardingLivePortrait ? '直播形象' : '定制妆造'));
       const navigateToWorks = () => {
         setGuideDismissed(true);
         setConfirmSheetOpen(false);
@@ -1136,6 +1142,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           recipePresetId: activeRecipeId,
           prompt,
           title,
+          autoSaveAsDefaultIdentity: isOnboardingLivePortrait,
         },
         { onRetrySubmitted: navigateToWorks },
       );
@@ -1730,7 +1737,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       accessibilityRole="button"
                       onPress={() => {
                         setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
-                        applyGuidedThreeViewAfterImport();
+                        applyGuidedLivePortraitAfterImport();
                       }}
                       style={styles.sampleTextBtn}
                     >
@@ -1747,7 +1754,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 <View style={styles.emptyIconCircle}>
                   <Camera size={24} color={accent.primary} />
                 </View>
-                <Text style={styles.emptyTitle}>上传素颜原片</Text>
+                <Text style={styles.emptyTitle}>
+                  {props.guideMode === 'onboarding_live_portrait' ? '上传直播截图' : '上传素颜原片'}
+                </Text>
                 <View style={styles.emptyBtnsRow}>
                   <InkButton
                     label="从相册选"
@@ -1766,7 +1775,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     accessibilityRole="button"
                     onPress={() => {
                       setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
-                      applyGuidedThreeViewAfterImport();
+                      applyGuidedLivePortraitAfterImport();
                     }}
                     style={styles.sampleTextBtn}
                   >
@@ -1906,18 +1915,19 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 </View>
                 <Text style={styles.guideStripText} numberOfLines={1}>
                   {activeGuideStep === 'pick_photo'
-                    ? '选 1 张正面原照，随后生成三视图'
-                    : '已切三视图，可直接生成'}
+                    ? '选 1 张直播截图，直出单视图形象'
+                    : '已预设单视图，生成设默认'}
                 </Text>
                 <View style={styles.guideStripActions}>
                   {activeGuideStep === 'ready_to_generate' ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="立即生成三视图"
+                      accessibilityLabel="立即生成单视图形象"
                       hitSlop={6}
                       onPress={() => {
                         void Haptics.selectionAsync().catch(() => undefined);
-                        setOutputViewMode('three_view');
+                        setOutputViewMode('single');
+                        setPrompt((prev) => (prev.trim() ? prev : ONBOARDING_LIVE_SCREENSHOT_PROMPT));
                         setConfirmSheetOpen(true);
                       }}
                       style={({ pressed }) => [styles.guideActionBtn, pressed && styles.pressed]}
@@ -2401,7 +2411,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
       <BottomSheetModal
         visible={photoSheetOpen}
-        title="素颜基准原片"
+        title={props.guideMode === 'onboarding_live_portrait' ? '选择直播截图' : '素颜基准原片'}
         presentation="overlay"
         avoidKeyboard={false}
         onClose={() => setPhotoSheetOpen(false)}
@@ -2424,6 +2434,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
                 setRemoteSubjectUrl(undefined);
                 setSubjectMeta(undefined);
+                applyGuidedLivePortraitAfterImport();
                 setPhotoSheetOpen(false);
               }}
             />

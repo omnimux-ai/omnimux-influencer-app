@@ -110,11 +110,11 @@ export function CreatorOnboardingSheet() {
     dismissOnboardingGuide();
   };
 
-  const handleStartThreeView = async () => {
+  const handleStartLivePortrait = async () => {
     await saveUserPreferences(buildCompletedPreferences());
     dismissOnboardingGuide();
     prepareStudio('fresh');
-    router.push('/identity-studio?view=three_view&guide=onboarding_three_view' as '/identity-studio');
+    router.push('/identity-studio?view=single&guide=onboarding_live_portrait' as '/identity-studio');
   };
 
   const handleStartStyling = async () => {
@@ -151,9 +151,9 @@ export function CreatorOnboardingSheet() {
     ) : (
       <View style={styles.footerCol}>
         <InkButton
-          label="生成人物三视图"
+          label="生成直播形象"
           icon={<Sparkles size={15} color={accent.onPrimary} />}
-          onPress={() => void handleStartThreeView()}
+          onPress={() => void handleStartLivePortrait()}
         />
         <InkButton
           label="先试一次真人妆造"
@@ -350,7 +350,7 @@ export function CreatorOnboardingSheet() {
       ) : (
         <View style={styles.stepBody}>
           <Text style={styles.finishCopy}>
-            偏好已就绪，上传一张正面原照即可生成人物三视图，完成后自动设为默认出镜形象。
+            偏好已就绪，选一张直播截图即可直出干净的白灰底单视图形象，完成后自动设为默认出镜形象。
           </Text>
           <View style={styles.summaryRows}>
             <View style={styles.summaryRow}>

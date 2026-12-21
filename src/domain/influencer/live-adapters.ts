@@ -909,6 +909,105 @@ export function mergeGatewayCharactersIntoIdentities(
   return next;
 }
 
+/** Builds a persisted StreamerIdentity record from a completed character or styling task. */
+export function buildIdentityFromCompletedTask(task: InfluencerTask): StreamerIdentity | null {
+  if (task.status !== 'succeeded' || !task.image_uri) {
+    return null;
+  }
+  if (task.kind !== 'styling' && task.kind !== 'character') {
+    return null;
+  }
+
+  const newId = `gw_${task.task_id}`;
+  const modelId = task.input?.model || 'gpt-image-2.6';
+  const viewMode = task.input?.view_mode ?? 'portrait';
+  const viewSpec = getViewModeSpec(viewMode);
+  const multiviewAsset =
+    task.multiview_uri ??
+    (viewMode === 'multiview_8' ? task.image_uri : undefined);
+
+  return {
+    id: newId,
+    gatewayTaskId: task.task_id,
+    name: task.title || (task.kind === 'styling' ? '定制妆造形象' : '专属形象'),
+    shotsCount: 1,
+    has360: Boolean(multiviewAsset) || viewMode === 'multiview_8',
+    polishLevel: 'studio',
+    polishLabel: task.kind === 'styling' ? '真人妆造' : viewSpec.badge,
+    makeupId: modelId,
+    makeupLabel: getIdentityModelMeta(modelId).label,
+    previewAsset: task.image_uri,
+    shots: { front: task.image_uri },
+    ...(typeof task.image_uri === 'string' && task.image_uri.startsWith('http')
+      ? { remoteShots: { front: task.image_uri } }
+      : {}),
+    ...(multiviewAsset ? { multiviewAsset } : {}),
+    sourceType: 'generated',
+    viewMode,
+    modelId,
+    ...(task.input?.prompt ? { prompt: task.input.prompt } : {}),
+    ...(task.input?.aspect_ratio ? { aspectRatio: task.input.aspect_ratio as IdentityAspectRatio } : {}),
+    ...(task.input?.framing ? { framing: task.input.framing } : {}),
+    ...(task.input?.resolution ? { resolution: task.input.resolution as IdentityResolution } : {}),
+    identityLock: task.input?.identity_lock ?? true,
+    isDemo: false,
+  };
+}
+
+/** Reconciles completed/failed tasks queued for auto-saving as the default identity. */
+export function reconcileAutoDefaultIdentityTasks(input: {
+  identities: StreamerIdentity[];
+  tasks: InfluencerTask[];
+  pendingTaskIds: Record<string, boolean>;
+}): {
+  identities: StreamerIdentity[];
+  promotedIdentityId: string | null;
+  promotedTitle: string | null;
+  pendingTaskIds: Record<string, boolean>;
+  pendingChanged: boolean;
+} {
+  const nextIdentities = input.identities.map((item) => ({ ...item }));
+  const nextPending = { ...input.pendingTaskIds };
+  let promotedIdentityId: string | null = null;
+  let promotedTitle: string | null = null;
+  let pendingChanged = false;
+
+  for (const task of input.tasks) {
+    if (!nextPending[task.task_id]) continue;
+    if (task.status === 'failed' || task.status === 'failed_credits') {
+      delete nextPending[task.task_id];
+      pendingChanged = true;
+      continue;
+    }
+    if (task.status === 'succeeded' && task.image_uri) {
+      delete nextPending[task.task_id];
+      pendingChanged = true;
+      const existing = nextIdentities.find(
+        (item) => item.id === `gw_${task.task_id}` || item.gatewayTaskId === task.task_id,
+      );
+      if (existing) {
+        promotedIdentityId ??= existing.id;
+        promotedTitle ??= existing.name;
+        continue;
+      }
+      const record = buildIdentityFromCompletedTask(task);
+      if (record) {
+        nextIdentities.unshift(record);
+        promotedIdentityId ??= record.id;
+        promotedTitle ??= record.name;
+      }
+    }
+  }
+
+  return {
+    identities: nextIdentities,
+    promotedIdentityId,
+    promotedTitle,
+    pendingTaskIds: nextPending,
+    pendingChanged,
+  };
+}
+
 function readPositiveNumber(val: unknown): number | null {
   return typeof val === 'number' && Number.isFinite(val) && val > 0 ? val : null;
 }

@@ -12,7 +12,7 @@ import { useSafeBack } from '@/components/ui/useSafeBack';
 import {
   parseStylingGuideParam,
   parseStylingOutputViewModeParam,
-  type OnboardingThreeViewGuideStep,
+  type OnboardingStudioGuideStep,
   type StylingGuideMode,
   type StylingOutputViewMode,
 } from '@/domain/influencer/styling';
@@ -33,8 +33,8 @@ export default function IdentityStudioModalScreen() {
   const [stylingResultMode, setStylingResultMode] = useState(false);
   const [stylingRetouchMode, setStylingRetouchMode] = useState(false);
   const [onboardingGuideStep, setOnboardingGuideStep] =
-    useState<OnboardingThreeViewGuideStep | null>(null);
-  const prevGuideStepRef = useRef<OnboardingThreeViewGuideStep | null>(null);
+    useState<OnboardingStudioGuideStep | null>(null);
+  const prevGuideStepRef = useRef<OnboardingStudioGuideStep | null>(null);
   const [guideBtnScale] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
@@ -73,7 +73,7 @@ export default function IdentityStudioModalScreen() {
   const headerActionLabel = stylingResultMode
     ? '继续微调'
     : isGuideReady
-      ? '生成三视图'
+      ? '生成形象'
       : '生成';
 
   return (
