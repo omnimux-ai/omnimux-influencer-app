@@ -88,22 +88,26 @@ export function syncStyleSelectionOrder(
 }
 
 /**
- * Enforces strict Slot-1 mutual exclusivity in the styling picker:
- * renders the custom card instead of "添加参考" only while a custom reference is selected/active/failed.
+ * Determines whether a transient custom card should be shown beside "添加参考":
+ * visible while extracting, after a failed extract, or as a fallback when an active
+ * custom image is not already represented in the persisted history list.
  */
 export function shouldShowCustomStyleSlot(params: {
   selectedOverrideId: string | undefined;
   hasCustomImage: boolean;
   extractStatus?: StyleExtractRecord['status'] | null;
+  activeCustomInHistory?: boolean;
 }): boolean {
+  if (
+    isStyleExtractActiveStatus(params.extractStatus) ||
+    params.extractStatus === 'failed'
+  ) {
+    return true;
+  }
   if (params.selectedOverrideId !== CUSTOM_STYLE_OVERRIDE_ID) {
     return false;
   }
-  return (
-    params.hasCustomImage ||
-    isStyleExtractActiveStatus(params.extractStatus) ||
-    params.extractStatus === 'failed'
-  );
+  return params.hasCustomImage && !params.activeCustomInHistory;
 }
 
 export type StyleDockLeadingSlotKind = 'custom' | 'add';
@@ -112,8 +116,9 @@ export function resolveStyleDockLeadingSlotKinds(params: {
   selectedOverrideId: string | undefined;
   hasCustomImage: boolean;
   extractStatus?: StyleExtractRecord['status'] | null;
-}): [StyleDockLeadingSlotKind] {
-  return [shouldShowCustomStyleSlot(params) ? 'custom' : 'add'];
+  activeCustomInHistory?: boolean;
+}): StyleDockLeadingSlotKind[] {
+  return shouldShowCustomStyleSlot(params) ? ['add', 'custom'] : ['add'];
 }
 
 export function createStyleSessionSnapshot(state: StyleSessionSnapshot): StyleSessionSnapshot {

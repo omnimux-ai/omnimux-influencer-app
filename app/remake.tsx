@@ -172,6 +172,13 @@ export default function RemakeModalScreen() {
   const styleCustomImages = useWorkbenchStore((s) => s.styleCustomImages);
   const removeStyleCustomImage = useWorkbenchStore((s) => s.removeStyleCustomImage);
   const styleExtracts = useWorkbenchStore((s) => s.styleExtracts);
+  const styleReferenceHistory = useWorkbenchStore((s) => s.styleReferenceHistory);
+  const selectStyleReferenceHistoryItem = useWorkbenchStore(
+    (s) => s.selectStyleReferenceHistoryItem,
+  );
+  const removeStyleReferenceHistoryItem = useWorkbenchStore(
+    (s) => s.removeStyleReferenceHistoryItem,
+  );
   const styleSelectionOrder = useWorkbenchStore((s) => s.styleSelectionOrder);
   const remakeCustomPrompt = useWorkbenchStore((s) => s.remakeCustomPrompt);
   const remakeCustomImages = useWorkbenchStore((s) => s.remakeCustomImages);
@@ -542,10 +549,23 @@ export default function RemakeModalScreen() {
     selectedPresetId === CUSTOM_STYLE_OVERRIDE_ID &&
     activeStyleStatusRecord?.status === 'failed' &&
     !activeCustomImage;
+  const activeDimHistory = useMemo(
+    () => styleReferenceHistory[activeStyleDim] ?? [],
+    [activeStyleDim, styleReferenceHistory],
+  );
+  const activeCustomInHistory = useMemo(
+    () =>
+      Boolean(
+        activeCustomImage?.id &&
+          activeDimHistory.some((item) => item.id === activeCustomImage.id),
+      ),
+    [activeCustomImage, activeDimHistory],
+  );
   const showCustomStyleCard = shouldShowCustomStyleSlot({
     selectedOverrideId: selectedPresetId,
     hasCustomImage: Boolean(activeCustomImage?.uri),
     extractStatus: activeStyleStatusRecord?.status,
+    activeCustomInHistory,
   });
   const styleFeatureEnabled =
     dataMode === 'mock' || gatewayCapabilities.styleExtractAvailable !== false;
@@ -638,7 +658,7 @@ export default function RemakeModalScreen() {
         });
         return {
           dimLabel,
-          title: `自选${dimLabel}`,
+          title: customImg?.label || `自选${dimLabel}`,
           meta: generating
             ? `${Math.max(0, Math.min(99, extractRec?.progress ?? 0))}%`
             : failed
@@ -1240,6 +1260,7 @@ export default function RemakeModalScreen() {
         extractGenerating={activeDimGenerating}
         extractFailed={activeDimFailed}
         hasStyleCustomized={hasStyleCustomized}
+        historyItems={activeDimHistory}
         mockPresets={nonFollowPresets}
         liveCatalog={publicCatalog}
         onChangeDim={setActiveStyleDim}
@@ -1251,6 +1272,8 @@ export default function RemakeModalScreen() {
         onOpenCustomSheet={handleOpenCustomReferenceSheet}
         onSelectCustomCard={() => setStyleOverride(activeStyleDim, CUSTOM_STYLE_OVERRIDE_ID)}
         onRemoveCustom={removeStyleCustomImage}
+        onSelectHistoryItem={selectStyleReferenceHistoryItem}
+        onRemoveHistoryItem={removeStyleReferenceHistoryItem}
         onSelectLiveCard={(card) =>
           setPublicStyleSelection(
             activeStyleDim,
