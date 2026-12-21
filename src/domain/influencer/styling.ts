@@ -86,25 +86,33 @@ export function parseStylingOutputViewModeParam(view?: string | null): StylingOu
   return 'single';
 }
 
-export type StylingGuideMode = 'onboarding_three_view';
+export const ONBOARDING_LIVE_SCREENSHOT_PROMPT =
+  '保留人物形象一致，保持画面干净，白灰色背景' as const;
 
-export type OnboardingThreeViewGuideStep = 'pick_photo' | 'ready_to_generate';
+export type StylingGuideMode = 'onboarding_live_portrait';
+
+export type OnboardingStudioGuideStep = 'pick_photo' | 'ready_to_generate';
 
 /** Parses the optional `?guide=` route parameter into a supported studio guide mode. */
 export function parseStylingGuideParam(guide?: string | null): StylingGuideMode | undefined {
-  if (guide === 'onboarding_three_view') return 'onboarding_three_view';
+  if (guide === 'onboarding_live_portrait') return 'onboarding_live_portrait';
   return undefined;
 }
 
-/** Keeps the bottom styling tray collapsed when entering via the three-view onboarding guide. */
+/** Keeps the bottom styling tray collapsed when entering via the onboarding live-portrait guide. */
 export function resolveInitialStylingActiveCategory(
   guideMode?: StylingGuideMode,
 ): string | null {
-  return guideMode === 'onboarding_three_view' ? null : 'preset';
+  return guideMode === 'onboarding_live_portrait' ? null : 'preset';
 }
 
-/** Computes the active inline guide step for the onboarding three-view studio flow. */
-export function resolveOnboardingThreeViewGuideStep(input: {
+/** Returns the initial studio prompt text for the given guide mode. */
+export function resolveInitialStylingPrompt(guideMode?: StylingGuideMode): string {
+  return guideMode === 'onboarding_live_portrait' ? ONBOARDING_LIVE_SCREENSHOT_PROMPT : '';
+}
+
+/** Computes the active inline guide step for the onboarding live-portrait studio flow. */
+export function resolveOnboardingStudioGuideStep(input: {
   guideMode?: StylingGuideMode;
   dismissed: boolean;
   hasSubject: boolean;
@@ -112,9 +120,9 @@ export function resolveOnboardingThreeViewGuideStep(input: {
   isRetouchMode: boolean;
   isGenerating: boolean;
   hasActiveCategoryTray: boolean;
-}): OnboardingThreeViewGuideStep | null {
+}): OnboardingStudioGuideStep | null {
   if (
-    input.guideMode !== 'onboarding_three_view' ||
+    input.guideMode !== 'onboarding_live_portrait' ||
     input.dismissed ||
     input.isResultMode ||
     input.isRetouchMode ||

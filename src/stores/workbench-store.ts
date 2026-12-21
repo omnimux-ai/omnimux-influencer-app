@@ -36,12 +36,12 @@ import {
 import { normalizeIdentityName } from '@/domain/influencer/body-presets';
 import {
   getIdentityModelMeta,
-  getViewModeSpec,
   type ImageModelPriceEntry,
 } from '@/domain/influencer/identity-design';
 import {
   DEFAULT_PRICING_CONFIG,
   areTaskListsEqual,
+  buildIdentityFromCompletedTask,
   filterVisibleWorkTasks,
   hasActiveGatewayTasks,
   hydrateMultiviewTasks,
@@ -49,6 +49,7 @@ import {
   mergeLocalVideoTaskMetadata,
   normalizeGatewayTask,
   prependTaskToWorks,
+  reconcileAutoDefaultIdentityTasks,
   resolvePreferredVideoResolution,
   type GatewayCapabilities,
   type LivePricingConfig,
@@ -690,6 +691,7 @@ export interface StylingGenerationInput {
   recipePresetId?: string;
   prompt?: string;
   title?: string;
+  autoSaveAsDefaultIdentity?: boolean;
 }
 
 export interface StylingGenerationDraft {
@@ -788,6 +790,7 @@ interface WorkbenchState {
   >;
   videoResolutionPricesUsd: Partial<Record<VideoGenerationResolution, number>>;
   pendingMultiviewTaskIds: Record<string, boolean>;
+  pendingAutoDefaultIdentityTaskIds: Record<string, boolean>;
 
   hydrateForSession: (
     mode: DataMode,
@@ -1947,6 +1950,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   imageModelVersionPricesUsd: {},
   videoResolutionPricesUsd: {},
   pendingMultiviewTaskIds: {},
+  pendingAutoDefaultIdentityTaskIds: {},
 
   async hydrateForSession(mode, token, opts) {
     const isGuest = opts?.isGuest ?? (mode === 'live' && !token);
@@ -2103,6 +2107,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             tasksHasMore: false,
             localVideoMetaByTaskId: {},
             pendingMultiviewTaskIds: {},
+            pendingAutoDefaultIdentityTaskIds: {},
           }
         : {}),
     });
@@ -2213,6 +2218,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         styleReferenceHistory: mergedStyleHistory,
         gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
         pendingMultiviewTaskIds: {},
+        pendingAutoDefaultIdentityTaskIds: {},
         stylingGeneration: null,
       });
       return;
@@ -3029,15 +3035,59 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           references: input.references ?? {},
           ...(input.prompt?.trim() ? { prompt: input.prompt.trim() } : {}),
         };
-        set((s) => ({
-          works: s.works.map((w) =>
-            w.task_id === taskId
-              ? { ...w, progress: 100, status: 'succeeded', image_uri: resultAsset }
-              : w,
-          ),
-          stylingHistory: [newEntry, ...s.stylingHistory.filter((h) => h.id !== taskId)].slice(0, 12),
-        }));
-        useToastStore.getState().show(`「${historyTitle}」已生成完成`, 'success');
+        const succeededTask: InfluencerTask = {
+          ...current,
+          progress: 100,
+          status: 'succeeded',
+          image_uri: resultAsset,
+        };
+        let savedIdentities: StreamerIdentity[] | null = null;
+        let savedDefaultId: string | null = null;
+        set((s) => {
+          const nextWorks = s.works.map((w) =>
+            w.task_id === taskId ? succeededTask : w,
+          );
+          const nextHistory = [
+            newEntry,
+            ...s.stylingHistory.filter((h) => h.id !== taskId),
+          ].slice(0, 12);
+          if (!input.autoSaveAsDefaultIdentity) {
+            return {
+              works: nextWorks,
+              stylingHistory: nextHistory,
+            };
+          }
+          const existingIdentity = s.identities.find(
+            (x) => x.id === `gw_${taskId}` || x.gatewayTaskId === taskId,
+          );
+          const identityRecord =
+            existingIdentity ?? buildIdentityFromCompletedTask(succeededTask);
+          if (!identityRecord) {
+            return {
+              works: nextWorks,
+              stylingHistory: nextHistory,
+            };
+          }
+          const nextIdentities = pinDefaultIdentityFirst(
+            existingIdentity ? s.identities : [identityRecord, ...s.identities],
+            identityRecord.id,
+          );
+          savedIdentities = nextIdentities;
+          savedDefaultId = identityRecord.id;
+          return {
+            works: nextWorks,
+            stylingHistory: nextHistory,
+            identities: nextIdentities,
+            defaultIdentityId: identityRecord.id,
+            selectedIdentityId: identityRecord.id,
+          };
+        });
+        if (savedIdentities && savedDefaultId) {
+          void savePersistedIdentities('mock', savedIdentities, savedDefaultId);
+          useToastStore.getState().show(`「${historyTitle}」已生成并设为默认形象`, 'success');
+        } else {
+          useToastStore.getState().show(`「${historyTitle}」已生成完成`, 'success');
+        }
       };
       setTimeout(tick, 1600);
       return true;
@@ -3244,6 +3294,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             },
             extraSuccessState: {
               stylingGeneration: null,
+              ...(input.autoSaveAsDefaultIdentity && created?.task_id
+                ? {
+                    pendingAutoDefaultIdentityTaskIds: {
+                      ...get().pendingAutoDefaultIdentityTaskIds,
+                      [created.task_id]: true,
+                    },
+                  }
+                : {}),
             },
           };
         },
@@ -3393,47 +3451,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return existing;
     }
 
-    const modelId = task.input?.model || 'gpt-image-2.6';
-    const viewMode = task.input?.view_mode ?? 'portrait';
-    const viewSpec = getViewModeSpec(viewMode);
-    const multiviewAsset =
-      task.multiview_uri ??
-      (viewMode === 'multiview_8' ? task.image_uri : undefined);
-    const record: StreamerIdentity = {
-      id: newId,
-      gatewayTaskId: task.task_id,
-      name: task.title || (task.kind === 'styling' ? '定制妆造形象' : '专属形象'),
-      shotsCount: 1,
-      has360: Boolean(multiviewAsset) || viewMode === 'multiview_8',
-      polishLevel: 'studio',
-      polishLabel: task.kind === 'styling' ? '真人妆造' : viewSpec.badge,
-      makeupId: modelId,
-      makeupLabel: getIdentityModelMeta(modelId).label,
-      previewAsset: task.image_uri,
-      shots: { front: task.image_uri },
-      ...(typeof task.image_uri === 'string' && task.image_uri.startsWith('http')
-        ? { remoteShots: { front: task.image_uri } }
-        : {}),
-      ...(multiviewAsset ? { multiviewAsset } : {}),
-      sourceType: 'generated',
-      viewMode,
-      modelId,
-      ...(task.input?.prompt ? { prompt: task.input.prompt } : {}),
-      ...(task.input?.aspect_ratio ? { aspectRatio: task.input.aspect_ratio as IdentityAspectRatio } : {}),
-      ...(task.input?.framing ? { framing: task.input.framing } : {}),
-      ...(task.input?.resolution ? { resolution: task.input.resolution as IdentityResolution } : {}),
-      identityLock: task.input?.identity_lock ?? true,
-      isDemo: false,
-    };
+    const record = buildIdentityFromCompletedTask(task);
+    if (!record) {
+      return null;
+    }
 
     const scope = getCurrentStorageScope();
-    const nextIdentities = pinDefaultIdentityFirst([record, ...currentList], newId);
+    const nextIdentities = pinDefaultIdentityFirst([record, ...currentList], record.id);
     set({
       identities: nextIdentities,
-      defaultIdentityId: newId,
-      selectedIdentityId: newId,
+      defaultIdentityId: record.id,
+      selectedIdentityId: record.id,
     });
-    void savePersistedIdentities(scope, nextIdentities, newId);
+    void savePersistedIdentities(scope, nextIdentities, record.id);
     useToastStore.getState().show('已存入形象库并设为默认', 'success');
     return record;
   },
@@ -6532,17 +6562,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         normalized,
         metaMap,
       );
+      const autoDefaultResult = reconcileAutoDefaultIdentityTasks({
+        identities: mergedIdentities,
+        tasks: normalized,
+        pendingTaskIds: get().pendingAutoDefaultIdentityTaskIds,
+      });
+      const reconciledIdentities = autoDefaultResult.identities;
       const nextDefaultId =
-        get().defaultIdentityId &&
-        mergedIdentities.some((x) => x.id === get().defaultIdentityId)
+        autoDefaultResult.promotedIdentityId ??
+        (get().defaultIdentityId &&
+        reconciledIdentities.some((x) => x.id === get().defaultIdentityId)
           ? get().defaultIdentityId
-          : mergedIdentities[0]?.id ?? '';
-      const orderedIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
-      const nextSelectedId = resolveNextSelectedIdentityId(
-        orderedIdentities,
-        get().selectedIdentityId,
-        nextDefaultId,
-      );
+          : reconciledIdentities[0]?.id ?? '');
+      const orderedIdentities = pinDefaultIdentityFirst(reconciledIdentities, nextDefaultId);
+      const nextSelectedId =
+        autoDefaultResult.promotedIdentityId ??
+        resolveNextSelectedIdentityId(
+          orderedIdentities,
+          get().selectedIdentityId,
+          nextDefaultId,
+        );
 
       const prevPending = get().pendingMultiviewTaskIds;
       const pendingMap = { ...prevPending };
@@ -6600,11 +6639,24 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ? { selectedIdentityId: nextSelectedId }
           : {}),
         ...(pendingChanged ? { pendingMultiviewTaskIds: pendingMap } : {}),
+        ...(autoDefaultResult.pendingChanged
+          ? { pendingAutoDefaultIdentityTaskIds: autoDefaultResult.pendingTaskIds }
+          : {}),
         ...extraUpdates,
       });
 
       if (identitiesChanged) {
         void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
+      }
+      if (autoDefaultResult.promotedIdentityId) {
+        useToastStore
+          .getState()
+          .show(
+            autoDefaultResult.promotedTitle
+              ? `「${autoDefaultResult.promotedTitle}」已生成并设为默认形象`
+              : '已自动存入形象库并设为默认',
+            'success',
+          );
       }
 
       const snapshotKey = buildSnapshotSignature(normalized);
@@ -6810,17 +6862,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           normalized,
           metaMap,
         );
+        const autoDefaultResult = reconcileAutoDefaultIdentityTasks({
+          identities: mergedIdentities,
+          tasks: normalized,
+          pendingTaskIds: get().pendingAutoDefaultIdentityTaskIds,
+        });
+        const reconciledIdentities = autoDefaultResult.identities;
         const nextDefaultId =
-          get().defaultIdentityId &&
-          mergedIdentities.some((x) => x.id === get().defaultIdentityId)
+          autoDefaultResult.promotedIdentityId ??
+          (get().defaultIdentityId &&
+          reconciledIdentities.some((x) => x.id === get().defaultIdentityId)
             ? get().defaultIdentityId
-            : mergedIdentities[0]?.id ?? '';
-        const orderedIdentities = pinDefaultIdentityFirst(mergedIdentities, nextDefaultId);
-        const nextSelectedId = resolveNextSelectedIdentityId(
-          orderedIdentities,
-          get().selectedIdentityId,
-          nextDefaultId,
-        );
+            : reconciledIdentities[0]?.id ?? '');
+        const orderedIdentities = pinDefaultIdentityFirst(reconciledIdentities, nextDefaultId);
+        const nextSelectedId =
+          autoDefaultResult.promotedIdentityId ??
+          resolveNextSelectedIdentityId(
+            orderedIdentities,
+            get().selectedIdentityId,
+            nextDefaultId,
+          );
 
         const prevPending = get().pendingMultiviewTaskIds;
         const pendingMap = { ...prevPending };
@@ -6864,6 +6925,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ...(nextSelectedId !== get().selectedIdentityId
             ? { selectedIdentityId: nextSelectedId }
             : {}),
+          ...(autoDefaultResult.pendingChanged
+            ? { pendingAutoDefaultIdentityTaskIds: autoDefaultResult.pendingTaskIds }
+            : {}),
           tasksPage: incomingItems.length > 0 ? nextPage : get().tasksPage,
           tasksTotal: typeof res.total === 'number' ? res.total : get().tasksTotal,
           tasksHasMore: nextHasMore,
@@ -6872,6 +6936,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
         if (identitiesChanged) {
           void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
+        }
+        if (autoDefaultResult.promotedIdentityId) {
+          useToastStore
+            .getState()
+            .show(
+              autoDefaultResult.promotedTitle
+                ? `「${autoDefaultResult.promotedTitle}」已生成并设为默认形象`
+                : '已自动存入形象库并设为默认',
+              'success',
+            );
         }
 
         const snapshotKey = buildSnapshotSignature(normalized);
