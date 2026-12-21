@@ -86,6 +86,46 @@ export function parseStylingOutputViewModeParam(view?: string | null): StylingOu
   return 'single';
 }
 
+export type StylingGuideMode = 'onboarding_three_view';
+
+export type OnboardingThreeViewGuideStep = 'pick_photo' | 'ready_to_generate';
+
+/** Parses the optional `?guide=` route parameter into a supported studio guide mode. */
+export function parseStylingGuideParam(guide?: string | null): StylingGuideMode | undefined {
+  if (guide === 'onboarding_three_view') return 'onboarding_three_view';
+  return undefined;
+}
+
+/** Keeps the bottom styling tray collapsed when entering via the three-view onboarding guide. */
+export function resolveInitialStylingActiveCategory(
+  guideMode?: StylingGuideMode,
+): string | null {
+  return guideMode === 'onboarding_three_view' ? null : 'preset';
+}
+
+/** Computes the active inline guide step for the onboarding three-view studio flow. */
+export function resolveOnboardingThreeViewGuideStep(input: {
+  guideMode?: StylingGuideMode;
+  dismissed: boolean;
+  hasSubject: boolean;
+  isResultMode: boolean;
+  isRetouchMode: boolean;
+  isGenerating: boolean;
+  hasActiveCategoryTray: boolean;
+}): OnboardingThreeViewGuideStep | null {
+  if (
+    input.guideMode !== 'onboarding_three_view' ||
+    input.dismissed ||
+    input.isResultMode ||
+    input.isRetouchMode ||
+    input.isGenerating ||
+    input.hasActiveCategoryTray
+  ) {
+    return null;
+  }
+  return input.hasSubject ? 'ready_to_generate' : 'pick_photo';
+}
+
 export const STYLING_RETOUCH_CATEGORY_ID = 'retouch' as const;
 
 export interface StylingMenuCategorySpec {

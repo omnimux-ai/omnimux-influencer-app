@@ -114,22 +114,14 @@ export function CreatorOnboardingSheet() {
     await saveUserPreferences(buildCompletedPreferences());
     dismissOnboardingGuide();
     prepareStudio('fresh');
-    const firstStyle = selectedStyles[0];
-    const query = firstStyle
-      ? `/identity-studio?view=three_view&styleHint=${encodeURIComponent(firstStyle)}`
-      : '/identity-studio?view=three_view';
-    router.push(query as '/identity-studio');
+    router.push('/identity-studio?view=three_view&guide=onboarding_three_view' as '/identity-studio');
   };
 
   const handleStartStyling = async () => {
     await saveUserPreferences(buildCompletedPreferences());
     dismissOnboardingGuide();
     prepareStudio('fresh');
-    const firstStyle = selectedStyles[0];
-    const query = firstStyle
-      ? `/identity-studio?styleHint=${encodeURIComponent(firstStyle)}`
-      : '/identity-studio';
-    router.push(query as '/identity-studio');
+    router.push('/identity-studio');
   };
 
   const stepTitle =
@@ -271,7 +263,7 @@ export function CreatorOnboardingSheet() {
       ) : step === 2 ? (
         <View style={styles.stepBody}>
           <Text style={styles.subtitle}>
-            选 1 到 3 个偏好的出片风格，可随时在首页切换
+            选 1 到 3 个想拍的视频模板风格，首页将优先推荐
           </Text>
           <View style={styles.styleGrid}>
             {ONBOARDING_STYLE_CARDS.map((card) => {
@@ -358,7 +350,7 @@ export function CreatorOnboardingSheet() {
       ) : (
         <View style={styles.stepBody}>
           <Text style={styles.finishCopy}>
-            偏好已就绪，上传一张正面原照即可一键生成人物三视图，完成后自动设为默认出镜形象。
+            偏好已就绪，上传一张正面原照即可生成人物三视图，完成后自动设为默认出镜形象。
           </Text>
           <View style={styles.summaryRows}>
             <View style={styles.summaryRow}>

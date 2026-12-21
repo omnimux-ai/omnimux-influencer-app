@@ -92,6 +92,8 @@ import {
   isStylingPreviewSelected,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
+  resolveInitialStylingActiveCategory,
+  resolveOnboardingThreeViewGuideStep,
   resolveRetouchOverlayLayout,
   resolveRetouchReferenceSlot,
   resolveStylingBodyTypeAssetKey,
@@ -100,9 +102,11 @@ import {
   resolveStylingRailMode,
   resolveStylingStageDisplayMode,
   resolveStylingTierSpec,
+  type OnboardingThreeViewGuideStep,
   type StylingCustomUploadItem,
   type StylingCustomUploadMap,
   type StylingGenerationTierId,
+  type StylingGuideMode,
   type StylingOutputViewMode,
   type StylingPresetFilterId,
 } from '@/domain/influencer/styling';
@@ -112,7 +116,6 @@ import {
   type FemaleHairstyleCategoryId,
 } from '@/domain/influencer/hairstyles';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
-import { resolveOnboardingStylePresetHint } from '@/domain/influencer/recommendation-taxonomy';
 import type {
   IdentityAspectRatio,
   Selection,
@@ -124,7 +127,7 @@ import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { AspectRatioPicker } from '@/components/ui/AspectRatioPicker';
@@ -142,11 +145,12 @@ export interface StylingWorkbenchHandle {
 
 interface StylingWorkbenchProps {
   active: boolean;
-  onboardingStyleHint?: string;
   initialOutputViewMode?: StylingOutputViewMode;
+  guideMode?: StylingGuideMode;
   workbenchRef?: Ref<StylingWorkbenchHandle>;
   onResultModeChange?: (isResultMode: boolean) => void;
   onRetouchModeChange?: (isRetouchMode: boolean) => void;
+  onGuideStepChange?: (step: OnboardingThreeViewGuideStep | null) => void;
 }
 
 interface PreviewTargetState {
@@ -278,7 +282,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         };
       }
     }
-    if (dataMode === 'mock') {
+    if (dataMode === 'mock' && props.guideMode !== 'onboarding_three_view') {
       return {
         uri: MEDIA_ASSETS.starmiroModelBase as number,
         remoteUrl: undefined,
@@ -286,7 +290,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       };
     }
     return { uri: null as string | number | null, remoteUrl: undefined, meta: undefined };
-  }, [dataMode, initialPrefillTarget]);
+  }, [dataMode, initialPrefillTarget, props.guideMode]);
 
   const [subjectUri, setSubjectUri] = useState<string | number | null>(initialSubject.uri);
   const [remoteSubjectUrl, setRemoteSubjectUrl] = useState<string | undefined>(
@@ -297,7 +301,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   );
   const [failedSubjectUri, setFailedSubjectUri] = useState<string | number | null>(null);
 
-  const [activeCat, setActiveCat] = useState<string | null>('preset');
+  const [activeCat, setActiveCat] = useState<string | null>(() =>
+    resolveInitialStylingActiveCategory(props.guideMode),
+  );
   const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(undefined);
   const [baseRecipeId, setBaseRecipeId] = useState<string | undefined>(undefined);
   const [presetCategoryFilter, setPresetCategoryFilter] = useState<StylingPresetFilterId>('all');
@@ -305,7 +311,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [propCategoryFilter, setPropCategoryFilter] = useState<FemalePropCategoryId>('all');
   const [selection, setSelection] = useState<Selection>({});
   const [customUploads, setCustomUploads] = useState<StylingCustomUploadMap>({});
-  const [styleHintDismissed, setStyleHintDismissed] = useState(false);
+  const [guideDismissed, setGuideDismissed] = useState(false);
   const [importedCustomUploads, setImportedCustomUploads] = useState<StylingCustomUploadMap>({});
   const [locks, setLocks] = useState<Record<string, boolean>>({});
   const [previewDraft, setPreviewTarget] = useState<PreviewTargetState | null>(null);
@@ -739,6 +745,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     taxonomy,
   ]);
 
+  const applyGuidedThreeViewAfterImport = () => {
+    if (props.guideMode === 'onboarding_three_view' && !guideDismissed) {
+      setOutputViewMode('three_view');
+      setActiveCat(null);
+    }
+  };
+
   const applySubjectAsset = async (asset: {
     uri: string;
     fileSize?: number;
@@ -764,6 +777,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
       mimeType: metaInfo.mimeType,
     });
+    applyGuidedThreeViewAfterImport();
     setPhotoSheetOpen(false);
     setPreviewTarget(null);
   };
@@ -908,41 +922,31 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setCustomUploads(nextDraft.customUploads);
   };
 
-  const styleHintSpec = useMemo(
-    () => resolveOnboardingStylePresetHint(props.onboardingStyleHint),
-    [props.onboardingStyleHint],
+  const activeGuideStep = useMemo(
+    () =>
+      resolveOnboardingThreeViewGuideStep({
+        guideMode: props.guideMode,
+        dismissed: guideDismissed,
+        hasSubject: Boolean(subjectUri),
+        isResultMode: viewModeStage === 'result',
+        isRetouchMode,
+        isGenerating,
+        hasActiveCategoryTray: activeCat !== null,
+      }),
+    [
+      activeCat,
+      guideDismissed,
+      isGenerating,
+      isRetouchMode,
+      props.guideMode,
+      subjectUri,
+      viewModeStage,
+    ],
   );
-  const showStyleHintStrip = Boolean(
-    styleHintSpec &&
-      !styleHintDismissed &&
-      viewModeStage !== 'result' &&
-      !isRetouchMode &&
-      !hasAnyStylingDraftSelection({ selection, references: {}, customUploads }),
-  );
-
-  const handleApplyStyleHint = () => {
-    if (!styleHintSpec) return;
-    void Haptics.selectionAsync().catch(() => undefined);
-    setSelectedPresetId(undefined);
-    const withCostume = applyStylingOptionToDraft({
-      catId: 'costume',
-      optionId: styleHintSpec.costumeId,
-      slot: 'costume',
-      prevSelection: selection,
-      prevReferences: {},
-      prevCustomUploads: customUploads,
-    });
-    const withMakeup = applyStylingOptionToDraft({
-      catId: 'makeup',
-      optionId: styleHintSpec.makeupId,
-      prevSelection: withCostume.selection,
-      prevReferences: {},
-      prevCustomUploads: withCostume.customUploads,
-    });
-    setSelection(withMakeup.selection);
-    setCustomUploads(withMakeup.customUploads);
-    setStyleHintDismissed(true);
-  };
+  const onGuideStepChange = props.onGuideStepChange;
+  useEffect(() => {
+    onGuideStepChange?.(activeGuideStep);
+  }, [activeGuideStep, onGuideStepChange]);
 
   const toggleTaxonomyOption = (
     catId: string,
@@ -1112,6 +1116,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         : undefined;
       const title = activePreset?.label ?? (activeRecipeTags[0]?.label || '定制妆造');
       const navigateToWorks = () => {
+        setGuideDismissed(true);
         setConfirmSheetOpen(false);
         setPreviewTarget(null);
         router.dismissTo('/works');
@@ -1723,7 +1728,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   {dataMode === 'mock' ? (
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number)}
+                      onPress={() => {
+                        setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
+                        applyGuidedThreeViewAfterImport();
+                      }}
                       style={styles.sampleTextBtn}
                     >
                       <Text style={[styles.sampleTextLabel, { color: accent.primary }]}>加载示例原片</Text>
@@ -1756,7 +1764,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 {dataMode === 'mock' ? (
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number)}
+                    onPress={() => {
+                      setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
+                      applyGuidedThreeViewAfterImport();
+                    }}
                     style={styles.sampleTextBtn}
                   >
                     <Text style={[styles.sampleTextLabel, { color: accent.primary }]}>加载示例原片</Text>
@@ -1886,27 +1897,40 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           </>
         ) : (
           <>
-            {showStyleHintStrip && styleHintSpec ? (
-              <View style={styles.styleHintStrip}>
-                <Text style={styles.styleHintText} numberOfLines={1}>
-                  {`偏好风格 ${styleHintSpec.label}`}
+            {activeGuideStep ? (
+              <View style={styles.guideStrip}>
+                <View style={[styles.guideStepBadge, { backgroundColor: accent.container }]}>
+                  <Text style={[styles.guideStepText, { color: accent.onContainer }]}>
+                    {activeGuideStep === 'pick_photo' ? '1/2' : '2/2'}
+                  </Text>
+                </View>
+                <Text style={styles.guideStripText} numberOfLines={1}>
+                  {activeGuideStep === 'pick_photo'
+                    ? '选 1 张正面原照，随后生成三视图'
+                    : '已切三视图，可直接生成'}
                 </Text>
-                <View style={styles.styleHintActions}>
+                <View style={styles.guideStripActions}>
+                  {activeGuideStep === 'ready_to_generate' ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="立即生成三视图"
+                      hitSlop={6}
+                      onPress={() => {
+                        void Haptics.selectionAsync().catch(() => undefined);
+                        setOutputViewMode('three_view');
+                        setConfirmSheetOpen(true);
+                      }}
+                      style={({ pressed }) => [styles.guideActionBtn, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.guideActionText}>立即生成</Text>
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`套用偏好风格 ${styleHintSpec.label}`}
-                    hitSlop={4}
-                    onPress={handleApplyStyleHint}
-                    style={({ pressed }) => [styles.styleHintApplyBtn, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.styleHintApplyText}>套用</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="收起偏好提示"
-                    hitSlop={8}
-                    onPress={() => setStyleHintDismissed(true)}
-                    style={({ pressed }) => [styles.styleHintCloseBtn, pressed && styles.pressed]}
+                    accessibilityLabel="关闭引导提示"
+                    hitSlop={6}
+                    onPress={() => setGuideDismissed(true)}
+                    style={({ pressed }) => [styles.guideCloseBtn, pressed && styles.pressed]}
                   >
                     <X size={14} color={COLORS.textSecondary} />
                   </Pressable>
@@ -2844,29 +2868,42 @@ const styles = StyleSheet.create({
   bottomDock: {
     backgroundColor: COLORS.surfaceCard,
   },
-  styleHintStrip: {
+  guideStrip: {
     minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 12,
+    paddingHorizontal: SPACING.md,
     paddingVertical: 6,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.borderLight,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    gap: SPACING.sm,
   },
-  styleHintText: {
+  guideStepBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  guideStepText: {
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  guideStripText: {
     flex: 1,
     fontSize: 13,
     fontWeight: '500',
-    color: COLORS.textSecondary,
+    color: COLORS.textPrimary,
   },
-  styleHintActions: {
+  guideStripActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flexShrink: 0,
   },
-  styleHintApplyBtn: {
+  guideActionBtn: {
     minHeight: 36,
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
@@ -2874,12 +2911,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  styleHintApplyText: {
+  guideActionText: {
     fontSize: 12,
     fontWeight: '600',
     color: COLORS.textOnInk,
   },
-  styleHintCloseBtn: {
+  guideCloseBtn: {
     width: 32,
     height: 32,
     borderRadius: RADII.pill,

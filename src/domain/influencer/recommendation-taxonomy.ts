@@ -69,8 +69,6 @@ export interface OnboardingStyleCardSpec {
   actionType: ActionTypeTag;
   category: Exclude<HomeFeedCategoryId, 'recommended'>;
   mediaAssetKey: OnboardingMediaAssetKey;
-  defaultCostumeId: string;
-  defaultMakeupId: string;
 }
 
 export const HOME_FEED_CATEGORY_ORDER: readonly HomeFeedCategoryId[] = [
@@ -152,8 +150,6 @@ export const ONBOARDING_STYLE_CARDS: readonly OnboardingStyleCardSpec[] = [
     actionType: 'gesture_dance',
     category: 'gesture',
     mediaAssetKey: 'starmiroHomeKnit',
-    defaultCostumeId: 'smart_casual',
-    defaultMakeupId: 'fresh_daily',
   },
   {
     id: 'gala_velvet',
@@ -162,8 +158,6 @@ export const ONBOARDING_STYLE_CARDS: readonly OnboardingStyleCardSpec[] = [
     actionType: 'slow_lookback',
     category: 'jazz',
     mediaAssetKey: 'starmiroGalaVelvet',
-    defaultCostumeId: 'evening_gown',
-    defaultMakeupId: 'soft_glam',
   },
   {
     id: 'kpop_stage',
@@ -172,8 +166,6 @@ export const ONBOARDING_STYLE_CARDS: readonly OnboardingStyleCardSpec[] = [
     actionType: 'kpop_beat',
     category: 'kpop',
     mediaAssetKey: 'starmiroKpopStage',
-    defaultCostumeId: 'streetwear',
-    defaultMakeupId: 'cool_smoky',
   },
   {
     id: 'cool_guofeng',
@@ -182,8 +174,6 @@ export const ONBOARDING_STYLE_CARDS: readonly OnboardingStyleCardSpec[] = [
     actionType: 'slow_lookback',
     category: 'guofeng',
     mediaAssetKey: 'starmiroChineseStyle',
-    defaultCostumeId: 'new_chinese',
-    defaultMakeupId: 'fresh_daily',
   },
   {
     id: 'island_sunset',
@@ -192,8 +182,6 @@ export const ONBOARDING_STYLE_CARDS: readonly OnboardingStyleCardSpec[] = [
     actionType: 'outfit_transition',
     category: 'vibe_transform',
     mediaAssetKey: 'starmiroSunsetBeach',
-    defaultCostumeId: 'french_chic',
-    defaultMakeupId: 'soft_glam',
   },
   {
     id: 'street_ootd',
@@ -202,8 +190,6 @@ export const ONBOARDING_STYLE_CARDS: readonly OnboardingStyleCardSpec[] = [
     actionType: 'street_walk',
     category: 'ootd',
     mediaAssetKey: 'starmiroStreetOotd',
-    defaultCostumeId: 'minimal_office',
-    defaultMakeupId: 'no_makeup',
   },
 ] as const;
 
@@ -255,21 +241,4 @@ export function normalizeExploreTags(raw: unknown): string[] {
     if (out.length >= MAX_NORMALIZED_TAGS) break;
   }
   return out;
-}
-
-/**
- * Maps an onboarding aesthetic style tag to built-in styling preset IDs for Identity Studio.
- */
-export function resolveOnboardingStylePresetHint(
-  styleTag: string | null | undefined,
-): { costumeId: string; makeupId: string; label: string } | null {
-  if (typeof styleTag !== 'string') return null;
-  const clean = styleTag.trim().toLowerCase();
-  const card = ONBOARDING_STYLE_CARDS.find((item) => item.aestheticStyle === clean);
-  if (!card) return null;
-  return {
-    costumeId: card.defaultCostumeId,
-    makeupId: card.defaultMakeupId,
-    label: card.label,
-  };
 }
