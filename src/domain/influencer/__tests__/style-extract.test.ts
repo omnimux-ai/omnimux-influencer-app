@@ -22,10 +22,15 @@ import {
   formatFrameTimeSec,
   formatStyleExtractCredits,
   getStyleExtractDimMeta,
+  inferPickedStyleMediaKind,
   isRemakeSubmitBlockedByStyleExtracts,
   isStyleExtractDimension,
   quoteStyleExtractCredits,
   resolveActiveCustomRefMedia,
+  resolveStyleReferenceContainer,
+  resolveStyleSheetBackPhase,
+  resolveStyleTemplateFooterSummary,
+  validateStyleFrameVideoCandidate,
 } from '../style-extract';
 import type { InfluencerTask, StyleDimensionId, StyleExtractRecord } from '../types';
 
@@ -308,5 +313,96 @@ describe('style-extract domain rules', () => {
     ];
     expect(filterVisibleWorkTasks(tasks).map((t) => t.task_id)).toEqual(['vid_1']);
     expect(selectHomeRecentWorks(tasks).map((t) => t.task_id)).toEqual(['vid_1']);
+  });
+
+  it('infers mixed album media types and validates style frame videos without duration limits', () => {
+    expect(inferPickedStyleMediaKind({ type: 'video', uri: 'ph://abc' })).toBe('video');
+    expect(inferPickedStyleMediaKind({ type: 'pairedVideo', uri: 'file:///a.mov' })).toBe('video');
+    expect(inferPickedStyleMediaKind({ mimeType: 'video/quicktime', uri: 'file:///x' })).toBe('video');
+    expect(inferPickedStyleMediaKind({ fileName: 'clip.M4V' })).toBe('video');
+    expect(inferPickedStyleMediaKind({ type: 'image', mimeType: 'image/jpeg', fileName: 'look.jpg' })).toBe('image');
+
+    expect(resolveStyleReferenceContainer({ mimeType: 'video/quicktime' })).toBe('mov');
+    expect(resolveStyleReferenceContainer({ fileName: 'look.m4v' })).toBe('m4v');
+    expect(resolveStyleReferenceContainer({ uri: 'file:///tmp/demo.mp4?v=1' })).toBe('mp4');
+    expect(resolveStyleReferenceContainer({ fileName: 'movie.avi' })).toBe('other');
+
+    // < 4s, > 30s, and unknown durations are all allowed because only a single frame is captured
+    expect(validateStyleFrameVideoCandidate({ container: 'mp4', durationSec: 1.5 })).toEqual({
+      ok: true,
+      durationSec: 1.5,
+    });
+    expect(validateStyleFrameVideoCandidate({ container: 'mov', durationSec: 185 })).toEqual({
+      ok: true,
+      durationSec: 185,
+    });
+    expect(validateStyleFrameVideoCandidate({ container: 'm4v', durationSec: null })).toEqual({
+      ok: true,
+      durationSec: 10,
+    });
+    expect(validateStyleFrameVideoCandidate({ container: 'other', durationSec: 12 })).toEqual({
+      ok: false,
+      reason: '仅支持 MP4 或 MOV 格式视频',
+    });
+  });
+
+  it('formats two-step template footer summaries and resolves phase back-navigation deterministically', () => {
+    expect(resolveStyleTemplateFooterSummary(null)).toBe('选择模板截取画面');
+    expect(resolveStyleTemplateFooterSummary({ title: '财阀千金晚宴回眸', duration: 12 })).toBe(
+      '已选 财阀千金晚宴回眸 00:12',
+    );
+    expect(resolveStyleTemplateFooterSummary({ title: ' ', duration: 10 })).toBe(
+      '已选 1 个模板 00:10',
+    );
+
+    expect(
+      resolveStyleSheetBackPhase({ phase: 'source', scrubberOrigin: 'current', draftFromVideo: false }),
+    ).toBeNull();
+    expect(
+      resolveStyleSheetBackPhase({ phase: 'link', scrubberOrigin: 'current', draftFromVideo: false }),
+    ).toBe('source');
+    expect(
+      resolveStyleSheetBackPhase({ phase: 'template', scrubberOrigin: 'current', draftFromVideo: false }),
+    ).toBe('source');
+    expect(
+      resolveStyleSheetBackPhase({ phase: 'scrubber', scrubberOrigin: 'template', draftFromVideo: false }),
+    ).toBe('template');
+    expect(
+      resolveStyleSheetBackPhase({ phase: 'scrubber', scrubberOrigin: 'link', draftFromVideo: false }),
+    ).toBe('link');
+    expect(
+      resolveStyleSheetBackPhase({ phase: 'scrubber', scrubberOrigin: 'album', draftFromVideo: false }),
+    ).toBe('source');
+    expect(
+      resolveStyleSheetBackPhase({ phase: 'ready', scrubberOrigin: 'template', draftFromVideo: true }),
+    ).toBe('scrubber');
+    expect(
+      resolveStyleSheetBackPhase({ phase: 'ready', scrubberOrigin: 'album', draftFromVideo: false }),
+    ).toBe('source');
+    expect(
+      resolveStyleSheetBackPhase({ phase: 'compare', scrubberOrigin: 'current', draftFromVideo: true }),
+    ).toBeNull();
+  });
+
+  it('enforces converged StyleReferenceSheet sources, two-step template selection, and clean copy', async () => {
+    const reader = (
+      globalThis as unknown as {
+        Bun: { file: (u: URL) => { text: () => Promise<string> } };
+      }
+    ).Bun;
+    const sheetSrc = await reader
+      .file(new URL('../../../components/remake/StyleReferenceSheet.tsx', import.meta.url))
+      .text();
+
+    expect(sheetSrc).toContain("mediaTypes: ['images', 'videos']");
+    expect(sheetSrc).toContain('相册导入');
+    expect(sheetSrc).toContain('链接导入');
+    expect(sheetSrc).toContain('模板导入');
+    expect(sheetSrc).toContain('截取画面');
+    expect(sheetSrc).toContain('importStyleReferenceVideoFromLink');
+    expect(sheetSrc).toContain('preuploadLocalImage');
+    expect(sheetSrc).not.toContain('上传本地图片');
+    expect(sheetSrc).not.toContain('上传本地视频');
+    expect(sheetSrc).not.toContain('·');
   });
 });

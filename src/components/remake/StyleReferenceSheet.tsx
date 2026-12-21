@@ -1,40 +1,58 @@
 import { Asset as ExpoAsset } from 'expo-asset';
+import { File } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { VideoView, useVideoPlayer, type VideoPlayer } from 'expo-video';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
+  Clapperboard,
   Download,
   Film,
   Gem,
   ImagePlus,
+  Link2,
   Pause,
   Play,
   RefreshCw,
-  Upload,
+  X,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Platform,
   Pressable,
+  RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { AmbientMediaImage, FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
+import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { SpringPressable } from '@/components/ui/SpringPressable';
+import {
+  buildTemplateRefVideo,
+  chunkTemplateRows,
+  extractHomeFeedCategories,
+  filterTemplatesByCategory,
+  isLiveExploreCategoryStale,
+  resolveVisibleLiveExploreTemplates,
+  shouldAutoLoadExplore,
+} from '@/domain/influencer/explore-adapter';
 import { classifyMediaSaveError } from '@/domain/influencer/media-save';
 import {
   normalizePickedVideoDurationSec,
-  resolvePickedVideoContainer,
   validateImageCandidate,
-  validateVideoCandidate,
 } from '@/domain/influencer/media-validation';
 import {
   STYLE_FILMSTRIP_COUNT,
@@ -43,15 +61,32 @@ import {
   formatFrameTimeSec,
   formatStyleExtractCredits,
   getStyleExtractDimMeta,
+  inferPickedStyleMediaKind,
+  resolveStyleReferenceContainer,
+  resolveStyleSheetBackPhase,
+  resolveStyleTemplateFooterSummary,
+  validateStyleFrameVideoCandidate,
+  type StyleReferenceSheetPhase,
+  type StyleScrubberOrigin,
 } from '@/domain/influencer/style-extract';
+import { formatPickerDuration } from '@/domain/influencer/recent-projects';
+import {
+  FAVORITE_TEMPLATE_FEED_CATEGORY_ID,
+  resolveFavoriteCatalogTemplates,
+} from '@/domain/influencer/template-favorites';
 import type {
   MediaVideoMeta,
   RefImageItem,
   StyleDimensionId,
   StyleExtractRecord,
 } from '@/domain/influencer/types';
+import { rankTemplatesLocallyByPreferences } from '@/domain/influencer/user-preferences';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
+import {
+  VIDEO_REF_TEMPLATES,
+  type HeroTemplateItem,
+} from '@/services/api/starmiro-catalog';
 import {
   captureNativeVideoFrameToFile,
   captureWebVideoFrameToFile,
@@ -68,8 +103,6 @@ import type { StyleReferenceInput } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
-type SheetPhase = 'source' | 'scrubber' | 'ready' | 'compare' | 'error';
-
 interface ScrubberVideoSource {
   uri: string;
   fileName: string;
@@ -77,6 +110,11 @@ interface ScrubberVideoSource {
   cover?: string | number;
   isRealVideo: boolean;
 }
+
+const TEMPLATE_SCRIM_STOPS = [
+  { offset: '0%', color: COLORS.mediaScrim, opacity: 0 },
+  { offset: '100%', color: COLORS.mediaScrim, opacity: 0.84 },
+];
 
 export interface StyleReferenceSheetProps {
   visible: boolean;
@@ -105,18 +143,33 @@ function isPlayableVideoUri(uri?: string | null): boolean {
   );
 }
 
+function cleanupTempCachedVideo(uri?: string | null): void {
+  if (!uri || Platform.OS === 'web') return;
+  if (!uri.startsWith('file://') || !uri.includes('starmiro-extract-')) return;
+  try {
+    const file = new File(uri);
+    if (file.exists) {
+      file.delete();
+    }
+  } catch {
+    // Best-effort temp video cleanup.
+  }
+}
+
 function deriveInitialSheetState(
   rec: StyleExtractRecord | null,
   custom: RefImageItem | null,
 ): {
-  phase: SheetPhase;
+  phase: StyleReferenceSheetPhase;
   draftInput: StyleReferenceInput | null;
   viewMode: 'extracted' | 'original';
+  draftFromVideo: boolean;
 } {
   if (rec?.status === 'succeeded' && (rec.extractedUri || rec.extractedRemoteUrl)) {
     return {
       phase: 'compare',
       viewMode: rec.viewMode === 'original' ? 'original' : 'extracted',
+      draftFromVideo: rec.sourceKind === 'video_frame',
       draftInput: {
         uri: rec.sourceUri,
         label: rec.sourceLabel,
@@ -134,6 +187,7 @@ function deriveInitialSheetState(
     return {
       phase: 'error',
       viewMode: 'extracted',
+      draftFromVideo: rec.sourceKind === 'video_frame',
       draftInput: {
         uri: rec.sourceUri,
         label: rec.sourceLabel,
@@ -151,6 +205,7 @@ function deriveInitialSheetState(
     return {
       phase: 'ready',
       viewMode: 'extracted',
+      draftFromVideo: rec.sourceKind === 'video_frame',
       draftInput: {
         uri: rec.sourceUri,
         label: rec.sourceLabel,
@@ -168,6 +223,7 @@ function deriveInitialSheetState(
     return {
       phase: 'ready',
       viewMode: 'extracted',
+      draftFromVideo: false,
       draftInput: {
         uri: custom.uri,
         label: custom.label,
@@ -181,6 +237,7 @@ function deriveInitialSheetState(
   return {
     phase: 'source',
     viewMode: 'extracted',
+    draftFromVideo: false,
     draftInput: null,
   };
 }
@@ -302,12 +359,35 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
   const dataMode = useAuthStore((s) => s.dataMode);
   const authToken = useAuthStore((s) => s.token);
   const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
+  const importStyleReferenceVideoFromLink = useWorkbenchStore(
+    (s) => s.importStyleReferenceVideoFromLink,
+  );
+  const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
+  const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
+  const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
+  const exploreError = useWorkbenchStore((s) => s.exploreError);
+  const exploreCategory = useWorkbenchStore((s) => s.exploreCategory);
+  const exploreTemplatesCategory = useWorkbenchStore((s) => s.exploreTemplatesCategory);
+  const exploreCategories = useWorkbenchStore((s) => s.exploreCategories);
+  const exploreHasMore = useWorkbenchStore((s) => s.exploreHasMore);
+  const loadingMoreExplore = useWorkbenchStore((s) => s.loadingMoreExplore);
+  const exploreLoadMoreError = useWorkbenchStore((s) => s.exploreLoadMoreError);
+  const exploreFeedMode = useWorkbenchStore((s) => s.exploreFeedMode);
+  const dislikedTemplateIds = useWorkbenchStore((s) => s.dislikedTemplateIds);
+  const favoriteTemplates = useWorkbenchStore((s) => s.favoriteTemplates);
+  const sessionSignals = useWorkbenchStore((s) => s.sessionSignals);
+  const userPreferences = useWorkbenchStore((s) => s.userPreferences);
+  const setExploreCategory = useWorkbenchStore((s) => s.setExploreCategory);
+  const loadExploreFeed = useWorkbenchStore((s) => s.loadExploreFeed);
+
   const dimMeta = getStyleExtractDimMeta(props.dim);
 
   const [initial] = useState(() =>
     deriveInitialSheetState(props.existingRecord, props.existingCustomImage),
   );
-  const [phase, setPhase] = useState<SheetPhase>(initial.phase);
+  const [phase, setPhase] = useState<StyleReferenceSheetPhase>(initial.phase);
+  const [scrubberOrigin, setScrubberOrigin] = useState<StyleScrubberOrigin>('current');
+  const [draftFromVideo, setDraftFromVideo] = useState(initial.draftFromVideo);
   const [pickingMedia, setPickingMedia] = useState(false);
   const [scrubberVideo, setScrubberVideo] = useState<ScrubberVideoSource | null>(null);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
@@ -318,6 +398,14 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
   const [savingFrame, setSavingFrame] = useState(false);
   const [submittingExtract, setSubmittingExtract] = useState(false);
 
+  const [linkUrlInput, setLinkUrlInput] = useState('');
+  const [linkAuthorized, setLinkAuthorized] = useState(false);
+  const [linkImporting, setLinkImporting] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const [manualRefreshingTemplates, setManualRefreshingTemplates] = useState(false);
+
   const [draftInput, setDraftInput] = useState<StyleReferenceInput | null>(initial.draftInput);
   const [viewMode, setViewMode] = useState<'extracted' | 'original'>(initial.viewMode);
   const [peekingOriginal, setPeekingOriginal] = useState(false);
@@ -325,8 +413,11 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
   const playerRef = useRef<VideoPlayer | null>(null);
   const filmstripRef = useRef<FilmstripFrame[]>([]);
   const pendingTempUrisRef = useRef<Set<string>>(new Set());
+  const pendingTempVideoUrisRef = useRef<Set<string>>(new Set());
   const existingSourceUriRef = useRef(props.existingRecord?.sourceUri);
   const existingCustomUriRef = useRef(props.existingCustomImage?.uri);
+  const templateListRef = useRef<FlatList<HeroTemplateItem[]> | null>(null);
+
   useEffect(() => {
     filmstripRef.current = filmstrip;
     existingSourceUriRef.current = props.existingRecord?.sourceUri;
@@ -365,25 +456,138 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     pendingTempUrisRef.current.clear();
   }, []);
 
+  const cleanupTempVideos = useCallback(() => {
+    for (const uri of pendingTempVideoUrisRef.current) {
+      cleanupTempCachedVideo(uri);
+    }
+    pendingTempVideoUrisRef.current.clear();
+  }, []);
+
   useEffect(() => {
     clearToast();
     return () => {
       releaseFilmstripFrames(filmstripRef.current);
       cleanupUncommittedDraft();
+      cleanupTempVideos();
     };
-  }, [cleanupUncommittedDraft, clearToast]);
+  }, [cleanupTempVideos, cleanupUncommittedDraft, clearToast]);
+
+  const busy = pickingMedia || linkImporting || capturing || savingFrame || submittingExtract;
+
+  const catalogTemplates = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
+  const shouldLocalRank = dataMode === 'mock' || exploreFeedMode === 'fallback_popular';
+  const favoriteCatalogTemplates = useMemo(() => {
+    const dislikedSet = new Set(dislikedTemplateIds);
+    return resolveFavoriteCatalogTemplates(favoriteTemplates, catalogTemplates, dataMode).filter(
+      (item) => !dislikedSet.has(item.id),
+    );
+  }, [favoriteTemplates, catalogTemplates, dataMode, dislikedTemplateIds]);
+
+  const templateCategories = useMemo(
+    () =>
+      extractHomeFeedCategories(
+        catalogTemplates,
+        dataMode === 'live' ? exploreCategories : undefined,
+        { hasFavorites: favoriteCatalogTemplates.length > 0 },
+      ),
+    [catalogTemplates, dataMode, exploreCategories, favoriteCatalogTemplates.length],
+  );
+  const activeTemplateCategory = templateCategories.some((c) => c.id === exploreCategory)
+    ? exploreCategory
+    : 'recommended';
+  const isTemplateCategoryStale =
+    dataMode === 'live' &&
+    isLiveExploreCategoryStale(exploreTemplatesCategory, activeTemplateCategory);
+
+  useEffect(() => {
+    if (
+      phase === 'template' &&
+      shouldAutoLoadExplore({
+        focused: true,
+        dataMode,
+        exploreLoaded,
+        loadingExplore,
+        exploreError,
+        templateCount: liveExploreTemplates.length,
+        categoryMismatch: isTemplateCategoryStale,
+      })
+    ) {
+      void loadExploreFeed({ category: activeTemplateCategory, refresh: false });
+    }
+  }, [
+    phase,
+    dataMode,
+    exploreLoaded,
+    loadingExplore,
+    exploreError,
+    liveExploreTemplates.length,
+    isTemplateCategoryStale,
+    activeTemplateCategory,
+    loadExploreFeed,
+  ]);
+
+  const rawTemplates = useMemo(
+    () =>
+      dataMode === 'live'
+        ? resolveVisibleLiveExploreTemplates(
+            liveExploreTemplates,
+            exploreTemplatesCategory,
+            activeTemplateCategory,
+          )
+        : VIDEO_REF_TEMPLATES,
+    [dataMode, liveExploreTemplates, exploreTemplatesCategory, activeTemplateCategory],
+  );
+
+  const baseTemplates = useMemo(() => {
+    const dislikedSet = new Set(dislikedTemplateIds);
+    const visible =
+      dislikedSet.size > 0
+        ? rawTemplates.filter((item) => !dislikedSet.has(item.id))
+        : rawTemplates;
+    return shouldLocalRank
+      ? rankTemplatesLocallyByPreferences(visible, {
+          preferences: userPreferences,
+          sessionSignals,
+          dislikedTemplateIds,
+          favoriteTemplates,
+        })
+      : visible;
+  }, [
+    rawTemplates,
+    shouldLocalRank,
+    userPreferences,
+    sessionSignals,
+    dislikedTemplateIds,
+    favoriteTemplates,
+  ]);
+
+  const filteredTemplates = useMemo(
+    () =>
+      activeTemplateCategory === FAVORITE_TEMPLATE_FEED_CATEGORY_ID
+        ? favoriteCatalogTemplates
+        : filterTemplatesByCategory(baseTemplates, activeTemplateCategory),
+    [activeTemplateCategory, baseTemplates, favoriteCatalogTemplates],
+  );
+  const templateRows = useMemo(() => chunkTemplateRows(filteredTemplates, 2), [filteredTemplates]);
+  const selectedTemplate = useMemo(
+    () => filteredTemplates.find((item) => item.id === selectedTemplateId) ?? null,
+    [filteredTemplates, selectedTemplateId],
+  );
 
   const handleRequestClose = () => {
+    if (busy) return;
     cleanupUncommittedDraft();
+    cleanupTempVideos();
     releaseAllStripFrames();
     setPlaying(false);
     props.onClose();
   };
 
-  const openScrubberWithVideo = (video: ScrubberVideoSource) => {
+  const openScrubberWithVideo = (video: ScrubberVideoSource, origin: StyleScrubberOrigin) => {
     releaseAllStripFrames();
     const durationSec = Math.max(0.5, video.durationSec || 10);
     const initialTime = clampFrameTimeSec(Math.min(1.2, durationSec * 0.15), durationSec);
+    setScrubberOrigin(origin);
     setScrubberVideo({ ...video, durationSec });
     setCurrentTimeSec(initialTime);
     setPlaying(false);
@@ -396,21 +600,24 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
 
   const handleOpenCurrentVideoScrubber = () => {
     if (!props.refVideo) return;
-    openScrubberWithVideo({
-      uri: props.refVideo.uri,
-      fileName: props.refVideo.fileName || '参考视频',
-      durationSec: props.refVideo.durationSec || 10,
-      cover: props.refVideo.cover,
-      isRealVideo: isPlayableVideoUri(props.refVideo.uri),
-    });
+    openScrubberWithVideo(
+      {
+        uri: props.refVideo.uri,
+        fileName: props.refVideo.fileName || '参考视频',
+        durationSec: props.refVideo.durationSec || 10,
+        cover: props.refVideo.cover,
+        isRealVideo: isPlayableVideoUri(props.refVideo.uri),
+      },
+      'current',
+    );
   };
 
-  const handlePickLocalImage = async () => {
-    if (pickingMedia) return;
+  const handlePickAlbumMedia = async () => {
+    if (busy) return;
     setPickingMedia(true);
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
+        mediaTypes: ['images', 'videos'],
         allowsEditing: false,
         quality: 0.92,
         preferredAssetRepresentationMode:
@@ -418,6 +625,40 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       });
       if (res.canceled || !res.assets[0]) return;
       const asset = res.assets[0];
+      const mediaKind = inferPickedStyleMediaKind({
+        type: asset.type,
+        mimeType: asset.mimeType,
+        fileName: asset.fileName,
+        uri: asset.uri,
+      });
+
+      if (mediaKind === 'video') {
+        const container = resolveStyleReferenceContainer({
+          uri: asset.uri,
+          fileName: asset.fileName,
+          mimeType: asset.mimeType,
+        });
+        const rawDurationSec = normalizePickedVideoDurationSec(asset.duration, Platform.OS);
+        const check = validateStyleFrameVideoCandidate({
+          container,
+          durationSec: rawDurationSec,
+        });
+        if (!check.ok) {
+          showToast(check.reason, 'error');
+          return;
+        }
+        openScrubberWithVideo(
+          {
+            uri: asset.uri,
+            fileName: asset.fileName || '相册视频',
+            durationSec: check.durationSec,
+            isRealVideo: true,
+          },
+          'album',
+        );
+        return;
+      }
+
       const meta = await resolveLocalFileMeta({
         uri: asset.uri,
         knownBytes: asset.fileSize,
@@ -438,52 +679,104 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         mimeType: meta.mimeType,
         bytes: meta.bytes > 0 ? meta.bytes : asset.fileSize,
       });
+      setDraftFromVideo(false);
       setPhase('ready');
     } catch {
-      showToast('无法读取相册图片，请重试', 'error');
+      const perm = await ImagePicker.getMediaLibraryPermissionsAsync().catch(() => null);
+      if (perm && perm.status === 'denied' && perm.canAskAgain === false) {
+        showToast('未开启相册访问权限，请在系统设置中允许星镜拍访问照片', 'error');
+      } else {
+        showToast('无法读取相册素材，请重试', 'error');
+      }
     } finally {
       setPickingMedia(false);
     }
   };
 
-  const handlePickLocalVideo = async () => {
-    if (pickingMedia) return;
-    setPickingMedia(true);
+  const handleImportLink = async () => {
+    if (linkImporting || !linkAuthorized || !linkUrlInput.trim()) return;
+    setLinkError(null);
+    setLinkImporting(true);
     try {
-      const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['videos'],
-        allowsEditing: false,
-        quality: 1,
-      });
-      if (res.canceled || !res.assets[0]) return;
-      const asset = res.assets[0];
-      const container = resolvePickedVideoContainer({
-        uri: asset.uri,
-        fileName: asset.fileName,
-        mimeType: asset.mimeType,
-      });
-      const durationSec = normalizePickedVideoDurationSec(asset.duration, Platform.OS) ?? 10;
-      const check = validateVideoCandidate({
-        durationSec,
-        width: asset.width ?? 1080,
-        height: asset.height ?? 1920,
-        container,
-      });
-      if (check.status === 'invalid') {
-        showToast(check.reason || '视频不符合要求，请更换后重试', 'error');
-        return;
+      const res = await importStyleReferenceVideoFromLink(linkUrlInput);
+      if (res.ok) {
+        if (res.video.tempCacheUri) {
+          pendingTempVideoUrisRef.current.add(res.video.tempCacheUri);
+        }
+        setLinkError(null);
+        openScrubberWithVideo(
+          {
+            uri: res.video.uri,
+            fileName: res.video.fileName,
+            durationSec: res.video.durationSec,
+            cover: res.video.cover,
+            isRealVideo: res.video.isRealVideo,
+          },
+          'link',
+        );
+      } else if (res.reason === '') {
+        cleanupUncommittedDraft();
+        cleanupTempVideos();
+        releaseAllStripFrames();
+        props.onClose();
+      } else {
+        setLinkError(res.reason);
       }
-      openScrubberWithVideo({
-        uri: asset.uri,
-        fileName: asset.fileName || '相册视频',
-        durationSec,
-        isRealVideo: true,
-      });
-    } catch {
-      showToast('无法读取相册视频，请重试', 'error');
     } finally {
-      setPickingMedia(false);
+      setLinkImporting(false);
     }
+  };
+
+  const handleSelectTemplateCategory = (categoryId: string) => {
+    templateListRef.current?.scrollToOffset({ offset: 0, animated: false });
+    setSelectedTemplateId(null);
+    setExploreCategory(categoryId);
+    if (dataMode === 'live' && categoryId !== FAVORITE_TEMPLATE_FEED_CATEGORY_ID) {
+      void loadExploreFeed({ category: categoryId, refresh: true });
+    }
+  };
+
+  const handleRefreshTemplates = async () => {
+    if (dataMode !== 'live') return;
+    setManualRefreshingTemplates(true);
+    try {
+      await loadExploreFeed({ category: activeTemplateCategory, refresh: true });
+    } finally {
+      setManualRefreshingTemplates(false);
+    }
+  };
+
+  const handleLoadMoreTemplates = () => {
+    if (
+      dataMode === 'live' &&
+      activeTemplateCategory !== FAVORITE_TEMPLATE_FEED_CATEGORY_ID &&
+      exploreHasMore &&
+      !loadingMoreExplore &&
+      !exploreLoadMoreError &&
+      !loadingExplore
+    ) {
+      void loadExploreFeed({ category: activeTemplateCategory, loadMore: true });
+    }
+  };
+
+  const handleConfirmTemplateSelection = () => {
+    if (!selectedTemplate) return;
+    const video = buildTemplateRefVideo(selectedTemplate, dataMode);
+    if (!video) {
+      showToast('该模板暂不可截取画面', 'info');
+      return;
+    }
+    void Haptics.selectionAsync().catch(() => undefined);
+    openScrubberWithVideo(
+      {
+        uri: video.uri,
+        fileName: video.fileName,
+        durationSec: video.durationSec,
+        cover: video.cover,
+        isRealVideo: isPlayableVideoUri(video.uri),
+      },
+      'template',
+    );
   };
 
   const seekToTime = useCallback(
@@ -566,7 +859,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       await asset.downloadAsync().catch(() => undefined);
       const resolvedUri = asset.localUri ?? asset.uri;
       if (!resolvedUri) {
-        throw new Error('模板画面加载失败，请尝试上传本地图片');
+        throw new Error('模板画面加载失败，请从相册选取图片或视频');
       }
       return {
         uri: resolvedUri,
@@ -619,6 +912,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       const captured = await resolveCurrentCapturedFrame();
       void Haptics.selectionAsync().catch(() => undefined);
       setDraftInput(captured);
+      setDraftFromVideo(true);
       setPhase('ready');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '截取画面失败，请重试', 'error');
@@ -631,6 +925,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     if (!draftInput) return;
     pendingTempUrisRef.current.delete(draftInput.uri);
     props.onApplyDirect(props.dim, draftInput);
+    cleanupTempVideos();
     releaseAllStripFrames();
     props.onClose();
   };
@@ -642,6 +937,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       pendingTempUrisRef.current.delete(draftInput.uri);
       const started = await props.onStartExtract(props.dim, draftInput);
       if (started) {
+        cleanupTempVideos();
         releaseAllStripFrames();
         props.onClose();
       }
@@ -652,6 +948,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
 
   const handleCommitComparison = () => {
     props.onCommitMode(props.dim, viewMode);
+    cleanupTempVideos();
     releaseAllStripFrames();
     props.onClose();
   };
@@ -674,6 +971,30 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     seekToTime(ratio * scrubberVideo.durationSec);
   };
 
+  const backPhase = resolveStyleSheetBackPhase({
+    phase,
+    scrubberOrigin,
+    draftFromVideo,
+  });
+
+  const handleNavigateBack = () => {
+    if (!backPhase || busy) return;
+    if (phase === 'scrubber') {
+      setPlaying(false);
+      releaseAllStripFrames();
+    }
+    setPhase(backPhase);
+  };
+
+  const sheetTitle =
+    phase === 'link'
+      ? '链接导入'
+      : phase === 'template'
+        ? '模板导入'
+        : phase === 'scrubber'
+          ? '截取画面'
+          : dimMeta.title;
+
   const extractedPreviewUri =
     props.existingRecord?.extractedUri || props.existingRecord?.extractedRemoteUrl || '';
   const compareDisplayUri =
@@ -681,10 +1002,53 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       ? draftInput?.uri || props.existingRecord?.sourceUri || ''
       : extractedPreviewUri || draftInput?.uri || '';
 
+  const showEmptyTemplates =
+    dataMode === 'live' &&
+    activeTemplateCategory !== FAVORITE_TEMPLATE_FEED_CATEGORY_ID &&
+    baseTemplates.length === 0;
+
   const renderFooter = () => {
+    if (phase === 'link') {
+      return (
+        <View key="footer-link" style={styles.footerPhaseRow}>
+          <InkButton
+            label="返回"
+            variant="secondary"
+            disabled={linkImporting}
+            onPress={() => setPhase('source')}
+            style={{ flex: 1 }}
+          />
+          <InkButton
+            label="导入"
+            variant="primary"
+            loading={linkImporting}
+            disabled={linkImporting || !linkAuthorized || !linkUrlInput.trim()}
+            onPress={() => void handleImportLink()}
+            style={{ flex: 1 }}
+          />
+        </View>
+      );
+    }
+
+    if (phase === 'template') {
+      return (
+        <View key="footer-template" style={styles.footerPhaseRow}>
+          <Text style={styles.templateFooterSummary} numberOfLines={1}>
+            {resolveStyleTemplateFooterSummary(selectedTemplate)}
+          </Text>
+          <InkButton
+            label="截取画面"
+            disabled={!selectedTemplate}
+            onPress={handleConfirmTemplateSelection}
+            style={styles.templateConfirmBtn}
+          />
+        </View>
+      );
+    }
+
     if (phase === 'scrubber') {
       return (
-        <>
+        <View key="footer-scrubber" style={styles.footerPhaseRow}>
           <InkButton
             label="保存画面"
             variant="secondary"
@@ -701,13 +1065,13 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
             onPress={() => void handleConfirmScrubbedFrame()}
             style={{ flex: 1 }}
           />
-        </>
+        </View>
       );
     }
 
     if (phase === 'ready' || phase === 'error') {
       return (
-        <>
+        <View key={`footer-${phase}`} style={styles.footerPhaseRow}>
           <InkButton
             label="直接用原图"
             variant="secondary"
@@ -728,13 +1092,13 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
             onPress={() => void handleTriggerExtract()}
             style={{ flex: 1 }}
           />
-        </>
+        </View>
       );
     }
 
     if (phase === 'compare') {
       return (
-        <>
+        <View key="footer-compare" style={styles.footerPhaseRow}>
           <InkButton
             label="重新提取"
             variant="secondary"
@@ -750,7 +1114,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
             onPress={handleCommitComparison}
             style={{ flex: 1 }}
           />
-        </>
+        </View>
       );
     }
 
@@ -760,19 +1124,37 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
   return (
     <BottomSheetModal
       visible
-      title={dimMeta.title}
+      title={sheetTitle}
+      headerLeft={
+        backPhase ? (
+          <SpringPressable
+            accessibilityRole="button"
+            accessibilityLabel="返回上一步"
+            disabled={busy}
+            haptic
+            onPress={handleNavigateBack}
+            style={[styles.headerBackBtn, busy && styles.disabledBtn]}
+          >
+            <ChevronLeft size={20} color={COLORS.textPrimary} />
+          </SpringPressable>
+        ) : undefined
+      }
       presentation="overlay"
+      scrollable={phase !== 'template'}
+      sheetSize={phase === 'template' ? 'tall' : 'auto'}
+      dismissible={!busy}
       onClose={handleRequestClose}
       footer={renderFooter()}
     >
       {phase === 'source' ? (
         <View style={styles.sourceBody}>
           {props.refVideo ? (
-            <Pressable
+            <SpringPressable
               accessibilityRole="button"
               accessibilityLabel="从当前视频截取"
+              haptic
               onPress={handleOpenCurrentVideoScrubber}
-              style={({ pressed }) => [styles.heroCard, pressed && styles.pressed]}
+              style={styles.heroCard}
             >
               <View style={styles.heroThumb}>
                 <MediaSlotPreview
@@ -793,30 +1175,329 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
               <Text style={styles.heroDuration}>
                 {formatFrameTimeSec(props.refVideo.durationSec)}
               </Text>
-            </Pressable>
+            </SpringPressable>
           ) : null}
 
-          <View style={styles.twoColRow}>
-            <Pressable
+          <View style={styles.threeColRow}>
+            <SpringPressable
               accessibilityRole="button"
-              accessibilityLabel="上传本地图片"
+              accessibilityLabel="相册导入照片或视频"
               disabled={pickingMedia}
-              onPress={() => void handlePickLocalImage()}
-              style={({ pressed }) => [styles.actionTile, pressed && styles.pressed]}
+              haptic
+              onPress={() => void handlePickAlbumMedia()}
+              containerStyle={styles.actionTileWrap}
+              style={[styles.actionTile, pickingMedia && styles.disabledBtn]}
             >
               <ImagePlus size={22} color={COLORS.textPrimary} />
-              <Text style={styles.actionTileTitle}>上传本地图片</Text>
-            </Pressable>
-            <Pressable
+              <Text style={styles.actionTileTitle} numberOfLines={1}>
+                相册导入
+              </Text>
+              <Text style={styles.actionTileSub} numberOfLines={1}>
+                照片 / 视频
+              </Text>
+            </SpringPressable>
+
+            <SpringPressable
               accessibilityRole="button"
-              accessibilityLabel="上传本地视频"
+              accessibilityLabel="链接导入视频"
               disabled={pickingMedia}
-              onPress={() => void handlePickLocalVideo()}
-              style={({ pressed }) => [styles.actionTile, pressed && styles.pressed]}
+              haptic
+              onPress={() => {
+                setLinkError(null);
+                setPhase('link');
+              }}
+              containerStyle={styles.actionTileWrap}
+              style={[styles.actionTile, pickingMedia && styles.disabledBtn]}
             >
-              <Upload size={22} color={COLORS.textPrimary} />
-              <Text style={styles.actionTileTitle}>上传本地视频</Text>
-            </Pressable>
+              <Link2 size={22} color={COLORS.textPrimary} />
+              <Text style={styles.actionTileTitle} numberOfLines={1}>
+                链接导入
+              </Text>
+              <Text style={styles.actionTileSub} numberOfLines={1}>
+                视频链接
+              </Text>
+            </SpringPressable>
+
+            <SpringPressable
+              accessibilityRole="button"
+              accessibilityLabel="模板导入视频"
+              disabled={pickingMedia}
+              haptic
+              onPress={() => {
+                setPhase('template');
+              }}
+              containerStyle={styles.actionTileWrap}
+              style={[styles.actionTile, pickingMedia && styles.disabledBtn]}
+            >
+              <Clapperboard size={22} color={COLORS.textPrimary} />
+              <Text style={styles.actionTileTitle} numberOfLines={1}>
+                模板导入
+              </Text>
+              <Text style={styles.actionTileSub} numberOfLines={1}>
+                热门模板
+              </Text>
+            </SpringPressable>
+          </View>
+        </View>
+      ) : null}
+
+      {phase === 'link' ? (
+        <View style={styles.linkBody}>
+          <View style={styles.linkInputWrap}>
+            <TextInput
+              value={linkUrlInput}
+              onChangeText={(txt) => {
+                setLinkUrlInput(txt);
+                if (linkError) setLinkError(null);
+              }}
+              placeholder="粘贴视频分享链接或直链"
+              placeholderTextColor={COLORS.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              multiline
+              textAlignVertical="top"
+              accessibilityLabel="视频链接输入框"
+              style={styles.linkInput}
+            />
+            {linkUrlInput.trim().length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="清空链接输入"
+                hitSlop={10}
+                onPress={() => {
+                  setLinkUrlInput('');
+                  setLinkError(null);
+                }}
+                style={({ pressed }) => [styles.linkClearBtn, pressed && styles.pressed]}
+              >
+                <X size={14} color={COLORS.textSecondary} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          {linkError ? <Text style={styles.linkErrorText}>{linkError}</Text> : null}
+
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityLabel="确认已获得链接内容使用授权"
+            accessibilityState={{ checked: linkAuthorized }}
+            onPress={() => {
+              void Haptics.selectionAsync().catch(() => undefined);
+              setLinkAuthorized((prev) => !prev);
+            }}
+            style={({ pressed }) => [styles.consentRow, pressed && styles.pressed]}
+          >
+            <View
+              style={[
+                styles.consentBox,
+                linkAuthorized && {
+                  backgroundColor: accent.primary,
+                  borderColor: accent.primary,
+                },
+              ]}
+            >
+              {linkAuthorized ? (
+                <Check size={12} color={accent.onPrimary} strokeWidth={2.8} />
+              ) : null}
+            </View>
+            <Text style={styles.consentText}>
+              我已获得使用该链接内容的必要授权，且依法有权对其进行使用。
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {phase === 'template' ? (
+        <View style={styles.templateRoot}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.templateTabScroll}
+            contentContainerStyle={styles.templateTabBarContent}
+            accessibilityRole="tablist"
+          >
+            {templateCategories.map((cat) => {
+              const active = cat.id === activeTemplateCategory;
+              return (
+                <Pressable
+                  key={cat.id}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={`分类 ${cat.label}`}
+                  onPress={() => {
+                    if (cat.id === activeTemplateCategory) return;
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    handleSelectTemplateCategory(cat.id);
+                  }}
+                  style={({ pressed }) => [styles.templateTabBtn, pressed && styles.pressed]}
+                >
+                  <Text
+                    style={[styles.templateTabText, active && styles.templateTabTextActive]}
+                    numberOfLines={1}
+                  >
+                    {cat.label}
+                  </Text>
+                  {active ? (
+                    <View
+                      style={[
+                        styles.templateTabIndicator,
+                        { backgroundColor: accent.primary },
+                      ]}
+                    />
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          <View style={styles.templateGridWrap}>
+            {showEmptyTemplates ? (
+              loadingExplore ||
+              (isTemplateCategoryStale && !exploreError) ||
+              (!exploreLoaded && !exploreError) ? (
+                <View style={styles.templateLoadingWrap}>
+                  <View style={styles.templateRow}>
+                    <View style={styles.templatePlaceholderCard}>
+                      <ActivityIndicator size="small" color={COLORS.textSecondary} />
+                    </View>
+                    <View style={styles.templatePlaceholderCard} />
+                  </View>
+                  <View style={styles.templateRow}>
+                    <View style={styles.templatePlaceholderCard} />
+                    <View style={styles.templatePlaceholderCard} />
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.templateStateBox}>
+                  <Film size={26} color={COLORS.textMuted} />
+                  <Text style={styles.templateStateText}>
+                    {exploreError ? '推荐模板加载失败' : '暂无可用推荐模板'}
+                  </Text>
+                  <InkButton
+                    label={exploreError ? '重试' : '刷新'}
+                    variant="secondary"
+                    onPress={() =>
+                      void loadExploreFeed({ category: activeTemplateCategory, refresh: true })
+                    }
+                    style={styles.templateStateBtn}
+                  />
+                </View>
+              )
+            ) : filteredTemplates.length === 0 ? (
+              <View style={styles.templateStateBox}>
+                <Film size={26} color={COLORS.textMuted} />
+                <Text style={styles.templateStateText}>当前分类暂无可推荐模板</Text>
+                <InkButton
+                  label="返回推荐"
+                  variant="secondary"
+                  onPress={() => handleSelectTemplateCategory('recommended')}
+                  style={styles.templateStateBtn}
+                />
+              </View>
+            ) : (
+              <FlatList<HeroTemplateItem[]>
+                ref={templateListRef}
+                data={templateRows}
+                keyExtractor={(row, idx) => row.map((item) => item.id).join('_') || `tpl_${idx}`}
+                contentContainerStyle={styles.templateListContent}
+                showsVerticalScrollIndicator={false}
+                initialNumToRender={4}
+                maxToRenderPerBatch={4}
+                windowSize={5}
+                refreshControl={
+                  dataMode === 'live' ? (
+                    <RefreshControl
+                      refreshing={manualRefreshingTemplates}
+                      onRefresh={() => void handleRefreshTemplates()}
+                      tintColor={accent.primary}
+                      colors={[accent.primary]}
+                    />
+                  ) : undefined
+                }
+                onEndReachedThreshold={0.4}
+                onEndReached={handleLoadMoreTemplates}
+                ListFooterComponent={
+                  dataMode === 'live' &&
+                  activeTemplateCategory !== FAVORITE_TEMPLATE_FEED_CATEGORY_ID ? (
+                    <LazyLoadFooter
+                      loadingMore={loadingMoreExplore}
+                      error={exploreLoadMoreError}
+                      onRetry={() =>
+                        void loadExploreFeed({ category: activeTemplateCategory, loadMore: true })
+                      }
+                    />
+                  ) : undefined
+                }
+                renderItem={({ item: row, index }) => (
+                  <View style={[styles.templateRow, index > 0 && styles.templateRowNext]}>
+                    {row.map((item) => {
+                      const selected = item.id === selectedTemplateId;
+                      const durationLabel = formatPickerDuration(item.duration);
+                      return (
+                        <Pressable
+                          key={item.id}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: selected }}
+                          accessibilityLabel={`选择模板 ${item.title}`}
+                          onPress={() => {
+                            void Haptics.selectionAsync().catch(() => undefined);
+                            setSelectedTemplateId((prev) =>
+                              prev === item.id ? null : item.id,
+                            );
+                          }}
+                          style={({ pressed }) => [
+                            styles.templateCard,
+                            selected && {
+                              borderWidth: 2,
+                              borderColor: accent.border,
+                            },
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Image
+                            source={item.coverAsset}
+                            style={StyleSheet.absoluteFill}
+                            contentFit="cover"
+                            contentPosition="top"
+                            recyclingKey={item.id}
+                            cachePolicy="memory-disk"
+                          />
+                          <View pointerEvents="none" style={styles.templateBottomScrim}>
+                            <GradientScrim stops={TEMPLATE_SCRIM_STOPS} />
+                          </View>
+                          <View pointerEvents="none" style={styles.templateMetaRow}>
+                            <Text style={styles.templateTitle} numberOfLines={1}>
+                              {item.title}
+                            </Text>
+                            {durationLabel ? (
+                              <Text style={styles.templateDuration} numberOfLines={1}>
+                                {durationLabel}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <View
+                            pointerEvents="none"
+                            style={[
+                              styles.templateRadioCircle,
+                              selected && {
+                                borderWidth: 1.5,
+                                borderColor: COLORS.textPrimary,
+                                backgroundColor: accent.primary,
+                              },
+                            ]}
+                          >
+                            {selected ? (
+                              <Check size={14} color={accent.onPrimary} strokeWidth={2.8} />
+                            ) : null}
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                    {row.length === 1 ? <View style={styles.templateGridSpacer} /> : null}
+                  </View>
+                )}
+              />
+            )}
           </View>
         </View>
       ) : null}
@@ -1018,6 +1699,17 @@ export function StyleReferenceSheet(props: StyleReferenceSheetProps) {
 }
 
 const styles = StyleSheet.create({
+  headerBackBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  disabledBtn: {
+    opacity: 0.42,
+  },
   sourceBody: {
     gap: SPACING.md,
   },
@@ -1063,25 +1755,241 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     color: COLORS.textMuted,
   },
-  twoColRow: {
+  threeColRow: {
     flexDirection: 'row',
-    gap: SPACING.md,
+    gap: 10,
+  },
+  actionTileWrap: {
+    flex: 1,
   },
   actionTile: {
     ...SQUIRCLE,
-    flex: 1,
-    minHeight: 92,
-    padding: SPACING.md,
+    width: '100%',
+    minHeight: 98,
+    paddingVertical: 14,
+    paddingHorizontal: 6,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
   },
   actionTileTitle: {
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.textPrimary,
+  },
+  actionTileSub: {
+    fontSize: 12,
+    fontWeight: '400',
+    color: COLORS.textMuted,
+  },
+  linkBody: {
+    gap: SPACING.md,
+  },
+  linkInputWrap: {
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceSoft,
+    paddingLeft: 14,
+    paddingRight: 44,
+    paddingVertical: 12,
+    position: 'relative',
+  },
+  linkInput: {
+    minHeight: 92,
+    fontSize: 16,
+    lineHeight: 22,
+    color: COLORS.textPrimary,
+  },
+  linkClearBtn: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  linkErrorText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: COLORS.error,
+  },
+  consentRow: {
+    minHeight: TOUCH_TARGET_MIN,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingVertical: 4,
+  },
+  consentBox: {
+    width: 20,
+    height: 20,
+    marginTop: 2,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  consentText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 19,
+    color: COLORS.textSecondary,
+  },
+  templateRoot: {
+    flex: 1,
+    minHeight: 0,
+    gap: SPACING.sm,
+  },
+  templateTabScroll: {
+    flexGrow: 0,
+  },
+  templateTabBarContent: {
+    gap: 4,
+    paddingBottom: 2,
+  },
+  templateTabBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  templateTabText: {
+    fontSize: 14,
+    fontWeight: '400',
+    color: COLORS.textSecondary,
+  },
+  templateTabTextActive: {
+    color: COLORS.textPrimary,
+    fontWeight: '600',
+  },
+  templateTabIndicator: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 6,
+    height: 2,
+    borderRadius: RADII.pill,
+  },
+  templateGridWrap: {
+    flex: 1,
+    minHeight: 0,
+  },
+  templateListContent: {
+    paddingBottom: SPACING.md,
+  },
+  templateLoadingWrap: {
+    gap: 10,
+  },
+  templateRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  templateRowNext: {
+    marginTop: 10,
+  },
+  templatePlaceholderCard: {
+    ...SQUIRCLE,
+    flex: 1,
+    aspectRatio: 3 / 4,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  templateCard: {
+    ...SQUIRCLE,
+    flex: 1,
+    aspectRatio: 3 / 4,
+    borderRadius: RADII.card,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceMedia,
+    borderWidth: 1,
+    borderColor: COLORS.mediaEdge,
+    position: 'relative',
+  },
+  templateGridSpacer: {
+    flex: 1,
+  },
+  templateBottomScrim: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 44,
+  },
+  templateMetaRow: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  templateTitle: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+  },
+  templateDuration: {
+    fontSize: 12,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+    color: COLORS.textSecondary,
+  },
+  templateRadioCircle: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 24,
+    height: 24,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.mediaDim,
+    borderWidth: 1.5,
+    borderColor: COLORS.textSecondary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  templateStateBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.md,
+    paddingVertical: SPACING.xxl,
+  },
+  templateStateText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  templateStateBtn: {
+    minWidth: 120,
+    flex: 0,
+  },
+  footerPhaseRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  templateFooterSummary: {
+    flex: 1,
+    alignSelf: 'center',
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  templateConfirmBtn: {
+    flex: 0,
+    minWidth: 112,
   },
   scrubberBody: {
     gap: SPACING.sm,
@@ -1089,8 +1997,7 @@ const styles = StyleSheet.create({
   },
   scrubberStage: {
     ...SQUIRCLE,
-    width: '100%',
-    maxWidth: 196,
+    width: 196,
     aspectRatio: 3 / 4,
     alignSelf: 'center',
     borderRadius: RADII.media,
@@ -1193,8 +2100,7 @@ const styles = StyleSheet.create({
   },
   previewFrame: {
     ...SQUIRCLE,
-    width: '100%',
-    maxWidth: 196,
+    width: 196,
     aspectRatio: 3 / 4,
     borderRadius: RADII.media,
     overflow: 'hidden',

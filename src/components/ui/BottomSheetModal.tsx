@@ -40,6 +40,7 @@ import { useAccessibilityPrefs } from './useAccessibilityPrefs';
 interface BottomSheetModalProps {
   visible: boolean;
   title: string;
+  headerLeft?: ReactNode;
   onClose: () => void;
   onDismiss?: () => void;
   children: ReactNode;
@@ -443,6 +444,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
       style={[
         styles.sheet,
         !props.fullscreen && presentation === 'modal' && styles.sheetModalMax,
+        !props.fullscreen && presentation === 'modal' && sheetSize === 'auto' && styles.sheetAuto,
         !props.fullscreen && presentation === 'modal' && sheetSize === 'medium' && styles.sheetMedium,
         !props.fullscreen && presentation === 'modal' && sheetSize === 'tall' && styles.sheetTall,
         !props.fullscreen &&
@@ -458,6 +460,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
         </View>
       ) : null}
       <View style={[styles.header, props.fullscreen && styles.headerFull]}>
+        {props.headerLeft ? <View style={styles.headerLeft}>{props.headerLeft}</View> : null}
         <Text style={styles.title} numberOfLines={1}>
           {props.title}
         </Text>
@@ -563,6 +566,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
             <Animated.View
               style={[
                 props.fullscreen ? styles.flex : styles.overlaySheetWrap,
+                !props.fullscreen && sheetSize === 'auto' && styles.sheetAuto,
                 !props.fullscreen && sheetSize === 'medium' && styles.sheetMedium,
                 !props.fullscreen && sheetSize === 'tall' && styles.sheetTall,
                 !props.fullscreen &&
@@ -660,6 +664,9 @@ const styles = StyleSheet.create({
   sheetModalMax: {
     maxHeight: '88%',
   },
+  sheetAuto: {
+    height: 'auto',
+  },
   sheetMedium: {
     height: '68%',
   },
@@ -693,9 +700,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     paddingHorizontal: 18,
     paddingTop: 8,
     paddingBottom: 10,
+  },
+  headerLeft: {
+    flexShrink: 0,
   },
   headerFull: {
     paddingTop: 14,

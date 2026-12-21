@@ -598,6 +598,15 @@ export interface StyleReferenceInput {
   remoteUrl?: string;
 }
 
+export interface StyleReferenceLinkVideo {
+  uri: string;
+  fileName: string;
+  durationSec: number;
+  cover?: string | number;
+  isRealVideo: boolean;
+  tempCacheUri?: string;
+}
+
 export interface ImportAlbumIdentityInput {
   name: string;
   photos: AlbumPhotoCandidate[];
@@ -841,6 +850,9 @@ interface WorkbenchState {
   importReferenceLinkToRemake: (
     rawUrl: string,
   ) => Promise<{ ok: true } | { ok: false; reason: string }>;
+  importStyleReferenceVideoFromLink: (
+    rawUrl: string,
+  ) => Promise<{ ok: true; video: StyleReferenceLinkVideo } | { ok: false; reason: string }>;
   importWorkFromLink: (
     rawUrl: string,
   ) => Promise<{ ok: true; task: InfluencerTask } | { ok: false; reason: string }>;
@@ -4708,6 +4720,73 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return { ok: false, reason: handoff.reason };
     }
     return { ok: true };
+  },
+
+  async importStyleReferenceVideoFromLink(rawUrl) {
+    const res = await get().extractVideoFromUrl(rawUrl, {
+      silent: true,
+      onRetryAfterPaywall: async () => undefined,
+    });
+    set({ extractedVideo: null, extractError: null });
+    if (!res.ok) {
+      return { ok: false, reason: res.reason };
+    }
+
+    const info = res.info;
+    const auth = useAuthStore.getState();
+    const durationSec = info.durationSec && info.durationSec > 0 ? info.durationSec : 12;
+
+    if (info.isMock || (auth.dataMode === 'mock' && info.platformKey !== 'direct')) {
+      return {
+        ok: true,
+        video: {
+          uri: `mock://style-link-${info.platformKey}-${info.id}.mp4`,
+          fileName: info.title,
+          durationSec,
+          cover: info.coverAsset,
+          isRealVideo: false,
+        },
+      };
+    }
+
+    if (info.platformKey !== 'direct' && isResearchMediaExpired(info.expiresAt)) {
+      return { ok: false, reason: '提取链接已过期，请重新提取' };
+    }
+
+    const targetUrl = info.downloadUrl || info.streamUrl;
+    if (!targetUrl) {
+      return { ok: false, reason: '视频资源地址不可用' };
+    }
+
+    const container: 'mp4' | 'mov' =
+      info.platformKey === 'direct' && /\.mov(\?|#|$)/i.test(targetUrl) ? 'mov' : 'mp4';
+
+    try {
+      const cached = await downloadExtractedVideoToCache({
+        downloadUrl: targetUrl,
+        expiresAt: info.platformKey === 'direct' ? undefined : info.expiresAt,
+        container,
+        cacheKey: `style-${info.platformKey}-${info.id}`,
+      });
+      return {
+        ok: true,
+        video: {
+          uri: cached.localUri,
+          fileName: info.title,
+          durationSec,
+          cover: info.coverUrl ?? info.coverAsset,
+          isRealVideo: true,
+          ...(Platform.OS !== 'web' && cached.localUri.startsWith('file://')
+            ? { tempCacheUri: cached.localUri }
+            : {}),
+        },
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        reason: err instanceof Error && err.message ? err.message : '准备参考视频失败，请重试',
+      };
+    }
   },
 
   async importWorkFromLink(rawUrl) {
