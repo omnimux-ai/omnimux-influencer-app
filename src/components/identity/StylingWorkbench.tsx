@@ -63,6 +63,7 @@ import {
   getMergedStylingCategory,
   isCategoryAllowedInThreeView,
   isSlotAllowedInThreeView,
+  isStudioSheetViewMode,
   isStylingSlotSupported,
   FALLBACK_STYLING_TAXONOMY,
   RETOUCH_PROMPT_SUGGESTIONS,
@@ -312,7 +313,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [outputViewMode, setOutputViewMode] = useState<StylingOutputViewMode>(
     props.initialOutputViewMode ?? DEFAULT_STYLING_OUTPUT_VIEW_MODE,
   );
-  const isThreeView = outputViewMode === 'three_view';
+  const isStudioSheet = isStudioSheetViewMode(outputViewMode);
 
   const [tierId, setTierId] = useState<StylingGenerationTierId>('fast');
   const [aspectRatio, setAspectRatio] = useState<IdentityAspectRatio>(DEFAULT_STYLING_ASPECT_RATIO);
@@ -433,7 +434,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     ? `今日免费 剩余 ${dailyFreeStyling.remaining}/${dailyFreeStyling.limit}`
     : formatCredits(quotedCredits);
 
-  const effectiveSubmitAspectRatio: IdentityAspectRatio = isThreeView
+  const effectiveSubmitAspectRatio: IdentityAspectRatio = isStudioSheet
     ? THREE_VIEW_LOCKED_ASPECT_RATIO
     : effectiveAspectRatio;
 
@@ -586,7 +587,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       if (
         menu.slot &&
         customUploads[menu.slot] &&
-        (!isThreeView || isSlotAllowedInThreeView(menu.slot))
+        (!isStudioSheet || isSlotAllowedInThreeView(menu.slot))
       ) {
         items.push({
           key: `custom-${menu.id}`,
@@ -610,7 +611,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       }
     }
     const furnitureOptId =
-      !isThreeView && !customUploads.furniture ? selection.furniture?.[0] : undefined;
+      !isStudioSheet && !customUploads.furniture ? selection.furniture?.[0] : undefined;
     if (furnitureOptId) {
       const furnitureImg = resolveBuiltInOptionImage('furniture', furnitureOptId);
       if (furnitureImg) {
@@ -627,7 +628,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   }, [
     baseRecipeId,
     customUploads,
-    isThreeView,
+    isStudioSheet,
     selectedPresetId,
     selection.body_type,
     selection.furniture,
@@ -641,12 +642,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       selection.body_type?.[0] && resolveBuiltInOptionImage('body_type', selection.body_type[0]),
     );
     const hasFurnitureMedia = Boolean(
-      !isThreeView &&
+      !isStudioSheet &&
         !customUploads.furniture &&
         selection.furniture?.[0] &&
         resolveBuiltInOptionImage('furniture', selection.furniture[0]),
     );
-    const summaryCategories = isThreeView
+    const summaryCategories = isStudioSheet
       ? THREE_VIEW_ALLOWED_CATEGORIES
       : [
           'makeup',
@@ -662,7 +663,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           'style',
         ];
     for (const catId of summaryCategories) {
-      if (isThreeView && !isCategoryAllowedInThreeView(catId)) continue;
+      if (isStudioSheet && !isCategoryAllowedInThreeView(catId)) continue;
       if (catId === 'body_type' && hasBodyMedia) continue;
       if (catId === 'furniture' && hasFurnitureMedia) continue;
       const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
@@ -678,14 +679,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       });
     }
     return items;
-  }, [customUploads, isThreeView, selection, taxonomy]);
+  }, [customUploads, isStudioSheet, selection, taxonomy]);
 
   const readinessCheck = useMemo(() => {
     if (!subjectUri) return { ok: false, reason: '请先上传素颜原片' };
     const placeholderRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
     for (const [k, v] of Object.entries(customUploads)) {
       const slot = k as StylingRefSlot;
-      if (isThreeView && !isSlotAllowedInThreeView(slot)) continue;
+      if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
       if (v) {
         placeholderRefs[slot] = {
           slot,
@@ -729,7 +730,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     gatewayCapabilities.styling?.models,
     gatewayCapabilities.styling?.referenceSlots,
     gatewayCapabilities.styling?.taxonomy,
-    isThreeView,
+    isStudioSheet,
     outputViewMode,
     prompt,
     selectedPresetId,
@@ -1356,6 +1357,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             options={[
               { value: 'single', label: '单视图' },
               { value: 'three_view', label: '三视图' },
+              { value: 'six_view', label: '六视图' },
             ]}
           />
         </View>
@@ -1373,7 +1375,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         />
       </View>
 
-      {!(opts?.showViewMode && isThreeView) ? (
+      {!(opts?.showViewMode && isStudioSheet) ? (
         <View style={styles.sheetSection}>
           <Text style={styles.sheetFieldLabel}>画面比例</Text>
           <AspectRatioPicker

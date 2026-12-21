@@ -267,7 +267,7 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).not.toContain('自传<');
   });
 
-  it('merges 形象建模 into 形象设计 with 单视图 / 三视图 mode selector and hides AspectRatioPicker in three_view', async () => {
+  it('merges 形象建模 into 形象设计 with 单视图 / 三视图 / 六视图 mode selector and hides AspectRatioPicker in studio sheet modes', async () => {
     const [studioSrc, workbenchSrc, homeSrc, identitiesSrc, remakeSrc] = await Promise.all([
       readRepoText('app/identity-studio.tsx'),
       readRepoText('src/components/identity/StylingWorkbench.tsx'),
@@ -282,8 +282,9 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('出图视图');
     expect(workbenchSrc).toContain("label: '单视图'");
     expect(workbenchSrc).toContain("label: '三视图'");
+    expect(workbenchSrc).toContain("label: '六视图'");
     expect(workbenchSrc).toContain('SegmentedTrack<StylingOutputViewMode>');
-    expect(workbenchSrc).toContain('!(opts?.showViewMode && isThreeView)');
+    expect(workbenchSrc).toContain('!(opts?.showViewMode && isStudioSheet)');
     expect(workbenchSrc).not.toContain('转全景三视图');
     expect(workbenchSrc).not.toContain('形象模组');
 

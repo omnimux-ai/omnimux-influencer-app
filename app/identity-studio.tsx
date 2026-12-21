@@ -8,7 +8,10 @@ import {
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import { useSafeBack } from '@/components/ui/useSafeBack';
-import type { StylingOutputViewMode } from '@/domain/influencer/styling';
+import {
+  parseStylingOutputViewModeParam,
+  type StylingOutputViewMode,
+} from '@/domain/influencer/styling';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -17,8 +20,7 @@ export default function IdentityStudioModalScreen() {
   const accent = useThemeAccent();
   const router = useRouter();
   const { styleHint, view } = useLocalSearchParams<{ styleHint?: string; view?: string }>();
-  const initialOutputViewMode: StylingOutputViewMode =
-    view === 'three_view' ? 'three_view' : 'single';
+  const initialOutputViewMode: StylingOutputViewMode = parseStylingOutputViewModeParam(view);
   const goBack = useSafeBack('/');
   const dataMode = useAuthStore((s) => s.dataMode);
   const stylingWorkbenchRef = useRef<StylingWorkbenchHandle>(null);
