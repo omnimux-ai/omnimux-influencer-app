@@ -175,7 +175,9 @@ import {
   compileStylingRecipePrompt,
   compileStylingRequestPayload,
   getStylingCategoryLabel,
+  getStylingOutputViewModeLabel,
   isSlotAllowedInThreeView,
+  isStudioSheetViewMode,
   isSystemTemplateReference,
   quoteStylingGenerationCredits,
   resolveStylingSupportedModes,
@@ -1418,6 +1420,9 @@ function pickMockStylingResultAsset(input: StylingGenerationInput): number {
       return MEDIA_ASSETS.starmiroGalaVelvet as number;
     }
   }
+  if (isStudioSheetViewMode(input.outputViewMode)) {
+    return MEDIA_ASSETS.starmiroMultiview360 as number;
+  }
   const resolvedPresetId = input.presetId ?? input.recipePresetId;
   if (resolvedPresetId) {
     const preset = STYLING_PRESETS.find((p) => p.id === resolvedPresetId);
@@ -1448,7 +1453,7 @@ function areStylingUploadsReadyInCache(
   input: StylingGenerationInput,
   scope: IdentityStorageScope | null,
 ): boolean {
-  const isThreeView = input.source !== 'retouch' && input.outputViewMode === 'three_view';
+  const isStudioSheet = input.source !== 'retouch' && isStudioSheetViewMode(input.outputViewMode);
   const subjectReady =
     Boolean(input.remoteSubjectUrl && input.remoteSubjectUrl.startsWith('http')) ||
     (typeof input.subjectUri === 'string' && input.subjectUri.startsWith('http')) ||
@@ -1461,7 +1466,7 @@ function areStylingUploadsReadyInCache(
   if (input.customUploadSlots) {
     for (const [slotKey, custom] of Object.entries(input.customUploadSlots)) {
       if (!custom) continue;
-      if (isThreeView && !isSlotAllowedInThreeView(slotKey as StylingRefSlot)) continue;
+      if (isStudioSheet && !isSlotAllowedInThreeView(slotKey as StylingRefSlot)) continue;
       if (typeof custom.uri === 'string' && custom.uri.startsWith('http')) {
         continue;
       }
@@ -2619,9 +2624,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       imageModelVersionPricesUsd: get().imageModelVersionPricesUsd,
     });
 
-    const isThreeView = input.source !== 'retouch' && input.outputViewMode === 'three_view';
-    const effectiveOutputViewMode: StylingOutputViewMode = isThreeView ? 'three_view' : 'single';
-    const effectiveAspectRatio: IdentityAspectRatio = isThreeView
+    const isStudioSheet = input.source !== 'retouch' && isStudioSheetViewMode(input.outputViewMode);
+    const effectiveOutputViewMode: StylingOutputViewMode = isStudioSheet
+      ? input.outputViewMode!
+      : 'single';
+    const sheetModeLabel = getStylingOutputViewModeLabel(effectiveOutputViewMode);
+    const defaultSheetTitle = effectiveOutputViewMode === 'six_view' ? '人物六视图' : '人物三视图';
+    const effectiveAspectRatio: IdentityAspectRatio = isStudioSheet
       ? THREE_VIEW_LOCKED_ASPECT_RATIO
       : input.aspectRatio;
 
@@ -2629,7 +2638,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (input.references) {
       for (const [slotKey, ref] of Object.entries(input.references)) {
         const slot = slotKey as StylingRefSlot;
-        if (isThreeView && !isSlotAllowedInThreeView(slot)) continue;
+        if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
         if (ref && !isSystemTemplateReference(ref)) {
           preCheckRefs[slot] = ref;
         }
@@ -2638,7 +2647,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (input.customUploadSlots) {
       for (const [slotKey, custom] of Object.entries(input.customUploadSlots)) {
         const slot = slotKey as StylingRefSlot;
-        if (isThreeView && !isSlotAllowedInThreeView(slot)) continue;
+        if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
         if (custom) {
           preCheckRefs[slot] = {
             slot,
@@ -2670,7 +2679,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       presetId: input.presetId,
       prompt: preCheckPrompt,
       aspectRatio: effectiveAspectRatio,
-      ...(input.framing && !isThreeView ? { framing: input.framing } : {}),
+      ...(input.framing && !isStudioSheet ? { framing: input.framing } : {}),
       modelId: tierSpec.modelId,
       modelVersion: tierSpec.modelVersion,
       resolution: tierSpec.resolution,
@@ -2690,10 +2699,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     }
 
     const rawTitle = (input.title || '').trim();
-    const historyTitle = isThreeView
-      ? rawTitle && rawTitle !== '定制妆造' && rawTitle !== '人物三视图'
-        ? `${rawTitle} 三视图`
-        : '人物三视图'
+    const historyTitle = isStudioSheet
+      ? rawTitle &&
+        rawTitle !== '定制妆造' &&
+        rawTitle !== '人物三视图' &&
+        rawTitle !== '人物六视图'
+        ? `${rawTitle} ${sheetModeLabel}`
+        : defaultSheetTitle
       : rawTitle || '定妆新造型';
 
     if (auth.dataMode === 'mock') {
@@ -2738,20 +2750,20 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         title: historyTitle,
         image_uri: input.subjectUri,
         input: {
-          ...(input.source === 'retouch' || isThreeView ? { mode: 'retouch' as const } : {}),
+          ...(input.source === 'retouch' || isStudioSheet ? { mode: 'retouch' as const } : {}),
           model: tierSpec.modelId,
           ...(tierSpec.modelVersion ? { model_version: tierSpec.modelVersion } : {}),
           resolution: tierSpec.resolution,
           aspect_ratio: effectiveAspectRatio,
-          ...(input.framing && !isThreeView ? { framing: input.framing } : {}),
-          ...(!isThreeView && input.presetId ? { preset_id: input.presetId } : {}),
+          ...(input.framing && !isStudioSheet ? { framing: input.framing } : {}),
+          ...(!isStudioSheet && input.presetId ? { preset_id: input.presetId } : {}),
           ...(preCheckPrompt ? { prompt: preCheckPrompt } : {}),
         },
         params: [
           input.source === 'retouch'
             ? 'AI 修图'
-            : isThreeView
-              ? '三视图'
+            : isStudioSheet
+              ? sheetModeLabel
               : '真人妆造',
           getIdentityModelMeta(tierSpec.modelId).label,
           tierSpec.modelVersion || '',
@@ -2803,8 +2815,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ...(tierSpec.modelVersion ? { modelVersion: tierSpec.modelVersion } : {}),
           resolution: tierSpec.resolution,
           aspectRatio: effectiveAspectRatio,
-          ...(input.framing && !isThreeView ? { framing: input.framing } : {}),
-          ...(!isThreeView && input.presetId ? { presetId: input.presetId } : {}),
+          ...(input.framing && !isStudioSheet ? { framing: input.framing } : {}),
+          ...(!isStudioSheet && input.presetId ? { presetId: input.presetId } : {}),
           selection: input.selection,
           references: input.references ?? {},
           ...(input.prompt?.trim() ? { prompt: input.prompt.trim() } : {}),
@@ -2850,8 +2862,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       modelVersion: tierSpec.modelVersion,
       resolution: tierSpec.resolution,
       aspectRatio: effectiveAspectRatio,
-      ...(input.framing && !isThreeView ? { framing: input.framing } : {}),
-      presetId: isThreeView ? undefined : input.presetId,
+      ...(input.framing && !isStudioSheet ? { framing: input.framing } : {}),
+      presetId: isStudioSheet ? undefined : input.presetId,
       prompt: preCheckPrompt,
       initialPhase,
     });
@@ -2880,7 +2892,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   NonNullable<(typeof input.customUploadSlots)[StylingRefSlot]>,
                 ] =>
                   Boolean(entry[1]) &&
-                  (!isThreeView || isSlotAllowedInThreeView(entry[0] as StylingRefSlot)),
+                  (!isStudioSheet || isSlotAllowedInThreeView(entry[0] as StylingRefSlot)),
               )
             : [];
 
@@ -2950,7 +2962,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           if (input.references) {
             for (const [slotKey, ref] of Object.entries(input.references)) {
               const slot = slotKey as StylingRefSlot;
-              if (isThreeView && !isSlotAllowedInThreeView(slot)) continue;
+              if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
               if (ref && !isSystemTemplateReference(ref)) {
                 resolvedRefs[slot] = ref;
               }
@@ -2993,7 +3005,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             presetId: input.presetId,
             prompt: compiledPrompt,
             aspectRatio: effectiveAspectRatio,
-            ...(input.framing && !isThreeView ? { framing: input.framing } : {}),
+            ...(input.framing && !isStudioSheet ? { framing: input.framing } : {}),
             modelId: tierSpecNow.modelId,
             modelVersion: tierSpecNow.modelVersion,
             resolution: tierSpecNow.resolution,

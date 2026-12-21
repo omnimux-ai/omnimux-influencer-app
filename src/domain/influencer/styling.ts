@@ -34,11 +34,13 @@ import type {
 
 export type StylingGenerationTierId = 'fast' | 'studio';
 
-export type StylingOutputViewMode = 'single' | 'three_view';
+export type StylingOutputViewMode = 'single' | 'three_view' | 'six_view';
 
 export const DEFAULT_STYLING_OUTPUT_VIEW_MODE: StylingOutputViewMode = 'single';
 
 export const THREE_VIEW_LOCKED_ASPECT_RATIO: IdentityAspectRatio = '3:2';
+
+export const STUDIO_SHEET_LOCKED_ASPECT_RATIO: IdentityAspectRatio = THREE_VIEW_LOCKED_ASPECT_RATIO;
 
 export const THREE_VIEW_ALLOWED_CATEGORIES = [
   'body_type',
@@ -61,6 +63,27 @@ export function isCategoryAllowedInThreeView(categoryId: string): boolean {
 /** Checks whether a custom reference upload slot applies in three-view studio master mode. */
 export function isSlotAllowedInThreeView(slot: StylingRefSlot): boolean {
   return THREE_VIEW_ALLOWED_REF_SLOT_SET.has(slot);
+}
+
+/** Returns true when outputViewMode renders a locked 3:2 18%-gray studio reference sheet. */
+export function isStudioSheetViewMode(
+  mode?: StylingOutputViewMode,
+): mode is 'three_view' | 'six_view' {
+  return mode === 'three_view' || mode === 'six_view';
+}
+
+/** Maps an output view mode to its controlled Chinese label. */
+export function getStylingOutputViewModeLabel(mode?: StylingOutputViewMode): string {
+  if (mode === 'six_view') return '六视图';
+  if (mode === 'three_view') return '三视图';
+  return '单视图';
+}
+
+/** Parses the optional `?view=` route parameter into a validated StylingOutputViewMode. */
+export function parseStylingOutputViewModeParam(view?: string | null): StylingOutputViewMode {
+  if (view === 'three_view') return 'three_view';
+  if (view === 'six_view') return 'six_view';
+  return 'single';
 }
 
 export const STYLING_RETOUCH_CATEGORY_ID = 'retouch' as const;
@@ -1242,13 +1265,31 @@ const THREE_VIEW_STUDIO_LIGHTING =
 const THREE_VIEW_REALISM_FOOTER =
   '真实照片级质感（photorealistic），保留真实自然的肌肤微纹理与次表面散射，发丝根根分明，织物纹理清晰（fabric weave），轻微自然胶片颗粒。真实相机实拍质感，绝非塑料感、绝非 3D 渲染、绝非 CGI、无过度平滑或假面磨皮。';
 
-/**
- * Compiles the safety-verified horizontal 3:2 three-panel studio master prompt.
- * Only body_type, makeup, hair/hair_colour, costume, and userPrompt are allowed;
- * pose, scene, style, accessory, furniture, and animal are stripped so the 18% gray
- * shadowless backdrop remains uncontaminated.
- */
-export function compileThreeViewStylingPrompt(params: {
+const SIX_VIEW_BARE_INTRO =
+  '基于所附参考图，生成一张横向 3:2 六格人物设定参考图（six-panel character reference sheet），采用上排 3 格、下排 3 格的 3x2 等分网格，格间为干净纤细的纯白直线分隔线。严格保持参考图中人物的面部骨相、五官比例、自然神态、发型发色、身材比例与基础主体服装一致，六格为同一人物、同一套造型。自动移除参考图中原有的一切配饰、佩戴物品、手持物与背景杂物，六格均不包含任何耳饰、项链、发饰、包袋或手持物，外露皮肤素净，衣物与鞋履简洁无标志（下装与鞋履未露出时自然补全协调的简洁纯色下装与平底鞋，且下排三格服装与鞋履完全一致）。';
+
+const SIX_VIEW_STYLED_INTRO =
+  '基于所附参考图，生成一张横向 3:2 六格人物设定参考图（six-panel character reference sheet），采用上排 3 格、下排 3 格的 3x2 等分网格，格间为干净纤细的纯白直线分隔线。严格保持参考图中人物的面部骨相、五官比例与个人辨识度完全一致，六格为同一人物、同一套目标造型；仅按下方【目标妆造设定】应用妆容、发型、身形与主体服装（未提及的维度保持参考图原貌；姿势、场景、光影与背景仍严格服从下方六格中灰影棚规范）。注意：无论参考图还是下方造型描述中是否提及耳饰、项链、发饰、发簪、耳返、腰链、包袋或手持物，一律完全省略，仅保留妆容、发型轮廓与主体服装版型，最终六格画面中均不包含任何配饰、佩戴物品、包袋或手持物，外露皮肤素净，衣物与鞋履简洁无标志。';
+
+const SIX_VIEW_CORE_RULE =
+  '核心构图规则：上排三格展示完整头部近景；下排左格与下排中格必须采用服装电商隐形人台展示（ghost mannequin），从颈根以上完全清空，不出现头部、面部与头发，肩线上方全部为空白中灰背景；仅下排右格保留完整头部与背后长发。';
+
+const SIX_VIEW_TOP_ROW_BARE =
+  '上排三格（头部与齐胸近景特写）：\n- 上左 —— 正脸特写：头顶略上方到锁骨下方、仅露衣领最上缘，脸部居中占主体，头部端正平视镜头，眉眼唇部与面部辨识特征清晰，耳颈无配饰。\n- 上中 —— 纯 90° 右侧脸特写：面向画面右侧的纯 90 度正侧面齐胸特写，头部平视前方，清晰呈现额头、鼻梁、嘴唇、下颌线、完整耳朵、发际线与侧面发丝层次。\n- 上右 —— 正后脑勺特写：从正后方拍摄的头部与上肩齐胸特写，完整呈现后脑勺头型、后部发流层次与背面衣领。';
+
+const SIX_VIEW_TOP_ROW_STYLED =
+  '上排三格（头部与齐胸近景特写）：\n- 上左 —— 正脸特写：头顶略上方到锁骨下方、仅露目标服装最上缘，脸部居中占主体，头部端正平视镜头，眉眼唇部与面部辨识特征清晰，耳颈无配饰。\n- 上中 —— 纯 90° 右侧脸特写：面向画面右侧的纯 90 度正侧面齐胸特写，头部平视前方，清晰呈现额头、鼻梁、嘴唇、下颌线、完整耳朵、发际线与目标发型侧面层次。\n- 上右 —— 正后脑勺特写：从正后方拍摄的头部与上肩齐胸特写，完整呈现后脑勺头型、目标发型后部发流层次与背面衣领。';
+
+const SIX_VIEW_BOTTOM_ROW_BARE =
+  '下排三格（全身服装与身形展示，身高比例与脚底水平线三格严格对齐，上下留足清晰灰底边距，鞋底绝不贴近底边）：\n- 下左 —— 正面隐形人台全身（完全不出现头部、面部与头发）：身体正对镜头，仅从颈根以下直到鞋底入镜，双臂自然垂放身侧、双手放松张开、重心均匀落在双脚。胸前与肩上不垂落任何发丝；领口若为开放领口则在喉部根部以干净平整的水平肤色平面利落收束（立领/高领保持立体领口中空），不模糊不渐隐无残影，肩线上方留出与完整人物等高的空白中灰头顶空间。\n- 下中 —— 纯 90° 右侧面隐形人台全身（完全不出现头部、面部与头发）：面向画面右侧的纯 90 度正侧面全身展示，站姿笔直、双臂自然垂放身侧、无任何手持物、双脚平放对齐。肩颈与后背不垂落任何发丝；同样仅从颈根水平肤色平面以下至鞋底入镜（立领/高领保持领口中空），不模糊不渐隐无残影，肩线上方留出与下左格等高的空白中灰头顶空间，清晰呈现服装侧面剪裁与身形曲线。\n- 下右 —— 背面完整全身（保留完整头部与头发）：从正后方拍摄的完整人物全身像，头部与后颈完整自然（无任何水平断层），头发从背后自然垂落，服装背面构造、下装版型与鞋跟清晰可见，从头顶到鞋底完整入镜。';
+
+const SIX_VIEW_BOTTOM_ROW_STYLED =
+  '下排三格（全身服装与身形展示，身高比例与脚底水平线三格严格对齐，上下留足清晰灰底边距，鞋底绝不贴近底边）：\n- 下左 —— 正面隐形人台全身（完全不出现头部、面部与头发）：身体正对镜头，仅从颈根以下直到鞋底入镜，双臂自然垂放身侧、双手放松张开、重心均匀落在双脚。胸前与肩上不垂落任何发丝；领口若为开放领口则在喉部根部以干净平整的水平肤色平面利落收束（立领/高领保持立体领口中空），不模糊不渐隐无残影，肩线上方留出与完整人物等高的空白中灰头顶空间。\n- 下中 —— 纯 90° 右侧面隐形人台全身（完全不出现头部、面部与头发）：面向画面右侧的纯 90 度正侧面全身展示，站姿笔直、双臂自然垂放身侧、无任何手持物、双脚平放对齐。肩颈与后背不垂落任何发丝；同样仅从颈根水平肤色平面以下至鞋底入镜（立领/高领保持领口中空），不模糊不渐隐无残影，肩线上方留出与下左格等高的空白中灰头顶空间，清晰呈现服装侧面剪裁与身形曲线。\n- 下右 —— 背面完整全身（保留完整头部与头发）：从正后方拍摄的完整人物全身像，头部与后颈完整自然（无任何水平断层），头发从背后按目标发型自然呈现，服装背面构造、下装版型与鞋跟清晰可见，从头顶到鞋底完整入镜。';
+
+const SIX_VIEW_STUDIO_FOOTER =
+  '统一背景与质感：平坦均匀的 18% 中灰无缝背景，单一色值、无渐变、无墙地分界线（flat 18% gray seamless）；无方向无阴影的正面均匀照明（shadowless frontal illumination），无背景投影与脚下接触阴影，六格光照灰度与肤色完全一致，无文字、标签或水印。真实相机实拍照片质感（photorealistic），自然肌肤微纹理、发丝分明、织物纹理清晰、轻微胶片颗粒，绝非塑料感、3D 渲染、CGI 或过度磨皮。';
+
+interface StudioSheetPromptParams {
   presetId?: string;
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
@@ -1256,8 +1297,17 @@ export function compileThreeViewStylingPrompt(params: {
   userPrompt?: string;
   taxonomy?: StylingTaxonomyData;
   maxRunes?: number;
-}): string {
-  const maxRunes = params.maxRunes ?? 2000;
+}
+
+interface StudioSheetStylingOverrides {
+  stylingLines: string[];
+  userLine: string;
+  hasCustomAllowedRef: boolean;
+}
+
+function extractStudioSheetStylingOverrides(
+  params: StudioSheetPromptParams,
+): StudioSheetStylingOverrides {
   const trimmedUser = (params.userPrompt ?? '').replace(/·/g, ' ').trim();
   const preset = params.presetId
     ? STYLING_PRESETS.find((p) => p.id === params.presetId)
@@ -1355,38 +1405,36 @@ export function compileThreeViewStylingPrompt(params: {
     }
   }
 
-  const userLine = trimmedUser ? `- 补充要求：${trimmedUser}` : '';
+  return {
+    stylingLines,
+    userLine: trimmedUser ? `- 补充要求：${trimmedUser}` : '',
+    hasCustomAllowedRef,
+  };
+}
+
+function assembleStudioSheetPrompt(config: {
+  bareSegments: readonly string[];
+  styledIntro: string;
+  styledTailSegments: readonly string[];
+  overrides: StudioSheetStylingOverrides;
+  maxRunes: number;
+}): string {
+  const { stylingLines, userLine, hasCustomAllowedRef } = config.overrides;
   const hasStyledOverrides = stylingLines.length > 0 || Boolean(userLine);
 
   if (!hasStyledOverrides) {
-    return truncateRunes(
-      [
-        THREE_VIEW_BARE_INTRO,
-        THREE_VIEW_LEFT_PANEL,
-        THREE_VIEW_MIDDLE_PANEL_BARE,
-        THREE_VIEW_RIGHT_PANEL_BARE,
-        THREE_VIEW_STUDIO_LIGHTING,
-        THREE_VIEW_REALISM_FOOTER,
-      ].join('\n\n'),
-      maxRunes,
-    );
+    return truncateRunes(config.bareSegments.join('\n\n'), config.maxRunes);
   }
 
   const introBlock = hasCustomAllowedRef
-    ? `${THREE_VIEW_STYLED_INTRO}${STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR}。`
-    : THREE_VIEW_STYLED_INTRO;
-  const scaffoldTail = [
-    THREE_VIEW_LEFT_PANEL,
-    THREE_VIEW_MIDDLE_PANEL_STYLED,
-    THREE_VIEW_RIGHT_PANEL_STYLED,
-    THREE_VIEW_STUDIO_LIGHTING,
-    THREE_VIEW_REALISM_FOOTER,
-  ].join('\n\n');
+    ? `${config.styledIntro}${STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR}。`
+    : config.styledIntro;
+  const scaffoldTail = config.styledTailSegments.join('\n\n');
 
   const headerPrefix = `${introBlock}\n\n【目标妆造设定】\n`;
   const fixedLength =
     Array.from(headerPrefix).length + Array.from(`\n\n${scaffoldTail}`).length;
-  const middleBudget = Math.max(0, maxRunes - fixedLength);
+  const middleBudget = Math.max(0, config.maxRunes - fixedLength);
 
   let middleLines = [...stylingLines, ...(userLine ? [userLine] : [])];
   let middleText = middleLines.join('\n').replace(/·/g, ' ');
@@ -1412,6 +1460,63 @@ export function compileThreeViewStylingPrompt(params: {
 }
 
 /**
+ * Compiles the safety-verified horizontal 3:2 three-panel studio master prompt.
+ * Only body_type, makeup, hair/hair_colour, costume, and userPrompt are allowed;
+ * pose, scene, style, accessory, furniture, and animal are stripped so the 18% gray
+ * shadowless backdrop remains uncontaminated.
+ */
+export function compileThreeViewStylingPrompt(params: StudioSheetPromptParams): string {
+  return assembleStudioSheetPrompt({
+    bareSegments: [
+      THREE_VIEW_BARE_INTRO,
+      THREE_VIEW_LEFT_PANEL,
+      THREE_VIEW_MIDDLE_PANEL_BARE,
+      THREE_VIEW_RIGHT_PANEL_BARE,
+      THREE_VIEW_STUDIO_LIGHTING,
+      THREE_VIEW_REALISM_FOOTER,
+    ],
+    styledIntro: THREE_VIEW_STYLED_INTRO,
+    styledTailSegments: [
+      THREE_VIEW_LEFT_PANEL,
+      THREE_VIEW_MIDDLE_PANEL_STYLED,
+      THREE_VIEW_RIGHT_PANEL_STYLED,
+      THREE_VIEW_STUDIO_LIGHTING,
+      THREE_VIEW_REALISM_FOOTER,
+    ],
+    overrides: extractStudioSheetStylingOverrides(params),
+    maxRunes: params.maxRunes ?? 2000,
+  });
+}
+
+/**
+ * Compiles the horizontal 3:2 six-panel (3x2 grid) studio master prompt.
+ * Top row captures front, 90° right profile, and back-of-head close-ups; bottom-left and
+ * bottom-middle render as ghost-mannequin full-body views with empty headroom, while
+ * bottom-right keeps the full rear head and hair. Only body_type, makeup, hair/hair_colour,
+ * costume, and userPrompt are allowed.
+ */
+export function compileSixViewStylingPrompt(params: StudioSheetPromptParams): string {
+  return assembleStudioSheetPrompt({
+    bareSegments: [
+      SIX_VIEW_BARE_INTRO,
+      SIX_VIEW_CORE_RULE,
+      SIX_VIEW_TOP_ROW_BARE,
+      SIX_VIEW_BOTTOM_ROW_BARE,
+      SIX_VIEW_STUDIO_FOOTER,
+    ],
+    styledIntro: SIX_VIEW_STYLED_INTRO,
+    styledTailSegments: [
+      SIX_VIEW_CORE_RULE,
+      SIX_VIEW_TOP_ROW_STYLED,
+      SIX_VIEW_BOTTOM_ROW_STYLED,
+      SIX_VIEW_STUDIO_FOOTER,
+    ],
+    overrides: extractStudioSheetStylingOverrides(params),
+    maxRunes: params.maxRunes ?? 2000,
+  });
+}
+
+/**
  * Compiles a structured photorealistic prompt for styling generation from system presets/taxonomy
  * options while substituting category-scoped isolation directives when user custom uploads are present.
  */
@@ -1429,6 +1534,17 @@ export function compileStylingRecipePrompt(params: {
 }): string | undefined {
   if (params.outputViewMode === 'three_view' && params.source !== 'retouch') {
     return compileThreeViewStylingPrompt({
+      presetId: params.presetId,
+      selection: params.selection,
+      references: params.references,
+      customUploadSlots: params.customUploadSlots,
+      userPrompt: params.userPrompt,
+      taxonomy: params.taxonomy,
+      maxRunes: params.maxRunes,
+    });
+  }
+  if (params.outputViewMode === 'six_view' && params.source !== 'retouch') {
+    return compileSixViewStylingPrompt({
       presetId: params.presetId,
       selection: params.selection,
       references: params.references,
@@ -2003,16 +2119,16 @@ export function compileStylingRequestPayload(
     validCategories.set(cat.id, cat);
   }
 
-  const isThreeView = input.outputViewMode === 'three_view' && input.mode !== 'retouch';
-  const effectiveAspectRatio: IdentityAspectRatio = isThreeView
-    ? THREE_VIEW_LOCKED_ASPECT_RATIO
+  const isStudioSheet = isStudioSheetViewMode(input.outputViewMode) && input.mode !== 'retouch';
+  const effectiveAspectRatio: IdentityAspectRatio = isStudioSheet
+    ? STUDIO_SHEET_LOCKED_ASPECT_RATIO
     : input.aspectRatio;
 
   const references: CompiledStylingRequest['references'] = [];
   const usedRefSlots = new Set<StylingRefSlot>();
   if (input.references) {
     for (const slot of STYLING_REF_SLOTS) {
-      if (isThreeView && !isSlotAllowedInThreeView(slot)) continue;
+      if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
       const ref = input.references[slot];
       if (!ref || isSystemTemplateReference(ref)) continue;
       const url = ref.url.trim();
@@ -2029,7 +2145,7 @@ export function compileStylingRequestPayload(
   }
 
   const cleanSelection: Selection = {};
-  if (input.mode !== 'retouch' && !isThreeView) {
+  if (input.mode !== 'retouch' && !isStudioSheet) {
     for (const [catId, rawPicks] of Object.entries(input.selection)) {
       const catSpec = validCategories.get(catId);
       if (!catSpec || !Array.isArray(rawPicks)) continue;
@@ -2054,7 +2170,7 @@ export function compileStylingRequestPayload(
 
   const trimmedPrompt = truncateRunes(input.prompt ?? '', 2000);
   if (
-    !isThreeView &&
+    !isStudioSheet &&
     references.length === 0 &&
     !hasSubstantiveStylingChange({
       selection: cleanSelection,
@@ -2069,8 +2185,11 @@ export function compileStylingRequestPayload(
           : '请至少选择一项妆造参数、模板或补充描述',
     };
   }
-  if (isThreeView && !trimmedPrompt) {
-    return { ok: false, reason: '三视图提示词生成失败，请重试' };
+  if (isStudioSheet && !trimmedPrompt) {
+    return {
+      ok: false,
+      reason: `${getStylingOutputViewModeLabel(input.outputViewMode)}提示词生成失败，请重试`,
+    };
   }
 
   const models = input.models?.length ? input.models : DEFAULT_STYLING_MODELS;
@@ -2099,9 +2218,9 @@ export function compileStylingRequestPayload(
       : undefined;
 
   const trimmedPresetId =
-    !isThreeView && input.presetId ? truncateRunes(input.presetId, 64) : undefined;
+    !isStudioSheet && input.presetId ? truncateRunes(input.presetId, 64) : undefined;
   const emitRetouchMode =
-    (input.mode === 'retouch' || isThreeView) &&
+    (input.mode === 'retouch' || isStudioSheet) &&
     (input.supportedModes === undefined || input.supportedModes.includes('retouch'));
 
   return {
@@ -2112,7 +2231,7 @@ export function compileStylingRequestPayload(
       ...(resolvedModelVersion ? { model_version: resolvedModelVersion } : {}),
       resolution: resolvedResolution,
       aspect_ratio: effectiveAspectRatio,
-      ...(input.framing && !isThreeView ? { framing: input.framing } : {}),
+      ...(input.framing && !isStudioSheet ? { framing: input.framing } : {}),
       subject_images: subjects,
       references,
       selection: cleanSelection,

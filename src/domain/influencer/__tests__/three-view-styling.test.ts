@@ -8,11 +8,17 @@ import {
 } from '../body-presets';
 import {
   STYLING_PRESETS,
+  STUDIO_SHEET_LOCKED_ASPECT_RATIO,
   THREE_VIEW_LOCKED_ASPECT_RATIO,
+  compileSixViewStylingPrompt,
   compileStylingRecipePrompt,
   compileStylingRequestPayload,
   compileThreeViewStylingPrompt,
+  getStylingOutputViewModeLabel,
+  isStudioSheetViewMode,
+  parseStylingOutputViewModeParam,
 } from '../styling';
+import { buildOptimisticStylingTask } from '../optimistic-tasks';
 import { parsePersistedIdentityPayloadRaw } from '../identity-scope';
 
 const SAFETY_FORBIDDEN_WORDS = ['无头', '无血迹', '无解剖细节', '切口', '·'];
@@ -142,6 +148,181 @@ describe('three-view styling compiler', () => {
       expect(compiledLegacyGateway.payload.mode).toBeUndefined();
       expect(compiledLegacyGateway.payload.aspect_ratio).toBe('3:2');
     }
+  });
+});
+
+describe('six-view styling compiler', () => {
+  it('compiles bare-photo universal 3x2 six-panel prompt with ghost-mannequin front and side full-body views', () => {
+    const prompt = compileSixViewStylingPrompt({
+      selection: {},
+    });
+
+    expect(prompt).toContain('横向 3:2 六格人物设定参考图');
+    expect(prompt).toContain('核心构图规则');
+    expect(prompt).toContain('上左');
+    expect(prompt).toContain('上中');
+    expect(prompt).toContain('上右');
+    expect(prompt).toContain('下左 —— 正面隐形人台全身（完全不出现头部、面部与头发）');
+    expect(prompt).toContain('下中 —— 纯 90° 右侧面隐形人台全身（完全不出现头部、面部与头发）');
+    expect(prompt).toContain('下右 —— 背面完整全身（保留完整头部与头发）');
+    expect(prompt).toContain('服装电商隐形人台展示');
+    expect(prompt).toContain('18% 中灰无缝背景');
+    expect(prompt).not.toContain('【目标妆造设定】');
+    expect(Array.from(prompt).length).toBeLessThanOrEqual(2000);
+    for (const bad of SAFETY_FORBIDDEN_WORDS) {
+      expect(prompt).not.toContain(bad);
+    }
+  });
+
+  it('keeps only body_type, makeup, hair, and costume when overlaying a styling preset in six-view mode', () => {
+    const newChinese = STYLING_PRESETS.find((p) => p.id === 'styling-new-chinese-chic')!;
+    const prompt = compileSixViewStylingPrompt({
+      presetId: newChinese.id,
+      selection: newChinese.selection,
+    });
+
+    expect(prompt).toContain('【目标妆造设定】');
+    expect(prompt).toContain('- 妆容：');
+    expect(prompt).toContain('- 发型：');
+    expect(prompt).toContain('- 服装：');
+    expect(prompt).toContain('一律完全省略');
+    expect(prompt).toContain('核心构图规则');
+    expect(prompt).toContain('下左 —— 正面隐形人台全身（完全不出现头部、面部与头发）');
+    expect(prompt).toContain('下中 —— 纯 90° 右侧面隐形人台全身（完全不出现头部、面部与头发）');
+    expect(prompt).toContain('18% 中灰无缝背景');
+    expect(prompt).not.toContain('青石板');
+    expect(prompt).not.toContain('老庭院');
+    expect(prompt).not.toContain('木廊柱');
+    expect(prompt).not.toContain('柯达胶片');
+    expect(Array.from(prompt).length).toBeLessThanOrEqual(2000);
+    for (const bad of SAFETY_FORBIDDEN_WORDS) {
+      expect(prompt).not.toContain(bad);
+    }
+  });
+
+  it('accepts custom hair and costume refs, strips disallowed slots, and preserves full 6-panel scaffold under truncation', () => {
+    const longUserNote = '保留左脸颊浅浅酒窝细节'.repeat(220);
+    const prompt = compileSixViewStylingPrompt({
+      selection: {
+        scene: ['golden_beach'],
+        pose: ['over_shoulder'],
+        animal: ['sitting_cat'],
+      },
+      customUploadSlots: {
+        hair: { uri: 'file:///hair.jpg' },
+        costume: { uri: 'file:///costume.jpg' },
+        scene: { uri: 'file:///scene.jpg' },
+      },
+      userPrompt: longUserNote,
+      maxRunes: 2000,
+    });
+
+    expect(Array.from(prompt).length).toBeLessThanOrEqual(2000);
+    expect(prompt).toContain('核心构图规则');
+    expect(prompt).toContain('下左 —— 正面隐形人台全身');
+    expect(prompt).toContain('下中 —— 纯 90° 右侧面隐形人台全身');
+    expect(prompt).toContain('下右 —— 背面完整全身');
+    expect(prompt).toContain('统一背景与质感');
+    expect(prompt).toContain('补充要求：');
+    expect(prompt).not.toContain('海岸');
+    expect(prompt).not.toContain('坐猫');
+    for (const bad of SAFETY_FORBIDDEN_WORDS) {
+      expect(prompt).not.toContain(bad);
+    }
+  });
+
+  it('allows zero-selection six-view payload, locks 3:2, gates retouch mode, and filters non-hair/costume refs', () => {
+    const prompt = compileStylingRecipePrompt({
+      outputViewMode: 'six_view',
+      selection: {},
+    });
+    expect(prompt).toBeTruthy();
+
+    const compiledSupported = compileStylingRequestPayload({
+      outputViewMode: 'six_view',
+      subjectImages: ['https://example.com/subject.jpg'],
+      selection: { scene: ['golden_beach'], makeup: ['soft_glam'] },
+      references: {
+        hair: { slot: 'hair', url: 'https://example.com/hair.jpg' },
+        scene: { slot: 'scene', url: 'https://example.com/scene.jpg' },
+      },
+      presetId: 'styling-new-chinese-chic',
+      prompt,
+      aspectRatio: '9:16',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'sunburst',
+      resolution: '1K',
+      supportedModes: ['styling', 'retouch'],
+    });
+
+    expect(compiledSupported.ok).toBe(true);
+    if (compiledSupported.ok) {
+      expect(compiledSupported.payload.mode).toBe('retouch');
+      expect(compiledSupported.payload.aspect_ratio).toBe(STUDIO_SHEET_LOCKED_ASPECT_RATIO);
+      expect(compiledSupported.payload.selection).toEqual({});
+      expect(compiledSupported.payload.preset_id).toBeUndefined();
+      expect(compiledSupported.payload.framing).toBeUndefined();
+      expect(compiledSupported.payload.references).toEqual([
+        { slot: 'hair', url: 'https://example.com/hair.jpg' },
+      ]);
+    }
+
+    const compiledLegacyGateway = compileStylingRequestPayload({
+      outputViewMode: 'six_view',
+      subjectImages: ['https://example.com/subject.jpg'],
+      selection: {},
+      prompt,
+      aspectRatio: '1:1',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'sunburst',
+      resolution: '1K',
+      supportedModes: [],
+    });
+
+    expect(compiledLegacyGateway.ok).toBe(true);
+    if (compiledLegacyGateway.ok) {
+      expect(compiledLegacyGateway.payload.mode).toBeUndefined();
+      expect(compiledLegacyGateway.payload.aspect_ratio).toBe('3:2');
+    }
+
+    const missingPrompt = compileStylingRequestPayload({
+      outputViewMode: 'six_view',
+      subjectImages: ['https://example.com/subject.jpg'],
+      selection: {},
+      prompt: '',
+      aspectRatio: '3:2',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'sunburst',
+      resolution: '1K',
+    });
+    expect(missingPrompt).toEqual({ ok: false, reason: '六视图提示词生成失败，请重试' });
+  });
+
+  it('parses route params, labels, and builds six-view optimistic tasks', () => {
+    expect(parseStylingOutputViewModeParam('six_view')).toBe('six_view');
+    expect(parseStylingOutputViewModeParam('three_view')).toBe('three_view');
+    expect(parseStylingOutputViewModeParam('unknown')).toBe('single');
+    expect(getStylingOutputViewModeLabel('six_view')).toBe('六视图');
+    expect(getStylingOutputViewModeLabel('three_view')).toBe('三视图');
+    expect(getStylingOutputViewModeLabel('single')).toBe('单视图');
+    expect(isStudioSheetViewMode('six_view')).toBe(true);
+    expect(isStudioSheetViewMode('three_view')).toBe(true);
+    expect(isStudioSheetViewMode('single')).toBe(false);
+
+    const task = buildOptimisticStylingTask({
+      requestId: 'styl_test_six_view',
+      title: '人物六视图',
+      imageUri: 'file:///subject.jpg',
+      outputViewMode: 'six_view',
+      modelId: 'gpt-image-2.6',
+      modelLabel: 'GPT Image 2.6',
+      modelVersion: 'sunburst',
+      resolution: '1K',
+      aspectRatio: '3:2',
+    });
+    expect(task.input?.mode).toBe('retouch');
+    expect(task.params?.[0]).toBe('六视图');
   });
 });
 
