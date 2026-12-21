@@ -1,13 +1,15 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { usePathname, useRouter } from 'expo-router';
-import { Check, ChevronLeft, Sparkles, WandSparkles } from 'lucide-react-native';
+import { Check, ChevronLeft, ImagePlus, WandSparkles } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { FEMALE_BODY_PRESETS } from '@/domain/influencer/body-presets';
+import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import {
   CREATOR_ROLE_OPTIONS,
   ONBOARDING_STYLE_CARDS,
@@ -21,7 +23,9 @@ import {
   type UserCreatorPreferences,
 } from '@/domain/influencer/user-preferences';
 import type { FemaleBodyPresetId } from '@/domain/influencer/types';
+import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
+import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -46,11 +50,13 @@ export function CreatorOnboardingSheet() {
   const saveUserPreferences = useWorkbenchStore((s) => s.saveUserPreferences);
   const skipCreatorOnboarding = useWorkbenchStore((s) => s.skipCreatorOnboarding);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
+  const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
 
   const [step, setStep] = useState<OnboardingStep>(1);
   const [selectedRole, setSelectedRole] = useState<CreatorRoleId | null>(null);
   const [selectedStyles, setSelectedStyles] = useState<AestheticStyleTag[]>([]);
   const [selectedBody, setSelectedBody] = useState<FemaleBodyPresetId | null>(null);
+  const [importingScreenshot, setImportingScreenshot] = useState(false);
 
   const totalSteps = 3;
 
@@ -110,11 +116,59 @@ export function CreatorOnboardingSheet() {
     dismissOnboardingGuide();
   };
 
-  const handleStartLivePortrait = async () => {
-    await saveUserPreferences(buildCompletedPreferences());
-    dismissOnboardingGuide();
-    prepareStudio('fresh');
-    router.push('/identity-studio?view=single&guide=onboarding_live_portrait' as '/identity-studio');
+  const handleImportLiveScreenshot = async () => {
+    if (importingScreenshot) return;
+    setImportingScreenshot(true);
+    try {
+      let asset: ImagePicker.ImagePickerAsset | undefined;
+      try {
+        const res = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          allowsEditing: false,
+          quality: 0.9,
+          preferredAssetRepresentationMode:
+            ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+        });
+        if (res.canceled || !res.assets?.[0]?.uri) {
+          return;
+        }
+        asset = res.assets[0];
+      } catch {
+        useToastStore.getState().show('无法打开相册，请检查系统相册权限后重试', 'error');
+        return;
+      }
+
+      const metaInfo = await resolveLocalFileMeta({
+        uri: asset.uri,
+        knownBytes: asset.fileSize,
+        knownMime: asset.mimeType,
+        fallbackMime: 'image/jpeg',
+      });
+      if (metaInfo.bytes > 0) {
+        const check = validateImageCandidate(metaInfo);
+        if (!check.ok) {
+          useToastStore.getState().show(check.reason || '图片格式或大小不符合要求', 'error');
+          return;
+        }
+      }
+
+      const pickedMeta = {
+        bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
+        mimeType: metaInfo.mimeType,
+      };
+      await saveUserPreferences(buildCompletedPreferences());
+      dismissOnboardingGuide();
+      prepareStudio('fresh', undefined, { uri: asset.uri, meta: pickedMeta });
+      if (dataMode === 'live') {
+        preuploadLocalImage(asset.uri, {
+          tag: 'styling-subject',
+          knownMeta: pickedMeta,
+        });
+      }
+      router.push('/identity-studio?view=single&guide=onboarding_live_portrait' as '/identity-studio');
+    } finally {
+      setImportingScreenshot(false);
+    }
   };
 
   const handleStartStyling = async () => {
@@ -151,9 +205,11 @@ export function CreatorOnboardingSheet() {
     ) : (
       <View style={styles.footerCol}>
         <InkButton
-          label="生成直播形象"
-          icon={<Sparkles size={15} color={accent.onPrimary} />}
-          onPress={() => void handleStartLivePortrait()}
+          label="导入直播截图"
+          loading={importingScreenshot}
+          disabled={importingScreenshot}
+          icon={<ImagePlus size={15} color={accent.onPrimary} />}
+          onPress={() => void handleImportLiveScreenshot()}
         />
         <InkButton
           label="先试一次真人妆造"
@@ -350,7 +406,7 @@ export function CreatorOnboardingSheet() {
       ) : (
         <View style={styles.stepBody}>
           <Text style={styles.finishCopy}>
-            偏好已就绪，选一张直播截图即可直出干净的白灰底单视图形象，完成后自动设为默认出镜形象。
+            偏好已就绪，导入一张直播截图将进入形象设计直出白灰底单视图，完成后自动设为默认出镜形象。
           </Text>
           <View style={styles.summaryRows}>
             <View style={styles.summaryRow}>

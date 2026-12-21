@@ -240,6 +240,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
   const studioEntryMode = useWorkbenchStore((s) => s.studioEntryMode);
   const studioPrefillIdentityId = useWorkbenchStore((s) => s.studioPrefillIdentityId);
+  const studioInitialSubject = useWorkbenchStore((s) => s.studioInitialSubject);
+  const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const gatewayCapabilities = useWorkbenchStore((s) => s.gatewayCapabilities);
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
   const imageModelPricesUsd = useWorkbenchStore((s) => s.imageModelPricesUsd);
@@ -270,6 +272,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   );
 
   const initialSubject = useMemo(() => {
+    if (studioInitialSubject) {
+      return {
+        uri: studioInitialSubject.uri,
+        remoteUrl: undefined,
+        meta: studioInitialSubject.meta,
+      };
+    }
     if (initialPrefillTarget) {
       const candidate = initialPrefillTarget.shots.front ?? initialPrefillTarget.previewAsset;
       if (
@@ -292,7 +301,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       };
     }
     return { uri: null as string | number | null, remoteUrl: undefined, meta: undefined };
-  }, [dataMode, initialPrefillTarget, props.guideMode]);
+  }, [dataMode, initialPrefillTarget, props.guideMode, studioInitialSubject]);
 
   const [subjectUri, setSubjectUri] = useState<string | number | null>(initialSubject.uri);
   const [remoteSubjectUrl, setRemoteSubjectUrl] = useState<string | undefined>(
@@ -1122,6 +1131,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         activePreset?.label ??
         (activeRecipeTags[0]?.label || (isOnboardingLivePortrait ? '直播形象' : '定制妆造'));
       const navigateToWorks = () => {
+        prepareStudio('fresh');
         setGuideDismissed(true);
         setConfirmSheetOpen(false);
         setPreviewTarget(null);
