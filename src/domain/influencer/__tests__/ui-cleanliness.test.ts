@@ -143,7 +143,7 @@ describe('ui cleanliness contract', () => {
       readRepoText('src/stores/workbench-store.ts'),
     ]);
 
-    expect(workbenchSrc).toContain("useState<string | null>('preset')");
+    expect(workbenchSrc).toContain('resolveInitialStylingActiveCategory(props.guideMode)');
     expect(workbenchSrc).toContain('RetouchComposer');
     expect(workbenchSrc).toContain('handleStartRetouchGenerate');
     expect(workbenchSrc).toContain('isRetouchMode && !isSubjectImageFailed');

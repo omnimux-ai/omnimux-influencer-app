@@ -12,9 +12,7 @@ import {
   isValidHomeFeedCategory,
   isValidUseCase,
   normalizeExploreTags,
-  resolveOnboardingStylePresetHint,
 } from '../recommendation-taxonomy';
-import { STYLING_OPTION_PROMPT_FRAGMENTS } from '../styling-prompt-catalog';
 
 describe('recommendation taxonomy', () => {
   it('defines strictly women-only creator roles, categories, and tags without male or pet-standin entries', () => {
@@ -41,28 +39,15 @@ describe('recommendation taxonomy', () => {
     expect(isValidUseCase('invalid_case')).toBe(false);
   });
 
-  it('maps all 6 onboarding style cards to valid taxonomy enums and built-in styling prompt presets', () => {
+  it('defines 6 women-only onboarding style cards mapped to valid template taxonomy enums', () => {
     expect(ONBOARDING_STYLE_CARDS).toHaveLength(6);
-
-    const costumeCatalog = STYLING_OPTION_PROMPT_FRAGMENTS.costume;
-    const makeupCatalog = STYLING_OPTION_PROMPT_FRAGMENTS.makeup;
 
     for (const card of ONBOARDING_STYLE_CARDS) {
       expect(card.label).not.toContain('·');
       expect(isValidAestheticStyle(card.aestheticStyle)).toBe(true);
       expect(isValidActionType(card.actionType)).toBe(true);
       expect(isValidHomeFeedCategory(card.category)).toBe(true);
-      expect(costumeCatalog[card.defaultCostumeId]).toBeDefined();
-      expect(makeupCatalog[card.defaultMakeupId]).toBeDefined();
-      expect(resolveOnboardingStylePresetHint(card.aestheticStyle)).toEqual({
-        costumeId: card.defaultCostumeId,
-        makeupId: card.defaultMakeupId,
-        label: card.label,
-      });
     }
-
-    expect(resolveOnboardingStylePresetHint('non_existent')).toBeNull();
-    expect(resolveOnboardingStylePresetHint(null)).toBeNull();
   });
 
   it('normalizes untrusted explore tag arrays by trimming, lowercasing, deduplicating, filtering unsafe tags, and capping at 24', () => {

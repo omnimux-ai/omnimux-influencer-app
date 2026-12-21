@@ -1,31 +1,80 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 import {
   StylingWorkbench,
   type StylingWorkbenchHandle,
 } from '@/components/identity/StylingWorkbench';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SpringPressable } from '@/components/ui/SpringPressable';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import { useSafeBack } from '@/components/ui/useSafeBack';
 import {
+  parseStylingGuideParam,
   parseStylingOutputViewModeParam,
+  type OnboardingThreeViewGuideStep,
+  type StylingGuideMode,
   type StylingOutputViewMode,
 } from '@/domain/influencer/styling';
 import { useAuthStore } from '@/stores/auth-store';
-import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, MOTION_SPRINGS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export default function IdentityStudioModalScreen() {
   const accent = useThemeAccent();
   const router = useRouter();
-  const { styleHint, view } = useLocalSearchParams<{ styleHint?: string; view?: string }>();
+  const { view, guide } = useLocalSearchParams<{ view?: string; guide?: string }>();
   const initialOutputViewMode: StylingOutputViewMode = parseStylingOutputViewModeParam(view);
+  const guideMode: StylingGuideMode | undefined = parseStylingGuideParam(guide);
   const goBack = useSafeBack('/');
   const dataMode = useAuthStore((s) => s.dataMode);
+  const { reduceMotion } = useAccessibilityPrefs();
   const stylingWorkbenchRef = useRef<StylingWorkbenchHandle>(null);
   const [stylingResultMode, setStylingResultMode] = useState(false);
   const [stylingRetouchMode, setStylingRetouchMode] = useState(false);
+  const [onboardingGuideStep, setOnboardingGuideStep] =
+    useState<OnboardingThreeViewGuideStep | null>(null);
+  const prevGuideStepRef = useRef<OnboardingThreeViewGuideStep | null>(null);
+  const [guideBtnScale] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    const enteringReady =
+      onboardingGuideStep === 'ready_to_generate' &&
+      prevGuideStepRef.current !== 'ready_to_generate';
+    prevGuideStepRef.current = onboardingGuideStep;
+    if (!enteringReady) {
+      return;
+    }
+    guideBtnScale.stopAnimation();
+    if (reduceMotion) {
+      guideBtnScale.setValue(1);
+      return;
+    }
+    Animated.sequence([
+      Animated.spring(guideBtnScale, {
+        toValue: 1.05,
+        damping: MOTION_SPRINGS.tactile.damping,
+        stiffness: MOTION_SPRINGS.tactile.stiffness,
+        mass: MOTION_SPRINGS.tactile.mass,
+        useNativeDriver: true,
+      }),
+      Animated.spring(guideBtnScale, {
+        toValue: 1,
+        damping: MOTION_SPRINGS.tactile.damping,
+        stiffness: MOTION_SPRINGS.tactile.stiffness,
+        mass: MOTION_SPRINGS.tactile.mass,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [guideBtnScale, onboardingGuideStep, reduceMotion]);
+
+  const isGuidePickPhoto = !stylingResultMode && onboardingGuideStep === 'pick_photo';
+  const isGuideReady = !stylingResultMode && onboardingGuideStep === 'ready_to_generate';
+  const headerActionLabel = stylingResultMode
+    ? '继续微调'
+    : isGuideReady
+      ? '生成三视图'
+      : '生成';
 
   return (
     <KeyboardAvoidingView
@@ -40,39 +89,43 @@ export default function IdentityStudioModalScreen() {
         onCreditsPress={() => router.push('/recharge')}
         rightAccessory={
           stylingResultMode || !stylingRetouchMode ? (
-            <SpringPressable
-              accessibilityRole="button"
-              haptic
-              onPress={() => stylingWorkbenchRef.current?.handleHeaderAction()}
-              style={
-                stylingResultMode
-                  ? styles.headerSoftPill
-                  : [styles.headerInkPill, { backgroundColor: accent.primary }]
-              }
-            >
-              <Text
+            <Animated.View style={{ transform: [{ scale: guideBtnScale }] }}>
+              <SpringPressable
+                accessibilityRole="button"
+                accessibilityLabel={headerActionLabel}
+                haptic
+                onPress={() => stylingWorkbenchRef.current?.handleHeaderAction()}
                 style={
-                  stylingResultMode
-                    ? styles.headerSoftPillText
-                    : [styles.headerInkPillText, { color: accent.onPrimary }]
+                  stylingResultMode || isGuidePickPhoto
+                    ? styles.headerSoftPill
+                    : [styles.headerInkPill, { backgroundColor: accent.primary }]
                 }
               >
-                {stylingResultMode ? '继续微调' : '生成'}
-              </Text>
-            </SpringPressable>
+                <Text
+                  style={
+                    stylingResultMode || isGuidePickPhoto
+                      ? styles.headerSoftPillText
+                      : [styles.headerInkPillText, { color: accent.onPrimary }]
+                  }
+                >
+                  {headerActionLabel}
+                </Text>
+              </SpringPressable>
+            </Animated.View>
           ) : undefined
         }
       />
 
       <View style={styles.flex1}>
         <StylingWorkbench
-          key={`${dataMode}:${initialOutputViewMode}`}
+          key={`${dataMode}:${initialOutputViewMode}:${guideMode ?? 'standard'}`}
           active
-          onboardingStyleHint={styleHint}
           initialOutputViewMode={initialOutputViewMode}
+          guideMode={guideMode}
           workbenchRef={stylingWorkbenchRef}
           onResultModeChange={setStylingResultMode}
           onRetouchModeChange={setStylingRetouchMode}
+          onGuideStepChange={setOnboardingGuideStep}
         />
       </View>
     </KeyboardAvoidingView>
