@@ -147,6 +147,13 @@ export function getTemplateFavoritesStorageFileName(scope: IdentityStorageScope)
   return `starmiro-favorites-v1-${scope}.json`;
 }
 
+export function getTemplateSearchHistoryStorageFileName(scope: IdentityStorageScope): string {
+  if (scope !== 'mock' && scope !== 'guest' && !VALID_ACCOUNT_KEY_RE.test(scope)) {
+    throw new Error(`Invalid template search history storage scope: ${String(scope)}`);
+  }
+  return `starmiro-search-history-v1-${scope}.json`;
+}
+
 export function getStyleReferenceHistoryStorageFileName(scope: IdentityStorageScope): string {
   if (scope !== 'mock' && scope !== 'guest' && !VALID_ACCOUNT_KEY_RE.test(scope)) {
     throw new Error(`Invalid style reference history storage scope: ${String(scope)}`);

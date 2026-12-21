@@ -332,6 +332,15 @@ import {
   type FavoriteTemplateRecord,
 } from '@/domain/influencer/template-favorites';
 import {
+  mapGatewayHotSearchResponse,
+  removeRecentSearchItem,
+  resolveHotSearchDisplayList,
+  upsertRecentSearchList,
+  type ExploreSearchSource,
+  type HotSearchKeyword,
+  type RecentSearchRecord,
+} from '@/domain/influencer/template-search';
+import {
   createDefaultUserPreferences,
   fromUserPreferencesDto,
   mergeGuestAndAccountPreferences,
@@ -343,6 +352,11 @@ import {
   loadStoredTemplateFavorites,
   saveStoredTemplateFavorites,
 } from '@/services/storage/favorites-storage';
+import {
+  loadStoredRecentSearches,
+  saveStoredRecentSearches,
+} from '@/services/storage/search-history-storage';
+import { getOrCreateInstallDeviceId } from '@/services/auth/device-id';
 import {
   loadStoredUserPreferences,
   saveStoredUserPreferences,
@@ -784,6 +798,9 @@ interface WorkbenchState {
   dislikedTemplateIds: string[];
   favoriteTemplates: FavoriteTemplateRecord[];
   favoritesLoaded: boolean;
+  recentSearches: RecentSearchRecord[];
+  hotSearchKeywords: HotSearchKeyword[];
+  hotSearchesLoaded: boolean;
   sessionSignals: SessionRealtimeSignal[];
   userPreferences: UserCreatorPreferences | null;
   preferencesLoaded: boolean;
@@ -853,6 +870,15 @@ interface WorkbenchState {
     template: Pick<HeroTemplateItem, 'id' | 'category' | 'tags' | 'recTraceId'>,
   ) => void;
   toggleFavoriteTemplate: (template: HeroTemplateItem) => Promise<boolean>;
+  addRecentSearch: (query: string) => void;
+  removeRecentSearch: (query: string) => void;
+  clearRecentSearches: () => void;
+  loadHotSearchKeywords: (force?: boolean) => Promise<HotSearchKeyword[]>;
+  reportTemplateSearchQuery: (input: {
+    query: string;
+    resultCount: number;
+    source: ExploreSearchSource;
+  }) => Promise<{ recorded: boolean; queuedForCrawl: boolean }>;
   refreshLivePricing: () => Promise<boolean>;
 
   setDefaultIdentity: (id: string) => void;
@@ -2001,6 +2027,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   dislikedTemplateIds: [],
   favoriteTemplates: [],
   favoritesLoaded: false,
+  recentSearches: [],
+  hotSearchKeywords: resolveHotSearchDisplayList([], 8),
+  hotSearchesLoaded: false,
   sessionSignals: [],
   userPreferences: null,
   preferencesLoaded: false,
@@ -2191,6 +2220,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             dislikedTemplateIds: [],
             favoriteTemplates: [],
             favoritesLoaded: false,
+            recentSearches: [],
+            hotSearchKeywords: resolveHotSearchDisplayList([], 8),
+            hotSearchesLoaded: false,
             sessionSignals: [],
             tasksSyncError: null,
             tasksLoadedOnce: false,
@@ -2213,6 +2245,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       persistedFavorites,
       persistedStyleHistory,
       persistedStyleDefaults,
+      persistedRecentSearches,
     ] = await Promise.all([
       loadPersistedIdentities(targetScope),
       isLiveAccountScope(targetScope)
@@ -2226,6 +2259,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       loadStoredTemplateFavorites(targetScope),
       loadPersistedStyleReferenceHistory(targetScope),
       loadPersistedStyleDefaults(targetScope),
+      loadStoredRecentSearches(targetScope),
       clearLegacyUnscopedIdentityStorage(),
       clearLegacyUnscopedHiddenWorksStorage(),
     ]);
@@ -2353,6 +2387,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         preferencesLoaded: true,
         favoriteTemplates: persistedFavorites,
         favoritesLoaded: true,
+        recentSearches: persistedRecentSearches,
         styleReferenceHistory: mergedStyleHistory,
         ...(scopeChanged
           ? {
@@ -2441,6 +2476,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       preferencesLoaded: true,
       favoriteTemplates: persistedFavorites,
       favoritesLoaded: true,
+      recentSearches: persistedRecentSearches,
       styleReferenceHistory: mergedStyleHistory,
       ...(scopeChanged
         ? {
@@ -2881,6 +2917,94 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       void req.catch(() => undefined);
     }
     return favorited;
+  },
+
+  addRecentSearch(query) {
+    const next = upsertRecentSearchList(get().recentSearches, query);
+    set({ recentSearches: next });
+    void saveStoredRecentSearches(getCurrentStorageScope(), next);
+  },
+
+  removeRecentSearch(query) {
+    const next = removeRecentSearchItem(get().recentSearches, query);
+    set({ recentSearches: next });
+    void saveStoredRecentSearches(getCurrentStorageScope(), next);
+  },
+
+  clearRecentSearches() {
+    set({ recentSearches: [] });
+    void saveStoredRecentSearches(getCurrentStorageScope(), []);
+  },
+
+  async loadHotSearchKeywords(force = false) {
+    const auth = useAuthStore.getState();
+    if (auth.dataMode !== 'live') {
+      const curated = resolveHotSearchDisplayList([], 8);
+      set({ hotSearchKeywords: curated, hotSearchesLoaded: true });
+      return curated;
+    }
+    if (!force && get().hotSearchesLoaded && get().hotSearchKeywords.length > 0) {
+      return get().hotSearchKeywords;
+    }
+    const startMode = auth.dataMode;
+    const startScope = getCurrentStorageScope();
+    const headers = buildLinkImportTelemetryHeaders({
+      clientSurface: Platform.OS,
+      appVersion: Constants.expoConfig?.version ?? '1.0.0',
+    });
+    try {
+      const res = await gatewayApi.fetchExploreHotSearches(auth.token, 8, headers);
+      const mapped = mapGatewayHotSearchResponse(res);
+      const resolved = resolveHotSearchDisplayList(mapped, 8);
+      if (
+        useAuthStore.getState().dataMode === startMode &&
+        getCurrentStorageScope() === startScope
+      ) {
+        set({ hotSearchKeywords: resolved, hotSearchesLoaded: true });
+      }
+      return resolved;
+    } catch {
+      const fallback = resolveHotSearchDisplayList([], 8);
+      if (
+        useAuthStore.getState().dataMode === startMode &&
+        getCurrentStorageScope() === startScope
+      ) {
+        set({ hotSearchKeywords: fallback, hotSearchesLoaded: false });
+      }
+      return fallback;
+    }
+  },
+
+  async reportTemplateSearchQuery({ query, resultCount, source }) {
+    const auth = useAuthStore.getState();
+    if (auth.dataMode !== 'live') {
+      return { recorded: false, queuedForCrawl: false };
+    }
+    try {
+      const deviceId = await getOrCreateInstallDeviceId();
+      const headers = {
+        ...buildLinkImportTelemetryHeaders({
+          clientSurface: Platform.OS,
+          appVersion: Constants.expoConfig?.version ?? '1.0.0',
+        }),
+        'X-Starmiro-Device-Id': deviceId,
+      };
+      const res = await gatewayApi.recordExploreSearchQuery(
+        auth.token,
+        {
+          query,
+          result_count: Math.max(0, Math.round(resultCount)),
+          source,
+        },
+        headers,
+      );
+      return {
+        recorded: Boolean(res?.recorded),
+        queuedForCrawl: Boolean(res?.queued_for_crawl),
+      };
+    } catch {
+      return { recorded: false, queuedForCrawl: false };
+    }
   },
 
   async refreshLivePricing() {

@@ -11,6 +11,12 @@ import type {
   GatewayExploreSnapshot,
 } from '@/domain/influencer/explore-adapter';
 import type {
+  ExploreSearchSource,
+  GatewayExploreSearchHotResponse,
+  GatewayExploreSearchResponse,
+  GatewayRecordSearchQueryResponse,
+} from '@/domain/influencer/template-search';
+import type {
   FeedEventsBatchRequest,
   SessionRealtimeSignal,
 } from '@/domain/influencer/recommendation-events';
@@ -267,6 +273,66 @@ export const gatewayApi = {
       `/api/influencer/v1/explore/feed?${query.toString()}`,
       token,
       { headers },
+    );
+  },
+
+  searchExploreTemplates(
+    token: string | null,
+    params: {
+      query: string;
+      cursor?: string | null;
+      pageSize?: number;
+    },
+    headers?: Record<string, string>,
+  ) {
+    const query = new URLSearchParams({
+      surface: 'app',
+      q: params.query.trim(),
+    });
+    if (params.cursor?.trim()) {
+      query.set('cursor', params.cursor.trim());
+    }
+    if (typeof params.pageSize === 'number' && Number.isFinite(params.pageSize) && params.pageSize > 0) {
+      query.set('page_size', String(Math.round(params.pageSize)));
+    }
+    return requestJson<GatewayExploreSearchResponse>(
+      `/api/influencer/v1/explore/search?${query.toString()}`,
+      token,
+      { headers },
+    );
+  },
+
+  fetchExploreHotSearches(
+    token: string | null,
+    limit: number = 10,
+    headers?: Record<string, string>,
+  ) {
+    const safeLimit = Math.max(1, Math.min(20, Math.round(limit)));
+    return requestJson<GatewayExploreSearchHotResponse>(
+      `/api/influencer/v1/explore/search/hot?surface=app&limit=${safeLimit}`,
+      token,
+      { headers },
+    );
+  },
+
+  recordExploreSearchQuery(
+    token: string | null,
+    payload: {
+      query: string;
+      result_count: number;
+      source: ExploreSearchSource;
+    },
+    headers?: Record<string, string>,
+  ) {
+    return requestJson<GatewayRecordSearchQueryResponse>(
+      '/api/influencer/v1/explore/search/queries',
+      token,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ ...payload, surface: 'app' }),
+      },
+      { timeoutMs: 8_000 },
     );
   },
 

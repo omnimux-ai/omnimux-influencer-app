@@ -7,6 +7,7 @@ import {
   MonitorUp,
   Play,
   Plus,
+  Search,
   Sparkles,
   User,
   UserCheck,
@@ -1014,6 +1015,16 @@ export default function HomeScreen() {
               <View style={styles.section}>
                 <View style={styles.sectionHead}>
                   <Text style={styles.sectionTitle}>爆款模板</Text>
+                  <SpringPressable
+                    accessibilityRole="button"
+                    accessibilityLabel="搜索模板"
+                    haptic
+                    onPress={() => router.push('/search')}
+                    style={styles.sectionSearchBtn}
+                    pressedStyle={styles.sectionSearchBtnPressed}
+                  >
+                    <Search size={18} color={COLORS.textPrimary} strokeWidth={2} />
+                  </SpringPressable>
                 </View>
 
                 {categories.length > 1 ? (
@@ -1399,7 +1410,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 28,
+    minHeight: TOUCH_TARGET_MIN,
+  },
+  sectionSearchBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionSearchBtnPressed: {
+    backgroundColor: COLORS.surfaceElevated,
   },
   sectionTitle: {
     ...TYPOGRAPHY.titleSection,
