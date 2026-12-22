@@ -62,6 +62,9 @@ import {
 import { openWebUrl } from '@/services/web/web-storage';
 import { useToastStore } from './toast-store';
 
+// Backend device codes expire after 900s; 300s accommodates account switching and 2FA in the in-app browser.
+export const DEVICE_LOGIN_POLL_TIMEOUT_MS = 300_000;
+
 let activeDevicePollAbort: AbortController | null = null;
 let authStateEpoch = 0;
 
@@ -616,7 +619,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const pollOutcomePromise: Promise<FlowOutcome> = pollDeviceLoginToken(
         start.device_code,
         start.interval,
-        180_000,
+        DEVICE_LOGIN_POLL_TIMEOUT_MS,
         abortController.signal,
       )
         .then((token): FlowOutcome => ({ kind: 'token', token }))
@@ -750,7 +753,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const pollOutcomePromise: Promise<FlowOutcome> = pollDeviceLoginToken(
         start.device_code,
         start.interval,
-        180_000,
+        DEVICE_LOGIN_POLL_TIMEOUT_MS,
         abortController.signal,
       )
         .then((token): FlowOutcome => ({ kind: 'token', token }))
