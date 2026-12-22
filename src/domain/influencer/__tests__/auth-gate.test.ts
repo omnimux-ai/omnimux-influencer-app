@@ -146,7 +146,9 @@ describe('auth gate domain rules', () => {
 
     const mfa = parseNativeAuthLoginResponse({
       data: {
-        challenge_id: 'ch_123',
+        require_verification: true,
+        flow_token: 'ft_123',
+        expires_at: 1799999999,
         methods: ['totp'],
       },
     });

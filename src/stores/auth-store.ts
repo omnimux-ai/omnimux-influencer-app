@@ -227,7 +227,7 @@ async function completeNativeAuthSession(
     userRole: typeof me.role === 'number' ? me.role : 0,
     isAdmin: isAdminUserRole(me.role),
     canPublishTemplates: hasAdminTemplatePublishPermission(me),
-    phoneMasked: me.phone_masked ?? outcome.user.phone_masked ?? null,
+    phoneMasked: me.phone_masked || outcome.user.phone_masked || null,
     wechatOpenBound: Boolean(me.wechat_open_bound ?? outcome.user.wechat_open_bound),
     appleBound: Boolean(me.apple_bound ?? outcome.user.apple_bound),
     rawQuota: effectiveQuota,
@@ -341,7 +341,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
-        phoneMasked: me.phone_masked ?? null,
+        phoneMasked: me.phone_masked || null,
         wechatOpenBound: Boolean(me.wechat_open_bound),
         appleBound: Boolean(me.apple_bound),
         rawQuota: effectiveQuota,
@@ -478,6 +478,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   closeLoginGate() {
+    authStateEpoch += 1;
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
     set({
@@ -687,7 +688,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
-        phoneMasked: me.phone_masked ?? null,
+        phoneMasked: me.phone_masked || null,
         wechatOpenBound: Boolean(me.wechat_open_bound),
         appleBound: Boolean(me.apple_bound),
         rawQuota: effectiveQuota,
@@ -711,7 +712,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (activeDevicePollAbort === abortController) {
         activeDevicePollAbort = null;
       }
-      set({ loginBusy: false });
+      if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
     }
   },
 
@@ -929,11 +932,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         challengeToken,
         code: code.trim(),
       });
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, error: '登录已取消' };
+      }
       return await completeNativeAuthSession(outcome, flowEpoch, set, get);
     } catch (err) {
+      if (flowEpoch !== authStateEpoch) {
+        return { ok: false, error: '登录已取消' };
+      }
       return { ok: false, error: formatNativeAuthErrorMessage(err) };
     } finally {
-      set({ loginBusy: false });
+      if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
     }
   },
 
@@ -953,11 +964,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ loginBusy: true });
     try {
       const outcome = await signInWithWeChatOpenAppCode(trimmed);
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, error: '登录已取消' };
+      }
       return await completeNativeAuthSession(outcome, flowEpoch, set, get);
     } catch (err) {
+      if (flowEpoch !== authStateEpoch) {
+        return { ok: false, error: '登录已取消' };
+      }
       return { ok: false, error: formatNativeAuthErrorMessage(err) };
     } finally {
-      set({ loginBusy: false });
+      if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
     }
   },
 
@@ -979,24 +998,35 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         identityToken: identityToken.trim(),
         rawNonce: rawNonce.trim(),
       });
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, error: '登录已取消' };
+      }
       return await completeNativeAuthSession(outcome, flowEpoch, set, get);
     } catch (err) {
+      if (flowEpoch !== authStateEpoch) {
+        return { ok: false, error: '登录已取消' };
+      }
       return { ok: false, error: formatNativeAuthErrorMessage(err) };
     } finally {
-      set({ loginBusy: false });
+      if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
     }
   },
 
   async signOut() {
     const currentToken = get().token;
     const mode = get().dataMode;
-    authStateEpoch += 1;
+    const signOutEpoch = ++authStateEpoch;
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
     if (mode === 'live' && currentToken) {
-      await revokeMobileAuthToken(currentToken);
+      void revokeMobileAuthToken(currentToken);
     }
     await clearStoredToken();
+    if (signOutEpoch !== authStateEpoch) {
+      return;
+    }
     set({
       isGuest: true,
       token: null,
@@ -1050,7 +1080,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
-        phoneMasked: me.phone_masked ?? null,
+        phoneMasked: me.phone_masked || null,
         wechatOpenBound: Boolean(me.wechat_open_bound),
         appleBound: Boolean(me.apple_bound),
         bootstrapError: null,

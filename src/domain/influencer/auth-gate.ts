@@ -100,13 +100,13 @@ export function parseNativeAuthLoginResponse(raw: unknown): NativeAuthLoginOutco
   }
 
   const looksLikeMfaChallenge = Boolean(
-    payload.challenge_id ||
+    payload.require_verification ||
+      payload.flow_token ||
+      payload.challenge_id ||
       payload.challenge ||
       payload.methods ||
       payload.verification_methods ||
       payload.mfa_required ||
-      payload.requires_verification ||
-      payload.flow_id ||
       payload.session_token,
   );
   if (looksLikeMfaChallenge) {

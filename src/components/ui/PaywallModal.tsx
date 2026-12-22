@@ -55,6 +55,7 @@ export function GlobalAuthAndPaywallModals() {
   );
   const [prevLoginGateOpen, setPrevLoginGateOpen] = useState(loginGateOpen);
   const otpTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const sheetSessionRef = useRef(0);
 
   if (prevLoginGateOpen !== loginGateOpen) {
     setPrevLoginGateOpen(loginGateOpen);
@@ -71,11 +72,13 @@ export function GlobalAuthAndPaywallModals() {
   }
 
   useEffect(() => {
+    sheetSessionRef.current += 1;
     if (!loginGateOpen && otpTimerRef.current) {
       clearInterval(otpTimerRef.current);
       otpTimerRef.current = null;
     }
     return () => {
+      sheetSessionRef.current += 1;
       if (otpTimerRef.current) {
         clearInterval(otpTimerRef.current);
         otpTimerRef.current = null;
@@ -103,10 +106,14 @@ export function GlobalAuthAndPaywallModals() {
       setAuthFeedback({ kind: 'error', text: '请先勾选同意服务条款与隐私政策' });
       return;
     }
+    const activeSession = sheetSessionRef.current;
     setSendingCode(true);
     setAuthFeedback(null);
     try {
       const result = await sendSmsCode(phoneInput);
+      if (activeSession !== sheetSessionRef.current || !useAuthStore.getState().loginGateOpen) {
+        return;
+      }
       if (!result.ok) {
         setAuthFeedback({ kind: 'error', text: result.error });
         return;
@@ -117,6 +124,13 @@ export function GlobalAuthAndPaywallModals() {
         clearInterval(otpTimerRef.current);
       }
       otpTimerRef.current = setInterval(() => {
+        if (activeSession !== sheetSessionRef.current || !useAuthStore.getState().loginGateOpen) {
+          if (otpTimerRef.current) {
+            clearInterval(otpTimerRef.current);
+            otpTimerRef.current = null;
+          }
+          return;
+        }
         setCooldown((prev) => {
           if (prev <= 1) {
             if (otpTimerRef.current) {
@@ -132,7 +146,9 @@ export function GlobalAuthAndPaywallModals() {
         setAuthFeedback({ kind: 'ok', text: '演示模式已模拟发送验证码，请输入任意 6 位数字' });
       }
     } finally {
-      setSendingCode(false);
+      if (activeSession === sheetSessionRef.current) {
+        setSendingCode(false);
+      }
     }
   };
 
@@ -150,12 +166,16 @@ export function GlobalAuthAndPaywallModals() {
       setAuthFeedback({ kind: 'error', text: '请输入 6 位数字验证码' });
       return;
     }
+    const activeSession = sheetSessionRef.current;
     setAuthFeedback(null);
     const result = await signInWithSmsCode({
       phone: phoneInput,
       challengeToken,
       code: otpInput,
     });
+    if (activeSession !== sheetSessionRef.current || !useAuthStore.getState().loginGateOpen) {
+      return;
+    }
     if (!result.ok) {
       setAuthFeedback({ kind: 'error', text: result.error });
     }
@@ -297,7 +317,7 @@ export function GlobalAuthAndPaywallModals() {
                   keyboardType="phone-pad"
                   textContentType="telephoneNumber"
                   autoComplete="tel"
-                  maxLength={11}
+                  maxLength={20}
                   editable={!loginBusy}
                   style={styles.textInput}
                 />
@@ -603,7 +623,7 @@ const styles = StyleSheet.create({
     ...SQUIRCLE,
     minHeight: 50,
     paddingHorizontal: 14,
-    borderRadius: 16,
+    borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceControl,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
@@ -665,7 +685,7 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.textMuted,
     backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
