@@ -37,6 +37,7 @@ export default function MeScreen() {
   const setAccentId = useThemeStore((s) => s.setAccentId);
   const isGuest = useAuthStore((s) => s.isGuest);
   const username = useAuthStore((s) => s.username);
+  const phoneMasked = useAuthStore((s) => s.phoneMasked);
   const credits = useAuthStore((s) => s.credits);
   const dataMode = useAuthStore((s) => s.dataMode);
   const isAdmin = useAuthStore((s) => s.isAdmin);
@@ -70,6 +71,14 @@ export default function MeScreen() {
     isAdmin,
     mockAdminEnabled,
   });
+  const accountSubtitle =
+    !isGuest && phoneMasked
+      ? defaultIdentity
+        ? `${phoneMasked} ${defaultIdentity.name}`
+        : phoneMasked
+      : defaultIdentity
+        ? `默认形象 ${defaultIdentity.name}`
+        : '点击进入个人形象库';
 
   useEffect(() => {
     if (focused && dataMode === 'live' && !isGuest) {
@@ -156,7 +165,7 @@ export default function MeScreen() {
                 {isGuest ? '游客模式' : username || '星镜拍账户'}
               </Text>
               <Text style={styles.accountSub} numberOfLines={1}>
-                {defaultIdentity ? `默认形象 ${defaultIdentity.name}` : '点击进入个人形象库'}
+                {accountSubtitle}
               </Text>
             </View>
           </Pressable>
