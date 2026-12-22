@@ -3,6 +3,10 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { getApiBaseUrl, getInitialDataMode, type DataMode } from '@/config/env';
 import {
+  hasAdminTemplatePublishPermission,
+  isAdminUserRole,
+} from '@/domain/influencer/admin-template-publish';
+import {
   formatRestorePurchasesFeedback,
   isNonRenewingSubscription,
   resolveEffectiveCredits,
@@ -55,6 +59,10 @@ interface AuthState {
   accountKey: AccountStorageScope | null;
   isGuest: boolean;
   username: string;
+  userRole: number;
+  isAdmin: boolean;
+  canPublishTemplates: boolean;
+  mockAdminEnabled: boolean;
   rawQuota: number;
   credits: number;
   bootstrapError: string | null;
@@ -76,11 +84,13 @@ interface AuthState {
 
   bootstrap: () => Promise<void>;
   setDataMode: (mode: DataMode) => void;
+  setMockAdminEnabled: (enabled: boolean) => void;
   openLoginGate: (reason?: LoginGateReason) => void;
   closeLoginGate: () => void;
   handleSessionExpired: (opts?: { deferGate?: boolean }) => Promise<void>;
   signInDemo: () => Promise<void>;
   signInWithDeviceFlow: () => Promise<void>;
+  authorizeAdminTemplatePublish: () => Promise<boolean>;
   applyDevAuthToken: (token: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<number | null>;
@@ -162,6 +172,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   accountKey: null,
   isGuest: INITIAL_DATA_MODE === 'live',
   username: INITIAL_DATA_MODE === 'mock' ? '内测体验官' : '',
+  userRole: 0,
+  isAdmin: false,
+  canPublishTemplates: false,
+  mockAdminEnabled: false,
   rawQuota: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS * 50_000 : 0,
   credits: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS : 0,
   bootstrapError: null,
@@ -209,6 +223,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         token: null,
         accountKey: null,
         username: '',
+        userRole: 0,
+        isAdmin: false,
+        canPublishTemplates: false,
         credits: 0,
         rawQuota: 0,
         bootstrapError: null,
@@ -235,6 +252,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accountKey: resolvedAccountKey,
         isGuest: false,
         username: me.display_name || me.username,
+        userRole: typeof me.role === 'number' ? me.role : 0,
+        isAdmin: isAdminUserRole(me.role),
+        canPublishTemplates: hasAdminTemplatePublishPermission(me),
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
         billingCatalog: billing.catalog,
@@ -257,6 +277,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           token: null,
           accountKey: null,
           username: '',
+          userRole: 0,
+          isAdmin: false,
+          canPublishTemplates: false,
           credits: 0,
           rawQuota: 0,
           bootstrapError: null,
@@ -292,6 +315,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accountKey: null,
         isGuest: false,
         username: '内测体验官',
+        userRole: 0,
+        isAdmin: false,
+        canPublishTemplates: false,
+        mockAdminEnabled: false,
         rawQuota: INITIAL_MOCK_CREDITS * 50_000,
         credits: INITIAL_MOCK_CREDITS,
         billingCatalog: DEFAULT_APP_BILLING_CATALOG,
@@ -315,6 +342,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accountKey: null,
         isGuest: true,
         username: '',
+        userRole: 0,
+        isAdmin: false,
+        canPublishTemplates: false,
+        mockAdminEnabled: false,
         rawQuota: 0,
         credits: 0,
         billingCatalog: null,
@@ -332,6 +363,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       void get().bootstrap();
     }
+  },
+
+  setMockAdminEnabled(enabled) {
+    if (get().dataMode !== 'mock') return;
+    set({ mockAdminEnabled: enabled });
   },
 
   openLoginGate(reason) {
@@ -364,6 +400,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       token: null,
       accountKey: null,
       username: '',
+      userRole: 0,
+      isAdmin: false,
+      canPublishTemplates: false,
       credits: 0,
       rawQuota: 0,
       billingCatalog: null,
@@ -538,6 +577,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         token: resolvedToken,
         accountKey: resolvedAccountKey,
         username: me.display_name || me.username,
+        userRole: typeof me.role === 'number' ? me.role : 0,
+        isAdmin: isAdminUserRole(me.role),
+        canPublishTemplates: hasAdminTemplatePublishPermission(me),
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
         billingCatalog: billing.catalog,
@@ -563,6 +605,165 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
+  async authorizeAdminTemplatePublish() {
+    if (get().dataMode !== 'live') {
+      return false;
+    }
+    const expectedAccountKey = get().accountKey;
+    const flowEpoch = ++authStateEpoch;
+    activeDevicePollAbort?.abort();
+    const abortController = new AbortController();
+    activeDevicePollAbort = abortController;
+    set({ loginBusy: true });
+
+    const isStale = () => flowEpoch !== authStateEpoch || get().dataMode !== 'live';
+
+    try {
+      const start = await startDeviceLogin({ scopeProfile: 'influencer_admin' });
+      if (isStale()) {
+        return false;
+      }
+      set({
+        userCodePrompt: start.user_code,
+        verificationUrl: start.verification_uri_complete,
+      });
+
+      type FlowOutcome =
+        | { kind: 'token'; token: string }
+        | { kind: 'error'; error: unknown }
+        | { kind: 'browser_closed' }
+        | { kind: 'browser_locked' };
+
+      const pollOutcomePromise: Promise<FlowOutcome> = pollDeviceLoginToken(
+        start.device_code,
+        start.interval,
+        180_000,
+        abortController.signal,
+      )
+        .then((token): FlowOutcome => ({ kind: 'token', token }))
+        .catch((error): FlowOutcome => ({ kind: 'error', error }));
+
+      const browserOutcomePromise: Promise<FlowOutcome> = openDeviceLoginBrowser(
+        start.verification_uri_complete,
+      )
+        .then((result): Promise<FlowOutcome> | FlowOutcome => {
+          const classified = classifyDeviceBrowserResult(result, Platform.OS);
+          if (classified === 'opened_async') {
+            return pollOutcomePromise;
+          }
+          if (classified === 'locked') {
+            return { kind: 'browser_locked' };
+          }
+          return { kind: 'browser_closed' };
+        })
+        .catch((): FlowOutcome => ({ kind: 'browser_closed' }));
+
+      const firstOutcome = await Promise.race([pollOutcomePromise, browserOutcomePromise]);
+      if (isStale()) {
+        abortController.abort();
+        return false;
+      }
+
+      let resolvedToken: string | null = null;
+      if (firstOutcome.kind === 'token') {
+        await dismissDeviceLoginBrowser();
+        if (isStale()) {
+          abortController.abort();
+          return false;
+        }
+        resolvedToken = firstOutcome.token;
+      } else if (firstOutcome.kind === 'browser_locked') {
+        abortController.abort();
+        throw new Error('授权浏览器已打开，请先关闭后重试');
+      } else if (firstOutcome.kind === 'error') {
+        await dismissDeviceLoginBrowser();
+        if (
+          isStale() ||
+          (firstOutcome.error instanceof Error && firstOutcome.error.message === 'DEVICE_POLL_ABORTED')
+        ) {
+          return false;
+        }
+        throw firstOutcome.error;
+      } else {
+        const finalCheck = await checkDeviceLoginTokenOnce(start.device_code);
+        abortController.abort();
+        if (isStale()) {
+          return false;
+        }
+        if (finalCheck.status === 'approved') {
+          resolvedToken = finalCheck.token;
+        } else if (finalCheck.status === 'denied') {
+          throw new Error(finalCheck.message);
+        } else {
+          set({ userCodePrompt: null, verificationUrl: null });
+          useToastStore.getState().show('未检测到网页授权确认，请完成确认后重试', 'info');
+          return false;
+        }
+      }
+
+      abortController.abort();
+      const me = await gatewayApi.fetchSelf(resolvedToken);
+      if (isStale()) {
+        return false;
+      }
+      const resolvedAccountKey = resolveAccountKeyFromSelf(me);
+      const granted = hasAdminTemplatePublishPermission(me);
+      if (expectedAccountKey && resolvedAccountKey && resolvedAccountKey !== expectedAccountKey) {
+        set({ userCodePrompt: null, verificationUrl: null });
+        useToastStore.getState().show('网页端授权账号与当前登录账号不一致，已保留当前会话', 'error');
+        return false;
+      }
+      if (!granted) {
+        set({ userCodePrompt: null, verificationUrl: null });
+        useToastStore.getState().show('当前账号暂无模板发布权限，已保留当前会话', 'error');
+        return false;
+      }
+      const billing = await fetchOptionalAppBilling(resolvedToken);
+      if (isStale()) {
+        return false;
+      }
+      await writeStoredToken(resolvedToken, resolvedAccountKey);
+      if (isStale()) {
+        return false;
+      }
+      const effectiveQuota = billing.me?.enabled
+        ? billing.me.balances.total_available_quota
+        : me.quota;
+      set({
+        isGuest: false,
+        token: resolvedToken,
+        accountKey: resolvedAccountKey,
+        username: me.display_name || me.username,
+        userRole: typeof me.role === 'number' ? me.role : 0,
+        isAdmin: isAdminUserRole(me.role),
+        canPublishTemplates: true,
+        rawQuota: effectiveQuota,
+        credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
+        billingCatalog: billing.catalog ?? get().billingCatalog,
+        billingMe: billing.me ?? get().billingMe,
+        bootstrapError: null,
+        userCodePrompt: null,
+        verificationUrl: null,
+      });
+      return true;
+    } catch (err) {
+      abortController.abort();
+      if (!isStale()) {
+        set({ userCodePrompt: null, verificationUrl: null });
+        const msg = err instanceof Error ? err.message : '授权失败，请重试';
+        useToastStore.getState().show(msg, 'error');
+      }
+      return false;
+    } finally {
+      if (activeDevicePollAbort === abortController) {
+        activeDevicePollAbort = null;
+      }
+      if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
+    }
+  },
+
   async signOut() {
     authStateEpoch += 1;
     activeDevicePollAbort?.abort();
@@ -573,6 +774,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       token: null,
       accountKey: null,
       username: '',
+      userRole: 0,
+      isAdmin: false,
+      canPublishTemplates: false,
       credits: 0,
       rawQuota: 0,
       billingCatalog: null,
@@ -612,6 +816,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         ),
         billingMe: billing.me ?? get().billingMe,
         username: me.display_name || me.username,
+        userRole: typeof me.role === 'number' ? me.role : 0,
+        isAdmin: isAdminUserRole(me.role),
+        canPublishTemplates: hasAdminTemplatePublishPermission(me),
         bootstrapError: null,
       });
       return effectiveQuota;

@@ -7,12 +7,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { AdminPublishTemplateSheet } from '@/components/me/AdminPublishTemplateSheet';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import { getApiBaseUrl, type DataMode } from '@/config/env';
+import { shouldShowAdminPublishEntry } from '@/domain/influencer/admin-template-publish';
 import { hasAvailableAppUpdate } from '@/domain/influencer/app-update';
 import {
   THEME_ACCENT_ORDER,
@@ -37,6 +39,9 @@ export default function MeScreen() {
   const username = useAuthStore((s) => s.username);
   const credits = useAuthStore((s) => s.credits);
   const dataMode = useAuthStore((s) => s.dataMode);
+  const isAdmin = useAuthStore((s) => s.isAdmin);
+  const mockAdminEnabled = useAuthStore((s) => s.mockAdminEnabled);
+  const setMockAdminEnabled = useAuthStore((s) => s.setMockAdminEnabled);
   const bootstrapError = useAuthStore((s) => s.bootstrapError);
   const bootstrap = useAuthStore((s) => s.bootstrap);
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
@@ -52,12 +57,19 @@ export default function MeScreen() {
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const [retryingAccount, setRetryingAccount] = useState(false);
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false);
+  const [publishSheetOpen, setPublishSheetOpen] = useState(false);
   const tapCountRef = useRef(0);
   const tapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
   const defaultIdentity =
     identities.find((x) => x.id === defaultIdentityId) ?? identities[0] ?? null;
+  const showAdminPublishEntry = shouldShowAdminPublishEntry({
+    dataMode,
+    isGuest,
+    isAdmin,
+    mockAdminEnabled,
+  });
 
   useEffect(() => {
     if (focused && dataMode === 'live' && !isGuest) {
@@ -270,6 +282,24 @@ export default function MeScreen() {
             <ChevronRight size={16} color={COLORS.textMuted} />
           </SpringPressable>
 
+          {showAdminPublishEntry ? (
+            <>
+              <View style={styles.groupedDivider} />
+              <SpringPressable
+                accessibilityRole="button"
+                accessibilityLabel="发布模板"
+                haptic
+                pressScale={0.985}
+                onPress={() => setPublishSheetOpen(true)}
+                style={styles.groupedNavRow}
+                pressedStyle={styles.groupedNavRowPressed}
+              >
+                <Text style={styles.rowTitle}>发布模板</Text>
+                <ChevronRight size={16} color={COLORS.textMuted} />
+              </SpringPressable>
+            </>
+          ) : null}
+
           <View style={styles.groupedDivider} />
 
           <SpringPressable
@@ -331,6 +361,19 @@ export default function MeScreen() {
                 { value: 'live', label: 'Live 网关' },
               ]}
             />
+            {dataMode === 'mock' ? (
+              <>
+                <Text style={styles.devSubLabel}>模拟管理员权限</Text>
+                <SegmentedTrack<'off' | 'on'>
+                  value={mockAdminEnabled ? 'on' : 'off'}
+                  onChange={(val) => setMockAdminEnabled(val === 'on')}
+                  options={[
+                    { value: 'off', label: '关闭' },
+                    { value: 'on', label: '开启' },
+                  ]}
+                />
+              </>
+            ) : null}
           </View>
         ) : null}
 
@@ -344,6 +387,11 @@ export default function MeScreen() {
           <Text style={styles.versionText}>{`星镜拍 ${appVersion}`}</Text>
         </Pressable>
       </ScrollView>
+
+      <AdminPublishTemplateSheet
+        visible={publishSheetOpen}
+        onClose={() => setPublishSheetOpen(false)}
+      />
 
       <BottomSheetModal
         visible={deleteSheetOpen}
