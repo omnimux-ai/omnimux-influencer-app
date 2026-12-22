@@ -228,6 +228,8 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(remakeSrc).toContain('initialPrimaryTab={resolvedRecentPickerPrimaryTab}');
     expect(remakeSrc).not.toContain('onSyncWorks=');
     expect(remakeSrc).not.toContain('works={works}');
+    expect(remakeSrc).not.toContain('linkImportOpen');
+    expect(remakeSrc).toContain('>选择视频<');
   });
 
   it('enforces overlay presentation, 3 level-1 tabs, recommendation feed, typography, touch targets, and neutral link rules in RecentProjectPickerSheet', async () => {

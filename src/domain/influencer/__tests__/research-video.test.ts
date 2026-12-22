@@ -387,21 +387,23 @@ describe('research video extraction domain', () => {
     const bunFile = (globalThis as unknown as { Bun: { file: (u: URL) => { text: () => Promise<string> } } }).Bun.file;
     const readRepoFile = (relPath: string) =>
       bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
-    const [homeSrc, layoutSrc, remakeSrc] = await Promise.all([
+    const [homeSrc, layoutSrc, remakeSrc, pickerSrc] = await Promise.all([
       readRepoFile('app/index.tsx'),
       readRepoFile('app/_layout.tsx'),
       readRepoFile('app/remake.tsx'),
+      readRepoFile('src/components/remake/RecentProjectPickerSheet.tsx'),
     ]);
 
     expect(homeSrc).not.toContain('视频提取');
     expect(homeSrc).not.toContain('/extract');
     expect(layoutSrc).not.toContain('extract_link');
-    expect(remakeSrc).toContain('导入链接');
-    expect(remakeSrc).toContain('支持链接导入');
-    expect(remakeSrc).toContain('我已获得使用该链接内容的必要授权，且依法有权对其进行使用。');
-    expect(remakeSrc).toContain('accessibilityRole="checkbox"');
+    expect(pickerSrc).toContain('支持链接导入');
+    expect(pickerSrc).toContain('我已获得使用该链接内容的必要授权，且依法有权对其进行使用。');
+    expect(pickerSrc).toContain('accessibilityRole="checkbox"');
+    expect(remakeSrc).not.toContain('linkImportOpen');
+    expect(remakeSrc).toContain('onImportLink={importReferenceLinkToRemake}');
     expect(remakeSrc).not.toContain('/extract');
-    for (const src of [homeSrc, layoutSrc, remakeSrc]) {
+    for (const src of [homeSrc, layoutSrc, remakeSrc, pickerSrc]) {
       expect(src).not.toMatch(/无水印|视频提取|链接提取|抖音|小红书|视频号|TikTok|B站|快手/);
     }
   });

@@ -1,10 +1,8 @@
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useIsFocused, useRouter } from 'expo-router';
 import {
-  Check,
   Film,
   ImagePlus,
-  Link2,
   MapPin,
   Plus,
   RotateCcw,
@@ -13,7 +11,6 @@ import {
   Sparkles,
   Star,
   Trash2,
-  Upload,
   User,
   WandSparkles,
   X,
@@ -29,7 +26,6 @@ import {
   StyleSheet,
   Switch,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -238,11 +234,6 @@ export default function RemakeModalScreen() {
   const [pickingAlbumIdentity, setPickingAlbumIdentity] = useState(false);
   const [albumImportDrafts, setAlbumImportDrafts] = useState<AlbumPhotoCandidate[]>([]);
   const [albumImportOpen, setAlbumImportOpen] = useState(false);
-  const [linkImportOpen, setLinkImportOpen] = useState(false);
-  const [linkUrlInput, setLinkUrlInput] = useState('');
-  const [linkAuthorized, setLinkAuthorized] = useState(false);
-  const [linkImporting, setLinkImporting] = useState(false);
-  const [linkError, setLinkError] = useState<string | null>(null);
   const [styleSheetOpen, setStyleSheetOpen] = useState(false);
   const [styleSheetMode, setStyleSheetMode] = useState<'add' | 'edit'>('add');
   const [customSheetOpen, setCustomSheetOpen] = useState(false);
@@ -1097,31 +1088,19 @@ export default function RemakeModalScreen() {
           </Pressable>
         </View>
       ) : (
-        <View style={[styles.mediaSlotEmpty, highlightRefCard && { borderColor: accent.border }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="选取参考视频"
-            onPress={() => openRecentProjectPicker('album')}
-            style={({ pressed }) => [styles.emptySlotBtn, pressed && styles.pressed]}
-          >
-            <Upload size={14} color={COLORS.textPrimary} />
-            <Text style={styles.emptySlotBtnText}>选取视频</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="导入链接"
-            onPress={() => {
-              setLinkUrlInput('');
-              setLinkAuthorized(false);
-              setLinkError(null);
-              setLinkImportOpen(true);
-            }}
-            style={({ pressed }) => [styles.emptySlotBtn, pressed && styles.pressed]}
-          >
-            <Link2 size={14} color={COLORS.textPrimary} />
-            <Text style={styles.emptySlotBtnText}>导入链接</Text>
-          </Pressable>
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="选取参考视频"
+          onPress={() => openRecentProjectPicker('album')}
+          style={({ pressed }) => [
+            styles.mediaSlotEmpty,
+            highlightRefCard && { borderColor: accent.border },
+            pressed && styles.pressed,
+          ]}
+        >
+          <Plus size={22} color={COLORS.textSecondary} />
+          <Text style={styles.emptySlotLabel}>选择视频</Text>
+        </Pressable>
       )}
     </View>
   );
@@ -1412,7 +1391,6 @@ export default function RemakeModalScreen() {
           Boolean(dockActionTarget) ||
           pickerOpen ||
           albumImportOpen ||
-          linkImportOpen ||
           isRecentPickerVisible
         }
         detent={styleDrawerDetent}
@@ -1783,123 +1761,6 @@ export default function RemakeModalScreen() {
           }
         }}
       />
-
-      <BottomSheetModal
-        visible={linkImportOpen}
-        title="导入链接"
-        presentation="overlay"
-        onClose={() => {
-          if (linkImporting) return;
-          setLinkImportOpen(false);
-          setLinkAuthorized(false);
-          setLinkError(null);
-        }}
-        footer={
-          <>
-            <InkButton
-              label="取消"
-              variant="secondary"
-              disabled={linkImporting}
-              onPress={() => {
-                setLinkImportOpen(false);
-                setLinkAuthorized(false);
-                setLinkError(null);
-              }}
-              style={{ flex: 1 }}
-            />
-            <InkButton
-              label="导入"
-              variant="primary"
-              loading={linkImporting}
-              disabled={linkImporting || !linkAuthorized || !linkUrlInput.trim()}
-              onPress={() => {
-                if (linkImporting || !linkAuthorized || !linkUrlInput.trim()) return;
-                setLinkError(null);
-                setLinkImporting(true);
-                void importReferenceLinkToRemake(linkUrlInput)
-                  .then((res) => {
-                    if (res.ok) {
-                      setLinkImportOpen(false);
-                      setLinkUrlInput('');
-                      setLinkAuthorized(false);
-                      setLinkError(null);
-                      triggerRefHighlight();
-                    } else if (res.reason === '') {
-                      setLinkImportOpen(false);
-                    } else {
-                      setLinkError(res.reason);
-                    }
-                  })
-                  .finally(() => {
-                    setLinkImporting(false);
-                  });
-              }}
-              style={{ flex: 1 }}
-            />
-          </>
-        }
-      >
-        <View style={styles.linkInputWrap}>
-          <TextInput
-            value={linkUrlInput}
-            onChangeText={(txt) => {
-              setLinkUrlInput(txt);
-              if (linkError) setLinkError(null);
-            }}
-            placeholder="支持链接导入"
-            placeholderTextColor={COLORS.textMuted}
-            autoCapitalize="none"
-            autoCorrect={false}
-            multiline
-            textAlignVertical="top"
-            style={styles.linkInput}
-          />
-          {linkUrlInput.trim().length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="清空链接输入"
-              hitSlop={10}
-              onPress={() => {
-                setLinkUrlInput('');
-                setLinkError(null);
-              }}
-              style={({ pressed }) => [styles.linkClearBtn, pressed && styles.pressed]}
-            >
-              <X size={14} color={COLORS.textSecondary} />
-            </Pressable>
-          ) : null}
-        </View>
-
-        {linkError ? <Text style={styles.linkErrorText}>{linkError}</Text> : null}
-
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityLabel="确认已获得链接内容使用授权"
-          accessibilityState={{ checked: linkAuthorized }}
-          onPress={() => {
-            void Haptics.selectionAsync().catch(() => undefined);
-            setLinkAuthorized((prev) => !prev);
-          }}
-          style={({ pressed }) => [styles.consentRow, pressed && styles.pressed]}
-        >
-          <View
-            style={[
-              styles.consentBox,
-              linkAuthorized && {
-                backgroundColor: accent.primary,
-                borderColor: accent.primary,
-              },
-            ]}
-          >
-            {linkAuthorized ? (
-              <Check size={12} color={accent.onPrimary} strokeWidth={2.8} />
-            ) : null}
-          </View>
-          <Text style={styles.consentText}>
-            我已获得使用该链接内容的必要授权，且依法有权对其进行使用。
-          </Text>
-        </Pressable>
-      </BottomSheetModal>
 
       <RemakeGenerateSheet
         visible={generateSheetOpen}
@@ -2272,62 +2133,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: COLORS.textPrimary,
-  },
-  linkInputWrap: {
-    position: 'relative',
-  },
-  linkInput: {
-    minHeight: 100,
-    padding: 12,
-    paddingRight: 38,
-    borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    color: COLORS.textPrimary,
-    fontSize: 16,
-    lineHeight: 22,
-  },
-  linkClearBtn: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 24,
-    height: 24,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceTile,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  linkErrorText: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: COLORS.error,
-  },
-  consentRow: {
-    minHeight: TOUCH_TARGET_MIN,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    paddingVertical: 4,
-  },
-  consentBox: {
-    ...SQUIRCLE,
-    width: 18,
-    height: 18,
-    marginTop: 2,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  consentText: {
-    flex: 1,
-    fontSize: 13,
-    lineHeight: 19,
-    color: COLORS.textSecondary,
   },
   pressed: {
     transform: [{ scale: 0.96 }],
