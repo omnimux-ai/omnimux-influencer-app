@@ -1298,7 +1298,9 @@ export default function RemakeModalScreen() {
             paddingBottom:
               styleDrawerOpen && styleDrawerDetent === 'medium'
                 ? Math.max(28, mediumHeight - 40)
-                : Math.max(insets.bottom + 84, 96),
+                : hasStyleCustomized
+                  ? Math.max(insets.bottom + 136, 148)
+                  : Math.max(insets.bottom + 84, 96),
           },
         ]}
         keyboardShouldPersistTaps="handled"
@@ -1361,27 +1363,15 @@ export default function RemakeModalScreen() {
           { paddingBottom: Math.max(insets.bottom + SPACING.xs, SPACING.md) },
         ]}
       >
-        <View pointerEvents="none" style={styles.styleDockScrim}>
+        <View
+          pointerEvents="none"
+          style={[styles.styleDockScrim, { height: Math.max(insets.bottom + 80, 92) }]}
+        >
           <GradientScrim stops={DOCK_SCRIM_STOPS} />
         </View>
 
-        <View pointerEvents="box-none" style={styles.styleDockRow}>
-          <GlassSurface variant="floating" interactive style={styles.styleDockPill}>
-            <SegmentedTrack<StyleDockTabId>
-              value={null}
-              onChange={(tab) => {
-                if (tab === 'custom') {
-                  setCustomSheetOpen(true);
-                } else {
-                  openStyleDrawer(tab, 'medium');
-                }
-              }}
-              options={styleDimOptions}
-              style={styles.styleDockTrack}
-            />
-          </GlassSurface>
-
-          {hasStyleCustomized ? (
+        {hasStyleCustomized ? (
+          <View pointerEvents="box-none" style={styles.styleDockResetRow}>
             <SpringPressable
               accessibilityRole="button"
               accessibilityLabel="重置造型参考"
@@ -1389,11 +1379,26 @@ export default function RemakeModalScreen() {
               onPress={resetStyleOverrides}
             >
               <GlassSurface variant="floating" interactive style={styles.resetIconBtn}>
-                <RotateCcw size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
+                <RotateCcw size={17} color={COLORS.textPrimary} strokeWidth={1.9} />
               </GlassSurface>
             </SpringPressable>
-          ) : null}
-        </View>
+          </View>
+        ) : null}
+
+        <GlassSurface variant="floating" interactive style={styles.styleDockPill}>
+          <SegmentedTrack<StyleDockTabId>
+            value={null}
+            onChange={(tab) => {
+              if (tab === 'custom') {
+                setCustomSheetOpen(true);
+              } else {
+                openStyleDrawer(tab, 'medium');
+              }
+            }}
+            options={styleDimOptions}
+            style={styles.styleDockTrack}
+          />
+        </GlassSurface>
       </View>
 
       {/* Pull-up Two-Detent Transactional Styling Drawer */}
@@ -1885,16 +1890,15 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    top: -20,
     bottom: 0,
   },
-  styleDockRow: {
+  styleDockResetRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
+    justifyContent: 'flex-end',
+    marginBottom: SPACING.sm,
   },
   styleDockPill: {
-    flex: 1,
+    width: '100%',
     borderRadius: RADII.pill,
   },
   styleDockTrack: {
@@ -2034,8 +2038,8 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   resetIconBtn: {
-    width: 52,
-    height: 52,
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
