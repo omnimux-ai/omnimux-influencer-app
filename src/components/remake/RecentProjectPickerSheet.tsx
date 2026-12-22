@@ -20,7 +20,6 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
@@ -28,8 +27,6 @@ import {
   TemplateVideoPreviewModal,
   type TemplatePreviewOutcomePayload,
 } from '@/components/ui/TemplateVideoPreviewModal';
-import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
-import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import {
   buildTemplateRefVideo,
   chunkTemplateRows,
@@ -40,17 +37,14 @@ import {
   shouldAutoLoadExplore,
 } from '@/domain/influencer/explore-adapter';
 import {
-  RECENT_PROJECT_TABS,
   REFERENCE_PICKER_PRIMARY_TABS,
   buildRecentProjectItems,
   evaluateRecentVideoEligibility,
   formatPickerDuration,
-  normalizeRecentSelectedWorkVideo,
   resolveReferencePickerFooterSummary,
   type AlbumVideoSummary,
   type DemoVideoCandidate,
   type RecentProjectItem,
-  type RecentProjectTab,
   type ReferencePickerPrimaryTab,
 } from '@/domain/influencer/recent-projects';
 import { buildImpressionDedupeKey } from '@/domain/influencer/recommendation-events';
@@ -58,15 +52,8 @@ import {
   FAVORITE_TEMPLATE_FEED_CATEGORY_ID,
   resolveFavoriteCatalogTemplates,
 } from '@/domain/influencer/template-favorites';
-import type { InfluencerTask, MediaVideoMeta } from '@/domain/influencer/types';
+import type { MediaVideoMeta } from '@/domain/influencer/types';
 import { rankTemplatesLocallyByPreferences } from '@/domain/influencer/user-preferences';
-import {
-  resolveRemakeFromTaskPlan,
-  resolveRemoteTaskVideoUri,
-  resolveVideoThumbnailCacheKey,
-  resolveWorkCardMedia,
-  shouldPreferVideoFirstFramePreview,
-} from '@/domain/influencer/work-preview';
 import {
   DEMO_VIDEOS,
   VIDEO_REF_TEMPLATES,
@@ -92,15 +79,6 @@ import { useThemeAccent } from '@/theme/use-theme-accent';
 export interface RecentProjectPickerSheetProps {
   visible: boolean;
   initialPrimaryTab?: ReferencePickerPrimaryTab;
-  initialTab?: RecentProjectTab;
-  works: readonly InfluencerTask[];
-  tasksLoadedOnce: boolean;
-  syncingTasks: boolean;
-  tasksHasMore?: boolean;
-  loadingMoreTasks?: boolean;
-  tasksLoadMoreError?: boolean;
-  onSyncWorks: () => Promise<void>;
-  onLoadMoreWorks?: () => Promise<void> | void;
   onSelectVideo: (video: MediaVideoMeta, opts?: { trimmedNotice?: boolean }) => void;
   onImportLink: (rawUrl: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
   onLinkImported: () => void;
@@ -176,14 +154,11 @@ export function RecentProjectPickerSheet(props: RecentProjectPickerSheetProps) {
 
 function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   const accent = useThemeAccent();
-  const { initialPrimaryTab = 'recent', initialTab = 'all' } = props;
+  const { initialPrimaryTab = 'album' } = props;
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const dataMode = useAuthStore((s) => s.dataMode);
-  const isGuest = useAuthStore((s) => s.isGuest);
-  const token = useAuthStore((s) => s.token);
   const showToast = useToastStore((s) => s.show);
-  const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
   const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
   const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
@@ -207,7 +182,6 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   const toggleFavoriteTemplate = useWorkbenchStore((s) => s.toggleFavoriteTemplate);
 
   const [primaryTab, setPrimaryTab] = useState<ReferencePickerPrimaryTab>(initialPrimaryTab);
-  const [activeTab, setActiveTab] = useState<RecentProjectTab>(initialTab);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const [previewTemplate, setPreviewTemplate] = useState<HeroTemplateItem | null>(null);
@@ -236,16 +210,14 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   const templateListRef = useRef<FlatList<HeroTemplateItem[]> | null>(null);
   const recentListRef = useRef<FlatList<RecentProjectItem> | null>(null);
   const onCloseRef = useRef(props.onClose);
-  const onSyncWorksRef = useRef(props.onSyncWorks);
   const onSelectVideoRef = useRef(props.onSelectVideo);
   const pendingTemplateSelectRef = useRef<HeroTemplateItem | null>(null);
   const pendingTemplateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenTemplateImpressionsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     onCloseRef.current = props.onClose;
-    onSyncWorksRef.current = props.onSyncWorks;
     onSelectVideoRef.current = props.onSelectVideo;
-  }, [props.onClose, props.onSyncWorks, props.onSelectVideo]);
+  }, [props.onClose, props.onSelectVideo]);
 
   useEffect(() => {
     return () => {
@@ -307,12 +279,6 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   }, [loadingAlbum, loadingMoreAlbum, hasMoreAlbum, permissionState]);
 
   useEffect(() => {
-    if (dataMode === 'live' && !isGuest && !props.tasksLoadedOnce && !props.syncingTasks) {
-      void onSyncWorksRef.current();
-    }
-  }, [dataMode, isGuest, props.tasksLoadedOnce, props.syncingTasks]);
-
-  useEffect(() => {
     let active = true;
     const reqEpoch = ++epochRef.current;
     void loadAlbumFirstPageSnapshot(true).then((snapshot) => {
@@ -344,15 +310,13 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   }, [linkImporting, resolvingSelection]);
 
   const gridItems = useMemo(() => {
-    if (activeTab === 'link') return [];
+    if (primaryTab !== 'album') return [];
     return buildRecentProjectItems({
-      tab: activeTab,
       albumVideos,
-      works: props.works,
       dataMode,
       demoVideos: DEMO_CANDIDATES,
     });
-  }, [activeTab, albumVideos, props.works, dataMode]);
+  }, [primaryTab, albumVideos, dataMode]);
 
   const selectedItem = useMemo(
     () => gridItems.find((item) => item.key === selectedKey) ?? null,
@@ -473,10 +437,10 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   }, [primaryTab, activeTemplateCategory]);
 
   useEffect(() => {
-    if (primaryTab === 'recent' && activeTab !== 'link') {
+    if (primaryTab === 'album') {
       recentListRef.current?.scrollToOffset({ offset: 0, animated: false });
     }
-  }, [primaryTab, activeTab]);
+  }, [primaryTab]);
 
   const impressionContextRef = useRef({
     exploreSessionId,
@@ -729,33 +693,10 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     commitTemplateAsReference(selectedTemplate);
   };
 
-  const canLoadWorksTab =
-    primaryTab === 'recent' &&
-    dataMode === 'live' &&
-    !isGuest &&
-    (activeTab === 'works' || activeTab === 'all') &&
-    Boolean(props.onLoadMoreWorks);
-  const worksPagination = useLazyListPagination({
-    enabled: canLoadWorksTab,
-    axis: 'vertical',
-    hasLoadedInitial: props.tasksLoadedOnce,
-    hasMore: Boolean(props.tasksHasMore),
-    loading: props.syncingTasks,
-    loadingMore: Boolean(props.loadingMoreTasks),
-    hasError: Boolean(props.tasksLoadMoreError),
-    itemsCount: gridItems.length,
-    resetKey: `${dataMode}:${activeTab}`,
-    onLoadMore: () => props.onLoadMoreWorks?.(),
-  });
-
   const tileSize = Math.max(88, Math.floor((gridWidth - 4) / 3));
-  const showLimitedPickMore =
-    primaryTab === 'recent' &&
-    (activeTab === 'album' || activeTab === 'all') &&
-    permissionState === 'limited';
+  const showLimitedPickMore = primaryTab === 'album' && permissionState === 'limited';
 
   const handleGridLayout = (event: LayoutChangeEvent) => {
-    worksPagination.handleLayout(event);
     const nextWidth = event.nativeEvent.layout.width;
     if (nextWidth > 0 && Math.abs(nextWidth - gridWidth) > 1) {
       setGridWidth(nextWidth);
@@ -816,22 +757,6 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
       return;
     }
 
-    if (selectedItem.kind === 'work') {
-      const plan = resolveRemakeFromTaskPlan(
-        selectedItem.task,
-        dataMode,
-        MEDIA_ASSETS.starmiroHomeKnit as number,
-      );
-      if (plan.needsLiveVideoPicker) {
-        showToast('该作品暂无可用视频文件', 'error');
-        return;
-      }
-      props.onSelectVideo(normalizeRecentSelectedWorkVideo(plan.video, eligibility), {
-        trimmedNotice: eligibility.needsMockTrimNotice,
-      });
-      return;
-    }
-
     setResolvingSelection(true);
     try {
       const resolved = await resolveAlbumVideoToRefMeta(selectedItem.album, dataMode);
@@ -870,14 +795,6 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     const selected = item.key === selectedKey;
     const eligibility = evaluateRecentVideoEligibility(item.durationSec, dataMode);
     const durationLabel = formatPickerDuration(item.durationSec);
-    const workMedia = item.kind === 'work' ? resolveWorkCardMedia(item.task) : null;
-    const preferFirstFrame =
-      item.kind === 'work' ? shouldPreferVideoFirstFramePreview(item.task) : false;
-    const effectiveWorkPoster = preferFirstFrame ? null : (workMedia?.posterSource ?? null);
-    const workThumbCacheKey =
-      item.kind === 'work' ? resolveVideoThumbnailCacheKey(item.task) : null;
-    const workRemoteVideoUri =
-      item.kind === 'work' ? resolveRemoteTaskVideoUri(item.task) : null;
 
     return (
       <Pressable
@@ -908,41 +825,13 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
             recyclingKey={item.key}
             cachePolicy="memory-disk"
           />
-        ) : item.kind === 'demo' ? (
+        ) : (
           <Image
             source={item.demo.coverAsset}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             contentPosition="top"
           />
-        ) : effectiveWorkPoster !== null ? (
-          <Image
-            source={effectiveWorkPoster}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            contentPosition="top"
-            recyclingKey={item.key}
-            cachePolicy="memory-disk"
-          />
-        ) : workMedia?.videoPreviewUri && item.kind === 'work' ? (
-          <VideoCardPreview
-            uri={workMedia.videoPreviewUri}
-            fallbackUri={
-              workRemoteVideoUri && workRemoteVideoUri !== workMedia.videoPreviewUri
-                ? workRemoteVideoUri
-                : null
-            }
-            cacheKey={workThumbCacheKey}
-            authToken={token}
-            mode="thumbnail"
-            active={false}
-            contentFit="cover"
-            onCacheInvalidated={() => invalidateWorkMediaCache(item.task.task_id, 'video')}
-          />
-        ) : (
-          <View style={styles.tileFallback}>
-            <Film size={22} color={COLORS.textMuted} />
-          </View>
         )}
 
         {durationLabel ? (
@@ -987,10 +876,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   };
 
   const renderEmptyOrLoading = () => {
-    const waitingInitialAlbum =
-      (activeTab === 'album' || activeTab === 'all') &&
-      (loadingAlbum || permissionState === 'loading');
-    if (waitingInitialAlbum) {
+    if (loadingAlbum || permissionState === 'loading') {
       return (
         <View style={styles.stateBox}>
           <ActivityIndicator color={COLORS.textSecondary} />
@@ -999,76 +885,58 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
       );
     }
 
-    if (activeTab === 'works') {
-      if (
-        dataMode === 'live' &&
-        !isGuest &&
-        ((!props.tasksLoadedOnce && props.syncingTasks) || props.loadingMoreTasks)
-      ) {
-        return (
-          <View style={styles.stateBox}>
-            <ActivityIndicator color={COLORS.textSecondary} />
-            <Text style={styles.stateText}>同步作品记录</Text>
-          </View>
-        );
-      }
+    if (permissionState === 'denied') {
       return (
         <View style={styles.stateBox}>
-          <Film size={26} color={COLORS.textMuted} />
-          <Text style={styles.stateText}>暂无已完成视频作品</Text>
-          <InkButton
-            label="从相册选取"
-            variant="secondary"
-            onPress={() => setActiveTab('album')}
-            style={styles.stateBtn}
-          />
+          <FolderOpen size={26} color={COLORS.textMuted} />
+          <Text style={styles.stateText}>未开启相册访问权限</Text>
+          <View style={styles.stateActions}>
+            <InkButton
+              label={canAskAgain ? '允许访问相册' : '前往设置'}
+              onPress={() => void handleRequestOrOpenSettings()}
+              style={styles.stateBtn}
+            />
+            <InkButton
+              label="系统相册选取"
+              variant="secondary"
+              loading={pickingSystemAlbum}
+              onPress={() => void handlePickFromSystemAlbum()}
+              style={styles.stateBtn}
+            />
+          </View>
         </View>
       );
     }
 
-    if (activeTab === 'album') {
-      if (permissionState === 'denied') {
-        return (
-          <View style={styles.stateBox}>
-            <FolderOpen size={26} color={COLORS.textMuted} />
-            <Text style={styles.stateText}>未开启相册访问权限</Text>
-            <View style={styles.stateActions}>
-              <InkButton
-                label={canAskAgain ? '允许访问相册' : '前往设置'}
-                onPress={() => void handleRequestOrOpenSettings()}
-                style={styles.stateBtn}
-              />
-              <InkButton
-                label="系统相册选取"
-                variant="secondary"
-                loading={pickingSystemAlbum}
-                onPress={() => void handlePickFromSystemAlbum()}
-                style={styles.stateBtn}
-              />
-            </View>
-          </View>
-        );
-      }
-
-      if (permissionState === 'unavailable') {
-        return (
-          <View style={styles.stateBox}>
-            <FolderOpen size={26} color={COLORS.textMuted} />
-            <Text style={styles.stateText}>从本机选择参考视频</Text>
+    if (permissionState === 'unavailable') {
+      return (
+        <View style={styles.stateBox}>
+          <FolderOpen size={26} color={COLORS.textMuted} />
+          <Text style={styles.stateText}>从本机选择参考视频</Text>
+          <View style={styles.stateActions}>
             <InkButton
               label="系统相册选取"
               loading={pickingSystemAlbum}
               onPress={() => void handlePickFromSystemAlbum()}
               style={styles.stateBtn}
             />
+            <InkButton
+              label="链接导入"
+              variant="secondary"
+              icon={<Link2 size={15} color={COLORS.textPrimary} />}
+              onPress={() => setPrimaryTab('link')}
+              style={styles.stateBtn}
+            />
           </View>
-        );
-      }
+        </View>
+      );
+    }
 
-      return (
-        <View style={styles.stateBox}>
-          <FolderOpen size={26} color={COLORS.textMuted} />
-          <Text style={styles.stateText}>相册暂无视频</Text>
+    return (
+      <View style={styles.stateBox}>
+        <FolderOpen size={26} color={COLORS.textMuted} />
+        <Text style={styles.stateText}>相册暂无视频</Text>
+        <View style={styles.stateActions}>
           <InkButton
             label="系统相册选取"
             variant="secondary"
@@ -1076,37 +944,11 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
             onPress={() => void handlePickFromSystemAlbum()}
             style={styles.stateBtn}
           />
-        </View>
-      );
-    }
-
-    // activeTab === 'all' empty in Live mode
-    return (
-      <View style={styles.stateBox}>
-        <Film size={26} color={COLORS.textMuted} />
-        <Text style={styles.stateText}>
-          {permissionState === 'denied' ? '未开启相册权限，暂无作品' : '暂无可用参考视频'}
-        </Text>
-        <View style={styles.stateActions}>
-          {permissionState === 'denied' ? (
-            <InkButton
-              label={canAskAgain ? '允许访问相册' : '前往设置'}
-              onPress={() => void handleRequestOrOpenSettings()}
-              style={styles.stateBtn}
-            />
-          ) : (
-            <InkButton
-              label="系统相册选取"
-              loading={pickingSystemAlbum}
-              onPress={() => void handlePickFromSystemAlbum()}
-              style={styles.stateBtn}
-            />
-          )}
           <InkButton
             label="链接导入"
             variant="secondary"
             icon={<Link2 size={15} color={COLORS.textPrimary} />}
-            onPress={() => setActiveTab('link')}
+            onPress={() => setPrimaryTab('link')}
             style={styles.stateBtn}
           />
         </View>
@@ -1142,10 +984,16 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.flex}
       >
-        <View style={[styles.header, { paddingTop: Math.max(insets.top, 8) }]}>
+        <View
+          style={[
+            styles.header,
+            { paddingTop: Math.max(insets.top, 8) },
+            primaryTab !== 'templates' && styles.headerBordered,
+          ]}
+        >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="关闭最近项目"
+            accessibilityLabel="关闭参考视频选择"
             hitSlop={6}
             disabled={linkImporting || resolvingSelection}
             onPress={props.onClose}
@@ -1166,6 +1014,9 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                   disabled={linkImporting || resolvingSelection}
                   onPress={() => {
                     if (tab.id === primaryTab) return;
+                    if (primaryTab === 'link') {
+                      Keyboard.dismiss();
+                    }
                     void Haptics.selectionAsync().catch(() => undefined);
                     setPrimaryTab(tab.id);
                     setSelectedKey(null);
@@ -1193,54 +1044,10 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
               );
             })}
           </View>
-
-          <View style={styles.headerSideRight}>
-            {showLimitedPickMore ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="选择更多相册视频"
-                onPress={() => void handleOpenLimitedPicker()}
-                style={({ pressed }) => [styles.pickMoreBtn, pressed && styles.pressed]}
-              >
-                <Text style={[styles.pickMoreText, { color: accent.primary }]} numberOfLines={1}>
-                  选择更多
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
         </View>
 
-        <View style={styles.tabBarWrap}>
-          {primaryTab === 'recent' ? (
-            <View style={styles.tabBar} accessibilityRole="tablist">
-              {RECENT_PROJECT_TABS.map((tab) => {
-                const active = tab.id === activeTab;
-                return (
-                  <Pressable
-                    key={tab.id}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    accessibilityLabel={tab.label}
-                    onPress={() => {
-                      if (tab.id === activeTab) return;
-                      void Haptics.selectionAsync().catch(() => undefined);
-                      recentListRef.current?.scrollToOffset({ offset: 0, animated: false });
-                      setActiveTab(tab.id);
-                      setSelectedKey(null);
-                    }}
-                    style={({ pressed }) => [styles.tabBtn, pressed && styles.pressed]}
-                  >
-                    <Text style={[styles.tabText, active && styles.tabTextActive]} numberOfLines={1}>
-                      {tab.label}
-                    </Text>
-                    {active ? (
-                      <View style={[styles.tabIndicator, { backgroundColor: accent.primary }]} />
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : (
+        {primaryTab === 'templates' ? (
+          <View style={styles.tabBarWrap}>
             <View style={styles.templateTabBarWrap}>
               <ScrollView
                 horizontal
@@ -1285,8 +1092,8 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                 <GradientScrim direction="horizontal" stops={TAB_FADE_RIGHT_STOPS} />
               </View>
             </View>
-          )}
-        </View>
+          </View>
+        ) : null}
 
         {primaryTab === 'templates' ? (
           <View key="templates-panel" style={styles.gridWrap}>
@@ -1458,7 +1265,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
               />
             )}
           </View>
-        ) : activeTab === 'link' ? (
+        ) : primaryTab === 'link' ? (
           <ScrollView
             style={styles.flex}
             contentContainerStyle={styles.linkBody}
@@ -1524,6 +1331,23 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
           </ScrollView>
         ) : (
           <View key="recent-panel" style={styles.gridWrap} onLayout={handleGridLayout}>
+            {showLimitedPickMore ? (
+              <View style={styles.limitedBanner}>
+                <Text style={styles.limitedBannerText} numberOfLines={1}>
+                  仅可访问部分相册视频
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="选择更多相册视频"
+                  onPress={() => void handleOpenLimitedPicker()}
+                  style={({ pressed }) => [styles.pickMoreBtn, pressed && styles.pressed]}
+                >
+                  <Text style={[styles.pickMoreText, { color: accent.primary }]} numberOfLines={1}>
+                    选择更多
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
             {gridItems.length === 0 ? (
               renderEmptyOrLoading()
             ) : (
@@ -1540,21 +1364,15 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                 removeClippedSubviews={Platform.OS !== 'web'}
                 onEndReachedThreshold={0.4}
                 onEndReached={() => {
-                  if (activeTab !== 'works' && hasMoreAlbum && !loadingMoreAlbum) {
+                  if (hasMoreAlbum && !loadingMoreAlbum) {
                     void loadMoreAlbum();
                   }
-                  worksPagination.handleEndReached();
                 }}
-                onContentSizeChange={worksPagination.handleContentSizeChange}
-                onScrollBeginDrag={worksPagination.handleScrollBeginDrag}
                 ListFooterComponent={
                   <LazyLoadFooter
-                    loadingMore={
-                      (activeTab !== 'works' && loadingMoreAlbum) ||
-                      (canLoadWorksTab && Boolean(props.loadingMoreTasks))
-                    }
-                    error={canLoadWorksTab && Boolean(props.tasksLoadMoreError)}
-                    onRetry={() => void props.onLoadMoreWorks?.()}
+                    loadingMore={loadingMoreAlbum}
+                    error={false}
+                    onRetry={() => void loadMoreAlbum()}
                   />
                 }
               />
@@ -1563,7 +1381,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
         )}
 
         <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
-          {primaryTab === 'recent' && activeTab === 'link' ? (
+          {primaryTab === 'link' ? (
             <InkButton
               label="导入"
               variant="primary"
@@ -1580,7 +1398,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
               <InkButton
                 label="下一步"
                 variant="primary"
-                loading={primaryTab === 'recent' && resolvingSelection}
+                loading={primaryTab === 'album' && resolvingSelection}
                 disabled={
                   primaryTab === 'templates'
                     ? !selectedTemplate
@@ -1636,9 +1454,9 @@ const styles = StyleSheet.create({
     minHeight: 52,
     backgroundColor: COLORS.bgApp,
   },
-  headerSideRight: {
-    marginLeft: 'auto',
-    alignItems: 'flex-end',
+  headerBordered: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.borderLight,
   },
   primaryTabList: {
     flexDirection: 'row',
@@ -1676,6 +1494,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  limitedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingLeft: SPACING.lg,
+    paddingRight: SPACING.sm,
+    minHeight: TOUCH_TARGET_MIN,
+    backgroundColor: COLORS.surfaceCard,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.borderLight,
+  },
+  limitedBannerText: {
+    flex: 1,
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
   pickMoreBtn: {
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: SPACING.sm,
@@ -1690,10 +1524,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bgApp,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: COLORS.borderLight,
-  },
-  tabBar: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.bgApp,
   },
   templateTabBarWrap: {
     position: 'relative',
@@ -1725,13 +1555,6 @@ const styles = StyleSheet.create({
     right: 0,
     width: 32,
   },
-  tabBtn: {
-    flex: 1,
-    minHeight: TOUCH_TARGET_MIN,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
   tabText: {
     fontSize: 14,
     fontWeight: '500',
@@ -1740,13 +1563,6 @@ const styles = StyleSheet.create({
   tabTextActive: {
     color: COLORS.textPrimary,
     fontWeight: '600',
-  },
-  tabIndicator: {
-    position: 'absolute',
-    bottom: 0,
-    width: 24,
-    height: 2.5,
-    borderRadius: RADII.pill,
   },
   templateLoadingWrap: {
     paddingHorizontal: SPACING.md,
@@ -1860,12 +1676,6 @@ const styles = StyleSheet.create({
   },
   tilePressed: {
     opacity: 0.88,
-  },
-  tileFallback: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.surfaceSoft,
   },
   tileBottomScrim: {
     position: 'absolute',

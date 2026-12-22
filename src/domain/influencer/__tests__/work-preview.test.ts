@@ -553,22 +553,21 @@ describe('work preview domain helpers', () => {
   });
 
   it('wires video first-frame preview, stable cache keys, fallback URI, and gateway auth across screens', async () => {
-    const [worksSrc, homeSrc, pickerSrc, upscaleSrc, modalSrc, videoCardSrc] = await Promise.all([
+    const [worksSrc, homeSrc, upscaleSrc, modalSrc, videoCardSrc] = await Promise.all([
       readRepoText('app/works.tsx'),
       readRepoText('app/index.tsx'),
-      readRepoText('src/components/remake/RecentProjectPickerSheet.tsx'),
       readRepoText('app/upscale-video.tsx'),
       readRepoText('src/components/ui/WorkPreviewModal.tsx'),
       readRepoText('src/components/ui/VideoCardPreview.tsx'),
     ]);
 
-    for (const src of [worksSrc, homeSrc, pickerSrc, upscaleSrc, modalSrc]) {
+    for (const src of [worksSrc, homeSrc, upscaleSrc, modalSrc]) {
       expect(src).toContain('shouldPreferVideoFirstFramePreview');
     }
-    for (const src of [worksSrc, homeSrc, pickerSrc, upscaleSrc]) {
+    for (const src of [worksSrc, homeSrc, upscaleSrc]) {
       expect(src).toContain('resolveVideoThumbnailCacheKey');
     }
-    for (const src of [worksSrc, homeSrc, pickerSrc]) {
+    for (const src of [worksSrc, homeSrc]) {
       expect(src).toContain('fallbackUri');
       expect(src).toContain('onCacheInvalidated');
     }

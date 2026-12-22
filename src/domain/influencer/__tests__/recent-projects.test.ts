@@ -1,22 +1,16 @@
 import { describe, expect, it } from 'bun:test';
-import { LOCAL_WORK_TASK_PREFIX, buildLocalImportedWorkTask } from '../local-works';
 import {
-  RECENT_PROJECT_TABS,
   REFERENCE_PICKER_PRIMARY_TABS,
   buildRecentProjectItems,
   evaluateRecentVideoEligibility,
   formatPickerDuration,
-  isRemakeEligibleWorkVideo,
   normalizeEpochMs,
   normalizeMediaLibraryDurationSec,
-  normalizeRecentSelectedWorkVideo,
   resolveReferencePickerFooterSummary,
-  selectEligibleWorkVideos,
   shouldAutoOpenRecentProjectPicker,
   type AlbumVideoSummary,
   type DemoVideoCandidate,
 } from '../recent-projects';
-import type { InfluencerTask, MediaVideoMeta } from '../types';
 
 const bunFile = (
   globalThis as unknown as {
@@ -29,37 +23,32 @@ function readRepoText(relPath: string): Promise<string> {
 }
 
 describe('recent-projects domain rules', () => {
-  it('exposes the 2 level-1 primary tabs and 4 recent category tabs in expected order', () => {
+  it('exposes the 3 level-1 primary tabs in expected order', () => {
     expect(REFERENCE_PICKER_PRIMARY_TABS).toEqual([
-      { id: 'recent', label: '最近项目' },
-      { id: 'templates', label: '模板推荐' },
-    ]);
-    expect(RECENT_PROJECT_TABS).toEqual([
-      { id: 'all', label: '全部' },
       { id: 'album', label: '相册' },
-      { id: 'works', label: '作品' },
+      { id: 'templates', label: '模板推荐' },
       { id: 'link', label: '链接导入' },
     ]);
   });
 
-  it('formats picker footer summaries cleanly across recent and templates primary tabs', () => {
+  it('formats picker footer summaries cleanly across album and templates primary tabs', () => {
     expect(
       resolveReferencePickerFooterSummary({
-        primaryTab: 'recent',
+        primaryTab: 'album',
         hasSelection: false,
         selectedDurationLabel: '',
       }),
     ).toBe('选择 4 至 30 秒参考视频');
     expect(
       resolveReferencePickerFooterSummary({
-        primaryTab: 'recent',
+        primaryTab: 'album',
         hasSelection: true,
         selectedDurationLabel: '00:12',
       }),
     ).toBe('已选 1 个视频 00:12');
     expect(
       resolveReferencePickerFooterSummary({
-        primaryTab: 'recent',
+        primaryTab: 'album',
         hasSelection: true,
         selectedDurationLabel: '',
       }),
@@ -147,7 +136,7 @@ describe('recent-projects domain rules', () => {
     });
   });
 
-  it('merges album and completed video works newest-first and enforces Mock vs Live isolation', () => {
+  it('sorts album videos newest-first and enforces Mock vs Live isolation', () => {
     const albumVideos: AlbumVideoSummary[] = [
       {
         id: 'ph://older',
@@ -169,88 +158,12 @@ describe('recent-projects domain rules', () => {
       },
     ];
 
-    const works: InfluencerTask[] = [
-      {
-        task_id: 'w_running',
-        kind: 'video',
-        status: 'running',
-        progress: 50,
-        title: '进行中视频',
-        duration_sec: 10,
-        video_uri: 'https://cdn.example.com/running.mp4',
-        created_at: 1_765_000_500,
-      },
-      {
-        task_id: 'w_failed',
-        kind: 'video',
-        status: 'failed',
-        progress: 0,
-        title: '失败视频',
-        duration_sec: 10,
-        video_uri: 'https://cdn.example.com/failed.mp4',
-        created_at: 1_765_000_500,
-      },
-      {
-        task_id: 'w_char',
-        kind: 'character',
-        status: 'succeeded',
-        progress: 100,
-        title: '形象作品',
-        image_uri: 'https://cdn.example.com/char.png',
-        created_at: 1_765_000_500,
-      },
-      {
-        task_id: 'w_done_no_url',
-        kind: 'video',
-        status: 'succeeded',
-        progress: 100,
-        title: '缺少链接的成片',
-        duration_sec: 12,
-        created_at: 1_765_000_400,
-      },
-      {
-        task_id: 'w_done_ok',
-        kind: 'video',
-        status: 'succeeded',
-        progress: 100,
-        title: '已完成视频',
-        duration_sec: 15,
-        video_uri: 'https://cdn.example.com/done.mp4',
-        finished_at: 1_765_000_200,
-      },
-    ];
-
     const demos: DemoVideoCandidate[] = [
       { id: 'demo_0', title: '演示视频', durationSec: 12, coverAsset: 101 },
     ];
 
-    // Live mode: merges album + eligible works (excludes running/failed/character/url-less works)
-    const liveAll = buildRecentProjectItems({
-      tab: 'all',
-      albumVideos,
-      works,
-      dataMode: 'live',
-      demoVideos: demos,
-    });
-    expect(liveAll.map((x) => x.key)).toEqual([
-      'album:ph://newer',
-      'work:w_done_ok',
-      'album:ph://older',
-    ]);
-
-    const liveWorks = buildRecentProjectItems({
-      tab: 'works',
-      albumVideos,
-      works,
-      dataMode: 'live',
-      demoVideos: demos,
-    });
-    expect(liveWorks.map((x) => x.key)).toEqual(['work:w_done_ok']);
-
     const liveAlbum = buildRecentProjectItems({
-      tab: 'album',
       albumVideos,
-      works,
       dataMode: 'live',
       demoVideos: demos,
     });
@@ -258,9 +171,7 @@ describe('recent-projects domain rules', () => {
 
     // Live mode NEVER fabricates demo items when album is empty
     const liveEmptyAlbum = buildRecentProjectItems({
-      tab: 'album',
       albumVideos: [],
-      works,
       dataMode: 'live',
       demoVideos: demos,
     });
@@ -268,9 +179,7 @@ describe('recent-projects domain rules', () => {
 
     // Mock mode falls back to demo videos when album is empty
     const mockEmptyAlbum = buildRecentProjectItems({
-      tab: 'album',
       albumVideos: [],
-      works,
       dataMode: 'mock',
       demoVideos: demos,
     });
@@ -278,23 +187,11 @@ describe('recent-projects domain rules', () => {
 
     // Mock mode prefers real album videos when available instead of demo fallback
     const mockRealAlbum = buildRecentProjectItems({
-      tab: 'album',
       albumVideos,
-      works,
       dataMode: 'mock',
       demoVideos: demos,
     });
     expect(mockRealAlbum.map((x) => x.key)).toEqual(['album:ph://newer', 'album:ph://older']);
-
-    // Mock mode allows mock works without HTTP video_uri
-    const mockWorks = buildRecentProjectItems({
-      tab: 'works',
-      albumVideos: [],
-      works,
-      dataMode: 'mock',
-      demoVideos: demos,
-    });
-    expect(mockWorks.map((x) => x.key)).toEqual(['work:w_done_no_url', 'work:w_done_ok']);
   });
 
   it('determines auto-open picker eligibility strictly from focus + store flag', () => {
@@ -307,204 +204,6 @@ describe('recent-projects domain rules', () => {
     expect(shouldAutoOpenRecentProjectPicker({ focused: true, remakeAutoOpenPicker: false })).toBe(
       false,
     );
-  });
-
-  it('includes locally imported album/link videos in both works and all tabs while enforcing Live/Mock rules', () => {
-    const albumLocalVideo = buildLocalImportedWorkTask({
-      taskId: `${LOCAL_WORK_TASK_PREFIX}album_1`,
-      mediaType: 'video',
-      importSource: 'album',
-      title: '相册导入参考',
-      videoUri: 'file:///Documents/starmiro-local-works/album_1.mp4',
-      durationSec: 14,
-      createdAt: 1_765_000_400_000,
-    });
-    const linkLocalVideo = buildLocalImportedWorkTask({
-      taskId: `${LOCAL_WORK_TASK_PREFIX}link_1`,
-      mediaType: 'video',
-      importSource: 'link',
-      title: '链接导入参考',
-      videoUri: 'file:///Documents/starmiro-local-works/link_1.mp4',
-      imageUri: 'file:///Documents/starmiro-local-works/link_1-cover.jpg',
-      durationSec: 18,
-      createdAt: 1_765_000_250_000,
-    });
-    const webHttpsLocalVideo = buildLocalImportedWorkTask({
-      taskId: `${LOCAL_WORK_TASK_PREFIX}web_https`,
-      mediaType: 'video',
-      importSource: 'link',
-      title: 'Web直链导入',
-      videoUri: 'https://cdn.example.com/clip.mp4',
-      durationSec: 12,
-      createdAt: 1_765_000_220_000,
-    });
-    const webBlobLocalVideo = buildLocalImportedWorkTask({
-      taskId: `${LOCAL_WORK_TASK_PREFIX}web_blob`,
-      mediaType: 'video',
-      importSource: 'album',
-      title: 'Web相册导入',
-      videoUri: 'blob:https://app.example.com/1234',
-      durationSec: 10,
-      createdAt: 1_765_000_210_000,
-    });
-    const mockOnlyLinkVideo = buildLocalImportedWorkTask({
-      taskId: `${LOCAL_WORK_TASK_PREFIX}mock_link`,
-      mediaType: 'video',
-      importSource: 'link',
-      title: '演示链接视频',
-      videoUri: 'mock://local-import-douyin.mp4',
-      imageUri: 102,
-      durationSec: 15,
-      createdAt: 1_765_000_350_000,
-    });
-    const localImage = buildLocalImportedWorkTask({
-      taskId: `${LOCAL_WORK_TASK_PREFIX}img_1`,
-      mediaType: 'image',
-      importSource: 'album',
-      title: '本地造型图',
-      imageUri: 'file:///Documents/starmiro-local-works/img_1.jpg',
-      createdAt: 1_765_000_450_000,
-    });
-    const missingUriLocalVideo: InfluencerTask = {
-      ...albumLocalVideo,
-      task_id: `${LOCAL_WORK_TASK_PREFIX}missing_uri`,
-      video_uri: '   ',
-    };
-    const runningLocalVideo: InfluencerTask = {
-      ...albumLocalVideo,
-      task_id: `${LOCAL_WORK_TASK_PREFIX}running`,
-      status: 'running',
-    };
-    const cloudVideo: InfluencerTask = {
-      task_id: 'gw_vid_1',
-      kind: 'video',
-      status: 'succeeded',
-      progress: 100,
-      title: '云端视频',
-      duration_sec: 11,
-      video_uri: 'https://cdn.example.com/cloud.mp4',
-      finished_at: 1_765_000_300,
-    };
-
-    const albumVideos: AlbumVideoSummary[] = [
-      {
-        id: 'ph://album_mid',
-        thumbnailUri: 'ph://album_mid',
-        fileName: 'album_mid.mp4',
-        durationSec: 9,
-        width: 1080,
-        height: 1920,
-        createdAtMs: 1_765_000_320_000,
-      },
-    ];
-
-    const mixedWorks: InfluencerTask[] = [
-      albumLocalVideo,
-      linkLocalVideo,
-      webHttpsLocalVideo,
-      webBlobLocalVideo,
-      mockOnlyLinkVideo,
-      localImage,
-      missingUriLocalVideo,
-      runningLocalVideo,
-      cloudVideo,
-    ];
-
-    expect(isRemakeEligibleWorkVideo(albumLocalVideo, 'live')).toBe(true);
-    expect(isRemakeEligibleWorkVideo(linkLocalVideo, 'live')).toBe(true);
-    expect(isRemakeEligibleWorkVideo(webHttpsLocalVideo, 'live')).toBe(true);
-    expect(isRemakeEligibleWorkVideo(webBlobLocalVideo, 'live')).toBe(true);
-    expect(isRemakeEligibleWorkVideo(mockOnlyLinkVideo, 'live')).toBe(false);
-    expect(isRemakeEligibleWorkVideo(mockOnlyLinkVideo, 'mock')).toBe(true);
-    expect(isRemakeEligibleWorkVideo(localImage, 'live')).toBe(false);
-    expect(isRemakeEligibleWorkVideo(localImage, 'mock')).toBe(false);
-    expect(isRemakeEligibleWorkVideo(missingUriLocalVideo, 'live')).toBe(false);
-    expect(isRemakeEligibleWorkVideo(runningLocalVideo, 'live')).toBe(false);
-    expect(isRemakeEligibleWorkVideo(runningLocalVideo, 'mock')).toBe(false);
-
-    expect(selectEligibleWorkVideos(mixedWorks, 'live').map((t) => t.task_id)).toEqual([
-      `${LOCAL_WORK_TASK_PREFIX}album_1`,
-      `${LOCAL_WORK_TASK_PREFIX}link_1`,
-      `${LOCAL_WORK_TASK_PREFIX}web_https`,
-      `${LOCAL_WORK_TASK_PREFIX}web_blob`,
-      'gw_vid_1',
-    ]);
-
-    const liveWorksTab = buildRecentProjectItems({
-      tab: 'works',
-      albumVideos,
-      works: mixedWorks,
-      dataMode: 'live',
-    });
-    expect(liveWorksTab.map((x) => x.key)).toEqual([
-      `work:${LOCAL_WORK_TASK_PREFIX}album_1`,
-      'work:gw_vid_1',
-      `work:${LOCAL_WORK_TASK_PREFIX}link_1`,
-      `work:${LOCAL_WORK_TASK_PREFIX}web_https`,
-      `work:${LOCAL_WORK_TASK_PREFIX}web_blob`,
-    ]);
-
-    const liveAllTab = buildRecentProjectItems({
-      tab: 'all',
-      albumVideos,
-      works: mixedWorks,
-      dataMode: 'live',
-    });
-    expect(liveAllTab.map((x) => x.key)).toEqual([
-      `work:${LOCAL_WORK_TASK_PREFIX}album_1`,
-      'album:ph://album_mid',
-      'work:gw_vid_1',
-      `work:${LOCAL_WORK_TASK_PREFIX}link_1`,
-      `work:${LOCAL_WORK_TASK_PREFIX}web_https`,
-      `work:${LOCAL_WORK_TASK_PREFIX}web_blob`,
-    ]);
-
-    const mockWorksTab = buildRecentProjectItems({
-      tab: 'works',
-      albumVideos: [],
-      works: [albumLocalVideo, mockOnlyLinkVideo, localImage],
-      dataMode: 'mock',
-    });
-    expect(mockWorksTab.map((x) => x.key)).toEqual([
-      `work:${LOCAL_WORK_TASK_PREFIX}album_1`,
-      `work:${LOCAL_WORK_TASK_PREFIX}mock_link`,
-    ]);
-
-    const mockAllTab = buildRecentProjectItems({
-      tab: 'all',
-      albumVideos: [],
-      works: [mockOnlyLinkVideo, localImage],
-      dataMode: 'mock',
-    });
-    expect(mockAllTab.map((x) => x.key)).toEqual([`work:${LOCAL_WORK_TASK_PREFIX}mock_link`]);
-  });
-
-  it('clamps >30s work videos to 30s in Mock mode while preserving rawDurationSec', () => {
-    const longVideo: MediaVideoMeta = {
-      uri: 'file:///Documents/starmiro-local-works/long.mp4',
-      fileName: '长视频',
-      container: 'mp4',
-      durationSec: 45,
-      rawDurationSec: 45,
-      width: 1080,
-      height: 1920,
-      sourceKind: 'album',
-    };
-    const mockEligibility = evaluateRecentVideoEligibility(45, 'mock');
-    expect(normalizeRecentSelectedWorkVideo(longVideo, mockEligibility)).toEqual({
-      ...longVideo,
-      durationSec: 30,
-      rawDurationSec: 45,
-    });
-
-    const normalVideo: MediaVideoMeta = {
-      ...longVideo,
-      durationSec: 16,
-      rawDurationSec: 16,
-    };
-    expect(
-      normalizeRecentSelectedWorkVideo(normalVideo, evaluateRecentVideoEligibility(16, 'live')),
-    ).toBe(normalVideo);
   });
 });
 
@@ -525,19 +224,29 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(remakeSrc).toContain('clearRemakeAutoOpenPicker()');
     expect(remakeSrc).toContain('!isRecentPickerVisible');
     expect(remakeSrc).toContain('<RecentProjectPickerSheet');
-    expect(remakeSrc).toContain("openRecentProjectPicker('all')");
+    expect(remakeSrc).toContain("openRecentProjectPicker('album')");
+    expect(remakeSrc).toContain('initialPrimaryTab={resolvedRecentPickerPrimaryTab}');
+    expect(remakeSrc).not.toContain('onSyncWorks=');
+    expect(remakeSrc).not.toContain('works={works}');
   });
 
-  it('enforces overlay presentation, level-1 tabs, recommendation feed, typography, touch targets, and neutral link rules in RecentProjectPickerSheet', async () => {
+  it('enforces overlay presentation, 3 level-1 tabs, recommendation feed, typography, touch targets, and neutral link rules in RecentProjectPickerSheet', async () => {
     const [sheetSrc, modalSrc] = await Promise.all([
       readRepoText('src/components/remake/RecentProjectPickerSheet.tsx'),
       readRepoText('src/components/ui/TemplateVideoPreviewModal.tsx'),
     ]);
 
     expect(sheetSrc).toContain('REFERENCE_PICKER_PRIMARY_TABS');
-    expect(sheetSrc).toContain('RECENT_PROJECT_TABS');
+    expect(sheetSrc).not.toContain('RECENT_PROJECT_TABS');
+    expect(sheetSrc).not.toContain('最近项目');
+    expect(sheetSrc).not.toContain('worksPagination');
     expect(sheetSrc).toContain('resolveReferencePickerFooterSummary');
-    expect(sheetSrc).toContain('关闭最近项目');
+    expect(sheetSrc).toContain('关闭参考视频选择');
+    expect(sheetSrc).toContain('仅可访问部分相册视频');
+    expect(sheetSrc).toContain('选择更多');
+    expect(sheetSrc).toContain("primaryTab === 'templates'");
+    expect(sheetSrc).toContain("primaryTab === 'link'");
+    expect(sheetSrc).toContain("primaryTab === 'album'");
     expect(sheetSrc).toContain('extractHomeFeedCategories');
     expect(sheetSrc).toContain('filterTemplatesByCategory');
     expect(sheetSrc).toContain('rankTemplatesLocallyByPreferences');
@@ -577,7 +286,7 @@ describe('recent project picker architectural and UI contracts', () => {
     }
   });
 
-  it('resets template and recent FlatList scroll offsets to top on category/sub-tab switch', async () => {
+  it('resets template and album FlatList scroll offsets to top on category/tab switch', async () => {
     const sheetSrc = await readRepoText('src/components/remake/RecentProjectPickerSheet.tsx');
 
     expect(sheetSrc).toContain(
@@ -598,7 +307,7 @@ describe('recent project picker architectural and UI contracts', () => {
       /useEffect\(\(\) => \{\s*if \(primaryTab === 'templates'\) \{\s*templateListRef\.current\?\.scrollToOffset\(\{ offset: 0, animated: false \}\);\s*\}\s*\}, \[primaryTab, activeTemplateCategory\]\);/,
     );
     expect(sheetSrc).toMatch(
-      /useEffect\(\(\) => \{\s*if \(primaryTab === 'recent' && activeTab !== 'link'\) \{\s*recentListRef\.current\?\.scrollToOffset\(\{ offset: 0, animated: false \}\);\s*\}\s*\}, \[primaryTab, activeTab\]\);/,
+      /useEffect\(\(\) => \{\s*if \(primaryTab === 'album'\) \{\s*recentListRef\.current\?\.scrollToOffset\(\{ offset: 0, animated: false \}\);\s*\}\s*\}, \[primaryTab\]\);/,
     );
   });
 
