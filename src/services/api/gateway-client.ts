@@ -38,6 +38,9 @@ import type {
   AppBillingOrder,
   AppBillingRestoreResult,
 } from '@/domain/influencer/app-billing';
+import type {
+  AdminPublishTemplateResponse,
+} from '@/domain/influencer/admin-template-publish';
 import type { LinkImportReportPayload } from '@/domain/influencer/link-telemetry';
 import type {
   ResearchVideoGatewayDto,
@@ -66,18 +69,20 @@ export class GatewayError extends Error {
   status: number;
   retryable?: boolean;
   retryAfterSec?: number;
+  data?: unknown;
 
   constructor(
     message: string,
     code: string = 'gateway_error',
     status: number = 400,
-    extra?: { retryable?: boolean; retryAfterSec?: number },
+    extra?: { retryable?: boolean; retryAfterSec?: number; data?: unknown },
   ) {
     super(message);
     this.code = code;
     this.status = status;
     this.retryable = extra?.retryable;
     this.retryAfterSec = extra?.retryAfterSec;
+    this.data = extra?.data;
   }
 
   get isInsufficientCredits(): boolean {
@@ -147,6 +152,7 @@ async function requestJson<T>(
     throw new GatewayError(msg, code, res.status, {
       retryable: body.retryable,
       retryAfterSec: typeof body.retry_after_sec === 'number' ? body.retry_after_sec : undefined,
+      data: body.data,
     });
   }
 
@@ -158,6 +164,11 @@ export interface SelfUserInfo {
   username: string;
   display_name?: string;
   quota: number;
+  role?: number;
+  permissions?: {
+    influencer_admin_write?: boolean;
+    [key: string]: unknown;
+  };
 }
 
 export interface CliTaskListResponse {
@@ -671,6 +682,21 @@ export const gatewayApi = {
         body: JSON.stringify(payload),
       },
       { timeoutMs: 8_000 },
+    );
+  },
+
+  publishAdminExploreTemplateFromLink(
+    token: string,
+    payload: { url: string; title?: string; category?: string; tags?: string[] },
+  ) {
+    return requestJson<AdminPublishTemplateResponse>(
+      '/api/influencer/admin/explore/app/publish-link',
+      token,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { timeoutMs: 120_000 },
     );
   },
 

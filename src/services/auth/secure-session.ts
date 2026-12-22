@@ -108,17 +108,23 @@ export interface DeviceCodeStart {
   interval: number;
 }
 
-export async function startDeviceLogin(): Promise<DeviceCodeStart> {
+export async function startDeviceLogin(opts?: {
+  scopeProfile?: 'personal' | 'influencer_admin';
+}): Promise<DeviceCodeStart> {
   let res: Response;
+  const payload: Record<string, string> = {
+    client_name: Platform.OS === 'web' ? '星镜拍 H5' : '星镜拍 iOS/Android App',
+  };
+  if (opts?.scopeProfile === 'influencer_admin') {
+    payload.scope_profile = 'influencer_admin';
+  }
   try {
     res = await fetchWithTimeout(
       `${getApiBaseUrl()}/api/user/device/code`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_name: Platform.OS === 'web' ? '星镜拍 H5' : '星镜拍 iOS/Android App',
-        }),
+        body: JSON.stringify(payload),
       },
       15_000,
     );
