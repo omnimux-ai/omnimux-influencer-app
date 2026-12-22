@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   formatUpdateCheckErrorMessage,
+  formatUpdateOpenErrorMessage,
   shouldPresentAutoUpdatePrompt,
   shouldRunAutoUpdateCheck,
   type UpdateCheckEvaluation,
@@ -236,11 +237,11 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => ({
     try {
       const opened = await openAppUpdateTarget(targetEvaluation);
       if (!opened) {
-        useToastStore.getState().show('无法打开更新页面，请稍后重试', 'error');
+        useToastStore.getState().show(formatUpdateOpenErrorMessage(targetEvaluation.updateUrl), 'error');
       }
       return opened;
     } catch {
-      useToastStore.getState().show('无法打开更新页面，请稍后重试', 'error');
+      useToastStore.getState().show(formatUpdateOpenErrorMessage(targetEvaluation.updateUrl), 'error');
       return false;
     } finally {
       set({ openingUpdate: false });

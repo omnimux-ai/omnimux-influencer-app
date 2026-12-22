@@ -58,6 +58,8 @@ jobs:
           EXPO_PUBLIC_API_BASE_URL: ${{ vars.H5_API_BASE_URL || 'https://omnimux.ai' }}
           EXPO_PUBLIC_WEB_ORIGIN: ${{ vars.H5_WEB_ORIGIN || 'https://app.omnimux.ai' }}
           EXPO_PUBLIC_WEB_BUILD_ID: ${{ github.sha }}
+          DEPLOY_IOS_UPDATE_URL: ${{ vars.IOS_UPDATE_URL || secrets.IOS_UPDATE_URL || '' }}
+          DEPLOY_ANDROID_UPDATE_URL: ${{ vars.ANDROID_UPDATE_URL || secrets.ANDROID_UPDATE_URL || '' }}
         run: |
           bun run export:web
           test -f dist/index.html
@@ -66,8 +68,53 @@ jobs:
           test -f dist/_headers
           node -e '
             const fs = require("fs");
+            const itmsBetaAllowedHosts = new Set(["beta.itunes.apple.com", "testflight.apple.com"]);
+            function normalizeDeployUpdateUrl(raw, platform) {
+              const trimmed = String(raw || "").trim();
+              if (!trimmed) return null;
+              if (platform === "ios" && /^itms-beta:\/\/$/i.test(trimmed)) {
+                return "itms-beta://";
+              }
+              let parsed;
+              try {
+                parsed = new URL(trimmed);
+              } catch {
+                return undefined;
+              }
+              if (parsed.username || parsed.password) return undefined;
+              if (parsed.protocol === "https:") {
+                return parsed.toString();
+              }
+              if (
+                platform === "ios" &&
+                parsed.protocol === "itms-beta:" &&
+                /^itms-beta:\/\//i.test(trimmed) &&
+                !parsed.port
+              ) {
+                const host = parsed.hostname.toLowerCase();
+                if (!itmsBetaAllowedHosts.has(host)) return undefined;
+                return `itms-beta://${host}${parsed.pathname}${parsed.search}${parsed.hash}`;
+              }
+              return undefined;
+            }
             const file = "dist/version.json";
             const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+            const iosRaw = (process.env.DEPLOY_IOS_UPDATE_URL || "").trim();
+            if (iosRaw) {
+              const iosUrl = normalizeDeployUpdateUrl(iosRaw, "ios");
+              if (!iosUrl) {
+                throw new Error("Invalid deploy update URL for iOS");
+              }
+              manifest.ios = { ...(manifest.ios || {}), updateUrl: iosUrl };
+            }
+            const androidRaw = (process.env.DEPLOY_ANDROID_UPDATE_URL || "").trim();
+            if (androidRaw) {
+              const androidUrl = normalizeDeployUpdateUrl(androidRaw, "android");
+              if (!androidUrl) {
+                throw new Error("Invalid deploy update URL for Android");
+              }
+              manifest.android = { ...(manifest.android || {}), updateUrl: androidUrl };
+            }
             manifest.web = { ...(manifest.web || {}), version: manifest.version, buildId: process.env.EXPO_PUBLIC_WEB_BUILD_ID };
             manifest.updatedAt = new Date().toISOString();
             fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");

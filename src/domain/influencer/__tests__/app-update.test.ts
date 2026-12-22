@@ -6,18 +6,25 @@ import {
   buildUpdateCheckRequestUrl,
   compareSemver,
   evaluateAppUpdate,
+  executeAppUpdateOpen,
   formatAppReleaseKey,
   formatAppVersionLabel,
   formatUpdateCheckErrorMessage,
+  formatUpdateOpenErrorMessage,
   hasAvailableAppUpdate,
+  isTestFlightSchemeUrl,
   normalizeSafeUpdateUrl,
   parsePositiveBuildNumber,
   parseSemver,
   parseStoredAppUpdatePrefs,
   parseVersionManifest,
+  resolveAppUpdateOpenStrategy,
+  resolveUpdateBrowserFallbackUrl,
   shouldPresentAutoUpdatePrompt,
   shouldRunAutoUpdateCheck,
   shouldShowHomeUpdateBadge,
+  type AppUpdateOpenDeps,
+  type UpdateCheckEvaluation,
 } from '../app-update';
 import { RequestTimeoutError } from '../network-resilience';
 
@@ -66,17 +73,263 @@ describe('app version and update check contract', () => {
     expect(parsePositiveBuildNumber(null)).toBeNull();
   });
 
-  it('accepts only explicit https:// update URLs', () => {
+  it('accepts safe https:// and allowlisted iOS itms-beta:// update URLs', () => {
     expect(normalizeSafeUpdateUrl('https://apps.apple.com/app/id123')).toBe(
       'https://apps.apple.com/app/id123',
     );
     expect(normalizeSafeUpdateUrl('  https://testflight.apple.com/join/abc  ')).toBe(
       'https://testflight.apple.com/join/abc',
     );
+    expect(normalizeSafeUpdateUrl('itms-beta://')).toBe('itms-beta://');
+    expect(normalizeSafeUpdateUrl('  ITMS-BETA://  ', 'ios')).toBe('itms-beta://');
+    expect(normalizeSafeUpdateUrl('ITMS-BETA://Beta.Itunes.Apple.COM/v1/app/123456', 'ios')).toBe(
+      'itms-beta://beta.itunes.apple.com/v1/app/123456',
+    );
+    expect(normalizeSafeUpdateUrl('itms-beta://testflight.apple.com/join/AbC123?x=1', 'ios')).toBe(
+      'itms-beta://testflight.apple.com/join/AbC123?x=1',
+    );
+    expect(normalizeSafeUpdateUrl('itms-beta://', 'android')).toBeNull();
+    expect(normalizeSafeUpdateUrl('itms-beta://', 'web')).toBeNull();
+    expect(
+      normalizeSafeUpdateUrl('itms-beta://beta.itunes.apple.com/v1/app/123456', 'android'),
+    ).toBeNull();
+    expect(
+      normalizeSafeUpdateUrl('itms-beta://testflight.apple.com/join/abc', 'web'),
+    ).toBeNull();
+
+    expect(normalizeSafeUpdateUrl('itms-beta://evil.example.com/path')).toBeNull();
+    expect(normalizeSafeUpdateUrl('itms-beta://testflight.apple.com:443/join/abc')).toBeNull();
+    expect(normalizeSafeUpdateUrl('itms-beta://user@testflight.apple.com/join/abc')).toBeNull();
+    expect(normalizeSafeUpdateUrl('https://user:pass@apps.apple.com/app/id123')).toBeNull();
+    expect(normalizeSafeUpdateUrl('itms-beta:')).toBeNull();
+    expect(normalizeSafeUpdateUrl('itms-beta:///foo')).toBeNull();
+    expect(normalizeSafeUpdateUrl('itms-services://?action=download-manifest')).toBeNull();
     expect(normalizeSafeUpdateUrl('http://example.com/update')).toBeNull();
     expect(normalizeSafeUpdateUrl('javascript:alert(1)')).toBeNull();
     expect(normalizeSafeUpdateUrl('not-a-url')).toBeNull();
     expect(normalizeSafeUpdateUrl(null)).toBeNull();
+
+    expect(isTestFlightSchemeUrl('itms-beta://')).toBe(true);
+    expect(isTestFlightSchemeUrl('  ITMS-BETA://beta.itunes.apple.com/v1/app/123 ')).toBe(true);
+    expect(isTestFlightSchemeUrl('https://testflight.apple.com/join/abc')).toBe(false);
+    expect(isTestFlightSchemeUrl(null)).toBe(false);
+  });
+
+  it('scopes itms-beta:// manifest updateUrl strictly to iOS', () => {
+    const parsed = parseVersionManifest({
+      schemaVersion: 1,
+      version: '1.1.0',
+      ios: {
+        version: '1.1.0',
+        buildNumber: '29',
+        updateUrl: 'itms-beta://',
+      },
+      android: {
+        version: '1.1.0',
+        versionCode: 2,
+        updateUrl: 'itms-beta://',
+      },
+      web: {
+        version: '1.1.0',
+        buildId: 'web-29',
+        updateUrl: 'itms-beta://',
+      },
+      notes: [],
+    });
+
+    expect(parsed?.ios?.updateUrl).toBe('itms-beta://');
+    expect(parsed?.android?.updateUrl).toBeNull();
+    expect(parsed?.web?.updateUrl).toBeNull();
+  });
+
+  it('selects open strategy, browser fallback URLs, call ordering, and error copy cleanly', async () => {
+    expect(resolveAppUpdateOpenStrategy('https://testflight.apple.com/join/abc', 'ios')).toBe(
+      'system_linking_first',
+    );
+    expect(resolveAppUpdateOpenStrategy('https://apps.apple.com/app/id123', 'ios')).toBe(
+      'system_linking_first',
+    );
+    expect(resolveAppUpdateOpenStrategy('https://itunes.apple.com/app/id123', 'ios')).toBe(
+      'system_linking_first',
+    );
+    expect(resolveAppUpdateOpenStrategy('https://beta.itunes.apple.com/v1/app/123', 'ios')).toBe(
+      'system_linking_first',
+    );
+    expect(resolveAppUpdateOpenStrategy('itms-beta://', 'ios')).toBe('system_linking_first');
+    expect(resolveAppUpdateOpenStrategy('https://app.omnimux.ai/release', 'ios')).toBe(
+      'in_app_browser_first',
+    );
+    expect(resolveAppUpdateOpenStrategy('https://play.google.com/store/apps/details?id=x', 'android')).toBe(
+      'system_linking_first',
+    );
+    expect(resolveAppUpdateOpenStrategy('https://app.omnimux.ai/release', 'android')).toBe(
+      'in_app_browser_first',
+    );
+    expect(resolveAppUpdateOpenStrategy('https://testflight.apple.com/join/abc', 'web')).toBe(
+      'in_app_browser_first',
+    );
+
+    expect(resolveUpdateBrowserFallbackUrl('https://testflight.apple.com/join/abc')).toBe(
+      'https://testflight.apple.com/join/abc',
+    );
+    expect(resolveUpdateBrowserFallbackUrl('itms-beta://testflight.apple.com/join/abc?x=1')).toBe(
+      'https://testflight.apple.com/join/abc?x=1',
+    );
+    expect(resolveUpdateBrowserFallbackUrl('itms-beta://testflight.apple.com')).toBeNull();
+    expect(resolveUpdateBrowserFallbackUrl('itms-beta://testflight.apple.com/')).toBeNull();
+    expect(
+      resolveUpdateBrowserFallbackUrl('itms-beta://beta.itunes.apple.com/v1/app/123456'),
+    ).toBeNull();
+    expect(resolveUpdateBrowserFallbackUrl('itms-beta://')).toBeNull();
+
+    const makeAvailable = (
+      updateUrl: string | null,
+      canReloadWeb = false,
+    ): Extract<UpdateCheckEvaluation, { status: 'update_available' }> => ({
+      status: 'update_available',
+      currentLabel: '1.0.0 (28)',
+      latestLabel: '1.0.0 (29)',
+      releaseKey: 'ios:1.0.0+29',
+      isForced: false,
+      updateUrl,
+      notes: [],
+      canReloadWeb,
+      checkedAt: 1000,
+    });
+
+    const createDeps = (
+      platform: AppUpdateOpenDeps['platform'],
+      overrides?: Partial<AppUpdateOpenDeps>,
+    ) => {
+      const calls: string[] = [];
+      const deps: AppUpdateOpenDeps = {
+        platform,
+        openSystemUrl: async (url) => {
+          calls.push(`system:${url}`);
+        },
+        openInAppBrowser: async (url) => {
+          calls.push(`browser:${url}`);
+        },
+        openWebTab: (url) => {
+          calls.push(`tab:${url}`);
+          return true;
+        },
+        assignWebLocation: (url) => {
+          calls.push(`assign:${url}`);
+        },
+        reloadWeb: () => {
+          calls.push('reload');
+          return true;
+        },
+        ...overrides,
+      };
+      return { calls, deps };
+    };
+
+    // iOS TestFlight HTTPS: system linking first, fallback to browser on error.
+    {
+      const { calls, deps } = createDeps('ios');
+      expect(await executeAppUpdateOpen(makeAvailable('https://testflight.apple.com/join/abc'), deps)).toBe(true);
+      expect(calls).toEqual(['system:https://testflight.apple.com/join/abc']);
+    }
+    {
+      const calls: string[] = [];
+      const { deps } = createDeps('ios', {
+        openSystemUrl: async (url) => {
+          calls.push(`system:${url}`);
+          throw new Error('no universal link handler');
+        },
+        openInAppBrowser: async (url) => {
+          calls.push(`browser:${url}`);
+        },
+      });
+      expect(await executeAppUpdateOpen(makeAvailable('https://testflight.apple.com/join/abc'), deps)).toBe(true);
+      expect(calls).toEqual([
+        'system:https://testflight.apple.com/join/abc',
+        'browser:https://testflight.apple.com/join/abc',
+      ]);
+    }
+
+    // iOS App Store HTTPS: system linking first.
+    {
+      const { calls, deps } = createDeps('ios');
+      expect(await executeAppUpdateOpen(makeAvailable('https://apps.apple.com/app/id123'), deps)).toBe(true);
+      expect(calls).toEqual(['system:https://apps.apple.com/app/id123']);
+    }
+
+    // iOS bare itms-beta:// and beta.itunes.apple.com scheme: system only, never browser fallback.
+    for (const schemeUrl of [
+      'itms-beta://',
+      'itms-beta://beta.itunes.apple.com/v1/app/123456',
+    ]) {
+      const calls: string[] = [];
+      const { deps } = createDeps('ios', {
+        openSystemUrl: async (url) => {
+          calls.push(`system:${url}`);
+          throw new Error('testflight missing');
+        },
+        openInAppBrowser: async (url) => {
+          calls.push(`browser:${url}`);
+        },
+      });
+      expect(await executeAppUpdateOpen(makeAvailable(schemeUrl), deps)).toBe(false);
+      expect(calls).toEqual([`system:${schemeUrl}`]);
+    }
+
+    // iOS itms-beta://testflight.apple.com/join/abc: falls back to https://testflight.apple.com/join/abc.
+    {
+      const calls: string[] = [];
+      const { deps } = createDeps('ios', {
+        openSystemUrl: async (url) => {
+          calls.push(`system:${url}`);
+          throw new Error('scheme unavailable');
+        },
+        openInAppBrowser: async (url) => {
+          calls.push(`browser:${url}`);
+        },
+      });
+      expect(
+        await executeAppUpdateOpen(makeAvailable('itms-beta://testflight.apple.com/join/abc'), deps),
+      ).toBe(true);
+      expect(calls).toEqual([
+        'system:itms-beta://testflight.apple.com/join/abc',
+        'browser:https://testflight.apple.com/join/abc',
+      ]);
+    }
+
+    // iOS ordinary HTTPS: in-app browser first, fallback to system linking.
+    {
+      const calls: string[] = [];
+      const { deps } = createDeps('ios', {
+        openInAppBrowser: async (url) => {
+          calls.push(`browser:${url}`);
+          throw new Error('browser error');
+        },
+        openSystemUrl: async (url) => {
+          calls.push(`system:${url}`);
+        },
+      });
+      expect(await executeAppUpdateOpen(makeAvailable('https://app.omnimux.ai/release'), deps)).toBe(true);
+      expect(calls).toEqual([
+        'browser:https://app.omnimux.ai/release',
+        'system:https://app.omnimux.ai/release',
+      ]);
+    }
+
+    // Android and Web reject itms-beta:// without calling any opener.
+    for (const platform of ['android', 'web'] as const) {
+      const { calls, deps } = createDeps(platform);
+      expect(await executeAppUpdateOpen(makeAvailable('itms-beta://'), deps)).toBe(false);
+      expect(calls).toEqual([]);
+    }
+
+    expect(formatUpdateOpenErrorMessage('itms-beta://')).toBe(
+      '无法打开 TestFlight，请确认已安装 TestFlight 后重试',
+    );
+    expect(formatUpdateOpenErrorMessage('https://testflight.apple.com/join/abc')).toBe(
+      '无法打开更新页面，请稍后重试',
+    );
+    expect(formatUpdateOpenErrorMessage(null)).toBe('无法打开更新页面，请稍后重试');
   });
 
   it('rejects HTML, missing schemaVersion, and malformed platform entries in parseVersionManifest', () => {
@@ -282,22 +535,29 @@ describe('app version and update check contract', () => {
   });
 
   it('keeps public/version.json synced with app.config.ts and public/_headers configured', async () => {
-    const [appConfigSrc, versionJsonText, headersText] = await Promise.all([
-      readRepoFile('app.config.ts'),
-      readRepoFile('public/version.json'),
-      readRepoFile('public/_headers'),
-    ]);
+    const [appConfigSrc, versionJsonText, headersText, updateServiceSrc, updateStoreSrc] =
+      await Promise.all([
+        readRepoFile('app.config.ts'),
+        readRepoFile('public/version.json'),
+        readRepoFile('public/_headers'),
+        readRepoFile('src/services/app-update-service.ts'),
+        readRepoFile('src/stores/app-update-store.ts'),
+      ]);
 
     const versionMatch = /version:\s*'([^']+)'/.exec(appConfigSrc);
     const buildMatch = /buildNumber:\s*'([^']+)'/.exec(appConfigSrc);
     expect(versionMatch).not.toBeNull();
     expect(buildMatch).not.toBeNull();
+    expect(appConfigSrc).toContain("LSApplicationQueriesSchemes: ['itms-beta']");
+    expect(updateServiceSrc).toContain('executeAppUpdateOpen');
+    expect(updateStoreSrc).toContain('formatUpdateOpenErrorMessage');
 
     const parsed = parseVersionManifest(JSON.parse(versionJsonText));
     expect(parsed).not.toBeNull();
     expect(parsed!.version).toBe(versionMatch![1]);
     expect(parsed!.ios?.version).toBe(versionMatch![1]);
     expect(parsed!.ios?.buildNumber).toBe(buildMatch![1]);
+    expect(parsed!.ios?.updateUrl).toBeNull();
 
     expect(headersText).toContain('/version.json');
     expect(headersText).toContain('no-store');

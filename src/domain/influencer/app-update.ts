@@ -68,6 +68,28 @@ export interface StoredAppUpdatePrefs {
 const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)$/i;
 const POSITIVE_INT_RE = /^\d+$/;
 const MAX_RELEASE_NOTES = 5;
+const ITMS_BETA_BARE_URL = 'itms-beta://';
+const ITMS_BETA_SCHEME_RE = /^itms-beta:\/\//i;
+const ITMS_BETA_BARE_RE = /^itms-beta:\/\/$/i;
+const ITMS_BETA_ALLOWED_HOSTS = new Set(['beta.itunes.apple.com', 'testflight.apple.com']);
+const IOS_SYSTEM_LINKING_HOSTS = new Set([
+  'testflight.apple.com',
+  'beta.itunes.apple.com',
+  'apps.apple.com',
+  'itunes.apple.com',
+]);
+const ANDROID_SYSTEM_LINKING_HOSTS = new Set(['play.google.com']);
+
+export type UpdateOpenStrategy = 'system_linking_first' | 'in_app_browser_first';
+
+export interface AppUpdateOpenDeps {
+  platform: AppPlatform;
+  openSystemUrl: (url: string) => Promise<unknown>;
+  openInAppBrowser: (url: string) => Promise<unknown>;
+  openWebTab: (url: string) => boolean;
+  assignWebLocation: (url: string) => void;
+  reloadWeb: () => boolean;
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -128,19 +150,164 @@ export function parsePositiveBuildNumber(raw: unknown): number | null {
 }
 
 /**
- * Allows only explicit `https://` update URLs so untrusted manifests cannot trigger arbitrary schemes.
+ * Allows `https://` update URLs and, on iOS, bare `itms-beta://` or allowlisted Apple TestFlight hosts.
  */
-export function normalizeSafeUpdateUrl(raw: unknown): string | null {
+export function normalizeSafeUpdateUrl(raw: unknown, platform?: AppPlatform): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
+
+  const allowsItmsBeta = platform === undefined || platform === 'ios';
+  if (ITMS_BETA_BARE_RE.test(trimmed)) {
+    return allowsItmsBeta ? ITMS_BETA_BARE_URL : null;
+  }
+
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:') return null;
-    return parsed.toString();
+    if (parsed.username || parsed.password) return null;
+
+    if (parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+
+    if (parsed.protocol === 'itms-beta:') {
+      if (!allowsItmsBeta) return null;
+      if (!ITMS_BETA_SCHEME_RE.test(trimmed)) return null;
+      if (parsed.port) return null;
+      const host = parsed.hostname.toLowerCase();
+      if (!ITMS_BETA_ALLOWED_HOSTS.has(host)) return null;
+      // WHATWG URL preserves host casing for non-special schemes, so normalize it explicitly.
+      return `itms-beta://${host}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+
+    return null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Returns true when the URL uses the iOS TestFlight `itms-beta://` custom scheme.
+ */
+export function isTestFlightSchemeUrl(url: string | null | undefined): boolean {
+  if (typeof url !== 'string') return false;
+  return ITMS_BETA_SCHEME_RE.test(url.trim());
+}
+
+/**
+ * Routes TestFlight/store links through system linking first so Universal Links and native schemes launch directly.
+ */
+export function resolveAppUpdateOpenStrategy(
+  url: string,
+  platform: AppPlatform,
+): UpdateOpenStrategy {
+  const safeUrl = normalizeSafeUpdateUrl(url, platform);
+  if (!safeUrl || platform === 'web') {
+    return 'in_app_browser_first';
+  }
+  if (isTestFlightSchemeUrl(safeUrl)) {
+    return 'system_linking_first';
+  }
+  try {
+    const host = new URL(safeUrl).hostname.toLowerCase();
+    if (platform === 'ios' && IOS_SYSTEM_LINKING_HOSTS.has(host)) {
+      return 'system_linking_first';
+    }
+    if (platform === 'android' && ANDROID_SYSTEM_LINKING_HOSTS.has(host)) {
+      return 'system_linking_first';
+    }
+  } catch {
+    return 'in_app_browser_first';
+  }
+  return 'in_app_browser_first';
+}
+
+/**
+ * Returns a browser-safe fallback URL for a failed system-linking open, without inventing web pages for bare or internal schemes.
+ */
+export function resolveUpdateBrowserFallbackUrl(url: string): string | null {
+  const safeUrl = normalizeSafeUpdateUrl(url);
+  if (!safeUrl || safeUrl === ITMS_BETA_BARE_URL) return null;
+  try {
+    const parsed = new URL(safeUrl);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    if (
+      parsed.protocol === 'itms-beta:' &&
+      parsed.hostname.toLowerCase() === 'testflight.apple.com' &&
+      parsed.pathname &&
+      parsed.pathname !== '/'
+    ) {
+      return new URL(
+        `https://testflight.apple.com${parsed.pathname}${parsed.search}${parsed.hash}`,
+      ).toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Executes the validated update action according to platform and target link strategy.
+ */
+export async function executeAppUpdateOpen(
+  result: Extract<UpdateCheckEvaluation, { status: 'update_available' }>,
+  deps: AppUpdateOpenDeps,
+): Promise<boolean> {
+  if (result.canReloadWeb) {
+    return deps.platform === 'web' ? deps.reloadWeb() : false;
+  }
+
+  const safeUrl = normalizeSafeUpdateUrl(result.updateUrl, deps.platform);
+  if (!safeUrl) return false;
+
+  if (deps.platform === 'web') {
+    if (!deps.openWebTab(safeUrl)) {
+      deps.assignWebLocation(safeUrl);
+    }
+    return true;
+  }
+
+  const strategy = resolveAppUpdateOpenStrategy(safeUrl, deps.platform);
+  if (strategy === 'system_linking_first') {
+    try {
+      await deps.openSystemUrl(safeUrl);
+      return true;
+    } catch {
+      const fallbackUrl = resolveUpdateBrowserFallbackUrl(safeUrl);
+      if (!fallbackUrl) return false;
+      try {
+        await deps.openInAppBrowser(fallbackUrl);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  try {
+    await deps.openInAppBrowser(safeUrl);
+    return true;
+  } catch {
+    try {
+      await deps.openSystemUrl(safeUrl);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/**
+ * Formats an actionable error message when opening the update destination fails.
+ */
+export function formatUpdateOpenErrorMessage(updateUrl: string | null | undefined): string {
+  if (isTestFlightSchemeUrl(updateUrl)) {
+    return '无法打开 TestFlight，请确认已安装 TestFlight 后重试';
+  }
+  return '无法打开更新页面，请稍后重试';
 }
 
 function normalizeVersionText(version: string): string {
@@ -243,7 +410,7 @@ function parsePlatformEntry(
     force = raw.force;
   }
 
-  const updateUrl = normalizeSafeUpdateUrl(raw.updateUrl);
+  const updateUrl = normalizeSafeUpdateUrl(raw.updateUrl, platform);
   const notes = parseReleaseNotes(raw.notes);
 
   return {
