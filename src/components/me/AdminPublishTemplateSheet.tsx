@@ -9,7 +9,9 @@ import { InkButton } from '@/components/ui/InkButton';
 import {
   buildMockPublishedTemplate,
   classifyAdminPublishError,
+  formatAdminTagLabels,
   formatAdminTemplateMetaLine,
+  sanitizeAdminCopyText,
   validateAdminPublishLinkInput,
   type AdminPublishedTemplateDto,
 } from '@/domain/influencer/admin-template-publish';
@@ -54,6 +56,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
   const [urlInput, setUrlInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [errorTone, setErrorTone] = useState<'error' | 'info'>('error');
   const [forceScopePrompt, setForceScopePrompt] = useState(false);
   const [phase, setPhase] = useState<SheetPhase>({ kind: 'input' });
 
@@ -77,7 +80,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
 
   const handleViewHome = () => {
     setExploreCategory('recommended');
-    if (dataMode === 'live') {
+    if (dataMode === 'live' && phase.kind !== 'success') {
       void loadExploreFeed({ category: 'recommended', refresh: true });
     }
     handleClose();
@@ -153,9 +156,11 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
       }
       if (outcome.kind === 'scope_required') {
         setForceScopePrompt(true);
+        setErrorTone('error');
         setErrorText(outcome.message);
         return;
       }
+      setErrorTone(outcome.kind === 'in_progress' ? 'info' : 'error');
       setErrorText(outcome.message);
     } finally {
       setSubmitting(false);
@@ -168,13 +173,14 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
   ) => {
     const metaLine = formatAdminTemplateMetaLine({
       category: template.category,
-      categoryLabel,
+      categoryLabel: categoryLabel ? sanitizeAdminCopyText(categoryLabel) : undefined,
       durationSec: template.durationSec,
     });
     const coverSource = template.thumbPath
       ? { uri: template.thumbPath }
       : (MEDIA_ASSETS.starmiroChineseStyle as number);
-    const tagsLine = (template.tags ?? []).slice(0, 6).join(' ');
+    const displayTitle = sanitizeAdminCopyText(template.title) || '新发布模板';
+    const tagsLine = formatAdminTagLabels(template.tags).join(' ');
 
     return (
       <View style={styles.resultCard}>
@@ -188,7 +194,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
         </View>
         <View style={styles.resultMeta}>
           <Text style={styles.resultTitle} numberOfLines={2}>
-            {template.title}
+            {displayTitle}
           </Text>
           {metaLine ? <Text style={styles.resultSub}>{metaLine}</Text> : null}
           {tagsLine ? (
@@ -282,6 +288,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
       visible
       title={title}
       presentation="overlay"
+      dismissible={!submitting && !loginBusy}
       onClose={handleClose}
       footer={footer}
     >
@@ -321,7 +328,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="清空链接输入"
-                hitSlop={10}
+                hitSlop={6}
                 onPress={() => {
                   setUrlInput('');
                   setErrorText(null);
@@ -338,7 +345,11 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
               <Text style={styles.progressText}>正在解析视频并自动识别标签</Text>
             </View>
           ) : null}
-          {errorText ? <Text style={styles.errorText}>{errorText}</Text> : null}
+          {errorText ? (
+            <Text style={[styles.errorText, errorTone === 'info' && styles.infoText]}>
+              {errorText}
+            </Text>
+          ) : null}
         </View>
       ) : (
         <View style={styles.body}>
@@ -372,7 +383,7 @@ const styles = StyleSheet.create({
     ...SQUIRCLE,
     minHeight: 108,
     padding: 14,
-    paddingRight: 40,
+    paddingRight: 44,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
     color: COLORS.textPrimary,
@@ -407,6 +418,9 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.caption,
     color: COLORS.error,
   },
+  infoText: {
+    color: COLORS.textSecondary,
+  },
   codeBox: {
     ...SQUIRCLE,
     padding: SPACING.lg,
@@ -439,7 +453,7 @@ const styles = StyleSheet.create({
     ...SQUIRCLE,
     width: 72,
     aspectRatio: 3 / 4,
-    borderRadius: RADII.sm,
+    borderRadius: 6,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: COLORS.mediaEdge,

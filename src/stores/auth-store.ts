@@ -609,14 +609,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (get().dataMode !== 'live') {
       return false;
     }
+    const expectedAccountKey = get().accountKey;
     const flowEpoch = ++authStateEpoch;
     activeDevicePollAbort?.abort();
     const abortController = new AbortController();
     activeDevicePollAbort = abortController;
     set({ loginBusy: true });
 
+    const isStale = () => flowEpoch !== authStateEpoch || get().dataMode !== 'live';
+
     try {
       const start = await startDeviceLogin({ scopeProfile: 'influencer_admin' });
+      if (isStale()) {
+        return false;
+      }
       set({
         userCodePrompt: start.user_code,
         verificationUrl: start.verification_uri_complete,
@@ -653,23 +659,37 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         .catch((): FlowOutcome => ({ kind: 'browser_closed' }));
 
       const firstOutcome = await Promise.race([pollOutcomePromise, browserOutcomePromise]);
+      if (isStale()) {
+        abortController.abort();
+        return false;
+      }
 
       let resolvedToken: string | null = null;
       if (firstOutcome.kind === 'token') {
         await dismissDeviceLoginBrowser();
+        if (isStale()) {
+          abortController.abort();
+          return false;
+        }
         resolvedToken = firstOutcome.token;
       } else if (firstOutcome.kind === 'browser_locked') {
         abortController.abort();
         throw new Error('授权浏览器已打开，请先关闭后重试');
       } else if (firstOutcome.kind === 'error') {
         await dismissDeviceLoginBrowser();
-        if (firstOutcome.error instanceof Error && firstOutcome.error.message === 'DEVICE_POLL_ABORTED') {
+        if (
+          isStale() ||
+          (firstOutcome.error instanceof Error && firstOutcome.error.message === 'DEVICE_POLL_ABORTED')
+        ) {
           return false;
         }
         throw firstOutcome.error;
       } else {
         const finalCheck = await checkDeviceLoginTokenOnce(start.device_code);
         abortController.abort();
+        if (isStale()) {
+          return false;
+        }
         if (finalCheck.status === 'approved') {
           resolvedToken = finalCheck.token;
         } else if (finalCheck.status === 'denied') {
@@ -683,19 +703,32 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       abortController.abort();
       const me = await gatewayApi.fetchSelf(resolvedToken);
-      const billing = await fetchOptionalAppBilling(resolvedToken);
-      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+      if (isStale()) {
         return false;
       }
       const resolvedAccountKey = resolveAccountKeyFromSelf(me);
+      const granted = hasAdminTemplatePublishPermission(me);
+      if (expectedAccountKey && resolvedAccountKey && resolvedAccountKey !== expectedAccountKey) {
+        set({ userCodePrompt: null, verificationUrl: null });
+        useToastStore.getState().show('网页端授权账号与当前登录账号不一致，已保留当前会话', 'error');
+        return false;
+      }
+      if (!granted) {
+        set({ userCodePrompt: null, verificationUrl: null });
+        useToastStore.getState().show('当前账号暂无模板发布权限，已保留当前会话', 'error');
+        return false;
+      }
+      const billing = await fetchOptionalAppBilling(resolvedToken);
+      if (isStale()) {
+        return false;
+      }
       await writeStoredToken(resolvedToken, resolvedAccountKey);
-      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+      if (isStale()) {
         return false;
       }
       const effectiveQuota = billing.me?.enabled
         ? billing.me.balances.total_available_quota
         : me.quota;
-      const granted = hasAdminTemplatePublishPermission(me);
       set({
         isGuest: false,
         token: resolvedToken,
@@ -703,7 +736,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         username: me.display_name || me.username,
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
-        canPublishTemplates: granted,
+        canPublishTemplates: true,
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
         billingCatalog: billing.catalog ?? get().billingCatalog,
@@ -712,21 +745,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userCodePrompt: null,
         verificationUrl: null,
       });
-      if (!granted) {
-        useToastStore.getState().show('当前账号暂无模板发布权限', 'error');
-      }
-      return granted;
+      return true;
     } catch (err) {
       abortController.abort();
-      set({ userCodePrompt: null, verificationUrl: null });
-      const msg = err instanceof Error ? err.message : '授权失败，请重试';
-      useToastStore.getState().show(msg, 'error');
+      if (!isStale()) {
+        set({ userCodePrompt: null, verificationUrl: null });
+        const msg = err instanceof Error ? err.message : '授权失败，请重试';
+        useToastStore.getState().show(msg, 'error');
+      }
       return false;
     } finally {
       if (activeDevicePollAbort === abortController) {
         activeDevicePollAbort = null;
       }
-      set({ loginBusy: false });
+      if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
     }
   },
 

@@ -153,7 +153,7 @@ export function formatAdminTemplateMetaLine(template: {
   return parts.join(' ');
 }
 
-export function sanitizeAdminCopyText(raw: string, fallback: string): string {
+export function sanitizeAdminCopyText(raw: string, fallback = ''): string {
   const cleaned = raw.replace(/\u00b7/g, ' ').replace(/\s+/g, ' ').trim();
   return cleaned || fallback;
 }
@@ -228,6 +228,50 @@ export function classifyAdminPublishError(err: unknown): AdminPublishErrorOutcom
   }
 
   return { kind: 'error', message };
+}
+
+const ADMIN_TAG_DISPLAY_LABELS: Record<string, string> = {
+  gesture_dance: '手势舞',
+  kpop_beat: '女团卡点',
+  jazz_groove: '爵士律动',
+  slow_lookback: '优雅回眸',
+  outfit_transition: '变装转场',
+  street_walk: '穿搭街拍',
+  seated_tease: '坐姿互动',
+  lipsync_closeup: '近景口型',
+  pure_desire: '清纯氛围',
+  old_money_gala: '晚宴千金',
+  kpop_idol: '女团感',
+  cool_guofeng: '清冷国风',
+  hk_retro: '港风复古',
+  quiet_luxury: '静奢质感',
+  sweet_spicy_y2k: '甜酷千禧',
+  island_sunset: '海边日落',
+  french_chic: '法式优雅',
+  new_chinese: '新中式',
+  hanfu: '汉服',
+  silk: '真丝',
+  knit: '针织',
+  warm_home: '暖光居家',
+  city_street: '城市街景',
+  clean_studio: '纯净影棚',
+  garden_courtyard: '庭院光影',
+};
+
+export function formatAdminTagLabels(tags: string[] | undefined): string[] {
+  if (!tags || tags.length === 0) return [];
+  const out: string[] = [];
+  for (const raw of tags) {
+    const cleaned = sanitizeAdminCopyText(raw);
+    if (!cleaned) continue;
+    const mapped = ADMIN_TAG_DISPLAY_LABELS[cleaned.toLowerCase()];
+    const display = mapped ?? (/^[a-z0-9_:-]+$/i.test(cleaned) ? '' : cleaned);
+    if (display && !out.includes(display)) {
+      out.push(display);
+      if (out.length >= 6) break;
+    }
+  }
+  return out;
 }
 
 export function buildMockPublishedTemplate(

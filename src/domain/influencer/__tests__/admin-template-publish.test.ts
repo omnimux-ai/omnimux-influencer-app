@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   buildMockPublishedTemplate,
   classifyAdminPublishError,
+  formatAdminTagLabels,
   formatAdminTemplateMetaLine,
   hasAdminTemplatePublishPermission,
   isAdminUserRole,
@@ -134,5 +135,17 @@ describe('admin template publish domain rules', () => {
       expect(mock.template.title).not.toContain('·');
       expect(mock.template.durationSec).toBe(12);
     }
+  });
+
+  it('maps known taxonomy slugs to Chinese labels and omits unknown raw slugs', () => {
+    expect(
+      formatAdminTagLabels([
+        'cool_guofeng',
+        'slow_lookback',
+        'unknown_slug_xyz',
+        '国风·汉服',
+        'new_chinese',
+      ]),
+    ).toEqual(['清冷国风', '优雅回眸', '国风 汉服', '新中式']);
   });
 });
