@@ -18,7 +18,13 @@ import {
 } from '@/domain/influencer/app-billing';
 import {
   classifyDeviceBrowserResult,
+  formatNativeAuthErrorMessage,
+  isValidCnMobile,
+  isValidSmsOtpCode,
+  maskCnMobileDisplay,
+  normalizeCnMobileInput,
   type LoginGateReason,
+  type NativeAuthLoginOutcome,
 } from '@/domain/influencer/auth-gate';
 import {
   resolveAccountKeyFromSelf,
@@ -34,6 +40,13 @@ import {
 import { gatewayApi } from '@/services/api/gateway-client';
 import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
 import { StarmiroStoreKit } from '../../modules/starmiro-storekit';
+import {
+  revokeMobileAuthToken,
+  sendSmsAuthCode,
+  signInWithAppleIdentityToken,
+  signInWithWeChatOpenAppCode,
+  verifySmsAuthLogin,
+} from '@/services/auth/mobile-native-auth';
 import {
   checkDeviceLoginTokenOnce,
   clearStoredToken,
@@ -63,6 +76,9 @@ interface AuthState {
   isAdmin: boolean;
   canPublishTemplates: boolean;
   mockAdminEnabled: boolean;
+  phoneMasked: string | null;
+  wechatOpenBound: boolean;
+  appleBound: boolean;
   rawQuota: number;
   credits: number;
   bootstrapError: string | null;
@@ -91,6 +107,22 @@ interface AuthState {
   signInDemo: () => Promise<void>;
   signInWithDeviceFlow: () => Promise<void>;
   authorizeAdminTemplatePublish: () => Promise<boolean>;
+  sendSmsCode: (
+    phone: string,
+  ) => Promise<
+    | { ok: true; challengeToken: string; expiresIn: number; cooldown: number }
+    | { ok: false; error: string }
+  >;
+  signInWithSmsCode: (params: {
+    phone: string;
+    challengeToken: string;
+    code: string;
+  }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  signInWithWeChatOpenCode: (code: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  signInWithAppleToken: (params: {
+    identityToken: string;
+    rawNonce: string;
+  }) => Promise<{ ok: true } | { ok: false; error: string }>;
   applyDevAuthToken: (token: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<number | null>;
@@ -165,6 +197,54 @@ async function fetchOptionalAppBilling(token: string): Promise<{
   };
 }
 
+async function completeNativeAuthSession(
+  outcome: NativeAuthLoginOutcome,
+  flowEpoch: number,
+  set: (partial: Partial<AuthState>) => void,
+  get: () => AuthState,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (outcome.kind === 'mfa_required') {
+    return { ok: false, error: outcome.message };
+  }
+  const me = await gatewayApi.fetchSelf(outcome.accessToken);
+  const billing = await fetchOptionalAppBilling(outcome.accessToken);
+  if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+    return { ok: false, error: '登录状态已变更，请重试' };
+  }
+  const resolvedAccountKey = resolveAccountKeyFromSelf(me);
+  await writeStoredToken(outcome.accessToken, resolvedAccountKey);
+  if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+    return { ok: false, error: '登录状态已变更，请重试' };
+  }
+  const effectiveQuota = billing.me?.enabled
+    ? billing.me.balances.total_available_quota
+    : me.quota;
+  set({
+    isGuest: false,
+    token: outcome.accessToken,
+    accountKey: resolvedAccountKey,
+    username: me.display_name || me.username,
+    userRole: typeof me.role === 'number' ? me.role : 0,
+    isAdmin: isAdminUserRole(me.role),
+    canPublishTemplates: hasAdminTemplatePublishPermission(me),
+    phoneMasked: me.phone_masked || outcome.user.phone_masked || null,
+    wechatOpenBound: Boolean(me.wechat_open_bound ?? outcome.user.wechat_open_bound),
+    appleBound: Boolean(me.apple_bound ?? outcome.user.apple_bound),
+    rawQuota: effectiveQuota,
+    credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
+    billingCatalog: billing.catalog,
+    billingMe: billing.me,
+    billingError: null,
+    onboardingGuideDismissed: false,
+    bootstrapError: null,
+    loginGateOpen: false,
+    userCodePrompt: null,
+    verificationUrl: null,
+  });
+  useToastStore.getState().show('已登录星镜拍账户', 'success');
+  return { ok: true };
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   initialized: false,
   dataMode: INITIAL_DATA_MODE,
@@ -176,6 +256,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAdmin: false,
   canPublishTemplates: false,
   mockAdminEnabled: false,
+  phoneMasked: null,
+  wechatOpenBound: false,
+  appleBound: false,
   rawQuota: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS * 50_000 : 0,
   credits: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS : 0,
   bootstrapError: null,
@@ -226,6 +309,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userRole: 0,
         isAdmin: false,
         canPublishTemplates: false,
+        phoneMasked: null,
+        wechatOpenBound: false,
+        appleBound: false,
         credits: 0,
         rawQuota: 0,
         bootstrapError: null,
@@ -255,6 +341,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
+        phoneMasked: me.phone_masked || null,
+        wechatOpenBound: Boolean(me.wechat_open_bound),
+        appleBound: Boolean(me.apple_bound),
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
         billingCatalog: billing.catalog,
@@ -280,6 +369,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           userRole: 0,
           isAdmin: false,
           canPublishTemplates: false,
+          phoneMasked: null,
+          wechatOpenBound: false,
+          appleBound: false,
           credits: 0,
           rawQuota: 0,
           bootstrapError: null,
@@ -319,6 +411,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAdmin: false,
         canPublishTemplates: false,
         mockAdminEnabled: false,
+        phoneMasked: null,
+        wechatOpenBound: false,
+        appleBound: false,
         rawQuota: INITIAL_MOCK_CREDITS * 50_000,
         credits: INITIAL_MOCK_CREDITS,
         billingCatalog: DEFAULT_APP_BILLING_CATALOG,
@@ -346,6 +441,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAdmin: false,
         canPublishTemplates: false,
         mockAdminEnabled: false,
+        phoneMasked: null,
+        wechatOpenBound: false,
+        appleBound: false,
         rawQuota: 0,
         credits: 0,
         billingCatalog: null,
@@ -380,6 +478,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   closeLoginGate() {
+    authStateEpoch += 1;
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
     set({
@@ -403,6 +502,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       userRole: 0,
       isAdmin: false,
       canPublishTemplates: false,
+      phoneMasked: null,
+      wechatOpenBound: false,
+      appleBound: false,
       credits: 0,
       rawQuota: 0,
       billingCatalog: null,
@@ -427,6 +529,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       token: 'demo_mock_session_token',
       accountKey: null,
       username: '内测体验官',
+      phoneMasked: null,
+      wechatOpenBound: false,
+      appleBound: false,
       rawQuota: INITIAL_MOCK_CREDITS * 50_000,
       credits: INITIAL_MOCK_CREDITS,
       billingCatalog: DEFAULT_APP_BILLING_CATALOG,
@@ -461,6 +566,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       accountKey: null,
       isGuest: true,
       username: '',
+      phoneMasked: null,
+      wechatOpenBound: false,
+      appleBound: false,
       rawQuota: 0,
       credits: 0,
       bootstrapError: null,
@@ -580,6 +688,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
+        phoneMasked: me.phone_masked || null,
+        wechatOpenBound: Boolean(me.wechat_open_bound),
+        appleBound: Boolean(me.apple_bound),
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
         billingCatalog: billing.catalog,
@@ -601,7 +712,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (activeDevicePollAbort === abortController) {
         activeDevicePollAbort = null;
       }
-      set({ loginBusy: false });
+      if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
     }
   },
 
@@ -737,6 +850,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: true,
+        phoneMasked: me.phone_masked || null,
+        wechatOpenBound: Boolean(me.wechat_open_bound),
+        appleBound: Boolean(me.apple_bound),
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
         billingCatalog: billing.catalog ?? get().billingCatalog,
@@ -764,11 +880,153 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  async signOut() {
-    authStateEpoch += 1;
+  async sendSmsCode(phone) {
+    if (!isValidCnMobile(phone)) {
+      return { ok: false, error: '请输入正确的 11 位中国内地手机号' };
+    }
+    const normalized = normalizeCnMobileInput(phone);
+    if (get().dataMode === 'mock') {
+      return { ok: true, challengeToken: 'mock_sms_challenge', expiresIn: 300, cooldown: 60 };
+    }
+    try {
+      const sent = await sendSmsAuthCode(normalized, { intent: 'login' });
+      return {
+        ok: true,
+        challengeToken: sent.challenge_token,
+        expiresIn: sent.expires_in,
+        cooldown: sent.cooldown,
+      };
+    } catch (err) {
+      return { ok: false, error: formatNativeAuthErrorMessage(err) };
+    }
+  },
+
+  async signInWithSmsCode({ phone, challengeToken, code }) {
+    if (!isValidCnMobile(phone)) {
+      return { ok: false, error: '请输入正确的 11 位中国内地手机号' };
+    }
+    if (!isValidSmsOtpCode(code)) {
+      return { ok: false, error: '请输入 6 位数字验证码' };
+    }
+    const normalized = normalizeCnMobileInput(phone);
+    if (get().dataMode === 'mock') {
+      set({ loginBusy: true });
+      try {
+        await get().signInDemo();
+        set({ phoneMasked: maskCnMobileDisplay(normalized) });
+        return { ok: true };
+      } finally {
+        set({ loginBusy: false });
+      }
+    }
+    if (!challengeToken.trim()) {
+      return { ok: false, error: '请先获取短信验证码' };
+    }
+    const flowEpoch = ++authStateEpoch;
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
+    set({ loginBusy: true });
+    try {
+      const outcome = await verifySmsAuthLogin({
+        phone: normalized,
+        challengeToken,
+        code: code.trim(),
+      });
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, error: '登录已取消' };
+      }
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+    } catch (err) {
+      if (flowEpoch !== authStateEpoch) {
+        return { ok: false, error: '登录已取消' };
+      }
+      return { ok: false, error: formatNativeAuthErrorMessage(err) };
+    } finally {
+      if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
+    }
+  },
+
+  async signInWithWeChatOpenCode(code) {
+    const trimmed = code.trim();
+    if (!trimmed) {
+      return { ok: false, error: '未获取到微信授权凭据，请重试' };
+    }
+    if (get().dataMode === 'mock') {
+      await get().signInDemo();
+      set({ wechatOpenBound: true });
+      return { ok: true };
+    }
+    const flowEpoch = ++authStateEpoch;
+    activeDevicePollAbort?.abort();
+    activeDevicePollAbort = null;
+    set({ loginBusy: true });
+    try {
+      const outcome = await signInWithWeChatOpenAppCode(trimmed);
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, error: '登录已取消' };
+      }
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+    } catch (err) {
+      if (flowEpoch !== authStateEpoch) {
+        return { ok: false, error: '登录已取消' };
+      }
+      return { ok: false, error: formatNativeAuthErrorMessage(err) };
+    } finally {
+      if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
+    }
+  },
+
+  async signInWithAppleToken({ identityToken, rawNonce }) {
+    if (!identityToken.trim() || !rawNonce.trim()) {
+      return { ok: false, error: 'Apple 授权凭据缺失，请重试' };
+    }
+    if (get().dataMode === 'mock') {
+      await get().signInDemo();
+      set({ appleBound: true });
+      return { ok: true };
+    }
+    const flowEpoch = ++authStateEpoch;
+    activeDevicePollAbort?.abort();
+    activeDevicePollAbort = null;
+    set({ loginBusy: true });
+    try {
+      const outcome = await signInWithAppleIdentityToken({
+        identityToken: identityToken.trim(),
+        rawNonce: rawNonce.trim(),
+      });
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, error: '登录已取消' };
+      }
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+    } catch (err) {
+      if (flowEpoch !== authStateEpoch) {
+        return { ok: false, error: '登录已取消' };
+      }
+      return { ok: false, error: formatNativeAuthErrorMessage(err) };
+    } finally {
+      if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
+    }
+  },
+
+  async signOut() {
+    const currentToken = get().token;
+    const mode = get().dataMode;
+    const signOutEpoch = ++authStateEpoch;
+    activeDevicePollAbort?.abort();
+    activeDevicePollAbort = null;
+    if (mode === 'live' && currentToken) {
+      void revokeMobileAuthToken(currentToken);
+    }
     await clearStoredToken();
+    if (signOutEpoch !== authStateEpoch) {
+      return;
+    }
     set({
       isGuest: true,
       token: null,
@@ -777,6 +1035,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       userRole: 0,
       isAdmin: false,
       canPublishTemplates: false,
+      phoneMasked: null,
+      wechatOpenBound: false,
+      appleBound: false,
       credits: 0,
       rawQuota: 0,
       billingCatalog: null,
@@ -819,6 +1080,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userRole: typeof me.role === 'number' ? me.role : 0,
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
+        phoneMasked: me.phone_masked || null,
+        wechatOpenBound: Boolean(me.wechat_open_bound),
+        appleBound: Boolean(me.apple_bound),
         bootstrapError: null,
       });
       return effectiveQuota;

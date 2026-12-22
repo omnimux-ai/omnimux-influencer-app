@@ -1,6 +1,9 @@
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import { Check } from 'lucide-react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { getPrivacyPolicyUrl, getTermsOfUseUrl } from '@/config/env';
 import {
   formatBillingRenewalDisclosure,
   formatCnyFromCents,
@@ -8,7 +11,12 @@ import {
   isNonRenewingSubscription,
   selectQuickPaywallPlans,
 } from '@/domain/influencer/app-billing';
-import { resolveLoginGateCopy } from '@/domain/influencer/auth-gate';
+import {
+  isValidCnMobile,
+  isValidSmsOtpCode,
+  normalizeCnMobileInput,
+  resolveLoginGateCopy,
+} from '@/domain/influencer/auth-gate';
 import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAuthStore } from '@/stores/auth-store';
@@ -29,8 +37,161 @@ export function GlobalAuthAndPaywallModals() {
   const userCodePrompt = useAuthStore((s) => s.userCodePrompt);
   const verificationUrl = useAuthStore((s) => s.verificationUrl);
   const closeLoginGate = useAuthStore((s) => s.closeLoginGate);
+  const sendSmsCode = useAuthStore((s) => s.sendSmsCode);
+  const signInWithSmsCode = useAuthStore((s) => s.signInWithSmsCode);
   const signInWithDeviceFlow = useAuthStore((s) => s.signInWithDeviceFlow);
   const loginCopy = resolveLoginGateCopy(loginGateReason);
+
+  const [phoneInput, setPhoneInput] = useState('');
+  const [otpInput, setOtpInput] = useState('');
+  const [challengeToken, setChallengeToken] = useState('');
+  const [consented, setConsented] = useState(false);
+  const [phoneFocused, setPhoneFocused] = useState(false);
+  const [otpFocused, setOtpFocused] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [authFeedback, setAuthFeedback] = useState<{ kind: 'error' | 'ok'; text: string } | null>(
+    null,
+  );
+  const [prevLoginGateOpen, setPrevLoginGateOpen] = useState(loginGateOpen);
+  const otpTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const sheetSessionRef = useRef(0);
+
+  if (prevLoginGateOpen !== loginGateOpen) {
+    setPrevLoginGateOpen(loginGateOpen);
+    if (!loginGateOpen) {
+      setOtpInput('');
+      setChallengeToken('');
+      setConsented(false);
+      setPhoneFocused(false);
+      setOtpFocused(false);
+      setSendingCode(false);
+      setCooldown(0);
+      setAuthFeedback(null);
+    }
+  }
+
+  useEffect(() => {
+    sheetSessionRef.current += 1;
+    if (!loginGateOpen && otpTimerRef.current) {
+      clearInterval(otpTimerRef.current);
+      otpTimerRef.current = null;
+    }
+    return () => {
+      sheetSessionRef.current += 1;
+      if (otpTimerRef.current) {
+        clearInterval(otpTimerRef.current);
+        otpTimerRef.current = null;
+      }
+    };
+  }, [loginGateOpen]);
+
+  const openLegalDocument = (url: string) => {
+    if (Platform.OS === 'web') {
+      if (!openWebUrl(url) && typeof window !== 'undefined') {
+        window.location.assign(url);
+      }
+      return;
+    }
+    void WebBrowser.openBrowserAsync(url);
+  };
+
+  const handleSendCode = async () => {
+    if (sendingCode || cooldown > 0 || loginBusy) return;
+    if (!isValidCnMobile(phoneInput)) {
+      setAuthFeedback({ kind: 'error', text: '请输入正确的 11 位中国内地手机号' });
+      return;
+    }
+    if (!consented) {
+      setAuthFeedback({ kind: 'error', text: '请先勾选同意服务条款与隐私政策' });
+      return;
+    }
+    const activeSession = sheetSessionRef.current;
+    setSendingCode(true);
+    setAuthFeedback(null);
+    try {
+      const result = await sendSmsCode(phoneInput);
+      if (activeSession !== sheetSessionRef.current || !useAuthStore.getState().loginGateOpen) {
+        return;
+      }
+      if (!result.ok) {
+        setAuthFeedback({ kind: 'error', text: result.error });
+        return;
+      }
+      setChallengeToken(result.challengeToken);
+      setCooldown(result.cooldown);
+      if (otpTimerRef.current) {
+        clearInterval(otpTimerRef.current);
+      }
+      otpTimerRef.current = setInterval(() => {
+        if (activeSession !== sheetSessionRef.current || !useAuthStore.getState().loginGateOpen) {
+          if (otpTimerRef.current) {
+            clearInterval(otpTimerRef.current);
+            otpTimerRef.current = null;
+          }
+          return;
+        }
+        setCooldown((prev) => {
+          if (prev <= 1) {
+            if (otpTimerRef.current) {
+              clearInterval(otpTimerRef.current);
+              otpTimerRef.current = null;
+            }
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+      if (dataMode === 'mock') {
+        setAuthFeedback({ kind: 'ok', text: '演示模式已模拟发送验证码，请输入任意 6 位数字' });
+      }
+    } finally {
+      if (activeSession === sheetSessionRef.current) {
+        setSendingCode(false);
+      }
+    }
+  };
+
+  const handleSmsSubmit = async () => {
+    if (loginBusy) return;
+    if (!isValidCnMobile(phoneInput)) {
+      setAuthFeedback({ kind: 'error', text: '请输入正确的 11 位中国内地手机号' });
+      return;
+    }
+    if (!consented) {
+      setAuthFeedback({ kind: 'error', text: '请先勾选同意服务条款与隐私政策' });
+      return;
+    }
+    if (!isValidSmsOtpCode(otpInput)) {
+      setAuthFeedback({ kind: 'error', text: '请输入 6 位数字验证码' });
+      return;
+    }
+    const activeSession = sheetSessionRef.current;
+    setAuthFeedback(null);
+    const result = await signInWithSmsCode({
+      phone: phoneInput,
+      challengeToken,
+      code: otpInput,
+    });
+    if (activeSession !== sheetSessionRef.current || !useAuthStore.getState().loginGateOpen) {
+      return;
+    }
+    if (!result.ok) {
+      setAuthFeedback({ kind: 'error', text: result.error });
+    }
+  };
+
+  const handleSecondaryLogin = () => {
+    if (loginBusy) return;
+    if (dataMode === 'live' && !consented) {
+      setAuthFeedback({ kind: 'error', text: '请先勾选同意服务条款与隐私政策' });
+      return;
+    }
+    setAuthFeedback(null);
+    void signInWithDeviceFlow();
+  };
+
+  const canRequestCode = !sendingCode && cooldown <= 0 && !loginBusy;
 
   const paywallOpen = useAuthStore((s) => s.paywallOpen);
   const pendingPaywall = useAuthStore((s) => s.pendingPaywall);
@@ -89,39 +250,206 @@ export function GlobalAuthAndPaywallModals() {
         presentation="overlay"
         onClose={closeLoginGate}
         footer={
-          <>
-            <InkButton label="取消" variant="secondary" onPress={closeLoginGate} style={{ flex: 1 }} />
-            {Platform.OS === 'web' && userCodePrompt && verificationUrl ? (
+          userCodePrompt ? (
+            <>
               <InkButton
-                label="打开授权页面"
-                onPress={() => {
-                  if (!openWebUrl(verificationUrl) && typeof window !== 'undefined') {
-                    window.location.assign(verificationUrl);
-                  }
-                }}
+                label="取消"
+                variant="secondary"
+                onPress={closeLoginGate}
                 style={{ flex: 1 }}
               />
-            ) : (
-              <InkButton
-                label={dataMode === 'mock' ? '一键登录测试账户' : '浏览器授权登录'}
-                loading={loginBusy}
-                onPress={() => void signInWithDeviceFlow()}
-                style={{ flex: 1 }}
-              />
-            )}
-          </>
+              {Platform.OS === 'web' && verificationUrl ? (
+                <InkButton
+                  label="打开授权页面"
+                  onPress={() => {
+                    if (!openWebUrl(verificationUrl) && typeof window !== 'undefined') {
+                      window.location.assign(verificationUrl);
+                    }
+                  }}
+                  style={{ flex: 1 }}
+                />
+              ) : (
+                <InkButton
+                  label="等待授权确认"
+                  loading
+                  onPress={() => undefined}
+                  style={{ flex: 1 }}
+                />
+              )}
+            </>
+          ) : undefined
         }
       >
-        <View style={styles.card}>
-          {userCodePrompt ? (
+        {userCodePrompt ? (
+          <View style={styles.card}>
             <View style={[styles.codeBox, { borderColor: accent.border }]}>
               <Text style={styles.codeLabel}>设备授权码</Text>
               <Text style={[styles.codeValue, { color: accent.light }]}>{userCodePrompt}</Text>
             </View>
-          ) : (
+          </View>
+        ) : (
+          <View style={styles.loginForm}>
             <Text style={styles.cardDesc}>{loginCopy.cardDesc}</Text>
-          )}
-        </View>
+
+            <View style={styles.fieldGroup}>
+              <View
+                style={[
+                  styles.inputRow,
+                  phoneFocused && { borderColor: accent.primary },
+                ]}
+              >
+                <Text style={styles.phonePrefix}>+86</Text>
+                <TextInput
+                  accessibilityLabel="手机号"
+                  value={phoneInput}
+                  onChangeText={(text) => {
+                    const nextPhone = normalizeCnMobileInput(text);
+                    if (nextPhone !== phoneInput) {
+                      setChallengeToken('');
+                    }
+                    setPhoneInput(nextPhone);
+                    if (authFeedback?.kind === 'error') setAuthFeedback(null);
+                  }}
+                  onFocus={() => setPhoneFocused(true)}
+                  onBlur={() => setPhoneFocused(false)}
+                  placeholder="输入手机号"
+                  placeholderTextColor={COLORS.textMuted}
+                  keyboardType="phone-pad"
+                  textContentType="telephoneNumber"
+                  autoComplete="tel"
+                  maxLength={20}
+                  editable={!loginBusy}
+                  style={styles.textInput}
+                />
+              </View>
+
+              <View
+                style={[
+                  styles.inputRow,
+                  otpFocused && { borderColor: accent.primary },
+                ]}
+              >
+                <TextInput
+                  accessibilityLabel="短信验证码"
+                  value={otpInput}
+                  onChangeText={(text) => {
+                    setOtpInput(text.replace(/\D/g, '').slice(0, 6));
+                    if (authFeedback?.kind === 'error') setAuthFeedback(null);
+                  }}
+                  onFocus={() => setOtpFocused(true)}
+                  onBlur={() => setOtpFocused(false)}
+                  placeholder="输入 6 位验证码"
+                  placeholderTextColor={COLORS.textMuted}
+                  keyboardType="number-pad"
+                  textContentType="oneTimeCode"
+                  autoComplete="sms-otp"
+                  maxLength={6}
+                  editable={!loginBusy}
+                  style={styles.textInput}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={cooldown > 0 ? `${cooldown}秒后重发` : '获取验证码'}
+                  accessibilityState={{ disabled: !canRequestCode, busy: sendingCode }}
+                  disabled={!canRequestCode}
+                  onPress={() => void handleSendCode()}
+                  style={({ pressed }) => [styles.codeBtn, pressed && canRequestCode && styles.pressed]}
+                >
+                  <Text
+                    style={[
+                      styles.codeBtnText,
+                      { color: canRequestCode ? accent.light : COLORS.textMuted },
+                    ]}
+                  >
+                    {cooldown > 0
+                      ? `${cooldown}s 后重发`
+                      : sendingCode
+                        ? '发送中'
+                        : '获取验证码'}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {authFeedback ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[
+                  styles.feedbackText,
+                  authFeedback.kind === 'error' ? styles.feedbackError : styles.feedbackOk,
+                ]}
+              >
+                {authFeedback.text}
+              </Text>
+            ) : null}
+
+            <View style={styles.consentRow}>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityLabel="同意服务条款与隐私政策"
+                accessibilityState={{ checked: consented }}
+                onPress={() => {
+                  setConsented((prev) => !prev);
+                  if (authFeedback?.kind === 'error') setAuthFeedback(null);
+                }}
+                style={styles.consentHit}
+              >
+                <View
+                  style={[
+                    styles.consentBox,
+                    consented && {
+                      backgroundColor: accent.primary,
+                      borderColor: accent.primary,
+                    },
+                  ]}
+                >
+                  {consented ? <Check size={13} color={accent.onPrimary} strokeWidth={3} /> : null}
+                </View>
+              </Pressable>
+              <View style={styles.consentTextWrap}>
+                <Text style={styles.consentText}>已阅读并同意</Text>
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel="服务条款"
+                  onPress={() => openLegalDocument(getTermsOfUseUrl())}
+                  style={styles.legalLinkHit}
+                >
+                  <Text style={[styles.consentLink, { color: accent.light }]}>服务条款</Text>
+                </Pressable>
+                <Text style={styles.consentText}>与</Text>
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel="隐私政策"
+                  onPress={() => openLegalDocument(getPrivacyPolicyUrl())}
+                  style={styles.legalLinkHit}
+                >
+                  <Text style={[styles.consentLink, { color: accent.light }]}>隐私政策</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            <InkButton
+              label="登录或注册"
+              loading={loginBusy}
+              onPress={() => void handleSmsSubmit()}
+              style={styles.loginPrimaryBtn}
+            />
+
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerLabel}>其他登录方式</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            <InkButton
+              label={dataMode === 'mock' ? '一键登录测试账户' : '浏览器授权登录'}
+              variant="secondary"
+              disabled={loginBusy}
+              onPress={handleSecondaryLogin}
+              style={styles.loginSecondaryBtn}
+            />
+          </View>
+        )}
       </BottomSheetModal>
 
       <BottomSheetModal
@@ -284,6 +612,125 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     color: COLORS.textSecondary,
+  },
+  loginForm: {
+    gap: 14,
+  },
+  fieldGroup: {
+    gap: 10,
+  },
+  inputRow: {
+    ...SQUIRCLE,
+    minHeight: 50,
+    paddingHorizontal: 14,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceControl,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  phonePrefix: {
+    fontSize: 15,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  textInput: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: TOUCH_TARGET_MIN,
+    fontSize: 16,
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+    paddingVertical: 0,
+  },
+  codeBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  codeBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  feedbackText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  feedbackError: {
+    color: COLORS.error,
+  },
+  feedbackOk: {
+    color: COLORS.successText,
+  },
+  consentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    minHeight: TOUCH_TARGET_MIN,
+  },
+  consentHit: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    marginLeft: -12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  consentBox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: COLORS.textMuted,
+    backgroundColor: COLORS.surfaceControl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  consentTextWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+  },
+  consentText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: COLORS.textSecondary,
+  },
+  legalLinkHit: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 4,
+    justifyContent: 'center',
+  },
+  consentLink: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+    textDecorationLine: 'underline',
+  },
+  loginPrimaryBtn: {
+    minHeight: 50,
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  dividerLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: COLORS.borderLight,
+  },
+  dividerLabel: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+  },
+  loginSecondaryBtn: {
+    minHeight: 46,
   },
   codeBox: {
     ...SQUIRCLE,

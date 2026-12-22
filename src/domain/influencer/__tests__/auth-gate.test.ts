@@ -2,7 +2,13 @@ import { describe, expect, it } from 'bun:test';
 import { GatewayError } from '../../../services/api/gateway-client';
 import {
   classifyDeviceBrowserResult,
+  formatNativeAuthErrorMessage,
   isSessionExpiredError,
+  isValidCnMobile,
+  isValidSmsOtpCode,
+  maskCnMobileDisplay,
+  normalizeCnMobileInput,
+  parseNativeAuthLoginResponse,
   requiresLoginForAction,
   resolveLoginGateCopy,
   type LoginGateReason,
@@ -83,5 +89,94 @@ describe('auth gate domain rules', () => {
     expect(workPreviewSrc).toContain('onDismiss=');
     expect(paywallSrc).toContain('resolveLoginGateCopy');
     expect(paywallSrc).not.toContain('登录后同步星钻与作品');
+  });
+
+  it('normalizes, validates, and masks mainland China mobile numbers and OTP codes', () => {
+    expect(normalizeCnMobileInput('+86 138-1234-5678')).toBe('13812345678');
+    expect(normalizeCnMobileInput('86139000011119')).toBe('13900001111');
+    expect(normalizeCnMobileInput('12345')).toBe('12345');
+
+    expect(isValidCnMobile('13812345678')).toBe(true);
+    expect(isValidCnMobile('+86 199 0000 1234')).toBe(true);
+    expect(isValidCnMobile('12345678901')).toBe(false);
+    expect(isValidCnMobile('1381234567')).toBe(false);
+
+    expect(isValidSmsOtpCode('123456')).toBe(true);
+    expect(isValidSmsOtpCode(' 009911 ')).toBe(true);
+    expect(isValidSmsOtpCode('12345')).toBe(false);
+    expect(isValidSmsOtpCode('12a456')).toBe(false);
+
+    expect(maskCnMobileDisplay('13812345678')).toBe('138****5678');
+    expect(maskCnMobileDisplay('+86 13812345678')).toBe('138****5678');
+    expect(maskCnMobileDisplay('138****5678')).toBe('138****5678');
+  });
+
+  it('parses native auth login success and MFA challenge responses', () => {
+    const ok = parseNativeAuthLoginResponse({
+      access_token: 'tok_mobile_123',
+      token_type: 'Bearer',
+      expires_at: 1799999999,
+      scopes: ['profile:read', 'influencer_creation:write'],
+      user: {
+        id: 42,
+        username: 'sms_demo',
+        display_name: '测试用户',
+        quota: 500000,
+        phone_masked: '138****5678',
+        wechat_open_bound: true,
+        apple_bound: false,
+      },
+    });
+    expect(ok).toEqual({
+      kind: 'authenticated',
+      accessToken: 'tok_mobile_123',
+      tokenType: 'Bearer',
+      expiresAt: 1799999999,
+      scopes: ['profile:read', 'influencer_creation:write'],
+      user: {
+        id: 42,
+        username: 'sms_demo',
+        display_name: '测试用户',
+        quota: 500000,
+        phone_masked: '138****5678',
+        wechat_open_bound: true,
+        apple_bound: false,
+      },
+    });
+
+    const mfa = parseNativeAuthLoginResponse({
+      data: {
+        require_verification: true,
+        flow_token: 'ft_123',
+        expires_at: 1799999999,
+        methods: ['totp'],
+      },
+    });
+    expect(mfa.kind).toBe('mfa_required');
+    expect(() => parseNativeAuthLoginResponse({})).toThrow('登录响应异常，请稍后重试');
+  });
+
+  it('maps Gateway PR #380 English auth errors to concise Chinese copy without middle dots', () => {
+    const cases: [string, string][] = [
+      ['SMS authentication is not enabled', '当前暂未开放手机验证码登录，请使用浏览器授权登录'],
+      ['Too many requests, please try again later', '操作过于频繁，请稍后再试'],
+      ['Verification code must be 6 digits', '请输入 6 位数字验证码'],
+      ['Verification code is incorrect or has expired', '验证码错误或已过期，请重新获取'],
+      ['Two-factor authentication is required', '当前账号已开启双重验证，请使用浏览器授权登录'],
+      ['New user registration has been disabled by administrator', '当前暂未开放新用户注册'],
+      ['User has been banned', '该账号已被停用，请联系客服'],
+      ['Turnstile token is empty', '当前需完成安全校验，请使用浏览器授权登录'],
+      ['Turnstile verification failed, please refresh and try again!', '当前需完成安全校验，请使用浏览器授权登录'],
+    ];
+
+    for (const [input, expected] of cases) {
+      const result = formatNativeAuthErrorMessage(new GatewayError(input, 'auth_err', 400));
+      expect(result).toBe(expected);
+      expect(result).not.toContain('·');
+    }
+    expect(formatNativeAuthErrorMessage(new Error('unexpected failure'))).toBe(
+      '登录失败，请稍后重试',
+    );
+    expect(formatNativeAuthErrorMessage(new Error('请求超时·请重试'))).toBe('请求超时 请重试');
   });
 });

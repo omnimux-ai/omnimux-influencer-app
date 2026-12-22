@@ -169,6 +169,9 @@ export interface SelfUserInfo {
     influencer_admin_write?: boolean;
     [key: string]: unknown;
   };
+  phone_masked?: string;
+  wechat_open_bound?: boolean;
+  apple_bound?: boolean;
 }
 
 export interface CliTaskListResponse {
