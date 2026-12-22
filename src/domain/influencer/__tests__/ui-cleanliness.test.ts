@@ -462,6 +462,10 @@ describe('ui cleanliness contract', () => {
     }
     expect(remakeSrc).toContain('styles.slotsSection');
     expect(remakeSrc).toContain('styles.styleSection');
+    expect(remakeSrc).not.toContain('>造型参考<');
+    expect(remakeSrc).not.toContain('styles.panelHead');
+    expect(remakeSrc).toContain('styles.styleDockPill');
+    expect(remakeSrc).toContain('styles.styleDockTrack');
     expect(remakeSrc).toContain('styles.slotHeader');
     expect(remakeSrc).toMatch(/styles\.slotTitle[\s\S]{0,80}出镜形象/);
     expect(remakeSrc).toMatch(/styles\.slotTitle[\s\S]{0,80}参考视频/);

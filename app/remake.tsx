@@ -39,6 +39,7 @@ import { StyleReferenceSheet } from '@/components/remake/StyleReferenceSheet';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GlassSurface } from '@/components/ui/GlassSurface';
+import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
@@ -118,6 +119,11 @@ import { useThemeAccent } from '@/theme/use-theme-accent';
 type UpperGridSlotId = 'identity' | 'video' | StyleDimensionId | 'custom';
 
 const PICKER_LIST_SEP = () => <View style={styles.pickerSeparator} />;
+
+const DOCK_SCRIM_STOPS = [
+  { offset: '0%', color: COLORS.bgApp, opacity: 0 },
+  { offset: '100%', color: COLORS.bgApp, opacity: 0.88 },
+];
 
 function renderStyleDimIcon(dim: StyleDimensionId) {
   switch (dim) {
@@ -1288,9 +1294,12 @@ export default function RemakeModalScreen() {
         style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
-          styleDrawerOpen && styleDrawerDetent === 'medium'
-            ? { paddingBottom: Math.max(28, mediumHeight - 40) }
-            : null,
+          {
+            paddingBottom:
+              styleDrawerOpen && styleDrawerDetent === 'medium'
+                ? Math.max(28, mediumHeight - 40)
+                : Math.max(insets.bottom + 84, 96),
+          },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -1344,41 +1353,48 @@ export default function RemakeModalScreen() {
         </View>
       </ScrollView>
 
-      {/* Fixed Bottom Collapsed Styling Dock */}
-      <GlassSurface
-        variant="chrome"
+      {/* Floating Apple Liquid Glass Bottom Styling Toolbar */}
+      <View
+        pointerEvents="box-none"
         style={[
           styles.styleSection,
-          { paddingBottom: Math.max(insets.bottom + SPACING.sm, SPACING.lg) },
+          { paddingBottom: Math.max(insets.bottom + SPACING.xs, SPACING.md) },
         ]}
       >
-        <View style={styles.panelHead}>
-          <Text style={styles.panelTitle}>造型参考</Text>
+        <View pointerEvents="none" style={styles.styleDockScrim}>
+          <GradientScrim stops={DOCK_SCRIM_STOPS} />
+        </View>
+
+        <View pointerEvents="box-none" style={styles.styleDockRow}>
+          <GlassSurface variant="floating" interactive style={styles.styleDockPill}>
+            <SegmentedTrack<StyleDockTabId>
+              value={null}
+              onChange={(tab) => {
+                if (tab === 'custom') {
+                  setCustomSheetOpen(true);
+                } else {
+                  openStyleDrawer(tab, 'medium');
+                }
+              }}
+              options={styleDimOptions}
+              style={styles.styleDockTrack}
+            />
+          </GlassSurface>
+
           {hasStyleCustomized ? (
             <SpringPressable
               accessibilityRole="button"
               accessibilityLabel="重置造型参考"
               haptic
               onPress={resetStyleOverrides}
-              style={styles.resetIconBtn}
             >
-              <RotateCcw size={17} color={COLORS.textPrimary} />
+              <GlassSurface variant="floating" interactive style={styles.resetIconBtn}>
+                <RotateCcw size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
+              </GlassSurface>
             </SpringPressable>
           ) : null}
         </View>
-
-        <SegmentedTrack<StyleDockTabId>
-          value={null}
-          onChange={(tab) => {
-            if (tab === 'custom') {
-              setCustomSheetOpen(true);
-            } else {
-              openStyleDrawer(tab, 'medium');
-            }
-          }}
-          options={styleDimOptions}
-        />
-      </GlassSurface>
+      </View>
 
       {/* Pull-up Two-Detent Transactional Styling Drawer */}
       <RemakeStyleDock
@@ -1856,12 +1872,33 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   styleSection: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 10,
+    elevation: 6,
     paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.md,
-    paddingBottom: SPACING.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.borderLight,
+    paddingTop: SPACING.sm,
+  },
+  styleDockScrim: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: -20,
+    bottom: 0,
+  },
+  styleDockRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: SPACING.sm,
+  },
+  styleDockPill: {
+    flex: 1,
+    borderRadius: RADII.pill,
+  },
+  styleDockTrack: {
+    backgroundColor: 'transparent',
   },
   dualSlotRow: {
     flexDirection: 'row',
@@ -1982,18 +2019,6 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.textPrimary,
   },
-  panelHead: {
-    minHeight: TOUCH_TARGET_MIN,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  panelTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
   headChipBtn: {
     minHeight: TOUCH_TARGET_MIN,
     minWidth: TOUCH_TARGET_MIN,
@@ -2009,10 +2034,9 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   resetIconBtn: {
-    width: TOUCH_TARGET_MIN,
-    height: TOUCH_TARGET_MIN,
+    width: 52,
+    height: 52,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceControl,
     alignItems: 'center',
     justifyContent: 'center',
   },
