@@ -61,7 +61,7 @@ import {
 } from '@/domain/influencer/public-style-assets';
 import {
   shouldAutoOpenRecentProjectPicker,
-  type RecentProjectTab,
+  type ReferencePickerPrimaryTab,
 } from '@/domain/influencer/recent-projects';
 import {
   buildRemakeQualityOptions,
@@ -213,8 +213,6 @@ export default function RemakeModalScreen() {
   const clearRemakeScrollTarget = useWorkbenchStore((s) => s.clearRemakeScrollTarget);
   const remakeAutoOpenPicker = useWorkbenchStore((s) => s.remakeAutoOpenPicker);
   const clearRemakeAutoOpenPicker = useWorkbenchStore((s) => s.clearRemakeAutoOpenPicker);
-  const works = useWorkbenchStore((s) => s.works);
-  const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
   const submitting = useWorkbenchStore((s) => s.submitting);
   const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
   const preuploadRefVideo = useWorkbenchStore((s) => s.preuploadRefVideo);
@@ -229,11 +227,14 @@ export default function RemakeModalScreen() {
 
   const [highlightRefCard, setHighlightRefCard] = useState(false);
   const [recentPickerOpen, setRecentPickerOpen] = useState(false);
-  const [recentPickerInitialTab, setRecentPickerInitialTab] = useState<RecentProjectTab>('all');
+  const [recentPickerInitialPrimaryTab, setRecentPickerInitialPrimaryTab] =
+    useState<ReferencePickerPrimaryTab>('album');
   const [pickerOpen, setPickerOpen] = useState(false);
   const autoOpenPicker = shouldAutoOpenRecentProjectPicker({ focused, remakeAutoOpenPicker });
   const isRecentPickerVisible = recentPickerOpen || autoOpenPicker;
-  const resolvedRecentPickerTab: RecentProjectTab = autoOpenPicker ? 'all' : recentPickerInitialTab;
+  const resolvedRecentPickerPrimaryTab: ReferencePickerPrimaryTab = autoOpenPicker
+    ? 'album'
+    : recentPickerInitialPrimaryTab;
   const [pickingAlbumIdentity, setPickingAlbumIdentity] = useState(false);
   const [albumImportDrafts, setAlbumImportDrafts] = useState<AlbumPhotoCandidate[]>([]);
   const [albumImportOpen, setAlbumImportOpen] = useState(false);
@@ -897,8 +898,8 @@ export default function RemakeModalScreen() {
     setStyleSheetOpen(true);
   };
 
-  const openRecentProjectPicker = (tab: RecentProjectTab = 'all') => {
-    setRecentPickerInitialTab(tab);
+  const openRecentProjectPicker = (tab: ReferencePickerPrimaryTab = 'album') => {
+    setRecentPickerInitialPrimaryTab(tab);
     setRecentPickerOpen(true);
   };
 
@@ -1073,7 +1074,7 @@ export default function RemakeModalScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="更换参考视频"
-            onPress={() => openRecentProjectPicker('all')}
+            onPress={() => openRecentProjectPicker('album')}
             style={styles.slotPreviewFill}
           >
             <MediaSlotPreview
@@ -1100,7 +1101,7 @@ export default function RemakeModalScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="选取参考视频"
-            onPress={() => openRecentProjectPicker('all')}
+            onPress={() => openRecentProjectPicker('album')}
             style={({ pressed }) => [styles.emptySlotBtn, pressed && styles.pressed]}
           >
             <Upload size={14} color={COLORS.textPrimary} />
@@ -1937,15 +1938,7 @@ export default function RemakeModalScreen() {
 
       <RecentProjectPickerSheet
         visible={isRecentPickerVisible}
-        initialTab={resolvedRecentPickerTab}
-        works={works}
-        tasksLoadedOnce={tasksLoadedOnce}
-        syncingTasks={syncingTasks}
-        tasksHasMore={tasksHasMore}
-        loadingMoreTasks={loadingMoreTasks}
-        tasksLoadMoreError={Boolean(tasksLoadMoreError)}
-        onSyncWorks={() => syncLiveTasks({ fresh: true })}
-        onLoadMoreWorks={loadMoreLiveTasks}
+        initialPrimaryTab={resolvedRecentPickerPrimaryTab}
         onSelectVideo={(video, opts) => {
           setRefVideo(video);
           closeRecentProjectPicker();

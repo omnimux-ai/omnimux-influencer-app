@@ -1,25 +1,14 @@
 import type { DataMode } from '@/config/env';
-import { isLocalImportedTask } from './local-works';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS } from './pricing';
-import type { InfluencerTask, MediaVideoMeta } from './types';
-import { isUpscalableVideoTask, isVideoTaskKind } from './upscale';
 
-export type ReferencePickerPrimaryTab = 'recent' | 'templates';
+export type ReferencePickerPrimaryTab = 'album' | 'templates' | 'link';
 
 export const REFERENCE_PICKER_PRIMARY_TABS: readonly {
   id: ReferencePickerPrimaryTab;
   label: string;
 }[] = [
-  { id: 'recent', label: '最近项目' },
-  { id: 'templates', label: '模板推荐' },
-];
-
-export type RecentProjectTab = 'all' | 'album' | 'works' | 'link';
-
-export const RECENT_PROJECT_TABS: readonly { id: RecentProjectTab; label: string }[] = [
-  { id: 'all', label: '全部' },
   { id: 'album', label: '相册' },
-  { id: 'works', label: '作品' },
+  { id: 'templates', label: '模板推荐' },
   { id: 'link', label: '链接导入' },
 ];
 
@@ -45,14 +34,6 @@ export type RecentProjectItem =
       key: string;
       kind: 'album';
       album: AlbumVideoSummary;
-      durationSec: number | null;
-      sortTimeMs: number;
-      title: string;
-    }
-  | {
-      key: string;
-      kind: 'work';
-      task: InfluencerTask;
       durationSec: number | null;
       sortTimeMs: number;
       title: string;
@@ -138,56 +119,6 @@ export function evaluateRecentVideoEligibility(
   return { eligible: true };
 }
 
-/**
- * Checks whether a work task is a completed video usable as a remake reference video.
- */
-export function isRemakeEligibleWorkVideo(
-  task:
-    | Pick<InfluencerTask, 'task_id' | 'kind' | 'status' | 'video_uri' | 'storage_origin'>
-    | null
-    | undefined,
-  dataMode: DataMode,
-): boolean {
-  if (!task || !isVideoTaskKind(task.kind) || task.status !== 'succeeded') {
-    return false;
-  }
-  if (!task.task_id?.trim()) return false;
-  if (isLocalImportedTask(task)) {
-    if (dataMode === 'live') {
-      const raw = typeof task.video_uri === 'string' ? task.video_uri.trim() : '';
-      return raw.length > 0 && /^(?:file:\/\/|https?:\/\/|blob:)/i.test(raw);
-    }
-    return true;
-  }
-  return isUpscalableVideoTask(task, dataMode);
-}
-
-/**
- * Selects completed video works usable as remake reference videos.
- */
-export function selectEligibleWorkVideos(
-  works: readonly InfluencerTask[],
-  dataMode: DataMode,
-): InfluencerTask[] {
-  return works.filter((task) => isRemakeEligibleWorkVideo(task, dataMode));
-}
-
-/**
- * Clamps duration to `MAX_VIDEO_SECONDS` when Mock mode allows selecting a >30s work video.
- */
-export function normalizeRecentSelectedWorkVideo(
-  video: MediaVideoMeta,
-  eligibility: RecentVideoEligibility,
-): MediaVideoMeta {
-  if (!eligibility.needsMockTrimNotice) {
-    return video;
-  }
-  return {
-    ...video,
-    durationSec: Math.min(video.durationSec, MAX_VIDEO_SECONDS),
-  };
-}
-
 function stableSortByTimeDesc(items: readonly RecentProjectItem[]): RecentProjectItem[] {
   return items
     .map((item, idx) => ({ item, idx }))
@@ -201,12 +132,10 @@ function stableSortByTimeDesc(items: readonly RecentProjectItem[]): RecentProjec
 }
 
 /**
- * Builds sorted media items for `全部`, `相册`, and `作品` tabs without leaking mock fixtures into Live mode.
+ * Builds sorted album media items without leaking mock fixtures into Live mode.
  */
 export function buildRecentProjectItems(params: {
-  tab: Exclude<RecentProjectTab, 'link'>;
   albumVideos: readonly AlbumVideoSummary[];
-  works: readonly InfluencerTask[];
   dataMode: DataMode;
   demoVideos?: readonly DemoVideoCandidate[];
 }): RecentProjectItem[] {
@@ -231,25 +160,7 @@ export function buildRecentProjectItems(params: {
           }))
         : [];
 
-  const workEntries: RecentProjectItem[] = selectEligibleWorkVideos(
-    params.works,
-    params.dataMode,
-  ).map((task) => ({
-    key: `work:${task.task_id}`,
-    kind: 'work',
-    task,
-    durationSec: task.duration_sec ?? null,
-    sortTimeMs: normalizeEpochMs(task.finished_at ?? task.created_at),
-    title: task.title,
-  }));
-
-  if (params.tab === 'album') {
-    return stableSortByTimeDesc(albumEntries);
-  }
-  if (params.tab === 'works') {
-    return stableSortByTimeDesc(workEntries);
-  }
-  return stableSortByTimeDesc([...albumEntries, ...workEntries]);
+  return stableSortByTimeDesc(albumEntries);
 }
 
 /**
@@ -275,7 +186,7 @@ export function resolveReferencePickerFooterSummary(params: {
 }
 
 /**
- * Determines whether `/remake` should automatically open the `最近项目` picker on focus.
+ * Determines whether `/remake` should automatically open the reference-video picker on focus.
  */
 export function shouldAutoOpenRecentProjectPicker(params: {
   focused: boolean;

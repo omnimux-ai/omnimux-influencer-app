@@ -153,11 +153,10 @@ describe('lazy-load UI & store contracts', () => {
     expect(remakeDockSrc).toContain('onEndReached={gridPagination.handleEndReached}');
     expect(remakeDockSrc).toContain('<LazyLoadFooter');
     expect(remakeSrc).toContain('onEndReached={pickerPagination.handleEndReached}');
-    expect(remakeSrc).toContain('onLoadMoreWorks={loadMoreLiveTasks}');
     expect(remakeSrc).toContain('<LazyLoadFooter');
 
-    expect(recentPickerSrc).toContain('useLazyListPagination');
-    expect(recentPickerSrc).toContain('worksPagination.handleEndReached');
+    expect(recentPickerSrc).toContain('loadMoreAlbum');
+    expect(recentPickerSrc).toContain('handleLoadMoreTemplates');
     expect(recentPickerSrc).toContain('<LazyLoadFooter');
 
     expect(worksSrc).toContain('onEndReached={pagination.handleEndReached}');
