@@ -335,7 +335,7 @@ function resolveExploreDurationSec(item: GatewayExploreItem): number | null {
   return rounded;
 }
 
-function mapGatewayExploreItem(
+export function mapGatewayExploreItem(
   item: GatewayExploreItem,
   apiBaseUrl: string,
   fallbackRecTraceId?: string,

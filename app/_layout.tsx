@@ -241,6 +241,7 @@ export default function RootLayout() {
           <StatusBar style="light" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.bgApp } }}>
             <Stack.Screen name="index" />
+            <Stack.Screen name="search" />
             <Stack.Screen
               name="remake"
               options={{ animation: 'slide_from_bottom' }}
