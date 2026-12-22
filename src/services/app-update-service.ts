@@ -6,7 +6,7 @@ import { getUpdateCheckUrl, getWebBuildId } from '@/config/env';
 import {
   buildUpdateCheckRequestUrl,
   evaluateAppUpdate,
-  normalizeSafeUpdateUrl,
+  executeAppUpdateOpen,
   parsePositiveBuildNumber,
   parseVersionManifest,
   type AppPlatform,
@@ -107,38 +107,28 @@ export async function checkForAppUpdate(opts?: {
 }
 
 /**
- * Executes the update action (Web reload or verified HTTPS update destination).
+ * Executes the update action (Web reload, native system linking for TestFlight/stores, or in-app browser).
  */
 export async function openAppUpdateTarget(
   result: Extract<UpdateCheckEvaluation, { status: 'update_available' }>,
 ): Promise<boolean> {
-  if (result.canReloadWeb) {
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      window.location.reload();
-      return true;
-    }
-    return false;
-  }
-
-  const safeUrl = normalizeSafeUpdateUrl(result.updateUrl);
-  if (!safeUrl) return false;
-
-  if (Platform.OS === 'web') {
-    if (!openWebUrl(safeUrl) && typeof window !== 'undefined') {
-      window.location.assign(safeUrl);
-    }
-    return true;
-  }
-
-  try {
-    await WebBrowser.openBrowserAsync(safeUrl);
-    return true;
-  } catch {
-    try {
-      await Linking.openURL(safeUrl);
-      return true;
-    } catch {
+  return executeAppUpdateOpen(result, {
+    platform: getCurrentPlatform(),
+    // Call openURL directly without gating on canOpenURL so older binaries without LSApplicationQueriesSchemes still attempt launch.
+    openSystemUrl: (url) => Linking.openURL(url),
+    openInAppBrowser: (url) => WebBrowser.openBrowserAsync(url),
+    openWebTab: (url) => openWebUrl(url),
+    assignWebLocation: (url) => {
+      if (typeof window !== 'undefined') {
+        window.location.assign(url);
+      }
+    },
+    reloadWeb: () => {
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.location.reload();
+        return true;
+      }
       return false;
-    }
-  }
+    },
+  });
 }
