@@ -470,7 +470,10 @@ describe('ui cleanliness contract', () => {
     expect(remakeSrc).not.toContain('slotFootRow');
     expect(remakeSrc).not.toContain('>换形象<');
     expect(remakeSrc).toContain('accessibilityLabel="更换出镜形象"');
-    expect(remakeSrc).toContain('>导入链接<');
+    expect(remakeSrc).toContain('accessibilityLabel="选取参考视频"');
+    expect(remakeSrc).toContain('>选择视频<');
+    expect(remakeSrc).not.toContain('>导入链接<');
+    expect(remakeSrc).not.toContain('linkImportOpen');
     expect(remakeSrc).toContain('accessibilityLabel="重置造型参考"');
     expect(remakeSrc).toContain('<RotateCcw');
     expect(remakeSrc).toContain('styles.resetIconBtn');
@@ -550,6 +553,7 @@ describe('ui cleanliness contract', () => {
       upscaleVideoSrc,
       albumSheetSrc,
       remakeSrc,
+      pickerSrc,
       paywallSrc,
       worksSrc,
       compareSrc,
@@ -558,6 +562,7 @@ describe('ui cleanliness contract', () => {
       readRepoText('app/upscale-video.tsx'),
       readRepoText('src/components/identity/AlbumImportSheet.tsx'),
       readRepoText('app/remake.tsx'),
+      readRepoText('src/components/remake/RecentProjectPickerSheet.tsx'),
       readRepoText('src/components/ui/PaywallModal.tsx'),
       readRepoText('app/works.tsx'),
       readRepoText('src/components/identity/BeforeAfterCompare.tsx'),
@@ -569,7 +574,8 @@ describe('ui cleanliness contract', () => {
     expect(remakeSrc).not.toContain('catalogSearch');
     expect(remakeSrc).not.toContain('catalogPreview');
     expect(remakeSrc).not.toContain('跟随原片');
-    expect(remakeSrc).toMatch(/linkInput:\s*\{[\s\S]*?fontSize:\s*16/);
+    expect(remakeSrc).not.toContain('<TextInput');
+    expect(pickerSrc).toMatch(/linkInput:\s*\{[\s\S]*?fontSize:\s*16/);
 
     expect(albumSheetSrc).not.toContain('primaryPill');
     expect(albumSheetSrc).not.toContain('setPrimaryBar');
