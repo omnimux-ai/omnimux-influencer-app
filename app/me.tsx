@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { AlertCircle, Check, ChevronRight, Gem } from 'lucide-react-native';
+import { AlertCircle, Check, ChevronDown, ChevronRight, ChevronUp, Gem } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -56,6 +56,8 @@ export default function MeScreen() {
   const hasAvailableUpdate = useAppUpdateStore((s) => hasAvailableAppUpdate(s.evaluation));
 
   const [devPanelOpen, setDevPanelOpen] = useState(false);
+  const [themePickerOpen, setThemePickerOpen] = useState(false);
+  const [prevFocused, setPrevFocused] = useState(focused);
   const [retryingAccount, setRetryingAccount] = useState(false);
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false);
   const [publishSheetOpen, setPublishSheetOpen] = useState(false);
@@ -79,6 +81,13 @@ export default function MeScreen() {
       : defaultIdentity
         ? `默认形象 ${defaultIdentity.name}`
         : '点击进入个人形象库';
+
+  if (prevFocused !== focused) {
+    setPrevFocused(focused);
+    if (!focused && themePickerOpen) {
+      setThemePickerOpen(false);
+    }
+  }
 
   useEffect(() => {
     if (focused && dataMode === 'live' && !isGuest) {
@@ -215,53 +224,6 @@ export default function MeScreen() {
           />
         </View>
 
-        <View style={styles.themeCard}>
-          <Text style={styles.rowTitle}>主题色</Text>
-          <View accessibilityRole="radiogroup" style={styles.swatchRow}>
-            {THEME_ACCENT_ORDER.map((id) => {
-              const palette = THEME_ACCENT_PALETTES[id];
-              const selected = id === accentId;
-              return (
-                <SpringPressable
-                  key={id}
-                  accessibilityRole="radio"
-                  accessibilityLabel={palette.label}
-                  accessibilityState={{ checked: selected }}
-                  haptic
-                  pressScale={0.95}
-                  onPress={() => setAccentId(id)}
-                  containerStyle={styles.swatchItemWrap}
-                  style={[
-                    styles.swatchItem,
-                    selected && { backgroundColor: palette.container },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.swatchDot,
-                      { backgroundColor: palette.swatch },
-                      selected && styles.swatchDotSelected,
-                    ]}
-                  >
-                    {selected ? (
-                      <Check size={13} color={palette.onPrimary} strokeWidth={3} />
-                    ) : null}
-                  </View>
-                  <Text
-                    style={[
-                      styles.swatchLabel,
-                      selected && { color: palette.onContainer, fontWeight: '600' },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {palette.label}
-                  </Text>
-                </SpringPressable>
-              );
-            })}
-          </View>
-        </View>
-
         <View style={styles.groupedNavCard}>
           <SpringPressable
             accessibilityRole="button"
@@ -307,6 +269,93 @@ export default function MeScreen() {
                 <ChevronRight size={16} color={COLORS.textMuted} />
               </SpringPressable>
             </>
+          ) : null}
+
+          <View style={styles.groupedDivider} />
+
+          <SpringPressable
+            accessibilityRole="button"
+            accessibilityLabel={`主题色，当前${accent.label}`}
+            accessibilityState={{ expanded: themePickerOpen }}
+            haptic
+            pressScale={0.985}
+            onPress={() => setThemePickerOpen((v) => !v)}
+            style={styles.groupedNavRow}
+            pressedStyle={styles.groupedNavRowPressed}
+          >
+            <Text style={styles.rowTitle}>主题色</Text>
+            <View style={styles.navRight}>
+              {!themePickerOpen ? (
+                <>
+                  <View
+                    style={[
+                      styles.themePreviewDot,
+                      { backgroundColor: accent.swatch },
+                    ]}
+                  />
+                  <Text style={styles.themeCurrentLabel} numberOfLines={1}>
+                    {accent.label}
+                  </Text>
+                </>
+              ) : null}
+              {themePickerOpen ? (
+                <ChevronUp size={16} color={COLORS.textMuted} />
+              ) : (
+                <ChevronDown size={16} color={COLORS.textMuted} />
+              )}
+            </View>
+          </SpringPressable>
+
+          {themePickerOpen ? (
+            <View
+              accessibilityRole="radiogroup"
+              accessibilityLabel="主题色选项"
+              style={styles.themeSwatchPanel}
+            >
+              <View style={styles.swatchRow}>
+                {THEME_ACCENT_ORDER.map((id) => {
+                  const palette = THEME_ACCENT_PALETTES[id];
+                  const selected = id === accentId;
+                  return (
+                    <SpringPressable
+                      key={id}
+                      accessibilityRole="radio"
+                      accessibilityLabel={palette.label}
+                      accessibilityState={{ checked: selected }}
+                      haptic
+                      pressScale={0.95}
+                      onPress={() => setAccentId(id)}
+                      containerStyle={styles.swatchItemWrap}
+                      style={[
+                        styles.swatchItem,
+                        selected && { backgroundColor: palette.container },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.swatchDot,
+                          { backgroundColor: palette.swatch },
+                          selected && styles.swatchDotSelected,
+                        ]}
+                      >
+                        {selected ? (
+                          <Check size={13} color={palette.onPrimary} strokeWidth={3} />
+                        ) : null}
+                      </View>
+                      <Text
+                        style={[
+                          styles.swatchLabel,
+                          selected && { color: palette.onContainer, fontWeight: '600' },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {palette.label}
+                      </Text>
+                    </SpringPressable>
+                  );
+                })}
+              </View>
+            </View>
           ) : null}
 
           <View style={styles.groupedDivider} />
@@ -513,12 +562,19 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.displayKpi,
     color: COLORS.textPrimary,
   },
-  themeCard: {
-    ...SQUIRCLE,
-    padding: 16,
-    borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceCard,
-    gap: 12,
+  themePreviewDot: {
+    width: 10,
+    height: 10,
+    borderRadius: RADII.pill,
+  },
+  themeCurrentLabel: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+  },
+  themeSwatchPanel: {
+    paddingHorizontal: 16,
+    paddingTop: 2,
+    paddingBottom: 16,
   },
   swatchRow: {
     flexDirection: 'row',

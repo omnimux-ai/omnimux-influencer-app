@@ -529,7 +529,7 @@ components:
 - `app/identities.tsx` & `app/identity-studio.tsx`（我的形象 / 形象设计）：无遮罩女性形象画廊（支持 `3:2` 横图自适应宽卡与历史 `360°` 只读切换）、专注妆造与 `单视图` / `三视图` / `六视图`（`3:2` 三格或六格中灰棚拍母版）生成的暗房工作台与磨砂 AI 修图输入浮层。
 - `app/upscale-video.tsx` & `app/upscale-image.tsx`（超清视频 / 超清图片）：直观前后对比工作台。
 - `app/works.tsx`（作品）：任务队列、自适应网格与全屏玻璃控制条预览。
-- `app/me.tsx`、`app/about.tsx` & `app/recharge.tsx`（我的 / 关于 / 星钻会员）：Apple 式柔和分组列表、4 色「主题色」切换器、高亮 `display-kpi` 星钻余额与无硬框会员套餐卡。
+- `app/me.tsx`、`app/about.tsx` & `app/recharge.tsx`（我的 / 关于 / 星钻会员）：Apple 式柔和分组列表（含默认收起、点击展开的 4 色「主题色」菜单项）、高亮 `display-kpi` 星钻余额与无硬框会员套餐卡。
 
 ---
 
