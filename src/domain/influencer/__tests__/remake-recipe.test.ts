@@ -440,6 +440,9 @@ describe('converged motion MVP remake recipe', () => {
     if (portraitRows[0]?.kind === 'pair') {
       expect(portraitRows[0].items[0].id).toBe('id_c');
     }
+    expect(
+      portraitRows.map((r) => (r.kind === 'wide' ? r.item.id : r.items.map((x) => x.id))),
+    ).toEqual([['id_c', 'id_b'], 'id_a', 'id_d']);
 
     const pinnedLandscape = pinDefaultIdentityFirst(original, 'id_d');
     const wideRows = groupAdaptiveGridRows(pinnedLandscape, {
