@@ -9,6 +9,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { FreeMultiviewGuideSheet } from '@/components/onboarding/FreeMultiviewGuideSheet';
+import { OnboardingPortraitReadySheet } from '@/components/onboarding/OnboardingPortraitReadySheet';
 import { GlobalAppUpdateModal } from '@/components/ui/AppUpdateModal';
 import { GlobalAuthAndPaywallModals } from '@/components/ui/PaywallModal';
 import { ToastHost } from '@/components/ui/ToastHost';
@@ -266,6 +267,7 @@ export default function RootLayout() {
           </Stack>
           <GlobalAuthAndPaywallModals />
           <FreeMultiviewGuideSheet />
+          <OnboardingPortraitReadySheet />
           <GlobalAppUpdateModal />
           <ToastHost />
         </QueryClientProvider>

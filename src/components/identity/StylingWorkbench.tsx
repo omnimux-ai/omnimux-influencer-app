@@ -54,7 +54,10 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getFemalePropMediaAsset } from '@/assets/female-prop-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { shouldShowDailyFreeStylingBadge } from '@/domain/influencer/app-billing';
+import {
+  canUseFreeOnboardingSingleView,
+  shouldShowDailyFreeStylingBadge,
+} from '@/domain/influencer/app-billing';
 import {
   FEMALE_PROP_CATEGORIES,
   filterFemalePropOptions,
@@ -515,6 +518,16 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       }),
     [activeTierSpec, imageModelPricesUsd, imageModelVersionPricesUsd, pricingConfig.groupRatio],
   );
+  const freeOnboardingSingleView = useMemo(
+    () =>
+      canUseFreeOnboardingSingleView(billingMe, {
+        outputViewMode,
+        isOnboardingGuide: props.guideMode === 'onboarding_live_portrait',
+        modelId: activeTierSpec.modelId,
+        resolution: activeTierSpec.resolution,
+      }),
+    [activeTierSpec.modelId, activeTierSpec.resolution, billingMe, outputViewMode, props.guideMode],
+  );
   const dailyFreeStyling = useMemo(
     () =>
       shouldShowDailyFreeStylingBadge(billingMe, {
@@ -523,9 +536,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       }),
     [activeTierSpec.modelId, activeTierSpec.resolution, billingMe],
   );
-  const stylingPriceLabel = dailyFreeStyling.free
-    ? `今日免费 剩余 ${dailyFreeStyling.remaining}/${dailyFreeStyling.limit}`
-    : formatCredits(quotedCredits);
+  const stylingPriceLabel = freeOnboardingSingleView
+    ? '限免 1 次'
+    : dailyFreeStyling.free
+      ? `今日免费 剩余 ${dailyFreeStyling.remaining}/${dailyFreeStyling.limit}`
+      : formatCredits(quotedCredits);
 
   const effectiveSubmitAspectRatio: IdentityAspectRatio = isStudioSheet
     ? THREE_VIEW_LOCKED_ASPECT_RATIO
@@ -3088,7 +3103,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           <InkButton
             label="开始生成"
             trailingIcon={
-              dailyFreeStyling.free ? undefined : <Gem size={14} color={accent.onPrimary} />
+              freeOnboardingSingleView || dailyFreeStyling.free ? undefined : (
+                <Gem size={14} color={accent.onPrimary} />
+              )
             }
             trailingLabel={stylingPriceLabel}
             loading={dispatchingSubmit || isGenerating}

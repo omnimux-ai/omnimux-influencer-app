@@ -103,7 +103,7 @@ describe('home recommendation feed and preview signals contract', () => {
     ];
     const prefs = {
       ...createDefaultUserPreferences(1000),
-      creatorRole: 'beauty_blogger' as const,
+      creatorRole: 'short_video_creator' as const,
       styleTags: ['pure_desire', 'cool_guofeng'] as ('pure_desire' | 'cool_guofeng')[],
       onboardingStatus: 'completed' as const,
     };

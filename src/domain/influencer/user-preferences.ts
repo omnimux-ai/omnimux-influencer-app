@@ -2,12 +2,17 @@ import type { DataMode } from '@/config/env';
 import { isFemaleBodyPresetId } from './body-presets';
 import type { SessionRealtimeSignal } from './recommendation-events';
 import {
+  CONTRAST_PROBE_AESTHETIC_STYLES,
   CREATOR_ROLE_OPTIONS,
   isValidAestheticStyle,
-  isValidCreatorRole,
+  isValidTemplateFraming,
+  normalizeCreatorRole,
   normalizeExploreTags,
+  toGatewayCreatorRole,
   type AestheticStyleTag,
   type CreatorRoleId,
+  type GatewayCreatorRoleId,
+  type TemplateFramingTag,
 } from './recommendation-taxonomy';
 import type { FemaleBodyPresetId } from './types';
 
@@ -21,6 +26,8 @@ export interface UserCreatorPreferences {
   version: number;
   creatorRole: CreatorRoleId | null;
   styleTags: AestheticStyleTag[];
+  inferredStyleTags?: AestheticStyleTag[];
+  detectedFraming?: TemplateFramingTag | null;
   bodyPresetId: FemaleBodyPresetId | null;
   onboardingStatus: OnboardingStatus;
   completedAt?: number;
@@ -29,8 +36,11 @@ export interface UserCreatorPreferences {
 }
 
 export interface UserPreferencesDto {
-  creator_role: CreatorRoleId | null;
+  creator_role: GatewayCreatorRoleId | null;
+  creator_track?: CreatorRoleId | null;
   style_tags: string[];
+  inferred_style_tags?: string[];
+  detected_framing?: TemplateFramingTag | null;
   body_preset_id: FemaleBodyPresetId | null;
   onboarding_status: OnboardingStatus;
   updated_at: string;
@@ -98,8 +108,12 @@ export function parseStoredUserPreferences(
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return null;
     }
-    const creatorRole = isValidCreatorRole(parsed.creatorRole) ? parsed.creatorRole : null;
+    const creatorRole = normalizeCreatorRole(parsed.creatorRole);
     const styleTags = normalizeStyleTags(parsed.styleTags);
+    const inferredStyleTags = normalizeStyleTags(parsed.inferredStyleTags);
+    const detectedFraming = isValidTemplateFraming(parsed.detectedFraming)
+      ? (parsed.detectedFraming.trim() as TemplateFramingTag)
+      : null;
     const bodyPresetId = isFemaleBodyPresetId(parsed.bodyPresetId) ? parsed.bodyPresetId : null;
     const onboardingStatus = normalizeOnboardingStatus(parsed.onboardingStatus);
     const updatedAt = normalizeTimestampMs(parsed.updatedAt, 0);
@@ -123,6 +137,8 @@ export function parseStoredUserPreferences(
       version: USER_PREFERENCES_SCHEMA_VERSION,
       creatorRole,
       styleTags,
+      ...(inferredStyleTags.length > 0 ? { inferredStyleTags } : {}),
+      ...(detectedFraming ? { detectedFraming } : {}),
       bodyPresetId,
       onboardingStatus,
       ...(completedAt !== undefined ? { completedAt } : {}),
@@ -136,8 +152,13 @@ export function parseStoredUserPreferences(
 
 export function toUserPreferencesDto(prefs: UserCreatorPreferences): UserPreferencesDto {
   return {
-    creator_role: prefs.creatorRole,
+    creator_role: toGatewayCreatorRole(prefs.creatorRole),
+    ...(prefs.creatorRole ? { creator_track: prefs.creatorRole } : {}),
     style_tags: [...prefs.styleTags],
+    ...(prefs.inferredStyleTags && prefs.inferredStyleTags.length > 0
+      ? { inferred_style_tags: [...prefs.inferredStyleTags] }
+      : {}),
+    ...(prefs.detectedFraming ? { detected_framing: prefs.detectedFraming } : {}),
     body_preset_id: prefs.bodyPresetId,
     onboarding_status: prefs.onboardingStatus,
     updated_at: new Date(prefs.updatedAt).toISOString(),
@@ -149,8 +170,13 @@ export function fromUserPreferencesDto(dto: unknown): UserCreatorPreferences | n
     return null;
   }
   const obj = dto as Record<string, unknown>;
-  const creatorRole = isValidCreatorRole(obj.creator_role) ? obj.creator_role : null;
+  const creatorRole =
+    normalizeCreatorRole(obj.creator_track) ?? normalizeCreatorRole(obj.creator_role);
   const styleTags = normalizeStyleTags(obj.style_tags);
+  const inferredStyleTags = normalizeStyleTags(obj.inferred_style_tags);
+  const detectedFraming = isValidTemplateFraming(obj.detected_framing)
+    ? (obj.detected_framing.trim() as TemplateFramingTag)
+    : null;
   const bodyPresetId = isFemaleBodyPresetId(obj.body_preset_id) ? obj.body_preset_id : null;
   const onboardingStatus = normalizeOnboardingStatus(obj.onboarding_status);
   const updatedAt = normalizeTimestampMs(obj.updated_at, Date.now());
@@ -159,6 +185,8 @@ export function fromUserPreferencesDto(dto: unknown): UserCreatorPreferences | n
     version: USER_PREFERENCES_SCHEMA_VERSION,
     creatorRole,
     styleTags,
+    ...(inferredStyleTags.length > 0 ? { inferredStyleTags } : {}),
+    ...(detectedFraming ? { detectedFraming } : {}),
     bodyPresetId,
     onboardingStatus,
     ...(onboardingStatus === 'completed' ? { completedAt: updatedAt } : {}),
@@ -185,7 +213,18 @@ export function mergeGuestAndAccountPreferences(
   if (localFinal && !remoteFinal) return localPrefs;
   if (!localFinal && remoteFinal) return remotePrefs;
 
-  return localPrefs.updatedAt > remotePrefs.updatedAt ? localPrefs : remotePrefs;
+  const winner = localPrefs.updatedAt > remotePrefs.updatedAt ? localPrefs : remotePrefs;
+  const fallback = winner === localPrefs ? remotePrefs : localPrefs;
+  const mergedFraming = winner.detectedFraming ?? fallback.detectedFraming;
+  const mergedInferred =
+    winner.inferredStyleTags && winner.inferredStyleTags.length > 0
+      ? winner.inferredStyleTags
+      : fallback.inferredStyleTags;
+  return {
+    ...winner,
+    ...(mergedFraming ? { detectedFraming: mergedFraming } : {}),
+    ...(mergedInferred && mergedInferred.length > 0 ? { inferredStyleTags: mergedInferred } : {}),
+  };
 }
 
 export function shouldPromptCreatorOnboarding(input: {
@@ -254,6 +293,38 @@ export interface RankableExploreTemplate {
   tags?: string[];
   aestheticStyle?: string;
   actionType?: string;
+  framing?: TemplateFramingTag;
+}
+
+const CONTRAST_PROBE_STYLE_SET = new Set<string>(CONTRAST_PROBE_AESTHETIC_STYLES);
+
+/**
+ * Decays onboarding cold-start priors smoothly as real session interactions accumulate.
+ */
+export function computeOnboardingPriorDecay(meaningfulSignalCount: number): number {
+  const safeCount =
+    typeof meaningfulSignalCount === 'number' && Number.isFinite(meaningfulSignalCount)
+      ? Math.max(0, Math.floor(meaningfulSignalCount))
+      : 0;
+  return 1 / (1 + 0.65 * safeCount);
+}
+
+function getEffectiveSoftStyles(prefs: UserCreatorPreferences | null | undefined): Set<string> {
+  const styles = new Set<string>();
+  for (const tag of prefs?.styleTags ?? []) styles.add(tag);
+  for (const tag of prefs?.inferredStyleTags ?? []) styles.add(tag);
+  return styles;
+}
+
+function computeFramingFitBoost(
+  detectedFraming: TemplateFramingTag | null | undefined,
+  templateFraming: TemplateFramingTag | undefined,
+): number {
+  if (!detectedFraming || !templateFraming) return 0;
+  if (detectedFraming === templateFraming) return 2.4;
+  if (detectedFraming === 'half_body' && templateFraming === 'closeup') return 1.0;
+  if (detectedFraming === 'full_body' && templateFraming === 'half_body') return 0.8;
+  return 0;
 }
 
 function applyDiversityWindow<T extends RankableExploreTemplate>(ordered: T[]): T[] {
@@ -310,11 +381,13 @@ export function rankTemplatesLocallyByPreferences<T extends RankableExploreTempl
     return candidates;
   }
 
-  const preferredStyles = new Set<string>(opts.preferences?.styleTags ?? []);
+  const preferredStyles = getEffectiveSoftStyles(opts.preferences);
   const roleOption = opts.preferences?.creatorRole
     ? CREATOR_ROLE_OPTIONS.find((r) => r.id === opts.preferences?.creatorRole)
     : undefined;
   const preferredCategories = new Set<string>(roleOption?.preferredCategories ?? []);
+  const preferredActions = new Set<string>(roleOption?.defaultActions ?? []);
+  const detectedFraming = opts.preferences?.detectedFraming ?? null;
 
   const signalTagWeights = new Map<string, number>();
   const signalCategoryWeights = new Map<string, number>();
@@ -396,6 +469,21 @@ export function rankTemplatesLocallyByPreferences<T extends RankableExploreTempl
     ...computeFavoriteBoost(fav),
   }));
 
+  // Exclude category tabs and toggleable favorite/dislike events here so net state stays idempotent;
+  // activeFavoritesById.size already contributes the deduplicated favorite count.
+  const meaningfulSignalCount =
+    (opts.sessionSignals?.filter(
+      (sig) =>
+        sig.event_type !== 'category_select' &&
+        sig.event_type !== 'template_favorite' &&
+        sig.event_type !== 'template_unfavorite' &&
+        sig.event_type !== 'dislike_template',
+    ).length ?? 0) + activeFavoritesById.size;
+  const priorDecay = computeOnboardingPriorDecay(meaningfulSignalCount);
+  const useContrastProbes =
+    Boolean(opts.preferences?.creatorRole || preferredStyles.size > 0) &&
+    meaningfulSignalCount < 4;
+
   const visibleCandidates = candidates.filter((item) => !dislikedTemplatesFromSignals.has(item.id));
   const scored = visibleCandidates.map((item, idx) => {
     let score = 0;
@@ -406,14 +494,34 @@ export function rankTemplatesLocallyByPreferences<T extends RankableExploreTempl
     if (itemAesthetic) itemTags.add(itemAesthetic);
     if (itemAction) itemTags.add(itemAction);
 
+    // Onboarding soft priors decay as real session signals take over.
+    let priorBoost = 0;
     for (const style of preferredStyles) {
       if (itemAesthetic === style || itemTags.has(style)) {
-        score += 6;
+        priorBoost += 6;
       }
     }
     if (itemCat && preferredCategories.has(itemCat)) {
-      score += 2.5;
+      priorBoost += 2.5;
     }
+    if (itemAction && preferredActions.has(itemAction)) {
+      priorBoost += 1.4;
+    }
+    score += priorBoost * priorDecay;
+
+    // Objective framing fit stays stable because it protects output naturalness.
+    score += computeFramingFitBoost(detectedFraming, item.framing);
+
+    // Cold-start contrast probes prevent present-day screenshot style from locking out aspiration.
+    if (
+      useContrastProbes &&
+      itemAesthetic &&
+      CONTRAST_PROBE_STYLE_SET.has(itemAesthetic) &&
+      !preferredStyles.has(itemAesthetic)
+    ) {
+      score += 1.6;
+    }
+
     if (itemCat) {
       score += signalCategoryWeights.get(itemCat) ?? 0;
     }
@@ -454,4 +562,91 @@ export function rankTemplatesLocallyByPreferences<T extends RankableExploreTempl
   });
 
   return applyDiversityWindow(scored.map((entry) => entry.item));
+}
+
+export interface OnboardingAhaTemplatePick<T extends RankableExploreTemplate> {
+  template: T;
+  kind: 'fit' | 'contrast';
+}
+
+/**
+ * Selects up to 4 portrait-ready onboarding recommendations:
+ * 2 fit templates matching track/framing/soft style + 2 distinct high-conversion contrast probes.
+ */
+export function selectOnboardingAhaTemplates<T extends RankableExploreTemplate>(
+  templates: readonly T[],
+  opts: {
+    preferences?: UserCreatorPreferences | null;
+    dislikedTemplateIds?: readonly string[];
+  } = {},
+): OnboardingAhaTemplatePick<T>[] {
+  const ranked = rankTemplatesLocallyByPreferences(templates, {
+    preferences: opts.preferences,
+    dislikedTemplateIds: opts.dislikedTemplateIds,
+  });
+  if (ranked.length === 0) return [];
+
+  const softStyles = getEffectiveSoftStyles(opts.preferences);
+  const detectedFraming = opts.preferences?.detectedFraming ?? null;
+  const roleOption = opts.preferences?.creatorRole
+    ? CREATOR_ROLE_OPTIONS.find((r) => r.id === opts.preferences?.creatorRole)
+    : undefined;
+  const preferredCategories = new Set<string>(roleOption?.preferredCategories ?? []);
+
+  const isContrastCandidate = (item: T) => {
+    const aes = item.aestheticStyle?.trim().toLowerCase() ?? '';
+    return Boolean(aes && CONTRAST_PROBE_STYLE_SET.has(aes) && !softStyles.has(aes));
+  };
+
+  const isDirectFitCandidate = (item: T) => {
+    const aes = item.aestheticStyle?.trim().toLowerCase() ?? '';
+    const cat = item.category?.trim().toLowerCase() ?? '';
+    if (aes && softStyles.has(aes)) return true;
+    if (detectedFraming && item.framing === detectedFraming && !isContrastCandidate(item)) return true;
+    if (cat && preferredCategories.has(cat) && !isContrastCandidate(item)) return true;
+    return false;
+  };
+
+  const fits: T[] = [];
+  const usedIds = new Set<string>();
+  for (const item of ranked) {
+    if (fits.length >= 2) break;
+    if (!isContrastCandidate(item) && isDirectFitCandidate(item)) {
+      fits.push(item);
+      usedIds.add(item.id);
+    }
+  }
+  for (const item of ranked) {
+    if (fits.length >= 2) break;
+    if (!usedIds.has(item.id) && !isContrastCandidate(item)) {
+      fits.push(item);
+      usedIds.add(item.id);
+    }
+  }
+
+  const contrasts: T[] = [];
+  const contrastStyles = new Set<string>();
+  for (const item of ranked) {
+    if (contrasts.length >= 2) break;
+    if (usedIds.has(item.id)) continue;
+    const aes = item.aestheticStyle?.trim().toLowerCase() ?? '';
+    if (isContrastCandidate(item) && (!aes || !contrastStyles.has(aes))) {
+      contrasts.push(item);
+      usedIds.add(item.id);
+      if (aes) contrastStyles.add(aes);
+    }
+  }
+
+  const picks: OnboardingAhaTemplatePick<T>[] = [
+    ...fits.map((template) => ({ template, kind: 'fit' as const })),
+    ...contrasts.map((template) => ({ template, kind: 'contrast' as const })),
+  ];
+  for (const item of ranked) {
+    if (picks.length >= 4) break;
+    if (!usedIds.has(item.id)) {
+      picks.push({ template: item, kind: isContrastCandidate(item) ? 'contrast' : 'fit' });
+      usedIds.add(item.id);
+    }
+  }
+  return picks.slice(0, 4);
 }

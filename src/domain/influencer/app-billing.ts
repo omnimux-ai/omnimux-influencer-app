@@ -75,6 +75,7 @@ export interface AppBillingSubscription {
 
 export interface AppBillingOnboardingState {
   free_multiview_2k_available: boolean;
+  free_single_view_1k_available?: boolean;
   status: 'eligible' | 'reserved' | 'consumed';
 }
 
@@ -228,6 +229,31 @@ export function resolveEffectiveCredits(
     return me.balances.total_available_credits;
   }
   return fallbackGatewayCredits;
+}
+
+export function isFreeOnboardingPortraitEligible(me: AppBillingMe | null): boolean {
+  return Boolean(me?.enabled && me.onboarding.free_single_view_1k_available === true);
+}
+
+/**
+ * Checks whether the one-time onboarding portrait entitlement applies to single-view 1K live-portrait creation.
+ */
+export function canUseFreeOnboardingSingleView(
+  me: AppBillingMe | null,
+  params: {
+    outputViewMode: string;
+    isOnboardingGuide: boolean;
+    modelId: string;
+    resolution: string;
+  },
+): boolean {
+  return (
+    isFreeOnboardingPortraitEligible(me) &&
+    params.outputViewMode === 'single' &&
+    params.isOnboardingGuide &&
+    params.modelId === 'gpt-image-2.6' &&
+    params.resolution.toUpperCase() === '1K'
+  );
 }
 
 export function canUseFreeOnboardingMultiview(

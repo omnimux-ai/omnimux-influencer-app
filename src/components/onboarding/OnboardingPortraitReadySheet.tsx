@@ -1,0 +1,286 @@
+import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
+import { usePathname, useRouter } from 'expo-router';
+import { useMemo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { InkButton } from '@/components/ui/InkButton';
+import { buildTemplateRefVideo } from '@/domain/influencer/explore-adapter';
+import { getTemplateFramingLabel } from '@/domain/influencer/recommendation-taxonomy';
+import { selectOnboardingAhaTemplates } from '@/domain/influencer/user-preferences';
+import { VIDEO_REF_TEMPLATES } from '@/services/api/starmiro-catalog';
+import { useAuthStore } from '@/stores/auth-store';
+import { useToastStore } from '@/stores/toast-store';
+import { useWorkbenchStore } from '@/stores/workbench-store';
+import { COLORS, RADII, SPACING, SQUIRCLE } from '@/theme/tokens';
+
+export function OnboardingPortraitReadySheet() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const dataMode = useAuthStore((s) => s.dataMode);
+  const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
+  const paywallOpen = useAuthStore((s) => s.paywallOpen);
+
+  const onboardingReadyIdentityId = useWorkbenchStore((s) => s.onboardingReadyIdentityId);
+  const dismissOnboardingReadySheet = useWorkbenchStore((s) => s.dismissOnboardingReadySheet);
+  const identities = useWorkbenchStore((s) => s.identities);
+  const userPreferences = useWorkbenchStore((s) => s.userPreferences);
+  const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
+  const dislikedTemplateIds = useWorkbenchStore((s) => s.dislikedTemplateIds);
+  const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
+
+  const readyIdentity = onboardingReadyIdentityId
+    ? identities.find((item) => item.id === onboardingReadyIdentityId) ?? null
+    : null;
+
+  const visible =
+    Boolean(readyIdentity) &&
+    !loginGateOpen &&
+    !paywallOpen &&
+    pathname !== '/identity-studio' &&
+    pathname !== '/remake';
+
+  const ahaPicks = useMemo(() => {
+    const pool = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
+    return selectOnboardingAhaTemplates(pool, {
+      preferences: userPreferences,
+      dislikedTemplateIds,
+    });
+  }, [dataMode, liveExploreTemplates, userPreferences, dislikedTemplateIds]);
+
+  if (!visible || !readyIdentity) {
+    return null;
+  }
+
+  const framingLabel = userPreferences?.detectedFraming
+    ? getTemplateFramingLabel(userPreferences.detectedFraming)
+    : null;
+  const fitCount = ahaPicks.filter((pick) => pick.kind === 'fit').length;
+  const contrastCount = ahaPicks.filter((pick) => pick.kind === 'contrast').length;
+  const sectionCaption =
+    fitCount > 0 && contrastCount > 0
+      ? `${fitCount} 贴合 ${contrastCount} 反差`
+      : `${ahaPicks.length} 个推荐模板`;
+
+  const handleCloseToHome = () => {
+    void Haptics.selectionAsync().catch(() => undefined);
+    dismissOnboardingReadySheet();
+    if (pathname !== '/') {
+      router.dismissTo('/');
+    }
+  };
+
+  const handleSelectTemplate = (template: (typeof ahaPicks)[number]['template']) => {
+    void Haptics.selectionAsync().catch(() => undefined);
+    const refVideo = buildTemplateRefVideo(template, dataMode);
+    if (!refVideo) {
+      useToastStore.getState().show('该模板暂不可直接拍同款，请从首页选择其他模板', 'info');
+      return;
+    }
+    dismissOnboardingReadySheet();
+    prepareRemake({
+      identityId: readyIdentity.id,
+      video: refVideo,
+    });
+    router.push('/remake');
+  };
+
+  return (
+    <BottomSheetModal
+      visible={visible}
+      title="默认形象已就绪"
+      presentation="overlay"
+      sheetSize="tall"
+      onClose={handleCloseToHome}
+      footer={
+        <View style={styles.footerStack}>
+          <Text style={styles.footerNote}>浏览与收藏免费，生成同款视频按星钻计费</Text>
+          <InkButton
+            label="免费逛全部模板"
+            style={styles.fullWidthBtn}
+            onPress={handleCloseToHome}
+          />
+        </View>
+      }
+    >
+      <View style={styles.body}>
+        <View style={styles.identityCard}>
+          <View style={styles.identityThumb}>
+            <Image
+              source={
+                typeof readyIdentity.previewAsset === 'string'
+                  ? { uri: readyIdentity.previewAsset }
+                  : readyIdentity.previewAsset
+              }
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              contentPosition="top"
+            />
+          </View>
+          <View style={styles.identityMeta}>
+            <Text style={styles.identityName} numberOfLines={1}>
+              {readyIdentity.name}
+            </Text>
+            <Text style={styles.identityHint}>已自动设为默认出镜形象</Text>
+            {framingLabel ? (
+              <Text style={styles.identitySub}>{`已匹配景别：${framingLabel}`}</Text>
+            ) : null}
+          </View>
+        </View>
+
+        {ahaPicks.length > 0 ? (
+          <>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>为你的形象挑好的模板</Text>
+              <Text style={styles.sectionCaption}>{sectionCaption}</Text>
+            </View>
+
+            <View style={styles.grid}>
+              {ahaPicks.map(({ template, kind }) => (
+                <Pressable
+                  key={template.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${template.title} ${kind === 'fit' ? '贴合本色' : '反差爆款'}`}
+                  onPress={() => handleSelectTemplate(template)}
+                  style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+                >
+                  <View style={styles.coverFrame}>
+                    <Image
+                      source={
+                        typeof template.coverAsset === 'string'
+                          ? { uri: template.coverAsset }
+                          : template.coverAsset
+                      }
+                      style={StyleSheet.absoluteFill}
+                      contentFit="cover"
+                      contentPosition="top"
+                    />
+                  </View>
+                  <Text style={styles.cardTitle} numberOfLines={1}>
+                    {template.title}
+                  </Text>
+                  <Text style={styles.cardMeta}>
+                    {`${kind === 'fit' ? '贴合本色' : '反差爆款'} ${template.duration}s`}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        ) : (
+          <Text style={styles.emptyHint}>首页已按你的形象偏好排序，点击下方开始浏览模板</Text>
+        )}
+      </View>
+    </BottomSheetModal>
+  );
+}
+
+const styles = StyleSheet.create({
+  body: {
+    gap: 10,
+  },
+  identityCard: {
+    ...SQUIRCLE,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    padding: 10,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceSoft,
+  },
+  identityThumb: {
+    ...SQUIRCLE,
+    width: 52,
+    aspectRatio: 52 / 64,
+    borderRadius: RADII.xs,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceStudioGrey,
+    borderWidth: 1,
+    borderColor: COLORS.mediaEdge,
+  },
+  identityMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  identityName: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  identityHint: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  identitySub: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  sectionCaption: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  emptyHint: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    paddingVertical: SPACING.xl,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  card: {
+    width: '48%',
+    flexGrow: 1,
+    gap: 4,
+  },
+  coverFrame: {
+    ...SQUIRCLE,
+    width: '100%',
+    aspectRatio: 11 / 10,
+    borderRadius: RADII.card,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceMedia,
+    borderWidth: 1,
+    borderColor: COLORS.mediaEdge,
+  },
+  cardTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  cardMeta: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  footerStack: {
+    flex: 1,
+    gap: 8,
+  },
+  footerNote: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    lineHeight: 16,
+  },
+  fullWidthBtn: {
+    width: '100%',
+  },
+  pressed: {
+    transform: [{ scale: 0.96 }],
+  },
+});

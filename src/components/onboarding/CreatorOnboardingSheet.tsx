@@ -1,28 +1,22 @@
 import * as Haptics from 'expo-haptics';
-import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { usePathname, useRouter } from 'expo-router';
 import { Check, ChevronLeft, ImagePlus, WandSparkles } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
-import { FEMALE_BODY_PRESETS } from '@/domain/influencer/body-presets';
+import { isFreeOnboardingPortraitEligible } from '@/domain/influencer/app-billing';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import {
   CREATOR_ROLE_OPTIONS,
-  ONBOARDING_STYLE_CARDS,
-  type AestheticStyleTag,
   type CreatorRoleId,
 } from '@/domain/influencer/recommendation-taxonomy';
 import {
-  MAX_ONBOARDING_STYLE_PICKS,
   createDefaultUserPreferences,
   shouldPromptCreatorOnboarding,
   type UserCreatorPreferences,
 } from '@/domain/influencer/user-preferences';
-import type { FemaleBodyPresetId } from '@/domain/influencer/types';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -30,7 +24,7 @@ import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
-type OnboardingStep = 1 | 2 | 3;
+type OnboardingStep = 1 | 2;
 
 export function CreatorOnboardingSheet() {
   const accent = useThemeAccent();
@@ -39,6 +33,7 @@ export function CreatorOnboardingSheet() {
   const initialized = useAuthStore((s) => s.initialized);
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
+  const billingMe = useAuthStore((s) => s.billingMe);
   const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
   const paywallOpen = useAuthStore((s) => s.paywallOpen);
   const dismissed = useAuthStore((s) => s.onboardingGuideDismissed);
@@ -54,11 +49,15 @@ export function CreatorOnboardingSheet() {
 
   const [step, setStep] = useState<OnboardingStep>(1);
   const [selectedRole, setSelectedRole] = useState<CreatorRoleId | null>(null);
-  const [selectedStyles, setSelectedStyles] = useState<AestheticStyleTag[]>([]);
-  const [selectedBody, setSelectedBody] = useState<FemaleBodyPresetId | null>(null);
   const [importingScreenshot, setImportingScreenshot] = useState(false);
 
-  const totalSteps = 3;
+  const totalSteps = 2;
+  const freeSingleViewEligible = isFreeOnboardingPortraitEligible(billingMe);
+  const selectedRoleOption = selectedRole
+    ? CREATOR_ROLE_OPTIONS.find((r) => r.id === selectedRole)
+    : undefined;
+  const preferBrowseFirst = Boolean(selectedRoleOption?.preferBrowseFirst);
+  const importLabel = freeSingleViewEligible ? '免费导入直播截图' : '导入直播截图';
 
   const visible =
     pathname === '/' &&
@@ -84,8 +83,6 @@ export function CreatorOnboardingSheet() {
     return {
       ...base,
       creatorRole: selectedRole,
-      styleTags: selectedStyles.slice(0, MAX_ONBOARDING_STYLE_PICKS),
-      bodyPresetId: selectedBody,
       onboardingStatus: 'completed',
       completedAt: now,
       skippedAt: undefined,
@@ -96,19 +93,6 @@ export function CreatorOnboardingSheet() {
   const handleSkip = () => {
     void Haptics.selectionAsync().catch(() => undefined);
     void skipCreatorOnboarding();
-  };
-
-  const handleToggleStyle = (tag: AestheticStyleTag) => {
-    void Haptics.selectionAsync().catch(() => undefined);
-    setSelectedStyles((prev) => {
-      if (prev.includes(tag)) {
-        return prev.filter((item) => item !== tag);
-      }
-      if (prev.length >= MAX_ONBOARDING_STYLE_PICKS) {
-        return [...prev.slice(1), tag];
-      }
-      return [...prev, tag];
-    });
   };
 
   const handleFinishToHome = async () => {
@@ -178,8 +162,7 @@ export function CreatorOnboardingSheet() {
     router.push('/identity-studio');
   };
 
-  const stepTitle =
-    step === 1 ? '选择创作身份' : step === 2 ? '挑选想拍风格' : '创建专属人物形象';
+  const stepTitle = step === 1 ? '选择创作赛道' : '导入直播截图';
 
   const footer =
     step === 1 ? (
@@ -192,20 +175,25 @@ export function CreatorOnboardingSheet() {
           setStep(2);
         }}
       />
-    ) : step === 2 ? (
-      <InkButton
-        label="下一步"
-        disabled={selectedStyles.length === 0}
-        style={styles.fullWidthBtn}
-        onPress={() => {
-          void Haptics.selectionAsync().catch(() => undefined);
-          setStep(3);
-        }}
-      />
+    ) : preferBrowseFirst ? (
+      <View style={styles.footerCol}>
+        <InkButton
+          label="先逛首页模板"
+          onPress={() => void handleFinishToHome()}
+        />
+        <InkButton
+          label={importLabel}
+          variant="secondary"
+          loading={importingScreenshot}
+          disabled={importingScreenshot}
+          icon={<ImagePlus size={15} color={COLORS.textPrimary} />}
+          onPress={() => void handleImportLiveScreenshot()}
+        />
+      </View>
     ) : (
       <View style={styles.footerCol}>
         <InkButton
-          label="导入直播截图"
+          label={importLabel}
           loading={importingScreenshot}
           disabled={importingScreenshot}
           icon={<ImagePlus size={15} color={accent.onPrimary} />}
@@ -219,11 +207,11 @@ export function CreatorOnboardingSheet() {
         />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="先逛专属模板"
+          accessibilityLabel="先逛首页模板"
           onPress={() => void handleFinishToHome()}
           style={({ pressed }) => [styles.laterBtn, pressed && styles.pressed]}
         >
-          <Text style={styles.laterText}>先逛专属模板</Text>
+          <Text style={styles.laterText}>先逛首页模板</Text>
         </Pressable>
       </View>
     );
@@ -233,7 +221,7 @@ export function CreatorOnboardingSheet() {
       visible={visible}
       title={stepTitle}
       presentation="overlay"
-      sheetSize={step === 2 ? 'tall' : 'auto'}
+      sheetSize={step === 1 ? 'tall' : 'auto'}
       onClose={handleSkip}
       footer={footer}
     >
@@ -242,7 +230,7 @@ export function CreatorOnboardingSheet() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="上一步"
-            onPress={() => setStep((prev) => (prev === 3 ? 2 : 1))}
+            onPress={() => setStep(1)}
             style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
           >
             <ChevronLeft size={16} color={COLORS.textSecondary} />
@@ -277,7 +265,7 @@ export function CreatorOnboardingSheet() {
       {step === 1 ? (
         <View style={styles.stepBody}>
           <Text style={styles.subtitle}>
-            选一个最贴近你的身份，首页将优先推荐合适模板
+            选一个最贴近你的赛道，首页将优先推荐对应模板
           </Text>
           <View style={styles.roleList}>
             {CREATOR_ROLE_OPTIONS.map((role) => {
@@ -316,122 +304,28 @@ export function CreatorOnboardingSheet() {
             })}
           </View>
         </View>
-      ) : step === 2 ? (
-        <View style={styles.stepBody}>
-          <Text style={styles.subtitle}>
-            选 1 到 3 个想拍的视频模板风格，首页将优先推荐
-          </Text>
-          <View style={styles.styleGrid}>
-            {ONBOARDING_STYLE_CARDS.map((card) => {
-              const selected = selectedStyles.includes(card.aestheticStyle);
-              return (
-                <Pressable
-                  key={card.id}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: selected }}
-                  accessibilityLabel={card.label}
-                  onPress={() => handleToggleStyle(card.aestheticStyle)}
-                  style={({ pressed }) => [styles.styleCardItem, pressed && styles.pressed]}
-                >
-                  <View
-                    style={[
-                      styles.styleImageFrame,
-                      selected && {
-                        borderWidth: 1.5,
-                        borderColor: accent.border,
-                      },
-                    ]}
-                  >
-                    <Image
-                      source={MEDIA_ASSETS[card.mediaAssetKey] as number}
-                      style={StyleSheet.absoluteFill}
-                      contentFit="cover"
-                      contentPosition="top"
-                    />
-                  </View>
-                  <Text
-                    style={[styles.styleCardLabel, selected && styles.styleCardLabelActive]}
-                    numberOfLines={1}
-                  >
-                    {card.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <View style={styles.bodyPresetBlock}>
-            <Text style={styles.bodyPresetLabel}>常用体型（可选）</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.bodyPresetRow}
-            >
-              {FEMALE_BODY_PRESETS.map((preset) => {
-                const selected = selectedBody === preset.id;
-                return (
-                  <Pressable
-                    key={preset.id}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`体型 ${preset.label}`}
-                    onPress={() => {
-                      void Haptics.selectionAsync().catch(() => undefined);
-                      setSelectedBody((prev) => (prev === preset.id ? null : preset.id));
-                    }}
-                    style={({ pressed }) => [
-                      styles.bodyPresetPill,
-                      selected && {
-                        backgroundColor: accent.container,
-                        borderWidth: 1,
-                        borderColor: accent.border,
-                      },
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.bodyPresetText,
-                        selected && { color: accent.onContainer, fontWeight: '600' },
-                      ]}
-                    >
-                      {preset.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </View>
       ) : (
         <View style={styles.stepBody}>
           <Text style={styles.finishCopy}>
-            偏好已就绪，导入一张直播截图将进入形象设计直出白灰底单视图，完成后自动设为默认出镜形象。
+            导入一张直播截图将进入形象设计直出白灰底单视图，完成后自动设为默认出镜形象。
           </Text>
           <View style={styles.summaryRows}>
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryKey}>创作身份</Text>
+              <Text style={styles.summaryKey}>创作赛道</Text>
               <Text style={styles.summaryVal}>
-                {CREATOR_ROLE_OPTIONS.find((r) => r.id === selectedRole)?.label ?? '未选择'}
+                {selectedRoleOption?.label ?? '未选择'}
               </Text>
             </View>
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryKey}>偏好风格</Text>
-              <Text style={styles.summaryVal} numberOfLines={1}>
-                {selectedStyles
-                  .map((tag) => ONBOARDING_STYLE_CARDS.find((c) => c.aestheticStyle === tag)?.label)
-                  .filter(Boolean)
-                  .join('、') || '未选择'}
+              <Text style={styles.summaryKey}>默认底图</Text>
+              <Text style={styles.summaryVal}>
+                {freeSingleViewEligible ? '白灰底单视图（限免 1 次）' : '白灰底单视图'}
               </Text>
             </View>
-            {selectedBody ? (
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryKey}>参考体型</Text>
-                <Text style={styles.summaryVal}>
-                  {FEMALE_BODY_PRESETS.find((b) => b.id === selectedBody)?.label ?? ''}
-                </Text>
-              </View>
-            ) : null}
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryKey}>浏览与收藏</Text>
+              <Text style={styles.summaryVal}>全免费，拍同款按星钻计费</Text>
+            </View>
           </View>
         </View>
       )}
@@ -466,7 +360,9 @@ const styles = StyleSheet.create({
   },
   skipBtn: {
     minHeight: TOUCH_TARGET_MIN,
+    minWidth: TOUCH_TARGET_MIN,
     justifyContent: 'center',
+    alignItems: 'flex-end',
     paddingLeft: 12,
   },
   skipText: {
@@ -495,11 +391,12 @@ const styles = StyleSheet.create({
   },
   roleList: {
     gap: 10,
-    marginTop: 2,
+    paddingTop: 2,
+    paddingBottom: 4,
   },
   roleCard: {
     ...SQUIRCLE,
-    minHeight: 60,
+    minHeight: 58,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderRadius: RADII.card,
@@ -529,64 +426,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  styleGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  styleCardItem: {
-    width: '31%',
-    flexGrow: 1,
-    alignItems: 'center',
-  },
-  styleImageFrame: {
-    ...SQUIRCLE,
-    width: '100%',
-    aspectRatio: 3 / 4,
-    borderRadius: RADII.card,
-    overflow: 'hidden',
-    backgroundColor: COLORS.surfaceMedia,
-    borderWidth: 1,
-    borderColor: COLORS.mediaEdge,
-  },
-  styleCardLabel: {
-    marginTop: 6,
-    fontSize: 12,
-    fontWeight: '500',
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-  },
-  styleCardLabelActive: {
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  bodyPresetBlock: {
-    marginTop: 6,
-    gap: 8,
-  },
-  bodyPresetLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  bodyPresetRow: {
-    gap: 8,
-    paddingRight: 4,
-  },
-  bodyPresetPill: {
-    minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 14,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bodyPresetText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textSecondary,
-    fontVariant: ['tabular-nums'],
-  },
   finishCopy: {
     fontSize: 14,
     lineHeight: 22,
@@ -614,6 +453,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     color: COLORS.textPrimary,
     textAlign: 'right',
   },

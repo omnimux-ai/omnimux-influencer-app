@@ -2,6 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import {
   buildSubscriptionBenefitGrid,
   canUseFreeOnboardingMultiview,
+  canUseFreeOnboardingSingleView,
+  isFreeOnboardingPortraitEligible,
   formatBillingRenewalDisclosure,
   formatCnyFromCents,
   formatPlanCardFooterLabel,
@@ -122,6 +124,86 @@ describe('app-billing domain helpers', () => {
         modelVersion: 'flare',
         resolution: '2K',
         viewMode: 'portrait',
+      }),
+    ).toBe(false);
+  });
+
+  it('allows one-time free onboarding single-view 1K portrait only when Gateway advertises free_single_view_1k_available', () => {
+    const singleEligibleMe = {
+      ...baseMe,
+      onboarding: {
+        ...baseMe.onboarding,
+        free_single_view_1k_available: true,
+      },
+    };
+    expect(isFreeOnboardingPortraitEligible(baseMe)).toBe(false);
+    expect(
+      isFreeOnboardingPortraitEligible({
+        ...baseMe,
+        onboarding: {
+          free_multiview_2k_available: true,
+          free_single_view_1k_available: false,
+          status: 'eligible',
+        },
+      }),
+    ).toBe(false);
+    expect(isFreeOnboardingPortraitEligible(singleEligibleMe)).toBe(true);
+    expect(
+      isFreeOnboardingPortraitEligible({
+        ...baseMe,
+        onboarding: {
+          free_multiview_2k_available: false,
+          free_single_view_1k_available: false,
+          status: 'consumed',
+        },
+      }),
+    ).toBe(false);
+    expect(
+      canUseFreeOnboardingSingleView(singleEligibleMe, {
+        outputViewMode: 'single',
+        isOnboardingGuide: true,
+        modelId: 'gpt-image-2.6',
+        resolution: '1K',
+      }),
+    ).toBe(true);
+    expect(
+      canUseFreeOnboardingSingleView(singleEligibleMe, {
+        outputViewMode: 'single',
+        isOnboardingGuide: true,
+        modelId: 'gpt-image-2.6',
+        resolution: '2K',
+      }),
+    ).toBe(false);
+    expect(
+      canUseFreeOnboardingSingleView(singleEligibleMe, {
+        outputViewMode: 'single',
+        isOnboardingGuide: true,
+        modelId: 'other-model',
+        resolution: '1K',
+      }),
+    ).toBe(false);
+    expect(
+      canUseFreeOnboardingSingleView(singleEligibleMe, {
+        outputViewMode: 'three_view',
+        isOnboardingGuide: true,
+        modelId: 'gpt-image-2.6',
+        resolution: '1K',
+      }),
+    ).toBe(false);
+    expect(
+      canUseFreeOnboardingSingleView(singleEligibleMe, {
+        outputViewMode: 'single',
+        isOnboardingGuide: false,
+        modelId: 'gpt-image-2.6',
+        resolution: '1K',
+      }),
+    ).toBe(false);
+    expect(
+      canUseFreeOnboardingSingleView(baseMe, {
+        outputViewMode: 'single',
+        isOnboardingGuide: true,
+        modelId: 'gpt-image-2.6',
+        resolution: '1K',
       }),
     ).toBe(false);
   });

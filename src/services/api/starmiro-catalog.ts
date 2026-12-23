@@ -1,5 +1,6 @@
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import type { AppBillingCatalog, AppBillingProduct } from '@/domain/influencer/app-billing';
+import type { TemplateFramingTag } from '@/domain/influencer/recommendation-taxonomy';
 import type {
   IdentityViewMode,
   InfluencerTask,
@@ -23,6 +24,7 @@ export interface HeroTemplateItem {
   tags?: string[];
   actionType?: string;
   aestheticStyle?: string;
+  framing?: TemplateFramingTag;
   useCases?: string[];
   recTraceId?: string;
   poolStage?: 'cold_start' | 'active';
@@ -45,6 +47,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
     tags: ['old_money_gala', 'slow_lookback', 'velvet', 'gala_hall', 'viral_transform'],
     actionType: 'slow_lookback',
     aestheticStyle: 'old_money_gala',
+    framing: 'half_body',
     useCases: ['viral_transform'],
     coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number,
   },
@@ -56,6 +59,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
     tags: ['pure_desire', 'gesture_dance', 'knit', 'warm_home', 'pre_live_warmup'],
     actionType: 'gesture_dance',
     aestheticStyle: 'pure_desire',
+    framing: 'half_body',
     useCases: ['pre_live_warmup', 'fan_reward'],
     coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number,
   },
@@ -67,6 +71,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
     tags: ['kpop_idol', 'kpop_beat', 'kpop', 'stage', 'fan_reward'],
     actionType: 'kpop_beat',
     aestheticStyle: 'kpop_idol',
+    framing: 'full_body',
     useCases: ['fan_reward', 'pre_live_warmup'],
     coverAsset: MEDIA_ASSETS.starmiroKpopStage as number,
   },
@@ -78,6 +83,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
     tags: ['island_sunset', 'outfit_transition', 'silk', 'beach', 'viral_transform'],
     actionType: 'outfit_transition',
     aestheticStyle: 'island_sunset',
+    framing: 'full_body',
     useCases: ['viral_transform'],
     coverAsset: MEDIA_ASSETS.starmiroSunsetBeach as number,
   },
@@ -89,6 +95,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
     tags: ['cool_guofeng', 'slow_lookback', 'hanfu', 'garden', 'viral_transform'],
     actionType: 'slow_lookback',
     aestheticStyle: 'cool_guofeng',
+    framing: 'half_body',
     useCases: ['viral_transform'],
     coverAsset: MEDIA_ASSETS.starmiroChineseStyle as number,
   },
@@ -100,8 +107,57 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
     tags: ['quiet_luxury', 'street_walk', 'suit', 'street', 'outfit_testing'],
     actionType: 'street_walk',
     aestheticStyle: 'quiet_luxury',
+    framing: 'full_body',
     useCases: ['outfit_testing', 'viral_transform'],
     coverAsset: MEDIA_ASSETS.starmiroStreetOotd as number,
+  },
+  {
+    id: 'vt_hk',
+    title: '港风胶片微醺爵士',
+    duration: 11,
+    category: 'jazz',
+    tags: ['hk_retro', 'jazz_groove', 'retro', 'night', 'viral_transform'],
+    actionType: 'jazz_groove',
+    aestheticStyle: 'hk_retro',
+    framing: 'half_body',
+    useCases: ['viral_transform', 'fan_reward'],
+    coverAsset: MEDIA_ASSETS.starmiroHkRetro as number,
+  },
+  {
+    id: 'vt_y2k',
+    title: '街头甜酷辣妹卡点',
+    duration: 13,
+    category: 'kpop',
+    tags: ['sweet_spicy_y2k', 'kpop_beat', 'street', 'fan_reward'],
+    actionType: 'kpop_beat',
+    aestheticStyle: 'sweet_spicy_y2k',
+    framing: 'half_body',
+    useCases: ['viral_transform', 'fan_reward'],
+    coverAsset: MEDIA_ASSETS.starmiroY2kStreet as number,
+  },
+  {
+    id: 'vt_quiet',
+    title: '静奢针织日常测款',
+    duration: 10,
+    category: 'ootd',
+    tags: ['quiet_luxury', 'outfit_transition', 'knit', 'outfit_testing'],
+    actionType: 'outfit_transition',
+    aestheticStyle: 'quiet_luxury',
+    framing: 'half_body',
+    useCases: ['outfit_testing'],
+    coverAsset: MEDIA_ASSETS.starmiroQuietLuxury as number,
+  },
+  {
+    id: 'vt_cafe',
+    title: '咖啡馆午后日常随拍',
+    duration: 9,
+    category: 'gesture',
+    tags: ['french_chic', 'seated_tease', 'cafe', 'pre_live_warmup'],
+    actionType: 'seated_tease',
+    aestheticStyle: 'french_chic',
+    framing: 'half_body',
+    useCases: ['pre_live_warmup'],
+    coverAsset: MEDIA_ASSETS.starmiroCafeFilm as number,
   },
 ];
 

@@ -169,6 +169,7 @@ function createInitialMockBillingMe(permanentCredits = INITIAL_MOCK_CREDITS): Ap
     subscription: null,
     onboarding: {
       free_multiview_2k_available: true,
+      free_single_view_1k_available: true,
       status: 'eligible',
     },
     eligibility: {
@@ -1384,6 +1385,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         ...prev,
         onboarding: {
           free_multiview_2k_available: false,
+          free_single_view_1k_available: false,
           status: 'consumed',
         },
       },
