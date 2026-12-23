@@ -24,6 +24,35 @@ export interface AdminPublishedTemplateDto {
   videoUrl: string;
 }
 
+export type AdminPublishJobStatus = 'queued' | 'running' | 'succeeded' | 'duplicate' | 'failed';
+
+export interface AdminPublishJobDto {
+  id: string;
+  surface?: string;
+  user_id?: number;
+  source_url: string;
+  platform: string;
+  status: AdminPublishJobStatus;
+  error_code?: string;
+  error_message?: string;
+  duplicate_reason?: string;
+  template?: AdminPublishedTemplateDto;
+  category_label?: string;
+  existing_template?: AdminPublishedTemplateDto;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminPublishAsyncResponse {
+  surface: string;
+  job: AdminPublishJobDto;
+}
+
+export interface AdminPublishJobsResponse {
+  surface: string;
+  jobs: AdminPublishJobDto[];
+}
+
 export interface AdminPublishTemplateResponse {
   surface: string;
   template: AdminPublishedTemplateDto;
@@ -272,6 +301,154 @@ export function formatAdminTagLabels(tags: string[] | undefined): string[] {
     }
   }
   return out;
+}
+
+const ADMIN_PUBLISH_PLATFORM_LABELS: Record<string, string> = {
+  wechat_channels: '视频号',
+  douyin: '抖音',
+  xiaohongshu: '小红书',
+  kuaishou: '快手',
+  tiktok: 'TikTok',
+  bilibili: 'B站',
+  instagram: 'Instagram',
+  x: 'X',
+  twitter: 'X',
+  youtube: 'YouTube',
+  direct: '直链视频',
+};
+
+const VALID_ADMIN_PUBLISH_JOB_STATUSES = new Set<AdminPublishJobStatus>([
+  'queued',
+  'running',
+  'succeeded',
+  'duplicate',
+  'failed',
+]);
+
+export function parseAdminPublishJobDto(raw: unknown): AdminPublishJobDto | null {
+  if (!isRecord(raw)) return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  const sourceUrl = typeof raw.source_url === 'string' ? raw.source_url.trim() : '';
+  const platform = typeof raw.platform === 'string' ? raw.platform.trim() : '';
+  const statusRaw = typeof raw.status === 'string' ? raw.status.trim() : '';
+  if (!id || !VALID_ADMIN_PUBLISH_JOB_STATUSES.has(statusRaw as AdminPublishJobStatus)) {
+    return null;
+  }
+  const template = parseTemplateDto(raw.template) ?? undefined;
+  const existingTemplate = parseTemplateDto(raw.existing_template) ?? undefined;
+  return {
+    id,
+    surface: typeof raw.surface === 'string' ? raw.surface.trim() : undefined,
+    user_id: typeof raw.user_id === 'number' && Number.isFinite(raw.user_id) ? raw.user_id : undefined,
+    source_url: sourceUrl,
+    platform,
+    status: statusRaw as AdminPublishJobStatus,
+    error_code: typeof raw.error_code === 'string' ? raw.error_code.trim() : undefined,
+    error_message: typeof raw.error_message === 'string' ? raw.error_message.trim() : undefined,
+    duplicate_reason:
+      typeof raw.duplicate_reason === 'string' ? raw.duplicate_reason.trim() : undefined,
+    template,
+    category_label: typeof raw.category_label === 'string' ? raw.category_label.trim() : undefined,
+    existing_template: existingTemplate,
+    created_at: typeof raw.created_at === 'string' ? raw.created_at.trim() : '',
+    updated_at: typeof raw.updated_at === 'string' ? raw.updated_at.trim() : '',
+  };
+}
+
+export function isAdminPublishJobActive(status: AdminPublishJobStatus): boolean {
+  return status === 'queued' || status === 'running';
+}
+
+export function countActiveAdminPublishJobs(jobs: readonly AdminPublishJobDto[]): number {
+  let count = 0;
+  for (const job of jobs) {
+    if (isAdminPublishJobActive(job.status)) count += 1;
+  }
+  return count;
+}
+
+export function getAdminPublishJobStatusLabel(status: AdminPublishJobStatus): string {
+  switch (status) {
+    case 'queued':
+      return '排队中';
+    case 'running':
+      return '解析识别中';
+    case 'succeeded':
+      return '已发布';
+    case 'duplicate':
+      return '已存在';
+    case 'failed':
+      return '发布失败';
+  }
+}
+
+export function formatAdminPublishJobSourceLabel(
+  job: Pick<AdminPublishJobDto, 'platform' | 'source_url'>,
+): string {
+  const platformKey = job.platform.trim().toLowerCase();
+  const platformLabel = ADMIN_PUBLISH_PLATFORM_LABELS[platformKey] ?? '视频链接';
+  const rawUrl = job.source_url.trim();
+  let tail = '';
+  try {
+    const parsed = new URL(rawUrl);
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    const lastSeg = segments[segments.length - 1] ?? '';
+    tail = lastSeg || parsed.hostname.replace(/^www\./i, '');
+  } catch {
+    tail = '';
+  }
+  const safeTail = sanitizeAdminCopyText(tail);
+  const shortTail = safeTail.length > 20 ? `${safeTail.slice(0, 20)}…` : safeTail;
+  return shortTail ? `${platformLabel} ${shortTail}` : platformLabel;
+}
+
+function parseJobTimestampMs(iso: string | undefined): number {
+  if (!iso) return 0;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function mergeAdminPublishJobs(
+  local: readonly AdminPublishJobDto[],
+  remote: readonly AdminPublishJobDto[],
+  dismissedIds?: ReadonlySet<string>,
+  maxItems = 30,
+): AdminPublishJobDto[] {
+  const merged = new Map<string, AdminPublishJobDto>();
+  for (const item of local) {
+    if (!item?.id || dismissedIds?.has(item.id)) continue;
+    merged.set(item.id, item);
+  }
+  for (const item of remote) {
+    if (!item?.id || dismissedIds?.has(item.id)) continue;
+    const prev = merged.get(item.id);
+    if (!prev) {
+      merged.set(item.id, item);
+      continue;
+    }
+    const prevActive = isAdminPublishJobActive(prev.status);
+    const nextActive = isAdminPublishJobActive(item.status);
+    if (!prevActive && nextActive) {
+      continue;
+    }
+    const prevTs = parseJobTimestampMs(prev.updated_at);
+    const nextTs = parseJobTimestampMs(item.updated_at);
+    if (prevActive && !nextActive) {
+      merged.set(item.id, item);
+      continue;
+    }
+    if (prevTs > 0 && nextTs > 0 && nextTs < prevTs) {
+      continue;
+    }
+    merged.set(item.id, item);
+  }
+  return Array.from(merged.values())
+    .sort((a, b) => {
+      const diff = parseJobTimestampMs(b.created_at) - parseJobTimestampMs(a.created_at);
+      if (diff !== 0) return diff;
+      return b.id.localeCompare(a.id);
+    })
+    .slice(0, Math.max(1, maxItems));
 }
 
 export function buildMockPublishedTemplate(

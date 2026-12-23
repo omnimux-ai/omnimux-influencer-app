@@ -39,6 +39,8 @@ import type {
   AppBillingRestoreResult,
 } from '@/domain/influencer/app-billing';
 import type {
+  AdminPublishAsyncResponse,
+  AdminPublishJobsResponse,
   AdminPublishTemplateResponse,
 } from '@/domain/influencer/admin-template-publish';
 import type { LinkImportReportPayload } from '@/domain/influencer/link-telemetry';
@@ -700,6 +702,31 @@ export const gatewayApi = {
         body: JSON.stringify(payload),
       },
       { timeoutMs: 120_000 },
+    );
+  },
+
+  publishAdminExploreTemplateFromLinkAsync(
+    token: string,
+    payload: { url: string; title?: string; category?: string; tags?: string[] },
+  ) {
+    return requestJson<AdminPublishAsyncResponse>(
+      '/api/influencer/admin/explore/app/publish-link',
+      token,
+      {
+        method: 'POST',
+        body: JSON.stringify({ ...payload, async: true }),
+      },
+      { timeoutMs: 20_000 },
+    );
+  },
+
+  fetchAdminExplorePublishJobs(token: string, limit = 20) {
+    const clamped = Math.max(1, Math.min(30, Math.round(limit)));
+    return requestJson<AdminPublishJobsResponse>(
+      `/api/influencer/admin/explore/app/publish-link/jobs?limit=${clamped}`,
+      token,
+      undefined,
+      { timeoutMs: 12_000 },
     );
   },
 

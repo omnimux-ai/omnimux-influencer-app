@@ -14,13 +14,17 @@ import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import { getApiBaseUrl, type DataMode } from '@/config/env';
-import { shouldShowAdminPublishEntry } from '@/domain/influencer/admin-template-publish';
+import {
+  countActiveAdminPublishJobs,
+  shouldShowAdminPublishEntry,
+} from '@/domain/influencer/admin-template-publish';
 import { hasAvailableAppUpdate } from '@/domain/influencer/app-update';
 import {
   THEME_ACCENT_ORDER,
   THEME_ACCENT_PALETTES,
 } from '@/domain/influencer/theme-accent';
 import { openWebUrl } from '@/services/web/web-storage';
+import { useAdminPublishStore } from '@/stores/admin-publish-store';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useThemeStore } from '@/stores/theme-store';
@@ -41,6 +45,7 @@ export default function MeScreen() {
   const credits = useAuthStore((s) => s.credits);
   const dataMode = useAuthStore((s) => s.dataMode);
   const isAdmin = useAuthStore((s) => s.isAdmin);
+  const canPublishTemplates = useAuthStore((s) => s.canPublishTemplates);
   const mockAdminEnabled = useAuthStore((s) => s.mockAdminEnabled);
   const setMockAdminEnabled = useAuthStore((s) => s.setMockAdminEnabled);
   const bootstrapError = useAuthStore((s) => s.bootstrapError);
@@ -54,6 +59,9 @@ export default function MeScreen() {
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
   const hasAvailableUpdate = useAppUpdateStore((s) => hasAvailableAppUpdate(s.evaluation));
+  const activePublishCount = useAdminPublishStore((s) => countActiveAdminPublishJobs(s.jobs));
+  const ensurePublishScope = useAdminPublishStore((s) => s.ensureScope);
+  const syncPublishJobs = useAdminPublishStore((s) => s.syncJobs);
 
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
@@ -90,10 +98,23 @@ export default function MeScreen() {
   }
 
   useEffect(() => {
+    ensurePublishScope();
     if (focused && dataMode === 'live' && !isGuest) {
       void refreshProfile();
+      if (isAdmin && canPublishTemplates) {
+        void syncPublishJobs();
+      }
     }
-  }, [focused, dataMode, isGuest, refreshProfile]);
+  }, [
+    focused,
+    dataMode,
+    isGuest,
+    isAdmin,
+    canPublishTemplates,
+    refreshProfile,
+    ensurePublishScope,
+    syncPublishJobs,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -258,7 +279,9 @@ export default function MeScreen() {
               <View style={styles.groupedDivider} />
               <SpringPressable
                 accessibilityRole="button"
-                accessibilityLabel="发布模板"
+                accessibilityLabel={
+                  activePublishCount > 0 ? `发布模板，处理中 ${activePublishCount}` : '发布模板'
+                }
                 haptic
                 pressScale={0.985}
                 onPress={() => setPublishSheetOpen(true)}
@@ -266,7 +289,14 @@ export default function MeScreen() {
                 pressedStyle={styles.groupedNavRowPressed}
               >
                 <Text style={styles.rowTitle}>发布模板</Text>
-                <ChevronRight size={16} color={COLORS.textMuted} />
+                <View style={styles.navRight}>
+                  {activePublishCount > 0 ? (
+                    <Text style={[styles.publishActiveText, { color: accent.primary }]}>
+                      {`处理中 ${activePublishCount}`}
+                    </Text>
+                  ) : null}
+                  <ChevronRight size={16} color={COLORS.textMuted} />
+                </View>
               </SpringPressable>
             </>
           ) : null}
@@ -659,6 +689,11 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: RADII.pill,
+  },
+  publishActiveText: {
+    ...TYPOGRAPHY.caption,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
   errorBanner: {
     ...SQUIRCLE,
