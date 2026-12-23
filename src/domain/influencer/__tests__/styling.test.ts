@@ -2695,6 +2695,14 @@ describe('styling domain compiler and presets', () => {
         keyboardVisible: false,
       }),
     ).toBe('hidden');
+    expect(
+      resolveRetouchOverlayLayout({
+        stageHeight: 640,
+        hasSubject: true,
+        hasSubjectStrip: true,
+        keyboardVisible: false,
+      }),
+    ).toBe('horizontal');
 
     const cappedMultiCaps: StylingCapabilityOptions = {
       ...upgradedLiveCaps,

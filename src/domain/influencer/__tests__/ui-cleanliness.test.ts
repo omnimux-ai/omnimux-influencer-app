@@ -185,6 +185,17 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('formatStylingAspectRatioLabel(effectiveAspectRatio)');
     expect(workbenchSrc).not.toContain('>换原片<');
     expect(workbenchSrc).toContain('>替换<');
+    expect(workbenchSrc).toContain('stageActionRail');
+    expect(workbenchSrc).toContain('Trash2');
+    expect(workbenchSrc).toContain('移除当前原片');
+    expect(workbenchSrc).toContain('subjectStripDock');
+    expect(workbenchSrc).toContain('subjectStripScroll');
+    expect(workbenchSrc).toContain('pagingEnabled');
+    const stripFnStart = workbenchSrc.indexOf('const renderBottomSubjectStrip = () =>');
+    const stripFnEnd = workbenchSrc.indexOf('const customUploadRailCard =', stripFnStart);
+    expect(stripFnStart).toBeGreaterThan(-1);
+    expect(stripFnEnd).toBeGreaterThan(stripFnStart);
+    expect(workbenchSrc.slice(stripFnStart, stripFnEnd)).not.toContain('subjectRemoveBtn');
     expect(pickerSrc).not.toContain('·');
     expect(pickerSrc).not.toContain('✦');
     expect(pickerSrc).toContain('accessibilityRole="radiogroup"');
