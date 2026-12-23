@@ -481,6 +481,9 @@ export interface StylingCapabilityOptions {
   referenceSlots: StylingRefSlot[];
   maxSubjectImages: number;
   maxReferenceImages: number;
+  retouchSupportsMultipleReferences?: boolean;
+  retouchMaxReferenceImages?: number;
+  retouchMaxTotalImages?: number;
   maxPromptCharacters: number;
   models: StylingModelOption[];
 }

@@ -4,6 +4,7 @@ import {
   DEFAULT_STYLING_PRESET,
   FALLBACK_STYLING_TAXONOMY,
   IDENTITY_MULTIVIEW_REALISM_ANCHOR,
+  MAX_STYLING_TOTAL_IMAGES,
   RETOUCH_PROMPT_SUGGESTIONS,
   STYLING_ASPECT_RATIOS,
   STYLING_BACKGROUND_FUSION_ANCHOR,
@@ -55,6 +56,7 @@ import {
   resolveRetouchOverlayLayout,
   resolveRetouchReferenceSlot,
   resolveStylingBodyTypeAssetKey,
+  resolveStylingImageBudget,
   resolveStylingPresetPreview,
   resolveStylingPreviewActionLabel,
   resolveStylingPreviewSource,
@@ -2482,6 +2484,270 @@ describe('styling domain compiler and presets', () => {
     expect(resolveStylingPreviewActionLabel({ catId: 'furniture', isSelected: true })).toBe(
       '已选用',
     );
+  });
+
+  it('enforces multi-subject and multi-retouch reference budgets up to 10 total images with Live fail-closed gating', () => {
+    expect(MAX_STYLING_TOTAL_IMAGES).toBe(10);
+
+    const subject = (i: number) => `https://omnimux.ai/api/influencer/v1/media/subj_${i}`;
+    const ref = (i: number) => ({
+      slot: 'style' as const,
+      url: `https://omnimux.ai/api/influencer/v1/media/retouch_ref_${i}`,
+      title: '修图参考图',
+    });
+
+    const mockRetouchBudget = resolveStylingImageBudget({
+      mode: 'retouch',
+      dataMode: 'mock',
+      subjectCount: 3,
+      retouchReferenceCount: 2,
+      hasRetouchRefSlot: true,
+    });
+    expect(mockRetouchBudget).toMatchObject({
+      maxTotalImages: 10,
+      maxSubjectImages: 10,
+      retouchSupportsMultipleReferences: true,
+      allowedSubjectMax: 8,
+      remainingSubjectSlots: 5,
+      allowedRetouchReferenceMax: 7,
+      remainingRetouchReferenceSlots: 5,
+      totalCount: 5,
+      hasOverflow: false,
+      overflowCount: 0,
+    });
+
+    const legacyLiveCaps: StylingCapabilityOptions = {
+      defaultModel: 'gpt-image-2.6',
+      modes: ['styling', 'retouch'],
+      aspectRatios: ['auto', '3:4'],
+      defaultAspectRatio: 'auto',
+      framings: ['half_body'],
+      defaultFraming: 'half_body',
+      referenceSlots: ['style'],
+      maxSubjectImages: 3,
+      maxReferenceImages: 8,
+      maxPromptCharacters: 2000,
+      models: [
+        {
+          id: 'gpt-image-2.6',
+          available: true,
+          maxReferenceImages: 16,
+          resolutions: ['1K', '2K'],
+          defaultResolution: '1K',
+          aspectRatios: ['auto', '3:4'],
+        },
+      ],
+    };
+    const legacyLiveBudget = resolveStylingImageBudget({
+      mode: 'retouch',
+      dataMode: 'live',
+      capabilities: legacyLiveCaps,
+      modelSpec: legacyLiveCaps.models[0],
+      subjectCount: 1,
+      retouchReferenceCount: 2,
+      hasRetouchRefSlot: true,
+    });
+    expect(legacyLiveBudget).toMatchObject({
+      retouchSupportsMultipleReferences: false,
+      maxSubjectImages: 3,
+      allowedRetouchReferenceMax: 1,
+      remainingRetouchReferenceSlots: 0,
+      hasOverflow: true,
+      overflowCount: 1,
+    });
+
+    const upgradedLiveCaps: StylingCapabilityOptions = {
+      ...legacyLiveCaps,
+      maxSubjectImages: 10,
+      retouchSupportsMultipleReferences: true,
+      retouchMaxReferenceImages: 9,
+      retouchMaxTotalImages: 10,
+    };
+    const upgradedOverflow = resolveStylingImageBudget({
+      mode: 'retouch',
+      dataMode: 'live',
+      capabilities: upgradedLiveCaps,
+      modelSpec: upgradedLiveCaps.models[0],
+      subjectCount: 4,
+      retouchReferenceCount: 7,
+      hasRetouchRefSlot: true,
+    });
+    expect(upgradedOverflow).toMatchObject({
+      retouchSupportsMultipleReferences: true,
+      maxSubjectImages: 10,
+      maxTotalImages: 10,
+      allowedRetouchReferenceMax: 6,
+      totalCount: 11,
+      hasOverflow: true,
+      overflowCount: 1,
+    });
+
+    const tenSubjectsRes = compileStylingRequestPayload({
+      subjectImages: Array.from({ length: 10 }, (_, i) => subject(i)),
+      selection: { makeup: ['soft_glam'] },
+      aspectRatio: '3:4',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      maxSubjectImages: 10,
+      maxTotalImages: 10,
+    });
+    expect(tenSubjectsRes.ok).toBe(true);
+    if (tenSubjectsRes.ok) {
+      expect(tenSubjectsRes.payload.subject_images).toHaveLength(10);
+    }
+
+    const elevenSubjectsRes = compileStylingRequestPayload({
+      subjectImages: Array.from({ length: 11 }, (_, i) => subject(i)),
+      selection: { makeup: ['soft_glam'] },
+      aspectRatio: '3:4',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      maxSubjectImages: 10,
+      maxTotalImages: 10,
+    });
+    expect(elevenSubjectsRes.ok).toBe(false);
+
+    const retouchThreePlusSeven = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: Array.from({ length: 3 }, (_, i) => subject(i)),
+      selection: {},
+      retouchReferences: Array.from({ length: 7 }, (_, i) => ref(i)),
+      aspectRatio: 'auto',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      maxSubjectImages: 10,
+      maxTotalImages: 10,
+      retouchSupportsMultipleReferences: true,
+    });
+    expect(retouchThreePlusSeven.ok).toBe(true);
+    if (retouchThreePlusSeven.ok) {
+      expect(retouchThreePlusSeven.payload.subject_images).toHaveLength(3);
+      expect(retouchThreePlusSeven.payload.references).toHaveLength(7);
+    }
+
+    const retouchElevenRejected = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: Array.from({ length: 4 }, (_, i) => subject(i)),
+      selection: {},
+      retouchReferences: Array.from({ length: 7 }, (_, i) => ref(i)),
+      aspectRatio: 'auto',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      maxSubjectImages: 10,
+      maxTotalImages: 10,
+      retouchSupportsMultipleReferences: true,
+    });
+    expect(retouchElevenRejected.ok).toBe(false);
+
+    const retouchLegacyMultiRejected = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: [subject(0)],
+      selection: {},
+      retouchReferences: [ref(0), ref(1)],
+      aspectRatio: 'auto',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      retouchSupportsMultipleReferences: false,
+    });
+    expect(retouchLegacyMultiRejected.ok).toBe(false);
+
+    const stylingTotalCapRejected = compileStylingRequestPayload({
+      subjectImages: Array.from({ length: 9 }, (_, i) => subject(i)),
+      selection: {},
+      references: {
+        costume: { slot: 'costume', url: ref(0).url },
+        scene: { slot: 'scene', url: ref(1).url },
+      },
+      aspectRatio: '3:4',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      maxSubjectImages: 10,
+      maxTotalImages: 10,
+    });
+    expect(stylingTotalCapRejected.ok).toBe(false);
+
+    expect(
+      hasRetouchDraftInput({
+        prompt: '',
+        references: [{ uri: 'file:///ref-1.jpg' }],
+      }),
+    ).toBe(true);
+    expect(
+      compileStylingRecipePrompt({
+        source: 'retouch',
+        selection: {},
+        retouchReferenceCount: 2,
+      }),
+    ).toBe('参考所选参考图的风格与视觉元素对原图进行自然修图');
+    expect(
+      resolveRetouchOverlayLayout({
+        stageHeight: 340,
+        hasSubject: true,
+        hasSubjectStrip: true,
+        keyboardVisible: false,
+      }),
+    ).toBe('horizontal');
+    expect(
+      resolveRetouchOverlayLayout({
+        stageHeight: 280,
+        hasSubject: true,
+        hasSubjectStrip: true,
+        keyboardVisible: false,
+      }),
+    ).toBe('hidden');
+
+    const cappedMultiCaps: StylingCapabilityOptions = {
+      ...upgradedLiveCaps,
+      retouchMaxReferenceImages: 3,
+      retouchMaxTotalImages: 10,
+    };
+    const retouchOwnCapOverflow = resolveStylingImageBudget({
+      mode: 'retouch',
+      dataMode: 'live',
+      capabilities: cappedMultiCaps,
+      modelSpec: cappedMultiCaps.models[0],
+      subjectCount: 1,
+      retouchReferenceCount: 4,
+      hasRetouchRefSlot: true,
+    });
+    expect(retouchOwnCapOverflow).toMatchObject({
+      maxRetouchReferences: 3,
+      allowedRetouchReferenceMax: 3,
+      hasOverflow: true,
+      overflowCount: 1,
+    });
+
+    const retouchOwnCapRejected = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: [subject(0)],
+      selection: {},
+      retouchReferences: [ref(0), ref(1), ref(2), ref(3)],
+      aspectRatio: 'auto',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      maxSubjectImages: 10,
+      maxRetouchReferences: 3,
+      maxTotalImages: 10,
+      retouchSupportsMultipleReferences: true,
+    });
+    expect(retouchOwnCapRejected).toEqual({
+      ok: false,
+      reason: '修图参考图最多支持 3 张，请移除多余参考图',
+    });
+
+    const zeroModelCapBudget = resolveStylingImageBudget({
+      mode: 'styling',
+      dataMode: 'live',
+      capabilities: upgradedLiveCaps,
+      modelSpec: { maxReferenceImages: 0 },
+      subjectCount: 1,
+    });
+    expect(zeroModelCapBudget).toMatchObject({
+      maxTotalImages: 0,
+      maxSubjectImages: 0,
+      allowedSubjectMax: 0,
+      hasOverflow: true,
+    });
   });
 });
 

@@ -536,6 +536,19 @@ export function parseGatewayCapabilities(
         typeof stylingObj.max_reference_images === 'number' && stylingObj.max_reference_images > 0
           ? stylingObj.max_reference_images
           : 7,
+      ...(typeof stylingObj.retouch_supports_multiple_references === 'boolean'
+        ? { retouchSupportsMultipleReferences: stylingObj.retouch_supports_multiple_references }
+        : {}),
+      ...(typeof stylingObj.retouch_max_reference_images === 'number' &&
+      Number.isInteger(stylingObj.retouch_max_reference_images) &&
+      stylingObj.retouch_max_reference_images > 0
+        ? { retouchMaxReferenceImages: stylingObj.retouch_max_reference_images }
+        : {}),
+      ...(typeof stylingObj.retouch_max_total_images === 'number' &&
+      Number.isInteger(stylingObj.retouch_max_total_images) &&
+      stylingObj.retouch_max_total_images > 0
+        ? { retouchMaxTotalImages: stylingObj.retouch_max_total_images }
+        : {}),
       maxPromptCharacters:
         typeof stylingObj.max_prompt_characters === 'number' && stylingObj.max_prompt_characters > 0
           ? stylingObj.max_prompt_characters

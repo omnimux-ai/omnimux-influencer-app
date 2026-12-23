@@ -24,10 +24,15 @@ import { useThemeAccent } from '@/theme/use-theme-accent';
 export interface RetouchComposerProps {
   prompt: string;
   onChangePrompt: (next: string) => void;
-  reference: StylingCustomUploadItem | null;
+  references: readonly StylingCustomUploadItem[];
   referenceSupported: boolean;
-  onPickReference: () => void;
-  onRemoveReference: () => void;
+  maxReferences: number;
+  maxRetouchReferences: number;
+  maxTotalImages: number;
+  supportsMultipleReferences: boolean;
+  pickingReferences?: boolean;
+  onPickReferences: () => void;
+  onRemoveReference: (index: number) => void;
   suggestions: readonly RetouchPromptSuggestion[];
   chipsLayout: RetouchChipsLayoutMode;
   onSelectSuggestion: (suggestionId: string) => void;
@@ -43,6 +48,17 @@ export interface RetouchComposerProps {
 export function RetouchComposer(props: RetouchComposerProps) {
   const accent = useThemeAccent();
   const sendActive = props.canSubmit && !props.submitting;
+  const overflowCount = Math.max(0, props.references.length - props.maxReferences);
+  const canAddMore = props.references.length < props.maxReferences;
+  const showCapHint =
+    props.referenceSupported &&
+    props.references.length > 0 &&
+    overflowCount === 0 &&
+    !canAddMore;
+  const isLegacyMultiRefError = !props.supportsMultipleReferences && props.references.length > 1;
+  const isRetouchOwnCapError =
+    props.supportsMultipleReferences && props.references.length > props.maxRetouchReferences;
+  const retouchOwnOverflowCount = Math.max(0, props.references.length - props.maxRetouchReferences);
 
   const renderSuggestionChip = (item: RetouchPromptSuggestion) => {
     const active = isRetouchPromptSuggestionActive(props.prompt, item.id);
@@ -92,56 +108,90 @@ export function RetouchComposer(props: RetouchComposerProps) {
 
       <GlassSurface variant="floating" style={styles.card}>
         {props.referenceSupported ? (
-          <View style={styles.refRow}>
-            {props.reference ? (
-              <View style={styles.refSlotWrap}>
+          <View style={styles.refBlock}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.refRow}
+            >
+              {props.references.map((ref, idx) => {
+                const isOverflow = idx >= props.maxReferences;
+                return (
+                  <View key={`${String(ref.uri)}-${idx}`} style={styles.refSlotWrap}>
+                    <View
+                      style={[
+                        styles.refThumbFrame,
+                        { borderColor: isOverflow ? COLORS.errorBorder : accent.border },
+                      ]}
+                    >
+                      <Image
+                        source={ref.uri}
+                        accessibilityLabel={`已选第 ${idx + 1} 张参考图`}
+                        style={StyleSheet.absoluteFill}
+                        contentFit="cover"
+                        contentPosition="top"
+                      />
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`移除第 ${idx + 1} 张参考图`}
+                      hitSlop={11}
+                      onPress={() => {
+                        void Haptics.selectionAsync().catch(() => undefined);
+                        props.onRemoveReference(idx);
+                      }}
+                      style={({ pressed }) => [styles.refRemoveBtn, pressed && styles.pressed]}
+                    >
+                      <X size={12} color={COLORS.textPrimary} strokeWidth={2} />
+                    </Pressable>
+                  </View>
+                );
+              })}
+              {canAddMore ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="更换参考图"
+                  accessibilityLabel="添加参考图"
+                  accessibilityState={{
+                    disabled: Boolean(props.pickingReferences),
+                    busy: Boolean(props.pickingReferences),
+                  }}
+                  disabled={props.pickingReferences}
                   onPress={() => {
                     void Haptics.selectionAsync().catch(() => undefined);
-                    props.onPickReference();
+                    props.onPickReferences();
                   }}
                   style={({ pressed }) => [
-                    styles.refThumbBtn,
-                    { borderColor: accent.border },
-                    pressed && styles.pressed,
+                    styles.refAddBtn,
+                    props.pickingReferences && styles.refAddBtnDisabled,
+                    pressed && !props.pickingReferences && styles.pressed,
                   ]}
                 >
-                  <Image
-                    source={props.reference.uri}
-                    accessibilityLabel="已选参考图"
-                    style={StyleSheet.absoluteFill}
-                    contentFit="cover"
-                    contentPosition="top"
-                  />
+                  {props.pickingReferences ? (
+                    <ActivityIndicator size="small" color={COLORS.textSecondary} />
+                  ) : (
+                    <ImagePlus size={22} color={COLORS.textSecondary} strokeWidth={1.75} />
+                  )}
                 </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="移除参考图"
-                  hitSlop={11}
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => undefined);
-                    props.onRemoveReference();
-                  }}
-                  style={({ pressed }) => [styles.refRemoveBtn, pressed && styles.pressed]}
-                >
-                  <X size={12} color={COLORS.textPrimary} strokeWidth={2} />
-                </Pressable>
-              </View>
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="添加参考图"
-                onPress={() => {
-                  void Haptics.selectionAsync().catch(() => undefined);
-                  props.onPickReference();
-                }}
-                style={({ pressed }) => [styles.refAddBtn, pressed && styles.pressed]}
-              >
-                <ImagePlus size={22} color={COLORS.textSecondary} strokeWidth={1.75} />
-              </Pressable>
-            )}
+              ) : null}
+            </ScrollView>
+            {overflowCount > 0 ? (
+              <Text style={styles.refErrorText}>
+                {isLegacyMultiRefError
+                  ? '当前仅支持 1 张修图参考图，请移除多余参考图'
+                  : isRetouchOwnCapError
+                    ? `修图参考图最多支持 ${props.maxRetouchReferences} 张，请移除 ${retouchOwnOverflowCount} 张`
+                    : `原片与参考图合计超出 ${props.maxTotalImages} 张上限，请移除 ${overflowCount} 张`}
+              </Text>
+            ) : showCapHint ? (
+              <Text style={styles.refCapHintText}>
+                {!props.supportsMultipleReferences && props.maxReferences <= 1
+                  ? '当前仅支持 1 张修图参考图'
+                  : props.references.length >= props.maxRetouchReferences
+                    ? `已达 ${props.maxRetouchReferences} 张修图参考图上限`
+                    : `已达 ${props.maxTotalImages} 张合计上限`}
+              </Text>
+            ) : null}
           </View>
         ) : null}
 
@@ -242,9 +292,15 @@ const styles = StyleSheet.create({
     padding: 10,
     gap: 10,
   },
+  refBlock: {
+    gap: 6,
+  },
   refRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 18,
+    paddingTop: 8,
+    paddingRight: 8,
   },
   refSlotWrap: {
     width: 54,
@@ -260,7 +316,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  refThumbBtn: {
+  refAddBtnDisabled: {
+    opacity: 0.42,
+  },
+  refThumbFrame: {
     ...SQUIRCLE,
     width: 54,
     height: 54,
@@ -268,6 +327,16 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceTile,
     borderWidth: 1,
+  },
+  refErrorText: {
+    fontSize: 12,
+    color: COLORS.errorText,
+    fontVariant: ['tabular-nums'],
+  },
+  refCapHintText: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
   },
   refRemoveBtn: {
     position: 'absolute',
