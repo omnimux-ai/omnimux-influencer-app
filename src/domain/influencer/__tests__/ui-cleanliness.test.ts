@@ -191,8 +191,15 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('stageActionRail');
     expect(workbenchSrc).toContain('stageActionIconBtn');
     expect(workbenchSrc).toContain('Trash2');
-    expect(workbenchSrc).toContain('accessibilityLabel="替换原片"');
+    expect(workbenchSrc).not.toContain('accessibilityLabel="替换原片"');
     expect(workbenchSrc).toContain('accessibilityLabel="添加更多原片"');
+    expect(workbenchSrc).toMatch(
+      /accessibilityLabel="添加更多原片"[\s\S]*?onPress=\{\(\) => setPhotoSheetOpen\(true\)\}/,
+    );
+    expect(workbenchSrc).toContain('label="从相册添加"');
+    expect(workbenchSrc).toContain('label="立即拍照"');
+    expect(workbenchSrc).not.toContain('sheetSubjectBlock');
+    expect(workbenchSrc).not.toContain('清空原片');
     expect(workbenchSrc).toContain('accessibilityLabel="移除当前原片"');
     expect(workbenchSrc).toContain('accessibilityLabel="随机搭配"');
     expect(workbenchSrc).not.toContain('recipeOverlay');
