@@ -163,6 +163,12 @@ describe('ui cleanliness contract', () => {
     expect(composerSrc).toContain('accent.primary');
     expect(composerSrc).toMatch(/promptInput:\s*\{[\s\S]*?fontSize:\s*16/);
     expect(composerSrc).toContain('请输入修图、改图要求，支持添加参考图');
+    expect(composerSrc).toContain('<ScrollView');
+    expect(composerSrc).toContain('props.references.map');
+    expect(workbenchSrc).toContain('pickValidatedAlbumImages');
+    expect(workbenchSrc).toContain('resolveStylingImageBudget');
+    expect(workbenchSrc).not.toContain('·');
+    expect(workbenchSrc).not.toContain('✦');
   });
 
   it('removes framing options and preset ratio overrides while rendering iconized aspect ratios in StylingWorkbench', async () => {

@@ -328,12 +328,33 @@ export interface StylingTierOptionSpec {
   resolution: IdentityResolution;
 }
 
+export const MAX_STYLING_TOTAL_IMAGES = 10;
+
+export interface StylingImageBudget {
+  maxTotalImages: number;
+  maxSubjectImages: number;
+  maxRetouchReferences: number;
+  retouchSupportsMultipleReferences: boolean;
+  allowedSubjectMax: number;
+  remainingSubjectSlots: number;
+  allowedRetouchReferenceMax: number;
+  remainingRetouchReferenceSlots: number;
+  totalCount: number;
+  hasOverflow: boolean;
+  overflowCount: number;
+}
+
 export interface StylingCompileInput {
   mode?: StylingPromptMode;
   outputViewMode?: StylingOutputViewMode;
   subjectImages: string[];
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  retouchReferences?: readonly StylingReferenceInput[];
+  maxSubjectImages?: number;
+  maxRetouchReferences?: number;
+  maxTotalImages?: number;
+  retouchSupportsMultipleReferences?: boolean;
   presetId?: string;
   prompt?: string;
   aspectRatio: IdentityAspectRatio;
@@ -1342,6 +1363,7 @@ interface StudioSheetPromptParams {
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   customUploadSlots?: StylingCustomUploadMap;
+  retouchReferenceCount?: number;
   userPrompt?: string;
   taxonomy?: StylingTaxonomyData;
   maxRunes?: number;
@@ -1575,6 +1597,7 @@ export function compileStylingRecipePrompt(params: {
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   customUploadSlots?: StylingCustomUploadMap;
+  retouchReferenceCount?: number;
   userPrompt?: string;
   taxonomy?: StylingTaxonomyData;
   maxRunes?: number;
@@ -1651,7 +1674,7 @@ export function compileStylingRecipePrompt(params: {
       if (trimmedUser) {
         return truncateRunes(trimmedUser, maxRunes);
       }
-      if (activeCustomSlots.length > 0) {
+      if (activeCustomSlots.length > 0 || (params.retouchReferenceCount ?? 0) > 0) {
         return '参考所选参考图的风格与视觉元素对原图进行自然修图';
       }
       return undefined;
@@ -2145,15 +2168,99 @@ export function resolveStylingSupportedModes(
   return caps?.modes ?? [];
 }
 
+export function resolveStylingImageBudget(params: {
+  mode: 'styling' | 'retouch';
+  dataMode: 'mock' | 'live';
+  capabilities?: StylingCapabilityOptions;
+  modelSpec?: Pick<StylingModelOption, 'maxReferenceImages'>;
+  subjectCount: number;
+  customUploadCount?: number;
+  retouchReferenceCount?: number;
+  hasRetouchRefSlot?: boolean;
+}): StylingImageBudget {
+  const modelCap =
+    typeof params.modelSpec?.maxReferenceImages === 'number' &&
+    params.modelSpec.maxReferenceImages >= 0
+      ? params.modelSpec.maxReferenceImages
+      : MAX_STYLING_TOTAL_IMAGES;
+  const modeTotalCap =
+    params.mode === 'retouch' &&
+    params.dataMode === 'live' &&
+    params.capabilities?.retouchMaxTotalImages
+      ? Math.min(MAX_STYLING_TOTAL_IMAGES, params.capabilities.retouchMaxTotalImages)
+      : MAX_STYLING_TOTAL_IMAGES;
+  const maxTotalImages = Math.max(0, Math.min(modeTotalCap, modelCap));
+  const maxSubjectImages = Math.max(
+    0,
+    Math.min(
+      maxTotalImages,
+      params.dataMode === 'live'
+        ? (params.capabilities?.maxSubjectImages ?? 3)
+        : MAX_STYLING_TOTAL_IMAGES,
+    ),
+  );
+  const retouchSupportsMultipleReferences =
+    params.dataMode !== 'live' || params.capabilities?.retouchSupportsMultipleReferences === true;
+  const subjectCount = Math.max(0, Math.floor(params.subjectCount));
+  const retouchRefCount = Math.max(0, Math.floor(params.retouchReferenceCount ?? 0));
+  const customUploadCount = Math.max(0, Math.floor(params.customUploadCount ?? 0));
+  const activeRefCount = params.mode === 'retouch' ? retouchRefCount : customUploadCount;
+  const allowedSubjectMax = Math.max(0, Math.min(maxSubjectImages, maxTotalImages - activeRefCount));
+  const remainingSubjectSlots = Math.max(0, allowedSubjectMax - subjectCount);
+  const retouchCapByMode = retouchSupportsMultipleReferences
+    ? params.dataMode === 'live' &&
+      typeof params.capabilities?.retouchMaxReferenceImages === 'number' &&
+      params.capabilities.retouchMaxReferenceImages >= 0
+      ? Math.min(MAX_STYLING_TOTAL_IMAGES - 1, params.capabilities.retouchMaxReferenceImages)
+      : MAX_STYLING_TOTAL_IMAGES - 1
+    : 1;
+  const allowedRetouchReferenceMax =
+    params.hasRetouchRefSlot === false
+      ? 0
+      : Math.max(
+          0,
+          Math.min(retouchCapByMode, maxTotalImages - Math.max(1, subjectCount)),
+        );
+  const remainingRetouchReferenceSlots = Math.max(0, allowedRetouchReferenceMax - retouchRefCount);
+  const totalCount = subjectCount + activeRefCount;
+  const subjectOverflow = Math.max(0, subjectCount - maxSubjectImages);
+  const totalOverflow = Math.max(0, totalCount - maxTotalImages);
+  const retouchMaxOverflow =
+    params.mode === 'retouch' ? Math.max(0, retouchRefCount - retouchCapByMode) : 0;
+  const overflowCount = Math.max(subjectOverflow, totalOverflow, retouchMaxOverflow);
+  return {
+    maxTotalImages,
+    maxSubjectImages,
+    maxRetouchReferences: retouchCapByMode,
+    retouchSupportsMultipleReferences,
+    allowedSubjectMax,
+    remainingSubjectSlots,
+    allowedRetouchReferenceMax,
+    remainingRetouchReferenceSlots,
+    totalCount,
+    hasOverflow: overflowCount > 0,
+    overflowCount,
+  };
+}
+
 export function compileStylingRequestPayload(
   input: StylingCompileInput,
 ): { ok: true; payload: CompiledStylingRequest } | { ok: false; reason: string } {
   const subjects = input.subjectImages
     .map((u) => u.trim())
-    .filter(Boolean)
-    .slice(0, 3);
+    .filter(Boolean);
   if (subjects.length === 0) {
     return { ok: false, reason: '请先上传素颜原片' };
+  }
+  const subjectCap = Math.max(
+    1,
+    Math.min(
+      input.maxSubjectImages ?? MAX_STYLING_TOTAL_IMAGES,
+      input.maxTotalImages ?? MAX_STYLING_TOTAL_IMAGES,
+    ),
+  );
+  if (subjects.length > subjectCap) {
+    return { ok: false, reason: `原片最多支持 ${subjectCap} 张，请移除多余原片` };
   }
   for (const subUrl of subjects) {
     if (isTrustedTemplateOrCdnUrl(subUrl)) {
@@ -2174,7 +2281,36 @@ export function compileStylingRequestPayload(
 
   const references: CompiledStylingRequest['references'] = [];
   const usedRefSlots = new Set<StylingRefSlot>();
-  if (input.references) {
+  if (input.mode === 'retouch' && input.retouchReferences?.length) {
+    const filteredRetouchRefs = input.retouchReferences.filter(
+      (ref) => ref && !isSystemTemplateReference(ref),
+    );
+    if (input.retouchSupportsMultipleReferences === false && filteredRetouchRefs.length > 1) {
+      return { ok: false, reason: '当前服务端暂仅支持 1 张修图参考图，请移除多余参考图' };
+    }
+    if (
+      typeof input.maxRetouchReferences === 'number' &&
+      input.maxRetouchReferences >= 0 &&
+      filteredRetouchRefs.length > input.maxRetouchReferences
+    ) {
+      return {
+        ok: false,
+        reason: `修图参考图最多支持 ${input.maxRetouchReferences} 张，请移除多余参考图`,
+      };
+    }
+    for (const ref of filteredRetouchRefs) {
+      const slot = ref.slot;
+      if (input.supportedReferenceSlots?.length && !input.supportedReferenceSlots.includes(slot)) {
+        return { ok: false, reason: '当前服务端暂未开启该参考图槽位，请改用内置选项或补充描述' };
+      }
+      references.push({
+        slot,
+        url: ref.url.trim(),
+        ...(ref.title?.trim() ? { title: ref.title.trim() } : {}),
+      });
+      usedRefSlots.add(slot);
+    }
+  } else if (input.references) {
     for (const slot of STYLING_REF_SLOTS) {
       if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
       const ref = input.references[slot];
@@ -2190,6 +2326,19 @@ export function compileStylingRequestPayload(
       });
       usedRefSlots.add(slot);
     }
+  }
+
+  const models = input.models?.length ? input.models : DEFAULT_STYLING_MODELS;
+  const modelSpec = models.find((m) => m.id === input.modelId) ?? models[0];
+  const effectiveTotalCap = Math.max(
+    1,
+    Math.min(input.maxTotalImages ?? MAX_STYLING_TOTAL_IMAGES, modelSpec.maxReferenceImages),
+  );
+  if (subjects.length + references.length > effectiveTotalCap) {
+    return {
+      ok: false,
+      reason: `原片与参考图合计最多 ${effectiveTotalCap} 张，请先移除部分图片`,
+    };
   }
 
   const cleanSelection: Selection = {};
@@ -2240,8 +2389,6 @@ export function compileStylingRequestPayload(
     };
   }
 
-  const models = input.models?.length ? input.models : DEFAULT_STYLING_MODELS;
-  const modelSpec = models.find((m) => m.id === input.modelId) ?? models[0];
   if (
     !isValidIdentityAspectRatio(effectiveAspectRatio) ||
     (modelSpec.aspectRatios.length > 0 && !modelSpec.aspectRatios.includes(effectiveAspectRatio))
@@ -2345,12 +2492,17 @@ export function applyRetouchPromptSuggestion(
   return `${trimmed}${sep}${target.prompt}`;
 }
 
-/** Returns true when the AI retouch composer has either prompt text or a reference image. */
+/** Returns true when the AI retouch composer has either prompt text or at least one reference image. */
 export function hasRetouchDraftInput(params: {
   prompt: string;
   reference?: StylingCustomUploadItem | null;
+  references?: readonly StylingCustomUploadItem[];
 }): boolean {
-  return params.prompt.trim().length > 0 || Boolean(params.reference);
+  return (
+    params.prompt.trim().length > 0 ||
+    Boolean(params.reference) ||
+    Boolean(params.references && params.references.length > 0)
+  );
 }
 
 /** Picks the supported reference upload slot for AI retouch tasks (`style` preferred). */
@@ -2383,15 +2535,17 @@ export function buildRetouchTaskTitle(prompt: string, hasReference: boolean): st
 export function resolveRetouchOverlayLayout(params: {
   stageHeight: number;
   hasSubject: boolean;
+  hasSubjectStrip?: boolean;
   keyboardVisible: boolean;
 }): RetouchChipsLayoutMode {
   if (!params.hasSubject) {
     return params.keyboardVisible ? 'hidden' : 'horizontal';
   }
-  if (params.stageHeight > 0 && params.stageHeight < 250) {
+  const stripOffset = params.hasSubjectStrip ? 56 : 0;
+  if (params.stageHeight > 0 && params.stageHeight < 250 + stripOffset) {
     return 'hidden';
   }
-  if (params.stageHeight > 0 && params.stageHeight < 400) {
+  if (params.stageHeight > 0 && params.stageHeight < 400 + stripOffset) {
     return 'horizontal';
   }
   return 'stacked';

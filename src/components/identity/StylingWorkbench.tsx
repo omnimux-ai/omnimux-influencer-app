@@ -13,6 +13,7 @@ import {
   Lock,
   Palette,
   PawPrint,
+  Plus,
   RotateCcw,
   Scissors,
   Shirt,
@@ -58,6 +59,7 @@ import {
 import {
   DEFAULT_STYLING_ASPECT_RATIO,
   DEFAULT_STYLING_OUTPUT_VIEW_MODE,
+  MAX_STYLING_TOTAL_IMAGES,
   THREE_VIEW_ALLOWED_CATEGORIES,
   THREE_VIEW_LOCKED_ASPECT_RATIO,
   getMergedStylingCategory,
@@ -99,6 +101,7 @@ import {
   resolveRetouchOverlayLayout,
   resolveRetouchReferenceSlot,
   resolveStylingBodyTypeAssetKey,
+  resolveStylingImageBudget,
   resolveStylingPresetPreview,
   resolveStylingPreviewActionLabel,
   resolveStylingRailMode,
@@ -125,6 +128,7 @@ import type {
   StylingReferenceInput,
   StylingTaxonomyOption,
 } from '@/domain/influencer/types';
+import { pickValidatedAlbumImages } from '@/services/api/album-picker';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -163,6 +167,21 @@ interface PreviewTargetState {
   isContain: boolean;
   isCustomUpload?: boolean;
   slot?: StylingRefSlot;
+}
+
+interface StylingSubjectDraft {
+  id: string;
+  uri: string | number;
+  remoteUrl?: string;
+  meta?: { bytes?: number; mimeType?: string };
+}
+
+function makeSubjectDraftId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function subjectKey(uri: string | number): string {
+  return String(uri);
 }
 
 function resolveBuiltInOptionImage(category: string, optionId: string): string | number | undefined {
@@ -271,46 +290,77 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     [defaultIdentityId, identities, studioEntryMode, studioPrefillIdentityId],
   );
 
-  const initialSubject = useMemo(() => {
+  const initialSubjects = useMemo<StylingSubjectDraft[]>(() => {
     if (studioInitialSubject) {
-      return {
-        uri: studioInitialSubject.uri,
-        remoteUrl: undefined,
-        meta: studioInitialSubject.meta,
-      };
+      return [
+        {
+          id: 'initial-studio-subject',
+          uri: studioInitialSubject.uri,
+          remoteUrl: undefined,
+          meta: studioInitialSubject.meta,
+        },
+      ];
     }
     if (initialPrefillTarget) {
-      const candidate = initialPrefillTarget.shots.front ?? initialPrefillTarget.previewAsset;
-      if (
-        candidate &&
-        (dataMode === 'mock' ||
-          (typeof candidate === 'string' && !initialPrefillTarget.isDemo && initialPrefillTarget.viewMode !== 'multiview_8'))
-      ) {
-        return {
-          uri: candidate,
-          remoteUrl: initialPrefillTarget.remoteShots?.front,
-          meta: initialPrefillTarget.shotMeta?.front,
-        };
+      const seen = new Set<string>();
+      const collected: StylingSubjectDraft[] = [];
+      const canUseIdentity =
+        dataMode === 'mock' ||
+        (!initialPrefillTarget.isDemo && initialPrefillTarget.viewMode !== 'multiview_8');
+      if (canUseIdentity) {
+        for (const slot of ['front', 'half', 'full'] as const) {
+          const candidate = initialPrefillTarget.shots[slot];
+          if (!candidate || (dataMode === 'live' && typeof candidate !== 'string')) continue;
+          const key = subjectKey(candidate);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          collected.push({
+            id: `prefill-${slot}`,
+            uri: candidate,
+            remoteUrl: initialPrefillTarget.remoteShots?.[slot],
+            meta: initialPrefillTarget.shotMeta?.[slot],
+          });
+        }
+        if (collected.length === 0 && initialPrefillTarget.previewAsset) {
+          const candidate = initialPrefillTarget.previewAsset;
+          if (dataMode === 'mock' || typeof candidate === 'string') {
+            collected.push({
+              id: 'prefill-preview',
+              uri: candidate,
+              remoteUrl: initialPrefillTarget.remoteShots?.front,
+              meta: initialPrefillTarget.shotMeta?.front,
+            });
+          }
+        }
+      }
+      if (collected.length > 0) {
+        return collected;
       }
     }
     if (dataMode === 'mock' && props.guideMode !== 'onboarding_live_portrait') {
-      return {
-        uri: MEDIA_ASSETS.starmiroModelBase as number,
-        remoteUrl: undefined,
-        meta: undefined,
-      };
+      return [
+        {
+          id: 'mock-default-subject',
+          uri: MEDIA_ASSETS.starmiroModelBase as number,
+          remoteUrl: undefined,
+          meta: undefined,
+        },
+      ];
     }
-    return { uri: null as string | number | null, remoteUrl: undefined, meta: undefined };
+    return [];
   }, [dataMode, initialPrefillTarget, props.guideMode, studioInitialSubject]);
 
-  const [subjectUri, setSubjectUri] = useState<string | number | null>(initialSubject.uri);
-  const [remoteSubjectUrl, setRemoteSubjectUrl] = useState<string | undefined>(
-    initialSubject.remoteUrl,
-  );
-  const [subjectMeta, setSubjectMeta] = useState<{ bytes?: number; mimeType?: string } | undefined>(
-    initialSubject.meta,
-  );
-  const [failedSubjectUri, setFailedSubjectUri] = useState<string | number | null>(null);
+  const [subjectState, setSubjectState] = useState<{
+    items: StylingSubjectDraft[];
+    activeIndex: number;
+  }>(() => ({ items: initialSubjects, activeIndex: 0 }));
+  const [failedSubjectUris, setFailedSubjectUris] = useState<Record<string, boolean>>({});
+  const subjects = subjectState.items;
+  const safeActiveSubjectIndex =
+    subjects.length === 0 ? 0 : Math.min(subjectState.activeIndex, subjects.length - 1);
+  const activeSubject = subjects[safeActiveSubjectIndex] ?? null;
+  const subjectUri = activeSubject?.uri ?? null;
+  const hasMultipleSubjects = subjects.length > 1;
 
   const [activeCat, setActiveCat] = useState<string | null>(() =>
     resolveInitialStylingActiveCategory(props.guideMode),
@@ -337,7 +387,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [prompt, setPrompt] = useState(() => resolveInitialStylingPrompt(props.guideMode));
 
   const [retouchPrompt, setRetouchPrompt] = useState('');
-  const [retouchReference, setRetouchReference] = useState<StylingCustomUploadItem | null>(null);
+  const [retouchReferences, setRetouchReferences] = useState<StylingCustomUploadItem[]>([]);
+  const [pickingRetouchRefs, setPickingRetouchRefs] = useState(false);
+  const [pickingSubjects, setPickingSubjects] = useState(false);
   const [retouchSpecSheetOpen, setRetouchSpecSheetOpen] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [stageHeight, setStageHeight] = useState(0);
@@ -383,13 +435,20 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   }, [clearStylingGeneration]);
 
   useEffect(() => {
-    if (dataMode !== 'live' || typeof subjectUri !== 'string' || remoteSubjectUrl) return;
-    preuploadLocalImage(subjectUri, { tag: 'styling-subject', knownMeta: subjectMeta });
-  }, [dataMode, preuploadLocalImage, remoteSubjectUrl, subjectMeta, subjectUri]);
+    if (dataMode !== 'live') return;
+    for (const subject of subjects) {
+      if (typeof subject.uri !== 'string' || subject.remoteUrl) continue;
+      preuploadLocalImage(subject.uri, { tag: 'styling-subject', knownMeta: subject.meta });
+    }
+  }, [dataMode, preuploadLocalImage, subjects]);
 
   const activeTierSpec = useMemo(
     () => resolveStylingTierSpec(tierId, gatewayCapabilities.styling),
     [gatewayCapabilities.styling, tierId],
+  );
+  const activeModelSpec = useMemo(
+    () => gatewayCapabilities.styling?.models?.find((m) => m.id === activeTierSpec.modelId),
+    [activeTierSpec.modelId, gatewayCapabilities.styling?.models],
   );
 
   const supportedAspectRatios = useMemo(() => {
@@ -523,24 +582,75 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     [dataMode, gatewayCapabilities.styling],
   );
   useEffect(() => {
-    if (dataMode !== 'live' || !retouchReference) return;
-    preuploadLocalImage(retouchReference.uri, {
-      tag: `styling-ref-${retouchRefSlot ?? 'style'}`,
-      knownMeta: { bytes: retouchReference.bytes, mimeType: retouchReference.mimeType },
-    });
-  }, [dataMode, preuploadLocalImage, retouchRefSlot, retouchReference]);
+    if (dataMode !== 'live' || retouchReferences.length === 0) return;
+    for (const ref of retouchReferences) {
+      preuploadLocalImage(ref.uri, {
+        tag: `styling-ref-${retouchRefSlot ?? 'style'}`,
+        knownMeta: { bytes: ref.bytes, mimeType: ref.mimeType },
+      });
+    }
+  }, [dataMode, preuploadLocalImage, retouchRefSlot, retouchReferences]);
+  const activeStylingCustomCount = useMemo(() => {
+    let count = 0;
+    for (const [k, v] of Object.entries(customUploads)) {
+      if (!v) continue;
+      if (isStudioSheet && !isSlotAllowedInThreeView(k as StylingRefSlot)) continue;
+      count += 1;
+    }
+    return count;
+  }, [customUploads, isStudioSheet]);
+  const stylingBudget = useMemo(
+    () =>
+      resolveStylingImageBudget({
+        mode: 'styling',
+        dataMode,
+        capabilities: gatewayCapabilities.styling,
+        modelSpec: activeModelSpec,
+        subjectCount: subjects.length,
+        customUploadCount: activeStylingCustomCount,
+      }),
+    [
+      activeModelSpec,
+      activeStylingCustomCount,
+      dataMode,
+      gatewayCapabilities.styling,
+      subjects.length,
+    ],
+  );
+  const retouchBudget = useMemo(
+    () =>
+      resolveStylingImageBudget({
+        mode: 'retouch',
+        dataMode,
+        capabilities: gatewayCapabilities.styling,
+        modelSpec: activeModelSpec,
+        subjectCount: subjects.length,
+        retouchReferenceCount: retouchReferences.length,
+        hasRetouchRefSlot: Boolean(retouchRefSlot),
+      }),
+    [
+      activeModelSpec,
+      dataMode,
+      gatewayCapabilities.styling,
+      retouchRefSlot,
+      retouchReferences.length,
+      subjects.length,
+    ],
+  );
+  const activeBudget = isRetouchMode ? retouchBudget : stylingBudget;
   const hasRetouchInput = hasRetouchDraftInput({
     prompt: retouchPrompt,
-    reference: retouchReference,
+    references: retouchReferences,
   });
   const retouchChipsLayout = useMemo(
     () =>
       resolveRetouchOverlayLayout({
         stageHeight,
-        hasSubject: Boolean(subjectUri),
+        hasSubject: subjects.length > 0,
+        hasSubjectStrip: hasMultipleSubjects,
         keyboardVisible,
       }),
-    [stageHeight, subjectUri, keyboardVisible],
+    [stageHeight, subjects.length, hasMultipleSubjects, keyboardVisible],
   );
 
   const activeSubCategoryId = activeMenuSpec?.subCategoryId;
@@ -586,9 +696,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const confirmMediaItems = useMemo(() => {
     const items: { key: string; label: string; source: string | number; isContain?: boolean }[] = [];
-    if (subjectUri) {
-      items.push({ key: 'subject', label: '原片', source: subjectUri });
-    }
+    subjects.forEach((subj, idx) => {
+      items.push({
+        key: `subject-${subj.id}`,
+        label: subjects.length > 1 ? `原片 ${idx + 1}` : '原片',
+        source: subj.uri,
+      });
+    });
     const activeRecipeId = selectedPresetId ?? baseRecipeId;
     const activeRecipePreset = activeRecipeId
       ? STYLING_PRESETS.find((p) => p.id === activeRecipeId)
@@ -649,7 +763,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     selectedPresetId,
     selection.body_type,
     selection.furniture,
-    subjectUri,
+    subjects,
     taxonomy,
   ]);
 
@@ -699,7 +813,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   }, [customUploads, isStudioSheet, selection, taxonomy]);
 
   const readinessCheck = useMemo(() => {
-    if (!subjectUri) return { ok: false, reason: '请先上传素颜原片' };
+    if (subjects.length === 0) return { ok: false, reason: '请先上传素颜原片' };
     const placeholderRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
     for (const [k, v] of Object.entries(customUploads)) {
       const slot = k as StylingRefSlot;
@@ -722,9 +836,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     });
     return compileStylingRequestPayload({
       outputViewMode,
-      subjectImages: ['https://placeholder.invalid/subject.jpg'],
+      subjectImages: subjects.map((_, idx) => `https://placeholder.invalid/subject-${idx}.jpg`),
       selection,
       references: placeholderRefs,
+      maxSubjectImages: stylingBudget.maxSubjectImages,
+      maxTotalImages: stylingBudget.maxTotalImages,
       presetId: selectedPresetId,
       prompt: compiledPrompt,
       aspectRatio: effectiveSubmitAspectRatio,
@@ -752,7 +868,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     prompt,
     selectedPresetId,
     selection,
-    subjectUri,
+    stylingBudget.maxSubjectImages,
+    stylingBudget.maxTotalImages,
+    subjects,
     taxonomy,
   ]);
 
@@ -764,64 +882,118 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
   };
 
-  const applySubjectAsset = async (asset: {
-    uri: string;
-    fileSize?: number;
-    mimeType?: string;
-  }) => {
-    const metaInfo = await resolveLocalFileMeta({
-      uri: asset.uri,
-      knownBytes: asset.fileSize,
-      knownMime: asset.mimeType,
-      fallbackMime: 'image/jpeg',
+  const replaceWithSingleSubject = (
+    uri: string | number,
+    opts?: { meta?: { bytes?: number; mimeType?: string }; closeSheet?: boolean; guided?: boolean },
+  ) => {
+    setSubjectState({
+      items: [{ id: makeSubjectDraftId('subj'), uri, remoteUrl: undefined, meta: opts?.meta }],
+      activeIndex: 0,
     });
-    if (metaInfo.bytes > 0) {
-      const check = validateImageCandidate(metaInfo);
-      if (!check.ok) {
-        showToast(check.reason || '图片格式或大小不符合要求', 'error');
-        return;
-      }
+    setFailedSubjectUris({});
+    if (opts?.guided) {
+      applyGuidedLivePortraitAfterImport();
     }
-    setSubjectUri(asset.uri);
-    setFailedSubjectUri(null);
-    setRemoteSubjectUrl(undefined);
-    setSubjectMeta({
-      bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
-      mimeType: metaInfo.mimeType,
-    });
-    applyGuidedLivePortraitAfterImport();
-    setPhotoSheetOpen(false);
+    if (opts?.closeSheet) {
+      setPhotoSheetOpen(false);
+    }
     setPreviewTarget(null);
   };
 
-  const handlePickSubjectFromAlbum = async () => {
-    try {
-      const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: false,
-        quality: 0.9,
-        preferredAssetRepresentationMode:
-          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-      });
-      if (res.canceled) return;
-      if (res.assets[0]) {
-        await applySubjectAsset(res.assets[0]);
-        return;
+  const handleRemoveSubject = (index: number) => {
+    void Haptics.selectionAsync().catch(() => undefined);
+    setSubjectState((prev) => {
+      if (index < 0 || index >= prev.items.length) return prev;
+      const nextItems = prev.items.filter((_, i) => i !== index);
+      let nextIndex = prev.activeIndex;
+      if (nextItems.length === 0) {
+        nextIndex = 0;
+      } else if (index < nextIndex) {
+        nextIndex = Math.max(0, nextIndex - 1);
+      } else if (nextIndex >= nextItems.length) {
+        nextIndex = nextItems.length - 1;
       }
-    } catch {
-      // Fallback handled below
-    }
-    if (dataMode === 'live') {
-      showToast('请在相册选取本人正面照片', 'info');
+      return { items: nextItems, activeIndex: nextIndex };
+    });
+  };
+
+  const handlePickSubjectsFromAlbum = async (mode: 'append' | 'replace' = 'replace') => {
+    if (pickingSubjects) return;
+    const isAppend = mode === 'append' && subjects.length > 0;
+    const limit = isAppend
+      ? activeBudget.remainingSubjectSlots
+      : Math.max(1, activeBudget.allowedSubjectMax);
+    if (limit <= 0) {
+      showToast(
+        `原片与参考图合计最多 ${activeBudget.maxTotalImages} 张，请先移除部分图片`,
+        'info',
+      );
       return;
     }
-    setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
-    setRemoteSubjectUrl(undefined);
-    setSubjectMeta(undefined);
-    setPhotoSheetOpen(false);
+    setPickingSubjects(true);
+    try {
+      const res = await pickValidatedAlbumImages({
+        limit,
+        maxLimit: activeBudget.maxSubjectImages,
+      });
+      if (res.status === 'canceled') return;
+      if (res.status === 'error') {
+        showToast(res.reason, 'error');
+        return;
+      }
+      if (res.skippedCount > 0 && res.firstError) {
+        showToast(`已跳过 ${res.skippedCount} 张不符合要求的图片：${res.firstError}`, 'info');
+      }
+      const nextDrafts: StylingSubjectDraft[] = res.images.map((cand, idx) => ({
+        id: makeSubjectDraftId(`subj-${idx}`),
+        uri: cand.uri,
+        remoteUrl: undefined,
+        meta: {
+          bytes: cand.bytes > 0 ? cand.bytes : undefined,
+          mimeType: cand.mimeType,
+        },
+      }));
+      if (isAppend) {
+        const seen = new Set(subjects.map((item) => subjectKey(item.uri)));
+        const uniqueIncoming = nextDrafts.filter((item) => {
+          const key = subjectKey(item.uri);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        if (uniqueIncoming.length === 0) {
+          return;
+        }
+        const cap = Math.max(subjects.length, activeBudget.allowedSubjectMax);
+        setSubjectState((prev) => {
+          const prevSeen = new Set(prev.items.map((item) => subjectKey(item.uri)));
+          const added = uniqueIncoming.filter((item) => {
+            const key = subjectKey(item.uri);
+            if (prevSeen.has(key)) return false;
+            prevSeen.add(key);
+            return true;
+          });
+          if (added.length === 0) return prev;
+          const merged = [...prev.items, ...added].slice(0, Math.max(prev.items.length, cap));
+          return {
+            items: merged,
+            activeIndex: prev.items.length < merged.length ? prev.items.length : merged.length - 1,
+          };
+        });
+      } else {
+        setSubjectState({ items: nextDrafts, activeIndex: 0 });
+        setFailedSubjectUris({});
+      }
+      applyGuidedLivePortraitAfterImport();
+      setPhotoSheetOpen(false);
+      setPreviewTarget(null);
+    } finally {
+      setPickingSubjects(false);
+    }
   };
 
   const handleTakeSubjectPhoto = async () => {
+    const maxCap = Math.max(0, activeBudget.allowedSubjectMax);
     try {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (perm.granted) {
@@ -830,9 +1002,55 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           quality: 0.9,
         });
         if (!res.canceled && res.assets[0]) {
-          await applySubjectAsset(res.assets[0]);
+          const asset = res.assets[0];
+          const metaInfo = await resolveLocalFileMeta({
+            uri: asset.uri,
+            knownBytes: asset.fileSize,
+            knownMime: asset.mimeType,
+            fallbackMime: 'image/jpeg',
+          });
+          if (metaInfo.bytes > 0) {
+            const check = validateImageCandidate(metaInfo);
+            if (!check.ok) {
+              showToast(check.reason || '图片格式或大小不符合要求', 'error');
+              return;
+            }
+          }
+          const draft: StylingSubjectDraft = {
+            id: makeSubjectDraftId('cam'),
+            uri: asset.uri,
+            remoteUrl: undefined,
+            meta: {
+              bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
+              mimeType: metaInfo.mimeType,
+            },
+          };
+          if (subjects.length > 0 && subjects.length >= maxCap) {
+            showToast(
+              `原片与参考图合计最多 ${activeBudget.maxTotalImages} 张，请先移除部分图片`,
+              'info',
+            );
+            return;
+          }
+          setSubjectState((prev) => {
+            if (prev.items.length === 0) {
+              return { items: [draft], activeIndex: 0 };
+            }
+            if (prev.items.length >= maxCap) {
+              return prev;
+            }
+            const merged = [...prev.items, draft];
+            return { items: merged, activeIndex: merged.length - 1 };
+          });
+          if (subjects.length === 0) {
+            setFailedSubjectUris({});
+          }
+          applyGuidedLivePortraitAfterImport();
+          setPhotoSheetOpen(false);
+          setPreviewTarget(null);
           return;
         }
+        return;
       }
     } catch {
       // Simulator fallback below
@@ -841,9 +1059,36 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       showToast('相机不可用，请从相册选取照片', 'error');
       return;
     }
-    setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
-    setRemoteSubjectUrl(undefined);
-    setSubjectMeta(undefined);
+    if (subjects.length === 0) {
+      replaceWithSingleSubject(MEDIA_ASSETS.starmiroModelBase as number, { closeSheet: true });
+      return;
+    }
+    if (subjects.length >= maxCap) {
+      showToast(
+        `原片与参考图合计最多 ${activeBudget.maxTotalImages} 张，请先移除部分图片`,
+        'info',
+      );
+      return;
+    }
+    const existingKeys = new Set(subjects.map((item) => subjectKey(item.uri)));
+    const fallbackCandidates: number[] = [
+      MEDIA_ASSETS.starmiroModelBase as number,
+      MEDIA_ASSETS.starmiroHomeKnit as number,
+    ];
+    const nextAsset = fallbackCandidates.find((asset) => !existingKeys.has(subjectKey(asset)));
+    if (nextAsset === undefined) {
+      setPhotoSheetOpen(false);
+      return;
+    }
+    setSubjectState((prev) => {
+      if (prev.items.length >= maxCap) return prev;
+      if (prev.items.some((item) => subjectKey(item.uri) === subjectKey(nextAsset))) return prev;
+      const merged = [
+        ...prev.items,
+        { id: makeSubjectDraftId('mock-cam'), uri: nextAsset },
+      ];
+      return { items: merged, activeIndex: merged.length - 1 };
+    });
     setPhotoSheetOpen(false);
   };
 
@@ -882,6 +1127,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   };
 
   const handlePickCustomReference = async (slot: StylingRefSlot) => {
+    const isReplacingExistingSlot = Boolean(customUploads[slot]);
+    if (!isReplacingExistingSlot && stylingBudget.totalCount >= stylingBudget.maxTotalImages) {
+      showToast(
+        `原片与参考图合计最多 ${stylingBudget.maxTotalImages} 张，请先移除部分图片`,
+        'info',
+      );
+      return;
+    }
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -1008,48 +1261,72 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setPreviewTarget(null);
   };
 
-  const handlePickRetouchReference = async () => {
+  const handlePickRetouchReferences = async () => {
+    if (pickingRetouchRefs) return;
+    const remainingSlots = retouchBudget.remainingRetouchReferenceSlots;
+    if (remainingSlots <= 0) {
+      showToast(
+        !retouchBudget.retouchSupportsMultipleReferences
+          ? '当前服务端暂仅支持 1 张修图参考图'
+          : `原片与参考图合计最多 ${retouchBudget.maxTotalImages} 张，请先移除部分图片`,
+        'info',
+      );
+      return;
+    }
+    setPickingRetouchRefs(true);
     try {
-      const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: false,
-        quality: 0.9,
-        preferredAssetRepresentationMode:
-          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+      const res = await pickValidatedAlbumImages({
+        limit: remainingSlots,
+        maxLimit: MAX_STYLING_TOTAL_IMAGES - 1,
       });
-      if (res.canceled || !res.assets[0]) return;
-      const asset = res.assets[0];
-      const metaInfo = await resolveLocalFileMeta({
-        uri: asset.uri,
-        knownBytes: asset.fileSize,
-        knownMime: asset.mimeType,
-        fallbackMime: 'image/jpeg',
-      });
-      if (metaInfo.bytes > 0) {
-        const check = validateImageCandidate(metaInfo);
-        if (!check.ok) {
-          showToast(check.reason || '参考图格式或大小不符合要求', 'error');
-          return;
-        }
-      }
-      setRetouchReference({
-        uri: asset.uri,
-        bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
-        mimeType: metaInfo.mimeType,
-      });
-    } catch {
-      if (dataMode === 'mock') {
-        setRetouchReference({ uri: MEDIA_ASSETS.starmiroGalaVelvet as number });
+      if (res.status === 'canceled') return;
+      if (res.status === 'error') {
+        showToast(res.reason, 'error');
         return;
       }
-      showToast('无法打开相册，请检查照片访问权限', 'error');
+      if (res.skippedCount > 0 && res.firstError) {
+        showToast(`已跳过 ${res.skippedCount} 张不符合要求的图片：${res.firstError}`, 'info');
+      }
+      setRetouchReferences((prev) => {
+        const seen = new Set(prev.map((item) => subjectKey(item.uri)));
+        const next = [...prev];
+        for (const cand of res.images) {
+          if (next.length >= retouchBudget.allowedRetouchReferenceMax) break;
+          if (!cand.uri || seen.has(cand.uri)) continue;
+          seen.add(cand.uri);
+          next.push({
+            uri: cand.uri,
+            bytes: cand.bytes > 0 ? cand.bytes : undefined,
+            mimeType: cand.mimeType,
+          });
+        }
+        return next;
+      });
+    } finally {
+      setPickingRetouchRefs(false);
     }
+  };
+
+  const handleRemoveRetouchReference = (index: number) => {
+    setRetouchReferences((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleStartRetouchGenerate = async () => {
     if (stylingSubmitGuardRef.current || isGenerating || !hasRetouchInput) return;
+    if (retouchBudget.hasOverflow) {
+      showToast(
+        !retouchBudget.retouchSupportsMultipleReferences && retouchReferences.length > 1
+          ? '当前服务端暂仅支持 1 张修图参考图，请移除多余参考图'
+          : retouchBudget.retouchSupportsMultipleReferences &&
+              retouchReferences.length > retouchBudget.maxRetouchReferences
+            ? `修图参考图最多支持 ${retouchBudget.maxRetouchReferences} 张，请移除多余参考图`
+            : `原片与参考图合计最多 ${retouchBudget.maxTotalImages} 张，请先移除部分图片`,
+        'error',
+      );
+      return;
+    }
     Keyboard.dismiss();
-    if (!subjectUri) {
+    if (subjects.length === 0 || !subjectUri) {
       showToast('请先上传需要修图的原片', 'info');
       setPhotoSheetOpen(true);
       return;
@@ -1057,7 +1334,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     stylingSubmitGuardRef.current = true;
     setDispatchingSubmit(true);
     try {
-      const title = buildRetouchTaskTitle(retouchPrompt, Boolean(retouchReference));
+      const title = buildRetouchTaskTitle(retouchPrompt, retouchReferences.length > 0);
       const navigateToWorks = () => {
         setRetouchSpecSheetOpen(false);
         setPreviewTarget(null);
@@ -1066,17 +1343,19 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       const ok = await generateStylingPreview(
         {
           source: 'retouch',
-          subjectUri,
-          remoteSubjectUrl,
-          subjectMeta,
+          subjectUri: subjects[0].uri,
+          remoteSubjectUrl: subjects[0].remoteUrl,
+          subjectMeta: subjects[0].meta,
+          subjectItems: subjects.map((item) => ({
+            uri: item.uri,
+            remoteUrl: item.remoteUrl,
+            meta: item.meta,
+          })),
           tierId,
           aspectRatio: effectiveAspectRatio,
           selection: {},
           references: {},
-          customUploadSlots:
-            retouchReference && retouchRefSlot
-              ? { [retouchRefSlot]: retouchReference }
-              : undefined,
+          retouchReferenceUploads: retouchReferences,
           prompt: retouchPrompt,
           title,
         },
@@ -1140,9 +1419,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       const ok = await generateStylingPreview(
         {
           outputViewMode,
-          subjectUri,
-          remoteSubjectUrl,
-          subjectMeta,
+          subjectUri: subjects[0].uri,
+          remoteSubjectUrl: subjects[0].remoteUrl,
+          subjectMeta: subjects[0].meta,
+          subjectItems: subjects.map((item) => ({
+            uri: item.uri,
+            remoteUrl: item.remoteUrl,
+            meta: item.meta,
+          })),
           tierId,
           aspectRatio: effectiveSubmitAspectRatio,
           selection,
@@ -1201,7 +1485,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       }),
     [customUploads, previewTarget, selectedPresetId, selection],
   );
-  const isSubjectImageFailed = subjectUri !== null && failedSubjectUri === subjectUri;
+  const isSubjectImageFailed =
+    subjectUri !== null && Boolean(failedSubjectUris[subjectKey(subjectUri)]);
   const activeCatLocked = Boolean(activeCat && locks[activeCat]);
   const hasCustomSlotUpload = Boolean(activeSlot && customUploads[activeSlot]);
   const activeImportedUpload = activeSlot ? importedCustomUploads[activeSlot] : undefined;
@@ -1266,15 +1551,21 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   });
 
   const handleSubjectImageLoad = () => {
-    if (subjectUri !== null && failedSubjectUri === subjectUri) {
-      setFailedSubjectUri(null);
+    if (subjectUri === null) return;
+    const key = subjectKey(subjectUri);
+    if (failedSubjectUris[key]) {
+      setFailedSubjectUris((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
     }
   };
 
   const handleSubjectImageError = () => {
-    if (subjectUri !== null) {
-      setFailedSubjectUri(subjectUri);
-    }
+    if (subjectUri === null) return;
+    const key = subjectKey(subjectUri);
+    setFailedSubjectUris((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
   };
 
   const customUploadRailCard =
@@ -1346,10 +1637,15 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     <RetouchComposer
       prompt={retouchPrompt}
       onChangePrompt={setRetouchPrompt}
-      reference={retouchReference}
+      references={retouchReferences}
       referenceSupported={Boolean(retouchRefSlot)}
-      onPickReference={() => void handlePickRetouchReference()}
-      onRemoveReference={() => setRetouchReference(null)}
+      maxReferences={retouchBudget.allowedRetouchReferenceMax}
+      maxRetouchReferences={retouchBudget.maxRetouchReferences}
+      maxTotalImages={retouchBudget.maxTotalImages}
+      supportsMultipleReferences={retouchBudget.retouchSupportsMultipleReferences}
+      pickingReferences={pickingRetouchRefs}
+      onPickReferences={() => void handlePickRetouchReferences()}
+      onRemoveReference={handleRemoveRetouchReference}
       suggestions={RETOUCH_PROMPT_SUGGESTIONS}
       chipsLayout={retouchChipsLayout}
       onSelectSuggestion={(suggestionId) =>
@@ -1362,7 +1658,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         Keyboard.dismiss();
         setRetouchSpecSheetOpen(true);
       }}
-      canSubmit={hasRetouchInput && !isGenerating && !dispatchingSubmit}
+      canSubmit={
+        hasRetouchInput && !retouchBudget.hasOverflow && !isGenerating && !dispatchingSubmit
+      }
       submitting={dispatchingSubmit || isGenerating}
       onSubmit={() => void handleStartRetouchGenerate()}
     />
@@ -1584,6 +1882,16 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         }
                         const imported = importedCustomUploads[slot];
                         if (!imported) return;
+                        if (
+                          !customUploads[slot] &&
+                          stylingBudget.totalCount >= stylingBudget.maxTotalImages
+                        ) {
+                          showToast(
+                            `原片与参考图合计最多 ${stylingBudget.maxTotalImages} 张，请先移除部分图片`,
+                            'info',
+                          );
+                          return;
+                        }
                         void Haptics.selectionAsync().catch(() => undefined);
                         setSelectedPresetId(undefined);
                         const nextDraft = applyCustomUploadToDraft({
@@ -1649,16 +1957,36 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 />
               )}
               <View style={styles.stageTopBar}>
-                <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setPhotoSheetOpen(true)}
-                    style={styles.glassPill}
-                  >
-                    <Upload size={14} color={COLORS.textPrimary} />
-                    <Text style={styles.glassPillText}>替换</Text>
-                  </Pressable>
-                </GlassSurface>
+                <View style={styles.stageTopBarLeft}>
+                  <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setPhotoSheetOpen(true)}
+                      style={styles.glassPill}
+                    >
+                      <Upload size={14} color={COLORS.textPrimary} />
+                      <Text style={styles.glassPillText}>替换</Text>
+                    </Pressable>
+                  </GlassSurface>
+                  {activeBudget.remainingSubjectSlots > 0 ? (
+                    <GlassSurface variant="clear" interactive style={styles.glassIconShell}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="添加更多原片"
+                        accessibilityState={{ disabled: pickingSubjects, busy: pickingSubjects }}
+                        disabled={pickingSubjects}
+                        onPress={() => void handlePickSubjectsFromAlbum('append')}
+                        style={styles.glassIconBtn}
+                      >
+                        {pickingSubjects ? (
+                          <ActivityIndicator size="small" color={COLORS.textPrimary} />
+                        ) : (
+                          <Plus size={18} color={COLORS.textPrimary} strokeWidth={2} />
+                        )}
+                      </Pressable>
+                    </GlassSurface>
+                  ) : null}
+                </View>
                 {!isRetouchMode ? (
                   <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
                     <Pressable
@@ -1672,6 +2000,55 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   </GlassSurface>
                 ) : null}
               </View>
+              {hasMultipleSubjects && !keyboardVisible ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.subjectStrip}
+                  contentContainerStyle={styles.subjectStripContent}
+                >
+                  {subjects.map((subj, idx) => {
+                    const active = idx === safeActiveSubjectIndex;
+                    return (
+                      <View key={subj.id} style={styles.subjectStripItem}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`预览第 ${idx + 1} 张原片`}
+                          accessibilityState={{ selected: active }}
+                          onPress={() => {
+                            void Haptics.selectionAsync().catch(() => undefined);
+                            setSubjectState((prev) => ({ ...prev, activeIndex: idx }));
+                          }}
+                          style={[
+                            styles.subjectStripThumb,
+                            active && { borderColor: accent.border },
+                          ]}
+                        >
+                          <Image
+                            source={subj.uri}
+                            accessibilityLabel=""
+                            style={StyleSheet.absoluteFill}
+                            contentFit="cover"
+                            contentPosition="top"
+                          />
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`移除第 ${idx + 1} 张原片`}
+                          hitSlop={12}
+                          onPress={() => handleRemoveSubject(idx)}
+                          style={({ pressed }) => [
+                            styles.subjectRemoveBtn,
+                            pressed && styles.miniToolBtnPressed,
+                          ]}
+                        >
+                          <X size={12} color={COLORS.textPrimary} strokeWidth={2} />
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+              ) : null}
               {isRetouchMode && !isSubjectImageFailed ? (
                 <View pointerEvents="box-none" style={styles.retouchOverlay}>
                   {keyboardVisible ? (
@@ -1732,7 +2109,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   <View style={styles.emptyBtnsRow}>
                     <InkButton
                       label="从相册选"
-                      onPress={() => void handlePickSubjectFromAlbum()}
+                      onPress={() => void handlePickSubjectsFromAlbum('replace')}
                       style={{ flex: 1 }}
                     />
                     <InkButton
@@ -1746,8 +2123,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => {
-                        setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
-                        applyGuidedLivePortraitAfterImport();
+                        replaceWithSingleSubject(MEDIA_ASSETS.starmiroModelBase as number, {
+                          guided: true,
+                        });
                       }}
                       style={styles.sampleTextBtn}
                     >
@@ -1770,7 +2148,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 <View style={styles.emptyBtnsRow}>
                   <InkButton
                     label="从相册选"
-                    onPress={() => void handlePickSubjectFromAlbum()}
+                    onPress={() => void handlePickSubjectsFromAlbum('replace')}
                     style={{ flex: 1 }}
                   />
                   <InkButton
@@ -1784,8 +2162,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => {
-                      setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
-                      applyGuidedLivePortraitAfterImport();
+                      replaceWithSingleSubject(MEDIA_ASSETS.starmiroModelBase as number, {
+                        guided: true,
+                      });
                     }}
                     style={styles.sampleTextBtn}
                   >
@@ -2427,9 +2806,93 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         onClose={() => setPhotoSheetOpen(false)}
       >
         <View style={styles.sheetGap}>
+          {subjects.length > 0 ? (
+            <View style={styles.sheetSubjectBlock}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.sheetSubjectRow}
+              >
+                {subjects.map((subj, idx) => {
+                  const active = idx === safeActiveSubjectIndex;
+                  return (
+                    <View key={subj.id} style={styles.sheetSubjectSlot}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`选中第 ${idx + 1} 张原片`}
+                        accessibilityState={{ selected: active }}
+                        onPress={() => {
+                          void Haptics.selectionAsync().catch(() => undefined);
+                          setSubjectState((prev) => ({ ...prev, activeIndex: idx }));
+                        }}
+                        style={[
+                          styles.sheetSubjectThumb,
+                          active && { borderColor: accent.border },
+                        ]}
+                      >
+                        <Image
+                          source={subj.uri}
+                          accessibilityLabel=""
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                          contentPosition="top"
+                        />
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`移除第 ${idx + 1} 张原片`}
+                        hitSlop={12}
+                        onPress={() => handleRemoveSubject(idx)}
+                        style={({ pressed }) => [
+                          styles.subjectRemoveBtn,
+                          pressed && styles.miniToolBtnPressed,
+                        ]}
+                      >
+                        <X size={12} color={COLORS.textPrimary} strokeWidth={2} />
+                      </Pressable>
+                    </View>
+                  );
+                })}
+                {activeBudget.remainingSubjectSlots > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="添加更多原片"
+                    accessibilityState={{ disabled: pickingSubjects, busy: pickingSubjects }}
+                    disabled={pickingSubjects}
+                    onPress={() => void handlePickSubjectsFromAlbum('append')}
+                    style={({ pressed }) => [
+                      styles.sheetSubjectAddBtn,
+                      pickingSubjects && styles.clearCatBtnDisabled,
+                      pressed && !pickingSubjects && styles.miniToolBtnPressed,
+                    ]}
+                  >
+                    {pickingSubjects ? (
+                      <ActivityIndicator size="small" color={COLORS.textSecondary} />
+                    ) : (
+                      <Plus size={20} color={COLORS.textSecondary} strokeWidth={1.75} />
+                    )}
+                  </Pressable>
+                ) : null}
+              </ScrollView>
+              <Text style={styles.sheetSubjectMeta}>
+                {activeBudget.totalCount > subjects.length
+                  ? `原片 ${subjects.length} 张，合计 ${activeBudget.totalCount}/${activeBudget.maxTotalImages} 张`
+                  : `原片 ${subjects.length}/${activeBudget.maxSubjectImages} 张`}
+              </Text>
+            </View>
+          ) : null}
+          {subjects.length > 0 && activeBudget.remainingSubjectSlots > 0 ? (
+            <InkButton
+              label="添加原片"
+              loading={pickingSubjects}
+              onPress={() => void handlePickSubjectsFromAlbum('append')}
+            />
+          ) : null}
           <InkButton
-            label="从相册选取"
-            onPress={() => void handlePickSubjectFromAlbum()}
+            label={subjects.length > 0 ? '重新选取' : '从相册选取'}
+            variant={subjects.length > 0 && activeBudget.remainingSubjectSlots > 0 ? 'secondary' : 'primary'}
+            loading={pickingSubjects && subjects.length === 0}
+            onPress={() => void handlePickSubjectsFromAlbum('replace')}
           />
           <InkButton
             label="立即拍照"
@@ -2441,26 +2904,26 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               label="加载示例原片"
               variant="secondary"
               onPress={() => {
-                setSubjectUri(MEDIA_ASSETS.starmiroModelBase as number);
-                setRemoteSubjectUrl(undefined);
-                setSubjectMeta(undefined);
-                applyGuidedLivePortraitAfterImport();
-                setPhotoSheetOpen(false);
+                replaceWithSingleSubject(MEDIA_ASSETS.starmiroModelBase as number, {
+                  closeSheet: true,
+                  guided: true,
+                });
               }}
             />
           ) : null}
-          {subjectUri ? (
+          {subjects.length > 0 ? (
             <Pressable
               accessibilityRole="button"
               onPress={() => {
-                setSubjectUri(null);
-                setRemoteSubjectUrl(undefined);
-                setSubjectMeta(undefined);
+                setSubjectState({ items: [], activeIndex: 0 });
+                setFailedSubjectUris({});
                 setPhotoSheetOpen(false);
               }}
               style={styles.clearSubjectBtn}
             >
-              <Text style={styles.clearSubjectText}>清除当前原片</Text>
+              <Text style={styles.clearSubjectText}>
+                {subjects.length > 1 ? '清空原片' : '清除当前原片'}
+              </Text>
             </Pressable>
           ) : null}
         </View>
@@ -2702,8 +3165,102 @@ const styles = StyleSheet.create({
     gap: 8,
     zIndex: 6,
   },
+  stageTopBarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   glassPillShell: {
     borderRadius: RADII.pill,
+  },
+  glassIconShell: {
+    borderRadius: RADII.pill,
+  },
+  glassIconBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subjectStrip: {
+    position: 'absolute',
+    top: 64,
+    left: 0,
+    right: 0,
+    zIndex: 6,
+  },
+  subjectStripContent: {
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingRight: 16,
+    gap: 18,
+    alignItems: 'center',
+  },
+  subjectStripItem: {
+    width: 46,
+    height: 46,
+    position: 'relative',
+  },
+  subjectStripThumb: {
+    ...SQUIRCLE,
+    width: 46,
+    height: 46,
+    borderRadius: RADII.sm,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceMedia,
+    borderWidth: 1,
+    borderColor: COLORS.mediaEdge,
+  },
+  subjectRemoveBtn: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 20,
+    height: 20,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetSubjectBlock: {
+    gap: 8,
+  },
+  sheetSubjectRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 18,
+    paddingTop: 8,
+    paddingRight: 8,
+  },
+  sheetSubjectSlot: {
+    width: 56,
+    height: 56,
+    position: 'relative',
+  },
+  sheetSubjectThumb: {
+    ...SQUIRCLE,
+    width: 56,
+    height: 56,
+    borderRadius: RADII.sm,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.mediaEdge,
+  },
+  sheetSubjectAddBtn: {
+    ...SQUIRCLE,
+    width: 56,
+    height: 56,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surfaceTile,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetSubjectMeta: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
   },
   glassPill: {
     minHeight: TOUCH_TARGET_MIN,

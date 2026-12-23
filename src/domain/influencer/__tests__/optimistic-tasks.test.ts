@@ -402,7 +402,7 @@ describe('optimistic submission tasks and scoped upload cache', () => {
     expect(storeSrc).toContain('optimisticSubmissionJobs');
     expect(storeSrc).toContain('dispatchOptimisticJob');
     expect(storeSrc).toContain('mergeWorksWithOptimisticTasks');
-    expect(storeSrc).toContain('Promise.all([subjectPromise, refsPromise])');
+    expect(storeSrc).toContain('Promise.all([\n            subjectsPromise,\n            refsPromise,\n            retouchRefsPromise,\n          ])');
     expect(storeSrc).toContain('Promise.all([\n            resolveImagesPromise,\n            resolveVideoPromise,');
     expect(storeSrc).toContain('retryOptimisticTask');
     expect(storeSrc).toContain('preuploadLocalImage');

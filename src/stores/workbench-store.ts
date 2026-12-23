@@ -208,8 +208,11 @@ import {
   isStudioSheetViewMode,
   isSystemTemplateReference,
   quoteStylingGenerationCredits,
+  resolveRetouchReferenceSlot,
+  resolveStylingImageBudget,
   resolveStylingSupportedModes,
   resolveStylingTierSpec,
+  type StylingCustomUploadItem,
   type StylingGenerationTierId,
   type StylingOutputViewMode,
 } from '@/domain/influencer/styling';
@@ -712,12 +715,19 @@ export interface StylingHistoryEntry {
   prompt?: string;
 }
 
+export interface StylingSubjectUploadInput {
+  uri: string | number;
+  remoteUrl?: string;
+  meta?: { bytes?: number; mimeType?: string };
+}
+
 export interface StylingGenerationInput {
   source?: 'styling' | 'retouch';
   outputViewMode?: StylingOutputViewMode;
   subjectUri: string | number;
   remoteSubjectUrl?: string;
   subjectMeta?: { bytes?: number; mimeType?: string };
+  subjectItems?: StylingSubjectUploadInput[];
   tierId: StylingGenerationTierId;
   aspectRatio: IdentityAspectRatio;
   framing?: IdentityFraming;
@@ -726,6 +736,7 @@ export interface StylingGenerationInput {
   customUploadSlots?: Partial<
     Record<StylingRefSlot, { uri: string | number; bytes?: number; mimeType?: string }>
   >;
+  retouchReferenceUploads?: StylingCustomUploadItem[];
   presetId?: string;
   recipePresetId?: string;
   prompt?: string;
@@ -1617,19 +1628,47 @@ function pickMockStylingResultAsset(input: StylingGenerationInput): number {
   return MEDIA_ASSETS.starmiroHomeKnit as number;
 }
 
+function resolveStylingSubjectItems(
+  input: Pick<StylingGenerationInput, 'subjectUri' | 'remoteSubjectUrl' | 'subjectMeta' | 'subjectItems'>,
+): StylingSubjectUploadInput[] {
+  if (input.subjectItems && input.subjectItems.length > 0) {
+    return input.subjectItems;
+  }
+  return input.subjectUri
+    ? [{ uri: input.subjectUri, remoteUrl: input.remoteSubjectUrl, meta: input.subjectMeta }]
+    : [];
+}
+
 function areStylingUploadsReadyInCache(
   input: StylingGenerationInput,
   scope: IdentityStorageScope | null,
 ): boolean {
   const isStudioSheet = input.source !== 'retouch' && isStudioSheetViewMode(input.outputViewMode);
-  const subjectReady =
-    Boolean(input.remoteSubjectUrl && input.remoteSubjectUrl.startsWith('http')) ||
-    (typeof input.subjectUri === 'string' && input.subjectUri.startsWith('http')) ||
-    (() => {
-      const key = buildScopedLocalUploadCacheKey(scope, input.subjectUri);
-      return Boolean(key && localImageUploadCache.peekResolved(key));
-    })();
-  if (!subjectReady) return false;
+  const subjects = resolveStylingSubjectItems(input);
+  if (subjects.length === 0) return false;
+  for (const subject of subjects) {
+    const ready =
+      Boolean(subject.remoteUrl && subject.remoteUrl.startsWith('http')) ||
+      (typeof subject.uri === 'string' && subject.uri.startsWith('http')) ||
+      (() => {
+        const key = buildScopedLocalUploadCacheKey(scope, subject.uri);
+        return Boolean(key && localImageUploadCache.peekResolved(key));
+      })();
+    if (!ready) return false;
+  }
+
+  if (input.source === 'retouch' && input.retouchReferenceUploads?.length) {
+    for (const ref of input.retouchReferenceUploads) {
+      if (typeof ref.uri === 'string' && ref.uri.startsWith('http')) {
+        continue;
+      }
+      const key = buildScopedLocalUploadCacheKey(scope, ref.uri);
+      if (!key || !localImageUploadCache.peekResolved(key)) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   if (input.customUploadSlots) {
     for (const [slotKey, custom] of Object.entries(input.customUploadSlots)) {
@@ -3226,13 +3265,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
   async generateStylingPreview(input, opts) {
     const auth = useAuthStore.getState();
-    if (!input.subjectUri || (auth.dataMode === 'live' && typeof input.subjectUri !== 'string')) {
+    const resolvedSubjects = resolveStylingSubjectItems(input);
+    if (
+      resolvedSubjects.length === 0 ||
+      (auth.dataMode === 'live' && resolvedSubjects.some((item) => typeof item.uri !== 'string'))
+    ) {
       useToastStore.getState().show('请先上传素颜原片', 'error');
       return false;
     }
+    const primarySubject = resolvedSubjects[0];
 
     const caps = get().gatewayCapabilities.styling;
     const tierSpec = resolveStylingTierSpec(input.tierId, caps);
+    const tierModelSpec = caps?.models?.find((m) => m.id === tierSpec.modelId);
+    const retouchRefSlot = resolveRetouchReferenceSlot(auth.dataMode, caps);
+    const retouchUploads =
+      input.source === 'retouch' ? (input.retouchReferenceUploads ?? []) : [];
     const pricing = get().pricingConfig;
     const quoted = quoteStylingGenerationCredits({
       tierSpec,
@@ -3261,7 +3309,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         }
       }
     }
-    if (input.customUploadSlots) {
+    if (retouchUploads.length === 0 && input.customUploadSlots) {
       for (const [slotKey, custom] of Object.entries(input.customUploadSlots)) {
         const slot = slotKey as StylingRefSlot;
         if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
@@ -3273,6 +3321,24 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         }
       }
     }
+    const preCheckRetouchRefs: StylingReferenceInput[] =
+      input.source === 'retouch' && retouchUploads.length > 0 && retouchRefSlot
+        ? retouchUploads.map((_, idx) => ({
+            slot: retouchRefSlot,
+            url: `https://placeholder.invalid/retouch-ref-${idx}.jpg`,
+            title: '修图参考图',
+          }))
+        : [];
+    const budget = resolveStylingImageBudget({
+      mode: input.source === 'retouch' ? 'retouch' : 'styling',
+      dataMode: auth.dataMode,
+      capabilities: caps,
+      modelSpec: tierModelSpec,
+      subjectCount: resolvedSubjects.length,
+      customUploadCount: Object.keys(preCheckRefs).length,
+      retouchReferenceCount: preCheckRetouchRefs.length,
+      hasRetouchRefSlot: Boolean(retouchRefSlot),
+    });
 
     const recipePresetId = input.recipePresetId ?? input.presetId;
     const preCheckPrompt = compileStylingRecipePrompt({
@@ -3281,7 +3347,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       presetId: recipePresetId,
       selection: input.selection,
       references: preCheckRefs,
-      customUploadSlots: input.customUploadSlots,
+      customUploadSlots: retouchUploads.length > 0 ? undefined : input.customUploadSlots,
+      retouchReferenceCount: preCheckRetouchRefs.length,
       userPrompt: input.prompt,
       taxonomy: auth.dataMode === 'live' ? caps?.taxonomy : undefined,
       preserveUnselectedOriginal: true,
@@ -3290,9 +3357,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const preCheck = compileStylingRequestPayload({
       mode: input.source === 'retouch' ? 'retouch' : undefined,
       outputViewMode: effectiveOutputViewMode,
-      subjectImages: ['https://placeholder.invalid/subject.jpg'],
+      subjectImages: resolvedSubjects.map(
+        (_, idx) => `https://placeholder.invalid/subject-${idx}.jpg`,
+      ),
       selection: input.selection,
       references: preCheckRefs,
+      ...(preCheckRetouchRefs.length > 0 ? { retouchReferences: preCheckRetouchRefs } : {}),
+      maxSubjectImages: budget.maxSubjectImages,
+      maxRetouchReferences: budget.maxRetouchReferences,
+      maxTotalImages: budget.maxTotalImages,
+      retouchSupportsMultipleReferences: budget.retouchSupportsMultipleReferences,
       presetId: input.presetId,
       prompt: preCheckPrompt,
       aspectRatio: effectiveAspectRatio,
@@ -3365,7 +3439,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         status: 'running',
         progress: 25,
         title: historyTitle,
-        image_uri: input.subjectUri,
+        image_uri: primarySubject.uri,
         input: {
           ...(input.source === 'retouch' || isStudioSheet ? { mode: 'retouch' as const } : {}),
           model: tierSpec.modelId,
@@ -3397,7 +3471,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ...s.localVideoMetaByTaskId,
           [taskId]: {
             title: historyTitle,
-            cover: input.subjectUri,
+            cover: primarySubject.uri,
           },
         },
       }));
@@ -3426,7 +3500,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           id: taskId,
           title: historyTitle,
           imageUri: resultAsset,
-          subjectUri: input.subjectUri,
+          subjectUri: primarySubject.uri,
           taskId,
           modelId: tierSpec.modelId,
           ...(tierSpec.modelVersion ? { modelVersion: tierSpec.modelVersion } : {}),
@@ -3515,7 +3589,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const optimisticTask = buildOptimisticStylingTask({
       requestId,
       title: historyTitle,
-      imageUri: input.subjectUri,
+      imageUri: input.subjectItems?.[0]?.uri ?? input.subjectUri,
       source: input.source,
       outputViewMode: effectiveOutputViewMode,
       modelId: tierSpec.modelId,
@@ -3542,31 +3616,41 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
           const capsNow = get().gatewayCapabilities.styling;
           const tierSpecNow = resolveStylingTierSpec(input.tierId, capsNow);
+          const tierModelSpecNow = capsNow?.models?.find((m) => m.id === tierSpecNow.modelId);
+          const retouchSlotNow = resolveRetouchReferenceSlot(
+            useAuthStore.getState().dataMode,
+            capsNow,
+          );
           const recipePresetNow = input.recipePresetId ?? input.presetId;
 
-          const customEntries = input.customUploadSlots
-            ? Object.entries(input.customUploadSlots).filter(
-                (
-                  entry,
-                ): entry is [
-                  string,
-                  NonNullable<(typeof input.customUploadSlots)[StylingRefSlot]>,
-                ] =>
-                  Boolean(entry[1]) &&
-                  (!isStudioSheet || isSlotAllowedInThreeView(entry[0] as StylingRefSlot)),
-              )
-            : [];
+          const customEntries =
+            retouchUploads.length === 0 && input.customUploadSlots
+              ? Object.entries(input.customUploadSlots).filter(
+                  (
+                    entry,
+                  ): entry is [
+                    string,
+                    NonNullable<(typeof input.customUploadSlots)[StylingRefSlot]>,
+                  ] =>
+                    Boolean(entry[1]) &&
+                    (!isStudioSheet || isSlotAllowedInThreeView(entry[0] as StylingRefSlot)),
+                )
+              : [];
 
-          const subjectPromise =
-            input.remoteSubjectUrl && input.remoteSubjectUrl.startsWith('http')
-              ? Promise.resolve<string | null>(input.remoteSubjectUrl)
-              : uploadLocalOrAssetImageToGateway({
-                  token,
-                  source: input.subjectUri,
-                  tag: 'styling-subject',
-                  knownMeta: input.subjectMeta,
-                  scope,
-                });
+          const subjectsPromise = runWithConcurrencyLimit(
+            resolvedSubjects,
+            DEFAULT_UPLOAD_CONCURRENCY,
+            async (subject) =>
+              subject.remoteUrl && subject.remoteUrl.startsWith('http')
+                ? subject.remoteUrl
+                : uploadLocalOrAssetImageToGateway({
+                    token,
+                    source: subject.uri,
+                    tag: 'styling-subject',
+                    knownMeta: subject.meta,
+                    scope,
+                  }),
+          );
 
           const refsPromise = runWithConcurrencyLimit(
             customEntries,
@@ -3584,28 +3668,53 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             },
           );
 
-          const [subjectUrl, uploadedSlots] = await Promise.all([subjectPromise, refsPromise]);
-          if (!subjectUrl) {
-            throw new GatewayError('原片上传失败，请重新选择照片');
+          const retouchRefsPromise =
+            input.source === 'retouch' && retouchUploads.length > 0 && retouchSlotNow
+              ? runWithConcurrencyLimit(
+                  retouchUploads,
+                  DEFAULT_UPLOAD_CONCURRENCY,
+                  async (custom) =>
+                    uploadLocalOrAssetImageToGateway({
+                      token,
+                      source: custom.uri,
+                      tag: `styling-ref-${retouchSlotNow}`,
+                      knownMeta: { bytes: custom.bytes, mimeType: custom.mimeType },
+                      scope,
+                    }),
+                )
+              : Promise.resolve<(string | null)[]>([]);
+
+          const [uploadedSubjectUrlsRaw, uploadedSlots, uploadedRetouchUrlsRaw] = await Promise.all([
+            subjectsPromise,
+            refsPromise,
+            retouchRefsPromise,
+          ]);
+          const uploadedSubjectUrls: string[] = [];
+          for (const url of uploadedSubjectUrlsRaw) {
+            if (!url) {
+              throw new GatewayError('原片上传失败，请重新选择照片');
+            }
+            uploadedSubjectUrls.push(url);
           }
+          const primarySubjectUrl = uploadedSubjectUrls[0];
 
           if (
-            typeof input.subjectUri === 'string' &&
-            !input.subjectUri.startsWith('http') &&
+            typeof primarySubject.uri === 'string' &&
+            !primarySubject.uri.startsWith('http') &&
             isJobActive()
           ) {
             const persistScope = getCurrentStorageScope();
             const identitiesNow = get().identities;
             const hasMatch = identitiesNow.some(
               (x) =>
-                (x.shots.front === input.subjectUri || x.previewAsset === input.subjectUri) &&
+                (x.shots.front === primarySubject.uri || x.previewAsset === primarySubject.uri) &&
                 !x.remoteShots?.front,
             );
             if (hasMatch) {
               const nextIdentities = identitiesNow.map((x) =>
-                (x.shots.front === input.subjectUri || x.previewAsset === input.subjectUri) &&
+                (x.shots.front === primarySubject.uri || x.previewAsset === primarySubject.uri) &&
                 !x.remoteShots?.front
-                  ? { ...x, remoteShots: { ...x.remoteShots, front: subjectUrl } }
+                  ? { ...x, remoteShots: { ...x.remoteShots, front: primarySubjectUrl } }
                   : x,
               );
               set({ identities: nextIdentities });
@@ -3642,6 +3751,33 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   : `自选${getStylingCategoryLabel(slot)}`,
             };
           }
+          const uploadedRetouchRefs: StylingReferenceInput[] = [];
+          if (input.source === 'retouch' && retouchUploads.length > 0) {
+            if (!retouchSlotNow) {
+              throw new GatewayError('当前服务端暂未开启参考图槽位，请移除参考图后重试');
+            }
+            for (const uploadedRefUrl of uploadedRetouchUrlsRaw) {
+              if (!uploadedRefUrl) {
+                throw new GatewayError('参考图上传失败，请重新选择图片');
+              }
+              uploadedRetouchRefs.push({
+                slot: retouchSlotNow,
+                url: uploadedRefUrl,
+                title: '修图参考图',
+              });
+            }
+          }
+
+          const budgetNow = resolveStylingImageBudget({
+            mode: input.source === 'retouch' ? 'retouch' : 'styling',
+            dataMode: useAuthStore.getState().dataMode,
+            capabilities: capsNow,
+            modelSpec: tierModelSpecNow,
+            subjectCount: uploadedSubjectUrls.length,
+            customUploadCount: Object.keys(resolvedRefs).length,
+            retouchReferenceCount: uploadedRetouchRefs.length,
+            hasRetouchRefSlot: Boolean(retouchSlotNow),
+          });
 
           markCreating();
 
@@ -3651,7 +3787,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             presetId: recipePresetNow,
             selection: input.selection,
             references: resolvedRefs,
-            customUploadSlots: input.customUploadSlots,
+            customUploadSlots: retouchUploads.length > 0 ? undefined : input.customUploadSlots,
+            retouchReferenceCount: uploadedRetouchRefs.length,
             userPrompt: input.prompt,
             taxonomy: useAuthStore.getState().dataMode === 'live' ? capsNow?.taxonomy : undefined,
             preserveUnselectedOriginal: true,
@@ -3660,9 +3797,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           const compiled = compileStylingRequestPayload({
             mode: input.source === 'retouch' ? 'retouch' : undefined,
             outputViewMode: effectiveOutputViewMode,
-            subjectImages: [subjectUrl],
+            subjectImages: uploadedSubjectUrls,
             selection: input.selection,
             references: resolvedRefs,
+            ...(uploadedRetouchRefs.length > 0 ? { retouchReferences: uploadedRetouchRefs } : {}),
+            maxSubjectImages: budgetNow.maxSubjectImages,
+            maxRetouchReferences: budgetNow.maxRetouchReferences,
+            maxTotalImages: budgetNow.maxTotalImages,
+            retouchSupportsMultipleReferences: budgetNow.retouchSupportsMultipleReferences,
             presetId: input.presetId,
             prompt: compiledPrompt,
             aspectRatio: effectiveAspectRatio,
@@ -3693,7 +3835,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             created,
             localMeta: {
               title: historyTitle,
-              cover: input.subjectUri,
+              cover: primarySubject.uri,
             },
             extraSuccessState: {
               stylingGeneration: null,
