@@ -388,4 +388,47 @@ describe('style-defaults domain rules', () => {
     expect(pinnedOffPage[0].asset.variants[0].imageUrl).toBe(sel2.imageUrl);
     expect(cards).toHaveLength(1);
   });
+
+  it('preserves optional width and height on persisted public style selections and assets', () => {
+    const asset = makePublicAsset({
+      id: 'hair_bob',
+      usage: 'hair',
+      variants: [
+        { key: 'front', imageUrl: 'https://files.example.com/hair-front.png', width: 556, height: 744 },
+        { key: 'diag', imageUrl: 'https://files.example.com/hair-diag.png', width: 558, height: 746 },
+      ],
+      defaultVariant: 'front',
+    });
+    const selection: PublicStyleSelection = {
+      ...makePublicSelection(asset, 'front'),
+      width: 556,
+      height: 744,
+    };
+    const serialized = serializeStyleDefaultsPayload({
+      hair: {
+        kind: 'public',
+        selection,
+        asset,
+        updatedAt: 12345,
+      },
+    });
+    const parsed = parseStyleDefaultsPayloadRaw(serialized);
+    expect(parsed.hair?.kind).toBe('public');
+    if (parsed.hair?.kind === 'public') {
+      expect(parsed.hair.selection.width).toBe(556);
+      expect(parsed.hair.selection.height).toBe(744);
+      expect(parsed.hair.asset?.variants[0].width).toBe(556);
+      expect(parsed.hair.asset?.variants[0].height).toBe(744);
+      expect(parsed.hair.asset?.variants[1].width).toBe(558);
+      expect(parsed.hair.asset?.variants[1].height).toBe(746);
+    }
+
+    const pinned = pinDefaultLiveCardFirst([], {
+      kind: 'public',
+      selection,
+      updatedAt: 12345,
+    });
+    expect(pinned[0].asset.variants[0].width).toBe(556);
+    expect(pinned[0].asset.variants[0].height).toBe(744);
+  });
 });

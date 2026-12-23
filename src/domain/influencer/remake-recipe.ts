@@ -3,7 +3,7 @@ import {
   countCapturedShots,
   SHOT_SLOT_ORDER,
 } from './identity-design';
-import { MAX_REFERENCE_IMAGES } from './media-validation';
+import { MAX_REFERENCE_IMAGES, MIN_REFERENCE_IMAGE_DIM } from './media-validation';
 import {
   APP_PUBLIC_ASSET_MARKET,
   PUBLIC_STYLE_USAGE,
@@ -376,6 +376,27 @@ export interface MotionStyleRefInput {
   mimeType?: string;
 }
 
+const FAIL_SAFE_TEXT_ONLY_WHEN_DIMS_UNKNOWN = new Set<StyleDimensionId>(['hair', 'accessory']);
+
+/**
+ * Checks whether a Live public style catalog variant meets the minimum reference-image
+ * dimensions required for motion generation; fails safe to prompt-text fallback for
+ * hair/accessory selections when dimensions are absent (e.g. legacy persisted defaults).
+ */
+export function isPublicStyleCatalogImageEligibleForMotion(
+  dim: StyleDimensionId,
+  selection: PublicStyleSelection,
+  asset?: PublicStyleAsset,
+): boolean {
+  const matchedVariant = asset?.variants.find((v) => v.key === selection.ref.variant);
+  const width = selection.width ?? matchedVariant?.width;
+  const height = selection.height ?? matchedVariant?.height;
+  if (typeof width === 'number' && typeof height === 'number') {
+    return width >= MIN_REFERENCE_IMAGE_DIM && height >= MIN_REFERENCE_IMAGE_DIM;
+  }
+  return !FAIL_SAFE_TEXT_ONLY_WHEN_DIMS_UNKNOWN.has(dim);
+}
+
 export function prepareRemakeStyleReferences(params: {
   mode: 'mock' | 'live';
   overrides: StyleOverrides;
@@ -429,7 +450,9 @@ export function prepareRemakeStyleReferences(params: {
         title: selected.title,
         asset: params.publicAssets?.[dim],
       });
-      styleRefs.push({ dim, label: selected.title, catalogRef: selected.ref });
+      if (isPublicStyleCatalogImageEligibleForMotion(dim, selected, params.publicAssets?.[dim])) {
+        styleRefs.push({ dim, label: selected.title, catalogRef: selected.ref });
+      }
       continue;
     }
 

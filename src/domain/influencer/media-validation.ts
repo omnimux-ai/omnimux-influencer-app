@@ -5,6 +5,7 @@ import {
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS } from './pricing';
 
 export const MAX_REFERENCE_IMAGES = 10;
+export const MIN_REFERENCE_IMAGE_DIM = 300;
 export const MAX_REFERENCE_IMAGE_BYTES = 5 * 1024 * 1024;
 export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg',
