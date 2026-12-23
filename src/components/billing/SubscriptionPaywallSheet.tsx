@@ -13,14 +13,16 @@ import { SpringPressable } from '@/components/ui/SpringPressable';
 import {
   buildSubscriptionBenefitGrid,
   formatBillingRenewalDisclosure,
-  formatCnyFromCents,
   formatPlanCardFooterLabel,
   formatPlanCardSubLabel,
   isNonRenewingSubscription,
   partitionSubscriptionCatalog,
+  resolveProductPrimaryDisplayPrice,
+  splitDisplayPrice,
   type AppBillingMe,
   type AppBillingProduct,
   type PlanBenefitIconKey,
+  type StorePriceMap,
 } from '@/domain/influencer/app-billing';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -33,6 +35,7 @@ interface SubscriptionPaywallSheetProps {
   subscriptions: AppBillingProduct[];
   addonPacks: AppBillingProduct[];
   billingMe?: AppBillingMe | null;
+  storePrices?: StorePriceMap | null;
   selectedSku: string;
   onSelectSku: (sku: string) => void;
   onRestorePurchases: () => void;
@@ -74,6 +77,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
     subscriptions,
     addonPacks,
     billingMe,
+    storePrices,
     selectedSku,
     onSelectSku,
     onRestorePurchases,
@@ -155,14 +159,8 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
     <View style={styles.planGrid}>
       {cards.map((product) => {
         const selected = product.sku_code === (activeProduct?.sku_code ?? '');
-        const isIntroWeekly =
-          product.product_type === 'subscription' &&
-          product.intro_price_cents > 0 &&
-          product.intro_period === 'P1W';
-        const rawPrice = isIntroWeekly
-          ? formatCnyFromCents(product.intro_price_cents)
-          : formatCnyFromCents(product.price_cents);
-        const numericPrice = rawPrice.replace(/^¥/, '');
+        const primaryPrice = resolveProductPrimaryDisplayPrice(product, storePrices);
+        const priceParts = splitDisplayPrice(primaryPrice.displayPrice);
         const cardTitle =
           product.product_type === 'addon_pack'
             ? `${product.grant_credits} 星钻`
@@ -173,13 +171,14 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
         const footerLabel = formatPlanCardFooterLabel(
           product,
           product.billing_period === 'yearly' ? peerForYearly : null,
+          storePrices,
         );
 
         return (
           <SpringPressable
             key={product.sku_code}
             accessibilityRole="radio"
-            accessibilityLabel={`${cardTitle} ${rawPrice} ${subLabel}${footerLabel ? ` ${footerLabel}` : ''}`}
+            accessibilityLabel={`${cardTitle} ${primaryPrice.displayPrice} ${subLabel}${footerLabel ? ` ${footerLabel}` : ''}`}
             accessibilityState={{ checked: selected, disabled: Boolean(busy) }}
             disabled={busy}
             haptic
@@ -203,19 +202,30 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
               </Text>
 
               <View style={styles.planPriceRow}>
-                <Text
-                  style={[styles.planCurrency, selected && { color: accent.onContainer }]}
-                >
-                  ¥
-                </Text>
+                {priceParts.prefix ? (
+                  <Text
+                    style={[styles.planCurrency, selected && { color: accent.onContainer }]}
+                    numberOfLines={1}
+                  >
+                    {priceParts.prefix}
+                  </Text>
+                ) : null}
                 <Text
                   style={[styles.planPriceNum, selected && { color: accent.onContainer }]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
-                  minimumFontScale={0.78}
+                  minimumFontScale={0.72}
                 >
-                  {numericPrice}
+                  {priceParts.amount}
                 </Text>
+                {priceParts.suffix ? (
+                  <Text
+                    style={[styles.planCurrency, selected && { color: accent.onContainer }]}
+                    numberOfLines={1}
+                  >
+                    {priceParts.suffix}
+                  </Text>
+                ) : null}
               </View>
 
               <Text
@@ -325,14 +335,15 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
             {starterPass ? (() => {
               const selected = starterPass.sku_code === (activeProduct?.sku_code ?? '');
               const days = starterPass.benefits.duration_days || 7;
-              const priceText = formatCnyFromCents(starterPass.price_cents);
+              const primaryPrice = resolveProductPrimaryDisplayPrice(starterPass, storePrices);
+              const priceParts = splitDisplayPrice(primaryPrice.displayPrice);
               const metaText = `${days} 天 ${starterPass.grant_credits} 星钻  ${isNonRenewingSubscription(starterPass) ? '不自动续费' : '限时体验'}`;
 
               return (
                 <SpringPressable
                   key={starterPass.sku_code}
                   accessibilityRole="radio"
-                  accessibilityLabel={`${starterPass.title} ${priceText} ${metaText} 限购 1 次`}
+                  accessibilityLabel={`${starterPass.title} ${primaryPrice.displayPrice} ${metaText} 限购 1 次`}
                   accessibilityState={{ checked: selected, disabled: Boolean(busy) }}
                   disabled={busy}
                   haptic
@@ -368,22 +379,39 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
                   </View>
                   <View style={styles.starterRight}>
                     <View style={styles.starterPriceRow}>
-                      <Text
-                        style={[
-                          styles.planCurrency,
-                          selected && { color: accent.onContainer },
-                        ]}
-                      >
-                        ¥
-                      </Text>
+                      {priceParts.prefix ? (
+                        <Text
+                          style={[
+                            styles.planCurrency,
+                            selected && { color: accent.onContainer },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {priceParts.prefix}
+                        </Text>
+                      ) : null}
                       <Text
                         style={[
                           styles.starterPriceNum,
                           selected && { color: accent.onContainer },
                         ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.72}
                       >
-                        {priceText.replace(/^¥/, '')}
+                        {priceParts.amount}
                       </Text>
+                      {priceParts.suffix ? (
+                        <Text
+                          style={[
+                            styles.planCurrency,
+                            selected && { color: accent.onContainer },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {priceParts.suffix}
+                        </Text>
+                      ) : null}
                     </View>
                     <Text
                       style={[
@@ -456,7 +484,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
 
       {activeProduct ? (
         <Text style={styles.disclosure}>
-          {formatBillingRenewalDisclosure(activeProduct)}
+          {formatBillingRenewalDisclosure(activeProduct, storePrices)}
         </Text>
       ) : null}
 
@@ -585,11 +613,14 @@ const styles = StyleSheet.create({
   },
   starterRight: {
     alignItems: 'flex-end',
+    flexShrink: 1,
     gap: 1,
   },
   starterPriceRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
+    justifyContent: 'flex-end',
+    flexShrink: 1,
     gap: 1,
   },
   starterPriceNum: {
@@ -599,6 +630,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
     color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
+    flexShrink: 1,
   },
   starterLimitText: {
     fontSize: 12,
@@ -699,6 +731,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
     color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
+    flexShrink: 1,
   },
   planSubLabel: {
     fontSize: 12,

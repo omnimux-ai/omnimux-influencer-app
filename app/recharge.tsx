@@ -17,9 +17,9 @@ import { SpringPressable } from '@/components/ui/SpringPressable';
 import { useSafeBack } from '@/components/ui/useSafeBack';
 import { getPrivacyPolicyUrl, getTermsOfUseUrl } from '@/config/env';
 import {
-  formatCnyFromCents,
   formatShortResetDate,
   isNewUserWeeklyEligible,
+  resolveProductPrimaryButtonLabel,
   selectRecommendedPlanSku,
   type AppBillingProduct,
 } from '@/domain/influencer/app-billing';
@@ -58,12 +58,15 @@ export default function RechargeScreen() {
   const billingCatalog = useAuthStore((s) => s.billingCatalog);
   const billingMe = useAuthStore((s) => s.billingMe);
   const billingBusy = useAuthStore((s) => s.billingBusy);
+  const storeKitPrices = useAuthStore((s) => s.storeKitPrices);
   const openLoginGate = useAuthStore((s) => s.openLoginGate);
   const purchaseProduct = useAuthStore((s) => s.purchaseProduct);
   const restorePurchases = useAuthStore((s) => s.restorePurchases);
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
+  const syncStoreKitPrices = useAuthStore((s) => s.syncStoreKitPrices);
 
   const catalog = billingCatalog ?? DEFAULT_APP_BILLING_CATALOG;
+  const effectiveStorePrices = dataMode === 'live' ? storeKitPrices : null;
   const subscriptions = catalog.subscriptions;
   const addonPacks = catalog.addon_packs;
 
@@ -74,10 +77,12 @@ export default function RechargeScreen() {
   const [refreshingBalance, setRefreshingBalance] = useState(false);
 
   useEffect(() => {
-    if (focused && dataMode === 'live' && !isGuest) {
+    if (!focused || dataMode !== 'live') return;
+    if (!isGuest) {
       void refreshProfile();
     }
-  }, [focused, dataMode, isGuest, refreshProfile]);
+    void syncStoreKitPrices(catalog);
+  }, [focused, dataMode, isGuest, refreshProfile, syncStoreKitPrices, catalog]);
 
   const currentList: AppBillingProduct[] = tab === 'subscription' ? subscriptions : addonPacks;
   const activeProduct = useMemo(() => {
@@ -124,10 +129,14 @@ export default function RechargeScreen() {
   };
 
   const handleRefreshBalance = async () => {
-    if (refreshingBalance || dataMode !== 'live' || isGuest) return;
+    if (refreshingBalance || dataMode !== 'live') return;
     setRefreshingBalance(true);
     try {
-      await refreshProfile();
+      const tasks: Promise<unknown>[] = [syncStoreKitPrices(catalog, { force: true })];
+      if (!isGuest) {
+        tasks.push(refreshProfile());
+      }
+      await Promise.all(tasks);
     } finally {
       setRefreshingBalance(false);
     }
@@ -148,11 +157,7 @@ export default function RechargeScreen() {
 
   const needsLogin = dataMode === 'live' && isGuest;
   const primaryPriceLabel = activeProduct
-    ? activeProduct.product_type === 'subscription' &&
-      activeProduct.intro_price_cents > 0 &&
-      activeProduct.intro_period === 'P1W'
-      ? `${formatCnyFromCents(activeProduct.intro_price_cents)} 首周`
-      : formatCnyFromCents(activeProduct.price_cents)
+    ? resolveProductPrimaryButtonLabel(activeProduct, effectiveStorePrices)
     : undefined;
 
   const permanentTotal = billingMe
@@ -342,6 +347,7 @@ export default function RechargeScreen() {
           subscriptions={subscriptions}
           addonPacks={addonPacks}
           billingMe={billingMe}
+          storePrices={effectiveStorePrices}
           selectedSku={activeProduct?.sku_code ?? ''}
           onSelectSku={setSelectedSku}
           onRestorePurchases={() => void restorePurchases()}

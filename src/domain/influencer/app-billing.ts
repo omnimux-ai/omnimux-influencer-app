@@ -44,6 +44,31 @@ export interface AppBillingCatalog {
   addon_packs: AppBillingProduct[];
 }
 
+export interface LocalizedStorePrice {
+  product_id: string;
+  display_price: string;
+  price: number;
+  currency_code: string;
+  intro_display_price?: string;
+}
+
+export type StorePriceMap = Readonly<Record<string, LocalizedStorePrice>>;
+
+export interface SplitDisplayPrice {
+  raw: string;
+  prefix: string;
+  amount: string;
+  suffix: string;
+}
+
+export interface RawStoreKitProductInput {
+  id?: unknown;
+  displayPrice?: unknown;
+  price?: unknown;
+  currencyCode?: unknown;
+  introOffer?: { displayPrice?: unknown } | null;
+}
+
 export interface AppBillingBalances {
   subscription_quota: number;
   subscription_credits: number;
@@ -221,6 +246,189 @@ export function formatCnyFromCents(cents: number): string {
   return Number.isInteger(yuan) ? `¥${yuan}` : `¥${yuan.toFixed(1)}`;
 }
 
+const DISPLAY_PRICE_PARTS_RE = /^([^\d]*?)(\d[\d,.\s\u00A0\u202F]*\d|\d)([^\d]*)$/;
+
+export function collectCatalogAppleProductIds(catalog?: AppBillingCatalog | null): string[] {
+  if (!catalog) {
+    return [];
+  }
+  const unique = new Set<string>();
+  for (const item of [...catalog.subscriptions, ...catalog.addon_packs]) {
+    const id = item.apple_product_id?.trim() ?? '';
+    if (id) {
+      unique.add(id);
+    }
+  }
+  return Array.from(unique).sort();
+}
+
+export function indexStoreKitProducts(
+  products: readonly RawStoreKitProductInput[],
+): Record<string, LocalizedStorePrice> {
+  const indexed: Record<string, LocalizedStorePrice> = {};
+  for (const item of products) {
+    if (!item || typeof item !== 'object') continue;
+    const productId = typeof item.id === 'string' ? item.id.trim() : '';
+    const displayPrice = typeof item.displayPrice === 'string' ? item.displayPrice.trim() : '';
+    const price = typeof item.price === 'number' ? item.price : Number.NaN;
+    const currencyCode =
+      typeof item.currencyCode === 'string' ? item.currencyCode.trim().toUpperCase() : '';
+    if (!productId || !displayPrice || !Number.isFinite(price) || price < 0) {
+      continue;
+    }
+    const rawIntro =
+      item.introOffer && typeof item.introOffer.displayPrice === 'string'
+        ? item.introOffer.displayPrice.trim()
+        : '';
+    indexed[productId] = {
+      product_id: productId,
+      display_price: displayPrice,
+      price,
+      currency_code: currencyCode,
+      ...(rawIntro ? { intro_display_price: rawIntro } : {}),
+    };
+  }
+  return indexed;
+}
+
+export function findLocalizedStorePrice(
+  product: Pick<AppBillingProduct, 'apple_product_id'>,
+  storePrices?: StorePriceMap | null,
+): LocalizedStorePrice | null {
+  if (!storePrices) return null;
+  const id = product.apple_product_id?.trim() ?? '';
+  if (!id) return null;
+  const entry = storePrices[id];
+  if (!entry || !entry.display_price.trim() || !Number.isFinite(entry.price) || entry.price < 0) {
+    return null;
+  }
+  return entry;
+}
+
+/**
+ * Splits a localized storefront displayPrice into currency prefix, numeric
+ * body, and optional suffix while preserving `prefix + amount + suffix === raw`.
+ */
+export function splitDisplayPrice(displayPrice: string): SplitDisplayPrice {
+  const raw = displayPrice.trim();
+  if (!raw) {
+    return { raw: '', prefix: '', amount: '', suffix: '' };
+  }
+  const match = DISPLAY_PRICE_PARTS_RE.exec(raw);
+  if (!match) {
+    return { raw, prefix: '', amount: raw, suffix: '' };
+  }
+  return {
+    raw,
+    prefix: match[1] ?? '',
+    amount: match[2] ?? raw,
+    suffix: match[3] ?? '',
+  };
+}
+
+function getPriceCurrencyAffixes(
+  storePrice: LocalizedStorePrice | null,
+): { prefix: string; suffix: string } {
+  if (!storePrice) {
+    return { prefix: '¥', suffix: '' };
+  }
+  const parts = splitDisplayPrice(storePrice.display_price);
+  if (!parts.prefix && !parts.suffix) {
+    return {
+      prefix: storePrice.currency_code ? `${storePrice.currency_code} ` : '',
+      suffix: '',
+    };
+  }
+  return { prefix: parts.prefix, suffix: parts.suffix };
+}
+
+function formatDerivedCurrencyAmount(
+  amount: number,
+  storePrice: LocalizedStorePrice | null,
+  digits: number,
+  stripWholeDecimals = false,
+): string {
+  const safe = Math.max(0, amount);
+  const formatted =
+    stripWholeDecimals && Number.isInteger(safe) ? String(safe) : safe.toFixed(digits);
+  const affixes = getPriceCurrencyAffixes(storePrice);
+  return `${affixes.prefix}${formatted}${affixes.suffix}`;
+}
+
+export function resolveProductRegularDisplayPrice(
+  product: Pick<AppBillingProduct, 'apple_product_id' | 'price_cents'>,
+  storePrices?: StorePriceMap | null,
+): string {
+  const storePrice = findLocalizedStorePrice(product, storePrices);
+  if (storePrice) {
+    return storePrice.display_price;
+  }
+  return formatCnyFromCents(product.price_cents);
+}
+
+/**
+ * Resolves the P1W introductory display price. When StoreKit metadata exists
+ * for the SKU, requires StoreKit's own intro offer price so non-CNY storefronts
+ * or unconfigured offers never fall back to a mismatched CNY catalog figure.
+ */
+export function resolveProductIntroDisplayPrice(
+  product: Pick<
+    AppBillingProduct,
+    'apple_product_id' | 'product_type' | 'intro_price_cents' | 'intro_period'
+  >,
+  storePrices?: StorePriceMap | null,
+): string | null {
+  if (
+    product.product_type !== 'subscription' ||
+    product.intro_price_cents <= 0 ||
+    product.intro_period !== 'P1W'
+  ) {
+    return null;
+  }
+  const storePrice = findLocalizedStorePrice(product, storePrices);
+  if (storePrice) {
+    return storePrice.intro_display_price?.trim() || null;
+  }
+  return formatCnyFromCents(product.intro_price_cents);
+}
+
+export function resolveProductPrimaryDisplayPrice(
+  product: Pick<
+    AppBillingProduct,
+    'apple_product_id' | 'product_type' | 'price_cents' | 'intro_price_cents' | 'intro_period'
+  >,
+  storePrices?: StorePriceMap | null,
+): { displayPrice: string; isIntroWeekly: boolean } {
+  const intro = resolveProductIntroDisplayPrice(product, storePrices);
+  if (intro) {
+    return { displayPrice: intro, isIntroWeekly: true };
+  }
+  return {
+    displayPrice: resolveProductRegularDisplayPrice(product, storePrices),
+    isIntroWeekly: false,
+  };
+}
+
+export function resolveProductPrimaryButtonLabel(
+  product: Pick<
+    AppBillingProduct,
+    'apple_product_id' | 'product_type' | 'price_cents' | 'intro_price_cents' | 'intro_period'
+  >,
+  storePrices?: StorePriceMap | null,
+): string {
+  const primary = resolveProductPrimaryDisplayPrice(product, storePrices);
+  return primary.isIntroWeekly ? `${primary.displayPrice} 首周` : primary.displayPrice;
+}
+
+export function formatYearlyMonthlyAverage(
+  product: Pick<AppBillingProduct, 'apple_product_id' | 'price_cents'>,
+  storePrices?: StorePriceMap | null,
+): string {
+  const storePrice = findLocalizedStorePrice(product, storePrices);
+  const amount = storePrice ? storePrice.price : product.price_cents / 100;
+  return `月均 ${formatDerivedCurrencyAmount(amount / 12, storePrice, 1, true)}`;
+}
+
 export function resolveEffectiveCredits(
   me: AppBillingMe | null,
   fallbackGatewayCredits: number,
@@ -307,7 +515,10 @@ export function shouldShowUnlimitedImageUpscaleBadge(
   return cap <= 0 || me.benefits.image_upscale_daily_used < cap;
 }
 
-export function formatWeeklyEquivalentCny(product: AppBillingProduct): string {
+export function formatWeeklyEquivalentCny(
+  product: AppBillingProduct,
+  storePrices?: StorePriceMap | null,
+): string {
   const weeks =
     product.billing_period === 'yearly'
       ? 52
@@ -316,8 +527,9 @@ export function formatWeeklyEquivalentCny(product: AppBillingProduct): string {
         : product.billing_period === 'monthly'
           ? 4.33
           : 1;
-  const weeklyCny = product.price_cents / 100 / weeks;
-  return `折合 ¥${weeklyCny.toFixed(1)}/周`;
+  const storePrice = findLocalizedStorePrice(product, storePrices);
+  const amount = storePrice ? storePrice.price : product.price_cents / 100;
+  return `折合 ${formatDerivedCurrencyAmount(amount / weeks, storePrice, 1)}/周`;
 }
 
 export function isNonRenewingSubscription(product: AppBillingProduct): boolean {
@@ -454,8 +666,11 @@ export function partitionSubscriptionCatalog(
   };
 }
 
-export function formatBillingRenewalDisclosure(product: AppBillingProduct): string {
-  const full = formatCnyFromCents(product.price_cents);
+export function formatBillingRenewalDisclosure(
+  product: AppBillingProduct,
+  storePrices?: StorePriceMap | null,
+): string {
+  const full = resolveProductRegularDisplayPrice(product, storePrices);
   if (product.product_type === 'addon_pack') {
     return `一次性支付 ${full} 购买 ${product.grant_credits} 星钻，永久有效，不会自动续费。`;
   }
@@ -472,8 +687,8 @@ export function formatBillingRenewalDisclosure(product: AppBillingProduct): stri
         : product.billing_period === 'yearly'
           ? '每年'
           : '每月';
-  if (product.intro_price_cents > 0 && product.intro_period === 'P1W') {
-    const intro = formatCnyFromCents(product.intro_price_cents);
+  const intro = resolveProductIntroDisplayPrice(product, storePrices);
+  if (intro) {
     return `首周 ${intro}，到期后按 ${full} ${periodLabel}自动续费，可在 Apple ID 订阅设置中提前 24 小时随时取消。`;
   }
   return `确认后将按 ${full} ${periodLabel}自动续费，可在 Apple ID 订阅设置中提前 24 小时随时取消。`;
@@ -684,36 +899,43 @@ export function formatPlanCardSubLabel(product: AppBillingProduct): string {
 export function formatPlanCardFooterLabel(
   product: AppBillingProduct,
   monthlyPeer?: AppBillingProduct | null,
+  storePrices?: StorePriceMap | null,
 ): string {
+  const storePrice = findLocalizedStorePrice(product, storePrices);
+  const amount = storePrice ? storePrice.price : product.price_cents / 100;
   if (product.product_type === 'addon_pack') {
     if (product.grant_credits > 0) {
-      return `约 ¥${(product.price_cents / 100 / product.grant_credits).toFixed(2)}/钻`;
+      return `约 ${formatDerivedCurrencyAmount(amount / product.grant_credits, storePrice, 2)}/钻`;
     }
     return '';
   }
   if (isNonRenewingSubscription(product)) {
     return '不自动续费';
   }
-  if (product.intro_price_cents > 0 && product.intro_period === 'P1W') {
-    return `次周 ${formatCnyFromCents(product.price_cents)}/周`;
+  if (resolveProductIntroDisplayPrice(product, storePrices)) {
+    return `次周 ${resolveProductRegularDisplayPrice(product, storePrices)}/周`;
   }
   if (product.billing_period === 'yearly') {
-    const monthlyVal = product.price_cents / 100 / 12;
-    const monthlyText = Number.isInteger(monthlyVal)
-      ? String(monthlyVal)
-      : monthlyVal.toFixed(1);
-    if (
-      monthlyPeer &&
-      monthlyPeer.price_cents > 0 &&
-      monthlyPeer.price_cents * 12 > product.price_cents
-    ) {
-      const savePct = Math.round(
-        (1 - product.price_cents / (monthlyPeer.price_cents * 12)) * 100,
-      );
-      return `月均 ¥${monthlyText} 省 ${savePct}%`;
+    const monthlyText = formatYearlyMonthlyAverage(product, storePrices);
+    if (monthlyPeer) {
+      const peerStore = findLocalizedStorePrice(monthlyPeer, storePrices);
+      const comparable =
+        Boolean(storePrice) === Boolean(peerStore) &&
+        (!storePrice ||
+          !peerStore ||
+          !storePrice.currency_code ||
+          !peerStore.currency_code ||
+          storePrice.currency_code === peerStore.currency_code);
+      if (comparable) {
+        const peerAmount = peerStore ? peerStore.price : monthlyPeer.price_cents / 100;
+        if (peerAmount > 0 && peerAmount * 12 > amount) {
+          const savePct = Math.round((1 - amount / (peerAmount * 12)) * 100);
+          return `${monthlyText} 省 ${savePct}%`;
+        }
+      }
     }
     if (product.benefits.tier_code) {
-      return `月均 ¥${monthlyText}`;
+      return monthlyText;
     }
     if (product.benefits.quarterly_free_multiview > 0) {
       return '含年度权益';
@@ -727,6 +949,5 @@ export function formatPlanCardFooterLabel(
         : product.billing_period === 'monthly'
           ? 4.33
           : 1;
-  const weeklyCny = product.price_cents / 100 / weeks;
-  return `约 ¥${weeklyCny.toFixed(1)}/周`;
+  return `约 ${formatDerivedCurrencyAmount(amount / weeks, storePrice, 1)}/周`;
 }

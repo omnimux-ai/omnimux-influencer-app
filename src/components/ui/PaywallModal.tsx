@@ -6,9 +6,12 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { getPrivacyPolicyUrl, getTermsOfUseUrl } from '@/config/env';
 import {
   formatBillingRenewalDisclosure,
-  formatCnyFromCents,
   formatWeeklyEquivalentCny,
+  formatYearlyMonthlyAverage,
   isNonRenewingSubscription,
+  resolveProductPrimaryButtonLabel,
+  resolveProductPrimaryDisplayPrice,
+  resolveProductRegularDisplayPrice,
   selectQuickPaywallPlans,
 } from '@/domain/influencer/app-billing';
 import {
@@ -198,9 +201,19 @@ export function GlobalAuthAndPaywallModals() {
   const billingCatalog = useAuthStore((s) => s.billingCatalog);
   const billingMe = useAuthStore((s) => s.billingMe);
   const billingBusy = useAuthStore((s) => s.billingBusy);
+  const storeKitPrices = useAuthStore((s) => s.storeKitPrices);
   const closePaywall = useAuthStore((s) => s.closePaywall);
   const purchaseProduct = useAuthStore((s) => s.purchaseProduct);
   const restorePurchases = useAuthStore((s) => s.restorePurchases);
+  const syncStoreKitPrices = useAuthStore((s) => s.syncStoreKitPrices);
+
+  const effectiveStorePrices = dataMode === 'live' ? storeKitPrices : null;
+
+  useEffect(() => {
+    if (paywallOpen && dataMode === 'live') {
+      void syncStoreKitPrices(billingCatalog ?? DEFAULT_APP_BILLING_CATALOG);
+    }
+  }, [paywallOpen, dataMode, billingCatalog, syncStoreKitPrices]);
 
   const quickPlans = useMemo(
     () =>
@@ -237,9 +250,7 @@ export function GlobalAuthAndPaywallModals() {
   };
 
   const activePriceLabel = activePlan
-    ? !isAddonMode && activePlan.intro_price_cents > 0 && activePlan.intro_period === 'P1W'
-      ? `${formatCnyFromCents(activePlan.intro_price_cents)} 首周`
-      : formatCnyFromCents(activePlan.price_cents)
+    ? resolveProductPrimaryButtonLabel(activePlan, effectiveStorePrices)
     : undefined;
 
   return (
@@ -506,12 +517,10 @@ export function GlobalAuthAndPaywallModals() {
           {displayedPlans.map((plan) => {
             const selected = plan.sku_code === (activePlan?.sku_code ?? '');
             const isAddon = plan.product_type === 'addon_pack';
-            const isIntroWeekly =
-              !isAddon && plan.intro_price_cents > 0 && plan.intro_period === 'P1W';
             const isOncePass = !isAddon && isNonRenewingSubscription(plan);
-            const displayPrice = isIntroWeekly
-              ? formatCnyFromCents(plan.intro_price_cents)
-              : formatCnyFromCents(plan.price_cents);
+            const primaryPrice = resolveProductPrimaryDisplayPrice(plan, effectiveStorePrices);
+            const isIntroWeekly = !isAddon && primaryPrice.isIntroWeekly;
+            const displayPrice = primaryPrice.displayPrice;
             const suffix = isAddon
               ? ''
               : isIntroWeekly
@@ -530,14 +539,14 @@ export function GlobalAuthAndPaywallModals() {
                 ? '永久有效 不自动续费'
                 : `${plan.grant_credits} 星钻 永久有效`
               : isIntroWeekly
-                ? `次周起 ${formatCnyFromCents(plan.price_cents)}/周`
+                ? `次周起 ${resolveProductRegularDisplayPrice(plan, effectiveStorePrices)}/周`
                 : isOncePass
                   ? `${plan.grant_credits} 星钻 不自动续费`
                   : plan.billing_period === 'monthly'
                     ? `每月 ${plan.grant_credits} 星钻`
                     : plan.billing_period === 'yearly'
-                      ? `月均 ¥${(plan.price_cents / 100 / 12).toFixed(1)}`
-                      : formatWeeklyEquivalentCny(plan);
+                      ? formatYearlyMonthlyAverage(plan, effectiveStorePrices)
+                      : formatWeeklyEquivalentCny(plan, effectiveStorePrices);
 
             return (
               <SpringPressable
@@ -570,7 +579,9 @@ export function GlobalAuthAndPaywallModals() {
         </View>
 
         {activePlan ? (
-          <Text style={styles.disclosure}>{formatBillingRenewalDisclosure(activePlan)}</Text>
+          <Text style={styles.disclosure}>
+            {formatBillingRenewalDisclosure(activePlan, effectiveStorePrices)}
+          </Text>
         ) : null}
 
         <View style={styles.linksRow}>

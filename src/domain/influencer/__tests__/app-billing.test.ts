@@ -3,6 +3,7 @@ import {
   buildSubscriptionBenefitGrid,
   canUseFreeOnboardingMultiview,
   canUseFreeOnboardingSingleView,
+  collectCatalogAppleProductIds,
   isFreeOnboardingPortraitEligible,
   formatBillingRenewalDisclosure,
   formatCnyFromCents,
@@ -11,21 +12,35 @@ import {
   formatRestorePurchasesFeedback,
   formatShortResetDate,
   formatWeeklyEquivalentCny,
+  formatYearlyMonthlyAverage,
+  indexStoreKitProducts,
   isNewUserWeeklyEligible,
   isNonRenewingSubscription,
   partitionSubscriptionCatalog,
   resolveEffectiveCredits,
+  resolveProductIntroDisplayPrice,
+  resolveProductPrimaryButtonLabel,
+  resolveProductPrimaryDisplayPrice,
+  resolveProductRegularDisplayPrice,
   selectQuickPaywallPlans,
   selectRecommendedPlanSku,
   selectRestoreTransactionIdsToFinish,
   shouldPromptFreeOnboardingMultiview,
   shouldShowDailyFreeStylingBadge,
   shouldShowUnlimitedImageUpscaleBadge,
+  splitDisplayPrice,
   syncBillingCatalogEligibility,
   type AppBillingCatalog,
   type AppBillingMe,
   type AppBillingProduct,
 } from '../app-billing';
+
+async function readRepoSource(relPath: string): Promise<string> {
+  const bun = (globalThis as unknown as {
+    Bun: { file: (u: URL) => { text: () => Promise<string> } };
+  }).Bun;
+  return bun.file(new URL(`../../../../${relPath}`, import.meta.url)).text();
+}
 
 const baseProduct: AppBillingProduct = {
   id: 1,
@@ -824,5 +839,258 @@ describe('app-billing domain helpers', () => {
     expect(synced?.subscriptions[1]?.eligible).toBe(true);
     expect(catalog.subscriptions[0]?.eligible).toBe(true);
     expect(syncBillingCatalogEligibility(synced, ineligibleMe)).toBe(synced);
+  });
+
+  it('collects unique sorted apple_product_id values and filters invalid StoreKit rows', () => {
+    const catalog: AppBillingCatalog = {
+      enabled: true,
+      allow_gateway_wallet_fallback: false,
+      subscriptions: [
+        { ...baseProduct, apple_product_id: ' app.xingjingpai.sub.weekly_cadence.monthly ' },
+        { ...baseProduct, apple_product_id: 'app.xingjingpai.pass.weekly.newuser' },
+        { ...baseProduct, apple_product_id: 'app.xingjingpai.sub.weekly_cadence.monthly' },
+        { ...baseProduct, apple_product_id: '   ' },
+      ],
+      addon_packs: [
+        { ...baseProduct, product_type: 'addon_pack', apple_product_id: 'app.xingjingpai.pack.90' },
+        { ...baseProduct, product_type: 'addon_pack', apple_product_id: undefined },
+      ],
+    };
+    expect(collectCatalogAppleProductIds(null)).toEqual([]);
+    expect(collectCatalogAppleProductIds(catalog)).toEqual([
+      'app.xingjingpai.pack.90',
+      'app.xingjingpai.pass.weekly.newuser',
+      'app.xingjingpai.sub.weekly_cadence.monthly',
+    ]);
+
+    const indexed = indexStoreKitProducts([
+      {
+        id: 'app.xingjingpai.sub.weekly_cadence.monthly',
+        displayPrice: '¥138.00',
+        price: 138,
+        currencyCode: 'cny',
+      },
+      {
+        id: 'app.xingjingpai.sub.weekly.pro',
+        displayPrice: '$9.99',
+        price: 9.99,
+        currencyCode: 'USD',
+        introOffer: { displayPrice: '$4.99' },
+      },
+      { id: '', displayPrice: '¥10.00', price: 10, currencyCode: 'CNY' },
+      { id: 'bad.price', displayPrice: '¥10.00', price: -1, currencyCode: 'CNY' },
+      { id: 'bad.nan', displayPrice: '¥10.00', price: Number.NaN, currencyCode: 'CNY' },
+      { id: 'bad.display', displayPrice: '  ', price: 10, currencyCode: 'CNY' },
+    ]);
+    expect(Object.keys(indexed)).toEqual([
+      'app.xingjingpai.sub.weekly_cadence.monthly',
+      'app.xingjingpai.sub.weekly.pro',
+    ]);
+    expect(indexed['app.xingjingpai.sub.weekly_cadence.monthly']).toEqual({
+      product_id: 'app.xingjingpai.sub.weekly_cadence.monthly',
+      display_price: '¥138.00',
+      price: 138,
+      currency_code: 'CNY',
+    });
+    expect(indexed['app.xingjingpai.sub.weekly.pro']?.intro_display_price).toBe('$4.99');
+  });
+
+  it('splits localized displayPrice values across currencies while preserving exact concatenation', () => {
+    const cases = [
+      ['¥38.00', { prefix: '¥', amount: '38.00', suffix: '' }],
+      ['￥1,988.00', { prefix: '￥', amount: '1,988.00', suffix: '' }],
+      ['¥1088', { prefix: '¥', amount: '1088', suffix: '' }],
+      ['$19.99', { prefix: '$', amount: '19.99', suffix: '' }],
+      ['US$19.99', { prefix: 'US$', amount: '19.99', suffix: '' }],
+      ['HK$138.00', { prefix: 'HK$', amount: '138.00', suffix: '' }],
+      ['19,99 €', { prefix: '', amount: '19,99', suffix: ' €' }],
+      ['38', { prefix: '', amount: '38', suffix: '' }],
+    ] as const;
+
+    for (const [raw, expected] of cases) {
+      const parts = splitDisplayPrice(raw);
+      expect(parts).toEqual({ raw, ...expected });
+      expect(`${parts.prefix}${parts.amount}${parts.suffix}`).toBe(raw);
+    }
+    expect(splitDisplayPrice('   ')).toEqual({ raw: '', prefix: '', amount: '', suffix: '' });
+  });
+
+  it('overrides card, CTA, disclosure, and derived metrics with localized StoreKit prices safely', () => {
+    const weeklyMonthly: AppBillingProduct = {
+      ...baseProduct,
+      sku_code: 'starmiro_weekly_cadence_monthly',
+      billing_period: 'monthly',
+      price_cents: 13800,
+      intro_price_cents: 0,
+      intro_period: '',
+      grant_credits: 300,
+      benefits: { ...baseProduct.benefits, tier_code: 'weekly' },
+      apple_product_id: 'app.xingjingpai.sub.weekly_cadence.monthly',
+    };
+    const weeklyYearly: AppBillingProduct = {
+      ...weeklyMonthly,
+      sku_code: 'starmiro_weekly_cadence_yearly',
+      billing_period: 'yearly',
+      price_cents: 108800,
+      apple_product_id: 'app.xingjingpai.sub.weekly_cadence.yearly',
+    };
+    const pack90: AppBillingProduct = {
+      ...baseProduct,
+      sku_code: 'starmiro_pack_90',
+      product_type: 'addon_pack',
+      billing_period: 'once',
+      price_cents: 4800,
+      intro_price_cents: 0,
+      intro_period: '',
+      grant_credits: 90,
+      apple_product_id: 'app.xingjingpai.pack.90',
+    };
+    const introWeekly: AppBillingProduct = {
+      ...baseProduct,
+      sku_code: 'starmiro_weekly_pro',
+      billing_period: 'weekly',
+      price_cents: 4800,
+      intro_price_cents: 2800,
+      intro_period: 'P1W',
+      apple_product_id: 'app.xingjingpai.sub.weekly.pro',
+    };
+
+    // CNY storefront overrides gateway integer format with Apple's exact formatted price.
+    const cnyPrices = indexStoreKitProducts([
+      {
+        id: 'app.xingjingpai.sub.weekly_cadence.monthly',
+        displayPrice: '¥148.00',
+        price: 148,
+        currencyCode: 'CNY',
+      },
+      {
+        id: 'app.xingjingpai.sub.weekly_cadence.yearly',
+        displayPrice: '¥1,188.00',
+        price: 1188,
+        currencyCode: 'CNY',
+      },
+      {
+        id: 'app.xingjingpai.pack.90',
+        displayPrice: '¥50.00',
+        price: 50,
+        currencyCode: 'CNY',
+      },
+    ]);
+    expect(resolveProductRegularDisplayPrice(weeklyMonthly, cnyPrices)).toBe('¥148.00');
+    expect(resolveProductPrimaryButtonLabel(weeklyMonthly, cnyPrices)).toBe('¥148.00');
+    expect(formatBillingRenewalDisclosure(weeklyMonthly, cnyPrices)).toContain('¥148.00');
+    expect(formatBillingRenewalDisclosure(pack90, cnyPrices)).toContain('¥50.00');
+    expect(formatPlanCardFooterLabel(pack90, null, cnyPrices)).toBe('约 ¥0.56/钻');
+    expect(formatYearlyMonthlyAverage(weeklyYearly, cnyPrices)).toBe('月均 ¥99');
+    expect(formatPlanCardFooterLabel(weeklyYearly, weeklyMonthly, cnyPrices)).toBe(
+      '月均 ¥99 省 33%',
+    );
+
+    // USD storefront never leaks ¥ into any derived string or button label.
+    const usdPrices = indexStoreKitProducts([
+      {
+        id: 'app.xingjingpai.sub.weekly_cadence.monthly',
+        displayPrice: '$19.99',
+        price: 19.99,
+        currencyCode: 'USD',
+      },
+      {
+        id: 'app.xingjingpai.sub.weekly_cadence.yearly',
+        displayPrice: '$159.99',
+        price: 159.99,
+        currencyCode: 'USD',
+      },
+      {
+        id: 'app.xingjingpai.pack.90',
+        displayPrice: '$6.99',
+        price: 6.99,
+        currencyCode: 'USD',
+      },
+      {
+        id: 'app.xingjingpai.sub.weekly.pro',
+        displayPrice: '$7.99',
+        price: 7.99,
+        currencyCode: 'USD',
+      },
+    ]);
+    expect(resolveProductPrimaryButtonLabel(weeklyMonthly, usdPrices)).toBe('$19.99');
+    expect(formatYearlyMonthlyAverage(weeklyYearly, usdPrices)).toBe('月均 $13.3');
+    expect(formatWeeklyEquivalentCny(weeklyMonthly, usdPrices)).toBe('折合 $4.6/周');
+    expect(formatPlanCardFooterLabel(weeklyYearly, weeklyMonthly, usdPrices)).toBe(
+      '月均 $13.3 省 33%',
+    );
+    expect(formatPlanCardFooterLabel(pack90, null, usdPrices)).toBe('约 $0.08/钻');
+    expect(formatBillingRenewalDisclosure(weeklyMonthly, usdPrices)).toContain('$19.99');
+    // When StoreKit returns the SKU without introOffer, do not leak gateway CNY intro price.
+    expect(resolveProductIntroDisplayPrice(introWeekly, usdPrices)).toBeNull();
+    expect(resolveProductPrimaryDisplayPrice(introWeekly, usdPrices)).toEqual({
+      displayPrice: '$7.99',
+      isIntroWeekly: false,
+    });
+    expect(formatBillingRenewalDisclosure(introWeekly, usdPrices)).not.toContain('¥');
+    expect(formatBillingRenewalDisclosure(introWeekly, usdPrices)).toContain('$7.99');
+
+    // When StoreKit includes introOffer, prefer StoreKit intro displayPrice.
+    const usdWithIntro = indexStoreKitProducts([
+      {
+        id: 'app.xingjingpai.sub.weekly.pro',
+        displayPrice: '$7.99',
+        price: 7.99,
+        currencyCode: 'USD',
+        introOffer: { displayPrice: '$3.99' },
+      },
+    ]);
+    expect(resolveProductPrimaryButtonLabel(introWeekly, usdWithIntro)).toBe('$3.99 首周');
+    expect(formatPlanCardFooterLabel(introWeekly, null, usdWithIntro)).toBe('次周 $7.99/周');
+    expect(formatBillingRenewalDisclosure(introWeekly, usdWithIntro)).toContain('首周 $3.99');
+
+    // Partial/mismatched currency hit omits misleading savings percentage.
+    const partialUsd = indexStoreKitProducts([
+      {
+        id: 'app.xingjingpai.sub.weekly_cadence.yearly',
+        displayPrice: '$159.99',
+        price: 159.99,
+        currencyCode: 'USD',
+      },
+    ]);
+    expect(formatPlanCardFooterLabel(weeklyYearly, weeklyMonthly, partialUsd)).toBe('月均 $13.3');
+
+    const eurPrices = indexStoreKitProducts([
+      {
+        id: 'app.xingjingpai.sub.weekly_cadence.monthly',
+        displayPrice: '19,99 €',
+        price: 19.99,
+        currencyCode: 'EUR',
+      },
+    ]);
+    expect(formatWeeklyEquivalentCny(weeklyMonthly, eurPrices)).toBe('折合 4.6 €/周');
+  });
+
+  it('wires StarmiroStoreKit.fetchProducts through auth-store, recharge, and paywall without hardcoded yen currency nodes', async () => {
+    const [authSrc, rechargeSrc, sheetSrc, paywallSrc] = await Promise.all([
+      readRepoSource('src/stores/auth-store.ts'),
+      readRepoSource('app/recharge.tsx'),
+      readRepoSource('src/components/billing/SubscriptionPaywallSheet.tsx'),
+      readRepoSource('src/components/ui/PaywallModal.tsx'),
+    ]);
+
+    expect(authSrc).toContain('StarmiroStoreKit.fetchProducts');
+    expect(authSrc).toContain('syncStoreKitPrices');
+    expect(authSrc).toContain('storeKitPrices');
+
+    expect(rechargeSrc).toContain('syncStoreKitPrices');
+    expect(rechargeSrc).toContain('storePrices={effectiveStorePrices}');
+    expect(rechargeSrc).toContain('resolveProductPrimaryButtonLabel');
+
+    expect(sheetSrc).toContain('splitDisplayPrice');
+    expect(sheetSrc).toContain('resolveProductPrimaryDisplayPrice');
+    expect(sheetSrc).not.toContain('formatCnyFromCents');
+    expect(sheetSrc).not.toContain('.replace(/^¥/');
+    expect(sheetSrc).not.toMatch(/>\s*¥\s*</);
+
+    expect(paywallSrc).toContain('syncStoreKitPrices');
+    expect(paywallSrc).toContain('effectiveStorePrices');
+    expect(paywallSrc).toContain('formatYearlyMonthlyAverage');
+    expect(paywallSrc).not.toContain('formatCnyFromCents');
   });
 });
