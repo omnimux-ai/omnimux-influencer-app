@@ -72,6 +72,12 @@ function cleanPositiveTimestamp(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : Date.now();
 }
 
+function cleanPositiveInt(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+    ? value
+    : undefined;
+}
+
 function sanitizePersistedPublicAsset(
   raw: unknown,
   dim: StyleDimensionId,
@@ -107,6 +113,8 @@ function sanitizePersistedPublicAsset(
       return undefined;
     }
     seenKeys.add(v.key);
+    const width = cleanPositiveInt(v.width);
+    const height = cleanPositiveInt(v.height);
     const label = cleanOptionalString(v.label);
     const labelKey = cleanOptionalString(v.label_key);
     const modality = cleanOptionalString(v.modality);
@@ -114,6 +122,8 @@ function sanitizePersistedPublicAsset(
     variants.push({
       key: v.key,
       imageUrl: v.imageUrl,
+      ...(width ? { width } : {}),
+      ...(height ? { height } : {}),
       ...(label ? { label } : {}),
       ...(labelKey ? { label_key: labelKey } : {}),
       ...(modality ? { modality } : {}),
@@ -287,6 +297,8 @@ export function parseStyleDefaultsPayloadRaw(raw: string): StyleDefaultsByDim {
         continue;
       }
 
+      const width = cleanPositiveInt(sel.width);
+      const height = cleanPositiveInt(sel.height);
       const selection: PublicStyleSelection = {
         market: APP_PUBLIC_ASSET_MARKET,
         ref: {
@@ -297,6 +309,8 @@ export function parseStyleDefaultsPayloadRaw(raw: string): StyleDefaultsByDim {
         },
         title,
         imageUrl: sel.imageUrl,
+        ...(width ? { width } : {}),
+        ...(height ? { height } : {}),
       };
       const asset = sanitizePersistedPublicAsset(obj.asset, dim, selection);
       out[dim] = {
@@ -651,6 +665,8 @@ function buildSynthesizedPublicStyleCard(
       {
         key: variantKey,
         imageUrl: selection.imageUrl,
+        ...(selection.width ? { width: selection.width } : {}),
+        ...(selection.height ? { height: selection.height } : {}),
       },
     ],
   };

@@ -17,6 +17,8 @@ import {
   buildMotionImageTags,
   buildMotionReferencePlan,
   compileRemakePrompt,
+  computeRemainingRemakeCustomImageSlots,
+  isPublicStyleCatalogImageEligibleForMotion,
   motionCatalogRequests,
   motionPromptReferences,
   prepareRemakeStyleReferences,
@@ -362,7 +364,7 @@ describe('public style asset catalog for App', () => {
           safety: 'sfw',
           usages: ['hair'],
           surfaces: ['app'],
-          variants: [{ key: 'front', url: 'https://media.example/hair.png' }],
+          variants: [{ key: 'front', url: 'https://media.example/hair.png', width: 556, height: 744 }],
           default_variant: 'front',
         }],
       }, 'hair', apiBase).assets[0],
@@ -382,7 +384,7 @@ describe('public style asset catalog for App', () => {
           safety: 'sfw',
           usages: ['accessory'],
           surfaces: ['app'],
-          variants: [{ key: 'default', url: 'https://media.example/acc.webp' }],
+          variants: [{ key: 'default', url: 'https://media.example/acc.webp', width: 552, height: 736 }],
           default_variant: 'default',
         }],
       }, 'accessory', apiBase).assets[0],
@@ -492,6 +494,146 @@ describe('public style asset catalog for App', () => {
         styleRefs: [{ dim: 'scene', label: '错误用途', catalogRef: selected.ref }],
       }),
     ).toThrow(PublicStyleCatalogError);
+  });
+
+  it('falls back to prompt text for sub-300px presets and unknown-dim hair/accessory selections', () => {
+    const outfitAsset = readPublicStylePage({
+      ...page,
+      items: [{
+        ...costume,
+        variants: [{ key: 'default', url: 'https://media.example/outfit.webp', width: 1366, height: 2048 }],
+        default_variant: 'default',
+      }],
+    }, 'costume', apiBase).assets[0];
+    const outfitSel = selectPublicStyleAsset(outfitAsset, 'costume', 'default');
+
+    const smallSceneAsset = readPublicStylePage({
+      ...page,
+      items: [{
+        id: 'scene-tiny',
+        market: 'cn',
+        revision: 'r1',
+        media_type: 'image',
+        title: 'Tiny bedroom',
+        title_zh: '小图卧室',
+        description: '柔和自然光卧室',
+        safety: 'sfw',
+        usages: ['scene'],
+        surfaces: ['app'],
+        variants: [{ key: 'default', url: 'https://media.example/scene-tiny.jpg', width: 280, height: 373 }],
+        default_variant: 'default',
+      }],
+    }, 'scene', apiBase).assets[0];
+    const smallSceneSel = selectPublicStyleAsset(smallSceneAsset, 'scene', 'default');
+
+    const smallHairAsset = readPublicStylePage({
+      ...page,
+      items: [{
+        id: 'hair-bob-small',
+        market: 'cn',
+        revision: 'r1',
+        media_type: 'image',
+        title: 'Ear-Length First-Love Bob',
+        title_zh: '耳下初恋短发',
+        description: '齐下巴内扣短发配空气刘海',
+        safety: 'sfw',
+        usages: ['hair'],
+        surfaces: ['app'],
+        variants: [{ key: 'front', url: 'https://media.example/hair-small.png', width: 278, height: 372 }],
+        default_variant: 'front',
+      }],
+    }, 'hair', apiBase).assets[0];
+    const smallHairSel = selectPublicStyleAsset(smallHairAsset, 'hair', 'front');
+
+    const smallAccAsset = readPublicStylePage({
+      ...page,
+      items: [{
+        id: 'acc-pearl-small',
+        market: 'cn',
+        revision: 'r1',
+        media_type: 'image',
+        title: 'French Pearl Stud',
+        title_zh: '法式珍珠耳钉',
+        description: '复古金边圆润珍珠耳钉',
+        safety: 'sfw',
+        usages: ['accessory'],
+        surfaces: ['app'],
+        variants: [{ key: 'default', url: 'https://media.example/acc-small.png', width: 276, height: 368 }],
+        default_variant: 'default',
+      }],
+    }, 'accessory', apiBase).assets[0];
+    const smallAccSel = selectPublicStyleAsset(smallAccAsset, 'accessory', 'default');
+
+    expect(isPublicStyleCatalogImageEligibleForMotion('outfit', outfitSel, outfitAsset)).toBe(true);
+    expect(isPublicStyleCatalogImageEligibleForMotion('scene', smallSceneSel, smallSceneAsset)).toBe(false);
+    expect(isPublicStyleCatalogImageEligibleForMotion('hair', smallHairSel, smallHairAsset)).toBe(false);
+    expect(isPublicStyleCatalogImageEligibleForMotion('accessory', smallAccSel, smallAccAsset)).toBe(false);
+
+    // Legacy persisted selections without dimensions: fail-safe for hair/accessory, pass for outfit/scene.
+    const unknownHairSel = { ...smallHairSel, width: undefined, height: undefined };
+    const unknownAccSel = { ...smallAccSel, width: undefined, height: undefined };
+    const unknownOutfitSel = { ...outfitSel, width: undefined, height: undefined };
+    const unknownSceneSel = { ...smallSceneSel, width: undefined, height: undefined };
+    expect(isPublicStyleCatalogImageEligibleForMotion('hair', unknownHairSel)).toBe(false);
+    expect(isPublicStyleCatalogImageEligibleForMotion('accessory', unknownAccSel)).toBe(false);
+    expect(isPublicStyleCatalogImageEligibleForMotion('outfit', unknownOutfitSel)).toBe(true);
+    expect(isPublicStyleCatalogImageEligibleForMotion('scene', unknownSceneSel)).toBe(true);
+
+    const overrides = {
+      outfit: publicStyleReferenceKey(outfitSel.ref),
+      hair: publicStyleReferenceKey(smallHairSel.ref),
+      accessory: publicStyleReferenceKey(smallAccSel.ref),
+      scene: publicStyleReferenceKey(smallSceneSel.ref),
+    };
+    const prepared = prepareRemakeStyleReferences({
+      mode: 'live',
+      overrides,
+      publicSelections: {
+        outfit: outfitSel,
+        hair: smallHairSel,
+        accessory: smallAccSel,
+        scene: smallSceneSel,
+      },
+      publicAssets: {
+        outfit: outfitAsset,
+        hair: smallHairAsset,
+        accessory: smallAccAsset,
+        scene: smallSceneAsset,
+      },
+      customImages: {},
+    });
+    expect(prepared.styleRefs).toEqual([
+      { dim: 'outfit', label: '新中式盘扣', catalogRef: outfitSel.ref },
+    ]);
+
+    const plan = buildMotionReferencePlan({ identity: person, styleRefs: prepared.styleRefs });
+    expect(plan).toHaveLength(2);
+    expect(motionCatalogRequests(plan)).toEqual([outfitSel.ref]);
+    expect(
+      computeRemainingRemakeCustomImageSlots({
+        identity: person,
+        styleRefs: prepared.styleRefs,
+        maxImages: 10,
+      }).remainingTotal,
+    ).toBe(8);
+
+    const promptRefs = motionPromptReferences(plan.map((item) => ({ item, imageIndex: item.imageIndex })));
+    const prompt = compileRemakePrompt(overrides, prepared.presetLabels, promptRefs);
+    expect(prompt).toBe(
+      '服装参考 @图片2，发型采用 耳下初恋短发（齐下巴内扣短发配空气刘海），配饰采用 法式珍珠耳钉（复古金边圆润珍珠耳钉），场景采用 小图卧室（柔和自然光卧室）',
+    );
+
+    // Custom user images on hair/accessory bypass catalog dimension gating and remain attached.
+    const customPrepared = prepareRemakeStyleReferences({
+      mode: 'live',
+      overrides: { ...DEFAULT_STYLE_OVERRIDES, hair: 'custom', accessory: 'custom' },
+      customImages: {
+        hair: { id: 'c-hair', dim: 'hair', label: '自选发型', uri: 'file:///hair.png' },
+        accessory: { id: 'c-acc', dim: 'accessory', label: '自选耳饰', uri: 'file:///acc.png' },
+      },
+    });
+    expect(customPrepared.styleRefs).toHaveLength(2);
+    expect(customPrepared.styleRefs.map((r) => r.dim)).toEqual(['hair', 'accessory']);
   });
 });
 

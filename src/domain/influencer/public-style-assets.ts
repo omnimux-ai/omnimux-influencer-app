@@ -21,6 +21,8 @@ export interface PublicStyleReference {
 export interface PublicStyleVariant {
   key: string;
   imageUrl: string;
+  width?: number;
+  height?: number;
   label?: string;
   label_key?: string;
   modality?: string;
@@ -74,6 +76,8 @@ export interface PublicStyleSelection {
   market: typeof APP_PUBLIC_ASSET_MARKET;
   title: string;
   imageUrl: string;
+  width?: number;
+  height?: number;
 }
 
 export class PublicStyleCatalogError extends Error {
@@ -102,6 +106,12 @@ function key(value: unknown): string | undefined {
 
 function label(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function positiveInt(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+    ? value
+    : undefined;
 }
 
 function catalogMediaUrl(raw: unknown, apiBaseUrl: string): string | undefined {
@@ -163,9 +173,13 @@ function parseAsset(
     const imageUrl = catalogMediaUrl(variant?.url, apiBaseUrl);
     if (!variantKey || !imageUrl || keys.has(variantKey)) throw new PublicStyleCatalogError();
     keys.add(variantKey);
+    const width = positiveInt(variant?.width);
+    const height = positiveInt(variant?.height);
     variants.push({
       key: variantKey,
       imageUrl,
+      ...(width ? { width } : {}),
+      ...(height ? { height } : {}),
       label: label(variant?.label),
       label_key: label(variant?.label_key),
       modality: label(variant?.modality),
@@ -290,6 +304,8 @@ export function selectPublicStyleAsset(
     market: APP_PUBLIC_ASSET_MARKET,
     title,
     imageUrl: variant.imageUrl,
+    ...(variant.width ? { width: variant.width } : {}),
+    ...(variant.height ? { height: variant.height } : {}),
   };
 }
 
