@@ -227,18 +227,20 @@ describe('ui cleanliness contract', () => {
     );
   });
 
-  it('uses pure prompt system options without public catalog template galleries in StylingWorkbench while keeping remake catalog intact', async () => {
+  it('wires StylingWorkbench to pinned public cloud catalog across all 8 visual slots while keeping remake catalog intact', async () => {
     const [src, remakeSrc] = await Promise.all([
       readRepoText('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('app/remake.tsx'),
     ]);
     expect(src).not.toContain('opt.imageUrl');
     expect(src).not.toContain('opt?.imageUrl');
-    expect(src).not.toContain('usePublicStyleCatalog');
+    expect(src).toContain('usePublicStyleCatalog');
+    expect(src).toContain('STYLING_CLOUD_SUBCATEGORY_FILTERS');
+    expect(src).toContain('DEFAULT_STYLING_CLOUD_SUBCATEGORY');
+    expect(src).toContain('applyCloudReferenceToDraft');
+    expect(src).toContain('toStylingPublicReference');
+    expect(src).toContain('accessibilityLabel="换一批"');
     expect(src).not.toContain('MOCK_OPTION_IMAGES');
-    expect(src).not.toContain('resolveLiveStylingRailMode');
-    expect(src).not.toContain('isPublicCatalogCardPicked');
-    expect(src).not.toContain('isPublicCatalogCardPreviewing');
     expect(src).toContain('availablePresets.map');
     expect(src).toContain('resolveStylingRailMode');
     expect(remakeSrc).toContain('usePublicStyleCatalog');

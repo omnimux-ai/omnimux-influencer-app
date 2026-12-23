@@ -434,6 +434,7 @@ export const gatewayApi = {
       page?: number;
       version?: string;
       collection?: string;
+      subcategory?: string;
       q?: string;
       shuffleSeed?: string;
       signal?: AbortSignal;
@@ -450,6 +451,8 @@ export const gatewayApi = {
     });
     if (options.version) query.set('version', options.version);
     if (options.collection) query.set('collection', options.collection);
+    const subcategory = options.subcategory?.trim();
+    if (subcategory && subcategory !== 'all') query.set('subcategory', subcategory);
     const search = options.q?.trim();
     if (search) query.set('q', search);
     if (options.shuffleSeed && !search && !options.collection) {

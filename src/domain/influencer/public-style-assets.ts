@@ -37,6 +37,8 @@ export interface PublicStyleAsset {
   titleEn?: string;
   description?: string;
   tags?: string[];
+  subCategory?: string;
+  subCategories?: string[];
   imageUrl?: string;
   defaultVariant: string;
   variants: PublicStyleVariant[];
@@ -173,6 +175,10 @@ function parseAsset(
 
   if (!keys.has(defaultVariant)) throw new PublicStyleCatalogError();
   const aliases = Array.isArray(item.aliases) ? item.aliases.filter(isPublicStyleKey) : [];
+  const subCategory = key(item.sub_category);
+  const subCategories = Array.isArray(item.sub_categories)
+    ? item.sub_categories.filter(isPublicStyleKey)
+    : [];
   const thumbnail = catalogMediaUrl(item.thumb_url, apiBaseUrl);
   const originals = [
     ...variants.map((variant) => variant.imageUrl),
@@ -189,6 +195,8 @@ function parseAsset(
     ...(titleEn ? { titleEn } : {}),
     ...(description ? { description } : {}),
     ...(tags.length ? { tags } : {}),
+    ...(subCategory ? { subCategory } : {}),
+    ...(subCategories.length ? { subCategories } : {}),
     imageUrl: thumbnail && !originals.includes(thumbnail) ? thumbnail : undefined,
     defaultVariant,
     variants,
@@ -287,6 +295,35 @@ export function selectPublicStyleAsset(
 
 export function publicStyleReferenceKey(ref: PublicStyleReference): string {
   return `${ref.asset_id}@${ref.revision}/${ref.variant}`;
+}
+
+/** Converts a validated App public catalog selection into a pinned Gateway styling reference. */
+export function toStylingPublicReference(
+  selection: PublicStyleSelection,
+): import('./types').StylingReferenceInput {
+  return {
+    slot: selection.ref.usage,
+    url: selection.imageUrl,
+    market: APP_PUBLIC_ASSET_MARKET,
+    template_id: selection.ref.asset_id,
+    revision: selection.ref.revision,
+    variant: selection.ref.variant,
+    title: selection.title,
+  };
+}
+
+/** Checks whether a styling reference carries a pinned CN public asset revision, template ID, variant, and URL. */
+export function isPinnedPublicStyleReference(
+  ref: import('./types').StylingReferenceInput | undefined,
+): boolean {
+  if (!ref) return false;
+  return (
+    ref.market === APP_PUBLIC_ASSET_MARKET &&
+    isPublicStyleKey(ref.template_id) &&
+    isPublicStyleKey(ref.revision) &&
+    isPublicStyleKey(ref.variant) &&
+    ref.url.trim().length > 0
+  );
 }
 
 export function orderFeaturedStyleAssets(

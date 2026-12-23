@@ -17,16 +17,22 @@ export function createPublicStyleBrowseSeed(): string {
 
 export function usePublicStyleCatalog(
   usage: PublicStyleUsage | undefined,
-  { enabled, browseSeed, search = '' }: { enabled: boolean; browseSeed?: string; search?: string },
+  {
+    enabled,
+    browseSeed,
+    search = '',
+    subcategory,
+  }: { enabled: boolean; browseSeed?: string; search?: string; subcategory?: string },
 ) {
   const apiBaseUrl = getApiBaseUrl();
   const active = enabled && Boolean(usage && browseSeed);
   const query = search.trim();
+  const cleanSubcategory = subcategory && subcategory !== 'all' ? subcategory.trim() : '';
   const shuffleSeed = query ? undefined : browseSeed;
-  const requestKey = `${apiBaseUrl}|${usage ?? ''}|${query}|${shuffleSeed ?? ''}`;
+  const requestKey = `${apiBaseUrl}|${usage ?? ''}|${cleanSubcategory}|${query}|${shuffleSeed ?? ''}`;
   const loadMoreInFlightKeyRef = useRef<string | null>(null);
   const queryClient = useQueryClient();
-  const itemsKey = ['public-style-assets', apiBaseUrl, APP_PUBLIC_ASSET_MARKET, usage, query, shuffleSeed] as const;
+  const itemsKey = ['public-style-assets', apiBaseUrl, APP_PUBLIC_ASSET_MARKET, usage, cleanSubcategory, query, shuffleSeed] as const;
   const collectionsKey = ['public-style-collections', apiBaseUrl, APP_PUBLIC_ASSET_MARKET] as const;
   const items = useInfiniteQuery({
     queryKey: itemsKey,
@@ -37,7 +43,7 @@ export function usePublicStyleCatalog(
     refetchInterval: active ? CATALOG_REFRESH_MS : false,
     retry: false,
     queryFn: ({ signal, pageParam }) => gatewayApi.fetchPublicStyleAssets(
-      usage!, { ...pageParam, q: query, shuffleSeed, signal },
+      usage!, { ...pageParam, subcategory: cleanSubcategory || undefined, q: query, shuffleSeed, signal },
     ),
     getNextPageParam: (page) => (
       page.hasMore ? { page: page.page + 1, version: page.version } : undefined

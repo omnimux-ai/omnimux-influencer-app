@@ -213,7 +213,7 @@ import {
   getStylingOutputViewModeLabel,
   isSlotAllowedInThreeView,
   isStudioSheetViewMode,
-  isSystemTemplateReference,
+  isVisualReferenceAccepted,
   quoteStylingGenerationCredits,
   resolveRetouchReferenceSlot,
   resolveStylingImageBudget,
@@ -3364,7 +3364,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       for (const [slotKey, ref] of Object.entries(input.references)) {
         const slot = slotKey as StylingRefSlot;
         if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
-        if (ref && !isSystemTemplateReference(ref)) {
+        if (ref && isVisualReferenceAccepted(ref)) {
           preCheckRefs[slot] = ref;
         }
       }
@@ -3860,7 +3860,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             for (const [slotKey, ref] of Object.entries(input.references)) {
               const slot = slotKey as StylingRefSlot;
               if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
-              if (ref && !isSystemTemplateReference(ref)) {
+              if (ref && isVisualReferenceAccepted(ref)) {
                 resolvedRefs[slot] = ref;
               }
             }
