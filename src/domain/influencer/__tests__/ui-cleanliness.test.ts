@@ -206,6 +206,7 @@ describe('ui cleanliness contract', () => {
     const stripFnBody = workbenchSrc.slice(stripFnStart, stripFnEnd);
     expect(stripFnBody).not.toContain('subjectRemoveBtn');
     expect(stripFnBody).not.toContain('GlassSurface');
+    expect(stripFnBody).toContain('subjectStripThumbBorder');
     expect(pickerSrc).not.toContain('·');
     expect(pickerSrc).not.toContain('✦');
     expect(pickerSrc).toContain('accessibilityRole="radiogroup"');

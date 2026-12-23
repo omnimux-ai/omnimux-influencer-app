@@ -1693,6 +1693,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         >
           {subjects.map((subj, idx) => {
             const active = idx === safeActiveSubjectIndex;
+            const itemFailed = Boolean(failedSubjectUris[subjectKey(subj.uri)]);
             return (
               <Pressable
                 key={subj.id}
@@ -1703,20 +1704,37 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   void Haptics.selectionAsync().catch(() => undefined);
                   setSubjectState((prev) => ({ ...prev, activeIndex: idx }));
                 }}
-                style={[
-                  styles.subjectStripThumb,
-                  active
-                    ? [styles.subjectStripThumbActive, { borderColor: accent.primary }]
-                    : styles.subjectStripThumbInactive,
-                ]}
+                style={styles.subjectStripSlot}
               >
-                <Image
-                  source={subj.uri}
-                  accessibilityLabel=""
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  contentPosition="top"
-                />
+                <View
+                  style={[
+                    styles.subjectStripThumb,
+                    active ? styles.subjectStripThumbActive : styles.subjectStripThumbInactive,
+                  ]}
+                >
+                  {itemFailed ? (
+                    <View style={styles.subjectStripFallback}>
+                      <User size={18} color={COLORS.textMuted} />
+                    </View>
+                  ) : (
+                    <Image
+                      source={subj.uri}
+                      accessibilityLabel=""
+                      style={StyleSheet.absoluteFill}
+                      contentFit="cover"
+                      contentPosition="top"
+                    />
+                  )}
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.subjectStripThumbBorder,
+                      active
+                        ? [styles.subjectStripThumbBorderActive, { borderColor: accent.primary }]
+                        : styles.subjectStripThumbBorderInactive,
+                    ]}
+                  />
+                </View>
               </Pressable>
             );
           })}
@@ -3336,22 +3354,52 @@ const styles = StyleSheet.create({
     gap: 8,
     alignItems: 'center',
   },
-  subjectStripThumb: {
-    ...SQUIRCLE,
+  subjectStripSlot: {
     width: 48,
     height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subjectStripThumb: {
+    ...SQUIRCLE,
     borderRadius: RADII.sm,
     overflow: 'hidden',
-    backgroundColor: COLORS.surfaceMedia,
+    position: 'relative',
+    backgroundColor: 'transparent',
   },
   subjectStripThumbActive: {
-    borderWidth: 2,
-    opacity: 1,
+    width: 48,
+    height: 48,
   },
   subjectStripThumbInactive: {
+    width: 44,
+    height: 44,
+  },
+  subjectStripFallback: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: COLORS.surfaceCard,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subjectStripThumbBorder: {
+    ...SQUIRCLE,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: RADII.sm,
+  },
+  subjectStripThumbBorderActive: {
+    borderWidth: 2,
+  },
+  subjectStripThumbBorderInactive: {
     borderWidth: 1,
-    borderColor: COLORS.mediaEdge,
-    opacity: 0.72,
+    borderColor: COLORS.glassButton,
   },
   subjectRemoveBtn: {
     position: 'absolute',
