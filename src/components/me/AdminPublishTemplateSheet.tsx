@@ -1,21 +1,31 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { X } from 'lucide-react-native';
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { CheckCircle2, X } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import {
-  buildMockPublishedTemplate,
-  classifyAdminPublishError,
+  countActiveAdminPublishJobs,
+  formatAdminPublishJobSourceLabel,
   formatAdminTagLabels,
   formatAdminTemplateMetaLine,
+  getAdminPublishJobStatusLabel,
+  isAdminPublishJobActive,
   sanitizeAdminCopyText,
-  validateAdminPublishLinkInput,
   type AdminPublishedTemplateDto,
+  type AdminPublishJobDto,
 } from '@/domain/influencer/admin-template-publish';
-import { gatewayApi } from '@/services/api/gateway-client';
+import { useAdminPublishStore, type EnqueueAdminPublishResult } from '@/stores/admin-publish-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import {
@@ -33,18 +43,15 @@ export interface AdminPublishTemplateSheetProps {
   onClose: () => void;
 }
 
-type SheetPhase =
-  | { kind: 'input' }
-  | { kind: 'success'; template: AdminPublishedTemplateDto; categoryLabel?: string }
-  | { kind: 'duplicate'; template: AdminPublishedTemplateDto; message: string };
-
-const mockPublishedByKey = new Map<string, AdminPublishedTemplateDto>();
+interface DuplicateNotice {
+  template: AdminPublishedTemplateDto;
+  message: string;
+}
 
 function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const accent = useThemeAccent();
   const dataMode = useAuthStore((s) => s.dataMode);
-  const token = useAuthStore((s) => s.token);
   const isAdmin = useAuthStore((s) => s.isAdmin);
   const canPublishTemplates = useAuthStore((s) => s.canPublishTemplates);
   const loginBusy = useAuthStore((s) => s.loginBusy);
@@ -53,34 +60,54 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
   const setExploreCategory = useWorkbenchStore((s) => s.setExploreCategory);
   const loadExploreFeed = useWorkbenchStore((s) => s.loadExploreFeed);
 
+  const jobs = useAdminPublishStore((s) => s.jobs);
+  const submitting = useAdminPublishStore((s) => s.submitting);
+  const scopeDeniedByServer = useAdminPublishStore((s) => s.scopeDeniedByServer);
+  const ensureScope = useAdminPublishStore((s) => s.ensureScope);
+  const clearScopeDeniedByServer = useAdminPublishStore((s) => s.clearScopeDeniedByServer);
+  const enqueueLink = useAdminPublishStore((s) => s.enqueueLink);
+  const syncJobs = useAdminPublishStore((s) => s.syncJobs);
+  const retryJob = useAdminPublishStore((s) => s.retryJob);
+  const dismissJob = useAdminPublishStore((s) => s.dismissJob);
+  const clearFinishedJobs = useAdminPublishStore((s) => s.clearFinishedJobs);
+
   const [urlInput, setUrlInput] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [errorTone, setErrorTone] = useState<'error' | 'info'>('error');
-  const [forceScopePrompt, setForceScopePrompt] = useState(false);
-  const [phase, setPhase] = useState<SheetPhase>({ kind: 'input' });
+  const [duplicateNotice, setDuplicateNotice] = useState<DuplicateNotice | null>(null);
 
+  const activeCount = countActiveAdminPublishJobs(jobs);
+  const hasSucceededJob = jobs.some((item) => item.status === 'succeeded');
+  const hasFinishedJob = jobs.some((item) => !isAdminPublishJobActive(item.status));
   const needsScopeUpgrade =
-    dataMode === 'live' && isAdmin && (!canPublishTemplates || forceScopePrompt);
+    dataMode === 'live' && isAdmin && (!canPublishTemplates || scopeDeniedByServer);
+
+  useEffect(() => {
+    ensureScope();
+    if (dataMode === 'live' && isAdmin && canPublishTemplates) {
+      void syncJobs();
+    }
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && dataMode === 'live' && isAdmin && canPublishTemplates) {
+        void syncJobs();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [canPublishTemplates, dataMode, ensureScope, isAdmin, syncJobs]);
 
   const handleClose = () => {
     if (submitting || loginBusy) return;
-    setUrlInput('');
     setErrorText(null);
-    setForceScopePrompt(false);
-    setPhase({ kind: 'input' });
+    setErrorTone('error');
+    setDuplicateNotice(null);
     onClose();
-  };
-
-  const handleResetToInput = () => {
-    setUrlInput('');
-    setErrorText(null);
-    setPhase({ kind: 'input' });
   };
 
   const handleViewHome = () => {
     setExploreCategory('recommended');
-    if (dataMode === 'live' && phase.kind !== 'success') {
+    if (dataMode === 'live') {
       void loadExploreFeed({ category: 'recommended', refresh: true });
     }
     handleClose();
@@ -90,86 +117,61 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
   const handleAuthorizeScope = async () => {
     if (loginBusy) return;
     setErrorText(null);
+    setErrorTone('error');
     const granted = await authorizeAdminTemplatePublish();
     if (granted) {
-      setForceScopePrompt(false);
+      clearScopeDeniedByServer();
+      void syncJobs();
     }
   };
 
-  const handlePublish = async () => {
-    if (submitting || loginBusy) return;
-    const validated = validateAdminPublishLinkInput(urlInput);
-    if (!validated.ok) {
-      setErrorText(validated.reason);
+  const applyEnqueueResult = (result: EnqueueAdminPublishResult, clearInputOnSuccess: boolean) => {
+    if (result.kind === 'enqueued') {
+      if (clearInputOnSuccess) setUrlInput('');
+      setErrorText(null);
+      setErrorTone('error');
+      setDuplicateNotice(null);
       return;
     }
-
-    setErrorText(null);
-    setSubmitting(true);
-
-    try {
-      if (dataMode === 'mock') {
-        await new Promise((resolve) => setTimeout(resolve, 450));
-        const existing = mockPublishedByKey.get(validated.dedupeKey);
-        if (existing) {
-          setPhase({
-            kind: 'duplicate',
-            template: existing,
-            message: '该链接已发布过模板，无需重复发布',
-          });
-          return;
-        }
-        const mockRes = buildMockPublishedTemplate(validated);
-        mockPublishedByKey.set(validated.dedupeKey, mockRes.template);
-        setPhase({
-          kind: 'success',
-          template: mockRes.template,
-          categoryLabel: mockRes.category_label,
-        });
-        return;
-      }
-
-      if (!token) {
-        setErrorText('登录状态已过期，请重新登录');
-        return;
-      }
-
-      const res = await gatewayApi.publishAdminExploreTemplateFromLink(token, {
-        url: validated.url,
-      });
-      setExploreCategory('recommended');
-      void loadExploreFeed({ category: 'recommended', refresh: true });
-      setPhase({
-        kind: 'success',
-        template: res.template,
-        categoryLabel: res.category_label,
-      });
-    } catch (err) {
-      const outcome = classifyAdminPublishError(err);
-      if (outcome.kind === 'duplicate') {
-        setPhase({
-          kind: 'duplicate',
-          template: outcome.duplicate.existingTemplate,
-          message: outcome.message,
-        });
-        return;
-      }
-      if (outcome.kind === 'scope_required') {
-        setForceScopePrompt(true);
-        setErrorTone('error');
-        setErrorText(outcome.message);
-        return;
-      }
-      setErrorTone(outcome.kind === 'in_progress' ? 'info' : 'error');
-      setErrorText(outcome.message);
-    } finally {
-      setSubmitting(false);
+    if (result.kind === 'duplicate') {
+      setErrorText(null);
+      setErrorTone('error');
+      setDuplicateNotice({ template: result.template, message: result.message });
+      return;
     }
+    if (result.kind === 'in_progress') {
+      setDuplicateNotice(null);
+      setErrorTone('info');
+      setErrorText(result.message);
+      return;
+    }
+    setDuplicateNotice(null);
+    setErrorTone('error');
+    setErrorText(result.message);
   };
 
-  const renderTemplateSummary = (
+  const handleEnqueue = async () => {
+    if (submitting || loginBusy) return;
+    setErrorTone('error');
+    setErrorText(null);
+    setDuplicateNotice(null);
+    const result = await enqueueLink(urlInput);
+    applyEnqueueResult(result, true);
+  };
+
+  const handleRetry = async (jobId: string) => {
+    if (submitting || loginBusy) return;
+    setErrorTone('error');
+    setErrorText(null);
+    setDuplicateNotice(null);
+    const result = await retryJob(jobId);
+    applyEnqueueResult(result, false);
+  };
+
+  const renderCompactTemplate = (
     template: AdminPublishedTemplateDto,
     categoryLabel?: string,
+    trailing?: React.ReactNode,
   ) => {
     const metaLine = formatAdminTemplateMetaLine({
       category: template.category,
@@ -183,7 +185,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
     const tagsLine = formatAdminTagLabels(template.tags).join(' ');
 
     return (
-      <View style={styles.resultCard}>
+      <View style={styles.jobCard}>
         <View style={styles.coverFrame}>
           <Image
             source={coverSource}
@@ -192,17 +194,146 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
             contentPosition="top"
           />
         </View>
-        <View style={styles.resultMeta}>
-          <Text style={styles.resultTitle} numberOfLines={2}>
+        <View style={styles.jobMeta}>
+          <Text style={styles.jobTitle} numberOfLines={1}>
             {displayTitle}
           </Text>
-          {metaLine ? <Text style={styles.resultSub}>{metaLine}</Text> : null}
+          {metaLine ? <Text style={styles.jobSub}>{metaLine}</Text> : null}
           {tagsLine ? (
-            <Text style={styles.resultTags} numberOfLines={2}>
+            <Text style={styles.jobTags} numberOfLines={1}>
               {tagsLine}
             </Text>
           ) : null}
         </View>
+        {trailing}
+      </View>
+    );
+  };
+
+  const renderJobRow = (job: AdminPublishJobDto) => {
+    if (isAdminPublishJobActive(job.status)) {
+      return (
+        <View key={job.id} style={styles.jobCard}>
+          <ActivityIndicator size="small" color={accent.primary} />
+          <View style={styles.jobMeta}>
+            <Text style={styles.jobTitle} numberOfLines={1}>
+              {formatAdminPublishJobSourceLabel(job)}
+            </Text>
+            <Text style={styles.jobSub}>{getAdminPublishJobStatusLabel(job.status)}</Text>
+          </View>
+        </View>
+      );
+    }
+
+    if (job.status === 'succeeded') {
+      if (job.template) {
+        return (
+          <View key={job.id}>
+            {renderCompactTemplate(
+              job.template,
+              job.category_label,
+              <CheckCircle2 size={18} color={COLORS.success} />,
+            )}
+          </View>
+        );
+      }
+      return (
+        <View key={job.id} style={styles.jobCard}>
+          <View style={styles.jobMeta}>
+            <Text style={styles.jobTitle} numberOfLines={1}>
+              {formatAdminPublishJobSourceLabel(job)}
+            </Text>
+            <Text style={styles.jobSub}>{getAdminPublishJobStatusLabel(job.status)}</Text>
+          </View>
+          <CheckCircle2 size={18} color={COLORS.success} />
+        </View>
+      );
+    }
+
+    if (job.status === 'duplicate') {
+      const existing = job.existing_template;
+      const dismissBtn = (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="移除重复提示"
+          hitSlop={10}
+          onPress={() => dismissJob(job.id)}
+          style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}
+        >
+          <X size={14} color={COLORS.textMuted} />
+        </Pressable>
+      );
+      if (existing) {
+        return (
+          <View key={job.id} style={styles.jobCard}>
+            <View style={styles.coverFrame}>
+              <Image
+                source={
+                  existing.thumbPath
+                    ? { uri: existing.thumbPath }
+                    : (MEDIA_ASSETS.starmiroChineseStyle as number)
+                }
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                contentPosition="top"
+              />
+            </View>
+            <View style={styles.jobMeta}>
+              <Text style={styles.jobTitle} numberOfLines={1}>
+                {sanitizeAdminCopyText(existing.title) || '已发布模板'}
+              </Text>
+              <Text style={styles.jobSub}>已存在相同模板</Text>
+            </View>
+            {dismissBtn}
+          </View>
+        );
+      }
+      return (
+        <View key={job.id} style={styles.jobCard}>
+          <View style={styles.jobMeta}>
+            <Text style={styles.jobTitle} numberOfLines={1}>
+              {formatAdminPublishJobSourceLabel(job)}
+            </Text>
+            <Text style={styles.jobSub}>已存在相同模板</Text>
+          </View>
+          {dismissBtn}
+        </View>
+      );
+    }
+
+    return (
+      <View key={job.id} style={styles.jobCard}>
+        <View style={styles.jobMeta}>
+          <Text style={styles.jobTitle} numberOfLines={1}>
+            {formatAdminPublishJobSourceLabel(job)}
+          </Text>
+          <Text style={styles.jobError} numberOfLines={2}>
+            {sanitizeAdminCopyText(job.error_message ?? '', '发布失败，请稍后重试')}
+          </Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="重试发布该链接"
+          accessibilityState={{ disabled: submitting }}
+          disabled={submitting}
+          onPress={() => void handleRetry(job.id)}
+          style={({ pressed }) => [
+            styles.retryPill,
+            submitting && styles.disabledControl,
+            pressed && !submitting && styles.pressed,
+          ]}
+        >
+          <Text style={[styles.retryPillText, { color: accent.primary }]}>重试</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="移除失败任务"
+          hitSlop={10}
+          onPress={() => dismissJob(job.id)}
+          style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}
+        >
+          <X size={14} color={COLORS.textMuted} />
+        </Pressable>
       </View>
     );
   };
@@ -225,63 +356,27 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
         style={{ flex: 1 }}
       />
     </>
-  ) : phase.kind === 'input' ? (
-    <>
-      <InkButton
-        label="取消"
-        variant="secondary"
-        disabled={submitting}
-        onPress={handleClose}
-        style={{ flex: 1 }}
-      />
-      <InkButton
-        label="立即发布"
-        variant="primary"
-        loading={submitting}
-        disabled={submitting || !urlInput.trim()}
-        onPress={() => void handlePublish()}
-        style={{ flex: 1 }}
-      />
-    </>
-  ) : phase.kind === 'duplicate' ? (
-    <>
-      <InkButton
-        label="换一条链接"
-        variant="secondary"
-        onPress={handleResetToInput}
-        style={{ flex: 1 }}
-      />
-      <InkButton
-        label="去首页查看"
-        variant="primary"
-        onPress={handleViewHome}
-        style={{ flex: 1 }}
-      />
-    </>
   ) : (
     <>
       <InkButton
-        label="继续发布"
+        label={hasSucceededJob ? '去首页查看' : '关闭'}
         variant="secondary"
-        onPress={handleResetToInput}
+        disabled={submitting}
+        onPress={hasSucceededJob ? handleViewHome : handleClose}
         style={{ flex: 1 }}
       />
       <InkButton
-        label="去首页查看"
+        label="加入发布"
         variant="primary"
-        onPress={handleViewHome}
+        loading={submitting}
+        disabled={submitting || !urlInput.trim()}
+        onPress={() => void handleEnqueue()}
         style={{ flex: 1 }}
       />
     </>
   );
 
-  const title = needsScopeUpgrade
-    ? '授权发布权限'
-    : phase.kind === 'success'
-      ? '模板已发布'
-      : phase.kind === 'duplicate'
-        ? '已存在相同模板'
-        : '发布模板';
+  const title = needsScopeUpgrade ? '授权发布权限' : '发布模板';
 
   return (
     <BottomSheetModal
@@ -305,7 +400,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
           ) : null}
           {errorText ? <Text style={styles.errorText}>{errorText}</Text> : null}
         </View>
-      ) : phase.kind === 'input' ? (
+      ) : (
         <View style={styles.body}>
           <View style={styles.inputWrap}>
             <TextInput
@@ -314,7 +409,11 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
               editable={!submitting}
               onChangeText={(txt) => {
                 setUrlInput(txt);
-                if (errorText) setErrorText(null);
+                if (errorText) {
+                  setErrorText(null);
+                  setErrorTone('error');
+                }
+                if (duplicateNotice) setDuplicateNotice(null);
               }}
               placeholder="粘贴视频号、抖音、小红书等视频链接"
               placeholderTextColor={COLORS.textMuted}
@@ -328,10 +427,12 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="清空链接输入"
-                hitSlop={6}
+                hitSlop={8}
                 onPress={() => {
                   setUrlInput('');
                   setErrorText(null);
+                  setErrorTone('error');
+                  setDuplicateNotice(null);
                 }}
                 style={({ pressed }) => [styles.clearBtn, pressed && styles.pressed]}
               >
@@ -339,27 +440,57 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
               </Pressable>
             ) : null}
           </View>
-          {submitting ? (
-            <View style={styles.progressRow}>
-              <ActivityIndicator size="small" color={accent.primary} />
-              <Text style={styles.progressText}>正在解析视频并自动识别标签</Text>
-            </View>
-          ) : null}
+
           {errorText ? (
             <Text style={[styles.errorText, errorTone === 'info' && styles.infoText]}>
               {errorText}
             </Text>
           ) : null}
-        </View>
-      ) : (
-        <View style={styles.body}>
-          {phase.kind === 'duplicate' ? (
-            <Text style={styles.hintText}>{phase.message}</Text>
+
+          {duplicateNotice ? (
+            <View style={styles.duplicateWrap}>
+              <Text style={styles.infoText}>{duplicateNotice.message}</Text>
+              {renderCompactTemplate(
+                duplicateNotice.template,
+                undefined,
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="关闭重复提示"
+                  hitSlop={8}
+                  onPress={() => setDuplicateNotice(null)}
+                  style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}
+                >
+                  <X size={14} color={COLORS.textMuted} />
+                </Pressable>,
+              )}
+            </View>
           ) : null}
-          {renderTemplateSummary(
-            phase.template,
-            phase.kind === 'success' ? phase.categoryLabel : undefined,
-          )}
+
+          {jobs.length > 0 ? (
+            <View style={styles.queueSection}>
+              <View style={styles.queueHeader}>
+                <View style={styles.queueTitleRow}>
+                  <Text style={styles.queueTitle}>后台任务</Text>
+                  {activeCount > 0 ? (
+                    <Text style={[styles.queueCount, { color: accent.primary }]}>
+                      {`处理中 ${activeCount}`}
+                    </Text>
+                  ) : null}
+                </View>
+                {hasFinishedJob ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="清除已完成任务"
+                    onPress={clearFinishedJobs}
+                    style={({ pressed }) => [styles.clearDoneBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.clearDoneText}>清除已完成</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              <View style={styles.queueList}>{jobs.map(renderJobRow)}</View>
+            </View>
+          ) : null}
         </View>
       )}
     </BottomSheetModal>
@@ -381,7 +512,7 @@ const styles = StyleSheet.create({
   },
   input: {
     ...SQUIRCLE,
-    minHeight: 108,
+    minHeight: 96,
     padding: 14,
     paddingRight: 44,
     borderRadius: RADII.card,
@@ -401,15 +532,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  progressRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  progressText: {
-    ...TYPOGRAPHY.caption,
-    color: COLORS.textSecondary,
-  },
   hintText: {
     ...TYPOGRAPHY.body,
     color: COLORS.textSecondary,
@@ -419,7 +541,11 @@ const styles = StyleSheet.create({
     color: COLORS.error,
   },
   infoText: {
+    ...TYPOGRAPHY.caption,
     color: COLORS.textSecondary,
+  },
+  duplicateWrap: {
+    gap: SPACING.xs,
   },
   codeBox: {
     ...SQUIRCLE,
@@ -440,7 +566,44 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-  resultCard: {
+  queueSection: {
+    gap: SPACING.xs,
+  },
+  queueHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: TOUCH_TARGET_MIN,
+  },
+  queueTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  queueTitle: {
+    ...TYPOGRAPHY.caption,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  queueCount: {
+    ...TYPOGRAPHY.micro,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  clearDoneBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 8,
+    justifyContent: 'center',
+    alignItems: 'flex-end',
+  },
+  clearDoneText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textMuted,
+  },
+  queueList: {
+    gap: SPACING.sm,
+  },
+  jobCard: {
     ...SQUIRCLE,
     flexDirection: 'row',
     alignItems: 'center',
@@ -451,7 +614,7 @@ const styles = StyleSheet.create({
   },
   coverFrame: {
     ...SQUIRCLE,
-    width: 72,
+    width: 48,
     aspectRatio: 3 / 4,
     borderRadius: 6,
     overflow: 'hidden',
@@ -459,22 +622,49 @@ const styles = StyleSheet.create({
     borderColor: COLORS.mediaEdge,
     backgroundColor: COLORS.surfaceMedia,
   },
-  resultMeta: {
+  jobMeta: {
     flex: 1,
-    gap: 6,
+    gap: 3,
   },
-  resultTitle: {
-    ...TYPOGRAPHY.cardTitle,
+  jobTitle: {
+    ...TYPOGRAPHY.caption,
+    fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  resultSub: {
-    ...TYPOGRAPHY.caption,
+  jobSub: {
+    ...TYPOGRAPHY.micro,
     color: COLORS.textSecondary,
     fontVariant: ['tabular-nums'],
   },
-  resultTags: {
+  jobTags: {
     ...TYPOGRAPHY.micro,
     color: COLORS.textMuted,
+  },
+  jobError: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.error,
+  },
+  dismissBtn: {
+    width: TOUCH_TARGET_MIN - 16,
+    height: TOUCH_TARGET_MIN - 16,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  retryPill: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceTile,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  retryPillText: {
+    ...TYPOGRAPHY.caption,
+    fontWeight: '600',
+  },
+  disabledControl: {
+    opacity: 0.42,
   },
   pressed: {
     transform: [{ scale: 0.96 }],
