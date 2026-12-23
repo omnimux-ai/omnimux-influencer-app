@@ -4,11 +4,10 @@ import * as ImagePicker from 'expo-image-picker';
 import { usePathname, useRouter } from 'expo-router';
 import { Check, ChevronLeft, ImagePlus, WandSparkles } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
-import { GlassSurface } from '@/components/ui/GlassSurface';
 import { GradientScrim, type GradientStop } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { SpringPressable } from '@/components/ui/SpringPressable';
@@ -16,6 +15,7 @@ import { isFreeOnboardingPortraitEligible } from '@/domain/influencer/app-billin
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import {
   CREATOR_ROLE_OPTIONS,
+  ONBOARDING_ROLE_CARDS,
   type CreatorRoleId,
 } from '@/domain/influencer/recommendation-taxonomy';
 import {
@@ -39,6 +39,13 @@ const WELCOME_SCRIM_STOPS: GradientStop[] = [
   { offset: '66%', color: COLORS.bgApp, opacity: 0.88 },
   { offset: '78%', color: COLORS.bgApp, opacity: 1 },
   { offset: '100%', color: COLORS.bgApp, opacity: 1 },
+];
+
+const ROLE_CARD_SCRIM_STOPS: GradientStop[] = [
+  { offset: '0%', color: COLORS.bgApp, opacity: 0 },
+  { offset: '42%', color: COLORS.bgApp, opacity: 0 },
+  { offset: '68%', color: COLORS.bgApp, opacity: 0.58 },
+  { offset: '100%', color: COLORS.bgApp, opacity: 0.92 },
 ];
 
 export function CreatorOnboardingSheet() {
@@ -72,6 +79,9 @@ export function CreatorOnboardingSheet() {
   const selectedRoleOption = selectedRole
     ? CREATOR_ROLE_OPTIONS.find((r) => r.id === selectedRole)
     : undefined;
+  const selectedRoleCard = selectedRole
+    ? ONBOARDING_ROLE_CARDS.find((r) => r.id === selectedRole)
+    : undefined;
   const preferBrowseFirst = Boolean(selectedRoleOption?.preferBrowseFirst);
   const importLabel = freeSingleViewEligible ? '免费导入直播截图' : '导入直播截图';
 
@@ -103,8 +113,12 @@ export function CreatorOnboardingSheet() {
   }, [skipCreatorOnboarding]);
 
   useEffect(() => {
-    if (!visible || step !== 'welcome') return;
+    if (!visible || (step !== 'welcome' && step !== 1)) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (step === 1) {
+        setStep('welcome');
+        return true;
+      }
       handleSkip();
       return true;
     });
@@ -148,26 +162,6 @@ export function CreatorOnboardingSheet() {
 
         <View
           style={[
-            styles.welcomeTopBar,
-            { paddingTop: Math.max(insets.top, 12) + 2 },
-          ]}
-        >
-          <SpringPressable
-            accessibilityRole="button"
-            accessibilityLabel="跳过引导"
-            haptic
-            pressScale={0.96}
-            onPress={handleSkip}
-            style={styles.welcomeSkipHitArea}
-          >
-            <GlassSurface variant="clear" interactive style={styles.welcomeSkipGlass}>
-              <Text style={styles.welcomeSkipText}>跳过</Text>
-            </GlassSurface>
-          </SpringPressable>
-        </View>
-
-        <View
-          style={[
             styles.welcomeBottomContent,
             { paddingBottom: Math.max(insets.bottom, 16) + SPACING.lg },
           ]}
@@ -184,6 +178,97 @@ export function CreatorOnboardingSheet() {
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
               setStep(1);
+            }}
+          />
+        </View>
+      </View>
+    );
+  }
+
+  if (step === 1) {
+    return (
+      <View accessibilityViewIsModal style={[StyleSheet.absoluteFill, styles.roleScreenOverlay]}>
+        <View
+          style={[
+            styles.roleScreenHeader,
+            { paddingTop: Math.max(insets.top, 16) + 20 },
+          ]}
+        >
+          <Text accessibilityRole="header" style={styles.roleScreenTitle}>
+            选择创作赛道
+          </Text>
+          <Text style={styles.roleScreenSubtitle}>
+            选一个最贴近你的赛道，首页将优先推荐对应模板
+          </Text>
+        </View>
+
+        <ScrollView
+          style={styles.roleScroll}
+          contentContainerStyle={styles.roleGridContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.roleGrid}>
+            {ONBOARDING_ROLE_CARDS.map((card) => {
+              const selected = selectedRole === card.id;
+              const asset = MEDIA_ASSETS[card.mediaAssetKey];
+              return (
+                <View key={card.id} style={styles.roleGridItem}>
+                  <SpringPressable
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`${card.label} ${card.description}`}
+                    haptic
+                    pressScale={0.96}
+                    onPress={() => setSelectedRole(card.id)}
+                    style={[
+                      styles.roleGridCard,
+                      {
+                        borderWidth: selected ? 2 : 1,
+                        borderColor: selected ? accent.primary : COLORS.mediaEdge,
+                      },
+                    ]}
+                  >
+                    <Image
+                      source={typeof asset === 'string' ? { uri: asset } : (asset as number)}
+                      style={StyleSheet.absoluteFill}
+                      contentFit="cover"
+                      contentPosition="top"
+                      accessibilityIgnoresInvertColors
+                    />
+                    <GradientScrim stops={ROLE_CARD_SCRIM_STOPS} />
+                    {selected ? (
+                      <View style={[styles.roleCheckBadge, { backgroundColor: accent.primary }]}>
+                        <Check size={14} color={accent.onPrimary} strokeWidth={2.6} />
+                      </View>
+                    ) : null}
+                    <View style={styles.roleGridTextWrap}>
+                      <Text style={styles.roleGridLabel} numberOfLines={1}>
+                        {card.label}
+                      </Text>
+                      <Text style={styles.roleGridDesc} numberOfLines={1}>
+                        {card.description}
+                      </Text>
+                    </View>
+                  </SpringPressable>
+                </View>
+              );
+            })}
+          </View>
+        </ScrollView>
+
+        <View
+          style={[
+            styles.roleScreenFooter,
+            { paddingBottom: Math.max(insets.bottom, 16) + SPACING.lg },
+          ]}
+        >
+          <InkButton
+            label="继续"
+            disabled={!selectedRole}
+            style={styles.roleContinueBtn}
+            onPress={() => {
+              void Haptics.selectionAsync().catch(() => undefined);
+              setStep(2);
             }}
           />
         </View>
@@ -258,91 +343,65 @@ export function CreatorOnboardingSheet() {
     router.push('/identity-studio');
   };
 
-  const stepTitle = step === 1 ? '选择创作赛道' : '导入直播截图';
-
-  const footer =
-    step === 1 ? (
+  const footer = preferBrowseFirst ? (
+    <View style={styles.footerCol}>
       <InkButton
-        label="下一步"
-        disabled={!selectedRole}
-        style={styles.fullWidthBtn}
-        onPress={() => {
-          void Haptics.selectionAsync().catch(() => undefined);
-          setStep(2);
-        }}
+        label="先逛首页模板"
+        onPress={() => void handleFinishToHome()}
       />
-    ) : preferBrowseFirst ? (
-      <View style={styles.footerCol}>
-        <InkButton
-          label="先逛首页模板"
-          onPress={() => void handleFinishToHome()}
-        />
-        <InkButton
-          label={importLabel}
-          variant="secondary"
-          loading={importingScreenshot}
-          disabled={importingScreenshot}
-          icon={<ImagePlus size={15} color={COLORS.textPrimary} />}
-          onPress={() => void handleImportLiveScreenshot()}
-        />
-      </View>
-    ) : (
-      <View style={styles.footerCol}>
-        <InkButton
-          label={importLabel}
-          loading={importingScreenshot}
-          disabled={importingScreenshot}
-          icon={<ImagePlus size={15} color={accent.onPrimary} />}
-          onPress={() => void handleImportLiveScreenshot()}
-        />
-        <InkButton
-          label="先试一次真人妆造"
-          variant="secondary"
-          icon={<WandSparkles size={15} color={COLORS.textPrimary} />}
-          onPress={() => void handleStartStyling()}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="先逛首页模板"
-          onPress={() => void handleFinishToHome()}
-          style={({ pressed }) => [styles.laterBtn, pressed && styles.pressed]}
-        >
-          <Text style={styles.laterText}>先逛首页模板</Text>
-        </Pressable>
-      </View>
-    );
+      <InkButton
+        label={importLabel}
+        variant="secondary"
+        loading={importingScreenshot}
+        disabled={importingScreenshot}
+        icon={<ImagePlus size={15} color={COLORS.textPrimary} />}
+        onPress={() => void handleImportLiveScreenshot()}
+      />
+    </View>
+  ) : (
+    <View style={styles.footerCol}>
+      <InkButton
+        label={importLabel}
+        loading={importingScreenshot}
+        disabled={importingScreenshot}
+        icon={<ImagePlus size={15} color={accent.onPrimary} />}
+        onPress={() => void handleImportLiveScreenshot()}
+      />
+      <InkButton
+        label="先试一次真人妆造"
+        variant="secondary"
+        icon={<WandSparkles size={15} color={COLORS.textPrimary} />}
+        onPress={() => void handleStartStyling()}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="先逛首页模板"
+        onPress={() => void handleFinishToHome()}
+        style={({ pressed }) => [styles.laterBtn, pressed && styles.pressed]}
+      >
+        <Text style={styles.laterText}>先逛首页模板</Text>
+      </Pressable>
+    </View>
+  );
 
   return (
     <BottomSheetModal
       visible={visible}
-      title={stepTitle}
+      title="导入直播截图"
       presentation="overlay"
-      sheetSize={step === 1 ? 'tall' : 'auto'}
+      sheetSize="auto"
       onClose={handleSkip}
       footer={footer}
     >
       <View style={styles.utilityRow}>
-        {step > 1 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="上一步"
-            onPress={() => setStep(1)}
-            style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
-          >
-            <ChevronLeft size={16} color={COLORS.textSecondary} />
-            <Text style={styles.backText}>上一步</Text>
-          </Pressable>
-        ) : (
-          <Text style={styles.stepCounter}>{`${step} / ${totalSteps}`}</Text>
-        )}
-
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="跳过引导"
-          onPress={handleSkip}
-          style={({ pressed }) => [styles.skipBtn, pressed && styles.pressed]}
+          accessibilityLabel="上一步"
+          onPress={() => setStep(1)}
+          style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
         >
-          <Text style={styles.skipText}>跳过</Text>
+          <ChevronLeft size={16} color={COLORS.textSecondary} />
+          <Text style={styles.backText}>上一步</Text>
         </Pressable>
       </View>
 
@@ -358,73 +417,29 @@ export function CreatorOnboardingSheet() {
         })}
       </View>
 
-      {step === 1 ? (
-        <View style={styles.stepBody}>
-          <Text style={styles.subtitle}>
-            选一个最贴近你的赛道，首页将优先推荐对应模板
-          </Text>
-          <View style={styles.roleList}>
-            {CREATOR_ROLE_OPTIONS.map((role) => {
-              const selected = selectedRole === role.id;
-              return (
-                <Pressable
-                  key={role.id}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected }}
-                  accessibilityLabel={`${role.label} ${role.description}`}
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => undefined);
-                    setSelectedRole(role.id);
-                  }}
-                  style={({ pressed }) => [
-                    styles.roleCard,
-                    selected && {
-                      backgroundColor: accent.container,
-                      borderWidth: 1,
-                      borderColor: accent.border,
-                    },
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <View style={styles.roleTextCol}>
-                    <Text style={styles.roleTitle}>{role.label}</Text>
-                    <Text style={styles.roleDesc}>{role.description}</Text>
-                  </View>
-                  {selected ? (
-                    <View style={[styles.checkCircle, { backgroundColor: accent.primary }]}>
-                      <Check size={14} color={accent.onPrimary} strokeWidth={2.6} />
-                    </View>
-                  ) : null}
-                </Pressable>
-              );
-            })}
+      <View style={styles.stepBody}>
+        <Text style={styles.finishCopy}>
+          导入一张直播截图将进入形象设计直出白灰底单视图，完成后自动设为默认出镜形象。
+        </Text>
+        <View style={styles.summaryRows}>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryKey}>创作赛道</Text>
+            <Text style={styles.summaryVal}>
+              {selectedRoleCard?.label ?? selectedRoleOption?.label ?? '未选择'}
+            </Text>
+          </View>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryKey}>默认底图</Text>
+            <Text style={styles.summaryVal}>
+              {freeSingleViewEligible ? '白灰底单视图（限免 1 次）' : '白灰底单视图'}
+            </Text>
+          </View>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryKey}>浏览与收藏</Text>
+            <Text style={styles.summaryVal}>全免费，拍同款按星钻计费</Text>
           </View>
         </View>
-      ) : (
-        <View style={styles.stepBody}>
-          <Text style={styles.finishCopy}>
-            导入一张直播截图将进入形象设计直出白灰底单视图，完成后自动设为默认出镜形象。
-          </Text>
-          <View style={styles.summaryRows}>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryKey}>创作赛道</Text>
-              <Text style={styles.summaryVal}>
-                {selectedRoleOption?.label ?? '未选择'}
-              </Text>
-            </View>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryKey}>默认底图</Text>
-              <Text style={styles.summaryVal}>
-                {freeSingleViewEligible ? '白灰底单视图（限免 1 次）' : '白灰底单视图'}
-              </Text>
-            </View>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryKey}>浏览与收藏</Text>
-              <Text style={styles.summaryVal}>全免费，拍同款按星钻计费</Text>
-            </View>
-          </View>
-        </View>
-      )}
+      </View>
     </BottomSheetModal>
   );
 }
@@ -433,7 +448,7 @@ const styles = StyleSheet.create({
   welcomeOverlay: {
     zIndex: 900,
     backgroundColor: COLORS.bgApp,
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
   },
   welcomeBackdropFrame: {
     position: 'absolute',
@@ -443,32 +458,6 @@ const styles = StyleSheet.create({
     aspectRatio: 9 / 16,
     maxHeight: '100%',
     overflow: 'hidden',
-  },
-  welcomeTopBar: {
-    paddingHorizontal: SPACING.lg,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-  },
-  welcomeSkipHitArea: {
-    minHeight: TOUCH_TARGET_MIN,
-    minWidth: TOUCH_TARGET_MIN,
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-  },
-  welcomeSkipGlass: {
-    height: 34,
-    paddingHorizontal: 14,
-    borderRadius: RADII.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: COLORS.glassBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  welcomeSkipText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textPrimary,
   },
   welcomeBottomContent: {
     paddingHorizontal: SPACING.xl,
@@ -491,17 +480,93 @@ const styles = StyleSheet.create({
     minHeight: 52,
     marginTop: SPACING.xl,
   },
+  roleScreenOverlay: {
+    zIndex: 900,
+    backgroundColor: COLORS.bgApp,
+    justifyContent: 'space-between',
+  },
+  roleScreenHeader: {
+    paddingHorizontal: SPACING.xl,
+  },
+  roleScreenTitle: {
+    fontSize: 30,
+    fontWeight: '700',
+    lineHeight: 38,
+    letterSpacing: -0.5,
+    color: COLORS.textPrimary,
+  },
+  roleScreenSubtitle: {
+    marginTop: SPACING.sm,
+    fontSize: 15,
+    lineHeight: 22,
+    color: COLORS.textSecondary,
+  },
+  roleScroll: {
+    flex: 1,
+  },
+  roleGridContent: {
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.xl,
+    paddingBottom: SPACING.lg,
+  },
+  roleGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  roleGridItem: {
+    width: '48%',
+    flexGrow: 1,
+  },
+  roleGridCard: {
+    ...SQUIRCLE,
+    width: '100%',
+    aspectRatio: 0.94,
+    borderRadius: RADII.card,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceMedia,
+    justifyContent: 'flex-end',
+  },
+  roleCheckBadge: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 24,
+    height: 24,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  roleGridTextWrap: {
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+  },
+  roleGridLabel: {
+    fontSize: 16,
+    fontWeight: '700',
+    lineHeight: 21,
+    color: COLORS.textPrimary,
+  },
+  roleGridDesc: {
+    marginTop: 2,
+    fontSize: 12,
+    fontWeight: '400',
+    lineHeight: 16,
+    color: COLORS.textSecondary,
+  },
+  roleScreenFooter: {
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.md,
+  },
+  roleContinueBtn: {
+    width: '100%',
+    minHeight: 52,
+  },
   utilityRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     marginBottom: 4,
-  },
-  stepCounter: {
-    fontSize: 12,
-    fontWeight: '500',
-    fontVariant: ['tabular-nums'],
-    color: COLORS.textMuted,
   },
   backBtn: {
     minHeight: TOUCH_TARGET_MIN,
@@ -511,18 +576,6 @@ const styles = StyleSheet.create({
     paddingRight: 10,
   },
   backText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: COLORS.textSecondary,
-  },
-  skipBtn: {
-    minHeight: TOUCH_TARGET_MIN,
-    minWidth: TOUCH_TARGET_MIN,
-    justifyContent: 'center',
-    alignItems: 'flex-end',
-    paddingLeft: 12,
-  },
-  skipText: {
     fontSize: 13,
     fontWeight: '500',
     color: COLORS.textSecondary,
@@ -540,48 +593,6 @@ const styles = StyleSheet.create({
   },
   stepBody: {
     gap: 12,
-  },
-  subtitle: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: COLORS.textSecondary,
-  },
-  roleList: {
-    gap: 10,
-    paddingTop: 2,
-    paddingBottom: 4,
-  },
-  roleCard: {
-    ...SQUIRCLE,
-    minHeight: 58,
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    borderRadius: RADII.card,
-    backgroundColor: COLORS.surfaceSoft,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.md,
-  },
-  roleTextCol: {
-    flex: 1,
-    gap: 3,
-  },
-  roleTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  roleDesc: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-  },
-  checkCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: RADII.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   finishCopy: {
     fontSize: 14,
@@ -617,9 +628,6 @@ const styles = StyleSheet.create({
   footerCol: {
     flex: 1,
     gap: 8,
-  },
-  fullWidthBtn: {
-    flex: 1,
   },
   laterBtn: {
     minHeight: TOUCH_TARGET_MIN,

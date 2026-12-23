@@ -4,6 +4,7 @@ import {
   AESTHETIC_STYLE_TAGS,
   CREATOR_ROLE_OPTIONS,
   HOME_FEED_CATEGORY_ORDER,
+  ONBOARDING_ROLE_CARDS,
   ONBOARDING_STYLE_CARDS,
   TEMPLATE_FRAMING_TAGS,
   USE_CASE_TAGS,
@@ -56,6 +57,21 @@ describe('recommendation taxonomy', () => {
     expect(isValidAestheticStyle('male_suit')).toBe(false);
     expect(isValidUseCase('pre_live_warmup')).toBe(true);
     expect(isValidUseCase('invalid_case')).toBe(false);
+  });
+
+  it('defines 4 women-only onboarding role cards mapped to valid creator tracks', () => {
+    expect(ONBOARDING_ROLE_CARDS).toHaveLength(4);
+    const forbidden = /\b(male|men|man|boy|menswear|unisex|pet_only|cat_avatar|dog_avatar)\b/i;
+    const ids = new Set<string>();
+    for (const card of ONBOARDING_ROLE_CARDS) {
+      expect(forbidden.test(card.id)).toBe(false);
+      expect(isValidCreatorRole(card.id)).toBe(true);
+      expect(toGatewayCreatorRole(card.id)).not.toBeNull();
+      expect(card.label).not.toContain('·');
+      expect(card.description).not.toContain('·');
+      ids.add(card.id);
+    }
+    expect(ids.size).toBe(4);
   });
 
   it('defines 6 women-only onboarding style cards mapped to valid template taxonomy enums', () => {

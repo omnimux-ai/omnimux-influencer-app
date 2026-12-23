@@ -37,10 +37,28 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(heroAssetFile.size).toBeGreaterThan(0);
     expect(heroAssetFile.size).toBeLessThanOrEqual(300 * 1024);
 
+    for (const relAsset of [
+      'assets/starmiro/onboarding_role_talent.webp',
+      'assets/starmiro/onboarding_role_commerce.webp',
+      'assets/starmiro/onboarding_role_blogger.webp',
+      'assets/starmiro/onboarding_role_mcn.webp',
+    ]) {
+      const f = (
+        globalThis as unknown as {
+          Bun: { file: (u: URL) => { exists: () => Promise<boolean>; size: number } };
+        }
+      ).Bun.file(new URL(`../../../../${relAsset}`, import.meta.url));
+      expect(await f.exists()).toBe(true);
+      expect(f.size).toBeGreaterThan(0);
+      expect(f.size).toBeLessThanOrEqual(300 * 1024);
+    }
+
     expect(sheetSrc).not.toContain('·');
     expect(sheetSrc).not.toContain('✦');
     expect(sheetSrc).not.toContain('styleHint');
     expect(sheetSrc).not.toContain('ONBOARDING_STYLE_CARDS');
+    expect(sheetSrc).not.toContain('跳过引导');
+    expect(sheetSrc).not.toContain('label="下一步"');
     expect(sheetSrc).toContain("'welcome'");
     expect(sheetSrc).toContain('MEDIA_ASSETS.onboardingHeroBg');
     expect(sheetSrc).toContain('一张照片');
@@ -49,7 +67,7 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(sheetSrc).toContain('保留真实出镜形象，换妆造、拍同款短视频');
     expect(sheetSrc).toContain('label="继续"');
     expect(sheetSrc).toContain('GradientScrim');
-    expect(sheetSrc).toContain('GlassSurface');
+    expect(sheetSrc).toContain('ONBOARDING_ROLE_CARDS');
     expect(sheetSrc).toContain('useSafeAreaInsets');
     expect(sheetSrc).toContain('const totalSteps = 2;');
     expect(sheetSrc).toContain('shouldPromptCreatorOnboarding');
