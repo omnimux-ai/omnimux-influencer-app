@@ -7,7 +7,9 @@ import {
   isAdminUserRole,
 } from '@/domain/influencer/admin-template-publish';
 import {
+  collectCatalogAppleProductIds,
   formatRestorePurchasesFeedback,
+  indexStoreKitProducts,
   isNonRenewingSubscription,
   resolveEffectiveCredits,
   selectRestoreTransactionIdsToFinish,
@@ -15,6 +17,7 @@ import {
   type AppBillingCatalog,
   type AppBillingMe,
   type AppBillingProduct,
+  type LocalizedStorePrice,
 } from '@/domain/influencer/app-billing';
 import {
   classifyDeviceBrowserResult,
@@ -67,6 +70,10 @@ export const DEVICE_LOGIN_POLL_TIMEOUT_MS = 300_000;
 
 let activeDevicePollAbort: AbortController | null = null;
 let authStateEpoch = 0;
+let storeKitFetchEpoch = 0;
+let lastSyncedStoreKitKey: string | null = null;
+let inFlightStoreKitKey: string | null = null;
+let inFlightStoreKitPromise: Promise<void> | null = null;
 
 interface AuthState {
   initialized: boolean;
@@ -89,6 +96,8 @@ interface AuthState {
   billingMe: AppBillingMe | null;
   billingBusy: boolean;
   billingError: string | null;
+  storeKitPrices: Record<string, LocalizedStorePrice>;
+  storeKitPricesStatus: 'idle' | 'loading' | 'ready' | 'error';
   onboardingGuideDismissed: boolean;
   loginGateOpen: boolean;
   loginGateReason: LoginGateReason;
@@ -130,6 +139,10 @@ interface AuthState {
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<number | null>;
   refreshBilling: () => Promise<AppBillingMe | null>;
+  syncStoreKitPrices: (
+    catalogOverride?: AppBillingCatalog | null,
+    opts?: { force?: boolean },
+  ) => Promise<void>;
   purchaseProduct: (product: AppBillingProduct) => Promise<boolean>;
   restorePurchases: () => Promise<boolean>;
   handleStoreKitTransactionUpdate: (
@@ -245,6 +258,7 @@ async function completeNativeAuthSession(
     userCodePrompt: null,
     verificationUrl: null,
   });
+  void get().syncStoreKitPrices(billing.catalog);
   useToastStore.getState().show('已登录星镜拍账户', 'success');
   return { ok: true };
 }
@@ -270,6 +284,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   billingMe: INITIAL_DATA_MODE === 'mock' ? createInitialMockBillingMe() : null,
   billingBusy: false,
   billingError: null,
+  storeKitPrices: {},
+  storeKitPricesStatus: 'idle',
   onboardingGuideDismissed: false,
   loginGateOpen: false,
   loginGateReason: 'generate',
@@ -355,6 +371,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         billingError: null,
         bootstrapError: null,
       });
+      void get().syncStoreKitPrices(billing.catalog);
     } catch (error) {
       if (epoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
@@ -401,6 +418,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   setDataMode(mode) {
     authStateEpoch += 1;
+    storeKitFetchEpoch += 1;
+    lastSyncedStoreKitKey = null;
+    inFlightStoreKitKey = null;
+    inFlightStoreKitPromise = null;
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
     if (mode === 'mock') {
@@ -424,6 +445,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         billingMe: createInitialMockBillingMe(),
         billingBusy: false,
         billingError: null,
+        storeKitPrices: {},
+        storeKitPricesStatus: 'idle',
         onboardingGuideDismissed: false,
         bootstrapError: null,
         loginBusy: false,
@@ -454,6 +477,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         billingMe: null,
         billingBusy: false,
         billingError: null,
+        storeKitPrices: {},
+        storeKitPricesStatus: 'idle',
         onboardingGuideDismissed: false,
         bootstrapError: null,
         loginBusy: false,
@@ -706,6 +731,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userCodePrompt: null,
         verificationUrl: null,
       });
+      void get().syncStoreKitPrices(billing.catalog);
       useToastStore.getState().show('已登录星镜拍账户', 'success');
     } catch (err) {
       abortController.abort();
@@ -865,6 +891,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userCodePrompt: null,
         verificationUrl: null,
       });
+      void get().syncStoreKitPrices(billing.catalog ?? get().billingCatalog);
       return true;
     } catch (err) {
       abortController.abort();
@@ -1071,14 +1098,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const effectiveQuota = billing.me?.enabled
         ? billing.me.balances.total_available_quota
         : me.quota;
+      const nextCatalog = syncBillingCatalogEligibility(
+        billing.catalog ?? get().billingCatalog,
+        billing.me ?? get().billingMe,
+      );
       set({
         accountKey: resolvedAccountKey,
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
-        billingCatalog: syncBillingCatalogEligibility(
-          billing.catalog ?? get().billingCatalog,
-          billing.me ?? get().billingMe,
-        ),
+        billingCatalog: nextCatalog,
         billingMe: billing.me ?? get().billingMe,
         username: me.display_name || me.username,
         userRole: typeof me.role === 'number' ? me.role : 0,
@@ -1089,6 +1117,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         appleBound: Boolean(me.apple_bound),
         bootstrapError: null,
       });
+      void get().syncStoreKitPrices(nextCatalog);
       return effectiveQuota;
     } catch (error) {
       if (
@@ -1111,11 +1140,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (get().dataMode !== 'live' || get().token !== token) {
         return null;
       }
+      const nextCatalog = syncBillingCatalogEligibility(
+        billing.catalog ?? get().billingCatalog,
+        billing.me ?? get().billingMe,
+      );
       const updates: Partial<AuthState> = {
-        billingCatalog: syncBillingCatalogEligibility(
-          billing.catalog ?? get().billingCatalog,
-          billing.me ?? get().billingMe,
-        ),
+        billingCatalog: nextCatalog,
         billingMe: billing.me ?? get().billingMe,
         billingError: null,
       };
@@ -1124,6 +1154,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         updates.credits = billing.me.balances.total_available_credits;
       }
       set(updates);
+      void get().syncStoreKitPrices(nextCatalog);
       return billing.me;
     } catch (error) {
       set({
@@ -1131,6 +1162,70 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       return null;
     }
+  },
+
+  async syncStoreKitPrices(catalogOverride, opts) {
+    if (get().dataMode !== 'live') {
+      storeKitFetchEpoch += 1;
+      lastSyncedStoreKitKey = null;
+      inFlightStoreKitKey = null;
+      inFlightStoreKitPromise = null;
+      if (
+        get().storeKitPricesStatus !== 'idle' ||
+        Object.keys(get().storeKitPrices).length > 0
+      ) {
+        set({ storeKitPrices: {}, storeKitPricesStatus: 'idle' });
+      }
+      return;
+    }
+    if (!StarmiroStoreKit.isNativeAvailable()) {
+      return;
+    }
+    const targetCatalog = catalogOverride ?? get().billingCatalog ?? DEFAULT_APP_BILLING_CATALOG;
+    const productIds = collectCatalogAppleProductIds(targetCatalog);
+    if (productIds.length === 0) {
+      return;
+    }
+    const cacheKey = productIds.join('|');
+    if (
+      !opts?.force &&
+      get().storeKitPricesStatus === 'ready' &&
+      lastSyncedStoreKitKey === cacheKey
+    ) {
+      return;
+    }
+    if (!opts?.force && inFlightStoreKitPromise && inFlightStoreKitKey === cacheKey) {
+      return inFlightStoreKitPromise;
+    }
+    if (opts?.force) {
+      lastSyncedStoreKitKey = null;
+    }
+    const reqEpoch = ++storeKitFetchEpoch;
+    set({ storeKitPricesStatus: 'loading' });
+    const runPromise = (async () => {
+      try {
+        const fetched = await StarmiroStoreKit.fetchProducts(productIds);
+        if (reqEpoch !== storeKitFetchEpoch || get().dataMode !== 'live') {
+          return;
+        }
+        const indexed = indexStoreKitProducts(fetched);
+        lastSyncedStoreKitKey = cacheKey;
+        set({ storeKitPrices: indexed, storeKitPricesStatus: 'ready' });
+      } catch {
+        if (reqEpoch !== storeKitFetchEpoch || get().dataMode !== 'live') {
+          return;
+        }
+        set({ storeKitPricesStatus: 'error' });
+      } finally {
+        if (reqEpoch === storeKitFetchEpoch) {
+          inFlightStoreKitKey = null;
+          inFlightStoreKitPromise = null;
+        }
+      }
+    })();
+    inFlightStoreKitKey = cacheKey;
+    inFlightStoreKitPromise = runPromise;
+    return runPromise;
   },
 
   async purchaseProduct(product) {

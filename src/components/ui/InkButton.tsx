@@ -177,7 +177,12 @@ export function InkButton(props: InkButtonProps) {
             <View style={styles.trailingWrap}>
               {props.trailingIcon}
               {props.trailingLabel ? (
-                <Text style={[styles.trailing, { color: textColor }]} numberOfLines={1}>
+                <Text
+                  style={[styles.trailing, { color: textColor }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
+                >
                   {props.trailingLabel}
                 </Text>
               ) : null}
@@ -218,12 +223,14 @@ const styles = StyleSheet.create({
   trailingWrap: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
     gap: 4,
   },
   trailing: {
     fontSize: 14,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
+    flexShrink: 1,
   },
   progressTrack: {
     position: 'absolute',
