@@ -664,7 +664,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       resolveRetouchOverlayLayout({
         stageHeight,
         hasSubject: subjects.length > 0,
-        hasSubjectStrip: hasMultipleSubjects,
+        hasSubjectStrip: hasMultipleSubjects && !keyboardVisible,
         keyboardVisible,
       }),
     [stageHeight, subjects.length, hasMultipleSubjects, keyboardVisible],
@@ -1607,7 +1607,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   useEffect(() => {
     if (!hasMultipleSubjects || subjectStripViewportWidth <= 0) return;
-    const itemCenter = 6 + safeActiveSubjectIndex * (48 + 8) + 24;
+    const itemCenter = safeActiveSubjectIndex * (48 + 8) + 24;
     subjectStripScrollRef.current?.scrollTo({
       x: Math.max(0, itemCenter - subjectStripViewportWidth / 2),
       animated: !reduceMotion,
@@ -1682,47 +1682,45 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     if (!hasMultipleSubjects || keyboardVisible) return null;
     return (
       <View pointerEvents="box-none" style={styles.subjectStripCenterWrap}>
-        <GlassSurface variant="clear" style={styles.subjectStripDock}>
-          <ScrollView
-            ref={subjectStripScrollRef}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            onLayout={(e) => setSubjectStripViewportWidth(Math.round(e.nativeEvent.layout.width))}
-            style={styles.subjectStripScroll}
-            contentContainerStyle={styles.subjectStripContent}
-          >
-            {subjects.map((subj, idx) => {
-              const active = idx === safeActiveSubjectIndex;
-              return (
-                <Pressable
-                  key={subj.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`切换到第 ${idx + 1} 张原片`}
-                  accessibilityState={{ selected: active }}
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => undefined);
-                    setSubjectState((prev) => ({ ...prev, activeIndex: idx }));
-                  }}
-                  style={[
-                    styles.subjectStripThumb,
-                    active
-                      ? [styles.subjectStripThumbActive, { borderColor: accent.primary }]
-                      : styles.subjectStripThumbInactive,
-                  ]}
-                >
-                  <Image
-                    source={subj.uri}
-                    accessibilityLabel=""
-                    style={StyleSheet.absoluteFill}
-                    contentFit="cover"
-                    contentPosition="top"
-                  />
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </GlassSurface>
+        <ScrollView
+          ref={subjectStripScrollRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          onLayout={(e) => setSubjectStripViewportWidth(Math.round(e.nativeEvent.layout.width))}
+          style={styles.subjectStripScroll}
+          contentContainerStyle={styles.subjectStripContent}
+        >
+          {subjects.map((subj, idx) => {
+            const active = idx === safeActiveSubjectIndex;
+            return (
+              <Pressable
+                key={subj.id}
+                accessibilityRole="button"
+                accessibilityLabel={`切换到第 ${idx + 1} 张原片`}
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                  setSubjectState((prev) => ({ ...prev, activeIndex: idx }));
+                }}
+                style={[
+                  styles.subjectStripThumb,
+                  active
+                    ? [styles.subjectStripThumbActive, { borderColor: accent.primary }]
+                    : styles.subjectStripThumbInactive,
+                ]}
+              >
+                <Image
+                  source={subj.uri}
+                  accessibilityLabel=""
+                  style={StyleSheet.absoluteFill}
+                  contentFit="cover"
+                  contentPosition="top"
+                />
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
     );
   };
@@ -1986,42 +1984,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       accessibilityRole="button"
                       accessibilityLabel="随机搭配"
                       onPress={randomizeUnlocked}
-                      style={styles.glassPill}
+                      style={styles.stageActionIconBtn}
                     >
-                      <Shuffle size={14} color={COLORS.textPrimary} />
-                      <Text style={styles.glassPillText}>随机</Text>
+                      <Shuffle size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
                     </Pressable>
                   </GlassSurface>
                 ) : null}
               </View>
-              {previewTarget.catId === 'preset' && isPreviewSelected ? (
-                activeRecipeTags.length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.recipeOverlay}
-                    contentContainerStyle={styles.recipeOverlayContent}
-                  >
-                    {activeRecipeTags.map((tag) => (
-                      <Pressable
-                        key={tag.catId}
-                        accessibilityRole="button"
-                        onPress={() => {
-                          setActiveCat(tag.targetCatId);
-                          setPreviewTarget(null);
-                        }}
-                        style={[
-                          styles.recipeChip,
-                          tag.locked && { borderWidth: 1, borderColor: accent.border },
-                        ]}
-                      >
-                        {tag.locked ? <Lock size={12} color={accent.primary} /> : null}
-                        <Text style={styles.recipeChipText}>{tag.label}</Text>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                ) : null
-              ) : (
+              {previewTarget.catId === 'preset' && isPreviewSelected ? null : (
                 <GlassSurface variant="floating" style={styles.previewFooter}>
                   <Text style={styles.previewTitle} numberOfLines={1}>
                     {previewTarget.title}
@@ -2169,10 +2139,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     accessibilityRole="button"
                     accessibilityLabel="替换原片"
                     onPress={() => setPhotoSheetOpen(true)}
-                    style={styles.stageActionPill}
+                    style={styles.stageActionIconBtn}
                   >
-                    <Upload size={14} color={COLORS.textPrimary} />
-                    <Text style={styles.glassPillText}>替换</Text>
+                    <Upload size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
                   </Pressable>
                 </GlassSurface>
                 {activeBudget.remainingSubjectSlots > 0 ? (
@@ -2183,15 +2152,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       accessibilityState={{ disabled: pickingSubjects, busy: pickingSubjects }}
                       disabled={pickingSubjects}
                       onPress={() => void handlePickSubjectsFromAlbum('append')}
-                      style={styles.stageActionPill}
+                      style={styles.stageActionIconBtn}
                     >
                       {pickingSubjects ? (
                         <ActivityIndicator size="small" color={COLORS.textPrimary} />
                       ) : (
-                        <>
-                          <Plus size={15} color={COLORS.textPrimary} strokeWidth={2} />
-                          <Text style={styles.glassPillText}>添加</Text>
-                        </>
+                        <Plus size={19} color={COLORS.textPrimary} strokeWidth={2} />
                       )}
                     </Pressable>
                   </GlassSurface>
@@ -2201,10 +2167,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     accessibilityRole="button"
                     accessibilityLabel="移除当前原片"
                     onPress={() => handleRemoveSubject(safeActiveSubjectIndex)}
-                    style={styles.stageActionPill}
+                    style={styles.stageActionIconBtn}
                   >
-                    <Trash2 size={14} color={COLORS.textPrimary} />
-                    <Text style={styles.glassPillText}>移除</Text>
+                    <Trash2 size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
                   </Pressable>
                 </GlassSurface>
                 {!isRetouchMode ? (
@@ -2213,10 +2178,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       accessibilityRole="button"
                       accessibilityLabel="随机搭配"
                       onPress={randomizeUnlocked}
-                      style={styles.stageActionPill}
+                      style={styles.stageActionIconBtn}
                     >
-                      <Shuffle size={14} color={COLORS.textPrimary} />
-                      <Text style={styles.glassPillText}>随机</Text>
+                      <Shuffle size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
                     </Pressable>
                   </GlassSurface>
                 ) : null}
@@ -2237,47 +2201,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   ) : null}
                   {renderRetouchComposer()}
                 </View>
-              ) : (
-                <>
-                  {!isRetouchMode && hasMultipleSubjects && !keyboardVisible ? (
-                    <View pointerEvents="box-none" style={styles.subjectStripFloating}>
-                      {renderBottomSubjectStrip()}
-                    </View>
-                  ) : null}
-                  {activeRecipeTags.length > 0 ? (
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      style={[
-                        styles.recipeOverlay,
-                        !isRetouchMode &&
-                          hasMultipleSubjects &&
-                          !keyboardVisible &&
-                          styles.recipeOverlayAboveStrip,
-                      ]}
-                      contentContainerStyle={styles.recipeOverlayContent}
-                    >
-                      {activeRecipeTags.map((tag) => (
-                        <Pressable
-                          key={tag.catId}
-                          accessibilityRole="button"
-                          onPress={() => {
-                            setActiveCat(tag.targetCatId);
-                            setPreviewTarget(null);
-                          }}
-                          style={[
-                            styles.recipeChip,
-                            tag.locked && { borderWidth: 1, borderColor: accent.border },
-                          ]}
-                        >
-                          {tag.locked ? <Lock size={12} color={accent.primary} /> : null}
-                          <Text style={styles.recipeChipText}>{tag.label}</Text>
-                        </Pressable>
-                      ))}
-                    </ScrollView>
-                  ) : null}
-                </>
-              )}
+              ) : hasMultipleSubjects && !keyboardVisible ? (
+                <View pointerEvents="box-none" style={styles.subjectStripFloating}>
+                  {renderBottomSubjectStrip()}
+                </View>
+              ) : null}
             </View>
           ) : isRetouchMode ? (
             <View style={styles.emptyRetouchWrap}>
@@ -3363,18 +3291,14 @@ const styles = StyleSheet.create({
     right: 12,
     zIndex: 6,
     gap: 8,
-    alignItems: 'stretch',
+    alignItems: 'flex-end',
   },
-  stageActionPill: {
-    minHeight: TOUCH_TARGET_MIN,
-    minWidth: 74,
-    paddingLeft: 10,
-    paddingRight: 12,
+  stageActionIconBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
   },
   glassPillShell: {
     borderRadius: RADII.pill,
@@ -3402,19 +3326,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     alignItems: 'center',
   },
-  subjectStripDock: {
-    ...SQUIRCLE,
-    borderRadius: RADII.card,
-    height: 60,
+  subjectStripScroll: {
+    height: 48,
     flexGrow: 0,
     flexShrink: 0,
     maxWidth: '100%',
   },
-  subjectStripScroll: {
-    flexGrow: 0,
-  },
   subjectStripContent: {
-    padding: 6,
     gap: 8,
     alignItems: 'center',
   },
@@ -3594,32 +3512,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.textOnInk,
-  },
-  recipeOverlay: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    bottom: 10,
-  },
-  recipeOverlayAboveStrip: {
-    bottom: 80,
-  },
-  recipeOverlayContent: {
-    gap: 6,
-  },
-  recipeChip: {
-    minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 12,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.floatingChrome,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  recipeChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
   },
   generatingOverlay: {
     position: 'absolute',
