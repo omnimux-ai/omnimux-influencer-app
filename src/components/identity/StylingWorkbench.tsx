@@ -2172,16 +2172,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="添加更多原片"
-                      accessibilityState={{ disabled: pickingSubjects, busy: pickingSubjects }}
-                      disabled={pickingSubjects}
-                      onPress={() => void handlePickSubjectsFromAlbum('append')}
+                      onPress={() => setPhotoSheetOpen(true)}
                       style={styles.stageActionIconBtn}
                     >
-                      {pickingSubjects ? (
-                        <ActivityIndicator size="small" color={COLORS.textPrimary} />
-                      ) : (
-                        <Plus size={19} color={COLORS.textPrimary} strokeWidth={2} />
-                      )}
+                      <Plus size={19} color={COLORS.textPrimary} strokeWidth={2} />
                     </Pressable>
                   </GlassSurface>
                 ) : null}
@@ -2943,106 +2937,47 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
       <BottomSheetModal
         visible={photoSheetOpen}
-        title={props.guideMode === 'onboarding_live_portrait' ? '选择直播截图' : '素颜基准原片'}
+        title={
+          props.guideMode === 'onboarding_live_portrait'
+            ? '选择直播截图'
+            : subjects.length > 0 && !isSubjectImageFailed
+              ? '添加原片'
+              : '素颜基准原片'
+        }
         presentation="overlay"
         avoidKeyboard={false}
         onClose={() => setPhotoSheetOpen(false)}
       >
         <View style={styles.sheetGap}>
-          {subjects.length > 0 ? (
-            <View style={styles.sheetSubjectBlock}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.sheetSubjectRow}
-              >
-                {subjects.map((subj, idx) => {
-                  const active = idx === safeActiveSubjectIndex;
-                  return (
-                    <View key={subj.id} style={styles.sheetSubjectSlot}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`选中第 ${idx + 1} 张原片`}
-                        accessibilityState={{ selected: active }}
-                        onPress={() => {
-                          void Haptics.selectionAsync().catch(() => undefined);
-                          setSubjectState((prev) => ({ ...prev, activeIndex: idx }));
-                        }}
-                        style={[
-                          styles.sheetSubjectThumb,
-                          active && { borderColor: accent.border },
-                        ]}
-                      >
-                        <Image
-                          source={subj.uri}
-                          accessibilityLabel=""
-                          style={StyleSheet.absoluteFill}
-                          contentFit="cover"
-                          contentPosition="top"
-                        />
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`移除第 ${idx + 1} 张原片`}
-                        hitSlop={12}
-                        onPress={() => handleRemoveSubject(idx)}
-                        style={({ pressed }) => [
-                          styles.subjectRemoveBtn,
-                          pressed && styles.miniToolBtnPressed,
-                        ]}
-                      >
-                        <X size={12} color={COLORS.textPrimary} strokeWidth={2} />
-                      </Pressable>
-                    </View>
-                  );
-                })}
-                {activeBudget.remainingSubjectSlots > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="添加更多原片"
-                    accessibilityState={{ disabled: pickingSubjects, busy: pickingSubjects }}
-                    disabled={pickingSubjects}
-                    onPress={() => void handlePickSubjectsFromAlbum('append')}
-                    style={({ pressed }) => [
-                      styles.sheetSubjectAddBtn,
-                      pickingSubjects && styles.clearCatBtnDisabled,
-                      pressed && !pickingSubjects && styles.miniToolBtnPressed,
-                    ]}
-                  >
-                    {pickingSubjects ? (
-                      <ActivityIndicator size="small" color={COLORS.textSecondary} />
-                    ) : (
-                      <Plus size={20} color={COLORS.textSecondary} strokeWidth={1.75} />
-                    )}
-                  </Pressable>
-                ) : null}
-              </ScrollView>
-              <Text style={styles.sheetSubjectMeta}>
-                {activeBudget.totalCount > subjects.length
-                  ? `原片 ${subjects.length} 张，合计 ${activeBudget.totalCount}/${activeBudget.maxTotalImages} 张`
-                  : `原片 ${subjects.length}/${activeBudget.maxSubjectImages} 张`}
-              </Text>
-            </View>
-          ) : null}
           {subjects.length > 0 && activeBudget.remainingSubjectSlots > 0 ? (
             <InkButton
-              label="添加原片"
+              label="从相册添加"
               loading={pickingSubjects}
               onPress={() => void handlePickSubjectsFromAlbum('append')}
             />
           ) : null}
-          <InkButton
-            label={subjects.length > 0 ? '重新选取' : '从相册选取'}
-            variant={subjects.length > 0 && activeBudget.remainingSubjectSlots > 0 ? 'secondary' : 'primary'}
-            loading={pickingSubjects && subjects.length === 0}
-            onPress={() => void handlePickSubjectsFromAlbum('replace')}
-          />
-          <InkButton
-            label="立即拍照"
-            variant="secondary"
-            onPress={() => void handleTakeSubjectPhoto()}
-          />
-          {dataMode === 'mock' ? (
+          {subjects.length === 0 || isSubjectImageFailed ? (
+            <InkButton
+              label={subjects.length > 0 ? '重新选取' : '从相册选取'}
+              variant={
+                subjects.length > 0 && activeBudget.remainingSubjectSlots > 0
+                  ? 'secondary'
+                  : 'primary'
+              }
+              loading={
+                pickingSubjects && !(subjects.length > 0 && activeBudget.remainingSubjectSlots > 0)
+              }
+              onPress={() => void handlePickSubjectsFromAlbum('replace')}
+            />
+          ) : null}
+          {subjects.length === 0 || activeBudget.remainingSubjectSlots > 0 ? (
+            <InkButton
+              label="立即拍照"
+              variant="secondary"
+              onPress={() => void handleTakeSubjectPhoto()}
+            />
+          ) : null}
+          {dataMode === 'mock' && subjects.length === 0 ? (
             <InkButton
               label="加载示例原片"
               variant="secondary"
@@ -3053,21 +2988,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 });
               }}
             />
-          ) : null}
-          {subjects.length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setSubjectState({ items: [], activeIndex: 0 });
-                setFailedSubjectUris({});
-                setPhotoSheetOpen(false);
-              }}
-              style={styles.clearSubjectBtn}
-            >
-              <Text style={styles.clearSubjectText}>
-                {subjects.length > 1 ? '清空原片' : '清除当前原片'}
-              </Text>
-            </Pressable>
           ) : null}
         </View>
       </BottomSheetModal>
@@ -3407,56 +3327,6 @@ const styles = StyleSheet.create({
   subjectStripThumbBorderInactive: {
     borderWidth: 1,
     borderColor: COLORS.glassButton,
-  },
-  subjectRemoveBtn: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    width: 20,
-    height: 20,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceElevated,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sheetSubjectBlock: {
-    gap: 8,
-  },
-  sheetSubjectRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 18,
-    paddingTop: 8,
-    paddingRight: 8,
-  },
-  sheetSubjectSlot: {
-    width: 56,
-    height: 56,
-    position: 'relative',
-  },
-  sheetSubjectThumb: {
-    ...SQUIRCLE,
-    width: 56,
-    height: 56,
-    borderRadius: RADII.sm,
-    overflow: 'hidden',
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.mediaEdge,
-  },
-  sheetSubjectAddBtn: {
-    ...SQUIRCLE,
-    width: 56,
-    height: 56,
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.surfaceTile,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sheetSubjectMeta: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    fontVariant: ['tabular-nums'],
   },
   glassPill: {
     minHeight: TOUCH_TARGET_MIN,
@@ -3931,18 +3801,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: COLORS.textSecondary,
-  },
-  clearSubjectBtn: {
-    minHeight: TOUCH_TARGET_MIN,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.errorBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  clearSubjectText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.error,
   },
   confirmStrip: {
     gap: 8,
