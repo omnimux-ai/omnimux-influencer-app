@@ -19,6 +19,7 @@ import {
   Shirt,
   Shuffle,
   Sparkles,
+  Trash2,
   Unlock,
   Upload,
   User,
@@ -46,6 +47,9 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getFemalePropMediaAsset } from '@/assets/female-prop-media';
@@ -142,6 +146,7 @@ import { GlassSurface } from '@/components/ui/GlassSurface';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import { BeforeAfterCompare, type CompareDisplayMode } from './BeforeAfterCompare';
 import { RetouchComposer } from './RetouchComposer';
 
@@ -250,6 +255,8 @@ function renderCategoryIcon(catId: string, active: boolean): ReactNode {
 export function StylingWorkbench(props: StylingWorkbenchProps) {
   const accent = useThemeAccent();
   const insets = useSafeAreaInsets();
+  const { width: winWidth } = useWindowDimensions();
+  const { reduceMotion } = useAccessibilityPrefs();
   const router = useRouter();
   const showToast = useToastStore((s) => s.show);
 
@@ -393,6 +400,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [retouchSpecSheetOpen, setRetouchSpecSheetOpen] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [stageHeight, setStageHeight] = useState(0);
+  const [stageWidth, setStageWidth] = useState(() =>
+    Platform.OS === 'web' ? Math.min(winWidth, 430) : winWidth,
+  );
+  const [subjectStripViewportWidth, setSubjectStripViewportWidth] = useState(0);
 
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const [confirmSheetOpen, setConfirmSheetOpen] = useState(false);
@@ -400,6 +411,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const stylingSubmitGuardRef = useRef(false);
   const cardsRailScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const propCardsRailRef = useRef<FlatList<StylingTaxonomyOption>>(null);
+  const subjectPagerRef = useRef<FlatList<StylingSubjectDraft>>(null);
+  const subjectStripScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const pagerIndexRef = useRef(safeActiveSubjectIndex);
+  const programmaticScrollTargetRef = useRef<number | null>(null);
+  const lastSyncedStageWidthRef = useRef(0);
+  const lastStageDisplayModeRef = useRef<string | null>(null);
 
   const [viewModeStage, setViewModeStage] = useState<'edit' | 'result'>('edit');
   const [compareMode, setCompareMode] = useState<CompareDisplayMode>('split');
@@ -902,6 +919,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const handleRemoveSubject = (index: number) => {
     void Haptics.selectionAsync().catch(() => undefined);
+    if (subjects.length <= 1) {
+      setFailedSubjectUris({});
+    }
     setSubjectState((prev) => {
       if (index < 0 || index >= prev.items.length) return prev;
       const nextItems = prev.items.filter((_, i) => i !== index);
@@ -1550,9 +1570,99 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     hasPreviewTarget: Boolean(previewTarget),
   });
 
-  const handleSubjectImageLoad = () => {
-    if (subjectUri === null) return;
-    const key = subjectKey(subjectUri);
+  useEffect(() => {
+    const prevMode = lastStageDisplayModeRef.current;
+    const prevWidth = lastSyncedStageWidthRef.current;
+    lastStageDisplayModeRef.current = stageDisplayMode;
+    lastSyncedStageWidthRef.current = stageWidth;
+
+    if (stageDisplayMode !== 'subject' || stageWidth <= 0 || subjects.length === 0) {
+      programmaticScrollTargetRef.current = null;
+      return;
+    }
+
+    const remountedOrResized = prevMode !== 'subject' || prevWidth !== stageWidth;
+    if (remountedOrResized) {
+      pagerIndexRef.current = safeActiveSubjectIndex;
+      programmaticScrollTargetRef.current = null;
+      if (subjects.length > 1) {
+        subjectPagerRef.current?.scrollToOffset({
+          offset: safeActiveSubjectIndex * stageWidth,
+          animated: false,
+        });
+      }
+      return;
+    }
+
+    if (safeActiveSubjectIndex !== pagerIndexRef.current) {
+      const shouldAnimate = !reduceMotion && subjects.length > 1;
+      programmaticScrollTargetRef.current = shouldAnimate ? safeActiveSubjectIndex : null;
+      pagerIndexRef.current = safeActiveSubjectIndex;
+      subjectPagerRef.current?.scrollToOffset({
+        offset: safeActiveSubjectIndex * stageWidth,
+        animated: shouldAnimate,
+      });
+    }
+  }, [safeActiveSubjectIndex, subjects.length, stageWidth, stageDisplayMode, reduceMotion]);
+
+  useEffect(() => {
+    if (!hasMultipleSubjects || subjectStripViewportWidth <= 0) return;
+    const itemCenter = 6 + safeActiveSubjectIndex * (48 + 8) + 24;
+    subjectStripScrollRef.current?.scrollTo({
+      x: Math.max(0, itemCenter - subjectStripViewportWidth / 2),
+      animated: !reduceMotion,
+    });
+  }, [
+    safeActiveSubjectIndex,
+    hasMultipleSubjects,
+    subjectStripViewportWidth,
+    reduceMotion,
+    isRetouchMode,
+    keyboardVisible,
+    stageDisplayMode,
+  ]);
+
+  const syncPagerIndexFromOffset = (offsetX: number, emitHaptic: boolean) => {
+    if (stageWidth <= 0 || subjects.length <= 1) return;
+    const liveIdx = Math.max(
+      0,
+      Math.min(subjects.length - 1, Math.round(offsetX / stageWidth)),
+    );
+    if (liveIdx !== pagerIndexRef.current) {
+      pagerIndexRef.current = liveIdx;
+      if (emitHaptic) {
+        void Haptics.selectionAsync().catch(() => undefined);
+      }
+      setSubjectState((prev) =>
+        prev.activeIndex === liveIdx ? prev : { ...prev, activeIndex: liveIdx },
+      );
+    }
+  };
+
+  const handleSubjectPagerScrollBeginDrag = () => {
+    programmaticScrollTargetRef.current = null;
+  };
+
+  const handleSubjectPagerScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (stageWidth <= 0 || subjects.length <= 1) return;
+    const offsetX = event.nativeEvent.contentOffset.x;
+    if (programmaticScrollTargetRef.current !== null) {
+      if (Math.abs(offsetX - programmaticScrollTargetRef.current * stageWidth) < 2) {
+        programmaticScrollTargetRef.current = null;
+      }
+      return;
+    }
+    syncPagerIndexFromOffset(offsetX, true);
+  };
+
+  const handleSubjectPagerScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    programmaticScrollTargetRef.current = null;
+    syncPagerIndexFromOffset(event.nativeEvent.contentOffset.x, false);
+  };
+
+  const handleSubjectImageLoad = (targetUri: string | number | null = subjectUri) => {
+    if (targetUri === null) return;
+    const key = subjectKey(targetUri);
     if (failedSubjectUris[key]) {
       setFailedSubjectUris((prev) => {
         const next = { ...prev };
@@ -1562,10 +1672,59 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
   };
 
-  const handleSubjectImageError = () => {
-    if (subjectUri === null) return;
-    const key = subjectKey(subjectUri);
+  const handleSubjectImageError = (targetUri: string | number | null = subjectUri) => {
+    if (targetUri === null) return;
+    const key = subjectKey(targetUri);
     setFailedSubjectUris((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  };
+
+  const renderBottomSubjectStrip = () => {
+    if (!hasMultipleSubjects || keyboardVisible) return null;
+    return (
+      <View pointerEvents="box-none" style={styles.subjectStripCenterWrap}>
+        <GlassSurface variant="clear" style={styles.subjectStripDock}>
+          <ScrollView
+            ref={subjectStripScrollRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            onLayout={(e) => setSubjectStripViewportWidth(Math.round(e.nativeEvent.layout.width))}
+            style={styles.subjectStripScroll}
+            contentContainerStyle={styles.subjectStripContent}
+          >
+            {subjects.map((subj, idx) => {
+              const active = idx === safeActiveSubjectIndex;
+              return (
+                <Pressable
+                  key={subj.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`切换到第 ${idx + 1} 张原片`}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => undefined);
+                    setSubjectState((prev) => ({ ...prev, activeIndex: idx }));
+                  }}
+                  style={[
+                    styles.subjectStripThumb,
+                    active
+                      ? [styles.subjectStripThumbActive, { borderColor: accent.primary }]
+                      : styles.subjectStripThumbInactive,
+                  ]}
+                >
+                  <Image
+                    source={subj.uri}
+                    accessibilityLabel=""
+                    style={StyleSheet.absoluteFill}
+                    contentFit="cover"
+                    contentPosition="top"
+                  />
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </GlassSurface>
+      </View>
+    );
   };
 
   const customUploadRailCard =
@@ -1719,7 +1878,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       >
         {/* Top Protagonist Stage */}
         <View
-          onLayout={(event) => setStageHeight(Math.round(event.nativeEvent.layout.height))}
+          onLayout={(event) => {
+            const nextWidth = Math.round(event.nativeEvent.layout.width);
+            const nextHeight = Math.round(event.nativeEvent.layout.height);
+            if (nextWidth > 0) setStageWidth(nextWidth);
+            if (nextHeight > 0) setStageHeight(nextHeight);
+          }}
           style={[
             styles.stageBox,
             viewModeStage === 'result' && styles.stageBoxTall,
@@ -1776,8 +1940,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           style={StyleSheet.absoluteFill}
                           contentFit="cover"
                           contentPosition="top"
-                          onLoad={handleSubjectImageLoad}
-                          onError={handleSubjectImageError}
+                          onLoad={() => handleSubjectImageLoad()}
+                          onError={() => handleSubjectImageError()}
                         />
                       )}
                       <View pointerEvents="none" style={styles.pipLabelScrim}>
@@ -1820,11 +1984,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
                     <Pressable
                       accessibilityRole="button"
+                      accessibilityLabel="随机搭配"
                       onPress={randomizeUnlocked}
                       style={styles.glassPill}
                     >
                       <Shuffle size={14} color={COLORS.textPrimary} />
-                      <Text style={styles.glassPillText}>随机搭配</Text>
+                      <Text style={styles.glassPillText}>随机</Text>
                     </Pressable>
                   </GlassSurface>
                 ) : null}
@@ -1931,124 +2096,131 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             </View>
           ) : stageDisplayMode === 'subject' && subjectUri ? (
             <View style={StyleSheet.absoluteFill}>
-              {isSubjectImageFailed ? (
-                <View style={styles.emptyStage}>
-                  <View style={styles.emptyIconCircle}>
-                    <Camera size={24} color={COLORS.textMuted} />
-                  </View>
-                  <Text style={styles.emptyTitle}>原片加载失败</Text>
+              <FlatList<StylingSubjectDraft>
+                ref={subjectPagerRef}
+                data={subjects}
+                extraData={failedSubjectUris}
+                keyExtractor={(item) => item.id}
+                horizontal
+                pagingEnabled
+                decelerationRate="fast"
+                directionalLockEnabled
+                showsHorizontalScrollIndicator={false}
+                scrollEnabled={hasMultipleSubjects}
+                bounces={hasMultipleSubjects}
+                overScrollMode="never"
+                scrollsToTop={false}
+                initialScrollIndex={safeActiveSubjectIndex}
+                getItemLayout={(_, index) => ({
+                  length: stageWidth,
+                  offset: stageWidth * index,
+                  index,
+                })}
+                windowSize={3}
+                initialNumToRender={2}
+                maxToRenderPerBatch={2}
+                scrollEventThrottle={16}
+                onScrollToIndexFailed={(info) => {
+                  subjectPagerRef.current?.scrollToOffset({
+                    offset: info.index * stageWidth,
+                    animated: false,
+                  });
+                }}
+                onScrollBeginDrag={handleSubjectPagerScrollBeginDrag}
+                onScroll={handleSubjectPagerScroll}
+                onMomentumScrollEnd={handleSubjectPagerScrollEnd}
+                onScrollEndDrag={handleSubjectPagerScrollEnd}
+                renderItem={({ item }) => {
+                  const itemFailed = Boolean(failedSubjectUris[subjectKey(item.uri)]);
+                  return (
+                    <View style={[styles.subjectSlide, { width: stageWidth }]}>
+                      {itemFailed ? (
+                        <View style={styles.emptyStage}>
+                          <View style={styles.emptyIconCircle}>
+                            <Camera size={24} color={COLORS.textMuted} />
+                          </View>
+                          <Text style={styles.emptyTitle}>原片加载失败</Text>
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => setPhotoSheetOpen(true)}
+                            style={styles.retryPill}
+                          >
+                            <RotateCcw size={14} color={COLORS.textPrimary} />
+                            <Text style={styles.retryPillText}>重新选取</Text>
+                          </Pressable>
+                        </View>
+                      ) : (
+                        <Image
+                          source={item.uri}
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                          contentPosition="top"
+                          onLoad={() => handleSubjectImageLoad(item.uri)}
+                          onError={() => handleSubjectImageError(item.uri)}
+                        />
+                      )}
+                    </View>
+                  );
+                }}
+              />
+              <View pointerEvents="box-none" style={styles.stageActionRail}>
+                <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel="替换原片"
                     onPress={() => setPhotoSheetOpen(true)}
-                    style={styles.retryPill}
+                    style={styles.stageActionPill}
                   >
-                    <RotateCcw size={14} color={COLORS.textPrimary} />
-                    <Text style={styles.retryPillText}>重新选取</Text>
+                    <Upload size={14} color={COLORS.textPrimary} />
+                    <Text style={styles.glassPillText}>替换</Text>
                   </Pressable>
-                </View>
-              ) : (
-                <Image
-                  source={subjectUri}
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  contentPosition="top"
-                  onLoad={handleSubjectImageLoad}
-                  onError={handleSubjectImageError}
-                />
-              )}
-              <View style={styles.stageTopBar}>
-                <View style={styles.stageTopBarLeft}>
+                </GlassSurface>
+                {activeBudget.remainingSubjectSlots > 0 ? (
                   <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => setPhotoSheetOpen(true)}
-                      style={styles.glassPill}
+                      accessibilityLabel="添加更多原片"
+                      accessibilityState={{ disabled: pickingSubjects, busy: pickingSubjects }}
+                      disabled={pickingSubjects}
+                      onPress={() => void handlePickSubjectsFromAlbum('append')}
+                      style={styles.stageActionPill}
                     >
-                      <Upload size={14} color={COLORS.textPrimary} />
-                      <Text style={styles.glassPillText}>替换</Text>
+                      {pickingSubjects ? (
+                        <ActivityIndicator size="small" color={COLORS.textPrimary} />
+                      ) : (
+                        <>
+                          <Plus size={15} color={COLORS.textPrimary} strokeWidth={2} />
+                          <Text style={styles.glassPillText}>添加</Text>
+                        </>
+                      )}
                     </Pressable>
                   </GlassSurface>
-                  {activeBudget.remainingSubjectSlots > 0 ? (
-                    <GlassSurface variant="clear" interactive style={styles.glassIconShell}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="添加更多原片"
-                        accessibilityState={{ disabled: pickingSubjects, busy: pickingSubjects }}
-                        disabled={pickingSubjects}
-                        onPress={() => void handlePickSubjectsFromAlbum('append')}
-                        style={styles.glassIconBtn}
-                      >
-                        {pickingSubjects ? (
-                          <ActivityIndicator size="small" color={COLORS.textPrimary} />
-                        ) : (
-                          <Plus size={18} color={COLORS.textPrimary} strokeWidth={2} />
-                        )}
-                      </Pressable>
-                    </GlassSurface>
-                  ) : null}
-                </View>
+                ) : null}
+                <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="移除当前原片"
+                    onPress={() => handleRemoveSubject(safeActiveSubjectIndex)}
+                    style={styles.stageActionPill}
+                  >
+                    <Trash2 size={14} color={COLORS.textPrimary} />
+                    <Text style={styles.glassPillText}>移除</Text>
+                  </Pressable>
+                </GlassSurface>
                 {!isRetouchMode ? (
                   <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
                     <Pressable
                       accessibilityRole="button"
+                      accessibilityLabel="随机搭配"
                       onPress={randomizeUnlocked}
-                      style={styles.glassPill}
+                      style={styles.stageActionPill}
                     >
                       <Shuffle size={14} color={COLORS.textPrimary} />
-                      <Text style={styles.glassPillText}>随机搭配</Text>
+                      <Text style={styles.glassPillText}>随机</Text>
                     </Pressable>
                   </GlassSurface>
                 ) : null}
               </View>
-              {hasMultipleSubjects && !keyboardVisible ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={styles.subjectStrip}
-                  contentContainerStyle={styles.subjectStripContent}
-                >
-                  {subjects.map((subj, idx) => {
-                    const active = idx === safeActiveSubjectIndex;
-                    return (
-                      <View key={subj.id} style={styles.subjectStripItem}>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`预览第 ${idx + 1} 张原片`}
-                          accessibilityState={{ selected: active }}
-                          onPress={() => {
-                            void Haptics.selectionAsync().catch(() => undefined);
-                            setSubjectState((prev) => ({ ...prev, activeIndex: idx }));
-                          }}
-                          style={[
-                            styles.subjectStripThumb,
-                            active && { borderColor: accent.border },
-                          ]}
-                        >
-                          <Image
-                            source={subj.uri}
-                            accessibilityLabel=""
-                            style={StyleSheet.absoluteFill}
-                            contentFit="cover"
-                            contentPosition="top"
-                          />
-                        </Pressable>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`移除第 ${idx + 1} 张原片`}
-                          hitSlop={12}
-                          onPress={() => handleRemoveSubject(idx)}
-                          style={({ pressed }) => [
-                            styles.subjectRemoveBtn,
-                            pressed && styles.miniToolBtnPressed,
-                          ]}
-                        >
-                          <X size={12} color={COLORS.textPrimary} strokeWidth={2} />
-                        </Pressable>
-                      </View>
-                    );
-                  })}
-                </ScrollView>
-              ) : null}
               {isRetouchMode && !isSubjectImageFailed ? (
                 <View pointerEvents="box-none" style={styles.retouchOverlay}>
                   {keyboardVisible ? (
@@ -2058,34 +2230,54 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       style={styles.retouchDismissBackdrop}
                     />
                   ) : null}
+                  {hasMultipleSubjects && !keyboardVisible ? (
+                    <View pointerEvents="box-none" style={styles.retouchSubjectStripWrap}>
+                      {renderBottomSubjectStrip()}
+                    </View>
+                  ) : null}
                   {renderRetouchComposer()}
                 </View>
-              ) : activeRecipeTags.length > 0 ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={styles.recipeOverlay}
-                  contentContainerStyle={styles.recipeOverlayContent}
-                >
-                  {activeRecipeTags.map((tag) => (
-                    <Pressable
-                      key={tag.catId}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setActiveCat(tag.targetCatId);
-                        setPreviewTarget(null);
-                      }}
+              ) : (
+                <>
+                  {!isRetouchMode && hasMultipleSubjects && !keyboardVisible ? (
+                    <View pointerEvents="box-none" style={styles.subjectStripFloating}>
+                      {renderBottomSubjectStrip()}
+                    </View>
+                  ) : null}
+                  {activeRecipeTags.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
                       style={[
-                        styles.recipeChip,
-                        tag.locked && { borderWidth: 1, borderColor: accent.border },
+                        styles.recipeOverlay,
+                        !isRetouchMode &&
+                          hasMultipleSubjects &&
+                          !keyboardVisible &&
+                          styles.recipeOverlayAboveStrip,
                       ]}
+                      contentContainerStyle={styles.recipeOverlayContent}
                     >
-                      {tag.locked ? <Lock size={12} color={accent.primary} /> : null}
-                      <Text style={styles.recipeChipText}>{tag.label}</Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              ) : null}
+                      {activeRecipeTags.map((tag) => (
+                        <Pressable
+                          key={tag.catId}
+                          accessibilityRole="button"
+                          onPress={() => {
+                            setActiveCat(tag.targetCatId);
+                            setPreviewTarget(null);
+                          }}
+                          style={[
+                            styles.recipeChip,
+                            tag.locked && { borderWidth: 1, borderColor: accent.border },
+                          ]}
+                        >
+                          {tag.locked ? <Lock size={12} color={accent.primary} /> : null}
+                          <Text style={styles.recipeChipText}>{tag.label}</Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  ) : null}
+                </>
+              )}
             </View>
           ) : isRetouchMode ? (
             <View style={styles.emptyRetouchWrap}>
@@ -3165,52 +3357,83 @@ const styles = StyleSheet.create({
     gap: 8,
     zIndex: 6,
   },
-  stageTopBarLeft: {
+  stageActionRail: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    zIndex: 6,
+    gap: 8,
+    alignItems: 'stretch',
+  },
+  stageActionPill: {
+    minHeight: TOUCH_TARGET_MIN,
+    minWidth: 74,
+    paddingLeft: 10,
+    paddingRight: 12,
+    borderRadius: RADII.pill,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
+    gap: 5,
   },
   glassPillShell: {
     borderRadius: RADII.pill,
   },
-  glassIconShell: {
-    borderRadius: RADII.pill,
+  subjectSlide: {
+    height: '100%',
+    position: 'relative',
   },
-  glassIconBtn: {
-    width: TOUCH_TARGET_MIN,
-    height: TOUCH_TARGET_MIN,
-    borderRadius: RADII.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  subjectStrip: {
+  subjectStripFloating: {
     position: 'absolute',
-    top: 64,
     left: 0,
     right: 0,
+    bottom: 12,
     zIndex: 6,
   },
-  subjectStripContent: {
+  retouchSubjectStripWrap: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginBottom: 8,
+  },
+  subjectStripCenterWrap: {
+    width: '100%',
+    flexGrow: 0,
+    flexShrink: 0,
     paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingRight: 16,
-    gap: 18,
     alignItems: 'center',
   },
-  subjectStripItem: {
-    width: 46,
-    height: 46,
-    position: 'relative',
+  subjectStripDock: {
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
+    height: 60,
+    flexGrow: 0,
+    flexShrink: 0,
+    maxWidth: '100%',
+  },
+  subjectStripScroll: {
+    flexGrow: 0,
+  },
+  subjectStripContent: {
+    padding: 6,
+    gap: 8,
+    alignItems: 'center',
   },
   subjectStripThumb: {
     ...SQUIRCLE,
-    width: 46,
-    height: 46,
+    width: 48,
+    height: 48,
     borderRadius: RADII.sm,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceMedia,
+  },
+  subjectStripThumbActive: {
+    borderWidth: 2,
+    opacity: 1,
+  },
+  subjectStripThumbInactive: {
     borderWidth: 1,
     borderColor: COLORS.mediaEdge,
+    opacity: 0.72,
   },
   subjectRemoveBtn: {
     position: 'absolute',
@@ -3377,6 +3600,9 @@ const styles = StyleSheet.create({
     left: 12,
     right: 12,
     bottom: 10,
+  },
+  recipeOverlayAboveStrip: {
+    bottom: 80,
   },
   recipeOverlayContent: {
     gap: 6,
