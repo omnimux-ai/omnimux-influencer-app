@@ -71,6 +71,7 @@ function LiveCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
   const catalog = usePublicStyleCatalog(props.activeSlot, {
     enabled: true,
     browseSeed: props.browseSeed,
+    facets: props.activeSlot === 'style' ? { style_kind: 'lighting' } : undefined,
   });
 
   const pagination = useLazyListPagination({

@@ -12,6 +12,7 @@ export const STYLING_PROMPT_CATEGORY_ORDER = [
   'furniture',
   'animal',
   'scene',
+  'lighting',
   'style',
 ] as const;
 
@@ -112,6 +113,14 @@ export const STYLING_OPTION_PROMPT_FRAGMENTS: Readonly<
       '极简当代艺术美术馆或洞石设计空间，浅米色多孔天然石柱与柔和天光漫射，远处展厅留白呈现克制纵深（f/2.8）',
     golden_beach:
       '傍晚金色低角度夕照下的真实海岸沙滩与木栈道，柔和海浪与远景天际线呈 f/2.8 真实景深，禁止假反光板正面硬补光',
+  },
+  lighting: {
+    natural_light: '柔和自然日光从单侧照亮人物，保留立体阴影衰减与清透肤色层次',
+    window_soft: '北窗柔和漫射天光勾勒面部与发丝边缘，明暗过渡细腻自然',
+    golden_backlight: '黄金时刻温暖侧逆光包裹发梢与肩线，暗部保留通透空气感',
+    warm_ambient: '室内暖色环境氛围光轻柔晕染近光侧脸颊与衣领，层次温馨自然',
+    teal_amber_cinema: '青暗部配暖高光的电影双色温布光，轮廓立体且极具叙事张力',
+    neon_party: '冷青与暖粉霓虹环境反光点缀发丝与暗部背景，适合夜间氛围舞台感',
   },
   style: {
     natural_photo:

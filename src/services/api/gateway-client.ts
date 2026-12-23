@@ -435,6 +435,7 @@ export const gatewayApi = {
       version?: string;
       collection?: string;
       subcategory?: string;
+      facets?: Readonly<Record<string, string>>;
       q?: string;
       shuffleSeed?: string;
       signal?: AbortSignal;
@@ -453,6 +454,12 @@ export const gatewayApi = {
     if (options.collection) query.set('collection', options.collection);
     const subcategory = options.subcategory?.trim();
     if (subcategory && subcategory !== 'all') query.set('subcategory', subcategory);
+    if (options.facets) {
+      for (const key of Object.keys(options.facets).sort()) {
+        const val = options.facets[key]?.trim();
+        if (val) query.set(`facet.${key}`, val);
+      }
+    }
     const search = options.q?.trim();
     if (search) query.set('q', search);
     if (options.shuffleSeed && !search && !options.collection) {
