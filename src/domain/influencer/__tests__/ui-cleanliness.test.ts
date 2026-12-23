@@ -798,10 +798,14 @@ describe('ui cleanliness contract', () => {
 
   it('scopes remake styling dock to the 4 concrete dimensions while preserving 风格 in 真人妆造', async () => {
     expect(STYLE_DIMENSION_ORDER).toEqual(['outfit', 'hair', 'accessory', 'scene']);
+    expect(STYLING_MENU_CATEGORIES.find((c) => c.id === 'lighting')).toEqual({
+      id: 'lighting',
+      label: '光影',
+      slot: 'style',
+    });
     expect(STYLING_MENU_CATEGORIES.find((c) => c.id === 'style')).toEqual({
       id: 'style',
       label: '风格',
-      slot: 'style',
     });
 
     const [remakeSrc, catalogSrc, customSheetSrc, dockSrc] = await Promise.all([

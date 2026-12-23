@@ -528,9 +528,16 @@ describe('Gateway public style API adapter', () => {
       shuffleSeed: 'seed-all',
     });
 
-    expect(requests.map((q) => [q.get('subcategory'), q.get('shuffle_seed')])).toEqual([
-      ['modern', 'seed-modern'],
-      [null, 'seed-all'],
+    await gatewayApi.fetchPublicStyleAssets('style', {
+      facets: { style_kind: 'art_style' },
+      subcategory: 'anime_illustration',
+      shuffleSeed: 'seed-art',
+    });
+
+    expect(requests.map((q) => [q.get('subcategory'), q.get('facet.style_kind'), q.get('shuffle_seed')])).toEqual([
+      ['modern', null, 'seed-modern'],
+      [null, null, 'seed-all'],
+      ['anime_illustration', 'art_style', 'seed-art'],
     ]);
   });
 });

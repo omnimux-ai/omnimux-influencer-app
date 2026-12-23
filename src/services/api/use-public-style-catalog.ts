@@ -22,17 +22,34 @@ export function usePublicStyleCatalog(
     browseSeed,
     search = '',
     subcategory,
-  }: { enabled: boolean; browseSeed?: string; search?: string; subcategory?: string },
+    facets,
+  }: {
+    enabled: boolean;
+    browseSeed?: string;
+    search?: string;
+    subcategory?: string;
+    facets?: Readonly<Record<string, string>>;
+  },
 ) {
   const apiBaseUrl = getApiBaseUrl();
   const active = enabled && Boolean(usage && browseSeed);
   const query = search.trim();
   const cleanSubcategory = subcategory && subcategory !== 'all' ? subcategory.trim() : '';
+  const facetsKey = facets
+    ? Object.keys(facets)
+        .sort()
+        .map((k) => {
+          const val = facets[k]?.trim();
+          return val ? `${k}=${val}` : '';
+        })
+        .filter(Boolean)
+        .join('&')
+    : '';
   const shuffleSeed = query ? undefined : browseSeed;
-  const requestKey = `${apiBaseUrl}|${usage ?? ''}|${cleanSubcategory}|${query}|${shuffleSeed ?? ''}`;
+  const requestKey = `${apiBaseUrl}|${usage ?? ''}|${cleanSubcategory}|${facetsKey}|${query}|${shuffleSeed ?? ''}`;
   const loadMoreInFlightKeyRef = useRef<string | null>(null);
   const queryClient = useQueryClient();
-  const itemsKey = ['public-style-assets', apiBaseUrl, APP_PUBLIC_ASSET_MARKET, usage, cleanSubcategory, query, shuffleSeed] as const;
+  const itemsKey = ['public-style-assets', apiBaseUrl, APP_PUBLIC_ASSET_MARKET, usage, cleanSubcategory, facetsKey, query, shuffleSeed] as const;
   const collectionsKey = ['public-style-collections', apiBaseUrl, APP_PUBLIC_ASSET_MARKET] as const;
   const items = useInfiniteQuery({
     queryKey: itemsKey,
@@ -43,7 +60,7 @@ export function usePublicStyleCatalog(
     refetchInterval: active ? CATALOG_REFRESH_MS : false,
     retry: false,
     queryFn: ({ signal, pageParam }) => gatewayApi.fetchPublicStyleAssets(
-      usage!, { ...pageParam, subcategory: cleanSubcategory || undefined, q: query, shuffleSeed, signal },
+      usage!, { ...pageParam, subcategory: cleanSubcategory || undefined, facets, q: query, shuffleSeed, signal },
     ),
     getNextPageParam: (page) => (
       page.hasMore ? { page: page.page + 1, version: page.version } : undefined

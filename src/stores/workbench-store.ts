@@ -219,6 +219,7 @@ import {
   resolveStylingImageBudget,
   resolveStylingSupportedModes,
   resolveStylingTierSpec,
+  type StylingCloudArtStyle,
   type StylingCustomUploadItem,
   type StylingGenerationTierId,
   type StylingOutputViewMode,
@@ -740,6 +741,7 @@ export interface StylingGenerationInput {
   framing?: IdentityFraming;
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  cloudArtStyle?: StylingCloudArtStyle | null;
   customUploadSlots?: Partial<
     Record<StylingRefSlot, { uri: string | number; bytes?: number; mimeType?: string }>
   >;
@@ -3425,6 +3427,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       presetId: recipePresetId,
       selection: input.selection,
       references: preCheckRefs,
+      cloudArtStyle: input.cloudArtStyle,
       customUploadSlots: retouchUploads.length > 0 ? undefined : input.customUploadSlots,
       retouchReferenceCount: preCheckRetouchRefs.length,
       userPrompt: input.prompt,
@@ -3936,6 +3939,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             presetId: recipePresetNow,
             selection: input.selection,
             references: resolvedRefs,
+            cloudArtStyle: input.cloudArtStyle,
             customUploadSlots: retouchUploads.length > 0 ? undefined : input.customUploadSlots,
             retouchReferenceCount: uploadedRetouchRefs.length,
             userPrompt: input.prompt,

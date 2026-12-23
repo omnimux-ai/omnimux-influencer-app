@@ -539,6 +539,33 @@ export const STYLING_CLOUD_SUBCATEGORY_FILTERS: Readonly<
   ],
 };
 
+export interface StylingCloudArtStyle {
+  key: string;
+  assetId: string;
+  title: string;
+  description: string;
+  imageUrl: string;
+  subCategory?: string;
+}
+
+export const NON_PHOTOREAL_ART_STYLE_SUBCATEGORIES = new Set<string>([
+  'anime_illustration',
+  'traditional_art',
+  'stylized_3d',
+]);
+
+export const STYLING_STYLIZED_IDENTITY_ANCHOR =
+  '保留基准原片女性人物的核心五官特征、脸型轮廓与个人辨识度，将其自然转译为目标画风呈现';
+
+export const STYLING_ART_STYLE_SUBCATEGORY_FILTERS: readonly StylingCloudSubcategorySpec[] = [
+  { id: 'all', label: '全部' },
+  { id: 'film_retro', label: '胶片复古' },
+  { id: 'editorial_photo', label: '质感摄影' },
+  { id: 'anime_illustration', label: '二次元插画' },
+  { id: 'traditional_art', label: '艺术绘画' },
+  { id: 'stylized_3d', label: '3D 潮玩' },
+];
+
 export const STYLING_MENU_CATEGORIES: readonly StylingMenuCategorySpec[] = [
   { id: 'retouch', label: 'AI 修图' },
   { id: 'preset', label: '套装' },
@@ -547,7 +574,8 @@ export const STYLING_MENU_CATEGORIES: readonly StylingMenuCategorySpec[] = [
   { id: 'costume', label: '服饰', slot: 'costume' },
   { id: 'accessory', label: '饰品', slot: 'accessory' },
   { id: 'scene', label: '场景', slot: 'scene' },
-  { id: 'style', label: '风格', slot: 'style' },
+  { id: 'lighting', label: '光影', slot: 'style' },
+  { id: 'style', label: '风格' },
   { id: 'pose', label: '姿势', slot: 'pose' },
   { id: 'body_type', label: '身形' },
   { id: 'furniture', label: '道具', slot: 'furniture' },
@@ -565,6 +593,7 @@ export const STYLING_CATEGORY_LABELS_ZH: Record<string, string> = {
   costume: '服饰',
   pose: '姿势',
   scene: '场景',
+  lighting: '光影',
   style: '风格',
   furniture: '道具',
   animal: '动物',
@@ -634,6 +663,12 @@ export const STYLING_OPTION_LABELS_ZH: Record<string, string> = {
   art_gallery: '极简美术馆',
   golden_beach: '落日海岸线',
   // style
+  natural_light: '自然日光',
+  window_soft: '北窗柔光',
+  golden_backlight: '黄金逆光',
+  warm_ambient: '暖调氛围光',
+  teal_amber_cinema: '青橙电影光',
+  neon_party: '霓虹派对光',
   natural_photo: '原相机纪实',
   magazine_editorial: '杂志棚拍光',
   film_35mm: '35mm 胶片',
@@ -806,6 +841,22 @@ export const FALLBACK_STYLING_TAXONOMY: StylingTaxonomyData = {
         { id: 'garden_courtyard', label_en: 'Courtyard', imageUrl: 'https://files.omnimux.ai/reference-templates/shisei/v1/scene/plain/w900/scene_E050_eye.webp' },
         { id: 'art_gallery', label_en: 'Art gallery', imageUrl: 'https://files.omnimux.ai/reference-templates/shisei/v1/scene/plain/w900/scene_E012_eye.webp' },
         { id: 'golden_beach', label_en: 'Golden coast', imageUrl: 'https://files.omnimux.ai/reference-templates/shisei/v1/scene/plain/w900/scene_E039_above.webp' },
+      ],
+    },
+    {
+      id: 'lighting',
+      label_en: 'Lighting',
+      kind: 'media',
+      max: 1,
+      default_open: false,
+      template_slot: 'style',
+      options: [
+        { id: 'natural_light', label_en: 'Natural light' },
+        { id: 'window_soft', label_en: 'Window soft' },
+        { id: 'golden_backlight', label_en: 'Golden backlight' },
+        { id: 'warm_ambient', label_en: 'Warm ambient' },
+        { id: 'teal_amber_cinema', label_en: 'Teal & amber' },
+        { id: 'neon_party', label_en: 'Neon party' },
       ],
     },
     {
@@ -1683,6 +1734,7 @@ export function compileStylingRecipePrompt(params: {
   presetId?: string;
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  cloudArtStyle?: Pick<StylingCloudArtStyle, 'title' | 'description' | 'subCategory'> | null;
   customUploadSlots?: StylingCustomUploadMap;
   retouchReferenceCount?: number;
   userPrompt?: string;
@@ -1769,13 +1821,49 @@ export function compileStylingRecipePrompt(params: {
       }
       return undefined;
     }
-    const nonPhotoreal = isNonPhotorealStylePrompt(trimmedUser);
+    const artStyleDesc =
+      params.cloudArtStyle?.description?.replace(/·/g, ' ').trim() ||
+      params.cloudArtStyle?.title?.replace(/·/g, ' ').trim() ||
+      '';
+    const nonPhotoreal =
+      isNonPhotorealStylePrompt(trimmedUser) ||
+      Boolean(
+        params.cloudArtStyle?.subCategory &&
+          NON_PHOTOREAL_ART_STYLE_SUBCATEGORIES.has(params.cloudArtStyle.subCategory),
+      ) ||
+      isNonPhotorealStylePrompt(artStyleDesc);
 
     const directiveParts: string[] = [];
     for (const catId of STYLING_PROMPT_CATEGORY_ORDER) {
       if (catId === 'hair') {
         if (hairDirective) {
           directiveParts.push(hairDirective);
+        }
+        continue;
+      }
+      if (catId === 'lighting') {
+        if (customSlotSet.has('style')) {
+          directiveParts.push(buildCustomReferenceSlotPromptDirective('style'));
+        } else {
+          appendOptionPromptFragments(
+            directiveParts,
+            'lighting',
+            params.selection.lighting,
+            params.taxonomy,
+          );
+        }
+        continue;
+      }
+      if (catId === 'style') {
+        if (artStyleDesc) {
+          directiveParts.push(`画面风格：${artStyleDesc}`);
+        } else {
+          appendOptionPromptFragments(
+            directiveParts,
+            'style',
+            params.selection.style,
+            params.taxonomy,
+          );
         }
         continue;
       }
@@ -1815,6 +1903,7 @@ export function compileStylingRecipePrompt(params: {
       directiveParts.push(STYLING_PRESERVE_ORIGINAL_SCENE_ANCHOR);
     }
     const hasExplicitStyle =
+      Boolean(artStyleDesc) ||
       customSlotSet.has('style') ||
       hasSelectedCategoryOption(params.selection.style);
     if (!hasExplicitStyle && !nonPhotoreal) {
@@ -1823,10 +1912,13 @@ export function compileStylingRecipePrompt(params: {
     if (!nonPhotoreal && hasExplicitScene) {
       directiveParts.push(STYLING_BACKGROUND_FUSION_ANCHOR);
     }
+    const identityAnchor = nonPhotoreal
+      ? STYLING_STYLIZED_IDENTITY_ANCHOR
+      : STYLING_IDENTITY_FIDELITY_ANCHOR;
     const anchorParts =
       activeCustomSlots.length > 0
-        ? [STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR, STYLING_IDENTITY_FIDELITY_ANCHOR]
-        : [STYLING_IDENTITY_FIDELITY_ANCHOR];
+        ? [STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR, identityAnchor]
+        : [identityAnchor];
     const body = [...anchorParts, ...directiveParts].join('。');
     if (!trimmedUser) {
       return truncateRunes(body, maxRunes);
@@ -1841,10 +1933,24 @@ export function compileStylingRecipePrompt(params: {
     return trimmedBody ? `${trimmedBody}。${suffix}` : suffix;
   }
 
+  const presetArtStyleDesc =
+    params.cloudArtStyle?.description?.replace(/·/g, ' ').trim() ||
+    params.cloudArtStyle?.title?.replace(/·/g, ' ').trim() ||
+    '';
+  const presetNonPhotoreal =
+    isNonPhotorealStylePrompt(trimmedUser) ||
+    Boolean(
+      params.cloudArtStyle?.subCategory &&
+        NON_PHOTOREAL_ART_STYLE_SUBCATEGORIES.has(params.cloudArtStyle.subCategory),
+    ) ||
+    isNonPhotorealStylePrompt(presetArtStyleDesc);
+  const presetIdentityAnchor = presetNonPhotoreal
+    ? STYLING_STYLIZED_IDENTITY_ANCHOR
+    : STYLING_IDENTITY_FIDELITY_ANCHOR;
   const parts: string[] =
     activeCustomSlots.length > 0
-      ? [STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR, STYLING_IDENTITY_FIDELITY_ANCHOR]
-      : [STYLING_IDENTITY_FIDELITY_ANCHOR];
+      ? [STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR, presetIdentityAnchor]
+      : [presetIdentityAnchor];
   appendOptionPromptFragments(parts, 'body_type', params.selection.body_type, params.taxonomy);
   if (sameSelectionPicks(params.selection.makeup, preset.selection.makeup)) {
     parts.push(preset.promptSlots.makeup);
@@ -1913,14 +2019,19 @@ export function compileStylingRecipePrompt(params: {
   }
   if (customSlotSet.has('style')) {
     parts.push(buildCustomReferenceSlotPromptDirective('style'));
-  } else if (sameSelectionPicks(params.selection.style, preset.selection.style)) {
+  } else {
+    appendOptionPromptFragments(parts, 'lighting', params.selection.lighting, params.taxonomy);
+  }
+  if (presetArtStyleDesc) {
+    parts.push(`画面风格：${presetArtStyleDesc}`);
+  } else if (!customSlotSet.has('style') && sameSelectionPicks(params.selection.style, preset.selection.style)) {
     parts.push(preset.promptSlots.style);
   } else if ((params.selection.style ?? []).some((p) => p.trim() && p.trim() !== 'keep_original')) {
     appendOptionPromptFragments(parts, 'style', params.selection.style, params.taxonomy);
-  } else if (!isNonPhotorealStylePrompt(trimmedUser)) {
+  } else if (!customSlotSet.has('style') && !presetNonPhotoreal) {
     parts.push(STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR);
   }
-  if (!isNonPhotorealStylePrompt(trimmedUser)) {
+  if (!presetNonPhotoreal) {
     parts.push(STYLING_BACKGROUND_FUSION_ANCHOR);
   }
 
@@ -2019,6 +2130,7 @@ export function resolveStylingPreviewActionLabel(params: {
   if (params.catId === 'accessory') return '选用此饰品';
   if (params.catId === 'scene') return '选用此场景';
   if (params.catId === 'pose') return '选用此姿势';
+  if (params.catId === 'lighting') return '选用此光影';
   if (params.catId === 'style') return '选用此风格';
   if (params.catId === 'animal') return '选用此动物';
   return '选用此模板';
@@ -2906,16 +3018,21 @@ export function applyPresetToStylingDraft(params: {
 
   const references: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
   for (const s of Object.keys(params.prevReferences) as StylingRefSlot[]) {
-    if (params.locks[s] && params.prevReferences[s]) references[s] = params.prevReferences[s];
+    const lockKey = s === 'style' ? 'lighting' : s;
+    if (params.locks[lockKey] && params.prevReferences[s]) {
+      references[s] = params.prevReferences[s];
+    }
   }
   for (const [s, ref] of Object.entries(params.preset.references)) {
     const slot = s as StylingRefSlot;
-    if (!params.locks[slot] && ref) references[slot] = ref;
+    const lockKey = slot === 'style' ? 'lighting' : slot;
+    if (!params.locks[lockKey] && ref) references[slot] = ref;
   }
 
   const customUploads: StylingCustomUploadMap = {};
   for (const s of Object.keys(params.prevCustomUploads) as StylingRefSlot[]) {
-    if (params.locks[s] && params.prevCustomUploads[s]) {
+    const lockKey = s === 'style' ? 'lighting' : s;
+    if (params.locks[lockKey] && params.prevCustomUploads[s]) {
       customUploads[s] = params.prevCustomUploads[s];
     }
   }
@@ -2942,14 +3059,22 @@ export function randomizeUnlockedStylingDraft(params: {
   const pickFn = params.pickIndex ?? ((len: number) => Math.floor(Math.random() * len));
 
   for (const s of Object.keys(params.prevCustomUploads) as StylingRefSlot[]) {
-    if (params.locks[s] && params.prevCustomUploads[s]) {
+    const lockKey = s === 'style' ? 'lighting' : s;
+    if (params.locks[lockKey] && params.prevCustomUploads[s]) {
       customUploads[s] = params.prevCustomUploads[s];
     }
   }
+  if (params.locks.lighting && params.prevReferences.style) {
+    references.style = params.prevReferences.style;
+  }
 
   for (const cat of params.taxonomy.categories) {
-    const slotForCat = cat.template_slot ?? (cat.id === 'hair' ? 'hair' : undefined);
-    if (params.locks[cat.id]) {
+    const slotForCat =
+      cat.id === 'style'
+        ? undefined
+        : (cat.template_slot ?? (cat.id === 'hair' ? 'hair' : undefined));
+    const lockKey = cat.id;
+    if (params.locks[lockKey]) {
       if (params.prevSelection[cat.id]) selection[cat.id] = params.prevSelection[cat.id];
       if (slotForCat && params.prevReferences[slotForCat]) {
         references[slotForCat] = params.prevReferences[slotForCat];
@@ -3045,7 +3170,9 @@ export function hasAnyStylingDraftSelection(params: {
   selection: Selection;
   references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   customUploads: StylingCustomUploadMap;
+  cloudArtStyle?: StylingCloudArtStyle | null;
 }): boolean {
+  if (params.cloudArtStyle) return true;
   for (const picks of Object.values(params.selection)) {
     if (!Array.isArray(picks)) continue;
     for (const pick of picks) {
@@ -3076,12 +3203,16 @@ export function hasStylingCategorySelection(params: {
   selection: Selection;
   references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   customUploads: StylingCustomUploadMap;
+  cloudArtStyle?: StylingCloudArtStyle | null;
 }): boolean {
   if (params.catId === STYLING_RETOUCH_CATEGORY_ID) {
     return Boolean(params.retouchHasDraft);
   }
   if (params.catId === 'preset') {
     return Boolean(params.selectedPresetId || params.baseRecipeId || params.applyingPresetId);
+  }
+  if (params.catId === 'style' && params.cloudArtStyle) {
+    return true;
   }
   const hasMainPick = (params.selection[params.catId]?.length ?? 0) > 0;
   const hasSubPick = Boolean(
@@ -3101,6 +3232,7 @@ export function clearStylingCategoryDraft(params: {
   prevSelection: Selection;
   prevReferences: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   prevCustomUploads: StylingCustomUploadMap;
+  prevCloudArtStyle?: StylingCloudArtStyle | null;
   locks: Record<string, boolean>;
   prevSelectedPresetId?: string;
   prevBaseRecipeId?: string;
@@ -3108,6 +3240,7 @@ export function clearStylingCategoryDraft(params: {
   selection: Selection;
   references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   customUploads: StylingCustomUploadMap;
+  cloudArtStyle?: StylingCloudArtStyle | null;
   selectedPresetId?: string;
   baseRecipeId?: string;
 } {
@@ -3120,20 +3253,24 @@ export function clearStylingCategoryDraft(params: {
     }
     const references: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
     for (const s of Object.keys(params.prevReferences) as StylingRefSlot[]) {
-      if (params.locks[s] && params.prevReferences[s]) {
+      const lockKey = s === 'style' ? 'lighting' : s;
+      if (params.locks[lockKey] && params.prevReferences[s]) {
         references[s] = params.prevReferences[s];
       }
     }
     const customUploads: StylingCustomUploadMap = {};
     for (const s of Object.keys(params.prevCustomUploads) as StylingRefSlot[]) {
-      if (params.locks[s] && params.prevCustomUploads[s]) {
+      const lockKey = s === 'style' ? 'lighting' : s;
+      if (params.locks[lockKey] && params.prevCustomUploads[s]) {
         customUploads[s] = params.prevCustomUploads[s];
       }
     }
+    const cloudArtStyle = params.locks.style ? (params.prevCloudArtStyle ?? null) : null;
     return {
       selection,
       references,
       customUploads,
+      cloudArtStyle,
       selectedPresetId: undefined,
       baseRecipeId: undefined,
     };
@@ -3155,11 +3292,14 @@ export function clearStylingCategoryDraft(params: {
     delete references[params.slot];
     delete customUploads[params.slot];
   }
+  const cloudArtStyle =
+    params.catId === 'style' ? null : (params.prevCloudArtStyle ?? null);
 
   const baseRecipeId = hasAnyStylingDraftSelection({
     selection,
     references,
     customUploads,
+    cloudArtStyle,
   })
     ? params.prevBaseRecipeId
     : undefined;
@@ -3168,6 +3308,7 @@ export function clearStylingCategoryDraft(params: {
     selection,
     references,
     customUploads,
+    cloudArtStyle,
     selectedPresetId: undefined,
     baseRecipeId,
   };
@@ -3184,6 +3325,7 @@ export function isStylingPreviewSelected(params: {
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   customUploads?: StylingCustomUploadMap;
+  cloudArtStyle?: StylingCloudArtStyle | null;
 }): boolean {
   const { previewTarget } = params;
   if (!previewTarget) return false;
@@ -3193,6 +3335,9 @@ export function isStylingPreviewSelected(params: {
   if (previewTarget.isCustomUpload && previewTarget.slot) {
     const activeUpload = params.customUploads?.[previewTarget.slot];
     return Boolean(activeUpload) && String(activeUpload?.uri) === previewTarget.itemId;
+  }
+  if (previewTarget.catId === 'style' && !previewTarget.slot && params.cloudArtStyle) {
+    return params.cloudArtStyle.key === previewTarget.itemId;
   }
   const slotRef = previewTarget.slot ? params.references?.[previewTarget.slot] : undefined;
   if (

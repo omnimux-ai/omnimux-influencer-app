@@ -22,6 +22,7 @@ import {
   Shirt,
   Shuffle,
   Sparkles,
+  Sun,
   Trash2,
   Unlock,
   Upload,
@@ -72,6 +73,7 @@ import {
   DEFAULT_STYLING_CLOUD_SUBCATEGORY,
   DEFAULT_STYLING_OUTPUT_VIEW_MODE,
   MAX_STYLING_TOTAL_IMAGES,
+  STYLING_ART_STYLE_SUBCATEGORY_FILTERS,
   STYLING_CLOUD_SUBCATEGORY_FILTERS,
   THREE_VIEW_ALLOWED_CATEGORIES,
   THREE_VIEW_LOCKED_ASPECT_RATIO,
@@ -126,6 +128,7 @@ import {
   resolveStylingTierSpec,
   toggleRetouchCloudReference,
   type OnboardingStudioGuideStep,
+  type StylingCloudArtStyle,
   type StylingCustomUploadItem,
   type StylingCustomUploadMap,
   type StylingGenerationTierId,
@@ -202,6 +205,7 @@ interface PreviewTargetState {
   isCustomUpload?: boolean;
   slot?: StylingRefSlot;
   cloudRef?: StylingReferenceInput;
+  artStyle?: StylingCloudArtStyle;
 }
 
 const CLOUD_CONTAIN_SLOTS = new Set<StylingRefSlot>([
@@ -234,6 +238,7 @@ function countDistinctActiveVisualRefs(
 function buildCloudPreviewTarget(
   card: PublicStyleCard,
   slot: StylingRefSlot,
+  catId: string = slot,
 ): PreviewTargetState | null {
   try {
     const selected = selectPublicStyleAsset(
@@ -244,7 +249,7 @@ function buildCloudPreviewTarget(
     );
     const ref = toStylingPublicReference(selected);
     return {
-      catId: slot,
+      catId,
       itemId: publicStyleReferenceKey(selected.ref),
       title: selected.title,
       imageSource: selected.imageUrl,
@@ -255,6 +260,36 @@ function buildCloudPreviewTarget(
   } catch {
     return null;
   }
+}
+
+function buildArtStylePreviewTarget(card: PublicStyleCard): PreviewTargetState | null {
+  const variantKey = card.variant ?? card.asset.defaultVariant;
+  const imageUrl =
+    card.asset.variants.find((v) => v.key === variantKey)?.imageUrl ??
+    card.asset.variants[0]?.imageUrl ??
+    card.asset.imageUrl;
+  if (!imageUrl) return null;
+  const cardKey = publicStyleReferenceKey({
+    asset_id: card.asset.id,
+    revision: card.asset.revision,
+    variant: variantKey,
+    usage: 'style',
+  });
+  return {
+    catId: 'style',
+    itemId: cardKey,
+    title: card.title,
+    imageSource: imageUrl,
+    isContain: false,
+    artStyle: {
+      key: cardKey,
+      assetId: card.asset.id,
+      title: card.title,
+      description: card.asset.description ?? card.title,
+      imageUrl,
+      subCategory: card.asset.subCategory,
+    },
+  };
 }
 
 interface StylingSubjectDraft {
@@ -320,6 +355,8 @@ function renderCategoryIcon(catId: string, active: boolean): ReactNode {
       return <Gem size={size} color={color} />;
     case 'scene':
       return <Camera size={size} color={color} />;
+    case 'lighting':
+      return <Sun size={size} color={color} />;
     case 'style':
       return <LayoutGrid size={size} color={color} />;
     case 'pose':
@@ -476,6 +513,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
     return initial;
   });
+  const [cloudArtStyle, setCloudArtStyle] = useState<StylingCloudArtStyle | null>(null);
+  const [artStyleSubcategoryFilter, setArtStyleSubcategoryFilter] = useState<string>('all');
+  const [artStyleBrowseSeed, setArtStyleBrowseSeed] = useState<string>(() =>
+    createPublicStyleBrowseSeed(),
+  );
   const [customUploads, setCustomUploads] = useState<StylingCustomUploadMap>({});
   const [guideDismissed, setGuideDismissed] = useState(false);
   const [importedCustomUploads, setImportedCustomUploads] = useState<StylingCustomUploadMap>({});
@@ -512,6 +554,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setRetouchCloudPropFilter('all');
     setCloudBrowseSeed(undefined);
     setCloudReferences({});
+    setCloudArtStyle(null);
     setPreviewTarget(null);
   }
   const [stageHeight, setStageHeight] = useState(0);
@@ -527,6 +570,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const cardsRailScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const propCardsRailRef = useRef<FlatList<StylingTaxonomyOption>>(null);
   const cloudCardsRailRef = useRef<FlatList<PublicStyleCard>>(null);
+  const artStyleCardsRailRef = useRef<FlatList<PublicStyleCard>>(null);
   const subjectPagerRef = useRef<FlatList<StylingSubjectDraft>>(null);
   const subjectStripScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const pagerIndexRef = useRef(safeActiveSubjectIndex);
@@ -700,6 +744,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     dataMode === 'live' &&
     Boolean(activeSlot && activeSlotSupported) &&
     (!isStudioSheet || isSlotAllowedInThreeView(activeSlot!));
+  const isLiveArtStyleCat = dataMode === 'live' && activeCat === 'style' && !isStudioSheet;
   const activeCloudSubcategory = activeSlot
     ? (cloudSubcategoryFilters[activeSlot] ?? DEFAULT_STYLING_CLOUD_SUBCATEGORY[activeSlot] ?? 'all')
     : 'all';
@@ -709,6 +754,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     enabled: isLiveCloudSlot && Boolean(activeCloudBrowseSeed),
     browseSeed: activeCloudBrowseSeed,
     subcategory: activeSlot === 'hair' ? undefined : activeCloudSubcategory,
+    facets: activeSlot === 'style' ? { style_kind: 'lighting' } : undefined,
+  });
+
+  const artStyleCatalog = usePublicStyleCatalog('style', {
+    enabled: isLiveArtStyleCat,
+    browseSeed: artStyleBrowseSeed,
+    subcategory: artStyleSubcategoryFilter,
+    facets: { style_kind: 'art_style' },
   });
 
   const visibleCloudCards = useMemo(() => {
@@ -725,7 +778,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     cardsRailScrollRef.current?.scrollTo({ x: 0, animated: false });
     propCardsRailRef.current?.scrollToOffset({ offset: 0, animated: false });
     cloudCardsRailRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [activeCat, activeCloudSubcategory, hairCategoryFilter, propCategoryFilter]);
+    artStyleCardsRailRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [activeCat, activeCloudSubcategory, artStyleSubcategoryFilter, hairCategoryFilter, propCategoryFilter]);
 
   const presetCategories = useMemo(
     () => getAvailablePresetCategories(STYLING_PRESETS),
@@ -884,8 +938,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const activeRecipeTags = useMemo(() => {
     const tags: { catId: string; targetCatId: string; label: string; locked: boolean }[] = [];
-    for (const catId of ['makeup', 'costume', 'hair', 'hair_colour', 'scene', 'style', 'accessory', 'pose', 'body_type', 'furniture', 'animal']) {
+    for (const catId of ['makeup', 'costume', 'hair', 'hair_colour', 'scene', 'lighting', 'style', 'accessory', 'pose', 'body_type', 'furniture', 'animal']) {
       if (catId === 'hair_colour' && (selection.hair?.length || customUploads.hair || cloudReferences.hair)) {
+        continue;
+      }
+      if (catId === 'style' && cloudArtStyle) {
+        tags.push({
+          catId,
+          targetCatId: 'style',
+          label: cloudArtStyle.title,
+          locked: Boolean(locks.style),
+        });
         continue;
       }
       const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
@@ -922,7 +985,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       }
     }
     return tags;
-  }, [cloudReferences, customUploads, locks, selection, taxonomy]);
+  }, [cloudArtStyle, cloudReferences, customUploads, locks, selection, taxonomy]);
 
   const confirmMediaItems = useMemo(() => {
     const items: { key: string; label: string; source: string | number; isContain?: boolean }[] = [];
@@ -970,6 +1033,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         });
       }
     }
+    if (!isStudioSheet && cloudArtStyle) {
+      items.push({
+        key: `art-style-${cloudArtStyle.assetId}`,
+        label: cloudArtStyle.title,
+        source: cloudArtStyle.imageUrl,
+        isContain: false,
+      });
+    }
     const bodyOptId = selection.body_type?.[0];
     if (bodyOptId) {
       const bodyImg = resolveBuiltInOptionImage('body_type', bodyOptId);
@@ -1002,6 +1073,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     return items;
   }, [
     baseRecipeId,
+    cloudArtStyle,
     cloudReferences,
     customUploads,
     isStudioSheet,
@@ -1037,12 +1109,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           'furniture',
           'animal',
           'scene',
+          'lighting',
           'style',
         ];
     for (const catId of summaryCategories) {
       if (isStudioSheet && !isCategoryAllowedInThreeView(catId)) continue;
       if (catId === 'body_type' && hasBodyMedia) continue;
       if (catId === 'furniture' && hasFurnitureMedia) continue;
+      if (catId === 'style' && cloudArtStyle) continue;
       const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
       if (slot && (customUploads[slot] || cloudReferences[slot])) continue;
       const optId = selection[catId]?.[0];
@@ -1056,7 +1130,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       });
     }
     return items;
-  }, [cloudReferences, customUploads, isStudioSheet, selection, taxonomy]);
+  }, [cloudArtStyle, cloudReferences, customUploads, isStudioSheet, selection, taxonomy]);
 
   const readinessCheck = useMemo(() => {
     if (subjects.length === 0) return { ok: false, reason: '请先上传素颜原片' };
@@ -1081,6 +1155,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       presetId: selectedPresetId ?? baseRecipeId,
       selection,
       references: placeholderRefs,
+      cloudArtStyle: isStudioSheet ? null : cloudArtStyle,
       customUploadSlots: customUploads,
       userPrompt: prompt,
       taxonomy: dataMode === 'live' ? gatewayCapabilities.styling?.taxonomy : undefined,
@@ -1114,6 +1189,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     gatewayCapabilities.styling?.models,
     gatewayCapabilities.styling?.referenceSlots,
     gatewayCapabilities.styling?.taxonomy,
+    cloudArtStyle,
     cloudReferences,
     isStudioSheet,
     outputViewMode,
@@ -1360,7 +1436,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
     setImportedCustomUploads((prev) => ({ ...prev, [slot]: upload }));
     const nextDraft = applyCustomUploadToDraft({
-      catId: slot,
+      catId: slot === 'style' ? 'lighting' : slot,
       slot,
       upload,
       prevSelection: selection,
@@ -1442,6 +1518,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setSelection(nextDraft.selection);
     setCloudReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
+    if (!locks.style) {
+      setCloudArtStyle(null);
+    }
   };
 
   const activeGuideStep = useMemo(
@@ -1488,6 +1567,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           selection: nextSelection,
           references: cloudReferences,
           customUploads,
+          cloudArtStyle,
         })
       ) {
         setBaseRecipeId(undefined);
@@ -1506,6 +1586,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setSelection(nextDraft.selection);
     setCloudReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
+    if (catId === 'style') {
+      setCloudArtStyle(null);
+    }
   };
 
   const randomizeUnlocked = () => {
@@ -1523,6 +1606,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setSelection(nextDraft.selection);
     setCloudReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
+    if (!locks.style) {
+      setCloudArtStyle(null);
+    }
     setPreviewTarget(null);
   };
 
@@ -1798,6 +1884,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           aspectRatio: effectiveSubmitAspectRatio,
           selection,
           references: cloudReferences,
+          cloudArtStyle: isStudioSheet ? null : cloudArtStyle,
           customUploadSlots: customUploads,
           presetId: selectedPresetId,
           recipePresetId: activeRecipeId,
@@ -1849,8 +1936,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         selection,
         references: cloudReferences,
         customUploads,
+        cloudArtStyle,
       }),
-    [cloudReferences, customUploads, previewTarget, selectedPresetId, selection],
+    [cloudArtStyle, cloudReferences, customUploads, previewTarget, selectedPresetId, selection],
   );
   const isSubjectImageFailed =
     subjectUri !== null && Boolean(failedSubjectUris[subjectKey(subjectUri)]);
@@ -1868,6 +1956,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         selection,
         references: cloudReferences,
         customUploads,
+        cloudArtStyle,
       }) || Boolean(activeSlot && importedCustomUploads[activeSlot])
     : false;
 
@@ -1881,6 +1970,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       prevSelection: selection,
       prevReferences: cloudReferences,
       prevCustomUploads: customUploads,
+      prevCloudArtStyle: cloudArtStyle,
       locks,
       prevSelectedPresetId: selectedPresetId,
       prevBaseRecipeId: baseRecipeId,
@@ -1888,6 +1978,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setSelection(nextDraft.selection);
     setCloudReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
+    setCloudArtStyle(nextDraft.cloudArtStyle ?? null);
     setSelectedPresetId(nextDraft.selectedPresetId);
     setBaseRecipeId(nextDraft.baseRecipeId);
     if (activeMenuSpec.id === 'preset') {
@@ -2424,6 +2515,31 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         setSelection(nextDraft.selection);
                         setCloudReferences(nextDraft.references);
                         setCustomUploads(nextDraft.customUploads);
+                      } else if (previewTarget.artStyle) {
+                        const targetStyle = previewTarget.artStyle;
+                        void Haptics.selectionAsync().catch(() => undefined);
+                        setSelectedPresetId(undefined);
+                        if (isPreviewSelected) {
+                          setCloudArtStyle(null);
+                          if (
+                            !hasAnyStylingDraftSelection({
+                              selection,
+                              references: cloudReferences,
+                              customUploads,
+                              cloudArtStyle: null,
+                            })
+                          ) {
+                            setBaseRecipeId(undefined);
+                          }
+                          return;
+                        }
+                        setSelection((prev) => {
+                          if (!prev.style) return prev;
+                          const next = { ...prev };
+                          delete next.style;
+                          return next;
+                        });
+                        setCloudArtStyle(targetStyle);
                       } else if (previewTarget.cloudRef && previewTarget.slot) {
                         const slot = previewTarget.slot;
                         if (isPreviewSelected) {
@@ -2437,6 +2553,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                               selection,
                               references: nextRefs,
                               customUploads,
+                              cloudArtStyle,
                             })
                           ) {
                             setBaseRecipeId(undefined);
@@ -3060,21 +3177,31 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       </ScrollView>
                     ) : (
                       <View style={styles.panelTools}>
-                        {isLiveCloudSlot && activeSlot ? (
+                        {(isLiveCloudSlot && activeSlot) || isLiveArtStyleCat ? (
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel="换一批"
                             hitSlop={4}
                             onPress={() => {
                               void Haptics.selectionAsync().catch(() => undefined);
-                              setCloudBrowseSeeds((prev) => ({
-                                ...prev,
-                                [activeSlot]: createPublicStyleBrowseSeed(),
-                              }));
-                              cloudCardsRailRef.current?.scrollToOffset({
-                                offset: 0,
-                                animated: false,
-                              });
+                              if (isLiveArtStyleCat) {
+                                setArtStyleBrowseSeed(createPublicStyleBrowseSeed());
+                                artStyleCardsRailRef.current?.scrollToOffset({
+                                  offset: 0,
+                                  animated: false,
+                                });
+                                return;
+                              }
+                              if (activeSlot) {
+                                setCloudBrowseSeeds((prev) => ({
+                                  ...prev,
+                                  [activeSlot]: createPublicStyleBrowseSeed(),
+                                }));
+                                cloudCardsRailRef.current?.scrollToOffset({
+                                  offset: 0,
+                                  animated: false,
+                                });
+                              }
                             }}
                             style={({ pressed }) => [
                               styles.miniToolBtn,
@@ -3170,6 +3297,40 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                               ]}
                             >
                               {cat.labelZh}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  ) : isLiveArtStyleCat ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.subStrip}
+                    >
+                      {STYLING_ART_STYLE_SUBCATEGORY_FILTERS.map((cat) => {
+                        const picked = artStyleSubcategoryFilter === cat.id;
+                        return (
+                          <Pressable
+                            key={cat.id}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: picked }}
+                            onPress={() => {
+                              void Haptics.selectionAsync().catch(() => undefined);
+                              setArtStyleSubcategoryFilter(cat.id);
+                            }}
+                            style={[
+                              styles.subChip,
+                              picked && { backgroundColor: accent.container },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.subChipText,
+                                picked && { color: accent.onContainer, fontWeight: '600' },
+                              ]}
+                            >
+                              {cat.label}
                             </Text>
                           </Pressable>
                         );
@@ -3362,7 +3523,140 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       );
                     };
 
+                    if (isLiveArtStyleCat) {
+                      return (
+                        <FlatList<PublicStyleCard>
+                          ref={artStyleCardsRailRef}
+                          horizontal
+                          data={artStyleCatalog.cards}
+                          keyExtractor={(card) => card.key}
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={styles.cardsRail}
+                          onEndReached={() => {
+                            if (artStyleCatalog.hasMore && !artStyleCatalog.loadingMore) {
+                              void artStyleCatalog.loadMore();
+                            }
+                          }}
+                          onEndReachedThreshold={0.4}
+                          initialNumToRender={8}
+                          maxToRenderPerBatch={8}
+                          windowSize={5}
+                          ListEmptyComponent={
+                            artStyleCatalog.loading ? (
+                              <View style={styles.cloudSkeletonRow}>
+                                {[0, 1, 2, 3, 4].map((idx) => (
+                                  <View key={idx} style={styles.tplCard}>
+                                    <View style={styles.cloudSkeletonThumb} />
+                                    <View style={styles.cloudSkeletonLine} />
+                                  </View>
+                                ))}
+                              </View>
+                            ) : artStyleCatalog.error ? (
+                              <View style={styles.cloudStateBox}>
+                                <Text style={styles.cloudStateText}>风格加载失败</Text>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel="重试加载风格"
+                                  onPress={() => artStyleCatalog.refresh()}
+                                  style={styles.cloudRetryBtn}
+                                >
+                                  <RotateCcw size={13} color={COLORS.textPrimary} />
+                                  <Text style={styles.cloudRetryText}>重试</Text>
+                                </Pressable>
+                              </View>
+                            ) : (
+                              <View style={styles.cloudStateBox}>
+                                <Text style={styles.cloudStateText}>暂无可用风格</Text>
+                              </View>
+                            )
+                          }
+                          ListFooterComponent={
+                            artStyleCatalog.loadingMore ? (
+                              <View style={styles.cloudFooterLoader}>
+                                <ActivityIndicator size="small" color={COLORS.textSecondary} />
+                              </View>
+                            ) : undefined
+                          }
+                          renderItem={({ item: card }) => {
+                            const variantKey = card.variant ?? card.asset.defaultVariant;
+                            const cardRefKey = publicStyleReferenceKey({
+                              asset_id: card.asset.id,
+                              revision: card.asset.revision,
+                              variant: variantKey,
+                              usage: 'style',
+                            });
+                            const picked = cloudArtStyle?.key === cardRefKey;
+                            const previewing =
+                              previewTarget?.catId === 'style' &&
+                              !previewTarget.slot &&
+                              previewTarget.itemId === cardRefKey;
+                            const thumbSource =
+                              card.asset.imageUrl ??
+                              card.asset.variants.find((v) => v.key === variantKey)?.imageUrl ??
+                              card.asset.variants[0]?.imageUrl;
+                            return (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={card.title}
+                                accessibilityState={{ selected: picked }}
+                                onPress={() => {
+                                  const target = buildArtStylePreviewTarget(card);
+                                  if (!target) return;
+                                  void Haptics.selectionAsync().catch(() => undefined);
+                                  setPreviewTarget(target);
+                                }}
+                                style={styles.tplCard}
+                              >
+                                <View
+                                  style={[
+                                    styles.tplThumb,
+                                    styles.tplThumbMedia,
+                                    previewing && styles.tplThumbPreview,
+                                    picked && { borderColor: accent.primary },
+                                  ]}
+                                >
+                                  {thumbSource ? (
+                                    <AmbientMediaImage
+                                      source={thumbSource}
+                                      accessibilityLabel=""
+                                      recyclingKey={cardRefKey}
+                                      fit="cover"
+                                      contentPosition="top"
+                                      blurRadius={8}
+                                    />
+                                  ) : null}
+                                  {picked ? (
+                                    <View
+                                      style={[
+                                        styles.checkBadge,
+                                        { backgroundColor: accent.primary },
+                                      ]}
+                                    >
+                                      <Check size={12} color={accent.onPrimary} />
+                                    </View>
+                                  ) : null}
+                                </View>
+                                <Text
+                                  style={[
+                                    styles.tplName,
+                                    (picked || previewing) && {
+                                      color: accent.light,
+                                      fontWeight: '600',
+                                    },
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {card.title}
+                                </Text>
+                              </Pressable>
+                            );
+                          }}
+                        />
+                      );
+                    }
+
                     if (isLiveCloudSlot && activeSlot) {
+                      const activeCatId = activeMenuSpec.id;
                       const activeSlotRef = cloudReferences[activeSlot];
                       const activeRefKey =
                         activeSlotRef?.template_id && activeSlotRef?.revision
@@ -3433,7 +3727,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                             });
                             const picked = activeRefKey === cardRefKey;
                             const previewing =
-                              previewTarget?.catId === activeSlot &&
+                              previewTarget?.catId === activeCatId &&
                               previewTarget.itemId === cardRefKey;
                             const thumbSource =
                               card.asset.imageUrl ??
@@ -3445,7 +3739,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                 accessibilityLabel={card.title}
                                 accessibilityState={{ selected: picked }}
                                 onPress={() => {
-                                  const target = buildCloudPreviewTarget(card, activeSlot);
+                                  const target = buildCloudPreviewTarget(
+                                    card,
+                                    activeSlot,
+                                    activeCatId,
+                                  );
                                   if (!target) return;
                                   void Haptics.selectionAsync().catch(() => undefined);
                                   setPreviewTarget(target);
@@ -3608,6 +3906,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     selection,
                     references: cloudReferences,
                     customUploads,
+                    cloudArtStyle,
                   });
                   return (
                     <Pressable

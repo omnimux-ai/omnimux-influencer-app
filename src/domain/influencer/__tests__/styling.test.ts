@@ -6,6 +6,7 @@ import {
   IDENTITY_MULTIVIEW_REALISM_ANCHOR,
   MAX_STYLING_TOTAL_IMAGES,
   RETOUCH_PROMPT_SUGGESTIONS,
+  STYLING_ART_STYLE_SUBCATEGORY_FILTERS,
   STYLING_ASPECT_RATIOS,
   STYLING_BACKGROUND_FUSION_ANCHOR,
   STYLING_BODY_TYPE_ASSET_KEYS,
@@ -13,6 +14,7 @@ import {
   STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR,
   STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR,
   STYLING_IDENTITY_FIDELITY_ANCHOR,
+  STYLING_STYLIZED_IDENTITY_ANCHOR,
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
   STYLING_PRESERVE_ORIGINAL_COSTUME_ANCHOR,
@@ -109,7 +111,7 @@ describe('styling domain compiler and presets', () => {
   it('validates all built-in styling presets against fallback taxonomy and trusted URLs', () => {
     const catMap = new Map(FALLBACK_STYLING_TAXONOMY.categories.map((c) => [c.id, c]));
     expect(STYLING_PRESETS.length).toBeGreaterThanOrEqual(4);
-    expect(STYLING_MENU_CATEGORIES.length).toBe(12);
+    expect(STYLING_MENU_CATEGORIES.length).toBe(13);
 
     for (const preset of STYLING_PRESETS) {
       expect(preset).not.toHaveProperty('framing');
@@ -660,6 +662,7 @@ describe('styling domain compiler and presets', () => {
     expect(resolveStylingPreviewActionLabel({ catId: 'accessory', isSelected: false })).toBe('选用此饰品');
     expect(resolveStylingPreviewActionLabel({ catId: 'scene', isSelected: false })).toBe('选用此场景');
     expect(resolveStylingPreviewActionLabel({ catId: 'pose', isSelected: false })).toBe('选用此姿势');
+    expect(resolveStylingPreviewActionLabel({ catId: 'lighting', isSelected: false })).toBe('选用此光影');
     expect(resolveStylingPreviewActionLabel({ catId: 'style', isSelected: false })).toBe('选用此风格');
     expect(resolveStylingPreviewActionLabel({ catId: 'animal', isSelected: false })).toBe('选用此动物');
     expect(resolveStylingPreviewActionLabel({ catId: 'furniture', isSelected: false })).toBe('选用此道具');
@@ -842,6 +845,7 @@ describe('styling domain compiler and presets', () => {
     }
     for (const anchor of [
       STYLING_IDENTITY_FIDELITY_ANCHOR,
+  STYLING_STYLIZED_IDENTITY_ANCHOR,
       STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR,
       STYLING_BACKGROUND_FUSION_ANCHOR,
       IDENTITY_MULTIVIEW_REALISM_ANCHOR,
@@ -1623,6 +1627,7 @@ describe('styling domain compiler and presets', () => {
       selection: { costume: ['new_chinese'] },
       references: {},
       customUploads: {},
+      cloudArtStyle: null,
       selectedPresetId: undefined,
       baseRecipeId: 'styling-new-chinese-chic',
     });
@@ -1648,6 +1653,7 @@ describe('styling domain compiler and presets', () => {
       selection: {},
       references: {},
       customUploads: {},
+      cloudArtStyle: null,
       selectedPresetId: undefined,
       baseRecipeId: undefined,
     });
@@ -1680,6 +1686,7 @@ describe('styling domain compiler and presets', () => {
       customUploads: {
         hair: { uri: 'file:///locked-hair.jpg' },
       },
+      cloudArtStyle: null,
       selectedPresetId: undefined,
       baseRecipeId: undefined,
     });
@@ -3051,6 +3058,166 @@ describe('styling domain compiler and presets', () => {
         variant: 'front',
       },
     ]);
+  });
+
+  it('splits lighting (image AssetRef) and art style (prompt-only) orthogonally and swaps identity anchor for non-photoreal styles', () => {
+    expect(STYLING_ART_STYLE_SUBCATEGORY_FILTERS.map((c) => c.id)).toEqual([
+      'all',
+      'film_retro',
+      'editorial_photo',
+      'anime_illustration',
+      'traditional_art',
+      'stylized_3d',
+    ]);
+    expect(STYLING_MENU_CATEGORIES.find((c) => c.id === 'lighting')).toEqual({
+      id: 'lighting',
+      label: '光影',
+      slot: 'style',
+    });
+    expect(STYLING_MENU_CATEGORIES.find((c) => c.id === 'style')).toEqual({
+      id: 'style',
+      label: '风格',
+    });
+
+    const animeStyle = {
+      key: 'style-art-jp-translucent-cel@r1/default',
+      assetId: 'style-art-jp-translucent-cel',
+      title: '日系透明赛璐珞',
+      description: '现代日系高清透明赛璐珞平涂插画，纤细干净线稿，通透眸光与清亮逆光发丝',
+      imageUrl: 'https://files.omnimux.ai/asset-catalog/v1/media/style-art-jp-translucent-cel/abc.png',
+      subCategory: 'anime_illustration',
+    };
+    const lightingRef = {
+      slot: 'style' as const,
+      url: 'https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L013_front.webp',
+      market: 'cn' as const,
+      template_id: 'shisei-light-l013',
+      revision: 'r1',
+      variant: 'front',
+      title: '北窗柔光（标准）',
+    };
+
+    const animeStacked = compileStylingRecipePrompt({
+      selection: {},
+      references: { style: lightingRef },
+      cloudArtStyle: animeStyle,
+    });
+    expect(animeStacked).toContain(STYLING_STYLIZED_IDENTITY_ANCHOR);
+    expect(animeStacked).not.toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(animeStacked).toContain('画面风格：现代日系高清透明赛璐珞平涂插画');
+    expect(animeStacked).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.style);
+    expect(animeStacked).not.toContain(STYLING_DEFAULT_OPTICAL_REALISM_ANCHOR);
+    expect(animeStacked).not.toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
+
+    const filmPrompt = compileStylingRecipePrompt({
+      selection: {},
+      cloudArtStyle: {
+        title: '35mm 暖调胶片',
+        description: '35mm 模拟暖调胶片摄影，细腻有机颗粒，温润琥珀肤色',
+        subCategory: 'film_retro',
+      },
+    });
+    expect(filmPrompt).toContain(STYLING_IDENTITY_FIDELITY_ANCHOR);
+    expect(filmPrompt).toContain('画面风格：35mm 模拟暖调胶片摄影');
+
+    expect(
+      hasAnyStylingDraftSelection({
+        selection: {},
+        references: {},
+        customUploads: {},
+        cloudArtStyle: animeStyle,
+      }),
+    ).toBe(true);
+    expect(
+      hasStylingCategorySelection({
+        catId: 'style',
+        selection: {},
+        references: { style: lightingRef },
+        customUploads: {},
+        cloudArtStyle: null,
+      }),
+    ).toBe(false);
+    expect(
+      hasStylingCategorySelection({
+        catId: 'lighting',
+        slot: 'style',
+        selection: {},
+        references: { style: lightingRef },
+        customUploads: {},
+        cloudArtStyle: animeStyle,
+      }),
+    ).toBe(true);
+    expect(
+      isStylingPreviewSelected({
+        previewTarget: { catId: 'style', itemId: animeStyle.key },
+        selection: {},
+        references: { style: lightingRef },
+        cloudArtStyle: animeStyle,
+      }),
+    ).toBe(true);
+
+    const clearedStyle = clearStylingCategoryDraft({
+      catId: 'style',
+      prevSelection: {},
+      prevReferences: { style: lightingRef },
+      prevCustomUploads: {},
+      prevCloudArtStyle: animeStyle,
+      locks: {},
+    });
+    expect(clearedStyle.cloudArtStyle).toBeNull();
+    expect(clearedStyle.references.style).toEqual(lightingRef);
+
+    const clearedLighting = clearStylingCategoryDraft({
+      catId: 'lighting',
+      slot: 'style',
+      prevSelection: {},
+      prevReferences: { style: lightingRef },
+      prevCustomUploads: {},
+      prevCloudArtStyle: animeStyle,
+      locks: {},
+    });
+    expect(clearedLighting.references.style).toBeUndefined();
+    expect(clearedLighting.cloudArtStyle).toEqual(animeStyle);
+
+    const clearedPresetLocked = clearStylingCategoryDraft({
+      catId: 'preset',
+      prevSelection: {},
+      prevReferences: { style: lightingRef },
+      prevCustomUploads: {},
+      prevCloudArtStyle: animeStyle,
+      locks: { lighting: true },
+    });
+    expect(clearedPresetLocked.cloudArtStyle).toBeNull();
+    expect(clearedPresetLocked.references.style).toEqual(lightingRef);
+
+    const clearedPresetStyleLocked = clearStylingCategoryDraft({
+      catId: 'preset',
+      prevSelection: {},
+      prevReferences: { style: lightingRef },
+      prevCustomUploads: {},
+      prevCloudArtStyle: animeStyle,
+      locks: { style: true },
+    });
+    expect(clearedPresetStyleLocked.cloudArtStyle).toEqual(animeStyle);
+    expect(clearedPresetStyleLocked.references.style).toBeUndefined();
+
+    const randomizedWithLightingLock = randomizeUnlockedStylingDraft({
+      taxonomy: FALLBACK_STYLING_TAXONOMY,
+      prevSelection: { style: ['natural_photo'] },
+      prevReferences: { style: lightingRef },
+      prevCustomUploads: {},
+      locks: { lighting: true },
+      pickIndex: () => 0,
+    });
+    expect(randomizedWithLightingLock.references.style).toEqual(lightingRef);
+    expect(randomizedWithLightingLock.selection.style).toHaveLength(1);
+
+    const orthogonalPrompt = compileStylingRecipePrompt({
+      selection: { style: ['film_35mm'] },
+      references: { style: lightingRef },
+    });
+    expect(orthogonalPrompt).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.style);
+    expect(orthogonalPrompt).toContain('35mm');
   });
 });
 
