@@ -573,21 +573,41 @@ describe('converged motion MVP remake recipe', () => {
       const name = match[2]!;
       const promptText = match[3]!;
       expect(promptText.trim().length).toBeGreaterThan(0);
-      const res = prepareRemakeStyleReferences({
+      const resNoAsset = prepareRemakeStyleReferences({
         mode: 'mock',
         overrides: { ...DEFAULT_STYLE_OVERRIDES, outfit: id },
         customImages: {},
         mockPresets: { outfit: [{ id, name, prompt: promptText }] },
       });
-      expect(res.styleRefs).toEqual([]);
-      const compiled = res.presetLabels.outfit;
+      expect(resNoAsset.styleRefs).toEqual([]);
+      const compiled = resNoAsset.presetLabels.outfit;
       expect(compiled).toBe(`${name}（${promptText}）`);
       expect(compiled).not.toContain('·');
       expect(compiled).not.toContain('✦');
       for (const word of FORBIDDEN_MOTION_EDIT_WORDS) {
         expect(compiled).not.toContain(word);
       }
+
+      const resWithAsset = prepareRemakeStyleReferences({
+        mode: 'mock',
+        overrides: { ...DEFAULT_STYLE_OVERRIDES, outfit: id },
+        customImages: {},
+        mockPresets: { outfit: [{ id, name, prompt: promptText, asset: 42 }] },
+      });
+      expect(resWithAsset.styleRefs).toEqual([{ dim: 'outfit', label: name, asset: 42 }]);
     }
+
+    // When a reference image is attached for a preset dimension, compileRemakePrompt emits only @图片N.
+    expect(
+      compileRemakePrompt(
+        { ...DEFAULT_STYLE_OVERRIDES, outfit: 'costume-1', scene: 'scene-1' },
+        { outfit: '奶油色牛仔短裤（Cream denim shorts）', scene: '温馨卧室 047' },
+        [
+          { imageIndex: 1, kind: 'identity', roleLabel: '主出镜形象' },
+          { imageIndex: 2, kind: 'style', roleLabel: '服装参考', dim: 'outfit' },
+        ],
+      ),
+    ).toBe('服装参考 @图片2，场景采用 温馨卧室 047');
   });
 
   it('builds structured 1:1 image_tags with dedup-first precedence and rune truncation', () => {
@@ -782,6 +802,35 @@ describe('converged motion MVP remake recipe', () => {
         styleRefs: fourStyleRefs,
       }),
     ).toEqual({ remainingTotal: 5, allowedCustomMax: 3 });
+
+    // Counts catalog and mock asset refs even when identity is null (deduplicated).
+    const sharedCatalogRef = {
+      asset_id: 'costume-shared',
+      revision: 'r1',
+      variant: 'default',
+      usage: 'costume' as const,
+    };
+    const presetStyleRefs = [
+      { dim: 'outfit' as const, label: '服装预设', catalogRef: sharedCatalogRef },
+      { dim: 'hair' as const, label: '发型预设', asset: 101 },
+      { dim: 'scene' as const, label: '场景预设', catalogRef: sharedCatalogRef },
+      { dim: 'accessory' as const, label: '配饰预设', asset: 101 },
+    ];
+    expect(
+      computeRemainingRemakeCustomImageSlots({
+        identity: null,
+        styleRefs: presetStyleRefs,
+      }),
+    ).toEqual({ remainingTotal: 7, allowedCustomMax: 3 });
+    expect(
+      computeRemainingRemakeCustomImageSlots({
+        identity: heavyIdentity,
+        styleRefs: [
+          { dim: 'outfit', label: '服装预设', catalogRef: sharedCatalogRef },
+          { dim: 'hair', label: '发型预设', asset: 101 },
+        ],
+      }),
+    ).toEqual({ remainingTotal: 3, allowedCustomMax: 3 });
 
     // Detects overflow vs deduplicated URIs
     const fullPlan = buildMotionReferencePlan({

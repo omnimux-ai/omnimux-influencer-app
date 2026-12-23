@@ -117,6 +117,7 @@ import {
 import {
   APP_PUBLIC_ASSET_MARKET,
   PUBLIC_STYLE_USAGE,
+  PublicStyleCatalogError,
   publicStyleReferenceKey,
   type PublicStyleAsset,
   type PublicStyleReference,
@@ -141,6 +142,7 @@ import {
   buildMotionReferencePlan,
   compileRemakePrompt,
   countOmittedCustomRefImages,
+  motionCatalogRequests,
   motionPromptReferences,
   pinDefaultIdentityFirst,
   prepareRemakeStyleReferences,
@@ -5551,6 +5553,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
     const isUploadsReady = (scope: IdentityStorageScope | null): boolean => {
       const imagesReady = snapshotRefPlan.every((planItem) => {
+        if (planItem.catalogUses?.length) return true;
         if (planItem.remoteUrl && planItem.remoteUrl.startsWith('http')) return true;
         if (!planItem.localUri) return true;
         const key = buildScopedLocalUploadCacheKey(scope, planItem.localUri);
@@ -5600,57 +5603,69 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             customRefCacheUpdate?: { customId?: string; localUri: string; url: string };
           };
 
-          const resolveImagesPromise = runWithConcurrencyLimit(
-            snapshotRefPlan,
-            DEFAULT_UPLOAD_CONCURRENCY,
-            async (planItem): Promise<ResolvedPlanEntry> => {
-              let resolvedUrl = planItem.remoteUrl;
-              let identityCacheUpdate: ResolvedPlanEntry['identityCacheUpdate'];
-              let styleCustomCacheUpdate: ResolvedPlanEntry['styleCustomCacheUpdate'];
-              let customRefCacheUpdate: ResolvedPlanEntry['customRefCacheUpdate'];
+          const catalogRequests = motionCatalogRequests(snapshotRefPlan);
+          const resolveImagesPromise = (async () => {
+            const publicUrls = catalogRequests.length
+              ? await gatewayApi.resolvePublicStyleReferences(catalogRequests)
+              : new Map<string, string>();
+            return runWithConcurrencyLimit(
+              snapshotRefPlan,
+              DEFAULT_UPLOAD_CONCURRENCY,
+              async (planItem): Promise<ResolvedPlanEntry> => {
+                let resolvedUrl = planItem.remoteUrl;
+                let identityCacheUpdate: ResolvedPlanEntry['identityCacheUpdate'];
+                let styleCustomCacheUpdate: ResolvedPlanEntry['styleCustomCacheUpdate'];
+                let customRefCacheUpdate: ResolvedPlanEntry['customRefCacheUpdate'];
 
-              if (!resolvedUrl && planItem.localUri) {
-                const uploadedUrl = await uploadLocalOrAssetImageToGateway({
-                  token,
-                  source: planItem.localUri,
-                  tag: planItem.fileName,
-                  knownMeta: {
-                    bytes: planItem.bytes,
-                    mimeType: planItem.mimeType,
-                  },
-                  scope,
-                });
-                if (!uploadedUrl) {
-                  throw new GatewayError('参考图片上传失败，请重新选择图片');
+                const catalogRef = planItem.catalogUses?.[0]?.ref;
+                if (catalogRef) {
+                  resolvedUrl = publicUrls.get(publicStyleReferenceKey(catalogRef));
+                  if (!resolvedUrl) {
+                    throw new PublicStyleCatalogError();
+                  }
+                } else if (!resolvedUrl && planItem.localUri) {
+                  const uploadedUrl = await uploadLocalOrAssetImageToGateway({
+                    token,
+                    source: planItem.localUri,
+                    tag: planItem.fileName,
+                    knownMeta: {
+                      bytes: planItem.bytes,
+                      mimeType: planItem.mimeType,
+                    },
+                    scope,
+                  });
+                  if (!uploadedUrl) {
+                    throw new GatewayError('参考图片上传失败，请重新选择图片');
+                  }
+                  resolvedUrl = uploadedUrl;
+
+                  if (planItem.kind === 'identity' && planItem.slot) {
+                    identityCacheUpdate = { slot: planItem.slot, url: resolvedUrl };
+                  } else if (planItem.kind === 'style' && planItem.dim) {
+                    styleCustomCacheUpdate = {
+                      dim: planItem.dim,
+                      localUri: planItem.localUri,
+                      url: resolvedUrl,
+                    };
+                  } else if (planItem.kind === 'custom' && !planItem.dim) {
+                    customRefCacheUpdate = {
+                      customId: planItem.customId,
+                      localUri: planItem.localUri,
+                      url: resolvedUrl,
+                    };
+                  }
                 }
-                resolvedUrl = uploadedUrl;
 
-                if (planItem.kind === 'identity' && planItem.slot) {
-                  identityCacheUpdate = { slot: planItem.slot, url: resolvedUrl };
-                } else if (planItem.kind === 'style' && planItem.dim) {
-                  styleCustomCacheUpdate = {
-                    dim: planItem.dim,
-                    localUri: planItem.localUri,
-                    url: resolvedUrl,
-                  };
-                } else if (planItem.kind === 'custom' && !planItem.dim) {
-                  customRefCacheUpdate = {
-                    customId: planItem.customId,
-                    localUri: planItem.localUri,
-                    url: resolvedUrl,
-                  };
-                }
-              }
-
-              return {
-                planItem,
-                resolvedUrl,
-                identityCacheUpdate,
-                styleCustomCacheUpdate,
-                customRefCacheUpdate,
-              };
-            },
-          );
+                return {
+                  planItem,
+                  resolvedUrl,
+                  identityCacheUpdate,
+                  styleCustomCacheUpdate,
+                  customRefCacheUpdate,
+                };
+              },
+            );
+          })();
 
           const resolveVideoPromise = resolveAndUploadRefVideoToGateway({
             token,

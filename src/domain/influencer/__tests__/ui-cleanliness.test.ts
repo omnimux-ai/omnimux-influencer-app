@@ -659,12 +659,12 @@ describe('ui cleanliness contract', () => {
     expect(remakeSrc).not.toContain('detailVariantChip');
 
     const storeSrc = await readRepoText('src/stores/workbench-store.ts');
-    expect(storeSrc).not.toContain('motionCatalogRequests');
+    expect(storeSrc).toContain('motionCatalogRequests');
     const remakeSubmitStart = storeSrc.indexOf('async submitRemakeGeneration(');
     const remakeSubmitEnd = storeSrc.indexOf('async extractVideoFromUrl(', remakeSubmitStart);
     expect(remakeSubmitStart).toBeGreaterThan(-1);
     expect(remakeSubmitEnd).toBeGreaterThan(remakeSubmitStart);
-    expect(storeSrc.slice(remakeSubmitStart, remakeSubmitEnd)).not.toContain(
+    expect(storeSrc.slice(remakeSubmitStart, remakeSubmitEnd)).toContain(
       'resolvePublicStyleReferences',
     );
   });
