@@ -20,7 +20,7 @@ const readRepoFile = (relPath: string) =>
   ).text();
 
 describe('M2 creator onboarding flow contracts', () => {
-  it('wires 2-step women-only onboarding sheet and portrait-ready aha sheet cleanly without middle dots or misleading free-video copy', async () => {
+  it('wires fullscreen welcome screen with bundled hero backdrop and 2-step women-only onboarding sheet without middle dots or misleading free-video copy', async () => {
     const [sheetSrc, readySrc, guideSrc, layoutSrc] = await Promise.all([
       readRepoFile('src/components/onboarding/CreatorOnboardingSheet.tsx'),
       readRepoFile('src/components/onboarding/OnboardingPortraitReadySheet.tsx'),
@@ -28,10 +28,29 @@ describe('M2 creator onboarding flow contracts', () => {
       readRepoFile('app/_layout.tsx'),
     ]);
 
+    const heroAssetFile = (
+      globalThis as unknown as {
+        Bun: { file: (u: URL) => { exists: () => Promise<boolean>; size: number } };
+      }
+    ).Bun.file(new URL('../../../../assets/starmiro/onboarding_hero_bg.webp', import.meta.url));
+    expect(await heroAssetFile.exists()).toBe(true);
+    expect(heroAssetFile.size).toBeGreaterThan(0);
+    expect(heroAssetFile.size).toBeLessThanOrEqual(300 * 1024);
+
     expect(sheetSrc).not.toContain('·');
     expect(sheetSrc).not.toContain('✦');
     expect(sheetSrc).not.toContain('styleHint');
     expect(sheetSrc).not.toContain('ONBOARDING_STYLE_CARDS');
+    expect(sheetSrc).toContain("'welcome'");
+    expect(sheetSrc).toContain('MEDIA_ASSETS.onboardingHeroBg');
+    expect(sheetSrc).toContain('一张照片');
+    expect(sheetSrc).toContain('拍出百变爆款');
+    expect(sheetSrc).toContain('专为女性主播与博主打造，');
+    expect(sheetSrc).toContain('保留真实出镜形象，换妆造、拍同款短视频');
+    expect(sheetSrc).toContain('label="继续"');
+    expect(sheetSrc).toContain('GradientScrim');
+    expect(sheetSrc).toContain('GlassSurface');
+    expect(sheetSrc).toContain('useSafeAreaInsets');
     expect(sheetSrc).toContain('const totalSteps = 2;');
     expect(sheetSrc).toContain('shouldPromptCreatorOnboarding');
     expect(sheetSrc).toContain('CREATOR_ROLE_OPTIONS');

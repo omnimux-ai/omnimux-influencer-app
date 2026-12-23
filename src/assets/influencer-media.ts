@@ -64,4 +64,5 @@ export const MEDIA_ASSETS = {
   bodyTypeCurvy: unwrapBundledAsset(require('../../assets/starmiro/body_type_curvy.webp')),
   bodyTypeTallSlender: unwrapBundledAsset(require('../../assets/starmiro/body_type_tall_slender.webp')),
   bodyTypePetite: unwrapBundledAsset(require('../../assets/starmiro/body_type_petite.webp')),
+  onboardingHeroBg: unwrapBundledAsset(require('../../assets/starmiro/onboarding_hero_bg.webp')),
 } as const;

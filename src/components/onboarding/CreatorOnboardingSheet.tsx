@@ -1,11 +1,17 @@
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { usePathname, useRouter } from 'expo-router';
 import { Check, ChevronLeft, ImagePlus, WandSparkles } from 'lucide-react-native';
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { GlassSurface } from '@/components/ui/GlassSurface';
+import { GradientScrim, type GradientStop } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
+import { SpringPressable } from '@/components/ui/SpringPressable';
 import { isFreeOnboardingPortraitEligible } from '@/domain/influencer/app-billing';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import {
@@ -24,10 +30,20 @@ import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
-type OnboardingStep = 1 | 2;
+type OnboardingStep = 'welcome' | 1 | 2;
+
+const WELCOME_SCRIM_STOPS: GradientStop[] = [
+  { offset: '0%', color: COLORS.bgApp, opacity: 0.42 },
+  { offset: '18%', color: COLORS.bgApp, opacity: 0.08 },
+  { offset: '46%', color: COLORS.bgApp, opacity: 0.14 },
+  { offset: '66%', color: COLORS.bgApp, opacity: 0.88 },
+  { offset: '78%', color: COLORS.bgApp, opacity: 1 },
+  { offset: '100%', color: COLORS.bgApp, opacity: 1 },
+];
 
 export function CreatorOnboardingSheet() {
   const accent = useThemeAccent();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const pathname = usePathname();
   const initialized = useAuthStore((s) => s.initialized);
@@ -47,7 +63,7 @@ export function CreatorOnboardingSheet() {
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
 
-  const [step, setStep] = useState<OnboardingStep>(1);
+  const [step, setStep] = useState<OnboardingStep>('welcome');
   const [selectedRole, setSelectedRole] = useState<CreatorRoleId | null>(null);
   const [importingScreenshot, setImportingScreenshot] = useState(false);
 
@@ -73,6 +89,28 @@ export function CreatorOnboardingSheet() {
       paywallOpen,
     });
 
+  const [prevVisible, setPrevVisible] = useState(visible);
+  if (prevVisible !== visible) {
+    setPrevVisible(visible);
+    if (visible) {
+      setStep('welcome');
+    }
+  }
+
+  const handleSkip = useCallback(() => {
+    void Haptics.selectionAsync().catch(() => undefined);
+    void skipCreatorOnboarding();
+  }, [skipCreatorOnboarding]);
+
+  useEffect(() => {
+    if (!visible || step !== 'welcome') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleSkip();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, step, handleSkip]);
+
   if (!visible) {
     return null;
   }
@@ -90,10 +128,68 @@ export function CreatorOnboardingSheet() {
     };
   };
 
-  const handleSkip = () => {
-    void Haptics.selectionAsync().catch(() => undefined);
-    void skipCreatorOnboarding();
-  };
+  if (step === 'welcome') {
+    return (
+      <View accessibilityViewIsModal style={[StyleSheet.absoluteFill, styles.welcomeOverlay]}>
+        <View pointerEvents="none" style={styles.welcomeBackdropFrame}>
+          <Image
+            source={
+              typeof MEDIA_ASSETS.onboardingHeroBg === 'string'
+                ? { uri: MEDIA_ASSETS.onboardingHeroBg }
+                : (MEDIA_ASSETS.onboardingHeroBg as number)
+            }
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            contentPosition="top"
+            accessibilityIgnoresInvertColors
+          />
+        </View>
+        <GradientScrim stops={WELCOME_SCRIM_STOPS} />
+
+        <View
+          style={[
+            styles.welcomeTopBar,
+            { paddingTop: Math.max(insets.top, 12) + 2 },
+          ]}
+        >
+          <SpringPressable
+            accessibilityRole="button"
+            accessibilityLabel="跳过引导"
+            haptic
+            pressScale={0.96}
+            onPress={handleSkip}
+            style={styles.welcomeSkipHitArea}
+          >
+            <GlassSurface variant="clear" interactive style={styles.welcomeSkipGlass}>
+              <Text style={styles.welcomeSkipText}>跳过</Text>
+            </GlassSurface>
+          </SpringPressable>
+        </View>
+
+        <View
+          style={[
+            styles.welcomeBottomContent,
+            { paddingBottom: Math.max(insets.bottom, 16) + SPACING.lg },
+          ]}
+        >
+          <Text accessibilityRole="header" style={styles.welcomeTitle}>
+            {'一张照片\n拍出百变爆款'}
+          </Text>
+          <Text style={styles.welcomeSubtitle}>
+            {'专为女性主播与博主打造，\n保留真实出镜形象，换妆造、拍同款短视频'}
+          </Text>
+          <InkButton
+            label="继续"
+            style={styles.welcomeContinueBtn}
+            onPress={() => {
+              void Haptics.selectionAsync().catch(() => undefined);
+              setStep(1);
+            }}
+          />
+        </View>
+      </View>
+    );
+  }
 
   const handleFinishToHome = async () => {
     await saveUserPreferences(buildCompletedPreferences());
@@ -334,6 +430,67 @@ export function CreatorOnboardingSheet() {
 }
 
 const styles = StyleSheet.create({
+  welcomeOverlay: {
+    zIndex: 900,
+    backgroundColor: COLORS.bgApp,
+    justifyContent: 'space-between',
+  },
+  welcomeBackdropFrame: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    aspectRatio: 9 / 16,
+    maxHeight: '100%',
+    overflow: 'hidden',
+  },
+  welcomeTopBar: {
+    paddingHorizontal: SPACING.lg,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  welcomeSkipHitArea: {
+    minHeight: TOUCH_TARGET_MIN,
+    minWidth: TOUCH_TARGET_MIN,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  welcomeSkipGlass: {
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  welcomeSkipText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+  },
+  welcomeBottomContent: {
+    paddingHorizontal: SPACING.xl,
+  },
+  welcomeTitle: {
+    fontSize: 34,
+    fontWeight: '700',
+    lineHeight: 44,
+    letterSpacing: -0.6,
+    color: COLORS.textPrimary,
+  },
+  welcomeSubtitle: {
+    marginTop: SPACING.md,
+    fontSize: 15,
+    lineHeight: 23,
+    color: COLORS.textSecondary,
+  },
+  welcomeContinueBtn: {
+    width: '100%',
+    minHeight: 52,
+    marginTop: SPACING.xl,
+  },
   utilityRow: {
     flexDirection: 'row',
     alignItems: 'center',
