@@ -65,4 +65,8 @@ export const MEDIA_ASSETS = {
   bodyTypeTallSlender: unwrapBundledAsset(require('../../assets/starmiro/body_type_tall_slender.webp')),
   bodyTypePetite: unwrapBundledAsset(require('../../assets/starmiro/body_type_petite.webp')),
   onboardingHeroBg: unwrapBundledAsset(require('../../assets/starmiro/onboarding_hero_bg.webp')),
+  onboardingRoleTalent: unwrapBundledAsset(require('../../assets/starmiro/onboarding_role_talent.webp')),
+  onboardingRoleCommerce: unwrapBundledAsset(require('../../assets/starmiro/onboarding_role_commerce.webp')),
+  onboardingRoleBlogger: unwrapBundledAsset(require('../../assets/starmiro/onboarding_role_blogger.webp')),
+  onboardingRoleMcn: unwrapBundledAsset(require('../../assets/starmiro/onboarding_role_mcn.webp')),
 } as const;

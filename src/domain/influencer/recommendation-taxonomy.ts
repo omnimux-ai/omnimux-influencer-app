@@ -73,6 +73,19 @@ export interface CreatorRoleOption {
   preferBrowseFirst?: boolean;
 }
 
+export type OnboardingRoleMediaAssetKey =
+  | 'onboardingRoleTalent'
+  | 'onboardingRoleCommerce'
+  | 'onboardingRoleBlogger'
+  | 'onboardingRoleMcn';
+
+export interface OnboardingRoleCardSpec {
+  id: CreatorRoleId;
+  label: string;
+  description: string;
+  mediaAssetKey: OnboardingRoleMediaAssetKey;
+}
+
 export interface OnboardingStyleCardSpec {
   id: string;
   label: string;
@@ -197,6 +210,33 @@ export const CREATOR_ROLE_OPTIONS: readonly CreatorRoleOption[] = [
     preferredCategories: ['kpop', 'gesture', 'guofeng', 'ootd'],
     defaultActions: ['kpop_beat', 'gesture_dance', 'outfit_transition'],
     preferBrowseFirst: true,
+  },
+] as const;
+
+export const ONBOARDING_ROLE_CARDS: readonly OnboardingRoleCardSpec[] = [
+  {
+    id: 'talent_streamer',
+    label: '颜值才艺主播',
+    description: '舞台歌舞与互动预热',
+    mediaAssetKey: 'onboardingRoleTalent',
+  },
+  {
+    id: 'commerce_streamer',
+    label: '女装带货店播',
+    description: '动态穿搭与快速测款',
+    mediaAssetKey: 'onboardingRoleCommerce',
+  },
+  {
+    id: 'short_video_creator',
+    label: '颜值穿搭博主',
+    description: '高质感变装与写真',
+    mediaAssetKey: 'onboardingRoleBlogger',
+  },
+  {
+    id: 'mcn_operator',
+    label: '公会 MCN 运营',
+    description: '多赛道测流与跟热梗',
+    mediaAssetKey: 'onboardingRoleMcn',
   },
 ] as const;
 
