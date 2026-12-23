@@ -38,6 +38,8 @@ import {
   getGalleryTemplateDisplayTitle,
   getGalleryVariantLabel,
   getMergedStylingCategory,
+  getRetouchCloudPickCategories,
+  getRetouchReferenceKey,
   getStylingCategoryLabel,
   getStylingOptionLabel,
   hasAnyStylingDraftSelection,
@@ -65,6 +67,7 @@ import {
   resolveStylingSupportedModes,
   resolveStylingTierSpec,
   supportsStylingRetouchMode,
+  toggleRetouchCloudReference,
 } from '../styling';
 import {
   FEMALE_PROPS,
@@ -2756,6 +2759,187 @@ describe('styling domain compiler and presets', () => {
       allowedSubjectMax: 0,
       hasOverflow: true,
     });
+  });
+
+  it('supports AI retouch cloud-asset categories, deduplication, cap enforcement, and pinned public-asset payloads without leaking into styling mode', () => {
+    const mockCats = getRetouchCloudPickCategories('mock');
+    expect(mockCats.map((c) => c.slot)).toEqual([
+      'costume',
+      'scene',
+      'furniture',
+      'hair',
+      'accessory',
+      'style',
+      'pose',
+      'animal',
+    ]);
+
+    const liveCats = getRetouchCloudPickCategories('live', {
+      defaultModel: 'gpt-image-2.6',
+      aspectRatios: ['auto'],
+      defaultAspectRatio: 'auto',
+      framings: ['half_body'],
+      defaultFraming: 'half_body',
+      maxSubjectImages: 10,
+      maxReferenceImages: 9,
+      maxPromptCharacters: 2000,
+      referenceSlots: ['costume', 'scene'],
+      models: [],
+    });
+    expect(liveCats.map((c) => c.slot)).toEqual(['costume', 'scene']);
+
+    const cloudCostume = {
+      uri: 'https://cdn.example.com/costume.webp',
+      title: '新中式盘扣',
+      source: 'cloud' as const,
+      publicAsset: {
+        asset_id: 'costume-new-chinese',
+        revision: 'rev-1',
+        variant: 'front',
+        usage: 'costume' as const,
+      },
+    };
+    const cloudScene = {
+      uri: 'https://cdn.example.com/scene.webp',
+      title: '暖木咖啡窗',
+      source: 'cloud' as const,
+      publicAsset: {
+        asset_id: 'scene-cafe',
+        revision: 'rev-2',
+        variant: 'eye',
+        usage: 'scene' as const,
+      },
+    };
+    expect(getRetouchReferenceKey(cloudCostume)).toBe('public:costume-new-chinese@rev-1/front');
+
+    const added1 = toggleRetouchCloudReference({
+      current: [],
+      candidate: cloudCostume,
+      maxReferences: 1,
+      supportsMultipleReferences: false,
+      maxTotalImages: 10,
+    });
+    expect(added1.action).toBe('added');
+    if (added1.action !== 'added') return;
+
+    const blocked = toggleRetouchCloudReference({
+      current: added1.next,
+      candidate: cloudScene,
+      maxReferences: 1,
+      supportsMultipleReferences: false,
+      maxTotalImages: 10,
+    });
+    expect(blocked).toEqual({
+      action: 'limit_reached',
+      reason: '当前服务端暂仅支持 1 张修图参考图',
+    });
+
+    const removed = toggleRetouchCloudReference({
+      current: added1.next,
+      candidate: cloudCostume,
+      maxReferences: 1,
+      supportsMultipleReferences: false,
+      maxTotalImages: 10,
+    });
+    expect(removed).toEqual({ action: 'removed', next: [] });
+
+    const mixedRetouchPayload = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: {},
+      retouchReferences: [
+        {
+          slot: 'costume',
+          url: 'https://cdn.example.com/costume.webp',
+          market: 'cn',
+          template_id: 'costume-new-chinese',
+          revision: 'rev-1',
+          variant: 'front',
+          title: '新中式盘扣',
+        },
+        {
+          slot: 'style',
+          url: 'https://omnimux.ai/api/influencer/v1/media/user_album_1',
+          title: '修图参考图',
+        },
+        {
+          slot: 'scene',
+          url: 'https://files.omnimux.ai/influencer/options/unpinned.webp',
+          title: '未固定系统缩略图',
+        },
+      ],
+      aspectRatio: 'auto',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      maxSubjectImages: 10,
+      maxRetouchReferences: 9,
+      maxTotalImages: 10,
+      retouchSupportsMultipleReferences: true,
+    });
+    expect(mixedRetouchPayload.ok).toBe(true);
+    if (!mixedRetouchPayload.ok) return;
+    expect(mixedRetouchPayload.payload.references).toEqual([
+      {
+        slot: 'costume',
+        revision: 'rev-1',
+        template_id: 'costume-new-chinese',
+        variant: 'front',
+        title: '新中式盘扣',
+      },
+      {
+        slot: 'style',
+        url: 'https://omnimux.ai/api/influencer/v1/media/user_album_1',
+        title: '修图参考图',
+      },
+    ]);
+
+    const invalidKeyPayload = compileStylingRequestPayload({
+      mode: 'retouch',
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: {},
+      retouchReferences: [
+        {
+          slot: 'costume',
+          url: 'https://cdn.example.com/costume.webp',
+          market: 'cn',
+          template_id: '../invalid',
+          revision: 'rev-1',
+          variant: 'front',
+        },
+      ],
+      aspectRatio: 'auto',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      maxSubjectImages: 10,
+      maxRetouchReferences: 9,
+      maxTotalImages: 10,
+      retouchSupportsMultipleReferences: true,
+    });
+    expect(invalidKeyPayload).toEqual({
+      ok: false,
+      reason: '参考素材已不可用，请重新选择',
+    });
+
+    const stylingStillStripsPinned = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: { makeup: ['soft_glam'] },
+      references: {
+        costume: {
+          slot: 'costume',
+          url: 'https://cdn.example.com/costume.webp',
+          market: 'cn',
+          template_id: 'costume-new-chinese',
+          revision: 'rev-1',
+          variant: 'front',
+        },
+      },
+      aspectRatio: 'auto',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+    });
+    expect(stylingStillStripsPinned.ok).toBe(true);
+    if (!stylingStillStripsPinned.ok) return;
+    expect(stylingStillStripsPinned.payload.references).toEqual([]);
   });
 });
 

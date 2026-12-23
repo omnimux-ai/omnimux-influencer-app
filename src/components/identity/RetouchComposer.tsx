@@ -1,6 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { ArrowUp, Gem, ImagePlus, SlidersHorizontal, X } from 'lucide-react-native';
+import { useEffect, useRef, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -10,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { GlassSurface } from '@/components/ui/GlassSurface';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import {
@@ -47,9 +49,20 @@ export interface RetouchComposerProps {
 
 export function RetouchComposer(props: RetouchComposerProps) {
   const accent = useThemeAccent();
+  const refRowScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const prevRefCountRef = useRef(props.references.length);
   const sendActive = props.canSubmit && !props.submitting;
   const overflowCount = Math.max(0, props.references.length - props.maxReferences);
   const canAddMore = props.references.length < props.maxReferences;
+
+  useEffect(() => {
+    if (props.references.length > prevRefCountRef.current) {
+      requestAnimationFrame(() => {
+        refRowScrollRef.current?.scrollToEnd({ animated: true });
+      });
+    }
+    prevRefCountRef.current = props.references.length;
+  }, [props.references.length]);
   const showCapHint =
     props.referenceSupported &&
     props.references.length > 0 &&
@@ -110,6 +123,7 @@ export function RetouchComposer(props: RetouchComposerProps) {
         {props.referenceSupported ? (
           <View style={styles.refBlock}>
             <ScrollView
+              ref={refRowScrollRef}
               horizontal
               showsHorizontalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
@@ -117,21 +131,41 @@ export function RetouchComposer(props: RetouchComposerProps) {
             >
               {props.references.map((ref, idx) => {
                 const isOverflow = idx >= props.maxReferences;
+                const refKey = ref.publicAsset
+                  ? `pub-${ref.publicAsset.asset_id}-${ref.publicAsset.revision}-${ref.publicAsset.variant}`
+                  : ref.id
+                    ? `id-${ref.id}`
+                    : `${String(ref.uri)}-${idx}`;
                 return (
-                  <View key={`${String(ref.uri)}-${idx}`} style={styles.refSlotWrap}>
+                  <View key={refKey} style={styles.refSlotWrap}>
                     <View
                       style={[
                         styles.refThumbFrame,
+                        ref.isStudioGrey && styles.refThumbStudioGrey,
                         { borderColor: isOverflow ? COLORS.errorBorder : accent.border },
                       ]}
                     >
-                      <Image
-                        source={ref.uri}
-                        accessibilityLabel={`已选第 ${idx + 1} 张参考图`}
-                        style={StyleSheet.absoluteFill}
-                        contentFit="cover"
-                        contentPosition="top"
-                      />
+                      {ref.isContain || ref.isStudioGrey ? (
+                        <AmbientMediaImage
+                          source={ref.uri}
+                          accessibilityLabel={`已选第 ${idx + 1} 张参考图`}
+                          fit="ambient-contain"
+                          contentPosition="center"
+                          studioBackgroundColor={
+                            ref.isStudioGrey ? COLORS.surfaceStudioGrey : undefined
+                          }
+                          loadingPlaceholder="none"
+                          blurRadius={8}
+                        />
+                      ) : (
+                        <Image
+                          source={ref.uri}
+                          accessibilityLabel={`已选第 ${idx + 1} 张参考图`}
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                          contentPosition="top"
+                        />
+                      )}
                     </View>
                     <Pressable
                       accessibilityRole="button"
@@ -327,6 +361,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceTile,
     borderWidth: 1,
+  },
+  refThumbStudioGrey: {
+    backgroundColor: COLORS.surfaceStudioGrey,
   },
   refErrorText: {
     fontSize: 12,

@@ -119,6 +119,7 @@ import {
   PUBLIC_STYLE_USAGE,
   publicStyleReferenceKey,
   type PublicStyleAsset,
+  type PublicStyleReference,
   type PublicStyleSelection,
 } from '@/domain/influencer/public-style-assets';
 import { isVideoResolutionAvailable } from '@/domain/influencer/remake-quality';
@@ -1668,6 +1669,9 @@ function areStylingUploadsReadyInCache(
 
   if (input.source === 'retouch' && input.retouchReferenceUploads?.length) {
     for (const ref of input.retouchReferenceUploads) {
+      if (ref.publicAsset) {
+        continue;
+      }
       if (typeof ref.uri === 'string' && ref.uri.startsWith('http')) {
         continue;
       }
@@ -3378,12 +3382,30 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }
     }
     const preCheckRetouchRefs: StylingReferenceInput[] =
-      input.source === 'retouch' && retouchUploads.length > 0 && retouchRefSlot
-        ? retouchUploads.map((_, idx) => ({
-            slot: retouchRefSlot,
-            url: `https://placeholder.invalid/retouch-ref-${idx}.jpg`,
-            title: '修图参考图',
-          }))
+      input.source === 'retouch' && retouchUploads.length > 0
+        ? retouchUploads.flatMap((item, idx): StylingReferenceInput[] => {
+            if (item.publicAsset) {
+              return [
+                {
+                  slot: item.publicAsset.usage,
+                  url: typeof item.uri === 'string' ? item.uri : '',
+                  market: APP_PUBLIC_ASSET_MARKET,
+                  template_id: item.publicAsset.asset_id,
+                  revision: item.publicAsset.revision,
+                  variant: item.publicAsset.variant,
+                  title: item.title || '云端素材',
+                },
+              ];
+            }
+            if (!retouchRefSlot) return [];
+            return [
+              {
+                slot: retouchRefSlot,
+                url: `https://placeholder.invalid/retouch-ref-${idx}.jpg`,
+                title: item.title || '修图参考图',
+              },
+            ];
+          })
         : [];
     const budget = resolveStylingImageBudget({
       mode: input.source === 'retouch' ? 'retouch' : 'styling',
@@ -3750,26 +3772,49 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             },
           );
 
+          const pinnedRetouchPublicRefs: PublicStyleReference[] =
+            input.source === 'retouch'
+              ? retouchUploads.flatMap((item) => (item.publicAsset ? [item.publicAsset] : []))
+              : [];
+          const retouchPublicResolvePromise =
+            pinnedRetouchPublicRefs.length > 0
+              ? gatewayApi.resolvePublicStyleReferences(pinnedRetouchPublicRefs)
+              : Promise.resolve<ReadonlyMap<string, string>>(new Map());
+
+          const localRetouchUploads =
+            input.source === 'retouch'
+              ? retouchUploads.flatMap((item, index) =>
+                  item.publicAsset ? [] : [{ index, item }],
+                )
+              : [];
           const retouchRefsPromise =
-            input.source === 'retouch' && retouchUploads.length > 0 && retouchSlotNow
+            localRetouchUploads.length > 0 && retouchSlotNow
               ? runWithConcurrencyLimit(
-                  retouchUploads,
+                  localRetouchUploads,
                   DEFAULT_UPLOAD_CONCURRENCY,
-                  async (custom) =>
-                    uploadLocalOrAssetImageToGateway({
+                  async ({ index, item: custom }) => ({
+                    index,
+                    uploadedRefUrl: await uploadLocalOrAssetImageToGateway({
                       token,
                       source: custom.uri,
                       tag: `styling-ref-${retouchSlotNow}`,
                       knownMeta: { bytes: custom.bytes, mimeType: custom.mimeType },
                       scope,
                     }),
+                  }),
                 )
-              : Promise.resolve<(string | null)[]>([]);
+              : Promise.resolve<{ index: number; uploadedRefUrl: string | null }[]>([]);
 
-          const [uploadedSubjectUrlsRaw, uploadedSlots, uploadedRetouchUrlsRaw] = await Promise.all([
+          const [
+            uploadedSubjectUrlsRaw,
+            uploadedSlots,
+            uploadedRetouchPairs,
+            resolvedPublicUrlMap,
+          ] = await Promise.all([
             subjectsPromise,
             refsPromise,
             retouchRefsPromise,
+            retouchPublicResolvePromise,
           ]);
           const uploadedSubjectUrls: string[] = [];
           for (const url of uploadedSubjectUrlsRaw) {
@@ -3835,17 +3880,39 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           }
           const uploadedRetouchRefs: StylingReferenceInput[] = [];
           if (input.source === 'retouch' && retouchUploads.length > 0) {
-            if (!retouchSlotNow) {
-              throw new GatewayError('当前服务端暂未开启参考图槽位，请移除参考图后重试');
-            }
-            for (const uploadedRefUrl of uploadedRetouchUrlsRaw) {
+            const uploadedRetouchByIndex = new Map<number, string | null>(
+              uploadedRetouchPairs.map((pair) => [pair.index, pair.uploadedRefUrl]),
+            );
+            for (const [index, item] of retouchUploads.entries()) {
+              if (item.publicAsset) {
+                const resolvedUrl = resolvedPublicUrlMap.get(
+                  publicStyleReferenceKey(item.publicAsset),
+                );
+                if (!resolvedUrl) {
+                  throw new GatewayError('参考素材已不可用，请重新选择');
+                }
+                uploadedRetouchRefs.push({
+                  slot: item.publicAsset.usage,
+                  url: resolvedUrl,
+                  market: APP_PUBLIC_ASSET_MARKET,
+                  template_id: item.publicAsset.asset_id,
+                  revision: item.publicAsset.revision,
+                  variant: item.publicAsset.variant,
+                  title: item.title || '云端素材',
+                });
+                continue;
+              }
+              if (!retouchSlotNow) {
+                throw new GatewayError('当前服务端暂未开启参考图槽位，请移除参考图后重试');
+              }
+              const uploadedRefUrl = uploadedRetouchByIndex.get(index);
               if (!uploadedRefUrl) {
                 throw new GatewayError('参考图上传失败，请重新选择图片');
               }
               uploadedRetouchRefs.push({
                 slot: retouchSlotNow,
                 url: uploadedRefUrl,
-                title: '修图参考图',
+                title: item.title || '修图参考图',
               });
             }
           }

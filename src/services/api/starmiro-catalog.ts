@@ -1,5 +1,7 @@
+import { getFemalePropMediaAsset } from '@/assets/female-prop-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import type { AppBillingCatalog, AppBillingProduct } from '@/domain/influencer/app-billing';
+import { FEMALE_PROPS, type FemalePropCategoryId } from '@/domain/influencer/female-props';
 import type { TemplateFramingTag } from '@/domain/influencer/recommendation-taxonomy';
 import type {
   IdentityViewMode,
@@ -9,6 +11,7 @@ import type {
   ShotSlotId,
   StreamerIdentity,
   StyleDimensionId,
+  StylingRefSlot,
 } from '@/domain/influencer/types';
 
 export interface HeroTemplateItem {
@@ -751,3 +754,194 @@ export const INITIAL_STARMIR_WORKS: InfluencerTask[] = [
     params: ['爆款复刻', '1080p', '15 秒'],
   },
 ];
+
+export interface MockRetouchCloudAssetItem {
+  id: string;
+  slot: StylingRefSlot;
+  label: string;
+  asset: number;
+  propSubCategory?: Exclude<FemalePropCategoryId, 'all'>;
+  isContain?: boolean;
+  isStudioGrey?: boolean;
+}
+
+const MOCK_FURNITURE_CLOUD_ASSETS: readonly MockRetouchCloudAssetItem[] = FEMALE_PROPS.flatMap(
+  (prop) => {
+    const asset = getFemalePropMediaAsset(prop.id);
+    if (typeof asset !== 'number') return [];
+    return [
+      {
+        id: `mock-prop-${prop.id}`,
+        slot: 'furniture' as const,
+        label: prop.titleZh,
+        asset,
+        propSubCategory: prop.category,
+        isContain: true,
+        isStudioGrey: true,
+      },
+    ];
+  },
+);
+
+export const MOCK_RETOUCH_CLOUD_ASSETS: Record<StylingRefSlot, readonly MockRetouchCloudAssetItem[]> =
+  {
+    costume: [
+      {
+        id: 'mock-costume-chinese',
+        slot: 'costume',
+        label: '新中式盘扣',
+        asset: MEDIA_ASSETS.starmiroChineseStyle as number,
+      },
+      {
+        id: 'mock-costume-knit',
+        slot: 'costume',
+        label: '露肩针织',
+        asset: MEDIA_ASSETS.starmiroHomeKnit as number,
+      },
+      {
+        id: 'mock-costume-velvet',
+        slot: 'costume',
+        label: '丝绒礼服',
+        asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
+      },
+      {
+        id: 'mock-costume-street',
+        slot: 'costume',
+        label: '廓形西装',
+        asset: MEDIA_ASSETS.starmiroStreetOotd as number,
+      },
+      {
+        id: 'mock-costume-kpop',
+        slot: 'costume',
+        label: '女团舞台装',
+        asset: MEDIA_ASSETS.starmiroKpopStage as number,
+      },
+      {
+        id: 'mock-costume-quiet',
+        slot: 'costume',
+        label: '静奢针织',
+        asset: MEDIA_ASSETS.starmiroQuietLuxury as number,
+      },
+    ],
+    scene: [
+      {
+        id: 'mock-scene-cafe',
+        slot: 'scene',
+        label: '暖木咖啡窗',
+        asset: MEDIA_ASSETS.starmiroCafeFilm as number,
+      },
+      {
+        id: 'mock-scene-beach',
+        slot: 'scene',
+        label: '落日海岸线',
+        asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
+      },
+      {
+        id: 'mock-scene-window',
+        slot: 'scene',
+        label: '日系窗光室',
+        asset: MEDIA_ASSETS.starmiroJpWindow as number,
+      },
+      {
+        id: 'mock-scene-snow',
+        slot: 'scene',
+        label: '冬日雪景街',
+        asset: MEDIA_ASSETS.starmiroWinterSnow as number,
+      },
+    ],
+    furniture: MOCK_FURNITURE_CLOUD_ASSETS,
+    hair: [
+      {
+        id: 'mock-hair-wave',
+        slot: 'hair',
+        label: '法式大波浪',
+        asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
+      },
+      {
+        id: 'mock-hair-bun',
+        slot: 'hair',
+        label: '新中式低挽',
+        asset: MEDIA_ASSETS.starmiroChineseStyle as number,
+      },
+      {
+        id: 'mock-hair-straight',
+        slot: 'hair',
+        label: '清冷黑长直',
+        asset: MEDIA_ASSETS.starmiroModelBase as number,
+      },
+      {
+        id: 'mock-hair-curl',
+        slot: 'hair',
+        label: '慵懒微卷',
+        asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
+      },
+    ],
+    accessory: [
+      ...(
+        [
+          ['mock-acc-fan', '绣面团扇', 'prop_silk_round_fan'],
+          ['mock-acc-cam', '胶片相机', 'prop_vintage_film_camera'],
+          ['mock-acc-tulip', '郁金香花束', 'prop_tulip_bouquet'],
+          ['mock-acc-pearl', '珍珠手拿包', 'prop_pearl_evening_clutch'],
+        ] as const
+      ).flatMap(([id, label, propId]) => {
+        const asset = getFemalePropMediaAsset(propId);
+        if (typeof asset !== 'number') return [];
+        return [{ id, slot: 'accessory' as const, label, asset, isContain: true, isStudioGrey: true }];
+      }),
+    ],
+    style: [
+      {
+        id: 'mock-style-film',
+        slot: 'style',
+        label: '胶片颗粒',
+        asset: MEDIA_ASSETS.starmiroCafeFilm as number,
+      },
+      {
+        id: 'mock-style-hk',
+        slot: 'style',
+        label: '港风暖调',
+        asset: MEDIA_ASSETS.starmiroHkRetro as number,
+      },
+      {
+        id: 'mock-style-y2k',
+        slot: 'style',
+        label: '千禧闪光',
+        asset: MEDIA_ASSETS.starmiroY2kStreet as number,
+      },
+      {
+        id: 'mock-style-kr',
+        slot: 'style',
+        label: '通透自然光',
+        asset: MEDIA_ASSETS.starmiroKrPortrait as number,
+      },
+    ],
+    pose: [
+      {
+        id: 'mock-pose-stand',
+        slot: 'pose',
+        label: '松弛站姿',
+        asset: MEDIA_ASSETS.starmiroStreetOotd as number,
+      },
+      {
+        id: 'mock-pose-sit',
+        slot: 'pose',
+        label: '靠坐近景',
+        asset: MEDIA_ASSETS.starmiroCafeFilm as number,
+      },
+      {
+        id: 'mock-pose-look',
+        slot: 'pose',
+        label: '回眸侧望',
+        asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
+      },
+    ],
+    animal: [
+      {
+        id: 'mock-animal-cat',
+        slot: 'animal',
+        label: '合拍坐猫',
+        asset: MEDIA_ASSETS.starmiroPetCat as number,
+      },
+    ],
+  };

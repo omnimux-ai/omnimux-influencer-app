@@ -11,6 +11,11 @@ import {
 import type { ImageModelPriceEntry } from './pricing';
 import { quoteIdentityGenerationCredits } from './pricing';
 import {
+  isPublicStyleKey,
+  publicStyleReferenceKey,
+  type PublicStyleReference,
+} from './public-style-assets';
+import {
   STYLING_PROMPT_CATEGORY_ORDER,
   getStylingOptionPromptFragment,
 } from './styling-prompt-catalog';
@@ -2283,7 +2288,7 @@ export function compileStylingRequestPayload(
   const usedRefSlots = new Set<StylingRefSlot>();
   if (input.mode === 'retouch' && input.retouchReferences?.length) {
     const filteredRetouchRefs = input.retouchReferences.filter(
-      (ref) => ref && !isSystemTemplateReference(ref),
+      (ref) => ref && (Boolean(ref.revision) || !isSystemTemplateReference(ref)),
     );
     if (input.retouchSupportsMultipleReferences === false && filteredRetouchRefs.length > 1) {
       return { ok: false, reason: '当前服务端暂仅支持 1 张修图参考图，请移除多余参考图' };
@@ -2303,11 +2308,28 @@ export function compileStylingRequestPayload(
       if (input.supportedReferenceSlots?.length && !input.supportedReferenceSlots.includes(slot)) {
         return { ok: false, reason: '当前服务端暂未开启该参考图槽位，请改用内置选项或补充描述' };
       }
-      references.push({
-        slot,
-        url: ref.url.trim(),
-        ...(ref.title?.trim() ? { title: ref.title.trim() } : {}),
-      });
+      if (ref.revision) {
+        if (
+          !isPublicStyleKey(ref.template_id) ||
+          !isPublicStyleKey(ref.revision) ||
+          !isPublicStyleKey(ref.variant)
+        ) {
+          return { ok: false, reason: '参考素材已不可用，请重新选择' };
+        }
+        references.push({
+          slot,
+          revision: ref.revision,
+          template_id: ref.template_id,
+          variant: ref.variant,
+          ...(ref.title?.trim() ? { title: ref.title.trim() } : {}),
+        });
+      } else {
+        references.push({
+          slot,
+          url: ref.url.trim(),
+          ...(ref.title?.trim() ? { title: ref.title.trim() } : {}),
+        });
+      }
       usedRefSlots.add(slot);
     }
   } else if (input.references) {
@@ -2440,6 +2462,85 @@ export interface StylingCustomUploadItem {
   uri: string | number;
   bytes?: number;
   mimeType?: string;
+  id?: string;
+  title?: string;
+  source?: 'album' | 'cloud';
+  publicAsset?: PublicStyleReference;
+  isContain?: boolean;
+  isStudioGrey?: boolean;
+}
+
+export const RETOUCH_CLOUD_PICK_CATEGORY_ORDER: readonly StylingRefSlot[] = [
+  'costume',
+  'scene',
+  'furniture',
+  'hair',
+  'accessory',
+  'style',
+  'pose',
+  'animal',
+] as const;
+
+/** Returns the supported image-backed styling categories available when picking cloud assets for AI retouch. */
+export function getRetouchCloudPickCategories(
+  dataMode: 'mock' | 'live',
+  capabilities?: StylingCapabilityOptions,
+): StylingMenuCategorySpec[] {
+  const result: StylingMenuCategorySpec[] = [];
+  for (const slot of RETOUCH_CLOUD_PICK_CATEGORY_ORDER) {
+    const spec = STYLING_MENU_CATEGORIES.find((cat) => cat.slot === slot);
+    if (!spec) continue;
+    if (!isStylingSlotSupported(spec.slot, dataMode, capabilities)) continue;
+    result.push(spec);
+  }
+  return result;
+}
+
+/** Computes a stable deduplication key for an AI retouch reference item (cloud or local album). */
+export function getRetouchReferenceKey(
+  item: Pick<StylingCustomUploadItem, 'uri' | 'id' | 'publicAsset'>,
+): string {
+  if (item.publicAsset) {
+    return `public:${publicStyleReferenceKey(item.publicAsset)}`;
+  }
+  if (item.id) {
+    return `id:${item.id}`;
+  }
+  return `uri:${String(item.uri)}`;
+}
+
+/** Toggles a cloud asset candidate inside the AI retouch reference list while enforcing caps. */
+export function toggleRetouchCloudReference(params: {
+  current: readonly StylingCustomUploadItem[];
+  candidate: StylingCustomUploadItem;
+  maxReferences: number;
+  supportsMultipleReferences: boolean;
+  maxTotalImages: number;
+}):
+  | { action: 'added' | 'removed'; next: StylingCustomUploadItem[] }
+  | { action: 'limit_reached'; reason: string } {
+  const targetKey = getRetouchReferenceKey(params.candidate);
+  const existingIdx = params.current.findIndex(
+    (item) => getRetouchReferenceKey(item) === targetKey,
+  );
+  if (existingIdx >= 0) {
+    return {
+      action: 'removed',
+      next: params.current.filter((_, idx) => idx !== existingIdx),
+    };
+  }
+  if (params.current.length >= params.maxReferences) {
+    return {
+      action: 'limit_reached',
+      reason: !params.supportsMultipleReferences
+        ? '当前服务端暂仅支持 1 张修图参考图'
+        : `原片与参考图合计最多 ${params.maxTotalImages} 张，请先移除部分图片`,
+    };
+  }
+  return {
+    action: 'added',
+    next: [...params.current, params.candidate],
+  };
 }
 
 export type StylingCustomUploadMap = Partial<Record<StylingRefSlot, StylingCustomUploadItem>>;

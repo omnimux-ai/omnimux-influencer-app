@@ -8,7 +8,9 @@ import {
   Armchair,
   Camera,
   Check,
+  Cloud,
   Gem,
+  Images,
   LayoutGrid,
   Lock,
   Palette,
@@ -38,6 +40,7 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   FlatList,
   Keyboard,
   Platform,
@@ -92,6 +95,8 @@ import {
   findStylingOption,
   formatStylingAspectRatioLabel,
   getAvailablePresetCategories,
+  getRetouchCloudPickCategories,
+  getRetouchReferenceKey,
   getStylingCategory,
   getStylingCategoryLabel,
   getStylingOptionLabel,
@@ -114,6 +119,7 @@ import {
   resolveStylingRailMode,
   resolveStylingStageDisplayMode,
   resolveStylingTierSpec,
+  toggleRetouchCloudReference,
   type OnboardingStudioGuideStep,
   type StylingCustomUploadItem,
   type StylingCustomUploadMap,
@@ -137,6 +143,7 @@ import type {
 } from '@/domain/influencer/types';
 import { pickValidatedAlbumImages } from '@/services/api/album-picker';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
+import { createPublicStyleBrowseSeed } from '@/services/api/use-public-style-catalog';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -151,10 +158,13 @@ import { InkButton } from '@/components/ui/InkButton';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import { BeforeAfterCompare, type CompareDisplayMode } from './BeforeAfterCompare';
+import { RetouchCloudCatalogRail } from './RetouchCloudCatalogRail';
+import { RetouchCloudPickBar } from './RetouchCloudPickBar';
 import { RetouchComposer } from './RetouchComposer';
 
 export interface StylingWorkbenchHandle {
   handleHeaderAction: () => void;
+  handleBackPress?: () => boolean;
 }
 
 interface StylingWorkbenchProps {
@@ -173,6 +183,7 @@ interface PreviewTargetState {
   title: string;
   imageSource: string | number;
   isContain: boolean;
+  isStudioGrey?: boolean;
   isCustomUpload?: boolean;
   slot?: StylingRefSlot;
 }
@@ -401,7 +412,23 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [pickingRetouchRefs, setPickingRetouchRefs] = useState(false);
   const [pickingSubjects, setPickingSubjects] = useState(false);
   const [retouchSpecSheetOpen, setRetouchSpecSheetOpen] = useState(false);
+  const [retouchSourceSheetOpen, setRetouchSourceSheetOpen] = useState(false);
+  const [retouchCloudPickMode, setRetouchCloudPickMode] = useState(false);
+  const [retouchCloudCat, setRetouchCloudCat] = useState<StylingRefSlot>('costume');
+  const [retouchCloudPropFilter, setRetouchCloudPropFilter] = useState<FemalePropCategoryId>('all');
+  const [cloudBrowseSeed, setCloudBrowseSeed] = useState<string | undefined>(undefined);
+  const [prevDataMode, setPrevDataMode] = useState(dataMode);
+  const retouchCloudSnapshotRef = useRef<StylingCustomUploadItem[]>([]);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  if (prevDataMode !== dataMode) {
+    setPrevDataMode(dataMode);
+    setRetouchSourceSheetOpen(false);
+    setRetouchCloudPickMode(false);
+    setRetouchCloudPropFilter('all');
+    setCloudBrowseSeed(undefined);
+    setPreviewTarget(null);
+  }
   const [stageHeight, setStageHeight] = useState(0);
   const [stageWidth, setStageWidth] = useState(() =>
     Platform.OS === 'web' ? Math.min(winWidth, 430) : winWidth,
@@ -431,11 +458,24 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   };
 
   const isRetouchMode =
-    activeCat === STYLING_RETOUCH_CATEGORY_ID && viewModeStage !== 'result';
+    (activeCat === STYLING_RETOUCH_CATEGORY_ID || retouchCloudPickMode) &&
+    viewModeStage !== 'result';
   const onRetouchModeChange = props.onRetouchModeChange;
   useEffect(() => {
     onRetouchModeChange?.(isRetouchMode);
   }, [isRetouchMode, onRetouchModeChange]);
+
+  useEffect(() => {
+    if (!retouchCloudPickMode || Platform.OS === 'web') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setRetouchReferences(retouchCloudSnapshotRef.current);
+      setRetouchCloudPickMode(false);
+      setActiveCat(STYLING_RETOUCH_CATEGORY_ID);
+      setPreviewTarget(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [retouchCloudPickMode]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -613,9 +653,51 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     () => resolveRetouchReferenceSlot(dataMode, gatewayCapabilities.styling),
     [dataMode, gatewayCapabilities.styling],
   );
+  const retouchCloudCategories = useMemo(
+    () => getRetouchCloudPickCategories(dataMode, gatewayCapabilities.styling),
+    [dataMode, gatewayCapabilities.styling],
+  );
+  const activeCloudCategory = useMemo(() => {
+    if (retouchCloudCategories.some((cat) => cat.slot === retouchCloudCat)) {
+      return retouchCloudCategories.find((cat) => cat.slot === retouchCloudCat) ?? null;
+    }
+    return retouchCloudCategories[0] ?? null;
+  }, [retouchCloudCat, retouchCloudCategories]);
+  const activeCloudSlot: StylingRefSlot = activeCloudCategory?.slot ?? 'costume';
+  const retouchSelectedKeys = useMemo(
+    () => new Set(retouchReferences.map((item) => getRetouchReferenceKey(item))),
+    [retouchReferences],
+  );
+  const retouchSelectedSlots = useMemo(() => {
+    const slots = new Set<StylingRefSlot>();
+    for (const item of retouchReferences) {
+      if (item.publicAsset?.usage) {
+        slots.add(item.publicAsset.usage);
+      } else if (item.id?.startsWith('mock-costume-')) {
+        slots.add('costume');
+      } else if (item.id?.startsWith('mock-scene-')) {
+        slots.add('scene');
+      } else if (item.id?.startsWith('mock-prop-')) {
+        slots.add('furniture');
+      } else if (item.id?.startsWith('mock-hair-')) {
+        slots.add('hair');
+      } else if (item.id?.startsWith('mock-acc-')) {
+        slots.add('accessory');
+      } else if (item.id?.startsWith('mock-style-')) {
+        slots.add('style');
+      } else if (item.id?.startsWith('mock-pose-')) {
+        slots.add('pose');
+      } else if (item.id?.startsWith('mock-animal-')) {
+        slots.add('animal');
+      }
+    }
+    return slots;
+  }, [retouchReferences]);
   useEffect(() => {
     if (dataMode !== 'live' || retouchReferences.length === 0) return;
     for (const ref of retouchReferences) {
+      if (ref.publicAsset) continue;
+      if (typeof ref.uri === 'string' && ref.uri.startsWith('http')) continue;
       preuploadLocalImage(ref.uri, {
         tag: `styling-ref-${retouchRefSlot ?? 'style'}`,
         knownMeta: { bytes: ref.bytes, mimeType: ref.mimeType },
@@ -1342,6 +1424,97 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
   };
 
+  const handleOpenRetouchSourcePicker = () => {
+    if (pickingRetouchRefs) return;
+    if (retouchBudget.remainingRetouchReferenceSlots <= 0) {
+      showToast(
+        !retouchBudget.retouchSupportsMultipleReferences
+          ? '当前服务端暂仅支持 1 张修图参考图'
+          : `原片与参考图合计最多 ${retouchBudget.maxTotalImages} 张，请先移除部分图片`,
+        'info',
+      );
+      return;
+    }
+    Keyboard.dismiss();
+    if (retouchCloudCategories.length === 0) {
+      void handlePickRetouchReferences();
+      return;
+    }
+    setRetouchSourceSheetOpen(true);
+  };
+
+  const handleEnterRetouchCloudPick = () => {
+    setRetouchSourceSheetOpen(false);
+    Keyboard.dismiss();
+    retouchCloudSnapshotRef.current = retouchReferences.map((item) => ({ ...item }));
+    if (!cloudBrowseSeed) {
+      setCloudBrowseSeed(createPublicStyleBrowseSeed());
+    }
+    const nextCat = retouchCloudCategories.some((cat) => cat.slot === retouchCloudCat)
+      ? retouchCloudCat
+      : (retouchCloudCategories[0]?.slot ?? 'costume');
+    setRetouchCloudCat(nextCat);
+    setRetouchCloudPropFilter('all');
+    setPreviewTarget(null);
+    setRetouchCloudPickMode(true);
+  };
+
+  const handleCancelRetouchCloudPick = () => {
+    void Haptics.selectionAsync().catch(() => undefined);
+    setRetouchReferences(retouchCloudSnapshotRef.current);
+    setRetouchCloudPickMode(false);
+    setActiveCat(STYLING_RETOUCH_CATEGORY_ID);
+    setPreviewTarget(null);
+  };
+
+  const handleConfirmRetouchCloudPick = () => {
+    void Haptics.selectionAsync().catch(() => undefined);
+    setRetouchCloudPickMode(false);
+    setActiveCat(STYLING_RETOUCH_CATEGORY_ID);
+    setPreviewTarget(null);
+  };
+
+  const handleToggleRetouchCloudItem = (candidate: StylingCustomUploadItem) => {
+    const res = toggleRetouchCloudReference({
+      current: retouchReferences,
+      candidate,
+      maxReferences: retouchBudget.allowedRetouchReferenceMax,
+      supportsMultipleReferences: retouchBudget.retouchSupportsMultipleReferences,
+      maxTotalImages: retouchBudget.maxTotalImages,
+    });
+    if (res.action === 'limit_reached') {
+      showToast(res.reason, 'info');
+      return;
+    }
+    void Haptics.selectionAsync().catch(() => undefined);
+    const key = getRetouchReferenceKey(candidate);
+    setRetouchReferences(res.next);
+    if (res.action === 'added') {
+      setPreviewTarget({
+        catId: activeCloudSlot,
+        itemId: key,
+        title: candidate.title || '云端素材',
+        imageSource: candidate.uri,
+        isContain: Boolean(candidate.isContain || candidate.isStudioGrey),
+        isStudioGrey: Boolean(candidate.isStudioGrey),
+      });
+    } else if (previewTarget?.itemId === key) {
+      setPreviewTarget(null);
+    }
+  };
+
+  const handlePreviewRetouchQueueItem = (item: StylingCustomUploadItem) => {
+    const key = getRetouchReferenceKey(item);
+    setPreviewTarget({
+      catId: item.publicAsset?.usage ?? activeCloudSlot,
+      itemId: key,
+      title: item.title || '修图参考图',
+      imageSource: item.uri,
+      isContain: Boolean(item.isContain || item.isStudioGrey),
+      isStudioGrey: Boolean(item.isStudioGrey),
+    });
+  };
+
   const handleRemoveRetouchReference = (index: number) => {
     setRetouchReferences((prev) => prev.filter((_, i) => i !== index));
   };
@@ -1413,6 +1586,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           setStageMode('edit');
           return;
         }
+        if (retouchCloudPickMode) {
+          handleConfirmRetouchCloudPick();
+          return;
+        }
         if (activeCat === STYLING_RETOUCH_CATEGORY_ID) {
           void handleStartRetouchGenerate();
           return;
@@ -1422,6 +1599,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           return;
         }
         setConfirmSheetOpen(true);
+      },
+      handleBackPress() {
+        if (retouchCloudPickMode) {
+          handleCancelRetouchCloudPick();
+          return true;
+        }
+        return false;
       },
     }),
   );
@@ -1834,7 +2018,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       maxTotalImages={retouchBudget.maxTotalImages}
       supportsMultipleReferences={retouchBudget.retouchSupportsMultipleReferences}
       pickingReferences={pickingRetouchRefs}
-      onPickReferences={() => void handlePickRetouchReferences()}
+      onPickReferences={handleOpenRetouchSourcePicker}
       onRemoveReference={handleRemoveRetouchReference}
       suggestions={RETOUCH_PROMPT_SUGGESTIONS}
       chipsLayout={retouchChipsLayout}
@@ -1943,7 +2127,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   previewTarget.isContain && previewTarget.catId !== 'furniture'
                 }
                 studioBackgroundColor={
-                  previewTarget.catId === 'furniture' ? COLORS.surfaceStudioGrey : undefined
+                  previewTarget.isStudioGrey || previewTarget.catId === 'furniture'
+                    ? COLORS.surfaceStudioGrey
+                    : undefined
                 }
                 loadingPlaceholder={
                   previewTarget.catId === 'body_type' || previewTarget.catId === 'furniture'
@@ -2024,7 +2210,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   </GlassSurface>
                 ) : null}
               </View>
-              {previewTarget.catId === 'preset' && isPreviewSelected ? null : (
+              {retouchCloudPickMode || (previewTarget.catId === 'preset' && isPreviewSelected) ? null : (
                 <GlassSurface variant="floating" style={styles.previewFooter}>
                   <Text style={styles.previewTitle} numberOfLines={1}>
                     {previewTarget.title}
@@ -2166,43 +2352,45 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   );
                 }}
               />
-              <View pointerEvents="box-none" style={styles.stageActionRail}>
-                {activeBudget.remainingSubjectSlots > 0 ? (
+              {!retouchCloudPickMode ? (
+                <View pointerEvents="box-none" style={styles.stageActionRail}>
+                  {activeBudget.remainingSubjectSlots > 0 ? (
+                    <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="添加更多原片"
+                        onPress={() => setPhotoSheetOpen(true)}
+                        style={styles.stageActionIconBtn}
+                      >
+                        <Plus size={19} color={COLORS.textPrimary} strokeWidth={2} />
+                      </Pressable>
+                    </GlassSurface>
+                  ) : null}
                   <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="添加更多原片"
-                      onPress={() => setPhotoSheetOpen(true)}
+                      accessibilityLabel="移除当前原片"
+                      onPress={() => handleRemoveSubject(safeActiveSubjectIndex)}
                       style={styles.stageActionIconBtn}
                     >
-                      <Plus size={19} color={COLORS.textPrimary} strokeWidth={2} />
+                      <Trash2 size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
                     </Pressable>
                   </GlassSurface>
-                ) : null}
-                <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="移除当前原片"
-                    onPress={() => handleRemoveSubject(safeActiveSubjectIndex)}
-                    style={styles.stageActionIconBtn}
-                  >
-                    <Trash2 size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
-                  </Pressable>
-                </GlassSurface>
-                {!isRetouchMode ? (
-                  <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="随机搭配"
-                      onPress={randomizeUnlocked}
-                      style={styles.stageActionIconBtn}
-                    >
-                      <Shuffle size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
-                    </Pressable>
-                  </GlassSurface>
-                ) : null}
-              </View>
-              {isRetouchMode && !isSubjectImageFailed ? (
+                  {!isRetouchMode ? (
+                    <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="随机搭配"
+                        onPress={randomizeUnlocked}
+                        style={styles.stageActionIconBtn}
+                      >
+                        <Shuffle size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
+                      </Pressable>
+                    </GlassSurface>
+                  ) : null}
+                </View>
+              ) : null}
+              {isRetouchMode && !retouchCloudPickMode && !isSubjectImageFailed ? (
                 <View pointerEvents="box-none" style={styles.retouchOverlay}>
                   {keyboardVisible ? (
                     <Pressable
@@ -2218,7 +2406,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   ) : null}
                   {renderRetouchComposer()}
                 </View>
-              ) : hasMultipleSubjects && !keyboardVisible ? (
+              ) : !retouchCloudPickMode && hasMultipleSubjects && !keyboardVisible ? (
                 <View pointerEvents="box-none" style={styles.subjectStripFloating}>
                   {renderBottomSubjectStrip()}
                 </View>
@@ -2271,7 +2459,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   ) : null}
                 </Pressable>
               </ScrollView>
-              {renderRetouchComposer()}
+              {!retouchCloudPickMode ? renderRetouchComposer() : null}
             </View>
           ) : (
             <View style={styles.emptyStageFill}>
@@ -2311,6 +2499,18 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               </View>
             </View>
           )}
+
+          {retouchCloudPickMode ? (
+            <View pointerEvents="box-none" style={styles.cloudPickBarWrap}>
+              <RetouchCloudPickBar
+                references={retouchReferences}
+                activePreviewKey={previewTarget?.itemId ?? null}
+                onSelectPreview={handlePreviewRetouchQueueItem}
+                onCancel={handleCancelRetouchCloudPick}
+                onConfirm={handleConfirmRetouchCloudPick}
+              />
+            </View>
+          ) : null}
 
           {isGenerating ? (
             <View style={styles.generatingOverlay}>
@@ -2473,6 +2673,98 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 </View>
               </View>
             ) : null}
+            {retouchCloudPickMode ? (
+              <>
+                <View style={styles.templateTray}>
+                  <View style={styles.cloudTrayHead}>
+                    <Text style={styles.cloudTrayTitle}>云端素材</Text>
+                    <Text style={styles.cloudTrayCount}>
+                      {`${retouchReferences.length}/${retouchBudget.allowedRetouchReferenceMax}`}
+                    </Text>
+                  </View>
+                  {dataMode === 'mock' && activeCloudSlot === 'furniture' ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.subStrip}
+                    >
+                      {FEMALE_PROP_CATEGORIES.map((cat) => {
+                        const picked = retouchCloudPropFilter === cat.id;
+                        return (
+                          <Pressable
+                            key={cat.id}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: picked }}
+                            onPress={() => {
+                              void Haptics.selectionAsync().catch(() => undefined);
+                              setRetouchCloudPropFilter(cat.id as FemalePropCategoryId);
+                            }}
+                            style={[
+                              styles.subChip,
+                              picked && { backgroundColor: accent.container },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.subChipText,
+                                picked && { color: accent.onContainer, fontWeight: '600' },
+                              ]}
+                            >
+                              {cat.labelZh}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  ) : null}
+                  <RetouchCloudCatalogRail
+                    activeSlot={activeCloudSlot}
+                    dataMode={dataMode}
+                    browseSeed={cloudBrowseSeed}
+                    propSubCategory={retouchCloudPropFilter}
+                    selectedKeys={retouchSelectedKeys}
+                    previewKey={previewTarget?.itemId ?? null}
+                    onToggleItem={handleToggleRetouchCloudItem}
+                  />
+                </View>
+                <View style={styles.dockHairline} />
+                <View style={styles.catMenuBar}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.catMenuRail}
+                  >
+                    {retouchCloudCategories.map((cat) => {
+                      const slot = cat.slot!;
+                      const active = activeCloudSlot === slot;
+                      const hasPick = retouchSelectedSlots.has(slot);
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          onPress={() => {
+                            void Haptics.selectionAsync().catch(() => undefined);
+                            setRetouchCloudCat(slot);
+                            setRetouchCloudPropFilter('all');
+                          }}
+                          style={[styles.catMenuItem, active && styles.catMenuItemActive]}
+                        >
+                          {renderCategoryIcon(cat.id, active)}
+                          <Text style={[styles.catMenuLabel, active && styles.catMenuLabelActive]}>
+                            {cat.label}
+                          </Text>
+                          {hasPick ? (
+                            <View style={[styles.catDot, { backgroundColor: accent.primary }]} />
+                          ) : null}
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              </>
+            ) : (
+            <>
             {activeCat !== null &&
             activeMenuSpec !== null &&
             activeMenuSpec.id !== STYLING_RETOUCH_CATEGORY_ID ? (
@@ -2928,10 +3220,40 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 })}
               </ScrollView>
             </View>
+            </>
+            )}
           </>
         )}
       </View>
       ) : null}
+
+      {/* AI Retouch Reference Source Sheet */}
+      {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
+      <BottomSheetModal
+        visible={retouchSourceSheetOpen}
+        title="添加参考图"
+        presentation="overlay"
+        avoidKeyboard={false}
+        onClose={() => setRetouchSourceSheetOpen(false)}
+      >
+        <View style={styles.sheetGap}>
+          <InkButton
+            label="云端素材"
+            icon={<Cloud size={18} color={accent.onPrimary} strokeWidth={2} />}
+            onPress={handleEnterRetouchCloudPick}
+          />
+          <InkButton
+            label="从相册选取"
+            variant="secondary"
+            icon={<Images size={18} color={COLORS.textPrimary} strokeWidth={1.9} />}
+            loading={pickingRetouchRefs}
+            onPress={() => {
+              setRetouchSourceSheetOpen(false);
+              void handlePickRetouchReferences();
+            }}
+          />
+        </View>
+      </BottomSheetModal>
 
       {/* Photo Source Sheet */}
       {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
@@ -3404,6 +3726,31 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.glassButton,
+  },
+  cloudPickBarWrap: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 10,
+    zIndex: 11,
+  },
+  cloudTrayHead: {
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  cloudTrayTitle: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  cloudTrayCount: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
   },
   previewFooter: {
     ...SQUIRCLE,
