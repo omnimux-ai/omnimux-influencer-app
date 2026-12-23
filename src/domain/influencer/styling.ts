@@ -2541,7 +2541,7 @@ export function resolveRetouchOverlayLayout(params: {
   if (!params.hasSubject) {
     return params.keyboardVisible ? 'hidden' : 'horizontal';
   }
-  const stripOffset = params.hasSubjectStrip ? 72 : 0;
+  const stripOffset = params.hasSubjectStrip ? 60 : 0;
   if (params.stageHeight > 0 && params.stageHeight < 250 + stripOffset) {
     return 'hidden';
   }
