@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { InfluencerTask, StreamerIdentity } from '../types';
 import {
+  DEFAULT_MAX_BACKFILL_WIDE_SPAN,
   DEFAULT_WIDE_CARD_RATIO,
   MAX_WIDE_CARD_RATIO,
   MIN_WIDE_CARD_RATIO,
@@ -339,22 +340,61 @@ describe('work preview domain helpers', () => {
     expect(shouldContainIdentityImage({ viewMode: 'portrait', aspectRatio: '3:4' })).toBe(false);
   });
 
-  it('groups adaptive grid rows in strict chronological order with orphan half-rows', () => {
+  it('groups adaptive grid rows with bounded local backfill and active-task barriers', () => {
     interface Item {
       id: string;
       ratio: number | null;
+      active?: boolean;
     }
 
-    const runGroup = (items: Item[]) =>
-      groupAdaptiveGridRows(items, {
+    const shapeRows = (rows: ReturnType<typeof groupAdaptiveGridRows<Item>>) =>
+      rows.map((r) => (r.kind === 'wide' ? r.item.id : r.items.map((x) => x.id)));
+
+    const assertConservation = (
+      items: readonly Item[],
+      rows: ReturnType<typeof groupAdaptiveGridRows<Item>>,
+    ) => {
+      const flattenedIds = rows.flatMap((r) =>
+        r.kind === 'wide' ? [r.item.id] : r.items.map((x) => x.id),
+      );
+      expect(flattenedIds.length).toBe(items.length);
+      expect(new Set(flattenedIds)).toEqual(new Set(items.map((x) => x.id)));
+      const keys = rows.map((r) => r.key);
+      expect(new Set(keys).size).toBe(keys.length);
+    };
+
+    const runGroup = (
+      items: Item[],
+      extra?: { maxBackfillWideSpan?: number; canDeferWide?: (item: Item) => boolean },
+    ) => {
+      const rows = groupAdaptiveGridRows(items, {
         getKey: (item) => item.id,
         getAspectRatio: (item) => item.ratio,
+        ...extra,
       });
+      assertConservation(items, rows);
+      return rows;
+    };
 
+    expect(DEFAULT_MAX_BACKFILL_WIDE_SPAN).toBe(2);
     expect(runGroup([])).toEqual([]);
     expect(runGroup([{ id: 'p1', ratio: 0.75 }])).toEqual([
       { kind: 'pair', key: 'pair:p1', items: [{ id: 'p1', ratio: 0.75 }] },
     ]);
+
+    // Screenshot repro: odd portrait before a 3:2/16:9 wide card backfills from the next portrait.
+    expect(
+      shapeRows(
+        runGroup([
+          { id: 'p1', ratio: 0.75 },
+          { id: 'p2', ratio: 0.75 },
+          { id: 'p3', ratio: 0.75 },
+          { id: 'w1', ratio: 1.5 },
+          { id: 'p4', ratio: 0.75 },
+          { id: 'p5', ratio: 0.56 },
+        ]),
+      ),
+    ).toEqual([['p1', 'p2'], ['p3', 'p4'], 'w1', ['p5']]);
 
     const p1w1p2p3 = runGroup([
       { id: 'p1', ratio: 0.75 },
@@ -362,11 +402,7 @@ describe('work preview domain helpers', () => {
       { id: 'p2', ratio: 0.75 },
       { id: 'p3', ratio: 0.56 },
     ]);
-    expect(p1w1p2p3.map((r) => (r.kind === 'wide' ? r.item.id : r.items.map((x) => x.id)))).toEqual([
-      ['p1'],
-      'w1',
-      ['p2', 'p3'],
-    ]);
+    expect(shapeRows(p1w1p2p3)).toEqual([['p1', 'p2'], 'w1', ['p3']]);
 
     const alt = runGroup([
       { id: 'p1', ratio: 0.75 },
@@ -374,13 +410,96 @@ describe('work preview domain helpers', () => {
       { id: 'p2', ratio: 0.75 },
       { id: 'w2', ratio: 4 },
     ]);
-    expect(alt.map((r) => (r.kind === 'wide' ? r.item.id : r.items.map((x) => x.id)))).toEqual([
-      ['p1'],
-      'w1',
-      ['p2'],
-      'w2',
-    ]);
-    expect(alt[3]?.kind === 'wide' ? alt[3].aspectRatio : 0).toBeCloseTo(MAX_WIDE_CARD_RATIO, 6);
+    expect(shapeRows(alt)).toEqual([['p1', 'p2'], 'w1', 'w2']);
+    expect(alt[2]?.kind === 'wide' ? alt[2].aspectRatio : 0).toBeCloseTo(MAX_WIDE_CARD_RATIO, 6);
+
+    // Span limit: default allows jumping over 2 wide items, but not 3.
+    expect(
+      shapeRows(
+        runGroup([
+          { id: 'p1', ratio: 0.75 },
+          { id: 'w1', ratio: 1.5 },
+          { id: 'w2', ratio: 16 / 9 },
+          { id: 'p2', ratio: 0.75 },
+        ]),
+      ),
+    ).toEqual([['p1', 'p2'], 'w1', 'w2']);
+    expect(
+      shapeRows(
+        runGroup([
+          { id: 'p1', ratio: 0.75 },
+          { id: 'w1', ratio: 1.5 },
+          { id: 'w2', ratio: 16 / 9 },
+          { id: 'w3', ratio: 1.5 },
+          { id: 'p2', ratio: 0.75 },
+        ]),
+      ),
+    ).toEqual([['p1'], 'w1', 'w2', 'w3', ['p2']]);
+
+    // Trailing wide without a following portrait keeps the portrait above it.
+    expect(
+      shapeRows(
+        runGroup([
+          { id: 'p1', ratio: 0.75 },
+          { id: 'w1', ratio: 1.5 },
+        ]),
+      ),
+    ).toEqual([['p1'], 'w1']);
+
+    // Active-task barriers: running portraits stay top-left; running wides never get jumped over.
+    const guardActive = (item: Item) => !item.active;
+    expect(
+      shapeRows(
+        runGroup(
+          [
+            { id: 'active_p1', ratio: 0.75, active: true },
+            { id: 'done_w1', ratio: 1.5 },
+            { id: 'done_p2', ratio: 0.75 },
+          ],
+          { canDeferWide: guardActive },
+        ),
+      ),
+    ).toEqual([['active_p1', 'done_p2'], 'done_w1']);
+    expect(
+      shapeRows(
+        runGroup(
+          [
+            { id: 'active_p1', ratio: 0.75, active: true },
+            { id: 'active_w1', ratio: 1.5, active: true },
+            { id: 'done_p2', ratio: 0.75 },
+          ],
+          { canDeferWide: guardActive },
+        ),
+      ),
+    ).toEqual([['active_p1'], 'active_w1', ['done_p2']]);
+    expect(
+      shapeRows(
+        runGroup(
+          [
+            { id: 'p1', ratio: 0.75 },
+            { id: 'done_w1', ratio: 1.5 },
+            { id: 'active_w2', ratio: 1.5, active: true },
+            { id: 'done_p2', ratio: 0.75 },
+          ],
+          { canDeferWide: guardActive },
+        ),
+      ),
+    ).toEqual([['p1'], 'done_w1', 'active_w2', ['done_p2']]);
+
+    // Strict chronological opt-out preserves orphan half-rows.
+    expect(
+      shapeRows(
+        runGroup(
+          [
+            { id: 'p1', ratio: 0.75 },
+            { id: 'w1', ratio: 16 / 9 },
+            { id: 'p2', ratio: 0.75 },
+            { id: 'p3', ratio: 0.56 },
+          ],
+          { maxBackfillWideSpan: 0 },
+        ),
+      ),
+    ).toEqual([['p1'], 'w1', ['p2', 'p3']]);
 
     const pairedAroundWide = runGroup([
       { id: 'p1', ratio: 0.75 },
@@ -389,17 +508,13 @@ describe('work preview domain helpers', () => {
       { id: 'p3', ratio: 0.75 },
       { id: 'p4', ratio: 0.75 },
     ]);
-    expect(
-      pairedAroundWide.map((r) => (r.kind === 'wide' ? r.item.id : r.items.map((x) => x.id))),
-    ).toEqual([['p1', 'p2'], 'w1', ['p3', 'p4']]);
+    expect(shapeRows(pairedAroundWide)).toEqual([['p1', 'p2'], 'w1', ['p3', 'p4']]);
 
     const consecutiveWide = runGroup([
       { id: 'w1', ratio: 16 / 9 },
       { id: 'w2', ratio: 1.5 },
     ]);
-    expect(
-      consecutiveWide.map((r) => (r.kind === 'wide' ? r.item.id : r.items.map((x) => x.id))),
-    ).toEqual(['w1', 'w2']);
+    expect(shapeRows(consecutiveWide)).toEqual(['w1', 'w2']);
   });
 
   it('formats active task status labels cleanly for both full cards and compact home strips', () => {
@@ -571,6 +686,7 @@ describe('work preview domain helpers', () => {
       expect(src).toContain('fallbackUri');
       expect(src).toContain('onCacheInvalidated');
     }
+    expect(worksSrc).toContain('canDeferWide: (item) => !isActiveTaskStatus(item.status)');
     expect(videoCardSrc).toContain('shouldAttachGatewayAuth');
     expect(videoCardSrc).toContain('fallbackUri');
     expect(videoCardSrc).toContain('onCacheInvalidated');

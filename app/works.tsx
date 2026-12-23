@@ -122,6 +122,7 @@ export default function WorksScreen() {
         (preferFirstFrame ? null : getRatio(media.posterSource ?? item.image_uri));
       return resolveTaskMediaAspectRatio(item, measuredRatio);
     },
+    canDeferWide: (item) => !isActiveTaskStatus(item.status),
   });
 
   const pagination = useLazyListPagination({
