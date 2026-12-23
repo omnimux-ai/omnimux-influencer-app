@@ -523,8 +523,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       canUseFreeOnboardingSingleView(billingMe, {
         outputViewMode,
         isOnboardingGuide: props.guideMode === 'onboarding_live_portrait',
+        modelId: activeTierSpec.modelId,
+        resolution: activeTierSpec.resolution,
       }),
-    [billingMe, outputViewMode, props.guideMode],
+    [activeTierSpec.modelId, activeTierSpec.resolution, billingMe, outputViewMode, props.guideMode],
   );
   const dailyFreeStyling = useMemo(
     () =>

@@ -53,7 +53,7 @@ export function parseScreenshotAnalysisDto(
     return null;
   }
   const obj = raw as Record<string, unknown>;
-  if (obj.usable_female_subject === false) {
+  if (obj.usable_female_subject !== true) {
     return null;
   }
   const framing = isValidTemplateFraming(obj.framing)

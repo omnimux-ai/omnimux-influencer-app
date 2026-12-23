@@ -10,6 +10,7 @@ import { getTemplateFramingLabel } from '@/domain/influencer/recommendation-taxo
 import { selectOnboardingAhaTemplates } from '@/domain/influencer/user-preferences';
 import { VIDEO_REF_TEMPLATES } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
+import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE } from '@/theme/tokens';
 
@@ -40,10 +41,7 @@ export function OnboardingPortraitReadySheet() {
     pathname !== '/remake';
 
   const ahaPicks = useMemo(() => {
-    const pool =
-      dataMode === 'live' && liveExploreTemplates.length > 0
-        ? liveExploreTemplates
-        : VIDEO_REF_TEMPLATES;
+    const pool = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
     return selectOnboardingAhaTemplates(pool, {
       preferences: userPreferences,
       dislikedTemplateIds,
@@ -57,6 +55,12 @@ export function OnboardingPortraitReadySheet() {
   const framingLabel = userPreferences?.detectedFraming
     ? getTemplateFramingLabel(userPreferences.detectedFraming)
     : null;
+  const fitCount = ahaPicks.filter((pick) => pick.kind === 'fit').length;
+  const contrastCount = ahaPicks.filter((pick) => pick.kind === 'contrast').length;
+  const sectionCaption =
+    fitCount > 0 && contrastCount > 0
+      ? `${fitCount} 贴合 ${contrastCount} 反差`
+      : `${ahaPicks.length} 个推荐模板`;
 
   const handleCloseToHome = () => {
     void Haptics.selectionAsync().catch(() => undefined);
@@ -69,13 +73,11 @@ export function OnboardingPortraitReadySheet() {
   const handleSelectTemplate = (template: (typeof ahaPicks)[number]['template']) => {
     void Haptics.selectionAsync().catch(() => undefined);
     const refVideo = buildTemplateRefVideo(template, dataMode);
-    dismissOnboardingReadySheet();
     if (!refVideo) {
-      if (pathname !== '/') {
-        router.dismissTo('/');
-      }
+      useToastStore.getState().show('该模板暂不可直接拍同款，请从首页选择其他模板', 'info');
       return;
     }
+    dismissOnboardingReadySheet();
     prepareRemake({
       identityId: readyIdentity.id,
       video: refVideo,
@@ -126,41 +128,47 @@ export function OnboardingPortraitReadySheet() {
           </View>
         </View>
 
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>为你的形象挑好的模板</Text>
-          <Text style={styles.sectionCaption}>2 贴合 2 反差</Text>
-        </View>
+        {ahaPicks.length > 0 ? (
+          <>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>为你的形象挑好的模板</Text>
+              <Text style={styles.sectionCaption}>{sectionCaption}</Text>
+            </View>
 
-        <View style={styles.grid}>
-          {ahaPicks.map(({ template, kind }) => (
-            <Pressable
-              key={template.id}
-              accessibilityRole="button"
-              accessibilityLabel={`${template.title} ${kind === 'fit' ? '贴合本色' : '反差爆款'}`}
-              onPress={() => handleSelectTemplate(template)}
-              style={({ pressed }) => [styles.card, pressed && styles.pressed]}
-            >
-              <View style={styles.coverFrame}>
-                <Image
-                  source={
-                    typeof template.coverAsset === 'string'
-                      ? { uri: template.coverAsset }
-                      : template.coverAsset
-                  }
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  contentPosition="top"
-                />
-              </View>
-              <Text style={styles.cardTitle} numberOfLines={1}>
-                {template.title}
-              </Text>
-              <Text style={styles.cardMeta}>
-                {`${kind === 'fit' ? '贴合本色' : '反差爆款'} ${template.duration}s`}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+            <View style={styles.grid}>
+              {ahaPicks.map(({ template, kind }) => (
+                <Pressable
+                  key={template.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${template.title} ${kind === 'fit' ? '贴合本色' : '反差爆款'}`}
+                  onPress={() => handleSelectTemplate(template)}
+                  style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+                >
+                  <View style={styles.coverFrame}>
+                    <Image
+                      source={
+                        typeof template.coverAsset === 'string'
+                          ? { uri: template.coverAsset }
+                          : template.coverAsset
+                      }
+                      style={StyleSheet.absoluteFill}
+                      contentFit="cover"
+                      contentPosition="top"
+                    />
+                  </View>
+                  <Text style={styles.cardTitle} numberOfLines={1}>
+                    {template.title}
+                  </Text>
+                  <Text style={styles.cardMeta}>
+                    {`${kind === 'fit' ? '贴合本色' : '反差爆款'} ${template.duration}s`}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        ) : (
+          <Text style={styles.emptyHint}>首页已按你的形象偏好排序，点击下方开始浏览模板</Text>
+        )}
       </View>
     </BottomSheetModal>
   );
@@ -182,8 +190,8 @@ const styles = StyleSheet.create({
   identityThumb: {
     ...SQUIRCLE,
     width: 52,
-    height: 64,
-    borderRadius: RADII.sm,
+    aspectRatio: 52 / 64,
+    borderRadius: RADII.xs,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceStudioGrey,
     borderWidth: 1,
@@ -220,6 +228,14 @@ const styles = StyleSheet.create({
   sectionCaption: {
     fontSize: 12,
     color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  emptyHint: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    paddingVertical: SPACING.xl,
   },
   grid: {
     flexDirection: 'row',

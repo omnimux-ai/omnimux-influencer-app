@@ -37,6 +37,26 @@ describe('screenshot analysis domain contracts', () => {
     ).toBeNull();
     expect(
       parseScreenshotAnalysisDto({
+        framing: 'half_body',
+        aesthetic_styles: ['pure_desire'],
+      }),
+    ).toBeNull();
+    expect(
+      parseScreenshotAnalysisDto({
+        usable_female_subject: null,
+        framing: 'half_body',
+        aesthetic_styles: ['pure_desire'],
+      }),
+    ).toBeNull();
+    expect(
+      parseScreenshotAnalysisDto({
+        usable_female_subject: 'false',
+        framing: 'half_body',
+        aesthetic_styles: ['pure_desire'],
+      }),
+    ).toBeNull();
+    expect(
+      parseScreenshotAnalysisDto({
         usable_female_subject: true,
         framing: 'aerial_drone',
         aesthetic_styles: ['unknown_tag'],

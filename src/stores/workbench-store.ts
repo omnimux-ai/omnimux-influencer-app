@@ -3461,6 +3461,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         canUseFreeOnboardingSingleView(auth.billingMe, {
           outputViewMode: effectiveOutputViewMode,
           isOnboardingGuide: true,
+          modelId: tierSpec.modelId,
+          resolution: tierSpec.resolution,
         }),
     );
 
@@ -3475,6 +3477,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             ...auth.billingMe,
             onboarding: {
               free_multiview_2k_available: false,
+              free_single_view_1k_available: false,
               status: 'consumed',
             },
           },
@@ -3860,10 +3863,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
           markCreating();
 
-          if (input.autoSaveAsDefaultIdentity && uploadedSubjectUrls[0]) {
-            void get().analyzeLiveScreenshotAsync({ remoteImageUrl: uploadedSubjectUrls[0] });
-          }
-
           const compiledPrompt = compileStylingRecipePrompt({
             source: input.source,
             outputViewMode: effectiveOutputViewMode,
@@ -3908,12 +3907,27 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             throw new GatewayError(compiled.reason);
           }
 
+          const useFreeOnboardingSingleViewNow = Boolean(
+            input.autoSaveAsDefaultIdentity &&
+              effectiveOutputViewMode === 'single' &&
+              canUseFreeOnboardingSingleView(useAuthStore.getState().billingMe, {
+                outputViewMode: effectiveOutputViewMode,
+                isOnboardingGuide: true,
+                modelId: tierSpecNow.modelId,
+                resolution: tierSpecNow.resolution,
+              }),
+          );
+
           const created = await gatewayApi.createStyling(token, {
             request_id: reqId,
             surface: 'app',
-            ...(useFreeOnboardingSingleView ? { use_free_onboarding_single_view: true } : {}),
+            ...(useFreeOnboardingSingleViewNow ? { use_free_onboarding_single_view: true } : {}),
             ...compiled.payload,
           });
+
+          if (input.autoSaveAsDefaultIdentity && uploadedSubjectUrls[0] && isJobActive()) {
+            void get().analyzeLiveScreenshotAsync({ remoteImageUrl: uploadedSubjectUrls[0] });
+          }
 
           return {
             created,

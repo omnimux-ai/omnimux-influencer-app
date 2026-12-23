@@ -229,4 +229,70 @@ describe('user preferences and local ranking rules', () => {
     expect(new Set(contrastStyles).size).toBe(2);
     expect(contrastStyles).not.toContain('pure_desire');
   });
+
+  it('keeps inferredStyleTags separate from styleTags across DTO round-trips and falls back unknown creator_track to creator_role', () => {
+    const prefs = {
+      ...createDefaultUserPreferences(2000),
+      creatorRole: 'chat_beauty_streamer' as const,
+      styleTags: [],
+      inferredStyleTags: ['pure_desire' as const],
+      detectedFraming: 'half_body' as const,
+      onboardingStatus: 'completed' as const,
+    };
+    const dto = toUserPreferencesDto(prefs);
+    expect(dto.style_tags).toEqual([]);
+    expect(dto.inferred_style_tags).toEqual(['pure_desire']);
+    expect(dto.creator_role).toBe('live_streamer');
+    expect(dto.creator_track).toBe('chat_beauty_streamer');
+
+    const roundTripped = fromUserPreferencesDto(dto);
+    expect(roundTripped?.styleTags).toEqual([]);
+    expect(roundTripped?.inferredStyleTags).toEqual(['pure_desire']);
+    expect(roundTripped?.detectedFraming).toBe('half_body');
+
+    const fallbackTrack = fromUserPreferencesDto({
+      ...dto,
+      creator_track: 'future_unknown_track',
+      creator_role: 'mcn_operator',
+    });
+    expect(fallbackTrack?.creatorRole).toBe('mcn_operator');
+  });
+
+  it('preserves locally analyzed framing and inferred styles when merging with a newer remote record omitting them', () => {
+    const localPrefs = {
+      ...createDefaultUserPreferences(1000),
+      creatorRole: 'chat_beauty_streamer' as const,
+      inferredStyleTags: ['pure_desire' as const],
+      detectedFraming: 'half_body' as const,
+      onboardingStatus: 'completed' as const,
+      updatedAt: 1000,
+    };
+    const remotePrefs = {
+      ...createDefaultUserPreferences(2000),
+      creatorRole: 'chat_beauty_streamer' as const,
+      onboardingStatus: 'completed' as const,
+      updatedAt: 2000,
+    };
+    const merged = mergeGuestAndAccountPreferences(localPrefs, remotePrefs);
+    expect(merged?.updatedAt).toBe(2000);
+    expect(merged?.detectedFraming).toBe('half_body');
+    expect(merged?.inferredStyleTags).toEqual(['pure_desire']);
+  });
+
+  it('labels filler contrast candidates accurately when fewer than two fit candidates exist', () => {
+    const pool = [
+      { id: 'c1', category: 'jazz', aestheticStyle: 'old_money_gala', actionType: 'slow_lookback', framing: 'half_body' as const },
+      { id: 'c2', category: 'jazz', aestheticStyle: 'hk_retro', actionType: 'jazz_groove', framing: 'half_body' as const },
+      { id: 'c3', category: 'kpop', aestheticStyle: 'kpop_idol', actionType: 'kpop_beat', framing: 'half_body' as const },
+    ];
+    const picks = selectOnboardingAhaTemplates(pool, {
+      preferences: {
+        ...createDefaultUserPreferences(1000),
+        creatorRole: 'chat_beauty_streamer',
+        inferredStyleTags: ['pure_desire'],
+        onboardingStatus: 'completed',
+      },
+    });
+    expect(picks.every((p) => p.kind === 'contrast')).toBe(true);
+  });
 });

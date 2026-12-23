@@ -151,12 +151,10 @@ export function parseStoredUserPreferences(
 }
 
 export function toUserPreferencesDto(prefs: UserCreatorPreferences): UserPreferencesDto {
-  const effectiveStyleTags =
-    prefs.styleTags.length > 0 ? [...prefs.styleTags] : [...(prefs.inferredStyleTags ?? [])];
   return {
     creator_role: toGatewayCreatorRole(prefs.creatorRole),
     ...(prefs.creatorRole ? { creator_track: prefs.creatorRole } : {}),
-    style_tags: effectiveStyleTags,
+    style_tags: [...prefs.styleTags],
     ...(prefs.inferredStyleTags && prefs.inferredStyleTags.length > 0
       ? { inferred_style_tags: [...prefs.inferredStyleTags] }
       : {}),
@@ -172,7 +170,8 @@ export function fromUserPreferencesDto(dto: unknown): UserCreatorPreferences | n
     return null;
   }
   const obj = dto as Record<string, unknown>;
-  const creatorRole = normalizeCreatorRole(obj.creator_track ?? obj.creator_role);
+  const creatorRole =
+    normalizeCreatorRole(obj.creator_track) ?? normalizeCreatorRole(obj.creator_role);
   const styleTags = normalizeStyleTags(obj.style_tags);
   const inferredStyleTags = normalizeStyleTags(obj.inferred_style_tags);
   const detectedFraming = isValidTemplateFraming(obj.detected_framing)
@@ -214,7 +213,18 @@ export function mergeGuestAndAccountPreferences(
   if (localFinal && !remoteFinal) return localPrefs;
   if (!localFinal && remoteFinal) return remotePrefs;
 
-  return localPrefs.updatedAt > remotePrefs.updatedAt ? localPrefs : remotePrefs;
+  const winner = localPrefs.updatedAt > remotePrefs.updatedAt ? localPrefs : remotePrefs;
+  const fallback = winner === localPrefs ? remotePrefs : localPrefs;
+  const mergedFraming = winner.detectedFraming ?? fallback.detectedFraming;
+  const mergedInferred =
+    winner.inferredStyleTags && winner.inferredStyleTags.length > 0
+      ? winner.inferredStyleTags
+      : fallback.inferredStyleTags;
+  return {
+    ...winner,
+    ...(mergedFraming ? { detectedFraming: mergedFraming } : {}),
+    ...(mergedInferred && mergedInferred.length > 0 ? { inferredStyleTags: mergedInferred } : {}),
+  };
 }
 
 export function shouldPromptCreatorOnboarding(input: {
@@ -634,7 +644,7 @@ export function selectOnboardingAhaTemplates<T extends RankableExploreTemplate>(
   for (const item of ranked) {
     if (picks.length >= 4) break;
     if (!usedIds.has(item.id)) {
-      picks.push({ template: item, kind: picks.filter((p) => p.kind === 'fit').length < 2 ? 'fit' : 'contrast' });
+      picks.push({ template: item, kind: isContrastCandidate(item) ? 'contrast' : 'fit' });
       usedIds.add(item.id);
     }
   }

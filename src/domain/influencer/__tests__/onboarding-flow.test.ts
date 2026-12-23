@@ -52,6 +52,9 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(readySrc).toContain('为你的形象挑好的模板');
     expect(readySrc).toContain('免费逛全部模板');
     expect(readySrc).toContain('浏览与收藏免费，生成同款视频按星钻计费');
+    expect(readySrc).toContain("const pool = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;");
+    expect(readySrc).toContain('该模板暂不可直接拍同款，请从首页选择其他模板');
+    expect(readySrc).toContain('useToastStore');
     expect(readySrc).not.toContain('先拍一条试试');
     expect(readySrc).not.toContain('·');
 

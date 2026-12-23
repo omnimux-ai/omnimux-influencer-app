@@ -3,7 +3,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { usePathname, useRouter } from 'expo-router';
 import { Check, ChevronLeft, ImagePlus, WandSparkles } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { isFreeOnboardingPortraitEligible } from '@/domain/influencer/app-billing';
@@ -267,11 +267,7 @@ export function CreatorOnboardingSheet() {
           <Text style={styles.subtitle}>
             选一个最贴近你的赛道，首页将优先推荐对应模板
           </Text>
-          <ScrollView
-            style={styles.roleScroll}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.roleList}
-          >
+          <View style={styles.roleList}>
             {CREATOR_ROLE_OPTIONS.map((role) => {
               const selected = selectedRole === role.id;
               return (
@@ -306,7 +302,7 @@ export function CreatorOnboardingSheet() {
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </View>
         </View>
       ) : (
         <View style={styles.stepBody}>
@@ -393,9 +389,6 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: COLORS.textSecondary,
   },
-  roleScroll: {
-    maxHeight: 420,
-  },
   roleList: {
     gap: 10,
     paddingTop: 2,
@@ -460,6 +453,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     color: COLORS.textPrimary,
     textAlign: 'right',
   },
