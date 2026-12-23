@@ -106,8 +106,33 @@ describe('three-view styling compiler', () => {
       subjectImages: ['https://example.com/subject.jpg'],
       selection: { scene: ['golden_beach'], makeup: ['soft_glam'] },
       references: {
-        hair: { slot: 'hair', url: 'https://example.com/hair.jpg' },
-        scene: { slot: 'scene', url: 'https://example.com/scene.jpg' },
+        hair: {
+          slot: 'hair',
+          url: 'https://files.omnimux.ai/reference-templates/hair/v1/front.png',
+          market: 'cn',
+          template_id: 'hair-soft-waves',
+          revision: 'r1',
+          variant: 'front',
+          title: '微卷长发',
+        },
+        costume: {
+          slot: 'costume',
+          url: 'https://files.omnimux.ai/reference-templates/opc-costume/v1/front.webp',
+          market: 'cn',
+          template_id: 'opc-costume-001',
+          revision: 'r1',
+          variant: 'front',
+          title: '米白针织',
+        },
+        scene: {
+          slot: 'scene',
+          url: 'https://files.omnimux.ai/reference-templates/shisei/v1/scene/front.webp',
+          market: 'cn',
+          template_id: 'scene-cafe',
+          revision: 'r1',
+          variant: 'front',
+          title: '午后咖啡',
+        },
       },
       presetId: 'styling-new-chinese-chic',
       prompt,
@@ -127,7 +152,22 @@ describe('three-view styling compiler', () => {
       expect(compiledSupported.payload.preset_id).toBeUndefined();
       expect(compiledSupported.payload.framing).toBeUndefined();
       expect(compiledSupported.payload.references).toEqual([
-        { slot: 'hair', url: 'https://example.com/hair.jpg' },
+        {
+          slot: 'hair',
+          url: 'https://files.omnimux.ai/reference-templates/hair/v1/front.png',
+          template_id: 'hair-soft-waves',
+          revision: 'r1',
+          variant: 'front',
+          title: '微卷长发',
+        },
+        {
+          slot: 'costume',
+          url: 'https://files.omnimux.ai/reference-templates/opc-costume/v1/front.webp',
+          template_id: 'opc-costume-001',
+          revision: 'r1',
+          variant: 'front',
+          title: '米白针织',
+        },
       ]);
     }
 

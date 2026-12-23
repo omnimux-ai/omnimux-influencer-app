@@ -648,6 +648,15 @@ export function getFemaleHairstyleById(id: string | undefined): FemaleHairstyleS
   return HAIRSTYLE_BY_ID.get(id.trim());
 }
 
+/** Looks up a built-in female hairstyle specification by its cloud asset ID (`hair-*`). */
+export function getFemaleHairstyleByAssetId(
+  assetId: string | undefined,
+): FemaleHairstyleSpec | undefined {
+  if (!assetId) return undefined;
+  const target = assetId.trim();
+  return FEMALE_HAIRSTYLES.find((spec) => spec.assetId === target);
+}
+
 /** Merges built-in female hairstyles with Gateway hair options while deduplicating by ID. */
 export function mergeFemaleHairstyleOptions(
   gatewayOptions: readonly StylingTaxonomyOption[] | undefined,

@@ -3,6 +3,12 @@ import {
   FEMALE_PROP_TAXONOMY_OPTIONS,
 } from './female-props';
 import {
+  isPinnedPublicStyleReference,
+  isPublicStyleKey,
+  publicStyleReferenceKey,
+  type PublicStyleReference,
+} from './public-style-assets';
+import {
   FEMALE_HAIRSTYLE_CORE_TAXONOMY_OPTIONS,
   FEMALE_HAIRSTYLE_LABELS_ZH,
   buildHairstyleTransferPromptFragment,
@@ -10,11 +16,6 @@ import {
 } from './hairstyles';
 import type { ImageModelPriceEntry } from './pricing';
 import { quoteIdentityGenerationCredits } from './pricing';
-import {
-  isPublicStyleKey,
-  publicStyleReferenceKey,
-  type PublicStyleReference,
-} from './public-style-assets';
 import {
   STYLING_PROMPT_CATEGORY_ORDER,
   getStylingOptionPromptFragment,
@@ -303,14 +304,19 @@ export function isSystemTemplateReference(ref: StylingReferenceInput): boolean {
   return false;
 }
 
+/** Accepts either user-uploaded references or pinned CN public catalog AssetRef entries. */
+export function isVisualReferenceAccepted(ref: StylingReferenceInput | undefined): boolean {
+  if (!ref) return false;
+  return !isSystemTemplateReference(ref) || isPinnedPublicStyleReference(ref);
+}
+
 function isCustomReferenceSlot(
   slot: StylingRefSlot,
   customUploadSlots?: StylingCustomUploadMap,
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>,
 ): boolean {
   if (customUploadSlots?.[slot]) return true;
-  const ref = references?.[slot];
-  return Boolean(ref && !isSystemTemplateReference(ref));
+  return isVisualReferenceAccepted(references?.[slot]);
 }
 
 export interface StylingPresetSpec {
@@ -459,6 +465,79 @@ export function computeAspectRatioIconSize(
     height: snap(h),
   };
 }
+
+export interface StylingCloudSubcategorySpec {
+  id: string;
+  label: string;
+}
+
+export const DEFAULT_STYLING_CLOUD_SUBCATEGORY: Readonly<Partial<Record<StylingRefSlot, string>>> = {
+  costume: 'modern',
+};
+
+export const STYLING_CLOUD_SUBCATEGORY_FILTERS: Readonly<
+  Partial<Record<StylingRefSlot, readonly StylingCloudSubcategorySpec[]>>
+> = {
+  costume: [
+    { id: 'modern', label: '现代日常' },
+    { id: 'all', label: '全部' },
+    { id: 'formal', label: '正装礼服' },
+    { id: 'chinese', label: '中式国风' },
+    { id: 'sport', label: '运动休闲' },
+    { id: 'lounge', label: '居家' },
+  ],
+  accessory: [
+    { id: 'all', label: '全部' },
+    { id: 'earring', label: '耳饰' },
+    { id: 'necklace', label: '项链' },
+    { id: 'choker', label: '颈链' },
+    { id: 'chinese_jewelry', label: '新中式' },
+  ],
+  scene: [
+    { id: 'all', label: '全部' },
+    { id: 'city', label: '城市街景' },
+    { id: 'indoor', label: '生活室内' },
+    { id: 'nature', label: '自然山水' },
+    { id: 'leisure', label: '休闲娱乐' },
+    { id: 'travel', label: '出行车载' },
+    { id: 'workplace', label: '商务办公' },
+  ],
+  pose: [
+    { id: 'all', label: '全部' },
+    { id: 'standing', label: '站姿' },
+    { id: 'sitting', label: '坐姿' },
+    { id: 'gesture', label: '手势' },
+    { id: 'leaning', label: '倚靠' },
+    { id: 'kneeling', label: '跪姿' },
+    { id: 'lying', label: '躺姿' },
+    { id: 'squatting', label: '蹲姿' },
+  ],
+  style: [
+    { id: 'all', label: '全部' },
+    { id: 'portrait_light', label: '人像光' },
+    { id: 'window_light', label: '窗光' },
+    { id: 'time_of_day', label: '时段光' },
+    { id: 'ambient_light', label: '环境光' },
+    { id: 'cinematic', label: '电影感' },
+  ],
+  furniture: [
+    { id: 'all', label: '全部' },
+    { id: 'cafe_floral', label: '饮品花艺' },
+    { id: 'retro_lifestyle', label: '复古生活' },
+    { id: 'streamer_bedroom', label: '居家美妆' },
+    { id: 'studio_seating_ootd', label: '坐具棚拍' },
+    { id: 'talent_new_chinese', label: '才艺国风' },
+    { id: 'chinese_furn', label: '中式家具' },
+  ],
+  animal: [
+    { id: 'all', label: '全部' },
+    { id: 'cat', label: '猫咪' },
+    { id: 'dog', label: '狗狗' },
+    { id: 'small_pet', label: '小宠' },
+    { id: 'horse', label: '骏马' },
+    { id: 'wildlife', label: '萌宠' },
+  ],
+};
 
 export const STYLING_MENU_CATEGORIES: readonly StylingMenuCategorySpec[] = [
   { id: 'retouch', label: 'AI 修图' },
@@ -1418,7 +1497,10 @@ function extractStudioSheetStylingOverrides(
     : undefined;
   const hairDirective = buildHairstyleTransferPromptFragment({
     hasHairReference: isCustomHairRef,
-    hairRefTitle: undefined,
+    hairRefTitle:
+      !params.customUploadSlots?.hair && isPinnedPublicStyleReference(params.references?.hair)
+        ? params.references?.hair?.title
+        : undefined,
     selectedHairId,
     selectedHairColourLabel,
     selectedHairColourFragment,
@@ -1659,7 +1741,10 @@ export function compileStylingRecipePrompt(params: {
     : undefined;
   const hairDirective = buildHairstyleTransferPromptFragment({
     hasHairReference: isCustomHairRef,
-    hairRefTitle: undefined,
+    hairRefTitle:
+      !params.customUploadSlots?.hair && isPinnedPublicStyleReference(params.references?.hair)
+        ? params.references?.hair?.title
+        : undefined,
     selectedHairId,
     selectedHairColourLabel,
     selectedHairColourFragment,
@@ -1929,6 +2014,13 @@ export function resolveStylingPreviewActionLabel(params: {
   if (params.catId === 'preset') return '选用此套装';
   if (params.catId === 'body_type') return '选用此身形';
   if (params.catId === 'furniture') return '选用此道具';
+  if (params.catId === 'hair') return '选用此发型';
+  if (params.catId === 'costume') return '选用此服饰';
+  if (params.catId === 'accessory') return '选用此饰品';
+  if (params.catId === 'scene') return '选用此场景';
+  if (params.catId === 'pose') return '选用此姿势';
+  if (params.catId === 'style') return '选用此风格';
+  if (params.catId === 'animal') return '选用此动物';
   return '选用此模板';
 }
 
@@ -2336,16 +2428,27 @@ export function compileStylingRequestPayload(
     for (const slot of STYLING_REF_SLOTS) {
       if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
       const ref = input.references[slot];
-      if (!ref || isSystemTemplateReference(ref)) continue;
+      if (!ref || !isVisualReferenceAccepted(ref)) continue;
       const url = ref.url.trim();
       if (input.supportedReferenceSlots?.length && !input.supportedReferenceSlots.includes(slot)) {
         return { ok: false, reason: '当前服务端暂未开启该参考图槽位，请改用内置选项或补充描述' };
       }
-      references.push({
-        slot,
-        url,
-        ...(ref.title?.trim() ? { title: ref.title.trim() } : {}),
-      });
+      if (isPinnedPublicStyleReference(ref)) {
+        references.push({
+          slot,
+          url,
+          template_id: ref.template_id,
+          revision: ref.revision,
+          variant: ref.variant,
+          ...(ref.title?.trim() ? { title: ref.title.trim() } : {}),
+        });
+      } else {
+        references.push({
+          slot,
+          url,
+          ...(ref.title?.trim() ? { title: ref.title.trim() } : {}),
+        });
+      }
       usedRefSlots.add(slot);
     }
   }
@@ -2889,6 +2992,30 @@ export function applyStylingOptionToDraft(params: {
   };
 }
 
+/** Applies a pinned cloud catalog reference to the styling draft while clearing conflicting slot picks. */
+export function applyCloudReferenceToDraft(params: {
+  catId: string;
+  slot: StylingRefSlot;
+  reference: StylingReferenceInput;
+  prevSelection: Selection;
+  prevReferences: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  prevCustomUploads: StylingCustomUploadMap;
+}): {
+  selection: Selection;
+  references: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  customUploads: StylingCustomUploadMap;
+} {
+  const selection = { ...params.prevSelection };
+  delete selection[params.catId];
+  const customUploads: StylingCustomUploadMap = { ...params.prevCustomUploads };
+  delete customUploads[params.slot];
+  const references: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {
+    ...params.prevReferences,
+    [params.slot]: params.reference,
+  };
+  return { selection, references, customUploads };
+}
+
 /** Applies a custom album-imported slot image to the styling draft while clearing conflicting slot picks. */
 export function applyCustomUploadToDraft(params: {
   catId: string;
@@ -3066,6 +3193,15 @@ export function isStylingPreviewSelected(params: {
   if (previewTarget.isCustomUpload && previewTarget.slot) {
     const activeUpload = params.customUploads?.[previewTarget.slot];
     return Boolean(activeUpload) && String(activeUpload?.uri) === previewTarget.itemId;
+  }
+  const slotRef = previewTarget.slot ? params.references?.[previewTarget.slot] : undefined;
+  if (
+    slotRef &&
+    slotRef.template_id &&
+    slotRef.revision &&
+    `${slotRef.template_id}@${slotRef.revision}/${slotRef.variant ?? ''}` === previewTarget.itemId
+  ) {
+    return true;
   }
   return params.selection[previewTarget.catId]?.[0] === previewTarget.itemId;
 }

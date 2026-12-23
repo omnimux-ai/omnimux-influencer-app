@@ -20,6 +20,7 @@ import {
   STYLING_PRESET_CATEGORIES,
   STYLING_REF_SLOTS,
   STYLING_RETOUCH_CATEGORY_ID,
+  applyCloudReferenceToDraft,
   applyCustomUploadToDraft,
   applyRetouchPromptSuggestion,
   applyStylingOptionToDraft,
@@ -215,6 +216,89 @@ describe('styling domain compiler and presets', () => {
     ]);
     expect(refFilterResult.payload.prompt).toBe('Preserve mole under left eye.');
     expect(refFilterResult.payload.preset_id).toBe('styling-new-chinese-chic');
+
+    const pinnedCloudResult = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: { makeup: ['soft_glam'], costume: ['new_chinese'] },
+      references: {
+        costume: {
+          slot: 'costume',
+          url: 'https://files.omnimux.ai/reference-templates/opc-costume/v1/front.webp',
+          market: 'cn',
+          template_id: 'opc-costume-001',
+          revision: 'r1',
+          variant: 'front',
+          title: '米白针织开衫',
+        },
+        furniture: {
+          slot: 'furniture',
+          url: 'https://files.omnimux.ai/reference-templates/starmiro-props/v1/prop.png',
+          market: 'cn',
+          template_id: 'prop-iced-latte',
+          revision: 'r1',
+          variant: 'default',
+          title: '冰拿铁',
+        },
+      },
+      prompt: '',
+      aspectRatio: '3:4',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'sunburst',
+      resolution: '1K',
+    });
+    expect(pinnedCloudResult.ok).toBe(true);
+    if (pinnedCloudResult.ok) {
+      expect(pinnedCloudResult.payload.selection).toEqual({ makeup: ['soft_glam'] });
+      expect(pinnedCloudResult.payload.references).toEqual([
+        {
+          slot: 'costume',
+          url: 'https://files.omnimux.ai/reference-templates/opc-costume/v1/front.webp',
+          template_id: 'opc-costume-001',
+          revision: 'r1',
+          variant: 'front',
+          title: '米白针织开衫',
+        },
+        {
+          slot: 'furniture',
+          url: 'https://files.omnimux.ai/reference-templates/starmiro-props/v1/prop.png',
+          template_id: 'prop-iced-latte',
+          revision: 'r1',
+          variant: 'default',
+          title: '冰拿铁',
+        },
+      ]);
+    }
+
+    const cloudDraft = applyCloudReferenceToDraft({
+      catId: 'costume',
+      slot: 'costume',
+      reference: {
+        slot: 'costume',
+        url: 'https://files.omnimux.ai/reference-templates/opc-costume/v1/front.webp',
+        market: 'cn',
+        template_id: 'opc-costume-001',
+        revision: 'r1',
+        variant: 'front',
+        title: '米白针织开衫',
+      },
+      prevSelection: { costume: ['new_chinese'], makeup: ['soft_glam'] },
+      prevReferences: {},
+      prevCustomUploads: { costume: { uri: 'file:///old-costume.jpg' } },
+    });
+    expect(cloudDraft.selection).toEqual({ makeup: ['soft_glam'] });
+    expect(cloudDraft.customUploads.costume).toBeUndefined();
+    expect(
+      isStylingPreviewSelected({
+        previewTarget: {
+          catId: 'costume',
+          slot: 'costume',
+          itemId: 'opc-costume-001@r1/front',
+        },
+        selection: cloudDraft.selection,
+        references: cloudDraft.references,
+        customUploads: cloudDraft.customUploads,
+      }),
+    ).toBe(true);
   });
 
   it('classifies system template/catalog references vs user uploads and compiles pure prompt taxonomy picks', () => {
@@ -571,7 +655,15 @@ describe('styling domain compiler and presets', () => {
     expect(resolveStylingPreviewActionLabel({ catId: 'preset', isSelected: false })).toBe('选用此套装');
     expect(resolveStylingPreviewActionLabel({ catId: 'body_type', isSelected: false })).toBe('选用此身形');
     expect(resolveStylingPreviewActionLabel({ catId: 'body_type', isSelected: true })).toBe('已选用');
-    expect(resolveStylingPreviewActionLabel({ catId: 'costume', isSelected: false })).toBe('选用此模板');
+    expect(resolveStylingPreviewActionLabel({ catId: 'costume', isSelected: false })).toBe('选用此服饰');
+    expect(resolveStylingPreviewActionLabel({ catId: 'hair', isSelected: false })).toBe('选用此发型');
+    expect(resolveStylingPreviewActionLabel({ catId: 'accessory', isSelected: false })).toBe('选用此饰品');
+    expect(resolveStylingPreviewActionLabel({ catId: 'scene', isSelected: false })).toBe('选用此场景');
+    expect(resolveStylingPreviewActionLabel({ catId: 'pose', isSelected: false })).toBe('选用此姿势');
+    expect(resolveStylingPreviewActionLabel({ catId: 'style', isSelected: false })).toBe('选用此风格');
+    expect(resolveStylingPreviewActionLabel({ catId: 'animal', isSelected: false })).toBe('选用此动物');
+    expect(resolveStylingPreviewActionLabel({ catId: 'furniture', isSelected: false })).toBe('选用此道具');
+    expect(resolveStylingPreviewActionLabel({ catId: 'unknown', isSelected: false })).toBe('选用此模板');
   });
 
   it('localizes all server angle, modality, and compound gallery variant keys to Chinese without middle dots', () => {
@@ -1786,7 +1878,7 @@ describe('styling domain compiler and presets', () => {
     expect(presetWithCustom).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.costume);
     expect(presetWithCustom).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.animal);
 
-    // Uploaded user URL in references (no template_id/revision) gets isolation directive; catalog refs do not
+    // Uploaded user URL and pinned CN catalog refs get isolation directives; unpinned system refs do not
     const uploadedUrlPrompt = compileStylingRecipePrompt({
       selection: {},
       references: {
@@ -1803,10 +1895,16 @@ describe('styling domain compiler and presets', () => {
           market: 'cn',
           variant: 'default',
         },
+        pose: {
+          slot: 'pose',
+          url: '/api/reference-templates/pose-legacy/asset/front',
+          title: '旧版未锁定姿势',
+        },
       },
     });
     expect(uploadedUrlPrompt).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.costume);
-    expect(uploadedUrlPrompt).not.toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.scene);
+    expect(uploadedUrlPrompt).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.scene);
+    expect(uploadedUrlPrompt).not.toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.pose);
 
     // Payload compilation carries uploaded custom reference + compiled anti-contamination prompt
     const compiledPayload = compileStylingRequestPayload({
@@ -2761,7 +2859,7 @@ describe('styling domain compiler and presets', () => {
     });
   });
 
-  it('supports AI retouch cloud-asset categories, deduplication, cap enforcement, and pinned public-asset payloads without leaking into styling mode', () => {
+  it('supports AI retouch cloud-asset categories, deduplication, cap enforcement, and pinned public-asset payloads across retouch and styling modes', () => {
     const mockCats = getRetouchCloudPickCategories('mock');
     expect(mockCats.map((c) => c.slot)).toEqual([
       'costume',
@@ -2920,7 +3018,7 @@ describe('styling domain compiler and presets', () => {
       reason: '参考素材已不可用，请重新选择',
     });
 
-    const stylingStillStripsPinned = compileStylingRequestPayload({
+    const stylingPinsCloudAndStripsUnpinned = compileStylingRequestPayload({
       subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
       selection: { makeup: ['soft_glam'] },
       references: {
@@ -2932,14 +3030,27 @@ describe('styling domain compiler and presets', () => {
           revision: 'rev-1',
           variant: 'front',
         },
+        pose: {
+          slot: 'pose',
+          url: '/api/reference-templates/legacy-pose/asset/front',
+          title: '未锁定旧版姿势',
+        },
       },
       aspectRatio: 'auto',
       modelId: 'gpt-image-2.6',
       resolution: '1K',
     });
-    expect(stylingStillStripsPinned.ok).toBe(true);
-    if (!stylingStillStripsPinned.ok) return;
-    expect(stylingStillStripsPinned.payload.references).toEqual([]);
+    expect(stylingPinsCloudAndStripsUnpinned.ok).toBe(true);
+    if (!stylingPinsCloudAndStripsUnpinned.ok) return;
+    expect(stylingPinsCloudAndStripsUnpinned.payload.references).toEqual([
+      {
+        slot: 'costume',
+        url: 'https://cdn.example.com/costume.webp',
+        template_id: 'costume-new-chinese',
+        revision: 'rev-1',
+        variant: 'front',
+      },
+    ]);
   });
 });
 

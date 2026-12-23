@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import {
   PublicStyleCatalogError,
   buildPublicStyleCards,
+  isPinnedPublicStyleReference,
   orderFeaturedStyleAssets,
   publicStyleReferenceKey,
   readPublicStyleCollections,
   readPublicStylePage,
   readResolvedPublicStyleUrls,
   selectPublicStyleAsset,
+  toStylingPublicReference,
   type PublicStyleReference,
 } from '../public-style-assets';
 import {
@@ -469,5 +471,66 @@ describe('Gateway public style API adapter', () => {
       ['1', null, null, null, 'curated-app'],
     ]);
     expect(requests.every((query) => query.get('surface') === 'app' && query.get('market') === 'cn')).toBe(true);
+  });
+
+  it('parses sub_category fields, converts pinned styling references, and forwards subcategory query params', async () => {
+    const parsed = readPublicStylePage(
+      {
+        ...page,
+        items: [
+          {
+            ...costume,
+            sub_category: 'modern',
+            sub_categories: ['modern', 'formal', '../bad'],
+          },
+        ],
+      },
+      'costume',
+      apiBase,
+    );
+    expect(parsed.assets[0].subCategory).toBe('modern');
+    expect(parsed.assets[0].subCategories).toEqual(['modern', 'formal']);
+
+    const selection = selectPublicStyleAsset(parsed.assets[0], 'costume', 'back', '盘扣背面');
+    const ref = toStylingPublicReference(selection);
+    expect(ref).toEqual({
+      slot: 'costume',
+      url: apiBase + embeddedPath,
+      market: 'cn',
+      template_id: costume.id,
+      revision: 'r1',
+      variant: 'back',
+      title: '盘扣背面',
+    });
+    expect(isPinnedPublicStyleReference(ref)).toBe(true);
+    expect(
+      isPinnedPublicStyleReference({
+        slot: 'costume',
+        url: apiBase + embeddedPath,
+        market: 'cn',
+        template_id: costume.id,
+      }),
+    ).toBe(false);
+
+    const requests: URLSearchParams[] = [];
+    const fetch = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      requests.push(new URL(String(input)).searchParams);
+      return Response.json({ success: true, data: page });
+    });
+    restoreFetch = () => fetch.mockRestore();
+
+    await gatewayApi.fetchPublicStyleAssets('costume', {
+      subcategory: 'modern',
+      shuffleSeed: 'seed-modern',
+    });
+    await gatewayApi.fetchPublicStyleAssets('costume', {
+      subcategory: 'all',
+      shuffleSeed: 'seed-all',
+    });
+
+    expect(requests.map((q) => [q.get('subcategory'), q.get('shuffle_seed')])).toEqual([
+      ['modern', 'seed-modern'],
+      [null, 'seed-all'],
+    ]);
   });
 });

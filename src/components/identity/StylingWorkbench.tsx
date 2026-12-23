@@ -16,6 +16,7 @@ import {
   Palette,
   PawPrint,
   Plus,
+  RefreshCw,
   RotateCcw,
   Scissors,
   Shirt,
@@ -68,10 +69,13 @@ import {
 } from '@/domain/influencer/female-props';
 import {
   DEFAULT_STYLING_ASPECT_RATIO,
+  DEFAULT_STYLING_CLOUD_SUBCATEGORY,
   DEFAULT_STYLING_OUTPUT_VIEW_MODE,
   MAX_STYLING_TOTAL_IMAGES,
+  STYLING_CLOUD_SUBCATEGORY_FILTERS,
   THREE_VIEW_ALLOWED_CATEGORIES,
   THREE_VIEW_LOCKED_ASPECT_RATIO,
+  applyCloudReferenceToDraft,
   getMergedStylingCategory,
   isCategoryAllowedInThreeView,
   isSlotAllowedInThreeView,
@@ -82,6 +86,7 @@ import {
   STYLING_ASPECT_RATIOS,
   STYLING_MENU_CATEGORIES,
   STYLING_PRESETS,
+  STYLING_REF_SLOTS,
   STYLING_RETOUCH_CATEGORY_ID,
   applyCustomUploadToDraft,
   applyRetouchPromptSuggestion,
@@ -130,9 +135,16 @@ import {
 } from '@/domain/influencer/styling';
 import {
   FEMALE_HAIRSTYLE_CATEGORIES,
+  getFemaleHairstyleByAssetId,
   getFemaleHairstyleById,
   type FemaleHairstyleCategoryId,
 } from '@/domain/influencer/hairstyles';
+import {
+  publicStyleReferenceKey,
+  selectPublicStyleAsset,
+  toStylingPublicReference,
+  type PublicStyleCard,
+} from '@/domain/influencer/public-style-assets';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import type {
   IdentityAspectRatio,
@@ -143,7 +155,10 @@ import type {
 } from '@/domain/influencer/types';
 import { pickValidatedAlbumImages } from '@/services/api/album-picker';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
-import { createPublicStyleBrowseSeed } from '@/services/api/use-public-style-catalog';
+import {
+  createPublicStyleBrowseSeed,
+  usePublicStyleCatalog,
+} from '@/services/api/use-public-style-catalog';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -186,6 +201,60 @@ interface PreviewTargetState {
   isStudioGrey?: boolean;
   isCustomUpload?: boolean;
   slot?: StylingRefSlot;
+  cloudRef?: StylingReferenceInput;
+}
+
+const CLOUD_CONTAIN_SLOTS = new Set<StylingRefSlot>([
+  'costume',
+  'accessory',
+  'pose',
+  'furniture',
+  'animal',
+]);
+
+function countDistinctActiveVisualRefs(
+  customUploads: StylingCustomUploadMap,
+  cloudReferences: Partial<Record<StylingRefSlot, StylingReferenceInput>>,
+  isStudioSheet: boolean,
+): number {
+  const slots = new Set<StylingRefSlot>();
+  for (const [k, v] of Object.entries(customUploads)) {
+    const slot = k as StylingRefSlot;
+    if (!v || (isStudioSheet && !isSlotAllowedInThreeView(slot))) continue;
+    slots.add(slot);
+  }
+  for (const [k, v] of Object.entries(cloudReferences)) {
+    const slot = k as StylingRefSlot;
+    if (!v || (isStudioSheet && !isSlotAllowedInThreeView(slot))) continue;
+    slots.add(slot);
+  }
+  return slots.size;
+}
+
+function buildCloudPreviewTarget(
+  card: PublicStyleCard,
+  slot: StylingRefSlot,
+): PreviewTargetState | null {
+  try {
+    const selected = selectPublicStyleAsset(
+      card.asset,
+      slot,
+      card.variant ?? card.asset.defaultVariant,
+      card.title,
+    );
+    const ref = toStylingPublicReference(selected);
+    return {
+      catId: slot,
+      itemId: publicStyleReferenceKey(selected.ref),
+      title: selected.title,
+      imageSource: selected.imageUrl,
+      isContain: CLOUD_CONTAIN_SLOTS.has(slot),
+      slot,
+      cloudRef: ref,
+    };
+  } catch {
+    return null;
+  }
 }
 
 interface StylingSubjectDraft {
@@ -392,6 +461,21 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [hairCategoryFilter, setHairCategoryFilter] = useState<FemaleHairstyleCategoryId>('all');
   const [propCategoryFilter, setPropCategoryFilter] = useState<FemalePropCategoryId>('all');
   const [selection, setSelection] = useState<Selection>({});
+  const [cloudReferences, setCloudReferences] = useState<
+    Partial<Record<StylingRefSlot, StylingReferenceInput>>
+  >({});
+  const [cloudSubcategoryFilters, setCloudSubcategoryFilters] = useState<
+    Partial<Record<StylingRefSlot, string>>
+  >(() => ({ ...DEFAULT_STYLING_CLOUD_SUBCATEGORY }));
+  const [cloudBrowseSeeds, setCloudBrowseSeeds] = useState<
+    Partial<Record<StylingRefSlot, string>>
+  >(() => {
+    const initial: Partial<Record<StylingRefSlot, string>> = {};
+    for (const slot of STYLING_REF_SLOTS) {
+      initial[slot] = createPublicStyleBrowseSeed();
+    }
+    return initial;
+  });
   const [customUploads, setCustomUploads] = useState<StylingCustomUploadMap>({});
   const [guideDismissed, setGuideDismissed] = useState(false);
   const [importedCustomUploads, setImportedCustomUploads] = useState<StylingCustomUploadMap>({});
@@ -427,6 +511,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setRetouchCloudPickMode(false);
     setRetouchCloudPropFilter('all');
     setCloudBrowseSeed(undefined);
+    setCloudReferences({});
     setPreviewTarget(null);
   }
   const [stageHeight, setStageHeight] = useState(0);
@@ -441,6 +526,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const stylingSubmitGuardRef = useRef(false);
   const cardsRailScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const propCardsRailRef = useRef<FlatList<StylingTaxonomyOption>>(null);
+  const cloudCardsRailRef = useRef<FlatList<PublicStyleCard>>(null);
   const subjectPagerRef = useRef<FlatList<StylingSubjectDraft>>(null);
   const subjectStripScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const pagerIndexRef = useRef(safeActiveSubjectIndex);
@@ -610,11 +696,36 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   );
   const activeSlot = activeMenuSpec?.slot;
   const activeSlotSupported = isStylingSlotSupported(activeSlot, dataMode, gatewayCapabilities.styling);
+  const isLiveCloudSlot =
+    dataMode === 'live' &&
+    Boolean(activeSlot && activeSlotSupported) &&
+    (!isStudioSheet || isSlotAllowedInThreeView(activeSlot!));
+  const activeCloudSubcategory = activeSlot
+    ? (cloudSubcategoryFilters[activeSlot] ?? DEFAULT_STYLING_CLOUD_SUBCATEGORY[activeSlot] ?? 'all')
+    : 'all';
+  const activeCloudBrowseSeed = activeSlot ? cloudBrowseSeeds[activeSlot] : undefined;
+
+  const cloudCatalog = usePublicStyleCatalog(isLiveCloudSlot ? activeSlot : undefined, {
+    enabled: isLiveCloudSlot && Boolean(activeCloudBrowseSeed),
+    browseSeed: activeCloudBrowseSeed,
+    subcategory: activeSlot === 'hair' ? undefined : activeCloudSubcategory,
+  });
+
+  const visibleCloudCards = useMemo(() => {
+    if (!isLiveCloudSlot || !activeSlot) return [];
+    if (activeSlot === 'hair' && hairCategoryFilter !== 'all') {
+      return cloudCatalog.cards.filter(
+        (card) => getFemaleHairstyleByAssetId(card.asset.id)?.category === hairCategoryFilter,
+      );
+    }
+    return cloudCatalog.cards;
+  }, [activeSlot, cloudCatalog.cards, hairCategoryFilter, isLiveCloudSlot]);
 
   useEffect(() => {
     cardsRailScrollRef.current?.scrollTo({ x: 0, animated: false });
     propCardsRailRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [activeCat, hairCategoryFilter, propCategoryFilter]);
+    cloudCardsRailRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [activeCat, activeCloudSubcategory, hairCategoryFilter, propCategoryFilter]);
 
   const presetCategories = useMemo(
     () => getAvailablePresetCategories(STYLING_PRESETS),
@@ -704,15 +815,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       });
     }
   }, [dataMode, preuploadLocalImage, retouchRefSlot, retouchReferences]);
-  const activeStylingCustomCount = useMemo(() => {
-    let count = 0;
-    for (const [k, v] of Object.entries(customUploads)) {
-      if (!v) continue;
-      if (isStudioSheet && !isSlotAllowedInThreeView(k as StylingRefSlot)) continue;
-      count += 1;
-    }
-    return count;
-  }, [customUploads, isStudioSheet]);
+  const activeStylingCustomCount = useMemo(
+    () => countDistinctActiveVisualRefs(customUploads, cloudReferences, isStudioSheet),
+    [cloudReferences, customUploads, isStudioSheet],
+  );
   const stylingBudget = useMemo(
     () =>
       resolveStylingImageBudget({
@@ -779,17 +885,27 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const activeRecipeTags = useMemo(() => {
     const tags: { catId: string; targetCatId: string; label: string; locked: boolean }[] = [];
     for (const catId of ['makeup', 'costume', 'hair', 'hair_colour', 'scene', 'style', 'accessory', 'pose', 'body_type', 'furniture', 'animal']) {
-      if (catId === 'hair_colour' && (selection.hair?.length || customUploads.hair)) {
+      if (catId === 'hair_colour' && (selection.hair?.length || customUploads.hair || cloudReferences.hair)) {
         continue;
       }
       const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
       const custom = slot ? customUploads[slot] : undefined;
+      const cloudRef = slot ? cloudReferences[slot] : undefined;
       const targetCatId = catId === 'hair_colour' ? 'hair' : catId;
       if (custom) {
         tags.push({
           catId,
           targetCatId,
           label: `自选${getStylingCategoryLabel(catId)}`,
+          locked: Boolean(locks[targetCatId]),
+        });
+        continue;
+      }
+      if (cloudRef) {
+        tags.push({
+          catId,
+          targetCatId,
+          label: cloudRef.title || getStylingCategoryLabel(catId),
           locked: Boolean(locks[targetCatId]),
         });
         continue;
@@ -806,7 +922,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       }
     }
     return tags;
-  }, [customUploads, locks, selection, taxonomy]);
+  }, [cloudReferences, customUploads, locks, selection, taxonomy]);
 
   const confirmMediaItems = useMemo(() => {
     const items: { key: string; label: string; source: string | number; isContain?: boolean }[] = [];
@@ -840,6 +956,18 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           source: customUploads[menu.slot]!.uri,
           isContain: true,
         });
+      } else if (
+        menu.slot &&
+        cloudReferences[menu.slot] &&
+        (!isStudioSheet || isSlotAllowedInThreeView(menu.slot))
+      ) {
+        const ref = cloudReferences[menu.slot]!;
+        items.push({
+          key: `cloud-${menu.id}`,
+          label: ref.title || getStylingCategoryLabel(menu.id),
+          source: ref.url,
+          isContain: CLOUD_CONTAIN_SLOTS.has(menu.slot),
+        });
       }
     }
     const bodyOptId = selection.body_type?.[0];
@@ -856,7 +984,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       }
     }
     const furnitureOptId =
-      !isStudioSheet && !customUploads.furniture ? selection.furniture?.[0] : undefined;
+      !isStudioSheet && !customUploads.furniture && !cloudReferences.furniture
+        ? selection.furniture?.[0]
+        : undefined;
     if (furnitureOptId) {
       const furnitureImg = resolveBuiltInOptionImage('furniture', furnitureOptId);
       if (furnitureImg) {
@@ -872,6 +1002,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     return items;
   }, [
     baseRecipeId,
+    cloudReferences,
     customUploads,
     isStudioSheet,
     selectedPresetId,
@@ -889,6 +1020,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     const hasFurnitureMedia = Boolean(
       !isStudioSheet &&
         !customUploads.furniture &&
+        !cloudReferences.furniture &&
         selection.furniture?.[0] &&
         resolveBuiltInOptionImage('furniture', selection.furniture[0]),
     );
@@ -912,7 +1044,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       if (catId === 'body_type' && hasBodyMedia) continue;
       if (catId === 'furniture' && hasFurnitureMedia) continue;
       const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
-      if (slot && customUploads[slot]) continue;
+      if (slot && (customUploads[slot] || cloudReferences[slot])) continue;
       const optId = selection[catId]?.[0];
       if (!optId) continue;
       const opt = findStylingOption(taxonomy, catId, optId);
@@ -924,11 +1056,16 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       });
     }
     return items;
-  }, [customUploads, isStudioSheet, selection, taxonomy]);
+  }, [cloudReferences, customUploads, isStudioSheet, selection, taxonomy]);
 
   const readinessCheck = useMemo(() => {
     if (subjects.length === 0) return { ok: false, reason: '请先上传素颜原片' };
     const placeholderRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
+    for (const [k, v] of Object.entries(cloudReferences)) {
+      const slot = k as StylingRefSlot;
+      if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
+      if (v) placeholderRefs[slot] = v;
+    }
     for (const [k, v] of Object.entries(customUploads)) {
       const slot = k as StylingRefSlot;
       if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
@@ -977,6 +1114,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     gatewayCapabilities.styling?.models,
     gatewayCapabilities.styling?.referenceSlots,
     gatewayCapabilities.styling?.taxonomy,
+    cloudReferences,
     isStudioSheet,
     outputViewMode,
     prompt,
@@ -1226,10 +1364,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       slot,
       upload,
       prevSelection: selection,
-      prevReferences: {},
+      prevReferences: cloudReferences,
       prevCustomUploads: customUploads,
     });
     setSelection(nextDraft.selection);
+    setCloudReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
     setSelectedPresetId(undefined);
     setPreviewTarget((prev) =>
@@ -1244,7 +1383,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   };
 
   const handlePickCustomReference = async (slot: StylingRefSlot) => {
-    const isReplacingExistingSlot = Boolean(customUploads[slot]);
+    const isReplacingExistingSlot = Boolean(customUploads[slot] || cloudReferences[slot]);
     if (!isReplacingExistingSlot && stylingBudget.totalCount >= stylingBudget.maxTotalImages) {
       showToast(
         `原片与参考图合计最多 ${stylingBudget.maxTotalImages} 张，请先移除部分图片`,
@@ -1296,11 +1435,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     const nextDraft = applyPresetToStylingDraft({
       preset: { ...preset, references: {} },
       prevSelection: selection,
-      prevReferences: {},
+      prevReferences: cloudReferences,
       prevCustomUploads: customUploads,
       locks,
     });
     setSelection(nextDraft.selection);
+    setCloudReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
   };
 
@@ -1343,7 +1483,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       const nextSelection = { ...selection };
       delete nextSelection[catId];
       setSelection(nextSelection);
-      if (!hasAnyStylingDraftSelection({ selection: nextSelection, references: {}, customUploads })) {
+      if (
+        !hasAnyStylingDraftSelection({
+          selection: nextSelection,
+          references: cloudReferences,
+          customUploads,
+        })
+      ) {
         setBaseRecipeId(undefined);
       }
       return;
@@ -1354,10 +1500,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       optionId,
       slot,
       prevSelection: selection,
-      prevReferences: {},
+      prevReferences: cloudReferences,
       prevCustomUploads: customUploads,
     });
     setSelection(nextDraft.selection);
+    setCloudReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
   };
 
@@ -1368,12 +1515,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     const nextDraft = randomizeUnlockedStylingDraft({
       taxonomy,
       prevSelection: selection,
-      prevReferences: {},
+      prevReferences: cloudReferences,
       prevCustomUploads: customUploads,
       locks,
       includeTemplateUrls: false,
     });
     setSelection(nextDraft.selection);
+    setCloudReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
     setPreviewTarget(null);
   };
@@ -1649,7 +1797,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           tierId,
           aspectRatio: effectiveSubmitAspectRatio,
           selection,
-          references: {},
+          references: cloudReferences,
           customUploadSlots: customUploads,
           presetId: selectedPresetId,
           recipePresetId: activeRecipeId,
@@ -1699,10 +1847,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         previewTarget,
         selectedPresetId,
         selection,
-        references: {},
+        references: cloudReferences,
         customUploads,
       }),
-    [customUploads, previewTarget, selectedPresetId, selection],
+    [cloudReferences, customUploads, previewTarget, selectedPresetId, selection],
   );
   const isSubjectImageFailed =
     subjectUri !== null && Boolean(failedSubjectUris[subjectKey(subjectUri)]);
@@ -1718,7 +1866,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         selectedPresetId,
         baseRecipeId,
         selection,
-        references: {},
+        references: cloudReferences,
         customUploads,
       }) || Boolean(activeSlot && importedCustomUploads[activeSlot])
     : false;
@@ -1731,13 +1879,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       slot: activeMenuSpec.slot,
       subCategoryId: activeMenuSpec.subCategoryId,
       prevSelection: selection,
-      prevReferences: {},
+      prevReferences: cloudReferences,
       prevCustomUploads: customUploads,
       locks,
       prevSelectedPresetId: selectedPresetId,
       prevBaseRecipeId: baseRecipeId,
     });
     setSelection(nextDraft.selection);
+    setCloudReferences(nextDraft.references);
     setCustomUploads(nextDraft.customUploads);
     setSelectedPresetId(nextDraft.selectedPresetId);
     setBaseRecipeId(nextDraft.baseRecipeId);
@@ -2124,10 +2273,19 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 fit={previewTarget.isContain ? 'ambient-contain' : 'cover'}
                 contentPosition={previewTarget.isContain ? 'center' : 'top'}
                 allowSlightHorizontalCover={
-                  previewTarget.isContain && previewTarget.catId !== 'furniture'
+                  previewTarget.isContain &&
+                  !previewTarget.isStudioGrey &&
+                  previewTarget.catId !== 'furniture' &&
+                  !(
+                    previewTarget.cloudRef &&
+                    CLOUD_CONTAIN_SLOTS.has(previewTarget.catId as StylingRefSlot)
+                  )
                 }
                 studioBackgroundColor={
-                  previewTarget.isStudioGrey || previewTarget.catId === 'furniture'
+                  previewTarget.isStudioGrey ||
+                  previewTarget.catId === 'furniture' ||
+                  (previewTarget.cloudRef &&
+                    CLOUD_CONTAIN_SLOTS.has(previewTarget.catId as StylingRefSlot))
                     ? COLORS.surfaceStudioGrey
                     : undefined
                 }
@@ -2229,7 +2387,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           const nextCustomUploads = { ...customUploads };
                           delete nextCustomUploads[slot];
                           setCustomUploads(nextCustomUploads);
-                          if (!hasAnyStylingDraftSelection({ selection, references: {}, customUploads: nextCustomUploads })) {
+                          if (
+                            !hasAnyStylingDraftSelection({
+                              selection,
+                              references: cloudReferences,
+                              customUploads: nextCustomUploads,
+                            })
+                          ) {
                             setBaseRecipeId(undefined);
                           }
                           return;
@@ -2238,6 +2402,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         if (!imported) return;
                         if (
                           !customUploads[slot] &&
+                          !cloudReferences[slot] &&
                           stylingBudget.totalCount >= stylingBudget.maxTotalImages
                         ) {
                           showToast(
@@ -2253,10 +2418,63 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           slot,
                           upload: imported,
                           prevSelection: selection,
-                          prevReferences: {},
+                          prevReferences: cloudReferences,
                           prevCustomUploads: customUploads,
                         });
                         setSelection(nextDraft.selection);
+                        setCloudReferences(nextDraft.references);
+                        setCustomUploads(nextDraft.customUploads);
+                      } else if (previewTarget.cloudRef && previewTarget.slot) {
+                        const slot = previewTarget.slot;
+                        if (isPreviewSelected) {
+                          void Haptics.selectionAsync().catch(() => undefined);
+                          setSelectedPresetId(undefined);
+                          const nextRefs = { ...cloudReferences };
+                          delete nextRefs[slot];
+                          setCloudReferences(nextRefs);
+                          if (
+                            !hasAnyStylingDraftSelection({
+                              selection,
+                              references: nextRefs,
+                              customUploads,
+                            })
+                          ) {
+                            setBaseRecipeId(undefined);
+                          }
+                          return;
+                        }
+                        const currentRefCount = countDistinctActiveVisualRefs(
+                          customUploads,
+                          cloudReferences,
+                          isStudioSheet,
+                        );
+                        const nextRefCount = countDistinctActiveVisualRefs(
+                          customUploads,
+                          { ...cloudReferences, [slot]: previewTarget.cloudRef },
+                          isStudioSheet,
+                        );
+                        if (
+                          nextRefCount > currentRefCount &&
+                          subjects.length + nextRefCount > stylingBudget.maxTotalImages
+                        ) {
+                          showToast(
+                            `原片与参考图合计最多 ${stylingBudget.maxTotalImages} 张，请先移除部分图片`,
+                            'info',
+                          );
+                          return;
+                        }
+                        void Haptics.selectionAsync().catch(() => undefined);
+                        setSelectedPresetId(undefined);
+                        const nextDraft = applyCloudReferenceToDraft({
+                          catId: previewTarget.catId,
+                          slot,
+                          reference: previewTarget.cloudRef,
+                          prevSelection: selection,
+                          prevReferences: cloudReferences,
+                          prevCustomUploads: customUploads,
+                        });
+                        setSelection(nextDraft.selection);
+                        setCloudReferences(nextDraft.references);
                         setCustomUploads(nextDraft.customUploads);
                       } else {
                         toggleTaxonomyOption(previewTarget.catId, previewTarget.itemId, previewTarget.slot);
@@ -2842,6 +3060,30 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       </ScrollView>
                     ) : (
                       <View style={styles.panelTools}>
+                        {isLiveCloudSlot && activeSlot ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="换一批"
+                            hitSlop={4}
+                            onPress={() => {
+                              void Haptics.selectionAsync().catch(() => undefined);
+                              setCloudBrowseSeeds((prev) => ({
+                                ...prev,
+                                [activeSlot]: createPublicStyleBrowseSeed(),
+                              }));
+                              cloudCardsRailRef.current?.scrollToOffset({
+                                offset: 0,
+                                animated: false,
+                              });
+                            }}
+                            style={({ pressed }) => [
+                              styles.miniToolBtn,
+                              pressed && styles.miniToolBtnPressed,
+                            ]}
+                          >
+                            <RefreshCw size={16} color={COLORS.textSecondary} />
+                          </Pressable>
+                        ) : null}
                         {activeMenuSpec.id !== 'preset' ? (
                           <Pressable
                             accessibilityRole="button"
@@ -2888,7 +3130,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     )}
                   </View>
 
-                  {activeMenuSpec.id === 'hair' || activeMenuSpec.id === 'furniture' ? (
+                  {activeMenuSpec.id === 'hair' ||
+                  (activeMenuSpec.id === 'furniture' && !isLiveCloudSlot) ? (
                     <ScrollView
                       horizontal
                       showsHorizontalScrollIndicator={false}
@@ -2927,6 +3170,46 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                               ]}
                             >
                               {cat.labelZh}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  ) : isLiveCloudSlot &&
+                    activeSlot &&
+                    activeSlot !== 'hair' &&
+                    STYLING_CLOUD_SUBCATEGORY_FILTERS[activeSlot]?.length ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.subStrip}
+                    >
+                      {STYLING_CLOUD_SUBCATEGORY_FILTERS[activeSlot]!.map((cat) => {
+                        const picked = activeCloudSubcategory === cat.id;
+                        return (
+                          <Pressable
+                            key={cat.id}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: picked }}
+                            onPress={() => {
+                              void Haptics.selectionAsync().catch(() => undefined);
+                              setCloudSubcategoryFilters((prev) => ({
+                                ...prev,
+                                [activeSlot]: cat.id,
+                              }));
+                            }}
+                            style={[
+                              styles.subChip,
+                              picked && { backgroundColor: accent.container },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.subChipText,
+                                picked && { color: accent.onContainer, fontWeight: '600' },
+                              ]}
+                            >
+                              {cat.label}
                             </Text>
                           </Pressable>
                         );
@@ -3079,6 +3362,148 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       );
                     };
 
+                    if (isLiveCloudSlot && activeSlot) {
+                      const activeSlotRef = cloudReferences[activeSlot];
+                      const activeRefKey =
+                        activeSlotRef?.template_id && activeSlotRef?.revision
+                          ? `${activeSlotRef.template_id}@${activeSlotRef.revision}/${activeSlotRef.variant ?? ''}`
+                          : '';
+                      const isContainSlot = CLOUD_CONTAIN_SLOTS.has(activeSlot);
+                      return (
+                        <FlatList<PublicStyleCard>
+                          ref={cloudCardsRailRef}
+                          horizontal
+                          data={visibleCloudCards}
+                          keyExtractor={(card) => card.key}
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={styles.cardsRail}
+                          ListHeaderComponent={customUploadRailCard ?? undefined}
+                          onEndReached={() => {
+                            if (cloudCatalog.hasMore && !cloudCatalog.loadingMore) {
+                              void cloudCatalog.loadMore();
+                            }
+                          }}
+                          onEndReachedThreshold={0.4}
+                          initialNumToRender={8}
+                          maxToRenderPerBatch={8}
+                          windowSize={5}
+                          ListEmptyComponent={
+                            cloudCatalog.loading ? (
+                              <View style={styles.cloudSkeletonRow}>
+                                {[0, 1, 2, 3, 4].map((idx) => (
+                                  <View key={idx} style={styles.tplCard}>
+                                    <View style={styles.cloudSkeletonThumb} />
+                                    <View style={styles.cloudSkeletonLine} />
+                                  </View>
+                                ))}
+                              </View>
+                            ) : cloudCatalog.error ? (
+                              <View style={styles.cloudStateBox}>
+                                <Text style={styles.cloudStateText}>素材加载失败</Text>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel="重试加载素材"
+                                  onPress={() => cloudCatalog.refresh()}
+                                  style={styles.cloudRetryBtn}
+                                >
+                                  <RotateCcw size={13} color={COLORS.textPrimary} />
+                                  <Text style={styles.cloudRetryText}>重试</Text>
+                                </Pressable>
+                              </View>
+                            ) : (
+                              <View style={styles.cloudStateBox}>
+                                <Text style={styles.cloudStateText}>暂无可用素材</Text>
+                              </View>
+                            )
+                          }
+                          ListFooterComponent={
+                            cloudCatalog.loadingMore ? (
+                              <View style={styles.cloudFooterLoader}>
+                                <ActivityIndicator size="small" color={COLORS.textSecondary} />
+                              </View>
+                            ) : undefined
+                          }
+                          renderItem={({ item: card }) => {
+                            const variantKey = card.variant ?? card.asset.defaultVariant;
+                            const cardRefKey = publicStyleReferenceKey({
+                              asset_id: card.asset.id,
+                              revision: card.asset.revision,
+                              variant: variantKey,
+                              usage: activeSlot,
+                            });
+                            const picked = activeRefKey === cardRefKey;
+                            const previewing =
+                              previewTarget?.catId === activeSlot &&
+                              previewTarget.itemId === cardRefKey;
+                            const thumbSource =
+                              card.asset.imageUrl ??
+                              card.asset.variants.find((v) => v.key === variantKey)?.imageUrl ??
+                              card.asset.variants[0]?.imageUrl;
+                            return (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={card.title}
+                                accessibilityState={{ selected: picked }}
+                                onPress={() => {
+                                  const target = buildCloudPreviewTarget(card, activeSlot);
+                                  if (!target) return;
+                                  void Haptics.selectionAsync().catch(() => undefined);
+                                  setPreviewTarget(target);
+                                }}
+                                style={styles.tplCard}
+                              >
+                                <View
+                                  style={[
+                                    styles.tplThumb,
+                                    styles.tplThumbMedia,
+                                    previewing && styles.tplThumbPreview,
+                                    picked && { borderColor: accent.primary },
+                                  ]}
+                                >
+                                  {thumbSource ? (
+                                    <AmbientMediaImage
+                                      source={thumbSource}
+                                      accessibilityLabel=""
+                                      recyclingKey={cardRefKey}
+                                      fit={isContainSlot ? 'ambient-contain' : 'cover'}
+                                      contentPosition={isContainSlot ? 'center' : 'top'}
+                                      allowSlightHorizontalCover={false}
+                                      studioBackgroundColor={
+                                        isContainSlot ? COLORS.surfaceStudioGrey : undefined
+                                      }
+                                      blurRadius={8}
+                                    />
+                                  ) : null}
+                                  {picked ? (
+                                    <View
+                                      style={[
+                                        styles.checkBadge,
+                                        { backgroundColor: accent.primary },
+                                      ]}
+                                    >
+                                      <Check size={12} color={accent.onPrimary} />
+                                    </View>
+                                  ) : null}
+                                </View>
+                                <Text
+                                  style={[
+                                    styles.tplName,
+                                    (picked || previewing) && {
+                                      color: accent.light,
+                                      fontWeight: '600',
+                                    },
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {card.title}
+                                </Text>
+                              </Pressable>
+                            );
+                          }}
+                        />
+                      );
+                    }
+
                     if (railMode === 'taxonomy_options' && activeMenuSpec.id === 'furniture') {
                       return (
                         <FlatList<StylingTaxonomyOption>
@@ -3181,7 +3606,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     baseRecipeId,
                     retouchHasDraft: hasRetouchInput,
                     selection,
-                    references: {},
+                    references: cloudReferences,
                     customUploads,
                   });
                   return (
@@ -4222,5 +4647,53 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: RADII.pill,
+  },
+  cloudSkeletonRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  cloudSkeletonThumb: {
+    ...SQUIRCLE,
+    width: 76,
+    height: 96,
+    borderRadius: RADII.xs,
+    backgroundColor: COLORS.surfaceControl,
+  },
+  cloudSkeletonLine: {
+    width: 52,
+    height: 12,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceSoft,
+  },
+  cloudStateBox: {
+    minHeight: 112,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  cloudStateText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  cloudRetryBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  cloudRetryText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  cloudFooterLoader: {
+    width: 44,
+    height: 96,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
