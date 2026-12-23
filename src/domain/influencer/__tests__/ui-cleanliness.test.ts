@@ -191,7 +191,7 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('stageActionRail');
     expect(workbenchSrc).toContain('stageActionIconBtn');
     expect(workbenchSrc).toContain('Trash2');
-    expect(workbenchSrc).toContain('accessibilityLabel="替换原片"');
+    expect(workbenchSrc).not.toContain('accessibilityLabel="替换原片"');
     expect(workbenchSrc).toContain('accessibilityLabel="添加更多原片"');
     expect(workbenchSrc).toContain('accessibilityLabel="移除当前原片"');
     expect(workbenchSrc).toContain('accessibilityLabel="随机搭配"');

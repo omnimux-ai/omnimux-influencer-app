@@ -2167,16 +2167,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 }}
               />
               <View pointerEvents="box-none" style={styles.stageActionRail}>
-                <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="替换原片"
-                    onPress={() => setPhotoSheetOpen(true)}
-                    style={styles.stageActionIconBtn}
-                  >
-                    <Upload size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
-                  </Pressable>
-                </GlassSurface>
                 {activeBudget.remainingSubjectSlots > 0 ? (
                   <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
                     <Pressable
