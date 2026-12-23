@@ -163,7 +163,7 @@ public final class StarmiroStoreKitModule: Module {
         "displayPrice": intro.displayPrice,
         "periodValue": intro.period.value,
         "periodUnit": String(describing: intro.period.unit),
-        "paymentMode": String(describing: intro.paymentMode),
+        "paymentMode": intro.paymentMode.rawValue,
       ]
     }
     return payload

@@ -1045,18 +1045,19 @@ describe('app-billing domain helpers', () => {
     expect(formatBillingRenewalDisclosure(introWeekly, usdPrices)).not.toContain('¥');
     expect(formatBillingRenewalDisclosure(introWeekly, usdPrices)).toContain('$7.99');
 
-    // Non-P1W or freeTrial StoreKit intro offers are not labeled as paid 首周/次周.
+    // Non-P1W or freeTrial StoreKit intro offers (including Swift RawRepresentable descriptions) are not labeled as paid 首周/次周.
     const usdFreeTrial = indexStoreKitProducts([
       {
         id: 'app.xingjingpai.sub.weekly.pro',
         displayPrice: '$7.99',
         price: 7.99,
         currencyCode: 'USD',
-        introOffer: { displayPrice: '$0.00', periodValue: 1, periodUnit: 'week', paymentMode: 'freeTrial' },
+        introOffer: { displayPrice: '$0.00', periodValue: 1, periodUnit: 'Week', paymentMode: 'PaymentMode(rawValue: "FreeTrial")' },
       },
     ]);
     expect(resolveProductIntroDisplayPrice(introWeekly, usdFreeTrial)).toBeNull();
     expect(formatPlanCardSubLabel(introWeekly, usdFreeTrial)).toBe('每周 90 星钻');
+    expect(usdFreeTrial['app.xingjingpai.sub.weekly.pro']?.intro_payment_mode).toBe('freetrial');
 
     const usdMonthlyIntro = indexStoreKitProducts([
       {

@@ -279,6 +279,13 @@ export function collectCatalogAppleProductIds(catalog?: AppBillingCatalog | null
   return Array.from(unique).sort();
 }
 
+function normalizeIntroPaymentMode(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  const rawValueMatch = /rawValue\s*:\s*"([^"]+)"/i.exec(trimmed);
+  return (rawValueMatch?.[1] ?? trimmed).trim().toLowerCase();
+}
+
 export function indexStoreKitProducts(
   products: readonly RawStoreKitProductInput[],
 ): Record<string, LocalizedStorePrice> {
@@ -307,10 +314,7 @@ export function indexStoreKitProducts(
       item.introOffer && typeof item.introOffer.periodUnit === 'string'
         ? item.introOffer.periodUnit.trim().toLowerCase()
         : '';
-    const paymentMode =
-      item.introOffer && typeof item.introOffer.paymentMode === 'string'
-        ? item.introOffer.paymentMode.trim().toLowerCase()
-        : '';
+    const paymentMode = item.introOffer ? normalizeIntroPaymentMode(item.introOffer.paymentMode) : '';
     indexed[productId] = {
       product_id: productId,
       display_price: displayPrice,
@@ -425,8 +429,8 @@ export function resolveProductIntroDisplayPrice(
     if (!introPrice) {
       return null;
     }
-    const mode = storePrice.intro_payment_mode;
-    if (mode && mode === 'freetrial') {
+    const mode = normalizeIntroPaymentMode(storePrice.intro_payment_mode);
+    if (mode === 'freetrial') {
       return null;
     }
     const unit = storePrice.intro_period_unit;
