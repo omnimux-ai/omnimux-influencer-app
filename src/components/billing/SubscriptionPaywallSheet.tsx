@@ -167,7 +167,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
             : compactTitle
               ? getTierCardTitle(product)
               : product.title;
-        const subLabel = formatPlanCardSubLabel(product);
+        const subLabel = formatPlanCardSubLabel(product, storePrices);
         const footerLabel = formatPlanCardFooterLabel(
           product,
           product.billing_period === 'yearly' ? peerForYearly : null,

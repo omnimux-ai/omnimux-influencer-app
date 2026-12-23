@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { getPrivacyPolicyUrl, getTermsOfUseUrl } from '@/config/env';
 import {
+  collectCatalogAppleProductIds,
   formatBillingRenewalDisclosure,
   formatWeeklyEquivalentCny,
   formatYearlyMonthlyAverage,
@@ -208,12 +209,17 @@ export function GlobalAuthAndPaywallModals() {
   const syncStoreKitPrices = useAuthStore((s) => s.syncStoreKitPrices);
 
   const effectiveStorePrices = dataMode === 'live' ? storeKitPrices : null;
+  const activeCatalog = billingCatalog ?? DEFAULT_APP_BILLING_CATALOG;
+  const productIdsKey = useMemo(
+    () => collectCatalogAppleProductIds(activeCatalog).join('|'),
+    [activeCatalog],
+  );
 
   useEffect(() => {
-    if (paywallOpen && dataMode === 'live') {
-      void syncStoreKitPrices(billingCatalog ?? DEFAULT_APP_BILLING_CATALOG);
+    if (paywallOpen && dataMode === 'live' && productIdsKey) {
+      void syncStoreKitPrices(useAuthStore.getState().billingCatalog ?? DEFAULT_APP_BILLING_CATALOG);
     }
-  }, [paywallOpen, dataMode, billingCatalog, syncStoreKitPrices]);
+  }, [paywallOpen, dataMode, productIdsKey, syncStoreKitPrices]);
 
   const quickPlans = useMemo(
     () =>
@@ -570,8 +576,19 @@ export function GlobalAuthAndPaywallModals() {
                   <Text style={styles.planMeta}>{meta}</Text>
                 </View>
                 <View style={styles.planPriceWrap}>
-                  <Text style={styles.planPrice}>{displayPrice}</Text>
-                  {suffix ? <Text style={styles.planSuffix}>{suffix}</Text> : null}
+                  <Text
+                    style={styles.planPrice}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                  >
+                    {displayPrice}
+                  </Text>
+                  {suffix ? (
+                    <Text style={styles.planSuffix} numberOfLines={1}>
+                      {suffix}
+                    </Text>
+                  ) : null}
                 </View>
               </SpringPressable>
             );
@@ -811,6 +828,7 @@ const styles = StyleSheet.create({
   },
   planLeft: {
     flex: 1,
+    flexShrink: 1,
     gap: 3,
   },
   planTitle: {
@@ -826,6 +844,8 @@ const styles = StyleSheet.create({
   planPriceWrap: {
     flexDirection: 'row',
     alignItems: 'baseline',
+    justifyContent: 'flex-end',
+    flexShrink: 1,
     gap: 4,
   },
   planPrice: {
@@ -833,6 +853,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
+    flexShrink: 1,
   },
   planSuffix: {
     fontSize: 12,

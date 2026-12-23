@@ -17,6 +17,7 @@ import { SpringPressable } from '@/components/ui/SpringPressable';
 import { useSafeBack } from '@/components/ui/useSafeBack';
 import { getPrivacyPolicyUrl, getTermsOfUseUrl } from '@/config/env';
 import {
+  collectCatalogAppleProductIds,
   formatShortResetDate,
   isNewUserWeeklyEligible,
   resolveProductPrimaryButtonLabel,
@@ -76,13 +77,22 @@ export default function RechargeScreen() {
   );
   const [refreshingBalance, setRefreshingBalance] = useState(false);
 
+  const productIdsKey = useMemo(
+    () => collectCatalogAppleProductIds(catalog).join('|'),
+    [catalog],
+  );
+
   useEffect(() => {
-    if (!focused || dataMode !== 'live') return;
-    if (!isGuest) {
+    if (focused && dataMode === 'live' && !isGuest) {
       void refreshProfile();
     }
-    void syncStoreKitPrices(catalog);
-  }, [focused, dataMode, isGuest, refreshProfile, syncStoreKitPrices, catalog]);
+  }, [focused, dataMode, isGuest, refreshProfile]);
+
+  useEffect(() => {
+    if (focused && dataMode === 'live' && productIdsKey) {
+      void syncStoreKitPrices(useAuthStore.getState().billingCatalog ?? DEFAULT_APP_BILLING_CATALOG);
+    }
+  }, [focused, dataMode, productIdsKey, syncStoreKitPrices]);
 
   const currentList: AppBillingProduct[] = tab === 'subscription' ? subscriptions : addonPacks;
   const activeProduct = useMemo(() => {
@@ -129,14 +139,13 @@ export default function RechargeScreen() {
   };
 
   const handleRefreshBalance = async () => {
-    if (refreshingBalance || dataMode !== 'live') return;
+    if (refreshingBalance || dataMode !== 'live' || isGuest) return;
     setRefreshingBalance(true);
     try {
-      const tasks: Promise<unknown>[] = [syncStoreKitPrices(catalog, { force: true })];
-      if (!isGuest) {
-        tasks.push(refreshProfile());
-      }
-      await Promise.all(tasks);
+      await Promise.all([
+        refreshProfile(),
+        syncStoreKitPrices(catalog, { force: true }),
+      ]);
     } finally {
       setRefreshingBalance(false);
     }

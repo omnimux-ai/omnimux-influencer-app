@@ -904,6 +904,8 @@ describe('app-billing domain helpers', () => {
       ['US$19.99', { prefix: 'US$', amount: '19.99', suffix: '' }],
       ['HK$138.00', { prefix: 'HK$', amount: '138.00', suffix: '' }],
       ['19,99 €', { prefix: '', amount: '19,99', suffix: ' €' }],
+      ["CHF 1'988.00", { prefix: 'CHF ', amount: "1'988.00", suffix: '' }],
+      ['CHF 1’988.00', { prefix: 'CHF ', amount: '1’988.00', suffix: '' }],
       ['38', { prefix: '', amount: '38', suffix: '' }],
     ] as const;
 
@@ -912,6 +914,18 @@ describe('app-billing domain helpers', () => {
       expect(parts).toEqual({ raw, ...expected });
       expect(`${parts.prefix}${parts.amount}${parts.suffix}`).toBe(raw);
     }
+    expect(splitDisplayPrice('\u2066$19.99\u2069')).toEqual({
+      raw: '$19.99',
+      prefix: '$',
+      amount: '19.99',
+      suffix: '',
+    });
+    expect(splitDisplayPrice('١٩٫٩٩ ر.س.\u200F')).toEqual({
+      raw: '١٩٫٩٩ ر.س.',
+      prefix: '',
+      amount: '١٩٫٩٩',
+      suffix: ' ر.س.',
+    });
     expect(splitDisplayPrice('   ')).toEqual({ raw: '', prefix: '', amount: '', suffix: '' });
   });
 
@@ -1021,8 +1035,9 @@ describe('app-billing domain helpers', () => {
     );
     expect(formatPlanCardFooterLabel(pack90, null, usdPrices)).toBe('约 $0.08/钻');
     expect(formatBillingRenewalDisclosure(weeklyMonthly, usdPrices)).toContain('$19.99');
-    // When StoreKit returns the SKU without introOffer, do not leak gateway CNY intro price.
+    // When StoreKit returns the SKU without introOffer, suppress intro wording everywhere including subLabel.
     expect(resolveProductIntroDisplayPrice(introWeekly, usdPrices)).toBeNull();
+    expect(formatPlanCardSubLabel(introWeekly, usdPrices)).toBe('每周 90 星钻');
     expect(resolveProductPrimaryDisplayPrice(introWeekly, usdPrices)).toEqual({
       displayPrice: '$7.99',
       isIntroWeekly: false,
@@ -1030,19 +1045,61 @@ describe('app-billing domain helpers', () => {
     expect(formatBillingRenewalDisclosure(introWeekly, usdPrices)).not.toContain('¥');
     expect(formatBillingRenewalDisclosure(introWeekly, usdPrices)).toContain('$7.99');
 
-    // When StoreKit includes introOffer, prefer StoreKit intro displayPrice.
+    // Non-P1W or freeTrial StoreKit intro offers are not labeled as paid 首周/次周.
+    const usdFreeTrial = indexStoreKitProducts([
+      {
+        id: 'app.xingjingpai.sub.weekly.pro',
+        displayPrice: '$7.99',
+        price: 7.99,
+        currencyCode: 'USD',
+        introOffer: { displayPrice: '$0.00', periodValue: 1, periodUnit: 'week', paymentMode: 'freeTrial' },
+      },
+    ]);
+    expect(resolveProductIntroDisplayPrice(introWeekly, usdFreeTrial)).toBeNull();
+    expect(formatPlanCardSubLabel(introWeekly, usdFreeTrial)).toBe('每周 90 星钻');
+
+    const usdMonthlyIntro = indexStoreKitProducts([
+      {
+        id: 'app.xingjingpai.sub.weekly.pro',
+        displayPrice: '$7.99',
+        price: 7.99,
+        currencyCode: 'USD',
+        introOffer: { displayPrice: '$3.99', periodValue: 1, periodUnit: 'month', paymentMode: 'payAsYouGo' },
+      },
+    ]);
+    expect(resolveProductIntroDisplayPrice(introWeekly, usdMonthlyIntro)).toBeNull();
+
+    // When StoreKit includes a paid P1W introOffer, prefer StoreKit intro displayPrice everywhere.
     const usdWithIntro = indexStoreKitProducts([
       {
         id: 'app.xingjingpai.sub.weekly.pro',
         displayPrice: '$7.99',
         price: 7.99,
         currencyCode: 'USD',
-        introOffer: { displayPrice: '$3.99' },
+        introOffer: { displayPrice: '$3.99', periodValue: 1, periodUnit: 'week', paymentMode: 'payAsYouGo' },
       },
     ]);
     expect(resolveProductPrimaryButtonLabel(introWeekly, usdWithIntro)).toBe('$3.99 首周');
+    expect(formatPlanCardSubLabel(introWeekly, usdWithIntro)).toBe('首周 90 星钻');
     expect(formatPlanCardFooterLabel(introWeekly, null, usdWithIntro)).toBe('次周 $7.99/周');
     expect(formatBillingRenewalDisclosure(introWeekly, usdWithIntro)).toContain('首周 $3.99');
+
+    // Empty currency_code or partial/mismatched currency hit omits misleading savings percentage.
+    const emptyCurrencyPeer = indexStoreKitProducts([
+      {
+        id: 'app.xingjingpai.sub.weekly_cadence.monthly',
+        displayPrice: '¥148.00',
+        price: 148,
+        currencyCode: '',
+      },
+      {
+        id: 'app.xingjingpai.sub.weekly_cadence.yearly',
+        displayPrice: '$159.99',
+        price: 159.99,
+        currencyCode: 'USD',
+      },
+    ]);
+    expect(formatPlanCardFooterLabel(weeklyYearly, weeklyMonthly, emptyCurrencyPeer)).toBe('月均 $13.3');
 
     // Partial/mismatched currency hit omits misleading savings percentage.
     const partialUsd = indexStoreKitProducts([
@@ -1077,18 +1134,27 @@ describe('app-billing domain helpers', () => {
     expect(authSrc).toContain('StarmiroStoreKit.fetchProducts');
     expect(authSrc).toContain('syncStoreKitPrices');
     expect(authSrc).toContain('storeKitPrices');
+    expect(authSrc).toContain('lastSyncedStoreKitKey');
+    const syncStart = authSrc.indexOf('async syncStoreKitPrices(');
+    const syncSlice = authSrc.slice(syncStart, syncStart + 1800);
+    expect(syncSlice).not.toContain('authStateEpoch');
+    expect(syncSlice).toContain('set({ storeKitPrices: indexed, storeKitPricesStatus: \'ready\' });');
 
     expect(rechargeSrc).toContain('syncStoreKitPrices');
+    expect(rechargeSrc).toContain('productIdsKey');
     expect(rechargeSrc).toContain('storePrices={effectiveStorePrices}');
     expect(rechargeSrc).toContain('resolveProductPrimaryButtonLabel');
+    expect(rechargeSrc).toMatch(/void refreshProfile\(\);\s*\}\s*\},\s*\[focused, dataMode, isGuest, refreshProfile\]\);/);
 
     expect(sheetSrc).toContain('splitDisplayPrice');
     expect(sheetSrc).toContain('resolveProductPrimaryDisplayPrice');
+    expect(sheetSrc).toContain('formatPlanCardSubLabel(product, storePrices)');
     expect(sheetSrc).not.toContain('formatCnyFromCents');
     expect(sheetSrc).not.toContain('.replace(/^¥/');
     expect(sheetSrc).not.toMatch(/>\s*¥\s*</);
 
     expect(paywallSrc).toContain('syncStoreKitPrices');
+    expect(paywallSrc).toContain('productIdsKey');
     expect(paywallSrc).toContain('effectiveStorePrices');
     expect(paywallSrc).toContain('formatYearlyMonthlyAverage');
     expect(paywallSrc).not.toContain('formatCnyFromCents');

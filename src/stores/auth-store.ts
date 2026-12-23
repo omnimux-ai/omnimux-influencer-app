@@ -71,6 +71,7 @@ export const DEVICE_LOGIN_POLL_TIMEOUT_MS = 300_000;
 let activeDevicePollAbort: AbortController | null = null;
 let authStateEpoch = 0;
 let storeKitFetchEpoch = 0;
+let lastSyncedStoreKitKey: string | null = null;
 let inFlightStoreKitKey: string | null = null;
 let inFlightStoreKitPromise: Promise<void> | null = null;
 
@@ -418,6 +419,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   setDataMode(mode) {
     authStateEpoch += 1;
     storeKitFetchEpoch += 1;
+    lastSyncedStoreKitKey = null;
     inFlightStoreKitKey = null;
     inFlightStoreKitPromise = null;
     activeDevicePollAbort?.abort();
@@ -1165,6 +1167,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   async syncStoreKitPrices(catalogOverride, opts) {
     if (get().dataMode !== 'live') {
       storeKitFetchEpoch += 1;
+      lastSyncedStoreKitKey = null;
       inFlightStoreKitKey = null;
       inFlightStoreKitPromise = null;
       if (
@@ -1184,47 +1187,37 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return;
     }
     const cacheKey = productIds.join('|');
-    const cached = get().storeKitPrices;
     if (
       !opts?.force &&
       get().storeKitPricesStatus === 'ready' &&
-      productIds.every((id) => Boolean(cached[id]))
+      lastSyncedStoreKitKey === cacheKey
     ) {
       return;
     }
     if (!opts?.force && inFlightStoreKitPromise && inFlightStoreKitKey === cacheKey) {
       return inFlightStoreKitPromise;
     }
+    if (opts?.force) {
+      lastSyncedStoreKitKey = null;
+    }
     const reqEpoch = ++storeKitFetchEpoch;
-    const authEpochSnapshot = authStateEpoch;
     set({ storeKitPricesStatus: 'loading' });
     const runPromise = (async () => {
       try {
         const fetched = await StarmiroStoreKit.fetchProducts(productIds);
-        if (
-          reqEpoch !== storeKitFetchEpoch ||
-          authEpochSnapshot !== authStateEpoch ||
-          get().dataMode !== 'live'
-        ) {
+        if (reqEpoch !== storeKitFetchEpoch || get().dataMode !== 'live') {
           return;
         }
         const indexed = indexStoreKitProducts(fetched);
-        if (Object.keys(indexed).length > 0) {
-          set({ storeKitPrices: indexed, storeKitPricesStatus: 'ready' });
-        } else {
-          set({ storeKitPricesStatus: 'ready' });
-        }
+        lastSyncedStoreKitKey = cacheKey;
+        set({ storeKitPrices: indexed, storeKitPricesStatus: 'ready' });
       } catch {
-        if (
-          reqEpoch !== storeKitFetchEpoch ||
-          authEpochSnapshot !== authStateEpoch ||
-          get().dataMode !== 'live'
-        ) {
+        if (reqEpoch !== storeKitFetchEpoch || get().dataMode !== 'live') {
           return;
         }
         set({ storeKitPricesStatus: 'error' });
       } finally {
-        if (reqEpoch === storeKitFetchEpoch && inFlightStoreKitKey === cacheKey) {
+        if (reqEpoch === storeKitFetchEpoch) {
           inFlightStoreKitKey = null;
           inFlightStoreKitPromise = null;
         }

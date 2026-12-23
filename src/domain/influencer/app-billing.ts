@@ -50,6 +50,9 @@ export interface LocalizedStorePrice {
   price: number;
   currency_code: string;
   intro_display_price?: string;
+  intro_period_value?: number;
+  intro_period_unit?: string;
+  intro_payment_mode?: string;
 }
 
 export type StorePriceMap = Readonly<Record<string, LocalizedStorePrice>>;
@@ -66,7 +69,12 @@ export interface RawStoreKitProductInput {
   displayPrice?: unknown;
   price?: unknown;
   currencyCode?: unknown;
-  introOffer?: { displayPrice?: unknown } | null;
+  introOffer?: {
+    displayPrice?: unknown;
+    periodValue?: unknown;
+    periodUnit?: unknown;
+    paymentMode?: unknown;
+  } | null;
 }
 
 export interface AppBillingBalances {
@@ -246,7 +254,16 @@ export function formatCnyFromCents(cents: number): string {
   return Number.isInteger(yuan) ? `¥${yuan}` : `¥${yuan.toFixed(1)}`;
 }
 
-const DISPLAY_PRICE_PARTS_RE = /^([^\d]*?)(\d[\d,.\s\u00A0\u202F]*\d|\d)([^\d]*)$/;
+const BIDI_EDGE_RE = /^[\s\u200E\u200F\u202A-\u202E\u2066-\u2069]+|[\s\u200E\u200F\u202A-\u202E\u2066-\u2069]+$/g;
+const DIGIT_CLASS = '[0-9\\u0660-\\u0669\\u06F0-\\u06F9]';
+const NUM_SEP_CLASS = '[0-9\\u0660-\\u0669\\u06F0-\\u06F9,.\\u066B\\u066C\'\\u2019\\s\\u00A0\\u202F]';
+const DISPLAY_PRICE_PARTS_RE = new RegExp(
+  `^([^0-9\\u0660-\\u0669\\u06F0-\\u06F9]*?)(${DIGIT_CLASS}${NUM_SEP_CLASS}*${DIGIT_CLASS}|${DIGIT_CLASS})([^0-9\\u0660-\\u0669\\u06F0-\\u06F9]*)$`,
+);
+
+function stripBidiEdges(value: string): string {
+  return value.replace(BIDI_EDGE_RE, '');
+}
 
 export function collectCatalogAppleProductIds(catalog?: AppBillingCatalog | null): string[] {
   if (!catalog) {
@@ -269,7 +286,8 @@ export function indexStoreKitProducts(
   for (const item of products) {
     if (!item || typeof item !== 'object') continue;
     const productId = typeof item.id === 'string' ? item.id.trim() : '';
-    const displayPrice = typeof item.displayPrice === 'string' ? item.displayPrice.trim() : '';
+    const displayPrice =
+      typeof item.displayPrice === 'string' ? stripBidiEdges(item.displayPrice) : '';
     const price = typeof item.price === 'number' ? item.price : Number.NaN;
     const currencyCode =
       typeof item.currencyCode === 'string' ? item.currencyCode.trim().toUpperCase() : '';
@@ -278,7 +296,20 @@ export function indexStoreKitProducts(
     }
     const rawIntro =
       item.introOffer && typeof item.introOffer.displayPrice === 'string'
-        ? item.introOffer.displayPrice.trim()
+        ? stripBidiEdges(item.introOffer.displayPrice)
+        : '';
+    const rawPeriodValue = item.introOffer?.periodValue;
+    const periodValue =
+      typeof rawPeriodValue === 'number' && Number.isInteger(rawPeriodValue) && rawPeriodValue > 0
+        ? rawPeriodValue
+        : undefined;
+    const periodUnit =
+      item.introOffer && typeof item.introOffer.periodUnit === 'string'
+        ? item.introOffer.periodUnit.trim().toLowerCase()
+        : '';
+    const paymentMode =
+      item.introOffer && typeof item.introOffer.paymentMode === 'string'
+        ? item.introOffer.paymentMode.trim().toLowerCase()
         : '';
     indexed[productId] = {
       product_id: productId,
@@ -286,6 +317,9 @@ export function indexStoreKitProducts(
       price,
       currency_code: currencyCode,
       ...(rawIntro ? { intro_display_price: rawIntro } : {}),
+      ...(rawIntro && periodValue !== undefined ? { intro_period_value: periodValue } : {}),
+      ...(rawIntro && periodUnit ? { intro_period_unit: periodUnit } : {}),
+      ...(rawIntro && paymentMode ? { intro_payment_mode: paymentMode } : {}),
     };
   }
   return indexed;
@@ -310,7 +344,7 @@ export function findLocalizedStorePrice(
  * body, and optional suffix while preserving `prefix + amount + suffix === raw`.
  */
 export function splitDisplayPrice(displayPrice: string): SplitDisplayPrice {
-  const raw = displayPrice.trim();
+  const raw = stripBidiEdges(displayPrice);
   if (!raw) {
     return { raw: '', prefix: '', amount: '', suffix: '' };
   }
@@ -387,7 +421,20 @@ export function resolveProductIntroDisplayPrice(
   }
   const storePrice = findLocalizedStorePrice(product, storePrices);
   if (storePrice) {
-    return storePrice.intro_display_price?.trim() || null;
+    const introPrice = storePrice.intro_display_price?.trim() || '';
+    if (!introPrice) {
+      return null;
+    }
+    const mode = storePrice.intro_payment_mode;
+    if (mode && mode === 'freetrial') {
+      return null;
+    }
+    const unit = storePrice.intro_period_unit;
+    const value = storePrice.intro_period_value;
+    if ((unit && unit !== 'week') || (value !== undefined && value !== 1)) {
+      return null;
+    }
+    return introPrice;
   }
   return formatCnyFromCents(product.intro_price_cents);
 }
@@ -879,7 +926,10 @@ export function buildSubscriptionBenefitGrid(product: AppBillingProduct): PlanBe
   ];
 }
 
-export function formatPlanCardSubLabel(product: AppBillingProduct): string {
+export function formatPlanCardSubLabel(
+  product: AppBillingProduct,
+  storePrices?: StorePriceMap | null,
+): string {
   if (product.product_type === 'addon_pack') {
     return '永久有效';
   }
@@ -887,7 +937,7 @@ export function formatPlanCardSubLabel(product: AppBillingProduct): string {
     const days = product.benefits.duration_days || 7;
     return `${days} 天 ${product.grant_credits} 星钻`;
   }
-  if (product.intro_price_cents > 0 && product.intro_period === 'P1W') {
+  if (resolveProductIntroDisplayPrice(product, storePrices)) {
     return `首周 ${product.grant_credits} 星钻`;
   }
   if (product.billing_period === 'weekly') {
@@ -920,12 +970,13 @@ export function formatPlanCardFooterLabel(
     if (monthlyPeer) {
       const peerStore = findLocalizedStorePrice(monthlyPeer, storePrices);
       const comparable =
-        Boolean(storePrice) === Boolean(peerStore) &&
-        (!storePrice ||
-          !peerStore ||
-          !storePrice.currency_code ||
-          !peerStore.currency_code ||
-          storePrice.currency_code === peerStore.currency_code);
+        storePrice && peerStore
+          ? Boolean(
+              storePrice.currency_code &&
+                peerStore.currency_code &&
+                storePrice.currency_code === peerStore.currency_code,
+            )
+          : !storePrice && !peerStore;
       if (comparable) {
         const peerAmount = peerStore ? peerStore.price : monthlyPeer.price_cents / 100;
         if (peerAmount > 0 && peerAmount * 12 > amount) {
