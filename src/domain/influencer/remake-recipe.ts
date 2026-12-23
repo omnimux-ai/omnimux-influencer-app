@@ -7,8 +7,10 @@ import { MAX_REFERENCE_IMAGES } from './media-validation';
 import {
   APP_PUBLIC_ASSET_MARKET,
   PUBLIC_STYLE_USAGE,
+  PublicStyleCatalogError,
   publicStyleReferenceKey,
   type PublicStyleAsset,
+  type PublicStyleReference,
   type PublicStyleSelection,
 } from './public-style-assets';
 import {
@@ -86,8 +88,7 @@ function normalizePresetTokenKey(raw: string): string {
 }
 
 /**
- * Compiles a prompt-only preset label for remake styling options.
- * Preview thumbnails in the dock/catalog never enter image_urls.
+ * Compiles fallback prompt text for a remake preset when no reference image is attached.
  */
 export function buildRemakePresetPromptText(params: {
   title: string;
@@ -350,15 +351,25 @@ export interface MotionImageRefPlanItem {
   localUri?: string;
   remoteUrl?: string;
   assetModule?: number | string;
+  catalogUses?: MotionCatalogUse[];
   styleOrder?: number;
   bytes?: number;
   mimeType?: string;
   fileName: string;
 }
 
+interface MotionCatalogUse {
+  ref: PublicStyleReference;
+  order: number;
+  dim: StyleDimensionId;
+  label: string;
+}
+
 export interface MotionStyleRefInput {
   dim: StyleDimensionId;
   label: string;
+  asset?: number | string;
+  catalogRef?: PublicStyleReference;
   localUri?: string;
   remoteUrl?: string;
   bytes?: number;
@@ -418,6 +429,7 @@ export function prepareRemakeStyleReferences(params: {
         title: selected.title,
         asset: params.publicAssets?.[dim],
       });
+      styleRefs.push({ dim, label: selected.title, catalogRef: selected.ref });
       continue;
     }
 
@@ -427,6 +439,9 @@ export function prepareRemakeStyleReferences(params: {
         title: item.name,
         prompt: item.prompt,
       });
+      if (typeof item.asset === 'number' || (typeof item.asset === 'string' && item.asset.length > 0)) {
+        styleRefs.push({ dim, label: item.name, asset: item.asset });
+      }
     }
   }
   return { presetLabels, styleRefs, unavailableDims };
@@ -455,8 +470,26 @@ export function buildMotionReferencePlan(params: {
   const seenRemoteUrls = new Set<string>();
   const seenLocalUris = new Set<string>();
   const seenAssetModules = new Set<number | string>();
+  const catalogImages = new Map<string, MotionImageRefPlanItem>();
 
   const pushIfRoom = (item: Omit<MotionImageRefPlanItem, 'imageIndex'>) => {
+    const catalogUse = item.catalogUses?.[0];
+    if (catalogUse) {
+      const catalogKey = publicStyleReferenceKey(catalogUse.ref);
+      const existing = catalogImages.get(catalogKey);
+      if (existing?.catalogUses) {
+        existing.catalogUses.push(catalogUse);
+        return;
+      }
+      if (plan.length >= maxImages) return;
+      const planned = {
+        ...item,
+        imageIndex: plan.length + 1,
+      };
+      catalogImages.set(catalogKey, planned);
+      plan.push(planned);
+      return;
+    }
     if (plan.length >= maxImages) return;
     if (item.remoteUrl) {
       if (seenRemoteUrls.has(item.remoteUrl)) return;
@@ -558,6 +591,21 @@ export function buildMotionReferencePlan(params: {
   }
 
   for (const [styleOrder, styleRef] of (params.styleRefs ?? []).entries()) {
+    if (styleRef.catalogRef) {
+      if (styleRef.catalogRef.usage !== PUBLIC_STYLE_USAGE[styleRef.dim]) {
+        throw new PublicStyleCatalogError();
+      }
+      pushIfRoom({
+        kind: 'style',
+        roleLabel: STYLE_ROLE_LABELS[styleRef.dim],
+        detail: styleRef.label,
+        dim: styleRef.dim,
+        styleOrder,
+        catalogUses: [{ ref: styleRef.catalogRef, order: styleOrder, dim: styleRef.dim, label: styleRef.label }],
+        fileName: `style-${styleRef.dim}`,
+      });
+      continue;
+    }
     const remoteUrl =
       styleRef.remoteUrl && styleRef.remoteUrl.startsWith('http')
         ? styleRef.remoteUrl
@@ -568,18 +616,20 @@ export function buildMotionReferencePlan(params: {
       !remoteUrl && styleRef.localUri && !styleRef.localUri.startsWith('mock://')
         ? styleRef.localUri
         : undefined;
-    if (!remoteUrl && !localUri) continue;
+    const isCustom = Boolean(remoteUrl || localUri);
+    if (!isCustom && styleRef.asset === undefined) continue;
     pushIfRoom({
       kind: 'style',
       roleLabel: STYLE_ROLE_LABELS[styleRef.dim],
       detail: styleRef.label,
       dim: styleRef.dim,
       styleOrder,
+      ...(isCustom ? {} : { assetModule: styleRef.asset }),
       remoteUrl,
       localUri,
       bytes: styleRef.bytes,
       mimeType: styleRef.mimeType,
-      fileName: `style-${styleRef.dim}-custom`,
+      fileName: isCustom ? `style-${styleRef.dim}-custom` : `style-${styleRef.dim}`,
     });
   }
 
@@ -610,6 +660,13 @@ export function buildMotionReferencePlan(params: {
   return plan;
 }
 
+export function motionCatalogRequests(plan: readonly MotionImageRefPlanItem[]): PublicStyleReference[] {
+  return plan
+    .flatMap((item) => item.catalogUses ?? [])
+    .sort((left, right) => left.order - right.order)
+    .map((use) => use.ref);
+}
+
 type MotionPromptReference =
   Pick<MotionImageRefPlanItem, 'imageIndex' | 'kind' | 'roleLabel' | 'detail' | 'dim'>;
 
@@ -622,7 +679,19 @@ export function motionPromptReferences(
 
   for (const { item, imageIndex } of submitted) {
     const reference = { imageIndex, kind: item.kind, roleLabel: item.roleLabel, detail: item.detail, dim: item.dim };
-    if (item.kind === 'style') {
+    if (item.catalogUses) {
+      for (const use of item.catalogUses) {
+        styleRefs.push({
+          order: use.order,
+          reference: {
+            ...reference,
+            roleLabel: STYLE_ROLE_LABELS[use.dim],
+            detail: use.label,
+            dim: use.dim,
+          },
+        });
+      }
+    } else if (item.kind === 'style') {
       styleRefs.push({ order: item.styleOrder ?? 0, reference });
     } else if (item.kind === 'identity') {
       identityRefs.push(reference);
@@ -712,8 +781,17 @@ export function computeRemainingRemakeCustomImageSlots(params: {
   } else {
     const seenRemote = new Set<string>();
     const seenLocal = new Set<string>();
+    const seenCatalogKeys = new Set<string>();
+    const seenAssetModules = new Set<number | string>();
     let styleCount = 0;
     for (const ref of params.styleRefs ?? []) {
+      if (ref.catalogRef) {
+        const catalogKey = publicStyleReferenceKey(ref.catalogRef);
+        if (seenCatalogKeys.has(catalogKey)) continue;
+        seenCatalogKeys.add(catalogKey);
+        styleCount += 1;
+        continue;
+      }
       const remoteUrl =
         ref.remoteUrl && ref.remoteUrl.startsWith('http')
           ? ref.remoteUrl
@@ -731,6 +809,10 @@ export function computeRemainingRemakeCustomImageSlots(params: {
       } else if (localUri) {
         if (seenLocal.has(localUri)) continue;
         seenLocal.add(localUri);
+        styleCount += 1;
+      } else if (ref.asset !== undefined) {
+        if (seenAssetModules.has(ref.asset)) continue;
+        seenAssetModules.add(ref.asset);
         styleCount += 1;
       }
     }
@@ -793,13 +875,13 @@ export function compileRemakePrompt(
   for (const dim of STYLE_REFERENCE_ORDER) {
     const val = overrides[dim];
     if (!val || val === FOLLOW_STYLE_OVERRIDE_ID) continue;
+    const matched = (imageRefs ?? []).find((r) => r.dim === dim && r.imageIndex > 1);
+    if (matched) {
+      parts.push(`${DIM_LABELS[dim]}参考 @图片${matched.imageIndex}`);
+      continue;
+    }
     if (val === CUSTOM_STYLE_OVERRIDE_ID) {
-      const matched = (imageRefs ?? []).find((r) => r.dim === dim && r.imageIndex > 1);
-      if (matched) {
-        parts.push(`${DIM_LABELS[dim]}参考 @图片${matched.imageIndex}`);
-      } else {
-        parts.push(`${DIM_LABELS[dim]}采用 自选${DIM_LABELS[dim]}`);
-      }
+      parts.push(`${DIM_LABELS[dim]}采用 自选${DIM_LABELS[dim]}`);
       continue;
     }
     const label = presetLabels[dim] || val;

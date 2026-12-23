@@ -96,7 +96,7 @@ bun install
   - Live 模式下创建角色与视频需确保网关已开启 `INFLUENCER_CLI_CREATION_ENABLED=true`。
   - 动作复刻（`app/remake.tsx`）的造型参考读取 Gateway 公共素材目录 `/api/assets/v1/items` 和 App 精选 `/api/assets/v1/collections`（固定使用中文目录 `surface=app&market=cn`，素材须明确标记 `cn` 并允许 App 对应的创作用途）。
   - 两者在生成提交时的引用边界如下：
-    - **动作复刻（`app/remake.tsx`）**：底部 4 维（服装、发型、配饰、场景）的所有公共素材卡片与 Mock 预设项均只作为 **Prompt 预设**（图片仅用于 UI 预览，不调用 `/api/assets/v1/resolve`、不入 `image_urls`、不分配 `@图片N`）；仅用户通过「添加参考」手动添加的相册图、截帧图或提取结果图会进入 `image_urls` 与 `@图片N`。
+    - **动作复刻（`app/remake.tsx`）**：底部 4 维（服装、发型、配饰、场景）选中的公共素材卡片在提交前通过 `/api/assets/v1/resolve` 解析为 CDN URL，与手动添加的相册图、截帧图和提取结果图一并进入 `image_urls` 与 `image_tags`，并在 `prompt` 中仅以简洁 `@图片N` 指代（避免脏标题或泛化标签干扰实图）；仅在未绑定参考图时才回退为预设文本提示词。Mock 模式下带本地 `asset` 的预设同样进入参考计划。
     - **形象设计 / 真人妆造（`StylingWorkbench`）**：16 套系统预设与底部 10 大系统造型维度均只作为 **Prompt 预设**（系统预设封面、本地「身形」粘土与「道具」单品图仅作视觉预览，请求仅携带 `selection` 与编译后的提示词片段，`references` 保持为空）；仅创作者主动通过「自传图（相册导入）」或「AI 修图」导入的本人自定义参考图会随槽位防污染约束一同上传至 `references[]`。
   - 普通素材按每次打开时生成的 `shuffle_seed` 浏览，后续页面沿用同一目录版本和种子。搜索和精选使用目录原有顺序。随机展示依赖 Gateway 的 `shuffle_seed` 支持。
   - 素材列表、精选和引用解析只要求公共目录可读；生成仍需用户登录，且网关已启用移动端创建和相关模型路由。

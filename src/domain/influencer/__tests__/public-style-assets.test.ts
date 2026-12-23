@@ -14,8 +14,10 @@ import {
 } from '../public-style-assets';
 import {
   DEFAULT_STYLE_OVERRIDES,
+  buildMotionImageTags,
   buildMotionReferencePlan,
   compileRemakePrompt,
+  motionCatalogRequests,
   motionPromptReferences,
   prepareRemakeStyleReferences,
 } from '../remake-recipe';
@@ -316,6 +318,7 @@ describe('public style asset catalog for App', () => {
     const live = prepareRemakeStyleReferences({ mode: 'live', overrides, mockPresets, customImages });
     expect(mock.presetLabels.outfit).toBe('示例服装（利落西装剪裁）');
     expect(mock.styleRefs).toEqual([
+      { dim: 'outfit', label: '示例服装', asset: 1 },
       { dim: 'scene', label: '自选场景', localUri: customImages.scene.uri, remoteUrl: undefined, bytes: undefined, mimeType: undefined },
     ]);
     expect(live.unavailableDims).toEqual(['outfit']);
@@ -337,13 +340,55 @@ describe('public style asset catalog for App', () => {
     });
     expect(current.unavailableDims).toEqual([]);
     expect(current.presetLabels.outfit).toBe('新中式盘扣（New-Chinese silk jacket，stand collar）');
-    expect(current.styleRefs).toHaveLength(1);
-    expect(current.styleRefs[0]).toMatchObject({ dim: 'scene', localUri: customImages.scene.uri });
+    expect(current.styleRefs).toEqual([
+      { dim: 'outfit', label: '新中式盘扣', catalogRef: selected.ref },
+      { dim: 'scene', label: '自选场景', localUri: customImages.scene.uri, remoteUrl: undefined, bytes: undefined, mimeType: undefined },
+    ]);
   });
 
-  it('excludes catalog selections from buildMotionReferencePlan and keeps manual image refs only', () => {
+  it('includes catalog selections in buildMotionReferencePlan, image_tags, and clean @图片N prompts', () => {
     const asset = readPublicStylePage(page, 'costume', apiBase).assets[0];
     const selected = selectPublicStyleAsset(asset, 'costume', 'back');
+    const hairSelected = selectPublicStyleAsset(
+      readPublicStylePage({
+        ...page,
+        items: [{
+          id: 'hair-bob',
+          market: 'cn',
+          revision: 'r1',
+          media_type: 'image',
+          title: 'Short Bob',
+          title_zh: '耳下短发',
+          safety: 'sfw',
+          usages: ['hair'],
+          surfaces: ['app'],
+          variants: [{ key: 'front', url: 'https://media.example/hair.png' }],
+          default_variant: 'front',
+        }],
+      }, 'hair', apiBase).assets[0],
+      'hair',
+      'front',
+    );
+    const accessorySelected = selectPublicStyleAsset(
+      readPublicStylePage({
+        ...page,
+        items: [{
+          id: 'acc-pearl',
+          market: 'cn',
+          revision: 'r1',
+          media_type: 'image',
+          title: 'Pearl Earrings',
+          title_zh: '珍珠耳饰',
+          safety: 'sfw',
+          usages: ['accessory'],
+          surfaces: ['app'],
+          variants: [{ key: 'default', url: 'https://media.example/acc.webp' }],
+          default_variant: 'default',
+        }],
+      }, 'accessory', apiBase).assets[0],
+      'accessory',
+      'default',
+    );
     const sceneSelected = selectPublicStyleAsset(
       readPublicStylePage({
         ...page,
@@ -366,21 +411,24 @@ describe('public style asset catalog for App', () => {
       'default',
     );
     const overrides = {
-      ...DEFAULT_STYLE_OVERRIDES,
       outfit: publicStyleReferenceKey(selected.ref),
+      hair: publicStyleReferenceKey(hairSelected.ref),
+      accessory: publicStyleReferenceKey(accessorySelected.ref),
       scene: publicStyleReferenceKey(sceneSelected.ref),
-      hair: 'custom',
     };
     const prepared = prepareRemakeStyleReferences({
       mode: 'live',
       overrides,
-      publicSelections: { outfit: selected, scene: sceneSelected },
-      publicAssets: { outfit: asset },
-      customImages: {
-        hair: { id: 'h-custom', dim: 'hair', label: '自选发型', uri: 'file:///hair-custom.png' },
+      publicSelections: {
+        outfit: selected,
+        hair: hairSelected,
+        accessory: accessorySelected,
+        scene: sceneSelected,
       },
+      publicAssets: { outfit: asset },
+      customImages: {},
     });
-    expect(prepared.styleRefs).toHaveLength(1);
+    expect(prepared.styleRefs).toHaveLength(4);
 
     const plan = buildMotionReferencePlan({
       identity: person,
@@ -388,16 +436,62 @@ describe('public style asset catalog for App', () => {
     });
     expect(plan.map((item) => [item.imageIndex, item.kind, item.dim])).toEqual([
       [1, 'identity', undefined],
-      [2, 'style', 'hair'],
+      [2, 'style', 'outfit'],
+      [3, 'style', 'hair'],
+      [4, 'style', 'accessory'],
+      [5, 'style', 'scene'],
+    ]);
+    expect(motionCatalogRequests(plan)).toEqual([
+      selected.ref,
+      hairSelected.ref,
+      accessorySelected.ref,
+      sceneSelected.ref,
     ]);
 
-    const promptRefs = motionPromptReferences(plan.map((item) => ({ item, imageIndex: item.imageIndex })));
+    const submitted = plan.map((item) => ({ item, imageIndex: item.imageIndex }));
+    expect(buildMotionImageTags(submitted, plan.length)).toEqual([
+      '角色',
+      '服装参考',
+      '发型参考',
+      '配饰参考',
+      '场景参考',
+    ]);
+    const promptRefs = motionPromptReferences(submitted);
     const prompt = compileRemakePrompt(overrides, prepared.presetLabels, promptRefs);
-    expect(prompt).toContain('发型参考 @图片2');
-    expect(prompt).toContain('服装采用 新中式盘扣（New-Chinese silk jacket）');
-    expect(prompt).toContain('场景采用 午后咖啡厅');
-    expect(prompt).not.toContain('服装参考 @图片');
-    expect(prompt).not.toContain('场景参考 @图片');
+    expect(prompt).toBe('服装参考 @图片2，发型参考 @图片3，配饰参考 @图片4，场景参考 @图片5');
+    expect(prompt).not.toContain('新中式盘扣');
+    expect(prompt).not.toContain('New-Chinese');
+    expect(prompt).not.toContain('午后咖啡厅');
+
+    // Identical catalog refs deduplicate onto one image index while keeping both entries.
+    const dupPlan = buildMotionReferencePlan({
+      identity: person,
+      styleRefs: [
+        { dim: 'outfit', label: '共享参考', catalogRef: selected.ref },
+        { dim: 'outfit', label: '共享参考副本', catalogRef: selected.ref },
+      ],
+    });
+    expect(dupPlan).toHaveLength(2);
+    expect(motionCatalogRequests(dupPlan)).toEqual([selected.ref, selected.ref]);
+    const dupPromptRefs = motionPromptReferences(dupPlan.map((item) => ({ item, imageIndex: item.imageIndex })));
+    expect(dupPromptRefs.map((ref) => [ref.imageIndex, ref.dim, ref.detail])).toEqual([
+      [1, undefined, undefined],
+      [2, 'outfit', '共享参考'],
+      [2, 'outfit', '共享参考副本'],
+    ]);
+    expect(compileRemakePrompt(
+      { ...DEFAULT_STYLE_OVERRIDES, outfit: publicStyleReferenceKey(selected.ref) },
+      { outfit: '共享参考' },
+      dupPromptRefs,
+    )).toBe('服装参考 @图片2');
+
+    // Mismatched usage fails closed.
+    expect(() =>
+      buildMotionReferencePlan({
+        identity: person,
+        styleRefs: [{ dim: 'scene', label: '错误用途', catalogRef: selected.ref }],
+      }),
+    ).toThrow(PublicStyleCatalogError);
   });
 });
 
