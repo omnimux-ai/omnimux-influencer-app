@@ -146,7 +146,7 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('resolveInitialStylingActiveCategory(props.guideMode)');
     expect(workbenchSrc).toContain('RetouchComposer');
     expect(workbenchSrc).toContain('handleStartRetouchGenerate');
-    expect(workbenchSrc).toContain('isRetouchMode && !isSubjectImageFailed');
+    expect(workbenchSrc).toContain('isRetouchMode && !retouchCloudPickMode && !isSubjectImageFailed');
 
     const totalCompileCalls = storeSrc.match(/compileStylingRecipePrompt\(\{/g) ?? [];
     const sourceForwardedCalls =
@@ -902,5 +902,34 @@ describe('ui cleanliness contract', () => {
     expect(paywallSrc).toContain('selectQuickPaywallPlans');
     expect(paywallSrc).not.toContain('·');
     expect(paywallSrc).not.toContain('✦');
+  });
+
+  it('wires AI retouch secondary source picker and toolbar cloud-asset multi-select components cleanly', async () => {
+    const [workbenchSrc, pickBarSrc, catalogRailSrc, studioRouteSrc] = await Promise.all([
+      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readRepoText('src/components/identity/RetouchCloudPickBar.tsx'),
+      readRepoText('src/components/identity/RetouchCloudCatalogRail.tsx'),
+      readRepoText('app/identity-studio.tsx'),
+    ]);
+
+    expect(workbenchSrc).toContain('title="添加参考图"');
+    expect(workbenchSrc).toContain('label="云端素材"');
+    expect(workbenchSrc).toContain('label="从相册选取"');
+    expect(workbenchSrc).toContain('RetouchCloudPickBar');
+    expect(workbenchSrc).toContain('RetouchCloudCatalogRail');
+    expect(workbenchSrc).toContain('handleBackPress');
+    expect(studioRouteSrc).toContain('handleBackPress');
+
+    expect(pickBarSrc).toContain('GlassSurface');
+    expect(pickBarSrc).toContain('TOUCH_TARGET_MIN');
+    expect(pickBarSrc).toContain('SQUIRCLE');
+    expect(pickBarSrc).not.toContain('·');
+    expect(pickBarSrc).not.toContain('✦');
+
+    expect(catalogRailSrc).toContain('usePublicStyleCatalog');
+    expect(catalogRailSrc).toContain('AmbientMediaImage');
+    expect(catalogRailSrc).toContain('TOUCH_TARGET_MIN');
+    expect(catalogRailSrc).not.toContain('·');
+    expect(catalogRailSrc).not.toContain('✦');
   });
 });

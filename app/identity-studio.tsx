@@ -84,7 +84,11 @@ export default function IdentityStudioModalScreen() {
       <OverlayHeader
         title="形象设计"
         leftKind="back"
-        onLeftPress={goBack}
+        onLeftPress={() => {
+          if (!stylingWorkbenchRef.current?.handleBackPress?.()) {
+            goBack();
+          }
+        }}
         showCredits
         onCreditsPress={() => router.push('/recharge')}
         rightAccessory={
