@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
 import {
+  ArrowUp,
   ChevronRight,
   Focus,
   Gem,
@@ -12,9 +13,8 @@ import {
   User,
   UserCheck,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
-  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   Easing,
@@ -27,6 +27,9 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
@@ -41,8 +44,16 @@ import {
 } from '@/components/ui/TemplateVideoPreviewModal';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
 import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import { useActiveTasksPolling } from '@/components/ui/useActiveTasksPolling';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
+import {
+  clampHomeScrollY,
+  resolveCategorySwitchScrollTarget,
+  resolveHomeScrollChromeState,
+  resolveHomeStickyTopPadding,
+  type HomeCategoryBarAnchor,
+} from '@/domain/influencer/home-scroll';
 import {
   buildTemplateRefVideo,
   chunkTemplateRows,
@@ -86,7 +97,15 @@ import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
-import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
+import {
+  COLORS,
+  MOTION_SPRINGS,
+  RADII,
+  SPACING,
+  SQUIRCLE,
+  TOUCH_TARGET_MIN,
+  TYPOGRAPHY,
+} from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
 const HERO_POSTER_FRAMING = { width: 1080, height: 1440 } as const;
@@ -158,10 +177,32 @@ export default function HomeScreen() {
     null,
   );
   const [manualRefreshing, setManualRefreshing] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const { reduceMotion } = useAccessibilityPrefs();
+  const [isCategoryBarSticky, setIsCategoryBarSticky] = useState(false);
+  const [stickyInitialScrollX, setStickyInitialScrollX] = useState(0);
+  const [showBackToTop, setShowBackToTop] = useState(false);
 
   const [scaleAnim] = useState(() => new Animated.Value(1));
   const [txAnim] = useState(() => new Animated.Value(0));
+  const [backToTopOpacity] = useState(() => new Animated.Value(0));
+  const [backToTopTranslateY] = useState(() => new Animated.Value(12));
+  const [backToTopScale] = useState(() => new Animated.Value(0.92));
+
+  const listRef = useRef<FlatList<HeroTemplateItem[]>>(null);
+  const inlineCategoryScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const stickyCategoryScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const categoryScrollXRef = useRef(0);
+  const scrollYRef = useRef(0);
+  const viewportHeightRef = useRef(0);
+  const anchorRef = useRef<HomeCategoryBarAnchor>({
+    bodyY: null,
+    sectionY: null,
+    categoryBarY: null,
+  });
+  const stickyThresholdRef = useRef<number | null>(null);
+  const isStickyRef = useRef(false);
+  const showBackToTopRef = useRef(false);
+  const stickyScrollSyncedRef = useRef(false);
 
   const pendingRemakeRef = useRef<HeroTemplateItem | null>(null);
   const pendingNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -178,12 +219,6 @@ export default function HomeScreen() {
     hasActiveTasks,
     onSync: syncLiveTasks,
   });
-
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => sub.remove();
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -260,8 +295,196 @@ export default function HomeScreen() {
   const activeCategory = categories.some((c) => c.id === exploreCategory)
     ? exploreCategory
     : 'recommended';
+  const hasCategoryBar = categories.length > 1;
+  const stickyTopPadding = resolveHomeStickyTopPadding(insets.top);
   const isCategoryStale =
     dataMode === 'live' && isLiveExploreCategoryStale(exploreTemplatesCategory, activeCategory);
+
+  const syncScrollChrome = useCallback(
+    (nextScrollY: number) => {
+      scrollYRef.current = nextScrollY;
+      const next = resolveHomeScrollChromeState({
+        scrollY: nextScrollY,
+        anchor: anchorRef.current,
+        stickyTopPadding,
+        hasCategoryBar,
+      });
+      stickyThresholdRef.current = next.stickyThresholdY;
+      if (next.stickyCategoryBar !== isStickyRef.current) {
+        isStickyRef.current = next.stickyCategoryBar;
+        if (next.stickyCategoryBar) {
+          setStickyInitialScrollX(categoryScrollXRef.current);
+        }
+        setIsCategoryBarSticky(next.stickyCategoryBar);
+      }
+      if (next.showBackToTop !== showBackToTopRef.current) {
+        showBackToTopRef.current = next.showBackToTop;
+        setShowBackToTop(next.showBackToTop);
+      }
+    },
+    [hasCategoryBar, stickyTopPadding],
+  );
+
+  useEffect(() => {
+    syncScrollChrome(scrollYRef.current);
+  }, [syncScrollChrome]);
+
+  useEffect(() => {
+    if (isCategoryBarSticky) {
+      stickyScrollSyncedRef.current = false;
+      stickyCategoryScrollRef.current?.scrollTo({
+        x: categoryScrollXRef.current,
+        animated: false,
+      });
+    } else {
+      inlineCategoryScrollRef.current?.scrollTo({
+        x: categoryScrollXRef.current,
+        animated: false,
+      });
+    }
+  }, [isCategoryBarSticky]);
+
+  useEffect(() => {
+    backToTopOpacity.stopAnimation();
+    backToTopTranslateY.stopAnimation();
+    backToTopScale.stopAnimation();
+
+    if (showBackToTop) {
+      if (reduceMotion) {
+        backToTopTranslateY.setValue(0);
+        backToTopScale.setValue(1);
+        Animated.timing(backToTopOpacity, {
+          toValue: 1,
+          duration: 140,
+          useNativeDriver: true,
+        }).start();
+        return;
+      }
+      Animated.parallel([
+        Animated.timing(backToTopOpacity, {
+          toValue: 1,
+          duration: 160,
+          useNativeDriver: true,
+        }),
+        Animated.spring(backToTopTranslateY, {
+          toValue: 0,
+          ...MOTION_SPRINGS.toast,
+        }),
+        Animated.spring(backToTopScale, {
+          toValue: 1,
+          ...MOTION_SPRINGS.toast,
+        }),
+      ]).start();
+      return;
+    }
+
+    if (reduceMotion) {
+      Animated.timing(backToTopOpacity, {
+        toValue: 0,
+        duration: 120,
+        useNativeDriver: true,
+      }).start();
+      return;
+    }
+    Animated.parallel([
+      Animated.timing(backToTopOpacity, {
+        toValue: 0,
+        duration: 130,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: true,
+      }),
+      Animated.timing(backToTopTranslateY, {
+        toValue: 10,
+        duration: 130,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: true,
+      }),
+      Animated.timing(backToTopScale, {
+        toValue: 0.92,
+        duration: 130,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [showBackToTop, reduceMotion, backToTopOpacity, backToTopTranslateY, backToTopScale]);
+
+  const handleBodyLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      anchorRef.current.bodyY = e.nativeEvent.layout.y;
+      syncScrollChrome(scrollYRef.current);
+    },
+    [syncScrollChrome],
+  );
+
+  const handleTemplatesSectionLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      anchorRef.current.sectionY = e.nativeEvent.layout.y;
+      syncScrollChrome(scrollYRef.current);
+    },
+    [syncScrollChrome],
+  );
+
+  const handleCategoryBarLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      anchorRef.current.categoryBarY = e.nativeEvent.layout.y;
+      syncScrollChrome(scrollYRef.current);
+    },
+    [syncScrollChrome],
+  );
+
+  const handleListLayout = useCallback((e: LayoutChangeEvent) => {
+    viewportHeightRef.current = e.nativeEvent.layout.height;
+  }, []);
+
+  const handleListContentSizeChange = useCallback(
+    (_w: number, contentHeight: number) => {
+      if (viewportHeightRef.current <= 0) return;
+      const clamped = clampHomeScrollY(
+        scrollYRef.current,
+        contentHeight,
+        viewportHeightRef.current,
+      );
+      if (clamped !== scrollYRef.current) {
+        syncScrollChrome(clamped);
+      }
+    },
+    [syncScrollChrome],
+  );
+
+  const handleFeedScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      syncScrollChrome(e.nativeEvent.contentOffset.y);
+    },
+    [syncScrollChrome],
+  );
+
+  const handleInlineCategoryScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!isStickyRef.current) {
+      categoryScrollXRef.current = Math.max(0, e.nativeEvent.contentOffset.x);
+    }
+  }, []);
+
+  const handleStickyCategoryScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (isStickyRef.current) {
+      categoryScrollXRef.current = Math.max(0, e.nativeEvent.contentOffset.x);
+    }
+  }, []);
+
+  const handleStickyCategoryLayout = useCallback(() => {
+    if (stickyScrollSyncedRef.current) return;
+    stickyScrollSyncedRef.current = true;
+    stickyCategoryScrollRef.current?.scrollTo({
+      x: categoryScrollXRef.current,
+      animated: false,
+    });
+  }, []);
+
+  const handleScrollToTop = useCallback(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: !reduceMotion });
+    if (reduceMotion) {
+      syncScrollChrome(0);
+    }
+  }, [reduceMotion, syncScrollChrome]);
 
   useEffect(() => {
     if (
@@ -388,8 +611,17 @@ export default function HomeScreen() {
       if (dataMode === 'live' && categoryId !== FAVORITE_TEMPLATE_FEED_CATEGORY_ID) {
         void loadExploreFeed({ category: categoryId, refresh: true });
       }
+      const targetY = resolveCategorySwitchScrollTarget({
+        scrollY: scrollYRef.current,
+        stickyThresholdY: stickyThresholdRef.current,
+        isSticky: isStickyRef.current,
+      });
+      if (targetY !== null) {
+        listRef.current?.scrollToOffset({ offset: targetY, animated: false });
+        syncScrollChrome(targetY);
+      }
     },
-    [dataMode, loadExploreFeed, recordFeedEvent, setExploreCategory],
+    [dataMode, loadExploreFeed, recordFeedEvent, setExploreCategory, syncScrollChrome],
   );
 
   const handleRefreshExplore = useCallback(async () => {
@@ -586,6 +818,50 @@ export default function HomeScreen() {
     </Pressable>
   );
 
+  const renderCategoryTabs = (variant: 'inline' | 'sticky') => {
+    const isStickyBar = variant === 'sticky';
+    return (
+      <ScrollView
+        ref={isStickyBar ? stickyCategoryScrollRef : inlineCategoryScrollRef}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={isStickyBar ? handleStickyCategoryScroll : handleInlineCategoryScroll}
+        contentOffset={isStickyBar ? { x: stickyInitialScrollX, y: 0 } : undefined}
+        onLayout={isStickyBar ? handleStickyCategoryLayout : undefined}
+        contentContainerStyle={styles.categoryBar}
+      >
+        {categories.map((cat) => {
+          const active = cat.id === activeCategory;
+          return (
+            <SpringPressable
+              key={cat.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={`分类 ${cat.label}`}
+              hitSlop={{ top: 6, bottom: 6 }}
+              haptic
+              onPress={() => handleSelectCategory(cat.id)}
+              style={[
+                styles.categoryPill,
+                active && { backgroundColor: accent.primary },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.categoryText,
+                  active && { color: accent.onPrimary, fontWeight: '600' },
+                ]}
+              >
+                {cat.label}
+              </Text>
+            </SpringPressable>
+          );
+        })}
+      </ScrollView>
+    );
+  };
+
   const showEmptyExplore =
     dataMode === 'live' &&
     activeCategory !== FAVORITE_TEMPLATE_FEED_CATEGORY_ID &&
@@ -594,14 +870,19 @@ export default function HomeScreen() {
   return (
     <View style={styles.root}>
       <FlatList<HeroTemplateItem[]>
+        ref={listRef}
         style={styles.scroll}
         data={showEmptyExplore ? [] : templateRows}
         keyExtractor={(row, idx) => row.map((item) => item.id).join('_') || `row_${idx}`}
-        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 20, 28) }}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 72, 80) }}
         showsVerticalScrollIndicator={false}
         initialNumToRender={4}
         maxToRenderPerBatch={4}
         windowSize={5}
+        onLayout={handleListLayout}
+        onContentSizeChange={handleListContentSizeChange}
+        onScroll={handleFeedScroll}
+        scrollEventThrottle={16}
         refreshControl={
           dataMode === 'live' ? (
             <RefreshControl
@@ -693,7 +974,7 @@ export default function HomeScreen() {
             </View>
 
             {/* Home Body Overlapping Hero Fade */}
-            <View style={styles.body}>
+            <View onLayout={handleBodyLayout} style={styles.body}>
               {/* Row 1: Asymmetric Primary (动作复刻) vs Secondary (形象设计) Creation Actions */}
               <View style={styles.heroActionRow}>
                 <SpringPressable
@@ -1012,7 +1293,7 @@ export default function HomeScreen() {
               </View>
 
               {/* Row 4: Viral Templates Header & Filter */}
-              <View style={styles.section}>
+              <View onLayout={handleTemplatesSectionLayout} style={styles.section}>
                 <View style={styles.sectionHead}>
                   <Text style={styles.sectionTitle}>爆款模板</Text>
                   <SpringPressable
@@ -1027,40 +1308,19 @@ export default function HomeScreen() {
                   </SpringPressable>
                 </View>
 
-                {categories.length > 1 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.categoryBar}
+                {hasCategoryBar ? (
+                  <View
+                    onLayout={handleCategoryBarLayout}
+                    pointerEvents={isCategoryBarSticky ? 'none' : 'auto'}
+                    accessibilityElementsHidden={isCategoryBarSticky}
+                    importantForAccessibility={isCategoryBarSticky ? 'no-hide-descendants' : 'auto'}
+                    style={[
+                      styles.inlineCategoryWrap,
+                      isCategoryBarSticky && styles.inlineCategoryHidden,
+                    ]}
                   >
-                    {categories.map((cat) => {
-                      const active = cat.id === activeCategory;
-                      return (
-                        <SpringPressable
-                          key={cat.id}
-                          accessibilityRole="tab"
-                          accessibilityState={{ selected: active }}
-                          accessibilityLabel={`分类 ${cat.label}`}
-                          hitSlop={{ top: 6, bottom: 6 }}
-                          haptic
-                          onPress={() => handleSelectCategory(cat.id)}
-                          style={[
-                            styles.categoryPill,
-                            active && { backgroundColor: accent.primary },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.categoryText,
-                              active && { color: accent.onPrimary, fontWeight: '600' },
-                            ]}
-                          >
-                            {cat.label}
-                          </Text>
-                        </SpringPressable>
-                      );
-                    })}
-                  </ScrollView>
+                    {renderCategoryTabs('inline')}
+                  </View>
                 ) : null}
 
                 {showEmptyExplore ? (
@@ -1145,6 +1405,48 @@ export default function HomeScreen() {
           </View>
         )}
       />
+
+      {isCategoryBarSticky && hasCategoryBar ? (
+        <View style={styles.stickyCategoryWrap}>
+          <GlassSurface
+            variant="chrome"
+            style={[styles.stickyCategoryGlass, { paddingTop: stickyTopPadding }]}
+          >
+            {renderCategoryTabs('sticky')}
+          </GlassSurface>
+        </View>
+      ) : null}
+
+      <Animated.View
+        pointerEvents={showBackToTop ? 'box-none' : 'none'}
+        accessibilityElementsHidden={!showBackToTop}
+        importantForAccessibility={showBackToTop ? 'auto' : 'no-hide-descendants'}
+        style={[
+          styles.backToTopWrap,
+          {
+            bottom: Math.max(insets.bottom + 16, 24),
+            opacity: backToTopOpacity,
+            transform: [{ translateY: backToTopTranslateY }, { scale: backToTopScale }],
+          },
+        ]}
+      >
+        <SpringPressable
+          accessibilityRole="button"
+          accessibilityLabel="回到顶部"
+          hitSlop={6}
+          haptic
+          disabled={!showBackToTop}
+          onPress={handleScrollToTop}
+        >
+          <GlassSurface
+            variant="floating"
+            allowLiquidGlass={false}
+            style={styles.backToTopBtn}
+          >
+            <ArrowUp size={20} color={COLORS.textPrimary} strokeWidth={2.2} />
+          </GlassSurface>
+        </SpringPressable>
+      </Animated.View>
 
       {/* Work Preview Sheet */}
       <WorkPreviewModal
@@ -1455,9 +1757,44 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     flexShrink: 1,
   },
+  inlineCategoryWrap: {
+    marginHorizontal: -SPACING.lg,
+  },
+  inlineCategoryHidden: {
+    opacity: 0,
+  },
+  stickyCategoryWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    elevation: 12,
+  },
+  stickyCategoryGlass: {
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.borderLight,
+  },
+  backToTopWrap: {
+    position: 'absolute',
+    right: SPACING.lg,
+    zIndex: 20,
+    elevation: 12,
+  },
+  backToTopBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   categoryBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    paddingHorizontal: SPACING.lg,
     gap: 8,
   },
   categoryPill: {
