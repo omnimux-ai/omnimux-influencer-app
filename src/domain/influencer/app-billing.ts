@@ -230,6 +230,27 @@ export function resolveEffectiveCredits(
   return fallbackGatewayCredits;
 }
 
+export function isFreeOnboardingPortraitEligible(me: AppBillingMe | null): boolean {
+  return Boolean(me?.enabled && me.onboarding.free_multiview_2k_available);
+}
+
+/**
+ * Checks whether the one-time onboarding portrait entitlement applies to single-view live-portrait creation.
+ */
+export function canUseFreeOnboardingSingleView(
+  me: AppBillingMe | null,
+  params: {
+    outputViewMode: string;
+    isOnboardingGuide: boolean;
+  },
+): boolean {
+  return (
+    isFreeOnboardingPortraitEligible(me) &&
+    params.outputViewMode === 'single' &&
+    params.isOnboardingGuide
+  );
+}
+
 export function canUseFreeOnboardingMultiview(
   me: AppBillingMe | null,
   params: {

@@ -22,6 +22,10 @@ import type {
 } from '@/domain/influencer/recommendation-events';
 import type { UserPreferencesDto } from '@/domain/influencer/user-preferences';
 import {
+  SCREENSHOT_ANALYSIS_TIMEOUT_MS,
+  type ScreenshotAnalysisRequestDto,
+} from '@/domain/influencer/screenshot-analysis';
+import {
   APP_PUBLIC_ASSET_MARKET,
   PublicStyleCatalogError,
   publicStyleReferenceKey,
@@ -197,6 +201,7 @@ export interface CreateStylingPayload {
   selection?: Selection;
   preset_id?: string;
   prompt?: string;
+  use_free_onboarding_single_view?: boolean;
 }
 
 export interface CreateStyleExtractPayload {
@@ -361,6 +366,21 @@ export const gatewayApi = {
       method: 'PUT',
       body: JSON.stringify(payload),
     });
+  },
+
+  analyzeProfileScreenshot(
+    token: string,
+    payload: ScreenshotAnalysisRequestDto,
+  ) {
+    return requestJson<Record<string, unknown>>(
+      '/api/influencer/v1/profile/analyze-screenshot',
+      token,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { timeoutMs: SCREENSHOT_ANALYSIS_TIMEOUT_MS },
+    );
   },
 
   fetchFavoriteTemplates(token: string) {

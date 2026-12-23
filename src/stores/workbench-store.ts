@@ -6,8 +6,14 @@ import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { getApiBaseUrl, type DataMode } from '@/config/env';
 import {
+  canUseFreeOnboardingSingleView,
   shouldShowDailyFreeStylingBadge,
 } from '@/domain/influencer/app-billing';
+import {
+  buildMockScreenshotAnalysis,
+  parseScreenshotAnalysisDto,
+} from '@/domain/influencer/screenshot-analysis';
+import { toGatewayCreatorRole } from '@/domain/influencer/recommendation-taxonomy';
 import {
   isSessionExpiredError,
   requiresLoginForAction,
@@ -851,6 +857,9 @@ interface WorkbenchState {
   videoResolutionPricesUsd: Partial<Record<VideoGenerationResolution, number>>;
   pendingMultiviewTaskIds: Record<string, boolean>;
   pendingAutoDefaultIdentityTaskIds: Record<string, boolean>;
+  onboardingReadyIdentityId: string | null;
+  dismissOnboardingReadySheet: () => void;
+  analyzeLiveScreenshotAsync: (input: { remoteImageUrl?: string }) => Promise<void>;
 
   hydrateForSession: (
     mode: DataMode,
@@ -2105,6 +2114,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   videoResolutionPricesUsd: {},
   pendingMultiviewTaskIds: {},
   pendingAutoDefaultIdentityTaskIds: {},
+  onboardingReadyIdentityId: null,
 
   async hydrateForSession(mode, token, opts) {
     const isGuest = opts?.isGuest ?? (mode === 'live' && !token);
@@ -2271,6 +2281,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             localVideoMetaByTaskId: {},
             pendingMultiviewTaskIds: {},
             pendingAutoDefaultIdentityTaskIds: {},
+            onboardingReadyIdentityId: null,
           }
         : {}),
     });
@@ -2446,6 +2457,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
         pendingMultiviewTaskIds: {},
         pendingAutoDefaultIdentityTaskIds: {},
+        onboardingReadyIdentityId: null,
         stylingGeneration: null,
       });
       return;
@@ -2711,6 +2723,50 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     }
     if (auth.dataMode === 'live' && get().exploreLoaded) {
       void get().loadExploreFeed({ category: get().exploreCategory, refresh: true });
+    }
+  },
+
+  dismissOnboardingReadySheet() {
+    set({ onboardingReadyIdentityId: null });
+  },
+
+  async analyzeLiveScreenshotAsync(input) {
+    const startScope = getCurrentStorageScope();
+    const auth = useAuthStore.getState();
+    const currentPrefs = get().userPreferences ?? createDefaultUserPreferences();
+    try {
+      let result = null;
+      if (auth.dataMode === 'mock') {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        if (getCurrentStorageScope() !== startScope) return;
+        result = buildMockScreenshotAnalysis(currentPrefs.creatorRole);
+      } else if (
+        auth.dataMode === 'live' &&
+        !auth.isGuest &&
+        auth.token &&
+        input.remoteImageUrl
+      ) {
+        const dto = await gatewayApi.analyzeProfileScreenshot(auth.token, {
+          image_url: input.remoteImageUrl,
+          creator_role: toGatewayCreatorRole(currentPrefs.creatorRole),
+          creator_track: currentPrefs.creatorRole,
+          surface: 'app',
+        });
+        if (getCurrentStorageScope() !== startScope) return;
+        result = parseScreenshotAnalysisDto(dto);
+      }
+      if (!result || getCurrentStorageScope() !== startScope) return;
+      const latestPrefs = get().userPreferences ?? createDefaultUserPreferences();
+      await get().saveUserPreferences({
+        ...latestPrefs,
+        ...(result.framing ? { detectedFraming: result.framing } : {}),
+        ...(result.inferredStyleTags.length > 0
+          ? { inferredStyleTags: result.inferredStyleTags }
+          : {}),
+        updatedAt: Date.now(),
+      });
+    } catch {
+      // Non-blocking background enrichment: timeout or unsupported endpoint falls back silently.
     }
   },
 
@@ -3399,12 +3455,31 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         : defaultSheetTitle
       : rawTitle || '定妆新造型';
 
+    const useFreeOnboardingSingleView = Boolean(
+      input.autoSaveAsDefaultIdentity &&
+        effectiveOutputViewMode === 'single' &&
+        canUseFreeOnboardingSingleView(auth.billingMe, {
+          outputViewMode: effectiveOutputViewMode,
+          isOnboardingGuide: true,
+        }),
+    );
+
     if (auth.dataMode === 'mock') {
       const dailyFree = shouldShowDailyFreeStylingBadge(auth.billingMe, {
         modelId: tierSpec.modelId,
         resolution: tierSpec.resolution,
       });
-      if (dailyFree.free && auth.billingMe) {
+      if (useFreeOnboardingSingleView && auth.billingMe) {
+        useAuthStore.setState({
+          billingMe: {
+            ...auth.billingMe,
+            onboarding: {
+              free_multiview_2k_available: false,
+              status: 'consumed',
+            },
+          },
+        });
+      } else if (dailyFree.free && auth.billingMe) {
         const nextUsed = auth.billingMe.benefits.daily_styling_1k_used + 1;
         const nextRemaining = Math.max(0, auth.billingMe.benefits.daily_styling_1k_limit - nextUsed);
         useAuthStore.setState({
@@ -3430,6 +3505,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           rawQuota: Math.max(0, auth.rawQuota - quoted * 50_000),
           credits: Math.max(0, Math.round((auth.credits - quoted) * 100) / 100),
         });
+      }
+
+      if (input.autoSaveAsDefaultIdentity) {
+        void get().analyzeLiveScreenshotAsync({});
       }
 
       const taskId = createIdempotentRequestId('styl', makeHexToken());
@@ -3557,11 +3636,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             identities: nextIdentities,
             defaultIdentityId: identityRecord.id,
             selectedIdentityId: identityRecord.id,
+            onboardingReadyIdentityId: identityRecord.id,
           };
         });
         if (savedIdentities && savedDefaultId) {
           void savePersistedIdentities('mock', savedIdentities, savedDefaultId);
-          useToastStore.getState().show(`「${historyTitle}」已生成并设为默认形象`, 'success');
         } else {
           useToastStore.getState().show(`「${historyTitle}」已生成完成`, 'success');
         }
@@ -3781,6 +3860,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
           markCreating();
 
+          if (input.autoSaveAsDefaultIdentity && uploadedSubjectUrls[0]) {
+            void get().analyzeLiveScreenshotAsync({ remoteImageUrl: uploadedSubjectUrls[0] });
+          }
+
           const compiledPrompt = compileStylingRecipePrompt({
             source: input.source,
             outputViewMode: effectiveOutputViewMode,
@@ -3828,6 +3911,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           const created = await gatewayApi.createStyling(token, {
             request_id: reqId,
             surface: 'app',
+            ...(useFreeOnboardingSingleView ? { use_free_onboarding_single_view: true } : {}),
             ...compiled.payload,
           });
 
@@ -7357,21 +7441,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         ...(autoDefaultResult.pendingChanged
           ? { pendingAutoDefaultIdentityTaskIds: autoDefaultResult.pendingTaskIds }
           : {}),
+        ...(autoDefaultResult.promotedIdentityId
+          ? { onboardingReadyIdentityId: autoDefaultResult.promotedIdentityId }
+          : {}),
         ...extraUpdates,
       });
 
       if (identitiesChanged) {
         void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
-      }
-      if (autoDefaultResult.promotedIdentityId) {
-        useToastStore
-          .getState()
-          .show(
-            autoDefaultResult.promotedTitle
-              ? `「${autoDefaultResult.promotedTitle}」已生成并设为默认形象`
-              : '已自动存入形象库并设为默认',
-            'success',
-          );
       }
 
       const snapshotKey = buildSnapshotSignature(normalized);
@@ -7643,6 +7720,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ...(autoDefaultResult.pendingChanged
             ? { pendingAutoDefaultIdentityTaskIds: autoDefaultResult.pendingTaskIds }
             : {}),
+          ...(autoDefaultResult.promotedIdentityId
+            ? { onboardingReadyIdentityId: autoDefaultResult.promotedIdentityId }
+            : {}),
           tasksPage: incomingItems.length > 0 ? nextPage : get().tasksPage,
           tasksTotal: typeof res.total === 'number' ? res.total : get().tasksTotal,
           tasksHasMore: nextHasMore,
@@ -7651,16 +7731,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
         if (identitiesChanged) {
           void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
-        }
-        if (autoDefaultResult.promotedIdentityId) {
-          useToastStore
-            .getState()
-            .show(
-              autoDefaultResult.promotedTitle
-                ? `「${autoDefaultResult.promotedTitle}」已生成并设为默认形象`
-                : '已自动存入形象库并设为默认',
-              'success',
-            );
         }
 
         const snapshotKey = buildSnapshotSignature(normalized);

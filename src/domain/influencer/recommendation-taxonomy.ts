@@ -1,7 +1,15 @@
-export type CreatorRoleId =
+export type GatewayCreatorRoleId =
   | 'live_streamer'
   | 'beauty_blogger'
   | 'fashion_commerce'
+  | 'mcn_operator';
+
+export type CreatorRoleId =
+  | 'talent_streamer'
+  | 'chat_beauty_streamer'
+  | 'group_streamer'
+  | 'commerce_streamer'
+  | 'short_video_creator'
   | 'mcn_operator';
 
 export type HomeFeedCategoryId =
@@ -58,8 +66,11 @@ export interface CreatorRoleOption {
   id: CreatorRoleId;
   label: string;
   description: string;
+  gatewayRole: GatewayCreatorRoleId;
   defaultUseCases: readonly UseCaseTag[];
   preferredCategories: readonly HomeFeedCategoryId[];
+  defaultActions: readonly ActionTypeTag[];
+  preferBrowseFirst?: boolean;
 }
 
 export interface OnboardingStyleCardSpec {
@@ -111,34 +122,81 @@ export const USE_CASE_TAGS: readonly UseCaseTag[] = [
   'outfit_testing',
 ] as const;
 
+export const TEMPLATE_FRAMING_TAGS: readonly TemplateFramingTag[] = [
+  'closeup',
+  'half_body',
+  'full_body',
+] as const;
+
+export const CONTRAST_PROBE_AESTHETIC_STYLES: readonly AestheticStyleTag[] = [
+  'old_money_gala',
+  'kpop_idol',
+  'cool_guofeng',
+  'hk_retro',
+  'sweet_spicy_y2k',
+] as const;
+
+const TEMPLATE_FRAMING_LABELS: Record<TemplateFramingTag, string> = {
+  closeup: '近景特写',
+  half_body: '半身坐播',
+  full_body: '全身舞台',
+};
+
 export const CREATOR_ROLE_OPTIONS: readonly CreatorRoleOption[] = [
   {
-    id: 'live_streamer',
+    id: 'talent_streamer',
     label: '秀场才艺主播',
-    description: '开播前快出预热片',
+    description: '舞蹈与唱见预热短视频',
+    gatewayRole: 'live_streamer',
     defaultUseCases: ['pre_live_warmup', 'fan_reward'],
-    preferredCategories: ['gesture', 'jazz', 'kpop'],
+    preferredCategories: ['gesture', 'kpop', 'jazz'],
+    defaultActions: ['gesture_dance', 'kpop_beat', 'jazz_groove'],
   },
   {
-    id: 'beauty_blogger',
-    label: '颜值变装博主',
-    description: '高质感礼服与氛围感',
-    defaultUseCases: ['viral_transform'],
-    preferredCategories: ['vibe_transform', 'guofeng', 'jazz'],
+    id: 'chat_beauty_streamer',
+    label: '颜值聊天个播',
+    description: '坐播近景互动与反差氛围',
+    gatewayRole: 'live_streamer',
+    defaultUseCases: ['pre_live_warmup', 'viral_transform'],
+    preferredCategories: ['gesture', 'vibe_transform', 'jazz'],
+    defaultActions: ['gesture_dance', 'seated_tease', 'lipsync_closeup'],
   },
   {
-    id: 'fashion_commerce',
-    label: '穿搭女装店播',
-    description: '街拍走姿动态测款',
+    id: 'group_streamer',
+    label: '团播女主播',
+    description: '女团强卡点与舞台灯光',
+    gatewayRole: 'live_streamer',
+    defaultUseCases: ['fan_reward', 'pre_live_warmup'],
+    preferredCategories: ['kpop', 'jazz', 'guofeng'],
+    defaultActions: ['kpop_beat', 'jazz_groove', 'outfit_transition'],
+  },
+  {
+    id: 'commerce_streamer',
+    label: '女装带货店播',
+    description: '动态穿搭走姿与快速测款',
+    gatewayRole: 'fashion_commerce',
     defaultUseCases: ['outfit_testing', 'viral_transform'],
     preferredCategories: ['ootd', 'vibe_transform'],
+    defaultActions: ['street_walk', 'outfit_transition'],
+  },
+  {
+    id: 'short_video_creator',
+    label: '颜值穿搭博主',
+    description: '高质感变装与爆款写真',
+    gatewayRole: 'beauty_blogger',
+    defaultUseCases: ['viral_transform'],
+    preferredCategories: ['vibe_transform', 'guofeng', 'ootd', 'jazz'],
+    defaultActions: ['outfit_transition', 'slow_lookback', 'street_walk'],
   },
   {
     id: 'mcn_operator',
     label: '公会 MCN 运营',
-    description: '紧跟全品类飙升热梗',
+    description: '跨赛道批量测流与跟热梗',
+    gatewayRole: 'mcn_operator',
     defaultUseCases: ['pre_live_warmup', 'viral_transform', 'outfit_testing'],
     preferredCategories: ['kpop', 'gesture', 'guofeng', 'ootd'],
+    defaultActions: ['kpop_beat', 'gesture_dance', 'outfit_transition'],
+    preferBrowseFirst: true,
   },
 ] as const;
 
@@ -194,16 +252,60 @@ export const ONBOARDING_STYLE_CARDS: readonly OnboardingStyleCardSpec[] = [
 ] as const;
 
 const CREATOR_ROLE_SET = new Set<string>(CREATOR_ROLE_OPTIONS.map((r) => r.id));
+const LEGACY_CREATOR_ROLE_MAP: Record<GatewayCreatorRoleId, CreatorRoleId> = {
+  live_streamer: 'talent_streamer',
+  beauty_blogger: 'short_video_creator',
+  fashion_commerce: 'commerce_streamer',
+  mcn_operator: 'mcn_operator',
+};
+const GATEWAY_ROLE_BY_TRACK = new Map<CreatorRoleId, GatewayCreatorRoleId>(
+  CREATOR_ROLE_OPTIONS.map((r) => [r.id, r.gatewayRole]),
+);
 const HOME_FEED_CATEGORY_SET = new Set<string>(HOME_FEED_CATEGORY_ORDER);
 const ACTION_TYPE_SET = new Set<string>(ACTION_TYPE_TAGS);
 const AESTHETIC_STYLE_SET = new Set<string>(AESTHETIC_STYLE_TAGS);
 const USE_CASE_SET = new Set<string>(USE_CASE_TAGS);
+const TEMPLATE_FRAMING_SET = new Set<string>(TEMPLATE_FRAMING_TAGS);
 
 const SAFE_TAG_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 const MAX_NORMALIZED_TAGS = 24;
 
 export function isValidCreatorRole(value: unknown): value is CreatorRoleId {
   return typeof value === 'string' && CREATOR_ROLE_SET.has(value.trim());
+}
+
+/**
+ * Normalizes both active 6-track IDs and legacy 4-role Gateway IDs losslessly.
+ */
+export function normalizeCreatorRole(value: unknown): CreatorRoleId | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (CREATOR_ROLE_SET.has(trimmed)) {
+    return trimmed as CreatorRoleId;
+  }
+  if (trimmed in LEGACY_CREATOR_ROLE_MAP) {
+    return LEGACY_CREATOR_ROLE_MAP[trimmed as GatewayCreatorRoleId];
+  }
+  return null;
+}
+
+/**
+ * Projects any active women-only creator track onto the 4 Gateway-compatible role IDs.
+ */
+export function toGatewayCreatorRole(
+  role: CreatorRoleId | null | undefined,
+): GatewayCreatorRoleId | null {
+  if (!role) return null;
+  return GATEWAY_ROLE_BY_TRACK.get(role) ?? null;
+}
+
+export function isValidTemplateFraming(value: unknown): value is TemplateFramingTag {
+  return typeof value === 'string' && TEMPLATE_FRAMING_SET.has(value.trim());
+}
+
+export function getTemplateFramingLabel(framing: TemplateFramingTag): string {
+  return TEMPLATE_FRAMING_LABELS[framing];
 }
 
 export function isValidHomeFeedCategory(value: unknown): value is HomeFeedCategoryId {

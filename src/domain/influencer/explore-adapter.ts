@@ -1,7 +1,9 @@
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS } from './pricing';
 import {
   HOME_FEED_CATEGORY_ORDER,
+  isValidTemplateFraming,
   normalizeExploreTags,
+  type TemplateFramingTag,
 } from './recommendation-taxonomy';
 import type { MediaVideoMeta, MotionMode } from './types';
 
@@ -30,6 +32,7 @@ export interface GatewayExploreItem {
   tags?: string[];
   actionType?: string;
   aestheticStyle?: string;
+  framing?: string;
   useCases?: string[];
   recTraceId?: string;
   poolStage?: 'cold_start' | 'active';
@@ -73,6 +76,7 @@ export interface ExploreCatalogTemplate {
   tags?: string[];
   actionType?: string;
   aestheticStyle?: string;
+  framing?: TemplateFramingTag;
   useCases?: string[];
   recTraceId?: string;
   poolStage?: 'cold_start' | 'active';
@@ -357,6 +361,9 @@ export function mapGatewayExploreItem(
   const actionType = typeof item.actionType === 'string' ? item.actionType.trim().toLowerCase() : '';
   const aestheticStyle =
     typeof item.aestheticStyle === 'string' ? item.aestheticStyle.trim().toLowerCase() : '';
+  const framing = isValidTemplateFraming(item.framing)
+    ? (item.framing.trim() as TemplateFramingTag)
+    : undefined;
   const recTraceId =
     (typeof item.recTraceId === 'string' && item.recTraceId.trim()) ||
     (typeof fallbackRecTraceId === 'string' && fallbackRecTraceId.trim()) ||
@@ -382,6 +389,7 @@ export function mapGatewayExploreItem(
     ...(tags.length > 0 ? { tags } : {}),
     ...(actionType ? { actionType } : {}),
     ...(aestheticStyle ? { aestheticStyle } : {}),
+    ...(framing ? { framing } : {}),
     ...(useCases.length > 0 ? { useCases } : {}),
     ...(recTraceId ? { recTraceId } : {}),
     ...(poolStage ? { poolStage } : {}),

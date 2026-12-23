@@ -2,6 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import {
   buildSubscriptionBenefitGrid,
   canUseFreeOnboardingMultiview,
+  canUseFreeOnboardingSingleView,
+  isFreeOnboardingPortraitEligible,
   formatBillingRenewalDisclosure,
   formatCnyFromCents,
   formatPlanCardFooterLabel,
@@ -122,6 +124,34 @@ describe('app-billing domain helpers', () => {
         modelVersion: 'flare',
         resolution: '2K',
         viewMode: 'portrait',
+      }),
+    ).toBe(false);
+  });
+
+  it('allows one-time free onboarding single-view portrait only while onboarding entitlement is active', () => {
+    expect(isFreeOnboardingPortraitEligible(baseMe)).toBe(true);
+    expect(
+      isFreeOnboardingPortraitEligible({
+        ...baseMe,
+        onboarding: { free_multiview_2k_available: false, status: 'consumed' },
+      }),
+    ).toBe(false);
+    expect(
+      canUseFreeOnboardingSingleView(baseMe, {
+        outputViewMode: 'single',
+        isOnboardingGuide: true,
+      }),
+    ).toBe(true);
+    expect(
+      canUseFreeOnboardingSingleView(baseMe, {
+        outputViewMode: 'three_view',
+        isOnboardingGuide: true,
+      }),
+    ).toBe(false);
+    expect(
+      canUseFreeOnboardingSingleView(baseMe, {
+        outputViewMode: 'single',
+        isOnboardingGuide: false,
       }),
     ).toBe(false);
   });

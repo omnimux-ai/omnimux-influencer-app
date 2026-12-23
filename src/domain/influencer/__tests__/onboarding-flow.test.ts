@@ -20,9 +20,10 @@ const readRepoFile = (relPath: string) =>
   ).text();
 
 describe('M2 creator onboarding flow contracts', () => {
-  it('wires 3-step women-only onboarding sheet cleanly to single-view live-portrait guide without styleHint, middle dots, or redundant toasts', async () => {
-    const [sheetSrc, guideSrc, layoutSrc] = await Promise.all([
+  it('wires 2-step women-only onboarding sheet and portrait-ready aha sheet cleanly without middle dots or misleading free-video copy', async () => {
+    const [sheetSrc, readySrc, guideSrc, layoutSrc] = await Promise.all([
       readRepoFile('src/components/onboarding/CreatorOnboardingSheet.tsx'),
+      readRepoFile('src/components/onboarding/OnboardingPortraitReadySheet.tsx'),
       readRepoFile('src/components/onboarding/FreeMultiviewGuideSheet.tsx'),
       readRepoFile('app/_layout.tsx'),
     ]);
@@ -30,10 +31,12 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(sheetSrc).not.toContain('·');
     expect(sheetSrc).not.toContain('✦');
     expect(sheetSrc).not.toContain('styleHint');
+    expect(sheetSrc).not.toContain('ONBOARDING_STYLE_CARDS');
+    expect(sheetSrc).toContain('const totalSteps = 2;');
     expect(sheetSrc).toContain('shouldPromptCreatorOnboarding');
     expect(sheetSrc).toContain('CREATOR_ROLE_OPTIONS');
-    expect(sheetSrc).toContain('ONBOARDING_STYLE_CARDS');
-    expect(sheetSrc).toContain('FEMALE_BODY_PRESETS');
+    expect(sheetSrc).toContain('isFreeOnboardingPortraitEligible');
+    expect(sheetSrc).toContain('免费导入直播截图');
     expect(sheetSrc).toContain('/identity-studio?view=single&guide=onboarding_live_portrait');
     expect(sheetSrc).toContain('导入直播截图');
     expect(sheetSrc).toContain('launchImageLibraryAsync');
@@ -45,7 +48,15 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(sheetSrc).not.toContain('onboarding_three_view');
     expect(sheetSrc).not.toContain("'success'");
 
+    expect(readySrc).toContain('selectOnboardingAhaTemplates');
+    expect(readySrc).toContain('为你的形象挑好的模板');
+    expect(readySrc).toContain('免费逛全部模板');
+    expect(readySrc).toContain('浏览与收藏免费，生成同款视频按星钻计费');
+    expect(readySrc).not.toContain('先拍一条试试');
+    expect(readySrc).not.toContain('·');
+
     expect(guideSrc).toContain('CreatorOnboardingSheet');
+    expect(layoutSrc).toContain('OnboardingPortraitReadySheet');
     expect(layoutSrc).toContain('feedEventQueue.flush()');
   });
 
@@ -79,10 +90,15 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(workbenchSrc).not.toContain('·');
     expect(workbenchSrc).not.toContain('✦');
 
+    expect(workbenchSrc).toContain('canUseFreeOnboardingSingleView');
+    expect(workbenchSrc).toContain("'限免 1 次'");
     expect(storeSrc).toContain('StudioInitialSubjectDraft');
     expect(storeSrc).toContain('studioInitialSubject: StudioInitialSubjectDraft | null');
     expect(storeSrc).toContain('autoSaveAsDefaultIdentity?: boolean');
     expect(storeSrc).toContain('pendingAutoDefaultIdentityTaskIds');
+    expect(storeSrc).toContain('onboardingReadyIdentityId');
+    expect(storeSrc).toContain('analyzeLiveScreenshotAsync');
+    expect(storeSrc).toContain('use_free_onboarding_single_view');
     expect(storeSrc).toContain('buildIdentityFromCompletedTask');
     expect(storeSrc).toContain('reconcileAutoDefaultIdentityTasks');
   });
