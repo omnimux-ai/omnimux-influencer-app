@@ -5701,12 +5701,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       input: {
         mode: resolvedMode,
         resolution: targetResolution,
+        ...(targetQualityTier ? { quality_tier: targetQualityTier } : {}),
         duration_sec: billableDuration,
       },
       params: [
         snapshotIdentity.name,
         '深度动捕',
-        targetResolution,
+        targetQualityTier === 'fast'
+          ? '720P 快速'
+          : targetQualityTier === 'pro'
+            ? '720P 精修'
+            : targetResolution,
         `${billableDuration} 秒`,
       ],
     });

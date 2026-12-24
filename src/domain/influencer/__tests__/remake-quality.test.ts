@@ -426,4 +426,103 @@ describe('remake video quality pricing, availability, and UI contracts', () => {
       pro: 0.2132352,
     });
   });
+
+  it('preserves cached quality tier prices on partial options refreshes and empty quality_tiers', () => {
+    const cachedCaps = parseGatewayCapabilities({
+      defaults: { resolution: '720p', quality_tier: 'fast' },
+      video: {
+        default_quality_tier: 'fast',
+        resolutions: { '720p': { available: true } },
+        quality_tiers: {
+          fast: { resolution: '720p', available: true },
+          pro: { resolution: '720p', available: true },
+        },
+      },
+    });
+    const baseline = {
+      pricingConfig: DEFAULT_PRICING_CONFIG,
+      imageModelPricesUsd: {},
+      imageModelVersionPricesUsd: {},
+      videoResolutionPricesUsd: { '720p': 0.2132352 },
+      videoQualityTierPricesUsd: { fast: 0.125, pro: 0.2132352 },
+      gatewayCapabilities: cachedCaps,
+    };
+
+    const imageOnlyRefresh = mergeRefreshedLivePricing(baseline, {
+      pricingData: null,
+      groupsData: null,
+      optionsData: {
+        creation_enabled: true,
+        character: {
+          models: [
+            {
+              id: 'gpt-image-2.6',
+              available: true,
+              billing_quote: {
+                kind: 'linear',
+                unit: 'image',
+                groups: { default: { ratio: 1, unit_usd: 0.04 } },
+              },
+            },
+          ],
+        },
+      },
+      hasToken: true,
+    });
+    expect(imageOnlyRefresh.videoQualityTierPricesUsd).toEqual({
+      fast: 0.125,
+      pro: 0.2132352,
+    });
+
+    const quotelessTiersOptions = {
+      defaults: { resolution: '720p', quality_tier: 'fast' },
+      video: {
+        default_quality_tier: 'fast',
+        resolutions: { '720p': { available: true } },
+        quality_tiers: {
+          fast: { resolution: '720p', available: true },
+          pro: { resolution: '720p', available: true },
+        },
+      },
+    };
+    const quotelessNullPricing = mergeRefreshedLivePricing(baseline, {
+      pricingData: null,
+      groupsData: null,
+      optionsData: quotelessTiersOptions,
+      hasToken: true,
+    });
+    expect(quotelessNullPricing.videoQualityTierPricesUsd).toEqual({
+      fast: 0.125,
+      pro: 0.2132352,
+    });
+
+    const quotelessWithPricing = mergeRefreshedLivePricing(baseline, {
+      pricingData: [
+        {
+          model_name: 'seedance-2-5',
+          billing_quote: {
+            kind: 'linear',
+            unit: 'second',
+            base_usd: 0.8,
+            groups: { 'seedance-2-5-720p-plus': { ratio: 0.266544, unit_usd: 0.2132352 } },
+          },
+        },
+      ],
+      groupsData: { default: { ratio: 1 } },
+      optionsData: quotelessTiersOptions,
+      hasToken: true,
+    });
+    expect(quotelessWithPricing.videoQualityTierPricesUsd).toEqual({
+      fast: 0.125,
+      pro: 0.2132352,
+    });
+
+    expect(
+      extractGatewayVideoQualityTierPrices(
+        { video: { quality_tiers: {} } },
+        { '720p': 0.2132352 },
+        1,
+      ),
+    ).toEqual({ pro: 0.2132352 });
+  });
 });

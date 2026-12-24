@@ -2041,13 +2041,18 @@ export function extractGatewayVideoQualityTierPrices(
       ? ((videoObj as Record<string, unknown>).quality_tiers as Record<string, unknown> | undefined)
       : undefined;
 
-  if (qualityTiers && typeof qualityTiers === 'object' && !Array.isArray(qualityTiers)) {
+  const hasQualityTiersObj = Boolean(
+    qualityTiers && typeof qualityTiers === 'object' && !Array.isArray(qualityTiers) && Object.keys(qualityTiers).length > 0,
+  );
+  if (hasQualityTiersObj && qualityTiers) {
     for (const tier of VIDEO_QUALITY_TIERS) {
       const entry = qualityTiers[tier];
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const entryObj = entry as Record<string, unknown>;
+      const targetRes = normalizeVideoResolution(entryObj.resolution) ?? '720p';
       const quoted = readScopedVideoQuoteUsd(
-        (entry as Record<string, unknown>).billing_quote,
-        '720p',
+        entryObj.billing_quote,
+        targetRes,
         safeFallbackRatio,
       );
       if (quoted !== null) {
@@ -2058,7 +2063,7 @@ export function extractGatewayVideoQualityTierPrices(
 
   // Only inherit 720p price onto "pro" when an older Gateway omits quality_tiers;
   // never fabricate a "fast" price when the backend did not advertise quality_tiers.
-  if (out.pro === undefined && !qualityTiers) {
+  if (out.pro === undefined && !hasQualityTiersObj) {
     const res720p = videoResolutionPricesUsd?.['720p'];
     if (res720p !== undefined && Number.isFinite(res720p) && res720p > 0) {
       out.pro = res720p;
