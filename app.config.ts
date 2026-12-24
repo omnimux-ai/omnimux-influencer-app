@@ -12,7 +12,7 @@ const config: ExpoConfig = {
   ios: {
     supportsTablet: false,
     bundleIdentifier: 'app.xingjingpai',
-    buildNumber: '33',
+    buildNumber: '34',
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
       LSApplicationQueriesSchemes: ['itms-beta', 'weixin', 'xhsdiscover', 'snssdk1128', 'mqq', 'lark'],
