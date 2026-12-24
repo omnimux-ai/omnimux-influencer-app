@@ -3,7 +3,7 @@ import {
   getViewModeSpec,
   type ImageModelPriceEntry,
 } from './identity-design';
-import { VIDEO_GENERATION_RESOLUTIONS } from './pricing';
+import { VIDEO_GENERATION_RESOLUTIONS, VIDEO_QUALITY_TIERS } from './pricing';
 import type {
   IdentityAspectRatio,
   IdentityFraming,
@@ -24,6 +24,7 @@ import type {
   StylingRefSlot,
   StylingTaxonomyData,
   VideoGenerationResolution,
+  VideoQualityTier,
   VideoUpscaleCapabilityOptions,
 } from './types';
 import { isValidIdentityAspectRatio } from './styling';
@@ -46,7 +47,7 @@ import {
   parseUpscaleCapabilities,
 } from './upscale';
 
-export type { VideoGenerationResolution };
+export type { VideoGenerationResolution, VideoQualityTier };
 
 export interface LivePricingConfig {
   videoPricePerSecUsd: number;
@@ -67,6 +68,8 @@ export interface GatewayCapabilities {
   video1080pAvailable: boolean | null;
   videoDefaultResolution?: VideoGenerationResolution | null;
   videoResolutions?: Partial<Record<VideoGenerationResolution, boolean>>;
+  videoDefaultQualityTier?: VideoQualityTier | null;
+  videoQualityTiers?: Partial<Record<VideoQualityTier, boolean>>;
   videoSupportsImageTags?: boolean;
   videoMaxImageTagCharacters?: number;
   characterAvailable: boolean | null;
@@ -205,6 +208,14 @@ function normalizeVideoResolution(raw: unknown): VideoGenerationResolution | nul
   return null;
 }
 
+function normalizeVideoQualityTier(raw: unknown): VideoQualityTier | null {
+  const value = String(raw ?? '').trim().toLowerCase();
+  if (value === 'fast' || value === 'pro') {
+    return value;
+  }
+  return null;
+}
+
 export function resolvePreferredVideoResolution(
   capabilities: Pick<
     GatewayCapabilities,
@@ -270,6 +281,29 @@ export function parseGatewayCapabilities(
     }
   }
   const hasParsedVideoResolutions = Object.keys(parsedVideoResolutions).length > 0;
+  const videoDefaultQualityTier =
+    (videoObj && typeof videoObj === 'object'
+      ? normalizeVideoQualityTier((videoObj as Record<string, unknown>).default_quality_tier)
+      : null) ??
+    (defaultsObj ? normalizeVideoQualityTier(defaultsObj.quality_tier) : null);
+  const qualityTiersObj =
+    videoObj && typeof videoObj === 'object'
+      ? (videoObj as Record<string, unknown>).quality_tiers
+      : undefined;
+  const parsedVideoQualityTiers: Partial<Record<VideoQualityTier, boolean>> = {};
+  if (qualityTiersObj && typeof qualityTiersObj === 'object' && !Array.isArray(qualityTiersObj)) {
+    for (const tier of VIDEO_QUALITY_TIERS) {
+      const entry = (qualityTiersObj as Record<string, unknown>)[tier];
+      if (
+        entry &&
+        typeof entry === 'object' &&
+        typeof (entry as Record<string, unknown>).available === 'boolean'
+      ) {
+        parsedVideoQualityTiers[tier] = (entry as Record<string, unknown>).available as boolean;
+      }
+    }
+  }
+  const hasParsedVideoQualityTiers = Object.keys(parsedVideoQualityTiers).length > 0;
   const video1080pAvailable =
     typeof parsedVideoResolutions['1080p'] === 'boolean'
       ? parsedVideoResolutions['1080p']
@@ -564,6 +598,8 @@ export function parseGatewayCapabilities(
     video1080pAvailable,
     ...(videoDefaultResolution ? { videoDefaultResolution } : {}),
     ...(hasParsedVideoResolutions ? { videoResolutions: parsedVideoResolutions } : {}),
+    ...(videoDefaultQualityTier ? { videoDefaultQualityTier } : {}),
+    ...(hasParsedVideoQualityTiers ? { videoQualityTiers: parsedVideoQualityTiers } : {}),
     ...(videoSupportsImageTags !== undefined ? { videoSupportsImageTags } : {}),
     ...(videoMaxImageTagCharacters !== undefined ? { videoMaxImageTagCharacters } : {}),
     characterAvailable,
@@ -638,9 +674,15 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
   if (!params || params.length === 0) {
     if (task.kind === 'video') {
       const effectiveResolution = task.delivered_resolution || resolution || '720p';
+      const tierLabel =
+        input?.quality_tier === 'fast'
+          ? '720P 快速'
+          : input?.quality_tier === 'pro'
+            ? '720P 精修'
+            : effectiveResolution;
       params = [
         (mode && MODE_LABELS[mode]) || '视频复刻',
-        effectiveResolution,
+        tierLabel,
         typeof durationSec === 'number' && durationSec > 0 ? `${durationSec} 秒` : '',
       ].filter(Boolean);
     } else if (task.kind === 'character') {
@@ -1478,6 +1520,18 @@ export function hasOptionsBillingQuotes(
   }
   const video = optionsPayload.video;
   if (video && typeof video === 'object' && !Array.isArray(video)) {
+    const qualityTiers = (video as Record<string, unknown>).quality_tiers;
+    if (qualityTiers && typeof qualityTiers === 'object' && !Array.isArray(qualityTiers)) {
+      for (const tier of VIDEO_QUALITY_TIERS) {
+        const tierVal = (qualityTiers as Record<string, unknown>)[tier];
+        if (!tierVal || typeof tierVal !== 'object' || Array.isArray(tierVal)) continue;
+        const bq = (tierVal as Record<string, unknown>).billing_quote;
+        if (!bq || typeof bq !== 'object' || Array.isArray(bq)) continue;
+        if (readScopedVideoQuoteUsd(bq, '720p') !== null) {
+          return true;
+        }
+      }
+    }
     const resolutions = (video as Record<string, unknown>).resolutions;
     if (resolutions && typeof resolutions === 'object' && !Array.isArray(resolutions)) {
       for (const [resKey, resVal] of Object.entries(resolutions as Record<string, unknown>)) {
@@ -1965,6 +2019,49 @@ export function extractGatewayVideoResolutionPrices(
           out[res] = quoted;
         }
       }
+    }
+  }
+
+  return out;
+}
+
+export function extractGatewayVideoQualityTierPrices(
+  optionsPayload?: Record<string, unknown> | null,
+  videoResolutionPricesUsd?: Partial<Record<VideoGenerationResolution, number>>,
+  fallbackGroupRatio: number = 1,
+): Partial<Record<VideoQualityTier, number>> {
+  const out: Partial<Record<VideoQualityTier, number>> = {};
+  const safeFallbackRatio =
+    Number.isFinite(fallbackGroupRatio) && fallbackGroupRatio > 0 ? fallbackGroupRatio : 1;
+
+  const videoObj =
+    optionsPayload && typeof optionsPayload === 'object' ? optionsPayload.video : undefined;
+  const qualityTiers =
+    videoObj && typeof videoObj === 'object' && !Array.isArray(videoObj)
+      ? ((videoObj as Record<string, unknown>).quality_tiers as Record<string, unknown> | undefined)
+      : undefined;
+
+  if (qualityTiers && typeof qualityTiers === 'object' && !Array.isArray(qualityTiers)) {
+    for (const tier of VIDEO_QUALITY_TIERS) {
+      const entry = qualityTiers[tier];
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const quoted = readScopedVideoQuoteUsd(
+        (entry as Record<string, unknown>).billing_quote,
+        '720p',
+        safeFallbackRatio,
+      );
+      if (quoted !== null) {
+        out[tier] = quoted;
+      }
+    }
+  }
+
+  // Only inherit 720p price onto "pro" when an older Gateway omits quality_tiers;
+  // never fabricate a "fast" price when the backend did not advertise quality_tiers.
+  if (out.pro === undefined && !qualityTiers) {
+    const res720p = videoResolutionPricesUsd?.['720p'];
+    if (res720p !== undefined && Number.isFinite(res720p) && res720p > 0) {
+      out.pro = res720p;
     }
   }
 

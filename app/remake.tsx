@@ -61,8 +61,8 @@ import {
   type ReferencePickerPrimaryTab,
 } from '@/domain/influencer/recent-projects';
 import {
-  buildRemakeQualityOptions,
-  resolveSelectedRemakeResolution,
+  buildRemakeQualityTierOptions,
+  resolveSelectedRemakeQualityTier,
 } from '@/domain/influencer/remake-quality';
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
@@ -97,7 +97,7 @@ import {
   quoteStyleExtractCredits,
   resolveActiveCustomRefMedia,
 } from '@/domain/influencer/style-extract';
-import type { StyleDimensionId, VideoGenerationResolution } from '@/domain/influencer/types';
+import type { StyleDimensionId, VideoQualityTier } from '@/domain/influencer/types';
 import { shouldContainIdentityImage } from '@/domain/influencer/work-preview';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import {
@@ -156,6 +156,7 @@ export default function RemakeModalScreen() {
   const importAlbumIdentity = useWorkbenchStore((s) => s.importAlbumIdentity);
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
   const videoResolutionPricesUsd = useWorkbenchStore((s) => s.videoResolutionPricesUsd);
+  const videoQualityTierPricesUsd = useWorkbenchStore((s) => s.videoQualityTierPricesUsd);
   const refreshLivePricing = useWorkbenchStore((s) => s.refreshLivePricing);
   const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
   const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
@@ -249,7 +250,7 @@ export default function RemakeModalScreen() {
   const [dockActionTarget, setDockActionTarget] = useState<StyleDockActionTarget | null>(null);
   const [detailStyleDim, setDetailStyleDim] = useState<StyleDimensionId | null>(null);
   const [generateSheetOpen, setGenerateSheetOpen] = useState(false);
-  const [selectedResolution, setSelectedResolution] = useState<VideoGenerationResolution | null>(
+  const [selectedQualityTier, setSelectedQualityTier] = useState<VideoQualityTier | null>(
     null,
   );
   const [prevDataMode, setPrevDataMode] = useState(dataMode);
@@ -265,7 +266,7 @@ export default function RemakeModalScreen() {
     setDockActionTarget(null);
     setDetailStyleDim(null);
     setGenerateSheetOpen(false);
-    setSelectedResolution(null);
+    setSelectedQualityTier(null);
   }
 
   useFocusEffect(
@@ -491,17 +492,18 @@ export default function RemakeModalScreen() {
     loadLiveExplore,
   ]);
 
-  const effectiveResolution = useMemo(
-    () => resolveSelectedRemakeResolution(selectedResolution, dataMode, gatewayCapabilities),
-    [selectedResolution, dataMode, gatewayCapabilities],
+  const effectiveQualityTier = useMemo(
+    () => resolveSelectedRemakeQualityTier(selectedQualityTier, dataMode, gatewayCapabilities),
+    [selectedQualityTier, dataMode, gatewayCapabilities],
   );
   const billableDurationSec = normalizeBillableVideoDurationSec(refVideo?.durationSec);
-  const qualityOptions = useMemo(
+  const qualityTierOptions = useMemo(
     () =>
-      buildRemakeQualityOptions({
+      buildRemakeQualityTierOptions({
         durationSec: refVideo?.durationSec,
         dataMode,
         pricingConfig,
+        videoQualityTierPricesUsd,
         videoResolutionPricesUsd,
         capabilities: gatewayCapabilities,
       }),
@@ -509,6 +511,7 @@ export default function RemakeModalScreen() {
       refVideo?.durationSec,
       dataMode,
       pricingConfig,
+      videoQualityTierPricesUsd,
       videoResolutionPricesUsd,
       gatewayCapabilities,
     ],
@@ -941,7 +944,7 @@ export default function RemakeModalScreen() {
     if (dataMode === 'live' && refVideo) {
       preuploadRefVideo(refVideo);
     }
-    setSelectedResolution(effectiveResolution);
+    setSelectedQualityTier(effectiveQualityTier);
     if (dataMode === 'live' && !pricingConfig.isLiveSynced) {
       void refreshLivePricing();
     }
@@ -949,12 +952,13 @@ export default function RemakeModalScreen() {
   };
 
   const handleConfirmGenerate = async () => {
-    if (!effectiveResolution || remakeSubmitGuardRef.current) return;
+    if (!effectiveQualityTier || remakeSubmitGuardRef.current) return;
     remakeSubmitGuardRef.current = true;
     setDispatchingSubmit(true);
     try {
       const ok = await submitRemakeGeneration({
-        resolution: effectiveResolution,
+        resolution: '720p',
+        qualityTier: effectiveQualityTier,
         onRetrySubmitted: () => {
           setGenerateSheetOpen(false);
           router.dismissTo('/works');
@@ -1786,10 +1790,10 @@ export default function RemakeModalScreen() {
       <RemakeGenerateSheet
         visible={generateSheetOpen}
         durationSec={billableDurationSec}
-        options={qualityOptions}
-        selectedResolution={effectiveResolution}
+        options={qualityTierOptions}
+        selectedTier={effectiveQualityTier}
         submitting={dispatchingSubmit}
-        onSelectResolution={setSelectedResolution}
+        onSelectTier={setSelectedQualityTier}
         onClose={() => setGenerateSheetOpen(false)}
         onConfirm={() => void handleConfirmGenerate()}
       />

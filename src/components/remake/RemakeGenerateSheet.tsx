@@ -3,18 +3,18 @@ import { StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { SpringPressable } from '@/components/ui/SpringPressable';
-import type { RemakeQualityOption } from '@/domain/influencer/remake-quality';
-import type { VideoGenerationResolution } from '@/domain/influencer/types';
+import type { RemakeQualityTierOption } from '@/domain/influencer/remake-quality';
+import type { VideoQualityTier } from '@/domain/influencer/types';
 import { COLORS, RADII, SPACING, SQUIRCLE } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export interface RemakeGenerateSheetProps {
   visible: boolean;
   durationSec: number;
-  options: RemakeQualityOption[];
-  selectedResolution: VideoGenerationResolution | null;
+  options: RemakeQualityTierOption[];
+  selectedTier: VideoQualityTier | null;
   submitting: boolean;
-  onSelectResolution: (res: VideoGenerationResolution) => void;
+  onSelectTier: (tier: VideoQualityTier) => void;
   onClose: () => void;
   onConfirm: () => void;
 }
@@ -23,7 +23,7 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
   const accent = useThemeAccent();
   const selectedOption =
     props.options.find(
-      (opt) => opt.resolution === props.selectedResolution && opt.available,
+      (opt) => opt.tier === props.selectedTier && opt.available,
     ) ?? null;
 
   return (
@@ -69,24 +69,24 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
 
         <View accessibilityRole="radiogroup" style={styles.optionList}>
           {props.options.map((option) => {
-            const selected = option.resolution === selectedOption?.resolution;
+            const selected = option.tier === selectedOption?.tier;
             const disabled = !option.available || props.submitting;
             const accessibilityLabel = !option.available
-              ? `${option.label} ${option.tierName} 暂不可用`
+              ? `${option.resolutionLabel} ${option.label} 暂不可用`
               : option.credits !== null
-                ? `${option.label} ${option.tierName} ${option.credits} 星钻`
-                : `${option.label} ${option.tierName} 按实际计费`;
+                ? `${option.resolutionLabel} ${option.label} ${option.credits} 星钻`
+                : `${option.resolutionLabel} ${option.label} 按实际计费`;
 
             return (
               <SpringPressable
-                key={option.resolution}
+                key={option.tier}
                 accessibilityRole="radio"
                 accessibilityLabel={accessibilityLabel}
                 accessibilityState={{ checked: selected, disabled }}
                 disabled={disabled}
                 haptic
                 pressScale={0.97}
-                onPress={() => props.onSelectResolution(option.resolution)}
+                onPress={() => props.onSelectTier(option.tier)}
                 style={[
                   styles.optionRow,
                   selected && {
@@ -98,7 +98,7 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
               >
                 <View style={styles.optionLeft}>
                   <Text style={styles.optionCode}>{option.label}</Text>
-                  <Text style={styles.optionTier}>{option.tierName}</Text>
+                  <Text style={styles.optionTier}>{option.resolutionLabel}</Text>
                 </View>
 
                 <View style={styles.optionRight}>
@@ -184,12 +184,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.textPrimary,
-    fontVariant: ['tabular-nums'],
   },
   optionTier: {
     fontSize: 13,
     fontWeight: '500',
     color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   optionRight: {
     flexDirection: 'row',
@@ -202,9 +202,6 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontVariant: ['tabular-nums'],
   },
-  optionCreditsTextSelected: {
-    color: COLORS.textPrimary,
-  },
   optionMutedText: {
     fontSize: 13,
     fontWeight: '500',
@@ -215,8 +212,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.textMuted,
     textAlign: 'center',
-  },
-  pressed: {
-    transform: [{ scale: 0.96 }],
   },
 });

@@ -115,6 +115,7 @@ import {
   normalizeBillableVideoDurationSec,
   quoteCharacterCredits,
   quoteRemakeVideoCredits,
+  quoteRemakeVideoTierCredits,
 } from '@/domain/influencer/pricing';
 import {
   APP_PUBLIC_ASSET_MARKET,
@@ -125,7 +126,10 @@ import {
   type PublicStyleReference,
   type PublicStyleSelection,
 } from '@/domain/influencer/public-style-assets';
-import { isVideoResolutionAvailable } from '@/domain/influencer/remake-quality';
+import {
+  isVideoQualityTierAvailable,
+  isVideoResolutionAvailable,
+} from '@/domain/influencer/remake-quality';
 import {
   STYLE_DIMENSION_ORDER,
   syncStyleSelectionOrder,
@@ -256,6 +260,7 @@ import type {
   UpscaleImageSource,
   UpscaleVideoSource,
   VideoGenerationResolution,
+  VideoQualityTier,
 } from '@/domain/influencer/types';
 import {
   DEFAULT_IMAGE_UPSCALE_OPTIONS,
@@ -682,6 +687,7 @@ export interface SubmitNavigationOptions {
 
 export interface SubmitRemakeOptions extends SubmitNavigationOptions {
   resolution?: VideoGenerationResolution;
+  qualityTier?: VideoQualityTier;
 }
 
 export interface StyleReferenceInput {
@@ -870,6 +876,7 @@ interface WorkbenchState {
     Partial<Record<string, Partial<Record<IdentityResolution, number>>>>
   >;
   videoResolutionPricesUsd: Partial<Record<VideoGenerationResolution, number>>;
+  videoQualityTierPricesUsd: Partial<Record<VideoQualityTier, number>>;
   pendingMultiviewTaskIds: Record<string, boolean>;
   pendingAutoDefaultIdentityTaskIds: Record<string, boolean>;
   onboardingReadyIdentityId: string | null;
@@ -2131,6 +2138,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   imageModelPricesUsd: {},
   imageModelVersionPricesUsd: {},
   videoResolutionPricesUsd: {},
+  videoQualityTierPricesUsd: {},
   pendingMultiviewTaskIds: {},
   pendingAutoDefaultIdentityTaskIds: {},
   onboardingReadyIdentityId: null,
@@ -2451,6 +2459,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         tasksLoadMoreError: null,
         pricingConfig: DEFAULT_PRICING_CONFIG,
         videoResolutionPricesUsd: {},
+        videoQualityTierPricesUsd: {},
         exploreError: false,
         userPreferences: persistedPrefs,
         preferencesLoaded: true,
@@ -3212,6 +3221,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           imageModelPricesUsd: current.imageModelPricesUsd,
           imageModelVersionPricesUsd: current.imageModelVersionPricesUsd,
           videoResolutionPricesUsd: current.videoResolutionPricesUsd,
+          videoQualityTierPricesUsd: current.videoQualityTierPricesUsd,
           gatewayCapabilities: current.gatewayCapabilities,
         },
         {
@@ -3226,6 +3236,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         imageModelPricesUsd: merged.imageModelPricesUsd,
         imageModelVersionPricesUsd: merged.imageModelVersionPricesUsd,
         videoResolutionPricesUsd: merged.videoResolutionPricesUsd,
+        videoQualityTierPricesUsd: merged.videoQualityTierPricesUsd,
         gatewayCapabilities: merged.gatewayCapabilities,
       });
       return merged.ok;
@@ -5434,9 +5445,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     }
 
     const billableDuration = normalizeBillableVideoDurationSec(state.refVideo.durationSec);
+    const hasQualityTiers = Boolean(
+      state.gatewayCapabilities.videoQualityTiers &&
+        Object.keys(state.gatewayCapabilities.videoQualityTiers).length > 0,
+    );
     let targetResolution: VideoGenerationResolution;
+    let targetQualityTier: VideoQualityTier | undefined;
     if (auth.dataMode === 'mock') {
-      targetResolution = opts?.resolution ?? '720p';
+      targetQualityTier = opts?.qualityTier ?? (opts?.resolution ? undefined : 'fast');
+      targetResolution = targetQualityTier ? '720p' : (opts?.resolution ?? '720p');
     } else {
       if (!auth.token) {
         auth.openLoginGate('generate');
@@ -5446,7 +5463,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
         return false;
       }
-      if (opts?.resolution) {
+      if (opts?.qualityTier) {
+        if (
+          !isVideoQualityTierAvailable(
+            opts.qualityTier,
+            'live',
+            state.gatewayCapabilities,
+          )
+        ) {
+          useToastStore.getState().show('当前所选视频质量暂不可用，请切换其他档位', 'error');
+          return false;
+        }
+        targetResolution = '720p';
+        if (hasQualityTiers) {
+          targetQualityTier = opts.qualityTier;
+        }
+      } else if (opts?.resolution) {
         if (!isVideoResolutionAvailable(opts.resolution, 'live', state.gatewayCapabilities)) {
           useToastStore.getState().show('当前所选视频质量暂不可用，请切换其他档位', 'error');
           return false;
@@ -5463,13 +5495,25 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     }
 
     const pricing = state.pricingConfig;
-    const quote = quoteRemakeVideoCredits({
-      durationSec: billableDuration,
-      resolution: targetResolution,
-      dataMode: auth.dataMode,
-      pricingConfig: pricing,
-      videoResolutionPricesUsd: state.videoResolutionPricesUsd,
-    });
+    const tierQuote = targetQualityTier
+      ? quoteRemakeVideoTierCredits({
+          durationSec: billableDuration,
+          tier: targetQualityTier,
+          dataMode: auth.dataMode,
+          pricingConfig: pricing,
+          videoQualityTierPricesUsd: state.videoQualityTierPricesUsd,
+          videoResolutionPricesUsd: state.videoResolutionPricesUsd,
+        })
+      : null;
+    const quote =
+      tierQuote ??
+      quoteRemakeVideoCredits({
+        durationSec: billableDuration,
+        resolution: targetResolution,
+        dataMode: auth.dataMode,
+        pricingConfig: pricing,
+        videoResolutionPricesUsd: state.videoResolutionPricesUsd,
+      });
     const needed =
       auth.dataMode === 'mock' ? (quote?.displayCredits ?? 21) : (quote?.displayCredits ?? 0);
     const resolvedMode = resolveRemakeMotionMode(state.styleOverrides);
@@ -5551,10 +5595,20 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         input: {
           mode: resolvedMode,
           resolution: targetResolution,
+          ...(targetQualityTier ? { quality_tier: targetQualityTier } : {}),
           duration_sec: billableDuration,
           ...(mockPrompt ? { prompt: mockPrompt } : {}),
         },
-        params: [activeIdentity.name, '深度动捕', targetResolution, `${billableDuration} 秒`],
+        params: [
+          activeIdentity.name,
+          '深度动捕',
+          targetQualityTier === 'fast'
+            ? '720P 快速'
+            : targetQualityTier === 'pro'
+              ? '720P 精修'
+              : targetResolution,
+          `${billableDuration} 秒`,
+        ],
       };
 
       bumpSyncTasksEpoch();
@@ -5910,6 +5964,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             ...(sendImageTags ? { image_tags: imageTags } : {}),
             video_url: resolvedVideo.fileUrl,
             resolution: targetResolution,
+            ...(targetQualityTier ? { quality_tier: targetQualityTier } : {}),
             ...(finalMotionPrompt ? { prompt: finalMotionPrompt } : {}),
             ...buildSourceImportIdField(liveSourceImportId ?? snapshotSourceImportId),
             ...(snapshotRecTraceId ? { rec_trace_id: snapshotRecTraceId } : {}),

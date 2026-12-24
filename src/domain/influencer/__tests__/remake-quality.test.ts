@@ -1,18 +1,25 @@
 import { describe, expect, it } from 'bun:test';
 import {
   DEFAULT_PRICING_CONFIG,
+  extractGatewayVideoQualityTierPrices,
   extractGatewayVideoResolutionPrices,
+  parseGatewayCapabilities,
   type GatewayCapabilities,
 } from '../live-adapters';
 import { mergeRefreshedLivePricing } from '../network-resilience';
 import {
+  DEFAULT_VIDEO_QUALITY_TIER_PRICES_USD,
   DEFAULT_VIDEO_RESOLUTION_PRICES_USD,
   normalizeBillableVideoDurationSec,
   quoteRemakeVideoCredits,
+  quoteRemakeVideoTierCredits,
 } from '../pricing';
 import {
   buildRemakeQualityOptions,
+  buildRemakeQualityTierOptions,
+  isVideoQualityTierAvailable,
   isVideoResolutionAvailable,
+  resolveSelectedRemakeQualityTier,
   resolveSelectedRemakeResolution,
 } from '../remake-quality';
 
@@ -293,7 +300,8 @@ describe('remake video quality pricing, availability, and UI contracts', () => {
     expect(remakeSrc).not.toContain('styles.footer');
     expect(remakeSrc).toContain('paddingBottom: Math.max(insets.bottom');
     expect(remakeSrc).toContain('<RemakeGenerateSheet');
-    expect(remakeSrc).toContain('resolution: effectiveResolution');
+    expect(remakeSrc).toContain("resolution: '720p'");
+    expect(remakeSrc).toContain('qualityTier: effectiveQualityTier');
 
     expect(sheetSrc).toContain('presentation="overlay"');
     expect(sheetSrc).toContain('title="选择视频质量"');
@@ -306,7 +314,116 @@ describe('remake video quality pricing, availability, and UI contracts', () => {
     expect(sheetSrc).not.toContain('✦');
 
     expect(storeSrc).toContain('videoResolutionPricesUsd');
-    expect(storeSrc).toContain('resolution?: VideoGenerationResolution');
+    expect(storeSrc).toContain('videoQualityTierPricesUsd');
+    expect(storeSrc).toContain('qualityTier?: VideoQualityTier');
     expect(storeSrc).toContain('resolution: targetResolution');
+    expect(storeSrc).toContain('quality_tier: targetQualityTier');
+  });
+
+  it('supports two-tier 720P fast/pro pricing, availability, and legacy gateway fallback without fabricating fast', () => {
+    const mockTiers = buildRemakeQualityTierOptions({
+      durationSec: 10,
+      dataMode: 'mock',
+      pricingConfig: DEFAULT_PRICING_CONFIG,
+      capabilities: {},
+    });
+    expect(mockTiers.map((t) => [t.tier, t.label, t.resolutionLabel, t.available])).toEqual([
+      ['fast', '快速', '720P', true],
+      ['pro', '精修', '720P', true],
+    ]);
+    expect(mockTiers[0].credits).toBe(13);
+    expect(mockTiers[1].credits).toBe(21);
+    expect(resolveSelectedRemakeQualityTier(null, 'mock', {})).toBe('fast');
+    expect(
+      quoteRemakeVideoTierCredits({
+        durationSec: 10,
+        tier: 'fast',
+        dataMode: 'mock',
+        pricingConfig: DEFAULT_PRICING_CONFIG,
+      })?.pricePerSecondUsd,
+    ).toBe(DEFAULT_VIDEO_QUALITY_TIER_PRICES_USD.fast);
+
+    const optionsWithTiers = {
+      defaults: { resolution: '720p', quality_tier: 'fast' },
+      video: {
+        default_quality_tier: 'fast',
+        resolutions: { '720p': { available: true } },
+        quality_tiers: {
+          fast: {
+            resolution: '720p',
+            available: true,
+            billing_quote: {
+              kind: 'linear',
+              unit: 'second',
+              groups: { default: { ratio: 0.625, unit_usd: 0.125 } },
+            },
+          },
+          pro: {
+            resolution: '720p',
+            available: true,
+            billing_quote: {
+              kind: 'linear',
+              unit: 'second',
+              groups: { default: { ratio: 0.682673, unit_usd: 0.2132352 } },
+            },
+          },
+        },
+      },
+    };
+    const parsedCaps = parseGatewayCapabilities(optionsWithTiers);
+    expect(parsedCaps.videoDefaultQualityTier).toBe('fast');
+    expect(parsedCaps.videoQualityTiers).toEqual({ fast: true, pro: true });
+    expect(extractGatewayVideoQualityTierPrices(optionsWithTiers, {}, 1)).toEqual({
+      fast: 0.125,
+      pro: 0.2132352,
+    });
+
+    const liveMerged = mergeRefreshedLivePricing(
+      {
+        pricingConfig: DEFAULT_PRICING_CONFIG,
+        imageModelPricesUsd: {},
+        imageModelVersionPricesUsd: {},
+        videoResolutionPricesUsd: {},
+        videoQualityTierPricesUsd: {},
+        gatewayCapabilities: parsedCaps,
+      },
+      {
+        pricingData: null,
+        groupsData: { default: { ratio: 1 } },
+        optionsData: optionsWithTiers,
+        hasToken: true,
+      },
+    );
+    expect(liveMerged.videoQualityTierPricesUsd).toEqual({
+      fast: 0.125,
+      pro: 0.2132352,
+    });
+    const liveTiers = buildRemakeQualityTierOptions({
+      durationSec: 10,
+      dataMode: 'live',
+      pricingConfig: liveMerged.pricingConfig,
+      videoQualityTierPricesUsd: liveMerged.videoQualityTierPricesUsd,
+      videoResolutionPricesUsd: liveMerged.videoResolutionPricesUsd,
+      capabilities: liveMerged.gatewayCapabilities,
+    });
+    expect(liveTiers[0]).toMatchObject({ tier: 'fast', available: true, credits: 13 });
+    expect(liveTiers[1]).toMatchObject({ tier: 'pro', available: true, credits: 21 });
+
+    // Legacy live Gateway without quality_tiers: fast stays unavailable (not fabricated), pro maps from 720p.
+    const legacyCaps: GatewayCapabilities = {
+      creationEnabled: true,
+      video1080pAvailable: false,
+      videoDefaultResolution: '720p',
+      videoResolutions: { '720p': true },
+      characterAvailable: true,
+      referenceImageAvailable: true,
+      multiviewAvailable: true,
+    };
+    expect(isVideoQualityTierAvailable('fast', 'live', legacyCaps)).toBe(false);
+    expect(isVideoQualityTierAvailable('pro', 'live', legacyCaps)).toBe(true);
+    expect(resolveSelectedRemakeQualityTier('fast', 'live', legacyCaps)).toBe('pro');
+    expect(extractGatewayVideoQualityTierPrices({ video: { resolutions: { '720p': { available: true } } } }, { '720p': 0.2132352 }, 1)).toEqual({
+      pro: 0.2132352,
+    });
   });
 });
