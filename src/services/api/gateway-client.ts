@@ -8,6 +8,7 @@ import {
 import type { CompiledStylingRequest } from '@/domain/influencer/styling';
 import type {
   GatewayExploreFeedResponse,
+  GatewayExploreItem,
   GatewayExploreSnapshot,
 } from '@/domain/influencer/explore-adapter';
 import type {
@@ -257,6 +258,13 @@ export const gatewayApi = {
   fetchExplore(token: string | null) {
     // Both native and H5 belong to the app catalog. The global web workspace has its own feed.
     return requestJson<GatewayExploreSnapshot>('/api/influencer/explore?surface=app', token);
+  },
+
+  fetchExploreTemplateById(token: string | null, templateId: string) {
+    return requestJson<GatewayExploreItem | { item?: GatewayExploreItem }>(
+      `/api/influencer/v1/explore/templates/${encodeURIComponent(templateId)}?surface=app`,
+      token,
+    );
   },
 
   fetchExploreFeed(

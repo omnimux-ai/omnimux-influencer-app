@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useIsFocused, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowUp,
   ChevronRight,
@@ -69,6 +69,7 @@ import {
   FAVORITE_TEMPLATE_FEED_CATEGORY_ID,
   resolveFavoriteCatalogTemplates,
 } from '@/domain/influencer/template-favorites';
+import { isValidShareTemplateId } from '@/domain/influencer/template-share';
 import { rankTemplatesLocallyByPreferences } from '@/domain/influencer/user-preferences';
 import { shouldShowHomeUpdateBadge } from '@/domain/influencer/app-update';
 import {
@@ -120,8 +121,12 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const router = useRouter();
+  const { template: sharedTemplateParam } = useLocalSearchParams<{
+    template?: string | string[];
+  }>();
   const focused = useIsFocused();
   const accent = useThemeAccent();
+  const initialized = useAuthStore((s) => s.initialized);
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
   const token = useAuthStore((s) => s.token);
@@ -160,6 +165,7 @@ export default function HomeScreen() {
   const userPreferences = useWorkbenchStore((s) => s.userPreferences);
   const setExploreCategory = useWorkbenchStore((s) => s.setExploreCategory);
   const loadExploreFeed = useWorkbenchStore((s) => s.loadExploreFeed);
+  const resolveSharedTemplateById = useWorkbenchStore((s) => s.resolveSharedTemplateById);
   const recordFeedEvent = useWorkbenchStore((s) => s.recordFeedEvent);
   const dislikeTemplate = useWorkbenchStore((s) => s.dislikeTemplate);
   const toggleFavoriteTemplate = useWorkbenchStore((s) => s.toggleFavoriteTemplate);
@@ -207,6 +213,9 @@ export default function HomeScreen() {
 
   const pendingRemakeRef = useRef<HeroTemplateItem | null>(null);
   const pendingNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handledSharedTemplateRef = useRef<string | null>(null);
+  const sharedTemplateRequestSeqRef = useRef(0);
+  const isMountedRef = useRef(true);
   const seenImpressionsRef = useRef<Set<string>>(new Set());
   const impressionContextRef = useRef({
     exploreSessionId,
@@ -222,7 +231,9 @@ export default function HomeScreen() {
   });
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (pendingNavTimerRef.current) {
         clearTimeout(pendingNavTimerRef.current);
       }
@@ -555,6 +566,69 @@ export default function HomeScreen() {
     [activeCategory, baseTemplates, favoriteCatalogTemplates],
   );
   const templateRows = useMemo(() => chunkTemplateRows(filteredTemplates, 2), [filteredTemplates]);
+
+  const rawSharedTemplateId = Array.isArray(sharedTemplateParam)
+    ? sharedTemplateParam[0]
+    : sharedTemplateParam;
+
+  useEffect(() => {
+    if (!initialized || !focused) return;
+    if (typeof rawSharedTemplateId !== 'string' || rawSharedTemplateId.trim().length === 0) {
+      handledSharedTemplateRef.current = null;
+      return;
+    }
+    const candidateId = rawSharedTemplateId.trim();
+    if (handledSharedTemplateRef.current === candidateId) {
+      return;
+    }
+    handledSharedTemplateRef.current = candidateId;
+
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      typeof window.history?.replaceState === 'function'
+    ) {
+      try {
+        const cleaned = new URL(window.location.href);
+        cleaned.searchParams.delete('template');
+        window.history.replaceState(null, '', `${cleaned.pathname}${cleaned.search}${cleaned.hash}`);
+      } catch {
+        // Ignore history cleanup errors on restricted origins.
+      }
+    }
+    router.setParams({ template: undefined });
+
+    if (!isValidShareTemplateId(candidateId)) {
+      showToast('该模板链接无效或已失效', 'info');
+      return;
+    }
+
+    sharedTemplateRequestSeqRef.current += 1;
+    const reqSeq = sharedTemplateRequestSeqRef.current;
+    const currentFeedSnapshot = filteredTemplates;
+    void resolveSharedTemplateById(candidateId).then((result) => {
+      if (!isMountedRef.current || sharedTemplateRequestSeqRef.current !== reqSeq) return;
+      if (result.status === 'found') {
+        const exists = currentFeedSnapshot.some((item) => item.id === result.template.id);
+        setPreviewSessionTemplates(
+          exists ? currentFeedSnapshot : [result.template, ...currentFeedSnapshot],
+        );
+        setPreviewTemplate(result.template);
+      } else if (result.status === 'not_found') {
+        showToast('该模板已下架或暂不可查看', 'info');
+      } else {
+        showToast(result.message, 'error');
+      }
+    });
+  }, [
+    initialized,
+    focused,
+    rawSharedTemplateId,
+    router,
+    resolveSharedTemplateById,
+    filteredTemplates,
+    showToast,
+  ]);
 
   useEffect(() => {
     seenImpressionsRef.current.clear();

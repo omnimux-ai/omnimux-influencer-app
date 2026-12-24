@@ -6,6 +6,7 @@ Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See L
 This application depends on third-party open-source packages declared in `package.json`, including:
 
 - Expo (`expo`, MIT License) — https://github.com/expo/expo
+- Expo Clipboard (`expo-clipboard`, MIT License) — https://github.com/expo/expo
 - React (`react`, MIT License) — https://github.com/react/react
 - React Native (`react-native`, MIT License) — https://github.com/react/react-native
 - Lucide Icons (`lucide-react-native`, ISC License) — https://github.com/lucide-icons/lucide

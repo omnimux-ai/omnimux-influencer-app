@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { VideoView, useVideoPlayer, type VideoPlayer, type VideoPlayerStatus } from 'expo-video';
-import { Bookmark, EyeOff, MoreHorizontal, Play, Volume2, VolumeX, X } from 'lucide-react-native';
+import { Bookmark, EyeOff, MoreHorizontal, Play, Share2, Volume2, VolumeX, X } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -23,6 +23,8 @@ import { FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
 import { GlassSurface } from '@/components/ui/GlassSurface';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
+import { TemplateShareSheet } from '@/components/ui/TemplateShareSheet';
+import { ToastHost } from '@/components/ui/ToastHost';
 import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import { useVideoNaturalSize } from '@/components/ui/useVideoNaturalSize';
 import {
@@ -37,7 +39,9 @@ import {
   type TemplateModalPlaybackState,
 } from '@/domain/influencer/media-framing';
 import { classifyPreviewWatchOutcome } from '@/domain/influencer/recommendation-events';
+import type { TemplateShareTargetId } from '@/domain/influencer/template-share';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
+import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -59,6 +63,7 @@ export interface TemplateVideoPreviewModalProps {
   onTemplateOpen?: (template: HeroTemplateItem) => void;
   onPreviewOutcome?: (payload: TemplatePreviewOutcomePayload) => void;
   onDislikeTemplate?: (template: HeroTemplateItem) => void;
+  onShareTemplate?: (payload: { template: HeroTemplateItem; channel: TemplateShareTargetId }) => void;
   favoriteTemplateIds?: readonly string[];
   onToggleFavorite?: (template: HeroTemplateItem) => void;
   primaryActionLabel?: string;
@@ -434,6 +439,18 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
   );
   const [canvasSize, setCanvasSize] = useState<{ width: number; height: number } | null>(null);
   const [menuOpenForId, setMenuOpenForId] = useState<string | null>(null);
+  const [shareSheetForId, setShareSheetForId] = useState<string | null>(null);
+  const registerModalToastHost = useToastStore((s) => s.registerModalToastHost);
+  const unregisterModalToastHost = useToastStore((s) => s.unregisterModalToastHost);
+
+  const isModalOpen = props.template !== null;
+  useEffect(() => {
+    if (!isModalOpen) return;
+    registerModalToastHost();
+    return () => {
+      unregisterModalToastHost();
+    };
+  }, [isModalOpen, registerModalToastHost, unregisterModalToastHost]);
 
   const incomingId = props.template?.id ?? null;
   let effectiveSessionKey = sessionAnchor.sessionKey;
@@ -470,6 +487,12 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
     if (closing) {
       setClosing(false);
     }
+    if (menuOpenForId !== null) {
+      setMenuOpenForId(null);
+    }
+    if (shareSheetForId !== null) {
+      setShareSheetForId(null);
+    }
   } else if (incomingId !== null) {
     effectiveActiveIndex = resolveReconciledActiveTemplateIndex({
       items: feed.items,
@@ -495,8 +518,11 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
     }
   }
 
+  const menuOpen = Boolean(currentId && menuOpenForId === currentId);
+  const shareSheetOpen = Boolean(currentId && shareSheetForId === currentId);
+
   const effectiveMuted = effectiveClosing || resolvedPlayback.muted || effectiveSessionMuted;
-  const effectivePaused = effectiveClosing || resolvedPlayback.paused;
+  const effectivePaused = effectiveClosing || resolvedPlayback.paused || shareSheetOpen;
 
   const pageHeight = Math.max(1, Math.round(canvasSize?.height ?? windowHeight));
   const listRef = useRef<FlatList<HeroTemplateItem> | null>(null);
@@ -556,8 +582,6 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
       });
     }
   }, []);
-
-  const menuOpen = Boolean(currentId && menuOpenForId === currentId);
 
   useEffect(() => {
     if (!activeTemplate || !props.active || effectiveClosing) {
@@ -692,6 +716,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
   const handleClose = useCallback(() => {
     clearScrollTimers();
     setMenuOpenForId(null);
+    setShareSheetForId(null);
     flushActiveOutcome(false);
     setClosing(true);
     setPlaybackState({ id: currentId, muted: true, paused: true });
@@ -702,6 +727,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
     (target: HeroTemplateItem) => {
       clearScrollTimers();
       setMenuOpenForId(null);
+      setShareSheetForId(null);
       flushActiveOutcome(true);
       setClosing(true);
       setPlaybackState({ id: target.id, muted: true, paused: true });
@@ -726,6 +752,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
   const handleDislikeCurrent = useCallback(() => {
     if (!activeTemplate || !props.onDislikeTemplate) return;
     setMenuOpenForId(null);
+    setShareSheetForId(null);
     flushedTemplateKeyRef.current = `${activeTrackedSessionKeyRef.current}:${activeTemplate.id}`;
     activeStartedAtRef.current = null;
     activeLoopCountRef.current = 0;
@@ -738,6 +765,13 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
       props.onClose();
     }
   }, [activeTemplate, clearScrollTimers, props]);
+
+  const handleOpenShare = useCallback(() => {
+    if (!activeTemplate) return;
+    void Haptics.selectionAsync().catch(() => undefined);
+    setMenuOpenForId(null);
+    setShareSheetForId(activeTemplate.id);
+  }, [activeTemplate]);
 
   const handleTogglePause = useCallback((id: string) => {
     setPlaybackState((prev) => {
@@ -1055,7 +1089,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
                     </GlassSurface>
                   ) : null}
 
-                  {props.onDislikeTemplate && activeTemplate ? (
+                  {activeTemplate ? (
                     <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
                       <Pressable
                         accessibilityRole="button"
@@ -1071,7 +1105,7 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
                 </View>
               </View>
 
-              {menuOpen && activeTemplate && props.onDislikeTemplate ? (
+              {menuOpen && activeTemplate ? (
                 <>
                   <Pressable
                     accessibilityRole="button"
@@ -1086,17 +1120,40 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
                     ]}
                   >
                     <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="减少此类推荐"
-                      onPress={handleDislikeCurrent}
+                      accessibilityRole="menuitem"
+                      accessibilityLabel="分享模板"
+                      onPress={handleOpenShare}
                       style={({ pressed }) => [styles.actionMenuItem, pressed && styles.pressed]}
                     >
-                      <EyeOff size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                      <Text style={styles.actionMenuText}>减少此类推荐</Text>
+                      <Share2 size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                      <Text style={styles.actionMenuText}>分享</Text>
                     </Pressable>
+                    {props.onDislikeTemplate ? (
+                      <>
+                        <View style={styles.actionMenuDivider} />
+                        <Pressable
+                          accessibilityRole="menuitem"
+                          accessibilityLabel="减少此类推荐"
+                          onPress={handleDislikeCurrent}
+                          style={({ pressed }) => [styles.actionMenuItem, pressed && styles.pressed]}
+                        >
+                          <EyeOff size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                          <Text style={styles.actionMenuText}>减少此类推荐</Text>
+                        </Pressable>
+                      </>
+                    ) : null}
                   </View>
                 </>
               ) : null}
+
+              <TemplateShareSheet
+                visible={shareSheetOpen}
+                template={activeTemplate}
+                onClose={() => setShareSheetForId(null)}
+                onShareComplete={props.onShareTemplate}
+              />
+
+              <ToastHost inModal bottomOffset={Math.max(insets.bottom + 14, 24) + 124} />
             </>
           ) : null}
         </View>
@@ -1221,6 +1278,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+  },
+  actionMenuDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: COLORS.borderLight,
+    marginHorizontal: 14,
   },
   actionMenuText: {
     fontSize: 14,
