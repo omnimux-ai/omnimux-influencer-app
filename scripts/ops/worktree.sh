@@ -254,7 +254,7 @@ cmd_new() {
   echo "    base:   ${base}"
   echo "    next:   cd ${wt#${ROOT}/}"
   if [ "${do_install}" -eq 0 ]; then
-    echo "            bun install --frozen-lockfile   # or: ln -sfn ../../node_modules node_modules"
+    echo "            bun install --frozen-lockfile   # keep node_modules local to the worktree (symlinks break expo-router/Metro)"
   fi
   echo "            bun run typecheck && bun run lint && bun test && bun run test:ops"
   echo "            git add -A && git commit -m \"${btype}: ...\" && git push -u ${UPSTREAM} ${branch}"
