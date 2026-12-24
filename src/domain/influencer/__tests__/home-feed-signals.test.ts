@@ -45,6 +45,12 @@ describe('home recommendation feed and preview signals contract', () => {
     expect(homeSrc).toContain('SpringPressable');
     expect(homeSrc).toContain('GlassSurface');
     expect(homeSrc).toContain('useThemeAccent');
+    expect(homeSrc).toContain('formatTemplateDurationSec');
+    expect(homeSrc).toContain('styles.templateMetaRow');
+    expect(homeSrc).toContain('styles.templateDuration');
+    expect(homeSrc).toMatch(/templateDuration:\s*\{[\s\S]*?tabular-nums/);
+    expect(homeSrc).not.toContain('durationPill');
+    expect(homeSrc).not.toContain('durPill');
     expect(homeSrc).not.toContain('·');
     expect(homeSrc).not.toContain('✦');
   });
