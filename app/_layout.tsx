@@ -13,12 +13,14 @@ import { OnboardingPortraitReadySheet } from '@/components/onboarding/Onboarding
 import { GlobalAppUpdateModal } from '@/components/ui/AppUpdateModal';
 import { GlobalAuthAndPaywallModals } from '@/components/ui/PaywallModal';
 import { ToastHost } from '@/components/ui/ToastHost';
+import { getWebOrigin } from '@/config/env';
 import {
   buildLinkImportTelemetryHeaders,
   extractReportableRejectedUrl,
   isValidResearchImportId,
   shouldReportLinkTelemetry,
 } from '@/domain/influencer/link-telemetry';
+import { parseTemplateShareLink } from '@/domain/influencer/template-share';
 import { parseShareDeepLink } from '@/native/share-intake';
 import { feedEventQueue } from '@/services/analytics/feed-event-queue';
 import { gatewayApi } from '@/services/api/gateway-client';
@@ -184,7 +186,15 @@ export default function RootLayout() {
               );
               const devAuth = parseDevAuthDeepLink(url);
               if (!devAuth) {
-                handleShareUrl(url);
+                const sharedTemplate = parseTemplateShareLink(url, getWebOrigin());
+      if (sharedTemplate) {
+        router.replace({
+          pathname: '/',
+          params: { template: sharedTemplate.templateId },
+        });
+        return;
+      }
+      handleShareUrl(url);
                 return;
               }
               if (handledDevAuthNoncesRef.current.has(devAuth.nonce)) {
@@ -226,6 +236,14 @@ export default function RootLayout() {
           })();
           return;
         }
+      }
+      const sharedTemplate = parseTemplateShareLink(url, getWebOrigin());
+      if (sharedTemplate) {
+        router.replace({
+          pathname: '/',
+          params: { template: sharedTemplate.templateId },
+        });
+        return;
       }
       handleShareUrl(url);
     };

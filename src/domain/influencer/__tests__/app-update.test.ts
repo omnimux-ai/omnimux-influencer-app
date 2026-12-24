@@ -548,7 +548,7 @@ describe('app version and update check contract', () => {
     const buildMatch = /buildNumber:\s*'([^']+)'/.exec(appConfigSrc);
     expect(versionMatch).not.toBeNull();
     expect(buildMatch).not.toBeNull();
-    expect(appConfigSrc).toContain("LSApplicationQueriesSchemes: ['itms-beta']");
+    expect(appConfigSrc).toMatch(/LSApplicationQueriesSchemes:\s*\[[^\]]*'itms-beta'[^\]]*\]/);
     expect(updateServiceSrc).toContain('executeAppUpdateOpen');
     expect(updateStoreSrc).toContain('formatUpdateOpenErrorMessage');
 

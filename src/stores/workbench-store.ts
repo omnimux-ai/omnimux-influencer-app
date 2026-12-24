@@ -23,9 +23,11 @@ import {
   EXPLORE_ALL_CATEGORIES_KEY,
   mapExploreFeedResponseToTemplates,
   mapExploreSnapshotToTemplates,
+  mapGatewayExploreItem,
   shouldResetExploreTemplatesOnCategoryLoad,
   type ExploreCategoryOption,
   type ExploreFeedMode,
+  type GatewayExploreItem,
 } from '@/domain/influencer/explore-adapter';
 import {
   filterIdentitiesForScope,
@@ -296,6 +298,7 @@ import {
   HERO_TEMPLATES,
   INITIAL_STARMIR_WORKS,
   STYLE_PRESETS,
+  VIDEO_REF_TEMPLATES,
   createInitialIdentities,
   type HeroTemplateItem,
 } from '@/services/api/starmiro-catalog';
@@ -341,9 +344,11 @@ import {
   FAVORITE_TEMPLATE_FEED_CATEGORY_ID,
   mergeFavoriteTemplateLists,
   parseGatewayFavoritesResponse,
+  resolveFavoriteCatalogTemplates,
   toggleFavoriteTemplateList,
   type FavoriteTemplateRecord,
 } from '@/domain/influencer/template-favorites';
+import { isValidShareTemplateId } from '@/domain/influencer/template-share';
 import {
   mapGatewayHotSearchResponse,
   removeRecentSearchItem,
@@ -777,6 +782,11 @@ export interface StudioInitialSubjectDraft {
   meta?: { bytes?: number; mimeType?: string };
 }
 
+export type SharedTemplateResolution =
+  | { status: 'found'; template: HeroTemplateItem }
+  | { status: 'not_found' }
+  | { status: 'error'; message: string };
+
 interface WorkbenchState {
   hydratedScope: IdentityStorageScope | null;
   identities: StreamerIdentity[];
@@ -880,6 +890,7 @@ interface WorkbenchState {
     loadMore?: boolean;
   }) => Promise<void>;
   loadLiveExplore: () => Promise<void>;
+  resolveSharedTemplateById: (templateId: string) => Promise<SharedTemplateResolution>;
   recordFeedEvent: (input: {
     event_type: FeedEventType;
     template_id?: string;
@@ -2956,6 +2967,68 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
   async loadLiveExplore() {
     await get().loadExploreFeed({ category: get().exploreCategory, refresh: true });
+  },
+
+  async resolveSharedTemplateById(templateId) {
+    if (!isValidShareTemplateId(templateId)) {
+      return { status: 'not_found' };
+    }
+    const id = templateId.trim();
+    const auth = useAuthStore.getState();
+
+    if (auth.dataMode === 'mock') {
+      const mockCatalog = [...VIDEO_REF_TEMPLATES, ...HERO_TEMPLATES];
+      const direct = mockCatalog.find((item) => item.id === id);
+      if (direct) {
+        return { status: 'found', template: direct };
+      }
+      const fromFav = resolveFavoriteCatalogTemplates(
+        get().favoriteTemplates,
+        mockCatalog,
+        'mock',
+      ).find((item) => item.id === id);
+      return fromFav ? { status: 'found', template: fromFav } : { status: 'not_found' };
+    }
+
+    const cachedFeedItem = get().liveExploreTemplates.find((item) => item.id === id);
+    if (cachedFeedItem) {
+      return { status: 'found', template: cachedFeedItem };
+    }
+
+    const cachedFavItem = resolveFavoriteCatalogTemplates(
+      get().favoriteTemplates,
+      get().liveExploreTemplates,
+      'live',
+    ).find((item) => item.id === id);
+    if (cachedFavItem) {
+      return { status: 'found', template: cachedFavItem };
+    }
+
+    const apiBaseUrl = getApiBaseUrl();
+    try {
+      const raw = await gatewayApi.fetchExploreTemplateById(auth.token, id);
+      const itemCandidate =
+        raw && typeof raw === 'object' && 'item' in raw
+          ? (raw.item as GatewayExploreItem | undefined)
+          : (raw as GatewayExploreItem | undefined);
+      const mapped = itemCandidate ? mapGatewayExploreItem(itemCandidate, apiBaseUrl) : null;
+      if (mapped && mapped.id === id) {
+        return { status: 'found', template: mapped };
+      }
+      return { status: 'not_found' };
+    } catch (err) {
+      if (err instanceof GatewayError && err.status === 404) {
+        try {
+          const snapshot = await gatewayApi.fetchExplore(auth.token);
+          const { allTemplates } = mapExploreSnapshotToTemplates(snapshot, apiBaseUrl);
+          const matched = allTemplates.find((item) => item.id === id);
+          return matched ? { status: 'found', template: matched } : { status: 'not_found' };
+        } catch {
+          return { status: 'error', message: '模板加载失败，请稍后重试' };
+        }
+      }
+      return { status: 'error', message: '模板加载失败，请稍后重试' };
+    }
   },
 
   recordFeedEvent(input) {

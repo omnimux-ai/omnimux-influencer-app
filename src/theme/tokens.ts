@@ -222,4 +222,31 @@ export const MATERIALS = {
 
 export type GlassMaterialVariant = keyof typeof MATERIALS;
 
+export const SHARE_APP_TONES = {
+  wechat: {
+    bg: 'rgba(74, 222, 128, 0.14)',
+    fg: '#86EFAC',
+  },
+  xiaohongshu: {
+    bg: 'rgba(248, 113, 113, 0.14)',
+    fg: '#FCA5A5',
+  },
+  douyin: {
+    bg: 'rgba(255, 255, 255, 0.10)',
+    fg: '#FFFFFF',
+  },
+  qq: {
+    bg: 'rgba(96, 165, 250, 0.14)',
+    fg: '#93C5FD',
+  },
+  feishu: {
+    bg: 'rgba(45, 212, 191, 0.14)',
+    fg: '#99F6E4',
+  },
+  system: {
+    bg: COLORS.surfaceControl,
+    fg: COLORS.textPrimary,
+  },
+} as const;
+
 export const TOUCH_TARGET_MIN = 44;
