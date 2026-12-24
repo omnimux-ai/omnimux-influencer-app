@@ -6,6 +6,7 @@ import {
   extractExploreCategories,
   extractHomeFeedCategories,
   filterTemplatesByCategory,
+  formatTemplateDurationSec,
   getExploreCategoryLabel,
   isLiveExploreCategoryStale,
   mapExploreFeedResponseToTemplates,
@@ -407,5 +408,22 @@ describe('explore catalog adapter', () => {
     expect(
       filterTemplatesByCategory(mapped.items, 'recommended').map((item) => item.id),
     ).toEqual(['tpl_a', 'tpl_b']);
+  });
+
+  it('formats positive finite template durations in whole seconds and hides invalid values', () => {
+    expect(formatTemplateDurationSec(15)).toBe('15s');
+    expect(formatTemplateDurationSec(12)).toBe('12s');
+    expect(formatTemplateDurationSec(4)).toBe('4s');
+    expect(formatTemplateDurationSec(13.83)).toBe('14s');
+    expect(formatTemplateDurationSec(14.2)).toBe('14s');
+    expect(formatTemplateDurationSec(0.4)).toBe('1s');
+
+    expect(formatTemplateDurationSec(0)).toBe('');
+    expect(formatTemplateDurationSec(-5)).toBe('');
+    expect(formatTemplateDurationSec(Number.NaN)).toBe('');
+    expect(formatTemplateDurationSec(Number.POSITIVE_INFINITY)).toBe('');
+    expect(formatTemplateDurationSec(Number.NEGATIVE_INFINITY)).toBe('');
+    expect(formatTemplateDurationSec(null)).toBe('');
+    expect(formatTemplateDurationSec(undefined)).toBe('');
   });
 });

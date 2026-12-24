@@ -253,6 +253,17 @@ export function filterTemplatesByCategory<T extends { category?: string }>(
 }
 
 /**
+ * Formats a positive finite template video duration in whole seconds (e.g. `15s`),
+ * returning an empty string when duration is unavailable or invalid.
+ */
+export function formatTemplateDurationSec(durationSec: number | null | undefined): string {
+  if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 0) {
+    return '';
+  }
+  return `${Math.max(1, Math.round(durationSec))}s`;
+}
+
+/**
  * Groups items into fixed-size rows for multi-column grids while preserving order.
  */
 export function chunkTemplateRows<T>(items: T[], columns: number = 2): T[][] {
