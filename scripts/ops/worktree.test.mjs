@@ -188,6 +188,8 @@ test('new, audit, sync, and merge end-to-end auto-squash PR, sync main, and clea
     // Create task worktree, add untracked gitignored node_modules inside worktree, and push commit.
     const mk = runWt(primary, ghBin, ['new', 'auto-ship', '--type', 'feat']);
     assert.equal(mk.status, 0, mk.stderr);
+    assert.match(mk.stdout, /bun install --frozen-lockfile/);
+    assert.doesNotMatch(mk.stdout, /ln -sfn/);
     const wt = join(primary, '.worktrees/auto-ship');
     mkdirSync(join(wt, 'node_modules/foo'), { recursive: true });
     writeFileSync(join(wt, 'node_modules/foo/index.js'), 'module.exports = 1;\n');
