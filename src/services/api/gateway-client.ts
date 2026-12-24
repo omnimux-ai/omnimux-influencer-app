@@ -659,6 +659,7 @@ export const gatewayApi = {
       character_task_id?: string;
       video_task_id?: string;
       resolution: '480p' | '720p' | '1080p';
+      quality_tier?: 'fast' | 'pro';
       aspect_ratio?: string;
       prompt?: string;
       duration_sec?: number;

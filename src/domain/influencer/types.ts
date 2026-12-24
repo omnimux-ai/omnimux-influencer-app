@@ -4,6 +4,8 @@ export type MotionMode = 'motion' | 'replace' | 'recreate';
 
 export type VideoGenerationResolution = '480p' | '720p' | '1080p';
 
+export type VideoQualityTier = 'fast' | 'pro';
+
 export type CharacterTier = 'normal' | 'freak' | 'total' | 'cats' | 'dogs';
 
 export type Selection = Record<string, string[]>;
@@ -233,6 +235,7 @@ export interface GatewayTaskInput {
   mode?: MotionMode | StylingPromptMode;
   prompt?: string;
   resolution?: string;
+  quality_tier?: VideoQualityTier;
   duration_sec?: number;
   aspect_ratio?: string;
   character_task_id?: string;

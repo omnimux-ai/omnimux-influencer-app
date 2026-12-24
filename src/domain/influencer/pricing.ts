@@ -3,6 +3,7 @@ import type {
   IdentityModelVersion,
   IdentityResolution,
   VideoGenerationResolution,
+  VideoQualityTier,
 } from './types';
 
 export const CREDITS_PER_USD = 10;
@@ -17,10 +18,17 @@ export const VIDEO_GENERATION_RESOLUTIONS: readonly VideoGenerationResolution[] 
   '1080p',
 ];
 
+export const VIDEO_QUALITY_TIERS: readonly VideoQualityTier[] = ['fast', 'pro'];
+
 export const DEFAULT_VIDEO_RESOLUTION_PRICES_USD: Record<VideoGenerationResolution, number> = {
   '480p': 0.125,
   '720p': 0.2132352,
   '1080p': 0.3014704,
+};
+
+export const DEFAULT_VIDEO_QUALITY_TIER_PRICES_USD: Record<VideoQualityTier, number> = {
+  fast: 0.125,
+  pro: 0.2132352,
 };
 
 export interface CreditQuote {
@@ -269,6 +277,83 @@ export function quoteRemakeVideoCredits(params: {
   }
   return {
     resolution: params.resolution,
+    durationSec: billableDurationSec,
+    pricePerSecondUsd,
+    usd: quote.usd,
+    credits: quote.credits,
+    displayCredits: formatRemakeCreditsNumber(quote.credits),
+  };
+}
+
+export interface RemakeVideoTierCreditQuote extends CreditQuote {
+  tier: VideoQualityTier;
+  resolution: '720p';
+  durationSec: number;
+  pricePerSecondUsd: number;
+  displayCredits: number;
+}
+
+export function resolveVideoQualityTierPricePerSecUsd(params: {
+  tier: VideoQualityTier;
+  dataMode: 'mock' | 'live';
+  pricingConfig: { videoPricePerSecUsd: number; isLiveSynced: boolean };
+  videoQualityTierPricesUsd?: Partial<Record<VideoQualityTier, number>>;
+  videoResolutionPricesUsd?: Partial<Record<VideoGenerationResolution, number>>;
+}): number | null {
+  if (params.dataMode === 'mock') {
+    return DEFAULT_VIDEO_QUALITY_TIER_PRICES_USD[params.tier];
+  }
+
+  const explicit = params.videoQualityTierPricesUsd?.[params.tier];
+  if (explicit != null && Number.isFinite(explicit) && explicit > 0) {
+    return explicit;
+  }
+
+  if (params.tier === 'pro') {
+    const res720p = params.videoResolutionPricesUsd?.['720p'];
+    if (res720p != null && Number.isFinite(res720p) && res720p > 0) {
+      return res720p;
+    }
+  }
+
+  if (!params.pricingConfig.isLiveSynced) {
+    return DEFAULT_VIDEO_QUALITY_TIER_PRICES_USD[params.tier];
+  }
+
+  return null;
+}
+
+export function quoteRemakeVideoTierCredits(params: {
+  durationSec: number | null | undefined;
+  tier: VideoQualityTier;
+  dataMode: 'mock' | 'live';
+  pricingConfig: {
+    videoPricePerSecUsd: number;
+    groupRatio: number;
+    isLiveSynced: boolean;
+  };
+  videoQualityTierPricesUsd?: Partial<Record<VideoQualityTier, number>>;
+  videoResolutionPricesUsd?: Partial<Record<VideoGenerationResolution, number>>;
+}): RemakeVideoTierCreditQuote | null {
+  const billableDurationSec = normalizeBillableVideoDurationSec(params.durationSec);
+  const pricePerSecondUsd = resolveVideoQualityTierPricePerSecUsd({
+    tier: params.tier,
+    dataMode: params.dataMode,
+    pricingConfig: params.pricingConfig,
+    videoQualityTierPricesUsd: params.videoQualityTierPricesUsd,
+    videoResolutionPricesUsd: params.videoResolutionPricesUsd,
+  });
+  if (pricePerSecondUsd == null) {
+    return null;
+  }
+  const ratio = params.dataMode === 'mock' ? 1 : params.pricingConfig.groupRatio;
+  const quote = quoteVideoCredits(billableDurationSec, pricePerSecondUsd, ratio);
+  if (!quote) {
+    return null;
+  }
+  return {
+    tier: params.tier,
+    resolution: '720p',
     durationSec: billableDurationSec,
     pricePerSecondUsd,
     usd: quote.usd,

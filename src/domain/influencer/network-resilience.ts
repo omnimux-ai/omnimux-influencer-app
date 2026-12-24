@@ -1,9 +1,14 @@
 import type { ImageModelPriceEntry } from './identity-design';
-import type { IdentityResolution, VideoGenerationResolution } from './types';
+import type {
+  IdentityResolution,
+  VideoGenerationResolution,
+  VideoQualityTier,
+} from './types';
 import {
   extractGatewayImageModelPrices,
   extractGatewayPricing,
   extractGatewayVersionedImagePrices,
+  extractGatewayVideoQualityTierPrices,
   extractGatewayVideoResolutionPrices,
   hasOptionsBillingQuotes,
   parseGatewayCapabilities,
@@ -204,6 +209,7 @@ export interface RefreshedLivePricingState {
     Partial<Record<string, Partial<Record<IdentityResolution, number>>>>
   >;
   videoResolutionPricesUsd?: Partial<Record<VideoGenerationResolution, number>>;
+  videoQualityTierPricesUsd?: Partial<Record<VideoQualityTier, number>>;
   gatewayCapabilities: GatewayCapabilities;
 }
 
@@ -217,6 +223,7 @@ export interface RefreshedLivePricingPayload {
 export interface RefreshedLivePricingResult extends RefreshedLivePricingState {
   ok: boolean;
   videoResolutionPricesUsd: Partial<Record<VideoGenerationResolution, number>>;
+  videoQualityTierPricesUsd: Partial<Record<VideoQualityTier, number>>;
 }
 
 /**
@@ -234,6 +241,7 @@ export function mergeRefreshedLivePricing(
   const shouldRefreshPricing = hasPricing || optionsHasQuotes;
   const fallbackRatio = optionsHasQuotes ? (readDefaultGroupRatio(fetched.groupsData) ?? 1) : 1;
   const currentVideoPrices = current.videoResolutionPricesUsd ?? {};
+  const currentTierPrices = current.videoQualityTierPricesUsd ?? {};
   const nextImagePrices = shouldRefreshPricing
     ? extractGatewayImageModelPrices(fetched.pricingData, fetched.optionsData, fallbackRatio)
     : current.imageModelPricesUsd;
@@ -243,6 +251,33 @@ export function mergeRefreshedLivePricing(
   const nextVideoPrices = shouldRefreshPricing
     ? extractGatewayVideoResolutionPrices(fetched.pricingData, fetched.optionsData, fallbackRatio)
     : currentVideoPrices;
+  const mergedVideoPrices =
+    !hasPricing && Object.keys(nextVideoPrices).length === 0
+      ? currentVideoPrices
+      : nextVideoPrices;
+  const videoSection =
+    fetched.optionsData &&
+    typeof fetched.optionsData === 'object' &&
+    fetched.optionsData.video &&
+    typeof fetched.optionsData.video === 'object' &&
+    !Array.isArray(fetched.optionsData.video)
+      ? (fetched.optionsData.video as Record<string, unknown>)
+      : null;
+  const hasQualityTiersSection = Boolean(
+    videoSection &&
+      videoSection.quality_tiers &&
+      typeof videoSection.quality_tiers === 'object' &&
+      !Array.isArray(videoSection.quality_tiers) &&
+      Object.keys(videoSection.quality_tiers as Record<string, unknown>).length > 0,
+  );
+  const nextTierPrices = shouldRefreshPricing
+    ? extractGatewayVideoQualityTierPrices(fetched.optionsData, mergedVideoPrices, fallbackRatio)
+    : currentTierPrices;
+  const shouldPreserveTierPrices =
+    !hasOptions ||
+    !videoSection ||
+    (hasQualityTiersSection && Object.keys(nextTierPrices).length === 0) ||
+    (!optionsHasQuotes && Object.keys(nextTierPrices).length === 0);
   return {
     ok: fetched.hasToken ? hasOptions : hasPricing,
     pricingConfig: shouldRefreshPricing
@@ -256,10 +291,8 @@ export function mergeRefreshedLivePricing(
       !hasPricing && Object.keys(nextVersionPrices).length === 0
         ? current.imageModelVersionPricesUsd
         : nextVersionPrices,
-    videoResolutionPricesUsd:
-      !hasPricing && Object.keys(nextVideoPrices).length === 0
-        ? currentVideoPrices
-        : nextVideoPrices,
+    videoResolutionPricesUsd: mergedVideoPrices,
+    videoQualityTierPricesUsd: shouldPreserveTierPrices ? currentTierPrices : nextTierPrices,
     gatewayCapabilities: hasOptions
       ? parseGatewayCapabilities(fetched.optionsData)
       : current.gatewayCapabilities,
