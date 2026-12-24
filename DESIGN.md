@@ -1,5 +1,5 @@
 ---
-version: "4.0"
+version: "4.1"
 name: "Starmiro Atelier Glass & Tonal Motion"
 description: "A darkroom-first mobile creative studio for women creators combining Apple optical clarity, continuous-curvature squircles, and generous whitespace with Google Material-inspired soft dynamic tonal accents, pill CTAs, and interruptible spring motion. Neutral obsidian surfaces protect female skin tones and garment color accuracy; translucent Liquid Glass and blur belong strictly to floating chrome."
 
@@ -275,9 +275,9 @@ components:
 
 # DESIGN.md — 星镜拍（Starmiro）品牌视觉与全端 UI 设计规范
 
-> **设计体系名称**：`Atelier Glass & Tonal Motion`（v4.0 高定光影暗房 × 活力交互）
+> **设计体系名称**：`Atelier Glass & Tonal Motion`（v4.1 高定光影暗房 × 活力交互）
 > **仓库范围**：`omnimux-influencer-app`（iOS / Android / Web H5 全端与品牌宣发视觉）
-> **方法论基准**：融合 `VoltAgent/awesome-design-md`（YAML 机器可读 Token 头 + `{token.ref}` 强引用 + 标准组件词典与缺口追踪）与 Apple 光学通透秩序、Google 动态色调及弹性交互语法。
+> **方法论基准**：以 YAML 机器可读 Token 头 + `{token.ref}` 强引用 + Apple 光学通透秩序 + Google 动态色调与弹性交互为骨架，融合原生导航语义、动效频次门控、手势两阶段物理、表单防错恢复与认知负荷控制。
 > **权威地位**：本文件是星镜拍所有页面路由、共享组件、设计 Token、界面文案、App Icon 及对外宣发样机视觉的**单一真源（Single Source of Truth）**，并在 [`AGENTS.md`](./AGENTS.md) 注册强制执行。
 
 ---
@@ -287,6 +287,14 @@ components:
 ### 1.1 North Star
 
 **底层画布保持绝对中性的暗房秩序，让女性人像肤色与服装面料色准零干扰地呈现；悬浮控制层采用克制的光学通透玻璃材质与充裕留白，让导航与工具退居幕后；主按钮、选中容器、关键数字与交互反馈引入柔和明亮的动态主题色与物理弹簧动效，令产品既精致克制，又年轻友好、充满生命力。**
+
+**品牌正反属性锚点（防止演进时失真为临近失败形态）**：
+
+| 目标属性 | 临近失真反属性（禁止滑向） | 可观测落点 |
+| :--- | :--- | :--- |
+| 暗房影棚精准 | 冷峻极客工控 | 纯中性黑底 `#09090B` + `tabular-nums`，但保留温润中文措辞与饱满女性人像主视觉 |
+| 柔雾年轻活力 | 甜腻荧光买量粉 | 4 套低眩光柔和动态色（如 `#F29BB5` 配深墨字 `#1A0B11`），强调色面积 `<= 12%` 且零发光阴影 |
+| 光学通透轻盈 | 内容卡片泛滥玻璃化 | 玻璃模糊仅限顶栏、底栏 Dock、悬浮控制钮等铬件层，内容卡片坚持哑光色调表面 |
 
 ### 1.2 Surface Archetype & Audience
 
@@ -312,7 +320,9 @@ components:
 3. 共享实现（[`src/theme/tokens.ts`](./src/theme/tokens.ts) 与 [`src/components/ui/`](./src/components/ui/)）；
 4. 历史市场研究文档（[`docs/market-research-and-brand-positioning.md`](./docs/market-research-and-brand-positioning.md)）与旧版宣发稿。
 
-**唯一技术栈**：React Native `StyleSheet` + [`src/theme/tokens.ts`](./src/theme/tokens.ts)（Web 壳层配合 [`app/+html.tsx`](./app/+html.tsx)）+ `lucide-react-native` 单一图标库。严禁引入第二套 CSS/Tailwind/UI 组件库。
+**唯一技术栈**：React Native `StyleSheet` + [`src/theme/tokens.ts`](./src/theme/tokens.ts)（Web 壳层配合 [`app/+html.tsx`](./app/+html.tsx)）+ `lucide-react-native` 单一图标库；动效与手势沿用仓内已安装的 RN `Animated`（原生驱动）与 `react-native-gesture-handler`。严禁引入第二套 CSS/Tailwind/UI 组件库或未授权的新动画依赖。
+
+**精修与重设计边界及豁免升格**：日常 PR 属于**精修（Refinement）**，必须保留本规范锁定的色板、字体、圆角体系与既有业务行为，严禁夹带重设计；仅在用户明确批准替换视觉世界时才更新 `DESIGN.md` 全局基线。同一局部视觉例外若连续出现 `>= 3` 次，须正式升格写入本规范变体或 Token，或按漂移清理，不得长期靠临时豁免维持。
 
 ### 1.5 Design Dials
 
@@ -365,7 +375,7 @@ components:
 
 > **颜色角色约束**：
 > - **主按钮**：使用 `{accents.active.primary}` 实底 + `{accents.active.on-primary}` 深墨字（禁止在浅亮主题色上使用纯白字）。
-> - **柔和选中容器与胶囊标签**：使用 `{accents.active.container}` + `{accents.active.on-container}`，常规状态无硬灰框；需要强选焦点时仅加单层 `1px` `{accents.active.border}`（`>= 3:1`）。
+> - **柔和选中容器与胶囊标签**：使用 `{accents.active.container}` + `{accents.active.on-container}`，常规状态无硬灰框；容器内次级文字须沿用同色系调和文字（严禁糊上发脏纯灰）；需要强选焦点时仅加单层 `1px` `{accents.active.border}`（`>= 3:1`）。
 > - **局部氛围微光（`glow`）**：仅限会员星钻总额卡片或关键状态焦点区以极柔和方式点缀，禁止铺满整页背景或做霓虹光斑。
 > - **人像对比与媒体浮条**：保持纯中性玻璃，避免主题色渗入用户肤色判断区。
 
@@ -430,6 +440,8 @@ components:
    - 必须按「**1. 邻近性与留白 → 2. 字阶与字重对比 → 3. 柔和表面色差（Tonal Shift） → 4. 极细单层分割线**」顺序建立结构。
    - **能用色差和留白分清，就不加 `borderWidth: 1`**。同质分组列表（如「我的」「关于」页导航项）应合并为一张无外框 `{colors.surface-card}` 柔和面板，内部行间仅用左缩进 `hairline` 或留白分隔。
    - **嵌套边框硬上限 `<= 2` 层**；严禁带边面板内再包带边轨道、带边小卡和带边缩略图（Card-ception）。
+   - **禁单侧装饰色条**：禁止在连续曲率圆角卡片的左侧、顶部等单边添加 `borderLeftWidth` 装饰色条（所有状态均优先用完整细边、柔和底色或前置图标/标签表达）。
+   - **认知负荷控制（工作记忆 `<= 4`）**：单步工具栏或弹层中并列的显性决策项保持精简（建议 `<= 4` 组），次要参数收纳进渐进披露抽屉；避免「记忆桥」，在造型微调与生成确认步骤中保持当前 `出镜形象` 与 `参考视频` 缩略上下文可见。
 2. **间距网格（4 / 8pt 基准）**：
    - 统一复用 `SPACING`（`xs: 4`、`sm: 8`、`md: 12`、`lg: 16`、`xl: 24`、`xxl: 32`、`section: 28`）。
    - 由父容器掌控模块间距，子组件只管内部 padding，禁止三层包裹叠加冗余留白。
@@ -476,19 +488,34 @@ components:
 
 ## 7. Motion Physics & Tactile Feedback
 
-1. **物理弹簧驱动（替代生硬跳变与繁复水波纹）**：
+1. **4 档动效频次门控（克制优于堆砌）**：
+   - **极高频（100+ 次/天，如顶/底 Tab 切换、滚动浏览、搜索键入）**：零多余进场或位移切换动画，优先直切保持跟手。
+   - **常规高频（数十次/天，如按压、筛选点选、列表行点击）**：极克制反馈（`<= 150ms` 或轻触弹簧）；**列表行点击优先底色微提亮，避免整行宽卡片剧烈缩放**。
+   - **偶发操作（BottomSheet 抽屉、模式弹层、Toast）**：标准弹簧过渡（`MOTION_SPRINGS.sheet` / `MOTION_SPRINGS.toast`）。
+   - **首次/稀有时机（新手指引、首张形象完成）**：允许适度轻盈动效增强成就感，且必须支持跳过与减少动效降级。
+
+2. **物理弹簧、原点约束与状态先行**：
    - 交互热路径统一复用 RN 原生驱动（`useNativeDriver: true`）`Animated.spring` 预设，并强制在启动新动画前 `stopAnimation()` 保证**可随时打断**：
-     - **`{motion.spring-tactile}`**（`damping: 22, stiffness: 420, mass: 0.8`）：所有主/次按钮、工具卡、模板卡按压（`scale: 0.96`，禁止小于 `0.95`），松开带轻微回弹。
+     - **`{motion.spring-tactile}`**（`damping: 22, stiffness: 420, mass: 0.8`）：主/次按钮、工具卡、模板卡按压（`scale: 0.96`，禁止小于 `0.95`），松开带轻微回弹。
      - **`{motion.spring-morph}`**（`damping: 26, stiffness: 320, mass: 0.9`）：`SegmentedTrack` 胶囊指示器滑动微变形与状态切换（首次挂载不闪跳）。
      - **`{motion.spring-sheet}`**（`damping: 28, stiffness: 280, mass: 0.95`）：`BottomSheetModal` 与 `RemakeStyleDock` 抽屉弹出、吸附档位切换。
      - **`{motion.spring-toast}`**（`damping: 24, stiffness: 340, mass: 0.85`）：`ToastHost` 浮层胶囊上浮进场。
-2. **性能与无障碍边界**：
+   - **禁从 `scale(0)` 凭空出现**：弹层与浮层进场须从 `scale(0.94–0.96)` + `opacity: 0` 起步；触发点锚定的浮出菜单从触发源方向展开，居中模态弹窗保持居中缩放。
+   - **状态在点击瞬间提交**：禁止等待动画结束回调才更新选中/开关状态，禁止在动画期间禁用按钮或忽略快速连点；连点时必须从当前帧位置平滑转向最后一次意图。
+
+3. **手势两阶段规范（贴合 `react-native-gesture-handler` + RN `Animated`）**：
+   - **Track 阶段（手指按住）**：位置与手指 `1:1` 直接跟随，**零缓动、零弹簧滞后、零逐帧 React `setState`**，边界外施加柔和阻尼阻力。
+   - **Release 阶段（手指松开）**：携带松手速度交接回原生驱动弹簧，短快甩按动量意图吸附档位，飞行途中允许随时重新抓取并从当前位置继续拖拽。
+
+4. **性能与无障碍边界**：
    - 仅动画合成属性（`transform`、`opacity`），严禁交互热路径动画 `width`、`height`、`padding`、`margin`。
    - 禁止列表项、筛选结果逐行淡入或卡片/角标无意义循环漂浮。
    - 统一通过 `AccessibilityInfo.isReduceMotionEnabled()` 订阅无障碍设置：开启减少动效时剥离位移与缩放，仅保留平稳透明度变化或瞬时直切。
-3. **Show, Don't Tell & Toast 严格作用域**：
+
+5. **Show, Don't Tell & Toast 严格作用域**：
    - 开关切换、主题色板切换、造型点选、参数联动、模式路由等已经在控件/画面中直接呈现的变化，**严禁**再弹 Toast 或横幅重复播报。
-   - `ToastHost` 仅允许用于 3 类场景：① 阻塞或操作失败；② 需用户介入补救的异常（星钻不足、授权过期、通道不可用）；③ 原地无视觉变化的后台动作回执（已复制、已保存到相册）。
+   - `ToastHost` 仅允许用于 3 类场景：① 非表单/非交易的轻量阻塞或提示；② 需关注的状态回执但无原地变更；③ 原地无视觉变化的后台动作回执（已复制、已保存到相册）。
+   - **持久报错红线**：保存失败、任务生成失败、StoreKit 支付失败与表单校验错误**严禁仅靠 3–5 秒自动消失的 `ToastHost` 汇报**，必须持久展示在对应行内或 `ModalActionNotice` 区域直至问题解决或用户手动关闭。
    - 严禁往用户可见 UI 注入测试专用文案。
 
 ---
@@ -531,6 +558,22 @@ components:
 - `app/works.tsx`（作品）：任务队列、自适应网格与全屏玻璃控制条预览。
 - `app/me.tsx`、`app/about.tsx` & `app/recharge.tsx`（我的 / 关于 / 星钻会员）：Apple 式柔和分组列表（含默认收起、点击展开的 4 色「主题色」菜单项）、高亮 `display-kpi` 星钻余额与无硬框会员套餐卡。
 
+### 8.4 原生导航呈现语义、草稿保护与表单防错
+
+1. **Expo Router 导航与呈现语义**：
+   - **深入用 `push`，告别过期态用 `replace`**：返回键撤销的是导航而非已完成的业务事件（如 `identities -> identity-studio`、`index -> search` 用 `push`；新手指引完成、壁垒登录、支付完成后退栈用 `replace`，避免返回重入旧页）。
+   - **就地唤醒保持上下文**：从 `remake` 或 `identity-studio` 中因点击生成/保存而唤起的登录或会员墙（`PaywallModal`），完成后关闭并返回原工作台，保留已选形象、参考视频与草稿。
+   - **呈现方式即语义**：短时打断（`RemakeGenerateSheet`、`TemplateShareSheet`、重命名/选项菜单）用 `BottomSheetModal`；沉浸预览（`TemplateVideoPreviewModal`、`FullscreenVideoViewer`、`FullscreenImageViewer`）用全屏浮层配显式关闭；多步流程走独立页面栈，禁止在一个 Sheet 内不断叠放多步子流程。
+2. **返回规则与未保存草稿保护**：
+   - 页内临时态（搜索激活态、历史删除模式、展开抽屉）优先消费首次返回，再次返回才退出页面。
+   - 仅两种场景允许阻断返回：① 不可逆请求正在进行中（展示明确进度）；② 含未保存编辑的弹窗/表单（弹二次确认）。
+   - **含未保存自定义提示词或参考图草稿的 Sheet 禁止点击外部遮罩静默丢弃**。
+   - 冷启动等待鉴权与会话态就绪后再落页（防止先闪现登录页再跳首页）；外部 `xingjingpai://template?id=...` 深链须挂载首页作为底层返回栈。
+3. **表单防错、幂等防重提与乱序响应保护**：
+   - **禁预禁用主提交钮遮掩校验**：未填合规前保持可点击并在点击后给出明确行内原因；**仅在请求在途态禁用/加锁防连点**（严守星钻扣费生成与 StoreKit 2 购买幂等）。
+   - **宽容输入与不拦粘贴**：链接导入、验证码、搜索与重命名输入框禁止拦截粘贴；校验前自动修剪首尾空白；提交失败完整保留用户已输入内容；用户修正输入时立即清除对应行内报错与错误描边。
+   - **过期响应保护**：高频切换云端造型分类、子标签或槽位时，须丢弃先发后到的过期响应，禁止旧数据覆盖当前新选择。
+
 ---
 
 ## 9. UI Copy, Naming & Controlled Glossary
@@ -544,7 +587,8 @@ components:
 3. **中文洁净规则**：
    - **严禁使用中点（`·`）作界面分隔符**，改用间距、换行或独立次级文字。
    - 剔除容器废词（`管理 / 中心 / 工厂 / 列表 / 专区 / 大全`）、`进行 + 动词`、推销词（`智能 / 极速 / 一键开启 / 极致体验 / 全方位`）及翻译腔（`你的设备` → `本机`，`检测到` → `发现`，`点击这里查看` → `查看说明`）。
-   - 报错公式：「发生了什么 + 原因 + 下一步操作」，不裸抛 HTTP 状态码。
+   - 报错公式：「发生了什么 + 原因 + 下一步操作」，不裸抛 HTTP 状态码；**禁止「抱歉」「哎呀」等拟人道歉腔**，平静直述事实与恢复动作；重试按钮尽量指明重试对象（如 `重试加载模板`、`重新上传照片`）。
+   - **动词与回执一致**：触发动作与完成回执沿用同一动词族（如 `保存图片` → `已保存到相册`、`复制链接` → `已复制`、`生成视频` → `已加入队列`），每个控件文案脱离上下文单读仍能准确表达点击结果。
 4. **星镜拍官方统一词表**：
 
 | 概念 | 标准用词 | 禁止混用词 |
@@ -590,7 +634,8 @@ components:
 - **视口范围**：iOS `375–430pt` 竖屏主视口（iPhone SE / 标准 / Pro Max）；Android 自适应全宽；Web/H5 在桌面宽屏下居中限宽 `maxWidth: 430`，所有交互仅靠点击完成，不依赖 hover。
 - **触控热区**：所有可点击控件最小热区 `TOUCH_TARGET_MIN = 44pt`（Android `48dp` / Web `44px`），相邻触控目标间距 `>= 8pt`，严禁热区重叠。
 - **安全区与键盘避让**：顶栏、底栏与 BottomSheet 必须消费 `useSafeAreaInsets()` 避让灵动岛/刘海与底部 Home 指示条；含 `<TextInput>` 的弹窗必须使用 `KeyboardAvoidingView` 保证输入框与提交钮不被软键盘遮挡。
-- **手势防冲突**：避免在 iOS 左边缘返回手势热区内放置强拦截横向滑动；拖拽/滑块功能须具备点击替代入口。
+- **手势防冲突**：避免在 iOS 左边缘返回手势热区内放置强拦截横向滑动；拖拽/滑块功能须具备点击替代入口；在横向分类条、`ReferenceTemplateCarousel` 或造型横轨上起手的竖向滑动必须仍能顺畅滚动外层页面。
+- **Web/H5 原生手感 CSS 基线**：hover 态限定在 `@media (hover: hover) and (pointer: fine)` 防止触屏点击后粘滞；使用 `100dvh` 而非 `100vh`；交互按钮启用 `touch-action: manipulation` 与 `user-select: none`（正文保持可选）；弹层/抽屉滚动容器启用 `overscroll-behavior: contain`；**禁止**设置 `user-scalable=no` 或 `maximum-scale=1` 锁死缩放。
 
 ---
 
@@ -599,10 +644,12 @@ components:
 ### 11.1 Single-Component Iteration Rules
 
 1. 每次修改聚焦 1 个共享原语或 1 个页面路由，优先通过 `{components.*}`、`{colors.*}`、`{accents.*}`、`{materials.*}`、`{typography.*}`、`{rounded.*}` 与 `{motion.*}` 对齐规范，不在页面散写魔法值。
-2. **交付前减法自检**：逐项追问「如果删掉这层边框、这个角标、这句副标题或这条 Toast，用户能否顺利完成核心操作？」——只要不影响，立即删除。
-3. **验证闭环**：
-   - 纯文档改动：`git diff --check`、路径与链接校验、`bun run check:hygiene`、`gitleaks`。
-   - UI / Token / 原语改动：`bun run check`（`typecheck` + `lint` + `bun test`）、`bun run check:hygiene`、`bun run check:versions`、`gitleaks`，以及通过 [`scripts/ops/sim-verify.mjs`](./scripts/ops/sim-verify.mjs) 在隔离端口 iOS Simulator（含 `390pt` 窄屏、展开 Sheet/抽屉、主题色切换前后）实看渲染截图，并将关键截图存至仓库外会话目录后内联嵌在最终回复正文中。
+2. **交付前减法自检与反“美容凑数”原则**：逐项追问「如果删掉这层边框、这个角标、这句副标题或这条 Toast，用户能否顺利完成核心操作？」——只要不影响，立即删除。若页面感觉平淡或单薄，优先检查真实女性样片构图、状态完整性与信息层级，严禁靠反复调整圆角、阴影或堆叠微动效凑数。
+3. **漂移根因分流、极端数据与验证闭环**：
+   - **4 类漂移分流与修复顺序**：发现问题先归类为 `Missing Token` / `One-Off Implementation` / `Conceptual Mismatch` / `Local Defect` 并于最窄层修复；按 `1. 任务阻断、丢数与无障碍 -> 2. 缺失状态 -> 3. 流程与层级漂移 -> 4. 视觉微调` 推进。
+   - **真实极端数据与交互后防抖动**：覆盖超长中英文混排模板名、缺省封面、`0 / 1 / 99999` 星钻余额、`已复制` 等态切换不引起按钮宽跳、行内报错不顶跑底部主操作钮，并确认同起点前后对比（相同数据/排序/筛选/滚动位/视口/主题）及跨状态连续性（切页或切视图不丢核心选择）。重设计评审须补答「旧版哪里更好」防止关键易用性退化。
+   - **轻量设计决策记录（DDR）**：涉及跨页面 Token、原语或导航结构调整时，在 PR 描述记录简要 `背景 / 决策 / 代价 / 备选方案 / 证据`，防止后续反复摇摆。
+   - **原生实测诚实边界**：纯文档改动跑 `git diff --check`、路径与链接校验、`bun run check:hygiene`、`gitleaks`。UI / Token / 原语改动跑 `bun run check`、`bun run check:hygiene`、`bun run check:versions`、`gitleaks`，以及通过 [`scripts/ops/sim-verify.mjs`](./scripts/ops/sim-verify.mjs) 在隔离端口 iOS Simulator（含 `390pt` 窄屏、展开 Sheet/抽屉、主题色切换前后；多模拟器并存时显式指定 `xcrun simctl io <UDID> screenshot`）实看渲染截图，并将关键截图存至仓库外会话目录后内联嵌在最终回复正文中。**Web 预览不能替代 iOS Simulator 原生验收，Simulator 截图也不能替代真机 Release 构建的 60fps 与手势跟手性声明**；动效验收须配合录屏核查慢拖、快甩、反转、取消与中途再次抓取。
 
 ### 11.2 Rollout Status & Known Gaps
 
@@ -610,7 +657,7 @@ components:
 
 | 模块 | 当前状态（基于主干代码核验） | 后续专项 PR 计划 |
 | :--- | :--- | :--- |
-| **`DESIGN.md` v4.0 规范** | 已落地（PR #183） | 持续随设计演化同步 |
+| **`DESIGN.md` v4.1 规范** | 已升级（从 v4.0 增量吸收导航语义、动效频次门控、手势两阶段、表单防错与极端数据验收） | 持续随设计演化同步 |
 | **Token 基建与动态 4 色主题** | 已落地：`theme-accent.ts`、`theme-storage.ts`、`theme-store.ts`、`use-theme-accent.ts` 与扩展 `tokens.ts`（含 `TYPOGRAPHY`、`MOTION_SPRINGS`、`MATERIALS`、`SQUIRCLE`），全端页面与组件均接入 `useThemeAccent()` | 持续维护 |
 | **光学玻璃与物理弹簧原语** | 已落地：`GlassSurface`（`expo-glass-effect` + `expo-blur` + 降级）、`SpringPressable`、`useAccessibilityPrefs`、核心原语（`InkButton`、`OverlayHeader`、`BottomSheetModal`、`SegmentedTrack`、`ToastHost`），并覆盖 `RetouchComposer`、`ReferenceTemplateCarousel` 与全屏预览浮条（淡出动画祖先传 `allowLiquidGlass={false}`） | 持续维护 |
 | **P0 / P1 / P2 全端页面与组件迁移** | 已落地：P0（`app/index.tsx`、`app/remake.tsx`、`RemakeStyleDock`、`RemakeGenerateSheet`、`app/me.tsx`）与 P1/P2（`works`、`recharge`、`about`、`identities`、`identity-studio` 含单视图/三视图/六视图、`upscale-video`、`upscale-image` 及全部弹层/预览/辅助组件）已完成连续曲率、边框减法、裸色与裸圆角收敛 | 持续维护 |
