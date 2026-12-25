@@ -241,6 +241,22 @@ function sanitizePersistedShotExpiry(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function sanitizePersistedShotFileIds(
+  rawFileIds: StreamerIdentity['remoteShotFileIds'],
+  remoteShots: Partial<Record<ShotSlotId, string>>,
+): Partial<Record<ShotSlotId, string>> | undefined {
+  if (!rawFileIds || typeof rawFileIds !== 'object') return undefined;
+  const out: Partial<Record<ShotSlotId, string>> = {};
+  for (const slot of PERSISTED_SHOT_SLOTS) {
+    if (!remoteShots[slot]) continue;
+    const val = rawFileIds[slot];
+    if (typeof val === 'string' && val.trim()) {
+      out[slot] = val.trim();
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function sanitizePersistedShotMeta(
   shotMeta: StreamerIdentity['shotMeta'],
 ): StreamerIdentity['shotMeta'] | undefined {
@@ -366,6 +382,7 @@ export function parsePersistedIdentityPayloadRaw(
           : { shots: baseShots, remoteShots: baseRemoteShots, preferredPreview: undefined };
       const shots = migrated.shots;
       const remoteShots = migrated.remoteShots;
+      const remoteShotFileIds = sanitizePersistedShotFileIds(obj.remoteShotFileIds, remoteShots);
       const remoteShotExpiresAt = sanitizePersistedShotExpiry(obj.remoteShotExpiresAt, remoteShots);
       const rawPreview = normalizePersistedUri(obj.previewAsset, reanchorUri);
       const previewAsset =
@@ -395,6 +412,7 @@ export function parsePersistedIdentityPayloadRaw(
         shots,
         ...(shotMeta ? { shotMeta } : {}),
         ...(Object.keys(remoteShots).length > 0 ? { remoteShots } : {}),
+        ...(remoteShotFileIds ? { remoteShotFileIds } : {}),
         ...(remoteShotExpiresAt ? { remoteShotExpiresAt } : {}),
         ...(obj.gatewayTaskId ? { gatewayTaskId: obj.gatewayTaskId } : {}),
         ...(typeof obj.multiviewAsset === 'string' && obj.multiviewAsset

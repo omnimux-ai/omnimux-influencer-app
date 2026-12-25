@@ -419,7 +419,7 @@ describe('optimistic submission tasks and scoped upload cache', () => {
     expect(workbenchSrc).toContain('dispatchingSubmit');
 
     expect(remakeSrc).toContain('preuploadLocalImage');
-    expect(remakeSrc).toContain('preuploadRefVideo');
+    expect(remakeSrc).toContain('preuploadRemakeLocalAssets');
     expect(remakeSrc).toContain('remakeSubmitGuardRef');
     expect(remakeSrc).toContain('dispatchingSubmit');
 

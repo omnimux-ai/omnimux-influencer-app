@@ -511,7 +511,7 @@ describe('ui cleanliness contract', () => {
     expect(remakeSrc).toMatch(/slotMeta:\s*\{[\s\S]*?tabular-nums/);
     expect(remakeSrc).not.toContain('slotFootRow');
     expect(remakeSrc).not.toContain('>换形象<');
-    expect(remakeSrc).toContain('accessibilityLabel="更换出镜形象"');
+    expect(remakeSrc).toContain("'更换出镜形象'");
     expect(remakeSrc).toContain('accessibilityLabel="选取参考视频"');
     expect(remakeSrc).toContain('>选择视频<');
     expect(remakeSrc).not.toContain('>导入链接<');

@@ -30,6 +30,8 @@ export interface RemakeCustomSheetProps {
   initialImages: RefImageItem[];
   allowedCustomMax: number;
   remainingTotal: number;
+  archivedImageIds?: ReadonlySet<string>;
+  onReplaceArchivedImage?: (imageId: string) => void;
   onClose: () => void;
   onSave: (draft: { prompt: string; images: RefImageItem[] }) => void;
 }
@@ -146,22 +148,43 @@ function RemakeCustomSheetContent(props: Omit<RemakeCustomSheetProps, 'visible'>
         <View style={styles.refRow}>
           {draftImages.map((img, idx) => {
             const isOverflow = idx >= props.allowedCustomMax;
+            const isArchived = Boolean(props.archivedImageIds?.has(img.id));
             return (
               <View key={img.uri} style={styles.refSlotWrap}>
-                <View
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isArchived ? `第 ${idx + 1} 张参考图已归档，点按替换` : `已选第 ${idx + 1} 张参考图`
+                  }
+                  disabled={!isArchived || !props.onReplaceArchivedImage}
+                  onPress={() => {
+                    if (isArchived && props.onReplaceArchivedImage) {
+                      props.onReplaceArchivedImage(img.id);
+                    }
+                  }}
                   style={[
                     styles.refThumbFrame,
-                    { borderColor: isOverflow ? COLORS.errorBorder : accent.border },
+                    {
+                      borderColor: isOverflow
+                        ? COLORS.errorBorder
+                        : isArchived
+                          ? COLORS.warningBorder
+                          : accent.border,
+                    },
                   ]}
                 >
                   <Image
                     source={img.uri}
-                    accessibilityLabel={`已选第 ${idx + 1} 张参考图`}
-                    style={StyleSheet.absoluteFill}
+                    style={[StyleSheet.absoluteFill, isArchived && styles.refThumbArchived]}
                     contentFit="cover"
                     contentPosition="top"
                   />
-                </View>
+                </Pressable>
+                {isArchived ? (
+                  <Text style={styles.archivedCaption} numberOfLines={1}>
+                    已归档
+                  </Text>
+                ) : null}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`移除第 ${idx + 1} 张参考图`}
@@ -255,8 +278,17 @@ const styles = StyleSheet.create({
   },
   refSlotWrap: {
     width: 54,
-    height: 54,
     position: 'relative',
+    alignItems: 'center',
+    gap: 4,
+  },
+  refThumbArchived: {
+    opacity: 0.42,
+  },
+  archivedCaption: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.warning,
   },
   refThumbFrame: {
     ...SQUIRCLE,

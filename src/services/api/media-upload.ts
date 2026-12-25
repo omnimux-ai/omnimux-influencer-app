@@ -54,9 +54,20 @@ interface PresignEnvelope extends UploadGatewayEnvelope {
 
 interface ConfirmEnvelope extends UploadGatewayEnvelope {
   data?: {
+    file_id?: string;
     file_url?: string;
     expires_at?: string;
+    retention_class?: string;
   };
+}
+
+export type GatewayUploadPurpose = 'influencer_reusable_image' | 'influencer_app_reference_video';
+
+export interface UploadedGatewayMediaResult {
+  fileUrl: string;
+  fileId?: string;
+  expiresAt?: number;
+  retentionClass?: string;
 }
 
 export async function uploadLocalMediaToGateway(params: {
@@ -65,7 +76,8 @@ export async function uploadLocalMediaToGateway(params: {
   fileName: string;
   mimeType: string;
   fileSize?: number;
-}): Promise<{ fileUrl: string; expiresAt?: number }> {
+  purpose?: GatewayUploadPurpose;
+}): Promise<UploadedGatewayMediaResult> {
   const baseUrl = getApiBaseUrl();
   const { blob, actualSize, normalizedMime } = await readValidatedUploadBlob({
     localUri: params.localUri,
@@ -87,6 +99,7 @@ export async function uploadLocalMediaToGateway(params: {
         file_name: params.fileName,
         mime_type: normalizedMime,
         file_size: actualSize,
+        ...(params.purpose ? { purpose: params.purpose } : {}),
       }),
     },
     UPLOAD_CONTROL_TIMEOUT_MS,
@@ -104,6 +117,9 @@ export async function uploadLocalMediaToGateway(params: {
       } as unknown as Blob);
     }
     form.append('file_name', params.fileName);
+    if (params.purpose) {
+      form.append('purpose', params.purpose);
+    }
 
     const streamRes = await fetchUploadStep(
       `${baseUrl}/api/v1/files/upload/stream`,
@@ -124,7 +140,9 @@ export async function uploadLocalMediaToGateway(params: {
     }
     return {
       fileUrl: streamBody.data.file_url,
+      ...(streamBody.data.file_id ? { fileId: streamBody.data.file_id } : {}),
       expiresAt: parseGatewayUploadExpiresAt(streamBody.data.expires_at, streamBody.data.file_url),
+      ...(streamBody.data.retention_class ? { retentionClass: streamBody.data.retention_class } : {}),
     };
   }
 
@@ -187,6 +205,10 @@ export async function uploadLocalMediaToGateway(params: {
   }
   return {
     fileUrl: confirmBody.data.file_url,
+    ...(confirmBody.data.file_id || ticket.file_id
+      ? { fileId: confirmBody.data.file_id || ticket.file_id }
+      : {}),
     expiresAt: parseGatewayUploadExpiresAt(confirmBody.data.expires_at, confirmBody.data.file_url),
+    ...(confirmBody.data.retention_class ? { retentionClass: confirmBody.data.retention_class } : {}),
   };
 }

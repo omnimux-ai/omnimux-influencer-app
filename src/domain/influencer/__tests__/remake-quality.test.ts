@@ -307,7 +307,7 @@ describe('remake video quality pricing, availability, and UI contracts', () => {
     expect(sheetSrc).toContain('title="选择视频质量"');
     expect(sheetSrc).toContain('accessibilityRole="radio"');
     expect(sheetSrc).toContain('checked: selected');
-    expect(sheetSrc).toContain('label="确认生成"');
+    expect(sheetSrc).toContain("'确认生成'");
     expect(sheetSrc).toContain("fontVariant: ['tabular-nums']");
     expect(sheetSrc).toContain('minHeight: 56');
     expect(sheetSrc).not.toContain('·');

@@ -20,7 +20,12 @@ const TEMP_UPLOAD_PREFIXES = [
 ];
 
 const STALE_REFERENCE_MESSAGE_RE =
-  /已过期|过期|不可用|expired|no active owned file|HTTP 404|HTTP 410|could not be fetched|unavailable/i;
+  /已过期|过期|已归档|归档|不可用|expired|archived|no active owned file|HTTP 404|HTTP 410|could not be fetched|unavailable/i;
+const FILE_ID_PATH_SEGMENT_RE =
+  /\/(?:photos|videos|audios|files)\/(file_[0-9a-f]{16})(?:_|\.|\/|$)/i;
+const FILE_ID_FALLBACK_SEGMENT_RE =
+  /\/(?:photos|videos|audios|files)\/(file_[0-9a-zA-Z-]{8,56})(?:_|\.|\/|$)/;
+const FILE_DOWNLOAD_PATH_RE = /\/api\/v1\/files\/download\/(file_[0-9a-zA-Z_-]{8,56})(?:\/|$)/;
 const PERMANENT_REFERENCE_ERROR_RE =
   /exceeds|too large|must be JPEG|could not be decoded|dimensions|pixels|cannot use reference templates|requires portrait/i;
 
@@ -54,6 +59,43 @@ export function isTemporaryGatewayUploadUrl(rawUrl: string | null | undefined): 
     return true;
   }
   return TEMP_UPLOAD_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
+/**
+ * Extracts a gateway `file_id` from a temporary upload or download URL so
+ * legacy persisted items without `remoteFileId` can still be batch-probed.
+ */
+export function extractGatewayFileIdFromUrl(rawUrl: string | null | undefined): string | undefined {
+  if (typeof rawUrl !== 'string') return undefined;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return undefined;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return undefined;
+  }
+
+  const pathname = parsed.pathname;
+  if (DURABLE_GATEWAY_PATH_RE.test(pathname)) {
+    return undefined;
+  }
+  if (DURABLE_GATEWAY_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+    return undefined;
+  }
+  const downloadMatch = FILE_DOWNLOAD_PATH_RE.exec(pathname);
+  if (downloadMatch?.[1]) {
+    return downloadMatch[1];
+  }
+  const segmentMatch = FILE_ID_PATH_SEGMENT_RE.exec(pathname) ?? FILE_ID_FALLBACK_SEGMENT_RE.exec(pathname);
+  if (segmentMatch?.[1]) {
+    return segmentMatch[1];
+  }
+  return undefined;
 }
 
 /**
