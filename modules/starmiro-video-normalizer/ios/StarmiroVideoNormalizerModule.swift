@@ -81,10 +81,19 @@ internal enum StarmiroVideoNormalizerCore {
     }
     let url: URL
     if trimmed.lowercased().hasPrefix("file://") {
-      guard let parsed = URL(string: trimmed), parsed.isFileURL else {
-        throw makeError(code: 2, message: "参考视频本地地址无效")
+      if let parsed = URL(string: trimmed), parsed.isFileURL {
+        url = parsed
+      } else {
+        var rawPath = String(trimmed.dropFirst("file://".count))
+        if rawPath.lowercased().hasPrefix("localhost/") {
+          rawPath = String(rawPath.dropFirst("localhost".count))
+        }
+        let decodedPath = rawPath.removingPercentEncoding ?? rawPath
+        guard decodedPath.hasPrefix("/") else {
+          throw makeError(code: 2, message: "参考视频本地地址无效")
+        }
+        url = URL(fileURLWithPath: decodedPath)
       }
-      url = parsed
     } else if trimmed.hasPrefix("/") {
       url = URL(fileURLWithPath: trimmed)
     } else {
@@ -395,6 +404,21 @@ internal enum StarmiroVideoNormalizerCore {
     }
 
     let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+    let loadSem = DispatchSemaphore(value: 0)
+    asset.loadValuesAsynchronously(forKeys: ["tracks", "duration"]) {
+      loadSem.signal()
+    }
+    guard loadSem.wait(timeout: .now() + 15) == .success else {
+      throw makeError(code: 6, message: "读取参考视频超时，请确认视频已下载至本地后重试")
+    }
+    var tracksError: NSError?
+    let tracksStatus = asset.statusOfValue(forKey: "tracks", error: &tracksError)
+    if tracksStatus == .failed {
+      throw makeError(code: 6, message: "无法解析参考视频画面（\(formatFailureDetail("tracks_load", error: tracksError))），请尝试重新导出 MP4 后重试")
+    }
+    guard tracksStatus == .loaded else {
+      throw makeError(code: 6, message: "读取参考视频超时，请确认视频已下载至本地后重试")
+    }
     guard let videoTrack = asset.tracks(withMediaType: .video).first else {
       throw makeError(code: 6, message: "未检测到有效视频画面")
     }
@@ -516,8 +540,16 @@ internal enum StarmiroVideoNormalizerCore {
   }
 
   static func inspectVideo(url: URL) throws -> [String: Any] {
-    let boxes = inspectIsoBmffBoxes(url: url)
-    let facts = try readTrackFacts(url: url)
+    let cacheDir = try prepareCacheDirectory()
+    let staged = try stageSourceIfNeeded(url: url, cacheDir: cacheDir)
+    defer {
+      if let cleanup = staged.cleanupURL {
+        try? FileManager.default.removeItem(at: cleanup)
+      }
+    }
+    let workingURL = staged.workingURL
+    let boxes = inspectIsoBmffBoxes(url: workingURL)
+    let facts = try readTrackFacts(url: workingURL)
     let (compliant, reason) = checkMediaCompliance(boxes: boxes, facts: facts)
     let effectiveFps = boxes.estimatedFps > 0 ? boxes.estimatedFps : facts.fps
     return [
@@ -533,17 +565,33 @@ internal enum StarmiroVideoNormalizerCore {
   }
 
   static func normalizeVideo(url: URL, force: Bool) throws -> [String: Any] {
-    let initialBoxes = inspectIsoBmffBoxes(url: url)
-    let initialFacts = try readTrackFacts(url: url)
+    let cacheDir = try prepareCacheDirectory()
+    pruneCacheDirectory(cacheDir)
+
+    let staged = try stageSourceIfNeeded(url: url, cacheDir: cacheDir)
+    var keepStagedOutput = false
+    defer {
+      if !keepStagedOutput, let cleanup = staged.cleanupURL {
+        try? FileManager.default.removeItem(at: cleanup)
+      }
+    }
+    let workingURL = staged.workingURL
+
+    let initialBoxes = inspectIsoBmffBoxes(url: workingURL)
+    let initialFacts = try readTrackFacts(url: workingURL)
     let (initialCompliant, initialReason) = checkMediaCompliance(boxes: initialBoxes, facts: initialFacts)
     let initialFps = initialBoxes.estimatedFps > 0 ? initialBoxes.estimatedFps : initialFacts.fps
 
     if !force && initialCompliant {
+      if staged.cleanupURL != nil {
+        keepStagedOutput = true
+      }
+      let outMime = workingURL.pathExtension.lowercased() == "mov" ? "video/quicktime" : "video/mp4"
       return [
         "normalized": false,
-        "uri": url.absoluteString,
+        "uri": workingURL.absoluteString,
         "fileName": url.lastPathComponent,
-        "mimeType": "video/mp4",
+        "mimeType": outMime,
         "bytes": initialFacts.sizeBytes,
         "width": initialFacts.displayWidth,
         "height": initialFacts.displayHeight,
@@ -553,16 +601,7 @@ internal enum StarmiroVideoNormalizerCore {
       ]
     }
 
-    let cacheDir = try prepareCacheDirectory()
-    pruneCacheDirectory(cacheDir)
-
-    let staged = try stageSourceIfOutsideSandbox(url: url, cacheDir: cacheDir)
-    defer {
-      if let cleanup = staged.cleanupURL {
-        try? FileManager.default.removeItem(at: cleanup)
-      }
-    }
-    let readerSourceURL = staged.workingURL
+    let readerSourceURL = workingURL
 
     let outURL = cacheDir.appendingPathComponent("norm-\(Int64(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8)).mp4")
 
@@ -660,11 +699,38 @@ internal enum StarmiroVideoNormalizerCore {
     return dir
   }
 
-  /// Copies sources outside the app sandbox into Caches so AVAssetReader avoids AVErrorSandboxExtensionDenied (-11884) in mediaserverd.
-  private static func stageSourceIfOutsideSandbox(url: URL, cacheDir: URL) throws -> (workingURL: URL, cleanupURL: URL?) {
+  private static func sniffContainerExtension(url: URL) -> String {
+    let accessed = url.startAccessingSecurityScopedResource()
+    defer {
+      if accessed {
+        url.stopAccessingSecurityScopedResource()
+      }
+    }
+    guard let handle = try? FileHandle(forReadingFrom: url) else {
+      return "mp4"
+    }
+    defer {
+      try? handle.close()
+    }
+    guard let header = try? handle.read(upToCount: 12), header.count >= 12 else {
+      return "mp4"
+    }
+    let boxType = String(bytes: header[4..<8], encoding: .isoLatin1)
+    let brand = String(bytes: header[8..<12], encoding: .isoLatin1)
+    if boxType == "ftyp" && brand == "qt  " {
+      return "mov"
+    }
+    return "mp4"
+  }
+
+  /// Copies sources outside the app sandbox (or missing standard mp4/mov extensions) into Caches so AVFoundation avoids AVErrorSandboxExtensionDenied (-11884) in mediaserverd.
+  private static func stageSourceIfNeeded(url: URL, cacheDir: URL) throws -> (workingURL: URL, cleanupURL: URL?) {
     let resolvedSrc = url.resolvingSymlinksInPath().path
     let resolvedHome = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path
-    if resolvedSrc.hasPrefix(resolvedHome + "/") {
+    let rawExt = url.pathExtension.lowercased()
+    let isInsideSandbox = resolvedSrc.hasPrefix(resolvedHome + "/")
+    let hasStandardExt = (rawExt == "mov" || rawExt == "mp4")
+    if isInsideSandbox && hasStandardExt {
       return (url, nil)
     }
 
@@ -675,8 +741,7 @@ internal enum StarmiroVideoNormalizerCore {
       }
     }
 
-    let rawExt = url.pathExtension.lowercased()
-    let ext = (rawExt == "mov" || rawExt == "mp4") ? rawExt : "mp4"
+    let ext = hasStandardExt ? rawExt : sniffContainerExtension(url: url)
     let stagedURL = cacheDir.appendingPathComponent("src-\(UUID().uuidString.prefix(8)).\(ext)")
     let fm = FileManager.default
     try? fm.removeItem(at: stagedURL)

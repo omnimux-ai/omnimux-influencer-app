@@ -137,7 +137,7 @@ export async function normalizeReferenceVideoForGateway(
 
   const key = cacheKeyFor(params.localUri, force);
   const cached = resolvedCache.get(key);
-  if (cached && (!cached.normalized || existsCheck(cached.uri))) {
+  if (cached && ((!cached.normalized && cached.uri === params.localUri) || existsCheck(cached.uri))) {
     return cached;
   }
   if (cached) {
