@@ -383,8 +383,6 @@ export function AuthLoginSheet() {
         </View>
       ) : (
         <View style={styles.loginForm}>
-          <Text style={styles.subtitle}>{loginCopy.cardDesc}</Text>
-
           <View
             style={[
               styles.groupedFormCard,
@@ -579,10 +577,6 @@ const styles = StyleSheet.create({
   },
   loginForm: {
     gap: 14,
-  },
-  subtitle: {
-    ...TYPOGRAPHY.caption,
-    color: COLORS.textSecondary,
   },
   groupedFormCard: {
     ...SQUIRCLE,

@@ -53,19 +53,18 @@ describe('auth gate domain rules', () => {
     expect(classifyDeviceBrowserResult({ type: 'locked' }, 'android')).toBe('locked');
   });
 
-  it('returns Option 1 login copy without middle dots or auto-submit claims', () => {
+  it('returns concise login sheet titles without middle dots or redundant subtitle copy', () => {
     const reasons: LoginGateReason[] = ['generate', 'session_expired', 'account'];
     for (const reason of reasons) {
       const copy = resolveLoginGateCopy(reason);
       expect(copy.title.length).toBeGreaterThan(0);
-      expect(copy.cardDesc.length).toBeGreaterThan(0);
       expect(copy.title).not.toContain('·');
-      expect(copy.cardDesc).not.toContain('·');
       expect(copy.title).not.toContain('✦');
-      expect(copy.cardDesc).not.toContain('✦');
-      expect(copy.cardDesc).not.toContain('自动继续');
-      expect(copy.cardDesc).not.toContain('直接继续提交');
+      expect('cardDesc' in copy).toBe(false);
     }
+    expect(resolveLoginGateCopy('session_expired').title).toBe('重新登录');
+    expect(resolveLoginGateCopy('account').title).toBe('登录星镜拍');
+    expect(resolveLoginGateCopy('generate').title).toBe('登录星镜拍');
   });
 
   it('keeps Option 1 no-auto-submit login gate and safe modal dismissal ordering in stores and UI', async () => {
@@ -92,7 +91,8 @@ describe('auth gate domain rules', () => {
     expect(paywallSrc).toContain('<AuthLoginSheet />');
     expect(authLoginSrc).toContain('resolveLoginGateCopy');
     expect(authLoginSrc).toContain('resolveVisibleAuthIconProviders');
-    expect(authLoginSrc).not.toContain('登录后同步星钻与作品');
+    expect(authLoginSrc).not.toContain('cardDesc');
+    expect(authLoginSrc).not.toContain('登录后同步形象');
   });
 
   it('resolves visible circular auth icon providers per platform and mode', () => {
