@@ -876,7 +876,7 @@ describe('ui cleanliness contract', () => {
     expect(contrast('#DCFCE7', '#24242A')).toBeGreaterThanOrEqual(7.0);
   });
 
-  it('uses unified 6-perk grid, starter pass, cadence tier switcher, and atmospheric hero without slop on recharge paywall', async () => {
+  it('uses unified 6-perk grid, single-row multi-card rail, and atmospheric hero without slop on recharge paywall', async () => {
     const [sheetSrc, rechargeSrc, paywallSrc] = await Promise.all([
       readRepoText('src/components/billing/SubscriptionPaywallSheet.tsx'),
       readRepoText('app/recharge.tsx'),
@@ -884,12 +884,14 @@ describe('ui cleanliness contract', () => {
     ]);
 
     expect(sheetSrc).toContain('buildSubscriptionBenefitGrid');
-    expect(sheetSrc).toContain('partitionSubscriptionCatalog');
-    expect(sheetSrc).toContain('starterPassCard');
-    expect(sheetSrc).toContain('cadenceRow');
+    expect(sheetSrc).toContain('buildSubscriptionPlanCards');
+    expect(sheetSrc).toContain('formatPlanCardTitle');
     expect(sheetSrc).toContain('formatPlanCardFooterLabel');
     expect(sheetSrc).toContain('formatPlanCardSubLabel');
+    expect(sheetSrc).toContain('planRail');
     expect(sheetSrc).toContain('planGrid');
+    expect(sheetSrc).not.toContain('starterPassCard');
+    expect(sheetSrc).not.toContain('cadenceRow');
     expect(sheetSrc).not.toContain('iconCircle');
     expect(sheetSrc).not.toContain('packTag');
     expect(sheetSrc).not.toContain('textDisabled');

@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'bun:test';
 import {
   buildSubscriptionBenefitGrid,
+  buildSubscriptionPlanCards,
   canUseFreeOnboardingMultiview,
   canUseFreeOnboardingSingleView,
   collectCatalogAppleProductIds,
+  findMonthlyPeerPlan,
   isFreeOnboardingPortraitEligible,
   formatBillingRenewalDisclosure,
   formatCnyFromCents,
   formatPlanCardFooterLabel,
   formatPlanCardSubLabel,
+  formatPlanCardTitle,
   formatRestorePurchasesFeedback,
   formatShortResetDate,
   formatWeeklyEquivalentCny,
@@ -777,9 +780,48 @@ describe('app-billing domain helpers', () => {
     expect(formatShortResetDate(1800000000, true)).toMatch(/^\d+ 月 \d+ 日到期$/);
     expect(formatShortResetDate(1800000000, false)).toMatch(/^\d+ 月 \d+ 日重置$/);
 
+    // Unified single-row multi-card ordering, compact titles, and monthly peer matching.
+    expect(buildSubscriptionPlanCards(v3Subs, freshMe).map((p) => p.sku_code)).toEqual([
+      'starmiro_new_user_weekly',
+      'starmiro_weekly_cadence_monthly',
+      'starmiro_weekly_cadence_yearly',
+      'starmiro_daily_cadence_monthly',
+      'starmiro_daily_cadence_yearly',
+    ]);
+    expect(buildSubscriptionPlanCards(v3Subs, returningMe).map((p) => p.sku_code)).toEqual([
+      'starmiro_weekly_cadence_monthly',
+      'starmiro_weekly_cadence_yearly',
+      'starmiro_daily_cadence_monthly',
+      'starmiro_daily_cadence_yearly',
+    ]);
+    expect(buildSubscriptionPlanCards([baseProduct], freshMe).map((p) => p.sku_code)).toEqual([
+      'starmiro_weekly_pro',
+    ]);
+
+    expect(buildSubscriptionPlanCards(v3Subs, freshMe).map((p) => formatPlanCardTitle(p))).toEqual([
+      '新人周卡',
+      '周更包月',
+      '周更包年',
+      '日更包月',
+      '日更包年',
+    ]);
+    expect(formatPlanCardTitle(addonPack)).toBe('90 星钻');
+    expect(formatPlanCardTitle(baseProduct)).toBe('连续包周');
+
+    expect(findMonthlyPeerPlan(weeklyYearly, v3Subs)?.sku_code).toBe(
+      'starmiro_weekly_cadence_monthly',
+    );
+    expect(findMonthlyPeerPlan(dailyYearly, v3Subs)?.sku_code).toBe(
+      'starmiro_daily_cadence_monthly',
+    );
+    expect(findMonthlyPeerPlan(weeklyMonthly, v3Subs)).toBeNull();
+    expect(findMonthlyPeerPlan(starter, v3Subs)).toBeNull();
+    expect(findMonthlyPeerPlan(addonPack, v3Subs)).toBeNull();
+
     const v3Strings = [
       ...starterGrid.flatMap((i) => [i.title, i.value]),
       ...dailyGrid.flatMap((i) => [i.title, i.value]),
+      ...buildSubscriptionPlanCards(v3Subs, freshMe).map((p) => formatPlanCardTitle(p)),
       starterDisclosure,
       formatPlanCardSubLabel(starter),
       formatPlanCardFooterLabel(starter),

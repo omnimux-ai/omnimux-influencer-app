@@ -1099,6 +1099,58 @@ export function formatPlanCardSubLabel(
   return `每月 ${product.grant_credits} 星钻`;
 }
 
+export function formatPlanCardTitle(product: AppBillingProduct): string {
+  if (product.product_type === 'addon_pack') {
+    return `${product.grant_credits} 星钻`;
+  }
+  if (product.benefits.tier_code === 'starter' || isNonRenewingSubscription(product)) {
+    return '新人周卡';
+  }
+  if (product.benefits.tier_code === 'weekly') {
+    if (product.billing_period === 'monthly') return '周更包月';
+    if (product.billing_period === 'yearly') return '周更包年';
+    if (product.billing_period === 'quarterly') return '周更包季';
+  }
+  if (product.benefits.tier_code === 'daily') {
+    if (product.billing_period === 'monthly') return '日更包月';
+    if (product.billing_period === 'yearly') return '日更包年';
+    if (product.billing_period === 'quarterly') return '日更包季';
+  }
+  return product.title;
+}
+
+export function buildSubscriptionPlanCards(
+  subscriptions: AppBillingProduct[],
+  me?: AppBillingMe | null,
+): AppBillingProduct[] {
+  const { starterPass, tiers, legacyPlans } = partitionSubscriptionCatalog(subscriptions, me);
+  if (tiers.length > 0) {
+    return [...(starterPass ? [starterPass] : []), ...tiers.flatMap((tier) => tier.plans)];
+  }
+  return [...(starterPass ? [starterPass] : []), ...legacyPlans];
+}
+
+export function findMonthlyPeerPlan(
+  product: AppBillingProduct,
+  subscriptions: readonly AppBillingProduct[],
+): AppBillingProduct | null {
+  if (product.product_type !== 'subscription' || product.billing_period !== 'yearly') {
+    return null;
+  }
+  const tierCode = product.benefits.tier_code;
+  if (tierCode !== 'weekly' && tierCode !== 'daily') {
+    return null;
+  }
+  return (
+    subscriptions.find(
+      (candidate) =>
+        candidate.product_type === 'subscription' &&
+        candidate.billing_period === 'monthly' &&
+        candidate.benefits.tier_code === tierCode,
+    ) ?? null
+  );
+}
+
 export function formatPlanCardFooterLabel(
   product: AppBillingProduct,
   monthlyPeer?: AppBillingProduct | null,
