@@ -13,6 +13,11 @@ This application depends on third-party open-source packages declared in `packag
 - Zustand (`zustand`, MIT License) — https://github.com/pmndrs/zustand
 - TanStack Query (`@tanstack/react-query`, MIT License) — https://github.com/TanStack/query
 
+## Third-Party Brand Marks & Open-Source Icons
+
+- Apple Sign in with Apple Logo (`src/components/ui/AuthLoginSheet.tsx`) — Owner: Apple Inc., Source: https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js, Terms: Apple Human Interface Guidelines for Sign in with Apple (https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple). Used strictly to invoke Sign in with Apple without modification.
+- Tencent TDesign Icons WeChat Logo (`logo-wechat-stroke-filled.svg`, `src/components/ui/AuthLoginSheet.tsx`) — Owner: Tencent Holdings Limited / TDesign, License: MIT License, Source: https://github.com/Tencent/tdesign-icons/blob/main/svg/logo-wechat-stroke-filled.svg.
+
 ## Attribution Maintenance Policy
 
 Whenever Apache-2.0-compatible third-party code, fonts, icons, or official third-party product logos are added, adapted, or embedded in this repository, record the item, source URL, owner, and license in this `NOTICE` file within the same PR.

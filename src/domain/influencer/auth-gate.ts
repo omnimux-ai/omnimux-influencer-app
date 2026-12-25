@@ -1,8 +1,19 @@
 export type LoginGateReason = 'generate' | 'session_expired' | 'account';
+export type AuthIconProviderId = 'apple' | 'wechat' | 'browser';
 
 export interface LoginGateCopy {
   title: string;
   cardDesc: string;
+}
+
+export function resolveVisibleAuthIconProviders(params: {
+  platform: 'ios' | 'android' | 'web';
+  dataMode: 'mock' | 'live';
+}): AuthIconProviderId[] {
+  if (params.platform === 'ios' || params.dataMode === 'mock') {
+    return ['apple', 'wechat', 'browser'];
+  }
+  return ['wechat', 'browser'];
 }
 
 export interface NativeAuthUserSummary {
@@ -133,6 +144,12 @@ const NATIVE_AUTH_ERROR_MAP: readonly (readonly [string, string])[] = [
   ['failed to send verification code', '验证码发送失败，请稍后重试'],
   ['invalid credentials', '登录凭据无效或已过期，请重试'],
   ['login and registration has not been enabled', '当前暂未开放该登录方式'],
+  ['apple authentication is not enabled', '当前暂未开放 Apple 登录，请使用验证码或网页授权登录'],
+  ['apple identity token', 'Apple 登录凭据验证失败，请重试'],
+  ['invalid nonce', 'Apple 登录校验已过期，请重试'],
+  ['wechat authentication is not enabled', '当前暂未开放微信登录，请使用验证码或网页授权登录'],
+  ['authorizationerror error 1000', '当前设备暂不可用 Apple 登录，请检查本机 Apple 账户设置或改用验证码登录'],
+  ['authorizationerror error 1004', 'Apple 登录请求失败，请检查网络后重试'],
   ['request_timeout', '网络请求超时，请稍后重试'],
 ];
 
@@ -204,17 +221,17 @@ export function resolveLoginGateCopy(reason: LoginGateReason): LoginGateCopy {
   if (reason === 'session_expired') {
     return {
       title: '重新登录',
-      cardDesc: '登录状态已过期，重新登录后将返回当前页面并刷新余额，当前表单内容会保留。',
+      cardDesc: '登录状态已过期，重新登录即可继续',
     };
   }
   if (reason === 'account') {
     return {
       title: '登录星镜拍',
-      cardDesc: '登录后将返回当前页面，并刷新星钻余额、云端形象与作品。',
+      cardDesc: '登录后同步形象、作品与星钻',
     };
   }
   return {
     title: '登录星镜拍',
-    cardDesc: '已保留当前表单与素材，登录后将刷新星钻余额，再次点击即可确认生成。',
+    cardDesc: '当前内容已保留，登录后即可生成',
   };
 }

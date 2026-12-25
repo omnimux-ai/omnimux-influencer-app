@@ -42,8 +42,10 @@ import {
 } from '@/domain/influencer/wallet-recovery';
 import { gatewayApi } from '@/services/api/gateway-client';
 import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
+import { StarmiroAppleAuth } from '../../modules/starmiro-apple-auth';
 import { StarmiroStoreKit } from '../../modules/starmiro-storekit';
 import {
+  createAppleAuthNonce,
   revokeMobileAuthToken,
   sendSmsAuthCode,
   signInWithAppleIdentityToken,
@@ -135,6 +137,9 @@ interface AuthState {
     identityToken: string;
     rawNonce: string;
   }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  signInWithAppleNative: () => Promise<
+    { ok: true } | { ok: false; cancelled?: boolean; error?: string }
+  >;
   applyDevAuthToken: (token: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<number | null>;
@@ -1036,6 +1041,52 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (err) {
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, error: '登录已取消' };
+      }
+      return { ok: false, error: formatNativeAuthErrorMessage(err) };
+    } finally {
+      if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
+    }
+  },
+
+  async signInWithAppleNative() {
+    if (get().dataMode === 'mock') {
+      return get().signInWithAppleToken({
+        identityToken: 'mock_apple_identity_token',
+        rawNonce: 'mock_apple_raw_nonce',
+      });
+    }
+    if (!StarmiroAppleAuth.isNativeAvailable()) {
+      return {
+        ok: false,
+        error: '当前预览环境暂不支持原生 Apple 登录，请使用验证码或网页授权登录',
+      };
+    }
+    const flowEpoch = ++authStateEpoch;
+    activeDevicePollAbort?.abort();
+    activeDevicePollAbort = null;
+    set({ loginBusy: true });
+    try {
+      const { rawNonce, nonceHash } = await createAppleAuthNonce();
+      const result = await StarmiroAppleAuth.signIn(nonceHash);
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, cancelled: true };
+      }
+      if (result.status === 'cancelled') {
+        return { ok: false, cancelled: true };
+      }
+      const outcome = await signInWithAppleIdentityToken({
+        identityToken: result.identityToken,
+        rawNonce,
+      });
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, cancelled: true };
+      }
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+    } catch (err) {
+      if (flowEpoch !== authStateEpoch) {
+        return { ok: false, cancelled: true };
       }
       return { ok: false, error: formatNativeAuthErrorMessage(err) };
     } finally {
