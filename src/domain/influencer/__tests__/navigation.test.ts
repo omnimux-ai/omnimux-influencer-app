@@ -88,6 +88,10 @@ describe('navigation back and close resolution', () => {
       action: 'replace',
       href: '/me',
     });
+    expect(resolveBackNavigation({ canGoBack: false, fallbackHref: '/remake' })).toEqual({
+      action: 'replace',
+      href: '/remake',
+    });
   });
 
   it('ignores preloaded routes above stackIndex', () => {

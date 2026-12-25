@@ -35,6 +35,8 @@ import { buildLinkImportTelemetryHeaders } from '@/domain/influencer/link-teleme
 import {
   mapGatewayExploreSearchResponse,
   normalizeTemplateSearchQuery,
+  parseTemplateSearchMode,
+  resolveTemplateSearchPreviewActionLabel,
   searchTemplatesLocally,
   type ExploreSearchSource,
 } from '@/domain/influencer/template-search';
@@ -53,15 +55,24 @@ export default function SearchScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const focused = useIsFocused();
-  const safeBack = useSafeBack('/');
+  const { q: initialQueryParam, mode: modeParam } = useLocalSearchParams<{
+    q?: string;
+    mode?: string | string[];
+  }>();
+  const searchMode = useMemo(() => parseTemplateSearchMode(modeParam), [modeParam]);
+  const previewPrimaryActionLabel = useMemo(
+    () => resolveTemplateSearchPreviewActionLabel(searchMode),
+    [searchMode],
+  );
+  const safeBack = useSafeBack(searchMode === 'pick' ? '/remake' : '/');
   const accent = useThemeAccent();
-  const { q: initialQueryParam } = useLocalSearchParams<{ q?: string }>();
 
   const dataMode = useAuthStore((s) => s.dataMode);
   const token = useAuthStore((s) => s.token);
   const showToast = useToastStore((s) => s.show);
 
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
+  const commitPickedRefVideoFromSearch = useWorkbenchStore((s) => s.commitPickedRefVideoFromSearch);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
   const dislikedTemplateIds = useWorkbenchStore((s) => s.dislikedTemplateIds);
   const favoriteTemplates = useWorkbenchStore((s) => s.favoriteTemplates);
@@ -458,6 +469,15 @@ export default function SearchScreen() {
     pendingRemakeRef.current = null;
 
     const video = buildTemplateRefVideo(target, dataMode);
+    if (searchMode === 'pick') {
+      if (!video) {
+        showToast('该模板暂不可直接用作参考视频', 'info');
+        return;
+      }
+      commitPickedRefVideoFromSearch(video);
+      safeBack('/remake');
+      return;
+    }
     if (!video) {
       prepareRemake();
       showToast('Live 模式请在动作复刻中选取真实参考视频', 'info');
@@ -466,7 +486,7 @@ export default function SearchScreen() {
     }
     prepareRemake({ video });
     router.push('/remake');
-  }, [dataMode, prepareRemake, router, showToast]);
+  }, [commitPickedRefVideoFromSearch, dataMode, prepareRemake, router, safeBack, searchMode, showToast]);
 
   const handleTemplateRemake = useCallback(
     (tpl: HeroTemplateItem) => {
@@ -845,6 +865,7 @@ export default function SearchScreen() {
         template={previewTemplate}
         templates={previewSessionTemplates ?? visibleResults}
         active={focused}
+        primaryActionLabel={previewPrimaryActionLabel}
         onClose={handleCloseTemplatePreview}
         onRemake={handleTemplateRemake}
         onDismiss={flushPendingRemake}

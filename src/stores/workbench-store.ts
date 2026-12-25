@@ -856,6 +856,7 @@ interface WorkbenchState {
   remakeCustomImages: RefImageItem[];
   remakeScrollTarget: RemakeScrollTarget;
   remakeAutoOpenPicker: boolean;
+  remakeSearchPickSeq: number;
 
   liveExploreHero: HeroTemplateItem[];
   liveExploreTemplates: HeroTemplateItem[];
@@ -1010,6 +1011,7 @@ interface WorkbenchState {
   clearRemakeScrollTarget: () => void;
   clearRemakeAutoOpenPicker: () => void;
   setRefVideo: (video: MediaVideoMeta | null) => void;
+  commitPickedRefVideoFromSearch: (video: MediaVideoMeta) => void;
   updateRefVideoDuration: (durationSec: number) => void;
   setActiveStyleDim: (dim: StyleDimensionId) => void;
   setStyleOverride: (dim: StyleDimensionId, presetId: string) => void;
@@ -2336,6 +2338,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   remakeCustomImages: [],
   remakeScrollTarget: null,
   remakeAutoOpenPicker: false,
+  remakeSearchPickSeq: 0,
 
   liveExploreHero: [],
   liveExploreTemplates: [],
@@ -4791,6 +4794,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
   setRefVideo(refVideo) {
     set({ refVideo });
+  },
+
+  commitPickedRefVideoFromSearch(video) {
+    set((state) => ({
+      refVideo: video,
+      remakeAutoOpenPicker: false,
+      remakeSearchPickSeq: state.remakeSearchPickSeq + 1,
+    }));
   },
 
   updateRefVideoDuration(durationSec) {

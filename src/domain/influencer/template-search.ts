@@ -10,6 +10,20 @@ export const MAX_RECENT_SEARCH_QUERIES = 12;
 export const MAX_SEARCH_QUERY_LENGTH = 24;
 
 export type ExploreSearchSource = 'input' | 'recent' | 'hot' | 'result_click';
+export type TemplateSearchMode = 'browse' | 'pick';
+
+export function parseTemplateSearchMode(
+  raw: string | string[] | null | undefined,
+): TemplateSearchMode {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === 'string' && value.trim().toLowerCase() === 'pick' ? 'pick' : 'browse';
+}
+
+export function resolveTemplateSearchPreviewActionLabel(
+  mode: TemplateSearchMode,
+): string | undefined {
+  return mode === 'pick' ? '选用参考' : undefined;
+}
 
 export interface RecentSearchRecord {
   query: string;

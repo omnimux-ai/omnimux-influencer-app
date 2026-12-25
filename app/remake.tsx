@@ -228,6 +228,7 @@ export default function RemakeModalScreen() {
   const clearRemakeScrollTarget = useWorkbenchStore((s) => s.clearRemakeScrollTarget);
   const remakeAutoOpenPicker = useWorkbenchStore((s) => s.remakeAutoOpenPicker);
   const clearRemakeAutoOpenPicker = useWorkbenchStore((s) => s.clearRemakeAutoOpenPicker);
+  const remakeSearchPickSeq = useWorkbenchStore((s) => s.remakeSearchPickSeq);
   const submitting = useWorkbenchStore((s) => s.submitting);
   const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
   const cloudFileStatusMap = useWorkbenchStore((s) => s.cloudFileStatusMap);
@@ -248,6 +249,8 @@ export default function RemakeModalScreen() {
   const styleSnapshotRef = useRef<StyleSessionSnapshot | null>(null);
   const slotsSectionYRef = useRef(0);
   const styleOpenScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastHandledSearchPickSeqRef = useRef(remakeSearchPickSeq);
   const remakeSubmitGuardRef = useRef(false);
 
   const [highlightRefCard, setHighlightRefCard] = useState(false);
@@ -349,6 +352,10 @@ export default function RemakeModalScreen() {
       if (styleOpenScrollTimerRef.current) {
         clearTimeout(styleOpenScrollTimerRef.current);
         styleOpenScrollTimerRef.current = null;
+      }
+      if (refHighlightTimerRef.current) {
+        clearTimeout(refHighlightTimerRef.current);
+        refHighlightTimerRef.current = null;
       }
       pickerPostDismissRef.current = null;
       styleSnapshotRef.current = null;
@@ -940,10 +947,24 @@ export default function RemakeModalScreen() {
     };
   }, [detailStyleDim, activeStyleDims, resolveUpperStyleCard]);
 
-  const triggerRefHighlight = () => {
+  const triggerRefHighlight = useCallback(() => {
+    if (refHighlightTimerRef.current) {
+      clearTimeout(refHighlightTimerRef.current);
+    }
     setHighlightRefCard(true);
-    setTimeout(() => setHighlightRefCard(false), 1400);
-  };
+    refHighlightTimerRef.current = setTimeout(() => {
+      refHighlightTimerRef.current = null;
+      setHighlightRefCard(false);
+    }, 1400);
+  }, []);
+
+  useEffect(() => {
+    if (remakeSearchPickSeq === lastHandledSearchPickSeqRef.current) return;
+    lastHandledSearchPickSeqRef.current = remakeSearchPickSeq;
+    setRecentPickerOpen(false);
+    clearRemakeAutoOpenPicker();
+    triggerRefHighlight();
+  }, [clearRemakeAutoOpenPicker, remakeSearchPickSeq, triggerRefHighlight]);
 
   const handleApplyTemplate = (tpl: HeroTemplateItem) => {
     const video = buildTemplateRefVideo(tpl, dataMode);
@@ -974,6 +995,13 @@ export default function RemakeModalScreen() {
   const closeRecentProjectPicker = () => {
     setRecentPickerOpen(false);
     clearRemakeAutoOpenPicker();
+  };
+
+  const handleOpenTemplateSearch = () => {
+    setRecentPickerInitialPrimaryTab('templates');
+    setRecentPickerOpen(true);
+    clearRemakeAutoOpenPicker();
+    router.push('/search?mode=pick');
   };
 
   const handleStartAlbumImport = async (fromPickerSheet: boolean) => {
@@ -2354,6 +2382,7 @@ export default function RemakeModalScreen() {
 
       <RecentProjectPickerSheet
         visible={isRecentPickerVisible}
+        active={focused}
         initialPrimaryTab={resolvedRecentPickerPrimaryTab}
         onSelectVideo={(video, opts) => {
           setRefVideo(video);
@@ -2368,6 +2397,7 @@ export default function RemakeModalScreen() {
           closeRecentProjectPicker();
           triggerRefHighlight();
         }}
+        onOpenTemplateSearch={handleOpenTemplateSearch}
         onClose={closeRecentProjectPicker}
       />
     </KeyboardAvoidingView>
