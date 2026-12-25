@@ -11,6 +11,7 @@ import {
   parseNativeAuthLoginResponse,
   requiresLoginForAction,
   resolveLoginGateCopy,
+  resolveVisibleAuthIconProviders,
   type LoginGateReason,
 } from '../auth-gate';
 
@@ -73,13 +74,14 @@ describe('auth gate domain rules', () => {
     ).Bun.file;
     const readRepoFile = (relPath: string) =>
       bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
-    const [authStoreSrc, workbenchSrc, rechargeSrc, workPreviewSrc, paywallSrc] =
+    const [authStoreSrc, workbenchSrc, rechargeSrc, workPreviewSrc, paywallSrc, authLoginSrc] =
       await Promise.all([
         readRepoFile('src/stores/auth-store.ts'),
         readRepoFile('src/stores/workbench-store.ts'),
         readRepoFile('app/recharge.tsx'),
         readRepoFile('src/components/ui/WorkPreviewModal.tsx'),
         readRepoFile('src/components/ui/PaywallModal.tsx'),
+        readRepoFile('src/components/ui/AuthLoginSheet.tsx'),
       ]);
 
     expect(authStoreSrc).not.toContain('pendingAfterLogin');
@@ -87,8 +89,41 @@ describe('auth gate domain rules', () => {
     expect(rechargeSrc).not.toMatch(/openLoginGate\(\s*\(/);
     expect(workPreviewSrc).toContain('closeAndRunAfterDismiss');
     expect(workPreviewSrc).toContain('onDismiss=');
-    expect(paywallSrc).toContain('resolveLoginGateCopy');
-    expect(paywallSrc).not.toContain('登录后同步星钻与作品');
+    expect(paywallSrc).toContain('<AuthLoginSheet />');
+    expect(authLoginSrc).toContain('resolveLoginGateCopy');
+    expect(authLoginSrc).toContain('resolveVisibleAuthIconProviders');
+    expect(authLoginSrc).not.toContain('登录后同步星钻与作品');
+  });
+
+  it('resolves visible circular auth icon providers per platform and mode', () => {
+    expect(resolveVisibleAuthIconProviders({ platform: 'ios', dataMode: 'live' })).toEqual([
+      'apple',
+      'wechat',
+      'browser',
+    ]);
+    expect(resolveVisibleAuthIconProviders({ platform: 'ios', dataMode: 'mock' })).toEqual([
+      'apple',
+      'wechat',
+      'browser',
+    ]);
+    expect(resolveVisibleAuthIconProviders({ platform: 'android', dataMode: 'mock' })).toEqual([
+      'apple',
+      'wechat',
+      'browser',
+    ]);
+    expect(resolveVisibleAuthIconProviders({ platform: 'web', dataMode: 'mock' })).toEqual([
+      'apple',
+      'wechat',
+      'browser',
+    ]);
+    expect(resolveVisibleAuthIconProviders({ platform: 'android', dataMode: 'live' })).toEqual([
+      'wechat',
+      'browser',
+    ]);
+    expect(resolveVisibleAuthIconProviders({ platform: 'web', dataMode: 'live' })).toEqual([
+      'wechat',
+      'browser',
+    ]);
   });
 
   it('normalizes, validates, and masks mainland China mobile numbers and OTP codes', () => {
@@ -167,6 +202,18 @@ describe('auth gate domain rules', () => {
       ['User has been banned', '该账号已被停用，请联系客服'],
       ['Turnstile token is empty', '当前需完成安全校验，请使用浏览器授权登录'],
       ['Turnstile verification failed, please refresh and try again!', '当前需完成安全校验，请使用浏览器授权登录'],
+      ['Apple authentication is not enabled', '当前暂未开放 Apple 登录，请使用验证码或网页授权登录'],
+      ['Invalid Apple identity token', 'Apple 登录凭据验证失败，请重试'],
+      ['Invalid nonce', 'Apple 登录校验已过期，请重试'],
+      ['WeChat authentication is not enabled', '当前暂未开放微信登录，请使用验证码或网页授权登录'],
+      [
+        'The operation couldn’t be completed. (com.apple.AuthenticationServices.AuthorizationError error 1000.)',
+        '当前设备暂不可用 Apple 登录，请检查本机 Apple 账户设置或改用验证码登录',
+      ],
+      [
+        'The operation couldn’t be completed. (com.apple.AuthenticationServices.AuthorizationError error 1004.)',
+        'Apple 登录请求失败，请检查网络后重试',
+      ],
     ];
 
     for (const [input, expected] of cases) {

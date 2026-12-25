@@ -249,4 +249,19 @@ export const SHARE_APP_TONES = {
   },
 } as const;
 
+export const AUTH_PROVIDER_TONES = {
+  apple: {
+    bg: '#FFFFFF',
+    fg: '#000000',
+  },
+  wechat: {
+    bg: COLORS.surfaceControl,
+    fg: '#07C160',
+  },
+  browser: {
+    bg: COLORS.surfaceControl,
+    fg: COLORS.textPrimary,
+  },
+} as const;
+
 export const TOUCH_TARGET_MIN = 44;

@@ -355,9 +355,10 @@ describe('research video extraction domain', () => {
     const bunFile = (globalThis as unknown as { Bun: { file: (u: URL) => { text: () => Promise<string> } } }).Bun.file;
     const readRepoFile = (relPath: string) =>
       bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
-    const [layoutSrc, paywallSrc, sheetSrc, toastSrc] = await Promise.all([
+    const [layoutSrc, paywallSrc, authLoginSrc, sheetSrc, toastSrc] = await Promise.all([
       readRepoFile('app/_layout.tsx'),
       readRepoFile('src/components/ui/PaywallModal.tsx'),
+      readRepoFile('src/components/ui/AuthLoginSheet.tsx'),
       readRepoFile('src/components/ui/BottomSheetModal.tsx'),
       readRepoFile('src/components/ui/ToastHost.tsx'),
     ]);
@@ -376,8 +377,9 @@ describe('research video extraction domain', () => {
     expect(authIdx).toBeGreaterThan(stackIdx);
     expect(toastIdx).toBeGreaterThan(authIdx);
 
-    const overlayMatches = paywallSrc.match(/presentation="overlay"/g) ?? [];
-    expect(overlayMatches).toHaveLength(2);
+    expect(paywallSrc).toContain('<AuthLoginSheet />');
+    expect(paywallSrc.match(/presentation="overlay"/g) ?? []).toHaveLength(1);
+    expect(authLoginSrc.match(/presentation="overlay"/g) ?? []).toHaveLength(1);
     expect(sheetSrc).toContain("presentation?: 'modal' | 'overlay'");
     expect(sheetSrc).toContain('Keyboard.dismiss()');
     expect(toastSrc).toContain('zIndex: 999');

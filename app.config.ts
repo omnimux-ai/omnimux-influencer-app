@@ -13,6 +13,9 @@ const config: ExpoConfig = {
     supportsTablet: false,
     bundleIdentifier: 'app.xingjingpai',
     buildNumber: '35',
+    entitlements: {
+      'com.apple.developer.applesignin': ['Default'],
+    },
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
       LSApplicationQueriesSchemes: ['itms-beta', 'weixin', 'xhsdiscover', 'snssdk1128', 'mqq', 'lark'],
