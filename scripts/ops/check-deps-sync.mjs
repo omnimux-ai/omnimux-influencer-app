@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /**
- * Dependency sync gate for package.json vs local node_modules:
+ * Dependency sync gate for package.json / bun.lock vs local node_modules:
  *   1. Verifies local node_modules exists and is a real directory (not a symlink).
  *      Symlinked node_modules across worktrees breaks expo-router / Metro resolution.
  *   2. Verifies every package declared in package.json dependencies / devDependencies
  *      has an installed package manifest in node_modules/<pkg>/package.json.
+ *   3. When bun.lock is present, verifies each installed declared package version
+ *      matches the locked version in bun.lock.
  *
  * Usage:
  *   node scripts/ops/check-deps-sync.mjs [--cwd <dir>]
@@ -13,6 +15,7 @@ import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatDiagnostics } from './diagnostics.mjs';
+import { parseJsonc } from './repo-hygiene.mjs';
 
 export function checkDepsSync(repoRoot = process.cwd()) {
   const root = resolve(repoRoot);
@@ -90,12 +93,22 @@ export function checkDepsSync(repoRoot = process.cwd()) {
     ...(pkg.devDependencies && typeof pkg.devDependencies === 'object' ? pkg.devDependencies : {}),
   };
   const missing = [];
+  const installedVersions = new Map();
   const names = Object.keys(declared).sort();
 
   for (const name of names) {
     const pkgManifest = join(nodeModulesPath, ...name.split('/'), 'package.json');
     if (!existsSync(pkgManifest)) {
       missing.push(name);
+      continue;
+    }
+    try {
+      const installed = JSON.parse(readFileSync(pkgManifest, 'utf8'));
+      if (typeof installed?.version === 'string' && installed.version.trim()) {
+        installedVersions.set(name, installed.version.trim());
+      }
+    } catch {
+      installedVersions.set(name, '<invalid>');
     }
   }
 
@@ -107,6 +120,47 @@ export function checkDepsSync(repoRoot = process.cwd()) {
       constraint: 'Every package declared in package.json must be installed in local node_modules.',
       fix: 'Run `bun install --frozen-lockfile` to sync dependencies with bun.lock.',
     });
+  }
+
+  const lockPath = join(root, 'bun.lock');
+  if (existsSync(lockPath)) {
+    let lock = null;
+    try {
+      lock = parseJsonc(readFileSync(lockPath, 'utf8'));
+    } catch (error) {
+      problems.push({
+        rule: 'bunlock-invalid-jsonc',
+        target: 'bun.lock',
+        observed: error instanceof Error ? error.message : String(error),
+        constraint: 'bun.lock must be valid JSONC.',
+        fix: 'Restore or regenerate bun.lock cleanly with `bun install`.',
+      });
+    }
+
+    if (lock && typeof lock === 'object' && lock.packages && typeof lock.packages === 'object') {
+      const mismatches = [];
+      for (const name of names) {
+        if (!installedVersions.has(name)) continue;
+        const entry = lock.packages[name];
+        const spec = Array.isArray(entry) ? entry[0] : null;
+        if (typeof spec !== 'string' || !spec.startsWith(`${name}@`)) continue;
+        const lockedVersion = spec.slice(name.length + 1);
+        const installedVersion = installedVersions.get(name);
+        if (installedVersion !== lockedVersion) {
+          mismatches.push(`${name}: installed=${installedVersion}, bun.lock=${lockedVersion}`);
+        }
+      }
+
+      if (mismatches.length > 0) {
+        problems.push({
+          rule: 'deps-version-mismatch',
+          target: 'node_modules',
+          observed: mismatches.join('; '),
+          constraint: 'Installed package versions in node_modules must match bun.lock.',
+          fix: 'Run `bun install --frozen-lockfile` to sync dependencies with bun.lock.',
+        });
+      }
+    }
   }
 
   return { ok: problems.length === 0, problems, checkedCount: names.length };
