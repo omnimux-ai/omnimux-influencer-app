@@ -24,6 +24,8 @@ private final class AppleSignInCoordinator {
   private var activeSession: AppleSignInSession?
   private var activeController: ASAuthorizationController?
 
+  nonisolated init() {}
+
   func signIn(nonceHash: String) async throws -> [String: Any] {
     if activeSession != nil || activeController != nil {
       throw NSError(

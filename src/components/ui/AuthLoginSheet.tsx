@@ -272,7 +272,13 @@ export function AuthLoginSheet() {
     }
 
     // Live WeChat falls back to browser authorization until WeChatOpenSDK is linked.
-    void signInWithDeviceFlow();
+    try {
+      await signInWithDeviceFlow();
+    } finally {
+      if (activeSession === sheetSessionRef.current) {
+        setActiveProvider((prev) => (prev === providerId ? null : prev));
+      }
+    }
   };
 
   const canRequestCode = !sendingCode && cooldown <= 0 && !loginBusy;
