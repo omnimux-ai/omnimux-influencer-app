@@ -1,3 +1,4 @@
+import { formatTemplateDurationSec } from './explore-adapter';
 import { CREDITS_PER_USD } from './pricing';
 import type {
   RefImageItem,
@@ -383,23 +384,13 @@ export function validateStyleFrameVideoCandidate(input: {
   return { ok: true, durationSec };
 }
 
-function formatCompactDuration(durationSec: number | null | undefined): string {
-  if (durationSec == null || !Number.isFinite(durationSec) || durationSec <= 0) {
-    return '';
-  }
-  const total = Math.max(1, Math.round(durationSec));
-  const mins = Math.floor(total / 60);
-  const secs = total % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
-
 export function resolveStyleTemplateFooterSummary(
   selectedTemplate: { title: string; duration?: number | null } | null,
 ): string {
   if (!selectedTemplate) {
     return '选择模板截取画面';
   }
-  const dur = formatCompactDuration(selectedTemplate.duration);
+  const dur = formatTemplateDurationSec(selectedTemplate.duration);
   const durSuffix = dur ? ` ${dur}` : '';
   const title = selectedTemplate.title.trim();
   return title ? `已选 ${title}${durSuffix}` : `已选 1 个模板${durSuffix}`;

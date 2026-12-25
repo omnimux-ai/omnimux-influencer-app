@@ -92,6 +92,8 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(readySrc).toContain("const pool = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;");
     expect(readySrc).toContain('该模板暂不可直接拍同款，请从首页选择其他模板');
     expect(readySrc).toContain('useToastStore');
+    expect(readySrc).toContain('formatTemplateDurationSec(template.duration)');
+    expect(readySrc).not.toContain('${template.duration}s');
     expect(readySrc).not.toContain('先拍一条试试');
     expect(readySrc).not.toContain('·');
 

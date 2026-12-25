@@ -349,10 +349,19 @@ describe('style-extract domain rules', () => {
   it('formats two-step template footer summaries and resolves phase back-navigation deterministically', () => {
     expect(resolveStyleTemplateFooterSummary(null)).toBe('选择模板截取画面');
     expect(resolveStyleTemplateFooterSummary({ title: '财阀千金晚宴回眸', duration: 12 })).toBe(
-      '已选 财阀千金晚宴回眸 00:12',
+      '已选 财阀千金晚宴回眸 12s',
     );
     expect(resolveStyleTemplateFooterSummary({ title: ' ', duration: 10 })).toBe(
-      '已选 1 个模板 00:10',
+      '已选 1 个模板 10s',
+    );
+    expect(resolveStyleTemplateFooterSummary({ title: '韩系女团卡点热舞', duration: 13.83 })).toBe(
+      '已选 韩系女团卡点热舞 14s',
+    );
+    expect(resolveStyleTemplateFooterSummary({ title: '清冷新中式回眸', duration: 0 })).toBe(
+      '已选 清冷新中式回眸',
+    );
+    expect(resolveStyleTemplateFooterSummary({ title: '清冷新中式回眸', duration: null })).toBe(
+      '已选 清冷新中式回眸',
     );
 
     expect(
@@ -401,6 +410,11 @@ describe('style-extract domain rules', () => {
     expect(sheetSrc).toContain('截取画面');
     expect(sheetSrc).toContain('importStyleReferenceVideoFromLink');
     expect(sheetSrc).toContain('preuploadLocalImage');
+    expect(sheetSrc).toContain('formatTemplateDurationSec(item.duration)');
+    expect(sheetSrc).toContain('styles.templateMetaRow');
+    expect(sheetSrc).toContain('styles.templateDuration');
+    expect(sheetSrc).toMatch(/templateDuration:\s*\{[\s\S]*?flexShrink:\s*0[\s\S]*?tabular-nums/);
+    expect(sheetSrc).not.toContain('formatPickerDuration');
     expect(sheetSrc).not.toContain('上传本地图片');
     expect(sheetSrc).not.toContain('上传本地视频');
     expect(sheetSrc).not.toContain('·');

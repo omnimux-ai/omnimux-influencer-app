@@ -291,6 +291,86 @@ function findRawFetchViolations(relPath: string, content: string): string[] {
   return violations;
 }
 
+function findTemplateCardDurationViolations(relPath: string, content: string): string[] {
+  const sf = parseSource(relPath, content);
+  const violations: string[] = [];
+
+  let hasFormatTemplateDurationSecCall = false;
+  let hasTemplateMetaRowRef = false;
+  let hasTemplateDurationRef = false;
+  let templateDurationHasTabularNums = false;
+
+  const isStylePropRef = (node: ts.Node, propName: string): boolean =>
+    ts.isPropertyAccessExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === 'styles' &&
+    node.name.text === propName;
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      if (node.expression.text === 'formatTemplateDurationSec') {
+        hasFormatTemplateDurationSecCall = true;
+      } else if (
+        node.expression.text === 'formatPickerDuration' &&
+        node.arguments[0] &&
+        ts.isPropertyAccessExpression(node.arguments[0]) &&
+        node.arguments[0].name.text === 'duration'
+      ) {
+        violations.push(`${relPath}:${lineOf(sf, node)}: formatPickerDuration(*.duration)`);
+      }
+    }
+
+    if (isStylePropRef(node, 'templateMetaRow')) {
+      hasTemplateMetaRowRef = true;
+    }
+    if (isStylePropRef(node, 'templateDuration')) {
+      hasTemplateDurationRef = true;
+    }
+
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'StyleSheet' &&
+      node.expression.name.text === 'create' &&
+      node.arguments[0] &&
+      ts.isObjectLiteralExpression(node.arguments[0])
+    ) {
+      for (const prop of node.arguments[0].properties) {
+        if (
+          ts.isPropertyAssignment(prop) &&
+          (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) &&
+          prop.name.text === 'templateDuration' &&
+          ts.isObjectLiteralExpression(prop.initializer)
+        ) {
+          if (prop.initializer.getText(sf).includes('tabular-nums')) {
+            templateDurationHasTabularNums = true;
+          }
+        }
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+
+  if (!hasFormatTemplateDurationSecCall) {
+    violations.push(`${relPath}: missing formatTemplateDurationSec() call`);
+  }
+  if (!hasTemplateMetaRowRef) {
+    violations.push(`${relPath}: missing styles.templateMetaRow`);
+  }
+  if (!hasTemplateDurationRef) {
+    violations.push(`${relPath}: missing styles.templateDuration`);
+  }
+  if (!templateDurationHasTabularNums) {
+    violations.push(`${relPath}: templateDuration missing tabular-nums`);
+  }
+
+  return violations;
+}
+
 /**
  * Generalized cross-file design-system and architectural invariant gate.
  * Keep per-component UI assertions out of here; add only repo-wide invariants
@@ -433,6 +513,26 @@ describe('repo-wide design-system & boundary invariants', () => {
     expect(envViolations).toEqual([]);
     expect(fetchViolations).toEqual([]);
   });
+
+  it('requires every template card grid to format durations with formatTemplateDurationSec and tabular-nums', async () => {
+    const files = [
+      ...scanRepoFiles('app/**/*.tsx'),
+      ...scanRepoFiles('src/components/**/*.tsx'),
+    ];
+    const templateGridFiles: string[] = [];
+    const violations: string[] = [];
+
+    for (const relPath of files) {
+      const content = await readRepoText(relPath);
+      if (content.includes('chunkTemplateRows') && content.includes('styles.templateCard')) {
+        templateGridFiles.push(relPath);
+        violations.push(...findTemplateCardDurationViolations(relPath, content));
+      }
+    }
+
+    expect(templateGridFiles.length).toBeGreaterThanOrEqual(4);
+    expect(violations).toEqual([]);
+  });
 });
 
 describe('design-system invariant helper self-tests', () => {
@@ -534,5 +634,46 @@ describe('design-system invariant helper self-tests', () => {
     expect(findRawFetchViolations('src/services/api/gateway-client.ts', sample)).toEqual([
       'src/services/api/gateway-client.ts:3',
     ]);
+  });
+
+  it('catches missing or mm:ss template card durations while allowing album formatPickerDuration(item.durationSec)', () => {
+    const badSample = `
+      export function BadGrid() {
+        const d = formatPickerDuration(item.duration);
+        const album = formatPickerDuration(entry.durationSec);
+        return <View style={styles.templateCard}><Text>{d}{album}</Text></View>;
+      }
+      const styles = StyleSheet.create({
+        templateCard: {},
+        templateDuration: { fontSize: 12 },
+      });
+    `;
+    expect(findTemplateCardDurationViolations('src/badGrid.tsx', badSample)).toEqual([
+      'src/badGrid.tsx:3: formatPickerDuration(*.duration)',
+      'src/badGrid.tsx: missing formatTemplateDurationSec() call',
+      'src/badGrid.tsx: missing styles.templateMetaRow',
+      'src/badGrid.tsx: missing styles.templateDuration',
+      'src/badGrid.tsx: templateDuration missing tabular-nums',
+    ]);
+
+    const goodSample = `
+      export function GoodGrid() {
+        const d = formatTemplateDurationSec(item.duration);
+        const album = formatPickerDuration(entry.durationSec);
+        return (
+          <View style={styles.templateCard}>
+            <View style={styles.templateMetaRow}>
+              <Text style={styles.templateDuration}>{d}{album}</Text>
+            </View>
+          </View>
+        );
+      }
+      const styles = StyleSheet.create({
+        templateCard: {},
+        templateMetaRow: {},
+        templateDuration: { fontSize: 12, fontVariant: ['tabular-nums'] },
+      });
+    `;
+    expect(findTemplateCardDurationViolations('src/goodGrid.tsx', goodSample)).toEqual([]);
   });
 });
