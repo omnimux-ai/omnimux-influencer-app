@@ -668,13 +668,15 @@ describe('work preview domain helpers', () => {
   });
 
   it('wires video first-frame preview, stable cache keys, fallback URI, and gateway auth across screens', async () => {
-    const [worksSrc, homeSrc, upscaleSrc, modalSrc, videoCardSrc] = await Promise.all([
-      readRepoText('app/works.tsx'),
-      readRepoText('app/index.tsx'),
-      readRepoText('app/upscale-video.tsx'),
-      readRepoText('src/components/ui/WorkPreviewModal.tsx'),
-      readRepoText('src/components/ui/VideoCardPreview.tsx'),
-    ]);
+    const [worksSrc, homeSrc, upscaleSrc, modalSrc, videoCardSrc, thumbServiceSrc] =
+      await Promise.all([
+        readRepoText('app/works.tsx'),
+        readRepoText('app/index.tsx'),
+        readRepoText('app/upscale-video.tsx'),
+        readRepoText('src/components/ui/WorkPreviewModal.tsx'),
+        readRepoText('src/components/ui/VideoCardPreview.tsx'),
+        readRepoText('src/services/media/video-thumbnail-service.ts'),
+      ]);
 
     for (const src of [worksSrc, homeSrc, upscaleSrc, modalSrc]) {
       expect(src).toContain('shouldPreferVideoFirstFramePreview');
@@ -687,7 +689,8 @@ describe('work preview domain helpers', () => {
       expect(src).toContain('onCacheInvalidated');
     }
     expect(worksSrc).toContain('canDeferWide: (item) => !isActiveTaskStatus(item.status)');
-    expect(videoCardSrc).toContain('shouldAttachGatewayAuth');
+    expect(thumbServiceSrc).toContain('shouldAttachGatewayAuth');
+    expect(videoCardSrc).toContain('video-thumbnail-service');
     expect(videoCardSrc).toContain('fallbackUri');
     expect(videoCardSrc).toContain('onCacheInvalidated');
   });

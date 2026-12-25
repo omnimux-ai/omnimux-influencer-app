@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { useIsFocused, useRouter } from 'expo-router';
 import { AlertCircle, Play, Plus } from 'lucide-react-native';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
@@ -17,11 +17,18 @@ import { useActiveTasksPolling } from '@/components/ui/useActiveTasksPolling';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import { WorkImportSheet } from '@/components/works/WorkImportSheet';
-import {
-  hasActiveGatewayTasks,
-  isActiveTaskStatus,
-} from '@/domain/influencer/live-adapters';
+import { LivePulseDot, WorkRunningProgressBar } from '@/components/works/WorkRunningProgressBar';
+import { WorkRunningStatusSheet } from '@/components/works/WorkRunningStatusSheet';
+import { resolveIdentityStorageScope } from '@/domain/influencer/identity-scope';
+import { isActiveTaskStatus } from '@/domain/influencer/live-adapters';
 import { isOptimisticTask } from '@/domain/influencer/optimistic-tasks';
+import {
+  countPendingWorkTasks,
+  hasPendingWorkTasks,
+  isTaskPendingCompletion,
+  resolveTaskPollingIntervalMs,
+  resolveTaskProgressRatio,
+} from '@/domain/influencer/task-lifecycle';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import { isImageTaskKind, isVideoTaskKind } from '@/domain/influencer/upscale';
 import {
@@ -35,6 +42,7 @@ import {
   shouldPreferVideoFirstFramePreview,
   type AdaptiveGridRow,
 } from '@/domain/influencer/work-preview';
+import { clearFailedThumbnailMemory } from '@/services/media/video-thumbnail-service';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore, type WorksFilter } from '@/stores/workbench-store';
@@ -49,10 +57,18 @@ export default function WorksScreen() {
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
   const token = useAuthStore((s) => s.token);
+  const accountKey = useAuthStore((s) => s.accountKey);
   const openLoginGate = useAuthStore((s) => s.openLoginGate);
   const openPaywall = useAuthStore((s) => s.openPaywall);
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const showToast = useToastStore((s) => s.show);
+
+  const storageScope = resolveIdentityStorageScope({
+    dataMode,
+    isGuest,
+    token,
+    accountKey,
+  });
 
   const works = useWorkbenchStore((s) => s.works);
   const worksFilter = useWorkbenchStore((s) => s.worksFilter);
@@ -63,34 +79,63 @@ export default function WorksScreen() {
   const tasksHasMore = useWorkbenchStore((s) => s.tasksHasMore);
   const loadingMoreTasks = useWorkbenchStore((s) => s.loadingMoreTasks);
   const tasksLoadMoreError = useWorkbenchStore((s) => s.tasksLoadMoreError);
+  const tasksConsecutiveSyncErrors = useWorkbenchStore((s) => s.tasksConsecutiveSyncErrors);
   const pendingMultiviewTaskIds = useWorkbenchStore((s) => s.pendingMultiviewTaskIds);
+  const recentlyCompletedTaskIds = useWorkbenchStore((s) => s.recentlyCompletedTaskIds);
+  const pendingPreviewTaskId = useWorkbenchStore((s) => s.pendingPreviewTaskId);
+  const localVideoMetaByTaskId = useWorkbenchStore((s) => s.localVideoMetaByTaskId);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
   const loadMoreLiveTasks = useWorkbenchStore((s) => s.loadMoreLiveTasks);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
   const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
   const retryOptimisticTask = useWorkbenchStore((s) => s.retryOptimisticTask);
+  const acknowledgeCompletedTask = useWorkbenchStore((s) => s.acknowledgeCompletedTask);
+  const consumePendingWorkPreview = useWorkbenchStore((s) => s.consumePendingWorkPreview);
 
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
   const listRef = useRef<FlatList<AdaptiveGridRow<InfluencerTask>>>(null);
 
   const [previewTaskId, setPreviewTaskId] = useState<string | null>(null);
+  const [runningSheetTaskId, setRunningSheetTaskId] = useState<string | null>(null);
   const [importSheetOpen, setImportSheetOpen] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
-  const previewTask = previewTaskId
-    ? works.find((w) => w.task_id === previewTaskId) ?? null
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const effectivePreviewTaskId =
+    previewTaskId ?? (focused && pendingPreviewTaskId ? pendingPreviewTaskId : null);
+  const previewTask = effectivePreviewTaskId
+    ? works.find((w) => w.task_id === effectivePreviewTaskId) ?? null
     : null;
+  const runningSheetTask = (() => {
+    if (!runningSheetTaskId) return null;
+    const found = works.find((w) => w.task_id === runningSheetTaskId) ?? null;
+    return found && isTaskPendingCompletion(found) ? found : null;
+  })();
 
-  const hasActiveTasks =
-    hasActiveGatewayTasks(works) || Object.keys(pendingMultiviewTaskIds).length > 0;
+  // Acknowledge unread highlight once the floating completion pill hands off preview.
+  useEffect(() => {
+    if (!focused || !pendingPreviewTaskId) return;
+    acknowledgeCompletedTask(pendingPreviewTaskId);
+  }, [focused, pendingPreviewTaskId, acknowledgeCompletedTask]);
+
+  const activeCount = countPendingWorkTasks(works);
+  const hasActiveTasks = hasPendingWorkTasks(works, pendingMultiviewTaskIds);
+  const pollIntervalMs =
+    resolveTaskPollingIntervalMs(works, {
+      hasPendingMultiview: Object.keys(pendingMultiviewTaskIds).length > 0,
+      consecutiveErrors: tasksConsecutiveSyncErrors,
+    }) ?? undefined;
 
   useActiveTasksPolling({
     enabled: focused && dataMode === 'live' && !isGuest,
     hasActiveTasks,
+    intervalMs: pollIntervalMs,
     onSync: syncLiveTasks,
   });
 
   const handleManualRefresh = async () => {
     if (manualRefreshing) return;
+    clearFailedThumbnailMemory();
+    setRefreshNonce((n) => n + 1);
     if (dataMode !== 'live' || isGuest) {
       return;
     }
@@ -106,7 +151,7 @@ export default function WorksScreen() {
     if (worksFilter === 'character') return isImageTaskKind(w.kind);
     if (worksFilter === 'video') return isVideoTaskKind(w.kind);
     if (worksFilter === 'running') {
-      return hasActiveGatewayTasks([w]);
+      return isTaskPendingCompletion(w);
     }
     return true;
   });
@@ -147,12 +192,23 @@ export default function WorksScreen() {
         ? [styles.card, styles.cardWide, { aspectRatio: layout.aspectRatio }]
         : [styles.card, styles.cardPortrait];
 
-    const isRunning = isActiveTaskStatus(item.status);
+    const isRunning = isTaskPendingCompletion(item);
 
     if (isRunning) {
       const label = formatActiveTaskStatusLabel(item);
+      const progressRatio = resolveTaskProgressRatio(item);
       return (
-        <View key={item.task_id} style={cardStyle}>
+        <SpringPressable
+          key={item.task_id}
+          accessibilityRole="button"
+          accessibilityState={{ busy: true }}
+          accessibilityLabel={`${item.title} ${label}，点击查看进度`}
+          haptic
+          pressScale={0.98}
+          onPress={() => setRunningSheetTaskId(item.task_id)}
+          containerStyle={layout.kind === 'wide' ? styles.cardWide : styles.pairSpacer}
+          style={[cardStyle, layout.kind === 'portrait' && styles.cardPortraitFill]}
+        >
           {item.image_uri ? (
             <AmbientMediaImage
               source={item.image_uri}
@@ -163,24 +219,31 @@ export default function WorksScreen() {
               loadingPlaceholder="none"
               onLoad={onImageLoad(item.image_uri)}
             />
-          ) : null}
+          ) : (
+            <ActivityIndicator size="small" color={COLORS.textMuted} />
+          )}
+          <GradientScrim
+            stops={[
+              { offset: '0%', color: COLORS.pureBlack, opacity: 0.28 },
+              { offset: '52%', color: COLORS.pureBlack, opacity: 0 },
+              { offset: '100%', color: COLORS.pureBlack, opacity: 0.84 },
+            ]}
+          />
           <View style={styles.statusHeader}>
-            <Text style={[styles.statusText, { color: accent.light }]} numberOfLines={1}>
-              {label}
+            <View style={styles.statusLabelRow}>
+              <LivePulseDot color={accent.primary} />
+              <Text style={[styles.statusText, { color: accent.light }]} numberOfLines={1}>
+                {label}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.bottomBar}>
+            <Text style={styles.workTitle} numberOfLines={1}>
+              {item.title}
             </Text>
           </View>
-          <Text style={styles.runningTitle} numberOfLines={2}>
-            {item.title}
-          </Text>
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${item.progress}%`, backgroundColor: accent.primary },
-              ]}
-            />
-          </View>
-        </View>
+          <WorkRunningProgressBar ratio={progressRatio} />
+        </SpringPressable>
       );
     }
 
@@ -254,19 +317,28 @@ export default function WorksScreen() {
       (preferFirstFrame ? null : getRatio(effectivePosterSource));
     const useContain =
       layout.kind === 'wide' || shouldContainTaskImage(item, { measuredRatio });
+    const isJustCompleted = Boolean(recentlyCompletedTaskIds[item.task_id]);
+    const transitionPlaceholder =
+      localVideoMetaByTaskId[item.task_id]?.cover ?? media.posterSource ?? null;
 
     return (
       <SpringPressable
         key={item.task_id}
         accessibilityRole="button"
-        accessibilityLabel={`查看作品 ${item.title}`}
+        accessibilityLabel={`查看作品 ${item.title}${isJustCompleted ? '，新完成' : ''}`}
         haptic
         pressScale={0.97}
-        onPress={() => setPreviewTaskId(item.task_id)}
+        onPress={() => {
+          if (isJustCompleted) {
+            acknowledgeCompletedTask(item.task_id);
+          }
+          setPreviewTaskId(item.task_id);
+        }}
         containerStyle={layout.kind === 'wide' ? styles.cardWide : styles.pairSpacer}
         style={[
           cardStyle,
           layout.kind === 'portrait' && styles.cardPortraitFill,
+          isJustCompleted && { borderColor: accent.border, borderWidth: 1.5 },
         ]}
       >
         {effectivePosterSource !== null ? (
@@ -277,7 +349,7 @@ export default function WorksScreen() {
             blurRadius={14}
             onLoad={onImageLoad(effectivePosterSource)}
           />
-        ) : isVideoTaskKind(item.kind) ? (
+        ) : isVideoTaskKind(item.kind) && !media.videoPreviewUri ? (
           <Play size={26} color={COLORS.textSecondary} />
         ) : null}
         {(preferFirstFrame || effectivePosterSource === null) && media.videoPreviewUri ? (
@@ -291,6 +363,10 @@ export default function WorksScreen() {
             }
             cacheKey={thumbCacheKey}
             authToken={token}
+            placeholderSource={transitionPlaceholder}
+            scope={storageScope}
+            priority={isJustCompleted}
+            refreshNonce={refreshNonce}
             mode="thumbnail"
             active={false}
             contentFit={useContain ? 'contain' : 'cover'}
@@ -309,6 +385,9 @@ export default function WorksScreen() {
         />
 
         <View style={styles.bottomBar}>
+          {isJustCompleted ? (
+            <View style={[styles.completedUnreadDot, { backgroundColor: accent.primary }]} />
+          ) : null}
           <Text style={styles.workTitle} numberOfLines={1}>
             {item.title}
           </Text>
@@ -329,9 +408,14 @@ export default function WorksScreen() {
           </View>
         );
       }
+      const showMovedHint =
+        worksFilter === 'running' && Object.keys(recentlyCompletedTaskIds).length > 0;
       return (
         <View style={styles.emptyBox}>
           <Text style={styles.emptyTitle}>当前筛选下暂无作品</Text>
+          {showMovedHint ? (
+            <Text style={styles.emptyHint}>刚完成的任务已归入全部作品</Text>
+          ) : null}
           <InkButton
             label="查看全部"
             variant="secondary"
@@ -416,7 +500,7 @@ export default function WorksScreen() {
             { value: 'all', label: '全部' },
             { value: 'video', label: '视频' },
             { value: 'character', label: '形象' },
-            { value: 'running', label: '进行中' },
+            { value: 'running', label: '进行中', hasDot: activeCount > 0 },
           ]}
         />
       </View>
@@ -492,7 +576,24 @@ export default function WorksScreen() {
       />
 
       {/* Unified Work Preview & Delete Modal */}
-      <WorkPreviewModal task={previewTask} onClose={() => setPreviewTaskId(null)} />
+      <WorkPreviewModal
+        task={previewTask}
+        onClose={() => {
+          setPreviewTaskId(null);
+          if (pendingPreviewTaskId) {
+            consumePendingWorkPreview();
+          }
+        }}
+      />
+
+      <WorkRunningStatusSheet
+        task={runningSheetTask}
+        canRefresh={dataMode === 'live' && !isGuest}
+        onClose={() => setRunningSheetTaskId(null)}
+        onRefresh={async () => {
+          await syncLiveTasks({ fresh: true });
+        }}
+      />
 
       <WorkImportSheet
         visible={importSheetOpen}
@@ -572,6 +673,11 @@ const styles = StyleSheet.create({
     right: 10,
     zIndex: 2,
   },
+  statusLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
   statusText: {
     fontSize: 12,
     fontWeight: '600',
@@ -580,23 +686,12 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
   },
-  runningTitle: {
-    paddingHorizontal: 10,
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-    textAlign: 'center',
-  },
-  progressTrack: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 3,
-    backgroundColor: COLORS.progressTrackOnDark,
-  },
-  progressFill: {
-    height: '100%',
+  completedUnreadDot: {
+    width: 6,
+    height: 6,
+    borderRadius: RADII.pill,
+    marginBottom: 5,
+    marginRight: 6,
   },
   centerBox: {
     alignItems: 'center',
@@ -677,6 +772,11 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 15,
     color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  emptyHint: {
+    fontSize: 13,
+    color: COLORS.textMuted,
     textAlign: 'center',
   },
   pressed: {

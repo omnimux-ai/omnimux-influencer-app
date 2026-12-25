@@ -6,16 +6,26 @@ function isAppStateActive(state: AppStateStatus | string | null | undefined): bo
 }
 
 /**
- * Runs a single silent sync when active/focused or returning to foreground,
+ * Runs a silent sync when active/focused or returning to foreground (forcing `{ fresh: true }`
+ * by default so background-suspended in-flight requests never swallow the resume sync),
  * and schedules sequential chained polls while tasks remain active.
  */
 export function useActiveTasksPolling(params: {
   enabled: boolean;
   hasActiveTasks: boolean;
-  onSync: () => Promise<void>;
+  onSync: (opts?: { fresh?: boolean }) => Promise<void>;
   intervalMs?: number;
+  freshOnResume?: boolean;
+  syncOnMountWhenIdle?: boolean;
 }): void {
-  const { enabled, hasActiveTasks, onSync, intervalMs = 4500 } = params;
+  const {
+    enabled,
+    hasActiveTasks,
+    onSync,
+    intervalMs = 3500,
+    freshOnResume = true,
+    syncOnMountWhenIdle = true,
+  } = params;
   const [appActive, setAppActive] = useState<boolean>(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       return document.visibilityState !== 'hidden';
@@ -27,6 +37,11 @@ export function useActiveTasksPolling(params: {
   useEffect(() => {
     onSyncRef.current = onSync;
   }, [onSync]);
+
+  const hasActiveTasksRef = useRef(hasActiveTasks);
+  useEffect(() => {
+    hasActiveTasksRef.current = hasActiveTasks;
+  }, [hasActiveTasks]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
@@ -47,8 +62,9 @@ export function useActiveTasksPolling(params: {
 
   useEffect(() => {
     if (!enabled || !appActive) return;
-    void onSyncRef.current().catch(() => undefined);
-  }, [enabled, appActive]);
+    if (!syncOnMountWhenIdle && !hasActiveTasksRef.current) return;
+    void onSyncRef.current(freshOnResume ? { fresh: true } : undefined).catch(() => undefined);
+  }, [enabled, appActive, freshOnResume, syncOnMountWhenIdle]);
 
   useEffect(() => {
     if (!enabled || !appActive || !hasActiveTasks) return;

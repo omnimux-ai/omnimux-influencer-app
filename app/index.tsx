@@ -78,11 +78,16 @@ import {
   resolveHeroContentPosition,
   resolveHeroHeight,
 } from '@/domain/influencer/hero-framing';
+import { resolveIdentityStorageScope } from '@/domain/influencer/identity-scope';
 import {
-  hasActiveGatewayTasks,
   isActiveTaskStatus,
   selectHomeRecentWorks,
 } from '@/domain/influencer/live-adapters';
+import {
+  hasPendingWorkTasks,
+  isTaskPendingCompletion,
+  resolveTaskPollingIntervalMs,
+} from '@/domain/influencer/task-lifecycle';
 import {
   clampWideCardAspectRatio,
   classifyMediaOrientation,
@@ -95,6 +100,7 @@ import {
   shouldPreferVideoFirstFramePreview,
 } from '@/domain/influencer/work-preview';
 import { VIDEO_REF_TEMPLATES, type HeroTemplateItem } from '@/services/api/starmiro-catalog';
+import { clearFailedThumbnailMemory } from '@/services/media/video-thumbnail-service';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -130,6 +136,13 @@ export default function HomeScreen() {
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
   const token = useAuthStore((s) => s.token);
+  const accountKey = useAuthStore((s) => s.accountKey);
+  const storageScope = resolveIdentityStorageScope({
+    dataMode,
+    isGuest,
+    token,
+    accountKey,
+  });
   const showToast = useToastStore((s) => s.show);
   const updateEvaluation = useAppUpdateStore((s) => s.evaluation);
   const dismissedReleaseKey = useAppUpdateStore((s) => s.dismissedReleaseKey);
@@ -144,8 +157,12 @@ export default function HomeScreen() {
   const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
   const tasksSyncError = useWorkbenchStore((s) => s.tasksSyncError);
   const pendingMultiviewTaskIds = useWorkbenchStore((s) => s.pendingMultiviewTaskIds);
+  const tasksConsecutiveSyncErrors = useWorkbenchStore((s) => s.tasksConsecutiveSyncErrors);
+  const recentlyCompletedTaskIds = useWorkbenchStore((s) => s.recentlyCompletedTaskIds);
+  const localVideoMetaByTaskId = useWorkbenchStore((s) => s.localVideoMetaByTaskId);
   const setWorksFilter = useWorkbenchStore((s) => s.setWorksFilter);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
+  const acknowledgeCompletedTask = useWorkbenchStore((s) => s.acknowledgeCompletedTask);
   const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
   const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
@@ -171,8 +188,12 @@ export default function HomeScreen() {
   const toggleFavoriteTemplate = useWorkbenchStore((s) => s.toggleFavoriteTemplate);
 
   const recentWorks = selectHomeRecentWorks(works, 8);
-  const hasActiveTasks =
-    hasActiveGatewayTasks(works) || Object.keys(pendingMultiviewTaskIds).length > 0;
+  const hasActiveTasks = hasPendingWorkTasks(works, pendingMultiviewTaskIds);
+  const pollIntervalMs =
+    resolveTaskPollingIntervalMs(works, {
+      hasPendingMultiview: Object.keys(pendingMultiviewTaskIds).length > 0,
+      consecutiveErrors: tasksConsecutiveSyncErrors,
+    }) ?? undefined;
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
 
   const [previewWorkId, setPreviewWorkId] = useState<string | null>(null);
@@ -184,6 +205,7 @@ export default function HomeScreen() {
     null,
   );
   const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [thumbRefreshNonce, setThumbRefreshNonce] = useState(0);
   const { reduceMotion } = useAccessibilityPrefs();
   const [isCategoryBarSticky, setIsCategoryBarSticky] = useState(false);
   const [stickyInitialScrollX, setStickyInitialScrollX] = useState(0);
@@ -227,6 +249,7 @@ export default function HomeScreen() {
   useActiveTasksPolling({
     enabled: focused && dataMode === 'live' && !isGuest,
     hasActiveTasks,
+    intervalMs: pollIntervalMs,
     onSync: syncLiveTasks,
   });
 
@@ -701,13 +724,18 @@ export default function HomeScreen() {
 
   const handleRefreshExplore = useCallback(async () => {
     if (dataMode !== 'live') return;
+    clearFailedThumbnailMemory();
+    setThumbRefreshNonce((n) => n + 1);
     setManualRefreshing(true);
     try {
-      await loadExploreFeed({ category: activeCategory, refresh: true });
+      await Promise.allSettled([
+        loadExploreFeed({ category: activeCategory, refresh: true }),
+        !isGuest ? syncLiveTasks({ fresh: true }) : Promise.resolve(),
+      ]);
     } finally {
       setManualRefreshing(false);
     }
-  }, [dataMode, activeCategory, loadExploreFeed]);
+  }, [dataMode, activeCategory, loadExploreFeed, isGuest, syncLiveTasks]);
 
   const handleLoadMoreExplore = useCallback(() => {
     if (
@@ -1129,13 +1157,13 @@ export default function HomeScreen() {
                             isActiveTaskStatus(w.status),
                         );
                         const isRunning =
-                          isActiveTaskStatus(item.status) ||
+                          isTaskPendingCompletion(item) ||
                           (item.status === 'succeeded' &&
                             item.multiview_status === 'running' &&
                             !hasChildMultiviewRunning);
 
                         if (isRunning) {
-                          const statusLabel = isActiveTaskStatus(item.status)
+                          const statusLabel = isTaskPendingCompletion(item)
                             ? formatActiveTaskStatusLabel(item, { compact: true })
                             : '定妆中';
                           return (
@@ -1185,15 +1213,24 @@ export default function HomeScreen() {
                           shouldContainTaskImage(item, {
                             measuredRatio: cardMeasuredRatio,
                           });
+                        const isJustCompleted = Boolean(recentlyCompletedTaskIds[item.task_id]);
+                        const transitionPlaceholder =
+                          localVideoMetaByTaskId[item.task_id]?.cover ?? media.posterSource ?? null;
 
                         return (
                           <Pressable
                             key={item.task_id}
                             accessibilityRole="button"
-                            accessibilityLabel={`预览作品 ${item.title}`}
-                            onPress={() => setPreviewWorkId(item.task_id)}
+                            accessibilityLabel={`预览作品 ${item.title}${isJustCompleted ? '，新完成' : ''}`}
+                            onPress={() => {
+                              if (isJustCompleted) {
+                                acknowledgeCompletedTask(item.task_id);
+                              }
+                              setPreviewWorkId(item.task_id);
+                            }}
                             style={({ pressed }) => [
                               styles.recentCard,
+                              isJustCompleted && { borderColor: accent.border, borderWidth: 1.5 },
                               wideWidth !== undefined && { width: wideWidth },
                               pressed && styles.pressed,
                             ]}
@@ -1206,11 +1243,11 @@ export default function HomeScreen() {
                                 blurRadius={12}
                                 onLoad={onImageLoad(effectivePosterSource)}
                               />
-                            ) : (
+                            ) : !media.videoPreviewUri ? (
                               <View style={styles.recentPlaceholder}>
                                 <Play size={20} color={COLORS.textSecondary} />
                               </View>
-                            )}
+                            ) : null}
                             {media.videoPreviewUri ? (
                               <VideoCardPreview
                                 key={item.task_id}
@@ -1222,6 +1259,10 @@ export default function HomeScreen() {
                                 }
                                 cacheKey={thumbCacheKey}
                                 authToken={token}
+                                placeholderSource={transitionPlaceholder}
+                                scope={storageScope}
+                                priority={isJustCompleted}
+                                refreshNonce={thumbRefreshNonce}
                                 mode={previewMode}
                                 active={
                                   focused &&

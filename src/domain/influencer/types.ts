@@ -223,7 +223,8 @@ export type TaskStatus =
   | 'running'
   | 'succeeded'
   | 'failed'
-  | 'failed_credits';
+  | 'failed_credits'
+  | 'unknown';
 
 export type OptimisticSubmissionPhase = 'uploading' | 'creating';
 

@@ -11,6 +11,7 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { FreeMultiviewGuideSheet } from '@/components/onboarding/FreeMultiviewGuideSheet';
 import { OnboardingPortraitReadySheet } from '@/components/onboarding/OnboardingPortraitReadySheet';
 import { GlobalAppUpdateModal } from '@/components/ui/AppUpdateModal';
+import { GlobalTaskLifecycleHost } from '@/components/ui/GlobalTaskLifecycleHost';
 import { GlobalAuthAndPaywallModals } from '@/components/ui/PaywallModal';
 import { ToastHost } from '@/components/ui/ToastHost';
 import { getWebOrigin } from '@/config/env';
@@ -287,6 +288,7 @@ export default function RootLayout() {
           <FreeMultiviewGuideSheet />
           <OnboardingPortraitReadySheet />
           <GlobalAppUpdateModal />
+          <GlobalTaskLifecycleHost />
           <ToastHost />
         </QueryClientProvider>
       </SafeAreaProvider>
