@@ -33,6 +33,7 @@ import {
   chunkTemplateRows,
   extractHomeFeedCategories,
   filterTemplatesByCategory,
+  formatTemplateDurationSec,
   isLiveExploreCategoryStale,
   resolveVisibleLiveExploreTemplates,
   shouldAutoLoadExplore,
@@ -962,7 +963,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   const selectedDurationLabel =
     primaryTab === 'templates'
       ? selectedTemplate
-        ? formatPickerDuration(selectedTemplate.duration)
+        ? formatTemplateDurationSec(selectedTemplate.duration)
         : ''
       : selectedItem
         ? formatPickerDuration(selectedItem.durationSec)
@@ -1204,7 +1205,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                   >
                     {row.map((item) => {
                       const selected = item.id === selectedTemplateId;
-                      const durationLabel = formatPickerDuration(item.duration);
+                      const durationLabel = formatTemplateDurationSec(item.duration);
                       return (
                         <View
                           key={item.id}
@@ -1218,7 +1219,11 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                         >
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel={`预览模板 ${item.title}`}
+                            accessibilityLabel={
+                              durationLabel
+                                ? `预览模板 ${item.title} ${durationLabel}`
+                                : `预览模板 ${item.title}`
+                            }
                             onPress={() => handleOpenTemplatePreview(item)}
                             style={({ pressed }) => [
                               styles.flex,
@@ -1638,9 +1643,10 @@ const styles = StyleSheet.create({
   },
   templateMetaRow: {
     position: 'absolute',
-    left: 8,
-    right: 8,
+    left: 10,
+    right: 10,
     bottom: 10,
+    zIndex: 3,
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
@@ -1648,15 +1654,24 @@ const styles = StyleSheet.create({
   },
   templateTitle: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
+    lineHeight: 18,
     color: COLORS.textPrimary,
+    textShadowColor: COLORS.textShadow,
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
   templateDuration: {
+    flexShrink: 0,
     fontSize: 12,
     fontWeight: '500',
+    lineHeight: 16,
     color: COLORS.textSecondary,
     fontVariant: ['tabular-nums'],
+    textShadowColor: COLORS.textShadow,
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
   templateRadioHit: {
     position: 'absolute',

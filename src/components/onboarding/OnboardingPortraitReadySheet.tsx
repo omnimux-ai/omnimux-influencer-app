@@ -5,7 +5,10 @@ import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
-import { buildTemplateRefVideo } from '@/domain/influencer/explore-adapter';
+import {
+  buildTemplateRefVideo,
+  formatTemplateDurationSec,
+} from '@/domain/influencer/explore-adapter';
 import { getTemplateFramingLabel } from '@/domain/influencer/recommendation-taxonomy';
 import { selectOnboardingAhaTemplates } from '@/domain/influencer/user-preferences';
 import { VIDEO_REF_TEMPLATES } from '@/services/api/starmiro-catalog';
@@ -136,34 +139,38 @@ export function OnboardingPortraitReadySheet() {
             </View>
 
             <View style={styles.grid}>
-              {ahaPicks.map(({ template, kind }) => (
-                <Pressable
-                  key={template.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${template.title} ${kind === 'fit' ? '贴合本色' : '反差爆款'}`}
-                  onPress={() => handleSelectTemplate(template)}
-                  style={({ pressed }) => [styles.card, pressed && styles.pressed]}
-                >
-                  <View style={styles.coverFrame}>
-                    <Image
-                      source={
-                        typeof template.coverAsset === 'string'
-                          ? { uri: template.coverAsset }
-                          : template.coverAsset
-                      }
-                      style={StyleSheet.absoluteFill}
-                      contentFit="cover"
-                      contentPosition="top"
-                    />
-                  </View>
-                  <Text style={styles.cardTitle} numberOfLines={1}>
-                    {template.title}
-                  </Text>
-                  <Text style={styles.cardMeta}>
-                    {`${kind === 'fit' ? '贴合本色' : '反差爆款'} ${template.duration}s`}
-                  </Text>
-                </Pressable>
-              ))}
+              {ahaPicks.map(({ template, kind }) => {
+                const kindLabel = kind === 'fit' ? '贴合本色' : '反差爆款';
+                const durationLabel = formatTemplateDurationSec(template.duration);
+                return (
+                  <Pressable
+                    key={template.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${template.title} ${kindLabel}`}
+                    onPress={() => handleSelectTemplate(template)}
+                    style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+                  >
+                    <View style={styles.coverFrame}>
+                      <Image
+                        source={
+                          typeof template.coverAsset === 'string'
+                            ? { uri: template.coverAsset }
+                            : template.coverAsset
+                        }
+                        style={StyleSheet.absoluteFill}
+                        contentFit="cover"
+                        contentPosition="top"
+                      />
+                    </View>
+                    <Text style={styles.cardTitle} numberOfLines={1}>
+                      {template.title}
+                    </Text>
+                    <Text style={styles.cardMeta}>
+                      {durationLabel ? `${kindLabel} ${durationLabel}` : kindLabel}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </>
         ) : (

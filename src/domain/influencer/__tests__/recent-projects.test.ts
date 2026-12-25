@@ -64,18 +64,18 @@ describe('recent-projects domain rules', () => {
       resolveReferencePickerFooterSummary({
         primaryTab: 'templates',
         hasSelection: true,
-        selectedDurationLabel: '00:15',
+        selectedDurationLabel: '15s',
         selectedTitle: '韩系女团卡点热舞',
       }),
-    ).toBe('已选 韩系女团卡点热舞 00:15');
+    ).toBe('已选 韩系女团卡点热舞 15s');
     expect(
       resolveReferencePickerFooterSummary({
         primaryTab: 'templates',
         hasSelection: true,
-        selectedDurationLabel: '00:12',
+        selectedDurationLabel: '12s',
         selectedTitle: '   ',
       }),
-    ).toBe('已选 1 个模板 00:12');
+    ).toBe('已选 1 个模板 12s');
   });
 
   it('normalizes expo-media-library millisecond durations to whole seconds', () => {
@@ -243,6 +243,11 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(sheetSrc).not.toContain('最近项目');
     expect(sheetSrc).not.toContain('worksPagination');
     expect(sheetSrc).toContain('resolveReferencePickerFooterSummary');
+    expect(sheetSrc).toContain('formatTemplateDurationSec(item.duration)');
+    expect(sheetSrc).toContain('formatTemplateDurationSec(selectedTemplate.duration)');
+    expect(sheetSrc).not.toContain('formatPickerDuration(item.duration)');
+    expect(sheetSrc).not.toContain('formatPickerDuration(selectedTemplate.duration)');
+    expect(sheetSrc).toMatch(/templateDuration:\s*\{[\s\S]*?flexShrink:\s*0[\s\S]*?tabular-nums/);
     expect(sheetSrc).toContain('关闭参考视频选择');
     expect(sheetSrc).toContain('仅可访问部分相册视频');
     expect(sheetSrc).toContain('选择更多');

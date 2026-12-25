@@ -45,6 +45,7 @@ import {
   chunkTemplateRows,
   extractHomeFeedCategories,
   filterTemplatesByCategory,
+  formatTemplateDurationSec,
   isLiveExploreCategoryStale,
   resolveVisibleLiveExploreTemplates,
   shouldAutoLoadExplore,
@@ -69,7 +70,6 @@ import {
   type StyleReferenceSheetPhase,
   type StyleScrubberOrigin,
 } from '@/domain/influencer/style-extract';
-import { formatPickerDuration } from '@/domain/influencer/recent-projects';
 import {
   FAVORITE_TEMPLATE_FEED_CATEGORY_ID,
   resolveFavoriteCatalogTemplates,
@@ -1432,13 +1432,17 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
                   <View style={[styles.templateRow, index > 0 && styles.templateRowNext]}>
                     {row.map((item) => {
                       const selected = item.id === selectedTemplateId;
-                      const durationLabel = formatPickerDuration(item.duration);
+                      const durationLabel = formatTemplateDurationSec(item.duration);
                       return (
                         <Pressable
                           key={item.id}
                           accessibilityRole="radio"
                           accessibilityState={{ checked: selected }}
-                          accessibilityLabel={`选择模板 ${item.title}`}
+                          accessibilityLabel={
+                            durationLabel
+                              ? `选择模板 ${item.title} ${durationLabel}`
+                              : `选择模板 ${item.title}`
+                          }
                           onPress={() => {
                             void Haptics.selectionAsync().catch(() => undefined);
                             setSelectedTemplateId((prev) =>
@@ -1927,23 +1931,33 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 10,
     right: 10,
-    bottom: 8,
+    bottom: 10,
+    zIndex: 3,
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: 6,
   },
   templateTitle: {
     flex: 1,
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: '600',
+    lineHeight: 18,
     color: COLORS.textPrimary,
+    textShadowColor: COLORS.textShadow,
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
   templateDuration: {
+    flexShrink: 0,
     fontSize: 12,
     fontWeight: '500',
-    fontVariant: ['tabular-nums'],
+    lineHeight: 16,
     color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
+    textShadowColor: COLORS.textShadow,
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
   templateRadioCircle: {
     position: 'absolute',

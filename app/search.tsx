@@ -28,6 +28,7 @@ import { getApiBaseUrl } from '@/config/env';
 import {
   buildTemplateRefVideo,
   chunkTemplateRows,
+  formatTemplateDurationSec,
   mapExploreSnapshotToTemplates,
   type ExploreCatalogTemplate,
 } from '@/domain/influencer/explore-adapter';
@@ -813,48 +814,62 @@ export default function SearchScreen() {
           }
           renderItem={({ item: row, index }) => (
             <View style={[styles.templateRow, index > 0 && styles.templateRowNext]}>
-              {row.map((item) => (
-                <SpringPressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`播放模板 ${item.title}`}
-                  haptic
-                  pressScale={0.97}
-                  onPress={() => handleOpenTemplatePreview(item)}
-                  containerStyle={styles.templateCardWrap}
-                  style={styles.templateCard}
-                >
-                  <Image
-                    source={item.coverAsset}
-                    style={StyleSheet.absoluteFill}
-                    contentFit="cover"
-                    contentPosition="top"
-                  />
-                  <View pointerEvents="none" style={styles.templatePlayBadgeWrap}>
-                    <GlassSurface
-                      variant="clear"
-                      allowLiquidGlass={false}
-                      style={styles.templatePlayBadge}
-                    >
-                      <Play
-                        size={12}
-                        color={COLORS.textPrimary}
-                        fill={COLORS.textPrimary}
-                        style={styles.templatePlayIconOffset}
-                      />
-                    </GlassSurface>
-                  </View>
-                  <GradientScrim
-                    stops={[
-                      { offset: '55%', color: COLORS.mediaScrim, opacity: 0 },
-                      { offset: '100%', color: COLORS.mediaScrim, opacity: 0.82 },
-                    ]}
-                  />
-                  <Text style={styles.templateTitle} numberOfLines={1}>
-                    {item.title}
-                  </Text>
-                </SpringPressable>
-              ))}
+              {row.map((item) => {
+                const durationLabel = formatTemplateDurationSec(item.duration);
+                return (
+                  <SpringPressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      durationLabel
+                        ? `播放模板 ${item.title} ${durationLabel}`
+                        : `播放模板 ${item.title}`
+                    }
+                    haptic
+                    pressScale={0.97}
+                    onPress={() => handleOpenTemplatePreview(item)}
+                    containerStyle={styles.templateCardWrap}
+                    style={styles.templateCard}
+                  >
+                    <Image
+                      source={item.coverAsset}
+                      style={StyleSheet.absoluteFill}
+                      contentFit="cover"
+                      contentPosition="top"
+                    />
+                    <View pointerEvents="none" style={styles.templatePlayBadgeWrap}>
+                      <GlassSurface
+                        variant="clear"
+                        allowLiquidGlass={false}
+                        style={styles.templatePlayBadge}
+                      >
+                        <Play
+                          size={12}
+                          color={COLORS.textPrimary}
+                          fill={COLORS.textPrimary}
+                          style={styles.templatePlayIconOffset}
+                        />
+                      </GlassSurface>
+                    </View>
+                    <GradientScrim
+                      stops={[
+                        { offset: '55%', color: COLORS.mediaScrim, opacity: 0 },
+                        { offset: '100%', color: COLORS.mediaScrim, opacity: 0.82 },
+                      ]}
+                    />
+                    <View pointerEvents="none" style={styles.templateMetaRow}>
+                      <Text style={styles.templateTitle} numberOfLines={1}>
+                        {item.title}
+                      </Text>
+                      {durationLabel ? (
+                        <Text style={styles.templateDuration} numberOfLines={1}>
+                          {durationLabel}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </SpringPressable>
+                );
+              })}
               {row.length === 1 ? <View style={styles.templateGridSpacer} /> : null}
             </View>
           )}
@@ -1105,15 +1120,34 @@ const styles = StyleSheet.create({
   templatePlayIconOffset: {
     marginLeft: 1.5,
   },
-  templateTitle: {
+  templateMetaRow: {
     position: 'absolute',
     left: 10,
     right: 10,
     bottom: 10,
     zIndex: 3,
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  templateTitle: {
+    flex: 1,
     fontSize: 13,
     fontWeight: '600',
+    lineHeight: 18,
     color: COLORS.textPrimary,
+    textShadowColor: COLORS.textShadow,
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  },
+  templateDuration: {
+    flexShrink: 0,
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 16,
+    color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
     textShadowColor: COLORS.textShadow,
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,

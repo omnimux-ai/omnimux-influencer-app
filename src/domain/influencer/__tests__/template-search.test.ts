@@ -166,4 +166,14 @@ describe('template-search domain helpers', () => {
     expect(searchSrc).toContain("safeBack('/remake')");
     expect(searchSrc).toContain('primaryActionLabel={previewPrimaryActionLabel}');
   });
+
+  it('formats search result template card durations with whole seconds matching Home screen', async () => {
+    const searchSrc = await readRepoText('app/search.tsx');
+    expect(searchSrc).toContain('formatTemplateDurationSec(item.duration)');
+    expect(searchSrc).toContain('styles.templateMetaRow');
+    expect(searchSrc).toContain('styles.templateDuration');
+    expect(searchSrc).toMatch(/templateDuration:\s*\{[\s\S]*?flexShrink:\s*0[\s\S]*?tabular-nums/);
+    expect(searchSrc).not.toContain('formatPickerDuration');
+    expect(searchSrc).not.toContain('durationPill');
+  });
 });
