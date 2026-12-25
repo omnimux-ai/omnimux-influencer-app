@@ -6,10 +6,11 @@ import {
   Users,
   Zap,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, type ComponentRef, type ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import {
   buildSubscriptionBenefitGrid,
   buildSubscriptionPlanCards,
@@ -87,25 +88,12 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
   const railRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const railWidthRef = useRef(0);
   const hasScrolledInitialRef = useRef(false);
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const { reduceMotion } = useAccessibilityPrefs();
+  const reduceMotionRef = useRef(reduceMotion);
 
   useEffect(() => {
-    let mounted = true;
-    void AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (mounted) {
-          setReduceMotion(Boolean(enabled));
-        }
-      })
-      .catch(() => undefined);
-    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (enabled) => {
-      setReduceMotion(Boolean(enabled));
-    });
-    return () => {
-      mounted = false;
-      sub?.remove?.();
-    };
-  }, []);
+    reduceMotionRef.current = reduceMotion;
+  }, [reduceMotion]);
 
   const subscriptionCards = buildSubscriptionPlanCards(subscriptions, billingMe);
   const items = tab === 'subscription' ? subscriptionCards : addonPacks;
@@ -120,34 +108,30 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
       ? buildSubscriptionBenefitGrid(activeProduct)
       : [];
 
-  const scrollCardIntoView = useCallback(
-    (index: number, count: number, animated: boolean) => {
-      if (index < 0 || count <= 3 || railWidthRef.current <= 0) {
-        return;
-      }
-      const cardCenter =
-        SPACING.lg + index * (PLAN_RAIL_CARD_WIDTH + PLAN_CARD_GAP) + PLAN_RAIL_CARD_WIDTH / 2;
-      const totalWidth =
-        SPACING.lg * 2 + count * PLAN_RAIL_CARD_WIDTH + (count - 1) * PLAN_CARD_GAP;
-      const maxX = Math.max(0, totalWidth - railWidthRef.current);
-      const targetX = Math.max(0, Math.min(maxX, cardCenter - railWidthRef.current / 2));
-      railRef.current?.scrollTo({ x: targetX, animated: animated && !reduceMotion });
-    },
-    [reduceMotion],
-  );
-
-  useEffect(() => {
-    if (tab !== 'subscription') {
-      hasScrolledInitialRef.current = false;
+  const scrollCardIntoView = useCallback((index: number, count: number, animated: boolean) => {
+    if (index < 0 || count <= 3 || railWidthRef.current <= 0) {
       return;
     }
+    const cardCenter =
+      SPACING.lg + index * (PLAN_RAIL_CARD_WIDTH + PLAN_CARD_GAP) + PLAN_RAIL_CARD_WIDTH / 2;
+    const totalWidth =
+      SPACING.lg * 2 + count * PLAN_RAIL_CARD_WIDTH + (count - 1) * PLAN_CARD_GAP;
+    const maxX = Math.max(0, totalWidth - railWidthRef.current);
+    const targetX = Math.max(0, Math.min(maxX, cardCenter - railWidthRef.current / 2));
+    railRef.current?.scrollTo({ x: targetX, animated: animated && !reduceMotionRef.current });
+  }, []);
+
+  useEffect(() => {
+    hasScrolledInitialRef.current = false;
+  }, [tab]);
+
+  useEffect(() => {
     if (hasScrolledInitialRef.current && activeIndex >= 0 && items.length > 3) {
       scrollCardIntoView(activeIndex, items.length, true);
     }
-  }, [tab, activeIndex, items.length, scrollCardIntoView]);
+  }, [activeIndex, items.length, scrollCardIntoView]);
 
-  const handleSelectPlan = (product: AppBillingProduct, index: number) => {
-    scrollCardIntoView(index, items.length, true);
+  const handleSelectPlan = (product: AppBillingProduct) => {
     onSelectSku(product.sku_code);
   };
 
@@ -162,7 +146,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
     [activeIndex, items.length, scrollCardIntoView],
   );
 
-  const renderPlanCard = (product: AppBillingProduct, index: number, isRail: boolean) => {
+  const renderPlanCard = (product: AppBillingProduct, isRail: boolean) => {
     const selected = product.sku_code === (activeProduct?.sku_code ?? '');
     const primaryPrice = resolveProductPrimaryDisplayPrice(product, storePrices);
     const priceParts = splitDisplayPrice(primaryPrice.displayPrice);
@@ -181,7 +165,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
         disabled={busy}
         haptic
         pressScale={0.97}
-        onPress={() => handleSelectPlan(product, index)}
+        onPress={() => handleSelectPlan(product)}
         containerStyle={isRail ? styles.planRailCell : styles.planCell}
         style={[
           styles.planCard,
@@ -325,7 +309,9 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
         {items.length === 0 && emptyContent ? emptyContent : null}
         {items.length > 3 ? (
           <ScrollView
+            key={tab}
             ref={railRef}
+            accessibilityRole="radiogroup"
             horizontal
             showsHorizontalScrollIndicator={false}
             decelerationRate="fast"
@@ -333,11 +319,11 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
             style={styles.planRail}
             contentContainerStyle={styles.planRailContent}
           >
-            {items.map((product, index) => renderPlanCard(product, index, true))}
+            {items.map((product) => renderPlanCard(product, true))}
           </ScrollView>
         ) : items.length > 0 ? (
-          <View style={styles.planGrid}>
-            {items.map((product, index) => renderPlanCard(product, index, false))}
+          <View accessibilityRole="radiogroup" style={styles.planGrid}>
+            {items.map((product) => renderPlanCard(product, false))}
           </View>
         ) : null}
       </View>

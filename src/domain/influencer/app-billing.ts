@@ -1103,7 +1103,12 @@ export function formatPlanCardTitle(product: AppBillingProduct): string {
   if (product.product_type === 'addon_pack') {
     return `${product.grant_credits} 星钻`;
   }
-  if (product.benefits.tier_code === 'starter' || isNonRenewingSubscription(product)) {
+  if (
+    product.benefits.tier_code === 'starter' ||
+    (isNonRenewingSubscription(product) &&
+      Boolean(product.benefits.new_user_only) &&
+      (product.benefits.duration_days || 7) === 7)
+  ) {
     return '新人周卡';
   }
   if (product.benefits.tier_code === 'weekly') {
