@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -7,12 +8,36 @@ import { fileURLToPath } from 'node:url';
 import { checkDepsSync } from './check-deps-sync.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(here, '..', '..');
+const cliPath = resolve(here, 'check-deps-sync.mjs');
 
-test('checkDepsSync passes on current worktree when node_modules matches package.json', () => {
-  const res = checkDepsSync(repoRoot);
-  assert.equal(res.ok, true, JSON.stringify(res.problems));
-  assert.ok(res.checkedCount > 0);
+test('checkDepsSync passes when node_modules is a real directory matching all dependencies', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'starmiro-deps-ok-'));
+  try {
+    mkdirSync(join(tmp, 'node_modules', 'zustand'), { recursive: true });
+    mkdirSync(join(tmp, 'node_modules', '@tanstack', 'react-query'), { recursive: true });
+    writeFileSync(join(tmp, 'node_modules', 'zustand', 'package.json'), '{"name":"zustand"}');
+    writeFileSync(
+      join(tmp, 'node_modules', '@tanstack', 'react-query', 'package.json'),
+      '{"name":"@tanstack/react-query"}',
+    );
+    writeFileSync(
+      join(tmp, 'package.json'),
+      JSON.stringify({
+        dependencies: { zustand: '^5.0.0' },
+        devDependencies: { '@tanstack/react-query': '^5.0.0' },
+      }),
+    );
+
+    const res = checkDepsSync(tmp);
+    assert.equal(res.ok, true, JSON.stringify(res.problems));
+    assert.equal(res.checkedCount, 2);
+
+    const cli = spawnSync('node', [cliPath, '--cwd', tmp], { encoding: 'utf8' });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.match(cli.stdout, /check-deps: OK \(2 declared packages installed\)/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('checkDepsSync fails with self-healing diagnostics on missing, symlinked, or stale node_modules', () => {
@@ -56,6 +81,10 @@ test('checkDepsSync fails with self-healing diagnostics on missing, symlinked, o
     assert.equal(staleRes.ok, false);
     assert.equal(staleRes.problems[0].rule, 'deps-out-of-sync');
     assert.match(staleRes.problems[0].observed, /expo-clipboard/);
+
+    const staleCli = spawnSync('node', [cliPath, '--cwd', staleDir], { encoding: 'utf8' });
+    assert.equal(staleCli.status, 1);
+    assert.match(staleCli.stderr, /\[check-deps\] FAIL deps-out-of-sync/);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
