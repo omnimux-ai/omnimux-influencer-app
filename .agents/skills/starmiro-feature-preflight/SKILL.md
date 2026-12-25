@@ -26,6 +26,8 @@ Verify these upstream realities before shipping client assumptions:
 - **Asset Resolution & Minimum Dimensions**: Resolve Live public catalog selections via `/api/assets/v1/resolve` and guard `>= 300px` dimension minimums with prompt-text fallback when variants are undersized or unknown.
 - **Temporary Upload TTL & Cloud File Probe**: Never treat cached `remoteUrl`s from temporary uploads as permanent; track expiry via `remote-media-expiry.ts`, probe via `asset-availability.ts`, and re-upload or offer archive recovery before submit.
 - **Native Video Normalization**: Local iOS Photos videos can contain `dref`, multi-entry `elst`, fragmented `moof`, or out-of-range FPS; route local reference videos through `video-normalizer.ts` / `video-container-check.ts`.
+- **Swift Native Bridge & Concurrency (`modules/*`)**: Verify Swift 6 concurrency isolation (`nonisolated` init/delegates), normalize native enum `rawValue` across Swift↔JS boundaries, and keep Web/Android/Expo Go JS fallbacks safe (`#226`, `#249`, `#269`).
+- **Async Races & Lifecycle Reset**: Guard sign-out/account-switch races, discard out-of-order responses on tab/category switches, reset modal playback/draft state on close/reopen, and preserve cached quotes on transient refresh failures (`#66`, `#77`, `#204`, `#230`, `#245`, `#265`).
 - **Account-Scoped Persistence**: Every user-owned storage module under `src/services/storage/` must accept `IdentityStorageScope` / `AccountStorageScope` from `identity-scope.ts` (never unscoped `Paths.document` keys).
 - **Production Bundle Hygiene**: Keep `__DEV__` QA/auth helpers dynamically imported inside `if (__DEV__)` and read `process.env.EXPO_PUBLIC_*` exclusively in `src/config/env.ts`.
 
@@ -40,9 +42,11 @@ Whenever fixing a bug or changing a rule in one path, grep and update all matchi
 | Billing & Eligibility Sync | `purchaseProduct`, `restorePurchases`, `onTransactionUpdate`, `bootstrapSession` (`syncBillingCatalogEligibility` in `auth-store.ts`) |
 | Modal / Sheet & Navigation UX | `BottomSheetModal` vs `RemakeStyleDock` vs fullscreen viewers (`allowLiquidGlass={false}` under animated opacity, `useSafeBack`, `fontSize >= 16` on `<TextInput>`, persistent inline/notice errors vs `ToastHost`) |
 
+Note: Static AST checks cannot trace cross-component animated-opacity parents, so callers mounting a child component with `<GlassSurface>` under a parent's animated opacity must pass `allowLiquidGlass={false}` explicitly.
+
 ## 4. Monolith Guard & Verification Discipline
 
-- **Decompose Before Expanding**: `workbench-store.ts` (9.2k lines), `StylingWorkbench.tsx` (5k lines), `styling.ts` (3.3k lines), and `remake.tsx` (2.7k lines) are over-concentrated. Extract pure logic into focused `src/domain/influencer/*.ts` modules and reusable UI/hooks before adding new sub-features.
+- **Decompose Before Expanding**: `workbench-store.ts`, `StylingWorkbench.tsx`, `styling.ts`, and `remake.tsx` are over-concentrated. Extract pure logic into focused `src/domain/influencer/*.ts` modules and reusable UI/hooks before adding new sub-features.
 - **Generalize Static Checks**: Put cross-file UI/architecture invariants in `src/domain/influencer/__tests__/design-system-invariants.test.ts` rather than adding fragile component-internal string snapshots to `ui-cleanliness.test.ts`.
 - **Dependency Sync First**: Run `bun run check:deps` (included in `bun run check`) inside the worktree instead of symlinking `node_modules` across checkouts.
 - **Batch TestFlight Bumps**: Group routine fixes and only open `chore(ios): bump iOS buildNumber` PRs when preparing an actual TestFlight build.
