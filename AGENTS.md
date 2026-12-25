@@ -4,6 +4,13 @@ Repository instructions for AI agents and contributors working in `omnimux-influ
 
 - **Single authority**: This file is the authoritative repository rulebook, paired with [`DESIGN.md`](./DESIGN.md) as the single source of truth for brand visuals and UI standards. `CLAUDE.md` is an entry pointer (`@AGENTS.md`) only — always edit `AGENTS.md` (and `DESIGN.md` for visual/UI standards) and keep referenced paths and commands accurate. Keep machine-local personal overrides in `AGENTS.local.md` (git-excluded via `.git/info/exclude`).
 
+## Anti-Rework Engineering Gates
+
+- **Pre-code contract & DDR freeze**: Before adding/splitting/merging routes or altering prompt/payload compilers (`remake-recipe.ts`, `styling.ts`), load `.agents/skills/starmiro-feature-preflight/SKILL.md`, verify Gateway `/api/influencer/v1/options` capabilities and upstream media limits (`>= 300px` asset variants, 72h temp upload TTL, ISOBMFF containers), confirm women-only boundaries, and capture a 5-line design decision in the PR body to avoid multi-PR protocol oscillation.
+- **Decompose before expanding monoliths**: Do not keep adding new sub-domains inline to `src/stores/workbench-store.ts`, `src/components/identity/StylingWorkbench.tsx`, `src/domain/influencer/styling.ts`, or `app/remake.tsx`. Extract pure rules into focused `src/domain/influencer/*.ts` modules and share one primitive/storage helper across siblings (`Mock`/`Live`, `identity-studio`/`remake`/`upscale`, `restore`/`purchase`, `accountScope` persistence).
+- **Generalize static invariants**: Add repo-wide UI, storage, and transport rules to `src/domain/influencer/__tests__/design-system-invariants.test.ts` rather than brittle per-component substring snapshots in `ui-cleanliness.test.ts`.
+- **Batch TestFlight bumps**: Do not open standalone `chore(ios): bump iOS buildNumber` PRs after individual fixes; bump only when preparing an actual TestFlight upload.
+
 ## Public Repository Red Lines
 
 This is a **public repository**: every commit, PR, issue, and comment is immediately visible worldwide.
@@ -112,12 +119,12 @@ Once the user confirms the problem, expected outcome, and boundaries:
 
 - **Reuse existing dependencies**: Only run `bun install --frozen-lockfile` when `package.json` or `bun.lock` changed or local `node_modules` is missing/broken; otherwise reuse existing dependencies.
 - **No over-verification inertia**: Match verification strictly to the change boundary. Do not reflexively run heavy checks (`bun run export:ios`, native prebuild, or unrelated suites) on docs-only or localized changes. Report only commands actually executed and their exact observed outputs; CI runs the full matrix.
-- **Exit-code discipline & standard check**: Use `bun run check` (`typecheck`, `lint`, and `bun test`), `bun run check:hygiene` (`node scripts/ops/repo-hygiene.mjs`), and `bun run check:versions` (`node scripts/ops/verify-export.mjs --versions-only`) when applicable. Gate pass/fail strictly on command exit codes; never pipe check commands into `tail`, `grep`, or `head` without `set -o pipefail` before committing or claiming pass (why: unguarded pipes overwrite a failing left-hand exit code with `0` and silently pass broken tests).
+- **Exit-code discipline & standard check**: Use `bun run check` (`check:deps`, `typecheck`, `lint`, and `bun test`), `bun run check:hygiene` (`node scripts/ops/repo-hygiene.mjs`), and `bun run check:versions` (`node scripts/ops/verify-export.mjs --versions-only`) when applicable. Gate pass/fail strictly on command exit codes; never pipe check commands into `tail`, `grep`, or `head` without `set -o pipefail` before committing or claiming pass (why: unguarded pipes overwrite a failing left-hand exit code with `0` and silently pass broken tests).
 - **Actionable diagnostics standard**: Hooks and `scripts/ops/*.mjs` gates must emit self-healing failures (`rule`, `target`, `observed`, `constraint`, `fix` via `scripts/ops/diagnostics.mjs`) so any agent can diagnose and fix violations on the next turn without guessing.
 - **Anti-reward-hacking & protected referee paths**:
   - Never silence or bypass failing checks to turn CI green (why: suppressing a referee hides real regressions rather than fixing them): do not add `eslint-disable`, `@ts-ignore` / `@ts-expect-error`, weaken or delete failing test assertions, or loosen `.gitleaks.toml` / hook / CI guards in routine feature or bugfix PRs.
   - Do not alter business logic solely to silence unrelated pre-existing lint warnings; if a test genuinely cannot pass yet, mark it explicitly with justification rather than watering down assertions.
-  - Treat `eslint.config.js`, `tsconfig.json`, `.gitleaks.toml`, `.githooks/`, `.agents/hooks.json`, `.github/workflows/`, `scripts/ops/guard-worktree.mjs`, `scripts/ops/repo-hygiene.mjs`, `scripts/ops/verify-export.mjs`, and `scripts/ops/diagnostics.mjs` as **protected referee paths**: changes must be intentional, justified explicitly in the PR body, and kept separate from unrelated feature or bugfix diffs.
+  - Treat `eslint.config.js`, `tsconfig.json`, `.gitleaks.toml`, `.githooks/`, `.agents/hooks.json`, `.github/workflows/`, `scripts/ops/guard-worktree.mjs`, `scripts/ops/repo-hygiene.mjs`, `scripts/ops/verify-export.mjs`, `scripts/ops/check-deps-sync.mjs`, and `scripts/ops/diagnostics.mjs` as **protected referee paths**: changes must be intentional, justified explicitly in the PR body, and kept separate from unrelated feature or bugfix diffs.
 
 | Change Scope | Required Verification |
 | --- | --- |
