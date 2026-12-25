@@ -181,6 +181,7 @@ export function resolveActiveCustomRefMedia(params: {
 }): {
   uri: string;
   remoteUrl?: string;
+  remoteUrlExpiresAt?: number;
   mimeType?: string;
   bytes?: number;
   label?: string;
@@ -188,17 +189,25 @@ export function resolveActiveCustomRefMedia(params: {
   const rec = params.record;
   if (rec) {
     if (rec.viewMode === 'extracted' && (rec.extractedUri || rec.extractedRemoteUrl)) {
+      const remoteUrl = rec.extractedRemoteUrl ?? params.customImage?.remoteUrl;
+      const remoteUrlExpiresAt = rec.extractedRemoteUrl
+        ? rec.extractedRemoteUrlExpiresAt
+        : params.customImage?.remoteUrlExpiresAt;
       return {
         uri: rec.extractedUri || rec.extractedRemoteUrl || '',
-        remoteUrl: rec.extractedRemoteUrl ?? params.customImage?.remoteUrl,
+        remoteUrl,
+        ...(remoteUrl && remoteUrlExpiresAt !== undefined ? { remoteUrlExpiresAt } : {}),
         mimeType: 'image/png',
         label: STYLE_EXTRACT_DIM_META[rec.dim].resultLabel,
       };
     }
     if (rec.viewMode === 'original' && (rec.sourceUri || rec.sourceRemoteUrl)) {
+      const remoteUrl = rec.sourceRemoteUrl;
+      const remoteUrlExpiresAt = rec.sourceRemoteUrl ? rec.sourceRemoteUrlExpiresAt : undefined;
       return {
         uri: rec.sourceUri || rec.sourceRemoteUrl || '',
-        remoteUrl: rec.sourceRemoteUrl,
+        remoteUrl,
+        ...(remoteUrl && remoteUrlExpiresAt !== undefined ? { remoteUrlExpiresAt } : {}),
         mimeType: rec.sourceMimeType ?? params.customImage?.mimeType,
         bytes: rec.sourceBytes ?? params.customImage?.bytes,
         label: rec.sourceLabel,
@@ -210,6 +219,9 @@ export function resolveActiveCustomRefMedia(params: {
     return {
       uri: params.customImage.uri,
       remoteUrl: params.customImage.remoteUrl,
+      ...(params.customImage.remoteUrl && params.customImage.remoteUrlExpiresAt !== undefined
+        ? { remoteUrlExpiresAt: params.customImage.remoteUrlExpiresAt }
+        : {}),
       mimeType: params.customImage.mimeType,
       bytes: params.customImage.bytes,
       label: params.customImage.label,

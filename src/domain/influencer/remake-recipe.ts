@@ -18,6 +18,7 @@ import {
   classifyExtractUrl,
   type ExtractPresetCoverKey,
 } from './research-video';
+import { resolveReusableRemoteUrl } from './remote-media-expiry';
 import type {
   ExtractSourceKind,
   IdentityShots,
@@ -350,6 +351,7 @@ export interface MotionImageRefPlanItem {
   dim?: StyleDimensionId;
   localUri?: string;
   remoteUrl?: string;
+  remoteUrlExpiresAt?: number;
   assetModule?: number | string;
   catalogUses?: MotionCatalogUse[];
   styleOrder?: number;
@@ -372,6 +374,7 @@ export interface MotionStyleRefInput {
   catalogRef?: PublicStyleReference;
   localUri?: string;
   remoteUrl?: string;
+  remoteUrlExpiresAt?: number;
   bytes?: number;
   mimeType?: string;
 }
@@ -429,6 +432,9 @@ export function prepareRemakeStyleReferences(params: {
           label: item.label,
           localUri: item.uri,
           remoteUrl: item.remoteUrl,
+          ...(item.remoteUrl && item.remoteUrlExpiresAt !== undefined
+            ? { remoteUrlExpiresAt: item.remoteUrlExpiresAt }
+            : {}),
           bytes: item.bytes,
           mimeType: item.mimeType,
         });
@@ -476,6 +482,7 @@ export function buildMotionReferencePlan(params: {
     | 'id'
     | 'shots'
     | 'remoteShots'
+    | 'remoteShotExpiresAt'
     | 'shotMeta'
     | 'previewAsset'
     | 'sourceType'
@@ -484,9 +491,10 @@ export function buildMotionReferencePlan(params: {
   styleRefs?: MotionStyleRefInput[];
   customRefs?: Pick<
     RefImageItem,
-    'id' | 'dim' | 'label' | 'uri' | 'remoteUrl' | 'bytes' | 'mimeType'
+    'id' | 'dim' | 'label' | 'uri' | 'remoteUrl' | 'remoteUrlExpiresAt' | 'bytes' | 'mimeType'
   >[];
   maxImages?: number;
+  nowMs?: number;
 }): MotionImageRefPlanItem[] {
   const maxImages = params.maxImages ?? MAX_REFERENCE_IMAGES;
   const plan: MotionImageRefPlanItem[] = [];
@@ -565,17 +573,26 @@ export function buildMotionReferencePlan(params: {
 
   for (const slot of SHOT_SLOT_ORDER) {
     const cachedRemote = params.identity.remoteShots?.[slot];
+    const cachedExpiresAt = params.identity.remoteShotExpiresAt?.[slot];
     const rawShot = params.identity.shots[slot];
-    const remoteUrl =
+    const rawRemote =
       cachedRemote && cachedRemote.startsWith('http')
         ? cachedRemote
         : typeof rawShot === 'string' && rawShot.startsWith('http')
           ? rawShot
           : undefined;
     const localUri =
-      !remoteUrl && typeof rawShot === 'string' && !rawShot.startsWith('mock://')
+      typeof rawShot === 'string' &&
+      !rawShot.startsWith('http') &&
+      !rawShot.startsWith('mock://')
         ? rawShot
         : undefined;
+    const remoteUrl = resolveReusableRemoteUrl({
+      remoteUrl: rawRemote,
+      expiresAt: cachedRemote && cachedRemote === rawRemote ? cachedExpiresAt : undefined,
+      hasLocalFallback: Boolean(localUri),
+      nowMs: params.nowMs,
+    });
     if (!remoteUrl && !localUri) continue;
 
     const isPrimary = plan.length === 0;
@@ -585,6 +602,9 @@ export function buildMotionReferencePlan(params: {
       ...(!isPrimary ? { detail: IDENTITY_SHOT_DETAIL_LABELS[slot] } : {}),
       slot,
       remoteUrl,
+      ...(remoteUrl && cachedRemote === rawRemote && cachedExpiresAt !== undefined
+        ? { remoteUrlExpiresAt: cachedExpiresAt }
+        : {}),
       localUri,
       bytes: params.identity.shotMeta?.[slot]?.bytes,
       mimeType: params.identity.shotMeta?.[slot]?.mimeType,
@@ -629,16 +649,28 @@ export function buildMotionReferencePlan(params: {
       });
       continue;
     }
-    const remoteUrl =
+    const rawRemote =
       styleRef.remoteUrl && styleRef.remoteUrl.startsWith('http')
         ? styleRef.remoteUrl
         : styleRef.localUri && styleRef.localUri.startsWith('http')
           ? styleRef.localUri
           : undefined;
     const localUri =
-      !remoteUrl && styleRef.localUri && !styleRef.localUri.startsWith('mock://')
+      styleRef.localUri &&
+      !styleRef.localUri.startsWith('http') &&
+      !styleRef.localUri.startsWith('mock://')
         ? styleRef.localUri
         : undefined;
+    const remoteExpiresAt =
+      styleRef.remoteUrl && styleRef.remoteUrl === rawRemote
+        ? styleRef.remoteUrlExpiresAt
+        : undefined;
+    const remoteUrl = resolveReusableRemoteUrl({
+      remoteUrl: rawRemote,
+      expiresAt: remoteExpiresAt,
+      hasLocalFallback: Boolean(localUri),
+      nowMs: params.nowMs,
+    });
     const isCustom = Boolean(remoteUrl || localUri);
     if (!isCustom && styleRef.asset === undefined) continue;
     pushIfRoom({
@@ -649,6 +681,9 @@ export function buildMotionReferencePlan(params: {
       styleOrder,
       ...(isCustom ? {} : { assetModule: styleRef.asset }),
       remoteUrl,
+      ...(remoteUrl && remoteExpiresAt !== undefined
+        ? { remoteUrlExpiresAt: remoteExpiresAt }
+        : {}),
       localUri,
       bytes: styleRef.bytes,
       mimeType: styleRef.mimeType,
@@ -657,14 +692,24 @@ export function buildMotionReferencePlan(params: {
   }
 
   for (const custom of params.customRefs ?? []) {
-    const remoteUrl =
+    const rawRemote =
       custom.remoteUrl && custom.remoteUrl.startsWith('http')
         ? custom.remoteUrl
         : custom.uri.startsWith('http')
           ? custom.uri
           : undefined;
     const localUri =
-      !remoteUrl && !custom.uri.startsWith('mock://') ? custom.uri : undefined;
+      !custom.uri.startsWith('http') && !custom.uri.startsWith('mock://') ? custom.uri : undefined;
+    const remoteExpiresAt =
+      custom.remoteUrl && custom.remoteUrl === rawRemote
+        ? custom.remoteUrlExpiresAt
+        : undefined;
+    const remoteUrl = resolveReusableRemoteUrl({
+      remoteUrl: rawRemote,
+      expiresAt: remoteExpiresAt,
+      hasLocalFallback: Boolean(localUri),
+      nowMs: params.nowMs,
+    });
     if (!remoteUrl && !localUri) continue;
     pushIfRoom({
       kind: 'custom',
@@ -673,6 +718,9 @@ export function buildMotionReferencePlan(params: {
       customId: custom.id,
       ...(custom.dim ? { dim: custom.dim } : {}),
       remoteUrl,
+      ...(remoteUrl && remoteExpiresAt !== undefined
+        ? { remoteUrlExpiresAt: remoteExpiresAt }
+        : {}),
       localUri,
       bytes: custom.bytes,
       mimeType: custom.mimeType,

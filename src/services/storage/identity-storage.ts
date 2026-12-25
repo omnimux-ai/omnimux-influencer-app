@@ -223,6 +223,7 @@ export async function savePersistedIdentities(
       shots: sanitizeShotsForStorage(item.shots),
       shotMeta: sanitizeShotMetaForStorage(item.shotMeta),
       remoteShots: item.remoteShots ? sanitizeShotsForStorage(item.remoteShots) : undefined,
+      remoteShotExpiresAt: item.remoteShotExpiresAt,
       gatewayTaskId: item.gatewayTaskId,
       multiviewAsset: typeof item.multiviewAsset === 'string' ? item.multiviewAsset : undefined,
       sourceType: item.sourceType,
