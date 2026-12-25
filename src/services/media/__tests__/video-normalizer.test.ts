@@ -3,6 +3,7 @@ import type {
   VideoContainerInspection,
   VideoNormalizationResult,
 } from '../../../../modules/starmiro-video-normalizer';
+import { createMockExpoFsModule, resetMockExpoFs, setMockFsDefaultInfo } from './mock-expo-fs';
 
 void mock.module('react-native', () => ({
   Platform: { OS: 'ios' },
@@ -12,26 +13,7 @@ void mock.module('expo-modules-core', () => ({
   requireOptionalNativeModule: () => null,
 }));
 
-void mock.module('expo-file-system', () => ({
-  Paths: { cache: { uri: 'file:///tmp/starmiro-test-cache' } },
-  File: class MockFile {
-    uri: string;
-    name: string;
-    constructor(first: string | { uri: string }, ...segments: string[]) {
-      if (typeof first === 'string') {
-        const normalized = first.startsWith('file://') ? first : `file://${first}`;
-        this.uri = segments.length > 0 ? `${normalized.replace(/\/$/, '')}/${segments.join('/')}` : normalized;
-      } else {
-        this.uri = `${first.uri.replace(/\/$/, '')}/${segments.join('/')}`;
-      }
-      const parts = this.uri.split('/');
-      this.name = parts[parts.length - 1] ?? '';
-    }
-    info() {
-      return { exists: true, size: 1024 };
-    }
-  },
-}));
+void mock.module('expo-file-system', createMockExpoFsModule);
 
 const {
   inspectLocalVideoGatewayCompliance,
@@ -65,6 +47,8 @@ function makeRuntime(opts: {
 
 describe('video-normalizer service', () => {
   beforeEach(() => {
+    resetMockExpoFs();
+    setMockFsDefaultInfo({ exists: true, size: 1024 });
     resetVideoNormalizerCachesForTest();
   });
 

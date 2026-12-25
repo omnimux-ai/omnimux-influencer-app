@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { VideoThumbnail } from 'expo-video';
-
-const CACHE_DIR_URI = 'file:///tmp/starmiro-thumb-test';
-const fsStore = new Map<string, Uint8Array>();
-const fsMtime = new Map<string, number>();
+import {
+  MOCK_CACHE_DIR_URI as CACHE_DIR_URI,
+  createMockExpoFsModule,
+  mockFsStore as fsStore,
+  resetMockExpoFs,
+} from './mock-expo-fs';
 
 type ListenerFn = (payload?: unknown) => void;
 
@@ -28,93 +30,14 @@ let playerFactoryBehavior: (
 let onPlayerCreated: ((instance: MockPlayerInstance) => void) | null = null;
 let thumbReleaseCount = 0;
 
-class MockDirectory {
-  uri: string;
-  constructor(...parts: (string | { uri: string })[]) {
-    const segs = parts.map((p) => (typeof p === 'string' ? p : p.uri));
-    this.uri = segs.join('/').replace(/\/+/g, '/').replace('file:/', 'file:///');
-  }
-  get exists(): boolean {
-    const prefix = `${this.uri.replace(/\/$/, '')}/`;
-    for (const k of fsStore.keys()) {
-      if (k.startsWith(prefix)) return true;
-    }
-    return false;
-  }
-  create(): void {
-    // no-op virtual directory
-  }
-  list(): MockFile[] {
-    const prefix = `${this.uri.replace(/\/$/, '')}/`;
-    const out: MockFile[] = [];
-    for (const k of fsStore.keys()) {
-      if (k.startsWith(prefix) && !k.slice(prefix.length).includes('/')) {
-        out.push(new MockFile(k));
-      }
-    }
-    return out;
-  }
-}
-
-class MockFile {
-  uri: string;
-  name: string;
-  constructor(first: string | { uri: string }, ...segments: string[]) {
-    if (typeof first === 'string') {
-      const normalized = first.startsWith('file://') ? first : `file://${first}`;
-      this.uri =
-        segments.length > 0
-          ? `${normalized.replace(/\/$/, '')}/${segments.join('/')}`
-          : normalized;
-    } else {
-      const base = first.uri.replace(/\/$/, '');
-      this.uri = `${base}/${segments.join('/')}`;
-    }
-    const parts = this.uri.split('/');
-    this.name = parts[parts.length - 1] ?? '';
-  }
-  get exists(): boolean {
-    return fsStore.has(this.uri);
-  }
-  get size(): number {
-    return fsStore.get(this.uri)?.byteLength ?? 0;
-  }
-  info() {
-    const data = fsStore.get(this.uri);
-    return {
-      exists: Boolean(data),
-      size: data?.byteLength ?? 0,
-      modificationTime: fsMtime.get(this.uri) ?? 0,
-    };
-  }
-  create(): void {
-    // no-op
-  }
-  async bytes(): Promise<Uint8Array> {
-    return fsStore.get(this.uri) ?? new Uint8Array(0);
-  }
-  async write(data: Uint8Array): Promise<void> {
-    fsStore.set(this.uri, new Uint8Array(data));
-    fsMtime.set(this.uri, Date.now());
-  }
-  delete(): void {
-    fsStore.delete(this.uri);
-    fsMtime.delete(this.uri);
-  }
-}
-
 void mock.module('react-native', () => ({
   Platform: { OS: 'ios' },
 }));
 
-void mock.module('expo-file-system', () => ({
-  Directory: MockDirectory,
-  File: MockFile,
-  Paths: { cache: { uri: CACHE_DIR_URI } },
-}));
+void mock.module('expo-file-system', createMockExpoFsModule);
 
 void mock.module('expo-image-manipulator', () => ({
-  SaveFormat: { JPEG: 'jpeg' },
+  SaveFormat: { JPEG: 'jpeg', PNG: 'png', WEBP: 'webp' },
   ImageManipulator: {
     manipulate() {
       return {
@@ -232,8 +155,7 @@ function makeThumb(width = 480, height = 640): VideoThumbnail {
 
 describe('video thumbnail service', () => {
   beforeEach(() => {
-    fsStore.clear();
-    fsMtime.clear();
+    resetMockExpoFs();
     thumbnailCache.clear();
     clearFailedThumbnailMemory();
     createdPlayers = [];

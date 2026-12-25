@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { VideoPlayer, VideoThumbnail } from 'expo-video';
-
-const CACHE_DIR_URI = 'file:///tmp/starmiro-test-cache';
-const fsStore = new Map<string, Uint8Array>();
+import {
+  createMockExpoFsModule,
+  mockFsStore as fsStore,
+  resetMockExpoFs,
+} from './mock-expo-fs';
 
 const manipulateCalls: unknown[] = [];
 const saveAsyncCalls: unknown[] = [];
@@ -14,47 +16,11 @@ let thumbReleaseCount = 0;
 let contextReleaseCount = 0;
 let renderedReleaseCount = 0;
 
-class MockFile {
-  uri: string;
-  name: string;
-
-  constructor(first: string | { uri: string }, ...segments: string[]) {
-    if (typeof first === 'string') {
-      const normalized = first.startsWith('file://') ? first : `file://${first}`;
-      this.uri = segments.length > 0 ? `${normalized.replace(/\/$/, '')}/${segments.join('/')}` : normalized;
-    } else {
-      const base = first.uri.replace(/\/$/, '');
-      this.uri = `${base}/${segments.join('/')}`;
-    }
-    const parts = this.uri.split('/');
-    this.name = parts[parts.length - 1] ?? '';
-  }
-
-  get exists(): boolean {
-    return fsStore.has(this.uri);
-  }
-
-  async bytes(): Promise<Uint8Array> {
-    return fsStore.get(this.uri) ?? new Uint8Array(0);
-  }
-
-  async write(data: Uint8Array): Promise<void> {
-    fsStore.set(this.uri, new Uint8Array(data));
-  }
-
-  delete(): void {
-    fsStore.delete(this.uri);
-  }
-}
-
 void mock.module('react-native', () => ({
   Platform: { OS: 'ios' },
 }));
 
-void mock.module('expo-file-system', () => ({
-  File: MockFile,
-  Paths: { cache: { uri: CACHE_DIR_URI } },
-}));
+void mock.module('expo-file-system', createMockExpoFsModule);
 
 void mock.module('expo-image-manipulator', () => ({
   SaveFormat: {
@@ -97,7 +63,7 @@ const SAMPLE_JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x
 
 describe('captureNativeVideoFrameToFile', () => {
   beforeEach(() => {
-    fsStore.clear();
+    resetMockExpoFs();
     manipulateCalls.length = 0;
     saveAsyncCalls.length = 0;
     mockSavedUri = 'file:///tmp/manipulator-cache/output.jpg';
