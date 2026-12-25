@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { Check, Plus, RefreshCw, RotateCcw, Star, X } from 'lucide-react-native';
+import { Archive, Check, Plus, RefreshCw, RotateCcw, Star, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -100,6 +100,8 @@ export interface RemakeStyleDockProps {
   extractFailed: boolean;
   hasStyleCustomized: boolean;
   historyItems: readonly StyleReferenceHistoryItem[];
+  archivedHistoryIds?: ReadonlySet<string>;
+  onPressArchivedHistoryItem?: (dim: StyleDimensionId, item: StyleReferenceHistoryItem) => void;
   mockPresets: readonly StylePresetItem[];
   liveCatalog: {
     cards: PublicStyleCard[];
@@ -514,7 +516,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
       <FlatList<StyleGridItem>
         ref={listRef}
         data={gridItems}
-        extraData={`${isManagingHistory ? '1' : '0'}:${props.selectedOverrideId}:${props.customImage?.id ?? ''}:${props.selectedPublicSelection?.ref.asset_id ?? ''}:${getStyleDefaultKey(props.defaultEntry)}`}
+        extraData={`${isManagingHistory ? '1' : '0'}:${props.selectedOverrideId}:${props.customImage?.id ?? ''}:${props.selectedPublicSelection?.ref.asset_id ?? ''}:${getStyleDefaultKey(props.defaultEntry)}:${props.archivedHistoryIds ? Array.from(props.archivedHistoryIds).join(',') : ''}`}
         numColumns={GRID_COLUMNS}
         keyExtractor={(item) => item.id}
         style={styles.gridList}
@@ -695,8 +697,11 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
 
           if (item.kind === 'history') {
             const historyItem = item.item;
+            const isArchived =
+              !isManagingHistory && Boolean(props.archivedHistoryIds?.has(historyItem.id));
             const selected =
               !isManagingHistory &&
+              !isArchived &&
               props.selectedOverrideId === CUSTOM_STYLE_OVERRIDE_ID &&
               props.customImage?.id === historyItem.id;
             const isDefault =
@@ -711,6 +716,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 style={[
                   styles.recipeCard,
                   { width: cardWidth },
+                  isArchived && styles.historyCardArchived,
                   selected && {
                     borderColor: accent.border,
                     backgroundColor: accent.container,
@@ -724,29 +730,45 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   accessibilityLabel={
                     isManagingHistory
                       ? `移除${historyItem.label}`
-                      : isDefault
-                        ? `${historyItem.label}，默认`
-                        : historyItem.label
+                      : isArchived
+                        ? `${historyItem.label}，已归档，点按重新选取或移出`
+                        : isDefault
+                          ? `${historyItem.label}，默认`
+                          : historyItem.label
                   }
-                  accessibilityHint={isManagingHistory ? undefined : '长按可设为默认或移除素材'}
+                  accessibilityHint={
+                    isManagingHistory
+                      ? undefined
+                      : isArchived
+                        ? '点按可重新选取图片或移出历史'
+                        : '长按可设为默认或移除素材'
+                  }
                   accessibilityActions={
                     isManagingHistory
                       ? undefined
-                      : [
-                          {
-                            name: 'toggleDefault',
-                            label: isDefault
-                              ? `取消默认${props.activeDimLabel}`
-                              : `设为默认${props.activeDimLabel}`,
-                          },
-                          { name: 'delete', label: `移除${historyItem.label}` },
-                        ]
+                      : isArchived
+                        ? [
+                            { name: 'replace', label: `重新选取${historyItem.label}` },
+                            { name: 'delete', label: `移除${historyItem.label}` },
+                          ]
+                        : [
+                            {
+                              name: 'toggleDefault',
+                              label: isDefault
+                                ? `取消默认${props.activeDimLabel}`
+                                : `设为默认${props.activeDimLabel}`,
+                            },
+                            { name: 'delete', label: `移除${historyItem.label}` },
+                          ]
                   }
                   onAccessibilityAction={(event) => {
                     if (event.nativeEvent.actionName === 'delete') {
                       void Haptics.selectionAsync().catch(() => undefined);
                       props.onRemoveHistoryItem(props.activeDim, historyItem.id);
-                    } else if (event.nativeEvent.actionName === 'toggleDefault') {
+                    } else if (event.nativeEvent.actionName === 'replace' && isArchived) {
+                      void Haptics.selectionAsync().catch(() => undefined);
+                      props.onPressArchivedHistoryItem?.(props.activeDim, historyItem);
+                    } else if (event.nativeEvent.actionName === 'toggleDefault' && !isArchived) {
                       void Haptics.selectionAsync().catch(() => undefined);
                       props.onToggleDefaultItem(target);
                     }
@@ -765,6 +787,10 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                       props.onRemoveHistoryItem(props.activeDim, historyItem.id);
                       return;
                     }
+                    if (isArchived) {
+                      props.onPressArchivedHistoryItem?.(props.activeDim, historyItem);
+                      return;
+                    }
                     if (selected) {
                       props.onClearDim(props.activeDim);
                     } else {
@@ -773,11 +799,18 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   }}
                   style={({ pressed }) => [styles.recipeCardInner, pressed && styles.pressed]}
                 >
-                  <View style={styles.recipeMediaBox}>
+                  <View style={[styles.recipeMediaBox, isArchived && styles.dimmedCard]}>
                     <MediaSlotPreview imageSource={historyItem.uri} emptyKind="image" />
                   </View>
                   <View style={styles.recipeNameRow}>
-                    {isDefault ? (
+                    {isArchived ? (
+                      <View
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                      >
+                        <Archive size={11} color={COLORS.warning} strokeWidth={2} />
+                      </View>
+                    ) : isDefault ? (
                       <View
                         accessibilityElementsHidden
                         importantForAccessibility="no-hide-descendants"
@@ -794,12 +827,13 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                       style={[
                         styles.recipeName,
                         selected && styles.recipeNameSelected,
-                        isDefault && !selected && { color: accent.onContainer },
+                        isDefault && !selected && !isArchived && { color: accent.onContainer },
+                        isArchived && styles.recipeNameArchived,
                         isManagingHistory && styles.recipeNameRemove,
                       ]}
                       numberOfLines={1}
                     >
-                      {isManagingHistory ? '移除' : historyItem.label}
+                      {isManagingHistory ? '移除' : isArchived ? '已归档' : historyItem.label}
                     </Text>
                   </View>
                 </Pressable>
@@ -1193,6 +1227,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  historyCardArchived: {
+    borderColor: COLORS.warningBorder,
+  },
   historyCardRemoving: {
     borderColor: COLORS.errorBorder,
     backgroundColor: COLORS.errorBg,
@@ -1230,6 +1267,10 @@ const styles = StyleSheet.create({
   },
   recipeNameSelected: {
     color: COLORS.textPrimary,
+    fontWeight: '600',
+  },
+  recipeNameArchived: {
+    color: COLORS.warning,
     fontWeight: '600',
   },
   recipeNameError: {

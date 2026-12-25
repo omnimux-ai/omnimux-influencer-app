@@ -18,6 +18,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -31,6 +32,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
+import { ArchivedAssetSheet } from '@/components/remake/ArchivedAssetSheet';
 import { RecentProjectPickerSheet } from '@/components/remake/RecentProjectPickerSheet';
 import { RemakeCustomSheet } from '@/components/remake/RemakeCustomSheet';
 import { RemakeGenerateSheet } from '@/components/remake/RemakeGenerateSheet';
@@ -98,8 +100,18 @@ import {
   resolveActiveCustomRefMedia,
 } from '@/domain/influencer/style-extract';
 import type { StyleDimensionId, VideoQualityTier } from '@/domain/influencer/types';
+import {
+  resolveAssetAvailability,
+  resolveAssetFileId,
+  resolveStyleHistoryEffectiveMedia,
+  type ArchivedRemakeSlotInfo,
+} from '@/domain/influencer/asset-availability';
 import { shouldContainIdentityImage } from '@/domain/influencer/work-preview';
-import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
+import {
+  pickIdentityImagesFromAlbum,
+  pickValidatedAlbumImages,
+} from '@/services/api/album-picker';
+import { checkLocalUriExists } from '@/services/storage/local-file-exists';
 import {
   STYLE_DIMS,
   STYLE_PRESETS,
@@ -218,7 +230,17 @@ export default function RemakeModalScreen() {
   const clearRemakeAutoOpenPicker = useWorkbenchStore((s) => s.clearRemakeAutoOpenPicker);
   const submitting = useWorkbenchStore((s) => s.submitting);
   const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
-  const preuploadRefVideo = useWorkbenchStore((s) => s.preuploadRefVideo);
+  const cloudFileStatusMap = useWorkbenchStore((s) => s.cloudFileStatusMap);
+  const syncingAssetKeys = useWorkbenchStore((s) => s.syncingAssetKeys);
+  const probeRemakeCloudFiles = useWorkbenchStore((s) => s.probeRemakeCloudFiles);
+  const preuploadRemakeLocalAssets = useWorkbenchStore((s) => s.preuploadRemakeLocalAssets);
+  const replaceArchivedStyleHistoryItem = useWorkbenchStore(
+    (s) => s.replaceArchivedStyleHistoryItem,
+  );
+  const switchArchivedStyleHistoryToOriginal = useWorkbenchStore(
+    (s) => s.switchArchivedStyleHistoryToOriginal,
+  );
+  const replaceArchivedCustomImage = useWorkbenchStore((s) => s.replaceArchivedCustomImage);
   const submitRemakeGeneration = useWorkbenchStore((s) => s.submitRemakeGeneration);
   const importReferenceLinkToRemake = useWorkbenchStore((s) => s.importReferenceLinkToRemake);
 
@@ -256,6 +278,12 @@ export default function RemakeModalScreen() {
   const [prevDataMode, setPrevDataMode] = useState(dataMode);
   const [styleBrowseSeed, setStyleBrowseSeed] = useState<string>();
   const [dispatchingSubmit, setDispatchingSubmit] = useState(false);
+  const [archivedSheetVisible, setArchivedSheetVisible] = useState(false);
+  const [archivedSheetTarget, setArchivedSheetTarget] = useState<ArchivedRemakeSlotInfo | null>(
+    null,
+  );
+  const [blockedArchiveKeys, setBlockedArchiveKeys] = useState<string[]>([]);
+  const [archiveSheetFromSubmit, setArchiveSheetFromSubmit] = useState(false);
 
   if (prevDataMode !== dataMode) {
     setPrevDataMode(dataMode);
@@ -267,14 +295,36 @@ export default function RemakeModalScreen() {
     setDetailStyleDim(null);
     setGenerateSheetOpen(false);
     setSelectedQualityTier(null);
+    setArchivedSheetVisible(false);
+    setArchivedSheetTarget(null);
+    setBlockedArchiveKeys([]);
+    setArchiveSheetFromSubmit(false);
   }
 
   useFocusEffect(
     useCallback(() => {
       setStyleBrowseSeed(createPublicStyleBrowseSeed());
+      if (dataMode === 'live' && !isGuest) {
+        void probeRemakeCloudFiles();
+      }
       return () => setStyleBrowseSeed(undefined);
-    }, []),
+    }, [dataMode, isGuest, probeRemakeCloudFiles]),
   );
+
+  useEffect(() => {
+    if (dataMode !== 'live' || isGuest || !styleDrawerOpen) return;
+    void probeRemakeCloudFiles();
+  }, [dataMode, isGuest, styleDrawerOpen, probeRemakeCloudFiles]);
+
+  useEffect(() => {
+    if (dataMode !== 'live' || isGuest || Platform.OS === 'web') return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void probeRemakeCloudFiles();
+      }
+    });
+    return () => sub.remove();
+  }, [dataMode, isGuest, probeRemakeCloudFiles]);
 
   const pickerPostDismissRef = useRef<(() => void) | null>(null);
   const pickerPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -772,6 +822,17 @@ export default function RemakeModalScreen() {
     if (dockActionTarget.kind === 'history') {
       const historyItem = dockActionTarget.item;
       const isDefault = isHistoryItemDefault(currentDefault, historyItem.id);
+      const eff = resolveStyleHistoryEffectiveMedia(historyItem);
+      const fid = eff.remoteFileId;
+      const isArchived =
+        dataMode === 'live' &&
+        resolveAssetAvailability({
+          remoteUrl: eff.remoteUrl,
+          remoteFileId: fid,
+          remoteUrlExpiresAt: eff.remoteUrlExpiresAt,
+          hasLocalFile: checkLocalUriExists(eff.uri),
+          cloudProbe: fid ? cloudFileStatusMap[fid] : undefined,
+        }) === 'archived_missing';
       return {
         target: dockActionTarget,
         dim,
@@ -779,6 +840,9 @@ export default function RemakeModalScreen() {
         title: historyItem.label,
         imageSource: historyItem.uri as string | number,
         isDefault,
+        isArchived,
+        canFallbackToOriginal:
+          eff.isExtractedActive && checkLocalUriExists(historyItem.sourceUri),
         canBatchRemove: (styleReferenceHistory[dim]?.length ?? 0) > 1,
       };
     }
@@ -799,6 +863,8 @@ export default function RemakeModalScreen() {
         title: card.title,
         imageSource: selection.imageUrl as string | number,
         isDefault,
+        isArchived: false,
+        canFallbackToOriginal: false,
         canBatchRemove: false,
       };
     }
@@ -812,9 +878,11 @@ export default function RemakeModalScreen() {
       title: preset.name,
       imageSource: preset.asset,
       isDefault,
+      isArchived: false,
+      canFallbackToOriginal: false,
       canBatchRemove: false,
     };
-  }, [dockActionTarget, styleDefaults, styleReferenceHistory]);
+  }, [cloudFileStatusMap, dataMode, dockActionTarget, styleDefaults, styleReferenceHistory]);
 
   const handleToggleDefaultFromDock = useCallback(
     (target: StyleDockActionTarget) => {
@@ -935,14 +1003,293 @@ export default function RemakeModalScreen() {
     }
   };
 
+  const archivedHistoryIdsByDim = useMemo(() => {
+    const out: Record<StyleDimensionId, Set<string>> = {
+      outfit: new Set(),
+      hair: new Set(),
+      accessory: new Set(),
+      scene: new Set(),
+    };
+    if (dataMode !== 'live') return out;
+    for (const dim of ['outfit', 'hair', 'accessory', 'scene'] as StyleDimensionId[]) {
+      for (const item of styleReferenceHistory[dim] ?? []) {
+        const eff = resolveStyleHistoryEffectiveMedia(item);
+        const fid = eff.remoteFileId;
+        const avail = resolveAssetAvailability({
+          remoteUrl: eff.remoteUrl,
+          remoteFileId: fid,
+          remoteUrlExpiresAt: eff.remoteUrlExpiresAt,
+          hasLocalFile: checkLocalUriExists(eff.uri),
+          cloudProbe: fid ? cloudFileStatusMap[fid] : undefined,
+        });
+        if (avail === 'archived_missing') {
+          out[dim].add(item.id);
+        }
+      }
+    }
+    return out;
+  }, [cloudFileStatusMap, dataMode, styleReferenceHistory]);
+
+  const archivedCustomImageIds = useMemo(() => {
+    const out = new Set<string>();
+    if (dataMode !== 'live') return out;
+    for (const img of remakeCustomImages) {
+      const fid = resolveAssetFileId(img.remoteFileId, img.remoteUrl);
+      const avail = resolveAssetAvailability({
+        remoteUrl: img.remoteUrl,
+        remoteFileId: fid,
+        remoteUrlExpiresAt: img.remoteUrlExpiresAt,
+        hasLocalFile: checkLocalUriExists(img.uri),
+        cloudProbe: fid ? cloudFileStatusMap[fid] : undefined,
+      });
+      if (avail === 'archived_missing') {
+        out.add(img.id);
+      }
+    }
+    return out;
+  }, [cloudFileStatusMap, dataMode, remakeCustomImages]);
+
+  const isIdentityArchived = useMemo(() => {
+    if (dataMode !== 'live' || !activeIdentity) return false;
+    const primarySlot =
+      activeIdentity.shots.front !== undefined
+        ? 'front'
+        : activeIdentity.remoteShots?.front
+          ? 'front'
+          : undefined;
+    if (!primarySlot) return false;
+    const remoteUrl = activeIdentity.remoteShots?.[primarySlot];
+    const remoteFileId = resolveAssetFileId(
+      activeIdentity.remoteShotFileIds?.[primarySlot],
+      remoteUrl,
+    );
+    const localSrc = activeIdentity.shots[primarySlot];
+    if (!remoteUrl && !remoteFileId) return false;
+    return (
+      resolveAssetAvailability({
+        remoteUrl,
+        remoteFileId,
+        remoteUrlExpiresAt: activeIdentity.remoteShotExpiresAt?.[primarySlot],
+        hasLocalFile: checkLocalUriExists(localSrc),
+        cloudProbe: remoteFileId ? cloudFileStatusMap[remoteFileId] : undefined,
+      }) === 'archived_missing'
+    );
+  }, [activeIdentity, cloudFileStatusMap, dataMode]);
+
+  const isRefVideoArchived = useMemo(() => {
+    if (dataMode !== 'live' || !refVideo) return false;
+    const remoteFileId = resolveAssetFileId(
+      refVideo.uploadedGatewayFileId,
+      refVideo.uploadedGatewayUrl,
+    );
+    if (!refVideo.uploadedGatewayUrl && !remoteFileId) return false;
+    return (
+      resolveAssetAvailability({
+        remoteUrl: refVideo.uploadedGatewayUrl,
+        remoteFileId,
+        remoteUrlExpiresAt: refVideo.uploadedGatewayUrlExpiresAt,
+        hasLocalFile: checkLocalUriExists(refVideo.uri),
+        cloudProbe: remoteFileId ? cloudFileStatusMap[remoteFileId] : undefined,
+      }) === 'archived_missing'
+    );
+  }, [cloudFileStatusMap, dataMode, refVideo]);
+
+  const blockedArchivedSlots = useMemo<ArchivedRemakeSlotInfo[]>(() => {
+    if (dataMode !== 'live') return [];
+    const items: ArchivedRemakeSlotInfo[] = [];
+    if (activeIdentity && isIdentityArchived) {
+      items.push({
+        key: 'identity',
+        kind: 'identity',
+        label: '出镜形象',
+        title: activeIdentity.name || '出镜形象',
+        imageSource: activeIdentity.previewAsset,
+      });
+    }
+    if (refVideo && isRefVideoArchived) {
+      items.push({
+        key: 'video',
+        kind: 'video',
+        label: '参考视频',
+        title: refVideo.fileName || '参考视频',
+        imageSource: refVideo.cover,
+      });
+    }
+    for (const dim of ['outfit', 'hair', 'accessory', 'scene'] as StyleDimensionId[]) {
+      if (styleOverrides[dim] !== CUSTOM_STYLE_OVERRIDE_ID) continue;
+      const customImg = styleCustomImages[dim];
+      if (!customImg) continue;
+      const dimLabel = STYLE_DIMS.find((d) => d.id === dim)?.label ?? '造型';
+      const historyItem = (styleReferenceHistory[dim] ?? []).find((h) => h.id === customImg.id);
+      const eff = historyItem ? resolveStyleHistoryEffectiveMedia(historyItem) : null;
+      const remoteUrl = eff?.remoteUrl ?? customImg.remoteUrl;
+      const remoteFileId = resolveAssetFileId(
+        eff?.remoteFileId ?? customImg.remoteFileId,
+        remoteUrl,
+      );
+      const remoteUrlExpiresAt = eff?.remoteUrlExpiresAt ?? customImg.remoteUrlExpiresAt;
+      const uri = eff?.uri ?? customImg.uri;
+      const avail = resolveAssetAvailability({
+        remoteUrl,
+        remoteFileId,
+        remoteUrlExpiresAt,
+        hasLocalFile: checkLocalUriExists(uri),
+        cloudProbe: remoteFileId ? cloudFileStatusMap[remoteFileId] : undefined,
+      });
+      if (avail === 'archived_missing') {
+        items.push({
+          key: `style:${dim}`,
+          kind: dim,
+          label: `${dimLabel}参考`,
+          title: customImg.label || `自选${dimLabel}`,
+          imageSource: uri,
+          dim,
+          ...(historyItem ? { historyId: historyItem.id } : {}),
+          isDefault: historyItem ? isHistoryItemDefault(styleDefaults[dim], historyItem.id) : false,
+          canFallbackToOriginal: Boolean(
+            historyItem && eff?.isExtractedActive && checkLocalUriExists(historyItem.sourceUri),
+          ),
+        });
+      }
+    }
+    for (const img of remakeCustomImages) {
+      if (!archivedCustomImageIds.has(img.id)) continue;
+      items.push({
+        key: `custom:${img.id}`,
+        kind: 'custom',
+        label: '自定义参考图',
+        title: img.label || '自定义参考图',
+        imageSource: img.uri,
+        customImageId: img.id,
+      });
+    }
+    return items;
+  }, [
+    activeIdentity,
+    archivedCustomImageIds,
+    cloudFileStatusMap,
+    dataMode,
+    isIdentityArchived,
+    isRefVideoArchived,
+    refVideo,
+    remakeCustomImages,
+    styleCustomImages,
+    styleDefaults,
+    styleOverrides,
+    styleReferenceHistory,
+  ]);
+
+  const blockedArchiveKeySet = useMemo(() => new Set(blockedArchiveKeys), [blockedArchiveKeys]);
+  const hasSyncingAssets = Object.keys(syncingAssetKeys).length > 0;
+
+  const openArchivedSheetForItem = (item: ArchivedRemakeSlotInfo, fromSubmit = false) => {
+    setArchiveSheetFromSubmit(fromSubmit);
+    setArchivedSheetTarget(fromSubmit ? null : item);
+    setArchivedSheetVisible(true);
+  };
+
+  const handleReplaceArchivedItem = async (item: ArchivedRemakeSlotInfo) => {
+    if (item.kind === 'identity') {
+      setArchivedSheetVisible(false);
+      setArchivedSheetTarget(null);
+      setPickerOpen(true);
+      return;
+    }
+    if (item.kind === 'video') {
+      setArchivedSheetVisible(false);
+      setArchivedSheetTarget(null);
+      openRecentProjectPicker('album');
+      return;
+    }
+    const res = await pickValidatedAlbumImages({ limit: 1 });
+    if (res.status === 'error') {
+      showToast(res.reason, 'error');
+      return;
+    }
+    if (res.status !== 'picked' || res.images.length === 0) return;
+    const picked = res.images[0];
+    if (item.dim && item.historyId) {
+      await replaceArchivedStyleHistoryItem(item.dim, item.historyId, {
+        uri: picked.uri,
+        mimeType: picked.mimeType,
+        bytes: picked.bytes,
+      });
+      if (!archiveSheetFromSubmit) {
+        setArchivedSheetVisible(false);
+        setArchivedSheetTarget(null);
+      }
+      return;
+    }
+    if (item.dim) {
+      applyStyleDirectImage(item.dim, {
+        sourceKind: 'album',
+        label: `自选${STYLE_DIMS.find((d) => d.id === item.dim)?.label ?? '造型'}`,
+        uri: picked.uri,
+        mimeType: picked.mimeType,
+        bytes: picked.bytes,
+      });
+      if (!archiveSheetFromSubmit) {
+        setArchivedSheetVisible(false);
+        setArchivedSheetTarget(null);
+      }
+      return;
+    }
+    if (item.customImageId) {
+      replaceArchivedCustomImage(item.customImageId, {
+        uri: picked.uri,
+        mimeType: picked.mimeType,
+        bytes: picked.bytes,
+      });
+      if (!archiveSheetFromSubmit) {
+        setArchivedSheetVisible(false);
+        setArchivedSheetTarget(null);
+      }
+    }
+  };
+
+  const handleRemoveArchivedItem = (item: ArchivedRemakeSlotInfo) => {
+    if (item.kind === 'identity') {
+      selectIdentityForRemake(null);
+    } else if (item.kind === 'video') {
+      setRefVideo(null);
+    } else if (item.dim && item.historyId) {
+      removeStyleReferenceHistoryItem(item.dim, item.historyId);
+    } else if (item.dim) {
+      clearStyleDim(item.dim);
+    } else if (item.customImageId) {
+      setRemakeCustomDraft({
+        prompt: remakeCustomPrompt,
+        images: remakeCustomImages.filter((img) => img.id !== item.customImageId),
+      });
+    }
+    if (!archiveSheetFromSubmit) {
+      setArchivedSheetVisible(false);
+      setArchivedSheetTarget(null);
+    }
+  };
+
   const handleOpenGenerateSheet = () => {
     if (!canSubmit || dispatchingSubmit) return;
     void Haptics.selectionAsync().catch(() => undefined);
     if (styleDrawerOpen) {
       handleConfirmStyleDrawer();
     }
-    if (dataMode === 'live' && refVideo) {
-      preuploadRefVideo(refVideo);
+    if (blockedArchivedSlots.length > 0) {
+      setBlockedArchiveKeys(blockedArchivedSlots.map((slot) => slot.key));
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, slotsSectionYRef.current - SPACING.md),
+        animated: true,
+      });
+      setArchiveSheetFromSubmit(true);
+      setArchivedSheetTarget(
+        blockedArchivedSlots.length === 1 ? blockedArchivedSlots[0] : null,
+      );
+      setArchivedSheetVisible(true);
+      return;
+    }
+    setBlockedArchiveKeys([]);
+    if (dataMode === 'live') {
+      preuploadRemakeLocalAssets();
     }
     setSelectedQualityTier(effectiveQualityTier);
     if (dataMode === 'live' && !pricingConfig.isLiveSynced) {
@@ -985,21 +1332,49 @@ export default function RemakeModalScreen() {
             出镜形象
           </Text>
         </View>
+        {isIdentityArchived ? (
+          <Text
+            style={[
+              styles.slotMeta,
+              styles.slotMetaArchived,
+              blockedArchiveKeySet.has('identity') && styles.slotMetaError,
+            ]}
+            numberOfLines={1}
+          >
+            已归档
+          </Text>
+        ) : null}
       </View>
       {activeIdentity ? (
-        <View style={styles.mediaSlotFilled}>
+        <View
+          style={[
+            styles.mediaSlotFilled,
+            isIdentityArchived && styles.mediaSlotArchived,
+            blockedArchiveKeySet.has('identity') && isIdentityArchived && styles.mediaSlotBlocked,
+          ]}
+        >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="更换出镜形象"
+            accessibilityLabel={isIdentityArchived ? '出镜形象已归档，点按处理' : '更换出镜形象'}
             disabled={pickingAlbumIdentity || submitting}
             onPress={() => {
+              if (isIdentityArchived) {
+                openArchivedSheetForItem({
+                  key: 'identity',
+                  kind: 'identity',
+                  label: '出镜形象',
+                  title: activeIdentity.name || '出镜形象',
+                  imageSource: activeIdentity.previewAsset,
+                });
+                return;
+              }
               if (identities.length > 0) {
                 setPickerOpen(true);
               } else {
                 void handleStartAlbumImport(false);
               }
             }}
-            style={styles.slotPreviewFill}
+            style={[styles.slotPreviewFill, isIdentityArchived && styles.archivedPreview]}
           >
             <MediaSlotPreview imageSource={activeIdentity.previewAsset} emptyKind="image" />
           </Pressable>
@@ -1064,19 +1439,49 @@ export default function RemakeModalScreen() {
             参考视频
           </Text>
         </View>
-        {refVideo && Number.isFinite(refVideo.durationSec) && refVideo.durationSec > 0 ? (
+        {isRefVideoArchived ? (
+          <Text
+            style={[
+              styles.slotMeta,
+              styles.slotMetaArchived,
+              blockedArchiveKeySet.has('video') && styles.slotMetaError,
+            ]}
+            numberOfLines={1}
+          >
+            已归档
+          </Text>
+        ) : refVideo && Number.isFinite(refVideo.durationSec) && refVideo.durationSec > 0 ? (
           <Text style={styles.slotMeta} numberOfLines={1}>
             {`${Math.round(refVideo.durationSec)}s`}
           </Text>
         ) : null}
       </View>
       {refVideo ? (
-        <View style={[styles.mediaSlotFilled, highlightRefCard && { borderColor: accent.border }]}>
+        <View
+          style={[
+            styles.mediaSlotFilled,
+            highlightRefCard && { borderColor: accent.border },
+            isRefVideoArchived && styles.mediaSlotArchived,
+            blockedArchiveKeySet.has('video') && isRefVideoArchived && styles.mediaSlotBlocked,
+          ]}
+        >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="更换参考视频"
-            onPress={() => openRecentProjectPicker('album')}
-            style={styles.slotPreviewFill}
+            accessibilityLabel={isRefVideoArchived ? '参考视频已归档，点按处理' : '更换参考视频'}
+            onPress={() => {
+              if (isRefVideoArchived) {
+                openArchivedSheetForItem({
+                  key: 'video',
+                  kind: 'video',
+                  label: '参考视频',
+                  title: refVideo.fileName || '参考视频',
+                  imageSource: refVideo.cover,
+                });
+                return;
+              }
+              openRecentProjectPicker('album');
+            }}
+            style={[styles.slotPreviewFill, isRefVideoArchived && styles.archivedPreview]}
           >
             <MediaSlotPreview
               imageSource={refVideo.cover}
@@ -1117,6 +1522,10 @@ export default function RemakeModalScreen() {
 
   const renderStyleSlot = (dim: StyleDimensionId) => {
     const info = resolveUpperStyleCard(dim);
+    const archivedItem = blockedArchivedSlots.find((s) => s.key === `style:${dim}`) ?? null;
+    const isArchived = Boolean(archivedItem);
+    const isBlocked = isArchived && blockedArchiveKeySet.has(`style:${dim}`);
+    const displayMeta = isArchived ? '已归档' : info.meta;
     return (
       <View style={styles.slotCol}>
         <View style={styles.slotHeader}>
@@ -1128,27 +1537,40 @@ export default function RemakeModalScreen() {
               {info.dimLabel}
             </Text>
           </View>
-          {info.meta ? (
+          {displayMeta ? (
             <Text
               style={[
                 styles.slotMeta,
-                info.isDefault && { color: accent.primary, fontWeight: '600' },
-                info.isError && styles.slotMetaError,
+                !isArchived && info.isDefault && { color: accent.primary, fontWeight: '600' },
+                isArchived && styles.slotMetaArchived,
+                (info.isError || isBlocked) && styles.slotMetaError,
               ]}
               numberOfLines={1}
             >
-              {info.meta}
+              {displayMeta}
             </Text>
           ) : null}
         </View>
 
-        <View style={styles.mediaSlotFilled}>
+        <View
+          style={[
+            styles.mediaSlotFilled,
+            isArchived && styles.mediaSlotArchived,
+            isBlocked && styles.mediaSlotBlocked,
+          ]}
+        >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`查看${info.dimLabel}参考`}
+            accessibilityLabel={
+              isArchived ? `${info.dimLabel}参考已归档，点按处理` : `查看${info.dimLabel}参考`
+            }
             onPress={() => {
               if (info.generating) return;
               void Haptics.selectionAsync().catch(() => undefined);
+              if (archivedItem) {
+                openArchivedSheetForItem(archivedItem);
+                return;
+              }
               if (info.isError) {
                 setActiveStyleDim(dim);
                 handleOpenCustomReferenceSheet();
@@ -1156,7 +1578,7 @@ export default function RemakeModalScreen() {
               }
               setDetailStyleDim(dim);
             }}
-            style={styles.slotPreviewFill}
+            style={[styles.slotPreviewFill, isArchived && styles.archivedPreview]}
           >
             <MediaSlotPreview imageSource={info.imageSource} emptyKind="image" />
             {info.generating ? (
@@ -1185,6 +1607,10 @@ export default function RemakeModalScreen() {
   const renderCustomSlot = () => {
     const trimmedPrompt = remakeCustomPrompt.trim();
     const imageCount = remakeCustomImages.length;
+    const hasArchivedCustom = archivedCustomImageIds.size > 0;
+    const isBlockedCustom =
+      hasArchivedCustom &&
+      remakeCustomImages.some((img) => blockedArchiveKeySet.has(`custom:${img.id}`));
     return (
       <View style={styles.slotCol}>
         <View style={styles.slotHeader}>
@@ -1196,22 +1622,39 @@ export default function RemakeModalScreen() {
               自定义
             </Text>
           </View>
-          {imageCount > 1 ? (
+          {hasArchivedCustom ? (
+            <Text
+              style={[
+                styles.slotMeta,
+                styles.slotMetaArchived,
+                isBlockedCustom && styles.slotMetaError,
+              ]}
+              numberOfLines={1}
+            >
+              已归档
+            </Text>
+          ) : imageCount > 1 ? (
             <Text style={styles.slotMeta} numberOfLines={1}>
               {`${imageCount} 张`}
             </Text>
           ) : null}
         </View>
 
-        <View style={styles.mediaSlotFilled}>
+        <View
+          style={[
+            styles.mediaSlotFilled,
+            hasArchivedCustom && styles.mediaSlotArchived,
+            isBlockedCustom && styles.mediaSlotBlocked,
+          ]}
+        >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="编辑自定义参考"
+            accessibilityLabel={hasArchivedCustom ? '自定义参考图已归档，点按编辑' : '编辑自定义参考'}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
               setCustomSheetOpen(true);
             }}
-            style={styles.slotPreviewFill}
+            style={[styles.slotPreviewFill, hasArchivedCustom && styles.archivedPreview]}
           >
             {imageCount > 0 ? (
               <MediaSlotPreview imageSource={remakeCustomImages[0].uri} emptyKind="image" />
@@ -1437,6 +1880,22 @@ export default function RemakeModalScreen() {
         extractFailed={activeDimFailed}
         hasStyleCustomized={hasStyleCustomized}
         historyItems={activeDimHistory}
+        archivedHistoryIds={archivedHistoryIdsByDim[activeStyleDim]}
+        onPressArchivedHistoryItem={(dim, item) => {
+          const eff = resolveStyleHistoryEffectiveMedia(item);
+          openArchivedSheetForItem({
+            key: `history:${dim}:${item.id}`,
+            kind: dim,
+            label: `${STYLE_DIMS.find((d) => d.id === dim)?.label ?? '造型'}参考`,
+            title: item.label,
+            imageSource: item.uri,
+            dim,
+            historyId: item.id,
+            isDefault: isHistoryItemDefault(styleDefaults[dim], item.id),
+            canFallbackToOriginal:
+              eff.isExtractedActive && checkLocalUriExists(item.sourceUri),
+          });
+        }}
         mockPresets={nonFollowPresets}
         liveCatalog={publicCatalog}
         onChangeDim={(nextDim) => {
@@ -1597,48 +2056,72 @@ export default function RemakeModalScreen() {
             </View>
 
             <View style={styles.dockActionButtons}>
-              <InkButton
-                label={
-                  activeDockAction.isDefault
-                    ? `取消默认${activeDockAction.dimLabel}`
-                    : `设为默认${activeDockAction.dimLabel}`
-                }
-                variant={activeDockAction.isDefault ? 'secondary' : 'primary'}
-                icon={
-                  <Star
-                    size={16}
-                    color={activeDockAction.isDefault ? accent.primary : accent.onPrimary}
-                    fill={activeDockAction.isDefault ? accent.primary : 'none'}
-                    strokeWidth={2}
-                  />
-                }
-                onPress={() => {
-                  if (activeDockAction.isDefault) {
-                    clearStyleDefault(activeDockAction.dim);
-                  } else {
+              {activeDockAction.isArchived && activeDockAction.target.kind === 'history' ? (
+                <InkButton
+                  label="重新选取图片"
+                  icon={<ImagePlus size={16} color={accent.onPrimary} strokeWidth={2} />}
+                  onPress={() => {
                     const target = activeDockAction.target;
-                    const now = Date.now();
-                    const entry: StyleDefaultEntry =
-                      target.kind === 'history'
-                        ? { kind: 'history', historyId: target.item.id, updatedAt: now }
-                        : target.kind === 'live'
-                          ? {
-                              kind: 'public',
-                              selection: selectPublicStyleAsset(
-                                target.card.asset,
-                                PUBLIC_STYLE_USAGE[target.dim],
-                                target.card.variant ?? target.card.asset.defaultVariant,
-                                target.card.title,
-                              ),
-                              asset: target.card.asset,
-                              updatedAt: now,
-                            }
-                          : { kind: 'mock', presetId: target.preset.id, updatedAt: now };
-                    setStyleDefault(activeDockAction.dim, entry, { select: true });
+                    setDockActionTarget(null);
+                    if (target.kind === 'history') {
+                      void handleReplaceArchivedItem({
+                        key: `history:${target.dim}:${target.item.id}`,
+                        kind: target.dim,
+                        label: `${activeDockAction.dimLabel}参考`,
+                        title: target.item.label,
+                        imageSource: target.item.uri,
+                        dim: target.dim,
+                        historyId: target.item.id,
+                        isDefault: activeDockAction.isDefault,
+                        canFallbackToOriginal: activeDockAction.canFallbackToOriginal,
+                      });
+                    }
+                  }}
+                />
+              ) : (
+                <InkButton
+                  label={
+                    activeDockAction.isDefault
+                      ? `取消默认${activeDockAction.dimLabel}`
+                      : `设为默认${activeDockAction.dimLabel}`
                   }
-                  setDockActionTarget(null);
-                }}
-              />
+                  variant={activeDockAction.isDefault ? 'secondary' : 'primary'}
+                  icon={
+                    <Star
+                      size={16}
+                      color={activeDockAction.isDefault ? accent.primary : accent.onPrimary}
+                      fill={activeDockAction.isDefault ? accent.primary : 'none'}
+                      strokeWidth={2}
+                    />
+                  }
+                  onPress={() => {
+                    if (activeDockAction.isDefault) {
+                      clearStyleDefault(activeDockAction.dim);
+                    } else {
+                      const target = activeDockAction.target;
+                      const now = Date.now();
+                      const entry: StyleDefaultEntry =
+                        target.kind === 'history'
+                          ? { kind: 'history', historyId: target.item.id, updatedAt: now }
+                          : target.kind === 'live'
+                            ? {
+                                kind: 'public',
+                                selection: selectPublicStyleAsset(
+                                  target.card.asset,
+                                  PUBLIC_STYLE_USAGE[target.dim],
+                                  target.card.variant ?? target.card.asset.defaultVariant,
+                                  target.card.title,
+                                ),
+                                asset: target.card.asset,
+                                updatedAt: now,
+                              }
+                            : { kind: 'mock', presetId: target.preset.id, updatedAt: now };
+                      setStyleDefault(activeDockAction.dim, entry, { select: true });
+                    }
+                    setDockActionTarget(null);
+                  }}
+                />
+              )}
 
               {activeDockAction.target.kind === 'history' ? (
                 <>
@@ -1793,9 +2276,46 @@ export default function RemakeModalScreen() {
         options={qualityTierOptions}
         selectedTier={effectiveQualityTier}
         submitting={dispatchingSubmit}
+        syncingAssets={hasSyncingAssets}
         onSelectTier={setSelectedQualityTier}
         onClose={() => setGenerateSheetOpen(false)}
         onConfirm={() => void handleConfirmGenerate()}
+      />
+
+      <ArchivedAssetSheet
+        visible={archivedSheetVisible}
+        items={
+          archiveSheetFromSubmit
+            ? blockedArchivedSlots
+            : archivedSheetTarget
+              ? [archivedSheetTarget]
+              : []
+        }
+        onClose={() => {
+          setArchivedSheetVisible(false);
+          setArchivedSheetTarget(null);
+          setArchiveSheetFromSubmit(false);
+        }}
+        onReplace={(item) => void handleReplaceArchivedItem(item)}
+        onRemove={handleRemoveArchivedItem}
+        onFallbackToOriginal={(item) => {
+          if (item.dim && item.historyId) {
+            switchArchivedStyleHistoryToOriginal(item.dim, item.historyId);
+          }
+          if (!archiveSheetFromSubmit) {
+            setArchivedSheetVisible(false);
+            setArchivedSheetTarget(null);
+          }
+        }}
+        onContinueGenerate={() => {
+          setBlockedArchiveKeys([]);
+          setArchiveSheetFromSubmit(false);
+          if (dataMode === 'live') {
+            preuploadRemakeLocalAssets();
+          }
+          setSelectedQualityTier(effectiveQualityTier);
+          setGenerateSheetOpen(true);
+        }}
       />
 
       <StyleReferenceSheet
@@ -1818,6 +2338,16 @@ export default function RemakeModalScreen() {
         initialImages={remakeCustomImages}
         allowedCustomMax={allowedCustomMax}
         remainingTotal={remainingCustomTotal}
+        archivedImageIds={archivedCustomImageIds}
+        onReplaceArchivedImage={(imageId) => {
+          void handleReplaceArchivedItem({
+            key: `custom:${imageId}`,
+            kind: 'custom',
+            label: '自定义参考图',
+            title: '自定义参考图',
+            customImageId: imageId,
+          });
+        }}
         onClose={() => setCustomSheetOpen(false)}
         onSave={setRemakeCustomDraft}
       />
@@ -1941,6 +2471,10 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontVariant: ['tabular-nums'],
   },
+  slotMetaArchived: {
+    color: COLORS.warning,
+    fontWeight: '600',
+  },
   slotMetaError: {
     color: COLORS.error,
   },
@@ -1953,6 +2487,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.mediaEdge,
     backgroundColor: COLORS.surfaceMedia,
+  },
+  mediaSlotArchived: {
+    borderColor: COLORS.warningBorder,
+  },
+  mediaSlotBlocked: {
+    borderColor: COLORS.errorBorder,
+  },
+  archivedPreview: {
+    opacity: 0.42,
   },
   slotPreviewFill: {
     flex: 1,

@@ -101,6 +101,15 @@ import {
   isTemporaryGatewayUploadUrl,
   resolveReusableRemoteUrl,
 } from '@/domain/influencer/remote-media-expiry';
+import {
+  collectProbeableFileIds,
+  replaceStyleHistoryItemMedia,
+  resolveAssetAvailability,
+  resolveAssetFileId,
+  resolveStyleHistoryEffectiveMedia,
+  type GatewayFileStatusEntry,
+} from '@/domain/influencer/asset-availability';
+import { checkLocalUriExists } from '@/services/storage/local-file-exists';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import {
   DEFAULT_UPLOAD_CONCURRENCY,
@@ -421,7 +430,9 @@ const DEFAULT_GATEWAY_CAPABILITIES: GatewayCapabilities = {
 };
 type UploadedRemoteFile = {
   url: string;
+  fileId?: string;
   expiresAt?: number;
+  retentionClass?: string;
 };
 
 const DEMO_WORK_IDS = new Set(INITIAL_STARMIR_WORKS.map((w) => w.task_id));
@@ -467,6 +478,10 @@ let hydrateSessionEpoch = 0;
 let rawLiveTaskPages: InfluencerTask[][] = [];
 let pricingRefreshEpoch = 0;
 let exploreFeedRequestEpoch = 0;
+let cloudFileProbeEpoch = 0;
+let lastCloudFileProbeAt = 0;
+const CLOUD_FILE_PROBE_THROTTLE_MS = 30_000;
+const inFlightHistoryPreuploads = new Set<string>();
 const generatingMultiViewTaskIds = new Set<string>();
 let workCacheEpoch = 0;
 let pendingWorkCacheQueue: WorkMediaCacheJob[] = [];
@@ -856,6 +871,8 @@ interface WorkbenchState {
   preferencesLoaded: boolean;
   gatewayCapabilities: GatewayCapabilities;
   localVideoMetaByTaskId: Record<string, LocalTaskMetadata>;
+  cloudFileStatusMap: Record<string, GatewayFileStatusEntry>;
+  syncingAssetKeys: Record<string, true>;
 
   extractedVideo: ExtractedVideoInfo | null;
   extracting: boolean;
@@ -996,6 +1013,19 @@ interface WorkbenchState {
   removeStyleCustomImage: (dim: StyleDimensionId) => void;
   selectStyleReferenceHistoryItem: (dim: StyleDimensionId, historyId: string) => void;
   removeStyleReferenceHistoryItem: (dim: StyleDimensionId, historyId: string) => void;
+  probeRemakeCloudFiles: (opts?: { force?: boolean }) => Promise<void>;
+  preuploadRemakeLocalAssets: () => void;
+  preuploadStyleHistoryItem: (dim: StyleDimensionId, historyId: string) => void;
+  replaceArchivedStyleHistoryItem: (
+    dim: StyleDimensionId,
+    historyId: string,
+    picked: { uri: string; mimeType?: string; bytes?: number },
+  ) => Promise<void>;
+  switchArchivedStyleHistoryToOriginal: (dim: StyleDimensionId, historyId: string) => void;
+  replaceArchivedCustomImage: (
+    imageId: string,
+    picked: { uri: string; mimeType?: string; bytes?: number },
+  ) => void;
   setStyleDefault: (
     dim: StyleDimensionId,
     entry: StyleDefaultEntry,
@@ -1316,11 +1346,17 @@ async function uploadLocalOrAssetImageToGateway(params: {
         fileName: `${params.tag}-${Date.now()}.${ext}`,
         mimeType: meta.mimeType,
         fileSize: meta.bytes > 0 ? meta.bytes : undefined,
+        purpose: 'influencer_reusable_image',
       });
       if (!uploaded.fileUrl) {
         throw new GatewayError('图片上传失败，请重新选择图片');
       }
-      return { url: uploaded.fileUrl, expiresAt: uploaded.expiresAt };
+      return {
+        url: uploaded.fileUrl,
+        ...(uploaded.fileId ? { fileId: uploaded.fileId } : {}),
+        expiresAt: uploaded.expiresAt,
+        ...(uploaded.retentionClass ? { retentionClass: uploaded.retentionClass } : {}),
+      };
     };
     const cacheKey = buildScopedLocalUploadCacheKey(
       params.scope ?? getCurrentStorageScope(),
@@ -1351,8 +1387,14 @@ async function uploadLocalOrAssetImageToGateway(params: {
     localUri: bundled.localUri,
     fileName: bundled.fileName,
     mimeType: bundled.mimeType,
+    purpose: 'influencer_reusable_image',
   });
-  const entry: UploadedRemoteFile = { url: uploaded.fileUrl, expiresAt: uploaded.expiresAt };
+  const entry: UploadedRemoteFile = {
+    url: uploaded.fileUrl,
+    ...(uploaded.fileId ? { fileId: uploaded.fileId } : {}),
+    expiresAt: uploaded.expiresAt,
+    ...(uploaded.retentionClass ? { retentionClass: uploaded.retentionClass } : {}),
+  };
   uploadedBundledAssetUrls.set(source, entry);
   return entry;
 }
@@ -1422,11 +1464,17 @@ async function uploadUpscaleLocalImageToGateway(params: {
       fileName: `${params.tag}.${ext}`,
       mimeType: meta.mimeType,
       fileSize: meta.bytes > 0 ? meta.bytes : undefined,
+      purpose: 'influencer_reusable_image',
     });
     if (!uploaded.fileUrl) {
       throw new GatewayError('图片上传失败，请重新选择图片');
     }
-    return { url: uploaded.fileUrl, expiresAt: uploaded.expiresAt };
+    return {
+      url: uploaded.fileUrl,
+      ...(uploaded.fileId ? { fileId: uploaded.fileId } : {}),
+      expiresAt: uploaded.expiresAt,
+      ...(uploaded.retentionClass ? { retentionClass: uploaded.retentionClass } : {}),
+    };
   };
   const cacheKey = buildScopedLocalUploadCacheKey(
     params.scope ?? getCurrentStorageScope(),
@@ -1452,7 +1500,7 @@ async function uploadLocalVideoToGateway(params: {
   sourcePlatform?: ExtractSourceKind;
   scope?: IdentityStorageScope | null;
   forceReupload?: boolean;
-}): Promise<{ fileUrl: string; expiresAt?: number; bytes: number; mimeType: string }> {
+}): Promise<{ fileUrl: string; fileId?: string; expiresAt?: number; bytes: number; mimeType: string }> {
   const fallbackMime = params.container === 'mov' ? 'video/quicktime' : 'video/mp4';
   if (isOwnedGatewayReferenceUrl(params.uri, getApiBaseUrl())) {
     return {
@@ -1490,11 +1538,17 @@ async function uploadLocalVideoToGateway(params: {
       fileName: safeFileName,
       mimeType: videoMeta.mimeType,
       fileSize: videoMeta.bytes,
+      purpose: 'influencer_app_reference_video',
     });
     if (!uploaded.fileUrl) {
       throw new GatewayError('视频上传失败，请重新选取');
     }
-    return { url: uploaded.fileUrl, expiresAt: uploaded.expiresAt };
+    return {
+      url: uploaded.fileUrl,
+      ...(uploaded.fileId ? { fileId: uploaded.fileId } : {}),
+      expiresAt: uploaded.expiresAt,
+      ...(uploaded.retentionClass ? { retentionClass: uploaded.retentionClass } : {}),
+    };
   };
   const cacheKey = buildScopedVideoSourceCacheKey(
     params.scope ?? getCurrentStorageScope(),
@@ -1508,6 +1562,7 @@ async function uploadLocalVideoToGateway(params: {
     : await doUpload();
   return {
     fileUrl: uploaded.url,
+    ...(uploaded.fileId ? { fileId: uploaded.fileId } : {}),
     expiresAt: uploaded.expiresAt,
     bytes: resolvedBytes,
     mimeType: resolvedMime,
@@ -1548,6 +1603,7 @@ async function resolveAndUploadRefVideoToGateway(params: {
   scope?: IdentityStorageScope | null;
 }): Promise<{
   fileUrl: string;
+  fileId?: string;
   expiresAt?: number;
   localUri: string;
   bytes: number;
@@ -1657,11 +1713,17 @@ async function resolveAndUploadRefVideoToGateway(params: {
       fileName: safeFileName,
       mimeType: videoMeta.mimeType,
       fileSize: videoMeta.bytes,
+      purpose: 'influencer_app_reference_video',
     });
     if (!uploadedVid.fileUrl) {
       throw new GatewayError('参考视频上传失败，请重新选取');
     }
-    return { url: uploadedVid.fileUrl, expiresAt: uploadedVid.expiresAt };
+    return {
+      url: uploadedVid.fileUrl,
+      ...(uploadedVid.fileId ? { fileId: uploadedVid.fileId } : {}),
+      expiresAt: uploadedVid.expiresAt,
+      ...(uploadedVid.retentionClass ? { retentionClass: uploadedVid.retentionClass } : {}),
+    };
   };
 
   const cacheKey = buildScopedVideoSourceCacheKey(
@@ -1677,6 +1739,7 @@ async function resolveAndUploadRefVideoToGateway(params: {
 
   return {
     fileUrl: uploaded.url,
+    ...(uploaded.fileId ? { fileId: uploaded.fileId } : {}),
     expiresAt: uploaded.expiresAt,
     localUri: localVideoUri,
     bytes: knownBytes ?? 0,
@@ -2244,6 +2307,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   pendingMultiviewTaskIds: {},
   pendingAutoDefaultIdentityTaskIds: {},
   onboardingReadyIdentityId: null,
+  cloudFileStatusMap: {},
+  syncingAssetKeys: {},
 
   async hydrateForSession(mode, token, opts) {
     const isGuest = opts?.isGuest ?? (mode === 'live' && !token);
@@ -2296,6 +2361,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       localVideoUploadCache.clearAll();
       feedEventQueue.clear();
       exploreFeedRequestEpoch += 1;
+      cloudFileProbeEpoch += 1;
+      lastCloudFileProbeAt = 0;
+      inFlightHistoryPreuploads.clear();
     }
     const activeExploreSessionId = scopeChanged ? makeHexToken() : currentStyle.exploreSessionId;
     feedEventQueue.configureSession({
@@ -2589,6 +2657,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         pendingAutoDefaultIdentityTaskIds: {},
         onboardingReadyIdentityId: null,
         stylingGeneration: null,
+        cloudFileStatusMap: {},
+        syncingAssetKeys: {},
       });
       return;
     }
@@ -2685,6 +2755,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         : {}),
       ...(token ? {} : { tasksLoadedOnce: false }),
       localVideoMetaByTaskId: !token ? {} : get().localVideoMetaByTaskId,
+      ...(scopeChanged || !token ? { cloudFileStatusMap: {}, syncingAssetKeys: {} } : {}),
     });
 
     const jobs: Promise<unknown>[] = [get().loadLiveExplore()];
@@ -3433,6 +3504,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               ...(res.bytes > 0 ? { bytes: res.bytes } : {}),
               mimeType: res.mimeType,
               uploadedGatewayUrl: res.fileUrl,
+              ...(res.fileId ? { uploadedGatewayFileId: res.fileId } : {}),
               ...(res.expiresAt !== undefined
                 ? { uploadedGatewayUrlExpiresAt: res.expiresAt }
                 : {}),
@@ -3478,6 +3550,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               ...(res.bytes > 0 ? { bytes: res.bytes } : {}),
               mimeType: res.mimeType,
               uploadedGatewayUrl: res.fileUrl,
+              ...(res.fileId ? { uploadedGatewayFileId: res.fileId } : {}),
               ...(res.expiresAt !== undefined
                 ? { uploadedGatewayUrlExpiresAt: res.expiresAt }
                 : {}),
@@ -4891,6 +4964,551 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     });
 
     void savePersistedStyleReferenceHistory(persistScope, get().styleReferenceHistory);
+    const liveAuth = useAuthStore.getState();
+    if (liveAuth.dataMode === 'live' && !liveAuth.isGuest && liveAuth.token) {
+      get().preuploadStyleHistoryItem(dim, historyId);
+    }
+  },
+
+  async probeRemakeCloudFiles(opts) {
+    const auth = useAuthStore.getState();
+    if (auth.dataMode !== 'live' || auth.isGuest || !auth.token) return;
+    const scope = getCurrentStorageScope();
+    if (!isLiveAccountScope(scope)) return;
+    const now = Date.now();
+    if (!opts?.force && lastCloudFileProbeAt > 0 && now - lastCloudFileProbeAt < CLOUD_FILE_PROBE_THROTTLE_MS) {
+      return;
+    }
+    const state = get();
+    const candidates: { remoteFileId?: string | null; remoteUrl?: string | null }[] = [];
+    const activeIdentity = state.identities.find((x) => x.id === state.selectedIdentityId);
+    if (activeIdentity?.remoteShots) {
+      for (const slot of ['front', 'half', 'full', 'side_full'] as ShotSlotId[]) {
+        const url = activeIdentity.remoteShots[slot];
+        const fid = activeIdentity.remoteShotFileIds?.[slot];
+        if (url || fid) {
+          candidates.push({ remoteFileId: fid, remoteUrl: url });
+        }
+      }
+    }
+    if (state.refVideo?.uploadedGatewayUrl || state.refVideo?.uploadedGatewayFileId) {
+      candidates.push({
+        remoteFileId: state.refVideo.uploadedGatewayFileId,
+        remoteUrl: state.refVideo.uploadedGatewayUrl,
+      });
+    }
+    for (const dim of STYLE_DIMENSION_ORDER) {
+      const custom = state.styleCustomImages[dim];
+      if (custom) {
+        candidates.push({ remoteFileId: custom.remoteFileId, remoteUrl: custom.remoteUrl });
+      }
+      for (const h of state.styleReferenceHistory[dim] ?? []) {
+        const eff = resolveStyleHistoryEffectiveMedia(h);
+        if (eff.remoteFileId || eff.remoteUrl) {
+          candidates.push({ remoteFileId: eff.remoteFileId, remoteUrl: eff.remoteUrl });
+        }
+      }
+    }
+    for (const img of state.remakeCustomImages) {
+      if (img.remoteFileId || img.remoteUrl) {
+        candidates.push({ remoteFileId: img.remoteFileId, remoteUrl: img.remoteUrl });
+      }
+    }
+    const fileIds = collectProbeableFileIds(candidates);
+    if (fileIds.length === 0) return;
+
+    const reqEpoch = ++cloudFileProbeEpoch;
+    lastCloudFileProbeAt = now;
+    const activeToken = auth.token;
+    let probeMap: Record<string, GatewayFileStatusEntry>;
+    try {
+      probeMap = await gatewayApi.checkFilesStatus(activeToken, fileIds);
+    } catch {
+      return;
+    }
+    const latestAuth = useAuthStore.getState();
+    if (
+      reqEpoch !== cloudFileProbeEpoch ||
+      latestAuth.dataMode !== 'live' ||
+      latestAuth.token !== activeToken ||
+      getCurrentStorageScope() !== scope
+    ) {
+      return;
+    }
+    if (Object.keys(probeMap).length === 0) return;
+
+    let historyChanged = false;
+    let identitiesChanged = false;
+    let customChanged = false;
+    let refVideoChanged = false;
+    let remakeCustomChanged = false;
+
+    const curr = get();
+    const nextCloudMap: Record<string, GatewayFileStatusEntry> = {
+      ...curr.cloudFileStatusMap,
+      ...probeMap,
+    };
+
+    const nextStyleHistory: StyleReferenceHistoryByDim = {
+      outfit: [...curr.styleReferenceHistory.outfit],
+      hair: [...curr.styleReferenceHistory.hair],
+      accessory: [...curr.styleReferenceHistory.accessory],
+      scene: [...curr.styleReferenceHistory.scene],
+    };
+    const nextStyleCustomImages: StyleCustomImages = { ...curr.styleCustomImages };
+    const dimsToPreupload: { dim: StyleDimensionId; historyId: string }[] = [];
+
+    for (const dim of STYLE_DIMENSION_ORDER) {
+      nextStyleHistory[dim] = nextStyleHistory[dim].map((entry) => {
+        const eff = resolveStyleHistoryEffectiveMedia(entry);
+        const fid = eff.remoteFileId;
+        const probe = fid ? probeMap[fid] : undefined;
+        if (!probe) return entry;
+        if (probe.status === 'active') {
+          if (probe.expiresAt && probe.expiresAt !== eff.remoteUrlExpiresAt) {
+            historyChanged = true;
+            return {
+              ...entry,
+              remoteUrlExpiresAt: probe.expiresAt,
+              ...(eff.isExtractedActive
+                ? { extractedRemoteUrlExpiresAt: probe.expiresAt }
+                : { sourceRemoteUrlExpiresAt: probe.expiresAt }),
+            };
+          }
+          return entry;
+        }
+        const hasLocal = checkLocalUriExists(eff.uri);
+        if (hasLocal && eff.remoteUrl) {
+          historyChanged = true;
+          const cleaned: StyleReferenceHistoryItem = {
+            ...entry,
+            ...(eff.isExtractedActive
+              ? {
+                  extractedRemoteUrl: undefined,
+                  extractedRemoteFileId: undefined,
+                  extractedRemoteUrlExpiresAt: undefined,
+                }
+              : {
+                  sourceRemoteUrl: undefined,
+                  sourceRemoteFileId: undefined,
+                  sourceRemoteUrlExpiresAt: undefined,
+                }),
+            remoteUrl: undefined,
+            remoteFileId: undefined,
+            remoteUrlExpiresAt: undefined,
+          };
+          if (
+            curr.styleOverrides[dim] === CUSTOM_STYLE_OVERRIDE_ID &&
+            curr.styleCustomImages[dim]?.id === entry.id
+          ) {
+            dimsToPreupload.push({ dim, historyId: entry.id });
+          }
+          return cleaned;
+        }
+        return entry;
+      });
+
+      const custom = nextStyleCustomImages[dim];
+      if (custom) {
+        const fid = resolveAssetFileId(custom.remoteFileId, custom.remoteUrl);
+        const probe = fid ? probeMap[fid] : undefined;
+        if (probe) {
+          if (probe.status === 'active' && probe.expiresAt && probe.expiresAt !== custom.remoteUrlExpiresAt) {
+            nextStyleCustomImages[dim] = { ...custom, remoteUrlExpiresAt: probe.expiresAt };
+            customChanged = true;
+          } else if (probe.status !== 'active' && checkLocalUriExists(custom.uri) && custom.remoteUrl) {
+            nextStyleCustomImages[dim] = {
+              ...custom,
+              remoteUrl: undefined,
+              remoteFileId: undefined,
+              remoteUrlExpiresAt: undefined,
+            };
+            customChanged = true;
+          }
+        }
+      }
+    }
+
+    const nextIdentities = curr.identities.map((identity) => {
+      if (!identity.remoteShots) return identity;
+      let changed = false;
+      const nextRemoteShots = { ...identity.remoteShots };
+      const nextRemoteShotFileIds = { ...(identity.remoteShotFileIds ?? {}) };
+      const nextRemoteShotExpiresAt = { ...(identity.remoteShotExpiresAt ?? {}) };
+      for (const slot of ['front', 'half', 'full', 'side_full'] as ShotSlotId[]) {
+        const url = nextRemoteShots[slot];
+        const fid = resolveAssetFileId(nextRemoteShotFileIds[slot], url);
+        const probe = fid ? probeMap[fid] : undefined;
+        if (!probe) continue;
+        if (probe.status === 'active') {
+          if (probe.expiresAt && probe.expiresAt !== nextRemoteShotExpiresAt[slot]) {
+            nextRemoteShotExpiresAt[slot] = probe.expiresAt;
+            changed = true;
+          }
+        } else if (checkLocalUriExists(identity.shots[slot]) && url) {
+          delete nextRemoteShots[slot];
+          delete nextRemoteShotFileIds[slot];
+          delete nextRemoteShotExpiresAt[slot];
+          changed = true;
+        }
+      }
+      if (!changed) return identity;
+      identitiesChanged = true;
+      return {
+        ...identity,
+        remoteShots: nextRemoteShots,
+        remoteShotFileIds: nextRemoteShotFileIds,
+        remoteShotExpiresAt: nextRemoteShotExpiresAt,
+      };
+    });
+
+    let nextRefVideo = curr.refVideo;
+    if (nextRefVideo) {
+      const fid = resolveAssetFileId(nextRefVideo.uploadedGatewayFileId, nextRefVideo.uploadedGatewayUrl);
+      const probe = fid ? probeMap[fid] : undefined;
+      if (probe) {
+        if (probe.status === 'active' && probe.expiresAt && probe.expiresAt !== nextRefVideo.uploadedGatewayUrlExpiresAt) {
+          nextRefVideo = { ...nextRefVideo, uploadedGatewayUrlExpiresAt: probe.expiresAt };
+          refVideoChanged = true;
+        } else if (probe.status !== 'active' && checkLocalUriExists(nextRefVideo.uri) && nextRefVideo.uploadedGatewayUrl) {
+          nextRefVideo = {
+            ...nextRefVideo,
+            uploadedGatewayUrl: undefined,
+            uploadedGatewayFileId: undefined,
+            uploadedGatewayUrlExpiresAt: undefined,
+          };
+          refVideoChanged = true;
+        }
+      }
+    }
+
+    const nextRemakeCustomImages = curr.remakeCustomImages.map((img) => {
+      const fid = resolveAssetFileId(img.remoteFileId, img.remoteUrl);
+      const probe = fid ? probeMap[fid] : undefined;
+      if (!probe) return img;
+      if (probe.status === 'active' && probe.expiresAt && probe.expiresAt !== img.remoteUrlExpiresAt) {
+        remakeCustomChanged = true;
+        return { ...img, remoteUrlExpiresAt: probe.expiresAt };
+      }
+      if (probe.status !== 'active' && checkLocalUriExists(img.uri) && img.remoteUrl) {
+        remakeCustomChanged = true;
+        return { ...img, remoteUrl: undefined, remoteFileId: undefined, remoteUrlExpiresAt: undefined };
+      }
+      return img;
+    });
+
+    set({
+      cloudFileStatusMap: nextCloudMap,
+      ...(historyChanged ? { styleReferenceHistory: nextStyleHistory } : {}),
+      ...(customChanged ? { styleCustomImages: nextStyleCustomImages } : {}),
+      ...(identitiesChanged ? { identities: nextIdentities } : {}),
+      ...(refVideoChanged ? { refVideo: nextRefVideo } : {}),
+      ...(remakeCustomChanged ? { remakeCustomImages: nextRemakeCustomImages } : {}),
+    });
+
+    if (historyChanged) {
+      void savePersistedStyleReferenceHistory(scope, nextStyleHistory);
+    }
+    if (identitiesChanged) {
+      void savePersistedIdentities(scope, nextIdentities, curr.defaultIdentityId);
+    }
+    for (const entry of dimsToPreupload) {
+      get().preuploadStyleHistoryItem(entry.dim, entry.historyId);
+    }
+  },
+
+  preuploadStyleHistoryItem(dim, historyId) {
+    const auth = useAuthStore.getState();
+    if (auth.dataMode !== 'live' || auth.isGuest || !auth.token) return;
+    const scope = getCurrentStorageScope();
+    if (!isLiveAccountScope(scope)) return;
+    const item = (get().styleReferenceHistory[dim] ?? []).find((entry) => entry.id === historyId);
+    if (!item) return;
+    const eff = resolveStyleHistoryEffectiveMedia(item);
+    const hasLocal = checkLocalUriExists(eff.uri);
+    const probe = eff.remoteFileId ? get().cloudFileStatusMap[eff.remoteFileId] : undefined;
+    const state = resolveAssetAvailability({
+      remoteUrl: eff.remoteUrl,
+      remoteFileId: eff.remoteFileId,
+      remoteUrlExpiresAt: eff.remoteUrlExpiresAt,
+      hasLocalFile: hasLocal,
+      cloudProbe: probe,
+    });
+    if (state !== 'local_recoverable' || !hasLocal) return;
+    const syncKey = `history:${dim}:${historyId}`;
+    if (inFlightHistoryPreuploads.has(syncKey)) return;
+    inFlightHistoryPreuploads.add(syncKey);
+    const activeToken = auth.token;
+    set((curr) => ({ syncingAssetKeys: { ...curr.syncingAssetKeys, [syncKey]: true } }));
+
+    void uploadLocalOrAssetImageToGateway({
+      token: activeToken,
+      source: eff.uri,
+      tag: `style-${dim}-pre`,
+      knownMeta: {
+        bytes: eff.isExtractedActive ? undefined : item.sourceBytes ?? item.bytes,
+        mimeType: eff.isExtractedActive ? 'image/png' : item.sourceMimeType ?? item.mimeType,
+      },
+      scope,
+    })
+      .then((uploaded) => {
+        if (!uploaded?.url || getCurrentStorageScope() !== scope || useAuthStore.getState().token !== activeToken) {
+          return;
+        }
+        const curr = get();
+        const nextHistory = patchStyleReferenceHistoryItem(
+          curr.styleReferenceHistory,
+          dim,
+          historyId,
+          (entry) => ({
+            ...entry,
+            remoteUrl: uploaded.url,
+            ...(uploaded.fileId ? { remoteFileId: uploaded.fileId } : { remoteFileId: undefined }),
+            ...(uploaded.expiresAt !== undefined
+              ? { remoteUrlExpiresAt: uploaded.expiresAt }
+              : { remoteUrlExpiresAt: undefined }),
+            ...(eff.isExtractedActive
+              ? {
+                  extractedRemoteUrl: uploaded.url,
+                  ...(uploaded.fileId
+                    ? { extractedRemoteFileId: uploaded.fileId }
+                    : { extractedRemoteFileId: undefined }),
+                  ...(uploaded.expiresAt !== undefined
+                    ? { extractedRemoteUrlExpiresAt: uploaded.expiresAt }
+                    : { extractedRemoteUrlExpiresAt: undefined }),
+                }
+              : {
+                  sourceRemoteUrl: uploaded.url,
+                  ...(uploaded.fileId
+                    ? { sourceRemoteFileId: uploaded.fileId }
+                    : { sourceRemoteFileId: undefined }),
+                  ...(uploaded.expiresAt !== undefined
+                    ? { sourceRemoteUrlExpiresAt: uploaded.expiresAt }
+                    : { sourceRemoteUrlExpiresAt: undefined }),
+                }),
+          }),
+        );
+        const activeCustom = curr.styleCustomImages[dim];
+        const nextCustom =
+          activeCustom?.id === historyId
+            ? {
+                ...curr.styleCustomImages,
+                [dim]: {
+                  ...activeCustom,
+                  remoteUrl: uploaded.url,
+                  ...(uploaded.fileId ? { remoteFileId: uploaded.fileId } : { remoteFileId: undefined }),
+                  ...(uploaded.expiresAt !== undefined
+                    ? { remoteUrlExpiresAt: uploaded.expiresAt }
+                    : { remoteUrlExpiresAt: undefined }),
+                },
+              }
+            : curr.styleCustomImages;
+        const nextCloudMap = uploaded.fileId
+          ? {
+              ...curr.cloudFileStatusMap,
+              [uploaded.fileId]: {
+                status: 'active' as const,
+                retentionClass: 'reusable_image' as const,
+                ...(uploaded.expiresAt !== undefined ? { expiresAt: uploaded.expiresAt } : {}),
+                checkedAt: Date.now(),
+              },
+            }
+          : curr.cloudFileStatusMap;
+        set({
+          styleReferenceHistory: nextHistory,
+          styleCustomImages: nextCustom,
+          cloudFileStatusMap: nextCloudMap,
+        });
+        void savePersistedStyleReferenceHistory(scope, nextHistory);
+      })
+      .catch(() => {
+        if (!checkLocalUriExists(eff.uri) && eff.remoteFileId) {
+          set((curr) => ({
+            cloudFileStatusMap: {
+              ...curr.cloudFileStatusMap,
+              [eff.remoteFileId!]: { status: 'missing', checkedAt: Date.now() },
+            },
+          }));
+        }
+      })
+      .finally(() => {
+        inFlightHistoryPreuploads.delete(syncKey);
+        set((curr) => {
+          if (!curr.syncingAssetKeys[syncKey]) return {};
+          const next = { ...curr.syncingAssetKeys };
+          delete next[syncKey];
+          return { syncingAssetKeys: next };
+        });
+      });
+  },
+
+  preuploadRemakeLocalAssets() {
+    const auth = useAuthStore.getState();
+    if (auth.dataMode !== 'live' || auth.isGuest || !auth.token) return;
+    const scope = getCurrentStorageScope();
+    if (!isLiveAccountScope(scope)) return;
+    const state = get();
+    if (state.refVideo) {
+      get().preuploadRefVideo(state.refVideo);
+    }
+    const activeIdentity = state.identities.find((x) => x.id === state.selectedIdentityId);
+    if (activeIdentity) {
+      for (const slot of ['front', 'half', 'full', 'side_full'] as ShotSlotId[]) {
+        const localSrc = activeIdentity.shots[slot];
+        const url = activeIdentity.remoteShots?.[slot];
+        const fid = activeIdentity.remoteShotFileIds?.[slot];
+        const probe = fid ? state.cloudFileStatusMap[fid] : undefined;
+        if (
+          localSrc &&
+          checkLocalUriExists(localSrc) &&
+          resolveAssetAvailability({
+            remoteUrl: url,
+            remoteFileId: fid,
+            remoteUrlExpiresAt: activeIdentity.remoteShotExpiresAt?.[slot],
+            hasLocalFile: true,
+            cloudProbe: probe,
+          }) === 'local_recoverable'
+        ) {
+          get().preuploadLocalImage(localSrc, {
+            tag: `identity-${slot}-pre`,
+            knownMeta: activeIdentity.shotMeta?.[slot],
+          });
+        }
+      }
+    }
+    for (const dim of STYLE_DIMENSION_ORDER) {
+      if (state.styleOverrides[dim] !== CUSTOM_STYLE_OVERRIDE_ID) continue;
+      const custom = state.styleCustomImages[dim];
+      if (!custom) continue;
+      if (isStyleRefHistoryId(custom.id)) {
+        get().preuploadStyleHistoryItem(dim, custom.id);
+      } else if (checkLocalUriExists(custom.uri)) {
+        get().preuploadLocalImage(custom.uri, {
+          tag: `style-${dim}-pre`,
+          knownMeta: { bytes: custom.bytes, mimeType: custom.mimeType },
+        });
+      }
+    }
+    for (const img of state.remakeCustomImages) {
+      if (
+        checkLocalUriExists(img.uri) &&
+        !resolveReusableRemoteUrl({
+          remoteUrl: img.remoteUrl,
+          expiresAt: img.remoteUrlExpiresAt,
+          hasLocalFallback: true,
+        })
+      ) {
+        get().preuploadLocalImage(img.uri, {
+          tag: `remake-custom-pre`,
+          knownMeta: { bytes: img.bytes, mimeType: img.mimeType },
+        });
+      }
+    }
+  },
+
+  async replaceArchivedStyleHistoryItem(dim, historyId, picked) {
+    const scope = getCurrentStorageScope();
+    const existing = (get().styleReferenceHistory[dim] ?? []).find((entry) => entry.id === historyId);
+    if (!existing) return;
+    const persistedUri = await persistStyleReferenceFile({
+      itemId: historyId,
+      role: 'src',
+      sourceUri: picked.uri,
+      mimeType: picked.mimeType,
+    });
+    const nextItem = replaceStyleHistoryItemMedia(existing, {
+      uri: persistedUri,
+      mimeType: picked.mimeType,
+      bytes: picked.bytes,
+      nowMs: Date.now(),
+    });
+    const nextCustomItem = buildRefImageFromStyleHistory(nextItem);
+    const nextExtractRec = buildStyleExtractRecordFromHistory(nextItem);
+    set((curr) => {
+      const nextHistory = patchStyleReferenceHistoryItem(
+        curr.styleReferenceHistory,
+        dim,
+        historyId,
+        () => nextItem,
+      );
+      const nextCloud = { ...curr.cloudFileStatusMap };
+      const oldEff = resolveStyleHistoryEffectiveMedia(existing);
+      if (oldEff.remoteFileId) {
+        delete nextCloud[oldEff.remoteFileId];
+      }
+      const nextSelections = { ...curr.publicStyleSelections };
+      delete nextSelections[dim];
+      const nextAssets = { ...curr.publicStyleAssets };
+      delete nextAssets[dim];
+      return {
+        ...applyStyleCustomImage(curr.styleOverrides, curr.styleCustomImages, dim, nextCustomItem),
+        publicStyleSelections: nextSelections,
+        publicStyleAssets: nextAssets,
+        styleExtracts: { ...curr.styleExtracts, [dim]: nextExtractRec },
+        styleReferenceHistory: nextHistory,
+        cloudFileStatusMap: nextCloud,
+        styleSelectionOrder: updateStyleSelectionOrder(curr.styleSelectionOrder, dim, true),
+      };
+    });
+    await savePersistedStyleReferenceHistory(scope, get().styleReferenceHistory);
+    get().preuploadStyleHistoryItem(dim, historyId);
+  },
+
+  switchArchivedStyleHistoryToOriginal(dim, historyId) {
+    const scope = getCurrentStorageScope();
+    const existing = (get().styleReferenceHistory[dim] ?? []).find((entry) => entry.id === historyId);
+    if (!existing || !checkLocalUriExists(existing.sourceUri)) return;
+    const updated: StyleReferenceHistoryItem = {
+      ...existing,
+      viewMode: 'original',
+      uri: existing.sourceUri,
+      remoteUrl: existing.sourceRemoteUrl,
+      remoteFileId: existing.sourceRemoteFileId,
+      remoteUrlExpiresAt: existing.sourceRemoteUrlExpiresAt,
+      lastUsedAt: Date.now(),
+    };
+    const nextCustomItem = buildRefImageFromStyleHistory(updated);
+    const nextExtractRec = buildStyleExtractRecordFromHistory(updated);
+    set((curr) => ({
+      ...applyStyleCustomImage(curr.styleOverrides, curr.styleCustomImages, dim, nextCustomItem),
+      styleExtracts: { ...curr.styleExtracts, [dim]: nextExtractRec },
+      styleReferenceHistory: patchStyleReferenceHistoryItem(
+        curr.styleReferenceHistory,
+        dim,
+        historyId,
+        () => updated,
+      ),
+      styleSelectionOrder: updateStyleSelectionOrder(curr.styleSelectionOrder, dim, true),
+    }));
+    void savePersistedStyleReferenceHistory(scope, get().styleReferenceHistory);
+    get().preuploadStyleHistoryItem(dim, historyId);
+  },
+
+  replaceArchivedCustomImage(imageId, picked) {
+    set((curr) => {
+      const target = curr.remakeCustomImages.find((img) => img.id === imageId);
+      const nextCloud = { ...curr.cloudFileStatusMap };
+      const oldFid = target ? resolveAssetFileId(target.remoteFileId, target.remoteUrl) : undefined;
+      if (oldFid) delete nextCloud[oldFid];
+      return {
+        cloudFileStatusMap: nextCloud,
+        remakeCustomImages: curr.remakeCustomImages.map((img) =>
+          img.id === imageId
+            ? {
+                id: img.id,
+                label: img.label,
+                uri: picked.uri,
+                ...(picked.mimeType ? { mimeType: picked.mimeType } : {}),
+                ...(picked.bytes && picked.bytes > 0 ? { bytes: picked.bytes } : {}),
+              }
+            : img,
+        ),
+      };
+    });
+    get().preuploadLocalImage(picked.uri, {
+      tag: 'remake-custom-pre',
+      knownMeta: { bytes: picked.bytes, mimeType: picked.mimeType },
+    });
   },
 
   removeStyleReferenceHistoryItem(dim, historyId) {
@@ -6021,19 +6639,27 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           type ResolvedPlanEntry = {
             planItem: MotionImageRefPlanItem;
             resolvedUrl?: string;
+            resolvedFileId?: string;
             resolvedExpiresAt?: number;
             freshlyUploaded: boolean;
-            identityCacheUpdate?: { slot: ShotSlotId; url: string; expiresAt?: number };
+            identityCacheUpdate?: {
+              slot: ShotSlotId;
+              url: string;
+              fileId?: string;
+              expiresAt?: number;
+            };
             styleCustomCacheUpdate?: {
               dim: StyleDimensionId;
               localUri: string;
               url: string;
+              fileId?: string;
               expiresAt?: number;
             };
             customRefCacheUpdate?: {
               customId?: string;
               localUri: string;
               url: string;
+              fileId?: string;
               expiresAt?: number;
             };
           };
@@ -6087,6 +6713,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                     identityCacheUpdate = {
                       slot: planItem.slot,
                       url: resolvedUrl,
+                      ...(uploaded.fileId ? { fileId: uploaded.fileId } : {}),
                       expiresAt: resolvedExpiresAt,
                     };
                   } else if (planItem.kind === 'style' && planItem.dim) {
@@ -6094,6 +6721,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                       dim: planItem.dim,
                       localUri: planItem.localUri,
                       url: resolvedUrl,
+                      ...(uploaded.fileId ? { fileId: uploaded.fileId } : {}),
                       expiresAt: resolvedExpiresAt,
                     };
                   } else if (planItem.kind === 'custom' && !planItem.dim) {
@@ -6101,6 +6729,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                       customId: planItem.customId,
                       localUri: planItem.localUri,
                       url: resolvedUrl,
+                      ...(uploaded.fileId ? { fileId: uploaded.fileId } : {}),
                       expiresAt: resolvedExpiresAt,
                     };
                   }
@@ -6109,6 +6738,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 return {
                   planItem,
                   resolvedUrl,
+                  ...(freshlyUploaded ? {} : {}),
                   resolvedExpiresAt,
                   freshlyUploaded,
                   identityCacheUpdate,
@@ -6139,6 +6769,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             const cachedRemoteShots: Partial<Record<ShotSlotId, string>> = {
               ...(snapshotIdentity.remoteShots ?? {}),
             };
+            const cachedRemoteShotFileIds: Partial<Record<ShotSlotId, string>> = {
+              ...(snapshotIdentity.remoteShotFileIds ?? {}),
+            };
             const cachedRemoteShotExpiresAt: Partial<Record<ShotSlotId, number>> = {
               ...(snapshotIdentity.remoteShotExpiresAt ?? {}),
             };
@@ -6147,18 +6780,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               dim: StyleDimensionId;
               localUri: string;
               url: string;
+              fileId?: string;
               expiresAt?: number;
             }[] = [];
             const pendingCustomRefCacheUpdates: {
               customId?: string;
               localUri: string;
               url: string;
+              fileId?: string;
               expiresAt?: number;
             }[] = [];
 
             for (const entry of entries) {
               if (entry.identityCacheUpdate) {
                 cachedRemoteShots[entry.identityCacheUpdate.slot] = entry.identityCacheUpdate.url;
+                if (entry.identityCacheUpdate.fileId) {
+                  cachedRemoteShotFileIds[entry.identityCacheUpdate.slot] =
+                    entry.identityCacheUpdate.fileId;
+                } else {
+                  delete cachedRemoteShotFileIds[entry.identityCacheUpdate.slot];
+                }
                 if (entry.identityCacheUpdate.expiresAt !== undefined) {
                   cachedRemoteShotExpiresAt[entry.identityCacheUpdate.slot] =
                     entry.identityCacheUpdate.expiresAt;
@@ -6181,6 +6822,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               const targetIdentity = identitiesNow.find((x) => x.id === snapshotIdentity.id);
               if (targetIdentity) {
                 const mergedShots = { ...(targetIdentity.remoteShots ?? {}), ...cachedRemoteShots };
+                const mergedShotFileIds = {
+                  ...(targetIdentity.remoteShotFileIds ?? {}),
+                  ...cachedRemoteShotFileIds,
+                };
                 const mergedShotExpiresAt = {
                   ...(targetIdentity.remoteShotExpiresAt ?? {}),
                   ...cachedRemoteShotExpiresAt,
@@ -6190,6 +6835,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                     ? {
                         ...x,
                         remoteShots: mergedShots,
+                        ...(Object.keys(mergedShotFileIds).length > 0
+                          ? { remoteShotFileIds: mergedShotFileIds }
+                          : {}),
                         ...(Object.keys(mergedShotExpiresAt).length > 0
                           ? { remoteShotExpiresAt: mergedShotExpiresAt }
                           : {}),
@@ -6209,17 +6857,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               let historyRemoteUpdated = false;
               const nextStyleCustomImages: StyleCustomImages = { ...currentStyleImages };
               let nextStyleHistory = get().styleReferenceHistory;
-              for (const { dim, localUri, url, expiresAt } of pendingStyleCacheUpdates) {
+              for (const { dim, localUri, url, fileId, expiresAt } of pendingStyleCacheUpdates) {
                 const existingCustom = nextStyleCustomImages[dim];
                 if (
                   existingCustom &&
                   existingCustom.uri === localUri &&
                   (existingCustom.remoteUrl !== url ||
+                    existingCustom.remoteFileId !== fileId ||
                     existingCustom.remoteUrlExpiresAt !== expiresAt)
                 ) {
                   nextStyleCustomImages[dim] = {
                     ...existingCustom,
                     remoteUrl: url,
+                    ...(fileId ? { remoteFileId: fileId } : { remoteFileId: undefined }),
                     ...(expiresAt !== undefined
                       ? { remoteUrlExpiresAt: expiresAt }
                       : { remoteUrlExpiresAt: undefined }),
@@ -6233,18 +6883,25 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                       (entry) => ({
                         ...entry,
                         remoteUrl: url,
+                        ...(fileId ? { remoteFileId: fileId } : { remoteFileId: undefined }),
                         ...(expiresAt !== undefined
                           ? { remoteUrlExpiresAt: expiresAt }
                           : { remoteUrlExpiresAt: undefined }),
                         ...(entry.viewMode === 'original'
                           ? {
                               sourceRemoteUrl: url,
+                              ...(fileId
+                                ? { sourceRemoteFileId: fileId }
+                                : { sourceRemoteFileId: undefined }),
                               ...(expiresAt !== undefined
                                 ? { sourceRemoteUrlExpiresAt: expiresAt }
                                 : { sourceRemoteUrlExpiresAt: undefined }),
                             }
                           : {
                               extractedRemoteUrl: url,
+                              ...(fileId
+                                ? { extractedRemoteFileId: fileId }
+                                : { extractedRemoteFileId: undefined }),
                               ...(expiresAt !== undefined
                                 ? { extractedRemoteUrlExpiresAt: expiresAt }
                                 : { extractedRemoteUrlExpiresAt: undefined }),
@@ -6277,7 +6934,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 );
                 if (
                   !hit ||
-                  (img.remoteUrl === hit.url && img.remoteUrlExpiresAt === hit.expiresAt)
+                  (img.remoteUrl === hit.url &&
+                    img.remoteFileId === hit.fileId &&
+                    img.remoteUrlExpiresAt === hit.expiresAt)
                 ) {
                   return img;
                 }
@@ -6285,6 +6944,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 return {
                   ...img,
                   remoteUrl: hit.url,
+                  ...(hit.fileId ? { remoteFileId: hit.fileId } : { remoteFileId: undefined }),
                   ...(hit.expiresAt !== undefined
                     ? { remoteUrlExpiresAt: hit.expiresAt }
                     : { remoteUrlExpiresAt: undefined }),
@@ -6349,6 +7009,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             latestRef &&
             latestRef.uri === snapshotRefVideo.uri &&
             (latestRef.uploadedGatewayUrl !== resolvedVideo.fileUrl ||
+              latestRef.uploadedGatewayFileId !== resolvedVideo.fileId ||
               latestRef.uploadedGatewayUrlExpiresAt !== resolvedVideo.expiresAt)
           ) {
             set({
@@ -6358,6 +7019,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 ...(resolvedVideo.bytes > 0 ? { bytes: resolvedVideo.bytes } : {}),
                 mimeType: resolvedVideo.mimeType,
                 uploadedGatewayUrl: resolvedVideo.fileUrl,
+                ...(resolvedVideo.fileId
+                  ? { uploadedGatewayFileId: resolvedVideo.fileId }
+                  : { uploadedGatewayFileId: undefined }),
                 ...(resolvedVideo.expiresAt !== undefined
                   ? { uploadedGatewayUrlExpiresAt: resolvedVideo.expiresAt }
                   : { uploadedGatewayUrlExpiresAt: undefined }),
@@ -6511,6 +7175,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                     bytes: healedMeta.bytes,
                     mimeType: 'video/mp4',
                     uploadedGatewayUrl: healedUpload.fileUrl,
+                    ...(healedUpload.fileId
+                      ? { uploadedGatewayFileId: healedUpload.fileId }
+                      : { uploadedGatewayFileId: undefined }),
                     ...(healedUpload.expiresAt !== undefined
                       ? { uploadedGatewayUrlExpiresAt: healedUpload.expiresAt }
                       : { uploadedGatewayUrlExpiresAt: undefined }),
@@ -6521,6 +7188,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               if (healCacheKey) {
                 localVideoUploadCache.setResolved(healCacheKey, {
                   url: healedUpload.fileUrl,
+                  ...(healedUpload.fileId ? { fileId: healedUpload.fileId } : {}),
                   expiresAt: healedUpload.expiresAt,
                 });
               }

@@ -53,6 +53,11 @@ import type {
   ResearchVideoGatewayDto,
   ResearchVideoVariantDto,
 } from '@/domain/influencer/research-video';
+import {
+  chunkFileIdsForStatusProbe,
+  parseGatewayFileStatusResponse,
+  type GatewayFileStatusEntry,
+} from '@/domain/influencer/asset-availability';
 import type {
   CharacterTier,
   IdentityAspectRatio,
@@ -806,5 +811,28 @@ export const gatewayApi = {
       page: number;
       page_size: number;
     }>(`/api/influencer/v1/billing/orders?page=${page}&page_size=${pageSize}`, token);
+  },
+
+  async checkFilesStatus(
+    token: string,
+    fileIds: readonly string[],
+  ): Promise<Record<string, GatewayFileStatusEntry>> {
+    const chunks = chunkFileIdsForStatusProbe(fileIds);
+    if (chunks.length === 0) return {};
+    const merged: Record<string, GatewayFileStatusEntry> = {};
+    const nowMs = Date.now();
+    for (const chunk of chunks) {
+      const res = await requestJson<{ items?: Record<string, unknown> }>(
+        '/api/influencer/v1/files/status',
+        token,
+        {
+          method: 'POST',
+          body: JSON.stringify({ file_ids: chunk }),
+        },
+        { timeoutMs: DEFAULT_READ_TIMEOUT_MS },
+      );
+      Object.assign(merged, parseGatewayFileStatusResponse(res, nowMs));
+    }
+    return merged;
   },
 };

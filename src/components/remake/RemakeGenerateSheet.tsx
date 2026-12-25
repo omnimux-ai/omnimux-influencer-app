@@ -14,6 +14,7 @@ export interface RemakeGenerateSheetProps {
   options: RemakeQualityTierOption[];
   selectedTier: VideoQualityTier | null;
   submitting: boolean;
+  syncingAssets?: boolean;
   onSelectTier: (tier: VideoQualityTier) => void;
   onClose: () => void;
   onConfirm: () => void;
@@ -43,14 +44,14 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
       }
       footer={
         <InkButton
-          label="确认生成"
+          label={props.submitting && props.syncingAssets ? '正在同步素材' : '确认生成'}
           trailingIcon={
-            selectedOption && selectedOption.credits !== null ? (
+            selectedOption && selectedOption.credits !== null && !(props.submitting && props.syncingAssets) ? (
               <Gem size={14} color={accent.onPrimary} />
             ) : undefined
           }
           trailingLabel={
-            selectedOption && selectedOption.credits !== null
+            selectedOption && selectedOption.credits !== null && !(props.submitting && props.syncingAssets)
               ? `${selectedOption.credits} 星钻`
               : undefined
           }

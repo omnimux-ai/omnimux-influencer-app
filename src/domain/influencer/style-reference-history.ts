@@ -209,11 +209,19 @@ function mergeStyleHistoryRecord(
 
   const mergedExtractedUri = incoming.extractedUri ?? existing.extractedUri;
   const mergedExtractedRemoteUrl = incoming.extractedRemoteUrl ?? existing.extractedRemoteUrl;
+  const mergedExtractedRemoteFileId =
+    incoming.extractedRemoteUrl !== undefined && incoming.extractedRemoteUrl !== existing.extractedRemoteUrl
+      ? incoming.extractedRemoteFileId
+      : (incoming.extractedRemoteFileId ?? existing.extractedRemoteFileId);
   const mergedExtractedRemoteUrlExpiresAt =
     incoming.extractedRemoteUrl !== undefined && incoming.extractedRemoteUrl !== existing.extractedRemoteUrl
       ? incoming.extractedRemoteUrlExpiresAt
       : (incoming.extractedRemoteUrlExpiresAt ?? existing.extractedRemoteUrlExpiresAt);
   const mergedSourceRemoteUrl = incoming.sourceRemoteUrl ?? existing.sourceRemoteUrl;
+  const mergedSourceRemoteFileId =
+    incoming.sourceRemoteUrl !== undefined && incoming.sourceRemoteUrl !== existing.sourceRemoteUrl
+      ? incoming.sourceRemoteFileId
+      : (incoming.sourceRemoteFileId ?? existing.sourceRemoteFileId);
   const mergedSourceRemoteUrlExpiresAt =
     incoming.sourceRemoteUrl !== undefined && incoming.sourceRemoteUrl !== existing.sourceRemoteUrl
       ? incoming.sourceRemoteUrlExpiresAt
@@ -230,6 +238,16 @@ function mergeStyleHistoryRecord(
     mergedViewMode === 'extracted' && hasAnyExtracted
       ? (mergedExtractedRemoteUrl ?? incoming.remoteUrl ?? existing.remoteUrl)
       : (mergedSourceRemoteUrl ?? (incomingHasExtracted ? undefined : (incoming.remoteUrl ?? existing.remoteUrl)));
+  const activeRemoteFileId =
+    mergedViewMode === 'extracted' && hasAnyExtracted
+      ? (mergedExtractedRemoteFileId ??
+          (incoming.remoteUrl && incoming.remoteUrl === activeRemoteUrl ? incoming.remoteFileId : undefined) ??
+          (existing.remoteUrl && existing.remoteUrl === activeRemoteUrl ? existing.remoteFileId : undefined))
+      : (mergedSourceRemoteFileId ??
+          (incomingHasExtracted
+            ? undefined
+            : ((incoming.remoteUrl && incoming.remoteUrl === activeRemoteUrl ? incoming.remoteFileId : undefined) ??
+                (existing.remoteUrl && existing.remoteUrl === activeRemoteUrl ? existing.remoteFileId : undefined))));
   const activeRemoteUrlExpiresAt =
     mergedViewMode === 'extracted' && hasAnyExtracted
       ? (mergedExtractedRemoteUrlExpiresAt ??
@@ -254,6 +272,7 @@ function mergeStyleHistoryRecord(
     label: mergedLabel,
     uri: activeUri,
     ...(activeRemoteUrl ? { remoteUrl: activeRemoteUrl } : { remoteUrl: undefined }),
+    ...(activeRemoteUrl && activeRemoteFileId ? { remoteFileId: activeRemoteFileId } : { remoteFileId: undefined }),
     ...(activeRemoteUrl && activeRemoteUrlExpiresAt !== undefined
       ? { remoteUrlExpiresAt: activeRemoteUrlExpiresAt }
       : { remoteUrlExpiresAt: undefined }),
@@ -261,6 +280,9 @@ function mergeStyleHistoryRecord(
     bytes: preferIncomingView ? (incoming.bytes ?? existing.bytes) : (existing.bytes ?? incoming.bytes),
     sourceUri: mergedSourceUri,
     sourceRemoteUrl: mergedSourceRemoteUrl,
+    ...(mergedSourceRemoteUrl && mergedSourceRemoteFileId
+      ? { sourceRemoteFileId: mergedSourceRemoteFileId }
+      : { sourceRemoteFileId: undefined }),
     ...(mergedSourceRemoteUrl && mergedSourceRemoteUrlExpiresAt !== undefined
       ? { sourceRemoteUrlExpiresAt: mergedSourceRemoteUrlExpiresAt }
       : { sourceRemoteUrlExpiresAt: undefined }),
@@ -271,6 +293,9 @@ function mergeStyleHistoryRecord(
     sourceAspectRatio: incoming.sourceAspectRatio ?? existing.sourceAspectRatio,
     extractedUri: mergedExtractedUri,
     extractedRemoteUrl: mergedExtractedRemoteUrl,
+    ...(mergedExtractedRemoteUrl && mergedExtractedRemoteFileId
+      ? { extractedRemoteFileId: mergedExtractedRemoteFileId }
+      : { extractedRemoteFileId: undefined }),
     ...(mergedExtractedRemoteUrl && mergedExtractedRemoteUrlExpiresAt !== undefined
       ? { extractedRemoteUrlExpiresAt: mergedExtractedRemoteUrlExpiresAt }
       : { extractedRemoteUrlExpiresAt: undefined }),
@@ -391,6 +416,9 @@ export function buildRefImageFromStyleHistory(item: StyleReferenceHistoryItem): 
   const remoteUrl = useExtracted
     ? (item.extractedRemoteUrl ?? item.remoteUrl)
     : (item.sourceRemoteUrl ?? (hasExtracted ? undefined : item.remoteUrl));
+  const remoteFileId = useExtracted
+    ? (item.extractedRemoteFileId ?? item.remoteFileId)
+    : (item.sourceRemoteFileId ?? (hasExtracted ? undefined : item.remoteFileId));
   const remoteUrlExpiresAt = useExtracted
     ? (item.extractedRemoteUrl ? item.extractedRemoteUrlExpiresAt : item.remoteUrlExpiresAt)
     : (item.sourceRemoteUrl
@@ -403,6 +431,7 @@ export function buildRefImageFromStyleHistory(item: StyleReferenceHistoryItem): 
     label: item.label || getStyleRefHistoryDefaultLabel(item.dim, { hasExtracted, viewMode: item.viewMode }),
     uri,
     ...(remoteUrl ? { remoteUrl } : {}),
+    ...(remoteUrl && remoteFileId ? { remoteFileId } : {}),
     ...(remoteUrl && remoteUrlExpiresAt !== undefined ? { remoteUrlExpiresAt } : {}),
     ...(useExtracted
       ? { mimeType: 'image/png' }
@@ -436,12 +465,18 @@ export function buildStyleExtractRecordFromHistory(
       ...(item.sourceMimeType ? { sourceMimeType: item.sourceMimeType } : {}),
       ...(item.sourceBytes !== undefined ? { sourceBytes: item.sourceBytes } : {}),
       ...(item.sourceRemoteUrl ? { sourceRemoteUrl: item.sourceRemoteUrl } : {}),
+      ...(item.sourceRemoteUrl && item.sourceRemoteFileId
+        ? { sourceRemoteFileId: item.sourceRemoteFileId }
+        : {}),
       ...(item.sourceRemoteUrl && item.sourceRemoteUrlExpiresAt !== undefined
         ? { sourceRemoteUrlExpiresAt: item.sourceRemoteUrlExpiresAt }
         : {}),
       ...(item.extractTaskId ? { taskId: item.extractTaskId } : {}),
       ...(item.extractedUri ? { extractedUri: item.extractedUri } : {}),
       ...(item.extractedRemoteUrl ? { extractedRemoteUrl: item.extractedRemoteUrl } : {}),
+      ...(item.extractedRemoteUrl && item.extractedRemoteFileId
+        ? { extractedRemoteFileId: item.extractedRemoteFileId }
+        : {}),
       ...(item.extractedRemoteUrl && item.extractedRemoteUrlExpiresAt !== undefined
         ? { extractedRemoteUrlExpiresAt: item.extractedRemoteUrlExpiresAt }
         : {}),
@@ -463,6 +498,13 @@ export function buildStyleExtractRecordFromHistory(
     ...(item.sourceMimeType ?? item.mimeType ? { sourceMimeType: item.sourceMimeType ?? item.mimeType } : {}),
     ...(item.sourceBytes ?? item.bytes !== undefined ? { sourceBytes: item.sourceBytes ?? item.bytes } : {}),
     ...(item.sourceRemoteUrl ?? item.remoteUrl ? { sourceRemoteUrl: item.sourceRemoteUrl ?? item.remoteUrl } : {}),
+    ...((item.sourceRemoteUrl ? item.sourceRemoteFileId : item.remoteFileId)
+      ? {
+          sourceRemoteFileId: item.sourceRemoteUrl
+            ? item.sourceRemoteFileId
+            : item.remoteFileId,
+        }
+      : {}),
     ...((item.sourceRemoteUrl ? item.sourceRemoteUrlExpiresAt : item.remoteUrlExpiresAt) !== undefined
       ? {
           sourceRemoteUrlExpiresAt: item.sourceRemoteUrl
@@ -585,6 +627,7 @@ export function serializeStyleReferenceHistoryPayload(
         sourceKind: item.sourceKind,
         uri: item.uri,
         ...(item.remoteUrl ? { remoteUrl: item.remoteUrl } : {}),
+        ...(item.remoteUrl && item.remoteFileId ? { remoteFileId: item.remoteFileId } : {}),
         ...(item.remoteUrl && item.remoteUrlExpiresAt !== undefined
           ? { remoteUrlExpiresAt: item.remoteUrlExpiresAt }
           : {}),
@@ -592,6 +635,9 @@ export function serializeStyleReferenceHistoryPayload(
         ...(item.bytes !== undefined ? { bytes: item.bytes } : {}),
         sourceUri: item.sourceUri,
         ...(item.sourceRemoteUrl ? { sourceRemoteUrl: item.sourceRemoteUrl } : {}),
+        ...(item.sourceRemoteUrl && item.sourceRemoteFileId
+          ? { sourceRemoteFileId: item.sourceRemoteFileId }
+          : {}),
         ...(item.sourceRemoteUrl && item.sourceRemoteUrlExpiresAt !== undefined
           ? { sourceRemoteUrlExpiresAt: item.sourceRemoteUrlExpiresAt }
           : {}),
@@ -602,6 +648,9 @@ export function serializeStyleReferenceHistoryPayload(
         ...(item.sourceAspectRatio ? { sourceAspectRatio: item.sourceAspectRatio } : {}),
         ...(item.extractedUri ? { extractedUri: item.extractedUri } : {}),
         ...(item.extractedRemoteUrl ? { extractedRemoteUrl: item.extractedRemoteUrl } : {}),
+        ...(item.extractedRemoteUrl && item.extractedRemoteFileId
+          ? { extractedRemoteFileId: item.extractedRemoteFileId }
+          : {}),
         ...(item.extractedRemoteUrl && item.extractedRemoteUrlExpiresAt !== undefined
           ? { extractedRemoteUrlExpiresAt: item.extractedRemoteUrlExpiresAt }
           : {}),
@@ -666,16 +715,23 @@ export function parseStyleReferenceHistoryPayloadRaw(
     const sourceRemoteUrl = isNonEmptyHttpUrl(obj.sourceRemoteUrl)
       ? obj.sourceRemoteUrl.trim()
       : undefined;
+    const sourceRemoteFileId = sourceRemoteUrl
+      ? cleanOptionalString(obj.sourceRemoteFileId)
+      : undefined;
     const sourceRemoteUrlExpiresAt = sourceRemoteUrl
       ? cleanOptionalPositiveNumber(obj.sourceRemoteUrlExpiresAt)
       : undefined;
     const extractedRemoteUrl = isNonEmptyHttpUrl(obj.extractedRemoteUrl)
       ? obj.extractedRemoteUrl.trim()
       : undefined;
+    const extractedRemoteFileId = extractedRemoteUrl
+      ? cleanOptionalString(obj.extractedRemoteFileId)
+      : undefined;
     const extractedRemoteUrlExpiresAt = extractedRemoteUrl
       ? cleanOptionalPositiveNumber(obj.extractedRemoteUrlExpiresAt)
       : undefined;
     const remoteUrl = isNonEmptyHttpUrl(obj.remoteUrl) ? obj.remoteUrl.trim() : undefined;
+    const remoteFileId = remoteUrl ? cleanOptionalString(obj.remoteFileId) : undefined;
     const remoteUrlExpiresAt = remoteUrl
       ? cleanOptionalPositiveNumber(obj.remoteUrlExpiresAt)
       : undefined;
@@ -718,6 +774,10 @@ export function parseStyleReferenceHistoryPayloadRaw(
       requestedViewMode === 'extracted'
         ? (extractedRemoteUrl ?? remoteUrl)
         : (sourceRemoteUrl ?? (hasExtracted ? undefined : remoteUrl));
+    const resolvedRemoteFileId =
+      requestedViewMode === 'extracted'
+        ? (extractedRemoteFileId ?? remoteFileId)
+        : (sourceRemoteFileId ?? (hasExtracted ? undefined : remoteFileId));
     const resolvedRemoteUrlExpiresAt =
       requestedViewMode === 'extracted'
         ? (extractedRemoteUrl ? extractedRemoteUrlExpiresAt : remoteUrlExpiresAt)
@@ -730,6 +790,7 @@ export function parseStyleReferenceHistoryPayloadRaw(
       sourceKind: normalizeSourceKind(obj.sourceKind),
       uri: resolvedActiveUri,
       ...(resolvedRemoteUrl ? { remoteUrl: resolvedRemoteUrl } : {}),
+      ...(resolvedRemoteUrl && resolvedRemoteFileId ? { remoteFileId: resolvedRemoteFileId } : {}),
       ...(resolvedRemoteUrl && resolvedRemoteUrlExpiresAt !== undefined
         ? { remoteUrlExpiresAt: resolvedRemoteUrlExpiresAt }
         : {}),
@@ -737,6 +798,7 @@ export function parseStyleReferenceHistoryPayloadRaw(
       ...(bytes !== undefined ? { bytes: Math.round(bytes) } : {}),
       sourceUri: resolvedSourceUri,
       ...(sourceRemoteUrl ? { sourceRemoteUrl } : {}),
+      ...(sourceRemoteUrl && sourceRemoteFileId ? { sourceRemoteFileId } : {}),
       ...(sourceRemoteUrl && sourceRemoteUrlExpiresAt !== undefined
         ? { sourceRemoteUrlExpiresAt }
         : {}),
@@ -747,6 +809,7 @@ export function parseStyleReferenceHistoryPayloadRaw(
       ...(sourceAspectRatio ? { sourceAspectRatio } : {}),
       ...(resolvedExtractedUri ? { extractedUri: resolvedExtractedUri } : {}),
       ...(extractedRemoteUrl ? { extractedRemoteUrl } : {}),
+      ...(extractedRemoteUrl && extractedRemoteFileId ? { extractedRemoteFileId } : {}),
       ...(extractedRemoteUrl && extractedRemoteUrlExpiresAt !== undefined
         ? { extractedRemoteUrlExpiresAt }
         : {}),
