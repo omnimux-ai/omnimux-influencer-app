@@ -156,7 +156,7 @@ public final class StarmiroStoreKitModule: Module {
       "displayPrice": product.displayPrice,
       "price": NSDecimalNumber(decimal: product.price).doubleValue,
       "currencyCode": product.priceFormatStyle.currencyCode,
-      "type": String(describing: product.type),
+      "type": product.type.rawValue,
     ]
     if let intro = product.subscription?.introductoryOffer {
       payload["introOffer"] = [

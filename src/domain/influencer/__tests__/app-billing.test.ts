@@ -16,6 +16,7 @@ import {
   indexStoreKitProducts,
   isNewUserWeeklyEligible,
   isNonRenewingSubscription,
+  parseLocalizedDisplayPriceAmount,
   partitionSubscriptionCatalog,
   resolveEffectiveCredits,
   resolveProductIntroDisplayPrice,
@@ -1159,5 +1160,140 @@ describe('app-billing domain helpers', () => {
     expect(paywallSrc).toContain('effectiveStorePrices');
     expect(paywallSrc).toContain('formatYearlyMonthlyAverage');
     expect(paywallSrc).not.toContain('formatCnyFromCents');
+  });
+
+  it('recovers StoreKit amounts >= 1000 when runtime truncates price at thousands separator', async () => {
+    const weeklyMonthly: AppBillingProduct = {
+      ...baseProduct,
+      sku_code: 'starmiro_weekly_cadence_monthly',
+      billing_period: 'monthly',
+      price_cents: 13800,
+      intro_price_cents: 0,
+      intro_period: '',
+      grant_credits: 300,
+      benefits: { ...baseProduct.benefits, tier_code: 'weekly' },
+      apple_product_id: 'app.xingjingpai.sub.weekly_cadence.monthly',
+    };
+    const weeklyYearly: AppBillingProduct = {
+      ...weeklyMonthly,
+      sku_code: 'starmiro_weekly_cadence_yearly',
+      billing_period: 'yearly',
+      price_cents: 108800,
+      apple_product_id: 'app.xingjingpai.sub.weekly_cadence.yearly',
+    };
+    const dailyMonthly: AppBillingProduct = {
+      ...weeklyMonthly,
+      sku_code: 'starmiro_daily_cadence_monthly',
+      price_cents: 24800,
+      grant_credits: 600,
+      benefits: { ...baseProduct.benefits, tier_code: 'daily' },
+      apple_product_id: 'app.xingjingpai.sub.daily_cadence.monthly',
+    };
+    const dailyYearly: AppBillingProduct = {
+      ...dailyMonthly,
+      sku_code: 'starmiro_daily_cadence_yearly',
+      billing_period: 'yearly',
+      price_cents: 198800,
+      apple_product_id: 'app.xingjingpai.sub.daily_cadence.yearly',
+    };
+
+    const truncatedPrices = indexStoreKitProducts([
+      {
+        id: 'app.xingjingpai.sub.weekly_cadence.monthly',
+        displayPrice: '¥138.00',
+        price: 138,
+        currencyCode: 'CNY',
+      },
+      {
+        id: 'app.xingjingpai.sub.weekly_cadence.yearly',
+        displayPrice: '¥1,088.00',
+        price: 1,
+        currencyCode: 'CNY',
+      },
+      {
+        id: 'app.xingjingpai.sub.daily_cadence.monthly',
+        displayPrice: '¥248.00',
+        price: 248,
+        currencyCode: 'CNY',
+      },
+      {
+        id: 'app.xingjingpai.sub.daily_cadence.yearly',
+        displayPrice: '¥1,988.00',
+        price: 1,
+        currencyCode: 'CNY',
+      },
+    ]);
+
+    expect(truncatedPrices['app.xingjingpai.sub.weekly_cadence.yearly']?.price).toBe(1088);
+    expect(truncatedPrices['app.xingjingpai.sub.daily_cadence.yearly']?.price).toBe(1988);
+    expect(formatYearlyMonthlyAverage(weeklyYearly, truncatedPrices)).toBe('月均 ¥90.7');
+    expect(formatPlanCardFooterLabel(weeklyYearly, weeklyMonthly, truncatedPrices)).toBe(
+      '月均 ¥90.7 省 34%',
+    );
+    expect(formatYearlyMonthlyAverage(dailyYearly, truncatedPrices)).toBe('月均 ¥165.7');
+    expect(formatPlanCardFooterLabel(dailyYearly, dailyMonthly, truncatedPrices)).toBe(
+      '月均 ¥165.7 省 33%',
+    );
+
+    expect(parseLocalizedDisplayPriceAmount('1.088,00 €', 'EUR', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('₹1,08,800.00', 'INR', 1)).toBe(108800);
+    expect(parseLocalizedDisplayPriceAmount("CHF 1'088.00", 'CHF', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('CHF 1’088.-', 'CHF', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('1\u00A0088,00 €', 'EUR', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('1\u202F088,00 €', 'EUR', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('١٬٠٨٨٫٠٠ ر.س.', 'SAR', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('۱٬۰۸۸٫۰۰', 'IRR', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('\u2066١٬٠٨٨٫٠٠ د.ك.\u2069', 'KWD', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('\u200E¥1,088.00\u200F', 'CNY', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('¥1,088', 'JPY', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('¥1,000', 'JPY', 1)).toBe(1000);
+    expect(parseLocalizedDisplayPriceAmount('₩1,088,000', 'KRW', 1)).toBe(1088000);
+    expect(parseLocalizedDisplayPriceAmount('0,500 €', 'EUR', 0.5)).toBe(0.5);
+
+    expect(parseLocalizedDisplayPriceAmount('KWD 1.500', 'KWD', 1.5)).toBe(1.5);
+    expect(parseLocalizedDisplayPriceAmount('KWD 1.000', 'KWD', 1)).toBe(1);
+    expect(parseLocalizedDisplayPriceAmount('KWD 1,088.000', 'KWD', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('KWD 1.500', 'KWD', 1)).toBeNull();
+    expect(parseLocalizedDisplayPriceAmount('KWD 1.500', 'KWD')).toBeNull();
+    expect(parseLocalizedDisplayPriceAmount('KWD 1,088', 'KWD', 1)).toBeNull();
+    expect(parseLocalizedDisplayPriceAmount('$0.500', 'USD', 0.5)).toBe(0.5);
+    expect(parseLocalizedDisplayPriceAmount('¥138.00', 'CNY', 138)).toBe(138);
+    expect(parseLocalizedDisplayPriceAmount('¥0.00', 'CNY', 0)).toBe(0);
+
+    for (const invalid of [
+      '-¥1,088.00',
+      '-$10.00',
+      '¥-10.00',
+      '−10.00',
+      '10.00-',
+      '',
+      '   ',
+      'NaN',
+      '1.2.3',
+      '1,234.56.78',
+      '1,.234',
+      '1,2345',
+      '0,500,000',
+      '0001,234',
+      '₹1,234,56,789.00',
+      '¥0,500',
+    ]) {
+      expect(parseLocalizedDisplayPriceAmount(invalid, 'CNY', 1)).toBeNull();
+    }
+    expect(parseLocalizedDisplayPriceAmount('¥0,500', 'CNY', 0)).toBeNull();
+    expect(parseLocalizedDisplayPriceAmount('¥0,500', 'CNY')).toBeNull();
+
+    const guardedPrices = indexStoreKitProducts([
+      { id: 'neg.test', displayPrice: '-¥1,088.00', price: 1, currencyCode: 'CNY' },
+      { id: 'kwd.ambig', displayPrice: 'KWD 1.500', price: 1, currencyCode: 'KWD' },
+      { id: 'kwd.int', displayPrice: 'KWD 1,088', price: 1, currencyCode: 'KWD' },
+    ]);
+    expect(guardedPrices['neg.test']?.price).toBe(1);
+    expect(guardedPrices['kwd.ambig']?.price).toBe(1);
+    expect(guardedPrices['kwd.int']?.price).toBe(1);
+
+    const swiftSrc = await readRepoSource('modules/starmiro-storekit/ios/StarmiroStoreKitModule.swift');
+    expect(swiftSrc).toContain('product.type.rawValue');
+    expect(swiftSrc).not.toContain('String(describing: product.type)');
   });
 });

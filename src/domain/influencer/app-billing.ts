@@ -261,8 +261,151 @@ const DISPLAY_PRICE_PARTS_RE = new RegExp(
   `^([^0-9\\u0660-\\u0669\\u06F0-\\u06F9]*?)(${DIGIT_CLASS}${NUM_SEP_CLASS}*${DIGIT_CLASS}|${DIGIT_CLASS})([^0-9\\u0660-\\u0669\\u06F0-\\u06F9]*)$`,
 );
 
+const THREE_DECIMAL_CURRENCIES = new Set(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']);
+
 function stripBidiEdges(value: string): string {
   return value.replace(BIDI_EDGE_RE, '');
+}
+
+function normalizeLocalizedDigits(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0x0660 && code <= 0x0669) {
+      out += String(code - 0x0660);
+    } else if (code >= 0x06f0 && code <= 0x06f9) {
+      out += String(code - 0x06f0);
+    } else if (code === 0x066b) {
+      out += '.';
+    } else if (code === 0x066c) {
+      out += ',';
+    } else {
+      out += value[i];
+    }
+  }
+  return out;
+}
+
+function isValidThousandsGroups(parts: readonly string[]): boolean {
+  if (parts.length < 2) return false;
+  const first = parts[0] ?? '';
+  const last = parts[parts.length - 1] ?? '';
+  if (!/^[1-9]\d{0,2}$/.test(first) || !/^\d{3}$/.test(last)) {
+    return false;
+  }
+  const middle = parts.slice(1, -1);
+  if (middle.length === 0) {
+    return true;
+  }
+  const isWestern = middle.every((p) => /^\d{3}$/.test(p));
+  const isIndian = first.length <= 2 && middle.every((p) => /^\d{2}$/.test(p));
+  return isWestern || isIndian;
+}
+
+/**
+ * Parses a StoreKit localized displayPrice string into a numeric amount.
+ * Rejects signed negative strings and guards 3-decimal currencies (e.g. KWD 1.500)
+ * by consulting rawPrice when a single separator precedes exactly 3 digits.
+ */
+export function parseLocalizedDisplayPriceAmount(
+  displayPrice: string,
+  currencyCode = '',
+  rawPrice?: number,
+): number | null {
+  const { prefix, amount: numericBody, suffix } = splitDisplayPrice(displayPrice);
+  if (!numericBody || /[-−]/.test(prefix) || /^[-−](?:$|\s)/.test(suffix)) {
+    return null;
+  }
+
+  const cleaned = normalizeLocalizedDigits(numericBody).replace(/['’\s\u00A0\u202F]/g, '');
+  if (!/^\d[\d.,]*\d$|^\d$/.test(cleaned)) {
+    return null;
+  }
+
+  const lastDot = cleaned.lastIndexOf('.');
+  const lastComma = cleaned.lastIndexOf(',');
+
+  if (lastDot === -1 && lastComma === -1) {
+    const value = Number(cleaned);
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+
+  if (lastDot !== -1 && lastComma !== -1) {
+    const decimalSep = lastDot > lastComma ? '.' : ',';
+    const thousandsSep = decimalSep === '.' ? ',' : '.';
+    const firstDecimal = cleaned.indexOf(decimalSep);
+    if (firstDecimal !== cleaned.lastIndexOf(decimalSep)) {
+      return null;
+    }
+    if (cleaned.lastIndexOf(thousandsSep) >= firstDecimal) {
+      return null;
+    }
+    const [intPart = '', fracPart = ''] = cleaned.split(decimalSep);
+    if (!isValidThousandsGroups(intPart.split(thousandsSep)) || !/^\d{1,3}$/.test(fracPart)) {
+      return null;
+    }
+    const value = Number(`${intPart.split(thousandsSep).join('')}.${fracPart}`);
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+
+  const sep = lastDot !== -1 ? '.' : ',';
+  const parts = cleaned.split(sep);
+  if (parts.length > 2) {
+    if (!isValidThousandsGroups(parts)) {
+      return null;
+    }
+    const value = Number(parts.join(''));
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+
+  const [left = '', right = ''] = parts;
+  if (right.length === 1 || right.length === 2) {
+    const value = Number(`${left}.${right}`);
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  if (right.length === 3) {
+    if (left.length > 1 && left.startsWith('0')) {
+      return null;
+    }
+    const asDecimal = Number(`${left}.${right}`);
+    const asThousands = Number(`${left}${right}`);
+    const leadingInt = Number(left);
+    const isThreeDecimal = THREE_DECIMAL_CURRENCIES.has(currencyCode.trim().toUpperCase());
+    if (isThreeDecimal) {
+      if (left.length > 3 || left === '0') {
+        return Number.isFinite(asDecimal) && asDecimal >= 0 ? asDecimal : null;
+      }
+      if (typeof rawPrice === 'number' && Number.isFinite(rawPrice)) {
+        if (Math.abs(rawPrice - asDecimal) <= 0.001) return asDecimal;
+        if (Math.abs(rawPrice - asThousands) <= 0.001) return asThousands;
+      }
+      return null;
+    }
+    if (left === '0') {
+      if (
+        sep === '.' ||
+        (typeof rawPrice === 'number' &&
+          Number.isFinite(rawPrice) &&
+          Math.abs(rawPrice - asDecimal) <= 0.001)
+      ) {
+        return Number.isFinite(asDecimal) && asDecimal >= 0 ? asDecimal : null;
+      }
+      return null;
+    }
+    if (left.length <= 3) {
+      if (
+        typeof rawPrice === 'number' &&
+        Number.isFinite(rawPrice) &&
+        Math.abs(rawPrice - asDecimal) <= 0.001 &&
+        Math.abs(rawPrice - leadingInt) > 0.001
+      ) {
+        return asDecimal;
+      }
+      return Number.isFinite(asThousands) && asThousands >= 0 ? asThousands : null;
+    }
+    return Number.isFinite(asDecimal) && asDecimal >= 0 ? asDecimal : null;
+  }
+  return null;
 }
 
 export function collectCatalogAppleProductIds(catalog?: AppBillingCatalog | null): string[] {
@@ -295,12 +438,18 @@ export function indexStoreKitProducts(
     const productId = typeof item.id === 'string' ? item.id.trim() : '';
     const displayPrice =
       typeof item.displayPrice === 'string' ? stripBidiEdges(item.displayPrice) : '';
-    const price = typeof item.price === 'number' ? item.price : Number.NaN;
+    const rawPrice = typeof item.price === 'number' ? item.price : Number.NaN;
     const currencyCode =
       typeof item.currencyCode === 'string' ? item.currencyCode.trim().toUpperCase() : '';
-    if (!productId || !displayPrice || !Number.isFinite(price) || price < 0) {
+    if (!productId || !displayPrice || !Number.isFinite(rawPrice) || rawPrice < 0) {
       continue;
     }
+    const parsedAmount = parseLocalizedDisplayPriceAmount(displayPrice, currencyCode, rawPrice);
+    const price =
+      parsedAmount !== null &&
+      Math.abs(rawPrice - parsedAmount) > Math.max(0.01, parsedAmount * 0.001)
+        ? parsedAmount
+        : rawPrice;
     const rawIntro =
       item.introOffer && typeof item.introOffer.displayPrice === 'string'
         ? stripBidiEdges(item.introOffer.displayPrice)
