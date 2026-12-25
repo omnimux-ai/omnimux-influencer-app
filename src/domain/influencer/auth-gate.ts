@@ -3,7 +3,6 @@ export type AuthIconProviderId = 'apple' | 'wechat' | 'browser';
 
 export interface LoginGateCopy {
   title: string;
-  cardDesc: string;
 }
 
 export function resolveVisibleAuthIconProviders(params: {
@@ -221,17 +220,9 @@ export function resolveLoginGateCopy(reason: LoginGateReason): LoginGateCopy {
   if (reason === 'session_expired') {
     return {
       title: '重新登录',
-      cardDesc: '登录状态已过期，重新登录即可继续',
-    };
-  }
-  if (reason === 'account') {
-    return {
-      title: '登录星镜拍',
-      cardDesc: '登录后同步形象、作品与星钻',
     };
   }
   return {
     title: '登录星镜拍',
-    cardDesc: '当前内容已保留，登录后即可生成',
   };
 }
