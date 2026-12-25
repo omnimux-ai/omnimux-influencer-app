@@ -10,6 +10,7 @@ import {
   isRequestTimeoutError,
 } from '@/domain/influencer/network-resilience';
 import { MAX_EXTRACTED_VIDEO_BYTES } from '@/domain/influencer/research-video';
+import { parseGatewayUploadExpiresAt } from '@/domain/influencer/remote-media-expiry';
 import { GatewayError } from './gateway-client';
 
 const UPLOAD_CONTROL_TIMEOUT_MS = 15_000;
@@ -64,7 +65,7 @@ export async function uploadLocalMediaToGateway(params: {
   fileName: string;
   mimeType: string;
   fileSize?: number;
-}): Promise<{ fileUrl: string }> {
+}): Promise<{ fileUrl: string; expiresAt?: number }> {
   const baseUrl = getApiBaseUrl();
   const { blob, actualSize, normalizedMime } = await readValidatedUploadBlob({
     localUri: params.localUri,
@@ -121,7 +122,10 @@ export async function uploadLocalMediaToGateway(params: {
         streamRes.status,
       );
     }
-    return { fileUrl: streamBody.data.file_url };
+    return {
+      fileUrl: streamBody.data.file_url,
+      expiresAt: parseGatewayUploadExpiresAt(streamBody.data.expires_at, streamBody.data.file_url),
+    };
   }
 
   const presignBody = (await presignRes.json().catch(() => ({}))) as PresignEnvelope;
@@ -181,5 +185,8 @@ export async function uploadLocalMediaToGateway(params: {
       confirmRes.status,
     );
   }
-  return { fileUrl: confirmBody.data.file_url };
+  return {
+    fileUrl: confirmBody.data.file_url,
+    expiresAt: parseGatewayUploadExpiresAt(confirmBody.data.expires_at, confirmBody.data.file_url),
+  };
 }

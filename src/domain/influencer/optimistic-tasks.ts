@@ -248,16 +248,16 @@ export function shouldEagerPreuploadLocalVideo(bytes: number | undefined | null)
   return typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0 && bytes <= EAGER_VIDEO_PREUPLOAD_MAX_BYTES;
 }
 
-interface UploadCacheEntry {
-  promise: Promise<string>;
-  resolvedUrl?: string;
+interface UploadCacheEntry<T> {
+  promise: Promise<T>;
+  resolvedValue?: T;
   settledAt?: number;
 }
 
-export interface ScopedUploadCache {
-  peekResolved: (key: string) => string | undefined;
-  getOrStart: (key: string, factory: () => Promise<string>) => Promise<string>;
-  setResolved: (key: string, url: string) => void;
+export interface ScopedUploadCache<T = string> {
+  peekResolved: (key: string) => T | undefined;
+  getOrStart: (key: string, factory: () => Promise<T>) => Promise<T>;
+  setResolved: (key: string, value: T) => void;
   deleteKey: (key: string) => void;
   clearScope: (scope: string) => void;
   clearAll: () => void;
@@ -267,22 +267,22 @@ export interface ScopedUploadCache {
  * In-memory LRU + TTL cache that coalesces in-flight uploads and reuses recently
  * uploaded gateway file URLs across pre-upload, concurrent submit, and retries.
  */
-export function createScopedUploadCache(opts?: {
+export function createScopedUploadCache<T = string>(opts?: {
   maxEntries?: number;
   ttlMs?: number;
   now?: () => number;
-}): ScopedUploadCache {
+}): ScopedUploadCache<T> {
   const maxEntries = Math.max(1, opts?.maxEntries ?? LOCAL_UPLOAD_CACHE_MAX_ENTRIES);
   const ttlMs = Math.max(1, opts?.ttlMs ?? LOCAL_UPLOAD_CACHE_TTL_MS);
   const now = opts?.now ?? (() => Date.now());
-  const entries = new Map<string, UploadCacheEntry>();
+  const entries = new Map<string, UploadCacheEntry<T>>();
 
-  const isExpired = (entry: UploadCacheEntry): boolean => {
+  const isExpired = (entry: UploadCacheEntry<T>): boolean => {
     if (entry.settledAt === undefined) return false;
     return now() - entry.settledAt > ttlMs;
   };
 
-  const touchLru = (key: string, entry: UploadCacheEntry) => {
+  const touchLru = (key: string, entry: UploadCacheEntry<T>) => {
     entries.delete(key);
     entries.set(key, entry);
   };
@@ -303,9 +303,9 @@ export function createScopedUploadCache(opts?: {
         entries.delete(key);
         return undefined;
       }
-      if (existing.resolvedUrl === undefined) return undefined;
+      if (existing.resolvedValue === undefined) return undefined;
       touchLru(key, existing);
-      return existing.resolvedUrl;
+      return existing.resolvedValue;
     },
 
     getOrStart(key, factory) {
@@ -318,18 +318,18 @@ export function createScopedUploadCache(opts?: {
         entries.delete(key);
       }
 
-      const entry: UploadCacheEntry = {
-        promise: Promise.resolve(''),
+      const entry: UploadCacheEntry<T> = {
+        promise: Promise.resolve(undefined as T),
       };
       const taskPromise = factory().then(
-        (url) => {
+        (value) => {
           if (entries.get(key) === entry) {
-            entry.resolvedUrl = url;
+            entry.resolvedValue = value;
             entry.settledAt = now();
             touchLru(key, entry);
             trimOldest();
           }
-          return url;
+          return value;
         },
         (err) => {
           if (entries.get(key) === entry) {
@@ -344,10 +344,10 @@ export function createScopedUploadCache(opts?: {
       return taskPromise;
     },
 
-    setResolved(key, url) {
-      const entry: UploadCacheEntry = {
-        promise: Promise.resolve(url),
-        resolvedUrl: url,
+    setResolved(key, value) {
+      const entry: UploadCacheEntry<T> = {
+        promise: Promise.resolve(value),
+        resolvedValue: value,
         settledAt: now(),
       };
       entries.delete(key);

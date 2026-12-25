@@ -173,6 +173,7 @@ export type UpscaleVideoSource =
       mimeType?: string;
       cover?: string | number;
       uploadedGatewayUrl?: string;
+      uploadedGatewayUrlExpiresAt?: number;
       isMock?: boolean;
     }
   | {
@@ -194,6 +195,7 @@ export interface UpscaleImageItem {
   width?: number;
   height?: number;
   remoteUrl?: string;
+  remoteUrlExpiresAt?: number;
   isMock?: boolean;
 }
 
@@ -325,6 +327,7 @@ export interface MediaVideoMeta {
   mimeType?: string;
   sourceKind?: 'explore' | 'album' | 'work' | 'extract' | 'mock';
   uploadedGatewayUrl?: string;
+  uploadedGatewayUrlExpiresAt?: number;
   sourceUrl?: string;
   sourcePlatform?: ExtractSourceKind;
   sourcePlatformLabel?: string;
@@ -343,6 +346,7 @@ export interface RefImageItem {
   bytes?: number;
   mimeType?: string;
   remoteUrl?: string;
+  remoteUrlExpiresAt?: number;
   uploading?: boolean;
   progress?: number;
 }
@@ -563,10 +567,12 @@ export interface StyleExtractRecord {
   sourceMimeType?: string;
   sourceBytes?: number;
   sourceRemoteUrl?: string;
+  sourceRemoteUrlExpiresAt?: number;
   taskId?: string;
   requestId?: string;
   extractedUri?: string;
   extractedRemoteUrl?: string;
+  extractedRemoteUrlExpiresAt?: number;
   viewMode: 'extracted' | 'original';
   creditsCost?: number;
   errorMessage?: string;
@@ -580,10 +586,12 @@ export interface StyleReferenceHistoryItem {
   sourceKind: 'video_frame' | 'album' | 'preset';
   uri: string;
   remoteUrl?: string;
+  remoteUrlExpiresAt?: number;
   mimeType?: string;
   bytes?: number;
   sourceUri: string;
   sourceRemoteUrl?: string;
+  sourceRemoteUrlExpiresAt?: number;
   sourceMimeType?: string;
   sourceBytes?: number;
   sourceTimeSec?: number;
@@ -591,6 +599,7 @@ export interface StyleReferenceHistoryItem {
   sourceAspectRatio?: string;
   extractedUri?: string;
   extractedRemoteUrl?: string;
+  extractedRemoteUrlExpiresAt?: number;
   extractTaskId?: string;
   viewMode: 'extracted' | 'original';
   createdAt: number;
@@ -629,6 +638,7 @@ export interface StreamerIdentity {
   multiviewAsset?: string | number;
   gatewayTaskId?: string;
   remoteShots?: Partial<Record<ShotSlotId, string>>;
+  remoteShotExpiresAt?: Partial<Record<ShotSlotId, number>>;
   shotMeta?: Partial<Record<ShotSlotId, { bytes?: number; mimeType?: string }>>;
   sourceType?: 'generated' | 'photo';
   viewMode?: IdentityViewMode;
