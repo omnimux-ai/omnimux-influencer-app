@@ -354,6 +354,17 @@ import {
   type WorkMediaCacheManifest,
 } from '@/domain/influencer/work-media-cache';
 import {
+  detectTaskLifecycleTransitions,
+  pruneRecentlyCompletedMap,
+  type TaskCompletionNotice,
+} from '@/domain/influencer/task-lifecycle';
+import {
+  resolvePlayableTaskVideoUri,
+  resolveRemoteTaskVideoUri,
+  resolveVideoThumbnailCacheKey,
+} from '@/domain/influencer/work-preview';
+import { prefetchVideoThumbnail } from '@/services/media/video-thumbnail-service';
+import {
   deleteCachedWorkFiles,
   downloadWorkMediaToCache,
   loadWorkMediaCache,
@@ -894,6 +905,10 @@ interface WorkbenchState {
   tasksHasMore: boolean;
   loadingMoreTasks: boolean;
   tasksLoadMoreError: string | null;
+  tasksConsecutiveSyncErrors: number;
+  recentlyCompletedTaskIds: Record<string, number>;
+  latestTaskCompletionNotice: TaskCompletionNotice | null;
+  pendingPreviewTaskId: string | null;
 
   upscaleVideoSource: UpscaleVideoSource | null;
   upscaleImageSource: UpscaleImageSource | null;
@@ -1090,6 +1105,79 @@ interface WorkbenchState {
   invalidateWorkMediaCache: (taskId: string, slot: WorkCacheSlot) => void;
   syncLiveTasks: (opts?: { fresh?: boolean }) => Promise<void>;
   loadMoreLiveTasks: () => Promise<void>;
+  acknowledgeCompletedTask: (taskId: string) => void;
+  dismissTaskCompletionNotice: () => void;
+  requestWorkPreview: (taskId: string) => void;
+  consumePendingWorkPreview: () => string | null;
+}
+
+let taskCompletionNoticeSeq = 0;
+
+function computeTaskLifecyclePatch(
+  prevWorks: readonly InfluencerTask[],
+  nextWorks: readonly InfluencerTask[],
+  opts: {
+    prevOptimistic?: readonly InfluencerTask[];
+    token: string | null;
+    scope: IdentityStorageScope | null;
+    prevRecentlyCompleted: Record<string, number>;
+    suppressNotice?: boolean;
+  },
+): Partial<WorkbenchState> {
+  const transitions = detectTaskLifecycleTransitions(prevWorks, nextWorks, {
+    prevOptimistic: opts.prevOptimistic,
+  });
+  const now = Date.now();
+  const pruned = pruneRecentlyCompletedMap(opts.prevRecentlyCompleted, now);
+  if (!transitions.anySettled) {
+    return pruned !== opts.prevRecentlyCompleted
+      ? { recentlyCompletedTaskIds: pruned }
+      : {};
+  }
+
+  let nextRecently = pruned;
+  if (transitions.newlySucceeded.length > 0) {
+    nextRecently = { ...pruned };
+    for (const task of transitions.newlySucceeded) {
+      nextRecently[task.task_id] = now;
+      const playableUri = resolvePlayableTaskVideoUri(task);
+      if (playableUri) {
+        const remoteUri = resolveRemoteTaskVideoUri(task);
+        prefetchVideoThumbnail({
+          uri: playableUri,
+          fallbackUri: remoteUri && remoteUri !== playableUri ? remoteUri : null,
+          cacheKey: resolveVideoThumbnailCacheKey(task),
+          authToken: opts.token,
+          scope: opts.scope,
+          priority: true,
+        });
+      }
+    }
+  }
+
+  const noticeKind: 'succeeded' | 'failed' =
+    transitions.newlySucceeded.length > 0 ? 'succeeded' : 'failed';
+  const noticeTasks =
+    noticeKind === 'succeeded' ? transitions.newlySucceeded : transitions.newlyFailed;
+  const primaryTask = noticeTasks[0];
+  taskCompletionNoticeSeq += 1;
+
+  return {
+    ...(nextRecently !== opts.prevRecentlyCompleted
+      ? { recentlyCompletedTaskIds: nextRecently }
+      : {}),
+    ...(!opts.suppressNotice && primaryTask
+      ? {
+          latestTaskCompletionNotice: {
+            id: `tc_${now}_${taskCompletionNoticeSeq}`,
+            kind: noticeKind,
+            tasks: noticeTasks,
+            primaryTask,
+            createdAt: now,
+          },
+        }
+      : {}),
+  };
 }
 
 function buildSnapshotSignature(tasks: readonly InfluencerTask[]): string {
@@ -2295,6 +2383,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   tasksHasMore: false,
   loadingMoreTasks: false,
   tasksLoadMoreError: null,
+  tasksConsecutiveSyncErrors: 0,
+  recentlyCompletedTaskIds: {},
+  latestTaskCompletionNotice: null,
+  pendingPreviewTaskId: null,
 
   upscaleVideoSource: null,
   upscaleImageSource: null,
@@ -2449,6 +2541,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             stylingHistory: [],
             hiddenWorkIds: [],
             workMediaCacheEntries: {},
+            tasksConsecutiveSyncErrors: 0,
+            recentlyCompletedTaskIds: {},
+            latestTaskCompletionNotice: null,
+            pendingPreviewTaskId: null,
             liveExploreHero: [],
             liveExploreTemplates: [],
             loadingExplore: false,
@@ -2627,6 +2723,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         tasksHasMore: false,
         loadingMoreTasks: false,
         tasksLoadMoreError: null,
+        tasksConsecutiveSyncErrors: 0,
+        recentlyCompletedTaskIds: {},
+        latestTaskCompletionNotice: null,
+        pendingPreviewTaskId: null,
         pricingConfig: DEFAULT_PRICING_CONFIG,
         videoResolutionPricesUsd: {},
         videoQualityTierPricesUsd: {},
@@ -2750,6 +2850,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       tasksSyncError: null,
       tasksLoadMoreError: null,
       loadingMoreTasks: false,
+      ...(scopeChanged || !token
+        ? {
+            tasksConsecutiveSyncErrors: 0,
+            recentlyCompletedTaskIds: {},
+            latestTaskCompletionNotice: null,
+            pendingPreviewTaskId: null,
+          }
+        : {}),
       ...(!token || scopeChanged || onlyDemoWorks
         ? { tasksPage: 0, tasksTotal: null, tasksHasMore: false }
         : {}),
@@ -3928,6 +4036,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         };
         let savedIdentities: StreamerIdentity[] | null = null;
         let savedDefaultId: string | null = null;
+        const prevWorksForLifecycle = get().works;
+        const nextWorksList = prevWorksForLifecycle.map((w) =>
+          w.task_id === taskId ? succeededTask : w,
+        );
+        const lifecyclePatch = computeTaskLifecyclePatch(prevWorksForLifecycle, nextWorksList, {
+          token: null,
+          scope: 'mock',
+          prevRecentlyCompleted: get().recentlyCompletedTaskIds,
+          suppressNotice: Boolean(input.autoSaveAsDefaultIdentity),
+        });
         set((s) => {
           const nextWorks = s.works.map((w) =>
             w.task_id === taskId ? succeededTask : w,
@@ -3940,6 +4058,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             return {
               works: nextWorks,
               stylingHistory: nextHistory,
+              ...lifecyclePatch,
             };
           }
           const existingIdentity = s.identities.find(
@@ -3951,6 +4070,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             return {
               works: nextWorks,
               stylingHistory: nextHistory,
+              ...lifecyclePatch,
             };
           }
           const nextIdentities = pinDefaultIdentityFirst(
@@ -3966,12 +4086,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             defaultIdentityId: identityRecord.id,
             selectedIdentityId: identityRecord.id,
             onboardingReadyIdentityId: identityRecord.id,
+            ...lifecyclePatch,
           };
         });
         if (savedIdentities && savedDefaultId) {
           void savePersistedIdentities('mock', savedIdentities, savedDefaultId);
-        } else {
-          useToastStore.getState().show(`「${historyTitle}」已生成完成`, 'success');
         }
       };
       setTimeout(tick, 1600);
@@ -6525,20 +6644,28 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         if (!current || current.status === 'succeeded' || current.status === 'failed') return;
         const nextProg = Math.min(100, current.progress + 38);
         const done = nextProg >= 100;
+        const prevWorksForLifecycle = get().works;
+        const nextWorks = prevWorksForLifecycle.map((w) =>
+          w.task_id === taskId
+            ? {
+                ...w,
+                progress: nextProg,
+                status: done ? 'succeeded' : w.status,
+              }
+            : w,
+        );
+        const lifecyclePatch = done
+          ? computeTaskLifecyclePatch(prevWorksForLifecycle, nextWorks, {
+              token: null,
+              scope: 'mock',
+              prevRecentlyCompleted: get().recentlyCompletedTaskIds,
+            })
+          : {};
         set({
-          works: get().works.map((w) =>
-            w.task_id === taskId
-              ? {
-                  ...w,
-                  progress: nextProg,
-                  status: done ? 'succeeded' : w.status,
-                }
-              : w,
-          ),
+          works: nextWorks,
+          ...lifecyclePatch,
         });
-        if (done) {
-          useToastStore.getState().show(`「${newTask.title}」已生成完成`, 'success');
-        } else {
+        if (!done) {
           setTimeout(tick, 900);
         }
       };
@@ -7936,16 +8063,24 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         if (!current || current.status === 'succeeded' || current.status === 'failed') return;
         const nextProg = Math.min(100, current.progress + 38);
         const done = nextProg >= 100;
+        const prevWorksForLifecycle = get().works;
+        const nextWorks = prevWorksForLifecycle.map((w) =>
+          w.task_id === taskId
+            ? { ...w, progress: nextProg, status: done ? 'succeeded' : w.status }
+            : w,
+        );
+        const lifecyclePatch = done
+          ? computeTaskLifecyclePatch(prevWorksForLifecycle, nextWorks, {
+              token: null,
+              scope: 'mock',
+              prevRecentlyCompleted: get().recentlyCompletedTaskIds,
+            })
+          : {};
         set({
-          works: get().works.map((w) =>
-            w.task_id === taskId
-              ? { ...w, progress: nextProg, status: done ? 'succeeded' : w.status }
-              : w,
-          ),
+          works: nextWorks,
+          ...lifecyclePatch,
         });
-        if (done) {
-          useToastStore.getState().show(`「${newTask.title}」画质提升完成`, 'success');
-        } else {
+        if (!done) {
           setTimeout(tick, 900);
         }
       };
@@ -8213,16 +8348,24 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         if (!current || current.status === 'succeeded' || current.status === 'failed') return;
         const nextProg = Math.min(100, current.progress + 38);
         const done = nextProg >= 100;
+        const prevWorksForLifecycle = get().works;
+        const nextWorks = prevWorksForLifecycle.map((w) =>
+          w.task_id === taskId
+            ? { ...w, progress: nextProg, status: done ? 'succeeded' : w.status }
+            : w,
+        );
+        const lifecyclePatch = done
+          ? computeTaskLifecyclePatch(prevWorksForLifecycle, nextWorks, {
+              token: null,
+              scope: 'mock',
+              prevRecentlyCompleted: get().recentlyCompletedTaskIds,
+            })
+          : {};
         set({
-          works: get().works.map((w) =>
-            w.task_id === taskId
-              ? { ...w, progress: nextProg, status: done ? 'succeeded' : w.status }
-              : w,
-          ),
+          works: nextWorks,
+          ...lifecyclePatch,
         });
-        if (done) {
-          useToastStore.getState().show(`「${newTask.title}」画质提升完成`, 'success');
-        } else {
+        if (!done) {
           setTimeout(tick, 900);
         }
       };
@@ -8827,6 +8970,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         get().localWorks,
         normalized,
       );
+      const lifecyclePatch = computeTaskLifecyclePatch(prevWorksNow, mergedWorks, {
+        prevOptimistic,
+        token: activeTok,
+        scope: startScope,
+        prevRecentlyCompleted: get().recentlyCompletedTaskIds,
+      });
       const worksChanged = !areTaskListsEqual(prevWorksNow, mergedWorks);
       const identitiesChanged =
         orderedIdentities.length !== prevIdentities.length ||
@@ -8864,6 +9013,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         ...(autoDefaultResult.promotedIdentityId
           ? { onboardingReadyIdentityId: autoDefaultResult.promotedIdentityId }
           : {}),
+        ...lifecyclePatch,
         ...extraUpdates,
       });
 
@@ -8963,6 +9113,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           tasksPage: nextPage,
           tasksTotal: nextTotal,
           tasksHasMore: nextHasMore,
+          tasksConsecutiveSyncErrors: 0,
           ...(resetPagination ? { tasksLoadMoreError: null, loadingMoreTasks: false } : {}),
           ...(get().tasksSyncError !== null ? { tasksSyncError: null } : {}),
           ...(!get().tasksLoadedOnce ? { tasksLoadedOnce: true } : {}),
@@ -8980,9 +9131,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           await useAuthStore.getState().handleSessionExpired({ deferGate: true });
           return;
         }
-        set({
+        set((s) => ({
           tasksSyncError: err instanceof Error ? err.message : '作品同步失败，请下拉或点击重试',
-        });
+          tasksConsecutiveSyncErrors: s.tasksConsecutiveSyncErrors + 1,
+        }));
       }
     })();
 
@@ -9103,6 +9255,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           }
         }
 
+        const prevWorksNow = get().works;
         const prevOptimistic = get().optimisticTasks;
         const remainingOptimistic = reconcileRemainingOptimisticTasks(prevOptimistic, normalized);
         const mergedWorks = mergeWorksWithOptimisticTasks(
@@ -9110,7 +9263,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           get().localWorks,
           normalized,
         );
-        const worksChanged = !areTaskListsEqual(get().works, mergedWorks);
+        const lifecyclePatch = computeTaskLifecyclePatch(prevWorksNow, mergedWorks, {
+          prevOptimistic,
+          token: activeToken,
+          scope: startScope,
+          prevRecentlyCompleted: get().recentlyCompletedTaskIds,
+        });
+        const worksChanged = !areTaskListsEqual(prevWorksNow, mergedWorks);
         const identitiesChanged =
           orderedIdentities.length !== prevIdentities.length ||
           orderedIdentities.some((item, idx) => {
@@ -9147,6 +9306,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           tasksTotal: typeof res.total === 'number' ? res.total : get().tasksTotal,
           tasksHasMore: nextHasMore,
           tasksLoadMoreError: null,
+          ...lifecyclePatch,
         });
 
         if (identitiesChanged) {
@@ -9203,6 +9363,33 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         set({ loadingMoreTasks: false });
       }
     }
+  },
+
+  acknowledgeCompletedTask(taskId) {
+    if (!taskId) return;
+    set((s) => {
+      if (!(taskId in s.recentlyCompletedTaskIds)) return {};
+      const next = { ...s.recentlyCompletedTaskIds };
+      delete next[taskId];
+      return { recentlyCompletedTaskIds: next };
+    });
+  },
+
+  dismissTaskCompletionNotice() {
+    if (!get().latestTaskCompletionNotice) return;
+    set({ latestTaskCompletionNotice: null });
+  },
+
+  requestWorkPreview(taskId) {
+    if (!taskId) return;
+    set({ pendingPreviewTaskId: taskId });
+  },
+
+  consumePendingWorkPreview() {
+    const id = get().pendingPreviewTaskId;
+    if (!id) return null;
+    set({ pendingPreviewTaskId: null });
+    return id;
   },
   };
 });

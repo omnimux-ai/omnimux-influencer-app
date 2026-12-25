@@ -573,7 +573,7 @@ describe('no-letterbox preview contract across App and H5', () => {
     expect(workModalSrc).toContain('resolveWorkPreviewMeasuredRatio');
 
     const videoCardSrc = await readRepoText('src/components/ui/VideoCardPreview.tsx');
-    expect(videoCardSrc).toContain('recyclingKey={props.uri}');
+    expect(videoCardSrc).toContain('recyclingKey={effectiveCacheKey}');
 
     const slotSrc = await readRepoText('src/components/ui/MediaSlotPreview.tsx');
     expect(slotSrc).toContain('fit="ambient-contain"');

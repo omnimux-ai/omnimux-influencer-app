@@ -1,54 +1,39 @@
-import { VideoView, useVideoPlayer, type VideoSource, type VideoThumbnail } from 'expo-video';
+import { VideoView, useVideoPlayer } from 'expo-video';
+import { Play } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import { AmbientMediaImage, FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import { useVideoNaturalSize } from '@/components/ui/useVideoNaturalSize';
-import { getApiBaseUrl } from '@/config/env';
-import { isDirectHttpMediaUrl, shouldAttachGatewayAuth } from '@/domain/influencer/media-save';
+import type { IdentityStorageScope } from '@/domain/influencer/identity-scope';
+import {
+  buildVideoCardSource,
+  cacheThumbnail,
+  getCachedThumbnailResult,
+  hasFailedThumbnailMemory,
+  requestVideoThumbnail,
+  thumbnailCache,
+  type CachedThumbnailMedia,
+} from '@/services/media/video-thumbnail-service';
+import { COLORS, RADII } from '@/theme/tokens';
+
+// Re-export helpers so existing imports from VideoCardPreview stay intact.
+export { buildVideoCardSource, cacheThumbnail, thumbnailCache };
 
 interface VideoCardPreviewProps {
   uri: string;
   fallbackUri?: string | null;
   cacheKey?: string | null;
   authToken?: string | null;
+  placeholderSource?: string | number | null;
+  scope?: IdentityStorageScope | null;
+  priority?: boolean;
+  refreshNonce?: number;
   mode: 'autoplay' | 'thumbnail';
   active: boolean;
   contentFit?: 'cover' | 'contain';
   onMediaDimensions?: (width: number, height: number) => void;
   onCacheInvalidated?: () => void;
-}
-
-const MAX_THUMBNAIL_CACHE = 48;
-
-export const thumbnailCache = new Map<string, VideoThumbnail>();
-
-export function buildVideoCardSource(uri: string, authToken?: string | null): VideoSource {
-  if (
-    Platform.OS !== 'web' &&
-    authToken &&
-    isDirectHttpMediaUrl(uri) &&
-    shouldAttachGatewayAuth(uri, getApiBaseUrl())
-  ) {
-    return {
-      uri,
-      headers: {
-        Authorization: `Bearer ${authToken}`,
-      },
-    };
-  }
-  return uri;
-}
-
-export function cacheThumbnail(uri: string, thumb: VideoThumbnail) {
-  if (thumbnailCache.has(uri)) {
-    thumbnailCache.delete(uri);
-  } else if (thumbnailCache.size >= MAX_THUMBNAIL_CACHE) {
-    const oldestKey = thumbnailCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      thumbnailCache.delete(oldestKey);
-    }
-  }
-  thumbnailCache.set(uri, thumb);
 }
 
 function PlayerVideoSurface({
@@ -177,117 +162,172 @@ function PlayerVideoSurface({
   );
 }
 
+/**
+ * Headless native thumbnail extractor backed by the concurrency-capped
+ * `video-thumbnail-service` queue and account-scoped disk poster cache.
+ */
 export function NativeThumbnailExtractor({
   uri,
+  fallbackUri,
+  cacheKey,
   authToken,
+  scope,
+  priority,
+  forceRetry,
   onExtracted,
   onFailed,
+  onCacheInvalidated,
 }: {
   uri: string;
+  fallbackUri?: string | null;
+  cacheKey?: string | null;
   authToken?: string | null;
-  onExtracted: (targetUri: string, thumb: VideoThumbnail) => void;
+  scope?: IdentityStorageScope | null;
+  priority?: boolean;
+  forceRetry?: boolean;
+  onExtracted: (
+    targetUri: string,
+    thumb: CachedThumbnailMedia,
+    dimensions?: { width?: number; height?: number },
+  ) => void;
   onFailed: (targetUri: string) => void;
+  onCacheInvalidated?: () => void;
 }) {
-  const videoSource = useMemo(() => buildVideoCardSource(uri, authToken), [uri, authToken]);
-  const player = useVideoPlayer(videoSource, (instance) => {
-    instance.muted = true;
-    try {
-      instance.audioMixingMode = 'mixWithOthers';
-    } catch {
-      // Ignore platform differences when setting audio mixing mode.
-    }
-  });
+  const onExtractedRef = useRef(onExtracted);
+  const onFailedRef = useRef(onFailed);
+  const onCacheInvalidatedRef = useRef(onCacheInvalidated);
+
+  useEffect(() => {
+    onExtractedRef.current = onExtracted;
+    onFailedRef.current = onFailed;
+    onCacheInvalidatedRef.current = onCacheInvalidated;
+  }, [onExtracted, onFailed, onCacheInvalidated]);
 
   useEffect(() => {
     let cancelled = false;
-    let requested = false;
-
-    const triggerExtract = () => {
-      if (cancelled || requested) return;
-      requested = true;
-      void player
-        .generateThumbnailsAsync([0], { maxWidth: 480 })
-        .then((thumbs) => {
-          if (cancelled) return;
-          const first = thumbs[0];
-          if (first) {
-            onExtracted(uri, first);
-          } else {
-            onFailed(uri);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            onFailed(uri);
-          }
+    void requestVideoThumbnail({
+      uri,
+      fallbackUri,
+      cacheKey,
+      authToken,
+      scope,
+      priority,
+      forceRetry,
+      onCacheInvalidated: () => onCacheInvalidatedRef.current?.(),
+    }).then((result) => {
+      if (cancelled) return;
+      if (result) {
+        onExtractedRef.current(uri, result.source, {
+          width: result.width,
+          height: result.height,
         });
-    };
-
-    const sub = player.addListener('statusChange', ({ status }) => {
-      if (status === 'readyToPlay') {
-        triggerExtract();
-      } else if (status === 'error') {
-        if (!cancelled) onFailed(uri);
+      } else {
+        onFailedRef.current(uri);
       }
     });
 
-    if (player.status === 'readyToPlay') {
-      triggerExtract();
-    } else if (player.status === 'error') {
-      onFailed(uri);
-    }
-
     return () => {
       cancelled = true;
-      sub.remove();
     };
-  }, [player, uri, onExtracted, onFailed]);
+  }, [uri, fallbackUri, cacheKey, authToken, scope, priority, forceRetry]);
 
   return null;
+}
+
+function ThumbnailLoadingBackdrop({
+  placeholderSource,
+  contentFit,
+}: {
+  placeholderSource?: string | number | null;
+  contentFit: 'cover' | 'contain';
+}) {
+  const { reduceMotion } = useAccessibilityPrefs();
+  const [pulseAnim] = useState(() => new Animated.Value(0.45));
+
+  useEffect(() => {
+    if (reduceMotion) {
+      pulseAnim.setValue(0.5);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 0.85,
+          duration: 850,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 0.3,
+          duration: 850,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [reduceMotion, pulseAnim]);
+
+  return (
+    <View pointerEvents="none" style={styles.placeholderRoot}>
+      {placeholderSource !== undefined && placeholderSource !== null ? (
+        <AmbientMediaImage
+          source={placeholderSource}
+          fit={contentFit === 'contain' ? 'ambient-contain' : 'cover'}
+          contentPosition={contentFit === 'contain' ? 'center' : 'top'}
+          blurRadius={16}
+          opacity={0.42}
+          loadingPlaceholder="none"
+        />
+      ) : null}
+      <Animated.View style={[styles.placeholderSheen, { opacity: pulseAnim }]} />
+    </View>
+  );
 }
 
 export function VideoCardPreview(props: VideoCardPreviewProps) {
   const contentFit = props.contentFit ?? 'cover';
   const effectiveCacheKey = props.cacheKey?.trim() || props.uri;
+  const refreshNonce = props.refreshNonce ?? 0;
+
   const [thumbEntry, setThumbEntry] = useState<{
     key: string;
-    thumb: VideoThumbnail;
+    thumb: CachedThumbnailMedia;
   } | null>(null);
-  const [failedUri, setFailedUri] = useState<string | null>(null);
-  const [fallbackActive, setFallbackActive] = useState<{
-    forPrimary: string;
-    fallback: string;
+  const [failedState, setFailedState] = useState<{
+    key: string;
+    uri: string;
+    nonce: number;
   } | null>(null);
+
   const onMediaDimensionsRef = useRef(props.onMediaDimensions);
-  const onCacheInvalidatedRef = useRef(props.onCacheInvalidated);
   useEffect(() => {
     onMediaDimensionsRef.current = props.onMediaDimensions;
   }, [props.onMediaDimensions]);
-  useEffect(() => {
-    onCacheInvalidatedRef.current = props.onCacheInvalidated;
-  }, [props.onCacheInvalidated]);
-
-  const targetUri =
-    fallbackActive &&
-    fallbackActive.forPrimary === props.uri &&
-    props.fallbackUri === fallbackActive.fallback
-      ? fallbackActive.fallback
-      : props.uri;
 
   const handleExtracted = useCallback(
-    (extractedUri: string, nextThumb: VideoThumbnail) => {
-      cacheThumbnail(effectiveCacheKey, nextThumb);
+    (
+      extractedUri: string,
+      nextThumb: CachedThumbnailMedia,
+      dimensions?: { width?: number; height?: number },
+    ) => {
+      cacheThumbnail(effectiveCacheKey, nextThumb, dimensions);
       if (extractedUri !== effectiveCacheKey) {
-        cacheThumbnail(extractedUri, nextThumb);
+        cacheThumbnail(extractedUri, nextThumb, dimensions);
       }
       setThumbEntry({ key: effectiveCacheKey, thumb: nextThumb });
-      if (
-        typeof nextThumb.width === 'number' &&
-        typeof nextThumb.height === 'number' &&
-        nextThumb.width > 0 &&
-        nextThumb.height > 0
-      ) {
-        onMediaDimensionsRef.current?.(nextThumb.width, nextThumb.height);
+      setFailedState((prev) => (prev && prev.key === effectiveCacheKey ? null : prev));
+      const w =
+        dimensions?.width ??
+        ('width' in nextThumb && typeof nextThumb.width === 'number' ? nextThumb.width : undefined);
+      const h =
+        dimensions?.height ??
+        ('height' in nextThumb && typeof nextThumb.height === 'number'
+          ? nextThumb.height
+          : undefined);
+      if (typeof w === 'number' && typeof h === 'number' && w > 0 && h > 0) {
+        onMediaDimensionsRef.current?.(w, h);
       }
     },
     [effectiveCacheKey],
@@ -295,22 +335,13 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
 
   const handleFailed = useCallback(
     (failedTargetUri: string) => {
-      if (
-        failedTargetUri.startsWith('file://') &&
-        props.fallbackUri &&
-        props.fallbackUri !== failedTargetUri &&
-        !(
-          fallbackActive?.forPrimary === props.uri &&
-          fallbackActive.fallback === props.fallbackUri
-        )
-      ) {
-        onCacheInvalidatedRef.current?.();
-        setFallbackActive({ forPrimary: props.uri, fallback: props.fallbackUri });
-        return;
-      }
-      setFailedUri(failedTargetUri);
+      setFailedState({
+        key: effectiveCacheKey,
+        uri: failedTargetUri,
+        nonce: refreshNonce,
+      });
     },
-    [props.uri, props.fallbackUri, fallbackActive],
+    [effectiveCacheKey, refreshNonce],
   );
 
   const forwardDimensions = useCallback((width: number, height: number) => {
@@ -332,10 +363,11 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
     );
   }
 
+  const cachedResult =
+    getCachedThumbnailResult(effectiveCacheKey) ?? getCachedThumbnailResult(props.uri);
   const resolvedThumb =
     (thumbEntry?.key === effectiveCacheKey ? thumbEntry.thumb : null) ??
-    thumbnailCache.get(effectiveCacheKey) ??
-    thumbnailCache.get(props.uri) ??
+    cachedResult?.source ??
     null;
 
   if (resolvedThumb) {
@@ -343,10 +375,12 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <AmbientMediaImage
           source={resolvedThumb}
-          recyclingKey={props.uri}
+          recyclingKey={effectiveCacheKey}
           fit={contentFit === 'contain' ? 'ambient-contain' : 'cover'}
           contentPosition={contentFit === 'contain' ? 'center' : 'top'}
           blurRadius={12}
+          loadingPlaceholder="none"
+          transition={{ duration: 200, effect: 'cross-dissolve' }}
           onLoad={(e) => {
             if (e.source?.width && e.source?.height) {
               onMediaDimensionsRef.current?.(e.source.width, e.source.height);
@@ -357,29 +391,104 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
     );
   }
 
-  const thumbFailed = failedUri === targetUri;
-  if (Platform.OS !== 'web' && !thumbFailed) {
+  if (Platform.OS === 'web') {
     return (
-      <NativeThumbnailExtractor
-        key={targetUri}
-        uri={targetUri}
+      <PlayerVideoSurface
+        uri={props.uri}
+        fallbackUri={props.fallbackUri}
         authToken={props.authToken}
-        onExtracted={handleExtracted}
-        onFailed={handleFailed}
+        active={false}
+        loop={false}
+        contentFit={contentFit}
+        onMediaDimensions={forwardDimensions}
+        onCacheInvalidated={props.onCacheInvalidated}
       />
     );
   }
 
+  const failedLocally =
+    failedState !== null &&
+    failedState.key === effectiveCacheKey &&
+    failedState.uri === props.uri &&
+    failedState.nonce === refreshNonce;
+  const thumbFailed =
+    failedLocally || (refreshNonce === 0 && hasFailedThumbnailMemory(effectiveCacheKey));
+
+  if (thumbFailed) {
+    return (
+      <View pointerEvents="none" style={styles.failedRoot}>
+        <View style={styles.failedPlayCircle}>
+          <Play
+            size={20}
+            color={COLORS.textSecondary}
+            strokeWidth={1.85}
+            style={styles.failedPlayIcon}
+          />
+        </View>
+      </View>
+    );
+  }
+
   return (
-    <PlayerVideoSurface
-      uri={targetUri}
-      fallbackUri={props.fallbackUri}
-      authToken={props.authToken}
-      active={false}
-      loop={false}
-      contentFit={contentFit}
-      onMediaDimensions={forwardDimensions}
-      onCacheInvalidated={props.onCacheInvalidated}
-    />
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <ThumbnailLoadingBackdrop
+        placeholderSource={props.placeholderSource}
+        contentFit={contentFit}
+      />
+      <NativeThumbnailExtractor
+        key={`${effectiveCacheKey}:${props.uri}:${refreshNonce}`}
+        uri={props.uri}
+        fallbackUri={props.fallbackUri}
+        cacheKey={effectiveCacheKey}
+        authToken={props.authToken}
+        scope={props.scope}
+        priority={props.priority}
+        forceRetry={refreshNonce > 0}
+        onExtracted={handleExtracted}
+        onFailed={handleFailed}
+        onCacheInvalidated={props.onCacheInvalidated}
+      />
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  placeholderRoot: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: COLORS.surfaceCard,
+    overflow: 'hidden',
+  },
+  placeholderSheen: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: COLORS.surfaceTile,
+  },
+  failedRoot: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: COLORS.surfaceCard,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  failedPlayCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.mediaDim,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  failedPlayIcon: {
+    marginLeft: 2,
+  },
+});

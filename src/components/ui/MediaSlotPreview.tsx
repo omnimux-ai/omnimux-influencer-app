@@ -1,5 +1,5 @@
 import type { ImageSource } from 'expo-image';
-import type { VideoThumbnail } from 'expo-video';
+import type { CachedThumbnailMedia } from '@/services/media/video-thumbnail-service';
 import { Film, Image as ImageIcon } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
@@ -34,7 +34,7 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [thumbEntry, setThumbEntry] = useState<{
     key: string;
-    thumb: VideoThumbnail;
+    thumb: CachedThumbnailMedia;
   } | null>(null);
 
   const probe = resolveMediaSlotSource({
@@ -64,11 +64,15 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
       : '';
 
   const handleExtracted = useCallback(
-    (targetUri: string, thumb: VideoThumbnail) => {
+    (
+      targetUri: string,
+      thumb: CachedThumbnailMedia,
+      dimensions?: { width?: number; height?: number },
+    ) => {
       const storeKey = props.cacheKey?.trim() || targetUri;
-      cacheThumbnail(storeKey, thumb);
+      cacheThumbnail(storeKey, thumb, dimensions);
       if (targetUri !== storeKey) {
-        cacheThumbnail(targetUri, thumb);
+        cacheThumbnail(targetUri, thumb, dimensions);
       }
       setThumbEntry({ key: storeKey, thumb });
     },
@@ -88,7 +92,7 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
     );
   }
 
-  let renderSource: ImageSource | VideoThumbnail | number | null = null;
+  let renderSource: ImageSource | CachedThumbnailMedia | number | null = null;
   let isLoading = false;
 
   if (resolved.kind === 'video_thumbnail') {
@@ -125,7 +129,11 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
         blurRadius={14}
         loadingPlaceholder="none"
         accessibilityLabel={props.accessibilityLabel ?? ''}
-        recyclingKey={resolved.key}
+        recyclingKey={
+          resolved.kind === 'video_thumbnail' && effectiveThumbKey
+            ? effectiveThumbKey
+            : resolved.key
+        }
         cachePolicy="memory-disk"
         priority="high"
         transition={{ duration: 180, effect: 'cross-dissolve' }}
