@@ -293,26 +293,29 @@ function isValidThousandsGroups(parts: readonly string[]): boolean {
   if (!/^[1-9]\d{0,2}$/.test(first) || !/^\d{3}$/.test(last)) {
     return false;
   }
-  for (let i = 1; i < parts.length - 1; i += 1) {
-    if (!/^\d{2,3}$/.test(parts[i] ?? '')) {
-      return false;
-    }
+  const middle = parts.slice(1, -1);
+  if (middle.length === 0) {
+    return true;
   }
-  return true;
+  const isWestern = middle.every((p) => /^\d{3}$/.test(p));
+  const isIndian = first.length <= 2 && middle.every((p) => /^\d{2}$/.test(p));
+  return isWestern || isIndian;
 }
 
 /**
  * Parses a StoreKit localized displayPrice string into a numeric amount.
- * Guards against 3-decimal currencies (e.g. KWD 1.500) by consulting rawPrice
- * when a single separator precedes exactly 3 digits.
+ * Rejects signed negative strings and guards 3-decimal currencies (e.g. KWD 1.500)
+ * by consulting rawPrice when a single separator precedes exactly 3 digits.
  */
 export function parseLocalizedDisplayPriceAmount(
   displayPrice: string,
   currencyCode = '',
   rawPrice?: number,
 ): number | null {
-  const numericBody = splitDisplayPrice(displayPrice).amount;
-  if (!numericBody) return null;
+  const { prefix, amount: numericBody, suffix } = splitDisplayPrice(displayPrice);
+  if (!numericBody || /[-−]/.test(prefix) || /^[-−](?:$|\s)/.test(suffix)) {
+    return null;
+  }
 
   const cleaned = normalizeLocalizedDigits(numericBody).replace(/['’\s\u00A0\u202F]/g, '');
   if (!/^\d[\d.,]*\d$|^\d$/.test(cleaned)) {
@@ -361,12 +364,15 @@ export function parseLocalizedDisplayPriceAmount(
     return Number.isFinite(value) && value >= 0 ? value : null;
   }
   if (right.length === 3) {
+    if (left.length > 1 && left.startsWith('0')) {
+      return null;
+    }
     const asDecimal = Number(`${left}.${right}`);
     const asThousands = Number(`${left}${right}`);
     const leadingInt = Number(left);
     const isThreeDecimal = THREE_DECIMAL_CURRENCIES.has(currencyCode.trim().toUpperCase());
     if (isThreeDecimal) {
-      if (left.length > 3 || left.startsWith('0')) {
+      if (left.length > 3 || left === '0') {
         return Number.isFinite(asDecimal) && asDecimal >= 0 ? asDecimal : null;
       }
       if (typeof rawPrice === 'number' && Number.isFinite(rawPrice)) {
@@ -375,7 +381,18 @@ export function parseLocalizedDisplayPriceAmount(
       }
       return null;
     }
-    if (left.length <= 3 && !left.startsWith('0')) {
+    if (left === '0') {
+      if (
+        sep === '.' ||
+        (typeof rawPrice === 'number' &&
+          Number.isFinite(rawPrice) &&
+          Math.abs(rawPrice - asDecimal) <= 0.001)
+      ) {
+        return Number.isFinite(asDecimal) && asDecimal >= 0 ? asDecimal : null;
+      }
+      return null;
+    }
+    if (left.length <= 3) {
       if (
         typeof rawPrice === 'number' &&
         Number.isFinite(rawPrice) &&

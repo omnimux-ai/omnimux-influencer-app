@@ -1238,18 +1238,59 @@ describe('app-billing domain helpers', () => {
     expect(parseLocalizedDisplayPriceAmount('1.088,00 €', 'EUR', 1)).toBe(1088);
     expect(parseLocalizedDisplayPriceAmount('₹1,08,800.00', 'INR', 1)).toBe(108800);
     expect(parseLocalizedDisplayPriceAmount("CHF 1'088.00", 'CHF', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('CHF 1’088.-', 'CHF', 1)).toBe(1088);
     expect(parseLocalizedDisplayPriceAmount('1\u00A0088,00 €', 'EUR', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('1\u202F088,00 €', 'EUR', 1)).toBe(1088);
     expect(parseLocalizedDisplayPriceAmount('١٬٠٨٨٫٠٠ ر.س.', 'SAR', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('۱٬۰۸۸٫۰۰', 'IRR', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('\u2066١٬٠٨٨٫٠٠ د.ك.\u2069', 'KWD', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('\u200E¥1,088.00\u200F', 'CNY', 1)).toBe(1088);
     expect(parseLocalizedDisplayPriceAmount('¥1,088', 'JPY', 1)).toBe(1088);
     expect(parseLocalizedDisplayPriceAmount('¥1,000', 'JPY', 1)).toBe(1000);
     expect(parseLocalizedDisplayPriceAmount('₩1,088,000', 'KRW', 1)).toBe(1088000);
+    expect(parseLocalizedDisplayPriceAmount('0,500 €', 'EUR', 0.5)).toBe(0.5);
 
     expect(parseLocalizedDisplayPriceAmount('KWD 1.500', 'KWD', 1.5)).toBe(1.5);
     expect(parseLocalizedDisplayPriceAmount('KWD 1.000', 'KWD', 1)).toBe(1);
     expect(parseLocalizedDisplayPriceAmount('KWD 1,088.000', 'KWD', 1)).toBe(1088);
+    expect(parseLocalizedDisplayPriceAmount('KWD 1.500', 'KWD', 1)).toBeNull();
+    expect(parseLocalizedDisplayPriceAmount('KWD 1.500', 'KWD')).toBeNull();
+    expect(parseLocalizedDisplayPriceAmount('KWD 1,088', 'KWD', 1)).toBeNull();
     expect(parseLocalizedDisplayPriceAmount('$0.500', 'USD', 0.5)).toBe(0.5);
     expect(parseLocalizedDisplayPriceAmount('¥138.00', 'CNY', 138)).toBe(138);
     expect(parseLocalizedDisplayPriceAmount('¥0.00', 'CNY', 0)).toBe(0);
+
+    for (const invalid of [
+      '-¥1,088.00',
+      '-$10.00',
+      '¥-10.00',
+      '−10.00',
+      '10.00-',
+      '',
+      '   ',
+      'NaN',
+      '1.2.3',
+      '1,234.56.78',
+      '1,.234',
+      '1,2345',
+      '0,500,000',
+      '0001,234',
+      '₹1,234,56,789.00',
+      '¥0,500',
+    ]) {
+      expect(parseLocalizedDisplayPriceAmount(invalid, 'CNY', 1)).toBeNull();
+    }
+    expect(parseLocalizedDisplayPriceAmount('¥0,500', 'CNY', 0)).toBeNull();
+    expect(parseLocalizedDisplayPriceAmount('¥0,500', 'CNY')).toBeNull();
+
+    const guardedPrices = indexStoreKitProducts([
+      { id: 'neg.test', displayPrice: '-¥1,088.00', price: 1, currencyCode: 'CNY' },
+      { id: 'kwd.ambig', displayPrice: 'KWD 1.500', price: 1, currencyCode: 'KWD' },
+      { id: 'kwd.int', displayPrice: 'KWD 1,088', price: 1, currencyCode: 'KWD' },
+    ]);
+    expect(guardedPrices['neg.test']?.price).toBe(1);
+    expect(guardedPrices['kwd.ambig']?.price).toBe(1);
+    expect(guardedPrices['kwd.int']?.price).toBe(1);
 
     const swiftSrc = await readRepoSource('modules/starmiro-storekit/ios/StarmiroStoreKitModule.swift');
     expect(swiftSrc).toContain('product.type.rawValue');
