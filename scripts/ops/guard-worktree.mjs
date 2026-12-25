@@ -50,6 +50,7 @@ const PROTECTED_DIR_PREFIXES = [
   '.githooks/',
   'app/',
   'src/',
+  'modules/',
   'assets/',
   'scripts/',
   'docs/',
