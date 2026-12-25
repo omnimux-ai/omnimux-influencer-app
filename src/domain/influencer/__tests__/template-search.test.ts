@@ -6,13 +6,25 @@ import {
   mapGatewayHotSearchResponse,
   normalizeTemplateSearchQuery,
   parseStoredRecentSearches,
+  parseTemplateSearchMode,
   removeRecentSearchItem,
   resolveHotSearchDisplayList,
+  resolveTemplateSearchPreviewActionLabel,
   searchTemplatesLocally,
   serializeStoredRecentSearches,
   upsertRecentSearchList,
 } from '../template-search';
 import type { ExploreCatalogTemplate } from '../explore-adapter';
+
+const bunFile = (
+  globalThis as unknown as {
+    Bun: { file: (u: URL) => { text: () => Promise<string> } };
+  }
+).Bun.file;
+
+function readRepoText(relPath: string): Promise<string> {
+  return bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
+}
 
 const SAMPLE_TEMPLATES: ExploreCatalogTemplate[] = [
   {
@@ -131,5 +143,27 @@ describe('template-search domain helpers', () => {
     for (const term of CURATED_WOMEN_HOT_SEARCH_KEYWORDS) {
       expect(term).not.toContain('·');
     }
+  });
+
+  it('parses browse vs pick search mode and resolves preview CTA label', () => {
+    expect(parseTemplateSearchMode(undefined)).toBe('browse');
+    expect(parseTemplateSearchMode('')).toBe('browse');
+    expect(parseTemplateSearchMode('browse')).toBe('browse');
+    expect(parseTemplateSearchMode('pick')).toBe('pick');
+    expect(parseTemplateSearchMode(' PICK ')).toBe('pick');
+    expect(parseTemplateSearchMode(['pick', 'browse'])).toBe('pick');
+    expect(parseTemplateSearchMode(['other'])).toBe('browse');
+
+    expect(resolveTemplateSearchPreviewActionLabel('pick')).toBe('选用参考');
+    expect(resolveTemplateSearchPreviewActionLabel('browse')).toBeUndefined();
+  });
+
+  it('wires mode=pick back to /remake without duplicate stack push in app/search.tsx', async () => {
+    const searchSrc = await readRepoText('app/search.tsx');
+    expect(searchSrc).toContain('parseTemplateSearchMode');
+    expect(searchSrc).toContain('resolveTemplateSearchPreviewActionLabel');
+    expect(searchSrc).toContain('commitPickedRefVideoFromSearch');
+    expect(searchSrc).toContain("safeBack('/remake')");
+    expect(searchSrc).toContain('primaryActionLabel={previewPrimaryActionLabel}');
   });
 });

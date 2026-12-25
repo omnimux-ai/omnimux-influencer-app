@@ -322,4 +322,28 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(sheetSrc).toContain('categoryMismatch: isTemplateCategoryStale');
     expect(sheetSrc).toContain('loadingExplore || (isTemplateCategoryStale && !exploreError)');
   });
+
+  it('docks template search entry on the category bar and preserves picker tab state across /search?mode=pick', async () => {
+    const [sheetSrc, remakeSrc, storeSrc] = await Promise.all([
+      readRepoText('src/components/remake/RecentProjectPickerSheet.tsx'),
+      readRepoText('app/remake.tsx'),
+      readRepoText('src/stores/workbench-store.ts'),
+    ]);
+
+    expect(sheetSrc).toContain('accessibilityLabel="搜索模板"');
+    expect(sheetSrc).toContain('props.onOpenTemplateSearch');
+    expect(sheetSrc).toContain('templateTabBarRow');
+    expect(sheetSrc).toContain("if (Platform.OS === 'web' || !active) return;");
+    expect(sheetSrc).toContain('isTemplatesActive: active && primaryTab === \'templates\'');
+
+    expect(remakeSrc).toContain('active={focused}');
+    expect(remakeSrc).toContain('onOpenTemplateSearch={handleOpenTemplateSearch}');
+    expect(remakeSrc).toContain("setRecentPickerInitialPrimaryTab('templates');");
+    expect(remakeSrc).toContain('setRecentPickerOpen(true);');
+    expect(remakeSrc).toContain("router.push('/search?mode=pick');");
+    expect(remakeSrc).toContain('remakeSearchPickSeq');
+
+    expect(storeSrc).toContain('commitPickedRefVideoFromSearch');
+    expect(storeSrc).toContain('remakeSearchPickSeq: state.remakeSearchPickSeq + 1');
+  });
 });

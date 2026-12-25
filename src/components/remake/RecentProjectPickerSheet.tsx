@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { Check, Film, FolderOpen, Link2, X } from 'lucide-react-native';
+import { Check, Film, FolderOpen, Link2, Search, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
+import { SpringPressable } from '@/components/ui/SpringPressable';
 import {
   TemplateVideoPreviewModal,
   type TemplatePreviewOutcomePayload,
@@ -78,10 +79,12 @@ import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export interface RecentProjectPickerSheetProps {
   visible: boolean;
+  active?: boolean;
   initialPrimaryTab?: ReferencePickerPrimaryTab;
   onSelectVideo: (video: MediaVideoMeta, opts?: { trimmedNotice?: boolean }) => void;
   onImportLink: (rawUrl: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
   onLinkImported: () => void;
+  onOpenTemplateSearch?: () => void;
   onClose: () => void;
 }
 
@@ -104,7 +107,7 @@ const TEMPLATE_SCRIM_STOPS = [
 
 const TAB_FADE_RIGHT_STOPS = [
   { offset: '0%', color: COLORS.bgApp, opacity: 0 },
-  { offset: '100%', color: COLORS.bgApp, opacity: 0.92 },
+  { offset: '100%', color: COLORS.bgApp, opacity: 1 },
 ];
 
 interface AlbumSnapshot {
@@ -154,7 +157,7 @@ export function RecentProjectPickerSheet(props: RecentProjectPickerSheetProps) {
 
 function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   const accent = useThemeAccent();
-  const { initialPrimaryTab = 'album' } = props;
+  const { active = true, initialPrimaryTab = 'album' } = props;
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -299,7 +302,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   }, [permissionState, refreshAlbumFirstPage]);
 
   useEffect(() => {
-    if (Platform.OS === 'web') return;
+    if (Platform.OS === 'web' || !active) return;
     Keyboard.dismiss();
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (linkImporting || resolvingSelection) return true;
@@ -307,7 +310,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
       return true;
     });
     return () => sub.remove();
-  }, [linkImporting, resolvingSelection]);
+  }, [active, linkImporting, resolvingSelection]);
 
   const gridItems = useMemo(() => {
     if (primaryTab !== 'album') return [];
@@ -445,17 +448,17 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   const impressionContextRef = useRef({
     exploreSessionId,
     activeCategory: activeTemplateCategory,
-    isTemplatesActive: primaryTab === 'templates',
+    isTemplatesActive: active && primaryTab === 'templates',
     recordFeedEvent,
   });
   useEffect(() => {
     impressionContextRef.current = {
       exploreSessionId,
       activeCategory: activeTemplateCategory,
-      isTemplatesActive: primaryTab === 'templates',
+      isTemplatesActive: active && primaryTab === 'templates',
       recordFeedEvent,
     };
-  }, [exploreSessionId, activeTemplateCategory, primaryTab, recordFeedEvent]);
+  }, [active, exploreSessionId, activeTemplateCategory, primaryTab, recordFeedEvent]);
 
   const handleTemplateViewableItemsChanged = useCallback(
     ({
@@ -1048,49 +1051,66 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
 
         {primaryTab === 'templates' ? (
           <View style={styles.tabBarWrap}>
-            <View style={styles.templateTabBarWrap}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.templateTabBarContent}
-                accessibilityRole="tablist"
-              >
-                {templateCategories.map((cat) => {
-                  const active = cat.id === activeTemplateCategory;
-                  return (
-                    <Pressable
-                      key={cat.id}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: active }}
-                      accessibilityLabel={`分类 ${cat.label}`}
-                      onPress={() => {
-                        if (cat.id === activeTemplateCategory) return;
-                        void Haptics.selectionAsync().catch(() => undefined);
-                        handleSelectTemplateCategory(cat.id);
-                      }}
-                      style={({ pressed }) => [styles.templateTabBtn, pressed && styles.pressed]}
-                    >
-                      <Text
-                        style={[styles.tabText, active && styles.tabTextActive]}
-                        numberOfLines={1}
+            <View style={styles.templateTabBarRow}>
+              <View style={styles.templateTabBarWrap}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.templateTabBarContent}
+                  accessibilityRole="tablist"
+                >
+                  {templateCategories.map((cat) => {
+                    const active = cat.id === activeTemplateCategory;
+                    return (
+                      <Pressable
+                        key={cat.id}
+                        accessibilityRole="tab"
+                        accessibilityState={{ selected: active }}
+                        accessibilityLabel={`分类 ${cat.label}`}
+                        onPress={() => {
+                          if (cat.id === activeTemplateCategory) return;
+                          void Haptics.selectionAsync().catch(() => undefined);
+                          handleSelectTemplateCategory(cat.id);
+                        }}
+                        style={({ pressed }) => [styles.templateTabBtn, pressed && styles.pressed]}
                       >
-                        {cat.label}
-                      </Text>
-                      {active ? (
-                        <View
-                          style={[
-                            styles.templateTabIndicator,
-                            { backgroundColor: accent.primary },
-                          ]}
-                        />
-                      ) : null}
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-              <View pointerEvents="none" style={styles.templateTabFadeRight}>
-                <GradientScrim direction="horizontal" stops={TAB_FADE_RIGHT_STOPS} />
+                        <Text
+                          style={[styles.tabText, active && styles.tabTextActive]}
+                          numberOfLines={1}
+                        >
+                          {cat.label}
+                        </Text>
+                        {active ? (
+                          <View
+                            style={[
+                              styles.templateTabIndicator,
+                              { backgroundColor: accent.primary },
+                            ]}
+                          />
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+                <View pointerEvents="none" style={styles.templateTabFadeRight}>
+                  <GradientScrim direction="horizontal" stops={TAB_FADE_RIGHT_STOPS} />
+                </View>
               </View>
+
+              {props.onOpenTemplateSearch ? (
+                <SpringPressable
+                  accessibilityRole="button"
+                  accessibilityLabel="搜索模板"
+                  hitSlop={4}
+                  haptic
+                  disabled={linkImporting || resolvingSelection}
+                  onPress={props.onOpenTemplateSearch}
+                  style={styles.templateSearchBtn}
+                  pressedStyle={styles.templateSearchBtnPressed}
+                >
+                  <Search size={18} color={COLORS.textPrimary} strokeWidth={2} />
+                </SpringPressable>
+              ) : null}
             </View>
           </View>
         ) : null}
@@ -1525,14 +1545,32 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: COLORS.borderLight,
   },
+  templateTabBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.bgApp,
+    paddingRight: SPACING.xs,
+  },
   templateTabBarWrap: {
+    flex: 1,
+    minWidth: 0,
     position: 'relative',
     backgroundColor: COLORS.bgApp,
   },
   templateTabBarContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingRight: 28,
+    paddingRight: 24,
+  },
+  templateSearchBtn: {
+    width: TOUCH_TARGET_MIN,
+    height: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  templateSearchBtnPressed: {
+    backgroundColor: COLORS.surfaceControl,
   },
   templateTabBtn: {
     minHeight: TOUCH_TARGET_MIN,

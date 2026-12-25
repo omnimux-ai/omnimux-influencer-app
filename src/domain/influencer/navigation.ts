@@ -1,4 +1,4 @@
-export type FallbackBackHref = '/' | '/me' | '/identities' | '/works';
+export type FallbackBackHref = '/' | '/me' | '/identities' | '/works' | '/remake';
 
 export type BackNavigationDecision =
   | { action: 'back' }
