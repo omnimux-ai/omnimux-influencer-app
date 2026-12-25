@@ -188,4 +188,125 @@ describe('video-normalizer service', () => {
     expect(forceRes.normalized).toBe(true);
     expect(forceRes.uri).toBe('file:///cache/forced.mp4');
   });
+
+  it('re-stages cached passthrough results when the staged sandbox file is evicted', async () => {
+    let calls = 0;
+    const runtime = makeRuntime({
+      normalize: async () => {
+        calls += 1;
+        return {
+          normalized: false,
+          uri: `file:///cache/starmiro-normalized-videos/src-${calls}.mov`,
+          fileName: 'IMG_2409.MOV',
+          mimeType: 'video/quicktime',
+          bytes: 2048,
+          width: 720,
+          height: 1280,
+          durationSec: 8,
+          fps: 30,
+          reason: 'ok',
+        };
+      },
+    });
+
+    const input = {
+      localUri: 'file:///var/mobile/Media/DCIM/IMG_2409.MOV',
+      fileName: 'IMG_2409.MOV',
+      mimeType: 'video/quicktime',
+      bytes: 2048,
+    };
+
+    const first = await normalizeReferenceVideoForGateway(input, runtime, () => true);
+    expect(first.uri).toBe('file:///cache/starmiro-normalized-videos/src-1.mov');
+    expect(first.normalized).toBe(false);
+    expect(calls).toBe(1);
+
+    const second = await normalizeReferenceVideoForGateway(input, runtime, () => true);
+    expect(second.uri).toBe(first.uri);
+    expect(calls).toBe(1);
+
+    // Distinct staged sandbox URI with normalized=false must still be re-staged if evicted.
+    const third = await normalizeReferenceVideoForGateway(input, runtime, () => false);
+    expect(third.uri).toBe('file:///cache/starmiro-normalized-videos/src-2.mov');
+    expect(calls).toBe(2);
+  });
+
+  it('skips existsCheck for un-staged original passthrough and infers mov container from mimeType', async () => {
+    let existsChecks = 0;
+    const runtime = makeRuntime({
+      normalize: async () => ({
+        normalized: false,
+        uri: 'file:///local/rawclip',
+        fileName: 'rawclip',
+        mimeType: 'video/quicktime',
+        bytes: 2048,
+        width: 720,
+        height: 1280,
+        durationSec: 8,
+        fps: 30,
+        reason: 'ok',
+      }),
+    });
+
+    const input = {
+      localUri: 'file:///local/rawclip',
+      fileName: 'rawclip',
+      bytes: 2048,
+    };
+    const first = await normalizeReferenceVideoForGateway(input, runtime, () => {
+      existsChecks += 1;
+      return false;
+    });
+    const second = await normalizeReferenceVideoForGateway(input, runtime, () => {
+      existsChecks += 1;
+      return false;
+    });
+    expect(first.container).toBe('mov');
+    expect(first.mimeType).toBe('video/quicktime');
+    expect(second.container).toBe('mov');
+    expect(existsChecks).toBe(0);
+  });
+
+  it('stages out-of-sandbox videos before reading track facts, protects active input from pruning, and surfaces AVAsset load errors', async () => {
+    const src = await (
+      globalThis as unknown as {
+        Bun: { file: (u: URL) => { text: () => Promise<string> } };
+      }
+    ).Bun.file(
+      new URL(
+        '../../../../modules/starmiro-video-normalizer/ios/StarmiroVideoNormalizerModule.swift',
+        import.meta.url,
+      ),
+    ).text();
+
+    const inspectIdx = src.indexOf('static func inspectVideo(url: URL)');
+    const normalizeIdx = src.indexOf('static func normalizeVideo(url: URL, force: Bool)');
+    expect(inspectIdx).toBeGreaterThan(-1);
+    expect(normalizeIdx).toBeGreaterThan(inspectIdx);
+
+    const inspectBody = src.slice(inspectIdx, normalizeIdx);
+    expect(inspectBody.indexOf('stageSourceIfNeeded(')).toBeGreaterThan(-1);
+    expect(inspectBody.indexOf('stageSourceIfNeeded(')).toBeLessThan(
+      inspectBody.indexOf('inspectIsoBmffBoxes('),
+    );
+    expect(inspectBody.indexOf('stageSourceIfNeeded(')).toBeLessThan(
+      inspectBody.indexOf('readTrackFacts('),
+    );
+
+    const normalizeBody = src.slice(normalizeIdx, src.indexOf('private static func prepareCacheDirectory'));
+    expect(normalizeBody.indexOf('stageSourceIfNeeded(')).toBeGreaterThan(-1);
+    expect(normalizeBody.indexOf('stageSourceIfNeeded(')).toBeLessThan(
+      normalizeBody.indexOf('inspectIsoBmffBoxes('),
+    );
+    expect(normalizeBody.indexOf('stageSourceIfNeeded(')).toBeLessThan(
+      normalizeBody.indexOf('readTrackFacts('),
+    );
+    expect(normalizeBody).toContain('keepStagedOutput = true');
+    expect(normalizeBody).toContain('pruneCacheDirectory(cacheDir, excluding: url)');
+
+    expect(src).toContain('loadValuesAsynchronously(forKeys: ["tracks", "duration"])');
+    expect(src).toContain('asset.cancelLoading()');
+    expect(src).toContain('statusOfValue(forKey: "tracks", error: &tracksError)');
+    expect(src).toContain('tracks_load');
+  });
 });

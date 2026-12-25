@@ -3654,7 +3654,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           set({
             refVideo: {
               ...latestRef,
-              uri: res.localUri,
+              uri: res.normalized ? res.localUri : latestRef.uri,
               ...(res.bytes > 0 ? { bytes: res.bytes } : {}),
               mimeType: res.mimeType,
               uploadedGatewayUrl: res.fileUrl,
@@ -7142,7 +7142,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             set({
               refVideo: {
                 ...latestRef,
-                uri: resolvedVideo.localUri,
+                uri: resolvedVideo.normalized ? resolvedVideo.localUri : latestRef.uri,
                 ...(resolvedVideo.bytes > 0 ? { bytes: resolvedVideo.bytes } : {}),
                 mimeType: resolvedVideo.mimeType,
                 uploadedGatewayUrl: resolvedVideo.fileUrl,
