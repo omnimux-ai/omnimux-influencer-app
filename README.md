@@ -48,6 +48,8 @@ omnimux-influencer-app/
 ├── modules/
 │   └── starmiro-storekit/      # Swift StoreKit 2 本地 Expo 模块（商品查询、内购、恢复购买与交易监听）
 ├── docs/
+│   ├── architecture.md         # 路由、原生模块、领域/服务清单与高频改动影响矩阵
+│   ├── engineering-workflows.md # 救援分诊、iOS Simulator/Metro 隔离与 PR 合并运维手册
 │   ├── home-prototype/         # 首页交互原型 HTML
 │   └── market-research-and-brand-positioning.md  # 市场研究、品牌定位与运营白皮书
 ├── src/
