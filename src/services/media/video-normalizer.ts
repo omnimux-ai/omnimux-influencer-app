@@ -152,8 +152,13 @@ export async function normalizeReferenceVideoForGateway(
   const task = (async (): Promise<NormalizedReferenceVideo> => {
     const res = await runtime.normalizeVideo(params.localUri, { force });
     const didNormalize = Boolean(res.normalized);
-    const outContainer: 'mp4' | 'mov' = didNormalize ? 'mp4' : baseContainer;
     const outMime = didNormalize ? 'video/mp4' : (res.mimeType?.trim() || baseMime);
+    const normalizedOutMime = outMime.split(';')[0].trim().toLowerCase();
+    const outContainer: 'mp4' | 'mov' = didNormalize
+      ? 'mp4'
+      : normalizedOutMime === 'video/quicktime' || normalizedOutMime === 'video/x-quicktime'
+        ? 'mov'
+        : baseContainer;
     const outFileName = didNormalize
       ? replaceWithMp4Extension(params.fileName || res.fileName || 'reference.mp4')
       : params.fileName;

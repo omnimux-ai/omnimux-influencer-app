@@ -231,7 +231,43 @@ describe('video-normalizer service', () => {
     expect(calls).toBe(2);
   });
 
-  it('stages out-of-sandbox videos before reading track facts and surfaces AVAsset load errors', async () => {
+  it('skips existsCheck for un-staged original passthrough and infers mov container from mimeType', async () => {
+    let existsChecks = 0;
+    const runtime = makeRuntime({
+      normalize: async () => ({
+        normalized: false,
+        uri: 'file:///local/rawclip',
+        fileName: 'rawclip',
+        mimeType: 'video/quicktime',
+        bytes: 2048,
+        width: 720,
+        height: 1280,
+        durationSec: 8,
+        fps: 30,
+        reason: 'ok',
+      }),
+    });
+
+    const input = {
+      localUri: 'file:///local/rawclip',
+      fileName: 'rawclip',
+      bytes: 2048,
+    };
+    const first = await normalizeReferenceVideoForGateway(input, runtime, () => {
+      existsChecks += 1;
+      return false;
+    });
+    const second = await normalizeReferenceVideoForGateway(input, runtime, () => {
+      existsChecks += 1;
+      return false;
+    });
+    expect(first.container).toBe('mov');
+    expect(first.mimeType).toBe('video/quicktime');
+    expect(second.container).toBe('mov');
+    expect(existsChecks).toBe(0);
+  });
+
+  it('stages out-of-sandbox videos before reading track facts, protects active input from pruning, and surfaces AVAsset load errors', async () => {
     const src = await (
       globalThis as unknown as {
         Bun: { file: (u: URL) => { text: () => Promise<string> } };
@@ -266,8 +302,10 @@ describe('video-normalizer service', () => {
       normalizeBody.indexOf('readTrackFacts('),
     );
     expect(normalizeBody).toContain('keepStagedOutput = true');
+    expect(normalizeBody).toContain('pruneCacheDirectory(cacheDir, excluding: url)');
 
     expect(src).toContain('loadValuesAsynchronously(forKeys: ["tracks", "duration"])');
+    expect(src).toContain('asset.cancelLoading()');
     expect(src).toContain('statusOfValue(forKey: "tracks", error: &tracksError)');
     expect(src).toContain('tracks_load');
   });

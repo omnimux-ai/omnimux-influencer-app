@@ -409,6 +409,7 @@ internal enum StarmiroVideoNormalizerCore {
       loadSem.signal()
     }
     guard loadSem.wait(timeout: .now() + 15) == .success else {
+      asset.cancelLoading()
       throw makeError(code: 6, message: "读取参考视频超时，请确认视频已下载至本地后重试")
     }
     var tracksError: NSError?
@@ -566,7 +567,7 @@ internal enum StarmiroVideoNormalizerCore {
 
   static func normalizeVideo(url: URL, force: Bool) throws -> [String: Any] {
     let cacheDir = try prepareCacheDirectory()
-    pruneCacheDirectory(cacheDir)
+    pruneCacheDirectory(cacheDir, excluding: url)
 
     let staged = try stageSourceIfNeeded(url: url, cacheDir: cacheDir)
     var keepStagedOutput = false
@@ -741,6 +742,12 @@ internal enum StarmiroVideoNormalizerCore {
       }
     }
 
+    if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+       let sizeBytes = (attrs[.size] as? NSNumber)?.int64Value,
+       sizeBytes <= 0 || sizeBytes > maxVideoBytes {
+      throw makeError(code: 5, message: "视频文件为空或超过 200 MB 上限")
+    }
+
     let ext = hasStandardExt ? rawExt : sniffContainerExtension(url: url)
     let stagedURL = cacheDir.appendingPathComponent("src-\(UUID().uuidString.prefix(8)).\(ext)")
     let fm = FileManager.default
@@ -777,15 +784,19 @@ internal enum StarmiroVideoNormalizerCore {
     }
   }
 
-  private static func pruneCacheDirectory(_ dir: URL) {
+  private static func pruneCacheDirectory(_ dir: URL, excluding excludedURL: URL? = nil) {
     guard let items = try? FileManager.default.contentsOfDirectory(
       at: dir,
       includingPropertiesForKeys: [.contentModificationDateKey],
       options: [.skipsHiddenFiles]
     ) else { return }
 
+    let excludedPath = excludedURL?.resolvingSymlinksInPath().path
     let now = Date()
     var sorted: [(URL, Date)] = items.compactMap { item in
+      if let excludedPath, item.resolvingSymlinksInPath().path == excludedPath {
+        return nil
+      }
       let date = (try? item.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
       if now.timeIntervalSince(date) > maxCachedAgeSec {
         try? FileManager.default.removeItem(at: item)
