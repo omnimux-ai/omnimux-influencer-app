@@ -2679,7 +2679,7 @@ export interface StylingCustomUploadItem {
   mimeType?: string;
   id?: string;
   title?: string;
-  source?: 'album' | 'cloud';
+  source?: 'album' | 'cloud' | 'template_frame';
   publicAsset?: PublicStyleReference;
   isContain?: boolean;
   isStudioGrey?: boolean;
