@@ -2,7 +2,7 @@
 
 Repository instructions for AI agents and contributors working in `omnimux-influencer-app` (Starmiro / 星镜拍 — a **strictly women-only** mobile video & portrait creation app for female live streamers, female beauty/fashion/lifestyle bloggers, womenswear live-commerce hosts, and MCN/guild operators managing female talent).
 
-- **Single authority**: This file is the authoritative always-on rulebook, paired with [`DESIGN.md`](./DESIGN.md) for brand visuals and UI standards. Detailed route/module catalogs live in [`docs/architecture.md`](./docs/architecture.md); operational QA, rescue, and merge runbooks live in [`docs/engineering-workflows.md`](./docs/engineering-workflows.md). `CLAUDE.md` is an entry pointer (`@AGENTS.md`) only — always edit `AGENTS.md` (and `DESIGN.md` for visual/UI standards) and keep referenced paths and commands accurate. Keep machine-local personal overrides in `AGENTS.local.md` (git-excluded via `.git/info/exclude`).
+- **Single authority**: This file is the authoritative always-on rulebook, paired with [`DESIGN.md`](./DESIGN.md) for brand visuals and UI standards. Detailed route/module catalogs live in [`docs/architecture.md`](./docs/architecture.md); operational QA, rescue, and merge runbooks live in [`docs/engineering-workflows.md`](./docs/engineering-workflows.md). Keep referenced paths and commands accurate when editing.
 
 ## Anti-Rework Engineering Gates
 
@@ -16,12 +16,9 @@ Repository instructions for AI agents and contributors working in `omnimux-influ
 This is a **public repository**: every commit, PR, issue, and comment is immediately visible worldwide.
 
 - **MUST NOT commit**: `.env` / `.env.*` (except `.env.example`), API keys, OAuth tokens, cookies, internal/staging endpoints, SSH hosts, private deployment/ops scripts, personal absolute paths, private upstream provider routing names, relay/proxy channels, internal cost/pricing formulas (distinct from public `/api/influencer/v1/*` identifiers), Apple signing identities / Team IDs, production Keychain service names, `.npmrc` or registry mirror overrides in `bunfig.toml` / `bun.lock`, or oversized/disallowed binaries (`> 300 KiB`, outside `assets/`, or video/archive/design dumps — enforced by `scripts/ops/repo-hygiene.mjs` via `.githooks/pre-commit`/CI and `scripts/ops/check-pr-body.mjs` for PR bodies).
-- **Open-Core Gateway Boundary**: Public client talks to private OmniMux Gateway solely via `/api/influencer/v1/*`; never add private ops/server logic or internal routing. Note required Gateway compatibility in PRs altering `/api/influencer/v1/*` assumptions.
-- **Third-Party Attribution (`NOTICE`)**: Record source, owner, and license in [`NOTICE`](./NOTICE) in the same PR when adding/adapting Apache-2.0-compatible code, fonts, icons, or official third-party logos.
-- **Keep private ops material out**: Internal deployment tooling, pricing ledgers, and private ops scripts belong outside this repo; document external dependencies in the PR instead.
-- **Public-audience hygiene**: Keep commits, PRs, issues, and comments safe for the public internet — include only verifiable technical evidence (check names, commands, counts, outcomes), never local paths, usernames, backup locations, session UUIDs, local ports, account IDs, or credential locations.
+- **Open-Core Gateway Boundary**: Public client talks to private OmniMux Gateway solely via `/api/influencer/v1/*`; never add private ops/server logic or internal routing. Document required Gateway compatibility or external dependencies in the PR.
+- **Public-audience hygiene**: Keep commits, PRs, issues, and comments safe for the public internet — include only verifiable technical evidence, never usernames, backup locations, session UUIDs, local ports, account IDs, or credential locations.
 - **Subprocess environment & scratch cwd**: Run watchers/daemons/ad-hoc CLIs from `/tmp` (outside the repo) to avoid dropping untracked state dirs (e.g. `.local/`). Inherit full `process.env` before overriding keys (or preserve `HOME`, `PATH`, `USER`, and keyring vars for macOS `gh`).
-- Before committing or pushing: run `bun run check:hygiene` and `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner`.
 
 ## Product Positioning: Strictly Women-Only
 
@@ -46,7 +43,6 @@ This is a **public repository**: every commit, PR, issue, and comment is immedia
 
 Once the user confirms the problem, expected outcome, and boundaries:
 
-- **Evidence first**: Research existing codebase patterns, contracts, prior art, and real runtime behavior before choosing a design. Verify key claims against primary evidence (source code, schemas, real command output); narrow conclusions when evidence is missing.
 - **Observable acceptance**: Translate confirmed goals into concrete, observable acceptance criteria and proactively cover in-scope edge cases.
 - **Autonomous execution through merge**: Execute in-scope technical design, UI changes, implementation, fixes, verification, PR creation, review, and PR merge autonomously — do not stop mid-flight for routine confirmation.
 - **When to pause for user input**: Only stop and ask concrete questions when changing confirmed goals, scope, or acceptance criteria, when an action requires out-of-scope authorization (such as a formal release), or when hitting a decision point the user explicitly reserved.
@@ -58,9 +54,9 @@ Once the user confirms the problem, expected outcome, and boundaries:
    - Keep pure business rules, pricing, validation, and recipe compilers in `src/domain/influencer/`. Domain purity (no React/Expo/UI/store/service imports; `@/config/*` type-only) is enforced via `@typescript-eslint/no-restricted-imports` in `eslint.config.js`.
 2. **Design System ([`DESIGN.md`](./DESIGN.md))**:
    - Read and follow [`DESIGN.md`](./DESIGN.md) (`Atelier Glass & Tonal Motion`) before changing any screen, component, token, UI copy, icon, or promotional visual. Reuse `src/components/ui/` primitives and `src/theme/tokens.ts` tokens first.
-   - Guardrails: neutral darkroom grounds, active soft accent CTAs with deep ink (`>= 7.0:1`), zero purple/neon/glows; `GlassSurface` floating chrome only with `Reduce Transparency`/Android fallbacks and `allowLiquidGlass={false}` under animated-opacity or fade `<Modal>` ancestors; continuous squircles + pill controls + interruptible springs; `<= 2` border nesting, concentric radii, `>= 44pt` touch targets, `>= 12pt` CJK floor (`>= 16px` `<TextInput>`), `tabular-nums`, `lucide-react-native` icons (no Emoji UI icons); unobstructed `aspectRatio` media; women-only imagery/copy and `DESIGN.md` §9 glossary (zero `·`).
+   - Guardrails: neutral darkroom grounds, active soft accent CTAs with deep ink (`>= 7.0:1`), zero purple/neon/glows; `GlassSurface` floating chrome only with `Reduce Transparency`/Android fallbacks and `allowLiquidGlass={false}` under animated-opacity or fade `<Modal>` ancestors; continuous squircles + pill controls + interruptible springs; `<= 2` border nesting, concentric radii, `>= 44pt` touch targets, `>= 12pt` CJK floor (`>= 16px` `<TextInput>`), `tabular-nums`, `lucide-react-native` icons (no Emoji UI icons); unobstructed `aspectRatio` media; women-only imagery/copy and `DESIGN.md` §9 glossary.
 3. **UI Interaction & Feedback**:
-   - Use overlay `ToastHost` (`src/stores/toast-store.ts`), never flow-shifting banners. Preserve geometric loading placeholders and recoverable error states. **Show, Don't Tell**: skip redundant status echoes and test-only UI copy; limit Toasts to failures/blockers, user-remediation exceptions, and invisible-in-place actions (copy, save to Photos). No middle dot (`·`) separators.
+   - Use overlay `ToastHost` (`src/stores/toast-store.ts`), never flow-shifting banners. Preserve geometric loading placeholders and recoverable error states. Skip test-only UI copy; limit Toasts to failures/blockers, user-remediation exceptions, and invisible-in-place actions (copy, save to Photos).
 4. **Documentation Reviewed with Code**:
    - PRs changing routes, architecture, contracts, UI standards, tokens, scripts, or release boundaries must update affected docs (`DESIGN.md`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `docs/architecture.md`, `docs/engineering-workflows.md`, `NOTICE`, `.env.example`, or `docs/`) in the same PR and distinguish shipped behavior from planned items.
 5. **High-Frequency Change-Impact Matrix**: see [`docs/architecture.md#high-frequency-change-impact-matrix`](./docs/architecture.md#high-frequency-change-impact-matrix).
@@ -75,7 +71,7 @@ Once the user confirms the problem, expected outcome, and boundaries:
 ## Verification Matrix & Regression Discipline
 
 - **Reuse existing dependencies**: Only run `bun install --frozen-lockfile` when `package.json` or `bun.lock` changed or local `node_modules` is missing/broken; otherwise reuse existing dependencies.
-- **No over-verification inertia**: Match verification strictly to the change boundary; report only commands actually executed and their exact observed outputs.
+- **No over-verification inertia**: Match verification strictly to the change boundary; record executed commands and exact observed outputs in PR descriptions.
 - **Exit-code discipline & diagnostics**: Run `bun run check` (`check:deps`, `typecheck`, `lint`, `bun test`), `bun run check:hygiene`, `bun run check:versions`. Gate on exit codes (never pipe into `tail`/`grep`/`head` without `set -o pipefail`). Hooks and `scripts/ops/*.mjs` emit structured failures (`rule`, `target`, `observed`, `constraint`, `fix`) via `scripts/ops/diagnostics.mjs`.
 - **Protected referee paths**: Never silence failing checks (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, weakened assertions, loosened `.gitleaks.toml`/hook/CI guards) in routine PRs. Keep changes to `eslint.config.js`, `tsconfig.json`, `.gitleaks.toml`, `.githooks/`, `.agents/hooks.json`, `.github/workflows/`, `scripts/ops/guard-worktree.mjs`, `scripts/ops/repo-hygiene.mjs`, `scripts/ops/verify-export.mjs`, `scripts/ops/check-deps-sync.mjs`, and `scripts/ops/diagnostics.mjs` intentional, justified in the PR body, and separate from unrelated diffs.
 
@@ -85,13 +81,13 @@ Once the user confirms the problem, expected outcome, and boundaries:
 | Pure domain / service / store / unit test code (no screen or UI rendering change) | `bun run check` (`check:deps`, `typecheck`, `lint`, `bun test`) (iOS Simulator exempt) |
 | Screens, UI components, theme/styles, navigation, media/modal flows, or state/adapter changes affecting rendered UI (`app/`, `src/components/`, `src/theme/`) | Above + mandatory iOS Simulator runtime verification from the active worktree + inline user-facing screenshots |
 | Worktree / Git hook / ops scripts (`scripts/ops/`) | Above + `bun run test:ops` + `bun run check:hygiene` + `bun run check:versions` (iOS Simulator exempt) |
-| Bundling / Expo config (`app.config.ts`, `public/version.json`, `eas.json`) / Native plugin (`src/native/`) / Asset changes | Above + `bun run check:versions` + `bun run export:ios` + `bun run export:web && bun run check:export` |
+| Bundling / Expo config (`app.config.ts`, `public/version.json`, `eas.json`) / Native plugin (`src/native/`, `modules/`) / Asset / `.github/workflows/` changes | Above + `bun run check:versions` + `bun run export:ios` + `bun run export:web && bun run check:export` (plus `bun run test:ops` for workflow/ops changes) |
 | Any pre-push / PR gate | `bun run check:hygiene`, `bun run check:versions`, and `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner` |
 
 ### iOS Simulator & Metro Isolation
 
 - **Trigger vs. exemption**: UI/navigation/media/theme changes MUST be verified on a real iOS Simulator before merge (Web/unit tests do not substitute). Pure docs, `scripts/ops/`, CI/hook, and pure domain logic are exempt.
-- **Visual check & inline screenshots**: Capture and inspect affected screens, overlays/sheets, safe areas, and narrow viewports; embed key screenshots inline in the final reply body (stored outside Git, never committed or leaked as local paths in public PRs). Without Xcode/Simulator, record `iOS Simulator: Not run (<reason>)`.
+- **Visual check**: Inspect affected screens, overlays/sheets, safe areas, and narrow viewports; store screenshots strictly outside the Git repository and never leak local paths in public PRs. Without Xcode/Simulator, record `iOS Simulator: Not run (<reason>)`.
 - **Isolated lifecycle (`scripts/ops/sim-verify.mjs`)**: Manage sessions exclusively via `bun run sim:up` / `sim:auth` / `sim:seed` / `sim:privacy` / `sim:down` / `sim:status` / `sim:reap` / `sim:prune-derived` — never ad-hoc `npx expo start`, bare `kill <DeviceHub_PID>`, global `pkill DeviceHub`, or `xcrun simctl shutdown all`.
 - **No host keyboard capture in `DeviceHub.app`**: Never click, toggle, invoke via menu, or script `Capture Keyboard` in Xcode `DeviceHub.app` (activates a system-wide `CGEventTap` hijacking the host keyboard). Prefer headless `xcrun simctl` (`openurl`, `io screenshot`, `addmedia`, `pbcopy`) and pure `AXPress` clicks when interactive.
 - **Mandatory verified teardown**: Run `bun run sim:down -- <sessionId>` (or `--worktree .worktrees/<task>`) and verify via `bun run sim:status`. Full Keychain/auth, QA fixtures, and multi-UDID runbook: [`docs/engineering-workflows.md#ios-simulator--metro-isolation`](./docs/engineering-workflows.md#ios-simulator--metro-isolation).
@@ -100,10 +96,6 @@ Once the user confirms the problem, expected outcome, and boundaries:
 
 - For `fix` changes touching product code or ops scripts, add a regression test in `src/domain/influencer/__tests__/` or `scripts/ops/*.test.mjs` that fails without the fix and passes with it.
 - **Sibling-path sweep**: Grep for sibling paths (other routes, Mock vs. Live, modes, peer ops commands) sharing the root cause and fix/test them together. Include `No-Regression-Test: <reason and alternative verification>` in the PR body when hardware/OS timing precludes a deterministic test.
-
-### Build & Packaging Preflight
-
-- Changes touching Metro bundling, `app.config.ts`, `eas.json`, `src/native/`, `modules/`, or `.github/workflows/` must be preflight-verified locally (`bun run export:ios` and/or `bun run test:ops`) from a consistent dependency state before merge.
 
 ## PR Auto-Merge, Review & Closeout
 
@@ -118,5 +110,5 @@ Once the user confirms the problem, expected outcome, and boundaries:
   2. **Local Build & Unit Tests**: `bun test`, `bun run test:ops`, `bun run export:ios` (when applicable).
   3. **Worktree Runtime Verification**: iOS Simulator or device verification noting Mock vs. Live, verified states, and screenshots (mark **Not run** with reason when exempt or unavailable).
   4. **Live Gateway / Real Model Calls**: Verified against real OmniMux Gateway `/api/influencer/v1/*` endpoints.
-  5. **Human Visual Sign-off**: Inline UI screenshots in the final delivery reply body (visibility only — does **not** block automatic PR merge unless requested).
+  5. **Human Visual Sign-off**: Visibility only — does **not** block automatic PR merge unless requested.
 - **Formal Release Requires Explicit Authorization**: Automatic merging applies to landing reviewed PRs onto `main`, and automated static Web/H5 deployments run on `main` via `.github/workflows/deploy-h5.yml`. Public Git tags, GitHub Releases, EAS production / TestFlight / App Store / Play Store builds and submissions, and external distribution pushes always require explicit user authorization and must only be built from reviewed commits already merged on `main`.
