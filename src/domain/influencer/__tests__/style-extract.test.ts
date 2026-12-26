@@ -399,9 +399,14 @@ describe('style-extract domain rules', () => {
         Bun: { file: (u: URL) => { text: () => Promise<string> } };
       }
     ).Bun;
-    const sheetSrc = await reader
-      .file(new URL('../../../components/remake/StyleReferenceSheet.tsx', import.meta.url))
-      .text();
+    const [sheetSrc, templateGridSrc] = await Promise.all([
+      reader
+        .file(new URL('../../../components/remake/StyleReferenceSheet.tsx', import.meta.url))
+        .text(),
+      reader
+        .file(new URL('../../../components/ui/ExploreTemplatePickerGrid.tsx', import.meta.url))
+        .text(),
+    ]);
 
     expect(sheetSrc).toContain("mediaTypes: ['images', 'videos']");
     expect(sheetSrc).toContain('相册导入');
@@ -410,13 +415,17 @@ describe('style-extract domain rules', () => {
     expect(sheetSrc).toContain('截取画面');
     expect(sheetSrc).toContain('importStyleReferenceVideoFromLink');
     expect(sheetSrc).toContain('preuploadLocalImage');
-    expect(sheetSrc).toContain('formatTemplateDurationSec(item.duration)');
-    expect(sheetSrc).toContain('styles.templateMetaRow');
-    expect(sheetSrc).toContain('styles.templateDuration');
-    expect(sheetSrc).toMatch(/templateDuration:\s*\{[\s\S]*?flexShrink:\s*0[\s\S]*?tabular-nums/);
-    expect(sheetSrc).not.toContain('formatPickerDuration');
+    expect(sheetSrc).toContain('ExploreTemplatePickerGrid');
+    expect(sheetSrc).toContain('VideoFrameScrubber');
     expect(sheetSrc).not.toContain('上传本地图片');
     expect(sheetSrc).not.toContain('上传本地视频');
     expect(sheetSrc).not.toContain('·');
+
+    expect(templateGridSrc).toContain('formatTemplateDurationSec(item.duration)');
+    expect(templateGridSrc).toContain('styles.templateMetaRow');
+    expect(templateGridSrc).toContain('styles.templateDuration');
+    expect(templateGridSrc).toMatch(/templateDuration:\s*\{[\s\S]*?flexShrink:\s*0[\s\S]*?tabular-nums/);
+    expect(templateGridSrc).not.toContain('formatPickerDuration');
+    expect(templateGridSrc).not.toContain('·');
   });
 });

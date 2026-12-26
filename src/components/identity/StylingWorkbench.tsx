@@ -8,6 +8,7 @@ import {
   Armchair,
   Camera,
   Check,
+  Clapperboard,
   Cloud,
   Gem,
   Images,
@@ -68,6 +69,10 @@ import {
   filterFemalePropOptions,
   type FemalePropCategoryId,
 } from '@/domain/influencer/female-props';
+import {
+  appendRetouchTemplateFrameReference,
+  resolveRetouchSourceSheetOptions,
+} from '@/domain/influencer/retouch-template-frame';
 import {
   DEFAULT_STYLING_ASPECT_RATIO,
   DEFAULT_STYLING_CLOUD_SUBCATEGORY,
@@ -179,6 +184,7 @@ import { BeforeAfterCompare, type CompareDisplayMode } from './BeforeAfterCompar
 import { RetouchCloudCatalogRail } from './RetouchCloudCatalogRail';
 import { RetouchCloudPickBar } from './RetouchCloudPickBar';
 import { RetouchComposer } from './RetouchComposer';
+import { RetouchTemplateFrameSheet } from './RetouchTemplateFrameSheet';
 
 export interface StylingWorkbenchHandle {
   handleHeaderAction: () => void;
@@ -539,6 +545,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [pickingSubjects, setPickingSubjects] = useState(false);
   const [retouchSpecSheetOpen, setRetouchSpecSheetOpen] = useState(false);
   const [retouchSourceSheetOpen, setRetouchSourceSheetOpen] = useState(false);
+  const [retouchTemplateSheetOpen, setRetouchTemplateSheetOpen] = useState(false);
   const [retouchCloudPickMode, setRetouchCloudPickMode] = useState(false);
   const [retouchCloudCat, setRetouchCloudCat] = useState<StylingRefSlot>('costume');
   const [retouchCloudPropFilter, setRetouchCloudPropFilter] = useState<FemalePropCategoryId>('all');
@@ -550,6 +557,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   if (prevDataMode !== dataMode) {
     setPrevDataMode(dataMode);
     setRetouchSourceSheetOpen(false);
+    setRetouchTemplateSheetOpen(false);
     setRetouchCloudPickMode(false);
     setRetouchCloudPropFilter('all');
     setCloudBrowseSeed(undefined);
@@ -1670,11 +1678,38 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       return;
     }
     Keyboard.dismiss();
-    if (retouchCloudCategories.length === 0) {
-      void handlePickRetouchReferences();
+    setRetouchSourceSheetOpen(true);
+  };
+
+  const handleOpenRetouchTemplateFrameSheet = () => {
+    setRetouchSourceSheetOpen(false);
+    Keyboard.dismiss();
+    setRetouchTemplateSheetOpen(true);
+  };
+
+  const handleAddRetouchTemplateFrame = (candidate: StylingCustomUploadItem) => {
+    if (retouchBudget.remainingRetouchReferenceSlots <= 0) {
+      showToast(
+        !retouchBudget.retouchSupportsMultipleReferences
+          ? '当前服务端暂仅支持 1 张修图参考图'
+          : `原片与参考图合计最多 ${retouchBudget.maxTotalImages} 张，请先移除部分图片`,
+        'info',
+      );
       return;
     }
-    setRetouchSourceSheetOpen(true);
+    setRetouchReferences((prev) => {
+      const res = appendRetouchTemplateFrameReference({
+        current: prev,
+        candidate,
+        maxReferences: retouchBudget.allowedRetouchReferenceMax,
+        supportsMultipleReferences: retouchBudget.retouchSupportsMultipleReferences,
+        maxTotalImages: retouchBudget.maxTotalImages,
+      });
+      if (!res.ok) {
+        return prev;
+      }
+      return res.next;
+    });
   };
 
   const handleEnterRetouchCloudPick = () => {
@@ -1835,6 +1870,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         setConfirmSheetOpen(true);
       },
       handleBackPress() {
+        if (retouchTemplateSheetOpen) {
+          setRetouchTemplateSheetOpen(false);
+          return true;
+        }
+        if (retouchSourceSheetOpen) {
+          setRetouchSourceSheetOpen(false);
+          return true;
+        }
         if (retouchCloudPickMode) {
           handleCancelRetouchCloudPick();
           return true;
@@ -3953,31 +3996,62 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
       {/* AI Retouch Reference Source Sheet */}
       {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
-      <BottomSheetModal
-        visible={retouchSourceSheetOpen}
-        title="添加参考图"
-        presentation="overlay"
-        avoidKeyboard={false}
-        onClose={() => setRetouchSourceSheetOpen(false)}
-      >
-        <View style={styles.sheetGap}>
-          <InkButton
-            label="云端素材"
-            icon={<Cloud size={18} color={accent.onPrimary} strokeWidth={2} />}
-            onPress={handleEnterRetouchCloudPick}
-          />
-          <InkButton
-            label="从相册选取"
-            variant="secondary"
-            icon={<Images size={18} color={COLORS.textPrimary} strokeWidth={1.9} />}
-            loading={pickingRetouchRefs}
-            onPress={() => {
-              setRetouchSourceSheetOpen(false);
-              void handlePickRetouchReferences();
-            }}
-          />
-        </View>
-      </BottomSheetModal>
+      {(() => {
+        const retouchSourceOptions = resolveRetouchSourceSheetOptions({
+          cloudCategoryCount: retouchCloudCategories.length,
+        });
+        return (
+          <BottomSheetModal
+            visible={retouchSourceSheetOpen}
+            title="添加参考图"
+            presentation="overlay"
+            avoidKeyboard={false}
+            onClose={() => setRetouchSourceSheetOpen(false)}
+          >
+            <View style={styles.sheetGap}>
+              {retouchSourceOptions.showCloudAssets ? (
+                <InkButton
+                  label="云端素材"
+                  icon={<Cloud size={18} color={accent.onPrimary} strokeWidth={2} />}
+                  onPress={handleEnterRetouchCloudPick}
+                />
+              ) : null}
+              <InkButton
+                label="从相册选取"
+                variant={retouchSourceOptions.albumVariant}
+                icon={
+                  <Images
+                    size={18}
+                    color={
+                      retouchSourceOptions.albumVariant === 'primary'
+                        ? accent.onPrimary
+                        : COLORS.textPrimary
+                    }
+                    strokeWidth={1.9}
+                  />
+                }
+                loading={pickingRetouchRefs}
+                onPress={() => {
+                  setRetouchSourceSheetOpen(false);
+                  void handlePickRetouchReferences();
+                }}
+              />
+              <InkButton
+                label="爆款模板截取"
+                variant="secondary"
+                icon={<Clapperboard size={18} color={COLORS.textPrimary} strokeWidth={1.9} />}
+                onPress={handleOpenRetouchTemplateFrameSheet}
+              />
+            </View>
+          </BottomSheetModal>
+        );
+      })()}
+
+      <RetouchTemplateFrameSheet
+        visible={retouchTemplateSheetOpen}
+        onClose={() => setRetouchTemplateSheetOpen(false)}
+        onSelectFrame={handleAddRetouchTemplateFrame}
+      />
 
       {/* Photo Source Sheet */}
       {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
