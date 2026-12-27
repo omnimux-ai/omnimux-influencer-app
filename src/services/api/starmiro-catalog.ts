@@ -729,7 +729,7 @@ export const INITIAL_STARMIR_WORKS: InfluencerTask[] = [
       model: 'gpt-image-2.6',
       model_version: 'sunburst',
     },
-    params: ['三视图', 'GPT Image 2.6', '1K'],
+    params: ['三视图', '全能生图 2.6', '1K'],
   },
   {
     task_id: 'w3',

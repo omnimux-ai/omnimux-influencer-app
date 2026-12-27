@@ -99,32 +99,32 @@ const MODEL_META_BY_ID: Record<
   { label: string; tag: string; fallbackUsd: Partial<Record<IdentityResolution, number>> & { default: number } }
 > = {
   'nano-banana-3': {
-    label: 'Nano Banana 3',
+    label: '香蕉生图 3',
     tag: '旗舰均衡',
     fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
   },
   'gpt-image-2.6': {
-    label: 'GPT Image 2.6',
+    label: '全能生图 2.6',
     tag: '强排版',
     fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
   },
   'nano-banana-2-lite': {
-    label: 'Nano Banana 2 Lite',
+    label: '香蕉生图 2 Lite',
     tag: '轻量锁脸',
     fallbackUsd: { default: 0.0336, '1K': 0.0336 },
   },
   'nano-banana-2-1': {
-    label: 'Nano Banana 2.1',
+    label: '香蕉生图 2.1',
     tag: '高清文生',
     fallbackUsd: { default: 0.034, '1K': 0.034, '2K': 0.051 },
   },
   'nano-banana-2': {
-    label: 'Nano Banana 2',
+    label: '香蕉生图 2',
     tag: '快速试妆',
     fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.04 },
   },
   'nano-banana-pro': {
-    label: 'Nano Banana Pro',
+    label: '香蕉生图 Pro',
     tag: '高清写实',
     fallbackUsd: { default: 0.06, '1K': 0.06, '2K': 0.06 },
   },
@@ -134,7 +134,7 @@ const MODEL_META_BY_ID: Record<
     fallbackUsd: { default: 0.02, '1K': 0.02, '1.5K': 0.02, '2K': 0.035 },
   },
   'gpt-image-2.5-sunburst': {
-    label: 'Sunburst 经典',
+    label: '全能生图 2.5 经典',
     tag: '双图标准',
     fallbackUsd: { default: 0.4, '1K': 0.4 },
   },
@@ -148,8 +148,15 @@ export function getIdentityModelMeta(modelId?: string): {
   if (modelId && modelId in MODEL_META_BY_ID) {
     return MODEL_META_BY_ID[modelId as IdentityImageModelId];
   }
+  if (modelId?.trim().toLowerCase() === 'gpt-image-2.5') {
+    return {
+      label: '全能生图 2.5',
+      tag: '生图模型',
+      fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
+    };
+  }
   return {
-    label: modelId || 'GPT Image 2.6',
+    label: modelId || '全能生图 2.6',
     tag: '生图模型',
     fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
   };
