@@ -1,5 +1,18 @@
 import type { ExpoConfig } from 'expo/config';
 
+const rawAssociatedDomains = process.env.EXPO_PUBLIC_ASSOCIATED_DOMAINS;
+const parsedAssociatedDomains = rawAssociatedDomains
+  ? rawAssociatedDomains
+      .split(',')
+      .map((item: string) => item.trim())
+      .filter(Boolean)
+  : [];
+const associatedDomains = parsedAssociatedDomains.length > 0 ? parsedAssociatedDomains : undefined;
+
+const rawWeChatAppId = process.env.EXPO_PUBLIC_WECHAT_APP_ID?.trim() ?? '';
+const weChatAppId = /^wx[0-9a-fA-F]{16}$/.test(rawWeChatAppId) ? rawWeChatAppId : null;
+const webOrigin = process.env.EXPO_PUBLIC_WEB_ORIGIN?.trim() || 'https://app.omnimux.ai';
+
 const config: ExpoConfig = {
   name: '星镜拍',
   slug: 'xingjingpai',
@@ -16,9 +29,35 @@ const config: ExpoConfig = {
     entitlements: {
       'com.apple.developer.applesignin': ['Default'],
     },
+    ...(associatedDomains ? { associatedDomains } : {}),
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
-      LSApplicationQueriesSchemes: ['itms-beta', 'weixin', 'xhsdiscover', 'snssdk1128', 'mqq', 'lark'],
+      LSApplicationQueriesSchemes: [
+        'itms-beta',
+        'weixin',
+        'weixinULAPI',
+        'weixinURLParamsAPI',
+        'xhsdiscover',
+        'snssdk1128',
+        'mqq',
+        'lark',
+      ],
+      ...(weChatAppId
+        ? {
+            CFBundleURLTypes: [
+              {
+                CFBundleTypeRole: 'Editor',
+                CFBundleURLName: 'app.xingjingpai',
+                CFBundleURLSchemes: ['xingjingpai', 'app.xingjingpai'],
+              },
+              {
+                CFBundleTypeRole: 'Editor',
+                CFBundleURLName: 'weixin',
+                CFBundleURLSchemes: [weChatAppId],
+              },
+            ],
+          }
+        : {}),
       NSPhotoLibraryUsageDescription: '用于选取本人形象照片与爆款参考视频',
       NSCameraUsageDescription: '用于拍摄本人正脸、半身与全身定妆照片',
       NSPhotoLibraryAddUsageDescription: '用于保存生成的定妆照与视频至系统相册',
@@ -49,7 +88,7 @@ const config: ExpoConfig = {
     [
       'expo-router',
       {
-        origin: 'https://app.omnimux.ai',
+        origin: webOrigin,
       },
     ],
     'expo-image',

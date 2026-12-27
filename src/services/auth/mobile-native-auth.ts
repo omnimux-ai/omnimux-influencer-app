@@ -136,6 +136,15 @@ export async function createAppleAuthNonce(): Promise<{ rawNonce: string; nonceH
   return { rawNonce, nonceHash };
 }
 
+export async function createOAuthState(): Promise<string> {
+  const bytes = await Crypto.getRandomBytesAsync(32);
+  let state = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    state += bytes[i].toString(16).padStart(2, '0');
+  }
+  return state;
+}
+
 export async function revokeMobileAuthToken(token: string): Promise<void> {
   const trimmed = token.trim();
   if (!trimmed) return;
