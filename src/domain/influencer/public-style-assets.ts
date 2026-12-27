@@ -374,24 +374,38 @@ export function buildPublicStyleCards(
   collections: readonly PublicStyleCollection[],
   usage: PublicStyleUsage,
 ): PublicStyleCard[] {
-  const featuredById = new Map(featuredAssets
-    .filter((asset) => asset.market === APP_PUBLIC_ASSET_MARKET && asset.usage === usage)
-    .map((asset) => [asset.id, asset]));
-  const featuredIds = new Set<string>();
   const results: PublicStyleCard[] = [];
-  for (const selection of orderFeaturedStyleAssets(featuredAssets, collections, usage)) {
-    const asset = featuredById.get(selection.ref.asset_id);
-    if (!asset) continue;
-    featuredIds.add(asset.id);
-    results.push({
-      asset,
-      variant: selection.ref.variant,
-      title: selection.title,
-      key: publicStyleReferenceKey(selection.ref),
-    });
+  const seenIds = new Set<string>();
+  if (featuredAssets.length > 0 && collections.length > 0) {
+    const featuredById = new Map<string, PublicStyleAsset>();
+    for (let i = 0; i < featuredAssets.length; i += 1) {
+      const asset = featuredAssets[i];
+      if (asset.market === APP_PUBLIC_ASSET_MARKET && asset.usage === usage) {
+        featuredById.set(asset.id, asset);
+      }
+    }
+    const ordered = orderFeaturedStyleAssets(featuredAssets, collections, usage);
+    for (let i = 0; i < ordered.length; i += 1) {
+      const selection = ordered[i];
+      const asset = featuredById.get(selection.ref.asset_id);
+      if (!asset) continue;
+      seenIds.add(asset.id);
+      results.push({
+        asset,
+        variant: selection.ref.variant,
+        title: selection.title,
+        key: publicStyleReferenceKey(selection.ref),
+      });
+    }
   }
-  for (const asset of new Map(assets.map((asset) => [asset.id, asset])).values()) {
-    if (asset.market === APP_PUBLIC_ASSET_MARKET && asset.usage === usage && !featuredIds.has(asset.id)) {
+  for (let i = 0; i < assets.length; i += 1) {
+    const asset = assets[i];
+    if (
+      asset.market === APP_PUBLIC_ASSET_MARKET &&
+      asset.usage === usage &&
+      !seenIds.has(asset.id)
+    ) {
+      seenIds.add(asset.id);
       results.push({ asset, title: asset.title, key: asset.id });
     }
   }

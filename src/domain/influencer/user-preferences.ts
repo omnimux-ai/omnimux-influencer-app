@@ -327,25 +327,45 @@ function computeFramingFitBoost(
   return 0;
 }
 
-function applyDiversityWindow<T extends RankableExploreTemplate>(ordered: T[]): T[] {
-  const remaining = [...ordered];
-  const result: T[] = [];
+interface IndexedRankedTemplate<T extends RankableExploreTemplate> {
+  item: T;
+  score: number;
+  idx: number;
+  aesthetic: string;
+  action: string;
+}
 
-  while (remaining.length > 0) {
-    const window = result.slice(-3);
-    let pickIndex = 0;
+function applyDiversityWindowIndexed<T extends RankableExploreTemplate>(
+  ordered: readonly IndexedRankedTemplate<T>[],
+): T[] {
+  const n = ordered.length;
+  if (n <= 2) {
+    return ordered.map((e) => e.item);
+  }
+  const picked = new Uint8Array(n);
+  const result: T[] = new Array(n);
+  const resAesthetics: string[] = new Array(n);
+  const resActions: string[] = new Array(n);
+  let firstUnpicked = 0;
 
-    for (let i = 0; i < remaining.length; i += 1) {
-      const candidate = remaining[i];
-      const aesthetic = candidate.aestheticStyle?.trim().toLowerCase() ?? '';
-      const action = candidate.actionType?.trim().toLowerCase() ?? '';
+  for (let outIdx = 0; outIdx < n; outIdx += 1) {
+    const winStart = outIdx > 3 ? outIdx - 3 : 0;
+    let pickIndex = firstUnpicked;
 
-      const aestheticCount = aesthetic
-        ? window.filter((item) => (item.aestheticStyle?.trim().toLowerCase() ?? '') === aesthetic).length
-        : 0;
-      const actionCount = action
-        ? window.filter((item) => (item.actionType?.trim().toLowerCase() ?? '') === action).length
-        : 0;
+    for (let i = firstUnpicked; i < n; i += 1) {
+      if (picked[i]) continue;
+      const cand = ordered[i];
+      const aes = cand.aesthetic;
+      const act = cand.action;
+
+      let aestheticCount = 0;
+      let actionCount = 0;
+      if (aes || act) {
+        for (let w = winStart; w < outIdx; w += 1) {
+          if (aes && resAesthetics[w] === aes) aestheticCount += 1;
+          if (act && resActions[w] === act) actionCount += 1;
+        }
+      }
 
       if (aestheticCount < 2 && actionCount < 2) {
         pickIndex = i;
@@ -353,8 +373,15 @@ function applyDiversityWindow<T extends RankableExploreTemplate>(ordered: T[]): 
       }
     }
 
-    const [picked] = remaining.splice(pickIndex, 1);
-    result.push(picked);
+    picked[pickIndex] = 1;
+    const chosen = ordered[pickIndex];
+    result[outIdx] = chosen.item;
+    resAesthetics[outIdx] = chosen.aesthetic;
+    resActions[outIdx] = chosen.action;
+
+    while (firstUnpicked < n && picked[firstUnpicked]) {
+      firstUnpicked += 1;
+    }
   }
 
   return result;
@@ -373,65 +400,86 @@ export function rankTemplatesLocallyByPreferences<T extends RankableExploreTempl
     favoriteTemplates?: readonly RankableExploreTemplate[];
   } = {},
 ): T[] {
-  const dislikedSet = new Set(
-    (opts.dislikedTemplateIds ?? []).map((id) => id.trim()).filter(Boolean),
-  );
-  const candidates = templates.filter((item) => !dislikedSet.has(item.id));
-  if (candidates.length <= 1) {
-    return candidates;
-  }
+  const dislikedIds = opts.dislikedTemplateIds;
+  const dislikedSet =
+    dislikedIds && dislikedIds.length > 0
+      ? new Set(dislikedIds.map((id) => id.trim()).filter(Boolean))
+      : null;
 
   const preferredStyles = getEffectiveSoftStyles(opts.preferences);
   const roleOption = opts.preferences?.creatorRole
     ? CREATOR_ROLE_OPTIONS.find((r) => r.id === opts.preferences?.creatorRole)
     : undefined;
-  const preferredCategories = new Set<string>(roleOption?.preferredCategories ?? []);
-  const preferredActions = new Set<string>(roleOption?.defaultActions ?? []);
+  const preferredCategories =
+    roleOption && roleOption.preferredCategories.length > 0
+      ? new Set<string>(roleOption.preferredCategories)
+      : null;
+  const preferredActions =
+    roleOption && roleOption.defaultActions.length > 0
+      ? new Set<string>(roleOption.defaultActions)
+      : null;
   const detectedFraming = opts.preferences?.detectedFraming ?? null;
 
   const signalTagWeights = new Map<string, number>();
   const signalCategoryWeights = new Map<string, number>();
-  const dislikedTemplatesFromSignals = new Set<string>();
+  let dislikedTemplatesFromSignals: Set<string> | null = null;
 
   const hasAuthoritativeFavorites = Array.isArray(opts.favoriteTemplates);
   const activeFavoritesById = new Map<string, RankableExploreTemplate>();
-  for (const fav of opts.favoriteTemplates ?? []) {
-    const id = fav.id?.trim();
-    if (id) {
-      activeFavoritesById.set(id, fav);
+  if (hasAuthoritativeFavorites && opts.favoriteTemplates) {
+    for (let i = 0; i < opts.favoriteTemplates.length; i += 1) {
+      const fav = opts.favoriteTemplates[i];
+      const id = fav.id?.trim();
+      if (id) activeFavoritesById.set(id, fav);
     }
   }
 
-  const signalFavoriteStates = new Map<string, { active: boolean; sig: SessionRealtimeSignal }>();
-  for (const sig of opts.sessionSignals ?? []) {
-    if (sig.event_type === 'dislike_template' && sig.template_id) {
-      dislikedTemplatesFromSignals.add(sig.template_id.trim());
-      continue;
-    }
-    if (
-      (sig.event_type === 'template_favorite' || sig.event_type === 'template_unfavorite') &&
-      sig.template_id
-    ) {
-      if (!hasAuthoritativeFavorites) {
-        signalFavoriteStates.set(sig.template_id.trim(), {
-          active: sig.event_type === 'template_favorite',
-          sig,
-        });
+  const signals = opts.sessionSignals;
+  let meaningfulSignalRawCount = 0;
+  let signalFavoriteStates: Map<string, { active: boolean; sig: SessionRealtimeSignal }> | null =
+    null;
+
+  if (signals && signals.length > 0) {
+    for (let i = 0; i < signals.length; i += 1) {
+      const sig = signals[i];
+      const et = sig.event_type;
+      if (et === 'dislike_template' && sig.template_id) {
+        if (!dislikedTemplatesFromSignals) dislikedTemplatesFromSignals = new Set();
+        dislikedTemplatesFromSignals.add(sig.template_id.trim());
+        continue;
       }
-      continue;
-    }
-    const weight = getSignalWeight(sig.event_type);
-    if (weight === 0) continue;
-    if (sig.category?.trim()) {
-      const cat = sig.category.trim().toLowerCase();
-      signalCategoryWeights.set(cat, (signalCategoryWeights.get(cat) ?? 0) + weight);
-    }
-    for (const tag of normalizeExploreTags(sig.tags ?? [])) {
-      signalTagWeights.set(tag, (signalTagWeights.get(tag) ?? 0) + weight);
+      if ((et === 'template_favorite' || et === 'template_unfavorite') && sig.template_id) {
+        if (!hasAuthoritativeFavorites) {
+          if (!signalFavoriteStates) signalFavoriteStates = new Map();
+          signalFavoriteStates.set(sig.template_id.trim(), {
+            active: et === 'template_favorite',
+            sig,
+          });
+        }
+        continue;
+      }
+      if (et !== 'category_select') {
+        meaningfulSignalRawCount += 1;
+      }
+      const weight = getSignalWeight(et);
+      if (weight === 0) continue;
+      if (sig.category) {
+        const cat = sig.category.trim().toLowerCase();
+        if (cat) {
+          signalCategoryWeights.set(cat, (signalCategoryWeights.get(cat) ?? 0) + weight);
+        }
+      }
+      if (sig.tags && sig.tags.length > 0) {
+        const normTags = normalizeExploreTags(sig.tags);
+        for (let t = 0; t < normTags.length; t += 1) {
+          const tag = normTags[t];
+          signalTagWeights.set(tag, (signalTagWeights.get(tag) ?? 0) + weight);
+        }
+      }
     }
   }
 
-  if (!hasAuthoritativeFavorites) {
+  if (!hasAuthoritativeFavorites && signalFavoriteStates) {
     for (const [id, entry] of signalFavoriteStates.entries()) {
       if (entry.active) {
         activeFavoritesById.set(id, {
@@ -443,76 +491,107 @@ export function rankTemplatesLocallyByPreferences<T extends RankableExploreTempl
     }
   }
 
-  const computeFavoriteBoost = (fav: RankableExploreTemplate) => {
-    const tagWeights = new Map<string, number>();
-    const favCat = fav.category?.trim().toLowerCase() ?? '';
-    const favAesthetic = fav.aestheticStyle?.trim().toLowerCase() ?? '';
-    const favAction = fav.actionType?.trim().toLowerCase() ?? '';
-    const strongTags = new Set<string>();
-    if (favAesthetic) {
-      strongTags.add(favAesthetic);
-      tagWeights.set(favAesthetic, 5);
-    }
-    if (favAction && favAction !== favAesthetic) {
-      strongTags.add(favAction);
-      tagWeights.set(favAction, 5);
-    }
-    for (const tag of normalizeExploreTags(fav.tags ?? [])) {
-      if (strongTags.has(tag)) continue;
-      tagWeights.set(tag, 2);
-    }
-    return { cat: favCat, tagWeights };
-  };
+  // Filter candidates once, checking both disliked lists.
+  const visibleCandidates: T[] = [];
+  for (let i = 0; i < templates.length; i += 1) {
+    const item = templates[i];
+    if (dislikedSet && dislikedSet.has(item.id)) continue;
+    if (dislikedTemplatesFromSignals && dislikedTemplatesFromSignals.has(item.id)) continue;
+    visibleCandidates.push(item);
+  }
+  if (visibleCandidates.length <= 1) {
+    return visibleCandidates;
+  }
 
-  const favoriteBoosts = Array.from(activeFavoritesById.entries()).map(([id, fav]) => ({
-    id,
-    ...computeFavoriteBoost(fav),
-  }));
+  // Pre-aggregate favorite affinity totals across all favorites in O(F * T).
+  // Since all per-favorite weights are positive integers, subtracting the item's own
+  // contribution before applying Math.min(CAP, ...) is identical to skipping self in the loop.
+  const hasFavorites = activeFavoritesById.size > 0;
+  const totalFavCatCounts = hasFavorites ? new Map<string, number>() : null;
+  const totalFavTagWeights = hasFavorites ? new Map<string, number>() : null;
+  const favSelfBoostById = hasFavorites
+    ? new Map<string, { cat: string; tagWeights: Map<string, number> }>()
+    : null;
 
-  // Exclude category tabs and toggleable favorite/dislike events here so net state stays idempotent;
-  // activeFavoritesById.size already contributes the deduplicated favorite count.
-  const meaningfulSignalCount =
-    (opts.sessionSignals?.filter(
-      (sig) =>
-        sig.event_type !== 'category_select' &&
-        sig.event_type !== 'template_favorite' &&
-        sig.event_type !== 'template_unfavorite' &&
-        sig.event_type !== 'dislike_template',
-    ).length ?? 0) + activeFavoritesById.size;
+  if (hasFavorites && totalFavCatCounts && totalFavTagWeights && favSelfBoostById) {
+    for (const [id, fav] of activeFavoritesById.entries()) {
+      const tagWeights = new Map<string, number>();
+      const favCat = fav.category ? fav.category.trim().toLowerCase() : '';
+      const favAesthetic = fav.aestheticStyle ? fav.aestheticStyle.trim().toLowerCase() : '';
+      const favAction = fav.actionType ? fav.actionType.trim().toLowerCase() : '';
+
+      if (favCat) {
+        totalFavCatCounts.set(favCat, (totalFavCatCounts.get(favCat) ?? 0) + 1);
+      }
+      if (favAesthetic) {
+        tagWeights.set(favAesthetic, 5);
+        totalFavTagWeights.set(favAesthetic, (totalFavTagWeights.get(favAesthetic) ?? 0) + 5);
+      }
+      if (favAction && favAction !== favAesthetic) {
+        tagWeights.set(favAction, 5);
+        totalFavTagWeights.set(favAction, (totalFavTagWeights.get(favAction) ?? 0) + 5);
+      }
+      if (fav.tags && fav.tags.length > 0) {
+        const normTags = normalizeExploreTags(fav.tags);
+        for (let t = 0; t < normTags.length; t += 1) {
+          const tag = normTags[t];
+          if (tag === favAesthetic || tag === favAction) continue;
+          tagWeights.set(tag, 2);
+          totalFavTagWeights.set(tag, (totalFavTagWeights.get(tag) ?? 0) + 2);
+        }
+      }
+      favSelfBoostById.set(id, { cat: favCat, tagWeights });
+    }
+  }
+
+  const meaningfulSignalCount = meaningfulSignalRawCount + activeFavoritesById.size;
   const priorDecay = computeOnboardingPriorDecay(meaningfulSignalCount);
   const useContrastProbes =
     Boolean(opts.preferences?.creatorRole || preferredStyles.size > 0) &&
     meaningfulSignalCount < 4;
+  const hasPreferredStyles = preferredStyles.size > 0;
+  const hasSignalTags = signalTagWeights.size > 0;
+  const hasSignalCats = signalCategoryWeights.size > 0;
 
-  const visibleCandidates = candidates.filter((item) => !dislikedTemplatesFromSignals.has(item.id));
-  const scored = visibleCandidates.map((item, idx) => {
+  const scored: IndexedRankedTemplate<T>[] = new Array(visibleCandidates.length);
+  const tagSet = new Set<string>();
+
+  for (let idx = 0; idx < visibleCandidates.length; idx += 1) {
+    const item = visibleCandidates[idx];
     let score = 0;
-    const itemAesthetic = item.aestheticStyle?.trim().toLowerCase() ?? '';
-    const itemAction = item.actionType?.trim().toLowerCase() ?? '';
-    const itemCat = item.category?.trim().toLowerCase() ?? '';
-    const itemTags = new Set(normalizeExploreTags(item.tags ?? []));
-    if (itemAesthetic) itemTags.add(itemAesthetic);
-    if (itemAction) itemTags.add(itemAction);
+    const itemAesthetic = item.aestheticStyle ? item.aestheticStyle.trim().toLowerCase() : '';
+    const itemAction = item.actionType ? item.actionType.trim().toLowerCase() : '';
+    const itemCat = item.category ? item.category.trim().toLowerCase() : '';
+
+    tagSet.clear();
+    if (item.tags && item.tags.length > 0) {
+      const normTags = normalizeExploreTags(item.tags);
+      for (let t = 0; t < normTags.length; t += 1) {
+        tagSet.add(normTags[t]);
+      }
+    }
+    if (itemAesthetic) tagSet.add(itemAesthetic);
+    if (itemAction) tagSet.add(itemAction);
 
     // Onboarding soft priors decay as real session signals take over.
     let priorBoost = 0;
-    for (const style of preferredStyles) {
-      if (itemAesthetic === style || itemTags.has(style)) {
-        priorBoost += 6;
+    if (hasPreferredStyles) {
+      for (const style of preferredStyles) {
+        if (itemAesthetic === style || tagSet.has(style)) {
+          priorBoost += 6;
+        }
       }
     }
-    if (itemCat && preferredCategories.has(itemCat)) {
+    if (itemCat && preferredCategories && preferredCategories.has(itemCat)) {
       priorBoost += 2.5;
     }
-    if (itemAction && preferredActions.has(itemAction)) {
+    if (itemAction && preferredActions && preferredActions.has(itemAction)) {
       priorBoost += 1.4;
     }
     score += priorBoost * priorDecay;
 
-    // Objective framing fit stays stable because it protects output naturalness.
     score += computeFramingFitBoost(detectedFraming, item.framing);
 
-    // Cold-start contrast probes prevent present-day screenshot style from locking out aspiration.
     if (
       useContrastProbes &&
       itemAesthetic &&
@@ -522,37 +601,41 @@ export function rankTemplatesLocallyByPreferences<T extends RankableExploreTempl
       score += 1.6;
     }
 
-    if (itemCat) {
+    if (itemCat && hasSignalCats) {
       score += signalCategoryWeights.get(itemCat) ?? 0;
     }
-    for (const tag of itemTags) {
-      score += signalTagWeights.get(tag) ?? 0;
-    }
-
-    // Aggregate favorite affinity from OTHER saved templates so an already-favorited item
-    // never boosts itself above fresh similar candidates in the recommended feed.
-    const favTagTotals = new Map<string, number>();
-    let favCatTotal = 0;
-    for (const boost of favoriteBoosts) {
-      if (boost.id === item.id) continue;
-      if (itemCat && boost.cat === itemCat) {
-        favCatTotal = Math.min(6, favCatTotal + 2);
-      }
-      for (const [tag, weight] of boost.tagWeights.entries()) {
-        if (!itemTags.has(tag)) continue;
-        favTagTotals.set(tag, Math.min(10, (favTagTotals.get(tag) ?? 0) + weight));
+    if (hasSignalTags) {
+      for (const tag of tagSet) {
+        const w = signalTagWeights.get(tag);
+        if (w !== undefined) score += w;
       }
     }
-    score += favCatTotal;
-    for (const weight of favTagTotals.values()) {
-      score += weight;
-    }
-    if (activeFavoritesById.has(item.id)) {
-      score -= 0.4;
+
+    if (hasFavorites && totalFavCatCounts && totalFavTagWeights && favSelfBoostById) {
+      const selfBoost = favSelfBoostById.get(item.id);
+      if (itemCat) {
+        const rawCatCount =
+          (totalFavCatCounts.get(itemCat) ?? 0) - (selfBoost && selfBoost.cat === itemCat ? 1 : 0);
+        if (rawCatCount > 0) {
+          score += Math.min(6, rawCatCount * 2);
+        }
+      }
+      for (const tag of tagSet) {
+        const rawTotal = totalFavTagWeights.get(tag);
+        if (rawTotal === undefined) continue;
+        const selfWeight = selfBoost ? (selfBoost.tagWeights.get(tag) ?? 0) : 0;
+        const net = rawTotal - selfWeight;
+        if (net > 0) {
+          score += Math.min(10, net);
+        }
+      }
+      if (selfBoost !== undefined) {
+        score -= 0.4;
+      }
     }
 
-    return { item, score, idx };
-  });
+    scored[idx] = { item, score, idx, aesthetic: itemAesthetic, action: itemAction };
+  }
 
   scored.sort((a, b) => {
     if (a.score !== b.score) {
@@ -561,7 +644,7 @@ export function rankTemplatesLocallyByPreferences<T extends RankableExploreTempl
     return a.idx - b.idx;
   });
 
-  return applyDiversityWindow(scored.map((entry) => entry.item));
+  return applyDiversityWindowIndexed(scored);
 }
 
 export interface OnboardingAhaTemplatePick<T extends RankableExploreTemplate> {

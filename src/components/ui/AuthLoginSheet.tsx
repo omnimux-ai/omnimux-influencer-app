@@ -43,9 +43,25 @@ const WECHAT_LOGO_PATH_FRONT =
 type ActiveLoginProvider = 'sms' | AuthIconProviderId | null;
 
 export function AuthLoginSheet() {
+  const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
+  const [mounted, setMounted] = useState(loginGateOpen);
+  if (loginGateOpen && !mounted) {
+    setMounted(true);
+  }
+  useEffect(() => {
+    if (loginGateOpen || !mounted) return;
+    const timer = setTimeout(() => setMounted(false), 320);
+    return () => clearTimeout(timer);
+  }, [loginGateOpen, mounted]);
+  if (!mounted) {
+    return null;
+  }
+  return <AuthLoginSheetContent loginGateOpen={loginGateOpen} />;
+}
+
+function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
   const accent = useThemeAccent();
   const dataMode = useAuthStore((s) => s.dataMode);
-  const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
   const loginGateReason = useAuthStore((s) => s.loginGateReason);
   const loginBusy = useAuthStore((s) => s.loginBusy);
   const userCodePrompt = useAuthStore((s) => s.userCodePrompt);

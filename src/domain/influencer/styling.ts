@@ -1416,10 +1416,35 @@ export function getAvailablePresetCategories(
 }
 
 function sameSelectionPicks(actual?: string[], presetPicks?: string[]): boolean {
-  const normActual = (actual ?? []).map((x) => x.trim()).filter((x) => x && x !== 'keep_original');
-  const normPreset = (presetPicks ?? []).map((x) => x.trim()).filter((x) => x && x !== 'keep_original');
+  const aLen = actual?.length ?? 0;
+  const pLen = presetPicks?.length ?? 0;
+  if (aLen === 0 && pLen === 0) return true;
+  if (aLen === 1 && pLen === 1) {
+    const a = actual![0].trim();
+    const p = presetPicks![0].trim();
+    const aVal = a && a !== 'keep_original' ? a : '';
+    const pVal = p && p !== 'keep_original' ? p : '';
+    return aVal === pVal;
+  }
+  const normActual: string[] = [];
+  if (actual) {
+    for (let i = 0; i < aLen; i += 1) {
+      const v = actual[i].trim();
+      if (v && v !== 'keep_original') normActual.push(v);
+    }
+  }
+  const normPreset: string[] = [];
+  if (presetPicks) {
+    for (let i = 0; i < pLen; i += 1) {
+      const v = presetPicks[i].trim();
+      if (v && v !== 'keep_original') normPreset.push(v);
+    }
+  }
   if (normActual.length !== normPreset.length) return false;
-  return normActual.every((val, idx) => val === normPreset[idx]);
+  for (let i = 0; i < normActual.length; i += 1) {
+    if (normActual[i] !== normPreset[i]) return false;
+  }
+  return true;
 }
 
 function appendOptionPromptFragments(
@@ -1515,7 +1540,7 @@ function extractStudioSheetStylingOverrides(
 ): StudioSheetStylingOverrides {
   const trimmedUser = (params.userPrompt ?? '').replace(/·/g, ' ').trim();
   const preset = params.presetId
-    ? STYLING_PRESETS.find((p) => p.id === params.presetId)
+    ? STYLING_PRESET_BY_ID.get(params.presetId)
     : undefined;
 
   const isCustomHairRef = isCustomReferenceSlot('hair', params.customUploadSlots, params.references);
@@ -1767,7 +1792,7 @@ export function compileStylingRecipePrompt(params: {
   const maxRunes = params.maxRunes ?? 2000;
   const trimmedUser = (params.userPrompt ?? '').replace(/·/g, ' ').trim();
   const preset = params.presetId
-    ? STYLING_PRESETS.find((p) => p.id === params.presetId)
+    ? STYLING_PRESET_BY_ID.get(params.presetId)
     : undefined;
 
   const isCustomHairRef = isCustomReferenceSlot('hair', params.customUploadSlots, params.references);
@@ -1867,7 +1892,7 @@ export function compileStylingRecipePrompt(params: {
         }
         continue;
       }
-      const menuSlot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
+      const menuSlot = STYLING_MENU_CATEGORY_BY_ID.get(catId)?.slot;
       if (menuSlot && customSlotSet.has(menuSlot)) {
         directiveParts.push(buildCustomReferenceSlotPromptDirective(menuSlot));
         continue;
@@ -2211,12 +2236,66 @@ export function resolveStylingPreviewSource(
   return trimmed;
 }
 
+interface IndexedStylingCategory {
+  category: StylingTaxonomyCategory;
+  optionById: Map<string, StylingTaxonomyOption>;
+}
+
+let cachedStylingPresetById: Map<string, StylingPresetSpec> | null = null;
+function getStylingPresetByIdMap(): Map<string, StylingPresetSpec> {
+  if (!cachedStylingPresetById) {
+    cachedStylingPresetById = new Map(STYLING_PRESETS.map((p) => [p.id, p]));
+  }
+  return cachedStylingPresetById;
+}
+
+const STYLING_PRESET_BY_ID = {
+  get(id: string): StylingPresetSpec | undefined {
+    return getStylingPresetByIdMap().get(id);
+  },
+};
+
+let cachedStylingMenuById: Map<string, StylingMenuCategorySpec> | null = null;
+const STYLING_MENU_CATEGORY_BY_ID = {
+  get(id: string): StylingMenuCategorySpec | undefined {
+    if (!cachedStylingMenuById) {
+      cachedStylingMenuById = new Map(STYLING_MENU_CATEGORIES.map((c) => [c.id, c]));
+    }
+    return cachedStylingMenuById.get(id);
+  },
+};
+
+const taxonomyIndexCache = new WeakMap<StylingTaxonomyData, Map<string, IndexedStylingCategory>>();
+const mergedHairOptionsCache = new WeakMap<StylingTaxonomyCategory, StylingTaxonomyOption[]>();
+const mergedHairOptionMapCache = new WeakMap<
+  StylingTaxonomyCategory,
+  Map<string, StylingTaxonomyOption>
+>();
+let femalePropOptionByIdCache: Map<string, StylingTaxonomyOption> | null = null;
+
+function getTaxonomyIndex(taxonomy: StylingTaxonomyData): Map<string, IndexedStylingCategory> {
+  let indexed = taxonomyIndexCache.get(taxonomy);
+  if (!indexed) {
+    indexed = new Map();
+    for (let i = 0; i < taxonomy.categories.length; i += 1) {
+      const cat = taxonomy.categories[i];
+      const optionById = new Map<string, StylingTaxonomyOption>();
+      for (let j = 0; j < cat.options.length; j += 1) {
+        optionById.set(cat.options[j].id, cat.options[j]);
+      }
+      indexed.set(cat.id, { category: cat, optionById });
+    }
+    taxonomyIndexCache.set(taxonomy, indexed);
+  }
+  return indexed;
+}
+
 export function getStylingCategory(
   taxonomy: StylingTaxonomyData | undefined,
   categoryId: string,
 ): StylingTaxonomyCategory | undefined {
   const source = taxonomy?.categories?.length ? taxonomy : FALLBACK_STYLING_TAXONOMY;
-  return source.categories.find((c) => c.id === categoryId);
+  return getTaxonomyIndex(source).get(categoryId)?.category;
 }
 
 /** Returns a styling category merged with built-in female hairstyle or prop catalogs when active. */
@@ -2227,10 +2306,15 @@ export function getMergedStylingCategory(
   const cat = getStylingCategory(taxonomy, categoryId);
   if (!cat) return undefined;
   if (categoryId === 'hair') {
+    let options = mergedHairOptionsCache.get(cat);
+    if (!options) {
+      options = mergeFemaleHairstyleOptions(cat.options);
+      mergedHairOptionsCache.set(cat, options);
+    }
     return {
       ...cat,
       template_slot: 'hair',
-      options: mergeFemaleHairstyleOptions(cat.options),
+      options,
     };
   }
   if (categoryId === 'furniture') {
@@ -2262,7 +2346,38 @@ export function findStylingOption(
   categoryId: string,
   optionId: string,
 ): StylingTaxonomyOption | undefined {
-  return getMergedStylingCategory(taxonomy, categoryId)?.options.find((o) => o.id === optionId);
+  const source = taxonomy?.categories?.length ? taxonomy : FALLBACK_STYLING_TAXONOMY;
+  const indexed = getTaxonomyIndex(source).get(categoryId);
+  if (!indexed) return undefined;
+  if (categoryId === 'hair') {
+    let optMap = mergedHairOptionMapCache.get(indexed.category);
+    if (!optMap) {
+      let options = mergedHairOptionsCache.get(indexed.category);
+      if (!options) {
+        options = mergeFemaleHairstyleOptions(indexed.category.options);
+        mergedHairOptionsCache.set(indexed.category, options);
+      }
+      optMap = new Map();
+      for (let i = 0; i < options.length; i += 1) {
+        optMap.set(options[i].id, options[i]);
+      }
+      mergedHairOptionMapCache.set(indexed.category, optMap);
+    }
+    return optMap.get(optionId);
+  }
+  if (categoryId === 'furniture') {
+    if (!femalePropOptionByIdCache) {
+      femalePropOptionByIdCache = new Map();
+      for (let i = 0; i < FEMALE_PROP_TAXONOMY_OPTIONS.length; i += 1) {
+        femalePropOptionByIdCache.set(
+          FEMALE_PROP_TAXONOMY_OPTIONS[i].id,
+          FEMALE_PROP_TAXONOMY_OPTIONS[i],
+        );
+      }
+    }
+    return femalePropOptionByIdCache.get(optionId);
+  }
+  return indexed.optionById.get(optionId);
 }
 
 export function isGarmentOrDiagramStylingSlot(categoryId: string): boolean {
@@ -2353,8 +2468,13 @@ export function hasSubstantiveStylingChange(params: {
 }
 
 function truncateRunes(input: string, maxRunes: number): string {
-  const chars = Array.from(input.trim());
-  return chars.length <= maxRunes ? chars.join('') : chars.slice(0, maxRunes).join('');
+  const trimmed = input.trim();
+  // UTF-16 code units are always >= Unicode scalar code points, so this avoids Array.from().
+  if (trimmed.length <= maxRunes) {
+    return trimmed;
+  }
+  const chars = Array.from(trimmed);
+  return chars.length <= maxRunes ? trimmed : chars.slice(0, maxRunes).join('');
 }
 
 /** Returns true when `/api/influencer/v1/options` advertises `retouch` in `styling.modes`. */

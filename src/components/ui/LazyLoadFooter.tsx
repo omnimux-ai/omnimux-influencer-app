@@ -1,4 +1,5 @@
 import { RefreshCw } from 'lucide-react-native';
+import { memo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -10,7 +11,7 @@ export interface LazyLoadFooterProps {
   orientation?: 'vertical' | 'horizontal';
 }
 
-export function LazyLoadFooter(props: LazyLoadFooterProps) {
+export const LazyLoadFooter = memo(function LazyLoadFooter(props: LazyLoadFooterProps) {
   const accent = useThemeAccent();
   const orientation = props.orientation ?? 'vertical';
 
@@ -56,7 +57,7 @@ export function LazyLoadFooter(props: LazyLoadFooterProps) {
   }
 
   return null;
-}
+});
 
 const styles = StyleSheet.create({
   verticalLoading: {

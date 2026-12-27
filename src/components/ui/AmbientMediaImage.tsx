@@ -6,9 +6,8 @@ import {
   type ImageTransition,
 } from 'expo-image';
 import type { VideoThumbnail } from 'expo-video';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   Easing,
@@ -16,6 +15,7 @@ import {
   View,
   type LayoutChangeEvent,
 } from 'react-native';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import {
   type AmbientMediaLoadingPlaceholderMode,
   isRemoteMediaSource,
@@ -69,6 +69,7 @@ export interface AmbientMediaImageProps {
   accessibilityLabel?: string;
   recyclingKey?: string;
   cachePolicy?: 'none' | 'disk' | 'memory' | 'memory-disk';
+  enforceEarlyResizing?: boolean;
   priority?: 'low' | 'normal' | 'high';
   transition?: number | ImageTransition | null;
   loadingPlaceholder?: AmbientMediaLoadingPlaceholderMode;
@@ -93,7 +94,7 @@ function getSourceIdentityKey(source: AmbientMediaSource, recyclingKey?: string)
  * layers so dynamically toggling `fit` preserves container measurements and
  * never mutates a sharp foreground node into a blurred backdrop node.
  */
-export function AmbientMediaImage(props: AmbientMediaImageProps) {
+export const AmbientMediaImage = memo(function AmbientMediaImage(props: AmbientMediaImageProps) {
   const {
     source,
     fit,
@@ -105,7 +106,8 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
     opacity,
     accessibilityLabel,
     recyclingKey,
-    cachePolicy = 'memory-disk',
+    cachePolicy = 'disk',
+    enforceEarlyResizing = true,
     priority,
     transition,
     loadingPlaceholder = 'shimmer',
@@ -125,8 +127,8 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
     key: string;
     status: 'loaded' | 'error';
   } | null>(null);
-  const [reduceMotion, setReduceMotion] = useState(false);
-  const [pulseAnim] = useState(() => new Animated.Value(0.65));
+  const { reduceMotion } = useAccessibilityPrefs();
+  const pulseAnim = useRef(new Animated.Value(0.65)).current;
 
   const isRemote = isRemoteMediaSource(source);
   const settledStatus = settled && settled.key === sourceKey ? settled.status : 'idle';
@@ -142,19 +144,6 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
       : isRemote && loadingPlaceholder !== 'none'
         ? { duration: 150, effect: 'cross-dissolve' as const }
         : undefined;
-
-  useEffect(() => {
-    if (!showPlaceholder) return;
-    let mounted = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (mounted) setReduceMotion(enabled);
-    });
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => {
-      mounted = false;
-      sub.remove();
-    };
-  }, [showPlaceholder]);
 
   useEffect(() => {
     if (!showPlaceholder || reduceMotion) {
@@ -217,6 +206,11 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
   const foregroundPosition: ImageContentPosition =
     foregroundFit === 'cover' ? (contentPosition ?? (isAmbient ? 'center' : 'top')) : 'center';
 
+  const showAmbientBackdrop =
+    isAmbient &&
+    !hasStudioBackdrop &&
+    !(activeMediaSize && containerSize && foregroundFit === 'cover');
+
   return (
     <View
       style={[
@@ -226,7 +220,7 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
       ]}
       onLayout={handleLayout}
     >
-      {isAmbient && !hasStudioBackdrop ? (
+      {showAmbientBackdrop ? (
         <Image
           key="backdrop"
           source={source}
@@ -244,11 +238,13 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
           contentFit="cover"
           contentPosition="center"
           blurRadius={blurRadius}
-          cachePolicy={cachePolicy}
+          cachePolicy="disk"
+          enforceEarlyResizing={enforceEarlyResizing}
+          priority="low"
           transition={effectiveTransition}
         />
       ) : null}
-      {isAmbient && !hasStudioBackdrop && safeScrimOpacity > 0 ? (
+      {showAmbientBackdrop && safeScrimOpacity > 0 ? (
         <View
           key="scrim"
           pointerEvents="none"
@@ -267,6 +263,7 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
         contentFit={foregroundFit}
         contentPosition={foregroundPosition}
         cachePolicy={cachePolicy}
+        enforceEarlyResizing={enforceEarlyResizing}
         priority={priority}
         transition={effectiveTransition}
         onLoad={(event) => {
@@ -294,7 +291,7 @@ export function AmbientMediaImage(props: AmbientMediaImageProps) {
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   root: {

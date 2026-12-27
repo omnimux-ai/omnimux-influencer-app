@@ -178,7 +178,7 @@ describe('lazy-load UI & store contracts', () => {
     expect(homeSrc).toContain('<FlatList<HeroTemplateItem[]>');
     expect(homeSrc).toContain('data={showEmptyExplore ? [] : templateRows}');
 
-    expect(catalogHookSrc).toContain('loadMoreError: items.isFetchNextPageError');
+    expect(catalogHookSrc).toMatch(/loadMoreError\s*(?::|=)\s*items\.isFetchNextPageError/);
     expect(catalogHookSrc).toContain('loadMoreInFlightKeyRef');
 
     expect(storeSrc).toContain('loadMoreLiveTasks');

@@ -155,6 +155,8 @@ export function CreatorOnboardingSheet() {
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             contentPosition="top"
+            cachePolicy="disk"
+            enforceEarlyResizing
             accessibilityIgnoresInvertColors
           />
         </View>
@@ -233,6 +235,8 @@ export function CreatorOnboardingSheet() {
                       style={StyleSheet.absoluteFill}
                       contentFit="cover"
                       contentPosition="top"
+                      cachePolicy="disk"
+                      enforceEarlyResizing
                       accessibilityIgnoresInvertColors
                     />
                     <GradientScrim stops={ROLE_CARD_SCRIM_STOPS} />

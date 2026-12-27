@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, Play, Search, Trash2, X } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -51,6 +51,89 @@ import { useThemeAccent } from '@/theme/use-theme-accent';
 
 const SEARCH_DEBOUNCE_MS = 280;
 const SEARCH_PAGE_SIZE = 20;
+const TEMPLATE_CARD_SCRIM_STOPS = [
+  { offset: '55%', color: COLORS.mediaScrim, opacity: 0 },
+  { offset: '100%', color: COLORS.mediaScrim, opacity: 0.82 },
+] as const;
+
+const SearchTemplateCard = memo(function SearchTemplateCard({
+  item,
+  onPress,
+}: {
+  item: ExploreCatalogTemplate;
+  onPress: (item: HeroTemplateItem) => void;
+}) {
+  const durationLabel = formatTemplateDurationSec(item.duration);
+  const handlePress = useCallback(() => {
+    onPress(item);
+  }, [item, onPress]);
+  return (
+    <SpringPressable
+      accessibilityRole="button"
+      accessibilityLabel={
+        durationLabel ? `播放模板 ${item.title} ${durationLabel}` : `播放模板 ${item.title}`
+      }
+      haptic
+      pressScale={0.97}
+      onPress={handlePress}
+      containerStyle={styles.templateCardWrap}
+      style={styles.templateCard}
+    >
+      <Image
+        source={item.coverAsset}
+        style={StyleSheet.absoluteFill}
+        contentFit="cover"
+        contentPosition="top"
+        cachePolicy="disk"
+        enforceEarlyResizing
+        recyclingKey={item.id}
+      />
+      <View pointerEvents="none" style={styles.templatePlayBadgeWrap}>
+        <View style={styles.templatePlayBadge}>
+          <Play
+            size={12}
+            color={COLORS.textPrimary}
+            fill={COLORS.textPrimary}
+            style={styles.templatePlayIconOffset}
+          />
+        </View>
+      </View>
+      <GradientScrim stops={TEMPLATE_CARD_SCRIM_STOPS} />
+      <View pointerEvents="none" style={styles.templateMetaRow}>
+        <Text style={styles.templateTitle} numberOfLines={1}>
+          {item.title}
+        </Text>
+        {durationLabel ? (
+          <Text style={styles.templateDuration} numberOfLines={1}>
+            {durationLabel}
+          </Text>
+        ) : null}
+      </View>
+    </SpringPressable>
+  );
+});
+
+const SearchTemplateRow = memo(function SearchTemplateRow({
+  row,
+  isNext,
+  onPressCard,
+}: {
+  row: ExploreCatalogTemplate[];
+  isNext: boolean;
+  onPressCard: (item: HeroTemplateItem) => void;
+}) {
+  return (
+    <View style={[styles.templateRow, isNext && styles.templateRowNext]}>
+      {row.map((item) => (
+        <SearchTemplateCard key={item.id} item={item} onPress={onPressCard} />
+      ))}
+      {row.length === 1 ? <View style={styles.templateGridSpacer} /> : null}
+    </View>
+  );
+});
+
+const searchRowKeyExtractor = (row: ExploreCatalogTemplate[], idx: number) =>
+  row.map((item) => item.id).join('_') || `search_row_${idx}`;
 
 export default function SearchScreen() {
   const insets = useSafeAreaInsets();
@@ -70,23 +153,12 @@ export default function SearchScreen() {
 
   const dataMode = useAuthStore((s) => s.dataMode);
   const token = useAuthStore((s) => s.token);
-  const showToast = useToastStore((s) => s.show);
 
-  const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
-  const commitPickedRefVideoFromSearch = useWorkbenchStore((s) => s.commitPickedRefVideoFromSearch);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
   const dislikedTemplateIds = useWorkbenchStore((s) => s.dislikedTemplateIds);
   const favoriteTemplates = useWorkbenchStore((s) => s.favoriteTemplates);
   const recentSearches = useWorkbenchStore((s) => s.recentSearches);
   const hotSearchKeywords = useWorkbenchStore((s) => s.hotSearchKeywords);
-  const addRecentSearch = useWorkbenchStore((s) => s.addRecentSearch);
-  const removeRecentSearch = useWorkbenchStore((s) => s.removeRecentSearch);
-  const clearRecentSearches = useWorkbenchStore((s) => s.clearRecentSearches);
-  const loadHotSearchKeywords = useWorkbenchStore((s) => s.loadHotSearchKeywords);
-  const reportTemplateSearchQuery = useWorkbenchStore((s) => s.reportTemplateSearchQuery);
-  const recordFeedEvent = useWorkbenchStore((s) => s.recordFeedEvent);
-  const dislikeTemplate = useWorkbenchStore((s) => s.dislikeTemplate);
-  const toggleFavoriteTemplate = useWorkbenchStore((s) => s.toggleFavoriteTemplate);
 
   const initialQuery = useMemo(
     () => (typeof initialQueryParam === 'string' ? normalizeTemplateSearchQuery(initialQueryParam) : ''),
@@ -134,8 +206,10 @@ export default function SearchScreen() {
   const hotRows = useMemo(() => chunkTemplateRows(hotSearchKeywords, 2), [hotSearchKeywords]);
 
   useEffect(() => {
-    void loadHotSearchKeywords();
-  }, [loadHotSearchKeywords, dataMode]);
+    const store = useWorkbenchStore.getState();
+    void store.ensureDeferredHydration();
+    void store.loadHotSearchKeywords();
+  }, [dataMode]);
 
   useEffect(() => {
     return () => {
@@ -148,6 +222,7 @@ export default function SearchScreen() {
     async (rawQuery: string, resultCount: number, source: ExploreSearchSource) => {
       const normalized = normalizeTemplateSearchQuery(rawQuery);
       if (!normalized) return;
+      const { addRecentSearch, reportTemplateSearchQuery } = useWorkbenchStore.getState();
       addRecentSearch(normalized);
       const dedupeKey = normalized.toLowerCase();
       if (committedKeysRef.current.has(dedupeKey)) return;
@@ -161,7 +236,7 @@ export default function SearchScreen() {
         setQueuedNoticeQuery(normalized);
       }
     },
-    [addRecentSearch, reportTemplateSearchQuery],
+    [],
   );
 
   const executeSearch = useCallback(
@@ -213,7 +288,7 @@ export default function SearchScreen() {
         setLoadingMore(false);
         setHasSearched(true);
         if (opts.commitSource) {
-          addRecentSearch(query);
+          useWorkbenchStore.getState().addRecentSearch(query);
         }
         return;
       }
@@ -298,7 +373,6 @@ export default function SearchScreen() {
       }
     },
     [
-      addRecentSearch,
       commitQueryForHistoryAndCrawl,
       dataMode,
       dislikedTemplateIds,
@@ -403,41 +477,35 @@ export default function SearchScreen() {
     setPreviewSessionTemplates(null);
   }, []);
 
-  const handleTemplateOpen = useCallback(
-    (tpl: HeroTemplateItem) => {
-      recordFeedEvent({
-        event_type: 'template_open',
-        template_id: tpl.id,
-        rec_trace_id: tpl.recTraceId,
-        category: tpl.category,
-        tags: tpl.tags,
-      });
-    },
-    [recordFeedEvent],
-  );
+  const handleTemplateOpen = useCallback((tpl: HeroTemplateItem) => {
+    useWorkbenchStore.getState().recordFeedEvent({
+      event_type: 'template_open',
+      template_id: tpl.id,
+      rec_trace_id: tpl.recTraceId,
+      category: tpl.category,
+      tags: tpl.tags,
+    });
+  }, []);
 
-  const handlePreviewOutcome = useCallback(
-    (payload: TemplatePreviewOutcomePayload) => {
-      recordFeedEvent({
-        event_type: payload.outcome,
-        template_id: payload.template.id,
-        rec_trace_id: payload.template.recTraceId,
-        category: payload.template.category,
-        tags: payload.template.tags,
-        watch_ms: payload.watchMs,
-        duration_ms: payload.durationMs,
-        loop_count: payload.loopCount,
-      });
-    },
-    [recordFeedEvent],
-  );
+  const handlePreviewOutcome = useCallback((payload: TemplatePreviewOutcomePayload) => {
+    useWorkbenchStore.getState().recordFeedEvent({
+      event_type: payload.outcome,
+      template_id: payload.template.id,
+      rec_trace_id: payload.template.recTraceId,
+      category: payload.template.category,
+      tags: payload.template.tags,
+      watch_ms: payload.watchMs,
+      duration_ms: payload.durationMs,
+      loop_count: payload.loopCount,
+    });
+  }, []);
 
   const handleDislikeTemplate = useCallback(
     (tpl: HeroTemplateItem) => {
       const sourceList = previewSessionTemplates ?? visibleResults;
       const currentIdx = sourceList.findIndex((item) => item.id === tpl.id);
       const remaining = sourceList.filter((item) => item.id !== tpl.id);
-      dislikeTemplate(tpl);
+      useWorkbenchStore.getState().dislikeTemplate(tpl);
       setResults((prev) => prev.filter((item) => item.id !== tpl.id));
       if (previewSessionTemplates) {
         setPreviewSessionTemplates(remaining.length > 0 ? remaining : null);
@@ -450,15 +518,12 @@ export default function SearchScreen() {
         );
       }
     },
-    [dislikeTemplate, previewSessionTemplates, previewTemplate?.id, visibleResults],
+    [previewSessionTemplates, previewTemplate?.id, visibleResults],
   );
 
-  const handleToggleFavoriteTemplate = useCallback(
-    (tpl: HeroTemplateItem) => {
-      void toggleFavoriteTemplate(tpl);
-    },
-    [toggleFavoriteTemplate],
-  );
+  const handleToggleFavoriteTemplate = useCallback((tpl: HeroTemplateItem) => {
+    void useWorkbenchStore.getState().toggleFavoriteTemplate(tpl);
+  }, []);
 
   const flushPendingRemake = useCallback(() => {
     if (pendingNavTimerRef.current) {
@@ -469,6 +534,8 @@ export default function SearchScreen() {
     if (!target) return;
     pendingRemakeRef.current = null;
 
+    const { prepareRemake, commitPickedRefVideoFromSearch } = useWorkbenchStore.getState();
+    const showToast = useToastStore.getState().show;
     const video = buildTemplateRefVideo(target, dataMode);
     if (searchMode === 'pick') {
       if (!video) {
@@ -487,11 +554,11 @@ export default function SearchScreen() {
     }
     prepareRemake({ video });
     router.push('/remake');
-  }, [commitPickedRefVideoFromSearch, dataMode, prepareRemake, router, safeBack, searchMode, showToast]);
+  }, [dataMode, router, safeBack, searchMode]);
 
   const handleTemplateRemake = useCallback(
     (tpl: HeroTemplateItem) => {
-      recordFeedEvent({
+      useWorkbenchStore.getState().recordFeedEvent({
         event_type: 'remake_click',
         template_id: tpl.id,
         rec_trace_id: tpl.recTraceId,
@@ -506,7 +573,14 @@ export default function SearchScreen() {
       }
       pendingNavTimerRef.current = setTimeout(flushPendingRemake, Platform.OS === 'ios' ? 360 : 60);
     },
-    [flushPendingRemake, recordFeedEvent],
+    [flushPendingRemake],
+  );
+
+  const renderSearchRow = useCallback(
+    ({ item: row, index }: { item: ExploreCatalogTemplate[]; index: number }) => (
+      <SearchTemplateRow row={row} isNext={index > 0} onPressCard={handleOpenTemplatePreview} />
+    ),
+    [handleOpenTemplatePreview],
   );
 
   const showResultsView = normalizeTemplateSearchQuery(inputText).length > 0;
@@ -604,7 +678,7 @@ export default function SearchScreen() {
                       accessibilityLabel="清空全部最近搜索"
                       hitSlop={6}
                       onPress={() => {
-                        clearRecentSearches();
+                        useWorkbenchStore.getState().clearRecentSearches();
                         setEditingHistory(false);
                       }}
                       style={({ pressed }) => [styles.textActionBtn, pressed && styles.pressed]}
@@ -650,7 +724,7 @@ export default function SearchScreen() {
                         if (recentSearches.length <= 1) {
                           setEditingHistory(false);
                         }
-                        removeRecentSearch(item.query);
+                        useWorkbenchStore.getState().removeRecentSearch(item.query);
                       } else {
                         handleExplicitSubmit(item.query, 'recent');
                       }
@@ -718,7 +792,7 @@ export default function SearchScreen() {
         <FlatList<ExploreCatalogTemplate[]>
           style={styles.bodyScroll}
           data={loading || searchError ? [] : resultRows}
-          keyExtractor={(row, idx) => row.map((item) => item.id).join('_') || `search_row_${idx}`}
+          keyExtractor={searchRowKeyExtractor}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
@@ -812,67 +886,7 @@ export default function SearchScreen() {
               />
             ) : undefined
           }
-          renderItem={({ item: row, index }) => (
-            <View style={[styles.templateRow, index > 0 && styles.templateRowNext]}>
-              {row.map((item) => {
-                const durationLabel = formatTemplateDurationSec(item.duration);
-                return (
-                  <SpringPressable
-                    key={item.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      durationLabel
-                        ? `播放模板 ${item.title} ${durationLabel}`
-                        : `播放模板 ${item.title}`
-                    }
-                    haptic
-                    pressScale={0.97}
-                    onPress={() => handleOpenTemplatePreview(item)}
-                    containerStyle={styles.templateCardWrap}
-                    style={styles.templateCard}
-                  >
-                    <Image
-                      source={item.coverAsset}
-                      style={StyleSheet.absoluteFill}
-                      contentFit="cover"
-                      contentPosition="top"
-                    />
-                    <View pointerEvents="none" style={styles.templatePlayBadgeWrap}>
-                      <GlassSurface
-                        variant="clear"
-                        allowLiquidGlass={false}
-                        style={styles.templatePlayBadge}
-                      >
-                        <Play
-                          size={12}
-                          color={COLORS.textPrimary}
-                          fill={COLORS.textPrimary}
-                          style={styles.templatePlayIconOffset}
-                        />
-                      </GlassSurface>
-                    </View>
-                    <GradientScrim
-                      stops={[
-                        { offset: '55%', color: COLORS.mediaScrim, opacity: 0 },
-                        { offset: '100%', color: COLORS.mediaScrim, opacity: 0.82 },
-                      ]}
-                    />
-                    <View pointerEvents="none" style={styles.templateMetaRow}>
-                      <Text style={styles.templateTitle} numberOfLines={1}>
-                        {item.title}
-                      </Text>
-                      {durationLabel ? (
-                        <Text style={styles.templateDuration} numberOfLines={1}>
-                          {durationLabel}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </SpringPressable>
-                );
-              })}
-              {row.length === 1 ? <View style={styles.templateGridSpacer} /> : null}
-            </View>
-          )}
+          renderItem={renderSearchRow}
         />
       )}
 
@@ -1112,6 +1126,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: RADII.pill,
+    backgroundColor: COLORS.mediaDim,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: COLORS.glassBorder,
     alignItems: 'center',

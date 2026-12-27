@@ -458,6 +458,8 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
                     source={frame.thumbnail ?? frame.uri ?? video.cover}
                     style={styles.filmstripCellImg}
                     contentFit="cover"
+                    cachePolicy="disk"
+                    enforceEarlyResizing
                   />
                 ) : (
                   <View style={styles.filmstripPlaceholder} />

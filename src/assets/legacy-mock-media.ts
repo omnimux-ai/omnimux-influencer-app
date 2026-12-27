@@ -1,0 +1,42 @@
+import type { ImageSourcePropType } from 'react-native';
+
+function unwrapBundledAsset(mod: unknown): ImageSourcePropType {
+  if (
+    typeof mod === 'object' &&
+    mod !== null &&
+    'uri' in mod &&
+    typeof (mod as { uri?: unknown }).uri === 'string'
+  ) {
+    return (mod as { uri: string }).uri as unknown as ImageSourcePropType;
+  }
+  return mod as ImageSourcePropType;
+}
+
+/**
+ * Legacy pre-Starmiro assets retained solely for unreferenced `src/services/api/mock-adapter.ts`.
+ * Keeping them out of `influencer-media.ts` excludes ~1 MB of dead bundled images from active builds.
+ */
+export const LEGACY_MOCK_MEDIA_ASSETS = {
+  preset01: unwrapBundledAsset(require('../../assets/influencer/f57991a7dd53b8c5.webp')),
+  preset01Sheet: unwrapBundledAsset(require('../../assets/influencer/30ecbb7cf75fecb8.webp')),
+  preset38: unwrapBundledAsset(require('../../assets/influencer/a2008147bba69969.webp')),
+  preset38Sheet: unwrapBundledAsset(require('../../assets/influencer/d5748d5006556e06.webp')),
+  preset36: unwrapBundledAsset(require('../../assets/influencer/ce60ac93e58164ad.webp')),
+  preset36Sheet: unwrapBundledAsset(require('../../assets/influencer/0ce2c57ee847cbcd.webp')),
+  preset15: unwrapBundledAsset(require('../../assets/influencer/6624ee60038d09d3.webp')),
+  preset15Sheet: unwrapBundledAsset(require('../../assets/influencer/ed7646f850b9bb2b.webp')),
+  motionCountryside: unwrapBundledAsset(require('../../assets/influencer/ca33413469f4b566.webp')),
+  motionOrangeJacket: unwrapBundledAsset(require('../../assets/influencer/23547425f8ad3d8b.webp')),
+  motionUmbrella: unwrapBundledAsset(require('../../assets/influencer/aeeaea6171a3f513.webp')),
+  motionSelfie: unwrapBundledAsset(require('../../assets/influencer/929ec359b5b83766.webp')),
+  trendSeaside: unwrapBundledAsset(require('../../assets/influencer/8b22b4de253e0ffa.webp')),
+  trendJersey: unwrapBundledAsset(require('../../assets/influencer/e963a04f3601524f.webp')),
+  trendArcade: unwrapBundledAsset(require('../../assets/influencer/021719bd1d377eaf.webp')),
+  styleCel: unwrapBundledAsset(require('../../assets/influencer/3dfb922fa586ea147aaaf3f07720b4e0437266877f658d56d65c65768cf1455b.webp')),
+  styleYarn: unwrapBundledAsset(require('../../assets/influencer/0575005a6e0d97fd002958c24d232bbbb08f260c7d491ac5b0dd9fc1800682e0.webp')),
+  styleFelt: unwrapBundledAsset(require('../../assets/influencer/4578b9bb40c79f80e10f0e7b1e9db8112ccfec58465059ca63acb9df9f74ae4a.webp')),
+  styleAnime3d: unwrapBundledAsset(require('../../assets/influencer/596f2ce4c84660a458ea4fd41e50f96b39f425d415a5723e8ce272a2fddf96c1.webp')),
+  bannerMotion: unwrapBundledAsset(require('../../assets/influencer/motion-transfer-preview.webp')),
+  bannerReplace: unwrapBundledAsset(require('../../assets/influencer/object-swap-preview.webp')),
+  bannerRecreate: unwrapBundledAsset(require('../../assets/influencer/recreate-preview.webp')),
+} as const;

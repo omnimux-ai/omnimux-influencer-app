@@ -101,6 +101,8 @@ export function RetouchCloudPickBar(props: RetouchCloudPickBarProps) {
                     style={StyleSheet.absoluteFill}
                     contentFit="cover"
                     contentPosition="top"
+                    cachePolicy="disk"
+                    enforceEarlyResizing
                   />
                 )}
               </Pressable>

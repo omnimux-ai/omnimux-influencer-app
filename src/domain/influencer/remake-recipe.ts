@@ -941,14 +941,32 @@ export function compileRemakePrompt(
   imageRefs?: MotionPromptReference[],
   customPrompt?: string,
 ): string {
-  const parts: string[] = [];
+  let refIndexByDim: Partial<Record<StyleDimensionId, number>> | null = null;
+  let customTags = '';
+  if (imageRefs && imageRefs.length > 0) {
+    for (let i = 0; i < imageRefs.length; i += 1) {
+      const ref = imageRefs[i];
+      if (ref.imageIndex <= 1) continue;
+      if (ref.dim) {
+        if (!refIndexByDim) refIndexByDim = {};
+        if (refIndexByDim[ref.dim] === undefined) {
+          refIndexByDim[ref.dim] = ref.imageIndex;
+        }
+      } else if (ref.kind === 'custom') {
+        const tag = `@图片${ref.imageIndex}`;
+        customTags = customTags ? `${customTags}、${tag}` : tag;
+      }
+    }
+  }
 
-  for (const dim of STYLE_REFERENCE_ORDER) {
+  const parts: string[] = [];
+  for (let i = 0; i < STYLE_REFERENCE_ORDER.length; i += 1) {
+    const dim = STYLE_REFERENCE_ORDER[i];
     const val = overrides[dim];
     if (!val || val === FOLLOW_STYLE_OVERRIDE_ID) continue;
-    const matched = (imageRefs ?? []).find((r) => r.dim === dim && r.imageIndex > 1);
-    if (matched) {
-      parts.push(`${DIM_LABELS[dim]}参考 @图片${matched.imageIndex}`);
+    const matchedIndex = refIndexByDim ? refIndexByDim[dim] : undefined;
+    if (matchedIndex !== undefined) {
+      parts.push(`${DIM_LABELS[dim]}参考 @图片${matchedIndex}`);
       continue;
     }
     if (val === CUSTOM_STYLE_OVERRIDE_ID) {
@@ -959,19 +977,17 @@ export function compileRemakePrompt(
     parts.push(`${DIM_LABELS[dim]}采用 ${label}`);
   }
 
-  const customImageRefs = (imageRefs ?? []).filter(
-    (ref) => ref.kind === 'custom' && !ref.dim && ref.imageIndex > 1,
-  );
-  if (customImageRefs.length > 0) {
-    const customTags = customImageRefs.map((ref) => `@图片${ref.imageIndex}`).join('、');
+  if (customTags) {
     parts.push(`补充参考图 ${customTags}`);
   }
 
-  const cleanCustomPrompt = customPrompt
-    ? sanitizeMotionPrompt(customPrompt).slice(0, REMAKE_CUSTOM_PROMPT_MAX_LENGTH).trim()
-    : '';
-  if (cleanCustomPrompt) {
-    parts.push(cleanCustomPrompt);
+  if (customPrompt) {
+    const cleanCustomPrompt = sanitizeMotionPrompt(customPrompt)
+      .slice(0, REMAKE_CUSTOM_PROMPT_MAX_LENGTH)
+      .trim();
+    if (cleanCustomPrompt) {
+      parts.push(cleanCustomPrompt);
+    }
   }
 
   if (parts.length === 0) {

@@ -22,12 +22,37 @@ import { InkButton } from './InkButton';
 import { SpringPressable } from './SpringPressable';
 
 export function GlobalAuthAndPaywallModals() {
+  return (
+    <>
+      <AuthLoginSheet />
+      <PaywallSheetGate />
+    </>
+  );
+}
+
+function PaywallSheetGate() {
+  const paywallOpen = useAuthStore((s) => s.paywallOpen);
+  const [mounted, setMounted] = useState(paywallOpen);
+  if (paywallOpen && !mounted) {
+    setMounted(true);
+  }
+  useEffect(() => {
+    if (paywallOpen || !mounted) return;
+    const timer = setTimeout(() => setMounted(false), 320);
+    return () => clearTimeout(timer);
+  }, [paywallOpen, mounted]);
+  if (!mounted) {
+    return null;
+  }
+  return <PaywallSheetContent paywallOpen={paywallOpen} />;
+}
+
+function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
   const accent = useThemeAccent();
   const router = useRouter();
   const dataMode = useAuthStore((s) => s.dataMode);
   const credits = useAuthStore((s) => s.credits);
 
-  const paywallOpen = useAuthStore((s) => s.paywallOpen);
   const pendingPaywall = useAuthStore((s) => s.pendingPaywall);
   const billingCatalog = useAuthStore((s) => s.billingCatalog);
   const billingMe = useAuthStore((s) => s.billingMe);
@@ -90,10 +115,7 @@ export function GlobalAuthAndPaywallModals() {
     : undefined;
 
   return (
-    <>
-      <AuthLoginSheet />
-
-      <BottomSheetModal
+    <BottomSheetModal
         visible={paywallOpen}
         title="星钻不足"
         presentation="overlay"
@@ -248,7 +270,6 @@ export function GlobalAuthAndPaywallModals() {
           ) : null}
         </View>
       </BottomSheetModal>
-    </>
   );
 }
 

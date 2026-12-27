@@ -89,6 +89,8 @@ export default function AboutScreen() {
               source={MEDIA_ASSETS.brandIcon as string | number}
               style={StyleSheet.absoluteFill}
               contentFit="cover"
+              cachePolicy="disk"
+              enforceEarlyResizing
               accessibilityLabel={APP_ABOUT_COPY.brandName}
             />
           </View>

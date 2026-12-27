@@ -18,13 +18,28 @@ import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE } from '@/theme/tokens';
 
 export function OnboardingPortraitReadySheet() {
+  const onboardingReadyIdentityId = useWorkbenchStore((s) => s.onboardingReadyIdentityId);
+  if (!onboardingReadyIdentityId) {
+    return null;
+  }
+  return (
+    <OnboardingPortraitReadySheetContent
+      onboardingReadyIdentityId={onboardingReadyIdentityId}
+    />
+  );
+}
+
+function OnboardingPortraitReadySheetContent({
+  onboardingReadyIdentityId,
+}: {
+  onboardingReadyIdentityId: string;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const dataMode = useAuthStore((s) => s.dataMode);
   const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
   const paywallOpen = useAuthStore((s) => s.paywallOpen);
 
-  const onboardingReadyIdentityId = useWorkbenchStore((s) => s.onboardingReadyIdentityId);
   const dismissOnboardingReadySheet = useWorkbenchStore((s) => s.dismissOnboardingReadySheet);
   const identities = useWorkbenchStore((s) => s.identities);
   const userPreferences = useWorkbenchStore((s) => s.userPreferences);
@@ -118,6 +133,8 @@ export function OnboardingPortraitReadySheet() {
               style={StyleSheet.absoluteFill}
               contentFit="cover"
               contentPosition="top"
+              cachePolicy="disk"
+              enforceEarlyResizing
             />
           </View>
           <View style={styles.identityMeta}>
@@ -160,6 +177,8 @@ export function OnboardingPortraitReadySheet() {
                         style={StyleSheet.absoluteFill}
                         contentFit="cover"
                         contentPosition="top"
+                        cachePolicy="disk"
+                        enforceEarlyResizing
                       />
                     </View>
                     <Text style={styles.cardTitle} numberOfLines={1}>

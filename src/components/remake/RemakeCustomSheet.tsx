@@ -178,6 +178,8 @@ function RemakeCustomSheetContent(props: Omit<RemakeCustomSheetProps, 'visible'>
                     style={[StyleSheet.absoluteFill, isArchived && styles.refThumbArchived]}
                     contentFit="cover"
                     contentPosition="top"
+                    cachePolicy="disk"
+                    enforceEarlyResizing
                   />
                 </Pressable>
                 {isArchived ? (

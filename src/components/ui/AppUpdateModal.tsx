@@ -1,5 +1,5 @@
 import { ExternalLink, RefreshCw } from 'lucide-react-native';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { APP_ABOUT_COPY } from '@/domain/influencer/app-update';
 import { useAppUpdateStore } from '@/stores/app-update-store';
@@ -10,17 +10,9 @@ import { BottomSheetModal } from './BottomSheetModal';
 import { InkButton } from './InkButton';
 
 export function GlobalAppUpdateModal() {
-  const accent = useThemeAccent();
   const evaluation = useAppUpdateStore((s) => s.evaluation);
   const promptVisible = useAppUpdateStore((s) => s.promptVisible);
-  const openingUpdate = useAppUpdateStore((s) => s.openingUpdate);
-  const checkingMode = useAppUpdateStore((s) => s.checkingMode);
-  const snoozePrompt = useAppUpdateStore((s) => s.snoozePrompt);
-  const dismissCurrentRelease = useAppUpdateStore((s) => s.dismissCurrentRelease);
-  const openPendingUpdate = useAppUpdateStore((s) => s.openPendingUpdate);
-  const checkForUpdate = useAppUpdateStore((s) => s.checkForUpdate);
   const syncPromptVisibility = useAppUpdateStore((s) => s.syncPromptVisibility);
-
   const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
   const paywallOpen = useAuthStore((s) => s.paywallOpen);
 
@@ -32,8 +24,41 @@ export function GlobalAppUpdateModal() {
 
   const available = evaluation?.status === 'update_available' ? evaluation : null;
   const visible = Boolean(promptVisible && available);
-  const isForced = Boolean(available?.isForced);
-  const hasDirectAction = Boolean(available && (available.canReloadWeb || available.updateUrl));
+  const [mounted, setMounted] = useState(visible);
+  if (visible && !mounted) {
+    setMounted(true);
+  }
+  useEffect(() => {
+    if (visible || !mounted) return;
+    const timer = setTimeout(() => setMounted(false), 320);
+    return () => clearTimeout(timer);
+  }, [visible, mounted]);
+
+  if (!mounted || !available) {
+    return null;
+  }
+  return <AppUpdateModalContent visible={visible} available={available} />;
+}
+
+function AppUpdateModalContent({
+  visible,
+  available,
+}: {
+  visible: boolean;
+  available: Extract<
+    NonNullable<ReturnType<typeof useAppUpdateStore.getState>['evaluation']>,
+    { status: 'update_available' }
+  >;
+}) {
+  const accent = useThemeAccent();
+  const openingUpdate = useAppUpdateStore((s) => s.openingUpdate);
+  const checkingMode = useAppUpdateStore((s) => s.checkingMode);
+  const snoozePrompt = useAppUpdateStore((s) => s.snoozePrompt);
+  const dismissCurrentRelease = useAppUpdateStore((s) => s.dismissCurrentRelease);
+  const openPendingUpdate = useAppUpdateStore((s) => s.openPendingUpdate);
+  const checkForUpdate = useAppUpdateStore((s) => s.checkForUpdate);
+  const isForced = Boolean(available.isForced);
+  const hasDirectAction = Boolean(available.canReloadWeb || available.updateUrl);
 
   const latestDisplay = available
     ? available.canReloadWeb && available.currentLabel === available.latestLabel

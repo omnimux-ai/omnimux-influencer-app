@@ -689,7 +689,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
                 contentFit="cover"
                 contentPosition="center"
                 allowDownscaling={false}
-                cachePolicy="memory-disk"
+                cachePolicy="disk"
                 priority="high"
                 accessibilityLabel={title ?? '全屏预览图片'}
                 onLoad={(event) => {

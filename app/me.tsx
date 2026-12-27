@@ -188,6 +188,8 @@ export default function MeScreen() {
                 style={StyleSheet.absoluteFill}
                 contentFit="cover"
                 contentPosition="top"
+                cachePolicy="disk"
+                enforceEarlyResizing
               />
             </View>
             <View style={{ flex: 1 }}>

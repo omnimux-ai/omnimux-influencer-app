@@ -164,6 +164,8 @@ export function RetouchComposer(props: RetouchComposerProps) {
                           style={StyleSheet.absoluteFill}
                           contentFit="cover"
                           contentPosition="top"
+                          cachePolicy="disk"
+                          enforceEarlyResizing
                         />
                       )}
                     </View>

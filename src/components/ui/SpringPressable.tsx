@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useEffect, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import {
   Animated,
   Pressable,
@@ -25,7 +25,7 @@ export interface SpringPressableProps extends Omit<PressableProps, 'style' | 'ch
  * Native-driver spring tactile wrapper with interruptible press/release physics.
  * Falls back to static/opacity feedback when Reduce Motion is enabled.
  */
-export function SpringPressable(props: SpringPressableProps) {
+export const SpringPressable = memo(function SpringPressable(props: SpringPressableProps) {
   const {
     children,
     containerStyle,
@@ -43,63 +43,83 @@ export function SpringPressable(props: SpringPressableProps) {
 
   const { reduceMotion } = useAccessibilityPrefs();
   const safeScale = Math.max(0.95, Math.min(1, pressScale));
-  const [scaleAnim] = useState(() => new Animated.Value(1));
+  const useSpring = !reduceMotion && !disableSpring;
+  const scaleAnimRef = useRef<Animated.Value | null>(null);
+  if (useSpring && scaleAnimRef.current === null) {
+    scaleAnimRef.current = new Animated.Value(1);
+  }
 
   useEffect(() => {
-    if (reduceMotion || disableSpring || disabled) {
-      scaleAnim.stopAnimation();
-      scaleAnim.setValue(1);
+    if ((!useSpring || disabled) && scaleAnimRef.current) {
+      scaleAnimRef.current.stopAnimation();
+      scaleAnimRef.current.setValue(1);
     }
-  }, [reduceMotion, disableSpring, disabled, scaleAnim]);
+  }, [useSpring, disabled]);
 
-  const animateTo = (target: number) => {
-    if (reduceMotion || disableSpring || disabled) return;
-    scaleAnim.stopAnimation();
-    Animated.spring(scaleAnim, {
-      toValue: target,
-      ...MOTION_SPRINGS.tactile,
-    }).start();
-  };
+  const animateTo = useCallback(
+    (target: number) => {
+      if (!useSpring || disabled || !scaleAnimRef.current) return;
+      scaleAnimRef.current.stopAnimation();
+      Animated.spring(scaleAnimRef.current, {
+        toValue: target,
+        ...MOTION_SPRINGS.tactile,
+      }).start();
+    },
+    [useSpring, disabled],
+  );
 
-  const handlePressIn = (event: GestureResponderEvent) => {
-    animateTo(safeScale);
-    onPressIn?.(event);
-  };
+  const handlePressIn = useCallback(
+    (event: GestureResponderEvent) => {
+      animateTo(safeScale);
+      onPressIn?.(event);
+    },
+    [animateTo, safeScale, onPressIn],
+  );
 
-  const handlePressOut = (event: GestureResponderEvent) => {
-    animateTo(1);
-    onPressOut?.(event);
-  };
+  const handlePressOut = useCallback(
+    (event: GestureResponderEvent) => {
+      animateTo(1);
+      onPressOut?.(event);
+    },
+    [animateTo, onPressOut],
+  );
 
-  const handlePress = (event: GestureResponderEvent) => {
-    if (disabled) return;
-    if (haptic) {
-      void Haptics.selectionAsync().catch(() => undefined);
-    }
-    onPress?.(event);
-  };
+  const handlePress = useCallback(
+    (event: GestureResponderEvent) => {
+      if (disabled) return;
+      if (haptic) {
+        void Haptics.selectionAsync().catch(() => undefined);
+      }
+      onPress?.(event);
+    },
+    [disabled, haptic, onPress],
+  );
 
-  return (
-    <Animated.View
-      style={[
-        containerStyle,
-        !reduceMotion && !disableSpring && { transform: [{ scale: scaleAnim }] },
+  const pressable = (
+    <Pressable
+      {...rest}
+      disabled={disabled}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      onPress={handlePress}
+      style={({ pressed }) => [
+        style,
+        !useSpring && containerStyle,
+        pressed && !disabled && reduceMotion && { opacity: 0.78 },
+        pressed && !disabled && pressedStyle,
       ]}
     >
-      <Pressable
-        {...rest}
-        disabled={disabled}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        onPress={handlePress}
-        style={({ pressed }) => [
-          style,
-          pressed && !disabled && reduceMotion && { opacity: 0.78 },
-          pressed && !disabled && pressedStyle,
-        ]}
-      >
-        {children}
-      </Pressable>
+      {children}
+    </Pressable>
+  );
+
+  if (!useSpring || !scaleAnimRef.current) {
+    return pressable;
+  }
+
+  return (
+    <Animated.View style={[containerStyle, { transform: [{ scale: scaleAnimRef.current }] }]}>
+      {pressable}
     </Animated.View>
   );
-}
+});

@@ -419,6 +419,10 @@ import {
   loadPersistedStyleDefaults,
   savePersistedStyleDefaults,
 } from '@/services/storage/style-defaults-storage';
+import {
+  loadExploreFeedCache,
+  saveExploreFeedCache,
+} from '@/services/storage/explore-feed-cache-storage';
 import { useAuthStore } from './auth-store';
 import { useToastStore } from './toast-store';
 
@@ -486,6 +490,18 @@ let syncLiveTasksInFlight: Promise<void> | null = null;
 let loadMoreTasksInFlight: Promise<void> | null = null;
 let syncLiveTasksEpoch = 0;
 let hydrateSessionEpoch = 0;
+let activeHydrateKey: string | null = null;
+let activeHydratePromise: Promise<void> | null = null;
+let legacyStorageCleanedThisSession = false;
+let deferredHydrationLoadedScope: IdentityStorageScope | null = null;
+let deferredHydrationInFlight: Promise<void> | null = null;
+let deferredHydrationTarget: {
+  scope: IdentityStorageScope | null;
+  mode: DataMode;
+  epoch: number;
+  scopeChanged: boolean;
+} | null = null;
+let deferredHydrationTimer: ReturnType<typeof setTimeout> | null = null;
 let rawLiveTaskPages: InfluencerTask[][] = [];
 let pricingRefreshEpoch = 0;
 let exploreFeedRequestEpoch = 0;
@@ -933,6 +949,7 @@ interface WorkbenchState {
     token: string | null,
     opts?: { isGuest?: boolean; accountKey?: string | null },
   ) => Promise<void>;
+  ensureDeferredHydration: () => Promise<void>;
   saveUserPreferences: (prefs: UserCreatorPreferences) => Promise<void>;
   skipCreatorOnboarding: () => Promise<void>;
   setExploreCategory: (category: string) => void;
@@ -2414,12 +2431,30 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       token,
       accountKey,
     });
+    const hydrateKey = `${mode}|${token ?? ''}|${isGuest}|${targetScope ?? ''}`;
+    if (
+      activeHydrateKey === hydrateKey &&
+      (get().hydratedScope === targetScope || activeHydratePromise !== null)
+    ) {
+      return activeHydratePromise ?? Promise.resolve();
+    }
+    activeHydrateKey = hydrateKey;
     const reqEpoch = ++hydrateSessionEpoch;
+    const run = (async () => {
+    try {
+    if (deferredHydrationTimer) {
+      clearTimeout(deferredHydrationTimer);
+      deferredHydrationTimer = null;
+    }
+    deferredHydrationInFlight = null;
     bumpSyncTasksEpoch();
 
     const currentStyle = get();
     const prevScope = currentStyle.hydratedScope;
     const scopeChanged = prevScope !== targetScope;
+    if (scopeChanged) {
+      deferredHydrationLoadedScope = null;
+    }
     protectedStyleSessionUris.clear();
     cancelAllStyleExtractRuns(currentStyle.styleExtracts);
     const overrides = { ...currentStyle.styleOverrides };
@@ -2589,9 +2624,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       workCache,
       persistedPrefs,
       persistedFavorites,
-      persistedStyleHistory,
-      persistedStyleDefaults,
-      persistedRecentSearches,
+      cachedExplore,
     ] = await Promise.all([
       loadPersistedIdentities(targetScope),
       isLiveAccountScope(targetScope)
@@ -2603,11 +2636,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         : Promise.resolve<WorkMediaCacheManifest | null>(null),
       loadStoredUserPreferences(targetScope),
       loadStoredTemplateFavorites(targetScope),
-      loadPersistedStyleReferenceHistory(targetScope),
-      loadPersistedStyleDefaults(targetScope),
-      loadStoredRecentSearches(targetScope),
-      clearLegacyUnscopedIdentityStorage(),
-      clearLegacyUnscopedHiddenWorksStorage(),
+      mode === 'live'
+        ? loadExploreFeedCache(targetScope)
+        : Promise.resolve(null),
     ]);
 
     const latestAuth = useAuthStore.getState();
@@ -2623,6 +2654,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       latestAuth.token !== token ||
       latestScope !== targetScope
     ) {
+      if (activeHydrateKey === hydrateKey && reqEpoch === hydrateSessionEpoch) {
+        activeHydrateKey = null;
+      }
       return;
     }
 
@@ -2638,56 +2672,27 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       targetScope,
     );
 
-    const mergedStyleHistory = filterStyleReferenceHistoryForScope(
-      scopeChanged
-        ? persistedStyleHistory
-        : mergeStyleReferenceHistoryByDim(get().styleReferenceHistory, persistedStyleHistory),
-      targetScope,
-    );
-
-    const mockPresetIdsByDim: Record<StyleDimensionId, string[]> = {
-      outfit: STYLE_PRESETS.outfit
-        .map((p) => p.id)
-        .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
-      hair: STYLE_PRESETS.hair
-        .map((p) => p.id)
-        .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
-      accessory: STYLE_PRESETS.accessory
-        .map((p) => p.id)
-        .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
-      scene: STYLE_PRESETS.scene
-        .map((p) => p.id)
-        .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
-    };
-    const validatedDefaults = validateStyleDefaults({
-      defaults: persistedStyleDefaults,
+    deferredHydrationTarget = {
       scope: targetScope,
-      history: mergedStyleHistory,
-      mockPresetIdsByDim: mode === 'mock' ? mockPresetIdsByDim : undefined,
-    });
-    const resolvedStyleDefaults: StyleDefaultsByDim = scopeChanged
-      ? filterStyleDefaultsForScope(
-          { ...validatedDefaults.validDefaults, ...get().styleDefaults },
-          targetScope,
-        )
-      : get().styleDefaults;
-    if (validatedDefaults.prunedDims.length > 0 && targetScope) {
-      void savePersistedStyleDefaults(targetScope, resolvedStyleDefaults);
-    }
-    const currentAfterAsync = get();
-    const draftWithDefaults = scopeChanged
-      ? applyStyleDefaultsToDraft({
-          defaults: resolvedStyleDefaults,
-          history: mergedStyleHistory,
-          currentOverrides: currentAfterAsync.styleOverrides,
-          currentCustomImages: currentAfterAsync.styleCustomImages,
-          currentExtracts: currentAfterAsync.styleExtracts,
-          currentPublicSelections: currentAfterAsync.publicStyleSelections,
-          currentPublicAssets: currentAfterAsync.publicStyleAssets,
-          currentSelectionOrder: currentAfterAsync.styleSelectionOrder,
-          onlyUnselectedDims: true,
-        })
-      : null;
+      mode,
+      epoch: reqEpoch,
+      scopeChanged,
+    };
+    const scheduleDeferred = () => {
+      if (deferredHydrationLoadedScope === targetScope) return;
+      if (deferredHydrationTimer) {
+        clearTimeout(deferredHydrationTimer);
+      }
+      deferredHydrationTimer = setTimeout(() => {
+        deferredHydrationTimer = null;
+        void get().ensureDeferredHydration();
+      }, 50);
+      if (
+        typeof (deferredHydrationTimer as unknown as { unref?: () => void }).unref === 'function'
+      ) {
+        (deferredHydrationTimer as unknown as { unref: () => void }).unref();
+      }
+    };
 
     if (mode === 'mock') {
       const deduped = dedupeIdentities([
@@ -2738,23 +2743,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         preferencesLoaded: true,
         favoriteTemplates: persistedFavorites,
         favoritesLoaded: true,
-        recentSearches: persistedRecentSearches,
-        styleReferenceHistory: mergedStyleHistory,
-        ...(scopeChanged
-          ? {
-              styleDefaults: resolvedStyleDefaults,
-              ...(draftWithDefaults
-                ? {
-                    styleOverrides: draftWithDefaults.styleOverrides,
-                    styleCustomImages: draftWithDefaults.styleCustomImages,
-                    styleExtracts: draftWithDefaults.styleExtracts,
-                    publicStyleSelections: draftWithDefaults.publicStyleSelections,
-                    publicStyleAssets: draftWithDefaults.publicStyleAssets,
-                    styleSelectionOrder: draftWithDefaults.styleSelectionOrder,
-                  }
-                : {}),
-            }
-          : {}),
         gatewayCapabilities: { ...DEFAULT_GATEWAY_CAPABILITIES },
         pendingMultiviewTaskIds: {},
         pendingAutoDefaultIdentityTaskIds: {},
@@ -2763,6 +2751,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         cloudFileStatusMap: {},
         syncingAssetKeys: {},
       });
+      scheduleDeferred();
       return;
     }
 
@@ -2814,6 +2803,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       localImageUploadCache.clearAll();
       localVideoUploadCache.clearAll();
     }
+    const shouldSeedExploreCache = Boolean(
+      cachedExplore &&
+        cachedExplore.templates.length > 0 &&
+        get().liveExploreTemplates.length === 0,
+    );
     set({
       hydratedScope: targetScope,
       identities: liveIdentities,
@@ -2830,21 +2824,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       preferencesLoaded: true,
       favoriteTemplates: persistedFavorites,
       favoritesLoaded: true,
-      recentSearches: persistedRecentSearches,
-      styleReferenceHistory: mergedStyleHistory,
-      ...(scopeChanged
+      ...(shouldSeedExploreCache && cachedExplore
         ? {
-            styleDefaults: resolvedStyleDefaults,
-            ...(draftWithDefaults
-              ? {
-                  styleOverrides: draftWithDefaults.styleOverrides,
-                  styleCustomImages: draftWithDefaults.styleCustomImages,
-                  styleExtracts: draftWithDefaults.styleExtracts,
-                  publicStyleSelections: draftWithDefaults.publicStyleSelections,
-                  publicStyleAssets: draftWithDefaults.publicStyleAssets,
-                  styleSelectionOrder: draftWithDefaults.styleSelectionOrder,
-                }
-              : {}),
+            liveExploreTemplates: cachedExplore.templates,
+            exploreCategories: cachedExplore.categories,
+            exploreTemplatesCategory: 'recommended',
+            exploreFeedMode: cachedExplore.feedMode,
+            exploreLoaded: true,
           }
         : {}),
       optimisticTasks: preservedOptimistic,
@@ -2869,117 +2855,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       ...(scopeChanged || !token ? { cloudFileStatusMap: {}, syncingAssetKeys: {} } : {}),
     });
 
+    scheduleDeferred();
+
     const jobs: Promise<unknown>[] = [get().loadLiveExplore()];
-    const publicDefaultEntries = STYLE_DIMENSION_ORDER.map((dim) => ({
-      dim,
-      entry: resolvedStyleDefaults[dim],
-    })).filter(
-      (
-        row,
-      ): row is {
-        dim: StyleDimensionId;
-        entry: Extract<StyleDefaultEntry, { kind: 'public' }>;
-      } => row.entry?.kind === 'public',
-    );
-    if (publicDefaultEntries.length > 0) {
-      jobs.push(
-        (async () => {
-          const results = await Promise.allSettled(
-            publicDefaultEntries.map(async ({ dim, entry }) => ({
-              dim,
-              entry,
-              outcome: await gatewayApi.verifyPublicStyleReference(entry.selection.ref),
-            })),
-          );
-          if (reqEpoch !== hydrateSessionEpoch || getCurrentStorageScope() !== targetScope) {
-            return;
-          }
-          let defaultsChanged = false;
-          let nextDefaults: StyleDefaultsByDim = { ...get().styleDefaults };
-          const stateSnapshot = get();
-          let nextOverrides = stateSnapshot.styleOverrides;
-          let nextPublicSelections = stateSnapshot.publicStyleSelections;
-          let nextPublicAssets = stateSnapshot.publicStyleAssets;
-          let nextOrder = stateSnapshot.styleSelectionOrder;
-          let draftChanged = false;
-
-          for (const settled of results) {
-            if (settled.status !== 'fulfilled') continue;
-            const { dim, entry, outcome } = settled.value;
-            const currentDefault = nextDefaults[dim];
-            if (getStyleDefaultKey(currentDefault) !== getStyleDefaultKey(entry)) {
-              continue;
-            }
-            const refKey = publicStyleReferenceKey(entry.selection.ref);
-
-            if (outcome.status === 'valid' && currentDefault?.kind === 'public') {
-              if (outcome.url !== currentDefault.selection.imageUrl) {
-                const updatedSelection: PublicStyleSelection = {
-                  ...currentDefault.selection,
-                  imageUrl: outcome.url,
-                };
-                nextDefaults = {
-                  ...nextDefaults,
-                  [dim]: {
-                    ...currentDefault,
-                    selection: updatedSelection,
-                  },
-                };
-                defaultsChanged = true;
-                const activeSel = nextPublicSelections[dim];
-                if (
-                  nextOverrides[dim] === refKey &&
-                  activeSel &&
-                  publicStyleReferenceKey(activeSel.ref) === refKey
-                ) {
-                  nextPublicSelections = {
-                    ...nextPublicSelections,
-                    [dim]: updatedSelection,
-                  };
-                  draftChanged = true;
-                }
-              }
-              continue;
-            }
-
-            if (outcome.status === 'unavailable') {
-              const pruned = { ...nextDefaults };
-              delete pruned[dim];
-              nextDefaults = pruned;
-              defaultsChanged = true;
-              if (nextOverrides[dim] === refKey) {
-                nextOverrides = { ...nextOverrides, [dim]: FOLLOW_STYLE_OVERRIDE_ID };
-                const selCopy = { ...nextPublicSelections };
-                delete selCopy[dim];
-                nextPublicSelections = selCopy;
-                const assetCopy = { ...nextPublicAssets };
-                delete assetCopy[dim];
-                nextPublicAssets = assetCopy;
-                nextOrder = updateStyleSelectionOrder(nextOrder, dim, false);
-                draftChanged = true;
-              }
-            }
-          }
-
-          if (defaultsChanged || draftChanged) {
-            set({
-              ...(defaultsChanged ? { styleDefaults: nextDefaults } : {}),
-              ...(draftChanged
-                ? {
-                    styleOverrides: nextOverrides,
-                    publicStyleSelections: nextPublicSelections,
-                    publicStyleAssets: nextPublicAssets,
-                    styleSelectionOrder: nextOrder,
-                  }
-                : {}),
-            });
-            if (defaultsChanged && targetScope) {
-              void savePersistedStyleDefaults(targetScope, nextDefaults);
-            }
-          }
-        })(),
-      );
-    }
     if (token) {
       jobs.push(get().refreshLivePricing());
       if (isLiveAccountScope(targetScope)) {
@@ -3021,6 +2899,251 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }
     }
     await Promise.all(jobs);
+    } catch (err) {
+      if (activeHydrateKey === hydrateKey && reqEpoch === hydrateSessionEpoch) {
+        activeHydrateKey = null;
+      }
+      throw err;
+    }
+    })();
+    activeHydratePromise = run;
+    try {
+      await run;
+    } finally {
+      if (activeHydratePromise === run) {
+        activeHydratePromise = null;
+      }
+    }
+  },
+
+  async ensureDeferredHydration() {
+    const target = deferredHydrationTarget;
+    if (!target || deferredHydrationLoadedScope === target.scope) {
+      return;
+    }
+    if (deferredHydrationInFlight) {
+      await deferredHydrationInFlight;
+      return;
+    }
+    if (deferredHydrationTimer) {
+      clearTimeout(deferredHydrationTimer);
+      deferredHydrationTimer = null;
+    }
+
+    const { scope: targetScope, mode, epoch: reqEpoch, scopeChanged } = target;
+    const run = (async () => {
+      const cleanupTasks: Promise<unknown>[] = [];
+      if (!legacyStorageCleanedThisSession) {
+        legacyStorageCleanedThisSession = true;
+        cleanupTasks.push(
+          clearLegacyUnscopedIdentityStorage(),
+          clearLegacyUnscopedHiddenWorksStorage(),
+        );
+      }
+      const [persistedStyleHistory, persistedStyleDefaults, persistedRecentSearches] =
+        await Promise.all([
+          loadPersistedStyleReferenceHistory(targetScope),
+          loadPersistedStyleDefaults(targetScope),
+          loadStoredRecentSearches(targetScope),
+          ...cleanupTasks,
+        ]);
+
+      if (reqEpoch !== hydrateSessionEpoch || getCurrentStorageScope() !== targetScope) {
+        return;
+      }
+
+      const mergedStyleHistory = filterStyleReferenceHistoryForScope(
+        scopeChanged
+          ? persistedStyleHistory
+          : mergeStyleReferenceHistoryByDim(get().styleReferenceHistory, persistedStyleHistory),
+        targetScope,
+      );
+
+      const mockPresetIdsByDim: Record<StyleDimensionId, string[]> | undefined =
+        mode === 'mock'
+          ? {
+              outfit: STYLE_PRESETS.outfit
+                .map((p) => p.id)
+                .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
+              hair: STYLE_PRESETS.hair
+                .map((p) => p.id)
+                .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
+              accessory: STYLE_PRESETS.accessory
+                .map((p) => p.id)
+                .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
+              scene: STYLE_PRESETS.scene
+                .map((p) => p.id)
+                .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
+            }
+          : undefined;
+      const validatedDefaults = validateStyleDefaults({
+        defaults: persistedStyleDefaults,
+        scope: targetScope,
+        history: mergedStyleHistory,
+        mockPresetIdsByDim,
+      });
+      const resolvedStyleDefaults: StyleDefaultsByDim = scopeChanged
+        ? filterStyleDefaultsForScope(
+            { ...validatedDefaults.validDefaults, ...get().styleDefaults },
+            targetScope,
+          )
+        : get().styleDefaults;
+      if (validatedDefaults.prunedDims.length > 0 && targetScope) {
+        void savePersistedStyleDefaults(targetScope, resolvedStyleDefaults);
+      }
+      const currentAfterAsync = get();
+      const draftWithDefaults = scopeChanged
+        ? applyStyleDefaultsToDraft({
+            defaults: resolvedStyleDefaults,
+            history: mergedStyleHistory,
+            currentOverrides: currentAfterAsync.styleOverrides,
+            currentCustomImages: currentAfterAsync.styleCustomImages,
+            currentExtracts: currentAfterAsync.styleExtracts,
+            currentPublicSelections: currentAfterAsync.publicStyleSelections,
+            currentPublicAssets: currentAfterAsync.publicStyleAssets,
+            currentSelectionOrder: currentAfterAsync.styleSelectionOrder,
+            onlyUnselectedDims: true,
+          })
+        : null;
+
+      deferredHydrationLoadedScope = targetScope;
+      set({
+        recentSearches: persistedRecentSearches,
+        styleReferenceHistory: mergedStyleHistory,
+        ...(scopeChanged
+          ? {
+              styleDefaults: resolvedStyleDefaults,
+              ...(draftWithDefaults
+                ? {
+                    styleOverrides: draftWithDefaults.styleOverrides,
+                    styleCustomImages: draftWithDefaults.styleCustomImages,
+                    styleExtracts: draftWithDefaults.styleExtracts,
+                    publicStyleSelections: draftWithDefaults.publicStyleSelections,
+                    publicStyleAssets: draftWithDefaults.publicStyleAssets,
+                    styleSelectionOrder: draftWithDefaults.styleSelectionOrder,
+                  }
+                : {}),
+            }
+          : {}),
+      });
+
+      if (mode !== 'live') return;
+      const publicDefaultEntries = STYLE_DIMENSION_ORDER.map((dim) => ({
+        dim,
+        entry: resolvedStyleDefaults[dim],
+      })).filter(
+        (
+          row,
+        ): row is {
+          dim: StyleDimensionId;
+          entry: Extract<StyleDefaultEntry, { kind: 'public' }>;
+        } => row.entry?.kind === 'public',
+      );
+      if (publicDefaultEntries.length === 0) return;
+
+      const results = await Promise.allSettled(
+        publicDefaultEntries.map(async ({ dim, entry }) => ({
+          dim,
+          entry,
+          outcome: await gatewayApi.verifyPublicStyleReference(entry.selection.ref),
+        })),
+      );
+      if (reqEpoch !== hydrateSessionEpoch || getCurrentStorageScope() !== targetScope) {
+        return;
+      }
+      let defaultsChanged = false;
+      let nextDefaults: StyleDefaultsByDim = { ...get().styleDefaults };
+      const stateSnapshot = get();
+      let nextOverrides = stateSnapshot.styleOverrides;
+      let nextPublicSelections = stateSnapshot.publicStyleSelections;
+      let nextPublicAssets = stateSnapshot.publicStyleAssets;
+      let nextOrder = stateSnapshot.styleSelectionOrder;
+      let draftChanged = false;
+
+      for (const settled of results) {
+        if (settled.status !== 'fulfilled') continue;
+        const { dim, entry, outcome } = settled.value;
+        const currentDefault = nextDefaults[dim];
+        if (getStyleDefaultKey(currentDefault) !== getStyleDefaultKey(entry)) {
+          continue;
+        }
+        const refKey = publicStyleReferenceKey(entry.selection.ref);
+
+        if (outcome.status === 'valid' && currentDefault?.kind === 'public') {
+          if (outcome.url !== currentDefault.selection.imageUrl) {
+            const updatedSelection: PublicStyleSelection = {
+              ...currentDefault.selection,
+              imageUrl: outcome.url,
+            };
+            nextDefaults = {
+              ...nextDefaults,
+              [dim]: {
+                ...currentDefault,
+                selection: updatedSelection,
+              },
+            };
+            defaultsChanged = true;
+            const activeSel = nextPublicSelections[dim];
+            if (
+              nextOverrides[dim] === refKey &&
+              activeSel &&
+              publicStyleReferenceKey(activeSel.ref) === refKey
+            ) {
+              nextPublicSelections = {
+                ...nextPublicSelections,
+                [dim]: updatedSelection,
+              };
+              draftChanged = true;
+            }
+          }
+          continue;
+        }
+
+        if (outcome.status === 'unavailable') {
+          const pruned = { ...nextDefaults };
+          delete pruned[dim];
+          nextDefaults = pruned;
+          defaultsChanged = true;
+          if (nextOverrides[dim] === refKey) {
+            nextOverrides = { ...nextOverrides, [dim]: FOLLOW_STYLE_OVERRIDE_ID };
+            const selCopy = { ...nextPublicSelections };
+            delete selCopy[dim];
+            nextPublicSelections = selCopy;
+            const assetCopy = { ...nextPublicAssets };
+            delete assetCopy[dim];
+            nextPublicAssets = assetCopy;
+            nextOrder = updateStyleSelectionOrder(nextOrder, dim, false);
+            draftChanged = true;
+          }
+        }
+      }
+
+      if (defaultsChanged || draftChanged) {
+        set({
+          ...(defaultsChanged ? { styleDefaults: nextDefaults } : {}),
+          ...(draftChanged
+            ? {
+                styleOverrides: nextOverrides,
+                publicStyleSelections: nextPublicSelections,
+                publicStyleAssets: nextPublicAssets,
+                styleSelectionOrder: nextOrder,
+              }
+            : {}),
+        });
+        if (defaultsChanged && targetScope) {
+          void savePersistedStyleDefaults(targetScope, nextDefaults);
+        }
+      }
+    })();
+
+    deferredHydrationInFlight = run;
+    try {
+      await run;
+    } finally {
+      if (deferredHydrationInFlight === run) {
+        deferredHydrationInFlight = null;
+      }
+    }
   },
 
   async saveUserPreferences(prefs) {
@@ -3201,6 +3324,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           exploreError: false,
           exploreLoadMoreError: false,
         });
+        if (targetCategory === 'recommended' && visibleItems.length > 0) {
+          void saveExploreFeedCache(getCurrentStorageScope(), {
+            feedMode: mapped.feedMode,
+            categories: nextCategories,
+            templates: visibleItems,
+          });
+        }
       }
     } catch (err) {
       if (reqEpoch !== exploreFeedRequestEpoch) {
@@ -3249,7 +3379,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       if (isLoadMore) {
         set({ exploreLoadMoreError: true });
       } else {
-        set({ exploreError: true });
+        const hasVisibleSameCategory =
+          get().liveExploreTemplates.length > 0 &&
+          get().exploreTemplatesCategory === targetCategory;
+        if (!hasVisibleSameCategory) {
+          set({ exploreError: true });
+        }
       }
     } finally {
       if (reqEpoch === exploreFeedRequestEpoch) {
@@ -4767,6 +4902,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   },
 
   prepareRemake(opts = {}) {
+    void get().ensureDeferredHydration();
     const state = get();
     const targetIdentityId =
       opts.identityId ??

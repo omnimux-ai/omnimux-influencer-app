@@ -364,20 +364,56 @@ export function isValidUseCase(value: unknown): value is UseCaseTag {
   return typeof value === 'string' && USE_CASE_SET.has(value.trim());
 }
 
+const VALID_LOWERCASE_SLUG_CACHE_MAX = 256;
+const validLowercaseSlugCache = new Set<string>();
+
+function normalizeTagSlug(entry: string): string | null {
+  const len = entry.length;
+  if (len === 0) return null;
+  if (len <= 48 && validLowercaseSlugCache.has(entry)) {
+    return entry;
+  }
+  const normalized = entry.trim().toLowerCase();
+  if (!normalized || normalized.length > 48 || !SAFE_TAG_RE.test(normalized)) {
+    return null;
+  }
+  if (normalized === entry && validLowercaseSlugCache.size < VALID_LOWERCASE_SLUG_CACHE_MAX) {
+    validLowercaseSlugCache.add(normalized);
+  }
+  return normalized;
+}
+
 /**
  * Normalizes untrusted tag lists into deduplicated lowercase slugs capped at 24 entries.
  */
 export function normalizeExploreTags(raw: unknown): string[] {
-  if (!Array.isArray(raw)) {
+  if (!Array.isArray(raw) || raw.length === 0) {
     return [];
   }
-  const seen = new Set<string>();
   const out: string[] = [];
-  for (const entry of raw) {
+  if (raw.length <= 6) {
+    for (let i = 0; i < raw.length; i += 1) {
+      const entry = raw[i];
+      if (typeof entry !== 'string') continue;
+      const normalized = normalizeTagSlug(entry);
+      if (!normalized) continue;
+      let dup = false;
+      for (let j = 0; j < out.length; j += 1) {
+        if (out[j] === normalized) {
+          dup = true;
+          break;
+        }
+      }
+      if (!dup) out.push(normalized);
+    }
+    return out;
+  }
+  const seen = new Set<string>();
+  for (let i = 0; i < raw.length; i += 1) {
+    const entry = raw[i];
     if (typeof entry !== 'string') continue;
-    const normalized = entry.trim().toLowerCase();
-    if (!normalized || normalized.length > 48 || !SAFE_TAG_RE.test(normalized)) continue;
-    if (seen.has(normalized)) continue;
+    const normalized = normalizeTagSlug(entry);
+    if (!normalized || seen.has(normalized)) continue;
     seen.add(normalized);
     out.push(normalized);
     if (out.length >= MAX_NORMALIZED_TAGS) break;

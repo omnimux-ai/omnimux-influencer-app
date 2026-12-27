@@ -13,7 +13,7 @@ import {
   User,
   UserCheck,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -117,11 +117,118 @@ import {
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
 const HERO_POSTER_FRAMING = { width: 1080, height: 1440 } as const;
-const MAX_HOME_AUTOPLAY_CARDS = 4;
+const MAX_HOME_AUTOPLAY_CARDS = 1;
+const HOME_AUTOPLAY_SETTLE_DELAY_MS = 500;
+const HOME_RECENT_WORKS_VISIBLE_MAX_Y = 280;
 const HOME_FEED_VIEWABILITY_CONFIG = {
   itemVisiblePercentThreshold: 50,
   minimumViewTime: 800,
 };
+const HERO_GRADIENT_STOPS = [
+  { offset: '0%', color: COLORS.mediaScrim, opacity: 0.54 },
+  { offset: '26%', color: COLORS.mediaScrim, opacity: 0 },
+  { offset: '62%', color: COLORS.mediaScrim, opacity: 0 },
+  { offset: '84%', color: COLORS.mediaScrim, opacity: 0.72 },
+  { offset: '100%', color: COLORS.mediaScrim, opacity: 1 },
+] as const;
+const RECENT_FADE_STOPS = [
+  { offset: '0%', color: COLORS.surfaceSoft, opacity: 0 },
+  { offset: '28%', color: COLORS.surfaceSoft, opacity: 0.85 },
+  { offset: '34%', color: COLORS.surfaceSoft, opacity: 1 },
+  { offset: '100%', color: COLORS.surfaceSoft, opacity: 1 },
+] as const;
+const TEMPLATE_CARD_SCRIM_STOPS = [
+  { offset: '55%', color: COLORS.mediaScrim, opacity: 0 },
+  { offset: '100%', color: COLORS.mediaScrim, opacity: 0.82 },
+] as const;
+
+const HomeTemplateCard = memo(function HomeTemplateCard({
+  item,
+  onPress,
+}: {
+  item: HeroTemplateItem;
+  onPress: (item: HeroTemplateItem) => void;
+}) {
+  const durationLabel = formatTemplateDurationSec(item.duration);
+  const handlePress = useCallback(() => {
+    onPress(item);
+  }, [item, onPress]);
+  return (
+    <SpringPressable
+      accessibilityRole="button"
+      accessibilityLabel={
+        durationLabel
+          ? `播放爆款模板 ${item.title} ${durationLabel}`
+          : `播放爆款模板 ${item.title}`
+      }
+      haptic
+      pressScale={0.97}
+      onPress={handlePress}
+      containerStyle={styles.templateCardWrap}
+      style={styles.templateCard}
+    >
+      <Image
+        source={item.coverAsset}
+        style={StyleSheet.absoluteFill}
+        contentFit="cover"
+        contentPosition="top"
+        cachePolicy="disk"
+        enforceEarlyResizing
+        recyclingKey={item.id}
+      />
+      <View pointerEvents="none" style={styles.templatePlayBadgeWrap}>
+        <View style={styles.templatePlayBadge}>
+          <Play
+            size={12}
+            color={COLORS.textPrimary}
+            fill={COLORS.textPrimary}
+            style={styles.templatePlayIconOffset}
+          />
+        </View>
+      </View>
+      <GradientScrim stops={TEMPLATE_CARD_SCRIM_STOPS} />
+      <View pointerEvents="none" style={styles.templateMetaRow}>
+        <Text style={styles.templateTitle} numberOfLines={1}>
+          {item.title}
+        </Text>
+        {durationLabel ? (
+          <Text style={styles.templateDuration} numberOfLines={1}>
+            {durationLabel}
+          </Text>
+        ) : null}
+      </View>
+    </SpringPressable>
+  );
+});
+
+const HomeTemplateRow = memo(function HomeTemplateRow({
+  row,
+  isFirst,
+  onPressCard,
+}: {
+  row: HeroTemplateItem[];
+  isFirst: boolean;
+  onPressCard: (item: HeroTemplateItem) => void;
+}) {
+  return (
+    <View
+      style={[
+        styles.templateRowWrap,
+        isFirst ? styles.templateRowFirst : styles.templateRowNext,
+      ]}
+    >
+      <View style={styles.templateRow}>
+        {row.map((item) => (
+          <HomeTemplateCard key={item.id} item={item} onPress={onPressCard} />
+        ))}
+        {row.length === 1 ? <View style={styles.templateGridSpacer} /> : null}
+      </View>
+    </View>
+  );
+});
+
+const homeRowKeyExtractor = (row: HeroTemplateItem[], idx: number) =>
+  row.map((item) => item.id).join('_') || `row_${idx}`;
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -148,10 +255,6 @@ export default function HomeScreen() {
   const dismissedReleaseKey = useAppUpdateStore((s) => s.dismissedReleaseKey);
   const showHomeUpdateDot = shouldShowHomeUpdateBadge(updateEvaluation, dismissedReleaseKey);
 
-  const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
-  const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
-  const prepareUpscaleVideo = useWorkbenchStore((s) => s.prepareUpscaleVideo);
-  const prepareUpscaleImage = useWorkbenchStore((s) => s.prepareUpscaleImage);
   const works = useWorkbenchStore((s) => s.works);
   const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
   const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
@@ -160,10 +263,6 @@ export default function HomeScreen() {
   const tasksConsecutiveSyncErrors = useWorkbenchStore((s) => s.tasksConsecutiveSyncErrors);
   const recentlyCompletedTaskIds = useWorkbenchStore((s) => s.recentlyCompletedTaskIds);
   const localVideoMetaByTaskId = useWorkbenchStore((s) => s.localVideoMetaByTaskId);
-  const setWorksFilter = useWorkbenchStore((s) => s.setWorksFilter);
-  const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
-  const acknowledgeCompletedTask = useWorkbenchStore((s) => s.acknowledgeCompletedTask);
-  const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
   const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
   const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
@@ -180,20 +279,29 @@ export default function HomeScreen() {
   const favoriteTemplates = useWorkbenchStore((s) => s.favoriteTemplates);
   const sessionSignals = useWorkbenchStore((s) => s.sessionSignals);
   const userPreferences = useWorkbenchStore((s) => s.userPreferences);
-  const setExploreCategory = useWorkbenchStore((s) => s.setExploreCategory);
-  const loadExploreFeed = useWorkbenchStore((s) => s.loadExploreFeed);
-  const resolveSharedTemplateById = useWorkbenchStore((s) => s.resolveSharedTemplateById);
-  const recordFeedEvent = useWorkbenchStore((s) => s.recordFeedEvent);
-  const dislikeTemplate = useWorkbenchStore((s) => s.dislikeTemplate);
-  const toggleFavoriteTemplate = useWorkbenchStore((s) => s.toggleFavoriteTemplate);
 
-  const recentWorks = selectHomeRecentWorks(works, 8);
-  const hasActiveTasks = hasPendingWorkTasks(works, pendingMultiviewTaskIds);
-  const pollIntervalMs =
-    resolveTaskPollingIntervalMs(works, {
-      hasPendingMultiview: Object.keys(pendingMultiviewTaskIds).length > 0,
-      consecutiveErrors: tasksConsecutiveSyncErrors,
-    }) ?? undefined;
+  const recentWorks = useMemo(() => selectHomeRecentWorks(works, 8), [works]);
+  const runningMultiviewParentIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const w of works) {
+      if (w.kind === 'multiview' && w.parent_task_id && isActiveTaskStatus(w.status)) {
+        ids.add(w.parent_task_id);
+      }
+    }
+    return ids;
+  }, [works]);
+  const hasActiveTasks = useMemo(
+    () => hasPendingWorkTasks(works, pendingMultiviewTaskIds),
+    [works, pendingMultiviewTaskIds],
+  );
+  const pollIntervalMs = useMemo(
+    () =>
+      resolveTaskPollingIntervalMs(works, {
+        hasPendingMultiview: Object.keys(pendingMultiviewTaskIds).length > 0,
+        consecutiveErrors: tasksConsecutiveSyncErrors,
+      }) ?? undefined,
+    [works, pendingMultiviewTaskIds, tasksConsecutiveSyncErrors],
+  );
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
 
   const [previewWorkId, setPreviewWorkId] = useState<string | null>(null);
@@ -210,6 +318,8 @@ export default function HomeScreen() {
   const [isCategoryBarSticky, setIsCategoryBarSticky] = useState(false);
   const [stickyInitialScrollX, setStickyInitialScrollX] = useState(0);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [isRecentWorksVisible, setIsRecentWorksVisible] = useState(true);
+  const [autoplayReady, setAutoplayReady] = useState(false);
 
   const [scaleAnim] = useState(() => new Animated.Value(1));
   const [txAnim] = useState(() => new Animated.Value(0));
@@ -231,6 +341,7 @@ export default function HomeScreen() {
   const stickyThresholdRef = useRef<number | null>(null);
   const isStickyRef = useRef(false);
   const showBackToTopRef = useRef(false);
+  const isRecentWorksVisibleRef = useRef(true);
   const stickyScrollSyncedRef = useRef(false);
 
   const pendingRemakeRef = useRef<HeroTemplateItem | null>(null);
@@ -243,14 +354,18 @@ export default function HomeScreen() {
     exploreSessionId,
     activeCategory: exploreCategory,
     focused,
-    recordFeedEvent,
   });
+
+  const handleSyncLiveTasks = useCallback(
+    (opts?: { fresh?: boolean }) => useWorkbenchStore.getState().syncLiveTasks(opts),
+    [],
+  );
 
   useActiveTasksPolling({
     enabled: focused && dataMode === 'live' && !isGuest,
     hasActiveTasks,
     intervalMs: pollIntervalMs,
-    onSync: syncLiveTasks,
+    onSync: handleSyncLiveTasks,
   });
 
   useEffect(() => {
@@ -263,8 +378,24 @@ export default function HomeScreen() {
     };
   }, []);
 
+  const canStartHomeAutoplay =
+    focused && isRecentWorksVisible && !previewWork && !previewTemplate && !reduceMotion;
+  if (!canStartHomeAutoplay && autoplayReady) {
+    setAutoplayReady(false);
+  }
+
   useEffect(() => {
-    if (!focused || previewWork || previewTemplate || reduceMotion) {
+    if (!canStartHomeAutoplay) return;
+    const timer = setTimeout(() => {
+      setAutoplayReady(true);
+    }, HOME_AUTOPLAY_SETTLE_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [canStartHomeAutoplay]);
+
+  useEffect(() => {
+    if (!focused || !isRecentWorksVisible || previewWork || previewTemplate || reduceMotion) {
       scaleAnim.setValue(1);
       txAnim.setValue(0);
       return;
@@ -303,7 +434,7 @@ export default function HomeScreen() {
     );
     loop.start();
     return () => loop.stop();
-  }, [focused, previewWork, previewTemplate, reduceMotion, scaleAnim, txAnim]);
+  }, [focused, isRecentWorksVisible, previewWork, previewTemplate, reduceMotion, scaleAnim, txAnim]);
 
   const catalogTemplates = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
   const shouldLocalRank = dataMode === 'mock' || exploreFeedMode === 'fallback_popular';
@@ -355,6 +486,11 @@ export default function HomeScreen() {
       if (next.showBackToTop !== showBackToTopRef.current) {
         showBackToTopRef.current = next.showBackToTop;
         setShowBackToTop(next.showBackToTop);
+      }
+      const nextRecentVisible = nextScrollY <= HOME_RECENT_WORKS_VISIBLE_MAX_Y;
+      if (nextRecentVisible !== isRecentWorksVisibleRef.current) {
+        isRecentWorksVisibleRef.current = nextRecentVisible;
+        setIsRecentWorksVisible(nextRecentVisible);
       }
     },
     [hasCategoryBar, stickyTopPadding],
@@ -533,7 +669,7 @@ export default function HomeScreen() {
         categoryMismatch: isCategoryStale,
       })
     ) {
-      void loadExploreFeed({ category: activeCategory, refresh: false });
+      void useWorkbenchStore.getState().loadExploreFeed({ category: activeCategory, refresh: false });
     }
   }, [
     focused,
@@ -544,7 +680,6 @@ export default function HomeScreen() {
     liveExploreTemplates.length,
     isCategoryStale,
     activeCategory,
-    loadExploreFeed,
   ]);
 
   const rawTemplates = useMemo(
@@ -629,7 +764,10 @@ export default function HomeScreen() {
     sharedTemplateRequestSeqRef.current += 1;
     const reqSeq = sharedTemplateRequestSeqRef.current;
     const currentFeedSnapshot = filteredTemplates;
-    void resolveSharedTemplateById(candidateId).then((result) => {
+    void useWorkbenchStore
+      .getState()
+      .resolveSharedTemplateById(candidateId)
+      .then((result) => {
       if (!isMountedRef.current || sharedTemplateRequestSeqRef.current !== reqSeq) return;
       if (result.status === 'found') {
         const exists = currentFeedSnapshot.some((item) => item.id === result.template.id);
@@ -648,7 +786,6 @@ export default function HomeScreen() {
     focused,
     rawSharedTemplateId,
     router,
-    resolveSharedTemplateById,
     filteredTemplates,
     showToast,
   ]);
@@ -662,9 +799,8 @@ export default function HomeScreen() {
       exploreSessionId,
       activeCategory,
       focused,
-      recordFeedEvent,
     };
-  }, [exploreSessionId, activeCategory, focused, recordFeedEvent]);
+  }, [exploreSessionId, activeCategory, focused]);
 
   const handleViewableItemsChanged = useCallback(
     ({
@@ -678,6 +814,7 @@ export default function HomeScreen() {
     }) => {
       const ctx = impressionContextRef.current;
       if (!ctx.focused) return;
+      const recordFeedEvent = useWorkbenchStore.getState().recordFeedEvent;
       for (const viewToken of viewableItems) {
         if (!viewToken.isViewable || !Array.isArray(viewToken.item)) continue;
         const rowIndex = viewToken.index ?? 0;
@@ -685,7 +822,7 @@ export default function HomeScreen() {
           const key = buildImpressionDedupeKey(ctx.exploreSessionId, tpl.id, ctx.activeCategory);
           if (seenImpressionsRef.current.has(key)) return;
           seenImpressionsRef.current.add(key);
-          ctx.recordFeedEvent({
+          recordFeedEvent({
             event_type: 'template_impression',
             template_id: tpl.id,
             rec_trace_id: tpl.recTraceId,
@@ -701,6 +838,7 @@ export default function HomeScreen() {
 
   const handleSelectCategory = useCallback(
     (categoryId: string) => {
+      const { setExploreCategory, recordFeedEvent, loadExploreFeed } = useWorkbenchStore.getState();
       setExploreCategory(categoryId);
       recordFeedEvent({
         event_type: 'category_select',
@@ -719,7 +857,7 @@ export default function HomeScreen() {
         syncScrollChrome(targetY);
       }
     },
-    [dataMode, loadExploreFeed, recordFeedEvent, setExploreCategory, syncScrollChrome],
+    [dataMode, syncScrollChrome],
   );
 
   const handleRefreshExplore = useCallback(async () => {
@@ -727,6 +865,7 @@ export default function HomeScreen() {
     clearFailedThumbnailMemory();
     setThumbRefreshNonce((n) => n + 1);
     setManualRefreshing(true);
+    const { loadExploreFeed, syncLiveTasks } = useWorkbenchStore.getState();
     try {
       await Promise.allSettled([
         loadExploreFeed({ category: activeCategory, refresh: true }),
@@ -735,7 +874,7 @@ export default function HomeScreen() {
     } finally {
       setManualRefreshing(false);
     }
-  }, [dataMode, activeCategory, loadExploreFeed, isGuest, syncLiveTasks]);
+  }, [dataMode, activeCategory, isGuest]);
 
   const handleLoadMoreExplore = useCallback(() => {
     if (
@@ -746,7 +885,7 @@ export default function HomeScreen() {
       !exploreLoadMoreError &&
       !loadingExplore
     ) {
-      void loadExploreFeed({ category: activeCategory, loadMore: true });
+      void useWorkbenchStore.getState().loadExploreFeed({ category: activeCategory, loadMore: true });
     }
   }, [
     dataMode,
@@ -754,13 +893,12 @@ export default function HomeScreen() {
     loadingMoreExplore,
     exploreLoadMoreError,
     loadingExplore,
-    loadExploreFeed,
     activeCategory,
   ]);
 
   const handleTemplateOpen = useCallback(
     (tpl: HeroTemplateItem) => {
-      recordFeedEvent({
+      useWorkbenchStore.getState().recordFeedEvent({
         event_type: 'template_open',
         template_id: tpl.id,
         rec_trace_id: tpl.recTraceId,
@@ -768,12 +906,12 @@ export default function HomeScreen() {
         tags: tpl.tags,
       });
     },
-    [activeCategory, recordFeedEvent],
+    [activeCategory],
   );
 
   const handlePreviewOutcome = useCallback(
     (payload: TemplatePreviewOutcomePayload) => {
-      recordFeedEvent({
+      useWorkbenchStore.getState().recordFeedEvent({
         event_type: payload.outcome,
         template_id: payload.template.id,
         rec_trace_id: payload.template.recTraceId,
@@ -784,7 +922,7 @@ export default function HomeScreen() {
         loop_count: payload.loopCount,
       });
     },
-    [activeCategory, recordFeedEvent],
+    [activeCategory],
   );
 
   const handleOpenTemplatePreview = useCallback(
@@ -805,7 +943,7 @@ export default function HomeScreen() {
       const sourceList = previewSessionTemplates ?? filteredTemplates;
       const currentIdx = sourceList.findIndex((item) => item.id === tpl.id);
       const remaining = sourceList.filter((item) => item.id !== tpl.id);
-      dislikeTemplate(tpl);
+      useWorkbenchStore.getState().dislikeTemplate(tpl);
       if (previewSessionTemplates) {
         setPreviewSessionTemplates(remaining.length > 0 ? remaining : null);
       }
@@ -818,7 +956,6 @@ export default function HomeScreen() {
       }
     },
     [
-      dislikeTemplate,
       filteredTemplates,
       previewSessionTemplates,
       previewTemplate?.id,
@@ -845,7 +982,7 @@ export default function HomeScreen() {
           );
         }
       }
-      void toggleFavoriteTemplate(tpl);
+      void useWorkbenchStore.getState().toggleFavoriteTemplate(tpl);
     },
     [
       activeCategory,
@@ -855,7 +992,6 @@ export default function HomeScreen() {
       previewTemplate?.id,
       setPreviewSessionTemplates,
       setPreviewTemplate,
-      toggleFavoriteTemplate,
     ],
   );
 
@@ -868,6 +1004,7 @@ export default function HomeScreen() {
     if (!target) return;
     pendingRemakeRef.current = null;
 
+    const prepareRemake = useWorkbenchStore.getState().prepareRemake;
     const video = buildTemplateRefVideo(target, dataMode);
     if (!video) {
       prepareRemake();
@@ -878,10 +1015,10 @@ export default function HomeScreen() {
 
     prepareRemake({ video });
     router.push('/remake');
-  }, [dataMode, prepareRemake, router, showToast]);
+  }, [dataMode, router, showToast]);
 
   const handleTemplateRemake = (tpl: HeroTemplateItem) => {
-    recordFeedEvent({
+    useWorkbenchStore.getState().recordFeedEvent({
       event_type: 'remake_click',
       template_id: tpl.id,
       rec_trace_id: tpl.recTraceId,
@@ -970,13 +1107,45 @@ export default function HomeScreen() {
     activeCategory !== FAVORITE_TEMPLATE_FEED_CATEGORY_ID &&
     baseTemplates.length === 0;
 
+  const handleRetryLoadMoreExplore = useCallback(() => {
+    void useWorkbenchStore.getState().loadExploreFeed({ category: activeCategory, loadMore: true });
+  }, [activeCategory]);
+
+  const listFooterElement = useMemo(
+    () =>
+      dataMode === 'live' &&
+      !showEmptyExplore &&
+      activeCategory !== FAVORITE_TEMPLATE_FEED_CATEGORY_ID ? (
+        <LazyLoadFooter
+          loadingMore={loadingMoreExplore}
+          error={exploreLoadMoreError}
+          onRetry={handleRetryLoadMoreExplore}
+        />
+      ) : undefined,
+    [
+      activeCategory,
+      dataMode,
+      exploreLoadMoreError,
+      handleRetryLoadMoreExplore,
+      loadingMoreExplore,
+      showEmptyExplore,
+    ],
+  );
+
+  const renderTemplateRow = useCallback(
+    ({ item: row, index }: { item: HeroTemplateItem[]; index: number }) => (
+      <HomeTemplateRow row={row} isFirst={index === 0} onPressCard={handleOpenTemplatePreview} />
+    ),
+    [handleOpenTemplatePreview],
+  );
+
   return (
     <View style={styles.root}>
       <FlatList<HeroTemplateItem[]>
         ref={listRef}
         style={styles.scroll}
         data={showEmptyExplore ? [] : templateRows}
-        keyExtractor={(row, idx) => row.map((item) => item.id).join('_') || `row_${idx}`}
+        keyExtractor={homeRowKeyExtractor}
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 72, 80) }}
         showsVerticalScrollIndicator={false}
         initialNumToRender={4}
@@ -1000,17 +1169,7 @@ export default function HomeScreen() {
         onEndReached={handleLoadMoreExplore}
         viewabilityConfig={HOME_FEED_VIEWABILITY_CONFIG}
         onViewableItemsChanged={handleViewableItemsChanged}
-        ListFooterComponent={
-          dataMode === 'live' &&
-          !showEmptyExplore &&
-          activeCategory !== FAVORITE_TEMPLATE_FEED_CATEGORY_ID ? (
-            <LazyLoadFooter
-              loadingMore={loadingMoreExplore}
-              error={exploreLoadMoreError}
-              onRetry={() => void loadExploreFeed({ category: activeCategory, loadMore: true })}
-            />
-          ) : undefined
-        }
+        ListFooterComponent={listFooterElement}
         ListHeaderComponent={
           <View>
             {/* Fixed Influencer Hero Poster */}
@@ -1026,18 +1185,11 @@ export default function HomeScreen() {
                   style={StyleSheet.absoluteFill}
                   contentFit="cover"
                   contentPosition={heroContentPosition}
+                  enforceEarlyResizing
                 />
               </Animated.View>
 
-              <GradientScrim
-                stops={[
-                  { offset: '0%', color: COLORS.mediaScrim, opacity: 0.54 },
-                  { offset: '26%', color: COLORS.mediaScrim, opacity: 0 },
-                  { offset: '62%', color: COLORS.mediaScrim, opacity: 0 },
-                  { offset: '84%', color: COLORS.mediaScrim, opacity: 0.72 },
-                  { offset: '100%', color: COLORS.mediaScrim, opacity: 1 },
-                ]}
-              />
+              <GradientScrim stops={HERO_GRADIENT_STOPS} />
             </View>
 
             {/* Top Navbar Floating over Hero */}
@@ -1085,7 +1237,7 @@ export default function HomeScreen() {
                   accessibilityLabel="动作复刻"
                   haptic
                   onPress={() => {
-                    prepareRemake();
+                    useWorkbenchStore.getState().prepareRemake();
                     router.push('/remake');
                   }}
                   containerStyle={styles.primaryCardWrap}
@@ -1110,7 +1262,7 @@ export default function HomeScreen() {
                   accessibilityLabel="形象设计"
                   haptic
                   onPress={() => {
-                    prepareStudio('fresh');
+                    useWorkbenchStore.getState().prepareStudio('fresh');
                     router.push('/identity-studio');
                   }}
                   containerStyle={styles.secondaryCardWrap}
@@ -1150,12 +1302,7 @@ export default function HomeScreen() {
                         const wideWidth = isLandscape
                           ? Math.min(164, Math.round(92 * clampWideCardAspectRatio(ratio)))
                           : undefined;
-                        const hasChildMultiviewRunning = works.some(
-                          (w) =>
-                            w.kind === 'multiview' &&
-                            w.parent_task_id === item.task_id &&
-                            isActiveTaskStatus(w.status),
-                        );
+                        const hasChildMultiviewRunning = runningMultiviewParentIds.has(item.task_id);
                         const isRunning =
                           isTaskPendingCompletion(item) ||
                           (item.status === 'succeeded' &&
@@ -1173,7 +1320,7 @@ export default function HomeScreen() {
                               accessibilityLabel={`查看进行中任务 ${item.title} ${statusLabel}`}
                               accessibilityState={{ busy: true }}
                               onPress={() => {
-                                setWorksFilter('all');
+                                useWorkbenchStore.getState().setWorksFilter('all');
                                 router.push('/works');
                               }}
                               style={({ pressed }) => [
@@ -1224,7 +1371,7 @@ export default function HomeScreen() {
                             accessibilityLabel={`预览作品 ${item.title}${isJustCompleted ? '，新完成' : ''}`}
                             onPress={() => {
                               if (isJustCompleted) {
-                                acknowledgeCompletedTask(item.task_id);
+                                useWorkbenchStore.getState().acknowledgeCompletedTask(item.task_id);
                               }
                               setPreviewWorkId(item.task_id);
                             }}
@@ -1266,13 +1413,15 @@ export default function HomeScreen() {
                                 mode={previewMode}
                                 active={
                                   focused &&
+                                  isRecentWorksVisible &&
+                                  autoplayReady &&
                                   previewWork === null &&
                                   previewTemplate === null &&
                                   previewMode === 'autoplay'
                                 }
                                 contentFit={useContain ? 'contain' : 'cover'}
                                 onCacheInvalidated={() =>
-                                  invalidateWorkMediaCache(item.task_id, 'video')
+                                  useWorkbenchStore.getState().invalidateWorkMediaCache(item.task_id, 'video')
                                 }
                                 onMediaDimensions={(w, h) =>
                                   recordDimensions(thumbCacheKey ?? media.videoPreviewUri, w, h)
@@ -1286,15 +1435,7 @@ export default function HomeScreen() {
                   </ScrollView>
 
                   <View pointerEvents="none" style={styles.recentFadeMask}>
-                    <GradientScrim
-                      direction="horizontal"
-                      stops={[
-                        { offset: '0%', color: COLORS.surfaceSoft, opacity: 0 },
-                        { offset: '28%', color: COLORS.surfaceSoft, opacity: 0.85 },
-                        { offset: '34%', color: COLORS.surfaceSoft, opacity: 1 },
-                        { offset: '100%', color: COLORS.surfaceSoft, opacity: 1 },
-                      ]}
-                    />
+                    <GradientScrim direction="horizontal" stops={RECENT_FADE_STOPS} />
                   </View>
 
                   {renderAllWorksButton(true)}
@@ -1308,7 +1449,7 @@ export default function HomeScreen() {
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="重试同步近期作品"
-                        onPress={() => void syncLiveTasks({ fresh: true })}
+                        onPress={() => void useWorkbenchStore.getState().syncLiveTasks({ fresh: true })}
                         style={({ pressed }) => [styles.recentRetryBtn, pressed && styles.pressed]}
                       >
                         <Text
@@ -1365,7 +1506,7 @@ export default function HomeScreen() {
                     accessibilityLabel="超清视频"
                     haptic
                     onPress={() => {
-                      prepareUpscaleVideo(null);
+                      useWorkbenchStore.getState().prepareUpscaleVideo(null);
                       router.push('/upscale-video');
                     }}
                     containerStyle={styles.toolCardWrap}
@@ -1388,7 +1529,7 @@ export default function HomeScreen() {
                     accessibilityLabel="超清图片"
                     haptic
                     onPress={() => {
-                      prepareUpscaleImage(null);
+                      useWorkbenchStore.getState().prepareUpscaleImage(null);
                       router.push('/upscale-image');
                     }}
                     containerStyle={styles.toolCardWrap}
@@ -1456,7 +1597,7 @@ export default function HomeScreen() {
                         accessibilityRole="button"
                         accessibilityLabel={exploreError ? '重试加载爆款模板' : '刷新爆款模板'}
                         hitSlop={4}
-                        onPress={() => void loadExploreFeed({ category: activeCategory, refresh: true })}
+                        onPress={() => void useWorkbenchStore.getState().loadExploreFeed({ category: activeCategory, refresh: true })}
                         style={({ pressed }) => [styles.templateRetryBtn, pressed && styles.pressed]}
                       >
                         <Text style={styles.templateRetryText}>
@@ -1470,70 +1611,7 @@ export default function HomeScreen() {
             </View>
           </View>
         }
-        renderItem={({ item: row, index }) => (
-          <View
-            style={[
-              styles.templateRowWrap,
-              index === 0 ? styles.templateRowFirst : styles.templateRowNext,
-            ]}
-          >
-            <View style={styles.templateRow}>
-              {row.map((item) => {
-                const durationLabel = formatTemplateDurationSec(item.duration);
-                return (
-                  <SpringPressable
-                    key={item.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      durationLabel
-                        ? `播放爆款模板 ${item.title} ${durationLabel}`
-                        : `播放爆款模板 ${item.title}`
-                    }
-                    haptic
-                    pressScale={0.97}
-                    onPress={() => handleOpenTemplatePreview(item)}
-                    containerStyle={styles.templateCardWrap}
-                    style={styles.templateCard}
-                  >
-                    <Image
-                      source={item.coverAsset}
-                      style={StyleSheet.absoluteFill}
-                      contentFit="cover"
-                      contentPosition="top"
-                    />
-                    <View pointerEvents="none" style={styles.templatePlayBadgeWrap}>
-                      <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.templatePlayBadge}>
-                        <Play
-                          size={12}
-                          color={COLORS.textPrimary}
-                          fill={COLORS.textPrimary}
-                          style={styles.templatePlayIconOffset}
-                        />
-                      </GlassSurface>
-                    </View>
-                    <GradientScrim
-                      stops={[
-                        { offset: '55%', color: COLORS.mediaScrim, opacity: 0 },
-                        { offset: '100%', color: COLORS.mediaScrim, opacity: 0.82 },
-                      ]}
-                    />
-                    <View pointerEvents="none" style={styles.templateMetaRow}>
-                      <Text style={styles.templateTitle} numberOfLines={1}>
-                        {item.title}
-                      </Text>
-                      {durationLabel ? (
-                        <Text style={styles.templateDuration} numberOfLines={1}>
-                          {durationLabel}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </SpringPressable>
-                );
-              })}
-              {row.length === 1 ? <View style={styles.templateGridSpacer} /> : null}
-            </View>
-          </View>
-        )}
+        renderItem={renderTemplateRow}
       />
 
       {isCategoryBarSticky && hasCategoryBar ? (
@@ -1976,6 +2054,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: RADII.pill,
+    backgroundColor: COLORS.mediaDim,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: COLORS.glassBorder,
     alignItems: 'center',

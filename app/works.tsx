@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { useIsFocused, useRouter } from 'expo-router';
 import { AlertCircle, Play, Plus } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
@@ -49,6 +49,20 @@ import { useWorkbenchStore, type WorksFilter } from '@/stores/workbench-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
+const WORKS_RUNNING_SCRIM_STOPS = [
+  { offset: '0%', color: COLORS.pureBlack, opacity: 0.28 },
+  { offset: '52%', color: COLORS.pureBlack, opacity: 0 },
+  { offset: '100%', color: COLORS.pureBlack, opacity: 0.84 },
+] as const;
+
+const WORKS_DONE_SCRIM_STOPS = [
+  { offset: '0%', color: COLORS.pureBlack, opacity: 0.14 },
+  { offset: '48%', color: COLORS.pureBlack, opacity: 0 },
+  { offset: '100%', color: COLORS.pureBlack, opacity: 0.84 },
+] as const;
+
+const worksRowKeyExtractor = (row: AdaptiveGridRow<InfluencerTask>) => row.key;
+
 export default function WorksScreen() {
   const insets = useSafeAreaInsets();
   const accent = useThemeAccent();
@@ -58,10 +72,6 @@ export default function WorksScreen() {
   const isGuest = useAuthStore((s) => s.isGuest);
   const token = useAuthStore((s) => s.token);
   const accountKey = useAuthStore((s) => s.accountKey);
-  const openLoginGate = useAuthStore((s) => s.openLoginGate);
-  const openPaywall = useAuthStore((s) => s.openPaywall);
-  const refreshProfile = useAuthStore((s) => s.refreshProfile);
-  const showToast = useToastStore((s) => s.show);
 
   const storageScope = resolveIdentityStorageScope({
     dataMode,
@@ -72,7 +82,6 @@ export default function WorksScreen() {
 
   const works = useWorkbenchStore((s) => s.works);
   const worksFilter = useWorkbenchStore((s) => s.worksFilter);
-  const setWorksFilter = useWorkbenchStore((s) => s.setWorksFilter);
   const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
   const tasksSyncError = useWorkbenchStore((s) => s.tasksSyncError);
   const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
@@ -84,13 +93,6 @@ export default function WorksScreen() {
   const recentlyCompletedTaskIds = useWorkbenchStore((s) => s.recentlyCompletedTaskIds);
   const pendingPreviewTaskId = useWorkbenchStore((s) => s.pendingPreviewTaskId);
   const localVideoMetaByTaskId = useWorkbenchStore((s) => s.localVideoMetaByTaskId);
-  const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
-  const loadMoreLiveTasks = useWorkbenchStore((s) => s.loadMoreLiveTasks);
-  const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
-  const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
-  const retryOptimisticTask = useWorkbenchStore((s) => s.retryOptimisticTask);
-  const acknowledgeCompletedTask = useWorkbenchStore((s) => s.acknowledgeCompletedTask);
-  const consumePendingWorkPreview = useWorkbenchStore((s) => s.consumePendingWorkPreview);
 
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
   const listRef = useRef<FlatList<AdaptiveGridRow<InfluencerTask>>>(null);
@@ -114,22 +116,43 @@ export default function WorksScreen() {
   // Acknowledge unread highlight once the floating completion pill hands off preview.
   useEffect(() => {
     if (!focused || !pendingPreviewTaskId) return;
-    acknowledgeCompletedTask(pendingPreviewTaskId);
-  }, [focused, pendingPreviewTaskId, acknowledgeCompletedTask]);
+    useWorkbenchStore.getState().acknowledgeCompletedTask(pendingPreviewTaskId);
+  }, [focused, pendingPreviewTaskId]);
 
-  const activeCount = countPendingWorkTasks(works);
-  const hasActiveTasks = hasPendingWorkTasks(works, pendingMultiviewTaskIds);
-  const pollIntervalMs =
-    resolveTaskPollingIntervalMs(works, {
-      hasPendingMultiview: Object.keys(pendingMultiviewTaskIds).length > 0,
-      consecutiveErrors: tasksConsecutiveSyncErrors,
-    }) ?? undefined;
+  const activeCount = useMemo(() => countPendingWorkTasks(works), [works]);
+  const hasActiveTasks = useMemo(
+    () => hasPendingWorkTasks(works, pendingMultiviewTaskIds),
+    [works, pendingMultiviewTaskIds],
+  );
+  const pollIntervalMs = useMemo(
+    () =>
+      resolveTaskPollingIntervalMs(works, {
+        hasPendingMultiview: Object.keys(pendingMultiviewTaskIds).length > 0,
+        consecutiveErrors: tasksConsecutiveSyncErrors,
+      }) ?? undefined,
+    [works, pendingMultiviewTaskIds, tasksConsecutiveSyncErrors],
+  );
+
+  const handleSyncLiveTasks = useCallback(
+    (opts?: { fresh?: boolean }) => useWorkbenchStore.getState().syncLiveTasks(opts),
+    [],
+  );
+
+  const handleLoadMoreLiveTasks = useCallback(
+    () => useWorkbenchStore.getState().loadMoreLiveTasks(),
+    [],
+  );
+
+  const handleSetWorksFilter = useCallback(
+    (filter: WorksFilter) => useWorkbenchStore.getState().setWorksFilter(filter),
+    [],
+  );
 
   useActiveTasksPolling({
     enabled: focused && dataMode === 'live' && !isGuest,
     hasActiveTasks,
     intervalMs: pollIntervalMs,
-    onSync: syncLiveTasks,
+    onSync: handleSyncLiveTasks,
   });
 
   const handleManualRefresh = async () => {
@@ -141,34 +164,45 @@ export default function WorksScreen() {
     }
     setManualRefreshing(true);
     try {
-      await Promise.allSettled([syncLiveTasks({ fresh: true }), refreshProfile()]);
+      await Promise.allSettled([
+        useWorkbenchStore.getState().syncLiveTasks({ fresh: true }),
+        useAuthStore.getState().refreshProfile(),
+      ]);
     } finally {
       setManualRefreshing(false);
     }
   };
 
-  const filtered = works.filter((w) => {
-    if (worksFilter === 'character') return isImageTaskKind(w.kind);
-    if (worksFilter === 'video') return isVideoTaskKind(w.kind);
-    if (worksFilter === 'running') {
-      return isTaskPendingCompletion(w);
-    }
-    return true;
-  });
+  const filtered = useMemo(
+    () =>
+      works.filter((w) => {
+        if (worksFilter === 'character') return isImageTaskKind(w.kind);
+        if (worksFilter === 'video') return isVideoTaskKind(w.kind);
+        if (worksFilter === 'running') {
+          return isTaskPendingCompletion(w);
+        }
+        return true;
+      }),
+    [works, worksFilter],
+  );
 
-  const rows = groupAdaptiveGridRows(filtered, {
-    getKey: (item) => item.task_id,
-    getAspectRatio: (item) => {
-      const media = resolveWorkCardMedia(item);
-      const preferFirstFrame = shouldPreferVideoFirstFramePreview(item);
-      const thumbCacheKey = resolveVideoThumbnailCacheKey(item);
-      const measuredRatio =
-        getRatio(thumbCacheKey ?? media.videoPreviewUri) ??
-        (preferFirstFrame ? null : getRatio(media.posterSource ?? item.image_uri));
-      return resolveTaskMediaAspectRatio(item, measuredRatio);
-    },
-    canDeferWide: (item) => !isActiveTaskStatus(item.status),
-  });
+  const rows = useMemo(
+    () =>
+      groupAdaptiveGridRows(filtered, {
+        getKey: (item) => item.task_id,
+        getAspectRatio: (item) => {
+          const media = resolveWorkCardMedia(item);
+          const preferFirstFrame = shouldPreferVideoFirstFramePreview(item);
+          const thumbCacheKey = resolveVideoThumbnailCacheKey(item);
+          const measuredRatio =
+            getRatio(thumbCacheKey ?? media.videoPreviewUri) ??
+            (preferFirstFrame ? null : getRatio(media.posterSource ?? item.image_uri));
+          return resolveTaskMediaAspectRatio(item, measuredRatio);
+        },
+        canDeferWide: (item) => !isActiveTaskStatus(item.status),
+      }),
+    [filtered, getRatio],
+  );
 
   const pagination = useLazyListPagination({
     enabled: focused && dataMode === 'live' && !isGuest,
@@ -180,13 +214,14 @@ export default function WorksScreen() {
     hasError: Boolean(tasksLoadMoreError),
     itemsCount: rows.length,
     resetKey: `${dataMode}:${worksFilter}`,
-    onLoadMore: loadMoreLiveTasks,
+    onLoadMore: handleLoadMoreLiveTasks,
   });
 
-  const renderCard = (
-    item: InfluencerTask,
-    layout: { kind: 'wide'; aspectRatio: number } | { kind: 'portrait' },
-  ) => {
+  const renderCard = useCallback(
+    (
+      item: InfluencerTask,
+      layout: { kind: 'wide'; aspectRatio: number } | { kind: 'portrait' },
+    ) => {
     const cardStyle =
       layout.kind === 'wide'
         ? [styles.card, styles.cardWide, { aspectRatio: layout.aspectRatio }]
@@ -222,13 +257,7 @@ export default function WorksScreen() {
           ) : (
             <ActivityIndicator size="small" color={COLORS.textMuted} />
           )}
-          <GradientScrim
-            stops={[
-              { offset: '0%', color: COLORS.pureBlack, opacity: 0.28 },
-              { offset: '52%', color: COLORS.pureBlack, opacity: 0 },
-              { offset: '100%', color: COLORS.pureBlack, opacity: 0.84 },
-            ]}
-          />
+          <GradientScrim stops={WORKS_RUNNING_SCRIM_STOPS} />
           <View style={styles.statusHeader}>
             <View style={styles.statusLabelRow}>
               <LivePulseDot color={accent.primary} />
@@ -267,12 +296,12 @@ export default function WorksScreen() {
             <InkButton
               label="去充值"
               onPress={() =>
-                openPaywall(requiredCredits, async () => {
+                useAuthStore.getState().openPaywall(requiredCredits, async () => {
                   if (isOptimisticTask(item)) {
-                    await retryOptimisticTask(item.task_id);
+                    await useWorkbenchStore.getState().retryOptimisticTask(item.task_id);
                     return;
                   }
-                  showToast('充值到账后可重新提交', 'success');
+                  useToastStore.getState().show('充值到账后可重新提交', 'success');
                 })
               }
               style={{ paddingHorizontal: 14 }}
@@ -330,7 +359,7 @@ export default function WorksScreen() {
         pressScale={0.97}
         onPress={() => {
           if (isJustCompleted) {
-            acknowledgeCompletedTask(item.task_id);
+            useWorkbenchStore.getState().acknowledgeCompletedTask(item.task_id);
           }
           setPreviewTaskId(item.task_id);
         }}
@@ -370,19 +399,15 @@ export default function WorksScreen() {
             mode="thumbnail"
             active={false}
             contentFit={useContain ? 'contain' : 'cover'}
-            onCacheInvalidated={() => invalidateWorkMediaCache(item.task_id, 'video')}
+            onCacheInvalidated={() =>
+              useWorkbenchStore.getState().invalidateWorkMediaCache(item.task_id, 'video')
+            }
             onMediaDimensions={(w, h) =>
               recordDimensions(thumbCacheKey ?? media.videoPreviewUri, w, h)
             }
           />
         ) : null}
-        <GradientScrim
-          stops={[
-            { offset: '0%', color: COLORS.pureBlack, opacity: 0.14 },
-            { offset: '48%', color: COLORS.pureBlack, opacity: 0 },
-            { offset: '100%', color: COLORS.pureBlack, opacity: 0.84 },
-          ]}
-        />
+        <GradientScrim stops={WORKS_DONE_SCRIM_STOPS} />
 
         <View style={styles.bottomBar}>
           {isJustCompleted ? (
@@ -394,7 +419,50 @@ export default function WorksScreen() {
         </View>
       </SpringPressable>
     );
-  };
+    },
+    [
+      accent.border,
+      accent.light,
+      accent.primary,
+      getRatio,
+      localVideoMetaByTaskId,
+      onImageLoad,
+      recentlyCompletedTaskIds,
+      recordDimensions,
+      refreshNonce,
+      storageScope,
+      token,
+    ],
+  );
+
+  const renderWorksRow = useCallback(
+    ({ item: row }: { item: AdaptiveGridRow<InfluencerTask> }) => {
+      if (row.kind === 'wide') {
+        return renderCard(row.item, { kind: 'wide', aspectRatio: row.aspectRatio });
+      }
+      return (
+        <View style={styles.gridRow}>
+          {renderCard(row.items[0], { kind: 'portrait' })}
+          {row.items[1] ? (
+            renderCard(row.items[1], { kind: 'portrait' })
+          ) : (
+            <View style={styles.pairSpacer} />
+          )}
+        </View>
+      );
+    },
+    [renderCard],
+  );
+
+  const filterOptions = useMemo(
+    () => [
+      { value: 'all' as const, label: '全部' },
+      { value: 'video' as const, label: '视频' },
+      { value: 'character' as const, label: '形象' },
+      { value: 'running' as const, label: '进行中', hasDot: activeCount > 0 },
+    ],
+    [activeCount],
+  );
 
   const showStaleSyncBanner =
     dataMode === 'live' && !isGuest && Boolean(tasksSyncError) && works.length > 0;
@@ -419,7 +487,7 @@ export default function WorksScreen() {
           <InkButton
             label="查看全部"
             variant="secondary"
-            onPress={() => setWorksFilter('all')}
+            onPress={() => handleSetWorksFilter('all')}
           />
         </View>
       );
@@ -428,7 +496,7 @@ export default function WorksScreen() {
       return (
         <View style={styles.emptyBox}>
           <Text style={styles.emptyTitle}>登录后查看云端作品</Text>
-          <InkButton label="立即登录" onPress={() => openLoginGate('account')} />
+          <InkButton label="立即登录" onPress={() => useAuthStore.getState().openLoginGate('account')} />
         </View>
       );
     }
@@ -449,7 +517,7 @@ export default function WorksScreen() {
           <Text style={styles.emptyTitle}>{tasksSyncError}</Text>
           <InkButton
             label="重新加载"
-            onPress={() => void syncLiveTasks({ fresh: true })}
+            onPress={() => void useWorkbenchStore.getState().syncLiveTasks({ fresh: true })}
           />
         </View>
       );
@@ -462,7 +530,7 @@ export default function WorksScreen() {
         <InkButton
           label="去拍同款"
           onPress={() => {
-            prepareRemake();
+            useWorkbenchStore.getState().prepareRemake();
             router.push('/remake');
           }}
         />
@@ -495,20 +563,15 @@ export default function WorksScreen() {
       <View style={styles.filterBar}>
         <SegmentedTrack<WorksFilter>
           value={worksFilter}
-          onChange={setWorksFilter}
-          options={[
-            { value: 'all', label: '全部' },
-            { value: 'video', label: '视频' },
-            { value: 'character', label: '形象' },
-            { value: 'running', label: '进行中', hasDot: activeCount > 0 },
-          ]}
+          onChange={handleSetWorksFilter}
+          options={filterOptions}
         />
       </View>
 
       <FlatList<AdaptiveGridRow<InfluencerTask>>
         ref={listRef}
         data={rows}
-        keyExtractor={(row) => row.key}
+        keyExtractor={worksRowKeyExtractor}
         contentContainerStyle={[
           styles.gridContent,
           { paddingBottom: Math.max(insets.bottom + 16, 28) },
@@ -533,7 +596,7 @@ export default function WorksScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="重试同步作品"
-                onPress={() => void syncLiveTasks({ fresh: true })}
+                onPress={() => void useWorkbenchStore.getState().syncLiveTasks({ fresh: true })}
                 style={({ pressed }) => [styles.syncRetryBtn, pressed && styles.pressed]}
               >
                 <Text style={styles.syncRetryText}>重试</Text>
@@ -546,7 +609,7 @@ export default function WorksScreen() {
             <LazyLoadFooter
               loadingMore={loadingMoreTasks}
               error={Boolean(tasksLoadMoreError)}
-              onRetry={() => void loadMoreLiveTasks()}
+              onRetry={() => void useWorkbenchStore.getState().loadMoreLiveTasks()}
             />
           ) : undefined
         }
@@ -558,21 +621,7 @@ export default function WorksScreen() {
           />
         }
         ListEmptyComponent={renderEmptyState()}
-        renderItem={({ item: row }) => {
-          if (row.kind === 'wide') {
-            return renderCard(row.item, { kind: 'wide', aspectRatio: row.aspectRatio });
-          }
-          return (
-            <View style={styles.gridRow}>
-              {renderCard(row.items[0], { kind: 'portrait' })}
-              {row.items[1] ? (
-                renderCard(row.items[1], { kind: 'portrait' })
-              ) : (
-                <View style={styles.pairSpacer} />
-              )}
-            </View>
-          );
-        }}
+        renderItem={renderWorksRow}
       />
 
       {/* Unified Work Preview & Delete Modal */}
@@ -581,7 +630,7 @@ export default function WorksScreen() {
         onClose={() => {
           setPreviewTaskId(null);
           if (pendingPreviewTaskId) {
-            consumePendingWorkPreview();
+            useWorkbenchStore.getState().consumePendingWorkPreview();
           }
         }}
       />
@@ -591,7 +640,7 @@ export default function WorksScreen() {
         canRefresh={dataMode === 'live' && !isGuest}
         onClose={() => setRunningSheetTaskId(null)}
         onRefresh={async () => {
-          await syncLiveTasks({ fresh: true });
+          await useWorkbenchStore.getState().syncLiveTasks({ fresh: true });
         }}
       />
 
