@@ -715,7 +715,7 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
       params = [
         '元素提取',
         dimLabel,
-        input?.model || STYLE_EXTRACT_MODEL,
+        getIdentityModelMeta(input?.model || STYLE_EXTRACT_MODEL).label,
       ].filter(Boolean);
     } else if (task.kind === 'video_upscale') {
       params = [
