@@ -192,6 +192,8 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             contentPosition="top"
+            cachePolicy="disk"
+            enforceEarlyResizing
           />
         </View>
         <View style={styles.jobMeta}>
@@ -276,6 +278,8 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
                 style={StyleSheet.absoluteFill}
                 contentFit="cover"
                 contentPosition="top"
+                cachePolicy="disk"
+                enforceEarlyResizing
               />
             </View>
             <View style={styles.jobMeta}>

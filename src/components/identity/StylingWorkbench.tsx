@@ -2205,6 +2205,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       style={StyleSheet.absoluteFill}
                       contentFit="cover"
                       contentPosition="top"
+                      cachePolicy="disk"
+                      enforceEarlyResizing
                     />
                   )}
                   <View
@@ -2449,6 +2451,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           style={StyleSheet.absoluteFill}
                           contentFit="cover"
                           contentPosition="top"
+                          cachePolicy="disk"
+                          enforceEarlyResizing
                           onLoad={() => handleSubjectImageLoad()}
                           onError={() => handleSubjectImageError()}
                         />
@@ -2722,6 +2726,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           style={StyleSheet.absoluteFill}
                           contentFit="cover"
                           contentPosition="top"
+                          cachePolicy="disk"
+                          enforceEarlyResizing
                           onLoad={() => handleSubjectImageLoad(item.uri)}
                           onError={() => handleSubjectImageError(item.uri)}
                         />
@@ -2971,6 +2977,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                             style={StyleSheet.absoluteFill}
                             contentFit="cover"
                             contentPosition="top"
+                            cachePolicy="disk"
+                            enforceEarlyResizing
+                            recyclingKey={item.id}
                           />
                         </View>
                         <Text style={styles.historyLabel} numberOfLines={1}>
@@ -3903,6 +3912,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                       style={StyleSheet.absoluteFill}
                                       contentFit="cover"
                                       contentPosition="top"
+                                      cachePolicy="disk"
+                                      enforceEarlyResizing
+                                      recyclingKey={preset.id}
                                     />
                                     {picked ? (
                                       <View style={[styles.checkBadge, { backgroundColor: accent.primary }]}>

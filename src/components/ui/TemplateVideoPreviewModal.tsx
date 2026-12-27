@@ -129,6 +129,16 @@ function FullscreenVideoStage(props: FullscreenVideoStageProps) {
     instance.loop = true;
     instance.muted = props.muted;
     instance.timeUpdateEventInterval = 0.5;
+    if (Platform.OS !== 'web') {
+      try {
+        instance.bufferOptions = {
+          preferredForwardBufferDuration: 3,
+          maxBufferBytes: 12 * 1024 * 1024,
+        };
+      } catch {
+        // Ignore unsupported buffer options on older runtimes.
+      }
+    }
     if (props.active && !props.paused) {
       instance.play();
     }
@@ -321,6 +331,8 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
         contentFit="cover"
         contentPosition="center"
         blurRadius={BACKDROP_BLUR}
+        cachePolicy="disk"
+        enforceEarlyResizing
       />
       {showSharpCover ? (
         <Image
@@ -328,6 +340,8 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
           style={StyleSheet.absoluteFill}
           contentFit={coverFit}
           contentPosition="center"
+          cachePolicy="disk"
+          enforceEarlyResizing
           onLoad={(event) => {
             const w = event.source?.width;
             const h = event.source?.height;
@@ -403,7 +417,29 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
   );
 });
 
+const TEMPLATE_MODAL_CLOSE_RETENTION_MS = 350;
+
 export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps) {
+  const hasTemplate = props.template !== null;
+  const [mounted, setMounted] = useState(hasTemplate);
+  if (hasTemplate && !mounted) {
+    setMounted(true);
+  }
+  useEffect(() => {
+    if (hasTemplate || !mounted) return;
+    const timer = setTimeout(() => {
+      setMounted(false);
+    }, TEMPLATE_MODAL_CLOSE_RETENTION_MS);
+    return () => clearTimeout(timer);
+  }, [hasTemplate, mounted]);
+
+  if (!mounted) {
+    return null;
+  }
+  return <TemplateVideoPreviewModalContent {...props} />;
+}
+
+function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps) {
   const { reduceMotion } = useAccessibilityPrefs();
   const accent = useThemeAccent();
   const insets = useSafeAreaInsets();
@@ -1039,9 +1075,9 @@ export function TemplateVideoPreviewModal(props: TemplateVideoPreviewModalProps)
                   offset: pageHeight * index,
                   index,
                 })}
-                windowSize={5}
-                initialNumToRender={3}
-                maxToRenderPerBatch={2}
+                windowSize={3}
+                initialNumToRender={1}
+                maxToRenderPerBatch={1}
                 scrollEventThrottle={32}
                 onScrollToIndexFailed={(info) => {
                   listRef.current?.scrollToOffset({

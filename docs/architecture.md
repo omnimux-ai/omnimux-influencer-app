@@ -31,7 +31,12 @@ Pure business rules, pricing formulas, App-exclusive subscription/entitlement/on
 
 ## Services (`src/services/`)
 
-OmniMux Gateway API client (`/api/influencer/v1/*`, including `/api/influencer/v1/billing/*`), media upload, media save, RFC 8628 secure session, native CN mobile auth client (`auth/mobile-native-auth.ts`), and persistent anonymous install ID (`expo-secure-store`, `auth/device-id.ts`), local update preferences storage (`storage/app-update-storage.ts`), scoped remake style reference history & explicit default persistence (`storage/style-reference-history-storage.ts`, `storage/style-defaults-storage.ts`), active female-focused Starmiro demo catalog (`starmiro-catalog.ts`), and legacy unreferenced mock fixtures (`mock-adapter.ts`).
+OmniMux Gateway API client (`/api/influencer/v1/*`, including `/api/influencer/v1/billing/*`), media upload, media save, RFC 8628 secure session, native CN mobile auth client (`auth/mobile-native-auth.ts`), and persistent anonymous install ID (`expo-secure-store`, `auth/device-id.ts`), local update preferences storage (`storage/app-update-storage.ts`), scoped Explore feed snapshot cache (`storage/explore-feed-cache-storage.ts`), scoped remake style reference history & explicit default persistence (`storage/style-reference-history-storage.ts`, `storage/style-defaults-storage.ts`), active female-focused Starmiro demo catalog (`starmiro-catalog.ts`), and legacy unreferenced mock fixtures (`mock-adapter.ts`).
+
+## Bundling & Build Configuration
+
+- `metro.config.js` — enables `experimentalImportSupport` and `inlineRequires`, and resolves optional unbundled peer imports (`react-native-reanimated`, `react-native-worklets`) to `scripts/metro/optional-peer-absent.cjs` so unused gesture-handler peer code is omitted from JS bundles.
+- `babel.config.js` — wraps `babel-preset-expo` with `scripts/babel/lucide-direct-import.cjs`, rewriting named `lucide-react-native` imports to direct `lucide-react-native/icons/<kebab>` subpaths so Metro avoids parsing the full icon barrel.
 
 ## State (`src/stores/`)
 

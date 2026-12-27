@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Constants from 'expo-constants';
+import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -25,15 +26,45 @@ import { parseTemplateShareLink } from '@/domain/influencer/template-share';
 import { parseShareDeepLink } from '@/native/share-intake';
 import { feedEventQueue } from '@/services/analytics/feed-event-queue';
 import { gatewayApi } from '@/services/api/gateway-client';
+import { clearMemoryThumbnailCache } from '@/services/media/video-thumbnail-service';
 import { StarmiroStoreKit } from '../modules/starmiro-storekit';
 import { useAppUpdateStore } from '@/stores/app-update-store';
-import { useAuthStore } from '@/stores/auth-store';
+import { registerSessionPreHydrate, useAuthStore } from '@/stores/auth-store';
 import { useThemeStore } from '@/stores/theme-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS } from '@/theme/tokens';
 
-const queryClient = new QueryClient();
+const IMAGE_MEMORY_CACHE_MAX_BYTES = 12 * 1024 * 1024;
+const IMAGE_MEMORY_CACHE_MAX_COUNT = 20;
+const IMAGE_DISK_CACHE_MAX_BYTES = 150 * 1024 * 1024;
+const STARTUP_UPDATE_CHECK_DELAY_MS = 1500;
+
+registerSessionPreHydrate((mode, token, opts) => {
+  void useWorkbenchStore.getState().hydrateForSession(mode, token, opts);
+});
+
+if (Platform.OS === 'ios' && typeof Image.configureCache === 'function') {
+  try {
+    Image.configureCache({
+      maxMemoryCost: IMAGE_MEMORY_CACHE_MAX_BYTES,
+      maxMemoryCount: IMAGE_MEMORY_CACHE_MAX_COUNT,
+      maxDiskSize: IMAGE_DISK_CACHE_MAX_BYTES,
+    });
+  } catch {
+    // Ignore cache config failures on unsupported runtimes.
+  }
+}
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      gcTime: 2 * 60_000,
+      staleTime: 60_000,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 
 export const unstable_settings = {
   anchor: 'index',
@@ -54,7 +85,10 @@ export default function RootLayout() {
   useEffect(() => {
     void useThemeStore.getState().hydrateThemeAccent();
     void bootstrap();
-    void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });
+    const updateTimer = setTimeout(() => {
+      void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });
+    }, STARTUP_UPDATE_CHECK_DELAY_MS);
+    return () => clearTimeout(updateTimer);
   }, [bootstrap]);
 
   useEffect(() => {
@@ -83,13 +117,32 @@ export default function RootLayout() {
       if (nextState === 'background' || nextState === 'inactive') {
         void feedEventQueue.flush();
       }
+      if (nextState === 'background') {
+        clearMemoryThumbnailCache();
+        if (Platform.OS !== 'web' && typeof Image.clearMemoryCache === 'function') {
+          void Image.clearMemoryCache().catch(() => undefined);
+        }
+      }
       if (wasBg && nextState === 'active') {
         void checkWalletResume();
         void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });
       }
     });
+    const memSub =
+      typeof AppState.addEventListener === 'function'
+        ? AppState.addEventListener('memoryWarning', () => {
+            clearMemoryThumbnailCache({ dropDiskUris: true });
+            queryClient.clear();
+            if (Platform.OS !== 'web' && typeof Image.clearMemoryCache === 'function') {
+              void Image.clearMemoryCache().catch(() => undefined);
+            }
+          })
+        : null;
     if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') {
-      return () => sub.remove();
+      return () => {
+        sub.remove();
+        memSub?.remove?.();
+      };
     }
     const onFocus = () => {
       void checkWalletResume();
@@ -104,6 +157,7 @@ export default function RootLayout() {
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       sub.remove();
+      memSub?.remove?.();
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -259,7 +313,13 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <StatusBar style="light" />
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.bgApp } }}>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              freezeOnBlur: true,
+              contentStyle: { backgroundColor: COLORS.bgApp },
+            }}
+          >
             <Stack.Screen name="index" />
             <Stack.Screen name="search" />
             <Stack.Screen

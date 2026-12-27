@@ -195,52 +195,61 @@ export function extractExploreCategories<T extends { category?: string }>(
   ];
 }
 
+const KNOWN_HOME_FEED_CATEGORY_SET = new Set<string>(HOME_FEED_CATEGORY_ORDER);
+
 export function extractHomeFeedCategories<T extends { category?: string }>(
   templates: readonly T[],
   serverCategories?: readonly ExploreCategoryOption[],
   opts?: { hasFavorites?: boolean },
 ): ExploreCategoryOption[] {
   const seen = new Set<string>();
-  const serverLabelById = new Map<string, string>();
+  const hasServerCats = Boolean(serverCategories && serverCategories.length > 0);
+  const serverLabelById = hasServerCats ? new Map<string, string>() : null;
 
-  for (const cat of serverCategories ?? []) {
-    const id = typeof cat?.id === 'string' ? cat.id.trim() : '';
+  if (serverCategories && serverLabelById) {
+    for (let i = 0; i < serverCategories.length; i += 1) {
+      const cat = serverCategories[i];
+      const id = typeof cat?.id === 'string' ? cat.id.trim() : '';
+      if (!id || id === 'all' || id === 'recommended' || id === 'favorites') continue;
+      seen.add(id);
+      if (typeof cat.label === 'string') {
+        const trimmedLabel = cat.label.trim();
+        if (trimmedLabel) {
+          serverLabelById.set(id, trimmedLabel);
+        }
+      }
+    }
+  }
+  for (let i = 0; i < templates.length; i += 1) {
+    const rawCat = templates[i]?.category;
+    if (typeof rawCat !== 'string') continue;
+    const id = rawCat.trim();
     if (!id || id === 'all' || id === 'recommended' || id === 'favorites') continue;
     seen.add(id);
-    if (typeof cat.label === 'string' && cat.label.trim()) {
-      serverLabelById.set(id, cat.label.trim());
-    }
-  }
-  for (const item of templates) {
-    const id = typeof item?.category === 'string' ? item.category.trim() : '';
-    if (!id || id === 'all' || id === 'recommended' || id === 'favorites') continue;
-    seen.add(id);
   }
 
-  const ordered: string[] = [];
-  for (const known of HOME_FEED_CATEGORY_ORDER) {
-    if (known === 'recommended') continue;
-    if (seen.has(known)) {
-      ordered.push(known);
-    }
-  }
-  const knownSet = new Set<string>(HOME_FEED_CATEGORY_ORDER);
-  for (const id of seen) {
-    if (!knownSet.has(id)) {
-      ordered.push(id);
-    }
-  }
-
-  return [
+  const result: ExploreCategoryOption[] = [
     { id: 'recommended', label: getExploreCategoryLabel('recommended') },
-    ...(opts?.hasFavorites
-      ? [{ id: 'favorites', label: getExploreCategoryLabel('favorites') }]
-      : []),
-    ...ordered.map((id) => ({
-      id,
-      label: serverLabelById.get(id) ?? getExploreCategoryLabel(id),
-    })),
   ];
+  if (opts?.hasFavorites) {
+    result.push({ id: 'favorites', label: getExploreCategoryLabel('favorites') });
+  }
+  for (let i = 0; i < HOME_FEED_CATEGORY_ORDER.length; i += 1) {
+    const known = HOME_FEED_CATEGORY_ORDER[i];
+    if (known === 'recommended' || !seen.has(known)) continue;
+    result.push({
+      id: known,
+      label: serverLabelById?.get(known) ?? getExploreCategoryLabel(known),
+    });
+  }
+  for (const id of seen) {
+    if (KNOWN_HOME_FEED_CATEGORY_SET.has(id)) continue;
+    result.push({
+      id,
+      label: serverLabelById?.get(id) ?? getExploreCategoryLabel(id),
+    });
+  }
+  return result;
 }
 
 export function filterTemplatesByCategory<T extends { category?: string }>(
@@ -249,7 +258,15 @@ export function filterTemplatesByCategory<T extends { category?: string }>(
 ): T[] {
   const target = categoryId.trim();
   if (!target || target === 'all' || target === 'recommended') return templates;
-  return templates.filter((item) => (item.category ?? '').trim() === target);
+  const out: T[] = [];
+  for (let i = 0; i < templates.length; i += 1) {
+    const item = templates[i];
+    const cat = item.category;
+    if (cat === target || (cat !== undefined && cat.trim() === target)) {
+      out.push(item);
+    }
+  }
+  return out;
 }
 
 /**

@@ -709,11 +709,13 @@ describe('AmbientMediaImage remote loading placeholder contracts', () => {
 
   it('wires darkroom tokens, reduceMotion, error exit, and double-spinner prevention in AmbientMediaImage callers', async () => {
     const ambientSrc = await readRepoText('src/components/ui/AmbientMediaImage.tsx');
+    const a11yHookSrc = await readRepoText('src/components/ui/useAccessibilityPrefs.ts');
     expect(ambientSrc).toContain('isRemoteMediaSource');
     expect(ambientSrc).toContain('resolveAmbientMediaLoadingState');
     expect(ambientSrc).toContain('COLORS.surfaceControl');
     expect(ambientSrc).toContain('COLORS.surfaceTile');
-    expect(ambientSrc).toContain('AccessibilityInfo.isReduceMotionEnabled');
+    expect(ambientSrc).toContain('useAccessibilityPrefs');
+    expect(a11yHookSrc).toContain('AccessibilityInfo.isReduceMotionEnabled');
     expect(ambientSrc).toContain('useNativeDriver: true');
     expect(ambientSrc).toContain("status: 'loaded'");
     expect(ambientSrc).toContain("status: 'error'");

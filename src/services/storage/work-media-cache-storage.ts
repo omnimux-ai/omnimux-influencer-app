@@ -174,11 +174,18 @@ function parseEntryRecord(
 
   try {
     const file = new File(reanchoredUri);
-    const info = file.info();
-    const diskBytes =
-      typeof info.size === 'number' && info.size > 0 ? info.size : file.size;
-    if (!info.exists || diskBytes <= 0) {
-      return undefined;
+    const manifestBytes =
+      typeof obj.bytes === 'number' && Number.isFinite(obj.bytes) && obj.bytes > 0
+        ? Math.round(obj.bytes)
+        : 0;
+    let diskBytes = manifestBytes;
+    if (diskBytes <= 0) {
+      const info = file.info();
+      diskBytes =
+        typeof info.size === 'number' && info.size > 0 ? info.size : file.size;
+      if (!info.exists || diskBytes <= 0) {
+        return undefined;
+      }
     }
     const now = Date.now();
     return {
@@ -223,7 +230,12 @@ export async function loadWorkMediaCache(
     }
 
     const scopeDir = getScopeCacheDir(scope);
-    sweepOrphanedTempFiles(scopeDir);
+    const sweepTimer = setTimeout(() => {
+      sweepOrphanedTempFiles(scopeDir);
+    }, 2500);
+    if (typeof (sweepTimer as unknown as { unref?: () => void }).unref === 'function') {
+      (sweepTimer as unknown as { unref: () => void }).unref();
+    }
 
     const file = getManifestFile(scope);
     if (!file.exists) {

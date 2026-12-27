@@ -1,6 +1,6 @@
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { Play } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import { AmbientMediaImage, FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
 import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
@@ -81,6 +81,15 @@ function PlayerVideoSurface({
         instance.audioMixingMode = 'mixWithOthers';
       } catch {
         // Ignore platform differences when setting audio mixing mode.
+      }
+      try {
+        instance.bufferOptions = {
+          preferredForwardBufferDuration: 1.5,
+          maxBufferBytes: 4 * 1024 * 1024,
+          waitsToMinimizeStalling: false,
+        };
+      } catch {
+        // Ignore unsupported buffer options on older runtimes.
       }
     }
     if (active) {
@@ -286,7 +295,7 @@ function ThumbnailLoadingBackdrop({
   );
 }
 
-export function VideoCardPreview(props: VideoCardPreviewProps) {
+export const VideoCardPreview = memo(function VideoCardPreview(props: VideoCardPreviewProps) {
   const contentFit = props.contentFit ?? 'cover';
   const effectiveCacheKey = props.cacheKey?.trim() || props.uri;
   const refreshNonce = props.refreshNonce ?? 0;
@@ -348,13 +357,13 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
     onMediaDimensionsRef.current?.(width, height);
   }, []);
 
-  if (props.mode === 'autoplay') {
+  if (props.mode === 'autoplay' && props.active) {
     return (
       <PlayerVideoSurface
         uri={props.uri}
         fallbackUri={props.fallbackUri}
         authToken={props.authToken}
-        active={props.active}
+        active
         loop
         contentFit={contentFit}
         onMediaDimensions={forwardDimensions}
@@ -450,7 +459,7 @@ export function VideoCardPreview(props: VideoCardPreviewProps) {
       />
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   placeholderRoot: {

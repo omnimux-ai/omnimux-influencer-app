@@ -59,7 +59,29 @@ interface WorkPreviewModalProps {
   navigateToWorksOnSubmit?: boolean;
 }
 
+const MODAL_CLOSE_RETENTION_MS = 350;
+
 export function WorkPreviewModal(props: WorkPreviewModalProps) {
+  const hasTask = props.task !== null;
+  const [mounted, setMounted] = useState(hasTask);
+  if (hasTask && !mounted) {
+    setMounted(true);
+  }
+  useEffect(() => {
+    if (hasTask || !mounted) return;
+    const timer = setTimeout(() => {
+      setMounted(false);
+    }, MODAL_CLOSE_RETENTION_MS);
+    return () => clearTimeout(timer);
+  }, [hasTask, mounted]);
+
+  if (!mounted) {
+    return null;
+  }
+  return <WorkPreviewModalContent {...props} />;
+}
+
+function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   const accent = useThemeAccent();
   const { task } = props;
   const router = useRouter();
@@ -68,15 +90,6 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
   const showToast = useToastStore((s) => s.show);
 
   const identities = useWorkbenchStore((s) => s.identities);
-  const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
-  const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
-  const prepareUpscaleVideo = useWorkbenchStore((s) => s.prepareUpscaleVideo);
-  const prepareUpscaleImage = useWorkbenchStore((s) => s.prepareUpscaleImage);
-  const saveTaskAsIdentity = useWorkbenchStore((s) => s.saveTaskAsIdentity);
-  const deleteWork = useWorkbenchStore((s) => s.deleteWork);
-  const retryOptimisticTask = useWorkbenchStore((s) => s.retryOptimisticTask);
-  const touchWorkMediaCache = useWorkbenchStore((s) => s.touchWorkMediaCache);
-  const invalidateWorkMediaCache = useWorkbenchStore((s) => s.invalidateWorkMediaCache);
 
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
@@ -94,9 +107,9 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
 
   useEffect(() => {
     if (taskId && taskStatus === 'succeeded') {
-      touchWorkMediaCache(taskId);
+      useWorkbenchStore.getState().touchWorkMediaCache(taskId);
     }
-  }, [taskId, taskStatus, touchWorkMediaCache]);
+  }, [taskId, taskStatus]);
 
   const playableVideoUri = resolvePlayableTaskVideoUri(task);
   const remoteVideoUri = resolveRemoteTaskVideoUri(task);
@@ -189,7 +202,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
           : showingMultiView
             ? 'multiview'
             : 'image';
-        invalidateWorkMediaCache(task.task_id, invalidSlot);
+        useWorkbenchStore.getState().invalidateWorkMediaCache(task.task_id, invalidSlot);
         const fallbackTask: InfluencerTask = {
           ...task,
           ...(invalidSlot === 'video' ? { cached_video_uri: undefined } : {}),
@@ -210,6 +223,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
       MEDIA_ASSETS.starmiroHomeKnit as number,
     );
     closeAndRunAfterDismiss(() => {
+      const prepareRemake = useWorkbenchStore.getState().prepareRemake;
       if (plan.needsLiveVideoPicker) {
         prepareRemake();
         showToast('Live 模式请在动作复刻中选取真实参考视频', 'info');
@@ -344,7 +358,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
         label="确认删除"
         variant="danger"
         onPress={() => {
-          deleteWork(task.task_id);
+          useWorkbenchStore.getState().deleteWork(task.task_id);
           closeModal();
         }}
         style={{ flex: 1 }}
@@ -471,7 +485,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                     <UserPlus size={18} color={COLORS.textPrimary} strokeWidth={1.85} />
                   ),
                   onPress: () => {
-                    saveTaskAsIdentity(task.task_id);
+                    useWorkbenchStore.getState().saveTaskAsIdentity(task.task_id);
                   },
                 },
               ]
@@ -486,7 +500,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
                   onPress: () => {
                     closeAndRunAfterDismiss(() => {
-                      prepareUpscaleImage(imageUpscaleSource);
+                      useWorkbenchStore.getState().prepareUpscaleImage(imageUpscaleSource);
                       router.push('/upscale-image');
                     });
                   },
@@ -509,7 +523,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
                   onPress: () => {
                     closeAndRunAfterDismiss(() => {
-                      prepareUpscaleImage(imageUpscaleSource);
+                      useWorkbenchStore.getState().prepareUpscaleImage(imageUpscaleSource);
                       router.push('/upscale-image');
                     });
                   },
@@ -539,7 +553,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
                   icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
                   onPress: () => {
                     closeAndRunAfterDismiss(() => {
-                      prepareUpscaleVideo(videoUpscaleSource);
+                      useWorkbenchStore.getState().prepareUpscaleVideo(videoUpscaleSource);
                       router.push('/upscale-video');
                     });
                   },
@@ -590,25 +604,26 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
               if (isOptimistic) {
                 const retryId = task.task_id;
                 closeModal();
-                void retryOptimisticTask(retryId);
+                void useWorkbenchStore.getState().retryOptimisticTask(retryId);
                 return;
               }
               const targetKind = task.kind;
               closeAndRunAfterDismiss(() => {
+                const store = useWorkbenchStore.getState();
                 if (targetKind === 'character' || targetKind === 'multiview') {
-                  prepareStudio('fresh');
+                  store.prepareStudio('fresh');
                   router.push('/identity-studio?view=three_view' as '/identity-studio');
                 } else if (targetKind === 'styling') {
-                  prepareStudio('fresh');
+                  store.prepareStudio('fresh');
                   router.push('/identity-studio');
                 } else if (targetKind === 'video_upscale') {
-                  prepareUpscaleVideo(null);
+                  store.prepareUpscaleVideo(null);
                   router.push('/upscale-video');
                 } else if (targetKind === 'image_upscale') {
-                  prepareUpscaleImage(null);
+                  store.prepareUpscaleImage(null);
                   router.push('/upscale-image');
                 } else {
-                  prepareRemake();
+                  store.prepareRemake();
                   router.push('/remake');
                 }
               });
@@ -660,7 +675,7 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
         onDismiss={flushPendingPostDismiss}
         onCacheInvalidated={() => {
           if (task) {
-            invalidateWorkMediaCache(task.task_id, 'video');
+            useWorkbenchStore.getState().invalidateWorkMediaCache(task.task_id, 'video');
           }
         }}
         onVideoSize={(size) => {

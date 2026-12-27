@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -67,7 +67,7 @@ function splitButtonStyle(style?: StyleProp<ViewStyle>): {
   return { outer, inner };
 }
 
-export function InkButton(props: InkButtonProps) {
+export const InkButton = memo(function InkButton(props: InkButtonProps) {
   const accent = useThemeAccent();
   const variant = props.variant ?? 'primary';
   const isLoading = Boolean(props.loading);
@@ -192,7 +192,7 @@ export function InkButton(props: InkButtonProps) {
       )}
     </SpringPressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   base: {

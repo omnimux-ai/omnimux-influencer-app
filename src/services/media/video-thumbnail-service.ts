@@ -14,7 +14,7 @@ import { isDirectHttpMediaUrl, shouldAttachGatewayAuth } from '@/domain/influenc
 export const THUMBNAIL_MAX_CONCURRENCY = 2;
 export const THUMBNAIL_EXTRACT_TIMEOUT_MS = 12_000;
 export const THUMBNAIL_RETRY_TIMES_SEC: readonly number[] = [0, 0.1, 0.5];
-export const MAX_THUMBNAIL_CACHE = 64;
+export const MAX_THUMBNAIL_CACHE = 24;
 export const VIDEO_THUMB_DISK_DIR_NAME = 'starmiro-video-thumbs';
 export const VIDEO_THUMB_DISK_MAX_FILES = 120;
 const INITIAL_PROBE_DELAY_MS = 120;
@@ -158,6 +158,29 @@ export function clearFailedThumbnailMemory(cacheKey?: string): void {
     return;
   }
   failedThumbnailKeys.clear();
+}
+
+/**
+ * Evicts decoded native `VideoThumbnail` handles from RAM on backgrounding or
+ * memory pressure while preserving lightweight disk poster `{ uri }` entries.
+ */
+export function clearMemoryThumbnailCache(opts?: { dropDiskUris?: boolean }): void {
+  if (opts?.dropDiskUris) {
+    thumbnailCache.clear();
+    thumbnailDimensionCache.clear();
+    return;
+  }
+  for (const [key, value] of thumbnailCache.entries()) {
+    const isLightweightDiskRef =
+      typeof value === 'object' &&
+      value !== null &&
+      'uri' in value &&
+      typeof (value as { uri?: unknown }).uri === 'string' &&
+      !('width' in value && typeof (value as { width?: unknown }).width === 'number' && !('uri' in value));
+    if (!isLightweightDiskRef) {
+      thumbnailCache.delete(key);
+    }
+  }
 }
 
 function getScopeDiskDir(scope?: IdentityStorageScope | null): Directory {

@@ -86,6 +86,23 @@ let storeKitFetchEpoch = 0;
 let lastSyncedStoreKitKey: string | null = null;
 let inFlightStoreKitKey: string | null = null;
 let inFlightStoreKitPromise: Promise<void> | null = null;
+let sessionPreHydrateFn:
+  | ((
+      mode: DataMode,
+      token: string | null,
+      opts: { isGuest: boolean; accountKey: AccountStorageScope | null },
+    ) => void)
+  | null = null;
+
+export function registerSessionPreHydrate(
+  fn: (
+    mode: DataMode,
+    token: string | null,
+    opts: { isGuest: boolean; accountKey: AccountStorageScope | null },
+  ) => void,
+): void {
+  sessionPreHydrateFn = fn;
+}
 
 interface AuthState {
   initialized: boolean;
@@ -354,18 +371,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         rawQuota: 0,
         bootstrapError: null,
       });
+      sessionPreHydrateFn?.('live', null, { isGuest: true, accountKey: null });
       return;
     }
+    // Commit known local credentials optimistically (keeping initialized: false) so
+    // pre-hydration passes the latestAuth consistency check while profile/billing fetch.
+    if (storedAccountKey) {
+      set({ token: stored, accountKey: storedAccountKey, isGuest: false });
+      sessionPreHydrateFn?.('live', stored, { isGuest: false, accountKey: storedAccountKey });
+    }
     try {
-      const me = await gatewayApi.fetchSelf(stored);
-      const billing = await fetchOptionalAppBilling(stored);
+      const [me, billing] = await Promise.all([
+        gatewayApi.fetchSelf(stored),
+        fetchOptionalAppBilling(stored),
+      ]);
       if (epoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
       }
       const resolvedAccountKey = resolveAccountKeyFromSelf(me);
-      await writeStoredAccountKey(resolvedAccountKey);
-      if (epoch !== authStateEpoch || get().dataMode !== 'live') {
-        return;
+      if (resolvedAccountKey !== storedAccountKey) {
+        await writeStoredAccountKey(resolvedAccountKey);
+        if (epoch !== authStateEpoch || get().dataMode !== 'live') {
+          return;
+        }
       }
       const effectiveQuota = billing.me?.enabled
         ? billing.me.balances.total_available_quota

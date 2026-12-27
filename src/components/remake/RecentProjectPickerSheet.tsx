@@ -827,7 +827,8 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
             contentFit="cover"
             contentPosition="top"
             recyclingKey={item.key}
-            cachePolicy="memory-disk"
+            cachePolicy="disk"
+            enforceEarlyResizing
           />
         ) : (
           <Image
@@ -835,6 +836,9 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             contentPosition="top"
+            cachePolicy="disk"
+            enforceEarlyResizing
+            recyclingKey={item.key}
           />
         )}
 
@@ -1236,7 +1240,8 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                               contentFit="cover"
                               contentPosition="top"
                               recyclingKey={item.id}
-                              cachePolicy="memory-disk"
+                              cachePolicy="disk"
+                              enforceEarlyResizing
                             />
                             <View pointerEvents="none" style={styles.templateBottomScrim}>
                               <GradientScrim stops={TEMPLATE_SCRIM_STOPS} />

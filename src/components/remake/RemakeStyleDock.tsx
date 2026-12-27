@@ -3,7 +3,6 @@ import { Image } from 'expo-image';
 import { Archive, Check, Plus, RefreshCw, RotateCcw, Star, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   BackHandler,
@@ -25,6 +24,7 @@ import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { SegmentedTrack, type SegmentedOption } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import type { DataMode } from '@/config/env';
 import type {
@@ -164,7 +164,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
 
   const [prevVisible, setPrevVisible] = useState(visible);
   const [closingOut, setClosingOut] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const { reduceMotion } = useAccessibilityPrefs();
   const [translateY] = useState(
     () => new Animated.Value(visible ? (detent === 'tall' ? 0 : mediumOffsetY) : tallHeight),
   );
@@ -193,22 +193,6 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
     isManagingHistoryRef.current = isManagingHistory;
     setManagingHistoryRef.current = setManagingHistory;
   }, [detent, visible, onDetentChange, onCancel, isManagingHistory, setManagingHistory]);
-
-  useEffect(() => {
-    let active = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (active) setReduceMotion(Boolean(enabled));
-      })
-      .catch(() => undefined);
-    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (enabled) => {
-      setReduceMotion(Boolean(enabled));
-    });
-    return () => {
-      active = false;
-      sub?.remove?.();
-    };
-  }, []);
 
   const commitDetentChange = useCallback((next: StyleDrawerDetent) => {
     if (next === detentRef.current) return;
@@ -1035,6 +1019,9 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   style={styles.recipeImg}
                   contentFit="cover"
                   contentPosition="top"
+                  cachePolicy="disk"
+                  enforceEarlyResizing
+                  recyclingKey={preset.id}
                 />
               </View>
               <View style={styles.recipeNameRow}>

@@ -204,27 +204,29 @@ export function groupAdaptiveGridRows<T>(
         ? Math.max(0, Math.floor(rawMaxSpan))
         : DEFAULT_MAX_BACKFILL_WIDE_SPAN;
 
+  const { getKey, getAspectRatio, isLandscape, canDeferWide } = options;
   const rows: AdaptiveGridRow<T>[] = [];
   let pendingPortrait: T | null = null;
-  let deferredWides: { item: T; aspectRatio: number }[] = [];
+  const deferredWides: { item: T; aspectRatio: number }[] = [];
 
   const flushDeferredWides = () => {
-    for (const entry of deferredWides) {
+    for (let i = 0; i < deferredWides.length; i += 1) {
+      const entry = deferredWides[i];
       rows.push({
         kind: 'wide',
-        key: `wide:${options.getKey(entry.item)}`,
+        key: `wide:${getKey(entry.item)}`,
         item: entry.item,
         aspectRatio: entry.aspectRatio,
       });
     }
-    deferredWides = [];
+    deferredWides.length = 0;
   };
 
   const flushPendingWithDeferred = () => {
     if (pendingPortrait !== null) {
       rows.push({
         kind: 'pair',
-        key: `pair:${options.getKey(pendingPortrait)}`,
+        key: `pair:${getKey(pendingPortrait)}`,
         items: [pendingPortrait],
       });
       pendingPortrait = null;
@@ -232,24 +234,25 @@ export function groupAdaptiveGridRows<T>(
     flushDeferredWides();
   };
 
-  for (const item of items) {
-    const ratio = options.getAspectRatio(item);
-    const wide = options.isLandscape
-      ? options.isLandscape(item)
-      : classifyMediaOrientation(ratio) === 'landscape';
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const ratio = getAspectRatio(item);
+    const wide = isLandscape
+      ? isLandscape(item)
+      : typeof ratio === 'number' && Number.isFinite(ratio) && ratio > LANDSCAPE_RATIO_THRESHOLD;
 
     if (wide) {
       const clampedRatio = clampWideCardAspectRatio(ratio);
       if (pendingPortrait === null) {
         rows.push({
           kind: 'wide',
-          key: `wide:${options.getKey(item)}`,
+          key: `wide:${getKey(item)}`,
           item,
           aspectRatio: clampedRatio,
         });
         continue;
       }
-      const deferAllowed = options.canDeferWide ? options.canDeferWide(item) : true;
+      const deferAllowed = canDeferWide ? canDeferWide(item) : true;
       if (deferAllowed && deferredWides.length < maxSpan) {
         deferredWides.push({ item, aspectRatio: clampedRatio });
         continue;
@@ -257,7 +260,7 @@ export function groupAdaptiveGridRows<T>(
       flushPendingWithDeferred();
       rows.push({
         kind: 'wide',
-        key: `wide:${options.getKey(item)}`,
+        key: `wide:${getKey(item)}`,
         item,
         aspectRatio: clampedRatio,
       });
@@ -269,7 +272,7 @@ export function groupAdaptiveGridRows<T>(
     } else {
       rows.push({
         kind: 'pair',
-        key: `pair:${options.getKey(pendingPortrait)}:${options.getKey(item)}`,
+        key: `pair:${getKey(pendingPortrait)}:${getKey(item)}`,
         items: [pendingPortrait, item],
       });
       pendingPortrait = null;

@@ -1,45 +1,39 @@
-import { useId } from 'react';
-import { StyleSheet, View, type ViewStyle } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { memo, useMemo } from 'react';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  compileGradientScrimCss,
+  type GradientScrimStop,
+} from '@/domain/influencer/gradient-scrim';
 
-export interface GradientStop {
-  offset: string;
-  color: string;
-  opacity: number;
-}
+export type GradientStop = GradientScrimStop;
 
 interface GradientScrimProps {
-  stops: GradientStop[];
+  stops: readonly GradientStop[];
   direction?: 'vertical' | 'horizontal';
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }
 
-export function GradientScrim(props: GradientScrimProps) {
-  const gradId = useId();
-  const isHorizontal = props.direction === 'horizontal';
-  return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, props.style]}>
-      <Svg width="100%" height="100%" preserveAspectRatio="none">
-        <Defs>
-          <LinearGradient
-            id={gradId}
-            x1="0%"
-            y1="0%"
-            x2={isHorizontal ? '100%' : '0%'}
-            y2={isHorizontal ? '0%' : '100%'}
-          >
-            {props.stops.map((s) => (
-              <Stop
-                key={s.offset}
-                offset={s.offset}
-                stopColor={s.color}
-                stopOpacity={s.opacity}
-              />
-            ))}
-          </LinearGradient>
-        </Defs>
-        <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${gradId})`} />
-      </Svg>
-    </View>
+/**
+ * Zero-bitmap linear gradient overlay rendered by React Native 0.88 Fabric's
+ * native `CAGradientLayer` on iOS (`RCTLinearGradient`) and CSS `linear-gradient` on Web.
+ */
+export const GradientScrim = memo(function GradientScrim(props: GradientScrimProps) {
+  const direction = props.direction ?? 'vertical';
+  const backgroundImage = useMemo(
+    () => compileGradientScrimCss(props.stops, direction),
+    [props.stops, direction],
   );
-}
+  if (!backgroundImage) {
+    return null;
+  }
+  return (
+    <View
+      pointerEvents="none"
+      style={[
+        StyleSheet.absoluteFill,
+        { backgroundImage } as unknown as ViewStyle,
+        props.style,
+      ]}
+    />
+  );
+});

@@ -163,87 +163,44 @@ export default function RemakeModalScreen() {
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
   const selectedIdentityId = useWorkbenchStore((s) => s.selectedIdentityId);
-  const selectIdentityForRemake = useWorkbenchStore((s) => s.selectIdentityForRemake);
-  const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
-  const importAlbumIdentity = useWorkbenchStore((s) => s.importAlbumIdentity);
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
   const videoResolutionPricesUsd = useWorkbenchStore((s) => s.videoResolutionPricesUsd);
   const videoQualityTierPricesUsd = useWorkbenchStore((s) => s.videoQualityTierPricesUsd);
-  const refreshLivePricing = useWorkbenchStore((s) => s.refreshLivePricing);
   const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
   const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
   const tasksHasMore = useWorkbenchStore((s) => s.tasksHasMore);
   const loadingMoreTasks = useWorkbenchStore((s) => s.loadingMoreTasks);
   const tasksLoadMoreError = useWorkbenchStore((s) => s.tasksLoadMoreError);
-  const loadMoreLiveTasks = useWorkbenchStore((s) => s.loadMoreLiveTasks);
   const orderedIdentities = useMemo(
     () => pinDefaultIdentityFirst(identities, defaultIdentityId),
     [identities, defaultIdentityId],
   );
 
   const refVideo = useWorkbenchStore((s) => s.refVideo);
-  const setRefVideo = useWorkbenchStore((s) => s.setRefVideo);
 
   const activeStyleDim = useWorkbenchStore((s) => s.activeStyleDim);
-  const setActiveStyleDim = useWorkbenchStore((s) => s.setActiveStyleDim);
   const styleOverrides = useWorkbenchStore((s) => s.styleOverrides);
-  const setStyleOverride = useWorkbenchStore((s) => s.setStyleOverride);
   const publicStyleSelections = useWorkbenchStore((s) => s.publicStyleSelections);
   const publicStyleAssets = useWorkbenchStore((s) => s.publicStyleAssets);
-  const setPublicStyleSelection = useWorkbenchStore((s) => s.setPublicStyleSelection);
-  const resetStyleOverrides = useWorkbenchStore((s) => s.resetStyleOverrides);
-  const pinStyleSessionSnapshot = useWorkbenchStore((s) => s.pinStyleSessionSnapshot);
-  const releaseStyleSessionSnapshot = useWorkbenchStore((s) => s.releaseStyleSessionSnapshot);
-  const restoreStyleSessionSnapshot = useWorkbenchStore((s) => s.restoreStyleSessionSnapshot);
   const styleCustomImages = useWorkbenchStore((s) => s.styleCustomImages);
-  const removeStyleCustomImage = useWorkbenchStore((s) => s.removeStyleCustomImage);
   const styleExtracts = useWorkbenchStore((s) => s.styleExtracts);
   const styleReferenceHistory = useWorkbenchStore((s) => s.styleReferenceHistory);
   const styleDefaults = useWorkbenchStore((s) => s.styleDefaults);
-  const setStyleDefault = useWorkbenchStore((s) => s.setStyleDefault);
-  const setActiveStyleAsDefault = useWorkbenchStore((s) => s.setActiveStyleAsDefault);
-  const clearStyleDefault = useWorkbenchStore((s) => s.clearStyleDefault);
-  const selectStyleReferenceHistoryItem = useWorkbenchStore(
-    (s) => s.selectStyleReferenceHistoryItem,
-  );
-  const removeStyleReferenceHistoryItem = useWorkbenchStore(
-    (s) => s.removeStyleReferenceHistoryItem,
-  );
   const styleSelectionOrder = useWorkbenchStore((s) => s.styleSelectionOrder);
   const remakeCustomPrompt = useWorkbenchStore((s) => s.remakeCustomPrompt);
   const remakeCustomImages = useWorkbenchStore((s) => s.remakeCustomImages);
-  const setRemakeCustomDraft = useWorkbenchStore((s) => s.setRemakeCustomDraft);
-  const clearRemakeCustomDraft = useWorkbenchStore((s) => s.clearRemakeCustomDraft);
-  const applyStyleDirectImage = useWorkbenchStore((s) => s.applyStyleDirectImage);
-  const startStyleElementExtract = useWorkbenchStore((s) => s.startStyleElementExtract);
-  const commitStyleExtractMode = useWorkbenchStore((s) => s.commitStyleExtractMode);
   const gatewayCapabilities = useWorkbenchStore((s) => s.gatewayCapabilities);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
   const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
   const exploreLoaded = useWorkbenchStore((s) => s.exploreLoaded);
   const exploreError = useWorkbenchStore((s) => s.exploreError);
-  const loadLiveExplore = useWorkbenchStore((s) => s.loadLiveExplore);
 
   const remakeScrollTarget = useWorkbenchStore((s) => s.remakeScrollTarget);
-  const clearRemakeScrollTarget = useWorkbenchStore((s) => s.clearRemakeScrollTarget);
   const remakeAutoOpenPicker = useWorkbenchStore((s) => s.remakeAutoOpenPicker);
-  const clearRemakeAutoOpenPicker = useWorkbenchStore((s) => s.clearRemakeAutoOpenPicker);
   const remakeSearchPickSeq = useWorkbenchStore((s) => s.remakeSearchPickSeq);
   const submitting = useWorkbenchStore((s) => s.submitting);
-  const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
   const cloudFileStatusMap = useWorkbenchStore((s) => s.cloudFileStatusMap);
   const syncingAssetKeys = useWorkbenchStore((s) => s.syncingAssetKeys);
-  const probeRemakeCloudFiles = useWorkbenchStore((s) => s.probeRemakeCloudFiles);
-  const preuploadRemakeLocalAssets = useWorkbenchStore((s) => s.preuploadRemakeLocalAssets);
-  const replaceArchivedStyleHistoryItem = useWorkbenchStore(
-    (s) => s.replaceArchivedStyleHistoryItem,
-  );
-  const switchArchivedStyleHistoryToOriginal = useWorkbenchStore(
-    (s) => s.switchArchivedStyleHistoryToOriginal,
-  );
-  const replaceArchivedCustomImage = useWorkbenchStore((s) => s.replaceArchivedCustomImage);
-  const submitRemakeGeneration = useWorkbenchStore((s) => s.submitRemakeGeneration);
-  const importReferenceLinkToRemake = useWorkbenchStore((s) => s.importReferenceLinkToRemake);
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const styleSnapshotRef = useRef<StyleSessionSnapshot | null>(null);
@@ -308,26 +265,26 @@ export default function RemakeModalScreen() {
     useCallback(() => {
       setStyleBrowseSeed(createPublicStyleBrowseSeed());
       if (dataMode === 'live' && !isGuest) {
-        void probeRemakeCloudFiles();
+        void useWorkbenchStore.getState().probeRemakeCloudFiles();
       }
       return () => setStyleBrowseSeed(undefined);
-    }, [dataMode, isGuest, probeRemakeCloudFiles]),
+    }, [dataMode, isGuest]),
   );
 
   useEffect(() => {
     if (dataMode !== 'live' || isGuest || !styleDrawerOpen) return;
-    void probeRemakeCloudFiles();
-  }, [dataMode, isGuest, styleDrawerOpen, probeRemakeCloudFiles]);
+    void useWorkbenchStore.getState().probeRemakeCloudFiles();
+  }, [dataMode, isGuest, styleDrawerOpen]);
 
   useEffect(() => {
     if (dataMode !== 'live' || isGuest || Platform.OS === 'web') return;
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        void probeRemakeCloudFiles();
+        void useWorkbenchStore.getState().probeRemakeCloudFiles();
       }
     });
     return () => sub.remove();
-  }, [dataMode, isGuest, probeRemakeCloudFiles]);
+  }, [dataMode, isGuest]);
 
   const pickerPostDismissRef = useRef<(() => void) | null>(null);
   const pickerPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -359,14 +316,14 @@ export default function RemakeModalScreen() {
       }
       pickerPostDismissRef.current = null;
       styleSnapshotRef.current = null;
-      releaseStyleSessionSnapshot();
+      useWorkbenchStore.getState().releaseStyleSessionSnapshot();
     };
-  }, [releaseStyleSessionSnapshot]);
+  }, []);
 
   useEffect(() => {
     styleSnapshotRef.current = null;
-    releaseStyleSessionSnapshot();
-  }, [dataMode, releaseStyleSessionSnapshot]);
+    useWorkbenchStore.getState().releaseStyleSessionSnapshot();
+  }, [dataMode]);
 
   const closePickerAndRun = (action: () => void) => {
     setPickerOpen(false);
@@ -387,6 +344,16 @@ export default function RemakeModalScreen() {
     browseSeed: styleBrowseSeed,
   });
 
+  const handleLoadMoreLiveTasks = useCallback(
+    () => useWorkbenchStore.getState().loadMoreLiveTasks(),
+    [],
+  );
+
+  const importReferenceLinkToRemake = useCallback(
+    (rawUrl: string) => useWorkbenchStore.getState().importReferenceLinkToRemake(rawUrl),
+    [],
+  );
+
   const pickerPagination = useLazyListPagination({
     enabled: pickerOpen && dataMode === 'live' && !isGuest,
     axis: 'vertical',
@@ -397,7 +364,7 @@ export default function RemakeModalScreen() {
     hasError: Boolean(tasksLoadMoreError),
     itemsCount: orderedIdentities.length,
     resetKey: `${dataMode}:picker`,
-    onLoadMore: loadMoreLiveTasks,
+    onLoadMore: handleLoadMoreLiveTasks,
   });
 
   const activeIdentity = useMemo(
@@ -407,6 +374,7 @@ export default function RemakeModalScreen() {
 
   useEffect(() => {
     if (dataMode !== 'live' || isGuest) return;
+    const preuploadLocalImage = useWorkbenchStore.getState().preuploadLocalImage;
     if (activeIdentity) {
       for (const slot of SHOT_SLOT_ORDER) {
         const raw = activeIdentity.shots[slot];
@@ -434,14 +402,14 @@ export default function RemakeModalScreen() {
         });
       }
     }
-  }, [activeIdentity, dataMode, isGuest, preuploadLocalImage, remakeCustomImages, styleCustomImages]);
+  }, [activeIdentity, dataMode, isGuest, remakeCustomImages, styleCustomImages]);
 
   const openStyleDrawer = useCallback(
     (dim: StyleDimensionId, initialDetent: StyleDrawerDetent = 'medium') => {
       const openingFromCollapsed = !styleDrawerOpen;
       let hasInsertedStyleCards = false;
+      const curr = useWorkbenchStore.getState();
       if (openingFromCollapsed) {
-        const curr = useWorkbenchStore.getState();
         hasInsertedStyleCards =
           syncStyleSelectionOrder(
             curr.styleSelectionOrder,
@@ -464,9 +432,9 @@ export default function RemakeModalScreen() {
           remakeCustomImages: curr.remakeCustomImages,
         });
         styleSnapshotRef.current = snapshot;
-        pinStyleSessionSnapshot(snapshot);
+        curr.pinStyleSessionSnapshot(snapshot);
       }
-      setActiveStyleDim(dim);
+      curr.setActiveStyleDim(dim);
       setStyleDrawerDetent(initialDetent);
       setStyleDrawerOpen(true);
 
@@ -487,44 +455,46 @@ export default function RemakeModalScreen() {
         }, 90);
       }
     },
-    [styleDrawerOpen, pinStyleSessionSnapshot, setActiveStyleDim],
+    [styleDrawerOpen],
   );
 
   const handleCancelStyleDrawer = useCallback(() => {
     const snapshot = styleSnapshotRef.current;
     styleSnapshotRef.current = null;
+    const store = useWorkbenchStore.getState();
     if (snapshot) {
-      restoreStyleSessionSnapshot(snapshot);
+      store.restoreStyleSessionSnapshot(snapshot);
     } else {
-      releaseStyleSessionSnapshot();
+      store.releaseStyleSessionSnapshot();
     }
     setStyleDrawerOpen(false);
     setStyleDrawerDetent('medium');
     setManagingHistory(false);
     setDockActionTarget(null);
-  }, [restoreStyleSessionSnapshot, releaseStyleSessionSnapshot]);
+  }, []);
 
   const handleConfirmStyleDrawer = useCallback(() => {
     styleSnapshotRef.current = null;
-    releaseStyleSessionSnapshot();
+    useWorkbenchStore.getState().releaseStyleSessionSnapshot();
     setStyleDrawerOpen(false);
     setStyleDrawerDetent('medium');
     setManagingHistory(false);
     setDockActionTarget(null);
-  }, [releaseStyleSessionSnapshot]);
+  }, []);
 
   useEffect(() => {
     if (!focused || !remakeScrollTarget) return;
     const timer = setTimeout(() => {
+      const store = useWorkbenchStore.getState();
       if (remakeScrollTarget === 'style') {
-        openStyleDrawer(useWorkbenchStore.getState().activeStyleDim, 'medium');
+        openStyleDrawer(store.activeStyleDim, 'medium');
       } else if (remakeScrollTarget === 'top') {
         scrollRef.current?.scrollTo({ y: 0, animated: false });
       }
-      clearRemakeScrollTarget();
+      store.clearRemakeScrollTarget();
     }, 180);
     return () => clearTimeout(timer);
-  }, [focused, remakeScrollTarget, clearRemakeScrollTarget, openStyleDrawer]);
+  }, [focused, remakeScrollTarget, openStyleDrawer]);
 
   useEffect(() => {
     if (
@@ -537,7 +507,7 @@ export default function RemakeModalScreen() {
         templateCount: liveExploreTemplates.length,
       })
     ) {
-      void loadLiveExplore();
+      void useWorkbenchStore.getState().loadLiveExplore();
     }
   }, [
     focused,
@@ -546,7 +516,6 @@ export default function RemakeModalScreen() {
     loadingExplore,
     exploreError,
     liveExploreTemplates.length,
-    loadLiveExplore,
   ]);
 
   const effectiveQualityTier = useMemo(
@@ -713,12 +682,9 @@ export default function RemakeModalScreen() {
     }
   }, [activeUpperStyleCount, styleDrawerOpen, styleDrawerDetent]);
 
-  const clearStyleDim = useCallback(
-    (dim: StyleDimensionId) => {
-      setStyleOverride(dim, FOLLOW_STYLE_OVERRIDE_ID);
-    },
-    [setStyleOverride],
-  );
+  const clearStyleDim = useCallback((dim: StyleDimensionId) => {
+    useWorkbenchStore.getState().setStyleOverride(dim, FOLLOW_STYLE_OVERRIDE_ID);
+  }, []);
 
   const resolveUpperStyleCard = useCallback(
     (dim: StyleDimensionId) => {
@@ -893,6 +859,7 @@ export default function RemakeModalScreen() {
 
   const handleToggleDefaultFromDock = useCallback(
     (target: StyleDockActionTarget) => {
+      const { clearStyleDefault, setStyleDefault } = useWorkbenchStore.getState();
       const dim = target.dim;
       const currentDefault = styleDefaults[dim];
       const now = Date.now();
@@ -936,7 +903,7 @@ export default function RemakeModalScreen() {
         );
       }
     },
-    [clearStyleDefault, setStyleDefault, styleDefaults],
+    [styleDefaults],
   );
 
   const activeDetailData = useMemo(() => {
@@ -962,9 +929,9 @@ export default function RemakeModalScreen() {
     if (remakeSearchPickSeq === lastHandledSearchPickSeqRef.current) return;
     lastHandledSearchPickSeqRef.current = remakeSearchPickSeq;
     setRecentPickerOpen(false);
-    clearRemakeAutoOpenPicker();
+    useWorkbenchStore.getState().clearRemakeAutoOpenPicker();
     triggerRefHighlight();
-  }, [clearRemakeAutoOpenPicker, remakeSearchPickSeq, triggerRefHighlight]);
+  }, [remakeSearchPickSeq, triggerRefHighlight]);
 
   const handleApplyTemplate = (tpl: HeroTemplateItem) => {
     const video = buildTemplateRefVideo(tpl, dataMode);
@@ -973,7 +940,7 @@ export default function RemakeModalScreen() {
       showToast('Live 模式请从相册选取或通过导入链接添加参考视频', 'info');
       return;
     }
-    setRefVideo(video);
+    useWorkbenchStore.getState().setRefVideo(video);
   };
 
   const handleOpenAddReference = () => {
@@ -994,13 +961,13 @@ export default function RemakeModalScreen() {
 
   const closeRecentProjectPicker = () => {
     setRecentPickerOpen(false);
-    clearRemakeAutoOpenPicker();
+    useWorkbenchStore.getState().clearRemakeAutoOpenPicker();
   };
 
   const handleOpenTemplateSearch = () => {
     setRecentPickerInitialPrimaryTab('templates');
     setRecentPickerOpen(true);
-    clearRemakeAutoOpenPicker();
+    useWorkbenchStore.getState().clearRemakeAutoOpenPicker();
     router.push('/search?mode=pick');
   };
 
@@ -1237,7 +1204,7 @@ export default function RemakeModalScreen() {
     if (res.status !== 'picked' || res.images.length === 0) return;
     const picked = res.images[0];
     if (item.dim && item.historyId) {
-      await replaceArchivedStyleHistoryItem(item.dim, item.historyId, {
+      await useWorkbenchStore.getState().replaceArchivedStyleHistoryItem(item.dim, item.historyId, {
         uri: picked.uri,
         mimeType: picked.mimeType,
         bytes: picked.bytes,
@@ -1249,7 +1216,7 @@ export default function RemakeModalScreen() {
       return;
     }
     if (item.dim) {
-      applyStyleDirectImage(item.dim, {
+      useWorkbenchStore.getState().applyStyleDirectImage(item.dim, {
         sourceKind: 'album',
         label: `自选${STYLE_DIMS.find((d) => d.id === item.dim)?.label ?? '造型'}`,
         uri: picked.uri,
@@ -1263,7 +1230,7 @@ export default function RemakeModalScreen() {
       return;
     }
     if (item.customImageId) {
-      replaceArchivedCustomImage(item.customImageId, {
+      useWorkbenchStore.getState().replaceArchivedCustomImage(item.customImageId, {
         uri: picked.uri,
         mimeType: picked.mimeType,
         bytes: picked.bytes,
@@ -1276,16 +1243,17 @@ export default function RemakeModalScreen() {
   };
 
   const handleRemoveArchivedItem = (item: ArchivedRemakeSlotInfo) => {
+    const store = useWorkbenchStore.getState();
     if (item.kind === 'identity') {
-      selectIdentityForRemake(null);
+      store.selectIdentityForRemake(null);
     } else if (item.kind === 'video') {
-      setRefVideo(null);
+      store.setRefVideo(null);
     } else if (item.dim && item.historyId) {
-      removeStyleReferenceHistoryItem(item.dim, item.historyId);
+      store.removeStyleReferenceHistoryItem(item.dim, item.historyId);
     } else if (item.dim) {
       clearStyleDim(item.dim);
     } else if (item.customImageId) {
-      setRemakeCustomDraft({
+      store.setRemakeCustomDraft({
         prompt: remakeCustomPrompt,
         images: remakeCustomImages.filter((img) => img.id !== item.customImageId),
       });
@@ -1316,12 +1284,13 @@ export default function RemakeModalScreen() {
       return;
     }
     setBlockedArchiveKeys([]);
+    const store = useWorkbenchStore.getState();
     if (dataMode === 'live') {
-      preuploadRemakeLocalAssets();
+      store.preuploadRemakeLocalAssets();
     }
     setSelectedQualityTier(effectiveQualityTier);
     if (dataMode === 'live' && !pricingConfig.isLiveSynced) {
-      void refreshLivePricing();
+      void store.refreshLivePricing();
     }
     setGenerateSheetOpen(true);
   };
@@ -1331,7 +1300,7 @@ export default function RemakeModalScreen() {
     remakeSubmitGuardRef.current = true;
     setDispatchingSubmit(true);
     try {
-      const ok = await submitRemakeGeneration({
+      const ok = await useWorkbenchStore.getState().submitRemakeGeneration({
         resolution: '720p',
         qualityTier: effectiveQualityTier,
         onRetrySubmitted: () => {
@@ -1410,7 +1379,7 @@ export default function RemakeModalScreen() {
             accessibilityRole="button"
             accessibilityLabel="移除出镜形象"
             hitSlop={10}
-            onPress={() => selectIdentityForRemake(null)}
+            onPress={() => useWorkbenchStore.getState().selectIdentityForRemake(null)}
             style={({ pressed }) => [styles.slotRemoveBtn, pressed && styles.pressed]}
           >
             <X size={14} color={COLORS.textPrimary} />
@@ -1443,7 +1412,7 @@ export default function RemakeModalScreen() {
             accessibilityLabel="创建出镜形象"
             disabled={pickingAlbumIdentity || submitting}
             onPress={() => {
-              prepareStudio('fresh');
+              useWorkbenchStore.getState().prepareStudio('fresh');
               router.push('/identity-studio');
             }}
             style={({ pressed }) => [styles.emptySlotBtn, pressed && styles.pressed]}
@@ -1524,7 +1493,7 @@ export default function RemakeModalScreen() {
             accessibilityRole="button"
             accessibilityLabel="移除参考视频"
             hitSlop={10}
-            onPress={() => setRefVideo(null)}
+            onPress={() => useWorkbenchStore.getState().setRefVideo(null)}
             style={({ pressed }) => [styles.slotRemoveBtn, pressed && styles.pressed]}
           >
             <X size={14} color={COLORS.textPrimary} />
@@ -1600,7 +1569,7 @@ export default function RemakeModalScreen() {
                 return;
               }
               if (info.isError) {
-                setActiveStyleDim(dim);
+                useWorkbenchStore.getState().setActiveStyleDim(dim);
                 handleOpenCustomReferenceSheet();
                 return;
               }
@@ -1701,7 +1670,7 @@ export default function RemakeModalScreen() {
             hitSlop={10}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
-              clearRemakeCustomDraft();
+              useWorkbenchStore.getState().clearRemakeCustomDraft();
             }}
             style={({ pressed }) => [styles.slotRemoveBtn, pressed && styles.pressed]}
           >
@@ -1797,7 +1766,7 @@ export default function RemakeModalScreen() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="重试加载灵感模板"
-                    onPress={() => void loadLiveExplore()}
+                    onPress={() => void useWorkbenchStore.getState().loadLiveExplore()}
                     style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
                   >
                     <Text style={styles.headChipText}>重试</Text>
@@ -1851,7 +1820,7 @@ export default function RemakeModalScreen() {
               accessibilityRole="button"
               accessibilityLabel="重置造型参考"
               haptic
-              onPress={resetStyleOverrides}
+              onPress={() => useWorkbenchStore.getState().resetStyleOverrides()}
             >
               <GlassSurface variant="floating" interactive style={styles.resetIconBtn}>
                 <RotateCcw size={17} color={COLORS.textPrimary} strokeWidth={1.9} />
@@ -1929,22 +1898,26 @@ export default function RemakeModalScreen() {
         onChangeDim={(nextDim) => {
           setManagingHistory(false);
           setDockActionTarget(null);
-          setActiveStyleDim(nextDim);
+          useWorkbenchStore.getState().setActiveStyleDim(nextDim);
         }}
         onOpenCustom={() => setCustomSheetOpen(true)}
         onCancel={handleCancelStyleDrawer}
         onConfirm={handleConfirmStyleDrawer}
-        onReset={resetStyleOverrides}
+        onReset={() => useWorkbenchStore.getState().resetStyleOverrides()}
         onOpenAddReference={handleOpenAddReference}
         onOpenCustomSheet={handleOpenCustomReferenceSheet}
-        onSelectCustomCard={() => setStyleOverride(activeStyleDim, CUSTOM_STYLE_OVERRIDE_ID)}
-        onRemoveCustom={removeStyleCustomImage}
-        onSelectHistoryItem={selectStyleReferenceHistoryItem}
+        onSelectCustomCard={() =>
+          useWorkbenchStore.getState().setStyleOverride(activeStyleDim, CUSTOM_STYLE_OVERRIDE_ID)
+        }
+        onRemoveCustom={(dim) => useWorkbenchStore.getState().removeStyleCustomImage(dim)}
+        onSelectHistoryItem={(dim, historyId) =>
+          useWorkbenchStore.getState().selectStyleReferenceHistoryItem(dim, historyId)
+        }
         onRemoveHistoryItem={(dim, historyId) => {
           const remainingCount = (styleReferenceHistory[dim] ?? []).filter(
             (item) => item.id !== historyId,
           ).length;
-          removeStyleReferenceHistoryItem(dim, historyId);
+          useWorkbenchStore.getState().removeStyleReferenceHistoryItem(dim, historyId);
           if (remainingCount === 0) {
             setManagingHistory(false);
           }
@@ -1952,7 +1925,7 @@ export default function RemakeModalScreen() {
         onLongPressItem={setDockActionTarget}
         onToggleDefaultItem={handleToggleDefaultFromDock}
         onSelectLiveCard={(card) =>
-          setPublicStyleSelection(
+          useWorkbenchStore.getState().setPublicStyleSelection(
             activeStyleDim,
             selectPublicStyleAsset(
               card.asset,
@@ -1963,7 +1936,9 @@ export default function RemakeModalScreen() {
             card.asset,
           )
         }
-        onSelectMockPreset={(presetId) => setStyleOverride(activeStyleDim, presetId)}
+        onSelectMockPreset={(presetId) =>
+          useWorkbenchStore.getState().setStyleOverride(activeStyleDim, presetId)
+        }
         onClearDim={clearStyleDim}
       />
 
@@ -2026,9 +2001,9 @@ export default function RemakeModalScreen() {
                   onValueChange={(nextVal) => {
                     void Haptics.selectionAsync().catch(() => undefined);
                     if (nextVal) {
-                      setActiveStyleAsDefault(activeDetailData.dim);
+                      useWorkbenchStore.getState().setActiveStyleAsDefault(activeDetailData.dim);
                     } else {
-                      clearStyleDefault(activeDetailData.dim);
+                      useWorkbenchStore.getState().clearStyleDefault(activeDetailData.dim);
                     }
                   }}
                   trackColor={{ false: COLORS.surfaceControl, true: accent.primary }}
@@ -2048,7 +2023,9 @@ export default function RemakeModalScreen() {
                   { value: 'extracted', label: '提取图' },
                   { value: 'original', label: '原图' },
                 ]}
-                onChange={(mode) => commitStyleExtractMode(activeDetailData.dim, mode)}
+                onChange={(mode) =>
+                  useWorkbenchStore.getState().commitStyleExtractMode(activeDetailData.dim, mode)
+                }
               />
             ) : null}
           </View>
@@ -2123,8 +2100,9 @@ export default function RemakeModalScreen() {
                     />
                   }
                   onPress={() => {
+                    const store = useWorkbenchStore.getState();
                     if (activeDockAction.isDefault) {
-                      clearStyleDefault(activeDockAction.dim);
+                      store.clearStyleDefault(activeDockAction.dim);
                     } else {
                       const target = activeDockAction.target;
                       const now = Date.now();
@@ -2144,7 +2122,7 @@ export default function RemakeModalScreen() {
                                 updatedAt: now,
                               }
                             : { kind: 'mock', presetId: target.preset.id, updatedAt: now };
-                      setStyleDefault(activeDockAction.dim, entry, { select: true });
+                      store.setStyleDefault(activeDockAction.dim, entry, { select: true });
                     }
                     setDockActionTarget(null);
                   }}
@@ -2158,7 +2136,7 @@ export default function RemakeModalScreen() {
                     variant="secondary"
                     icon={<Trash2 size={16} color={COLORS.error} strokeWidth={1.9} />}
                     onPress={() => {
-                      removeStyleReferenceHistoryItem(
+                      useWorkbenchStore.getState().removeStyleReferenceHistoryItem(
                         activeDockAction.dim,
                         activeDockAction.target.kind === 'history'
                           ? activeDockAction.target.item.id
@@ -2208,7 +2186,7 @@ export default function RemakeModalScreen() {
               disabled={pickingAlbumIdentity || submitting}
               onPress={() => {
                 closePickerAndRun(() => {
-                  prepareStudio('fresh');
+                  useWorkbenchStore.getState().prepareStudio('fresh');
                   router.push('/identity-studio');
                 });
               }}
@@ -2237,7 +2215,7 @@ export default function RemakeModalScreen() {
               <LazyLoadFooter
                 loadingMore={loadingMoreTasks}
                 error={Boolean(tasksLoadMoreError)}
-                onRetry={() => void loadMoreLiveTasks()}
+                onRetry={() => void useWorkbenchStore.getState().loadMoreLiveTasks()}
               />
             ) : undefined
           }
@@ -2249,7 +2227,7 @@ export default function RemakeModalScreen() {
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected }}
                 onPress={() => {
-                  selectIdentityForRemake(item.id);
+                  useWorkbenchStore.getState().selectIdentityForRemake(item.id);
                   setPickerOpen(false);
                 }}
                 style={[
@@ -2266,7 +2244,7 @@ export default function RemakeModalScreen() {
                     fit={shouldContainIdentityImage(item) ? 'ambient-contain' : 'cover'}
                     contentPosition={shouldContainIdentityImage(item) ? 'center' : 'top'}
                     blurRadius={8}
-                    cachePolicy="memory-disk"
+                    cachePolicy="disk"
                     transition={150}
                   />
                 </View>
@@ -2288,7 +2266,7 @@ export default function RemakeModalScreen() {
         submitting={submitting}
         onClose={() => setAlbumImportOpen(false)}
         onConfirm={async (payload) => {
-          const created = await importAlbumIdentity({
+          const created = await useWorkbenchStore.getState().importAlbumIdentity({
             ...payload,
             selectForRemake: true,
           });
@@ -2328,7 +2306,7 @@ export default function RemakeModalScreen() {
         onRemove={handleRemoveArchivedItem}
         onFallbackToOriginal={(item) => {
           if (item.dim && item.historyId) {
-            switchArchivedStyleHistoryToOriginal(item.dim, item.historyId);
+            useWorkbenchStore.getState().switchArchivedStyleHistoryToOriginal(item.dim, item.historyId);
           }
           if (!archiveSheetFromSubmit) {
             setArchivedSheetVisible(false);
@@ -2339,7 +2317,7 @@ export default function RemakeModalScreen() {
           setBlockedArchiveKeys([]);
           setArchiveSheetFromSubmit(false);
           if (dataMode === 'live') {
-            preuploadRemakeLocalAssets();
+            useWorkbenchStore.getState().preuploadRemakeLocalAssets();
           }
           setSelectedQualityTier(effectiveQualityTier);
           setGenerateSheetOpen(true);
@@ -2355,9 +2333,9 @@ export default function RemakeModalScreen() {
         extractAvailable={styleFeatureEnabled}
         creditsCost={styleFeatureCredits}
         onClose={() => setStyleSheetOpen(false)}
-        onApplyDirect={applyStyleDirectImage}
-        onStartExtract={startStyleElementExtract}
-        onCommitMode={commitStyleExtractMode}
+        onApplyDirect={(dim, input) => useWorkbenchStore.getState().applyStyleDirectImage(dim, input)}
+        onStartExtract={(dim, input) => useWorkbenchStore.getState().startStyleElementExtract(dim, input)}
+        onCommitMode={(dim, mode) => useWorkbenchStore.getState().commitStyleExtractMode(dim, mode)}
       />
 
       <RemakeCustomSheet
@@ -2377,7 +2355,7 @@ export default function RemakeModalScreen() {
           });
         }}
         onClose={() => setCustomSheetOpen(false)}
-        onSave={setRemakeCustomDraft}
+        onSave={(draft) => useWorkbenchStore.getState().setRemakeCustomDraft(draft)}
       />
 
       <RecentProjectPickerSheet
@@ -2385,7 +2363,7 @@ export default function RemakeModalScreen() {
         active={focused}
         initialPrimaryTab={resolvedRecentPickerPrimaryTab}
         onSelectVideo={(video, opts) => {
-          setRefVideo(video);
+          useWorkbenchStore.getState().setRefVideo(video);
           closeRecentProjectPicker();
           triggerRefHighlight();
           if (opts?.trimmedNotice) {

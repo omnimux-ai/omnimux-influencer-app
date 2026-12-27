@@ -4,7 +4,7 @@ import {
   isGlassEffectAPIAvailable,
   isLiquidGlassAvailable,
 } from 'expo-glass-effect';
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { MATERIALS, SQUIRCLE, type GlassMaterialVariant } from '@/theme/tokens';
 import { useAccessibilityPrefs } from './useAccessibilityPrefs';
@@ -44,7 +44,7 @@ function canUseNativeLiquidGlass(): boolean {
  * Uses iOS 26+ Liquid Glass -> older iOS BlurView -> Web backdrop-filter -> Android / Reduce Transparency solid fallback.
  * Never mount over ordinary content cards, list rows, or full-screen backgrounds.
  */
-export function GlassSurface(props: GlassSurfaceProps) {
+export const GlassSurface = memo(function GlassSurface(props: GlassSurfaceProps) {
   const variant = props.variant ?? 'chrome';
   const allowLiquidGlass = props.allowLiquidGlass ?? true;
   const { reduceTransparency } = useAccessibilityPrefs();
@@ -108,7 +108,7 @@ export function GlassSurface(props: GlassSurfaceProps) {
       {props.children}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   clip: {

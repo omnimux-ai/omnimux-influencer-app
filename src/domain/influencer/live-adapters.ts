@@ -153,6 +153,7 @@ export function areTaskListsEqual(a: InfluencerTask[], b: InfluencerTask[]): boo
   for (let i = 0; i < a.length; i += 1) {
     const left = a[i];
     const right = b[i];
+    if (left === right) continue;
     if (
       left.task_id !== right.task_id ||
       left.kind !== right.kind ||
@@ -628,7 +629,7 @@ function isMotionMode(val: unknown): val is MotionMode {
 }
 
 export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
-  const artifacts = Array.isArray(task.artifacts) ? task.artifacts : [];
+  const rawArtifacts = task.artifacts;
   const input = task.input && typeof task.input === 'object' ? task.input : undefined;
 
   const mode = task.mode ?? (isMotionMode(input?.mode) ? input.mode : undefined);
@@ -642,37 +643,43 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
   let multiviewUri = task.multiview_uri;
   let multiviewStatus = task.multiview_status;
 
-  for (const art of artifacts) {
-    const keyLower = (art.key ?? '').toLowerCase();
-    const isVideo = art.type === 'video' || (art.mime_type ?? '').startsWith('video/');
-    if (isVideo && !videoUri && art.content_url) {
-      videoUri = art.content_url;
-    }
-    if (!imageUri && art.thumbnail_url) {
-      imageUri = art.thumbnail_url;
-    }
-    const isImage = art.type === 'image' || (art.mime_type ?? '').startsWith('image/');
-    if (isImage) {
-      const isMultiview = keyLower.includes('multiview') || keyLower.includes('sheet');
-      if (isMultiview && art.content_url) {
-        multiviewUri = art.content_url;
-        multiviewStatus = 'succeeded';
-      } else if (!imageUri && art.content_url) {
-        imageUri = art.content_url;
-      } else if (
-        task.kind === 'character' &&
-        !multiviewUri &&
-        art.content_url &&
-        art.content_url !== imageUri
-      ) {
-        multiviewUri = art.content_url;
-        multiviewStatus = 'succeeded';
+  if (Array.isArray(rawArtifacts) && rawArtifacts.length > 0) {
+    for (let i = 0; i < rawArtifacts.length; i += 1) {
+      const art = rawArtifacts[i];
+      const mime = art.mime_type;
+      const isVideo = art.type === 'video' || (mime !== undefined && mime.startsWith('video/'));
+      if (isVideo && !videoUri && art.content_url) {
+        videoUri = art.content_url;
+      }
+      if (!imageUri && art.thumbnail_url) {
+        imageUri = art.thumbnail_url;
+      }
+      const isImage = art.type === 'image' || (mime !== undefined && mime.startsWith('image/'));
+      if (isImage) {
+        const key = art.key;
+        const keyLower = key ? key.toLowerCase() : '';
+        const isMultiview = keyLower.includes('multiview') || keyLower.includes('sheet');
+        if (isMultiview && art.content_url) {
+          multiviewUri = art.content_url;
+          multiviewStatus = 'succeeded';
+        } else if (!imageUri && art.content_url) {
+          imageUri = art.content_url;
+        } else if (
+          task.kind === 'character' &&
+          !multiviewUri &&
+          art.content_url &&
+          art.content_url !== imageUri
+        ) {
+          multiviewUri = art.content_url;
+          multiviewStatus = 'succeeded';
+        }
       }
     }
   }
 
   let params = task.params;
   if (!params || params.length === 0) {
+    const built: string[] = [];
     if (task.kind === 'video') {
       const effectiveResolution = task.delivered_resolution || resolution || '720p';
       const tierLabel =
@@ -681,63 +688,64 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
           : input?.quality_tier === 'pro'
             ? '720P 精修'
             : effectiveResolution;
-      params = [
-        (mode && MODE_LABELS[mode]) || '视频复刻',
-        tierLabel,
-        typeof durationSec === 'number' && durationSec > 0 ? `${durationSec} 秒` : '',
-      ].filter(Boolean);
+      built.push((mode && MODE_LABELS[mode]) || '视频复刻');
+      if (tierLabel) built.push(tierLabel);
+      if (typeof durationSec === 'number' && durationSec > 0) built.push(`${durationSec} 秒`);
     } else if (task.kind === 'character') {
       if (input?.view_mode || input?.model) {
-        params = [
-          input.view_mode ? getViewModeSpec(input.view_mode).label : '形象设计',
-          input.model ? getIdentityModelMeta(input.model).label : '',
-          resolution || '',
-          multiviewStatus === 'succeeded' ? '360° 锁脸' : '',
-        ].filter(Boolean);
+        built.push(input.view_mode ? getViewModeSpec(input.view_mode).label : '形象设计');
+        if (input.model) {
+          const modelLabel = getIdentityModelMeta(input.model).label;
+          if (modelLabel) built.push(modelLabel);
+        }
+        if (resolution) built.push(resolution);
+        if (multiviewStatus === 'succeeded') built.push('360° 锁脸');
       } else {
-        params = [
-          tier || 'normal',
-          multiviewStatus === 'succeeded' ? '360° 锁脸' : '',
-        ].filter(Boolean);
+        built.push(tier || 'normal');
+        if (multiviewStatus === 'succeeded') built.push('360° 锁脸');
       }
     } else if (task.kind === 'styling') {
-      params = [
-        input?.mode === 'retouch' ? 'AI 修图' : '真人妆造',
-        input?.model ? getIdentityModelMeta(input.model).label : '',
-        input?.model_version || '',
-        resolution || '',
-      ].filter(Boolean);
+      built.push(input?.mode === 'retouch' ? 'AI 修图' : '真人妆造');
+      if (input?.model) {
+        const modelLabel = getIdentityModelMeta(input.model).label;
+        if (modelLabel) built.push(modelLabel);
+      }
+      if (input?.model_version) built.push(input.model_version);
+      if (resolution) built.push(resolution);
     } else if (task.kind === 'style_extract') {
-      const dimLabel =
-        input?.dimension && isStyleExtractDimension(input.dimension)
-          ? STYLE_EXTRACT_DIM_META[input.dimension].label
-          : '';
-      params = [
-        '元素提取',
-        dimLabel,
-        getIdentityModelMeta(input?.model || STYLE_EXTRACT_MODEL).label,
-      ].filter(Boolean);
+      built.push('元素提取');
+      if (input?.dimension && isStyleExtractDimension(input.dimension)) {
+        const dimLabel = STYLE_EXTRACT_DIM_META[input.dimension].label;
+        if (dimLabel) built.push(dimLabel);
+      }
+      const extractModelLabel = getIdentityModelMeta(input?.model || STYLE_EXTRACT_MODEL).label;
+      if (extractModelLabel) built.push(extractModelLabel);
     } else if (task.kind === 'video_upscale') {
-      params = [
-        input?.model ? getVideoUpscaleModelLabel(input.model) : '超清视频',
-        input?.resolution_limit
-          ? `短边 ${input.resolution_limit}px`
-          : resolution
-            ? resolution.toUpperCase()
-            : '',
-        typeof input?.fps === 'number' && input.fps > 0 ? `${input.fps} fps` : '',
-        input?.scene ? VIDEO_UPSCALE_SCENE_LABELS[input.scene] ?? input.scene : '',
-        input?.enhance_style
-          ? VIDEO_UPSCALE_STYLE_LABELS[input.enhance_style] ?? input.enhance_style
-          : '',
-      ].filter(Boolean);
+      built.push(input?.model ? getVideoUpscaleModelLabel(input.model) : '超清视频');
+      if (input?.resolution_limit) {
+        built.push(`短边 ${input.resolution_limit}px`);
+      } else if (resolution) {
+        built.push(resolution.toUpperCase());
+      }
+      if (typeof input?.fps === 'number' && input.fps > 0) built.push(`${input.fps} fps`);
+      if (input?.scene) {
+        const sceneLabel = VIDEO_UPSCALE_SCENE_LABELS[input.scene] ?? input.scene;
+        if (sceneLabel) built.push(sceneLabel);
+      }
+      if (input?.enhance_style) {
+        const styleLabel = VIDEO_UPSCALE_STYLE_LABELS[input.enhance_style] ?? input.enhance_style;
+        if (styleLabel) built.push(styleLabel);
+      }
     } else if (task.kind === 'image_upscale') {
-      params = [
-        input?.model ? getImageUpscaleModelLabel(input.model) : '超清图片',
-        input?.model === 'volc-image-upscale' ? '2 倍' : resolution || '',
-        input?.output_format ? input.output_format.toUpperCase() : '',
-      ].filter(Boolean);
+      built.push(input?.model ? getImageUpscaleModelLabel(input.model) : '超清图片');
+      if (input?.model === 'volc-image-upscale') {
+        built.push('2 倍');
+      } else if (resolution) {
+        built.push(resolution);
+      }
+      if (input?.output_format) built.push(input.output_format.toUpperCase());
     }
+    params = built;
   }
 
   const fallbackTitle =
@@ -2100,16 +2108,24 @@ export function selectHomeRecentWorks(
   limit: number = 8,
 ): InfluencerTask[] {
   const cap = Math.max(0, limit);
-  if (cap === 0 || !Array.isArray(works)) return [];
+  if (cap === 0 || !Array.isArray(works) || works.length === 0) return [];
   const active: InfluencerTask[] = [];
   const completed: InfluencerTask[] = [];
-  for (const item of works) {
+  for (let i = 0; i < works.length; i += 1) {
+    const item = works[i];
     if (!item || item.kind === 'style_extract') continue;
     if (isActiveTaskStatus(item.status) || item.multiview_status === 'running') {
       active.push(item);
-    } else if (item.status === 'succeeded') {
+      if (active.length >= cap) {
+        return active;
+      }
+    } else if (item.status === 'succeeded' && completed.length < cap - active.length) {
       completed.push(item);
     }
   }
-  return [...active, ...completed].slice(0, cap);
+  const remaining = cap - active.length;
+  for (let i = 0; i < completed.length && i < remaining; i += 1) {
+    active.push(completed[i]);
+  }
+  return active;
 }

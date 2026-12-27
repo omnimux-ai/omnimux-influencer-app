@@ -202,6 +202,8 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
               style={StyleSheet.absoluteFill}
               contentFit="cover"
               contentPosition="top"
+              cachePolicy="disk"
+              enforceEarlyResizing
             />
           </Animated.View>
 

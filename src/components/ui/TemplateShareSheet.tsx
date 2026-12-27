@@ -278,6 +278,8 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
                 style={StyleSheet.absoluteFill}
                 contentFit="cover"
                 contentPosition="top"
+                cachePolicy="disk"
+                enforceEarlyResizing
               />
             </View>
             <View style={styles.previewMeta}>

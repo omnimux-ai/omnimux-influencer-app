@@ -142,6 +142,16 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
   const player = useVideoPlayer(videoSource, (instance) => {
     instance.loop = true;
     instance.timeUpdateEventInterval = VIDEO_VIEWER_TIME_UPDATE_INTERVAL_SEC;
+    if (Platform.OS !== 'web') {
+      try {
+        instance.bufferOptions = {
+          preferredForwardBufferDuration: 3,
+          maxBufferBytes: 12 * 1024 * 1024,
+        };
+      } catch {
+        // Ignore unsupported buffer options on older runtimes.
+      }
+    }
     if (!suspended) {
       instance.play();
     }
@@ -460,7 +470,8 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
           contentFit="cover"
           contentPosition="center"
           blurRadius={BACKDROP_BLUR}
-          cachePolicy="memory-disk"
+          cachePolicy="disk"
+          enforceEarlyResizing
         />
       ) : null}
 
@@ -473,7 +484,8 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
           style={StyleSheet.absoluteFill}
           contentFit="cover"
           contentPosition="center"
-          cachePolicy="memory-disk"
+          cachePolicy="disk"
+          enforceEarlyResizing
         />
       ) : null}
 
