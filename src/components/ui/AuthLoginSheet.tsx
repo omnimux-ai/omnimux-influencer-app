@@ -53,7 +53,7 @@ export function AuthLoginSheet() {
   const closeLoginGate = useAuthStore((s) => s.closeLoginGate);
   const sendSmsCode = useAuthStore((s) => s.sendSmsCode);
   const signInWithSmsCode = useAuthStore((s) => s.signInWithSmsCode);
-  const signInWithWeChatOpenCode = useAuthStore((s) => s.signInWithWeChatOpenCode);
+  const signInWithWeChatNative = useAuthStore((s) => s.signInWithWeChatNative);
   const signInWithAppleNative = useAuthStore((s) => s.signInWithAppleNative);
   const signInWithDeviceFlow = useAuthStore((s) => s.signInWithDeviceFlow);
   const loginCopy = resolveLoginGateCopy(loginGateReason);
@@ -229,7 +229,7 @@ export function AuthLoginSheet() {
   };
 
   const handleProviderPress = async (providerId: AuthIconProviderId) => {
-    if (loginBusy) return;
+    if (useAuthStore.getState().loginBusy) return;
     if (dataMode === 'live' || providerId !== 'browser') {
       if (!requireConsent()) return;
     }
@@ -254,24 +254,33 @@ export function AuthLoginSheet() {
       return;
     }
 
-    if (providerId === 'wechat' && dataMode === 'mock') {
+    if (providerId === 'wechat') {
+      let fallbackToBrowser = false;
       try {
-        const result = await signInWithWeChatOpenCode('mock_wechat_code');
+        const result = await signInWithWeChatNative();
         if (activeSession !== sheetSessionRef.current || !useAuthStore.getState().loginGateOpen) {
           return;
         }
         if (!result.ok) {
-          setAuthFeedback({ kind: 'error', text: result.error });
+          if (result.fallbackToBrowser) {
+            fallbackToBrowser = true;
+          } else if (!result.cancelled && result.error) {
+            setAuthFeedback({ kind: 'error', text: result.error });
+          }
         }
       } finally {
-        if (activeSession === sheetSessionRef.current) {
+        if (!fallbackToBrowser && activeSession === sheetSessionRef.current) {
           setActiveProvider((prev) => (prev === 'wechat' ? null : prev));
         }
       }
-      return;
+      if (!fallbackToBrowser) {
+        return;
+      }
+      if (useAuthStore.getState().loginBusy) {
+        return;
+      }
     }
 
-    // Live WeChat falls back to browser authorization until WeChatOpenSDK is linked.
     try {
       await signInWithDeviceFlow();
     } finally {

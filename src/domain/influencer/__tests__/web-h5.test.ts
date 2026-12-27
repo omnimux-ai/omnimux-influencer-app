@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { getApiBaseUrl, getUpdateCheckUrl, getWebOrigin, normalizeOriginUrl } from '../../../config/env';
+import {
+  getApiBaseUrl,
+  getUpdateCheckUrl,
+  getWeChatAppId,
+  getWeChatUniversalLink,
+  getWebOrigin,
+  normalizeOriginUrl,
+} from '../../../config/env';
 import { gatewayApi } from '../../../services/api/gateway-client';
 import {
   openWebUrl,
@@ -59,6 +66,36 @@ describe('web H5 configuration and storage helpers', () => {
     expect(normalizeOriginUrl('', 'https://omnimux.ai')).toBe('https://omnimux.ai');
     delete process.env.EXPO_PUBLIC_API_BASE_URL;
     expect(getApiBaseUrl()).toBe('https://omnimux.ai');
+  });
+
+  it('validates WeChat app ID and enforces a trailing slash on universal links', () => {
+    const prevAppId = process.env.EXPO_PUBLIC_WECHAT_APP_ID;
+    const prevLink = process.env.EXPO_PUBLIC_WECHAT_UNIVERSAL_LINK;
+    try {
+      delete process.env.EXPO_PUBLIC_WECHAT_APP_ID;
+      delete process.env.EXPO_PUBLIC_WECHAT_UNIVERSAL_LINK;
+      delete process.env.EXPO_PUBLIC_WEB_ORIGIN;
+      expect(getWeChatAppId()).toBeNull();
+      expect(getWeChatUniversalLink()).toBe('https://app.omnimux.ai/wechat/');
+
+      process.env.EXPO_PUBLIC_WECHAT_APP_ID = 'invalid-id';
+      expect(getWeChatAppId()).toBeNull();
+
+      process.env.EXPO_PUBLIC_WECHAT_APP_ID = '  wx1234567890abcdef  ';
+      expect(getWeChatAppId()).toBe('wx1234567890abcdef');
+
+      process.env.EXPO_PUBLIC_WECHAT_UNIVERSAL_LINK = 'https://shuangziyun.cn/wechat///';
+      expect(getWeChatUniversalLink()).toBe('https://shuangziyun.cn/wechat/');
+      process.env.EXPO_PUBLIC_WECHAT_UNIVERSAL_LINK = 'http://insecure.example.com/wechat';
+      expect(getWeChatUniversalLink()).toBe('https://app.omnimux.ai/wechat/');
+      process.env.EXPO_PUBLIC_WECHAT_APP_ID = 'wx0123456789abcdef';
+      expect(getWeChatAppId()).toBe('wx0123456789abcdef');
+    } finally {
+      if (prevAppId === undefined) delete process.env.EXPO_PUBLIC_WECHAT_APP_ID;
+      else process.env.EXPO_PUBLIC_WECHAT_APP_ID = prevAppId;
+      if (prevLink === undefined) delete process.env.EXPO_PUBLIC_WECHAT_UNIVERSAL_LINK;
+      else process.env.EXPO_PUBLIC_WECHAT_UNIVERSAL_LINK = prevLink;
+    }
   });
 
   it('uses the same app video catalog on native and H5 while checking H5 updates on its own origin', async () => {

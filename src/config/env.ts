@@ -56,3 +56,25 @@ export function getPrivacyPolicyUrl(): string {
     `${getApiBaseUrl()}/privacy`,
   );
 }
+
+export function getWeChatAppId(): string | null {
+  const raw = process.env.EXPO_PUBLIC_WECHAT_APP_ID?.trim() ?? '';
+  return /^wx[0-9a-fA-F]{16}$/.test(raw) ? raw : null;
+}
+
+export function getWeChatUniversalLink(): string {
+  const raw = process.env.EXPO_PUBLIC_WECHAT_UNIVERSAL_LINK?.trim();
+  if (raw) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'https:' && parsed.host) {
+        const cleanPath = parsed.pathname.replace(/\/+$/, '');
+        return `${parsed.origin}${cleanPath}/`;
+      }
+    } catch {
+      // Fall through to default origin below.
+    }
+  }
+  const normalized = normalizeOriginUrl(undefined, `${getWebOrigin()}/wechat`);
+  return `${normalized}/`;
+}

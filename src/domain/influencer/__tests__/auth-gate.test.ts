@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { GatewayError } from '../../../services/api/gateway-client';
 import {
   classifyDeviceBrowserResult,
+  evaluateWeChatNativePrecheck,
   formatNativeAuthErrorMessage,
   isSessionExpiredError,
   isValidCnMobile,
@@ -12,6 +13,7 @@ import {
   requiresLoginForAction,
   resolveLoginGateCopy,
   resolveVisibleAuthIconProviders,
+  validateWeChatNativeAuthResult,
   type LoginGateReason,
 } from '../auth-gate';
 
@@ -93,6 +95,9 @@ describe('auth gate domain rules', () => {
     expect(authLoginSrc).toContain('resolveVisibleAuthIconProviders');
     expect(authLoginSrc).not.toContain('cardDesc');
     expect(authLoginSrc).not.toContain('登录后同步形象');
+    expect(authStoreSrc).toContain('signInWithWeChatNative');
+    expect(authStoreSrc).toContain('validateWeChatNativeAuthResult');
+    expect(authLoginSrc).toContain('fallbackToBrowser');
   });
 
   it('resolves visible circular auth icon providers per platform and mode', () => {
@@ -225,5 +230,42 @@ describe('auth gate domain rules', () => {
       '登录失败，请稍后重试',
     );
     expect(formatNativeAuthErrorMessage(new Error('请求超时·请重试'))).toBe('请求超时 请重试');
+    expect(formatNativeAuthErrorMessage(new Error('WeChat authorization already in progress'))).toBe(
+      '微信授权正在进行中，请稍候再试',
+    );
+    expect(formatNativeAuthErrorMessage(new Error('WeChat app is not installed'))).toBe(
+      '未检测到微信客户端，请使用验证码或网页授权登录',
+    );
+    expect(formatNativeAuthErrorMessage(new Error('WeChat authorization timed out'))).toBe(
+      '微信授权已超时，请重试',
+    );
+  });
+
+  it('handles native WeChat precheck, cancel, deny, missing code, and state mismatch safely', () => {
+    expect(evaluateWeChatNativePrecheck({ loginBusy: true, dataMode: 'live', appId: 'wx0123456789abcdef' })).toBe('busy');
+    expect(evaluateWeChatNativePrecheck({ loginBusy: false, dataMode: 'mock', appId: null })).toBe('mock');
+    expect(evaluateWeChatNativePrecheck({ loginBusy: false, dataMode: 'live', appId: null })).toBe('fallback_browser');
+    expect(evaluateWeChatNativePrecheck({ loginBusy: false, dataMode: 'live', appId: 'wx0123456789abcdef' })).toBe('proceed');
+
+    expect(validateWeChatNativeAuthResult({ status: 'cancelled' }, 'expected')).toEqual({
+      ok: false,
+      cancelled: true,
+    });
+    expect(validateWeChatNativeAuthResult({ status: 'denied' }, 'expected')).toEqual({
+      ok: false,
+      error: '你已拒绝微信授权登录',
+    });
+    expect(validateWeChatNativeAuthResult({ status: 'authorized', code: '  ', state: 'expected' }, 'expected')).toEqual({
+      ok: false,
+      error: '未获取到微信授权凭据，请重试',
+    });
+    expect(validateWeChatNativeAuthResult({ status: 'authorized', code: 'wx_code_1', state: 'wrong' }, 'expected')).toEqual({
+      ok: false,
+      error: '微信登录安全校验失败，请重试',
+    });
+    expect(validateWeChatNativeAuthResult({ status: 'authorized', code: ' wx_code_1 ', state: 'expected' }, 'expected')).toEqual({
+      ok: true,
+      code: 'wx_code_1',
+    });
   });
 });

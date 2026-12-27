@@ -147,6 +147,15 @@ const NATIVE_AUTH_ERROR_MAP: readonly (readonly [string, string])[] = [
   ['apple identity token', 'Apple 登录凭据验证失败，请重试'],
   ['invalid nonce', 'Apple 登录校验已过期，请重试'],
   ['wechat authentication is not enabled', '当前暂未开放微信登录，请使用验证码或网页授权登录'],
+  ['wechat authorization already in progress', '微信授权正在进行中，请稍候再试'],
+  ['failed to register wechat opensdk', '微信授权初始化失败，请使用验证码或网页授权登录'],
+  ['wechat app is not installed', '未检测到微信客户端，请使用验证码或网页授权登录'],
+  ['wechat opensdk is not linked', '当前版本暂未接入原生微信登录，请使用验证码或网页授权登录'],
+  ['wechat authorization timed out', '微信授权已超时，请重试'],
+  ['failed to open wechat authorization', '拉起微信授权失败，请重试'],
+  ['missing wechat authorization code', '未获取到微信授权凭据，请重试'],
+  ['missing wechat authorization state', '微信登录安全校验异常，请重试'],
+  ['wechat authorization failed', '微信授权失败，请稍后重试'],
   ['authorizationerror error 1000', '当前设备暂不可用 Apple 登录，请检查本机 Apple 账户设置或改用验证码登录'],
   ['authorizationerror error 1004', 'Apple 登录请求失败，请检查网络后重试'],
   ['request_timeout', '网络请求超时，请稍后重试'],
@@ -214,6 +223,37 @@ export function classifyDeviceBrowserResult(
     return 'opened_async';
   }
   return 'closed';
+}
+
+export function evaluateWeChatNativePrecheck(params: {
+  loginBusy: boolean;
+  dataMode: 'mock' | 'live';
+  appId: string | null;
+}): 'busy' | 'mock' | 'fallback_browser' | 'proceed' {
+  if (params.loginBusy) return 'busy';
+  if (params.dataMode === 'mock') return 'mock';
+  if (!params.appId) return 'fallback_browser';
+  return 'proceed';
+}
+
+export function validateWeChatNativeAuthResult(
+  result: { status: string; code?: string; state?: string },
+  expectedState: string,
+): { ok: true; code: string } | { ok: false; cancelled?: boolean; error?: string } {
+  if (result.status === 'cancelled') {
+    return { ok: false, cancelled: true };
+  }
+  if (result.status === 'denied') {
+    return { ok: false, error: '你已拒绝微信授权登录' };
+  }
+  const code = result.code?.trim() ?? '';
+  if (result.status !== 'authorized' || !code) {
+    return { ok: false, error: '未获取到微信授权凭据，请重试' };
+  }
+  if (!result.state || result.state !== expectedState) {
+    return { ok: false, error: '微信登录安全校验失败，请重试' };
+  }
+  return { ok: true, code };
 }
 
 export function resolveLoginGateCopy(reason: LoginGateReason): LoginGateCopy {

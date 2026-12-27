@@ -1,7 +1,13 @@
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
-import { getApiBaseUrl, getInitialDataMode, type DataMode } from '@/config/env';
+import {
+  getApiBaseUrl,
+  getInitialDataMode,
+  getWeChatAppId,
+  getWeChatUniversalLink,
+  type DataMode,
+} from '@/config/env';
 import {
   hasAdminTemplatePublishPermission,
   isAdminUserRole,
@@ -21,11 +27,13 @@ import {
 } from '@/domain/influencer/app-billing';
 import {
   classifyDeviceBrowserResult,
+  evaluateWeChatNativePrecheck,
   formatNativeAuthErrorMessage,
   isValidCnMobile,
   isValidSmsOtpCode,
   maskCnMobileDisplay,
   normalizeCnMobileInput,
+  validateWeChatNativeAuthResult,
   type LoginGateReason,
   type NativeAuthLoginOutcome,
 } from '@/domain/influencer/auth-gate';
@@ -44,8 +52,10 @@ import { gatewayApi } from '@/services/api/gateway-client';
 import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
 import { StarmiroAppleAuth } from '../../modules/starmiro-apple-auth';
 import { StarmiroStoreKit } from '../../modules/starmiro-storekit';
+import { StarmiroWeChatAuth } from '../../modules/starmiro-wechat-auth';
 import {
   createAppleAuthNonce,
+  createOAuthState,
   revokeMobileAuthToken,
   sendSmsAuthCode,
   signInWithAppleIdentityToken,
@@ -133,6 +143,9 @@ interface AuthState {
     code: string;
   }) => Promise<{ ok: true } | { ok: false; error: string }>;
   signInWithWeChatOpenCode: (code: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  signInWithWeChatNative: () => Promise<
+    { ok: true } | { ok: false; cancelled?: boolean; fallbackToBrowser?: boolean; error?: string }
+  >;
   signInWithAppleToken: (params: {
     identityToken: string;
     rawNonce: string;
@@ -515,6 +528,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     authStateEpoch += 1;
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
+    void StarmiroWeChatAuth.cancelPendingAuth();
     set({
       loginGateOpen: false,
       loginBusy: false,
@@ -1011,6 +1025,75 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return { ok: false, error: formatNativeAuthErrorMessage(err) };
     } finally {
       if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
+    }
+  },
+
+  async signInWithWeChatNative() {
+    const appId = getWeChatAppId();
+    const precheck = evaluateWeChatNativePrecheck({
+      loginBusy: get().loginBusy,
+      dataMode: get().dataMode,
+      appId,
+    });
+    if (precheck === 'busy') {
+      return { ok: false, error: '登录请求正在处理中，请稍候' };
+    }
+    if (precheck === 'mock') {
+      set({ loginBusy: true });
+      try {
+        return await get().signInWithWeChatOpenCode('mock_wechat_code');
+      } finally {
+        set({ loginBusy: false });
+      }
+    }
+    if (precheck === 'fallback_browser' || !appId) {
+      return { ok: false, fallbackToBrowser: true };
+    }
+    const universalLink = getWeChatUniversalLink();
+    const flowEpoch = ++authStateEpoch;
+    activeDevicePollAbort?.abort();
+    activeDevicePollAbort = null;
+    set({ loginBusy: true });
+    let handoffToBrowser = false;
+    try {
+      const available = await StarmiroWeChatAuth.isNativeAvailable(appId, universalLink);
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, cancelled: true };
+      }
+      if (!available) {
+        handoffToBrowser = true;
+        return { ok: false, fallbackToBrowser: true };
+      }
+      const state = await createOAuthState();
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, cancelled: true };
+      }
+      const result = await StarmiroWeChatAuth.authorize({
+        appId,
+        universalLink,
+        state,
+      });
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, cancelled: true };
+      }
+      const validated = validateWeChatNativeAuthResult(result, state);
+      if (!validated.ok) {
+        return validated;
+      }
+      const outcome = await signInWithWeChatOpenAppCode(validated.code);
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, cancelled: true };
+      }
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+    } catch (err) {
+      if (flowEpoch !== authStateEpoch) {
+        return { ok: false, cancelled: true };
+      }
+      return { ok: false, error: formatNativeAuthErrorMessage(err) };
+    } finally {
+      if (flowEpoch === authStateEpoch || handoffToBrowser) {
         set({ loginBusy: false });
       }
     }
