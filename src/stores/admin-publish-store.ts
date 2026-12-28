@@ -1,12 +1,15 @@
 import { create } from 'zustand';
 import {
+  buildMockExtractedElements,
   buildMockPublishedTemplate,
   classifyAdminPublishError,
   countActiveAdminPublishJobs,
   isAdminPublishJobActive,
   mergeAdminPublishJobs,
+  normalizeAdminPublishExtractElements,
   parseAdminPublishJobDto,
   validateAdminPublishLinkInput,
+  type AdminPublishExtractElement,
   type AdminPublishJobDto,
   type AdminPublishedTemplateDto,
 } from '@/domain/influencer/admin-template-publish';
@@ -33,7 +36,10 @@ interface AdminPublishState {
 
   ensureScope: () => void;
   clearScopeDeniedByServer: () => void;
-  enqueueLink: (rawInput: string) => Promise<EnqueueAdminPublishResult>;
+  enqueueLink: (
+    rawInput: string,
+    extractElements?: readonly AdminPublishExtractElement[],
+  ) => Promise<EnqueueAdminPublishResult>;
   syncJobs: () => Promise<void>;
   retryJob: (jobId: string) => Promise<EnqueueAdminPublishResult>;
   dismissJob: (jobId: string) => void;
@@ -119,7 +125,7 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
     set({ scopeDeniedByServer: false });
   },
 
-  async enqueueLink(rawInput) {
+  async enqueueLink(rawInput, extractElements) {
     get().ensureScope();
     if (get().submitting) {
       return { kind: 'in_progress', message: '正在提交上一条链接，请稍候' };
@@ -130,6 +136,7 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
       return { kind: 'error', message: validated.reason };
     }
 
+    const normalizedElements = normalizeAdminPublishExtractElements(extractElements);
     const auth = useAuthStore.getState();
     const myEpoch = scopeEpoch;
 
@@ -154,6 +161,12 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
         source_url: validated.url,
         platform: validated.platform,
         status: 'queued',
+        stage: 'publishing_template',
+        extract_elements: normalizedElements.length > 0 ? normalizedElements : undefined,
+        extracted_elements:
+          normalizedElements.length > 0
+            ? normalizedElements.map((element) => ({ element, status: 'queued' as const }))
+            : undefined,
         created_at: now,
         updated_at: now,
       };
@@ -174,26 +187,61 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
       }, 300);
       mockTimers.add(runTimer);
 
-      const doneTimer = setTimeout(() => {
-        mockTimers.delete(doneTimer);
-        if (myEpoch !== scopeEpoch || dismissedJobIds.has(job.id)) return;
-        const mockRes = buildMockPublishedTemplate(validated);
-        mockPublishedByKey.set(validated.dedupeKey, mockRes.template);
-        seenSucceededIds.add(job.id);
-        set((state) => ({
-          jobs: state.jobs.map((item) =>
-            item.id === job.id
-              ? {
-                  ...item,
-                  status: 'succeeded',
-                  template: mockRes.template,
-                  category_label: mockRes.category_label,
-                  updated_at: new Date().toISOString(),
-                }
-              : item,
-          ),
-        }));
-      }, 1_500);
+      if (normalizedElements.length > 0) {
+        const extractTimer = setTimeout(() => {
+          mockTimers.delete(extractTimer);
+          if (myEpoch !== scopeEpoch || dismissedJobIds.has(job.id)) return;
+          const mockRes = buildMockPublishedTemplate(validated);
+          set((state) => ({
+            jobs: state.jobs.map((item) =>
+              item.id === job.id
+                ? {
+                    ...item,
+                    status: 'running',
+                    stage: 'extracting_elements',
+                    template: mockRes.template,
+                    category_label: mockRes.category_label,
+                    extracted_elements: normalizedElements.map((element) => ({
+                      element,
+                      status: 'running' as const,
+                    })),
+                    updated_at: new Date().toISOString(),
+                  }
+                : item,
+            ),
+          }));
+        }, 900);
+        mockTimers.add(extractTimer);
+      }
+
+      const doneTimer = setTimeout(
+        () => {
+          mockTimers.delete(doneTimer);
+          if (myEpoch !== scopeEpoch || dismissedJobIds.has(job.id)) return;
+          const mockRes = buildMockPublishedTemplate(validated);
+          mockPublishedByKey.set(validated.dedupeKey, mockRes.template);
+          seenSucceededIds.add(job.id);
+          set((state) => ({
+            jobs: state.jobs.map((item) =>
+              item.id === job.id
+                ? {
+                    ...item,
+                    status: 'succeeded',
+                    stage: undefined,
+                    template: mockRes.template,
+                    category_label: mockRes.category_label,
+                    extracted_elements:
+                      normalizedElements.length > 0
+                        ? buildMockExtractedElements(normalizedElements, mockRes.template.id)
+                        : undefined,
+                    updated_at: new Date().toISOString(),
+                  }
+                : item,
+            ),
+          }));
+        },
+        normalizedElements.length > 0 ? 1_800 : 1_500,
+      );
       mockTimers.add(doneTimer);
 
       return { kind: 'enqueued', job };
@@ -207,6 +255,7 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
     try {
       const res = await gatewayApi.publishAdminExploreTemplateFromLinkAsync(auth.token, {
         url: validated.url,
+        ...(normalizedElements.length > 0 ? { extract_elements: normalizedElements } : {}),
       });
       if (myEpoch !== scopeEpoch) {
         return { kind: 'error', message: '账号状态已切换，请重试' };
@@ -348,7 +397,7 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
     if (!target) {
       return { kind: 'error', message: '未找到待重试的任务' };
     }
-    const result = await get().enqueueLink(target.source_url);
+    const result = await get().enqueueLink(target.source_url, target.extract_elements);
     if (result.kind === 'enqueued' && result.job.id !== jobId) {
       get().dismissJob(jobId);
     }

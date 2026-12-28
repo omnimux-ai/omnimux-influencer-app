@@ -856,6 +856,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         slots.add('furniture');
       } else if (item.id?.startsWith('mock-hair-')) {
         slots.add('hair');
+      } else if (item.id?.startsWith('mock-makeup-')) {
+        slots.add('makeup');
       } else if (item.id?.startsWith('mock-acc-')) {
         slots.add('accessory');
       } else if (item.id?.startsWith('mock-style-')) {
@@ -3713,6 +3715,24 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     }
 
                     if (isLiveCloudSlot && activeSlot) {
+                      if (
+                        activeSlot === 'makeup' &&
+                        cloudCatalog.hasLoadedInitial &&
+                        !cloudCatalog.error &&
+                        visibleCloudCards.length === 0
+                      ) {
+                        return (
+                          <ScrollView
+                            ref={cardsRailScrollRef}
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            contentContainerStyle={styles.cardsRail}
+                          >
+                            {customUploadRailCard}
+                            {visibleCategoryOptions.map((opt) => renderTaxonomyOptionCard(opt))}
+                          </ScrollView>
+                        );
+                      }
                       const activeCatId = activeMenuSpec.id;
                       const activeSlotRef = cloudReferences[activeSlot];
                       const activeRefKey =

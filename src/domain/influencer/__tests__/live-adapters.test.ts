@@ -895,17 +895,18 @@ describe('live gateway domain adapters', () => {
     expect(caps.styling?.models[0]?.versions).toEqual(['flare', 'sunburst']);
     expect(caps.styling?.models[0]?.aspectRatios).toEqual(['auto', '1:1', '3:4', '21:9']);
     expect(caps.styling?.referenceSlots).not.toContain('hair');
+    expect(caps.styling?.referenceSlots).not.toContain('makeup');
 
     const capsWithHair = parseGatewayCapabilities({
       styling: {
-        reference_slots: ['hair', 'costume', 'pose'],
+        reference_slots: ['hair', 'makeup', 'costume', 'pose'],
         max_subject_images: 10,
         retouch_supports_multiple_references: true,
         retouch_max_reference_images: 9,
         retouch_max_total_images: 10,
       },
     });
-    expect(capsWithHair.styling?.referenceSlots).toEqual(['hair', 'costume', 'pose']);
+    expect(capsWithHair.styling?.referenceSlots).toEqual(['hair', 'makeup', 'costume', 'pose']);
     expect(capsWithHair.styling?.maxSubjectImages).toBe(10);
     expect(capsWithHair.styling?.retouchSupportsMultipleReferences).toBe(true);
     expect(capsWithHair.styling?.retouchMaxReferenceImages).toBe(9);

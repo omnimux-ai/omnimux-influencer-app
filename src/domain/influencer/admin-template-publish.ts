@@ -26,6 +26,58 @@ export interface AdminPublishedTemplateDto {
 
 export type AdminPublishJobStatus = 'queued' | 'running' | 'succeeded' | 'duplicate' | 'failed';
 
+export type AdminPublishExtractElement =
+  | 'hair'
+  | 'accessory'
+  | 'makeup'
+  | 'costume'
+  | 'scene'
+  | 'furniture';
+
+export type AdminPublishExtractElementStatus =
+  | 'queued'
+  | 'running'
+  | 'ingested'
+  | 'skipped'
+  | 'failed';
+
+export interface AdminPublishExtractedElementDto {
+  element: AdminPublishExtractElement;
+  status: AdminPublishExtractElementStatus;
+  asset_id?: string;
+  title?: string;
+  thumb_url?: string;
+  reason?: string;
+}
+
+export const ADMIN_PUBLISH_EXTRACT_ELEMENTS: readonly {
+  id: AdminPublishExtractElement;
+  label: string;
+}[] = [
+  { id: 'hair', label: '发型' },
+  { id: 'accessory', label: '饰品' },
+  { id: 'makeup', label: '妆容' },
+  { id: 'costume', label: '服饰' },
+  { id: 'scene', label: '场景' },
+  { id: 'furniture', label: '道具' },
+];
+
+const VALID_ADMIN_PUBLISH_EXTRACT_ELEMENTS = new Set<AdminPublishExtractElement>(
+  ADMIN_PUBLISH_EXTRACT_ELEMENTS.map((item) => item.id),
+);
+
+const VALID_ADMIN_PUBLISH_ELEMENT_STATUSES = new Set<AdminPublishExtractElementStatus>([
+  'queued',
+  'running',
+  'ingested',
+  'skipped',
+  'failed',
+]);
+
+const ADMIN_PUBLISH_EXTRACT_ELEMENT_LABELS = new Map<AdminPublishExtractElement, string>(
+  ADMIN_PUBLISH_EXTRACT_ELEMENTS.map((item) => [item.id, item.label]),
+);
+
 export interface AdminPublishJobDto {
   id: string;
   surface?: string;
@@ -33,12 +85,15 @@ export interface AdminPublishJobDto {
   source_url: string;
   platform: string;
   status: AdminPublishJobStatus;
+  stage?: string;
   error_code?: string;
   error_message?: string;
   duplicate_reason?: string;
   template?: AdminPublishedTemplateDto;
   category_label?: string;
   existing_template?: AdminPublishedTemplateDto;
+  extract_elements?: AdminPublishExtractElement[];
+  extracted_elements?: AdminPublishExtractedElementDto[];
   created_at: string;
   updated_at: string;
 }
@@ -325,6 +380,86 @@ const VALID_ADMIN_PUBLISH_JOB_STATUSES = new Set<AdminPublishJobStatus>([
   'failed',
 ]);
 
+export function normalizeAdminPublishExtractElements(
+  input: readonly string[] | undefined,
+): AdminPublishExtractElement[] {
+  if (!input || input.length === 0) return [];
+  const selected = new Set<AdminPublishExtractElement>();
+  for (const raw of input) {
+    const key = raw.trim().toLowerCase();
+    const mapped =
+      key === 'outfit' ? 'costume' : key === 'prop' ? 'furniture' : key;
+    if (VALID_ADMIN_PUBLISH_EXTRACT_ELEMENTS.has(mapped as AdminPublishExtractElement)) {
+      selected.add(mapped as AdminPublishExtractElement);
+    }
+  }
+  const ordered: AdminPublishExtractElement[] = [];
+  for (const item of ADMIN_PUBLISH_EXTRACT_ELEMENTS) {
+    if (selected.has(item.id)) ordered.push(item.id);
+  }
+  return ordered;
+}
+
+export function toggleAdminPublishExtractElement(
+  current: readonly AdminPublishExtractElement[],
+  target: AdminPublishExtractElement,
+): AdminPublishExtractElement[] {
+  if (current.includes(target)) {
+    return current.filter((item) => item !== target);
+  }
+  return normalizeAdminPublishExtractElements([...current, target]);
+}
+
+export function getAdminPublishExtractElementLabel(id: AdminPublishExtractElement): string {
+  return ADMIN_PUBLISH_EXTRACT_ELEMENT_LABELS.get(id) ?? id;
+}
+
+export function getAdminPublishExtractElementStatusLabel(
+  status: AdminPublishExtractElementStatus,
+): string {
+  switch (status) {
+    case 'queued':
+      return '排队中';
+    case 'running':
+      return '提取中';
+    case 'ingested':
+      return '已入库';
+    case 'skipped':
+      return '已跳过';
+    case 'failed':
+      return '提取失败';
+  }
+}
+
+export function hasIngestedAdminPublishElements(job: AdminPublishJobDto): boolean {
+  return Boolean(job.extracted_elements?.some((item) => item.status === 'ingested'));
+}
+
+function parseExtractedElements(raw: unknown): AdminPublishExtractedElementDto[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: AdminPublishExtractedElementDto[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const elemRaw = typeof entry.element === 'string' ? entry.element.trim().toLowerCase() : '';
+    const statusRaw = typeof entry.status === 'string' ? entry.status.trim().toLowerCase() : '';
+    if (
+      !VALID_ADMIN_PUBLISH_EXTRACT_ELEMENTS.has(elemRaw as AdminPublishExtractElement) ||
+      !VALID_ADMIN_PUBLISH_ELEMENT_STATUSES.has(statusRaw as AdminPublishExtractElementStatus)
+    ) {
+      continue;
+    }
+    out.push({
+      element: elemRaw as AdminPublishExtractElement,
+      status: statusRaw as AdminPublishExtractElementStatus,
+      asset_id: typeof entry.asset_id === 'string' && entry.asset_id.trim() ? entry.asset_id.trim() : undefined,
+      title: typeof entry.title === 'string' && entry.title.trim() ? sanitizeAdminCopyText(entry.title) : undefined,
+      thumb_url: typeof entry.thumb_url === 'string' && entry.thumb_url.trim() ? entry.thumb_url.trim() : undefined,
+      reason: typeof entry.reason === 'string' && entry.reason.trim() ? sanitizeAdminCopyText(entry.reason) : undefined,
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 export function parseAdminPublishJobDto(raw: unknown): AdminPublishJobDto | null {
   if (!isRecord(raw)) return null;
   const id = typeof raw.id === 'string' ? raw.id.trim() : '';
@@ -336,6 +471,12 @@ export function parseAdminPublishJobDto(raw: unknown): AdminPublishJobDto | null
   }
   const template = parseTemplateDto(raw.template) ?? undefined;
   const existingTemplate = parseTemplateDto(raw.existing_template) ?? undefined;
+  const rawElements = Array.isArray(raw.extract_elements)
+    ? normalizeAdminPublishExtractElements(
+        raw.extract_elements.filter((item): item is string => typeof item === 'string'),
+      )
+    : [];
+  const extractedElements = parseExtractedElements(raw.extracted_elements);
   return {
     id,
     surface: typeof raw.surface === 'string' ? raw.surface.trim() : undefined,
@@ -343,6 +484,7 @@ export function parseAdminPublishJobDto(raw: unknown): AdminPublishJobDto | null
     source_url: sourceUrl,
     platform,
     status: statusRaw as AdminPublishJobStatus,
+    stage: typeof raw.stage === 'string' && raw.stage.trim() ? raw.stage.trim() : undefined,
     error_code: typeof raw.error_code === 'string' ? raw.error_code.trim() : undefined,
     error_message: typeof raw.error_message === 'string' ? raw.error_message.trim() : undefined,
     duplicate_reason:
@@ -350,6 +492,8 @@ export function parseAdminPublishJobDto(raw: unknown): AdminPublishJobDto | null
     template,
     category_label: typeof raw.category_label === 'string' ? raw.category_label.trim() : undefined,
     existing_template: existingTemplate,
+    extract_elements: rawElements.length > 0 ? rawElements : undefined,
+    extracted_elements: extractedElements,
     created_at: typeof raw.created_at === 'string' ? raw.created_at.trim() : '',
     updated_at: typeof raw.updated_at === 'string' ? raw.updated_at.trim() : '',
   };
@@ -367,12 +511,15 @@ export function countActiveAdminPublishJobs(jobs: readonly AdminPublishJobDto[])
   return count;
 }
 
-export function getAdminPublishJobStatusLabel(status: AdminPublishJobStatus): string {
+export function getAdminPublishJobStatusLabel(
+  status: AdminPublishJobStatus,
+  stage?: string,
+): string {
   switch (status) {
     case 'queued':
       return '排队中';
     case 'running':
-      return '解析识别中';
+      return stage === 'extracting_elements' ? '提取素材中' : '解析识别中';
     case 'succeeded':
       return '已发布';
     case 'duplicate':
@@ -449,6 +596,38 @@ export function mergeAdminPublishJobs(
       return b.id.localeCompare(a.id);
     })
     .slice(0, Math.max(1, maxItems));
+}
+
+const MOCK_EXTRACTED_ELEMENT_TITLES: Record<AdminPublishExtractElement, string> = {
+  hair: '黑长直高马尾',
+  accessory: '珍珠耳饰',
+  makeup: '清透淡妆',
+  costume: '绣花旗袍',
+  scene: '暖光室内',
+  furniture: '手捧鲜花',
+};
+
+export function buildMockExtractedElements(
+  elements: readonly AdminPublishExtractElement[],
+  templateId: string,
+): AdminPublishExtractedElementDto[] {
+  const ordered = normalizeAdminPublishExtractElements(elements);
+  const skipProp = ordered.length > 1 && ordered.includes('furniture');
+  return ordered.map((element) => {
+    if (element === 'furniture' && skipProp) {
+      return {
+        element,
+        status: 'skipped',
+        reason: '画面未出现明显道具',
+      };
+    }
+    return {
+      element,
+      status: 'ingested',
+      asset_id: `dyn-${element}-${templateId.slice(-6)}`,
+      title: MOCK_EXTRACTED_ELEMENT_TITLES[element],
+    };
+  });
 }
 
 export function buildMockPublishedTemplate(

@@ -45,6 +45,7 @@ import type {
 } from '@/domain/influencer/app-billing';
 import type {
   AdminPublishAsyncResponse,
+  AdminPublishExtractElement,
   AdminPublishJobsResponse,
   AdminPublishTemplateResponse,
 } from '@/domain/influencer/admin-template-publish';
@@ -736,29 +737,60 @@ export const gatewayApi = {
 
   publishAdminExploreTemplateFromLink(
     token: string,
-    payload: { url: string; title?: string; category?: string; tags?: string[] },
+    payload: {
+      url: string;
+      title?: string;
+      category?: string;
+      tags?: string[];
+      extract_elements?: AdminPublishExtractElement[];
+    },
   ) {
+    const body =
+      payload.extract_elements && payload.extract_elements.length > 0
+        ? payload
+        : {
+            url: payload.url,
+            ...(payload.title !== undefined ? { title: payload.title } : {}),
+            ...(payload.category !== undefined ? { category: payload.category } : {}),
+            ...(payload.tags !== undefined ? { tags: payload.tags } : {}),
+          };
     return requestJson<AdminPublishTemplateResponse>(
       '/api/influencer/admin/explore/app/publish-link',
       token,
       {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify(body),
       },
-      { timeoutMs: 120_000 },
+      { timeoutMs: payload.extract_elements?.length ? 300_000 : 120_000 },
     );
   },
 
   publishAdminExploreTemplateFromLinkAsync(
     token: string,
-    payload: { url: string; title?: string; category?: string; tags?: string[] },
+    payload: {
+      url: string;
+      title?: string;
+      category?: string;
+      tags?: string[];
+      extract_elements?: AdminPublishExtractElement[];
+    },
   ) {
+    const body: Record<string, unknown> = {
+      url: payload.url,
+      ...(payload.title !== undefined ? { title: payload.title } : {}),
+      ...(payload.category !== undefined ? { category: payload.category } : {}),
+      ...(payload.tags !== undefined ? { tags: payload.tags } : {}),
+      async: true,
+    };
+    if (payload.extract_elements && payload.extract_elements.length > 0) {
+      body.extract_elements = payload.extract_elements;
+    }
     return requestJson<AdminPublishAsyncResponse>(
       '/api/influencer/admin/explore/app/publish-link',
       token,
       {
         method: 'POST',
-        body: JSON.stringify({ ...payload, async: true }),
+        body: JSON.stringify(body),
       },
       { timeoutMs: 20_000 },
     );

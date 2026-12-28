@@ -57,7 +57,7 @@ export const THREE_VIEW_ALLOWED_CATEGORIES = [
   'costume',
 ] as const;
 
-export const THREE_VIEW_ALLOWED_REF_SLOTS: readonly StylingRefSlot[] = ['hair', 'costume'];
+export const THREE_VIEW_ALLOWED_REF_SLOTS: readonly StylingRefSlot[] = ['makeup', 'hair', 'costume'];
 
 const THREE_VIEW_ALLOWED_CATEGORY_SET = new Set<string>(THREE_VIEW_ALLOWED_CATEGORIES);
 const THREE_VIEW_ALLOWED_REF_SLOT_SET = new Set<StylingRefSlot>(THREE_VIEW_ALLOWED_REF_SLOTS);
@@ -272,6 +272,8 @@ export const STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR =
   '严格保留基准原片人物的真实五官、骨相与身份特征，避免被参考图中的其他人物覆盖';
 
 export const STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES: Record<StylingRefSlot, string> = {
+  makeup:
+    '妆容仅参考妆容参考图中的眼妆、眉形、腮红、唇色、修容与底妆妆效，自然套用于基准原片女性面部；忽略该参考图中的五官骨相、发型、服饰与背景，严格保持本人五官辨识度不变',
   hair:
     '发型严格参考所选发型参考图，仅迁移参考图的发型轮廓、长度、层次、刘海、颅顶蓬松度与卷度纹理，忽略参考图中的五官、肤色、妆容、服饰与背景，严格保持本人面部骨相与五官一致，完整替换原发型避免颈肩残留发丝',
   costume:
@@ -404,6 +406,7 @@ export interface CompiledStylingRequest {
 }
 
 export const STYLING_REF_SLOTS: readonly StylingRefSlot[] = [
+  'makeup',
   'hair',
   'costume',
   'accessory',
@@ -574,7 +577,7 @@ export const STYLING_ART_STYLE_SUBCATEGORY_FILTERS: readonly StylingCloudSubcate
 export const STYLING_MENU_CATEGORIES: readonly StylingMenuCategorySpec[] = [
   { id: 'retouch', label: 'AI 修图' },
   { id: 'preset', label: '套装' },
-  { id: 'makeup', label: '妆容' },
+  { id: 'makeup', label: '妆容', slot: 'makeup' },
   { id: 'hair', label: '发型', slot: 'hair', subCategoryId: 'hair_colour' },
   { id: 'costume', label: '服饰', slot: 'costume' },
   { id: 'accessory', label: '饰品', slot: 'accessory' },
@@ -740,6 +743,7 @@ export const FALLBACK_STYLING_TAXONOMY: StylingTaxonomyData = {
       kind: 'color',
       max: 1,
       default_open: true,
+      template_slot: 'makeup',
       options: [
         { id: 'no_makeup', label_en: 'Bare skin', swatch: '#f0d9cd' },
         { id: 'fresh_daily', label_en: 'Fresh natural', swatch: '#e4988a' },
@@ -1548,13 +1552,18 @@ function extractStudioSheetStylingOverrides(
     ? STYLING_PRESET_BY_ID.get(params.presetId)
     : undefined;
 
+  const isCustomMakeupRef = isCustomReferenceSlot(
+    'makeup',
+    params.customUploadSlots,
+    params.references,
+  );
   const isCustomHairRef = isCustomReferenceSlot('hair', params.customUploadSlots, params.references);
   const isCustomCostumeRef = isCustomReferenceSlot(
     'costume',
     params.customUploadSlots,
     params.references,
   );
-  const hasCustomAllowedRef = isCustomHairRef || isCustomCostumeRef;
+  const hasCustomAllowedRef = isCustomMakeupRef || isCustomHairRef || isCustomCostumeRef;
 
   const selectedHairId = params.selection.hair?.[0]?.trim() || undefined;
   const hairOption = selectedHairId
@@ -1599,7 +1608,9 @@ function extractStudioSheetStylingOverrides(
     stylingLines.push(`- 身形：${bodyParts.join('，')}`);
   }
 
-  if (preset && sameSelectionPicks(params.selection.makeup, preset.selection.makeup)) {
+  if (isCustomMakeupRef) {
+    stylingLines.push(`- 妆容：${buildCustomReferenceSlotPromptDirective('makeup')}`);
+  } else if (preset && sameSelectionPicks(params.selection.makeup, preset.selection.makeup)) {
     const slotText = preset.promptSlots.makeup.trim();
     if (slotText) stylingLines.push(`- 妆容：${slotText}`);
   } else {
@@ -1982,7 +1993,9 @@ export function compileStylingRecipePrompt(params: {
       ? [STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR, presetIdentityAnchor]
       : [presetIdentityAnchor];
   appendOptionPromptFragments(parts, 'body_type', params.selection.body_type, params.taxonomy);
-  if (sameSelectionPicks(params.selection.makeup, preset.selection.makeup)) {
+  if (customSlotSet.has('makeup')) {
+    parts.push(buildCustomReferenceSlotPromptDirective('makeup'));
+  } else if (sameSelectionPicks(params.selection.makeup, preset.selection.makeup)) {
     parts.push(preset.promptSlots.makeup);
   } else {
     appendOptionPromptFragments(parts, 'makeup', params.selection.makeup, params.taxonomy);
@@ -2156,6 +2169,7 @@ export function resolveStylingPreviewActionLabel(params: {
   if (params.catId === 'body_type') return '选用此身形';
   if (params.catId === 'furniture') return '选用此道具';
   if (params.catId === 'hair') return '选用此发型';
+  if (params.catId === 'makeup') return '选用此妆容';
   if (params.catId === 'costume') return '选用此服饰';
   if (params.catId === 'accessory') return '选用此饰品';
   if (params.catId === 'scene') return '选用此场景';
@@ -2333,6 +2347,12 @@ export function getMergedStylingCategory(
       options: normalizedOptions,
     };
   }
+  if (categoryId === 'makeup') {
+    return {
+      ...cat,
+      template_slot: 'makeup',
+    };
+  }
   if (categoryId === 'furniture') {
     return {
       ...cat,
@@ -2354,7 +2374,7 @@ export function isStylingSlotSupported(
   if (capabilities?.referenceSlots?.length) {
     return capabilities.referenceSlots.includes(slot);
   }
-  return slot !== 'hair';
+  return slot !== 'hair' && slot !== 'makeup';
 }
 
 export function findStylingOption(
@@ -2719,7 +2739,8 @@ export function compileStylingRequestPayload(
     for (const [catId, rawPicks] of Object.entries(input.selection)) {
       const catSpec = validCategories.get(catId);
       if (!catSpec || !Array.isArray(rawPicks)) continue;
-      const slotForCat = catSpec.template_slot ?? (catId === 'hair' ? 'hair' : undefined);
+      const slotForCat =
+        catSpec.template_slot ?? (catId === 'hair' || catId === 'makeup' ? catId : undefined);
       if (slotForCat && usedRefSlots.has(slotForCat)) {
         continue;
       }
@@ -2826,6 +2847,7 @@ export const RETOUCH_CLOUD_PICK_CATEGORY_ORDER: readonly StylingRefSlot[] = [
   'scene',
   'furniture',
   'hair',
+  'makeup',
   'accessory',
   'style',
   'pose',
@@ -3208,7 +3230,7 @@ export function randomizeUnlockedStylingDraft(params: {
     const slotForCat =
       cat.id === 'style'
         ? undefined
-        : (cat.template_slot ?? (cat.id === 'hair' ? 'hair' : undefined));
+        : (cat.template_slot ?? (cat.id === 'hair' || cat.id === 'makeup' ? cat.id : undefined));
     const lockKey = cat.id;
     if (params.locks[lockKey]) {
       if (params.prevSelection[cat.id]) selection[cat.id] = params.prevSelection[cat.id];

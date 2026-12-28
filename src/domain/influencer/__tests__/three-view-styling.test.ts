@@ -451,4 +451,49 @@ describe('legacy persisted module migration', () => {
     expect(migrated.shotsCount).toBe(2);
     expect(parsed.defaultIdentityId).toBe('mod_legacy_1');
   });
+
+  it('includes makeup visual reference slot in single and three-view studio prompts', () => {
+    const threeView = compileThreeViewStylingPrompt({
+      selection: { makeup: ['fresh_daily'] },
+      references: {
+        makeup: {
+          slot: 'makeup',
+          url: 'https://files.omnimux.ai/asset-catalog/v1/media/dyn/dyn-makeup-1/rev1.png',
+          market: 'cn',
+          template_id: 'dyn-makeup-1',
+          revision: 'rev1',
+          variant: 'front',
+          title: '清透淡妆',
+        },
+      },
+    });
+    expect(threeView).toContain('- 妆容：妆容仅参考妆容参考图中的眼妆');
+
+    const payload = compileStylingRequestPayload({
+      outputViewMode: 'three_view',
+      subjectImages: ['https://example.com/subject.jpg'],
+      selection: { makeup: ['soft_glam'] },
+      references: {
+        makeup: {
+          slot: 'makeup',
+          url: 'https://files.omnimux.ai/asset-catalog/v1/media/dyn/dyn-makeup-1/rev1.png',
+          market: 'cn',
+          template_id: 'dyn-makeup-1',
+          revision: 'rev1',
+          variant: 'front',
+          title: '清透淡妆',
+        },
+      },
+      prompt: threeView,
+      aspectRatio: '16:9',
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'flare',
+      resolution: '1K',
+      supportedModes: ['styling', 'retouch'],
+    });
+    expect(payload.ok).toBe(true);
+    if (payload.ok) {
+      expect(payload.payload.references?.map((r) => r.slot)).toContain('makeup');
+    }
+  });
 });
