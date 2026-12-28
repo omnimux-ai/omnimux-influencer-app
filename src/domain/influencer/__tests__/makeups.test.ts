@@ -150,8 +150,13 @@ describe('female makeup catalog', () => {
 
   it('wires makeup slot across styling helpers and fail-closes when Gateway omits it', () => {
     expect(STYLING_REF_SLOTS).toContain('makeup');
+    expect(new Set(STYLING_REF_SLOTS).size).toBe(STYLING_REF_SLOTS.length);
     expect(THREE_VIEW_ALLOWED_REF_SLOTS).toContain('makeup');
+    expect(new Set(THREE_VIEW_ALLOWED_REF_SLOTS).size).toBe(THREE_VIEW_ALLOWED_REF_SLOTS.length);
     expect(RETOUCH_CLOUD_PICK_CATEGORY_ORDER).toContain('makeup');
+    expect(new Set(RETOUCH_CLOUD_PICK_CATEGORY_ORDER).size).toBe(
+      RETOUCH_CLOUD_PICK_CATEGORY_ORDER.length,
+    );
     expect(STYLING_CLOUD_SUBCATEGORY_FILTERS.makeup?.length).toBe(6);
     expect(resolveStylingPreviewActionLabel({ catId: 'makeup', isSelected: false })).toBe(
       '选用此妆容',

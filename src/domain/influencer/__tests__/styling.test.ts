@@ -2876,7 +2876,6 @@ describe('styling domain compiler and presets', () => {
       'scene',
       'furniture',
       'hair',
-      'makeup',
       'accessory',
       'style',
       'pose',

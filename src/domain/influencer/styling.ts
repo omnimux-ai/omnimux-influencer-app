@@ -2253,7 +2253,6 @@ export function resolveStylingPreviewActionLabel(params: {
   if (params.catId === 'furniture') return '选用此道具';
   if (params.catId === 'makeup') return '选用此妆容';
   if (params.catId === 'hair') return '选用此发型';
-  if (params.catId === 'makeup') return '选用此妆容';
   if (params.catId === 'costume') return '选用此服饰';
   if (params.catId === 'accessory') return '选用此饰品';
   if (params.catId === 'scene') return '选用此场景';
@@ -2447,12 +2446,6 @@ export function getMergedStylingCategory(
       ...cat,
       template_slot: 'hair',
       options: normalizedOptions,
-    };
-  }
-  if (categoryId === 'makeup') {
-    return {
-      ...cat,
-      template_slot: 'makeup',
     };
   }
   if (categoryId === 'furniture') {
@@ -2966,7 +2959,6 @@ export const RETOUCH_CLOUD_PICK_CATEGORY_ORDER: readonly StylingRefSlot[] = [
   'scene',
   'furniture',
   'hair',
-  'makeup',
   'accessory',
   'style',
   'pose',

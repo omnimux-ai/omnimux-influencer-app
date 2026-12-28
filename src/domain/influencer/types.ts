@@ -426,8 +426,7 @@ export type StylingRefSlot =
   | 'style'
   | 'accessory'
   | 'furniture'
-  | 'animal'
-  | 'makeup';
+  | 'animal';
 
 export interface StylingReferenceInput {
   slot: StylingRefSlot;

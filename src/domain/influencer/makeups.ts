@@ -462,7 +462,7 @@ export function buildMakeupTransferPromptFragment(params: {
       : '';
 
   if (params.hasMakeupReference) {
-    const cleanTitle = params.makeupRefTitle?.replace(/·/g, ' ').trim();
+    const cleanTitle = params.makeupRefTitle?.replace(/[·✦]/g, ' ').trim();
     const titleHint = cleanTitle ? `（${cleanTitle}）` : '';
     const builtInSpec = getFemaleMakeupByAssetId(params.makeupRefAssetId);
     const detailHint = builtInSpec ? `，妆效特征参考：${builtInSpec.promptZh}` : '';
@@ -478,8 +478,8 @@ export function buildMakeupTransferPromptFragment(params: {
     if (spec) {
       return `妆容采用${spec.titleZh}（${spec.promptZh}）${intensityClause}${studioCleanClause}${skinRealismClause}`;
     }
-    const cleanFragment = params.fallbackMakeupFragment?.replace(/·/g, ' ').trim();
-    const cleanLabel = params.fallbackMakeupLabel?.replace(/·/g, ' ').trim();
+    const cleanFragment = params.fallbackMakeupFragment?.replace(/[·✦]/g, ' ').trim();
+    const cleanLabel = params.fallbackMakeupLabel?.replace(/[·✦]/g, ' ').trim();
     if (cleanFragment) {
       return `妆容采用${cleanLabel || params.selectedMakeupId}（${cleanFragment}）${intensityClause}${studioCleanClause}${skinRealismClause}`;
     }

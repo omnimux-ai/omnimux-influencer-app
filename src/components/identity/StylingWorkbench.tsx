@@ -3520,8 +3520,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         ? previewTarget.itemId
                         : selection.makeup?.[0],
                     makeupRefAssetId:
-                      previewTarget?.catId === 'makeup' && previewTarget.cloudRef?.template_id
-                        ? previewTarget.cloudRef.template_id
+                      previewTarget?.catId === 'makeup'
+                        ? previewTarget.cloudRef?.template_id
                         : cloudReferences.makeup?.template_id,
                   }) ? (
                     <View
