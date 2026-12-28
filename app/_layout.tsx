@@ -34,6 +34,7 @@ import { StarmiroStoreKit } from '../modules/starmiro-storekit';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { registerSessionPreHydrate, useAuthStore } from '@/stores/auth-store';
 import { registerReferralCallbacks, useReferralStore } from '@/stores/referral-store';
+import { useLocaleStore } from '@/stores/locale-store';
 import { useThemeStore } from '@/stores/theme-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -123,6 +124,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     void useThemeStore.getState().hydrateThemeAccent();
+    void useLocaleStore.getState().hydrateLocale();
     void bootstrap();
     const updateTimer = setTimeout(() => {
       void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });

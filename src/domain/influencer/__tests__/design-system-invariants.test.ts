@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import ts from 'typescript';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
+import { extractTemplatePlaceholders } from '../locale';
 
 interface BunRuntime {
   file: (u: URL) => { text: () => Promise<string> };
@@ -470,6 +473,7 @@ describe('repo-wide design-system & boundary invariants', () => {
     const DEVICE_LOCAL_ALLOWLIST = new Set([
       'src/services/storage/app-update-storage.ts',
       'src/services/storage/local-file-exists.ts',
+      'src/services/storage/locale-storage.ts',
       'src/services/storage/theme-storage.ts',
     ]);
     const violations: string[] = [];
@@ -532,6 +536,24 @@ describe('repo-wide design-system & boundary invariants', () => {
 
     expect(templateGridFiles.length).toBeGreaterThanOrEqual(4);
     expect(violations).toEqual([]);
+  });
+
+  it('enforces exact key parity, matching placeholders, non-empty strings, and zero middle dots or stars across i18n catalogs', () => {
+    const zhKeys = Object.keys(ZH_CN_MESSAGES).sort();
+    const enKeys = Object.keys(EN_MESSAGES).sort();
+    expect(enKeys).toEqual(zhKeys);
+
+    for (const key of zhKeys as (keyof typeof ZH_CN_MESSAGES)[]) {
+      const zhVal = ZH_CN_MESSAGES[key];
+      const enVal = EN_MESSAGES[key];
+      expect(zhVal.trim().length).toBeGreaterThan(0);
+      expect(enVal.trim().length).toBeGreaterThan(0);
+      expect(zhVal).not.toContain('·');
+      expect(zhVal).not.toContain('✦');
+      expect(enVal).not.toContain('·');
+      expect(enVal).not.toContain('✦');
+      expect(extractTemplatePlaceholders(enVal)).toEqual(extractTemplatePlaceholders(zhVal));
+    }
   });
 });
 

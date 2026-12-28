@@ -13,20 +13,26 @@ import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
-import { getApiBaseUrl, type DataMode } from '@/config/env';
+import { getApiBaseUrl, getEditionCapabilities, type DataMode } from '@/config/env';
 import {
   countActiveAdminPublishJobs,
   shouldShowAdminPublishEntry,
 } from '@/domain/influencer/admin-template-publish';
 import { hasAvailableAppUpdate } from '@/domain/influencer/app-update';
 import {
+  LOCALE_OPTION_ORDER,
+  type LocalePreference,
+} from '@/domain/influencer/locale';
+import {
   THEME_ACCENT_ORDER,
   THEME_ACCENT_PALETTES,
 } from '@/domain/influencer/theme-accent';
+import { useT } from '@/i18n';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAdminPublishStore } from '@/stores/admin-publish-store';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
+import { useLocaleStore } from '@/stores/locale-store';
 import { useReferralStore } from '@/stores/referral-store';
 import { useThemeStore } from '@/stores/theme-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -38,6 +44,10 @@ export default function MeScreen() {
   const router = useRouter();
   const focused = useIsFocused();
   const accent = useThemeAccent();
+  const t = useT();
+  const supportsLanguageSwitch = getEditionCapabilities().supportedLocales.length > 1;
+  const localePreference = useLocaleStore((s) => s.preference);
+  const setLocalePreference = useLocaleStore((s) => s.setLocalePreference);
   const accentId = useThemeStore((s) => s.accentId);
   const setAccentId = useThemeStore((s) => s.setAccentId);
   const isGuest = useAuthStore((s) => s.isGuest);
@@ -80,6 +90,7 @@ export default function MeScreen() {
 
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
+  const [languagePickerOpen, setLanguagePickerOpen] = useState(false);
   const [prevFocused, setPrevFocused] = useState(focused);
   const [retryingAccount, setRetryingAccount] = useState(false);
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false);
@@ -107,8 +118,9 @@ export default function MeScreen() {
 
   if (prevFocused !== focused) {
     setPrevFocused(focused);
-    if (!focused && themePickerOpen) {
+    if (!focused && (themePickerOpen || languagePickerOpen)) {
       setThemePickerOpen(false);
+      setLanguagePickerOpen(false);
     }
   }
 
@@ -427,6 +439,63 @@ export default function MeScreen() {
                 })}
               </View>
             </View>
+          ) : null}
+
+          {supportsLanguageSwitch ? (
+            <>
+              <View style={styles.groupedDivider} />
+
+              <SpringPressable
+                accessibilityRole="button"
+                accessibilityLabel={t('me.language')}
+                accessibilityState={{ expanded: languagePickerOpen }}
+                haptic
+                pressScale={0.985}
+                onPress={() => setLanguagePickerOpen((v) => !v)}
+                style={styles.groupedNavRow}
+                pressedStyle={styles.groupedNavRowPressed}
+              >
+                <Text style={styles.rowTitle}>{t('me.language')}</Text>
+                <View style={styles.navRight}>
+                  {!languagePickerOpen ? (
+                    <Text style={styles.themeCurrentLabel} numberOfLines={1}>
+                      {localePreference === 'en'
+                        ? t('me.languageEn')
+                        : localePreference === 'zh-CN'
+                          ? t('me.languageZhCn')
+                          : t('me.languageCurrentSystem')}
+                    </Text>
+                  ) : null}
+                  {languagePickerOpen ? (
+                    <ChevronUp size={16} color={COLORS.textMuted} />
+                  ) : (
+                    <ChevronDown size={16} color={COLORS.textMuted} />
+                  )}
+                </View>
+              </SpringPressable>
+
+              {languagePickerOpen ? (
+                <View
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={t('me.language')}
+                  style={styles.themeSwatchPanel}
+                >
+                  <SegmentedTrack<LocalePreference>
+                    value={localePreference}
+                    onChange={setLocalePreference}
+                    options={LOCALE_OPTION_ORDER.map((pref) => ({
+                      value: pref,
+                      label:
+                        pref === 'en'
+                          ? t('me.languageEn')
+                          : pref === 'zh-CN'
+                            ? t('me.languageZhCn')
+                            : t('me.languageSystem'),
+                    }))}
+                  />
+                </View>
+              ) : null}
+            </>
           ) : null}
 
           <View style={styles.groupedDivider} />
