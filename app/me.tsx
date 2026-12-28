@@ -27,6 +27,7 @@ import { openWebUrl } from '@/services/web/web-storage';
 import { useAdminPublishStore } from '@/stores/admin-publish-store';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
+import { useReferralStore } from '@/stores/referral-store';
 import { useThemeStore } from '@/stores/theme-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
@@ -59,7 +60,21 @@ export default function MeScreen() {
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
   const hasAvailableUpdate = useAppUpdateStore((s) => hasAvailableAppUpdate(s.evaluation));
+  const referralOptions = useReferralStore((s) => s.optionsCapability);
+  const referralSummary = useReferralStore((s) => s.summary);
   const activePublishCount = useAdminPublishStore((s) => countActiveAdminPublishJobs(s.jobs));
+  const showReferralEntry =
+    dataMode === 'mock'
+      ? (referralSummary?.enabled ?? true)
+      : Boolean(referralOptions?.enabled || referralSummary?.enabled);
+  const referralRewardCredits = Math.max(
+    0,
+    Math.round(
+      referralSummary?.campaign?.inviter_reward_credits ??
+        referralOptions?.inviter_reward_credits ??
+        20,
+    ),
+  );
   const ensurePublishScope = useAdminPublishStore((s) => s.ensureScope);
   const syncPublishJobs = useAdminPublishStore((s) => s.syncJobs);
 
@@ -248,6 +263,30 @@ export default function MeScreen() {
         </View>
 
         <View style={styles.groupedNavCard}>
+          {showReferralEntry ? (
+            <>
+              <SpringPressable
+                accessibilityRole="button"
+                accessibilityLabel={`邀请好友得星钻，各得 ${referralRewardCredits} 星钻`}
+                haptic
+                pressScale={0.985}
+                onPress={() => router.push('/invite')}
+                style={styles.groupedNavRow}
+                pressedStyle={styles.groupedNavRowPressed}
+              >
+                <Text style={styles.rowTitle}>邀请好友得星钻</Text>
+                <View style={styles.navRight}>
+                  <Text style={[styles.publishActiveText, { color: accent.primary }]}>
+                    {`各得 ${referralRewardCredits} 星钻`}
+                  </Text>
+                  <ChevronRight size={16} color={COLORS.textMuted} />
+                </View>
+              </SpringPressable>
+
+              <View style={styles.groupedDivider} />
+            </>
+          ) : null}
+
           <SpringPressable
             accessibilityRole="button"
             accessibilityLabel="我的形象"

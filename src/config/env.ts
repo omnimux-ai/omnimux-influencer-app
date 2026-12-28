@@ -83,6 +83,15 @@ export function getPrivacyPolicyUrl(): string {
   );
 }
 
+const DEFAULT_INVITE_LANDING_URL = 'https://xingjingpai.pages.dev';
+
+export function getInviteLandingBaseUrl(): string {
+  return normalizeOriginUrl(
+    process.env.EXPO_PUBLIC_INVITE_LANDING_URL,
+    DEFAULT_INVITE_LANDING_URL,
+  );
+}
+
 export function getWeChatAppId(): string | null {
   const raw = process.env.EXPO_PUBLIC_WECHAT_APP_ID?.trim() ?? '';
   return /^wx[0-9a-fA-F]{16}$/.test(raw) ? raw : null;

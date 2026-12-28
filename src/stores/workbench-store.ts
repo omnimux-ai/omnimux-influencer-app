@@ -426,6 +426,7 @@ import {
 } from '@/services/storage/explore-feed-cache-storage';
 import { useAuthStore } from './auth-store';
 import { useToastStore } from './toast-store';
+import { useReferralStore } from './referral-store';
 
 export type WorksFilter = 'all' | 'character' | 'video' | 'running';
 export type StudioEntryMode = 'fresh' | 'prefill';
@@ -3635,6 +3636,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       const pricingData = pricingRes.status === 'fulfilled' ? pricingRes.value : null;
       const groupsData = groupsRes.status === 'fulfilled' ? groupsRes.value : null;
       const optionsData = optionsRes.status === 'fulfilled' ? optionsRes.value : null;
+      if (optionsData && typeof optionsData === 'object' && 'referral' in optionsData) {
+        useReferralStore.getState().setOptionsCapability(
+          (optionsData as { referral?: unknown }).referral,
+        );
+      }
       const current = get();
       const merged = mergeRefreshedLivePricing(
         {
