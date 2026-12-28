@@ -2,6 +2,7 @@ export type DataMode = 'mock' | 'live';
 
 const DEFAULT_API_BASE_URL = 'https://omnimux.ai';
 const DEFAULT_WEB_ORIGIN = 'https://app.omnimux.ai';
+const DEFAULT_MEDIA_BASE_URL = 'https://files.omnimux.ai';
 
 export function normalizeOriginUrl(raw: string | undefined, fallback: string): string {
   const trimmed = raw?.trim();
@@ -15,6 +16,20 @@ export function getApiBaseUrl(): string {
 
 export function getWebOrigin(): string {
   return normalizeOriginUrl(process.env.EXPO_PUBLIC_WEB_ORIGIN, DEFAULT_WEB_ORIGIN);
+}
+
+export function getMediaBaseUrl(): string {
+  const raw = process.env.EXPO_PUBLIC_MEDIA_BASE_URL?.trim();
+  if (!raw) return DEFAULT_MEDIA_BASE_URL;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' && parsed.host) {
+      return normalizeOriginUrl(parsed.origin, DEFAULT_MEDIA_BASE_URL);
+    }
+  } catch {
+    // Fall back to default media origin below.
+  }
+  return DEFAULT_MEDIA_BASE_URL;
 }
 
 export function getInitialDataMode(): DataMode {

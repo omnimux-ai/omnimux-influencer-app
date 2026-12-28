@@ -1,3 +1,4 @@
+import { normalizeMediaBaseUrl, rewriteLegacyMediaUrl } from './media-url';
 import {
   FEMALE_PROP_LABELS_ZH,
   FEMALE_PROP_TAXONOMY_OPTIONS,
@@ -295,10 +296,13 @@ export function buildCustomReferenceSlotPromptDirective(slot: StylingRefSlot): s
 }
 
 /** Returns true when a reference entry represents a system template or catalog asset rather than a user upload. */
-export function isSystemTemplateReference(ref: StylingReferenceInput): boolean {
+export function isSystemTemplateReference(
+  ref: StylingReferenceInput,
+  mediaBaseUrl?: string,
+): boolean {
   if (ref.template_id?.trim() || ref.revision?.trim() || ref.market) return true;
   const url = ref.url.trim();
-  if (!url || isTrustedTemplateOrCdnUrl(url) || url.includes('/influencer/options/')) {
+  if (!url || isTrustedTemplateOrCdnUrl(url, mediaBaseUrl) || url.includes('/influencer/options/')) {
     return true;
   }
   return false;
@@ -356,6 +360,7 @@ export interface StylingImageBudget {
 }
 
 export interface StylingCompileInput {
+  mediaBaseUrl?: string;
   mode?: StylingPromptMode;
   outputViewMode?: StylingOutputViewMode;
   subjectImages: string[];
@@ -2214,17 +2219,20 @@ export function getStylingOptionLabel(optionId: string, fallbackEn?: string): st
   return STYLING_OPTION_LABELS_ZH[optionId] ?? fallbackEn ?? optionId;
 }
 
-export function isTrustedTemplateOrCdnUrl(rawUrl: string): boolean {
+export function isTrustedTemplateOrCdnUrl(rawUrl: string, mediaBaseUrl?: string): boolean {
   const trimmed = rawUrl.trim();
+  const cleanMediaBase = normalizeMediaBaseUrl(mediaBaseUrl);
   return (
     trimmed.startsWith('/api/reference-templates/') ||
-    trimmed.startsWith('https://files.omnimux.ai/reference-templates/')
+    trimmed.startsWith('https://files.omnimux.ai/reference-templates/') ||
+    trimmed.startsWith(`${cleanMediaBase}/reference-templates/`)
   );
 }
 
 export function resolveStylingPreviewSource(
   rawUrlOrAsset: string | number | undefined,
   apiBaseUrl: string,
+  mediaBaseUrl?: string,
 ): string | number | undefined {
   if (rawUrlOrAsset === undefined || rawUrlOrAsset === '') return undefined;
   if (typeof rawUrlOrAsset === 'number') return rawUrlOrAsset;
@@ -2233,7 +2241,7 @@ export function resolveStylingPreviewSource(
     const cleanBase = apiBaseUrl.replace(/\/+$/, '');
     return cleanBase ? `${cleanBase}${trimmed}` : trimmed;
   }
-  return trimmed;
+  return rewriteLegacyMediaUrl(trimmed, mediaBaseUrl);
 }
 
 interface IndexedStylingCategory {
@@ -2302,6 +2310,7 @@ export function getStylingCategory(
 export function getMergedStylingCategory(
   taxonomy: StylingTaxonomyData | undefined,
   categoryId: string,
+  mediaBaseUrl?: string,
 ): StylingTaxonomyCategory | undefined {
   const cat = getStylingCategory(taxonomy, categoryId);
   if (!cat) return undefined;
@@ -2311,10 +2320,17 @@ export function getMergedStylingCategory(
       options = mergeFemaleHairstyleOptions(cat.options);
       mergedHairOptionsCache.set(cat, options);
     }
+    const normalizedOptions = mediaBaseUrl
+      ? options.map((opt) =>
+          opt.imageUrl
+            ? { ...opt, imageUrl: rewriteLegacyMediaUrl(opt.imageUrl, mediaBaseUrl) }
+            : opt,
+        )
+      : options;
     return {
       ...cat,
       template_slot: 'hair',
-      options,
+      options: normalizedOptions,
     };
   }
   if (categoryId === 'furniture') {
@@ -2592,7 +2608,7 @@ export function compileStylingRequestPayload(
     return { ok: false, reason: `原片最多支持 ${subjectCap} 张，请移除多余原片` };
   }
   for (const subUrl of subjects) {
-    if (isTrustedTemplateOrCdnUrl(subUrl)) {
+    if (isTrustedTemplateOrCdnUrl(subUrl, input.mediaBaseUrl)) {
       return { ok: false, reason: '原片仅限本人实拍照片，不能使用官方模板图片' };
     }
   }
@@ -2612,7 +2628,7 @@ export function compileStylingRequestPayload(
   const usedRefSlots = new Set<StylingRefSlot>();
   if (input.mode === 'retouch' && input.retouchReferences?.length) {
     const filteredRetouchRefs = input.retouchReferences.filter(
-      (ref) => ref && (Boolean(ref.revision) || !isSystemTemplateReference(ref)),
+      (ref) => ref && (Boolean(ref.revision) || !isSystemTemplateReference(ref, input.mediaBaseUrl)),
     );
     if (input.retouchSupportsMultipleReferences === false && filteredRetouchRefs.length > 1) {
       return { ok: false, reason: '当前服务端暂仅支持 1 张修图参考图，请移除多余参考图' };

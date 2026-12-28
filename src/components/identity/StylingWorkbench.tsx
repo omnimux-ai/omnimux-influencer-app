@@ -1,3 +1,5 @@
+import { getMediaBaseUrl } from '@/config/env';
+import { normalizeTaxonomyMediaUrls } from '@/domain/influencer/media-url';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
@@ -407,13 +409,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const commitStylingLook = useWorkbenchStore((s) => s.commitStylingLook);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
 
-  const taxonomy = useMemo(
-    () =>
+  const taxonomy = useMemo(() => {
+    const raw =
       dataMode === 'live' && gatewayCapabilities.styling?.taxonomy?.categories?.length
         ? gatewayCapabilities.styling.taxonomy
-        : FALLBACK_STYLING_TAXONOMY,
-    [dataMode, gatewayCapabilities.styling?.taxonomy],
-  );
+        : FALLBACK_STYLING_TAXONOMY;
+    return normalizeTaxonomyMediaUrls(raw, getMediaBaseUrl());
+  }, [dataMode, gatewayCapabilities.styling?.taxonomy]);
 
   const initialPrefillTarget = useMemo(
     () =>
@@ -807,7 +809,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     () =>
       !activeCat || activeCat === 'preset' || activeCat === STYLING_RETOUCH_CATEGORY_ID
         ? undefined
-        : getMergedStylingCategory(taxonomy, activeCat),
+        : getMergedStylingCategory(taxonomy, activeCat, getMediaBaseUrl()),
     [activeCat, taxonomy],
   );
 
@@ -1169,6 +1171,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       taxonomy: dataMode === 'live' ? gatewayCapabilities.styling?.taxonomy : undefined,
     });
     return compileStylingRequestPayload({
+      mediaBaseUrl: getMediaBaseUrl(),
       outputViewMode,
       subjectImages: subjects.map((_, idx) => `https://placeholder.invalid/subject-${idx}.jpg`),
       selection,

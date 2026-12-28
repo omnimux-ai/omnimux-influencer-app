@@ -4,7 +4,7 @@ import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { getApiBaseUrl, type DataMode } from '@/config/env';
+import { getApiBaseUrl, getMediaBaseUrl, type DataMode } from '@/config/env';
 import {
   canUseFreeOnboardingSingleView,
   shouldShowDailyFreeStylingBadge,
@@ -1609,7 +1609,7 @@ async function uploadLocalVideoToGateway(params: {
   forceReupload?: boolean;
 }): Promise<{ fileUrl: string; fileId?: string; expiresAt?: number; bytes: number; mimeType: string }> {
   const fallbackMime = params.container === 'mov' ? 'video/quicktime' : 'video/mp4';
-  if (isOwnedGatewayReferenceUrl(params.uri, getApiBaseUrl())) {
+  if (isOwnedGatewayReferenceUrl(params.uri, getApiBaseUrl(), getMediaBaseUrl())) {
     return {
       fileUrl: params.uri,
       bytes: params.knownBytes ?? 0,
@@ -1696,7 +1696,7 @@ function isRefVideoReadyWithoutUpload(
   if (
     refVideo.sourceKind === 'explore' ||
     (refVideo.sourceKind === 'work' && isDirectHttpMediaUrl(refVideo.uri)) ||
-    isOwnedGatewayReferenceUrl(refVideo.uri, getApiBaseUrl())
+    isOwnedGatewayReferenceUrl(refVideo.uri, getApiBaseUrl(), getMediaBaseUrl())
   ) {
     return true;
   }
@@ -1752,7 +1752,7 @@ async function resolveAndUploadRefVideoToGateway(params: {
     !bypassRemoteShortcut &&
     (refVideo.sourceKind === 'explore' ||
       (refVideo.sourceKind === 'work' && isDirectHttpMediaUrl(refVideo.uri)) ||
-      isOwnedGatewayReferenceUrl(refVideo.uri, getApiBaseUrl()))
+      isOwnedGatewayReferenceUrl(refVideo.uri, getApiBaseUrl(), getMediaBaseUrl()))
   ) {
     return {
       fileUrl: refVideo.uri,
@@ -3983,6 +3983,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     });
 
     const preCheck = compileStylingRequestPayload({
+      mediaBaseUrl: getMediaBaseUrl(),
       mode: input.source === 'retouch' ? 'retouch' : undefined,
       outputViewMode: effectiveOutputViewMode,
       subjectImages: resolvedSubjects.map(
@@ -4559,6 +4560,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
           const compileStylingPayloadForUrls = (subjectUrls: string[]) =>
             compileStylingRequestPayload({
+              mediaBaseUrl: getMediaBaseUrl(),
               mode: input.source === 'retouch' ? 'retouch' : undefined,
               outputViewMode: effectiveOutputViewMode,
               subjectImages: subjectUrls,
@@ -8291,7 +8293,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           expiresAt: source.uploadedGatewayUrlExpiresAt,
           hasLocalFallback,
         }) ||
-        isOwnedGatewayReferenceUrl(source.uri, getApiBaseUrl())
+        isOwnedGatewayReferenceUrl(source.uri, getApiBaseUrl(), getMediaBaseUrl())
       ) {
         return true;
       }

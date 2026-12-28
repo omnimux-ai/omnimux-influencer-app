@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { normalizeTaxonomyMediaUrls, rewriteLegacyMediaUrl } from '../media-url';
 import {
   DEFAULT_STYLING_ASPECT_RATIO,
   DEFAULT_STYLING_PRESET,
@@ -55,6 +56,7 @@ import {
   isStylingPreviewSelected,
   isStylingSlotSupported,
   isSystemTemplateReference,
+  isTrustedTemplateOrCdnUrl,
   isValidIdentityAspectRatio,
   quoteStylingGenerationCredits,
   randomizeUnlockedStylingDraft,
@@ -3218,6 +3220,56 @@ describe('styling domain compiler and presets', () => {
     });
     expect(orthogonalPrompt).toContain(STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES.style);
     expect(orthogonalPrompt).toContain('35mm');
+  });
+
+  it('supports regional media CDN origins for templates and legacy preset URL rewriting', () => {
+    const cnOrigin = 'https://media.shuangziyun.cn';
+    expect(
+      isTrustedTemplateOrCdnUrl(
+        'https://media.shuangziyun.cn/reference-templates/shisei/v1/costume/grey/w900/costume_C127_front.webp',
+        cnOrigin,
+      ),
+    ).toBe(true);
+    expect(
+      rewriteLegacyMediaUrl(
+        'https://files.omnimux.ai/influencer/options/14004bb552d183e1.webp',
+        cnOrigin,
+      ),
+    ).toBe('https://media.shuangziyun.cn/influencer/options/14004bb552d183e1.webp');
+    expect(
+      rewriteLegacyMediaUrl(
+        'https://files.omnimux.ai/reference-templates/shisei/v1/clay/w900/std_P015_front.webp',
+        cnOrigin,
+      ),
+    ).toBe('https://media.shuangziyun.cn/reference-templates/shisei/v1/clay/w900/std_P015_front.webp');
+    expect(
+      rewriteLegacyMediaUrl(
+        'https://files.omnimux.ai/asset-catalog/v1/thumbs/style-art-jp-clean-film/abc.webp',
+        cnOrigin,
+      ),
+    ).toBe('https://media.shuangziyun.cn/asset-catalog/v1/thumbs/style-art-jp-clean-film/abc.webp');
+    expect(
+      rewriteLegacyMediaUrl('https://cdn.example.com/influencer/options/x.webp', cnOrigin),
+    ).toBe('https://cdn.example.com/influencer/options/x.webp');
+    expect(
+      rewriteLegacyMediaUrl(
+        'https://files.omnimux.ai/influencer/options/14004bb552d183e1.webp',
+        'https://files.omnimux.ai',
+      ),
+    ).toBe('https://files.omnimux.ai/influencer/options/14004bb552d183e1.webp');
+
+    const normalized = normalizeTaxonomyMediaUrls(FALLBACK_STYLING_TAXONOMY, cnOrigin);
+    const hasLegacy = normalized.categories.some((c) =>
+      c.options.some((o) => o.imageUrl?.includes('files.omnimux.ai')),
+    );
+    expect(hasLegacy).toBe(false);
+    const mergedHair = getMergedStylingCategory(normalized, 'hair', cnOrigin);
+    expect(mergedHair?.options.some((o) => o.imageUrl?.includes('files.omnimux.ai'))).toBe(false);
+    expect(
+      mergedHair?.options.some((o) =>
+        o.imageUrl?.startsWith('https://media.shuangziyun.cn/influencer/options/'),
+      ),
+    ).toBe(true);
   });
 });
 
