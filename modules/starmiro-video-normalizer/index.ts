@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
+import { getActiveLocale, translate } from '@/domain/i18n';
 
 export interface VideoContainerInspection {
   compliant: boolean;
@@ -66,7 +67,7 @@ export const StarmiroVideoNormalizer = {
   ): Promise<VideoNormalizationResult> {
     const mod = getNativeModule();
     if (!mod) {
-      throw new Error('当前环境不支持原生视频归一化');
+      throw new Error(translate('error.videoNormalizerUnavailable', undefined, getActiveLocale()));
     }
     return mod.normalizeVideo(localUri, Boolean(opts?.force));
   },

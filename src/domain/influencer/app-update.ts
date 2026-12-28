@@ -1,3 +1,4 @@
+import { resolveLocale, translate, type AppLocale } from '@/domain/i18n';
 import { isRequestTimeoutError } from './network-resilience';
 
 export type AppPlatform = 'ios' | 'android' | 'web';
@@ -11,6 +12,19 @@ export const APP_ABOUT_COPY = {
   storeUpdateHint: '请前往 TestFlight 或应用商店更新至最新版本。',
   forceUpdateHint: '当前版本已停止兼容，升级后即可继续使用。',
 } as const;
+
+export function getAppAboutCopy(locale?: AppLocale) {
+  const effective = resolveLocale(locale);
+  if (effective === 'en') {
+    return {
+      brandName: translate('brand.name', undefined, effective),
+      description: translate('update.brandDescription', undefined, effective),
+      storeUpdateHint: translate('update.storeHint', undefined, effective),
+      forceUpdateHint: translate('update.forceHint', undefined, effective),
+    };
+  }
+  return APP_ABOUT_COPY;
+}
 
 export interface InstalledAppVersion {
   platform: AppPlatform;

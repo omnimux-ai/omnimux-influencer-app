@@ -1,3 +1,4 @@
+import { getActiveLocale, translate } from '@/domain/i18n';
 import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 import {
@@ -112,7 +113,11 @@ export async function pickWorkMediaFromAlbum(opts?: {
     if (accepted.length === 0) {
       return {
         status: 'error',
-        reason: firstError || '所选媒体格式或大小不符合要求',
+        reason:
+          firstError ||
+          (getActiveLocale() === 'en'
+            ? 'Selected media format or size is not supported'
+            : '所选媒体格式或大小不符合要求'),
       };
     }
 
@@ -127,12 +132,12 @@ export async function pickWorkMediaFromAlbum(opts?: {
     if (perm && perm.status === 'denied' && perm.canAskAgain === false) {
       return {
         status: 'error',
-        reason: '未开启相册访问权限，请在系统设置中允许星镜拍访问照片',
+        reason: translate('error.albumPermissionDenied'),
       };
     }
     return {
       status: 'error',
-      reason: '无法打开系统相册，请稍后重试',
+      reason: translate('error.albumOpenFailed'),
     };
   }
 }

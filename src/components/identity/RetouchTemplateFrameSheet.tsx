@@ -25,6 +25,7 @@ import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { cleanupCapturedFrameFile } from '@/services/media/video-frame-capture';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import * as Haptics from 'expo-haptics';
@@ -38,6 +39,7 @@ export interface RetouchTemplateFrameSheetProps {
 function RetouchTemplateFrameSheetContent(
   props: Omit<RetouchTemplateFrameSheetProps, 'visible'>,
 ) {
+  const { locale, t } = useI18n();
   const dataMode = useAuthStore((s) => s.dataMode);
   const authToken = useAuthStore((s) => s.token);
   const showToast = useToastStore((s) => s.show);
@@ -77,7 +79,7 @@ function RetouchTemplateFrameSheetContent(
     if (!selectedTemplate) return;
     const video = buildTemplateRefVideo(selectedTemplate, dataMode);
     if (!video) {
-      showToast('该模板暂不可截取画面', 'info');
+      showToast(t('styleRef.templateFrameUnavailable'), 'info');
       return;
     }
     void Haptics.selectionAsync().catch(() => undefined);
@@ -108,7 +110,7 @@ function RetouchTemplateFrameSheetContent(
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
         () => undefined,
       );
-      showToast('已保存到相册', 'success');
+      showToast(t('common.savedToPhotos'), 'success');
     } catch (err) {
       showToast(classifyMediaSaveError(err).message, 'error');
     } finally {
@@ -137,7 +139,7 @@ function RetouchTemplateFrameSheetContent(
       scrubberRef.current?.pause();
       props.onClose();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '截取画面失败，请重试', 'error');
+      showToast(err instanceof Error ? err.message : t('styleRef.captureFailed'), 'error');
     } finally {
       setCapturing(false);
     }
@@ -148,10 +150,10 @@ function RetouchTemplateFrameSheetContent(
       return (
         <View key="footer-template" style={styles.footerPhaseRow}>
           <Text style={styles.templateFooterSummary} numberOfLines={1}>
-            {resolveStyleTemplateFooterSummary(selectedTemplate)}
+            {resolveStyleTemplateFooterSummary(selectedTemplate, locale)}
           </Text>
           <InkButton
-            label="截取画面"
+            label={t('styleRef.captureFrame')}
             disabled={!selectedTemplate}
             onPress={handleConfirmTemplateSelection}
             style={styles.templateConfirmBtn}
@@ -163,7 +165,7 @@ function RetouchTemplateFrameSheetContent(
     return (
       <View key="footer-scrubber" style={styles.footerPhaseRow}>
         <InkButton
-          label="保存画面"
+          label={t('styleRef.saveFrame')}
           variant="secondary"
           icon={<Download size={16} color={COLORS.textPrimary} />}
           loading={savingFrame}
@@ -172,7 +174,7 @@ function RetouchTemplateFrameSheetContent(
           style={{ flex: 1 }}
         />
         <InkButton
-          label="选定画面"
+          label={t('styleRef.useFrame')}
           loading={capturing}
           disabled={savingFrame}
           onPress={() => void handleConfirmScrubbedFrame()}
@@ -190,7 +192,7 @@ function RetouchTemplateFrameSheetContent(
         backPhase ? (
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel="返回上一步"
+            accessibilityLabel={t('common.backToPrev')}
             disabled={busy}
             haptic
             onPress={handleNavigateBack}

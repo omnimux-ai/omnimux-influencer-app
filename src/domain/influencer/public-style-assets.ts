@@ -1,3 +1,4 @@
+import { resolveLocale, translate, type AppLocale } from '@/domain/i18n';
 import type { StyleDimensionId, StylingRefSlot } from './types';
 
 export const APP_PUBLIC_ASSET_MARKET = 'cn';
@@ -80,8 +81,18 @@ export interface PublicStyleSelection {
   height?: number;
 }
 
+export function getPublicStyleAssetTitle(
+  asset: Pick<PublicStyleAsset, 'title' | 'titleEn'>,
+  locale?: AppLocale,
+): string {
+  if (resolveLocale(locale) === 'en' && asset.titleEn?.trim()) {
+    return asset.titleEn.trim();
+  }
+  return asset.title;
+}
+
 export class PublicStyleCatalogError extends Error {
-  constructor(message = '公共素材暂不可用，请稍后重试') {
+  constructor(message = translate('error.publicCatalogUnavailable')) {
     super(message);
     this.name = 'PublicStyleCatalogError';
   }

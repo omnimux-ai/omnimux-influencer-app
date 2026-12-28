@@ -1,3 +1,5 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
+
 export type LoginGateReason = 'generate' | 'session_expired' | 'account';
 export type AuthIconProviderId = 'apple' | 'wechat' | 'browser';
 
@@ -71,11 +73,15 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-export function parseNativeAuthLoginResponse(raw: unknown): NativeAuthLoginOutcome {
+export function parseNativeAuthLoginResponse(
+  raw: unknown,
+  locale?: AppLocale,
+): NativeAuthLoginOutcome {
+  const isEn = resolveLocale(locale) === 'en';
   const root = asRecord(raw);
   const payload = asRecord(root?.data) ?? root;
   if (!payload) {
-    throw new Error('登录响应异常，请稍后重试');
+    throw new Error(isEn ? 'Unexpected sign-in response. Please try again.' : '登录响应异常，请稍后重试');
   }
 
   const accessToken =
@@ -122,46 +128,49 @@ export function parseNativeAuthLoginResponse(raw: unknown): NativeAuthLoginOutco
   if (looksLikeMfaChallenge) {
     return {
       kind: 'mfa_required',
-      message: '当前账号已开启双重验证，请使用浏览器授权登录',
+      message: isEn
+        ? 'Two-factor authentication is enabled. Please sign in via browser.'
+        : '当前账号已开启双重验证，请使用浏览器授权登录',
     };
   }
 
-  throw new Error('登录响应异常，请稍后重试');
+  throw new Error(isEn ? 'Unexpected sign-in response. Please try again.' : '登录响应异常，请稍后重试');
 }
 
-const NATIVE_AUTH_ERROR_MAP: readonly (readonly [string, string])[] = [
-  ['sms authentication is not enabled', '当前暂未开放手机验证码登录，请使用浏览器授权登录'],
-  ['too many requests, please try again later', '操作过于频繁，请稍后再试'],
-  ['verification code must be 6 digits', '请输入 6 位数字验证码'],
-  ['verification code is incorrect or has expired', '验证码错误或已过期，请重新获取'],
-  ['two-factor authentication is required', '当前账号已开启双重验证，请使用浏览器授权登录'],
-  ['new user registration has been disabled by administrator', '当前暂未开放新用户注册'],
-  ['user has been banned', '该账号已被停用，请联系客服'],
-  ['user has been deleted', '该账号已注销'],
-  ['turnstile', '当前需完成安全校验，请使用浏览器授权登录'],
-  ['invalid parameters', '手机号或验证码格式不正确'],
-  ['failed to send verification code', '验证码发送失败，请稍后重试'],
-  ['invalid credentials', '登录凭据无效或已过期，请重试'],
-  ['login and registration has not been enabled', '当前暂未开放该登录方式'],
-  ['apple authentication is not enabled', '当前暂未开放 Apple 登录，请使用验证码或网页授权登录'],
-  ['apple identity token', 'Apple 登录凭据验证失败，请重试'],
-  ['invalid nonce', 'Apple 登录校验已过期，请重试'],
-  ['wechat authentication is not enabled', '当前暂未开放微信登录，请使用验证码或网页授权登录'],
-  ['wechat authorization already in progress', '微信授权正在进行中，请稍候再试'],
-  ['failed to register wechat opensdk', '微信授权初始化失败，请使用验证码或网页授权登录'],
-  ['wechat app is not installed', '未检测到微信客户端，请使用验证码或网页授权登录'],
-  ['wechat opensdk is not linked', '当前版本暂未接入原生微信登录，请使用验证码或网页授权登录'],
-  ['wechat authorization timed out', '微信授权已超时，请重试'],
-  ['failed to open wechat authorization', '拉起微信授权失败，请重试'],
-  ['missing wechat authorization code', '未获取到微信授权凭据，请重试'],
-  ['missing wechat authorization state', '微信登录安全校验异常，请重试'],
-  ['wechat authorization failed', '微信授权失败，请稍后重试'],
-  ['authorizationerror error 1000', '当前设备暂不可用 Apple 登录，请检查本机 Apple 账户设置或改用验证码登录'],
-  ['authorizationerror error 1004', 'Apple 登录请求失败，请检查网络后重试'],
-  ['request_timeout', '网络请求超时，请稍后重试'],
+const NATIVE_AUTH_ERROR_MAP: readonly (readonly [string, string, string])[] = [
+  ['sms authentication is not enabled', '当前暂未开放手机验证码登录，请使用浏览器授权登录', 'SMS sign-in is unavailable. Use browser sign-in.'],
+  ['too many requests, please try again later', '操作过于频繁，请稍后再试', 'Too many requests. Please try again later.'],
+  ['verification code must be 6 digits', '请输入 6 位数字验证码', 'Enter the 6-digit verification code.'],
+  ['verification code is incorrect or has expired', '验证码错误或已过期，请重新获取', 'Verification code is invalid or expired. Request a new one.'],
+  ['two-factor authentication is required', '当前账号已开启双重验证，请使用浏览器授权登录', 'Two-factor authentication is required. Use browser sign-in.'],
+  ['new user registration has been disabled by administrator', '当前暂未开放新用户注册', 'New registrations are currently closed.'],
+  ['user has been banned', '该账号已被停用，请联系客服', 'This account has been suspended. Please contact support.'],
+  ['user has been deleted', '该账号已注销', 'This account has been deleted.'],
+  ['turnstile', '当前需完成安全校验，请使用浏览器授权登录', 'Security check required. Use browser sign-in.'],
+  ['invalid parameters', '手机号或验证码格式不正确', 'Invalid phone number or verification code.'],
+  ['failed to send verification code', '验证码发送失败，请稍后重试', 'Could not send verification code. Please try again.'],
+  ['invalid credentials', '登录凭据无效或已过期，请重试', 'Invalid or expired credentials. Please try again.'],
+  ['login and registration has not been enabled', '当前暂未开放该登录方式', 'This sign-in method is currently unavailable.'],
+  ['apple authentication is not enabled', '当前暂未开放 Apple 登录，请使用验证码或网页授权登录', 'Apple Sign-In is unavailable. Use SMS or browser sign-in.'],
+  ['apple identity token', 'Apple 登录凭据验证失败，请重试', 'Could not verify Apple Sign-In token. Please try again.'],
+  ['invalid nonce', 'Apple 登录校验已过期，请重试', 'Apple Sign-In session expired. Please try again.'],
+  ['wechat authentication is not enabled', '当前暂未开放微信登录，请使用验证码或网页授权登录', 'WeChat sign-in is unavailable. Use SMS or browser sign-in.'],
+  ['wechat authorization already in progress', '微信授权正在进行中，请稍候再试', 'WeChat authorization is already in progress.'],
+  ['failed to register wechat opensdk', '微信授权初始化失败，请使用验证码或网页授权登录', 'Could not initialize WeChat. Use SMS or browser sign-in.'],
+  ['wechat app is not installed', '未检测到微信客户端，请使用验证码或网页授权登录', 'WeChat is not installed. Use SMS or browser sign-in.'],
+  ['wechat opensdk is not linked', '当前版本暂未接入原生微信登录，请使用验证码或网页授权登录', 'Native WeChat sign-in is unavailable in this build.'],
+  ['wechat authorization timed out', '微信授权已超时，请重试', 'WeChat authorization timed out. Please try again.'],
+  ['failed to open wechat authorization', '拉起微信授权失败，请重试', 'Could not open WeChat authorization. Please try again.'],
+  ['missing wechat authorization code', '未获取到微信授权凭据，请重试', 'WeChat authorization code missing. Please try again.'],
+  ['missing wechat authorization state', '微信登录安全校验异常，请重试', 'WeChat security verification failed. Please try again.'],
+  ['wechat authorization failed', '微信授权失败，请稍后重试', 'WeChat authorization failed. Please try again.'],
+  ['authorizationerror error 1000', '当前设备暂不可用 Apple 登录，请检查本机 Apple 账户设置或改用验证码登录', 'Apple Sign-In is unavailable on this device. Check Apple Account settings or use SMS.'],
+  ['authorizationerror error 1004', 'Apple 登录请求失败，请检查网络后重试', 'Apple Sign-In request failed. Check your connection and try again.'],
+  ['request_timeout', '网络请求超时，请稍后重试', 'Request timed out. Please try again.'],
 ];
 
-export function formatNativeAuthErrorMessage(err: unknown): string {
+export function formatNativeAuthErrorMessage(err: unknown, locale?: AppLocale): string {
+  const isEn = resolveLocale(locale) === 'en';
   const rawMessage =
     typeof err === 'string'
       ? err
@@ -176,13 +185,19 @@ export function formatNativeAuthErrorMessage(err: unknown): string {
       : '';
 
   const haystack = `${rawMessage}\n${code}`.toLowerCase();
-  for (const [needle, localized] of NATIVE_AUTH_ERROR_MAP) {
+  for (const [needle, zhText, enText] of NATIVE_AUTH_ERROR_MAP) {
     if (haystack.includes(needle)) {
-      return localized;
+      return isEn ? enText : zhText;
     }
   }
 
   const sanitized = rawMessage.replace(/·/g, ' ').trim();
+  if (isEn) {
+    if (sanitized && !/[\u4e00-\u9fff]/.test(sanitized)) {
+      return sanitized;
+    }
+    return 'Sign-in failed. Please try again.';
+  }
   if (sanitized && /[\u4e00-\u9fff]/.test(sanitized)) {
     return sanitized;
   }
@@ -239,30 +254,36 @@ export function evaluateWeChatNativePrecheck(params: {
 export function validateWeChatNativeAuthResult(
   result: { status: string; code?: string; state?: string },
   expectedState: string,
+  locale?: AppLocale,
 ): { ok: true; code: string } | { ok: false; cancelled?: boolean; error?: string } {
+  const isEn = resolveLocale(locale) === 'en';
   if (result.status === 'cancelled') {
     return { ok: false, cancelled: true };
   }
   if (result.status === 'denied') {
-    return { ok: false, error: '你已拒绝微信授权登录' };
+    return { ok: false, error: isEn ? 'WeChat sign-in was denied' : '你已拒绝微信授权登录' };
   }
   const code = result.code?.trim() ?? '';
   if (result.status !== 'authorized' || !code) {
-    return { ok: false, error: '未获取到微信授权凭据，请重试' };
+    return { ok: false, error: isEn ? 'WeChat authorization code missing. Please try again.' : '未获取到微信授权凭据，请重试' };
   }
   if (!result.state || result.state !== expectedState) {
-    return { ok: false, error: '微信登录安全校验失败，请重试' };
+    return { ok: false, error: isEn ? 'WeChat security verification failed. Please try again.' : '微信登录安全校验失败，请重试' };
   }
   return { ok: true, code };
 }
 
-export function resolveLoginGateCopy(reason: LoginGateReason): LoginGateCopy {
+export function resolveLoginGateCopy(
+  reason: LoginGateReason,
+  locale?: AppLocale,
+): LoginGateCopy {
+  const isEn = resolveLocale(locale) === 'en';
   if (reason === 'session_expired') {
     return {
-      title: '重新登录',
+      title: isEn ? 'Sign In Again' : '重新登录',
     };
   }
   return {
-    title: '登录星镜拍',
+    title: isEn ? 'Sign In to Starmiro' : '登录星镜拍',
   };
 }

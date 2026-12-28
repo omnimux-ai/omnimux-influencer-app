@@ -1,3 +1,4 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import { normalizeMediaBaseUrl, rewriteLegacyMediaUrl } from './media-url';
 import {
   FEMALE_PROP_LABELS_ZH,
@@ -86,11 +87,15 @@ export function isStudioSheetViewMode(
   return mode === 'three_view' || mode === 'six_view';
 }
 
-/** Maps an output view mode to its controlled Chinese label. */
-export function getStylingOutputViewModeLabel(mode?: StylingOutputViewMode): string {
-  if (mode === 'six_view') return '六视图';
-  if (mode === 'three_view') return '三视图';
-  return '单视图';
+/** Maps an output view mode to its controlled localized label. */
+export function getStylingOutputViewModeLabel(
+  mode?: StylingOutputViewMode,
+  locale?: AppLocale,
+): string {
+  const isEn = resolveLocale(locale) === 'en';
+  if (mode === 'six_view') return isEn ? '6-View' : '六视图';
+  if (mode === 'three_view') return isEn ? '3-View' : '三视图';
+  return isEn ? 'Single' : '单视图';
 }
 
 /** Parses the optional `?view=` route parameter into a validated StylingOutputViewMode. */
@@ -181,6 +186,22 @@ export const RETOUCH_PROMPT_SUGGESTIONS: readonly RetouchPromptSuggestion[] = [
   },
 ];
 
+const RETOUCH_PROMPT_SUGGESTION_LABELS_EN: Record<string, string> = {
+  'retouch-window-light': 'Soft window light',
+  'retouch-retro-film': '35mm retro film',
+  'retouch-cafe-scene': 'Afternoon cafe',
+};
+
+export function getRetouchPromptSuggestionLabel(
+  suggestion: Pick<RetouchPromptSuggestion, 'id' | 'label'>,
+  locale?: AppLocale,
+): string {
+  if (resolveLocale(locale) === 'en') {
+    return RETOUCH_PROMPT_SUGGESTION_LABELS_EN[suggestion.id] ?? suggestion.label;
+  }
+  return suggestion.label;
+}
+
 export type RetouchChipsLayoutMode = 'stacked' | 'horizontal' | 'hidden';
 
 export type StylingPresetAssetKey =
@@ -224,6 +245,55 @@ export const STYLING_PRESET_CATEGORIES: readonly StylingPresetCategorySpec[] = [
   { id: 'ootd_fashion', label: '穿搭测款' },
   { id: 'studio_portrait', label: '形象肖像' },
 ];
+
+const STYLING_PRESET_CATEGORY_LABELS_EN: Record<StylingPresetFilterId, string> = {
+  all: 'All',
+  live_warmup: 'Stream',
+  post_cover: 'Covers',
+  editorial_mood: 'Mood',
+  ootd_fashion: 'Outfits',
+  studio_portrait: 'Portrait',
+};
+
+export function getStylingPresetCategoryLabel(
+  id: StylingPresetFilterId,
+  locale?: AppLocale,
+): string {
+  if (resolveLocale(locale) === 'en') {
+    return STYLING_PRESET_CATEGORY_LABELS_EN[id] ?? id;
+  }
+  return STYLING_PRESET_CATEGORIES.find((c) => c.id === id)?.label ?? id;
+}
+
+const STYLING_PRESET_LABELS_EN: Record<string, string> = {
+  'styling-new-chinese-chic': 'New Chinese Chic',
+  'styling-sweet-home-knit': 'Soft Knit Warm',
+  'styling-kpop-stage': 'K-Pop Stage',
+  'styling-night-flash': 'Night Flash',
+  'styling-bare-clean': 'Fresh Natural',
+  'styling-cafe-film': 'Cafe Film',
+  'styling-jp-window': 'Soft Window',
+  'styling-polaroid-diary': 'Instant Diary',
+  'styling-evening-editorial': 'Evening Gala',
+  'styling-sunset-coast': 'Sunset Coast',
+  'styling-hk-retro': '90s HK Film',
+  'styling-winter-snow': 'First Snow',
+  'styling-urban-minimal': 'Minimal Street',
+  'styling-quiet-luxury': 'Quiet Luxury',
+  'styling-y2k-street': 'Y2K Street',
+  'styling-asphalt-05x': '0.5x Asphalt',
+  'styling-kr-portrait': 'Soft Portrait',
+};
+
+export function getStylingPresetLabel(
+  preset: Pick<StylingPresetSpec, 'id' | 'label'>,
+  locale?: AppLocale,
+): string {
+  if (resolveLocale(locale) === 'en') {
+    return STYLING_PRESET_LABELS_EN[preset.id] ?? preset.label;
+  }
+  return preset.label;
+}
 
 export interface StylingRecipePromptSlots {
   makeup: string;
@@ -449,9 +519,12 @@ export function isValidIdentityAspectRatio(val: unknown): val is IdentityAspectR
   return typeof val === 'string' && VALID_IDENTITY_ASPECT_RATIO_SET.has(val.trim());
 }
 
-/** Formats an aspect ratio token for UI pills and accessibility labels (`auto` -> `自动`). */
-export function formatStylingAspectRatioLabel(ratio: IdentityAspectRatio): string {
-  return ratio === 'auto' ? '自动' : ratio;
+/** Formats an aspect ratio token for UI pills and accessibility labels (`auto` -> `自动` / `Auto`). */
+export function formatStylingAspectRatioLabel(
+  ratio: IdentityAspectRatio,
+  locale?: AppLocale,
+): string {
+  return ratio === 'auto' ? (resolveLocale(locale) === 'en' ? 'Auto' : '自动') : ratio;
 }
 
 /** Computes optical icon box dimensions inside the aspect ratio tile grid. */
@@ -621,6 +694,93 @@ export const STYLING_CATEGORY_LABELS_ZH: Record<string, string> = {
   furniture: '道具',
   animal: '动物',
 };
+
+const STYLING_CATEGORY_LABELS_EN: Record<string, string> = {
+  retouch: 'AI Retouch',
+  preset: 'Looks',
+  body_type: 'Build',
+  makeup: 'Makeup',
+  hair: 'Hair',
+  hair_colour: 'Hair Color',
+  accessory: 'Jewelry',
+  costume: 'Outfit',
+  pose: 'Pose',
+  scene: 'Scene',
+  lighting: 'Lighting',
+  style: 'Style',
+  furniture: 'Props',
+  animal: 'Companion',
+};
+
+const STYLING_SUBCATEGORY_LABELS_EN: Record<string, string> = {
+  all: 'All',
+  bare_daily: 'Natural',
+  live_camera: 'On-Cam',
+  mood_editorial: 'Editorial',
+  stage_glam: 'Stage',
+  chinese_heritage: 'Guofeng',
+  modern: 'Modern',
+  formal: 'Formal',
+  chinese: 'Chinese',
+  sport: 'Sport',
+  lounge: 'Lounge',
+  earring: 'Earrings',
+  necklace: 'Necklace',
+  choker: 'Choker',
+  chinese_jewelry: 'Classic',
+  city: 'City',
+  indoor: 'Indoor',
+  nature: 'Nature',
+  leisure: 'Leisure',
+  travel: 'Travel',
+  workplace: 'Office',
+  standing: 'Stand',
+  sitting: 'Sit',
+  gesture: 'Hands',
+  leaning: 'Lean',
+  kneeling: 'Kneel',
+  lying: 'Recline',
+  squatting: 'Crouch',
+  portrait_light: 'Portrait',
+  window_light: 'Window',
+  time_of_day: 'Golden',
+  ambient_light: 'Ambient',
+  cinematic: 'Cinema',
+  cafe_floral: 'Cafe',
+  retro_lifestyle: 'Vintage',
+  streamer_bedroom: 'Vanity',
+  studio_seating_ootd: 'Seating',
+  talent_new_chinese: 'Classic',
+  chinese_furn: 'Oriental',
+  cat: 'Cats',
+  dog: 'Dogs',
+  small_pet: 'Small',
+  horse: 'Horse',
+  wildlife: 'Wild',
+  film_retro: 'Film',
+  editorial_photo: 'Editorial',
+  anime_illustration: 'Anime',
+  traditional_art: 'Painting',
+  stylized_3d: '3D Toy',
+};
+
+export function getStylingSubcategoryLabel(
+  spec: Pick<StylingCloudSubcategorySpec, 'id' | 'label'>,
+  locale?: AppLocale,
+): string {
+  if (resolveLocale(locale) === 'en') {
+    return STYLING_SUBCATEGORY_LABELS_EN[spec.id] ?? spec.label;
+  }
+  return spec.label;
+}
+
+export function getStylingMenuCategories(locale?: AppLocale): readonly StylingMenuCategorySpec[] {
+  if (resolveLocale(locale) !== 'en') return STYLING_MENU_CATEGORIES;
+  return STYLING_MENU_CATEGORIES.map((item) => ({
+    ...item,
+    label: STYLING_CATEGORY_LABELS_EN[item.id] ?? item.label,
+  }));
+}
 
 export const STYLING_OPTION_LABELS_ZH: Record<string, string> = {
   // body_type
@@ -2245,7 +2405,25 @@ export function resolveStylingPreviewActionLabel(params: {
   catId: string;
   isSelected: boolean;
   isCustomUpload?: boolean;
+  locale?: AppLocale;
 }): string {
+  if (resolveLocale(params.locale) === 'en') {
+    if (params.isSelected) return 'Selected';
+    if (params.isCustomUpload) return 'Use Photo';
+    if (params.catId === 'preset') return 'Use Look';
+    if (params.catId === 'body_type') return 'Use Build';
+    if (params.catId === 'furniture') return 'Use Prop';
+    if (params.catId === 'makeup') return 'Use Makeup';
+    if (params.catId === 'hair') return 'Use Hair';
+    if (params.catId === 'costume') return 'Use Outfit';
+    if (params.catId === 'accessory') return 'Use Item';
+    if (params.catId === 'scene') return 'Use Scene';
+    if (params.catId === 'pose') return 'Use Pose';
+    if (params.catId === 'lighting') return 'Use Light';
+    if (params.catId === 'style') return 'Use Style';
+    if (params.catId === 'animal') return 'Use Companion';
+    return 'Use Template';
+  }
   if (params.isSelected) return '已选用';
   if (params.isCustomUpload) return '选用此图';
   if (params.catId === 'preset') return '选用此套装';
@@ -2308,11 +2486,30 @@ export const DEFAULT_STYLING_MODELS: readonly StylingModelOption[] = [
   },
 ];
 
-export function getStylingCategoryLabel(categoryId: string, fallbackEn?: string): string {
+export function getStylingCategoryLabel(
+  categoryId: string,
+  fallbackEn?: string,
+  locale?: AppLocale,
+): string {
+  if (resolveLocale(locale) === 'en') {
+    return STYLING_CATEGORY_LABELS_EN[categoryId] ?? fallbackEn ?? categoryId;
+  }
   return STYLING_CATEGORY_LABELS_ZH[categoryId] ?? fallbackEn ?? categoryId;
 }
 
-export function getStylingOptionLabel(optionId: string, fallbackEn?: string): string {
+export function getStylingOptionLabel(
+  optionId: string,
+  fallbackEn?: string,
+  locale?: AppLocale,
+): string {
+  if (resolveLocale(locale) === 'en') {
+    if (fallbackEn?.trim()) return fallbackEn.trim();
+    for (const cat of FALLBACK_STYLING_TAXONOMY.categories) {
+      const opt = cat.options.find((o) => o.id === optionId);
+      if (opt?.label_en) return opt.label_en;
+    }
+    return optionId;
+  }
   return STYLING_OPTION_LABELS_ZH[optionId] ?? fallbackEn ?? optionId;
 }
 
@@ -2969,10 +3166,12 @@ export const RETOUCH_CLOUD_PICK_CATEGORY_ORDER: readonly StylingRefSlot[] = [
 export function getRetouchCloudPickCategories(
   dataMode: 'mock' | 'live',
   capabilities?: StylingCapabilityOptions,
+  locale?: AppLocale,
 ): StylingMenuCategorySpec[] {
+  const menuCategories = getStylingMenuCategories(locale);
   const result: StylingMenuCategorySpec[] = [];
   for (const slot of RETOUCH_CLOUD_PICK_CATEGORY_ORDER) {
-    const spec = STYLING_MENU_CATEGORIES.find((cat) => cat.slot === slot);
+    const spec = menuCategories.find((cat) => cat.slot === slot);
     if (!spec) continue;
     if (!isStylingSlotSupported(spec.slot, dataMode, capabilities)) continue;
     result.push(spec);

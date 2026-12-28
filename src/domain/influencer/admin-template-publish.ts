@@ -1,3 +1,4 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import { getExploreCategoryLabel } from './explore-adapter';
 import { classifyExtractUrl } from './research-video';
 
@@ -61,6 +62,26 @@ export const ADMIN_PUBLISH_EXTRACT_ELEMENTS: readonly {
   { id: 'scene', label: '场景' },
   { id: 'furniture', label: '道具' },
 ];
+
+const ADMIN_PUBLISH_EXTRACT_ELEMENT_LABELS_EN: Record<AdminPublishExtractElement, string> = {
+  hair: 'Hair',
+  accessory: 'Jewelry',
+  makeup: 'Makeup',
+  costume: 'Outfit',
+  scene: 'Scene',
+  furniture: 'Props',
+};
+
+export function getAdminPublishExtractElements(locale?: AppLocale): readonly {
+  id: AdminPublishExtractElement;
+  label: string;
+}[] {
+  if (resolveLocale(locale) !== 'en') return ADMIN_PUBLISH_EXTRACT_ELEMENTS;
+  return ADMIN_PUBLISH_EXTRACT_ELEMENTS.map((item) => ({
+    id: item.id,
+    label: ADMIN_PUBLISH_EXTRACT_ELEMENT_LABELS_EN[item.id] ?? item.label,
+  }));
+}
 
 const VALID_ADMIN_PUBLISH_EXTRACT_ELEMENTS = new Set<AdminPublishExtractElement>(
   ADMIN_PUBLISH_EXTRACT_ELEMENTS.map((item) => item.id),
@@ -215,24 +236,37 @@ function parseTemplateDto(raw: unknown): AdminPublishedTemplateDto | null {
   };
 }
 
-export function formatAdminTemplateCategory(category?: string, serverLabel?: string): string {
+export function formatAdminTemplateCategory(
+  category?: string,
+  serverLabel?: string,
+  locale?: AppLocale,
+): string {
+  const isEn = resolveLocale(locale) === 'en';
+  const trimmedCat = category?.trim() ?? '';
+  if (isEn && trimmedCat) {
+    const mapped = getExploreCategoryLabel(trimmedCat, 'en');
+    if (mapped !== trimmedCat) return mapped;
+  }
   const trimmedServer = serverLabel?.trim() ?? '';
   if (trimmedServer) return trimmedServer;
-  const trimmedCat = category?.trim() ?? '';
   if (!trimmedCat) return '';
-  return getExploreCategoryLabel(trimmedCat);
+  return getExploreCategoryLabel(trimmedCat, locale);
 }
 
-export function formatAdminTemplateMetaLine(template: {
-  category?: string;
-  categoryLabel?: string;
-  durationSec?: number;
-}): string {
+export function formatAdminTemplateMetaLine(
+  template: {
+    category?: string;
+    categoryLabel?: string;
+    durationSec?: number;
+  },
+  locale?: AppLocale,
+): string {
+  const isEn = resolveLocale(locale) === 'en';
   const parts: string[] = [];
-  const label = formatAdminTemplateCategory(template.category, template.categoryLabel);
+  const label = formatAdminTemplateCategory(template.category, template.categoryLabel, locale);
   if (label) parts.push(label);
   if (typeof template.durationSec === 'number' && template.durationSec > 0) {
-    parts.push(`${Math.round(template.durationSec)} 秒`);
+    parts.push(isEn ? `${Math.round(template.durationSec)}s` : `${Math.round(template.durationSec)} 秒`);
   }
   return parts.join(' ');
 }
@@ -242,22 +276,25 @@ export function sanitizeAdminCopyText(raw: string, fallback = ''): string {
   return cleaned || fallback;
 }
 
-export function classifyAdminPublishError(err: unknown): AdminPublishErrorOutcome {
+export function classifyAdminPublishError(err: unknown, locale?: AppLocale): AdminPublishErrorOutcome {
+  const isEn = resolveLocale(locale) === 'en';
+  const fallback = isEn ? 'Publish failed. Please retry.' : '发布失败，请稍后重试';
   if (!isRecord(err)) {
-    return { kind: 'error', message: '发布失败，请稍后重试' };
+    return { kind: 'error', message: fallback };
   }
   const status = typeof err.status === 'number' ? err.status : 0;
   const code = typeof err.code === 'string' ? err.code.trim() : '';
   const rawMessage = typeof err.message === 'string' ? err.message : '';
-  const message = sanitizeAdminCopyText(rawMessage, '发布失败，请稍后重试');
+  const message = sanitizeAdminCopyText(rawMessage, fallback);
 
   if (status === 409 && code === 'duplicate_template') {
     const data = isRecord(err.data) ? err.data : null;
     const existingTemplate = parseTemplateDto(data?.existing_template);
+    const dupMsg = isEn ? 'This link has already been published' : '该链接已发布过模板，无需重复发布';
     if (existingTemplate) {
       return {
         kind: 'duplicate',
-        message: '该链接已发布过模板，无需重复发布',
+        message: dupMsg,
         duplicate: {
           existingTemplate,
           duplicateReason:
@@ -267,25 +304,25 @@ export function classifyAdminPublishError(err: unknown): AdminPublishErrorOutcom
     }
     return {
       kind: 'rejected',
-      message: '该链接已发布过模板，无需重复发布',
+      message: dupMsg,
     };
   }
 
   if (status === 409 && code === 'duplicate_in_progress') {
-    return { kind: 'in_progress', message: '该链接正在发布处理中，请稍候' };
+    return { kind: 'in_progress', message: isEn ? 'This link is already being published' : '该链接正在发布处理中，请稍候' };
   }
 
   if (status === 403 && code === 'ACCESS_TOKEN_SCOPE_DENIED') {
     return {
       kind: 'scope_required',
-      message: '当前登录凭证尚未授予模板发布权限，请先完成授权',
+      message: isEn ? 'Authorize template publishing permission first' : '当前登录凭证尚未授予模板发布权限，请先完成授权',
     };
   }
 
   if (status === 403 || code === 'AUTH_INSUFFICIENT_PRIVILEGE') {
     return {
       kind: 'forbidden',
-      message: '当前账号暂无模板发布权限',
+      message: isEn ? 'This account lacks template publish permission' : '当前账号暂无模板发布权限',
     };
   }
 
@@ -307,7 +344,7 @@ export function classifyAdminPublishError(err: unknown): AdminPublishErrorOutcom
   if (code === 'request_timeout' || status === 408) {
     return {
       kind: 'error',
-      message: '处理超时，请稍后到首页确认是否已发布',
+      message: isEn ? 'Timed out. Check Home later to confirm publish status.' : '处理超时，请稍后到首页确认是否已发布',
     };
   }
 
@@ -342,13 +379,42 @@ const ADMIN_TAG_DISPLAY_LABELS: Record<string, string> = {
   garden_courtyard: '庭院光影',
 };
 
-export function formatAdminTagLabels(tags: string[] | undefined): string[] {
+const ADMIN_TAG_DISPLAY_LABELS_EN: Record<string, string> = {
+  gesture_dance: 'Hand Dance',
+  kpop_beat: 'K-Pop Beat',
+  jazz_groove: 'Jazz Groove',
+  slow_lookback: 'Lookback',
+  outfit_transition: 'Outfit Switch',
+  street_walk: 'Street Walk',
+  seated_tease: 'Seated Pose',
+  lipsync_closeup: 'Lip-Sync',
+  pure_desire: 'Soft Glow',
+  old_money_gala: 'Evening Gala',
+  kpop_idol: 'Idol Stage',
+  cool_guofeng: 'Guofeng',
+  hk_retro: 'HK Retro',
+  quiet_luxury: 'Quiet Luxury',
+  sweet_spicy_y2k: 'Y2K',
+  island_sunset: 'Sunset Coast',
+  french_chic: 'French Chic',
+  new_chinese: 'New Chinese',
+  hanfu: 'Hanfu',
+  silk: 'Silk',
+  knit: 'Knit',
+  warm_home: 'Warm Home',
+  city_street: 'City Street',
+  clean_studio: 'Studio',
+  garden_courtyard: 'Courtyard',
+};
+
+export function formatAdminTagLabels(tags: string[] | undefined, locale?: AppLocale): string[] {
   if (!tags || tags.length === 0) return [];
+  const dict = resolveLocale(locale) === 'en' ? ADMIN_TAG_DISPLAY_LABELS_EN : ADMIN_TAG_DISPLAY_LABELS;
   const out: string[] = [];
   for (const raw of tags) {
     const cleaned = sanitizeAdminCopyText(raw);
     if (!cleaned) continue;
-    const mapped = ADMIN_TAG_DISPLAY_LABELS[cleaned.toLowerCase()];
+    const mapped = dict[cleaned.toLowerCase()];
     const display = mapped ?? (/^[a-z0-9_:-]+$/i.test(cleaned) ? '' : cleaned);
     if (display && !out.includes(display)) {
       out.push(display);
@@ -370,6 +436,20 @@ const ADMIN_PUBLISH_PLATFORM_LABELS: Record<string, string> = {
   twitter: 'X',
   youtube: 'YouTube',
   direct: '直链视频',
+};
+
+const ADMIN_PUBLISH_PLATFORM_LABELS_EN: Record<string, string> = {
+  wechat_channels: 'Channels',
+  douyin: 'Douyin',
+  xiaohongshu: 'RedNote',
+  kuaishou: 'Kuaishou',
+  tiktok: 'TikTok',
+  bilibili: 'Bilibili',
+  instagram: 'Instagram',
+  x: 'X',
+  twitter: 'X',
+  youtube: 'YouTube',
+  direct: 'Direct Video',
 };
 
 const VALID_ADMIN_PUBLISH_JOB_STATUSES = new Set<AdminPublishJobStatus>([
@@ -410,24 +490,32 @@ export function toggleAdminPublishExtractElement(
   return normalizeAdminPublishExtractElements([...current, target]);
 }
 
-export function getAdminPublishExtractElementLabel(id: AdminPublishExtractElement): string {
+export function getAdminPublishExtractElementLabel(
+  id: AdminPublishExtractElement,
+  locale?: AppLocale,
+): string {
+  if (resolveLocale(locale) === 'en') {
+    return ADMIN_PUBLISH_EXTRACT_ELEMENT_LABELS_EN[id] ?? id;
+  }
   return ADMIN_PUBLISH_EXTRACT_ELEMENT_LABELS.get(id) ?? id;
 }
 
 export function getAdminPublishExtractElementStatusLabel(
   status: AdminPublishExtractElementStatus,
+  locale?: AppLocale,
 ): string {
+  const isEn = resolveLocale(locale) === 'en';
   switch (status) {
     case 'queued':
-      return '排队中';
+      return isEn ? 'Queued' : '排队中';
     case 'running':
-      return '提取中';
+      return isEn ? 'Extracting' : '提取中';
     case 'ingested':
-      return '已入库';
+      return isEn ? 'Added' : '已入库';
     case 'skipped':
-      return '已跳过';
+      return isEn ? 'Skipped' : '已跳过';
     case 'failed':
-      return '提取失败';
+      return isEn ? 'Failed' : '提取失败';
   }
 }
 
@@ -514,26 +602,37 @@ export function countActiveAdminPublishJobs(jobs: readonly AdminPublishJobDto[])
 export function getAdminPublishJobStatusLabel(
   status: AdminPublishJobStatus,
   stage?: string,
+  locale?: AppLocale,
 ): string {
+  const isEn = resolveLocale(locale) === 'en';
   switch (status) {
     case 'queued':
-      return '排队中';
+      return isEn ? 'Queued' : '排队中';
     case 'running':
-      return stage === 'extracting_elements' ? '提取素材中' : '解析识别中';
+      return isEn
+        ? stage === 'extracting_elements'
+          ? 'Extracting'
+          : 'Analyzing'
+        : stage === 'extracting_elements'
+          ? '提取素材中'
+          : '解析识别中';
     case 'succeeded':
-      return '已发布';
+      return isEn ? 'Published' : '已发布';
     case 'duplicate':
-      return '已存在';
+      return isEn ? 'Duplicate' : '已存在';
     case 'failed':
-      return '发布失败';
+      return isEn ? 'Failed' : '发布失败';
   }
 }
 
 export function formatAdminPublishJobSourceLabel(
   job: Pick<AdminPublishJobDto, 'platform' | 'source_url'>,
+  locale?: AppLocale,
 ): string {
+  const isEn = resolveLocale(locale) === 'en';
   const platformKey = job.platform.trim().toLowerCase();
-  const platformLabel = ADMIN_PUBLISH_PLATFORM_LABELS[platformKey] ?? '视频链接';
+  const labels = isEn ? ADMIN_PUBLISH_PLATFORM_LABELS_EN : ADMIN_PUBLISH_PLATFORM_LABELS;
+  const platformLabel = labels[platformKey] ?? (isEn ? 'Video Link' : '视频链接');
   const rawUrl = job.source_url.trim();
   let tail = '';
   try {

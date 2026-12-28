@@ -25,6 +25,7 @@ import {
 import type { InfluencerTask } from '@/domain/influencer/types';
 import { resolveWorkCardMedia } from '@/domain/influencer/work-preview';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, MOTION_SPRINGS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -46,6 +47,7 @@ interface BannerDisplayState {
  *   only when the settled card is not already visible in place (`DESIGN.md §7.5`).
  */
 export function GlobalTaskLifecycleHost() {
+  const { t } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
@@ -282,7 +284,7 @@ export function GlobalTaskLifecycleHost() {
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${banner.message}，点击查看`}
+            accessibilityLabel={t('common.tapToView', { message: banner.message })}
             onPress={handlePressBanner}
             style={({ pressed }) => [styles.pressable, pressed && styles.pressed]}
           >
@@ -327,7 +329,7 @@ export function GlobalTaskLifecycleHost() {
                   },
                 ]}
               >
-                查看
+                {t('common.view')}
               </Text>
             </View>
           </Pressable>

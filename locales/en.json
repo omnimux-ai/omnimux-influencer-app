@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Starmiro",
+    "CFBundleName": "Starmiro",
+    "NSPhotoLibraryUsageDescription": "Used to select your portrait photos and reference videos",
+    "NSCameraUsageDescription": "Used to capture front, half-body, and full-body portrait photos",
+    "NSPhotoLibraryAddUsageDescription": "Used to save generated portraits and videos to your photo library"
+  },
+  "android": {
+    "app_name": "Starmiro"
+  }
+}

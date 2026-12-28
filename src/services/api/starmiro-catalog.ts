@@ -1,3 +1,4 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import { getFemalePropMediaAsset } from '@/assets/female-prop-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import type { AppBillingCatalog, AppBillingProduct } from '@/domain/influencer/app-billing';
@@ -17,6 +18,7 @@ import type {
 export interface HeroTemplateItem {
   id: string;
   title: string;
+  titleEn?: string;
   duration: number;
   coverAsset: string | number;
   remoteVideoUrl?: string;
@@ -35,16 +37,17 @@ export interface HeroTemplateItem {
 }
 
 export const HERO_TEMPLATES: HeroTemplateItem[] = [
-  { id: 'tpl_gala', title: '财阀千金晚宴回眸', duration: 12, coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
-  { id: 'tpl_knit', title: '纯欲针织手势舞', duration: 10, coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
-  { id: 'tpl_kpop', title: '韩系女团卡点热舞', duration: 15, coverAsset: MEDIA_ASSETS.starmiroKpopStage as number },
-  { id: 'tpl_beach', title: '落日海岛吊带漫步', duration: 12, coverAsset: MEDIA_ASSETS.starmiroSunsetBeach as number },
+  { id: 'tpl_gala', title: '财阀千金晚宴回眸', titleEn: 'Gala Velvet Lookback', duration: 12, coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+  { id: 'tpl_knit', title: '纯欲针织手势舞', titleEn: 'Soft Knit Hand Dance', duration: 10, coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
+  { id: 'tpl_kpop', title: '韩系女团卡点热舞', titleEn: 'K-Pop Stage Beat', duration: 15, coverAsset: MEDIA_ASSETS.starmiroKpopStage as number },
+  { id: 'tpl_beach', title: '落日海岛吊带漫步', titleEn: 'Sunset Coast Walk', duration: 12, coverAsset: MEDIA_ASSETS.starmiroSunsetBeach as number },
 ];
 
 export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
   {
     id: 'vt_gala',
     title: '财阀千金晚宴回眸',
+    titleEn: 'Gala Velvet Lookback',
     duration: 12,
     category: 'jazz',
     tags: ['old_money_gala', 'slow_lookback', 'velvet', 'gala_hall', 'viral_transform'],
@@ -57,6 +60,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
   {
     id: 'vt_knit',
     title: '纯欲针织手势舞',
+    titleEn: 'Soft Knit Hand Dance',
     duration: 10,
     category: 'gesture',
     tags: ['pure_desire', 'gesture_dance', 'knit', 'warm_home', 'pre_live_warmup'],
@@ -69,6 +73,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
   {
     id: 'vt_kpop',
     title: '韩系女团卡点热舞',
+    titleEn: 'K-Pop Stage Beat',
     duration: 15,
     category: 'kpop',
     tags: ['kpop_idol', 'kpop_beat', 'kpop', 'stage', 'fan_reward'],
@@ -81,6 +86,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
   {
     id: 'vt_beach',
     title: '落日海岛吊带漫步',
+    titleEn: 'Sunset Coast Walk',
     duration: 12,
     category: 'vibe_transform',
     tags: ['island_sunset', 'outfit_transition', 'silk', 'beach', 'viral_transform'],
@@ -93,6 +99,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
   {
     id: 'vt_cn',
     title: '清冷新中式回眸',
+    titleEn: 'Guofeng Garden Turn',
     duration: 14,
     category: 'guofeng',
     tags: ['cool_guofeng', 'slow_lookback', 'hanfu', 'garden', 'viral_transform'],
@@ -105,6 +112,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
   {
     id: 'vt_street',
     title: '松弛街拍穿搭秀',
+    titleEn: 'Effortless Street Walk',
     duration: 10,
     category: 'ootd',
     tags: ['quiet_luxury', 'street_walk', 'suit', 'street', 'outfit_testing'],
@@ -117,6 +125,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
   {
     id: 'vt_hk',
     title: '港风胶片微醺爵士',
+    titleEn: 'Retro Film Jazz',
     duration: 11,
     category: 'jazz',
     tags: ['hk_retro', 'jazz_groove', 'retro', 'night', 'viral_transform'],
@@ -129,6 +138,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
   {
     id: 'vt_y2k',
     title: '街头甜酷辣妹卡点',
+    titleEn: 'Y2K Street Beat',
     duration: 13,
     category: 'kpop',
     tags: ['sweet_spicy_y2k', 'kpop_beat', 'street', 'fan_reward'],
@@ -141,6 +151,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
   {
     id: 'vt_quiet',
     title: '静奢针织日常测款',
+    titleEn: 'Quiet Luxury Knit',
     duration: 10,
     category: 'ootd',
     tags: ['quiet_luxury', 'outfit_transition', 'knit', 'outfit_testing'],
@@ -153,6 +164,7 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
   {
     id: 'vt_cafe',
     title: '咖啡馆午后日常随拍',
+    titleEn: 'Afternoon Cafe Clip',
     duration: 9,
     category: 'gesture',
     tags: ['french_chic', 'seated_tease', 'cafe', 'pre_live_warmup'],
@@ -164,15 +176,16 @@ export const VIDEO_REF_TEMPLATES: HeroTemplateItem[] = [
   },
 ];
 
-export const DEMO_VIDEOS: { title: string; duration: number; coverAsset: number }[] = [
-  { title: '财阀千金晚宴回眸', duration: 12, coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
-  { title: '纯欲针织手势舞', duration: 10, coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
-  { title: '韩系女团卡点热舞', duration: 15, coverAsset: MEDIA_ASSETS.starmiroKpopStage as number },
+export const DEMO_VIDEOS: { title: string; titleEn?: string; duration: number; coverAsset: number }[] = [
+  { title: '财阀千金晚宴回眸', titleEn: 'Gala Velvet Lookback', duration: 12, coverAsset: MEDIA_ASSETS.starmiroGalaVelvet as number },
+  { title: '纯欲针织手势舞', titleEn: 'Soft Knit Hand Dance', duration: 10, coverAsset: MEDIA_ASSETS.starmiroHomeKnit as number },
+  { title: '韩系女团卡点热舞', titleEn: 'K-Pop Stage Beat', duration: 15, coverAsset: MEDIA_ASSETS.starmiroKpopStage as number },
 ];
 
 export interface StylePresetItem {
   id: string;
   name: string;
+  nameEn?: string;
   prompt?: string;
   asset?: number | string;
 }
@@ -184,41 +197,73 @@ export const STYLE_DIMS: { id: StyleDimensionId; label: string }[] = [
   { id: 'scene', label: '场景' },
 ];
 
+const STYLE_DIM_LABELS_EN: Record<StyleDimensionId, string> = {
+  outfit: 'Outfit',
+  hair: 'Hair',
+  accessory: 'Jewelry',
+  scene: 'Scene',
+};
+
+export function getStyleDimLabel(id: StyleDimensionId, locale?: AppLocale): string {
+  if (resolveLocale(locale) === 'en') {
+    return STYLE_DIM_LABELS_EN[id] ?? id;
+  }
+  return STYLE_DIMS.find((d) => d.id === id)?.label ?? id;
+}
+
+export function getStyleDims(locale?: AppLocale): { id: StyleDimensionId; label: string }[] {
+  if (resolveLocale(locale) !== 'en') return STYLE_DIMS;
+  return STYLE_DIMS.map((d) => ({ ...d, label: STYLE_DIM_LABELS_EN[d.id] ?? d.label }));
+}
+
+export function getStylePresetDisplayName(
+  item: Pick<StylePresetItem, 'name' | 'nameEn'>,
+  locale?: AppLocale,
+): string {
+  return resolveLocale(locale) === 'en' && item.nameEn ? item.nameEn : item.name;
+}
+
 export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
   outfit: [
     {
       id: 'knit',
       name: '露肩针织',
+      nameEn: 'Off-Shoulder Knit',
       prompt: '奶白色斜露肩细绒针织毛衣，宽松柔软剪裁与自然衣袖褶皱',
       asset: MEDIA_ASSETS.starmiroHomeKnit as number,
     },
     {
       id: 'velvet',
       name: '丝绒礼服',
+      nameEn: 'Velvet Gown',
       prompt: '黑色哑光修身丝绒晚礼服裙，领缘点缀克制细珠绣',
       asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
     },
     {
       id: 'kpop',
       name: '女团打歌',
+      nameEn: 'K-Pop Stage',
       prompt: '白色修身短款舞台上衣搭配高腰百褶短裙与银色腰链',
       asset: MEDIA_ASSETS.starmiroKpopStage as number,
     },
     {
       id: 'silk',
       name: '真丝吊带',
+      nameEn: 'Silk Slip',
       prompt: '香槟色斜裁真丝细吊带连衣裙，垂坠质感随动作自然摆动',
       asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
     },
     {
       id: 'hanfu',
       name: '宋锦汉服',
+      nameEn: 'Song Brocade',
       prompt: '浅藕粉暗花提花立领盘扣新中式宋锦上衣与素雅长裙',
       asset: MEDIA_ASSETS.starmiroChineseStyle as number,
     },
     {
       id: 'suit',
       name: '廓形西装',
+      nameEn: 'Oversized Blazer',
       prompt: '深棕粗呢羊毛廓形女式西装外套叠穿纯白打底与高腰褶裥西裤',
       asset: MEDIA_ASSETS.starmiroStreetOotd as number,
     },
@@ -227,30 +272,35 @@ export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
     {
       id: 'wave',
       name: '法式波浪',
+      nameEn: 'French Waves',
       prompt: '蓬松侧分法式大波浪长卷发，发丝顺肩垂落带自然八字刘海碎发',
       asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
     },
     {
       id: 'straight',
       name: '原生黑直',
+      nameEn: 'Sleek Straight',
       prompt: '高颅顶中分黑长直垂顺秀发，光泽柔顺且发尾轻盈自然',
       asset: MEDIA_ASSETS.starmiroModelBase as number,
     },
     {
       id: 'bun',
       name: '高颅丸子',
+      nameEn: 'High Bun',
       prompt: '高颅顶蓬松扎发丸子头，额前与鬓角留自然轻薄胎毛碎发',
       asset: MEDIA_ASSETS.starmiroKpopStage as number,
     },
     {
       id: 'updo',
       name: '古典盘发',
+      nameEn: 'Classic Updo',
       prompt: '新中式低挽优雅发髻，颈侧与颧骨旁保留柔和碎发弧度',
       asset: MEDIA_ASSETS.starmiroChineseStyle as number,
     },
     {
       id: 'curl',
       name: '慵懒微卷',
+      nameEn: 'Soft Curls',
       prompt: '长发自然松散微卷，发丝轻盈蓬松带微风拂动质感',
       asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
     },
@@ -259,30 +309,35 @@ export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
     {
       id: 'gala_pearl',
       name: '晚宴珍珠',
+      nameEn: 'Gala Pearls',
       prompt: '温润小巧天然珍珠耳钉与极简细链，衬托肩颈线条',
       asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
     },
     {
       id: 'metal_hoop',
       name: '冷银耳饰',
+      nameEn: 'Silver Hoops',
       prompt: '极简哑光冷银小圆环耳饰，质感利落日常百搭',
       asset: MEDIA_ASSETS.starmiroStreetOotd as number,
     },
     {
       id: 'stage_choker',
       name: '舞台锁骨链',
+      nameEn: 'Stage Choker',
       prompt: '贴合颈部的细钻与银链锁骨配饰，聚光下呈现克制闪耀',
       asset: MEDIA_ASSETS.starmiroKpopStage as number,
     },
     {
       id: 'jade_pin',
       name: '新中式发簪',
+      nameEn: 'Jade Hairpin',
       prompt: '素雅浅翠玉质发簪斜插于低挽发髻间，点缀东方清冷韵味',
       asset: MEDIA_ASSETS.starmiroChineseStyle as number,
     },
     {
       id: 'sun_shades',
       name: '度假墨镜',
+      nameEn: 'Resort Shades',
       prompt: '轻盈细框金属度假墨镜，修饰面部比例与出行氛围',
       asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
     },
@@ -291,36 +346,42 @@ export const STYLE_PRESETS: Record<StyleDimensionId, StylePresetItem[]> = {
     {
       id: 'warm_home',
       name: '暖调居家',
+      nameEn: 'Warm Home',
       prompt: '日常温馨卧室室内实景，亚麻织物、柔光纱帘与暖黄台灯氛围',
       asset: MEDIA_ASSETS.starmiroHomeKnit as number,
     },
     {
       id: 'gala_hall',
       name: '晚宴大厅',
+      nameEn: 'Gala Hall',
       prompt: '偏暗调奢华酒店大理石走廊与暖色壁灯实景，景深层次分明',
       asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
     },
     {
       id: 'stage',
       name: '打歌舞台',
+      nameEn: 'Music Stage',
       prompt: '女团打歌现场舞台环境，顶侧光束、舞台灯架与真实演出现场氛围',
       asset: MEDIA_ASSETS.starmiroKpopStage as number,
     },
     {
       id: 'beach',
       name: '落日海岛',
+      nameEn: 'Sunset Beach',
       prompt: '傍晚金色夕阳海岸木栈道与细沙滩海浪实景，天际云彩柔和',
       asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
     },
     {
       id: 'garden',
       name: '中式园林',
+      nameEn: 'Garden Court',
       prompt: '阴天微湿青石板与深木雕花檐廊的中式庭院竹影实景',
       asset: MEDIA_ASSETS.starmiroChineseStyle as number,
     },
     {
       id: 'street',
       name: '都市街头',
+      nameEn: 'City Street',
       prompt: '现代城市临街石砖人行道、斑马线与玻璃橱窗街拍实景',
       asset: MEDIA_ASSETS.starmiroStreetOotd as number,
     },
@@ -759,10 +820,18 @@ export interface MockRetouchCloudAssetItem {
   id: string;
   slot: StylingRefSlot;
   label: string;
+  labelEn?: string;
   asset: number;
   propSubCategory?: Exclude<FemalePropCategoryId, 'all'>;
   isContain?: boolean;
   isStudioGrey?: boolean;
+}
+
+export function getMockCloudAssetLabel(
+  item: Pick<MockRetouchCloudAssetItem, 'label' | 'labelEn'>,
+  locale?: AppLocale,
+): string {
+  return resolveLocale(locale) === 'en' && item.labelEn ? item.labelEn : item.label;
 }
 
 const MOCK_FURNITURE_CLOUD_ASSETS: readonly MockRetouchCloudAssetItem[] = FEMALE_PROPS.flatMap(
@@ -774,6 +843,7 @@ const MOCK_FURNITURE_CLOUD_ASSETS: readonly MockRetouchCloudAssetItem[] = FEMALE
         id: `mock-prop-${prop.id}`,
         slot: 'furniture' as const,
         label: prop.titleZh,
+        labelEn: prop.titleEn,
         asset,
         propSubCategory: prop.category,
         isContain: true,
@@ -790,36 +860,42 @@ export const MOCK_RETOUCH_CLOUD_ASSETS: Record<StylingRefSlot, readonly MockReto
         id: 'mock-makeup-bare',
         slot: 'makeup',
         label: '白开水伪素颜',
+        labelEn: 'Fresh Natural',
         asset: MEDIA_ASSETS.starmiroBareClean as number,
       },
       {
         id: 'mock-makeup-peach',
         slot: 'makeup',
         label: '纯欲白桃妆',
+        labelEn: 'Soft Peach',
         asset: MEDIA_ASSETS.starmiroHomeKnit as number,
       },
       {
         id: 'mock-makeup-hk',
         slot: 'makeup',
         label: '复古港风红唇',
+        labelEn: 'Retro Red Lip',
         asset: MEDIA_ASSETS.starmiroHkRetro as number,
       },
       {
         id: 'mock-makeup-kpop',
         slot: 'makeup',
         label: '女团打歌舞台',
+        labelEn: 'Stage Glam',
         asset: MEDIA_ASSETS.starmiroKpopStage as number,
       },
       {
         id: 'mock-makeup-chinese',
         slot: 'makeup',
         label: '新中式玉瓷妆',
+        labelEn: 'Jade Porcelain',
         asset: MEDIA_ASSETS.starmiroChineseStyle as number,
       },
       {
         id: 'mock-makeup-gala',
         slot: 'makeup',
         label: '暗夜晚宴浓妆',
+        labelEn: 'Evening Gala',
         asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
       },
     ],
@@ -828,36 +904,42 @@ export const MOCK_RETOUCH_CLOUD_ASSETS: Record<StylingRefSlot, readonly MockReto
         id: 'mock-costume-chinese',
         slot: 'costume',
         label: '新中式盘扣',
+        labelEn: 'New Chinese',
         asset: MEDIA_ASSETS.starmiroChineseStyle as number,
       },
       {
         id: 'mock-costume-knit',
         slot: 'costume',
         label: '露肩针织',
+        labelEn: 'Off-Shoulder Knit',
         asset: MEDIA_ASSETS.starmiroHomeKnit as number,
       },
       {
         id: 'mock-costume-velvet',
         slot: 'costume',
         label: '丝绒礼服',
+        labelEn: 'Velvet Gown',
         asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
       },
       {
         id: 'mock-costume-street',
         slot: 'costume',
         label: '廓形西装',
+        labelEn: 'Oversized Blazer',
         asset: MEDIA_ASSETS.starmiroStreetOotd as number,
       },
       {
         id: 'mock-costume-kpop',
         slot: 'costume',
         label: '女团舞台装',
+        labelEn: 'K-Pop Stage',
         asset: MEDIA_ASSETS.starmiroKpopStage as number,
       },
       {
         id: 'mock-costume-quiet',
         slot: 'costume',
         label: '静奢针织',
+        labelEn: 'Quiet Luxury Knit',
         asset: MEDIA_ASSETS.starmiroQuietLuxury as number,
       },
     ],
@@ -866,24 +948,28 @@ export const MOCK_RETOUCH_CLOUD_ASSETS: Record<StylingRefSlot, readonly MockReto
         id: 'mock-scene-cafe',
         slot: 'scene',
         label: '暖木咖啡窗',
+        labelEn: 'Warm Cafe Window',
         asset: MEDIA_ASSETS.starmiroCafeFilm as number,
       },
       {
         id: 'mock-scene-beach',
         slot: 'scene',
         label: '落日海岸线',
+        labelEn: 'Sunset Coast',
         asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
       },
       {
         id: 'mock-scene-window',
         slot: 'scene',
         label: '日系窗光室',
+        labelEn: 'Sunlit Room',
         asset: MEDIA_ASSETS.starmiroJpWindow as number,
       },
       {
         id: 'mock-scene-snow',
         slot: 'scene',
         label: '冬日雪景街',
+        labelEn: 'Snowy Street',
         asset: MEDIA_ASSETS.starmiroWinterSnow as number,
       },
     ],
@@ -893,39 +979,43 @@ export const MOCK_RETOUCH_CLOUD_ASSETS: Record<StylingRefSlot, readonly MockReto
         id: 'mock-hair-wave',
         slot: 'hair',
         label: '法式大波浪',
+        labelEn: 'French Waves',
         asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
       },
       {
         id: 'mock-hair-bun',
         slot: 'hair',
         label: '新中式低挽',
+        labelEn: 'Low Updo',
         asset: MEDIA_ASSETS.starmiroChineseStyle as number,
       },
       {
         id: 'mock-hair-straight',
         slot: 'hair',
         label: '清冷黑长直',
+        labelEn: 'Sleek Straight',
         asset: MEDIA_ASSETS.starmiroModelBase as number,
       },
       {
         id: 'mock-hair-curl',
         slot: 'hair',
         label: '慵懒微卷',
+        labelEn: 'Soft Curls',
         asset: MEDIA_ASSETS.starmiroSunsetBeach as number,
       },
     ],
     accessory: [
       ...(
         [
-          ['mock-acc-fan', '绣面团扇', 'prop_silk_round_fan'],
-          ['mock-acc-cam', '胶片相机', 'prop_vintage_film_camera'],
-          ['mock-acc-tulip', '郁金香花束', 'prop_tulip_bouquet'],
-          ['mock-acc-pearl', '珍珠手拿包', 'prop_pearl_evening_clutch'],
+          ['mock-acc-fan', '绣面团扇', 'prop_silk_round_fan', 'Silk Round Fan'],
+          ['mock-acc-cam', '胶片相机', 'prop_vintage_film_camera', 'Film Camera'],
+          ['mock-acc-tulip', '郁金香花束', 'prop_tulip_bouquet', 'Tulip Bouquet'],
+          ['mock-acc-pearl', '珍珠手拿包', 'prop_pearl_evening_clutch', 'Pearl Clutch'],
         ] as const
-      ).flatMap(([id, label, propId]) => {
+      ).flatMap(([id, label, propId, labelEn]) => {
         const asset = getFemalePropMediaAsset(propId);
         if (typeof asset !== 'number') return [];
-        return [{ id, slot: 'accessory' as const, label, asset, isContain: true, isStudioGrey: true }];
+        return [{ id, slot: 'accessory' as const, label, labelEn, asset, isContain: true, isStudioGrey: true }];
       }),
     ],
     style: [
@@ -933,24 +1023,28 @@ export const MOCK_RETOUCH_CLOUD_ASSETS: Record<StylingRefSlot, readonly MockReto
         id: 'mock-style-film',
         slot: 'style',
         label: '胶片颗粒',
+        labelEn: 'Film Grain',
         asset: MEDIA_ASSETS.starmiroCafeFilm as number,
       },
       {
         id: 'mock-style-hk',
         slot: 'style',
         label: '港风暖调',
+        labelEn: 'Retro Warm',
         asset: MEDIA_ASSETS.starmiroHkRetro as number,
       },
       {
         id: 'mock-style-y2k',
         slot: 'style',
         label: '千禧闪光',
+        labelEn: 'Y2K Flash',
         asset: MEDIA_ASSETS.starmiroY2kStreet as number,
       },
       {
         id: 'mock-style-kr',
         slot: 'style',
         label: '通透自然光',
+        labelEn: 'Natural Glow',
         asset: MEDIA_ASSETS.starmiroKrPortrait as number,
       },
     ],
@@ -959,18 +1053,21 @@ export const MOCK_RETOUCH_CLOUD_ASSETS: Record<StylingRefSlot, readonly MockReto
         id: 'mock-pose-stand',
         slot: 'pose',
         label: '松弛站姿',
+        labelEn: 'Relaxed Stance',
         asset: MEDIA_ASSETS.starmiroStreetOotd as number,
       },
       {
         id: 'mock-pose-sit',
         slot: 'pose',
         label: '靠坐近景',
+        labelEn: 'Seated Close-up',
         asset: MEDIA_ASSETS.starmiroCafeFilm as number,
       },
       {
         id: 'mock-pose-look',
         slot: 'pose',
         label: '回眸侧望',
+        labelEn: 'Over Shoulder',
         asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
       },
     ],
@@ -979,7 +1076,48 @@ export const MOCK_RETOUCH_CLOUD_ASSETS: Record<StylingRefSlot, readonly MockReto
         id: 'mock-animal-cat',
         slot: 'animal',
         label: '合拍坐猫',
+        labelEn: 'Sitting Cat',
         asset: MEDIA_ASSETS.starmiroPetCat as number,
       },
     ],
   };
+
+const DEMO_IDENTITY_NAMES_EN: Record<string, { zh: string; en: string }> = {
+  id_knit: { zh: '开播日常妆', en: 'Daily Stream Look' },
+  id_gala: { zh: '晚宴千金妆', en: 'Evening Gala Look' },
+  id_cn: { zh: '清冷国风妆', en: 'Guofeng Portrait' },
+};
+
+const DEMO_WORK_TITLES_EN: Record<string, { zh: string; en: string }> = {
+  w1: { zh: '纯欲针织手势舞', en: 'Soft Knit Hand Dance' },
+  w2: { zh: '开播日常妆 360°', en: 'Daily Stream 360°' },
+  w5: { zh: '开播日常 三视图', en: 'Daily Stream 3-View' },
+  w3: { zh: '财阀千金晚宴', en: 'Gala Velvet Lookback' },
+  w4: { zh: '韩系女团打歌', en: 'K-Pop Stage Beat' },
+};
+
+export function getLocalizedDemoIdentityName(
+  identity: Pick<StreamerIdentity, 'id' | 'name' | 'isDemo'>,
+  locale?: AppLocale,
+): string {
+  if (resolveLocale(locale) === 'en' && identity.isDemo) {
+    const entry = DEMO_IDENTITY_NAMES_EN[identity.id];
+    if (entry && identity.name === entry.zh) {
+      return entry.en;
+    }
+  }
+  return identity.name;
+}
+
+export function getLocalizedDemoWorkTitle(
+  task: Pick<InfluencerTask, 'task_id' | 'title'>,
+  locale?: AppLocale,
+): string {
+  if (resolveLocale(locale) === 'en') {
+    const entry = DEMO_WORK_TITLES_EN[task.task_id];
+    if (entry && task.title === entry.zh) {
+      return entry.en;
+    }
+  }
+  return task.title;
+}

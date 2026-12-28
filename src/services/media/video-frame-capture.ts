@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import { File, Paths } from 'expo-file-system';
 import {
   ImageManipulator,
@@ -91,7 +92,11 @@ export async function captureNativeVideoFrameToFile(
   const thumbs = await player.generateThumbnailsAsync([safeTime], { maxWidth });
   const thumb = thumbs[0];
   if (!thumb) {
-    throw new Error('当前时间点暂未截取到画面，请拖动滑块到其他时刻重试');
+    throw new Error(
+      getActiveLocale() === 'en'
+        ? 'Could not capture a frame at this timestamp. Try another moment.'
+        : '当前时间点暂未截取到画面，请拖动滑块到其他时刻重试',
+    );
   }
 
   const cacheKey = makeFrameCacheKey();
@@ -109,14 +114,22 @@ export async function captureNativeVideoFrameToFile(
       compress: 0.92,
     });
     if (!saved?.uri) {
-      throw new Error('截取画面写入缓存失败，请重试');
+      throw new Error(
+        getActiveLocale() === 'en'
+          ? 'Could not save captured frame to cache. Please retry.'
+          : '截取画面写入缓存失败，请重试',
+      );
     }
     const srcUri = saved.uri.startsWith('file://') ? saved.uri : `file://${saved.uri}`;
     const srcFile = new File(srcUri);
     intermediateFile = srcFile;
     const bytes = await srcFile.bytes();
     if (!bytes || bytes.byteLength === 0) {
-      throw new Error('截取画面为空，请更换时间点重试');
+      throw new Error(
+        getActiveLocale() === 'en'
+          ? 'Captured frame is empty. Try another timestamp.'
+          : '截取画面为空，请更换时间点重试',
+      );
     }
     const { ext, mimeType } = detectImageFormatFromHeader(bytes);
     const destFile = new File(Paths.cache, `${cacheKey}.${ext}`);
@@ -162,7 +175,11 @@ async function loadWebVideoElement(sourceUri: string): Promise<{
   cleanup: () => void;
 }> {
   if (typeof document === 'undefined') {
-    throw new Error('当前环境不支持浏览器截帧');
+    throw new Error(
+      getActiveLocale() === 'en'
+        ? 'Browser frame capture is unavailable here.'
+        : '当前环境不支持浏览器截帧',
+    );
   }
   const video = document.createElement('video');
   video.crossOrigin = 'anonymous';
@@ -191,7 +208,13 @@ async function loadWebVideoElement(sourceUri: string): Promise<{
   try {
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
-        reject(new Error('视频加载超时，请重试或直接上传图片'));
+        reject(
+          new Error(
+            getActiveLocale() === 'en'
+              ? 'Video load timed out. Retry or upload a photo directly.'
+              : '视频加载超时，请重试或直接上传图片',
+          ),
+        );
       }, 12000);
       const onLoaded = () => {
         clearTimeout(timer);
@@ -201,7 +224,13 @@ async function loadWebVideoElement(sourceUri: string): Promise<{
       const onError = () => {
         clearTimeout(timer);
         cleanupListeners();
-        reject(new Error('当前视频跨域受限或无法解码，请从相册选取图片或视频'));
+        reject(
+          new Error(
+            getActiveLocale() === 'en'
+              ? 'This video cannot be decoded here due to CORS. Pick a photo or video from Photos.'
+              : '当前视频跨域受限或无法解码，请从相册选取图片或视频',
+          ),
+        );
       };
       const cleanupListeners = () => {
         video.removeEventListener('loadeddata', onLoaded);
@@ -226,7 +255,11 @@ async function renderWebVideoFrameCanvas(
   maxWidth: number,
 ): Promise<HTMLCanvasElement> {
   if (typeof document === 'undefined') {
-    throw new Error('当前环境不支持浏览器截帧');
+    throw new Error(
+      getActiveLocale() === 'en'
+        ? 'Browser frame capture is unavailable here.'
+        : '当前环境不支持浏览器截帧',
+    );
   }
   await new Promise<void>((resolve, reject) => {
     const target = Math.max(0, timeSec);
@@ -264,12 +297,18 @@ async function renderWebVideoFrameCanvas(
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    throw new Error('无法初始化画布进行截帧');
+    throw new Error(
+      getActiveLocale() === 'en' ? 'Could not initialize canvas for capture.' : '无法初始化画布进行截帧',
+    );
   }
   try {
     ctx.drawImage(video, 0, 0, width, height);
   } catch {
-    throw new Error('当前视频受跨域限制，请从相册选取图片或视频');
+    throw new Error(
+      getActiveLocale() === 'en'
+        ? 'Video is blocked by CORS. Pick a photo or video from Photos.'
+        : '当前视频受跨域限制，请从相册选取图片或视频',
+    );
   }
   return canvas;
 }
@@ -319,14 +358,24 @@ export async function captureWebVideoFrameToFile(
             if (result && result.size > 0) {
               resolve(result);
             } else {
-              reject(new Error('生成截图失败，请重试'));
+              reject(
+                new Error(
+                  getActiveLocale() === 'en' ? 'Frame capture failed. Please retry.' : '生成截图失败，请重试',
+                ),
+              );
             }
           },
           'image/jpeg',
           0.92,
         );
       } catch {
-        reject(new Error('当前视频受跨域限制，请从相册选取图片或视频'));
+        reject(
+          new Error(
+            getActiveLocale() === 'en'
+              ? 'Video is blocked by CORS. Pick a photo or video from Photos.'
+              : '当前视频受跨域限制，请从相册选取图片或视频',
+          ),
+        );
       }
     });
     const uri = URL.createObjectURL(blob);

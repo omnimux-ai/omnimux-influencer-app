@@ -74,10 +74,15 @@ internal enum StarmiroVideoNormalizerCore {
     let sizeBytes: Int64
   }
 
+  private static func localizedText(_ zh: String, en: String) -> String {
+    let preferred = Locale.preferredLanguages.first?.lowercased() ?? "zh"
+    return preferred.hasPrefix("zh") ? zh : en
+  }
+
   static func resolveLocalFileURL(_ raw: String) throws -> URL {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else {
-      throw makeError(code: 1, message: "参考视频路径为空")
+      throw makeError(code: 1, message: localizedText("参考视频路径为空", en: "Reference video path is empty"))
     }
     let url: URL
     if trimmed.lowercased().hasPrefix("file://") {
@@ -90,17 +95,17 @@ internal enum StarmiroVideoNormalizerCore {
         }
         let decodedPath = rawPath.removingPercentEncoding ?? rawPath
         guard decodedPath.hasPrefix("/") else {
-          throw makeError(code: 2, message: "参考视频本地地址无效")
+          throw makeError(code: 2, message: localizedText("参考视频本地地址无效", en: "Invalid local reference video path"))
         }
         url = URL(fileURLWithPath: decodedPath)
       }
     } else if trimmed.hasPrefix("/") {
       url = URL(fileURLWithPath: trimmed)
     } else {
-      throw makeError(code: 3, message: "仅支持本地视频文件归一化")
+      throw makeError(code: 3, message: localizedText("仅支持本地视频文件归一化", en: "Only local video files can be normalized"))
     }
     guard FileManager.default.fileExists(atPath: url.path) else {
-      throw makeError(code: 4, message: "参考视频文件不存在，请重新选取")
+      throw makeError(code: 4, message: localizedText("参考视频文件不存在，请重新选取", en: "Reference video file was not found. Please pick it again."))
     }
     return url
   }
@@ -400,7 +405,7 @@ internal enum StarmiroVideoNormalizerCore {
     let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
     let sizeBytes = (attrs[.size] as? NSNumber)?.int64Value ?? 0
     guard sizeBytes > 0 && sizeBytes <= maxVideoBytes else {
-      throw makeError(code: 5, message: "视频文件为空或超过 200 MB 上限")
+      throw makeError(code: 5, message: localizedText("视频文件为空或超过 200 MB 上限", en: "Video file is empty or exceeds the 200 MB limit"))
     }
 
     let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
@@ -410,18 +415,18 @@ internal enum StarmiroVideoNormalizerCore {
     }
     guard loadSem.wait(timeout: .now() + 15) == .success else {
       asset.cancelLoading()
-      throw makeError(code: 6, message: "读取参考视频超时，请确认视频已下载至本地后重试")
+      throw makeError(code: 6, message: localizedText("读取参考视频超时，请确认视频已下载至本地后重试", en: "Timed out reading reference video. Make sure it is downloaded locally and try again."))
     }
     var tracksError: NSError?
     let tracksStatus = asset.statusOfValue(forKey: "tracks", error: &tracksError)
     if tracksStatus == .failed {
-      throw makeError(code: 6, message: "无法解析参考视频画面（\(formatFailureDetail("tracks_load", error: tracksError))），请尝试重新导出 MP4 后重试")
+      throw makeError(code: 6, message: localizedText("无法解析参考视频画面（\(formatFailureDetail("tracks_load", error: tracksError))），请尝试重新导出 MP4 后重试", en: "Could not read video track (\(formatFailureDetail("tracks_load", error: tracksError))). Try re-exporting as MP4."))
     }
     guard tracksStatus == .loaded else {
-      throw makeError(code: 6, message: "读取参考视频超时，请确认视频已下载至本地后重试")
+      throw makeError(code: 6, message: localizedText("读取参考视频超时，请确认视频已下载至本地后重试", en: "Timed out reading reference video. Make sure it is downloaded locally and try again."))
     }
     guard let videoTrack = asset.tracks(withMediaType: .video).first else {
-      throw makeError(code: 6, message: "未检测到有效视频画面")
+      throw makeError(code: 6, message: localizedText("未检测到有效视频画面", en: "No valid video track found"))
     }
 
     let naturalSize = videoTrack.naturalSize
@@ -664,7 +669,7 @@ internal enum StarmiroVideoNormalizerCore {
       }
       guard pass2.ok else {
         try? FileManager.default.removeItem(at: outURL)
-        throw makeError(code: 7, message: "参考视频格式转换失败（\(pass2.detail)），请尝试重新导出 MP4 后重试")
+        throw makeError(code: 7, message: localizedText("参考视频格式转换失败（\(pass2.detail)），请尝试重新导出 MP4 后重试", en: "Video conversion failed (\(pass2.detail)). Try re-exporting as MP4."))
       }
     }
 
@@ -673,7 +678,7 @@ internal enum StarmiroVideoNormalizerCore {
     let (finalCompliant, finalReason) = checkMediaCompliance(boxes: finalBoxes, facts: finalFacts)
     guard finalCompliant else {
       try? FileManager.default.removeItem(at: outURL)
-      throw makeError(code: 8, message: "视频转换后仍不符合要求（\(finalReason)），请重新导出 MP4 后重试")
+      throw makeError(code: 8, message: localizedText("视频转换后仍不符合要求（\(finalReason)），请重新导出 MP4 后重试", en: "Converted video still does not meet requirements (\(finalReason)). Please re-export as MP4."))
     }
 
     let finalFps = finalBoxes.estimatedFps > 0 ? finalBoxes.estimatedFps : finalFacts.fps
@@ -745,7 +750,7 @@ internal enum StarmiroVideoNormalizerCore {
     if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
        let sizeBytes = (attrs[.size] as? NSNumber)?.int64Value,
        sizeBytes <= 0 || sizeBytes > maxVideoBytes {
-      throw makeError(code: 5, message: "视频文件为空或超过 200 MB 上限")
+      throw makeError(code: 5, message: localizedText("视频文件为空或超过 200 MB 上限", en: "Video file is empty or exceeds the 200 MB limit"))
     }
 
     let ext = hasStandardExt ? rawExt : sniffContainerExtension(url: url)
@@ -755,7 +760,7 @@ internal enum StarmiroVideoNormalizerCore {
 
     do {
       guard fm.createFile(atPath: stagedURL.path, contents: nil) else {
-        throw makeError(code: 9, message: "无法读取相册视频文件，请重试")
+        throw makeError(code: 9, message: localizedText("无法读取相册视频文件，请重试", en: "Could not read video from Photos. Please try again."))
       }
       let reader = try FileHandle(forReadingFrom: url)
       let writer = try FileHandle(forWritingTo: stagedURL)
@@ -779,7 +784,7 @@ internal enum StarmiroVideoNormalizerCore {
         return (stagedURL, stagedURL)
       } catch {
         try? fm.removeItem(at: stagedURL)
-        throw makeError(code: 9, message: "无法读取相册视频文件，请重试")
+        throw makeError(code: 9, message: localizedText("无法读取相册视频文件，请重试", en: "Could not read video from Photos. Please try again."))
       }
     }
   }

@@ -1,3 +1,5 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
+
 export type NativeShareAppId = 'wechat' | 'xiaohongshu' | 'douyin' | 'qq' | 'feishu';
 
 export type TemplateShareTargetId = NativeShareAppId | 'system' | 'copy';
@@ -5,10 +7,13 @@ export type TemplateShareTargetId = NativeShareAppId | 'system' | 'copy';
 export interface NativeShareAppTarget {
   id: NativeShareAppId;
   label: string;
+  labelEn: string;
   badgeText: string;
+  badgeTextEn: string;
   scheme: string;
   launchUrl: string;
   accessibilityLabel: string;
+  accessibilityLabelEn: string;
 }
 
 export interface TemplateSharePayload {
@@ -31,44 +36,68 @@ export const NATIVE_SHARE_APP_TARGETS: readonly NativeShareAppTarget[] = [
   {
     id: 'wechat',
     label: '微信',
+    labelEn: 'WeChat',
     badgeText: '微',
+    badgeTextEn: 'W',
     scheme: 'weixin',
     launchUrl: 'weixin://',
     accessibilityLabel: '打开微信分享链接',
+    accessibilityLabelEn: 'Open WeChat to share link',
   },
   {
     id: 'xiaohongshu',
     label: '小红书',
+    labelEn: 'RedNote',
     badgeText: '红',
+    badgeTextEn: 'R',
     scheme: 'xhsdiscover',
     launchUrl: 'xhsdiscover://',
     accessibilityLabel: '打开小红书分享链接',
+    accessibilityLabelEn: 'Open RedNote to share link',
   },
   {
     id: 'douyin',
     label: '抖音',
+    labelEn: 'Douyin',
     badgeText: '抖',
+    badgeTextEn: 'D',
     scheme: 'snssdk1128',
     launchUrl: 'snssdk1128://',
     accessibilityLabel: '打开抖音分享链接',
+    accessibilityLabelEn: 'Open Douyin to share link',
   },
   {
     id: 'qq',
     label: 'QQ',
+    labelEn: 'QQ',
     badgeText: 'QQ',
+    badgeTextEn: 'QQ',
     scheme: 'mqq',
     launchUrl: 'mqq://',
     accessibilityLabel: '打开 QQ 分享链接',
+    accessibilityLabelEn: 'Open QQ to share link',
   },
   {
     id: 'feishu',
     label: '飞书',
+    labelEn: 'Feishu',
     badgeText: '飞',
+    badgeTextEn: 'F',
     scheme: 'lark',
     launchUrl: 'lark://',
     accessibilityLabel: '打开飞书分享链接',
+    accessibilityLabelEn: 'Open Feishu to share link',
   },
 ] as const;
+
+export function getShareAppTargetDisplay(target: NativeShareAppTarget, locale?: AppLocale) {
+  const isEn = resolveLocale(locale) === 'en';
+  return {
+    label: isEn ? target.labelEn : target.label,
+    badgeText: isEn ? target.badgeTextEn : target.badgeText,
+    accessibilityLabel: isEn ? target.accessibilityLabelEn : target.accessibilityLabel,
+  };
+}
 
 export function isValidShareTemplateId(raw: unknown): raw is string {
   if (typeof raw !== 'string') return false;
@@ -119,9 +148,18 @@ function sanitizeShareTitle(rawTitle: string): string {
   return cleaned.slice(0, MAX_SHARE_TITLE_LENGTH).trim();
 }
 
-export function buildTemplateShareCopy(title: string, shareUrl: string): string {
+export function buildTemplateShareCopy(
+  title: string,
+  shareUrl: string,
+  locale?: AppLocale,
+): string {
   const cleanTitle = sanitizeShareTitle(title);
   const cleanUrl = shareUrl.trim();
+  if (resolveLocale(locale) === 'en') {
+    return cleanTitle
+      ? `Starmiro template "${cleanTitle}" ${cleanUrl}`
+      : `Starmiro template ${cleanUrl}`;
+  }
   return cleanTitle ? `星镜拍爆款模板「${cleanTitle}」 ${cleanUrl}` : `星镜拍爆款模板 ${cleanUrl}`;
 }
 
@@ -129,14 +167,16 @@ export function buildTemplateSharePayload(input: {
   id: string;
   title: string;
   webOrigin: string;
+  locale?: AppLocale;
 }): TemplateSharePayload | null {
   const shareUrl = buildTemplateShareUrl(input.id, input.webOrigin);
   const appDeepLink = buildTemplateAppDeepLink(input.id);
   if (!shareUrl || !appDeepLink) return null;
 
+  const isEn = resolveLocale(input.locale) === 'en';
   const templateId = input.id.trim();
   const cleanTitle = sanitizeShareTitle(input.title);
-  const clipboardText = buildTemplateShareCopy(cleanTitle, shareUrl);
+  const clipboardText = buildTemplateShareCopy(cleanTitle, shareUrl, input.locale);
 
   return {
     templateId,
@@ -144,7 +184,13 @@ export function buildTemplateSharePayload(input: {
     shareUrl,
     appDeepLink,
     clipboardText,
-    systemShareTitle: cleanTitle ? `星镜拍 ${cleanTitle}` : '星镜拍爆款模板',
+    systemShareTitle: isEn
+      ? cleanTitle
+        ? `Starmiro ${cleanTitle}`
+        : 'Starmiro Template'
+      : cleanTitle
+        ? `星镜拍 ${cleanTitle}`
+        : '星镜拍爆款模板',
     systemShareMessage: clipboardText,
   };
 }
@@ -228,7 +274,11 @@ export function resolveVisibleShareChannels(input: {
   };
 }
 
-export function formatShareAppUnavailableMessage(appLabel: string): string {
+export function formatShareAppUnavailableMessage(appLabel: string, locale?: AppLocale): string {
+  if (resolveLocale(locale) === 'en') {
+    const cleanLabel = appLabel.trim() || 'that app';
+    return `${cleanLabel} is not installed. Link copied so you can paste or use More Apps.`;
+  }
   const cleanLabel = appLabel.trim() || '目标应用';
   return `未检测到${cleanLabel}，链接已复制，可直接粘贴或使用更多应用`;
 }

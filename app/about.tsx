@@ -15,12 +15,13 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import {
-  APP_ABOUT_COPY,
   formatAppVersionLabel,
+  getAppAboutCopy,
   type UpdateCheckEvaluation,
 } from '@/domain/influencer/app-update';
 import { getInstalledAppVersion } from '@/services/app-update-service';
 import { useAppUpdateStore } from '@/stores/app-update-store';
+import { useI18n } from '@/stores/locale-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -33,6 +34,8 @@ type AboutUpdateState =
 export default function AboutScreen() {
   const insets = useSafeAreaInsets();
   const accent = useThemeAccent();
+  const { locale, t } = useI18n();
+  const aboutCopy = getAppAboutCopy(locale);
   const installed = useMemo(() => getInstalledAppVersion(), []);
   const currentVersionLabel = formatAppVersionLabel(
     installed.version,
@@ -70,7 +73,7 @@ export default function AboutScreen() {
   return (
     <View style={styles.root}>
       <OverlayHeader
-        title="关于"
+        title={t('about.title')}
         leftKind="back"
         fallbackHref="/me"
       />
@@ -91,16 +94,16 @@ export default function AboutScreen() {
               contentFit="cover"
               cachePolicy="disk"
               enforceEarlyResizing
-              accessibilityLabel={APP_ABOUT_COPY.brandName}
+              accessibilityLabel={aboutCopy.brandName}
             />
           </View>
-          <Text style={styles.brandName}>{APP_ABOUT_COPY.brandName}</Text>
-          <Text style={styles.brandDesc}>{APP_ABOUT_COPY.description}</Text>
+          <Text style={styles.brandName}>{aboutCopy.brandName}</Text>
+          <Text style={styles.brandDesc}>{aboutCopy.description}</Text>
         </View>
 
         <View style={styles.infoCard}>
           <View style={styles.infoRow}>
-            <Text style={styles.rowLabel}>当前版本</Text>
+            <Text style={styles.rowLabel}>{t('update.currentVersion')}</Text>
             <Text style={styles.versionValue}>{currentVersionLabel}</Text>
           </View>
 
@@ -108,13 +111,13 @@ export default function AboutScreen() {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="检查更新"
+            accessibilityLabel={t('about.checkForUpdates')}
             accessibilityState={{ busy: isChecking, disabled: isChecking }}
             disabled={isChecking}
             onPress={() => void handleCheckUpdate()}
             style={({ pressed }) => [styles.actionRow, pressed && !isChecking && styles.actionRowPressed]}
           >
-            <Text style={styles.rowLabel}>检查更新</Text>
+            <Text style={styles.rowLabel}>{t('about.checkForUpdates')}</Text>
             <View style={styles.rowStatusWrap}>
               {updateState.status === 'idle' ? (
                 <ChevronRight size={16} color={COLORS.textSecondary} />
@@ -123,28 +126,28 @@ export default function AboutScreen() {
               {updateState.status === 'checking' ? (
                 <>
                   <ActivityIndicator size="small" color={COLORS.textSecondary} />
-                  <Text style={styles.statusMuted}>检查中</Text>
+                  <Text style={styles.statusMuted}>{t('update.checking')}</Text>
                 </>
               ) : null}
 
               {updateState.status === 'up_to_date' ? (
                 <>
                   <Check size={15} color={COLORS.success} />
-                  <Text style={styles.statusSuccess}>已是最新版本</Text>
+                  <Text style={styles.statusSuccess}>{t('update.upToDate')}</Text>
                 </>
               ) : null}
 
               {updateState.status === 'update_available' ? (
                 <>
                   <ArrowUpCircle size={15} color={accent.primary} />
-                  <Text style={[styles.statusRose, { color: accent.primary }]}>有新版本</Text>
+                  <Text style={[styles.statusRose, { color: accent.primary }]}>{t('update.hasUpdate')}</Text>
                 </>
               ) : null}
 
               {updateState.status === 'error' ? (
                 <>
                   <AlertCircle size={15} color={COLORS.error} />
-                  <Text style={styles.statusError}>检查失败</Text>
+                  <Text style={styles.statusError}>{t('update.checkFailed')}</Text>
                 </>
               ) : null}
             </View>
@@ -153,7 +156,7 @@ export default function AboutScreen() {
 
         {updateState.status === 'update_available' ? (
           <View style={[styles.updateCard, { borderColor: accent.border }]}>
-            <Text style={styles.updateTitle}>{`发现新版本 ${updateState.latestLabel}`}</Text>
+            <Text style={styles.updateTitle}>{t('update.foundVersion', { version: updateState.latestLabel })}</Text>
             {updateState.notes.length > 0 ? (
               <View style={styles.notesList}>
                 {updateState.notes.map((line, index) => (
@@ -164,23 +167,23 @@ export default function AboutScreen() {
               </View>
             ) : null}
             {updateState.isForced ? (
-              <Text style={styles.updateHint}>{APP_ABOUT_COPY.forceUpdateHint}</Text>
+              <Text style={styles.updateHint}>{aboutCopy.forceUpdateHint}</Text>
             ) : null}
             {updateState.canReloadWeb ? (
               <InkButton
-                label="刷新获取新版"
+                label={t('update.refreshNow')}
                 icon={<RefreshCw size={15} color={accent.onPrimary} />}
                 onPress={() => void handleOpenUpdate()}
               />
             ) : updateState.updateUrl ? (
               <InkButton
-                label="前往更新"
+                label={t('update.goToUpdate')}
                 icon={<ExternalLink size={15} color={accent.onPrimary} />}
                 loading={openingUpdate}
                 onPress={() => void handleOpenUpdate()}
               />
             ) : (
-              <Text style={styles.updateHint}>{APP_ABOUT_COPY.storeUpdateHint}</Text>
+              <Text style={styles.updateHint}>{aboutCopy.storeUpdateHint}</Text>
             )}
           </View>
         ) : null}
@@ -195,11 +198,11 @@ export default function AboutScreen() {
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="重试检查更新"
+              accessibilityLabel={t('update.retryCheck')}
               onPress={() => void handleCheckUpdate()}
               style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
             >
-              <Text style={styles.retryText}>重试</Text>
+              <Text style={styles.retryText}>{t('common.retry')}</Text>
             </Pressable>
           </View>
         ) : null}

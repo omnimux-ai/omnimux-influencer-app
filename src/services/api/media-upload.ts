@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import { Platform } from 'react-native';
 import { getApiBaseUrl } from '@/config/env';
 import {
@@ -24,9 +25,14 @@ async function fetchUploadStep(
     return await fetchWithTimeout(input, init, timeoutMs);
   } catch (error) {
     if (isRequestTimeoutError(error)) {
-      throw new GatewayError('媒体上传超时，请稍后重试', 'request_timeout', 408, {
-        retryable: true,
-      });
+      throw new GatewayError(
+        getActiveLocale() === 'en' ? 'Upload timed out. Please try again.' : '媒体上传超时，请稍后重试',
+        'request_timeout',
+        408,
+        {
+          retryable: true,
+        },
+      );
     }
     throw error;
   }
@@ -133,7 +139,12 @@ export async function uploadLocalMediaToGateway(params: {
     const streamBody = (await streamRes.json().catch(() => ({}))) as ConfirmEnvelope;
     if (!streamRes.ok || streamBody.success === false || !streamBody.data?.file_url) {
       throw new GatewayError(
-        readUploadError(streamBody, `媒体上传失败 (${streamRes.status})`),
+        readUploadError(
+          streamBody,
+          getActiveLocale() === 'en'
+            ? `Upload failed (${streamRes.status})`
+            : `媒体上传失败 (${streamRes.status})`,
+        ),
         `http_${streamRes.status}`,
         streamRes.status,
       );
@@ -150,7 +161,12 @@ export async function uploadLocalMediaToGateway(params: {
   const ticket = presignBody.data;
   if (!presignRes.ok || presignBody.success === false || !ticket?.upload_url || ticket.upload_method !== 'PUT') {
     throw new GatewayError(
-      readUploadError(presignBody, `无法获取上传凭证 (${presignRes.status})`),
+      readUploadError(
+        presignBody,
+        getActiveLocale() === 'en'
+          ? `Could not get upload URL (${presignRes.status})`
+          : `无法获取上传凭证 (${presignRes.status})`,
+      ),
       `http_${presignRes.status}`,
       presignRes.status,
     );
@@ -158,7 +174,10 @@ export async function uploadLocalMediaToGateway(params: {
 
   const check = validatePresignUploadTarget(ticket.upload_url, ticket.upload_headers);
   if (!check.ok) {
-    throw new Error(check.reason || '上传地址校验失败');
+    throw new Error(
+      check.reason ||
+        (getActiveLocale() === 'en' ? 'Upload destination check failed' : '上传地址校验失败'),
+    );
   }
 
   const putHeaders: Record<string, string> = { ...check.cleanHeaders };
@@ -177,7 +196,11 @@ export async function uploadLocalMediaToGateway(params: {
     DEFAULT_UPLOAD_TIMEOUT_MS,
   );
   if (!putRes.ok) {
-    throw new Error(`上传文件失败 (${putRes.status})`);
+    throw new Error(
+      getActiveLocale() === 'en'
+        ? `File upload failed (${putRes.status})`
+        : `上传文件失败 (${putRes.status})`,
+    );
   }
 
   const confirmRes = await fetchUploadStep(
@@ -198,7 +221,12 @@ export async function uploadLocalMediaToGateway(params: {
   const confirmBody = (await confirmRes.json().catch(() => ({}))) as ConfirmEnvelope;
   if (!confirmRes.ok || confirmBody.success === false || !confirmBody.data?.file_url) {
     throw new GatewayError(
-      readUploadError(confirmBody, `上传确认失败 (${confirmRes.status})`),
+      readUploadError(
+        confirmBody,
+        getActiveLocale() === 'en'
+          ? `Upload confirmation failed (${confirmRes.status})`
+          : `上传确认失败 (${confirmRes.status})`,
+      ),
       `http_${confirmRes.status}`,
       confirmRes.status,
     );

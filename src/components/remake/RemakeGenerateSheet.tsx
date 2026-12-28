@@ -3,8 +3,13 @@ import { StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { SpringPressable } from '@/components/ui/SpringPressable';
-import type { RemakeQualityTierOption } from '@/domain/influencer/remake-quality';
+import { formatGemsCount } from '@/domain/i18n';
+import {
+  getRemakeQualityTierLabel,
+  type RemakeQualityTierOption,
+} from '@/domain/influencer/remake-quality';
 import type { VideoQualityTier } from '@/domain/influencer/types';
+import { useI18n } from '@/stores/locale-store';
 import { COLORS, RADII, SPACING, SQUIRCLE } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -21,6 +26,7 @@ export interface RemakeGenerateSheetProps {
 }
 
 export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
+  const { locale, t } = useI18n();
   const accent = useThemeAccent();
   const selectedOption =
     props.options.find(
@@ -30,7 +36,7 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
   return (
     <BottomSheetModal
       visible={props.visible}
-      title="选择视频质量"
+      title={t('generateSheet.title')}
       presentation="overlay"
       onClose={() => {
         if (!props.submitting) {
@@ -39,12 +45,12 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
       }}
       footerTop={
         selectedOption === null ? (
-          <Text style={styles.unavailableHint}>当前视频生成通道暂不可用，请稍后重试</Text>
+          <Text style={styles.unavailableHint}>{t('generateSheet.unavailable')}</Text>
         ) : undefined
       }
       footer={
         <InkButton
-          label={props.submitting && props.syncingAssets ? '正在同步素材' : '确认生成'}
+          label={props.submitting && props.syncingAssets ? t('generateSheet.syncing') : t('generateSheet.confirm')}
           trailingIcon={
             selectedOption && selectedOption.credits !== null && !(props.submitting && props.syncingAssets) ? (
               <Gem size={14} color={accent.onPrimary} />
@@ -52,7 +58,7 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
           }
           trailingLabel={
             selectedOption && selectedOption.credits !== null && !(props.submitting && props.syncingAssets)
-              ? `${selectedOption.credits} 星钻`
+              ? formatGemsCount(selectedOption.credits, locale)
               : undefined
           }
           disabled={!selectedOption || props.submitting}
@@ -64,19 +70,30 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
     >
       <View style={styles.body}>
         <View style={styles.durationRow}>
-          <Text style={styles.durationLabel}>参考视频时长</Text>
-          <Text style={styles.durationValue}>{`${props.durationSec} 秒`}</Text>
+          <Text style={styles.durationLabel}>{t('generateSheet.refDuration')}</Text>
+          <Text style={styles.durationValue}>{t('common.durationSec', { seconds: props.durationSec })}</Text>
         </View>
 
         <View accessibilityRole="radiogroup" style={styles.optionList}>
           {props.options.map((option) => {
+            const tierLabel = getRemakeQualityTierLabel(option.tier, locale);
             const selected = option.tier === selectedOption?.tier;
             const disabled = !option.available || props.submitting;
             const accessibilityLabel = !option.available
-              ? `${option.resolutionLabel} ${option.label} 暂不可用`
+              ? t('generateSheet.optionLabelUnavailable', {
+                  resolution: option.resolutionLabel,
+                  tier: tierLabel,
+                })
               : option.credits !== null
-                ? `${option.resolutionLabel} ${option.label} ${option.credits} 星钻`
-                : `${option.resolutionLabel} ${option.label} 按实际计费`;
+                ? t('generateSheet.optionLabelGems', {
+                    resolution: option.resolutionLabel,
+                    tier: tierLabel,
+                    credits: option.credits,
+                  })
+                : t('generateSheet.optionLabelActual', {
+                    resolution: option.resolutionLabel,
+                    tier: tierLabel,
+                  });
 
             return (
               <SpringPressable
@@ -98,13 +115,13 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
                 ]}
               >
                 <View style={styles.optionLeft}>
-                  <Text style={styles.optionCode}>{option.label}</Text>
+                  <Text style={styles.optionCode}>{tierLabel}</Text>
                   <Text style={styles.optionTier}>{option.resolutionLabel}</Text>
                 </View>
 
                 <View style={styles.optionRight}>
                   {!option.available ? (
-                    <Text style={styles.optionMutedText}>暂不可用</Text>
+                    <Text style={styles.optionMutedText}>{t('generateSheet.optionUnavailable')}</Text>
                   ) : option.credits !== null ? (
                     <>
                       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -119,11 +136,11 @@ export function RemakeGenerateSheet(props: RemakeGenerateSheetProps) {
                           selected && { color: accent.onContainer, fontWeight: '700' },
                         ]}
                       >
-                        {`${option.credits} 星钻`}
+                        {formatGemsCount(option.credits, locale)}
                       </Text>
                     </>
                   ) : (
-                    <Text style={styles.optionMutedText}>按实际计费</Text>
+                    <Text style={styles.optionMutedText}>{t('generateSheet.optionBilledActual')}</Text>
                   )}
                 </View>
               </SpringPressable>

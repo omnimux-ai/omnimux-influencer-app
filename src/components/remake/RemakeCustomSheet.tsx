@@ -20,6 +20,7 @@ import {
 } from '@/domain/influencer/remake-recipe';
 import type { RefImageItem } from '@/domain/influencer/types';
 import { pickValidatedAlbumImages } from '@/services/api/album-picker';
+import { useI18n } from '@/stores/locale-store';
 import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -37,6 +38,7 @@ export interface RemakeCustomSheetProps {
 }
 
 function RemakeCustomSheetContent(props: Omit<RemakeCustomSheetProps, 'visible'>) {
+  const { t } = useI18n();
   const accent = useThemeAccent();
   const showToast = useToastStore((s) => s.show);
   const [draftPrompt, setDraftPrompt] = useState(props.initialPrompt);
@@ -72,7 +74,7 @@ function RemakeCustomSheetContent(props: Omit<RemakeCustomSheetProps, 'visible'>
       }
       if (res.status === 'picked') {
         if (res.skippedCount > 0 && res.firstError) {
-          showToast(`已跳过 ${res.skippedCount} 张不符合要求的图片：${res.firstError}`, 'info');
+          showToast(t('common.skipInvalidImages', { count: res.skippedCount, reason: res.firstError }), 'info');
         }
         setDraftImages((prev) => {
           const seen = new Set(prev.map((img) => img.uri));
@@ -84,7 +86,7 @@ function RemakeCustomSheetContent(props: Omit<RemakeCustomSheetProps, 'visible'>
             seen.add(cand.uri);
             next.push({
               id: `remake-custom-${stamp}-${idx}`,
-              label: '自定义参考图',
+              label: t('remake.customRefImage'),
               uri: cand.uri,
               ...(cand.bytes > 0 ? { bytes: cand.bytes } : {}),
               mimeType: cand.mimeType,
@@ -123,20 +125,20 @@ function RemakeCustomSheetContent(props: Omit<RemakeCustomSheetProps, 'visible'>
   return (
     <BottomSheetModal
       visible
-      title="自定义"
+      title={t('customSheet.title')}
       presentation="overlay"
       onClose={handleRequestClose}
       footer={
         <>
           <InkButton
-            label="清空"
+            label={t('common.clear')}
             variant="secondary"
             disabled={!hasDraft || pickingImages}
             onPress={handleClear}
             style={{ flex: 1 }}
           />
           <InkButton
-            label="保存要求"
+            label={t('customSheet.savePrompt')}
             disabled={pickingImages || hasOverflow}
             onPress={handleSave}
             style={{ flex: 1 }}
@@ -154,7 +156,9 @@ function RemakeCustomSheetContent(props: Omit<RemakeCustomSheetProps, 'visible'>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={
-                    isArchived ? `第 ${idx + 1} 张参考图已归档，点按替换` : `已选第 ${idx + 1} 张参考图`
+                    isArchived
+                      ? t('customSheet.archivedReplace', { index: idx + 1 })
+                      : t('customSheet.selectedRef', { index: idx + 1 })
                   }
                   disabled={!isArchived || !props.onReplaceArchivedImage}
                   onPress={() => {
@@ -184,12 +188,12 @@ function RemakeCustomSheetContent(props: Omit<RemakeCustomSheetProps, 'visible'>
                 </Pressable>
                 {isArchived ? (
                   <Text style={styles.archivedCaption} numberOfLines={1}>
-                    已归档
+                    {t('common.archived')}
                   </Text>
                 ) : null}
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`移除第 ${idx + 1} 张参考图`}
+                  accessibilityLabel={t('customSheet.removeRef', { index: idx + 1 })}
                   hitSlop={11}
                   onPress={() => handleRemoveImage(img.uri)}
                   style={({ pressed }) => [styles.refRemoveBtn, pressed && styles.pressed]}
@@ -203,7 +207,7 @@ function RemakeCustomSheetContent(props: Omit<RemakeCustomSheetProps, 'visible'>
           {canAddMore ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="添加参考图"
+              accessibilityLabel={t('customSheet.addRef')}
               disabled={pickingImages}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => undefined);
@@ -226,23 +230,23 @@ function RemakeCustomSheetContent(props: Omit<RemakeCustomSheetProps, 'visible'>
 
         {hasOverflow ? (
           <Text style={styles.quotaErrorText}>
-            {`当前总参考图超出 10 张上限，最多保留 ${props.allowedCustomMax} 张自定义参考图`}
+            {t('customSheet.overflowLimit', { max: props.allowedCustomMax })}
           </Text>
         ) : isQuotaExhausted ? (
           <Text style={styles.quotaMutedText}>
-            参考图已达 10 张上限，移除部分形象或造型图后可继续添加
+            {t('customSheet.reachedLimit')}
           </Text>
         ) : null}
 
         <TextInput
           value={draftPrompt}
           onChangeText={setDraftPrompt}
-          placeholder="补充光影、氛围或细节要求，支持添加参考图"
+          placeholder={t('customSheet.placeholder')}
           placeholderTextColor={COLORS.textMuted}
           multiline
           maxLength={REMAKE_CUSTOM_PROMPT_MAX_LENGTH}
           textAlignVertical="top"
-          accessibilityLabel="自定义补充要求输入框"
+          accessibilityLabel={t('customSheet.inputLabel')}
           style={styles.promptInput}
         />
 

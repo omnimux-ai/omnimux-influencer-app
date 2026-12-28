@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
@@ -261,12 +262,12 @@ async function completeNativeAuthSession(
   const me = await gatewayApi.fetchSelf(outcome.accessToken);
   const billing = await fetchOptionalAppBilling(outcome.accessToken);
   if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
-    return { ok: false, error: '登录状态已变更，请重试' };
+    return { ok: false, error: (getActiveLocale() === 'en' ? 'Sign-in state changed. Please retry.' : '登录状态已变更，请重试') };
   }
   const resolvedAccountKey = resolveAccountKeyFromSelf(me);
   await writeStoredToken(outcome.accessToken, resolvedAccountKey);
   if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
-    return { ok: false, error: '登录状态已变更，请重试' };
+    return { ok: false, error: (getActiveLocale() === 'en' ? 'Sign-in state changed. Please retry.' : '登录状态已变更，请重试') };
   }
   const effectiveQuota = billing.me?.enabled
     ? billing.me.balances.total_available_quota
@@ -294,7 +295,7 @@ async function completeNativeAuthSession(
     verificationUrl: null,
   });
   void get().syncStoreKitPrices(billing.catalog);
-  useToastStore.getState().show('已登录星镜拍账户', 'success');
+  useToastStore.getState().show((getActiveLocale() === 'en' ? 'Signed in to Starmiro' : '已登录星镜拍账户'), 'success');
   return { ok: true };
 }
 
@@ -457,7 +458,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             ? existingUsername
             : '星镜拍账户',
         bootstrapError:
-          error instanceof Error ? error.message : '账户信息暂时无法连接，请稍后重试',
+          error instanceof Error ? error.message : (getActiveLocale() === 'en' ? 'Could not connect to account. Please try again.' : '账户信息暂时无法连接，请稍后重试'),
       });
     }
   },
@@ -617,7 +618,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       loginGateOpen: false,
       userCodePrompt: null,
     });
-    useToastStore.getState().show('已登录体验账户', 'success');
+    useToastStore.getState().show((getActiveLocale() === 'en' ? 'Signed in to demo account' : '已登录体验账户'), 'success');
   },
 
   async applyDevAuthToken(rawToken) {
@@ -721,7 +722,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         resolvedToken = firstOutcome.token;
       } else if (firstOutcome.kind === 'browser_locked') {
         abortController.abort();
-        throw new Error('授权浏览器已打开，请先关闭后重试');
+        throw new Error((getActiveLocale() === 'en' ? 'Sign-in browser is already open. Close it and retry.' : '授权浏览器已打开，请先关闭后重试'));
       } else if (firstOutcome.kind === 'error') {
         await dismissDeviceLoginBrowser();
         if (firstOutcome.error instanceof Error && firstOutcome.error.message === 'DEVICE_POLL_ABORTED') {
@@ -737,7 +738,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           throw new Error(finalCheck.message);
         } else {
           set({ userCodePrompt: null });
-          useToastStore.getState().show('未检测到网页授权确认，请完成确认后重试', 'info');
+          useToastStore.getState().show((getActiveLocale() === 'en' ? 'Approval not detected yet. Confirm in browser and retry.' : '未检测到网页授权确认，请完成确认后重试'), 'info');
           return;
         }
       }
@@ -779,11 +780,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         verificationUrl: null,
       });
       void get().syncStoreKitPrices(billing.catalog);
-      useToastStore.getState().show('已登录星镜拍账户', 'success');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Signed in to Starmiro' : '已登录星镜拍账户'), 'success');
     } catch (err) {
       abortController.abort();
       set({ userCodePrompt: null, verificationUrl: null });
-      const msg = err instanceof Error ? err.message : '登录失败，请重试';
+      const msg = err instanceof Error ? err.message : (getActiveLocale() === 'en' ? 'Sign-in failed. Please retry.' : '登录失败，请重试');
       useToastStore.getState().show(msg, 'error');
     } finally {
       if (activeDevicePollAbort === abortController) {
@@ -864,7 +865,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         resolvedToken = firstOutcome.token;
       } else if (firstOutcome.kind === 'browser_locked') {
         abortController.abort();
-        throw new Error('授权浏览器已打开，请先关闭后重试');
+        throw new Error((getActiveLocale() === 'en' ? 'Sign-in browser is already open. Close it and retry.' : '授权浏览器已打开，请先关闭后重试'));
       } else if (firstOutcome.kind === 'error') {
         await dismissDeviceLoginBrowser();
         if (
@@ -886,7 +887,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           throw new Error(finalCheck.message);
         } else {
           set({ userCodePrompt: null, verificationUrl: null });
-          useToastStore.getState().show('未检测到网页授权确认，请完成确认后重试', 'info');
+          useToastStore.getState().show((getActiveLocale() === 'en' ? 'Approval not detected yet. Confirm in browser and retry.' : '未检测到网页授权确认，请完成确认后重试'), 'info');
           return false;
         }
       }
@@ -900,12 +901,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const granted = hasAdminTemplatePublishPermission(me);
       if (expectedAccountKey && resolvedAccountKey && resolvedAccountKey !== expectedAccountKey) {
         set({ userCodePrompt: null, verificationUrl: null });
-        useToastStore.getState().show('网页端授权账号与当前登录账号不一致，已保留当前会话', 'error');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? 'Browser account does not match current session. Session kept.' : '网页端授权账号与当前登录账号不一致，已保留当前会话'), 'error');
         return false;
       }
       if (!granted) {
         set({ userCodePrompt: null, verificationUrl: null });
-        useToastStore.getState().show('当前账号暂无模板发布权限，已保留当前会话', 'error');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? 'This account lacks publish permission. Session kept.' : '当前账号暂无模板发布权限，已保留当前会话'), 'error');
         return false;
       }
       const billing = await fetchOptionalAppBilling(resolvedToken);
@@ -944,7 +945,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       abortController.abort();
       if (!isStale()) {
         set({ userCodePrompt: null, verificationUrl: null });
-        const msg = err instanceof Error ? err.message : '授权失败，请重试';
+        const msg = err instanceof Error ? err.message : (getActiveLocale() === 'en' ? 'Authorization failed. Please retry.' : '授权失败，请重试');
         useToastStore.getState().show(msg, 'error');
       }
       return false;
@@ -960,7 +961,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   async sendSmsCode(phone) {
     if (!isValidCnMobile(phone)) {
-      return { ok: false, error: '请输入正确的 11 位中国内地手机号' };
+      return { ok: false, error: (getActiveLocale() === 'en' ? 'Enter a valid 11-digit mainland China phone number' : '请输入正确的 11 位中国内地手机号') };
     }
     const normalized = normalizeCnMobileInput(phone);
     if (get().dataMode === 'mock') {
@@ -981,10 +982,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   async signInWithSmsCode({ phone, challengeToken, code }) {
     if (!isValidCnMobile(phone)) {
-      return { ok: false, error: '请输入正确的 11 位中国内地手机号' };
+      return { ok: false, error: (getActiveLocale() === 'en' ? 'Enter a valid 11-digit mainland China phone number' : '请输入正确的 11 位中国内地手机号') };
     }
     if (!isValidSmsOtpCode(code)) {
-      return { ok: false, error: '请输入 6 位数字验证码' };
+      return { ok: false, error: (getActiveLocale() === 'en' ? 'Enter the 6-digit verification code' : '请输入 6 位数字验证码') };
     }
     const normalized = normalizeCnMobileInput(phone);
     if (get().dataMode === 'mock') {
@@ -998,7 +999,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     }
     if (!challengeToken.trim()) {
-      return { ok: false, error: '请先获取短信验证码' };
+      return { ok: false, error: (getActiveLocale() === 'en' ? 'Request a verification code first' : '请先获取短信验证码') };
     }
     const flowEpoch = ++authStateEpoch;
     activeDevicePollAbort?.abort();
@@ -1011,12 +1012,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         code: code.trim(),
       });
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
-        return { ok: false, error: '登录已取消' };
+        return { ok: false, error: (getActiveLocale() === 'en' ? 'Sign-in cancelled' : '登录已取消') };
       }
       return await completeNativeAuthSession(outcome, flowEpoch, set, get);
     } catch (err) {
       if (flowEpoch !== authStateEpoch) {
-        return { ok: false, error: '登录已取消' };
+        return { ok: false, error: (getActiveLocale() === 'en' ? 'Sign-in cancelled' : '登录已取消') };
       }
       return { ok: false, error: formatNativeAuthErrorMessage(err) };
     } finally {
@@ -1029,7 +1030,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   async signInWithWeChatOpenCode(code) {
     const trimmed = code.trim();
     if (!trimmed) {
-      return { ok: false, error: '未获取到微信授权凭据，请重试' };
+      return { ok: false, error: (getActiveLocale() === 'en' ? 'WeChat authorization code missing. Please retry.' : '未获取到微信授权凭据，请重试') };
     }
     if (get().dataMode === 'mock') {
       await get().signInDemo();
@@ -1043,12 +1044,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const outcome = await signInWithWeChatOpenAppCode(trimmed);
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
-        return { ok: false, error: '登录已取消' };
+        return { ok: false, error: (getActiveLocale() === 'en' ? 'Sign-in cancelled' : '登录已取消') };
       }
       return await completeNativeAuthSession(outcome, flowEpoch, set, get);
     } catch (err) {
       if (flowEpoch !== authStateEpoch) {
-        return { ok: false, error: '登录已取消' };
+        return { ok: false, error: (getActiveLocale() === 'en' ? 'Sign-in cancelled' : '登录已取消') };
       }
       return { ok: false, error: formatNativeAuthErrorMessage(err) };
     } finally {
@@ -1066,7 +1067,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       appId,
     });
     if (precheck === 'busy') {
-      return { ok: false, error: '登录请求正在处理中，请稍候' };
+      return { ok: false, error: (getActiveLocale() === 'en' ? 'Sign-in is already in progress.' : '登录请求正在处理中，请稍候') };
     }
     if (precheck === 'mock') {
       set({ loginBusy: true });
@@ -1129,7 +1130,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   async signInWithAppleToken({ identityToken, rawNonce }) {
     if (!identityToken.trim() || !rawNonce.trim()) {
-      return { ok: false, error: 'Apple 授权凭据缺失，请重试' };
+      return { ok: false, error: (getActiveLocale() === 'en' ? 'Apple Sign-In token missing. Please retry.' : 'Apple 授权凭据缺失，请重试') };
     }
     if (get().dataMode === 'mock') {
       await get().signInDemo();
@@ -1146,12 +1147,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         rawNonce: rawNonce.trim(),
       });
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
-        return { ok: false, error: '登录已取消' };
+        return { ok: false, error: (getActiveLocale() === 'en' ? 'Sign-in cancelled' : '登录已取消') };
       }
       return await completeNativeAuthSession(outcome, flowEpoch, set, get);
     } catch (err) {
       if (flowEpoch !== authStateEpoch) {
-        return { ok: false, error: '登录已取消' };
+        return { ok: false, error: (getActiveLocale() === 'en' ? 'Sign-in cancelled' : '登录已取消') };
       }
       return { ok: false, error: formatNativeAuthErrorMessage(err) };
     } finally {
@@ -1171,7 +1172,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!StarmiroAppleAuth.isNativeAvailable()) {
       return {
         ok: false,
-        error: '当前预览环境暂不支持原生 Apple 登录，请使用验证码或网页授权登录',
+        error: (getActiveLocale() === 'en' ? 'Apple Sign-In is unavailable in this preview. Use SMS or browser sign-in.' : '当前预览环境暂不支持原生 Apple 登录，请使用验证码或网页授权登录'),
       };
     }
     const flowEpoch = ++authStateEpoch;
@@ -1240,7 +1241,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       bootstrapError: null,
       awaitingWalletRefresh: false,
     });
-    useToastStore.getState().show('已退出登录', 'info');
+    useToastStore.getState().show((getActiveLocale() === 'en' ? 'Signed out' : '已退出登录'), 'info');
   },
 
   async refreshProfile() {
@@ -1320,7 +1321,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return billing.me;
     } catch (error) {
       set({
-        billingError: error instanceof Error ? error.message : '会员状态同步失败',
+        billingError: error instanceof Error ? error.message : (getActiveLocale() === 'en' ? 'Could not sync membership status' : '会员状态同步失败'),
       });
       return null;
     }
@@ -1416,7 +1417,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           prev.eligibility &&
           !prev.eligibility.new_user_weekly_available
         ) {
-          useToastStore.getState().show('新人专享周卡仅限首次开通体验', 'info');
+          useToastStore.getState().show((getActiveLocale() === 'en' ? 'Starter Pass is for first-time subscribers only' : '新人专享周卡仅限首次开通体验'), 'info');
           return false;
         }
         const nonRenewing = isNonRenewingSubscription(product);
@@ -1493,7 +1494,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             }
           : {}),
       });
-      useToastStore.getState().show(`已模拟开通 ${product.title}`, 'success');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? `Simulated ${product.title}` : `已模拟开通 ${product.title}`), 'success');
       if (shouldResume && resumeFn) {
         await resumeFn();
       }
@@ -1505,13 +1506,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return false;
     }
     if (!product.apple_product_id) {
-      useToastStore.getState().show('当前套餐暂未配置内购商品', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'In-app product is not configured for this plan' : '当前套餐暂未配置内购商品'), 'error');
       return false;
     }
     if (!StarmiroStoreKit.isNativeAvailable()) {
       useToastStore
         .getState()
-        .show('真机或 TestFlight 安装包支持 Apple 内购，可切换 Mock 模式演示', 'info');
+        .show((getActiveLocale() === 'en' ? 'In-app purchases require a real device or TestFlight. Use Mock mode to demo.' : '真机或 TestFlight 安装包支持 Apple 内购，可切换 Mock 模式演示'), 'info');
       return false;
     }
     set({ billingBusy: true, billingError: null });
@@ -1522,11 +1523,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return false;
       }
       if (tx.status === 'pending') {
-        useToastStore.getState().show('订单等待系统确认，完成后将自动到账', 'info');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? 'Purchase pending approval. Gems arrive automatically once confirmed.' : '订单等待系统确认，完成后将自动到账'), 'info');
         return false;
       }
       if (tx.status !== 'verified') {
-        useToastStore.getState().show('交易未完成，请稍后重试', 'error');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? 'Transaction incomplete. Please try again.' : '交易未完成，请稍后重试'), 'error');
         return false;
       }
       const verified = await gatewayApi.verifyAppleTransaction(
@@ -1559,7 +1560,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       return true;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : '内购核验失败，请稍后重试';
+      const msg = error instanceof Error ? error.message : (getActiveLocale() === 'en' ? 'Purchase verification failed. Please try again.' : '内购核验失败，请稍后重试');
       set({ billingError: msg });
       useToastStore.getState().show(msg, 'error');
       return false;
@@ -1572,7 +1573,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const state = get();
     if (state.billingBusy) return false;
     if (state.dataMode === 'mock') {
-      useToastStore.getState().show('当前为演示模式，无需恢复购买', 'info');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Demo mode does not need purchase restore' : '当前为演示模式，无需恢复购买'), 'info');
       return true;
     }
     if (!state.token || state.isGuest) {
@@ -1580,7 +1581,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return false;
     }
     if (!StarmiroStoreKit.isNativeAvailable()) {
-      useToastStore.getState().show('请在 iOS 真机或 TestFlight 中恢复购买', 'info');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Restore purchases on a real iOS device or TestFlight build' : '请在 iOS 真机或 TestFlight 中恢复购买'), 'info');
       return false;
     }
     set({ billingBusy: true, billingError: null });
@@ -1604,7 +1605,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       useToastStore.getState().show(feedback.message, feedback.tone);
       return feedback.ok;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : '恢复购买失败，请稍后重试';
+      const msg = error instanceof Error ? error.message : (getActiveLocale() === 'en' ? 'Restore failed. Please try again.' : '恢复购买失败，请稍后重试');
       set({ billingError: msg });
       useToastStore.getState().show(msg, 'error');
       return false;
@@ -1714,7 +1715,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       paywallAwaiting: false,
       awaitingWalletRefresh: false,
     });
-    useToastStore.getState().show(`已到账 ${addedCredits} 星钻`, 'success');
+    useToastStore.getState().show((getActiveLocale() === 'en' ? `Added ${addedCredits} Gems` : `已到账 ${addedCredits} 星钻`), 'success');
     if (shouldResume && resumeFn) {
       set({ pendingPaywallResumeFn: null });
       await resumeFn();
@@ -1728,7 +1729,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       billingMe: createInitialMockBillingMe(INITIAL_MOCK_CREDITS),
       onboardingGuideDismissed: false,
     });
-    useToastStore.getState().show('已重置为 40 星钻', 'info');
+    useToastStore.getState().show((getActiveLocale() === 'en' ? 'Reset to 40 Gems' : '已重置为 40 星钻'), 'info');
   },
 
   async checkWalletResume() {
@@ -1740,7 +1741,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ awaitingWalletRefresh: false, paywallAwaiting: false });
       const nextQuota = await get().refreshProfile();
       if (nextQuota != null && nextQuota > rawQuota) {
-        useToastStore.getState().show('账户星钻余额已更新', 'success');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? 'Gem balance updated' : '账户星钻余额已更新'), 'success');
         return true;
       }
       return false;
@@ -1757,7 +1758,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       awaitingWalletRefresh: false,
       pendingPaywallResumeFn: null,
     });
-    useToastStore.getState().show('充值已到账，正在继续生成', 'success');
+    useToastStore.getState().show((getActiveLocale() === 'en' ? 'Balance updated. Continuing generation.' : '充值已到账，正在继续生成'), 'success');
     if (resumeFn) {
       await resumeFn();
     }

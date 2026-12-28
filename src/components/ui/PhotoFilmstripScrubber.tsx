@@ -25,6 +25,7 @@ import {
   computeScrubberOffsetForIndex,
   resolveScrubberIndexFromOffset,
 } from '@/domain/influencer/identity-photos-grid';
+import { useI18n } from '@/stores/locale-store';
 import { COLORS, RADII, SQUIRCLE } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -49,6 +50,7 @@ export interface PhotoFilmstripScrubberProps {
  * horizontal fullscreen gallery paging with haptic ticks per frame crossed.
  */
 export function PhotoFilmstripScrubber(props: PhotoFilmstripScrubberProps) {
+  const { t } = useI18n();
   const { items, activeIndex, viewportWidth, reduceMotion, onSelectIndex } = props;
   const accent = useThemeAccent();
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -126,7 +128,7 @@ export function PhotoFilmstripScrubber(props: PhotoFilmstripScrubberProps) {
             <Pressable
               key={item.key}
               accessibilityRole="button"
-              accessibilityLabel={item.accessibilityLabel ?? `切换至第 ${index + 1} 张`}
+              accessibilityLabel={item.accessibilityLabel ?? t('common.switchToPhotoIndex', { index: index + 1 })}
               accessibilityState={{ selected: isActive }}
               hitSlop={4}
               onPress={() => {

@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import { isLiveAccountScope, type IdentityStorageScope } from './identity-scope';
 import { mergeWorksWithLocalImports } from './local-works';
 import type {
@@ -115,12 +116,12 @@ export function buildOptimisticStylingTask(params: {
     },
     params: [
       params.source === 'retouch'
-        ? 'AI 修图'
+        ? (getActiveLocale() === 'en' ? 'AI Retouch' : 'AI 修图')
         : params.outputViewMode === 'six_view'
-          ? '六视图'
+          ? (getActiveLocale() === 'en' ? '6-View' : '六视图')
           : params.outputViewMode === 'three_view'
-            ? '三视图'
-            : '真人妆造',
+            ? (getActiveLocale() === 'en' ? '3-View' : '三视图')
+            : (getActiveLocale() === 'en' ? 'Look Studio' : '真人妆造'),
       params.modelLabel,
       params.modelVersion || '',
       params.resolution,

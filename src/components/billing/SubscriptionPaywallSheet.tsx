@@ -26,6 +26,7 @@ import {
   type PlanBenefitIconKey,
   type StorePriceMap,
 } from '@/domain/influencer/app-billing';
+import { useI18n } from '@/stores/locale-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -68,6 +69,7 @@ function renderBenefitIcon(id: PlanBenefitIconKey, color: string) {
 }
 
 export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
+  const { locale, t } = useI18n();
   const accent = useThemeAccent();
   const {
     tab,
@@ -95,7 +97,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
     reduceMotionRef.current = reduceMotion;
   }, [reduceMotion]);
 
-  const subscriptionCards = buildSubscriptionPlanCards(subscriptions, billingMe);
+  const subscriptionCards = buildSubscriptionPlanCards(subscriptions, billingMe, locale);
   const items = tab === 'subscription' ? subscriptionCards : addonPacks;
   const activeProduct: AppBillingProduct | null =
     items.find((p) => p.sku_code === selectedSku) ?? items[0] ?? null;
@@ -105,7 +107,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
 
   const benefitItems =
     tab === 'subscription' && activeProduct
-      ? buildSubscriptionBenefitGrid(activeProduct)
+      ? buildSubscriptionBenefitGrid(activeProduct, locale)
       : [];
 
   const scrollCardIntoView = useCallback((index: number, count: number, animated: boolean) => {
@@ -150,11 +152,11 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
     const selected = product.sku_code === (activeProduct?.sku_code ?? '');
     const primaryPrice = resolveProductPrimaryDisplayPrice(product, storePrices);
     const priceParts = splitDisplayPrice(primaryPrice.displayPrice);
-    const cardTitle = formatPlanCardTitle(product);
+    const cardTitle = formatPlanCardTitle(product, locale);
     const monthlyPeer =
       tab === 'subscription' ? findMonthlyPeerPlan(product, subscriptions) : null;
-    const subLabel = formatPlanCardSubLabel(product, storePrices);
-    const footerLabel = formatPlanCardFooterLabel(product, monthlyPeer, storePrices);
+    const subLabel = formatPlanCardSubLabel(product, storePrices, locale);
+    const footerLabel = formatPlanCardFooterLabel(product, monthlyPeer, storePrices, locale);
 
     return (
       <SpringPressable
@@ -251,8 +253,8 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
         value={tab}
         onChange={onTabChange}
         options={[
-          { value: 'subscription', label: '会员订阅' },
-          { value: 'addon_pack', label: '星钻加油' },
+          { value: 'subscription', label: t('billing.tabSubscriptions') },
+          { value: 'addon_pack', label: t('billing.tabPacks') },
         ]}
       />
 
@@ -260,7 +262,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeaderRow}>
             <View style={styles.headerHairline} />
-            <Text style={styles.sectionHeaderTitle}>专享权益</Text>
+            <Text style={styles.sectionHeaderTitle}>{t('billing.perksTitle')}</Text>
             <View style={styles.headerHairline} />
           </View>
           <View style={styles.benefitPanel}>
@@ -301,7 +303,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
         <View style={styles.sectionHeaderRow}>
           <View style={styles.headerHairline} />
           <Text style={styles.sectionHeaderTitle}>
-            {tab === 'subscription' ? '选择套餐' : '选择加油包'}
+            {tab === 'subscription' ? t('billing.selectPlan') : t('billing.selectPack')}
           </Text>
           <View style={styles.headerHairline} />
         </View>
@@ -330,38 +332,38 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
 
       {activeProduct ? (
         <Text style={styles.disclosure}>
-          {formatBillingRenewalDisclosure(activeProduct, storePrices)}
+          {formatBillingRenewalDisclosure(activeProduct, storePrices, locale)}
         </Text>
       ) : null}
 
       <View style={styles.legalRow}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="恢复购买"
+          accessibilityLabel={t('billing.restore')}
           disabled={busy}
           onPress={onRestorePurchases}
           style={({ pressed }) => [styles.legalLink, pressed && styles.pressed]}
         >
-          <Text style={styles.legalLinkText}>恢复购买</Text>
+          <Text style={styles.legalLinkText}>{t('billing.restore')}</Text>
         </Pressable>
         {onOpenTerms ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="服务条款"
+            accessibilityLabel={t('billing.terms')}
             onPress={onOpenTerms}
             style={({ pressed }) => [styles.legalLink, pressed && styles.pressed]}
           >
-            <Text style={styles.legalLinkText}>服务条款</Text>
+            <Text style={styles.legalLinkText}>{t('billing.terms')}</Text>
           </Pressable>
         ) : null}
         {onOpenPrivacy ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="隐私政策"
+            accessibilityLabel={t('billing.privacy')}
             onPress={onOpenPrivacy}
             style={({ pressed }) => [styles.legalLink, pressed && styles.pressed]}
           >
-            <Text style={styles.legalLinkText}>隐私政策</Text>
+            <Text style={styles.legalLinkText}>{t('billing.privacy')}</Text>
           </Pressable>
         ) : null}
       </View>

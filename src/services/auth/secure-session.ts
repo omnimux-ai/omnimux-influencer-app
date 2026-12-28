@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
@@ -112,8 +113,11 @@ export async function startDeviceLogin(opts?: {
   scopeProfile?: 'personal' | 'influencer_admin';
 }): Promise<DeviceCodeStart> {
   let res: Response;
+  const isEn = getActiveLocale() === 'en';
   const payload: Record<string, string> = {
-    client_name: Platform.OS === 'web' ? '星镜拍 H5' : '星镜拍 iOS/Android App',
+    client_name: Platform.OS === 'web'
+      ? isEn ? 'Starmiro Web' : '星镜拍 H5'
+      : isEn ? 'Starmiro App' : '星镜拍 iOS/Android App',
   };
   if (opts?.scopeProfile === 'influencer_admin') {
     payload.scope_profile = 'influencer_admin';
@@ -130,7 +134,11 @@ export async function startDeviceLogin(opts?: {
     );
   } catch (error) {
     if (isRequestTimeoutError(error)) {
-      throw new Error('登录服务连接超时，请稍后重试');
+      throw new Error(
+        getActiveLocale() === 'en'
+          ? 'Sign-in service timed out. Please try again.'
+          : '登录服务连接超时，请稍后重试',
+      );
     }
     throw error;
   }
@@ -140,7 +148,12 @@ export async function startDeviceLogin(opts?: {
     data?: DeviceCodeStart;
   };
   if (!res.ok || !body.success || !body.data) {
-    throw new Error(body.message || '无法发起设备登录，请稍后重试');
+    throw new Error(
+      body.message ||
+        (getActiveLocale() === 'en'
+          ? 'Could not start browser sign-in. Please try again.'
+          : '无法发起设备登录，请稍后重试'),
+    );
   }
   return body.data;
 }
@@ -200,10 +213,19 @@ export async function checkDeviceLoginTokenOnce(deviceCode: string): Promise<Dev
     return { status: 'pending', slowDown: body.code === 'slow_down' };
   }
   if (body.code === 'access_denied' || body.code === 'expired_token') {
-    return { status: 'denied', message: body.message || '授权已取消或超时' };
+    return {
+      status: 'denied',
+      message:
+        body.message ||
+        (getActiveLocale() === 'en' ? 'Authorization cancelled or expired' : '授权已取消或超时'),
+    };
   }
   if (res.status >= 500) {
-    throw new Error(`登录服务暂时不可用 (${res.status})`);
+    throw new Error(
+      getActiveLocale() === 'en'
+        ? `Sign-in service unavailable (${res.status})`
+        : `登录服务暂时不可用 (${res.status})`,
+    );
   }
   return { status: 'pending' };
 }
@@ -250,7 +272,11 @@ export async function pollDeviceLoginToken(
       }
       consecutiveNetworkErrors += 1;
       if (consecutiveNetworkErrors >= 5) {
-        throw new Error('网络波动，请检查连接后重试登录');
+        throw new Error(
+          getActiveLocale() === 'en'
+            ? 'Connection unstable. Check your network and try again.'
+            : '网络波动，请检查连接后重试登录',
+        );
       }
       continue;
     }
@@ -264,5 +290,9 @@ export async function pollDeviceLoginToken(
       waitMs += 2000;
     }
   }
-  throw new Error('登录超时，请重新发起授权');
+  throw new Error(
+    getActiveLocale() === 'en'
+      ? 'Sign-in timed out. Please start again.'
+      : '登录超时，请重新发起授权',
+  );
 }

@@ -3,6 +3,7 @@ import { Scan } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { computeAspectRatioIconSize } from '@/domain/influencer/styling';
 import type { IdentityAspectRatio } from '@/domain/influencer/types';
+import { useI18n } from '@/stores/locale-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -20,6 +21,7 @@ interface AspectRatioPickerProps {
 }
 
 export function AspectRatioPicker(props: AspectRatioPickerProps) {
+  const { t } = useI18n();
   const accent = useThemeAccent();
   const columns = Math.max(1, props.columns ?? 4);
   const rows: (AspectRatioOption | null)[][] = [];
@@ -32,7 +34,7 @@ export function AspectRatioPicker(props: AspectRatioPickerProps) {
   }
 
   return (
-    <View style={styles.grid} accessibilityRole="radiogroup" accessibilityLabel="画面比例">
+    <View style={styles.grid} accessibilityRole="radiogroup" accessibilityLabel={t('common.aspectRatio')}>
       {rows.map((row, rowIndex) => (
         <View key={`ratio-row-${rowIndex}`} style={styles.row}>
           {row.map((opt, colIndex) => {
@@ -49,7 +51,7 @@ export function AspectRatioPicker(props: AspectRatioPickerProps) {
               <Pressable
                 key={opt.value}
                 accessibilityRole="radio"
-                accessibilityLabel={`画面比例 ${opt.label}`}
+                accessibilityLabel={t('common.aspectRatioOption', { label: opt.label })}
                 accessibilityState={{ selected: active, disabled }}
                 disabled={disabled}
                 onPress={() => {

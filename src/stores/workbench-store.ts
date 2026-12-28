@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import { Asset as ExpoAsset } from 'expo-asset';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
@@ -1444,7 +1445,7 @@ async function uploadLocalOrAssetImageToGateway(params: {
       if (meta.bytes > 0) {
         const check = validateImageCandidate(meta);
         if (!check.ok) {
-          throw new GatewayError(check.reason || '图片校验失败');
+          throw new GatewayError(check.reason || (getActiveLocale() === 'en' ? 'Image check failed' : '图片校验失败'));
         }
       }
       const ext =
@@ -1458,7 +1459,7 @@ async function uploadLocalOrAssetImageToGateway(params: {
         purpose: 'influencer_reusable_image',
       });
       if (!uploaded.fileUrl) {
-        throw new GatewayError('图片上传失败，请重新选择图片');
+        throw new GatewayError((getActiveLocale() === 'en' ? 'Image upload failed. Please pick another image.' : '图片上传失败，请重新选择图片'));
       }
       return {
         url: uploaded.fileUrl,
@@ -1530,13 +1531,13 @@ async function uploadUpscaleLocalImageToGateway(params: {
     return { url: reusableRemote, expiresAt: item.remoteUrlExpiresAt };
   }
   if (typeof item.uri === 'string' && item.uri.startsWith('mock://')) {
-    throw new GatewayError('Live 模式请选取真实图片文件');
+    throw new GatewayError((getActiveLocale() === 'en' ? 'In Live mode, pick a real image file.' : 'Live 模式请选取真实图片文件'));
   }
   if (typeof item.uri === 'string' && item.uri.startsWith('http')) {
     return { url: item.uri };
   }
   if (typeof item.uri !== 'string') {
-    throw new GatewayError('Live 模式请从相册或云端作品选择图片');
+    throw new GatewayError((getActiveLocale() === 'en' ? 'In Live mode, pick an image from Photos or Works.' : 'Live 模式请从相册或云端作品选择图片'));
   }
   const sourceUri = item.uri;
   const doUpload = async (): Promise<UploadedRemoteFile> => {
@@ -1576,7 +1577,7 @@ async function uploadUpscaleLocalImageToGateway(params: {
       purpose: 'influencer_reusable_image',
     });
     if (!uploaded.fileUrl) {
-      throw new GatewayError('图片上传失败，请重新选择图片');
+      throw new GatewayError((getActiveLocale() === 'en' ? 'Image upload failed. Please pick another image.' : '图片上传失败，请重新选择图片'));
     }
     return {
       url: uploaded.fileUrl,
@@ -1628,11 +1629,11 @@ async function uploadLocalVideoToGateway(params: {
       fallbackMime,
     });
     if (videoMeta.bytes <= 0) {
-      throw new GatewayError('无法读取所选视频文件，请重新选取');
+      throw new GatewayError((getActiveLocale() === 'en' ? 'Could not read selected video. Please pick again.' : '无法读取所选视频文件，请重新选取'));
     }
     if (params.maxBytes && params.maxBytes > 0 && videoMeta.bytes > params.maxBytes) {
       const mb = Math.max(1, Math.round(params.maxBytes / (1024 * 1024)));
-      throw new GatewayError(`视频大小不能超过 ${mb} MB`);
+      throw new GatewayError((getActiveLocale() === 'en' ? `Video must be ${mb} MB or smaller` : `视频大小不能超过 ${mb} MB`));
     }
     resolvedBytes = videoMeta.bytes;
     resolvedMime = videoMeta.mimeType;
@@ -1650,7 +1651,7 @@ async function uploadLocalVideoToGateway(params: {
       purpose: 'influencer_app_reference_video',
     });
     if (!uploaded.fileUrl) {
-      throw new GatewayError('视频上传失败，请重新选取');
+      throw new GatewayError((getActiveLocale() === 'en' ? 'Video upload failed. Please pick again.' : '视频上传失败，请重新选取'));
     }
     return {
       url: uploaded.fileUrl,
@@ -1807,7 +1808,7 @@ async function resolveAndUploadRefVideoToGateway(params: {
       fallbackMime: effectiveContainer === 'mov' ? 'video/quicktime' : 'video/mp4',
     });
     if (videoMeta.bytes <= 0) {
-      throw new GatewayError('无法读取参考视频文件，请重新提取或选取');
+      throw new GatewayError((getActiveLocale() === 'en' ? 'Could not read reference video. Extract or pick again.' : '无法读取参考视频文件，请重新提取或选取'));
     }
     knownBytes = videoMeta.bytes;
     knownMime = videoMeta.mimeType;
@@ -1825,7 +1826,7 @@ async function resolveAndUploadRefVideoToGateway(params: {
       purpose: 'influencer_app_reference_video',
     });
     if (!uploadedVid.fileUrl) {
-      throw new GatewayError('参考视频上传失败，请重新选取');
+      throw new GatewayError((getActiveLocale() === 'en' ? 'Reference video upload failed. Please pick again.' : '参考视频上传失败，请重新选取'));
     }
     return {
       url: uploadedVid.fileUrl,
@@ -2149,7 +2150,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             submission_phase: undefined,
             progress: 0,
             ...(quoted > 0 ? { needed_credits: quoted } : {}),
-            fail_reason: err.message || '星钻不足',
+            fail_reason: err.message || (getActiveLocale() === 'en' ? 'Not enough Gems' : '星钻不足'),
           },
           extraTransform: job.onRollback,
         });
@@ -3454,10 +3455,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           const matched = allTemplates.find((item) => item.id === id);
           return matched ? { status: 'found', template: matched } : { status: 'not_found' };
         } catch {
-          return { status: 'error', message: '模板加载失败，请稍后重试' };
+          return { status: 'error', message: (getActiveLocale() === 'en' ? 'Could not load template. Please try again.' : '模板加载失败，请稍后重试') };
         }
       }
-      return { status: 'error', message: '模板加载失败，请稍后重试' };
+      return { status: 'error', message: (getActiveLocale() === 'en' ? 'Could not load template. Please try again.' : '模板加载失败，请稍后重试') };
     }
   },
 
@@ -3675,7 +3676,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (!nextIdentities.some((x) => x.id === id)) return;
     set({ identities: nextIdentities, defaultIdentityId: id, selectedIdentityId: id });
     void savePersistedIdentities(scope, nextIdentities, id);
-    useToastStore.getState().show(`已将「${target.name}」设为默认`, 'success');
+    useToastStore.getState().show((getActiveLocale() === 'en' ? `Set "${target.name}" as default` : `已将「${target.name}」设为默认`), 'success');
   },
 
   selectIdentityForRemake(id) {
@@ -3881,7 +3882,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       resolvedSubjects.length === 0 ||
       (auth.dataMode === 'live' && resolvedSubjects.some((item) => typeof item.uri !== 'string'))
     ) {
-      useToastStore.getState().show('请先上传素颜原片', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Upload a base photo first' : '请先上传素颜原片'), 'error');
       return false;
     }
     const primarySubject = resolvedSubjects[0];
@@ -3905,7 +3906,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       ? input.outputViewMode!
       : 'single';
     const sheetModeLabel = getStylingOutputViewModeLabel(effectiveOutputViewMode);
-    const defaultSheetTitle = effectiveOutputViewMode === 'six_view' ? '人物六视图' : '人物三视图';
+    const defaultSheetTitle = getActiveLocale() === 'en' ? (effectiveOutputViewMode === 'six_view' ? '6-View Sheet' : '3-View Sheet') : (effectiveOutputViewMode === 'six_view' ? '人物六视图' : '人物三视图');
     const effectiveAspectRatio: IdentityAspectRatio = isStudioSheet
       ? THREE_VIEW_LOCKED_ASPECT_RATIO
       : input.aspectRatio;
@@ -3944,7 +3945,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   template_id: item.publicAsset.asset_id,
                   revision: item.publicAsset.revision,
                   variant: item.publicAsset.variant,
-                  title: item.title || '云端素材',
+                  title: item.title || (getActiveLocale() === 'en' ? 'Cloud Asset' : '云端素材'),
                 },
               ];
             }
@@ -3953,7 +3954,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               {
                 slot: retouchRefSlot,
                 url: `https://placeholder.invalid/retouch-ref-${idx}.jpg`,
-                title: item.title || '修图参考图',
+                title: item.title || (getActiveLocale() === 'en' ? 'Retouch Ref' : '修图参考图'),
               },
             ];
           })
@@ -4026,10 +4027,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       ? rawTitle &&
         rawTitle !== '定制妆造' &&
         rawTitle !== '人物三视图' &&
-        rawTitle !== '人物六视图'
+        rawTitle !== '人物六视图' &&
+        rawTitle !== 'Custom Look' &&
+        rawTitle !== '3-View Sheet' &&
+        rawTitle !== '6-View Sheet'
         ? `${rawTitle} ${sheetModeLabel}`
         : defaultSheetTitle
-      : rawTitle || '定妆新造型';
+      : rawTitle || (getActiveLocale() === 'en' ? 'New Look' : '定妆新造型');
 
     const useFreeOnboardingSingleView = Boolean(
       input.autoSaveAsDefaultIdentity &&
@@ -4110,10 +4114,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         },
         params: [
           input.source === 'retouch'
-            ? 'AI 修图'
+            ? (getActiveLocale() === 'en' ? 'AI Retouch' : 'AI 修图')
             : isStudioSheet
               ? sheetModeLabel
-              : '真人妆造',
+              : (getActiveLocale() === 'en' ? 'Look Styling' : '真人妆造'),
           getIdentityModelMeta(tierSpec.modelId).label,
           tierSpec.modelVersion || '',
           tierSpec.resolution,
@@ -4135,7 +4139,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }));
       useToastStore
         .getState()
-        .show(input.source === 'retouch' ? '已提交 AI 修图任务' : '已提交妆造生成任务', 'success');
+        .show(input.source === 'retouch' ? (getActiveLocale() === 'en' ? 'Submitted AI Retouch task' : '已提交 AI 修图任务') : (getActiveLocale() === 'en' ? 'Submitted styling task' : '已提交妆造生成任务'), 'success');
 
       const tick = () => {
         if (getCurrentStorageScope() !== 'mock') return;
@@ -4246,7 +4250,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     }
 
     if (get().gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Mobile creation is not enabled on the server yet' : '网关暂未开启移动端创建权限，请检查服务端配置'), 'error');
       return false;
     }
 
@@ -4280,7 +4284,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         kind: 'styling',
         scope: startScope,
         quotedCredits: quoted,
-        fallbackErrorMessage: '造型生成失败',
+        fallbackErrorMessage: (getActiveLocale() === 'en' ? 'Styling failed' : '造型生成失败'),
         isUploadsReady: (scope) =>
           areStylingUploadsReadyInCache(input, scope, get().identities),
         execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
@@ -4414,7 +4418,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           const uploadedSubjectUrls: string[] = [];
           for (const entry of uploadedSubjectEntries) {
             if (!entry.url) {
-              throw new GatewayError('原片上传失败，请重新选择照片');
+              throw new GatewayError((getActiveLocale() === 'en' ? 'Base photo upload failed. Please pick again.' : '原片上传失败，请重新选择照片'));
             }
             uploadedSubjectUrls.push(entry.url);
           }
@@ -4484,15 +4488,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           }
           for (const { slot, uploadedRefUrl } of uploadedSlots) {
             if (!uploadedRefUrl) {
-              throw new GatewayError('参考图上传失败，请重新选择图片');
+              throw new GatewayError((getActiveLocale() === 'en' ? 'Reference upload failed. Please pick again.' : '参考图上传失败，请重新选择图片'));
             }
             resolvedRefs[slot] = {
               slot,
               url: uploadedRefUrl,
               title:
                 input.source === 'retouch'
-                  ? '修图参考图'
-                  : `自选${getStylingCategoryLabel(slot)}`,
+                  ? (getActiveLocale() === 'en' ? 'Retouch Ref' : '修图参考图')
+                  : (getActiveLocale() === 'en' ? `Custom ${getStylingCategoryLabel(slot)}` : `自选${getStylingCategoryLabel(slot)}`),
             };
           }
           const uploadedRetouchRefs: StylingReferenceInput[] = [];
@@ -4506,7 +4510,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   publicStyleReferenceKey(item.publicAsset),
                 );
                 if (!resolvedUrl) {
-                  throw new GatewayError('参考素材已不可用，请重新选择');
+                  throw new GatewayError((getActiveLocale() === 'en' ? 'Reference asset is no longer available. Pick another.' : '参考素材已不可用，请重新选择'));
                 }
                 uploadedRetouchRefs.push({
                   slot: item.publicAsset.usage,
@@ -4515,21 +4519,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   template_id: item.publicAsset.asset_id,
                   revision: item.publicAsset.revision,
                   variant: item.publicAsset.variant,
-                  title: item.title || '云端素材',
+                  title: item.title || (getActiveLocale() === 'en' ? 'Cloud Asset' : '云端素材'),
                 });
                 continue;
               }
               if (!retouchSlotNow) {
-                throw new GatewayError('当前服务端暂未开启参考图槽位，请移除参考图后重试');
+                throw new GatewayError((getActiveLocale() === 'en' ? 'Reference image slot is disabled on server. Remove it and retry.' : '当前服务端暂未开启参考图槽位，请移除参考图后重试'));
               }
               const uploadedRefUrl = uploadedRetouchByIndex.get(index);
               if (!uploadedRefUrl) {
-                throw new GatewayError('参考图上传失败，请重新选择图片');
+                throw new GatewayError((getActiveLocale() === 'en' ? 'Reference upload failed. Please pick again.' : '参考图上传失败，请重新选择图片'));
               }
               uploadedRetouchRefs.push({
                 slot: retouchSlotNow,
                 url: uploadedRefUrl,
-                title: item.title || '修图参考图',
+                title: item.title || (getActiveLocale() === 'en' ? 'Retouch Ref' : '修图参考图'),
               });
             }
           }
@@ -4738,7 +4742,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const entry = history.find((h) => h.id === activeId) ?? history[0];
     if (!entry) return null;
 
-    const finalName = (name ?? '').trim() || entry.title || '定制妆造形象';
+    const finalName = (name ?? '').trim() || entry.title || (getActiveLocale() === 'en' ? 'Styled Look' : '定制妆造形象');
     const newId = entry.taskId ? `gw_${entry.taskId}` : `styl_${Date.now()}`;
     const identityRecord: StreamerIdentity = {
       id: newId,
@@ -4747,7 +4751,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       shotsCount: 1,
       has360: false,
       polishLevel: 'studio',
-      polishLabel: '真人妆造',
+      polishLabel: getActiveLocale() === 'en' ? 'Look Styling' : '真人妆造',
       makeupId: entry.modelId,
       makeupLabel: getIdentityModelMeta(entry.modelId).label,
       previewAsset: entry.imageUri,
@@ -4784,14 +4788,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     void savePersistedIdentities(scope, nextIdentities, nextDefaultId);
     useToastStore
       .getState()
-      .show(setAsDefault !== false ? '已存入形象库并设为默认' : '已存入形象库', 'success');
+      .show(setAsDefault !== false ? (getActiveLocale() === 'en' ? 'Saved to My Looks as default' : '已存入形象库并设为默认') : (getActiveLocale() === 'en' ? 'Saved to My Looks' : '已存入形象库'), 'success');
     return identityRecord;
   },
 
   renameIdentity(identityId, nextName) {
     const normalized = normalizeIdentityName(nextName);
     if (!normalized) {
-      useToastStore.getState().show('名称不能为空', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Name cannot be empty' : '名称不能为空'), 'error');
       return false;
     }
     const currList = get().identities;
@@ -4833,7 +4837,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         selectedIdentityId: existing.id,
       });
       void savePersistedIdentities(scope, nextIdentities, existing.id);
-      useToastStore.getState().show('已在形象库中设为默认形象', 'success');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Set as default in My Looks' : '已在形象库中设为默认形象'), 'success');
       return existing;
     }
 
@@ -4850,14 +4854,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       selectedIdentityId: record.id,
     });
     void savePersistedIdentities(scope, nextIdentities, record.id);
-    useToastStore.getState().show('已存入形象库并设为默认', 'success');
+    useToastStore.getState().show((getActiveLocale() === 'en' ? 'Saved to My Looks as default' : '已存入形象库并设为默认'), 'success');
     return record;
   },
 
   async importAlbumIdentity(input) {
     const { accepted, firstError } = validateAlbumIdentityCandidates(input.photos);
     if (accepted.length === 0) {
-      useToastStore.getState().show(firstError || '请先选择有效的照片', 'error');
+      useToastStore.getState().show(firstError || (getActiveLocale() === 'en' ? 'Select a valid photo first' : '请先选择有效的照片'), 'error');
       return null;
     }
 
@@ -4900,7 +4904,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       await savePersistedIdentities(startScope, nextIdentities, nextDefaultId);
       return newIdentity;
     } catch (err) {
-      useToastStore.getState().show(err instanceof Error ? err.message : '导入形象失败', 'error');
+      useToastStore.getState().show(err instanceof Error ? err.message : (getActiveLocale() === 'en' ? 'Could not import look' : '导入形象失败'), 'error');
       return null;
     } finally {
       set({ submitting: false });
@@ -5047,7 +5051,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       nextImages.push({
         ...item,
         uri: cleanUri,
-        label: item.label || '自定义参考图',
+        label: item.label || (getActiveLocale() === 'en' ? 'Custom Ref' : '自定义参考图'),
       });
       if (nextImages.length >= REMAKE_CUSTOM_MAX_IMAGES) break;
     }
@@ -5999,7 +6003,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
     const state = get();
     if (auth.dataMode === 'live' && state.gatewayCapabilities.styleExtractAvailable === false) {
-      useToastStore.getState().show('当前环境暂不支持元素提取，可点击直接用原图', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Extraction is unavailable here. Use the original image.' : '当前环境暂不支持元素提取，可点击直接用原图'), 'error');
       return false;
     }
 
@@ -6233,7 +6237,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         const remoteSourceUrl = uploadedSource?.url;
 
         if (!remoteSourceUrl) {
-          throw new GatewayError('参考图上传失败，请重新选择图片或截取画面');
+          throw new GatewayError((getActiveLocale() === 'en' ? 'Reference upload failed. Pick an image or grab a frame again.' : '参考图上传失败，请重新选择图片或截取画面'));
         }
         if (!isRunActive('live')) return;
 
@@ -6266,7 +6270,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               ? normalizedTask.image_uri
               : '';
           if (!resultUrl) {
-            throw new GatewayError('元素提取未返回有效结果图，请重试');
+            throw new GatewayError((getActiveLocale() === 'en' ? 'Extraction returned no image. Please retry.' : '元素提取未返回有效结果图，请重试'));
           }
           activeStyleExtractTokens.delete(dim);
           const persistScope = getCurrentStorageScope();
@@ -6378,7 +6382,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           return;
         }
         if (created.status === 'failed' || created.status === 'failed_credits') {
-          finishFailure(created.fail_reason || '元素提取失败，请重新提取或使用原图');
+          finishFailure(created.fail_reason || (getActiveLocale() === 'en' ? 'Extraction failed. Retry or use original.' : '元素提取失败，请重新提取或使用原图'));
           return;
         }
 
@@ -6386,7 +6390,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         const pollNext = (attempt: number, retryAfterSec?: number) => {
           if (!isRunActive('live')) return;
           if (attempt > MAX_POLL_ATTEMPTS) {
-            finishFailure('元素提取超时，请重新提取或直接使用原图');
+            finishFailure((getActiveLocale() === 'en' ? 'Extraction timed out. Retry or use original.' : '元素提取超时，请重新提取或直接使用原图'));
             return;
           }
           const delayMs = computeNextExtractPollDelayMs(attempt, retryAfterSec);
@@ -6404,8 +6408,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   finishFailure(
                     polled.fail_reason ||
                       (polled.status === 'failed_credits'
-                        ? '星钻不足，请充值后再试'
-                        : '元素提取失败，请重新提取或使用原图'),
+                        ? (getActiveLocale() === 'en' ? 'Not enough Gems. Top up and retry.' : '星钻不足，请充值后再试')
+                        : (getActiveLocale() === 'en' ? 'Extraction failed. Retry or use original.' : '元素提取失败，请重新提取或使用原图')),
                   );
                   return;
                 }
@@ -6424,7 +6428,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   patchRecord({
                     status: 'failed',
                     progress: 0,
-                    errorMessage: '登录已失效，请重新登录后重试',
+                    errorMessage: (getActiveLocale() === 'en' ? 'Session expired. Sign in again and retry.' : '登录已失效，请重新登录后重试'),
                   });
                   return;
                 }
@@ -6437,7 +6441,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   return;
                 }
                 finishFailure(
-                  err instanceof Error ? err.message : '元素提取状态查询失败，请重试',
+                  err instanceof Error ? err.message : (getActiveLocale() === 'en' ? 'Could not check extraction status. Please retry.' : '元素提取状态查询失败，请重试'),
                 );
               });
           });
@@ -6452,16 +6456,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           patchRecord({
             status: 'failed',
             progress: 0,
-            errorMessage: '登录已失效，请重新登录后重试',
+            errorMessage: (getActiveLocale() === 'en' ? 'Session expired. Sign in again and retry.' : '登录已失效，请重新登录后重试'),
           });
           return;
         }
         const message =
           err instanceof GatewayError && err.isInsufficientCredits
-            ? '星钻不足，请先充值或直接用原图'
+            ? (getActiveLocale() === 'en' ? 'Not enough Gems. Top up or use original.' : '星钻不足，请先充值或直接用原图')
             : err instanceof Error
               ? err.message
-              : '元素提取失败，请重新提取或使用原图';
+              : (getActiveLocale() === 'en' ? 'Extraction failed. Retry or use original.' : '元素提取失败，请重新提取或使用原图');
         patchRecord({
           status: 'failed',
           progress: 0,
@@ -6589,11 +6593,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     );
 
     if (!activeIdentity) {
-      useToastStore.getState().show('请先创建或选择出镜形象', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Create or select a look first' : '请先创建或选择出镜形象'), 'error');
       return false;
     }
     if (!state.refVideo) {
-      useToastStore.getState().show('请先选取参考视频', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Choose a reference video first' : '请先选取参考视频'), 'error');
       return false;
     }
 
@@ -6605,13 +6609,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (extractGate.blocked) {
       const dimLabel = extractGate.activeDim
         ? STYLE_EXTRACT_DIM_META[extractGate.activeDim].label
-        : '造型';
+        : (getActiveLocale() === 'en' ? 'Styling' : '造型');
       useToastStore
         .getState()
         .show(
           extractGate.reason === 'failed'
-            ? `${dimLabel}参考生成失败，请重新提取或使用原图`
-            : `${dimLabel}参考正在生成中，请稍候`,
+            ? (getActiveLocale() === 'en' ? `${dimLabel} extraction failed. Retry or use original.` : `${dimLabel}参考生成失败，请重新提取或使用原图`)
+            : (getActiveLocale() === 'en' ? `${dimLabel} is still extracting. Please wait.` : `${dimLabel}参考正在生成中，请稍候`),
           'error',
         );
       return false;
@@ -6633,7 +6637,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         return false;
       }
       if (state.gatewayCapabilities.creationEnabled === false) {
-        useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? 'Mobile creation is not enabled on the server yet' : '网关暂未开启移动端创建权限，请检查服务端配置'), 'error');
         return false;
       }
       if (opts?.qualityTier) {
@@ -6644,7 +6648,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             state.gatewayCapabilities,
           )
         ) {
-          useToastStore.getState().show('当前所选视频质量暂不可用，请切换其他档位', 'error');
+          useToastStore.getState().show((getActiveLocale() === 'en' ? 'Selected video quality is unavailable. Try another tier.' : '当前所选视频质量暂不可用，请切换其他档位'), 'error');
           return false;
         }
         targetResolution = '720p';
@@ -6653,14 +6657,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         }
       } else if (opts?.resolution) {
         if (!isVideoResolutionAvailable(opts.resolution, 'live', state.gatewayCapabilities)) {
-          useToastStore.getState().show('当前所选视频质量暂不可用，请切换其他档位', 'error');
+          useToastStore.getState().show((getActiveLocale() === 'en' ? 'Selected video quality is unavailable. Try another tier.' : '当前所选视频质量暂不可用，请切换其他档位'), 'error');
           return false;
         }
         targetResolution = opts.resolution;
       } else {
         const preferred = resolvePreferredVideoResolution(state.gatewayCapabilities);
         if (!preferred) {
-          useToastStore.getState().show('当前视频生成通道暂不可用，请稍后重试', 'error');
+          useToastStore.getState().show(getActiveLocale() === 'en' ? 'Video generation is temporarily unavailable. Please retry.' : '当前视频生成通道暂不可用，请稍后重试', 'error');
           return false;
         }
         targetResolution = preferred;
@@ -6700,7 +6704,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       mockPresets: STYLE_PRESETS,
     });
     if (unavailableDims.length) {
-      useToastStore.getState().show('请重新选择造型参考', 'error');
+      useToastStore.getState().show(getActiveLocale() === 'en' ? 'Please reselect the styling reference' : '请重新选择造型参考', 'error');
       return false;
     }
 
@@ -6710,7 +6714,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       customRefs: state.remakeCustomImages,
     });
     if (countOmittedCustomRefImages({ plan: refPlan, customRefs: state.remakeCustomImages }) > 0) {
-      useToastStore.getState().show('参考图总数超过 10 张上限，请移除部分自定义或造型参考图', 'error');
+      useToastStore.getState().show(getActiveLocale() === 'en' ? 'Max 10 reference images total. Remove some first.' : '参考图总数超过 10 张上限，请移除部分自定义或造型参考图', 'error');
       return false;
     }
 
@@ -6774,13 +6778,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         },
         params: [
           activeIdentity.name,
-          '深度动捕',
+          getActiveLocale() === 'en' ? 'Motion Remake' : '深度动捕',
           targetQualityTier === 'fast'
-            ? '720P 快速'
+            ? (getActiveLocale() === 'en' ? '720P Fast' : '720P 快速')
             : targetQualityTier === 'pro'
-              ? '720P 精修'
+              ? (getActiveLocale() === 'en' ? '720P Studio' : '720P 精修')
               : targetResolution,
-          `${billableDuration} 秒`,
+          getActiveLocale() === 'en' ? `${billableDuration}s` : `${billableDuration} 秒`,
         ],
       };
 
@@ -6789,7 +6793,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         works: prependTaskToWorks(get().works, newTask),
         worksFilter: 'all',
       });
-      useToastStore.getState().show('已加入深度复刻队列', 'success');
+      useToastStore.getState().show(getActiveLocale() === 'en' ? 'Added to Motion Remake queue' : '已加入深度复刻队列', 'success');
 
       const tick = () => {
         if (getCurrentStorageScope() !== 'mock') return;
@@ -6835,12 +6839,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     }
 
     if (state.refVideo.uri.startsWith('mock://')) {
-      useToastStore.getState().show('Live 模式请选取在线模板或相册参考视频', 'error');
+      useToastStore.getState().show(getActiveLocale() === 'en' ? 'In Live mode, pick an online template or video from Photos.' : 'Live 模式请选取在线模板或相册参考视频', 'error');
       return false;
     }
 
     if (!refPlan.some((item) => item.kind === 'identity' && (item.localUri || item.remoteUrl))) {
-      useToastStore.getState().show('请先导入或创建出镜形象', 'error');
+      useToastStore.getState().show(getActiveLocale() === 'en' ? 'Import or create a look first' : '请先导入或创建出镜形象', 'error');
       return false;
     }
 
@@ -6895,13 +6899,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       },
       params: [
         snapshotIdentity.name,
-        '深度动捕',
+        getActiveLocale() === 'en' ? 'Motion Remake' : '深度动捕',
         targetQualityTier === 'fast'
-          ? '720P 快速'
+          ? (getActiveLocale() === 'en' ? '720P Fast' : '720P 快速')
           : targetQualityTier === 'pro'
-            ? '720P 精修'
+            ? (getActiveLocale() === 'en' ? '720P Studio' : '720P 精修')
             : targetResolution,
-        `${billableDuration} 秒`,
+        getActiveLocale() === 'en' ? `${billableDuration}s` : `${billableDuration} 秒`,
       ],
     });
 
@@ -6913,7 +6917,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         kind: 'video',
         scope: startScope,
         quotedCredits: needed,
-        fallbackErrorMessage: '提交失败，请重试',
+        fallbackErrorMessage: (getActiveLocale() === 'en' ? 'Submit failed. Please retry.' : '提交失败，请重试'),
         isUploadsReady,
         execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
           type ResolvedPlanEntry = {
@@ -6983,7 +6987,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                     scope,
                   });
                   if (!uploaded?.url) {
-                    throw new GatewayError('参考图片上传失败，请重新选择图片');
+                    throw new GatewayError(getActiveLocale() === 'en' ? 'Reference upload failed. Please pick another image.' : '参考图片上传失败，请重新选择图片');
                   }
                   resolvedUrl = uploaded.url;
                   resolvedExpiresAt = uploaded.expiresAt;
@@ -7503,10 +7507,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (!classified.ok) {
       const neutralReason =
         classified.code === 'empty'
-          ? '请输入视频链接'
+          ? (getActiveLocale() === 'en' ? 'Enter a video link' : '请输入视频链接')
           : classified.code === 'photo_post'
-            ? '暂不支持图文内容，请输入视频链接'
-            : '暂不支持该链接格式，请检查链接或从相册选取视频';
+            ? (getActiveLocale() === 'en' ? 'Image posts are not supported. Paste a video link.' : '暂不支持图文内容，请输入视频链接')
+            : (getActiveLocale() === 'en' ? 'Unsupported link format. Check the link or pick from Photos.' : '暂不支持该链接格式，请检查链接或从相册选取视频');
       set({ extractError: neutralReason });
       const rejectCode = mapClassifyErrorToTelemetryCode(classified.code);
       const cleanRejectedUrl = extractReportableRejectedUrl(rawUrl);
@@ -7570,7 +7574,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         });
       }
       if (!silent) {
-        useToastStore.getState().show('已导入参考链接', 'success');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? 'Reference link imported' : '已导入参考链接'), 'success');
       }
       return { ok: true, info };
     }
@@ -7615,7 +7619,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       };
       set({ extractedVideo: info });
       if (!silent) {
-        useToastStore.getState().show('已导入参考链接', 'success');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? 'Reference link imported' : '已导入参考链接'), 'success');
       }
       return { ok: true, info };
     }
@@ -7647,7 +7651,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       set({ extractedVideo: info });
       void auth.refreshProfile();
       if (!silent) {
-        useToastStore.getState().show('已导入参考链接', 'success');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? 'Reference link imported' : '已导入参考链接'), 'success');
       }
       return { ok: true, info };
     } catch (err) {
@@ -7673,7 +7677,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           ? formatResearchGatewayError(err)
           : err instanceof Error && err.message
             ? err.message
-            : '链接导入失败，请稍后重试';
+            : (getActiveLocale() === 'en' ? 'Link import failed. Please try again.' : '链接导入失败，请稍后重试');
       set({ extractError: reason });
       if (!silent) {
         useToastStore.getState().show(reason, 'error');
@@ -7725,12 +7729,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     }
 
     if (info.platformKey !== 'direct' && isResearchMediaExpired(info.expiresAt)) {
-      return { ok: false, reason: '提取链接已过期，请重新提取' };
+      return { ok: false, reason: (getActiveLocale() === 'en' ? 'Extracted link expired. Please extract again.' : '提取链接已过期，请重新提取') };
     }
 
     const targetUrl = info.downloadUrl || info.streamUrl;
     if (!targetUrl) {
-      return { ok: false, reason: '视频资源地址不可用' };
+      return { ok: false, reason: (getActiveLocale() === 'en' ? 'Video URL unavailable' : '视频资源地址不可用') };
     }
 
     const container: 'mp4' | 'mov' =
@@ -7759,7 +7763,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     } catch (err) {
       return {
         ok: false,
-        reason: err instanceof Error && err.message ? err.message : '准备参考视频失败，请重试',
+        reason: err instanceof Error && err.message ? err.message : (getActiveLocale() === 'en' ? 'Could not prepare reference video. Please retry.' : '准备参考视频失败，请重试'),
       };
     }
   },
@@ -7804,11 +7808,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         });
       } else {
         if (info.platformKey !== 'direct' && isResearchMediaExpired(info.expiresAt)) {
-          return { ok: false, reason: '提取链接已过期，请重新提取' };
+          return { ok: false, reason: (getActiveLocale() === 'en' ? 'Extracted link expired. Please extract again.' : '提取链接已过期，请重新提取') };
         }
         const targetUrl = info.downloadUrl || info.streamUrl;
         if (!targetUrl) {
-          return { ok: false, reason: '视频资源地址不可用' };
+          return { ok: false, reason: (getActiveLocale() === 'en' ? 'Video URL unavailable' : '视频资源地址不可用') };
         }
         const container: 'mp4' | 'mov' =
           info.platformKey === 'direct' && /\.mov(\?|#|$)/i.test(targetUrl) ? 'mov' : 'mp4';
@@ -7867,7 +7871,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
       if (getCurrentStorageScope() !== startScope) {
         deletePersistedLocalWorkFiles(task);
-        return { ok: false, reason: '账号状态已切换，请重新导入' };
+        return { ok: false, reason: (getActiveLocale() === 'en' ? 'Account changed. Please import again.' : '账号状态已切换，请重新导入') };
       }
 
       bumpSyncTasksEpoch();
@@ -7887,7 +7891,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     } catch (err) {
       return {
         ok: false,
-        reason: err instanceof Error && err.message ? err.message : '链接导入失败，请稍后重试',
+        reason: err instanceof Error && err.message ? err.message : (getActiveLocale() === 'en' ? 'Link import failed. Please try again.' : '链接导入失败，请稍后重试'),
       };
     } finally {
       set({ extractedVideo: null, extractError: null });
@@ -7896,7 +7900,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
   async importWorksFromAlbum(items) {
     if (items.length === 0) {
-      return { ok: false, reason: '请先选择要导入的照片或视频' };
+      return { ok: false, reason: (getActiveLocale() === 'en' ? 'Pick photos or videos to import first' : '请先选择要导入的照片或视频') };
     }
 
     const startScope = getCurrentStorageScope();
@@ -7936,7 +7940,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         for (const task of createdTasks) {
           deletePersistedLocalWorkFiles(task);
         }
-        return { ok: false, reason: '账号状态已切换，请重新导入' };
+        return { ok: false, reason: (getActiveLocale() === 'en' ? 'Account changed. Please import again.' : '账号状态已切换，请重新导入') };
       }
 
       const createdIds = new Set(createdTasks.map((t) => t.task_id));
@@ -7963,7 +7967,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }
       return {
         ok: false,
-        reason: err instanceof Error && err.message ? err.message : '相册导入失败，请重试',
+        reason: err instanceof Error && err.message ? err.message : (getActiveLocale() === 'en' ? 'Photos import failed. Please retry.' : '相册导入失败，请重试'),
       };
     }
   },
@@ -7979,16 +7983,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   async ensureExtractedVideoCached() {
     const curr = get().extractedVideo;
     if (!curr) {
-      throw new Error('请先导入视频链接');
+      throw new Error((getActiveLocale() === 'en' ? 'Import a video link first' : '请先导入视频链接'));
     }
     if (curr.isMock) {
-      throw new Error('演示模式暂无真实视频文件');
+      throw new Error((getActiveLocale() === 'en' ? 'No real video file in Demo mode' : '演示模式暂无真实视频文件'));
     }
     const spec = curr.selectedQuality || 'default';
     const existingUri = curr.cachedLocalUris?.[spec];
     const targetUrl = curr.downloadUrl || curr.streamUrl;
     if (!targetUrl) {
-      throw new Error('视频资源地址不可用');
+      throw new Error((getActiveLocale() === 'en' ? 'Video URL unavailable' : '视频资源地址不可用'));
     }
     const container: 'mp4' | 'mov' =
       curr.platformKey === 'direct' && /\.mov(\?|#|$)/i.test(targetUrl) ? 'mov' : 'mp4';
@@ -8020,7 +8024,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const curr = get().extractedVideo;
     const silent = opts?.silent ?? false;
     if (!curr) {
-      return { ok: false, reason: '请先导入视频链接' };
+      return { ok: false, reason: (getActiveLocale() === 'en' ? 'Import a video link first' : '请先导入视频链接') };
     }
     const auth = useAuthStore.getState();
     const validation = validateExtractedVideoForRemake(curr, auth.dataMode);
@@ -8049,9 +8053,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         },
       });
       if (validation.needsTrimNotice) {
-        useToastStore.getState().show('已截取前 30 秒参考片段', 'info');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? 'Trimmed to the first 30 seconds' : '已截取前 30 秒参考片段'), 'info');
       } else {
-        useToastStore.getState().show('已导入参考视频', 'success');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? 'Reference video imported' : '已导入参考视频'), 'success');
       }
       return { ok: true };
     }
@@ -8086,10 +8090,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           sourceKind: 'extract',
         },
       });
-      useToastStore.getState().show('已导入参考视频', 'success');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Reference video imported' : '已导入参考视频'), 'success');
       return { ok: true };
     } catch (err) {
-      const reason = err instanceof Error ? err.message : '准备参考视频失败，请重试';
+      const reason = err instanceof Error ? err.message : (getActiveLocale() === 'en' ? 'Could not prepare reference video. Please retry.' : '准备参考视频失败，请重试');
       if (!silent) {
         useToastStore.getState().show(reason, 'error');
       }
@@ -8102,7 +8106,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (!curr) return;
     set({ extractedVideo: { ...curr, savedToAlbum: true } });
     if (!silent) {
-      useToastStore.getState().show('已保存至系统相册', 'success');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Saved to Photos' : '已保存至系统相册'), 'success');
     }
   },
 
@@ -8138,7 +8142,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const state = get();
     const source = state.upscaleVideoSource;
     if (!source) {
-      useToastStore.getState().show('请先添加需要提升画质的原片视频', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Add a source video first' : '请先添加需要提升画质的原片视频'), 'error');
       return false;
     }
 
@@ -8175,11 +8179,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (auth.dataMode === 'mock') {
       const taskId = createIdempotentRequestId('up', makeHexToken());
       const rawTitle = source.kind === 'task' ? source.title : source.fileName;
-      const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || '超清视频';
+      const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || (getActiveLocale() === 'en' ? 'HD Video' : '超清视频');
       const p = validationCompile.payload;
       const params = [
         getVideoUpscaleModelLabel(activeModel.id),
-        p.resolution_limit ? `短边 ${p.resolution_limit}px` : p.resolution ? p.resolution.toUpperCase() : '',
+        p.resolution_limit ? (getActiveLocale() === 'en' ? `Min ${p.resolution_limit}px` : `短边 ${p.resolution_limit}px`) : p.resolution ? p.resolution.toUpperCase() : '',
         p.fps ? `${p.fps} fps` : '',
         p.scene ? VIDEO_UPSCALE_SCENE_LABELS[p.scene] ?? p.scene : '',
         p.enhance_style ? VIDEO_UPSCALE_STYLE_LABELS[p.enhance_style] ?? p.enhance_style : '',
@@ -8208,7 +8212,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         works: prependTaskToWorks(get().works, newTask),
         worksFilter: 'all',
       });
-      useToastStore.getState().show('已加入超清视频队列', 'success');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Added to HD Video queue' : '已加入超清视频队列'), 'success');
 
       const tick = () => {
         if (getCurrentStorageScope() !== 'mock') return;
@@ -8248,17 +8252,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     }
 
     if (state.gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Mobile creation is not enabled on the server yet' : '网关暂未开启移动端创建权限，请检查服务端配置'), 'error');
       return false;
     }
     if (state.gatewayCapabilities.videoUpscaleAvailable === false || !activeModel.available) {
-      useToastStore.getState().show('云端视频超清暂不可用', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Cloud HD Video is unavailable' : '云端视频超清暂不可用'), 'error');
       return false;
     }
 
     if (source.kind === 'local') {
       if (source.uri.startsWith('mock://')) {
-        useToastStore.getState().show('Live 模式请选取真实视频文件', 'error');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? 'In Live mode, pick a real video file.' : 'Live 模式请选取真实视频文件'), 'error');
         return false;
       }
       if (
@@ -8267,7 +8271,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         source.bytes > options.maxInputBytes
       ) {
         const mb = Math.max(1, Math.round(options.maxInputBytes / (1024 * 1024)));
-        useToastStore.getState().show(`视频大小不能超过 ${mb} MB`, 'error');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? `Video must be ${mb} MB or smaller` : `视频大小不能超过 ${mb} MB`), 'error');
         return false;
       }
     }
@@ -8275,11 +8279,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const startScope = getCurrentStorageScope();
     const requestId = createIdempotentRequestId('up', makeHexToken());
     const rawTitle = source.kind === 'task' ? source.title : source.fileName;
-    const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || '超清视频';
+    const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || (getActiveLocale() === 'en' ? 'HD Video' : '超清视频');
     const p = validationCompile.payload;
     const params = [
       getVideoUpscaleModelLabel(activeModel.id),
-      p.resolution_limit ? `短边 ${p.resolution_limit}px` : p.resolution ? p.resolution.toUpperCase() : '',
+      p.resolution_limit ? (getActiveLocale() === 'en' ? `Min ${p.resolution_limit}px` : `短边 ${p.resolution_limit}px`) : p.resolution ? p.resolution.toUpperCase() : '',
       p.fps ? `${p.fps} fps` : '',
       p.scene ? VIDEO_UPSCALE_SCENE_LABELS[p.scene] ?? p.scene : '',
       p.enhance_style ? VIDEO_UPSCALE_STYLE_LABELS[p.enhance_style] ?? p.enhance_style : '',
@@ -8324,7 +8328,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         kind: 'video_upscale',
         scope: startScope,
         quotedCredits: 0,
-        fallbackErrorMessage: '提交失败，请重试',
+        fallbackErrorMessage: (getActiveLocale() === 'en' ? 'Submit failed. Please retry.' : '提交失败，请重试'),
         isUploadsReady,
         execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
           let sourceTaskId: string | undefined;
@@ -8419,7 +8423,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const state = get();
     const source = state.upscaleImageSource;
     if (!source || (source.kind === 'local' && source.items.length === 0)) {
-      useToastStore.getState().show('请先添加需要提升画质的原图', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Add a source photo first' : '请先添加需要提升画质的原图'), 'error');
       return false;
     }
 
@@ -8464,13 +8468,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         source.kind === 'task'
           ? source.title
           : source.items.length > 1
-            ? `批量超清 ${source.items.length} 张`
+            ? (getActiveLocale() === 'en' ? `Batch HD (${source.items.length})` : `批量超清 ${source.items.length} 张`)
             : source.items[0].fileName;
-      const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || '超清图片';
+      const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || (getActiveLocale() === 'en' ? 'HD Photo' : '超清图片');
       const p = validationCompile.payload;
       const params = [
         getImageUpscaleModelLabel(activeModel.id),
-        activeModel.id === 'volc-image-upscale' ? '2 倍' : p.resolution || '',
+        activeModel.id === 'volc-image-upscale' ? (getActiveLocale() === 'en' ? '2x' : '2 倍') : p.resolution || '',
         p.output_format ? p.output_format.toUpperCase() : '',
       ].filter(Boolean);
 
@@ -8493,7 +8497,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         works: prependTaskToWorks(get().works, newTask),
         worksFilter: 'all',
       });
-      useToastStore.getState().show('已加入超清图片队列', 'success');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Added to HD Photo queue' : '已加入超清图片队列'), 'success');
 
       const tick = () => {
         if (getCurrentStorageScope() !== 'mock') return;
@@ -8533,18 +8537,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     }
 
     if (state.gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Mobile creation is not enabled on the server yet' : '网关暂未开启移动端创建权限，请检查服务端配置'), 'error');
       return false;
     }
     if (state.gatewayCapabilities.imageUpscaleAvailable === false || !activeModel.available) {
-      useToastStore.getState().show('云端暂未开启图片超清', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Cloud HD Photo is not enabled yet' : '云端暂未开启图片超清'), 'error');
       return false;
     }
 
     if (source.kind === 'local') {
       for (const item of source.items) {
         if (typeof item.uri === 'string' && item.uri.startsWith('mock://')) {
-          useToastStore.getState().show('Live 模式请选取真实图片文件', 'error');
+          useToastStore.getState().show((getActiveLocale() === 'en' ? 'In Live mode, pick a real image file.' : 'Live 模式请选取真实图片文件'), 'error');
           return false;
         }
         if (
@@ -8552,7 +8556,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           !(typeof item.uri === 'string' && item.uri.startsWith('http')) &&
           typeof item.uri !== 'string'
         ) {
-          useToastStore.getState().show('Live 模式请从相册或云端作品选择图片', 'error');
+          useToastStore.getState().show((getActiveLocale() === 'en' ? 'In Live mode, pick an image from Photos or Works.' : 'Live 模式请从相册或云端作品选择图片'), 'error');
           return false;
         }
         if (!item.remoteUrl && !(typeof item.uri === 'string' && item.uri.startsWith('http'))) {
@@ -8580,14 +8584,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       source.kind === 'task'
         ? source.title
         : source.items.length > 1
-          ? `批量超清 ${source.items.length} 张`
+          ? (getActiveLocale() === 'en' ? `Batch HD (${source.items.length})` : `批量超清 ${source.items.length} 张`)
           : source.items[0].fileName;
-    const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || '超清图片';
+    const cleanTitle = rawTitle.replace(/\.[^.]+$/, '') || (getActiveLocale() === 'en' ? 'HD Photo' : '超清图片');
     const coverUri = source.kind === 'task' ? source.imageUri : source.items[0].uri;
     const p = validationCompile.payload;
     const params = [
       getImageUpscaleModelLabel(activeModel.id),
-      activeModel.id === 'volc-image-upscale' ? '2 倍' : p.resolution || '',
+      activeModel.id === 'volc-image-upscale' ? (getActiveLocale() === 'en' ? '2x' : '2 倍') : p.resolution || '',
       p.output_format ? p.output_format.toUpperCase() : '',
     ].filter(Boolean);
 
@@ -8631,7 +8635,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         kind: 'image_upscale',
         scope: startScope,
         quotedCredits: 0,
-        fallbackErrorMessage: '提交失败，请重试',
+        fallbackErrorMessage: (getActiveLocale() === 'en' ? 'Submit failed. Please retry.' : '提交失败，请重试'),
         isUploadsReady,
         execute: async ({ token, requestId: reqId, scope, isJobActive, markCreating }) => {
           let sourceTaskId: string | undefined;
@@ -8772,7 +8776,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         ),
         worksFilter: 'all',
       });
-      useToastStore.getState().show('360° 定妆图已加入队列', 'success');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? '360° turnaround queued' : '360° 定妆图已加入队列'), 'success');
       setTimeout(() => {
         set({
           works: get().works.map((w) =>
@@ -8785,7 +8789,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               : w,
           ),
         });
-        useToastStore.getState().show('360° 定妆图生成完成', 'success');
+        useToastStore.getState().show((getActiveLocale() === 'en' ? '360° turnaround ready' : '360° 定妆图生成完成'), 'success');
       }, 1500);
       return { status: 'submitted' };
     }
@@ -8797,13 +8801,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return { status: 'login_required', reason: 'generate' };
     }
     if (get().gatewayCapabilities.creationEnabled === false) {
-      useToastStore.getState().show('网关暂未开启移动端创建权限，请检查服务端配置', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Mobile creation is not enabled on the server yet' : '网关暂未开启移动端创建权限，请检查服务端配置'), 'error');
       return { status: 'failed' };
     }
 
     const startScope = getCurrentStorageScope();
     const requestId = createIdempotentRequestId('mv', makeHexToken());
-    const mvTitle = `${existingTarget?.title || '专属形象'} 360°`;
+    const mvTitle = `${existingTarget?.title || (getActiveLocale() === 'en' ? 'Custom Look' : '专属形象')} 360°`;
     const mvCover = existingTarget?.image_uri;
     const prevParentStatus = existingTarget?.multiview_status ?? 'none';
 
@@ -8825,7 +8829,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         scope: startScope,
         quotedCredits: lockCredits,
         parentTaskId: taskId,
-        fallbackErrorMessage: '生成失败',
+        fallbackErrorMessage: (getActiveLocale() === 'en' ? 'Generation failed' : '生成失败'),
         isUploadsReady: () => true,
         onRetryStart: (s) => {
           generatingMultiViewTaskIds.add(taskId);
@@ -8872,12 +8876,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         remove: true,
         extraTransform: job?.onRollback,
       });
-      useToastStore.getState().show('已删除作品', 'success');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Deleted work' : '已删除作品'), 'success');
       return;
     }
     const target = get().works.find((w) => w.task_id === taskId);
     if (target?.multiview_status === 'running') {
-      useToastStore.getState().show('定妆图生成中，完成后再删除', 'error');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Wait until generation completes to delete' : '定妆图生成中，完成后再删除'), 'error');
       return;
     }
     bumpSyncTasksEpoch();
@@ -8888,7 +8892,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       set({ localWorks: nextLocalWorks, works: nextWorks });
       deletePersistedLocalWorkFiles(target);
       void savePersistedLocalWorks(scope, nextLocalWorks);
-      useToastStore.getState().show('已删除作品', 'success');
+      useToastStore.getState().show((getActiveLocale() === 'en' ? 'Deleted work' : '已删除作品'), 'success');
       return;
     }
     rawLiveTaskPages = rawLiveTaskPages.map((page) => page.filter((w) => w.task_id !== taskId));
@@ -8929,7 +8933,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     } else {
       set({ works: nextWorks });
     }
-    useToastStore.getState().show('已删除作品', 'success');
+    useToastStore.getState().show((getActiveLocale() === 'en' ? 'Deleted work' : '已删除作品'), 'success');
   },
 
   touchWorkMediaCache(taskId) {
@@ -9207,7 +9211,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         void gatewayApi
           .createMultiView(activeTok, charTaskId, createIdempotentRequestId('mv', makeHexToken()))
           .then(() => {
-            useToastStore.getState().show('已自动触发 360° 定妆图生成', 'success');
+            useToastStore.getState().show((getActiveLocale() === 'en' ? 'Started 360° turnaround generation' : '已自动触发 360° 定妆图生成'), 'success');
             return get().syncLiveTasks({ fresh: true });
           })
           .catch(() => undefined);
@@ -9285,7 +9289,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           return;
         }
         set((s) => ({
-          tasksSyncError: err instanceof Error ? err.message : '作品同步失败，请下拉或点击重试',
+          tasksSyncError: err instanceof Error ? err.message : (getActiveLocale() === 'en' ? 'Sync failed. Pull down or tap to retry.' : '作品同步失败，请下拉或点击重试'),
           tasksConsecutiveSyncErrors: s.tasksConsecutiveSyncErrors + 1,
         }));
       }
@@ -9500,7 +9504,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           return;
         }
         set({
-          tasksLoadMoreError: err instanceof Error ? err.message : '加载更多失败，请重试',
+          tasksLoadMoreError: err instanceof Error ? err.message : (getActiveLocale() === 'en' ? 'Could not load more. Please retry.' : '加载更多失败，请重试'),
         });
       }
     })();

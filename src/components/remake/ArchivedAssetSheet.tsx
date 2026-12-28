@@ -4,6 +4,7 @@ import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import type { ArchivedRemakeSlotInfo } from '@/domain/influencer/asset-availability';
+import { useI18n } from '@/stores/locale-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -17,30 +18,31 @@ export interface ArchivedAssetSheetProps {
   onContinueGenerate?: () => void;
 }
 
-function getReplaceActionLabel(item: ArchivedRemakeSlotInfo): string {
-  if (item.kind === 'identity') return '更换形象';
-  if (item.kind === 'video') return '重新选择视频';
-  return '重新选取图片';
-}
-
-function getRemoveActionLabel(item: ArchivedRemakeSlotInfo): string {
-  return item.historyId ? '移出历史' : '移除此项';
-}
-
-function getSingleDescription(item: ArchivedRemakeSlotInfo): string {
-  if (item.kind === 'identity') {
-    return '该出镜形象长期未使用，云端原图已清理，请重新选择或导入照片。';
-  }
-  if (item.kind === 'video') {
-    return '该参考视频长期未使用，云端原视频已清理，请重新选择视频。';
-  }
-  const base = `该${item.label}长期未使用，云端原图已清理，重新选取后即可继续使用。`;
-  return item.isDefault ? `${base}重新选取后将保留你的默认设置。` : base;
-}
-
 export function ArchivedAssetSheet(props: ArchivedAssetSheetProps) {
+  const { t } = useI18n();
   const accent = useThemeAccent();
   if (!props.visible) return null;
+
+  const getReplaceActionLabelLocalized = (item: ArchivedRemakeSlotInfo): string => {
+    if (item.kind === 'identity') return t('archived.changeLook');
+    if (item.kind === 'video') return t('archived.repickVideo');
+    return t('archived.repickImage');
+  };
+
+  const getRemoveActionLabelLocalized = (item: ArchivedRemakeSlotInfo): string => {
+    return item.historyId ? t('archived.removeFromHistory') : t('archived.removeItem');
+  };
+
+  const getSingleDescriptionLocalized = (item: ArchivedRemakeSlotInfo): string => {
+    if (item.kind === 'identity') {
+      return t('archived.identityDesc');
+    }
+    if (item.kind === 'video') {
+      return t('archived.videoDesc');
+    }
+    const base = t('archived.dimDesc', { label: item.label });
+    return item.isDefault ? `${base}${t('archived.dimDefaultSuffix')}` : base;
+  };
 
   const isResolvedAll = props.items.length === 0;
   const single = props.items.length === 1 ? props.items[0] : null;
@@ -49,12 +51,12 @@ export function ArchivedAssetSheet(props: ArchivedAssetSheetProps) {
     return (
       <BottomSheetModal
         visible
-        title="素材已处理"
+        title={t('archived.resolvedTitle')}
         presentation="overlay"
         onClose={props.onClose}
         footer={
           <InkButton
-            label={props.onContinueGenerate ? '继续生成' : '返回工作台'}
+            label={props.onContinueGenerate ? t('archived.continueGenerate') : t('archived.backToWorkbench')}
             onPress={() => {
               props.onClose();
               props.onContinueGenerate?.();
@@ -63,7 +65,7 @@ export function ArchivedAssetSheet(props: ArchivedAssetSheetProps) {
           />
         }
       >
-        <Text style={styles.bodyText}>已归档的素材已全部处理，可以继续生成视频。</Text>
+        <Text style={styles.bodyText}>{t('archived.resolvedBody')}</Text>
       </BottomSheetModal>
     );
   }
@@ -72,20 +74,20 @@ export function ArchivedAssetSheet(props: ArchivedAssetSheetProps) {
     return (
       <BottomSheetModal
         visible
-        title="素材已归档"
+        title={t('archived.singleTitle')}
         presentation="overlay"
         onClose={props.onClose}
         footer={
           <>
             <InkButton
-              label={getRemoveActionLabel(single)}
+              label={getRemoveActionLabelLocalized(single)}
               variant="secondary"
               icon={<Trash2 size={16} color={COLORS.textPrimary} strokeWidth={1.9} />}
               onPress={() => props.onRemove(single)}
               style={{ flex: 1 }}
             />
             <InkButton
-              label={getReplaceActionLabel(single)}
+              label={getReplaceActionLabelLocalized(single)}
               icon={<ImagePlus size={16} color={accent.onPrimary} strokeWidth={2} />}
               onPress={() => props.onReplace(single)}
               style={{ flex: 1 }}
@@ -113,16 +115,16 @@ export function ArchivedAssetSheet(props: ArchivedAssetSheetProps) {
               </Text>
               <View style={styles.statusRow}>
                 <Archive size={13} color={COLORS.warning} strokeWidth={2} />
-                <Text style={styles.statusText}>已归档</Text>
+                <Text style={styles.statusText}>{t('common.archived')}</Text>
               </View>
             </View>
           </View>
 
-          <Text style={styles.bodyText}>{getSingleDescription(single)}</Text>
+          <Text style={styles.bodyText}>{getSingleDescriptionLocalized(single)}</Text>
 
           {single.canFallbackToOriginal && props.onFallbackToOriginal ? (
             <InkButton
-              label="使用原图"
+              label={t('archived.useOriginal')}
               variant="secondary"
               onPress={() => props.onFallbackToOriginal?.(single)}
             />
@@ -135,12 +137,12 @@ export function ArchivedAssetSheet(props: ArchivedAssetSheetProps) {
   return (
     <BottomSheetModal
       visible
-      title={`有 ${props.items.length} 项素材已归档`}
+      title={t('archived.multiTitle', { count: props.items.length })}
       presentation="overlay"
       onClose={props.onClose}
     >
       <View style={styles.multiWrap}>
-        <Text style={styles.bodyText}>请重新选取或移除以下素材后再继续生成。</Text>
+        <Text style={styles.bodyText}>{t('archived.multiBody')}</Text>
         <View style={styles.multiCard}>
           {props.items.map((item, idx) => (
             <View
@@ -167,18 +169,18 @@ export function ArchivedAssetSheet(props: ArchivedAssetSheetProps) {
                   <Text style={styles.multiTitle} numberOfLines={1}>
                     {item.title}
                   </Text>
-                  <Text style={styles.statusText}>已归档</Text>
+                  <Text style={styles.statusText}>{t('common.archived')}</Text>
                 </View>
               </View>
               <View style={styles.multiActions}>
                 <InkButton
-                  label="移除"
+                  label={t('common.remove')}
                   variant="secondary"
                   onPress={() => props.onRemove(item)}
                   style={styles.compactBtn}
                 />
                 <InkButton
-                  label="重新选取"
+                  label={t('archived.repick')}
                   onPress={() => props.onReplace(item)}
                   style={styles.compactBtn}
                 />

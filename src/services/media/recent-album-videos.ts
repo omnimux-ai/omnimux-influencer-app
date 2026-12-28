@@ -1,3 +1,4 @@
+import { getActiveLocale, translate } from '@/domain/i18n';
 import * as ImagePicker from 'expo-image-picker';
 import * as Linking from 'expo-linking';
 import {
@@ -188,7 +189,13 @@ async function buildValidatedLocalRefVideo(
     return { ok: false, reason: check.reason };
   }
   if (check.status === 'needs_trim' && dataMode === 'live') {
-    return { ok: false, reason: 'Live 模式请先在系统相册将视频裁剪至 4 至 30 秒' };
+    return {
+      ok: false,
+      reason:
+        getActiveLocale() === 'en'
+          ? 'In Live mode, trim the video to 4-30s in Photos first.'
+          : 'Live 模式请先在系统相册将视频裁剪至 4 至 30 秒',
+    };
   }
 
   const clamped = clampTrimDuration(Math.max(MIN_VIDEO_SECONDS, input.rawDurationSec));
@@ -200,7 +207,11 @@ async function buildValidatedLocalRefVideo(
     fallbackMime,
   });
   const resolvedBytes = videoMetaInfo.bytes > 0 ? videoMetaInfo.bytes : input.knownBytes;
-  const fallbackName = container === 'mov' ? '相册参考视频.mov' : '相册参考视频.mp4';
+  const isEn = getActiveLocale() === 'en';
+  const fallbackName =
+    container === 'mov'
+      ? isEn ? 'album-video.mov' : '相册参考视频.mov'
+      : isEn ? 'album-video.mp4' : '相册参考视频.mp4';
 
   return {
     ok: true,
@@ -229,13 +240,25 @@ export async function resolveAlbumVideoToRefMeta(
   dataMode: DataMode,
 ): Promise<ResolveAlbumVideoResult> {
   if (Platform.OS === 'web') {
-    return { ok: false, reason: '请点击系统相册选取视频文件' };
+    return {
+      ok: false,
+      reason:
+        getActiveLocale() === 'en'
+          ? 'Tap Choose from Photos to pick a video file'
+          : '请点击系统相册选取视频文件',
+    };
   }
   try {
     const asset = new Asset(item.id);
     const uri = await asset.getUri();
     if (!uri) {
-      return { ok: false, reason: '无法读取所选视频文件，请确认视频已下载至本地后重试' };
+      return {
+        ok: false,
+        reason:
+          getActiveLocale() === 'en'
+            ? 'Could not read video. Make sure it is downloaded locally and retry.'
+            : '无法读取所选视频文件，请确认视频已下载至本地后重试',
+      };
     }
 
     let width = item.width ?? 0;
@@ -273,7 +296,13 @@ export async function resolveAlbumVideoToRefMeta(
       dataMode,
     );
   } catch {
-    return { ok: false, reason: '无法读取所选视频文件，请重试' };
+    return {
+      ok: false,
+      reason:
+        getActiveLocale() === 'en'
+          ? 'Could not read selected video. Please try again.'
+          : '无法读取所选视频文件，请重试',
+    };
   }
 }
 
@@ -325,12 +354,12 @@ export async function pickSystemAlbumVideoToRefMeta(
     if (perm && perm.status === 'denied' && perm.canAskAgain === false) {
       return {
         status: 'error',
-        reason: '未开启相册访问权限，请在系统设置中允许星镜拍访问照片',
+        reason: translate('error.albumPermissionDenied'),
       };
     }
     return {
       status: 'error',
-      reason: '无法打开系统相册，请稍后重试',
+      reason: translate('error.albumOpenFailed'),
     };
   }
 }

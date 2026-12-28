@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import type { ImageModelPriceEntry } from './identity-design';
 import type {
   IdentityResolution,
@@ -28,7 +29,7 @@ export class RequestTimeoutError extends Error {
   readonly timeoutMs: number;
   readonly code = 'request_timeout';
 
-  constructor(timeoutMs: number, message = '请求超时，请稍后重试') {
+  constructor(timeoutMs: number, message = getActiveLocale() === 'en' ? 'Request timed out. Please try again.' : '请求超时，请稍后重试') {
     super(message);
     this.name = 'RequestTimeoutError';
     this.timeoutMs = timeoutMs;

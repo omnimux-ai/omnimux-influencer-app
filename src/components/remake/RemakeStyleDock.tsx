@@ -31,6 +31,7 @@ import type {
   PublicStyleCard,
   PublicStyleSelection,
 } from '@/domain/influencer/public-style-assets';
+import { getPublicStyleAssetTitle } from '@/domain/influencer/public-style-assets';
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
   FOLLOW_STYLE_OVERRIDE_ID,
@@ -59,7 +60,8 @@ import type {
   StyleExtractRecord,
   StyleReferenceHistoryItem,
 } from '@/domain/influencer/types';
-import type { StylePresetItem } from '@/services/api/starmiro-catalog';
+import { getStylePresetDisplayName, type StylePresetItem } from '@/services/api/starmiro-catalog';
+import { useI18n } from '@/stores/locale-store';
 import { COLORS, MOTION_SPRINGS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -134,6 +136,7 @@ export interface RemakeStyleDockProps {
 }
 
 export function RemakeStyleDock(props: RemakeStyleDockProps) {
+  const { locale, t } = useI18n();
   const {
     visible,
     blockHardwareBack,
@@ -402,7 +405,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
       <View {...grabberPanResponder.panHandlers}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={props.detent === 'medium' ? '展开造型参考列表' : '收起造型参考列表'}
+          accessibilityLabel={props.detent === 'medium' ? t('dock.expand') : t('dock.collapse')}
           onPress={() => {
             void Haptics.selectionAsync().catch(() => undefined);
             commitDetentChange(props.detent === 'medium' ? 'tall' : 'medium');
@@ -415,22 +418,22 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
         <View style={styles.drawerHeader}>
           {isManagingHistory ? (
             <>
-              <Text style={styles.manageTitle}>移除历史素材</Text>
+              <Text style={styles.manageTitle}>{t('dock.removeHistory')}</Text>
               <SpringPressable
                 accessibilityRole="button"
-                accessibilityLabel="退出移除模式"
+                accessibilityLabel={t('dock.exitRemoveMode')}
                 haptic
                 onPress={() => setManagingHistory(false)}
                 style={[styles.doneManageBtn, { backgroundColor: accent.primary }]}
               >
-                <Text style={[styles.doneManageBtnText, { color: accent.onPrimary }]}>完成</Text>
+                <Text style={[styles.doneManageBtnText, { color: accent.onPrimary }]}>{t('common.done')}</Text>
               </SpringPressable>
             </>
           ) : (
             <>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="取消造型参考更改"
+                accessibilityLabel={t('dock.cancelChanges')}
                 onPress={() => {
                   void Haptics.selectionAsync().catch(() => undefined);
                   onCancel();
@@ -444,7 +447,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 {props.dataMode === 'live' ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="刷新素材"
+                    accessibilityLabel={t('dock.refreshCatalog')}
                     onPress={() => {
                       void Haptics.selectionAsync().catch(() => undefined);
                       liveCatalog.refresh();
@@ -457,7 +460,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 {props.hasStyleCustomized ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="重置造型参考"
+                    accessibilityLabel={t('remake.resetStyling')}
                     onPress={() => {
                       void Haptics.selectionAsync().catch(() => undefined);
                       onReset();
@@ -469,7 +472,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 ) : null}
                 <SpringPressable
                   accessibilityRole="button"
-                  accessibilityLabel="确认造型参考"
+                  accessibilityLabel={t('dock.confirmStyling')}
                   haptic
                   onPress={onConfirm}
                   style={[styles.confirmIconBtn, { backgroundColor: accent.primary }]}
@@ -531,15 +534,15 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 <View style={styles.catalogState}>
                   {liveCatalog.loading ||
                   (liveCatalog.cards.length === 0 && liveCatalog.loadingMore) ? (
-                    <Text style={styles.catalogStateText}>正在加载素材</Text>
+                    <Text style={styles.catalogStateText}>{t('dock.loadingCatalog')}</Text>
                   ) : (
                     <>
                       <Text style={styles.catalogStateText}>
-                        {catalogLoadError ? '素材加载失败' : '暂无公共素材'}
+                        {catalogLoadError ? t('dock.catalogLoadFailed') : t('dock.catalogEmpty')}
                       </Text>
                       {catalogLoadError ? (
                         <InkButton
-                          label="重试"
+                          label={t('common.retry')}
                           variant="secondary"
                           onPress={liveCatalog.refresh}
                         />
@@ -577,10 +580,10 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   accessibilityRole="button"
                   accessibilityLabel={
                     props.extractGenerating
-                      ? `生成中 ${props.extractRecord?.progress ?? 0}%`
+                      ? t('dock.extractingProgress', { progress: props.extractRecord?.progress ?? 0 })
                       : props.extractFailed
-                        ? `重新设置自选${props.activeDimLabel}`
-                        : `自选${props.activeDimLabel}`
+                        ? t('dock.resetCustomDim', { dim: props.activeDimLabel })
+                        : t('remake.customDimLabel', { dim: props.activeDimLabel })
                   }
                   accessibilityState={{ selected }}
                   onPress={() => {
@@ -625,16 +628,16 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                     numberOfLines={1}
                   >
                     {props.extractGenerating
-                      ? `生成中 ${Math.max(0, Math.min(99, props.extractRecord?.progress ?? 0))}%`
+                      ? t('dock.extractingProgress', { progress: Math.max(0, Math.min(99, props.extractRecord?.progress ?? 0)) })
                       : props.extractFailed
-                        ? '生成失败'
-                        : `自选${props.activeDimLabel}`}
+                        ? t('dock.extractFailed')
+                        : t('remake.customDimLabel', { dim: props.activeDimLabel })}
                   </Text>
                 </Pressable>
                 {!isManagingHistory ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`移除自选${props.activeDimLabel}`}
+                    accessibilityLabel={t('dock.removeCustomDim', { dim: props.activeDimLabel })}
                     hitSlop={11}
                     onPress={() => {
                       void Haptics.selectionAsync().catch(() => undefined);
@@ -653,7 +656,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
             return (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`添加${props.activeDimLabel}参考`}
+                accessibilityLabel={t('dock.addDimRef', { dim: props.activeDimLabel })}
                 onPress={() => {
                   if (isManagingHistory) {
                     setManagingHistory(false);
@@ -673,7 +676,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   <Plus size={22} color={COLORS.textSecondary} />
                 </View>
                 <Text style={styles.recipeName} numberOfLines={1}>
-                  添加参考
+                  {t('dock.addRef')}
                 </Text>
               </Pressable>
             );
@@ -713,36 +716,36 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   accessibilityState={{ selected }}
                   accessibilityLabel={
                     isManagingHistory
-                      ? `移除${historyItem.label}`
+                      ? t('dock.removeItem', { label: historyItem.label })
                       : isArchived
-                        ? `${historyItem.label}，已归档，点按重新选取或移出`
+                        ? t('dock.historyArchivedLabel', { label: historyItem.label })
                         : isDefault
-                          ? `${historyItem.label}，默认`
+                          ? t('dock.itemDefaultLabel', { label: historyItem.label })
                           : historyItem.label
                   }
                   accessibilityHint={
                     isManagingHistory
                       ? undefined
                       : isArchived
-                        ? '点按可重新选取图片或移出历史'
-                        : '长按可设为默认或移除素材'
+                        ? t('dock.hintArchived')
+                        : t('dock.hintLongPress')
                   }
                   accessibilityActions={
                     isManagingHistory
                       ? undefined
                       : isArchived
                         ? [
-                            { name: 'replace', label: `重新选取${historyItem.label}` },
-                            { name: 'delete', label: `移除${historyItem.label}` },
+                            { name: 'replace', label: t('dock.repickItem', { label: historyItem.label }) },
+                            { name: 'delete', label: t('dock.removeItem', { label: historyItem.label }) },
                           ]
                         : [
                             {
                               name: 'toggleDefault',
                               label: isDefault
-                                ? `取消默认${props.activeDimLabel}`
-                                : `设为默认${props.activeDimLabel}`,
+                                ? t('remake.unsetDefaultDim', { dim: props.activeDimLabel })
+                                : t('remake.setDefaultDim', { dim: props.activeDimLabel }),
                             },
-                            { name: 'delete', label: `移除${historyItem.label}` },
+                            { name: 'delete', label: t('dock.removeItem', { label: historyItem.label }) },
                           ]
                   }
                   onAccessibilityAction={(event) => {
@@ -817,14 +820,14 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                       ]}
                       numberOfLines={1}
                     >
-                      {isManagingHistory ? '移除' : isArchived ? '已归档' : historyItem.label}
+                      {isManagingHistory ? t('common.remove') : isArchived ? t('common.archived') : historyItem.label}
                     </Text>
                   </View>
                 </Pressable>
                 {isManagingHistory ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`移除${historyItem.label}`}
+                    accessibilityLabel={t('dock.removeItem', { label: historyItem.label })}
                     hitSlop={10}
                     onPress={() => {
                       void Haptics.selectionAsync().catch(() => undefined);
@@ -840,7 +843,8 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
           }
 
           if (item.kind === 'live') {
-            const { asset, variant, title } = item.card;
+            const { asset, variant } = item.card;
+            const title = getPublicStyleAssetTitle(asset, locale);
             const selectedRef = props.selectedPublicSelection?.ref;
             const selected =
               !isManagingHistory &&
@@ -858,8 +862,8 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
-                accessibilityLabel={isDefault ? `${title}，默认` : title}
-                accessibilityHint={isManagingHistory ? undefined : '长按可设为默认'}
+                accessibilityLabel={isDefault ? t('dock.itemDefaultLabel', { label: title }) : title}
+                accessibilityHint={isManagingHistory ? undefined : t('dock.hintLongPressDefault')}
                 accessibilityActions={
                   isManagingHistory
                     ? undefined
@@ -867,8 +871,8 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                         {
                           name: 'toggleDefault',
                           label: isDefault
-                            ? `取消默认${props.activeDimLabel}`
-                            : `设为默认${props.activeDimLabel}`,
+                            ? t('remake.unsetDefaultDim', { dim: props.activeDimLabel })
+                            : t('remake.setDefaultDim', { dim: props.activeDimLabel }),
                         },
                       ]
                 }
@@ -949,6 +953,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
           }
 
           const preset = item.preset;
+          const presetLabel = getStylePresetDisplayName(preset, locale);
           const selected = !isManagingHistory && preset.id === props.selectedOverrideId;
           const isDefault =
             !isManagingHistory && isMockPresetDefault(props.defaultEntry, preset.id);
@@ -961,8 +966,8 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ selected }}
-              accessibilityLabel={isDefault ? `${preset.name}，默认` : preset.name}
-              accessibilityHint={isManagingHistory ? undefined : '长按可设为默认'}
+              accessibilityLabel={isDefault ? t('dock.itemDefaultLabel', { label: presetLabel }) : presetLabel}
+              accessibilityHint={isManagingHistory ? undefined : t('dock.hintLongPressDefault')}
               accessibilityActions={
                 isManagingHistory
                   ? undefined
@@ -970,8 +975,8 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                       {
                         name: 'toggleDefault',
                         label: isDefault
-                          ? `取消默认${props.activeDimLabel}`
-                          : `设为默认${props.activeDimLabel}`,
+                          ? t('remake.unsetDefaultDim', { dim: props.activeDimLabel })
+                          : t('remake.setDefaultDim', { dim: props.activeDimLabel }),
                       },
                     ]
               }
@@ -1046,7 +1051,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   ]}
                   numberOfLines={1}
                 >
-                  {preset.name}
+                  {presetLabel}
                 </Text>
               </View>
             </Pressable>

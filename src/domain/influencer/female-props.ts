@@ -1,3 +1,4 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import type { StylingTaxonomyOption } from './types';
 
 export type FemalePropCategoryId =
@@ -11,16 +12,24 @@ export type FemalePropCategoryId =
 export interface FemalePropCategorySpec {
   id: FemalePropCategoryId;
   labelZh: string;
+  labelEn: string;
 }
 
 export const FEMALE_PROP_CATEGORIES: readonly FemalePropCategorySpec[] = [
-  { id: 'all', labelZh: '全部' },
-  { id: 'cafe_floral', labelZh: '饮品花艺' },
-  { id: 'retro_lifestyle', labelZh: '复古生活' },
-  { id: 'streamer_bedroom', labelZh: '居家美妆' },
-  { id: 'studio_seating_ootd', labelZh: '坐具棚拍' },
-  { id: 'talent_new_chinese', labelZh: '才艺国风' },
+  { id: 'all', labelZh: '全部', labelEn: 'All' },
+  { id: 'cafe_floral', labelZh: '饮品花艺', labelEn: 'Cafe & Floral' },
+  { id: 'retro_lifestyle', labelZh: '复古生活', labelEn: 'Vintage' },
+  { id: 'streamer_bedroom', labelZh: '居家美妆', labelEn: 'Vanity' },
+  { id: 'studio_seating_ootd', labelZh: '坐具棚拍', labelEn: 'Seating' },
+  { id: 'talent_new_chinese', labelZh: '才艺国风', labelEn: 'Classic' },
 ];
+
+export function getFemalePropCategoryLabel(
+  spec: Pick<FemalePropCategorySpec, 'labelZh' | 'labelEn'>,
+  locale?: AppLocale,
+): string {
+  return resolveLocale(locale) === 'en' ? spec.labelEn : spec.labelZh;
+}
 
 export type FemalePropInteractionType = 'handheld' | 'tabletop' | 'seated' | 'floor_set';
 

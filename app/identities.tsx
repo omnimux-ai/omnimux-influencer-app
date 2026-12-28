@@ -51,8 +51,10 @@ import {
   resolveIdentityMediaAspectRatio,
   shouldContainIdentityImage,
 } from '@/domain/influencer/work-preview';
+import { getLocalizedDemoIdentityName } from '@/services/api/starmiro-catalog';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import {
@@ -82,6 +84,7 @@ export default function IdentitiesLibraryScreen() {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const accent = useThemeAccent();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const focused = useIsFocused();
   const token = useAuthStore((s) => s.token);
@@ -298,8 +301,12 @@ export default function IdentitiesLibraryScreen() {
   const identityLeftAction: FullscreenImageViewerActionItem | null = previewIdentity
     ? {
         key: 'default',
-        label: isPreviewDefault ? '当前默认' : '设为默认',
-        accessibilityLabel: isPreviewDefault ? '当前默认形象' : `将 ${previewIdentity.name} 设为默认`,
+        label: isPreviewDefault ? t('identities.currentDefault') : t('identities.setDefault'),
+        accessibilityLabel: isPreviewDefault
+          ? t('identities.currentDefaultLabel')
+          : t('identities.setDefaultFor', {
+              name: getLocalizedDemoIdentityName(previewIdentity, locale),
+            }),
         tone: isPreviewDefault ? 'active' : 'default',
         disabled: savingMedia,
         icon: (
@@ -321,7 +328,7 @@ export default function IdentitiesLibraryScreen() {
     ? [
         {
           key: 'save',
-          label: saveAction.phase === 'idle' ? '保存' : saveAction.label,
+          label: saveAction.phase === 'idle' ? t('common.save') : saveAction.label,
           accessibilityLabel: saveAction.label,
           tone: saveAction.phase === 'saved' ? 'success' : 'default',
           loading: savingMedia,
@@ -335,8 +342,8 @@ export default function IdentitiesLibraryScreen() {
         },
         {
           key: 'refine',
-          label: '微调重绘',
-          accessibilityLabel: '微调重绘',
+          label: t('identities.refine'),
+          accessibilityLabel: t('identities.refine'),
           disabled: savingMedia,
           icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
           onPress: () => {
@@ -350,8 +357,10 @@ export default function IdentitiesLibraryScreen() {
           ? [
               {
                 key: 'multiview-toggle',
-                label: showingMultiView ? '看主图' : '360° 图',
-                accessibilityLabel: showingMultiView ? '查看主图' : '360° 定妆图',
+                label: showingMultiView ? t('identities.viewMain') : t('identities.view360'),
+                accessibilityLabel: showingMultiView
+                  ? t('identities.viewMainLabel')
+                  : t('identities.view360Label'),
                 tone: (showingMultiView ? 'active' : 'default') as 'active' | 'default',
                 disabled: savingMedia,
                 icon: (
@@ -367,8 +376,8 @@ export default function IdentitiesLibraryScreen() {
           : []),
         {
           key: 'remake',
-          label: '去复刻',
-          accessibilityLabel: '去复刻',
+          label: t('identities.goRemake'),
+          accessibilityLabel: t('identities.goRemake'),
           tone: 'active',
           disabled: savingMedia,
           icon: <Clapperboard size={18} color={accent.primary} strokeWidth={1.9} />,
@@ -386,8 +395,8 @@ export default function IdentitiesLibraryScreen() {
     ? [
         {
           key: 'rename',
-          label: '重命名',
-          accessibilityLabel: '重命名形象',
+          label: t('identities.rename'),
+          accessibilityLabel: t('identities.renameTitle'),
           disabled: savingMedia,
           icon: <Pencil size={16} color={COLORS.textPrimary} strokeWidth={1.9} />,
           onPress: () => openRenameForIdentity(previewIdentity),
@@ -407,7 +416,10 @@ export default function IdentitiesLibraryScreen() {
       }
       if (res.status === 'picked') {
         if (res.skippedCount > 0 && res.firstError) {
-          showToast(`已跳过 ${res.skippedCount} 张不符合要求的图片：${res.firstError}`, 'info');
+          showToast(
+            t('common.skipInvalidImages', { count: res.skippedCount, reason: res.firstError }),
+            'info',
+          );
         }
         setImportDraftPhotos(res.images);
         setImportSheetOpen(true);
@@ -433,7 +445,11 @@ export default function IdentitiesLibraryScreen() {
       return (
         <SpringPressable
           accessibilityRole="button"
-          accessibilityLabel={`查看形象 ${item.name}${isDef ? '，当前默认' : ''}`}
+          accessibilityLabel={
+            isDef
+              ? t('identities.viewItemDefault', { name: getLocalizedDemoIdentityName(item, locale) })
+              : t('identities.viewItem', { name: getLocalizedDemoIdentityName(item, locale) })
+          }
           haptic
           pressScale={0.97}
           onPress={() => handleOpenPreview(item.id)}
@@ -473,7 +489,9 @@ export default function IdentitiesLibraryScreen() {
       gridMetrics.tileWidth,
       handleOpenPreview,
       handleOpenQuickActions,
+      locale,
       onImageLoad,
+      t,
     ],
   );
 
@@ -491,7 +509,7 @@ export default function IdentitiesLibraryScreen() {
 
   return (
     <View style={styles.root}>
-      <OverlayHeader title="我的形象" leftKind="back" fallbackHref="/" />
+      <OverlayHeader title={t('identities.title')} leftKind="back" fallbackHref="/" />
 
       {orderedIdentities.length === 0 ? (
         <View style={styles.emptyWrap}>
@@ -499,10 +517,10 @@ export default function IdentitiesLibraryScreen() {
             <ActivityIndicator size="small" color={accent.primary} />
           ) : (
             <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>暂无形象，可相册导入或新建形象</Text>
+              <Text style={styles.emptyText}>{t('identities.empty')}</Text>
               <View style={styles.emptyActions}>
                 <InkButton
-                  label="相册导入"
+                  label={t('common.albumImport')}
                   variant="secondary"
                   icon={<ImagePlus size={16} color={COLORS.textPrimary} />}
                   loading={pickingAlbum}
@@ -511,7 +529,7 @@ export default function IdentitiesLibraryScreen() {
                   style={styles.flexOne}
                 />
                 <InkButton
-                  label="形象设计"
+                  label={t('home.lookStudio')}
                   disabled={pickingAlbum || submitting}
                   onPress={handleOpenStudio}
                   style={styles.flexOne}
@@ -550,7 +568,7 @@ export default function IdentitiesLibraryScreen() {
                   />
                 ) : null}
                 <Text style={styles.countCaption}>
-                  共 {orderedIdentities.length} 个形象
+                  {t('identities.count', { count: orderedIdentities.length })}
                 </Text>
               </View>
             }
@@ -567,7 +585,7 @@ export default function IdentitiesLibraryScreen() {
             <GlassSurface variant="floating" style={styles.floatingDock}>
               <SpringPressable
                 accessibilityRole="button"
-                accessibilityLabel="相册导入"
+                accessibilityLabel={t('common.albumImport')}
                 haptic
                 disabled={pickingAlbum || submitting}
                 onPress={() => void handleStartAlbumImport()}
@@ -579,12 +597,12 @@ export default function IdentitiesLibraryScreen() {
                 ) : (
                   <ImagePlus size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
                 )}
-                <Text style={styles.dockSecondaryText}>相册导入</Text>
+                <Text style={styles.dockSecondaryText}>{t('common.albumImport')}</Text>
               </SpringPressable>
 
               <SpringPressable
                 accessibilityRole="button"
-                accessibilityLabel="形象设计"
+                accessibilityLabel={t('home.lookStudio')}
                 haptic
                 disabled={pickingAlbum || submitting}
                 onPress={handleOpenStudio}
@@ -593,7 +611,7 @@ export default function IdentitiesLibraryScreen() {
               >
                 <Sparkles size={16} color={accent.onPrimary} strokeWidth={2} />
                 <Text style={[styles.dockPrimaryText, { color: accent.onPrimary }]}>
-                  形象设计
+                  {t('home.lookStudio')}
                 </Text>
               </SpringPressable>
             </GlassSurface>
@@ -621,7 +639,7 @@ export default function IdentitiesLibraryScreen() {
 
       <BottomSheetModal
         visible={actionSheetIdentity !== null}
-        title="更多操作"
+        title={t('common.moreActions')}
         presentation="overlay"
         onClose={() => setActionSheetIdentityId(null)}
       >
@@ -638,11 +656,11 @@ export default function IdentitiesLibraryScreen() {
               </View>
               <View style={styles.quickSheetMeta}>
                 <Text style={styles.quickSheetName} numberOfLines={1}>
-                  {actionSheetIdentity.name}
+                  {getLocalizedDemoIdentityName(actionSheetIdentity, locale)}
                 </Text>
                 {actionSheetIsDefault ? (
                   <Text style={[styles.defaultStatusText, { color: accent.primary }]}>
-                    当前默认
+                    {t('identities.currentDefault')}
                   </Text>
                 ) : null}
               </View>
@@ -650,7 +668,7 @@ export default function IdentitiesLibraryScreen() {
 
             <View style={styles.sheetActions}>
               <InkButton
-                label="去复刻"
+                label={t('identities.goRemake')}
                 icon={<Clapperboard size={16} color={accent.onPrimary} strokeWidth={2} />}
                 onPress={() => {
                   const id = actionSheetIdentity.id;
@@ -659,7 +677,7 @@ export default function IdentitiesLibraryScreen() {
                 }}
               />
               <InkButton
-                label="微调重绘"
+                label={t('identities.refine')}
                 variant="secondary"
                 icon={<Sparkles size={16} color={COLORS.textPrimary} strokeWidth={1.9} />}
                 onPress={() => {
@@ -670,7 +688,7 @@ export default function IdentitiesLibraryScreen() {
               />
               {!actionSheetIsDefault ? (
                 <InkButton
-                  label="设为默认"
+                  label={t('identities.setDefault')}
                   variant="secondary"
                   icon={<Check size={16} color={COLORS.textPrimary} strokeWidth={2} />}
                   onPress={() => {
@@ -681,7 +699,7 @@ export default function IdentitiesLibraryScreen() {
                 />
               ) : null}
               <InkButton
-                label="重命名"
+                label={t('identities.rename')}
                 variant="secondary"
                 icon={<Pencil size={16} color={COLORS.textPrimary} strokeWidth={1.9} />}
                 onPress={() => {
@@ -692,7 +710,7 @@ export default function IdentitiesLibraryScreen() {
                 }}
               />
               <InkButton
-                label="查看高清大图"
+                label={t('identities.viewFull')}
                 variant="secondary"
                 onPress={() => {
                   const id = actionSheetIdentity.id;
@@ -707,12 +725,12 @@ export default function IdentitiesLibraryScreen() {
 
       <BottomSheetModal
         visible={renameTargetId !== null}
-        title="重命名形象"
+        title={t('identities.renameTitle')}
         presentation="overlay"
         onClose={() => setRenameTargetId(null)}
         footer={
           <InkButton
-            label="保存名称"
+            label={t('identities.saveName')}
             disabled={!renameDraft.trim()}
             onPress={handleConfirmRename}
             style={styles.flexOne}
@@ -722,7 +740,7 @@ export default function IdentitiesLibraryScreen() {
         <TextInput
           value={renameDraft}
           onChangeText={setRenameDraft}
-          placeholder="输入形象名称"
+          placeholder={t('identities.namePlaceholder')}
           placeholderTextColor={COLORS.textMuted}
           maxLength={24}
           autoFocus
@@ -734,7 +752,7 @@ export default function IdentitiesLibraryScreen() {
         visible={previewIdentity !== null}
         source={activePreviewSource}
         aspectRatio={effectivePreviewRatio}
-        title={previewIdentity?.name}
+        title={previewIdentity ? getLocalizedDemoIdentityName(previewIdentity, locale) : undefined}
         presentation="modal"
         galleryItems={galleryItems}
         activeIndex={previewIndex >= 0 ? previewIndex : 0}

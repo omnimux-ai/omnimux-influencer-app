@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import {
   HOME_STICKY_BAR_TOP_INSET_EXTRA,
   HOME_STICKY_BAR_TOP_MIN,
@@ -238,7 +239,8 @@ describe('home scroll sticky tabs & back-to-top helpers', () => {
       expect(homeSrc).toContain('variant="floating"');
       expect(homeSrc).toContain('allowLiquidGlass={false}');
       expect(homeSrc).toContain('ArrowUp');
-      expect(homeSrc).toContain('accessibilityLabel="回到顶部"');
+      expect(homeSrc).toContain("accessibilityLabel={t('home.backToTop')}");
+      expect(ZH_MESSAGES['home.backToTop']).toBe('回到顶部');
       expect(homeSrc).toContain('scrollToOffset({ offset: 0, animated: !reduceMotion })');
       expect(homeSrc).toContain('MOTION_SPRINGS.toast');
       expect(homeSrc).toContain('useAccessibilityPrefs');

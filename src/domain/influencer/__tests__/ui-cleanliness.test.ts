@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES, ZH_MESSAGES } from '@/domain/i18n';
 import { STYLE_DIMENSION_ORDER } from '../remake-style-dock';
 import {
   STYLING_CATEGORY_LABELS_ZH,
@@ -81,7 +82,9 @@ describe('ui cleanliness contract', () => {
 
   it('uses 爆款模板 for the home template section heading and states', async () => {
     const homeSrc = await readRepoText('app/index.tsx');
-    expect(homeSrc).toContain('<Text style={styles.sectionTitle}>爆款模板</Text>');
+    expect(homeSrc).toContain("<Text style={styles.sectionTitle}>{t('home.trendingTemplates')}</Text>");
+    expect(ZH_MESSAGES['home.trendingTemplates']).toBe('爆款模板');
+    expect(EN_MESSAGES['home.trendingTemplates']).toBe('Trending');
     expect(homeSrc).not.toContain('参考视频模板');
     expect(homeSrc).not.toContain('参考模板');
   });
@@ -95,21 +98,26 @@ describe('ui cleanliness contract', () => {
       readRepoText('src/domain/influencer/live-adapters.ts'),
     ]);
 
-    expect(homeSrc).toContain('accessibilityLabel="动作复刻"');
-    expect(homeSrc).toContain('动作复刻');
+    expect(homeSrc).toContain("accessibilityLabel={t('home.motionRemake')}");
+    expect(homeSrc).toContain("t('home.motionRemake')");
+    expect(ZH_MESSAGES['home.motionRemake']).toBe('动作复刻');
+    expect(EN_MESSAGES['home.motionRemake']).toBe('Motion Remake');
     expect(homeSrc).not.toContain('爆款复刻');
-    expect(homeSrc).toContain('<Text style={styles.sectionTitle}>爆款模板</Text>');
+    expect(homeSrc).toContain("<Text style={styles.sectionTitle}>{t('home.trendingTemplates')}</Text>");
 
-    expect(remakeSrc).toContain('title="动作复刻"');
+    expect(remakeSrc).toContain("title={t('remake.title')}");
+    expect(ZH_MESSAGES['remake.title']).toBe('动作复刻');
     expect(remakeSrc).not.toContain('爆款复刻');
 
-    expect(layoutSrc).toContain('已导入参考视频并进入动作复刻');
+    expect(layoutSrc).toContain("translate('share.importedToRemake')");
+    expect(ZH_MESSAGES['share.importedToRemake']).toBe('已导入参考视频并进入动作复刻');
     expect(layoutSrc).not.toContain('爆款复刻');
 
-    expect(previewSrc).toContain('Live 模式请在动作复刻中选取真实参考视频');
+    expect(previewSrc).toContain("t('home.liveSelectRealVideo')");
+    expect(ZH_MESSAGES['home.liveSelectRealVideo']).toBe('Live 模式请在动作复刻中选取真实参考视频');
     expect(previewSrc).not.toContain('爆款复刻');
 
-    expect(adaptersSrc).toContain("recreate: '爆款复刻'");
+    expect(adaptersSrc).toContain("'爆款复刻'");
   });
 
   it('uses 套装 instead of 套组, defaults styling options unselected, uses per-category 清除 button, and integrates bottom dock with square stage', async () => {
@@ -125,7 +133,9 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('useState<PreviewTargetState | null>(null)');
     expect(workbenchSrc).toContain('clearStylingCategoryDraft');
     expect(workbenchSrc).toContain('styles.clearCatBtn');
-    expect(workbenchSrc).toContain('清除');
+    expect(workbenchSrc).toContain("t('studio.clearCategory')");
+    expect(ZH_MESSAGES['studio.clearCategory']).toBe('清除');
+    expect(EN_MESSAGES['studio.clearCategory']).toBe('Clear');
     expect(workbenchSrc).not.toContain('panelTitle');
     expect(workbenchSrc).toContain('styles.bottomDock');
     expect(workbenchSrc).toContain('styles.templateTray');
@@ -162,7 +172,9 @@ describe('ui cleanliness contract', () => {
     expect(composerSrc).toContain('accent.container');
     expect(composerSrc).toContain('accent.primary');
     expect(composerSrc).toMatch(/promptInput:\s*\{[\s\S]*?fontSize:\s*16/);
-    expect(composerSrc).toContain('请输入修图、改图要求，支持添加参考图');
+    expect(composerSrc).toContain("placeholder={t('retouch.promptPlaceholder')}");
+    expect(ZH_MESSAGES['retouch.promptPlaceholder']).toBe('请输入修图、改图要求，支持添加参考图');
+    expect(EN_MESSAGES['retouch.promptPlaceholder'].length).toBeGreaterThan(0);
     expect(composerSrc).toContain('<ScrollView');
     expect(composerSrc).toContain('props.references.map');
     expect(workbenchSrc).toContain('pickValidatedAlbumImages');
@@ -182,7 +194,7 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).not.toContain('setAspectRatio(preset.aspectRatio)');
     expect(workbenchSrc).toContain('DEFAULT_STYLING_ASPECT_RATIO');
     expect(workbenchSrc).toContain('AspectRatioPicker');
-    expect(workbenchSrc).toContain('formatStylingAspectRatioLabel(effectiveAspectRatio)');
+    expect(workbenchSrc).toContain('formatStylingAspectRatioLabel(effectiveAspectRatio, locale)');
     expect(workbenchSrc).not.toContain('>换原片<');
     expect(workbenchSrc).not.toContain('>替换<');
     expect(workbenchSrc).not.toContain('>添加<');
@@ -192,16 +204,21 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('stageActionIconBtn');
     expect(workbenchSrc).toContain('Trash2');
     expect(workbenchSrc).not.toContain('accessibilityLabel="替换原片"');
-    expect(workbenchSrc).toContain('accessibilityLabel="添加更多原片"');
+    expect(workbenchSrc).toContain("accessibilityLabel={t('studio.addMoreOriginals')}");
+    expect(ZH_MESSAGES['studio.addMoreOriginals']).toBe('添加更多原片');
     expect(workbenchSrc).toMatch(
-      /accessibilityLabel="添加更多原片"[\s\S]*?onPress=\{\(\) => setPhotoSheetOpen\(true\)\}/,
+      /accessibilityLabel=\{t\('studio\.addMoreOriginals'\)\}[\s\S]*?onPress=\{\(\) => setPhotoSheetOpen\(true\)\}/,
     );
-    expect(workbenchSrc).toContain('label="从相册添加"');
-    expect(workbenchSrc).toContain('label="立即拍照"');
+    expect(workbenchSrc).toContain("label={t('studio.addFromPhotos')}");
+    expect(ZH_MESSAGES['studio.addFromPhotos']).toBe('从相册添加');
+    expect(workbenchSrc).toContain("label={t('studio.takePhoto')}");
+    expect(ZH_MESSAGES['studio.takePhoto']).toBe('立即拍照');
     expect(workbenchSrc).not.toContain('sheetSubjectBlock');
     expect(workbenchSrc).not.toContain('清空原片');
-    expect(workbenchSrc).toContain('accessibilityLabel="移除当前原片"');
-    expect(workbenchSrc).toContain('accessibilityLabel="随机搭配"');
+    expect(workbenchSrc).toContain("accessibilityLabel={t('studio.removeCurrentOriginal')}");
+    expect(ZH_MESSAGES['studio.removeCurrentOriginal']).toBe('移除当前原片');
+    expect(workbenchSrc).toContain("accessibilityLabel={t('studio.shuffle')}");
+    expect(ZH_MESSAGES['studio.shuffle']).toBe('随机搭配');
     expect(workbenchSrc).not.toContain('recipeOverlay');
     expect(workbenchSrc).not.toContain('subjectStripDock');
     expect(workbenchSrc).toContain('subjectStripScroll');
@@ -239,7 +256,8 @@ describe('ui cleanliness contract', () => {
     expect(src).toContain('DEFAULT_STYLING_CLOUD_SUBCATEGORY');
     expect(src).toContain('applyCloudReferenceToDraft');
     expect(src).toContain('toStylingPublicReference');
-    expect(src).toContain('accessibilityLabel="换一批"');
+    expect(src).toContain("accessibilityLabel={t('studio.shuffleBatch')}");
+    expect(ZH_MESSAGES['studio.shuffleBatch']).toBe('换一批');
     expect(src).not.toContain('MOCK_OPTION_IMAGES');
     expect(src).toContain('availablePresets.map');
     expect(src).toContain('resolveStylingRailMode');
@@ -263,8 +281,12 @@ describe('ui cleanliness contract', () => {
     expect(src).not.toContain('opt.imageUrl');
     expect(src).not.toContain('opt?.imageUrl');
     expect(src).not.toContain('写实 2K');
-    expect(src).toContain('快速 1K');
-    expect(src).toContain('精修 2K');
+    expect(src).toContain("t('studio.tierFast')");
+    expect(src).toContain("t('studio.tierStudio')");
+    expect(ZH_MESSAGES['studio.tierFast']).toBe('快速 1K');
+    expect(ZH_MESSAGES['studio.tierStudio']).toBe('精修 2K');
+    expect(EN_MESSAGES['studio.tierFast']).toBe('Fast 1K');
+    expect(EN_MESSAGES['studio.tierStudio']).toBe('Studio 2K');
 
     const stylingDomainSrc = await readRepoText('src/domain/influencer/styling.ts');
     expect(stylingDomainSrc).toContain('选用此道具');
@@ -289,8 +311,10 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).not.toContain('>已传图<');
     expect(workbenchSrc).not.toContain('>全库<');
     expect(workbenchSrc).not.toContain('打开全库');
-    expect(workbenchSrc).toContain('锁定当前项');
-    expect(workbenchSrc).toContain('自传图');
+    expect(workbenchSrc).toContain("t('studio.lockItem')");
+    expect(workbenchSrc).toContain("t('studio.uploadRef')");
+    expect(ZH_MESSAGES['studio.lockItem']).toBe('锁定当前项');
+    expect(ZH_MESSAGES['studio.uploadRef']).toBe('自传图');
   });
 
   it('pins album-imported custom reference card leftmost in styling rail across Mock and Live modes', async () => {
@@ -299,7 +323,8 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('applyCustomUploadToDraft');
     expect(workbenchSrc).toContain('{customUploadRailCard}');
     expect(workbenchSrc).toContain('visibleCategoryOptions.map');
-    expect(workbenchSrc).toContain('相册导入');
+    expect(workbenchSrc).toContain("t('common.albumImport')");
+    expect(ZH_MESSAGES['common.albumImport']).toBe('相册导入');
     expect(workbenchSrc).toContain('isCustomUpload');
     expect(workbenchSrc).not.toContain('自传<');
   });
@@ -316,28 +341,41 @@ describe('ui cleanliness contract', () => {
     expect(studioSrc).not.toContain('多视建档');
     expect(studioSrc).not.toContain('SegmentedTrack');
 
-    expect(workbenchSrc).toContain('出图视图');
-    expect(workbenchSrc).toContain("label: '单视图'");
-    expect(workbenchSrc).toContain("label: '三视图'");
-    expect(workbenchSrc).toContain("label: '六视图'");
+    expect(workbenchSrc).toContain("t('studio.outputView')");
+    expect(workbenchSrc).toContain("label: t('studio.viewSingle')");
+    expect(workbenchSrc).toContain("label: t('studio.viewThree')");
+    expect(workbenchSrc).toContain("label: t('studio.viewSix')");
+    expect(ZH_MESSAGES['studio.outputView']).toBe('出图视图');
+    expect(ZH_MESSAGES['studio.viewSingle']).toBe('单视图');
+    expect(ZH_MESSAGES['studio.viewThree']).toBe('三视图');
+    expect(ZH_MESSAGES['studio.viewSix']).toBe('六视图');
+    expect(EN_MESSAGES['studio.viewSingle']).toBe('Single');
+    expect(EN_MESSAGES['studio.viewThree']).toBe('3-View');
+    expect(EN_MESSAGES['studio.viewSix']).toBe('6-View');
     expect(workbenchSrc).toContain('SegmentedTrack<StylingOutputViewMode>');
     expect(workbenchSrc).toContain('!(opts?.showViewMode && isStudioSheet)');
     expect(workbenchSrc).not.toContain('转全景三视图');
     expect(workbenchSrc).not.toContain('形象模组');
 
-    expect(homeSrc).toContain('热门工具');
-    expect(homeSrc).toContain('我的形象');
-    expect(homeSrc).toContain('超清视频');
-    expect(homeSrc).toContain('超清图片');
+    expect(homeSrc).toContain("t('home.hotTools')");
+    expect(homeSrc).toContain("t('home.myLooks')");
+    expect(homeSrc).toContain("t('home.hdVideo')");
+    expect(homeSrc).toContain("t('home.hdPhoto')");
+    expect(ZH_MESSAGES['home.hotTools']).toBe('热门工具');
+    expect(ZH_MESSAGES['home.myLooks']).toBe('我的形象');
+    expect(ZH_MESSAGES['home.hdVideo']).toBe('超清视频');
+    expect(ZH_MESSAGES['home.hdPhoto']).toBe('超清图片');
     expect(homeSrc).not.toContain('形象建模');
     expect(homeSrc).not.toContain('/multiview-modeling');
 
-    expect(identitiesSrc).toContain('label="形象设计"');
+    expect(identitiesSrc).toContain("label={t('home.lookStudio')}");
+    expect(ZH_MESSAGES['home.lookStudio']).toBe('形象设计');
     expect(identitiesSrc).toContain("router.push('/identity-studio')");
     expect(identitiesSrc).not.toContain('/multiview-modeling');
     expect(identitiesSrc).not.toContain('形象建模');
 
-    expect(remakeSrc).toContain('label="形象设计"');
+    expect(remakeSrc).toContain("label={t('studio.title')}");
+    expect(ZH_MESSAGES['studio.title']).toBe('形象设计');
     expect(remakeSrc).toContain("router.push('/identity-studio')");
     expect(remakeSrc).not.toContain('/multiview-modeling');
     expect(remakeSrc).not.toContain('形象建模');
@@ -414,17 +452,18 @@ describe('ui cleanliness contract', () => {
       readRepoText('src/components/ui/WorkPreviewModal.tsx'),
     ]);
 
-    expect(homeSrc).toContain('热门工具');
-    expect(homeSrc).toContain('我的形象');
-    expect(homeSrc).toContain('超清视频');
-    expect(homeSrc).toContain('超清图片');
+    expect(homeSrc).toContain("t('home.hotTools')");
+    expect(homeSrc).toContain("t('home.myLooks')");
+    expect(homeSrc).toContain("t('home.hdVideo')");
+    expect(homeSrc).toContain("t('home.hdPhoto')");
     expect(homeSrc).not.toContain('形象建模');
     expect(homeSrc).not.toContain('/multiview-modeling');
     expect(homeSrc).toContain("router.push('/upscale-video')");
     expect(homeSrc).toContain("router.push('/upscale-image')");
 
     expect(paywallSrc).toContain('pendingPaywall.requiredCredits > 0');
-    expect(previewSrc).toContain('提升画质');
+    expect(previewSrc).toContain("t('workPreview.enhanceQuality')");
+    expect(ZH_MESSAGES['workPreview.enhanceQuality']).toBe('提升画质');
   });
 
   it('uses plain creator terminology without algorithm jargon on upscale surfaces', async () => {
@@ -442,11 +481,14 @@ describe('ui cleanliness contract', () => {
     }
 
     for (const screenSrc of [videoSrc, imageSrc]) {
-      expect(screenSrc).toContain('画质模式');
-      expect(screenSrc).toContain('导出设置');
-      expect(screenSrc).toContain('提升画质');
+      expect(screenSrc).toContain("t('upscaleImage.modeSection')");
+      expect(screenSrc).toContain("t('upscaleImage.exportSection')");
+      expect(screenSrc).toContain("t('workPreview.enhanceQuality')");
     }
-    expect(videoSrc).toContain('暂不支持 HDR 视频，原片不超过 1080P');
+    expect(ZH_MESSAGES['upscaleImage.modeSection']).toBe('画质模式');
+    expect(ZH_MESSAGES['upscaleImage.exportSection']).toBe('导出设置');
+    expect(videoSrc).toContain("t('upscaleVideo.noHdrNote')");
+    expect(ZH_MESSAGES['upscaleVideo.noHdrNote']).toBe('暂不支持 HDR 视频，原片不超过 1080P');
 
     for (const src of [videoSrc, imageSrc, domainSrc, adapterSrc, previewSrc, storeSrc]) {
       for (const jargon of [
@@ -505,18 +547,24 @@ describe('ui cleanliness contract', () => {
     expect(remakeSrc).toContain('styles.styleDockTrack');
     expect(remakeSrc).toContain('styles.styleDockResetRow');
     expect(remakeSrc).toContain('styles.slotHeader');
-    expect(remakeSrc).toMatch(/styles\.slotTitle[\s\S]{0,80}出镜形象/);
-    expect(remakeSrc).toMatch(/styles\.slotTitle[\s\S]{0,80}参考视频/);
+    expect(remakeSrc).toMatch(/styles\.slotTitle[\s\S]{0,80}t\('remake\.lookSlot'\)/);
+    expect(remakeSrc).toMatch(/styles\.slotTitle[\s\S]{0,80}t\('remake\.videoSlot'\)/);
+    expect(ZH_MESSAGES['remake.lookSlot']).toBe('出镜形象');
+    expect(ZH_MESSAGES['remake.videoSlot']).toBe('参考视频');
     expect(remakeSrc).toContain('styles.slotMeta');
     expect(remakeSrc).toMatch(/slotMeta:\s*\{[\s\S]*?tabular-nums/);
     expect(remakeSrc).not.toContain('slotFootRow');
     expect(remakeSrc).not.toContain('>换形象<');
-    expect(remakeSrc).toContain("'更换出镜形象'");
-    expect(remakeSrc).toContain('accessibilityLabel="选取参考视频"');
-    expect(remakeSrc).toContain('>选择视频<');
+    expect(remakeSrc).toContain("t('remake.changeLook')");
+    expect(ZH_MESSAGES['remake.changeLook']).toBe('更换出镜形象');
+    expect(remakeSrc).toContain("accessibilityLabel={t('remake.selectRefVideo')}");
+    expect(ZH_MESSAGES['remake.selectRefVideo']).toBe('选取参考视频');
+    expect(remakeSrc).toContain("t('remake.chooseVideo')");
+    expect(ZH_MESSAGES['remake.chooseVideo']).toBe('选择视频');
     expect(remakeSrc).not.toContain('>导入链接<');
     expect(remakeSrc).not.toContain('linkImportOpen');
-    expect(remakeSrc).toContain('accessibilityLabel="重置造型参考"');
+    expect(remakeSrc).toContain("accessibilityLabel={t('remake.resetStyling')}");
+    expect(ZH_MESSAGES['remake.resetStyling']).toBe('重置造型参考');
     expect(remakeSrc).toContain('<RotateCcw');
     expect(remakeSrc).toContain('styles.resetIconBtn');
     expect(remakeSrc).not.toContain('>重置<');
@@ -637,9 +685,11 @@ describe('ui cleanliness contract', () => {
     expect(compareSrc).not.toContain('labelPill');
 
     const remakeDockSrc = await readRepoText('src/components/remake/RemakeStyleDock.tsx');
-    expect(remakeDockSrc).toContain('取消造型参考更改');
-    expect(remakeDockSrc).toContain('确认造型参考');
-    expect(remakeDockSrc).toContain('accessibilityLabel="重置造型参考"');
+    expect(remakeDockSrc).toContain("t('dock.cancelChanges')");
+    expect(remakeDockSrc).toContain("t('dock.confirmStyling')");
+    expect(ZH_MESSAGES['dock.cancelChanges']).toBe('取消造型参考更改');
+    expect(ZH_MESSAGES['dock.confirmStyling']).toBe('确认造型参考');
+    expect(remakeDockSrc).toContain("accessibilityLabel={t('remake.resetStyling')}");
     expect(remakeDockSrc).toContain('<RotateCcw');
     expect(remakeDockSrc).not.toContain('>重置<');
     expect(remakeDockSrc).not.toContain('resetBtnText');
@@ -649,7 +699,8 @@ describe('ui cleanliness contract', () => {
     expect(remakeDockSrc).not.toContain('FOLLOW_STYLE_OVERRIDE_LABEL');
     expect(remakeDockSrc).toContain('resolveStyleDockLeadingSlotKinds');
     expect(remakeDockSrc).toContain('onLongPress');
-    expect(remakeDockSrc).toContain('移除历史素材');
+    expect(remakeDockSrc).toContain("t('dock.removeHistory')");
+    expect(ZH_MESSAGES['dock.removeHistory']).toBe('移除历史素材');
     expect(remakeDockSrc).not.toContain('管理');
     expect(remakeDockSrc).not.toContain('·');
     expect(remakeDockSrc).not.toContain("kind: 'follow'");
@@ -720,18 +771,25 @@ describe('ui cleanliness contract', () => {
     ]);
 
     expect(worksSrc).toContain('WorkImportSheet');
-    expect(worksSrc).toContain('>导入<');
-    expect(worksSrc).toContain('accessibilityLabel="导入作品"');
+    expect(worksSrc).toContain("t('common.import')");
+    expect(worksSrc).toContain("accessibilityLabel={t('works.importLabel')}");
+    expect(ZH_MESSAGES['common.import']).toBe('导入');
+    expect(ZH_MESSAGES['works.importLabel']).toBe('导入作品');
 
     expect(importSheetSrc).toContain('presentation="overlay"');
-    expect(importSheetSrc).toContain('导入链接');
-    expect(importSheetSrc).toContain('相册导入');
-    expect(importSheetSrc).toContain('我已获得使用该链接内容的必要授权，且依法有权对其进行使用。');
+    expect(importSheetSrc).toContain("t('common.importLink')");
+    expect(importSheetSrc).toContain("t('common.albumImport')");
+    expect(importSheetSrc).toContain("t('common.linkAuthConsent')");
+    expect(ZH_MESSAGES['common.importLink']).toBe('导入链接');
+    expect(ZH_MESSAGES['common.linkAuthConsent']).toBe(
+      '我已获得使用该链接内容的必要授权，且依法有权对其进行使用。',
+    );
     expect(importSheetSrc).toMatch(/linkInput:\s*\{[\s\S]*?fontSize:\s*16/);
     expect(importSheetSrc).toContain('hitSlop={10}');
 
     expect(workPreviewSrc).toContain('isLocalImportedTask');
-    expect(workPreviewSrc).toContain('删除后将从本机移除');
+    expect(workPreviewSrc).toContain("t('workPreview.deleteLocalBody'");
+    expect(ZH_MESSAGES['workPreview.deleteLocalBody']).toContain('删除后将从本机移除');
   });
 
   it('enforces pure women-only positioning without pet stand-ins and uses natural Chinese labels for co-photo animal companions', async () => {
@@ -818,7 +876,8 @@ describe('ui cleanliness contract', () => {
     expect(remakeSrc).not.toContain('Palette');
     expect(remakeSrc).not.toContain("case 'style':");
     expect(remakeSrc).toContain('RemakeCustomSheet');
-    expect(remakeSrc).toContain("label: '自定义'");
+    expect(remakeSrc).toContain("label: t('remake.custom')");
+    expect(ZH_MESSAGES['remake.custom']).toBe('自定义');
 
     expect(dockSrc).not.toContain('TextInput');
     expect(dockSrc).toContain('onOpenCustom');
@@ -920,9 +979,12 @@ describe('ui cleanliness contract', () => {
       readRepoText('app/identity-studio.tsx'),
     ]);
 
-    expect(workbenchSrc).toContain('title="添加参考图"');
-    expect(workbenchSrc).toContain('label="云端素材"');
-    expect(workbenchSrc).toContain('label="从相册选取"');
+    expect(workbenchSrc).toContain("title={t('studio.addRefTitle')}");
+    expect(workbenchSrc).toContain("label={t('studio.cloudAsset')}");
+    expect(workbenchSrc).toContain("label={t('studio.pickFromAlbum')}");
+    expect(ZH_MESSAGES['studio.addRefTitle']).toBe('添加参考图');
+    expect(ZH_MESSAGES['studio.cloudAsset']).toBe('云端素材');
+    expect(ZH_MESSAGES['studio.pickFromAlbum']).toBe('从相册选取');
     expect(workbenchSrc).toContain('RetouchCloudPickBar');
     expect(workbenchSrc).toContain('RetouchCloudCatalogRail');
     expect(workbenchSrc).toContain('handleBackPress');

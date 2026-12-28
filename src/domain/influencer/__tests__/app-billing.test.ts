@@ -1241,7 +1241,7 @@ describe('app-billing domain helpers', () => {
 
     expect(sheetSrc).toContain('splitDisplayPrice');
     expect(sheetSrc).toContain('resolveProductPrimaryDisplayPrice');
-    expect(sheetSrc).toContain('formatPlanCardSubLabel(product, storePrices)');
+    expect(sheetSrc).toContain('formatPlanCardSubLabel(product, storePrices, locale)');
     expect(sheetSrc).not.toContain('formatCnyFromCents');
     expect(sheetSrc).not.toContain('.replace(/^¥/');
     expect(sheetSrc).not.toMatch(/>\s*¥\s*</);

@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
@@ -87,20 +88,24 @@ export async function checkForAppUpdate(opts?: {
     opts?.timeoutMs ?? UPDATE_CHECK_TIMEOUT_MS,
   );
 
+  const unavailableMsg =
+    getActiveLocale() === 'en'
+      ? 'Could not check for updates right now. Please try again.'
+      : '暂时无法获取最新版本信息，请稍后重试';
   if (!res.ok) {
-    throw new AppUpdateCheckError('http_error', '暂时无法获取最新版本信息，请稍后重试');
+    throw new AppUpdateCheckError('http_error', unavailableMsg);
   }
 
   let body: unknown;
   try {
     body = await res.json();
   } catch {
-    throw new AppUpdateCheckError('invalid_manifest', '暂时无法获取最新版本信息，请稍后重试');
+    throw new AppUpdateCheckError('invalid_manifest', unavailableMsg);
   }
 
   const manifest = parseVersionManifest(body);
   if (!manifest) {
-    throw new AppUpdateCheckError('invalid_manifest', '暂时无法获取最新版本信息，请稍后重试');
+    throw new AppUpdateCheckError('invalid_manifest', unavailableMsg);
   }
 
   return evaluateAppUpdate(installed, manifest);

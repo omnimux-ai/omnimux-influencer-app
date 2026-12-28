@@ -30,9 +30,11 @@ import { clearMemoryThumbnailCache } from '@/services/media/video-thumbnail-serv
 import { StarmiroStoreKit } from '../modules/starmiro-storekit';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { registerSessionPreHydrate, useAuthStore } from '@/stores/auth-store';
+import { useLocaleStore } from '@/stores/locale-store';
 import { useThemeStore } from '@/stores/theme-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
+import { translate } from '@/domain/i18n';
 import { COLORS } from '@/theme/tokens';
 
 const IMAGE_MEMORY_CACHE_MAX_BYTES = 12 * 1024 * 1024;
@@ -83,6 +85,7 @@ export default function RootLayout() {
   const handledDevAuthNoncesRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    void useLocaleStore.getState().hydrateLocalePreference();
     void useThemeStore.getState().hydrateThemeAccent();
     void bootstrap();
     const updateTimer = setTimeout(() => {
@@ -124,6 +127,7 @@ export default function RootLayout() {
         }
       }
       if (wasBg && nextState === 'active') {
+        useLocaleStore.getState().refreshSystemLocale();
         void checkWalletResume();
         void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });
       }
@@ -149,6 +153,7 @@ export default function RootLayout() {
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
+        useLocaleStore.getState().refreshSystemLocale();
         void checkWalletResume();
         void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });
       }
@@ -172,7 +177,7 @@ export default function RootLayout() {
         wb.prepareRemake({
           video: {
             uri: incoming.uri,
-            fileName: '分享导入视频.mp4',
+            fileName: translate('share.importedVideoFileName'),
             container: 'mp4',
             durationSec: 12,
             rawDurationSec: 12,
@@ -221,11 +226,11 @@ export default function RootLayout() {
             })
             .catch(() => undefined);
         }
-        useToastStore.getState().show('已导入参考视频并进入动作复刻', 'success');
+        useToastStore.getState().show(translate('share.importedToRemake'), 'success');
         router.push('/remake');
       } else {
         wb.prepareStudio('fresh');
-        useToastStore.getState().show('已打开形象设计', 'info');
+        useToastStore.getState().show(translate('share.openedStudio'), 'info');
         router.push('/identity-studio');
       }
     };

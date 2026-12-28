@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 
 interface BunFileReader {
   file: (u: URL) => { text: () => Promise<string> };
@@ -18,10 +19,14 @@ describe('Batch 2 workflow ergonomics and recovery contracts', () => {
     expect(src).toContain('tasksSyncError');
     expect(src).toContain('tasksLoadedOnce');
     expect(src).toContain('syncLiveTasks({ fresh: true })');
-    expect(src).toContain('同步失败，当前显示缓存作品');
-    expect(src).toContain('登录后查看云端作品');
-    expect(src).toContain('当前筛选下暂无作品');
-    expect(src).toContain('查看全部');
+    expect(src).toContain("t('works.syncFallback')");
+    expect(src).toContain("t('works.loginTitle')");
+    expect(src).toContain("t('works.emptyFiltered')");
+    expect(src).toContain("t('works.viewAll')");
+    expect(ZH_MESSAGES['works.syncFallback']).toBe('同步失败，当前显示缓存作品');
+    expect(ZH_MESSAGES['works.loginTitle']).toBe('登录后查看云端作品');
+    expect(ZH_MESSAGES['works.emptyFiltered']).toBe('当前筛选下暂无作品');
+    expect(ZH_MESSAGES['works.viewAll']).toBe('查看全部');
     expect(src).toContain('cardFailTitle');
     expect(src).toContain('TOUCH_TARGET_MIN');
     expect(src).not.toContain('actionChip');
@@ -41,7 +46,8 @@ describe('Batch 2 workflow ergonomics and recovery contracts', () => {
     expect(src).toContain("targetKind === 'styling'");
     expect(src).toContain("router.push('/identity-studio')");
     expect(src).toContain('closeAndRunAfterDismiss');
-    expect(src).toContain('刷新后也不会重新出现');
+    expect(src).toContain("t('workPreview.deletePersistBody'");
+    expect(ZH_MESSAGES['workPreview.deletePersistBody']).toContain('刷新后也不会重新出现');
     expect(src).not.toContain('·');
   });
 
@@ -50,7 +56,8 @@ describe('Batch 2 workflow ergonomics and recovery contracts', () => {
 
     expect(src).toContain('onDismiss={flushPendingPostDismiss}');
     expect(src).toContain('closePreviewAndRun');
-    expect(src).toContain('暂无形象，可相册导入或新建形象');
+    expect(src).toContain("t('identities.empty')");
+    expect(ZH_MESSAGES['identities.empty']).toBe('暂无形象，可相册导入或新建形象');
     expect(src).not.toContain('虚拟分身');
     expect(src).not.toContain('本人形象');
     expect(src).not.toContain('SegmentedTrack');
@@ -68,7 +75,8 @@ describe('Batch 2 workflow ergonomics and recovery contracts', () => {
     expect(src).toContain('tasksSyncError');
     expect(src).toContain('tasksLoadedOnce');
     expect(src).toContain('syncLiveTasks({ fresh: true })');
-    expect(src).toContain('同步失败，点此重试');
+    expect(src).toContain("t('home.recentSyncFailed')");
+    expect(ZH_MESSAGES['home.recentSyncFailed']).toBe('同步失败，点此重试');
     expect(src).toMatch(/categoryPill:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
     expect(src).toMatch(/templateRetryBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
     expect(src).toMatch(/recentRetryBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);

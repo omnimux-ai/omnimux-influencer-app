@@ -1,3 +1,5 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
+
 export type ThemeAccentId = 'studio-rose' | 'warm-peach' | 'champagne-gold' | 'pearl-sage';
 
 export const DEFAULT_THEME_ACCENT_ID: ThemeAccentId = 'studio-rose';
@@ -7,6 +9,7 @@ export const THEME_ACCENT_STORAGE_KEY = 'starmiro_theme_accent_v1';
 export interface ThemeAccentPalette {
   id: ThemeAccentId;
   label: string;
+  labelEn: string;
   swatch: string;
   primary: string;
   onPrimary: string;
@@ -30,6 +33,7 @@ export const THEME_ACCENT_PALETTES: Record<ThemeAccentId, ThemeAccentPalette> = 
   'studio-rose': {
     id: 'studio-rose',
     label: '柔雾玫瑰',
+    labelEn: 'Studio Rose',
     swatch: '#F29BB5',
     primary: '#F29BB5',
     onPrimary: '#1A0B11',
@@ -44,6 +48,7 @@ export const THEME_ACCENT_PALETTES: Record<ThemeAccentId, ThemeAccentPalette> = 
   'warm-peach': {
     id: 'warm-peach',
     label: '暖桃珊瑚',
+    labelEn: 'Warm Peach',
     swatch: '#F5A98E',
     primary: '#F5A98E',
     onPrimary: '#1A0E0A',
@@ -58,6 +63,7 @@ export const THEME_ACCENT_PALETTES: Record<ThemeAccentId, ThemeAccentPalette> = 
   'champagne-gold': {
     id: 'champagne-gold',
     label: '香槟流金',
+    labelEn: 'Champagne Gold',
     swatch: '#E6C79C',
     primary: '#E6C79C',
     onPrimary: '#17120A',
@@ -72,6 +78,7 @@ export const THEME_ACCENT_PALETTES: Record<ThemeAccentId, ThemeAccentPalette> = 
   'pearl-sage': {
     id: 'pearl-sage',
     label: '雾青珠光',
+    labelEn: 'Pearl Sage',
     swatch: '#9ED9C5',
     primary: '#9ED9C5',
     onPrimary: '#091712',
@@ -84,6 +91,11 @@ export const THEME_ACCENT_PALETTES: Record<ThemeAccentId, ThemeAccentPalette> = 
     glow: 'rgba(158, 217, 197, 0.20)',
   },
 };
+
+export function getThemeAccentLabel(id: ThemeAccentId, locale?: AppLocale): string {
+  const palette = resolveThemeAccentPalette(id);
+  return resolveLocale(locale) === 'en' ? palette.labelEn : palette.label;
+}
 
 export function isThemeAccentId(value: unknown): value is ThemeAccentId {
   return typeof value === 'string' && value in THEME_ACCENT_PALETTES;

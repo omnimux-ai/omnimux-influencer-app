@@ -1,9 +1,11 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { formatGemsCount } from '@/domain/i18n';
 import {
   collectCatalogAppleProductIds,
   formatBillingRenewalDisclosure,
+  formatPlanCardTitle,
   formatWeeklyEquivalentCny,
   formatYearlyMonthlyAverage,
   isNonRenewingSubscription,
@@ -14,6 +16,7 @@ import {
 } from '@/domain/influencer/app-billing';
 import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 import { AuthLoginSheet } from './AuthLoginSheet';
@@ -48,6 +51,7 @@ function PaywallSheetGate() {
 }
 
 function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
+  const { locale, t } = useI18n();
   const accent = useThemeAccent();
   const router = useRouter();
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -117,20 +121,20 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
   return (
     <BottomSheetModal
         visible={paywallOpen}
-        title="星钻不足"
+        title={t('paywall.title')}
         presentation="overlay"
         onClose={closePaywall}
         footer={
           <>
             <InkButton
-              label="暂不充值"
+              label={t('paywall.notNow')}
               variant="secondary"
               disabled={billingBusy}
               onPress={closePaywall}
               style={{ flex: 1 }}
             />
             <InkButton
-              label={activePlan ? (isAddonMode ? '立即购买' : '立即开通') : '查看全部套餐'}
+              label={activePlan ? (isAddonMode ? t('recharge.buyNow') : t('recharge.subscribeNow')) : t('paywall.viewAllPlans')}
               trailingLabel={activePlan ? activePriceLabel : undefined}
               loading={billingBusy}
               disabled={billingBusy}
@@ -143,16 +147,16 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
         <View style={styles.summaryCard}>
           <View style={styles.summaryRow}>
             <View style={styles.summaryCol}>
-              <Text style={styles.summaryLabel}>当前余额</Text>
-              <Text style={styles.summaryValue}>{credits} 星钻</Text>
+              <Text style={styles.summaryLabel}>{t('paywall.currentBalance')}</Text>
+              <Text style={styles.summaryValue}>{formatGemsCount(credits, locale)}</Text>
             </View>
             {pendingPaywall && pendingPaywall.requiredCredits > 0 ? (
               <>
                 <View style={styles.summaryDivider} />
                 <View style={styles.summaryCol}>
-                  <Text style={styles.summaryLabel}>本次需要</Text>
+                  <Text style={styles.summaryLabel}>{t('paywall.required')}</Text>
                   <Text style={[styles.summaryValue, { color: accent.primary }]}>
-                    {pendingPaywall.requiredCredits} 星钻
+                    {formatGemsCount(pendingPaywall.requiredCredits, locale)}
                   </Text>
                 </View>
               </>
@@ -163,7 +167,7 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
         <View style={styles.quickList}>
           {displayedPlans.length === 0 ? (
             <View style={styles.card}>
-              <Text style={styles.cardDesc}>暂无可直接购买的方案，请前往全部套餐查看。</Text>
+              <Text style={styles.cardDesc}>{t('paywall.noPlans')}</Text>
             </View>
           ) : null}
           {displayedPlans.map((plan) => {
@@ -176,29 +180,30 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
             const suffix = isAddon
               ? ''
               : isIntroWeekly
-                ? '首周'
+                ? t('paywall.firstWeek')
                 : isOncePass
-                  ? `${plan.benefits.duration_days || 7} 天`
+                  ? t('paywall.daysLabel', { days: plan.benefits.duration_days || 7 })
                   : plan.billing_period === 'monthly'
-                    ? '/月'
+                    ? t('paywall.perMonth')
                     : plan.billing_period === 'quarterly'
-                      ? '/季'
+                      ? t('paywall.perQuarter')
                       : plan.billing_period === 'yearly'
-                        ? '/年'
-                        : '/周';
+                        ? t('paywall.perYear')
+                        : t('paywall.perWeek');
+            const cardTitle = formatPlanCardTitle(plan, locale);
             const meta = isAddon
-              ? plan.title.includes(String(plan.grant_credits))
-                ? '永久有效 不自动续费'
-                : `${plan.grant_credits} 星钻 永久有效`
+              ? cardTitle.includes(String(plan.grant_credits))
+                ? t('paywall.permanentNoRenew')
+                : t('paywall.creditsPermanent', { credits: plan.grant_credits })
               : isIntroWeekly
-                ? `次周起 ${resolveProductRegularDisplayPrice(plan, effectiveStorePrices)}/周`
+                ? t('paywall.nextWeekPrice', { price: resolveProductRegularDisplayPrice(plan, effectiveStorePrices) })
                 : isOncePass
-                  ? `${plan.grant_credits} 星钻 不自动续费`
+                  ? t('paywall.creditsNoRenew', { credits: plan.grant_credits })
                   : plan.billing_period === 'monthly'
-                    ? `每月 ${plan.grant_credits} 星钻`
+                    ? t('paywall.monthlyCredits', { credits: plan.grant_credits })
                     : plan.billing_period === 'yearly'
-                      ? formatYearlyMonthlyAverage(plan, effectiveStorePrices)
-                      : formatWeeklyEquivalentCny(plan, effectiveStorePrices);
+                      ? formatYearlyMonthlyAverage(plan, effectiveStorePrices, locale)
+                      : formatWeeklyEquivalentCny(plan, effectiveStorePrices, locale);
 
             return (
               <SpringPressable
@@ -218,7 +223,7 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
                 ]}
               >
                 <View style={styles.planLeft}>
-                  <Text style={styles.planTitle}>{plan.title}</Text>
+                  <Text style={styles.planTitle}>{cardTitle}</Text>
                   <Text style={styles.planMeta}>{meta}</Text>
                 </View>
                 <View style={styles.planPriceWrap}>
@@ -243,29 +248,29 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
 
         {activePlan ? (
           <Text style={styles.disclosure}>
-            {formatBillingRenewalDisclosure(activePlan, effectiveStorePrices)}
+            {formatBillingRenewalDisclosure(activePlan, effectiveStorePrices, locale)}
           </Text>
         ) : null}
 
         <View style={styles.linksRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="恢复购买"
+            accessibilityLabel={t('billing.restore')}
             disabled={billingBusy}
             onPress={() => void restorePurchases()}
             style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}
           >
-            <Text style={styles.linkText}>恢复购买</Text>
+            <Text style={styles.linkText}>{t('billing.restore')}</Text>
           </Pressable>
           {activePlan ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="全部套餐"
+              accessibilityLabel={t('paywall.allPlans')}
               disabled={billingBusy}
               onPress={handleOpenRecharge}
               style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}
             >
-              <Text style={styles.linkText}>全部套餐</Text>
+              <Text style={styles.linkText}>{t('paywall.allPlans')}</Text>
             </Pressable>
           ) : null}
         </View>

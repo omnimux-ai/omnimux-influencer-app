@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import {
   NATIVE_SHARE_APP_TARGETS,
   buildTemplateAppDeepLink,
@@ -140,14 +141,17 @@ describe('template share domain rules and UI contracts', () => {
     expect(modalSrc).toContain('<ToastHost inModal');
     expect(modalSrc).toContain('TemplateShareSheet');
     expect(modalSrc).toContain('Share2');
-    expect(modalSrc).toContain('分享');
-    expect(modalSrc).toContain('减少此类推荐');
+    expect(modalSrc).toContain("t('templatePreview.share')");
+    expect(modalSrc).toContain("t('templatePreview.lessLikeThis')");
+    expect(ZH_MESSAGES['templatePreview.share']).toBe('分享');
+    expect(ZH_MESSAGES['templatePreview.lessLikeThis']).toBe('减少此类推荐');
     expect(modalSrc).not.toContain('·');
     expect(modalSrc).not.toContain('✦');
 
     expect(sheetSrc).toContain('presentation="overlay"');
     expect(sheetSrc).toContain('ModalActionNotice');
-    expect(sheetSrc).toContain('已自动复制链接');
+    expect(sheetSrc).toContain("t('templateShare.autoCopied')");
+    expect(ZH_MESSAGES['templateShare.autoCopied']).toBe('已自动复制链接');
     expect(sheetSrc).not.toMatch(/#[0-9A-Fa-f]{3,8}\b/);
     expect(sheetSrc).not.toContain('·');
     expect(sheetSrc).not.toContain('✦');
@@ -155,7 +159,8 @@ describe('template share domain rules and UI contracts', () => {
     expect(layoutSrc).toContain('parseTemplateShareLink');
     expect(homeSrc).toContain('resolveSharedTemplateById');
     expect(homeSrc).toContain('useLocalSearchParams');
-    expect(homeSrc).toContain('该模板已下架或暂不可查看');
+    expect(homeSrc).toContain("t('home.templateUnavailable')");
+    expect(ZH_MESSAGES['home.templateUnavailable']).toBe('该模板已下架或暂不可查看');
 
     for (const scheme of ['itms-beta', 'weixin', 'xhsdiscover', 'snssdk1128', 'mqq', 'lark']) {
       expect(appConfigSrc).toContain(`'${scheme}'`);

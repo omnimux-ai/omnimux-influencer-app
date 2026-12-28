@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import type { DataMode } from '@/config/env';
 import type { IdentityStorageScope } from './identity-scope';
 import { isValidResearchImportId } from './link-telemetry';
@@ -184,9 +185,9 @@ export function sanitizeImportedWorkTitle(
   }
 
   if (importSource === 'link') {
-    return platformLabel && platformLabel !== '直链' ? `${platformLabel}导入视频` : '链接导入视频';
+    return getActiveLocale() === 'en' ? (platformLabel && platformLabel !== 'Direct' ? `${platformLabel} Video` : 'Imported Video') : (platformLabel && platformLabel !== '直链' ? `${platformLabel}导入视频` : '链接导入视频');
   }
-  return mediaType === 'video' ? '相册导入视频' : '相册导入图片';
+  return getActiveLocale() === 'en' ? (mediaType === 'video' ? 'Imported Video' : 'Imported Photo') : (mediaType === 'video' ? '相册导入视频' : '相册导入图片');
 }
 
 export function extractDirectVideoTitleFromUrl(rawUrl: string): string {
@@ -203,7 +204,7 @@ export function extractDirectVideoTitleFromUrl(rawUrl: string): string {
     const base = decoded.replace(/\.(mp4|mov)$/i, '');
     return sanitizeImportedWorkTitle(base, 'link', 'video');
   } catch {
-    return '链接导入视频';
+    return getActiveLocale() === 'en' ? 'Imported Video' : '链接导入视频';
   }
 }
 
@@ -212,7 +213,7 @@ export function validateLocalWorkAlbumCandidate(
 ): { ok: true; item: ValidatedLocalWorkAlbumItem } | { ok: false; reason: string } {
   const uri = candidate.uri.trim();
   if (!uri) {
-    return { ok: false, reason: '未获取到有效的媒体文件路径' };
+    return { ok: false, reason: getActiveLocale() === 'en' ? 'Invalid media file path' : '未获取到有效的媒体文件路径' };
   }
 
   const nameOrUri = candidate.fileName?.trim() || uri;
@@ -227,14 +228,14 @@ export function validateLocalWorkAlbumCandidate(
       : ALLOWED_LOCAL_VIDEO_MIMES.has(resolvedMime) && ALLOWED_LOCAL_VIDEO_EXTS.has(ext);
     const extOk = !ext || ALLOWED_LOCAL_VIDEO_EXTS.has(ext);
     if (!mimeOk || !extOk) {
-      return { ok: false, reason: '仅支持导入 MP4、MOV 或 M4V 格式视频' };
+      return { ok: false, reason: getActiveLocale() === 'en' ? 'Only MP4, MOV, or M4V videos are supported' : '仅支持导入 MP4、MOV 或 M4V 格式视频' };
     }
     if (candidate.bytes !== undefined) {
       if (!Number.isFinite(candidate.bytes) || candidate.bytes <= 0) {
-        return { ok: false, reason: '所选视频文件为空，请重新选择' };
+        return { ok: false, reason: getActiveLocale() === 'en' ? 'Selected video file is empty' : '所选视频文件为空，请重新选择' };
       }
       if (candidate.bytes > MAX_LOCAL_WORK_VIDEO_BYTES) {
-        return { ok: false, reason: '单个视频不能超过 200 MB' };
+        return { ok: false, reason: getActiveLocale() === 'en' ? 'Video must be 200 MB or smaller' : '单个视频不能超过 200 MB' };
       }
     }
   } else {
@@ -244,22 +245,22 @@ export function validateLocalWorkAlbumCandidate(
       : ALLOWED_LOCAL_IMAGE_MIMES.has(resolvedMime) && ALLOWED_LOCAL_IMAGE_EXTS.has(ext);
     const extOk = !ext || ALLOWED_LOCAL_IMAGE_EXTS.has(ext);
     if (!mimeOk || !extOk) {
-      return { ok: false, reason: '仅支持导入 JPG、PNG、WebP 或 HEIC 格式图片' };
+      return { ok: false, reason: getActiveLocale() === 'en' ? 'Only JPG, PNG, WebP, or HEIC images are supported' : '仅支持导入 JPG、PNG、WebP 或 HEIC 格式图片' };
     }
     if (candidate.bytes !== undefined) {
       if (!Number.isFinite(candidate.bytes) || candidate.bytes <= 0) {
-        return { ok: false, reason: '所选图片文件为空，请重新选择' };
+        return { ok: false, reason: getActiveLocale() === 'en' ? 'Selected image file is empty' : '所选图片文件为空，请重新选择' };
       }
       if (candidate.bytes > MAX_LOCAL_WORK_IMAGE_BYTES) {
-        return { ok: false, reason: '单张图片不能超过 25 MB' };
+        return { ok: false, reason: getActiveLocale() === 'en' ? 'Image must be 25 MB or smaller' : '单张图片不能超过 25 MB' };
       }
     }
   }
 
   const fallbackName =
     candidate.mediaType === 'video'
-      ? `相册导入视频.${inferLocalWorkFileExtension('video', resolvedMime, nameOrUri)}`
-      : `相册导入图片.${inferLocalWorkFileExtension('image', resolvedMime, nameOrUri)}`;
+      ? `${getActiveLocale() === 'en' ? 'Imported Video' : '相册导入视频'}.${inferLocalWorkFileExtension('video', resolvedMime, nameOrUri)}`
+      : `${getActiveLocale() === 'en' ? 'Imported Photo' : '相册导入图片'}.${inferLocalWorkFileExtension('image', resolvedMime, nameOrUri)}`;
 
   return {
     ok: true,

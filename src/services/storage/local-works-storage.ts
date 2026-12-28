@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import type { IdentityStorageScope } from '@/domain/influencer/identity-scope';
@@ -56,7 +57,11 @@ export async function persistLocalWorkMediaFile(params: {
   try {
     dir.create({ intermediates: true, idempotent: true });
   } catch {
-    throw new Error('无法创建本地作品存储目录，请检查存储空间后重试');
+    throw new Error(
+      getActiveLocale() === 'en'
+        ? 'Could not create local works folder. Check storage space and retry.'
+        : '无法创建本地作品存储目录，请检查存储空间后重试',
+    );
   }
 
   const ext = inferLocalWorkFileExtension(
@@ -76,7 +81,11 @@ export async function persistLocalWorkMediaFile(params: {
     await new File(cleanSource).copy(destFile, { overwrite: true });
     return destFile.uri;
   } catch {
-    throw new Error('保存文件到本机失败，请检查存储空间后重试');
+    throw new Error(
+      getActiveLocale() === 'en'
+        ? 'Could not save file on this device. Check storage space and retry.'
+        : '保存文件到本机失败，请检查存储空间后重试',
+    );
   }
 }
 

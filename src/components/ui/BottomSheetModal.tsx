@@ -27,6 +27,7 @@ import {
   computeKeyboardSheetMaxHeight,
   computeOverlaySheetCloseTranslateY,
 } from '@/domain/influencer/sheet-keyboard';
+import { useI18n } from '@/stores/locale-store';
 import { useToastStore } from '@/stores/toast-store';
 import {
   COLORS,
@@ -64,6 +65,7 @@ interface BottomSheetModalProps {
 type FocusedInputHandle = ReturnType<typeof TextInput.State.currentlyFocusedInput>;
 
 export function BottomSheetModal(props: BottomSheetModalProps) {
+  const { t } = useI18n();
   const presentation = props.presentation ?? 'modal';
   const dismissible = props.dismissible ?? true;
   const overlayZIndex = props.overlayZIndex ?? 900;
@@ -486,7 +488,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
         {dismissible ? (
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel="关闭"
+            accessibilityLabel={t('common.close')}
             haptic
             onPress={props.onClose}
             style={styles.closeBtn}
@@ -578,7 +580,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
           />
           {!props.fullscreen ? (
             dismissible ? (
-              <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel="关闭弹窗" />
+              <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel={t('common.closeModal')} />
             ) : (
               <View style={styles.dismissArea} />
             )

@@ -230,7 +230,7 @@ describe('sheet-keyboard geometry helpers', () => {
       expect(sheetSrc).toContain('keyboardVisible\n            ? []\n            : [\'bottom\']');
 
       expect(workbenchSrc).toMatch(
-        /title="确认生成清单"[\s\S]{0,120}presentation="overlay"[\s\S]{0,120}avoidKeyboard=\{false\}/,
+        /title=\{t\('studio\.confirmTitle'\)\}[\s\S]{0,120}presentation="overlay"[\s\S]{0,120}avoidKeyboard=\{false\}/,
       );
     });
 

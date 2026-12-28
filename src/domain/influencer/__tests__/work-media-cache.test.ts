@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import { getWorkMediaCacheFileName } from '../identity-scope';
 import type { InfluencerTask } from '../types';
 import {
@@ -386,7 +387,8 @@ describe('work media cache domain contracts', () => {
 
     expect(playerSrc).not.toContain('·');
     expect(playerSrc).toContain('TOUCH_TARGET_MIN');
-    expect(playerSrc).toContain('视频加载失败');
+    expect(playerSrc).toContain("t('common.videoLoadFailed')");
+    expect(ZH_MESSAGES['common.videoLoadFailed']).toBe('视频加载失败');
     expect(playerSrc).toContain('onCacheInvalidated');
     expect(playerSrc).toContain('shouldAttachGatewayAuth');
     expect(playerSrc).toContain('FULL_BLEED_VIDEO_STYLE');

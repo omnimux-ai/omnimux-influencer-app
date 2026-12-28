@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 
 interface BunFileReader {
   file: (u: URL) => { text: () => Promise<string> };
@@ -17,8 +18,10 @@ describe('Batch 3 account truthfulness, error recovery, and shared 44pt contract
     expect(src).not.toContain('pushEnabled');
     expect(src).not.toContain('<Switch');
     expect(src).toContain('devPanelOpen');
-    expect(src).toContain('开发者调试');
-    expect(src).toContain('数据源模式');
+    expect(src).toContain("t('me.devDebug')");
+    expect(src).toContain("t('me.dataMode')");
+    expect(ZH_MESSAGES['me.devDebug']).toBe('开发者调试');
+    expect(ZH_MESSAGES['me.dataMode']).toBe('数据源模式');
     expect(src).toContain('bootstrapError');
     expect(src).toContain('refreshProfile');
     expect(src).toContain('TOUCH_TARGET_MIN');

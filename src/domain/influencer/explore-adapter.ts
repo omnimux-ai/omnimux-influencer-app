@@ -5,6 +5,7 @@ import {
   normalizeExploreTags,
   type TemplateFramingTag,
 } from './recommendation-taxonomy';
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import type { MediaVideoMeta, MotionMode } from './types';
 
 export interface GatewayExploreVideoMetadata {
@@ -21,6 +22,8 @@ export interface GatewayExploreVideoMetadata {
 export interface GatewayExploreItem {
   id: string;
   title: string;
+  title_en?: string;
+  titleEn?: string;
   description?: string;
   prompt?: string;
   mode: string;
@@ -66,6 +69,7 @@ export interface GatewayExploreSnapshot {
 export interface ExploreCatalogTemplate {
   id: string;
   title: string;
+  titleEn?: string;
   duration: number;
   coverAsset: string | number;
   remoteVideoUrl?: string;
@@ -103,10 +107,35 @@ const EXPLORE_CATEGORY_LABELS: Record<string, string> = {
   ootd: '穿搭街拍',
 };
 
-export function getExploreCategoryLabel(category: string): string {
+const EXPLORE_CATEGORY_LABELS_EN: Record<string, string> = {
+  all: 'All',
+  recommended: 'For You',
+  favorites: 'Saved',
+  guofeng: 'Guofeng',
+  gesture: 'Hand Dance',
+  jazz: 'Jazz',
+  kpop: 'K-Pop',
+  vibe_transform: 'Transitions',
+  ootd: 'Street Style',
+};
+
+export function getExploreCategoryLabel(category: string, locale?: AppLocale): string {
   const key = category.trim();
   if (!key) return '';
+  if (resolveLocale(locale) === 'en') {
+    return EXPLORE_CATEGORY_LABELS_EN[key] ?? EXPLORE_CATEGORY_LABELS[key] ?? key;
+  }
   return EXPLORE_CATEGORY_LABELS[key] ?? key;
+}
+
+export function getExploreTemplateTitle(
+  item: Pick<ExploreCatalogTemplate, 'title' | 'titleEn'>,
+  locale?: AppLocale,
+): string {
+  if (resolveLocale(locale) === 'en' && item.titleEn?.trim()) {
+    return item.titleEn.trim();
+  }
+  return item.title;
 }
 
 export interface ExploreAutoLoadState {
@@ -163,6 +192,7 @@ export function resolveVisibleLiveExploreTemplates<T>(
 
 export function extractExploreCategories<T extends { category?: string }>(
   templates: T[],
+  locale?: AppLocale,
 ): ExploreCategoryOption[] {
   const seen: string[] = [];
   const seenSet = new Set<string>();
@@ -190,8 +220,8 @@ export function extractExploreCategories<T extends { category?: string }>(
   }
 
   return [
-    { id: 'all', label: getExploreCategoryLabel('all') },
-    ...ordered.map((id) => ({ id, label: getExploreCategoryLabel(id) })),
+    { id: 'all', label: getExploreCategoryLabel('all', locale) },
+    ...ordered.map((id) => ({ id, label: getExploreCategoryLabel(id, locale) })),
   ];
 }
 
@@ -200,8 +230,9 @@ const KNOWN_HOME_FEED_CATEGORY_SET = new Set<string>(HOME_FEED_CATEGORY_ORDER);
 export function extractHomeFeedCategories<T extends { category?: string }>(
   templates: readonly T[],
   serverCategories?: readonly ExploreCategoryOption[],
-  opts?: { hasFavorites?: boolean },
+  opts?: { hasFavorites?: boolean; locale?: AppLocale },
 ): ExploreCategoryOption[] {
+  const effectiveLocale = resolveLocale(opts?.locale);
   const seen = new Set<string>();
   const hasServerCats = Boolean(serverCategories && serverCategories.length > 0);
   const serverLabelById = hasServerCats ? new Map<string, string>() : null;
@@ -229,24 +260,32 @@ export function extractHomeFeedCategories<T extends { category?: string }>(
   }
 
   const result: ExploreCategoryOption[] = [
-    { id: 'recommended', label: getExploreCategoryLabel('recommended') },
+    { id: 'recommended', label: getExploreCategoryLabel('recommended', effectiveLocale) },
   ];
   if (opts?.hasFavorites) {
-    result.push({ id: 'favorites', label: getExploreCategoryLabel('favorites') });
+    result.push({ id: 'favorites', label: getExploreCategoryLabel('favorites', effectiveLocale) });
   }
   for (let i = 0; i < HOME_FEED_CATEGORY_ORDER.length; i += 1) {
     const known = HOME_FEED_CATEGORY_ORDER[i];
     if (known === 'recommended' || !seen.has(known)) continue;
+    const knownEn = effectiveLocale === 'en' ? EXPLORE_CATEGORY_LABELS_EN[known] : undefined;
     result.push({
       id: known,
-      label: serverLabelById?.get(known) ?? getExploreCategoryLabel(known),
+      label:
+        knownEn ??
+        serverLabelById?.get(known) ??
+        getExploreCategoryLabel(known, effectiveLocale),
     });
   }
   for (const id of seen) {
     if (KNOWN_HOME_FEED_CATEGORY_SET.has(id)) continue;
+    const knownEn = effectiveLocale === 'en' ? EXPLORE_CATEGORY_LABELS_EN[id] : undefined;
     result.push({
       id,
-      label: serverLabelById?.get(id) ?? getExploreCategoryLabel(id),
+      label:
+        knownEn ??
+        serverLabelById?.get(id) ??
+        getExploreCategoryLabel(id, effectiveLocale),
     });
   }
   return result;
@@ -375,6 +414,13 @@ export function mapGatewayExploreItem(
   if (!item || typeof item !== 'object') return null;
   const id = typeof item.id === 'string' ? item.id.trim() : '';
   const title = typeof item.title === 'string' ? item.title.trim() : '';
+  const rawTitleEn =
+    typeof item.title_en === 'string'
+      ? item.title_en.trim()
+      : typeof item.titleEn === 'string'
+        ? item.titleEn.trim()
+        : '';
+  const titleEn = rawTitleEn && rawTitleEn !== title ? rawTitleEn : undefined;
   if (!id || !title) return null;
   if (item.mode !== 'motion') return null;
 
@@ -402,6 +448,7 @@ export function mapGatewayExploreItem(
   return {
     id,
     title,
+    ...(titleEn ? { titleEn } : {}),
     duration,
     coverAsset,
     remoteVideoUrl,

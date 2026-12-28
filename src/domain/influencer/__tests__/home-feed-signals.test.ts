@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import {
   extractHomeFeedCategories,
   filterTemplatesByCategory,
@@ -29,7 +30,8 @@ function readRepoText(relPath: string): Promise<string> {
 describe('home recommendation feed and preview signals contract', () => {
   it('wires HomeScreen with personalized recommended feed, pagination, refresh, and viewability tracking', async () => {
     const homeSrc = await readRepoText('app/index.tsx');
-    expect(homeSrc).toContain('<Text style={styles.sectionTitle}>爆款模板</Text>');
+    expect(homeSrc).toContain("<Text style={styles.sectionTitle}>{t('home.trendingTemplates')}</Text>");
+    expect(ZH_MESSAGES['home.trendingTemplates']).toBe('爆款模板');
     expect(homeSrc).toContain("'recommended'");
     expect(homeSrc).toContain('extractHomeFeedCategories');
     expect(homeSrc).toContain('rankTemplatesLocallyByPreferences');
@@ -63,7 +65,8 @@ describe('home recommendation feed and preview signals contract', () => {
     expect(modalSrc).toContain('onDislikeTemplate');
     expect(modalSrc).toContain('MoreHorizontal');
     expect(modalSrc).toContain('EyeOff');
-    expect(modalSrc).toContain('减少此类推荐');
+    expect(modalSrc).toContain("t('templatePreview.lessLikeThis')");
+    expect(ZH_MESSAGES['templatePreview.lessLikeThis']).toBe('减少此类推荐');
     expect(modalSrc).toContain('playToEnd');
     expect(modalSrc).toContain('timeUpdate');
     expect(modalSrc).not.toContain('metaPill');

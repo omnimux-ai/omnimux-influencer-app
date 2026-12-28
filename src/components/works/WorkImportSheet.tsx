@@ -14,6 +14,7 @@ import { InkButton } from '@/components/ui/InkButton';
 import { MAX_LOCAL_ALBUM_IMPORT_ITEMS } from '@/domain/influencer/local-works';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import { pickWorkMediaFromAlbum } from '@/services/api/work-album-picker';
+import { useI18n } from '@/stores/locale-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -28,6 +29,7 @@ export interface WorkImportSheetProps {
 type ImportSheetStep = 'choose' | 'link';
 
 function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
+  const { t } = useI18n();
   const accent = useThemeAccent();
   const showToast = useToastStore((s) => s.show);
   const importWorkFromLink = useWorkbenchStore((s) => s.importWorkFromLink);
@@ -80,7 +82,7 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
 
       if (picked.skippedCount > 0 && picked.firstError) {
         showToast(
-          `已跳过 ${picked.skippedCount} 个不符合要求的文件：${picked.firstError}`,
+          t('common.skipInvalidFiles', { count: picked.skippedCount, reason: picked.firstError }),
           'info',
         );
       }
@@ -116,7 +118,7 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
     step === 'link' ? (
       <>
         <InkButton
-          label="返回"
+          label={t('common.back')}
           variant="secondary"
           disabled={linkImporting}
           onPress={() => {
@@ -126,7 +128,7 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
           style={{ flex: 1 }}
         />
         <InkButton
-          label="导入"
+          label={t('common.import')}
           variant="primary"
           loading={linkImporting}
           disabled={linkImporting || !linkAuthorized || !linkUrlInput.trim()}
@@ -139,7 +141,7 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
   return (
     <BottomSheetModal
       visible
-      title={step === 'link' ? '导入链接' : '导入作品'}
+      title={step === 'link' ? t('workImport.linkTitle') : t('workImport.title')}
       presentation="overlay"
       onClose={handleClose}
       footer={linkFooter}
@@ -149,7 +151,7 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
           <View style={styles.twoColRow}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="导入链接"
+              accessibilityLabel={t('common.importLink')}
               disabled={busy}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => undefined);
@@ -164,12 +166,12 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
               ]}
             >
               <Link2 size={22} color={COLORS.textPrimary} strokeWidth={1.75} />
-              <Text style={styles.actionTileTitle}>导入链接</Text>
+              <Text style={styles.actionTileTitle}>{t('common.importLink')}</Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="相册导入"
+              accessibilityLabel={t('common.albumImport')}
               disabled={busy}
               onPress={() => void handleAlbumImport()}
               style={({ pressed }) => [
@@ -183,7 +185,7 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
               ) : (
                 <ImagePlus size={22} color={COLORS.textPrimary} strokeWidth={1.75} />
               )}
-              <Text style={styles.actionTileTitle}>相册导入</Text>
+              <Text style={styles.actionTileTitle}>{t('common.albumImport')}</Text>
             </Pressable>
           </View>
 
@@ -193,13 +195,13 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
         <>
           <View style={styles.linkInputWrap}>
             <TextInput
-              accessibilityLabel="视频链接输入框"
+              accessibilityLabel={t('common.videoLinkInput')}
               value={linkUrlInput}
               onChangeText={(txt) => {
                 setLinkUrlInput(txt);
                 if (linkError) setLinkError(null);
               }}
-              placeholder="支持链接导入"
+              placeholder={t('common.pasteLinkPlaceholder')}
               placeholderTextColor={COLORS.textMuted}
               autoCapitalize="none"
               autoCorrect={false}
@@ -210,7 +212,7 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
             {linkUrlInput.trim().length > 0 ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="清空链接输入"
+                accessibilityLabel={t('common.clearLinkInput')}
                 hitSlop={10}
                 onPress={() => {
                   setLinkUrlInput('');
@@ -227,7 +229,7 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
 
           <Pressable
             accessibilityRole="checkbox"
-            accessibilityLabel="确认已获得链接内容使用授权"
+            accessibilityLabel={t('common.confirmLinkAuth')}
             accessibilityState={{ checked: linkAuthorized }}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
@@ -246,7 +248,7 @@ function WorkImportSheetContent(props: Omit<WorkImportSheetProps, 'visible'>) {
               ) : null}
             </View>
             <Text style={styles.consentText}>
-              我已获得使用该链接内容的必要授权，且依法有权对其进行使用。
+              {t('common.linkAuthConsent')}
             </Text>
           </Pressable>
         </>

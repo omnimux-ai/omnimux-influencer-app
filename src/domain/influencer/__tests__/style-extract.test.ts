@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import {
   filterVisibleWorkTasks,
   normalizeGatewayTask,
@@ -409,10 +410,14 @@ describe('style-extract domain rules', () => {
     ]);
 
     expect(sheetSrc).toContain("mediaTypes: ['images', 'videos']");
-    expect(sheetSrc).toContain('相册导入');
-    expect(sheetSrc).toContain('链接导入');
-    expect(sheetSrc).toContain('模板导入');
-    expect(sheetSrc).toContain('截取画面');
+    expect(sheetSrc).toContain("t('common.albumImport')");
+    expect(sheetSrc).toContain("t('common.importLink')");
+    expect(sheetSrc).toContain("t('styleRef.templateImport')");
+    expect(sheetSrc).toContain("t('styleRef.captureFrame')");
+    expect(ZH_MESSAGES['common.albumImport']).toBe('相册导入');
+    expect(ZH_MESSAGES['common.importLink']).toBe('导入链接');
+    expect(ZH_MESSAGES['styleRef.templateImport']).toBe('模板导入');
+    expect(ZH_MESSAGES['styleRef.captureFrame']).toBe('截取画面');
     expect(sheetSrc).toContain('importStyleReferenceVideoFromLink');
     expect(sheetSrc).toContain('preuploadLocalImage');
     expect(sheetSrc).toContain('ExploreTemplatePickerGrid');

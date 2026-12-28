@@ -1,3 +1,4 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import { DEFAULT_MEDIA_BASE_URL } from './media-url';
 import { isLocalImportedTask } from './local-works';
 import { RESEARCH_MEDIA_PATH } from './research-video';
@@ -48,18 +49,27 @@ export function computeMediaSaveProgressPercent(
 export function formatMediaSaveButtonLabel(
   phase: MediaSavePhase,
   progressPct: number | null,
-  idleLabel = '保存相册',
+  idleLabel?: string,
+  locale?: AppLocale,
 ): string {
+  const isEn = resolveLocale(locale) === 'en';
+  const fallbackIdle = idleLabel ?? (isEn ? 'Save' : '保存相册');
   switch (phase) {
     case 'downloading':
-      return progressPct !== null ? `下载中 ${progressPct}%` : '下载中';
+      return progressPct !== null
+        ? isEn
+          ? `Saving ${progressPct}%`
+          : `下载中 ${progressPct}%`
+        : isEn
+          ? 'Saving'
+          : '下载中';
     case 'saving':
-      return '保存中';
+      return isEn ? 'Saving' : '保存中';
     case 'saved':
-      return '已存相册';
+      return isEn ? 'Saved' : '已存相册';
     case 'idle':
     default:
-      return idleLabel;
+      return fallbackIdle;
   }
 }
 
@@ -75,11 +85,15 @@ export function shouldShowPostSaveNotice(
 
 const CJK_CHAR_RE = /[\u4e00-\u9fff]/;
 
-export function classifyMediaSaveError(err: unknown): {
+export function classifyMediaSaveError(
+  err: unknown,
+  locale?: AppLocale,
+): {
   code: MediaSaveErrorCode;
   message: string;
   actionKind?: MediaSaveNoticeActionKind;
 } {
+  const isEn = resolveLocale(locale) === 'en';
   const errObj =
     typeof err === 'object' && err !== null ? (err as { code?: unknown; name?: unknown; message?: unknown }) : null;
   const rawCode = typeof errObj?.code === 'string' ? errObj.code : '';
@@ -97,7 +111,7 @@ export function classifyMediaSaveError(err: unknown): {
   ) {
     return {
       code: 'permission_denied',
-      message: '未开启相册写入权限',
+      message: isEn ? 'Photos permission is turned off' : '未开启相册写入权限',
       actionKind: 'open_settings',
     };
   }
@@ -109,7 +123,7 @@ export function classifyMediaSaveError(err: unknown): {
   ) {
     return {
       code: 'network_timeout',
-      message: '下载超时，未保存到相册',
+      message: isEn ? 'Download timed out. Not saved.' : '下载超时，未保存到相册',
       actionKind: 'retry',
     };
   }
@@ -117,14 +131,16 @@ export function classifyMediaSaveError(err: unknown): {
   if (rawCode === 'missing_source' || /暂无可保存/.test(rawMessage)) {
     return {
       code: 'missing_source',
-      message: rawMessage || '当前素材暂无可保存的真实文件',
+      message: isEn
+        ? 'No media file available to save'
+        : rawMessage || '当前素材暂无可保存的真实文件',
     };
   }
 
   if (/network|offline|internet|failed to download|fetch/i.test(rawMessage)) {
     return {
       code: 'save_failed',
-      message: '网络连接异常，未保存到相册',
+      message: isEn ? 'Network error. Not saved to Photos.' : '网络连接异常，未保存到相册',
       actionKind: 'retry',
     };
   }
@@ -132,12 +148,12 @@ export function classifyMediaSaveError(err: unknown): {
   if (/space|storage|disk|enospc/i.test(rawMessage)) {
     return {
       code: 'save_failed',
-      message: '本机存储空间不足，请清理后重试',
+      message: isEn ? 'Not enough storage space. Free up space and retry.' : '本机存储空间不足，请清理后重试',
       actionKind: 'retry',
     };
   }
 
-  if (rawMessage && CJK_CHAR_RE.test(rawMessage)) {
+  if (!isEn && rawMessage && CJK_CHAR_RE.test(rawMessage)) {
     return {
       code: 'save_failed',
       message: rawMessage,
@@ -147,7 +163,7 @@ export function classifyMediaSaveError(err: unknown): {
 
   return {
     code: 'save_failed',
-    message: '保存失败，请重试',
+    message: isEn ? 'Could not save. Please try again.' : '保存失败，请重试',
     actionKind: 'retry',
   };
 }
@@ -155,7 +171,24 @@ export function classifyMediaSaveError(err: unknown): {
 export function formatMediaSaveSuccessMessage(
   target: Pick<ResolvedSaveTarget, 'label' | 'isFallbackCover'>,
   delivery: MediaSaveDelivery,
+  locale?: AppLocale,
 ): string {
+  const isEn = resolveLocale(locale) === 'en';
+  if (isEn) {
+    if (delivery === 'download') {
+      return target.isFallbackCover
+        ? 'Started downloading demo cover image'
+        : `Started downloading ${target.label}`;
+    }
+    if (delivery === 'opened_tab') {
+      return target.isFallbackCover
+        ? 'Opened cover image in a new tab to save'
+        : `Opened ${target.label} in a new tab to save`;
+    }
+    return target.isFallbackCover
+      ? 'Saved demo cover image to Photos'
+      : `Saved ${target.label} to Photos`;
+  }
   if (delivery === 'download') {
     return target.isFallbackCover
       ? '演示视频已开始下载封面图'

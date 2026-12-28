@@ -22,6 +22,10 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   userInterfaceStyle: 'dark',
   backgroundColor: '#09090B',
+  locales: {
+    en: './locales/en.json',
+    'zh-Hans': './locales/zh-Hans.json',
+  },
   ios: {
     supportsTablet: false,
     bundleIdentifier: 'app.xingjingpai',
@@ -31,6 +35,8 @@ const config: ExpoConfig = {
     },
     ...(associatedDomains ? { associatedDomains } : {}),
     infoPlist: {
+      CFBundleAllowMixedLocalizations: true,
+      CFBundleLocalizations: ['zh-Hans', 'en'],
       ITSAppUsesNonExemptEncryption: false,
       LSApplicationQueriesSchemes: [
         'itms-beta',

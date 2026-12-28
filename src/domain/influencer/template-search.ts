@@ -1,3 +1,4 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import {
   getExploreCategoryLabel,
   mapGatewayExploreItem,
@@ -21,8 +22,10 @@ export function parseTemplateSearchMode(
 
 export function resolveTemplateSearchPreviewActionLabel(
   mode: TemplateSearchMode,
+  locale?: AppLocale,
 ): string | undefined {
-  return mode === 'pick' ? '选用参考' : undefined;
+  if (mode !== 'pick') return undefined;
+  return resolveLocale(locale) === 'en' ? 'Use Video' : '选用参考';
 }
 
 export interface RecentSearchRecord {
@@ -75,29 +78,46 @@ export const CURATED_WOMEN_HOT_SEARCH_KEYWORDS: readonly string[] = [
   '氛围变装',
 ] as const;
 
+export const CURATED_WOMEN_HOT_SEARCH_KEYWORDS_EN: readonly string[] = [
+  'Hand Dance',
+  'Guofeng',
+  'Gala Look',
+  'K-Pop',
+  'Soft Knit',
+  'Sunset Beach',
+  'Street Style',
+  'Transition',
+] as const;
+
+export function getCuratedHotSearchKeywords(locale?: AppLocale): readonly string[] {
+  return resolveLocale(locale) === 'en'
+    ? CURATED_WOMEN_HOT_SEARCH_KEYWORDS_EN
+    : CURATED_WOMEN_HOT_SEARCH_KEYWORDS;
+}
+
 const TAG_SYNONYM_GROUPS: Record<string, readonly string[]> = {
-  gesture_dance: ['手势舞', '手指舞', '手势', 'gesture'],
-  kpop_beat: ['女团舞', '女团', '卡点舞', '韩系女团', 'kpop'],
-  jazz_groove: ['爵士舞', '爵士', 'jazz'],
-  slow_lookback: ['氛围回眸', '回眸', '回头', '转身', 'lookback'],
-  outfit_transition: ['氛围变装', '变装', '换装', 'transition'],
-  street_walk: ['穿搭街拍', '街拍', '走路', 'ootd', 'street'],
-  seated_tease: ['坐姿', '互动', 'seated'],
+  gesture_dance: ['手势舞', '手指舞', '手势', 'gesture', 'hand dance', 'dance'],
+  kpop_beat: ['女团舞', '女团', '卡点舞', '韩系女团', 'kpop', 'k-pop', 'beat'],
+  jazz_groove: ['爵士舞', '爵士', 'jazz', 'groove'],
+  slow_lookback: ['氛围回眸', '回眸', '回头', '转身', 'lookback', 'gala look'],
+  outfit_transition: ['氛围变装', '变装', '换装', 'transition', 'outfit'],
+  street_walk: ['穿搭街拍', '街拍', '走路', 'ootd', 'street', 'street style'],
+  seated_tease: ['坐姿', '互动', 'seated', 'cafe'],
   lipsync_closeup: ['对口型', '特写', '表情管理', 'closeup'],
-  pure_desire: ['纯欲', '清纯', '甜欲', 'pure_desire'],
-  old_money_gala: ['财阀千金', '老钱', '晚宴', '礼服', '名媛', 'gala'],
-  kpop_idol: ['韩系女团', '韩系', '打歌服', '爱豆', 'idol'],
+  pure_desire: ['纯欲', '清纯', '甜欲', 'pure_desire', 'soft knit'],
+  old_money_gala: ['财阀千金', '老钱', '晚宴', '礼服', '名媛', 'gala', 'gala look'],
+  kpop_idol: ['韩系女团', '韩系', '打歌服', '爱豆', 'idol', 'k-pop'],
   cool_guofeng: ['清冷国风', '国风', '新中式', '汉服', '古风', '旗袍', 'guofeng', 'hanfu'],
-  hk_retro: ['港风', '复古港风', '港片', '复古'],
-  quiet_luxury: ['静奢', '极简', '高级感', '通勤', '松弛'],
+  hk_retro: ['港风', '复古港风', '港片', '复古', 'retro', 'vintage'],
+  quiet_luxury: ['静奢', '极简', '高级感', '通勤', '松弛', 'quiet luxury', 'minimal'],
   sweet_spicy_y2k: ['甜酷', '辣妹', 'y2k', '千禧'],
-  island_sunset: ['落日海岛', '海岛', '落日', '海边', '度假', 'beach', 'sunset'],
-  french_chic: ['法式', '法式复古', '慵懒风', 'french'],
-  knit: ['针织', '毛衣', 'knit'],
+  island_sunset: ['落日海岛', '海岛', '落日', '海边', '度假', 'beach', 'sunset', 'sunset beach'],
+  french_chic: ['法式', '法式复古', '慵懒风', 'french', 'chic'],
+  knit: ['针织', '毛衣', 'knit', 'soft knit'],
   velvet: ['丝绒', '天鹅绒', 'velvet'],
   silk: ['真丝', '吊带', '缎面', 'silk'],
   hanfu: ['汉服', '宋锦', '古装', 'hanfu'],
-  suit: ['西装', '廓形西装', 'suit'],
+  suit: ['西装', '廓形西装', 'suit', 'blazer'],
 };
 
 const CONTROL_AND_DECOR_RE = /[\u0000-\u001f\u007f\u200b\ufeff·]+/g;

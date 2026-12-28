@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import {
   appendRetouchTemplateFrameReference,
   buildRetouchTemplateFrameReference,
@@ -141,7 +142,8 @@ describe('retouch-template-frame domain rules', () => {
       readRepoText('src/components/identity/RetouchTemplateFrameSheet.tsx'),
     ]);
 
-    expect(workbenchSrc).toContain('label="爆款模板截取"');
+    expect(workbenchSrc).toContain("label={t('studio.captureFromTemplate')}");
+    expect(ZH_MESSAGES['studio.captureFromTemplate']).toBe('爆款模板截取');
     expect(workbenchSrc).toContain('RetouchTemplateFrameSheet');
     expect(workbenchSrc).toContain('resolveRetouchSourceSheetOptions');
     expect(workbenchSrc).toContain('appendRetouchTemplateFrameReference');

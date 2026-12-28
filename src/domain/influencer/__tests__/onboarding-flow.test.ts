@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import {
   buildIdentityFromCompletedTask,
   reconcileAutoDefaultIdentityTasks,
@@ -61,11 +62,14 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(sheetSrc).not.toContain('label="下一步"');
     expect(sheetSrc).toContain("'welcome'");
     expect(sheetSrc).toContain('MEDIA_ASSETS.onboardingHeroBg');
-    expect(sheetSrc).toContain('一张照片');
-    expect(sheetSrc).toContain('拍出百变爆款');
-    expect(sheetSrc).toContain('专为女性主播与博主打造，');
-    expect(sheetSrc).toContain('保留真实出镜形象，换妆造、拍同款短视频');
-    expect(sheetSrc).toContain('label="继续"');
+    expect(sheetSrc).toContain("t('onboarding.heroTitle')");
+    expect(sheetSrc).toContain("t('onboarding.heroSubtitle')");
+    expect(ZH_MESSAGES['onboarding.heroTitle']).toContain('一张照片');
+    expect(ZH_MESSAGES['onboarding.heroTitle']).toContain('拍出百变爆款');
+    expect(ZH_MESSAGES['onboarding.heroSubtitle']).toContain('专为女性主播与博主打造');
+    expect(ZH_MESSAGES['onboarding.heroSubtitle']).toContain('保留真实出镜形象');
+    expect(sheetSrc).toContain("label={t('common.continue')}");
+    expect(ZH_MESSAGES['common.continue']).toBe('继续');
     expect(sheetSrc).toContain('GradientScrim');
     expect(sheetSrc).toContain('ONBOARDING_ROLE_CARDS');
     expect(sheetSrc).toContain('useSafeAreaInsets');
@@ -73,9 +77,11 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(sheetSrc).toContain('shouldPromptCreatorOnboarding');
     expect(sheetSrc).toContain('CREATOR_ROLE_OPTIONS');
     expect(sheetSrc).toContain('isFreeOnboardingPortraitEligible');
-    expect(sheetSrc).toContain('免费导入直播截图');
+    expect(sheetSrc).toContain("t('onboarding.importFree')");
+    expect(ZH_MESSAGES['onboarding.importFree']).toBe('免费导入直播截图');
     expect(sheetSrc).toContain('/identity-studio?view=single&guide=onboarding_live_portrait');
-    expect(sheetSrc).toContain('导入直播截图');
+    expect(sheetSrc).toContain("t('onboarding.import')");
+    expect(ZH_MESSAGES['onboarding.import']).toBe('导入直播截图');
     expect(sheetSrc).toContain('launchImageLibraryAsync');
     expect(sheetSrc).toContain('validateImageCandidate');
     expect(sheetSrc).toContain("prepareStudio('fresh', undefined, { uri: asset.uri, meta: pickedMeta })");
@@ -86,11 +92,15 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(sheetSrc).not.toContain("'success'");
 
     expect(readySrc).toContain('selectOnboardingAhaTemplates');
-    expect(readySrc).toContain('为你的形象挑好的模板');
-    expect(readySrc).toContain('免费逛全部模板');
-    expect(readySrc).toContain('浏览与收藏免费，生成同款视频按星钻计费');
+    expect(readySrc).toContain("t('portraitReady.sectionTitle')");
+    expect(readySrc).toContain("t('portraitReady.browseAll')");
+    expect(readySrc).toContain("t('portraitReady.footerNote')");
+    expect(ZH_MESSAGES['portraitReady.sectionTitle']).toBe('为你的形象挑好的模板');
+    expect(ZH_MESSAGES['portraitReady.browseAll']).toBe('免费逛全部模板');
+    expect(ZH_MESSAGES['portraitReady.footerNote']).toBe('浏览与收藏免费，生成同款视频按星钻计费');
     expect(readySrc).toContain("const pool = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;");
-    expect(readySrc).toContain('该模板暂不可直接拍同款，请从首页选择其他模板');
+    expect(readySrc).toContain("t('portraitReady.notRemakable')");
+    expect(ZH_MESSAGES['portraitReady.notRemakable']).toBe('该模板暂不可直接拍同款，请从首页选择其他模板');
     expect(readySrc).toContain('useToastStore');
     expect(readySrc).toContain('formatTemplateDurationSec(template.duration)');
     expect(readySrc).not.toContain('${template.duration}s');
@@ -113,7 +123,8 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(studioSrc).toContain('guideMode={guideMode}');
     expect(studioSrc).toContain('parseStylingGuideParam');
     expect(studioSrc).toContain('onGuideStepChange={setOnboardingGuideStep}');
-    expect(studioSrc).toContain("'生成形象'");
+    expect(studioSrc).toContain("t('studio.actionCreateLook')");
+    expect(ZH_MESSAGES['studio.actionCreateLook']).toBe('生成形象');
     expect(studioSrc).not.toContain('styleHint');
     expect(studioSrc).not.toContain('onboardingStyleHint');
 
@@ -123,7 +134,8 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(workbenchSrc).toContain('resolveOnboardingStudioGuideStep');
     expect(workbenchSrc).toContain('autoSaveAsDefaultIdentity: isOnboardingLivePortrait');
     expect(workbenchSrc).toContain('studioInitialSubject');
-    expect(workbenchSrc).toContain('上传直播截图');
+    expect(workbenchSrc).toContain("t('studio.uploadLiveScreenshot')");
+    expect(ZH_MESSAGES['studio.uploadLiveScreenshot']).toBe('上传直播截图');
     expect(workbenchSrc).toContain('useState<Selection>({})');
     expect(workbenchSrc).not.toContain('styleHint');
     expect(workbenchSrc).not.toContain('onboardingStyleHint');
@@ -133,7 +145,8 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(workbenchSrc).not.toContain('✦');
 
     expect(workbenchSrc).toContain('canUseFreeOnboardingSingleView');
-    expect(workbenchSrc).toContain("'限免 1 次'");
+    expect(workbenchSrc).toContain("t('studio.freeOnce')");
+    expect(ZH_MESSAGES['studio.freeOnce']).toBe('限免 1 次');
     expect(storeSrc).toContain('StudioInitialSubjectDraft');
     expect(storeSrc).toContain('studioInitialSubject: StudioInitialSubjectDraft | null');
     expect(storeSrc).toContain('autoSaveAsDefaultIdentity?: boolean');

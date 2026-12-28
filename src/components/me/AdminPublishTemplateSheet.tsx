@@ -16,13 +16,13 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import {
-  ADMIN_PUBLISH_EXTRACT_ELEMENTS,
   countActiveAdminPublishJobs,
   formatAdminPublishJobSourceLabel,
   formatAdminTagLabels,
   formatAdminTemplateMetaLine,
   getAdminPublishExtractElementLabel,
   getAdminPublishExtractElementStatusLabel,
+  getAdminPublishExtractElements,
   getAdminPublishJobStatusLabel,
   hasIngestedAdminPublishElements,
   isAdminPublishJobActive,
@@ -35,6 +35,7 @@ import {
 } from '@/domain/influencer/admin-template-publish';
 import { useAdminPublishStore, type EnqueueAdminPublishResult } from '@/stores/admin-publish-store';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import {
   COLORS,
@@ -57,6 +58,7 @@ interface DuplicateNotice {
 }
 
 function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) {
+  const { locale, t } = useI18n();
   const router = useRouter();
   const queryClient = useQueryClient();
   const accent = useThemeAccent();
@@ -205,17 +207,17 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
       .filter((item) => (item.status === 'skipped' || item.status === 'failed') && item.reason)
       .map(
         (item) =>
-          `${getAdminPublishExtractElementLabel(item.element)} ${sanitizeAdminCopyText(item.reason ?? '')}`,
+          `${getAdminPublishExtractElementLabel(item.element, locale)} ${sanitizeAdminCopyText(item.reason ?? '')}`,
       )
       .slice(0, 2)
-      .join('；');
+      .join(locale === 'en' ? '; ' : '；');
     const hasFailed = elements.some((item) => item.status === 'failed');
     return (
       <View style={styles.elemResultBlock}>
         <View style={styles.elemResultWrap}>
           {elements.map((item) => {
-            const label = getAdminPublishExtractElementLabel(item.element);
-            const statusText = getAdminPublishExtractElementStatusLabel(item.status);
+            const label = getAdminPublishExtractElementLabel(item.element, locale);
+            const statusText = getAdminPublishExtractElementStatusLabel(item.status, locale);
             const isIngested = item.status === 'ingested';
             const isFailed = item.status === 'failed';
             const isSkipped = item.status === 'skipped';
@@ -261,16 +263,19 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
     trailing?: React.ReactNode,
     extractedElements?: AdminPublishExtractedElementDto[],
   ) => {
-    const metaLine = formatAdminTemplateMetaLine({
-      category: template.category,
-      categoryLabel: categoryLabel ? sanitizeAdminCopyText(categoryLabel) : undefined,
-      durationSec: template.durationSec,
-    });
+    const metaLine = formatAdminTemplateMetaLine(
+      {
+        category: template.category,
+        categoryLabel: categoryLabel ? sanitizeAdminCopyText(categoryLabel) : undefined,
+        durationSec: template.durationSec,
+      },
+      locale,
+    );
     const coverSource = template.thumbPath
       ? { uri: template.thumbPath }
       : (MEDIA_ASSETS.starmiroChineseStyle as number);
-    const displayTitle = sanitizeAdminCopyText(template.title) || '新发布模板';
-    const tagsLine = formatAdminTagLabels(template.tags).join(' ');
+    const displayTitle = sanitizeAdminCopyText(template.title) || t('adminPublish.newTemplate');
+    const tagsLine = formatAdminTagLabels(template.tags, locale).join(' ');
 
     return (
       <View style={styles.jobCardOuter}>
@@ -323,10 +328,10 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
             <ActivityIndicator size="small" color={accent.primary} />
             <View style={styles.jobMeta}>
               <Text style={styles.jobTitle} numberOfLines={1}>
-                {formatAdminPublishJobSourceLabel(job)}
+                {formatAdminPublishJobSourceLabel(job, locale)}
               </Text>
               <Text style={styles.jobSub}>
-                {getAdminPublishJobStatusLabel(job.status, job.stage)}
+                {getAdminPublishJobStatusLabel(job.status, job.stage, locale)}
               </Text>
             </View>
           </View>
@@ -353,10 +358,10 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
           <View style={styles.jobCardRow}>
             <View style={styles.jobMeta}>
               <Text style={styles.jobTitle} numberOfLines={1}>
-                {formatAdminPublishJobSourceLabel(job)}
+                {formatAdminPublishJobSourceLabel(job, locale)}
               </Text>
               <Text style={styles.jobSub}>
-                {getAdminPublishJobStatusLabel(job.status, job.stage)}
+                {getAdminPublishJobStatusLabel(job.status, job.stage, locale)}
               </Text>
             </View>
             <CheckCircle2 size={18} color={COLORS.success} />
@@ -371,7 +376,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
       const dismissBtn = (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="移除重复提示"
+          accessibilityLabel={t('adminPublish.removeDuplicate')}
           hitSlop={10}
           onPress={() => dismissJob(job.id)}
           style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}
@@ -398,9 +403,9 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
             </View>
             <View style={styles.jobMeta}>
               <Text style={styles.jobTitle} numberOfLines={1}>
-                {sanitizeAdminCopyText(existing.title) || '已发布模板'}
+                {sanitizeAdminCopyText(existing.title) || t('adminPublish.publishedTemplate')}
               </Text>
-              <Text style={styles.jobSub}>已存在相同模板</Text>
+              <Text style={styles.jobSub}>{t('adminPublish.duplicateExists')}</Text>
             </View>
             {dismissBtn}
           </View>
@@ -410,9 +415,9 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
         <View key={job.id} style={styles.jobCard}>
           <View style={styles.jobMeta}>
             <Text style={styles.jobTitle} numberOfLines={1}>
-              {formatAdminPublishJobSourceLabel(job)}
+              {formatAdminPublishJobSourceLabel(job, locale)}
             </Text>
-            <Text style={styles.jobSub}>已存在相同模板</Text>
+            <Text style={styles.jobSub}>{t('adminPublish.duplicateExists')}</Text>
           </View>
           {dismissBtn}
         </View>
@@ -423,15 +428,15 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
       <View key={job.id} style={styles.jobCard}>
         <View style={styles.jobMeta}>
           <Text style={styles.jobTitle} numberOfLines={1}>
-            {formatAdminPublishJobSourceLabel(job)}
+            {formatAdminPublishJobSourceLabel(job, locale)}
           </Text>
           <Text style={styles.jobError} numberOfLines={2}>
-            {sanitizeAdminCopyText(job.error_message ?? '', '发布失败，请稍后重试')}
+            {sanitizeAdminCopyText(job.error_message ?? '', t('adminPublish.publishFailed'))}
           </Text>
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="重试发布该链接"
+          accessibilityLabel={t('adminPublish.retryJob')}
           accessibilityState={{ disabled: submitting }}
           disabled={submitting}
           onPress={() => void handleRetry(job.id)}
@@ -441,11 +446,11 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
             pressed && !submitting && styles.pressed,
           ]}
         >
-          <Text style={[styles.retryPillText, { color: accent.primary }]}>重试</Text>
+          <Text style={[styles.retryPillText, { color: accent.primary }]}>{t('common.retry')}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="移除失败任务"
+          accessibilityLabel={t('adminPublish.removeFailed')}
           hitSlop={10}
           onPress={() => dismissJob(job.id)}
           style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}
@@ -459,14 +464,14 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
   const footer = needsScopeUpgrade ? (
     <>
       <InkButton
-        label="关闭"
+        label={t('common.close')}
         variant="secondary"
         disabled={loginBusy}
         onPress={handleClose}
         style={{ flex: 1 }}
       />
       <InkButton
-        label={loginBusy ? '等待授权' : '去网页授权'}
+        label={loginBusy ? t('adminPublish.waitingAuth') : t('adminPublish.authorizeWeb')}
         variant="primary"
         loading={loginBusy}
         disabled={loginBusy}
@@ -477,14 +482,14 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
   ) : (
     <>
       <InkButton
-        label={hasSucceededJob ? '去首页查看' : '关闭'}
+        label={hasSucceededJob ? t('adminPublish.viewHome') : t('common.close')}
         variant="secondary"
         disabled={submitting}
         onPress={hasSucceededJob ? handleViewHome : handleClose}
         style={{ flex: 1 }}
       />
       <InkButton
-        label="加入发布"
+        label={t('adminPublish.enqueue')}
         variant="primary"
         loading={submitting}
         disabled={submitting || !urlInput.trim()}
@@ -494,7 +499,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
     </>
   );
 
-  const title = needsScopeUpgrade ? '授权发布权限' : '发布模板';
+  const title = needsScopeUpgrade ? t('adminPublish.authTitle') : t('me.publishTemplate');
 
   return (
     <BottomSheetModal
@@ -508,11 +513,11 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
       {needsScopeUpgrade ? (
         <View style={styles.body}>
           <Text style={styles.hintText}>
-            当前登录凭证暂未包含模板发布权限，需在网页端完成一次管理员授权确认。
+            {t('adminPublish.authDesc')}
           </Text>
           {userCodePrompt ? (
             <View style={styles.codeBox}>
-              <Text style={styles.codeLabel}>配对码</Text>
+              <Text style={styles.codeLabel}>{t('adminPublish.pairCode')}</Text>
               <Text style={styles.codeValue}>{userCodePrompt}</Text>
             </View>
           ) : null}
@@ -522,7 +527,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
         <View style={styles.body}>
           <View style={styles.inputWrap}>
             <TextInput
-              accessibilityLabel="模板视频链接输入框"
+              accessibilityLabel={t('adminPublish.linkLabel')}
               value={urlInput}
               editable={!submitting}
               onChangeText={(txt) => {
@@ -533,7 +538,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
                 }
                 if (duplicateNotice) setDuplicateNotice(null);
               }}
-              placeholder="粘贴视频号、抖音、小红书等视频链接"
+              placeholder={t('adminPublish.linkPlaceholder')}
               placeholderTextColor={COLORS.textMuted}
               autoCapitalize="none"
               autoCorrect={false}
@@ -544,7 +549,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
             {urlInput.trim().length > 0 && !submitting ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="清空链接输入"
+                accessibilityLabel={t('common.clearLinkInput')}
                 hitSlop={8}
                 onPress={() => {
                   setUrlInput('');
@@ -561,21 +566,21 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
 
           <View style={styles.extractSection}>
             <View style={styles.extractHeader}>
-              <Text style={styles.extractTitle}>同步提取素材</Text>
+              <Text style={styles.extractTitle}>{t('adminPublish.extractTitle')}</Text>
               {selectedElements.length > 0 ? (
                 <Text style={[styles.extractCount, { color: accent.primary }]}>
-                  {`已选 ${selectedElements.length} 项`}
+                  {t('adminPublish.selectedCount', { count: selectedElements.length })}
                 </Text>
               ) : null}
             </View>
             <View style={styles.extractGrid}>
-              {ADMIN_PUBLISH_EXTRACT_ELEMENTS.map((item) => {
+              {getAdminPublishExtractElements(locale).map((item) => {
                 const checked = selectedElements.includes(item.id);
                 return (
                   <Pressable
                     key={item.id}
                     accessibilityRole="checkbox"
-                    accessibilityLabel={`提取${item.label}`}
+                    accessibilityLabel={t('adminPublish.extractElementLabel', { label: item.label })}
                     accessibilityState={{ checked, disabled: submitting }}
                     disabled={submitting}
                     onPress={() =>
@@ -620,7 +625,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
                 undefined,
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="关闭重复提示"
+                  accessibilityLabel={t('adminPublish.closeDuplicate')}
                   hitSlop={8}
                   onPress={() => setDuplicateNotice(null)}
                   style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}
@@ -635,21 +640,21 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
             <View style={styles.queueSection}>
               <View style={styles.queueHeader}>
                 <View style={styles.queueTitleRow}>
-                  <Text style={styles.queueTitle}>后台任务</Text>
+                  <Text style={styles.queueTitle}>{t('adminPublish.queueTitle')}</Text>
                   {activeCount > 0 ? (
                     <Text style={[styles.queueCount, { color: accent.primary }]}>
-                      {`处理中 ${activeCount}`}
+                      {t('common.processingCount', { count: activeCount })}
                     </Text>
                   ) : null}
                 </View>
                 {hasFinishedJob ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="清除已完成任务"
+                    accessibilityLabel={t('adminPublish.clearDoneLabel')}
                     onPress={clearFinishedJobs}
                     style={({ pressed }) => [styles.clearDoneBtn, pressed && styles.pressed]}
                   >
-                    <Text style={styles.clearDoneText}>清除已完成</Text>
+                    <Text style={styles.clearDoneText}>{t('adminPublish.clearDone')}</Text>
                   </Pressable>
                 ) : null}
               </View>

@@ -14,6 +14,7 @@ import {
 } from '@/domain/influencer/auth-gate';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import {
   AUTH_PROVIDER_TONES,
   COLORS,
@@ -60,6 +61,7 @@ export function AuthLoginSheet() {
 }
 
 function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
+  const { locale, t } = useI18n();
   const accent = useThemeAccent();
   const dataMode = useAuthStore((s) => s.dataMode);
   const loginGateReason = useAuthStore((s) => s.loginGateReason);
@@ -72,7 +74,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
   const signInWithWeChatNative = useAuthStore((s) => s.signInWithWeChatNative);
   const signInWithAppleNative = useAuthStore((s) => s.signInWithAppleNative);
   const signInWithDeviceFlow = useAuthStore((s) => s.signInWithDeviceFlow);
-  const loginCopy = resolveLoginGateCopy(loginGateReason);
+  const loginCopy = resolveLoginGateCopy(loginGateReason, locale);
 
   const [phoneInput, setPhoneInput] = useState('');
   const [otpInput, setOtpInput] = useState('');
@@ -154,14 +156,14 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
       return true;
     }
     setConsentError(true);
-    setAuthFeedback({ kind: 'error', text: '请先勾选同意服务条款与隐私政策' });
+    setAuthFeedback({ kind: 'error', text: t('auth.consentRequired') });
     return false;
   };
 
   const handleSendCode = async () => {
     if (sendingCode || cooldown > 0 || loginBusy) return;
     if (!isValidCnMobile(phoneInput)) {
-      setAuthFeedback({ kind: 'error', text: '请输入正确的 11 位中国内地手机号' });
+      setAuthFeedback({ kind: 'error', text: t('auth.invalidPhone') });
       return;
     }
     if (!requireConsent()) return;
@@ -202,7 +204,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
         });
       }, 1000);
       if (dataMode === 'mock') {
-        setAuthFeedback({ kind: 'ok', text: '演示模式已模拟发送验证码，请输入任意 6 位数字' });
+        setAuthFeedback({ kind: 'ok', text: t('auth.mockCodeSent') });
       }
     } finally {
       if (activeSession === sheetSessionRef.current) {
@@ -214,12 +216,12 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
   const handleSmsSubmit = async () => {
     if (loginBusy) return;
     if (!isValidCnMobile(phoneInput)) {
-      setAuthFeedback({ kind: 'error', text: '请输入正确的 11 位中国内地手机号' });
+      setAuthFeedback({ kind: 'error', text: t('auth.invalidPhone') });
       return;
     }
     if (!requireConsent()) return;
     if (!isValidSmsOtpCode(otpInput)) {
-      setAuthFeedback({ kind: 'error', text: '请输入 6 位数字验证码' });
+      setAuthFeedback({ kind: 'error', text: t('auth.invalidOtp') });
       return;
     }
     const activeSession = sheetSessionRef.current;
@@ -315,12 +317,12 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
     const tone = AUTH_PROVIDER_TONES[providerId];
     const accessibilityLabel =
       providerId === 'apple'
-        ? '通过 Apple 登录'
+        ? t('auth.appleLabel')
         : providerId === 'wechat'
-          ? '微信登录'
+          ? t('auth.wechatLabel')
           : dataMode === 'mock'
-            ? '一键登录测试账户'
-            : '浏览器授权登录';
+            ? t('auth.mockLoginLabel')
+            : t('auth.browserLoginLabel');
 
     return (
       <SpringPressable
@@ -372,14 +374,14 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
         userCodePrompt ? (
           <>
             <InkButton
-              label="取消"
+              label={t('common.cancel')}
               variant="secondary"
               onPress={closeLoginGate}
               style={{ flex: 1 }}
             />
             {Platform.OS === 'web' && verificationUrl ? (
               <InkButton
-                label="打开授权页面"
+                label={t('auth.openAuthPage')}
                 onPress={() => {
                   if (!openWebUrl(verificationUrl) && typeof window !== 'undefined') {
                     window.location.assign(verificationUrl);
@@ -389,7 +391,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
               />
             ) : (
               <InkButton
-                label="等待授权确认"
+                label={t('auth.waitingAuth')}
                 loading
                 onPress={() => undefined}
                 style={{ flex: 1 }}
@@ -402,7 +404,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
       {userCodePrompt ? (
         <View style={styles.deviceCard}>
           <View style={[styles.codeBox, { borderColor: accent.border }]}>
-            <Text style={styles.codeLabel}>设备授权码</Text>
+            <Text style={styles.codeLabel}>{t('auth.deviceCode')}</Text>
             <Text style={[styles.codeValue, { color: accent.light }]}>{userCodePrompt}</Text>
           </View>
         </View>
@@ -419,7 +421,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
               <View style={styles.verticalDivider} />
               <TextInput
                 ref={phoneInputRef}
-                accessibilityLabel="手机号"
+                accessibilityLabel={t('auth.phoneLabel')}
                 value={phoneInput}
                 onChangeText={(text) => {
                   const nextPhone = normalizeCnMobileInput(text);
@@ -431,7 +433,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
                 }}
                 onFocus={() => setPhoneFocused(true)}
                 onBlur={() => setPhoneFocused(false)}
-                placeholder="输入手机号"
+                placeholder={t('auth.phonePlaceholder')}
                 placeholderTextColor={COLORS.textMuted}
                 keyboardType="phone-pad"
                 textContentType="telephoneNumber"
@@ -450,7 +452,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
             <View style={styles.otpRow}>
               <TextInput
                 ref={otpInputRef}
-                accessibilityLabel="短信验证码"
+                accessibilityLabel={t('auth.otpLabel')}
                 value={otpInput}
                 onChangeText={(text) => {
                   setOtpInput(text.replace(/\D/g, '').slice(0, 6));
@@ -458,7 +460,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
                 }}
                 onFocus={() => setOtpFocused(true)}
                 onBlur={() => setOtpFocused(false)}
-                placeholder="输入 6 位验证码"
+                placeholder={t('auth.otpPlaceholder')}
                 placeholderTextColor={COLORS.textMuted}
                 keyboardType="number-pad"
                 textContentType="oneTimeCode"
@@ -472,7 +474,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
               <View style={styles.verticalDivider} />
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={cooldown > 0 ? `${cooldown}秒后重发` : '获取验证码'}
+                accessibilityLabel={cooldown > 0 ? t('auth.resendAfter', { seconds: cooldown }) : t('auth.getCode')}
                 accessibilityState={{ disabled: !canRequestCode, busy: sendingCode }}
                 disabled={!canRequestCode}
                 onPress={() => void handleSendCode()}
@@ -484,7 +486,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
                     { color: canRequestCode ? accent.light : COLORS.textMuted },
                   ]}
                 >
-                  {cooldown > 0 ? `${cooldown}s` : sendingCode ? '发送中' : '获取验证码'}
+                  {cooldown > 0 ? `${cooldown}s` : sendingCode ? t('auth.sending') : t('auth.getCode')}
                 </Text>
               </Pressable>
             </View>
@@ -503,7 +505,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
           ) : null}
 
           <InkButton
-            label="登录或注册"
+            label={t('auth.submit')}
             loading={loginBusy && activeProvider === 'sms'}
             disabled={loginBusy && activeProvider !== 'sms'}
             onPress={() => void handleSmsSubmit()}
@@ -512,7 +514,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
 
           <View style={styles.dividerRow}>
             <View style={styles.dividerLine} />
-            <Text style={styles.dividerLabel}>其他登录方式</Text>
+            <Text style={styles.dividerLabel}>{t('auth.otherMethods')}</Text>
             <View style={styles.dividerLine} />
           </View>
 
@@ -523,7 +525,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
           <View style={styles.consentRow}>
             <Pressable
               accessibilityRole="checkbox"
-              accessibilityLabel="同意服务条款与隐私政策"
+              accessibilityLabel={t('auth.consentLabel')}
               accessibilityState={{ checked: consented }}
               onPress={() => {
                 setConsented((prev) => !prev);
@@ -546,23 +548,23 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
               </View>
             </Pressable>
             <View style={styles.consentTextWrap}>
-              <Text style={styles.consentText}>已阅读并同意</Text>
+              <Text style={styles.consentText}>{t('auth.consentPrefix')}</Text>
               <Pressable
                 accessibilityRole="link"
-                accessibilityLabel="服务条款"
+                accessibilityLabel={t('billing.terms')}
                 onPress={() => openLegalDocument(getTermsOfUseUrl())}
                 style={styles.legalLinkHit}
               >
-                <Text style={[styles.consentLink, { color: accent.light }]}>服务条款</Text>
+                <Text style={[styles.consentLink, { color: accent.light }]}>{t('billing.terms')}</Text>
               </Pressable>
-              <Text style={styles.consentText}>与</Text>
+              <Text style={styles.consentText}>{t('auth.consentAnd')}</Text>
               <Pressable
                 accessibilityRole="link"
-                accessibilityLabel="隐私政策"
+                accessibilityLabel={t('billing.privacy')}
                 onPress={() => openLegalDocument(getPrivacyPolicyUrl())}
                 style={styles.legalLinkHit}
               >
-                <Text style={[styles.consentLink, { color: accent.light }]}>隐私政策</Text>
+                <Text style={[styles.consentLink, { color: accent.light }]}>{t('billing.privacy')}</Text>
               </Pressable>
             </View>
           </View>

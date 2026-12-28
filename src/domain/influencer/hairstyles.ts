@@ -1,3 +1,4 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import type { StylingTaxonomyOption } from './types';
 
 export type FemaleHairstyleCategoryId = 'all' | 'long' | 'medium' | 'curly' | 'short' | 'updo';
@@ -5,6 +6,7 @@ export type FemaleHairstyleCategoryId = 'all' | 'long' | 'medium' | 'curly' | 's
 export interface FemaleHairstyleCategorySpec {
   id: FemaleHairstyleCategoryId;
   labelZh: string;
+  labelEn: string;
 }
 
 export interface FemaleHairstyleSpec {
@@ -23,13 +25,20 @@ export interface FemaleHairstyleSpec {
 }
 
 export const FEMALE_HAIRSTYLE_CATEGORIES: readonly FemaleHairstyleCategorySpec[] = [
-  { id: 'all', labelZh: '全部' },
-  { id: 'long', labelZh: '长直层次' },
-  { id: 'medium', labelZh: '锁骨中长' },
-  { id: 'curly', labelZh: '波浪烫卷' },
-  { id: 'short', labelZh: '短发波波' },
-  { id: 'updo', labelZh: '扎发盘编' },
+  { id: 'all', labelZh: '全部', labelEn: 'All' },
+  { id: 'long', labelZh: '长直层次', labelEn: 'Long' },
+  { id: 'medium', labelZh: '锁骨中长', labelEn: 'Medium' },
+  { id: 'curly', labelZh: '波浪烫卷', labelEn: 'Wavy' },
+  { id: 'short', labelZh: '短发波波', labelEn: 'Short' },
+  { id: 'updo', labelZh: '扎发盘编', labelEn: 'Updo' },
 ];
+
+export function getFemaleHairstyleCategoryLabel(
+  spec: Pick<FemaleHairstyleCategorySpec, 'labelZh' | 'labelEn'>,
+  locale?: AppLocale,
+): string {
+  return resolveLocale(locale) === 'en' ? spec.labelEn : spec.labelZh;
+}
 
 export const FEMALE_HAIRSTYLES: readonly FemaleHairstyleSpec[] = [
   {

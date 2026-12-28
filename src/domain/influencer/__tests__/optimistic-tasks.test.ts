@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import {
   EAGER_VIDEO_PREUPLOAD_MAX_BYTES,
   LOCAL_UPLOAD_CACHE_MAX_ENTRIES,
@@ -435,13 +436,18 @@ describe('optimistic submission tasks and scoped upload cache', () => {
 
     expect(worksSrc).toContain('isOptimisticTask');
     expect(worksSrc).toContain('retryOptimisticTask');
-    expect(worksSrc).toContain('提交失败');
-    expect(worksSrc).toContain('点击查看或重试');
-    expect(worksSrc).toContain('余额不足，充值后重试');
+    expect(worksSrc).toContain("t('works.submitFailed')");
+    expect(worksSrc).toContain("t('works.tapToRetry')");
+    expect(worksSrc).toContain("t('works.rechargeHint')");
+    expect(ZH_MESSAGES['works.submitFailed']).toBe('提交失败');
+    expect(ZH_MESSAGES['works.tapToRetry']).toBe('点击查看或重试');
+    expect(ZH_MESSAGES['works.rechargeHint']).toBe('余额不足，充值后重试');
 
     expect(previewModalSrc).toContain('isOptimisticTask');
     expect(previewModalSrc).toContain('retryOptimisticTask');
-    expect(previewModalSrc).toContain('重试提交');
-    expect(previewModalSrc).toContain('提交失败，未扣除星钻，可重试提交。');
+    expect(previewModalSrc).toContain("t('workPreview.retrySubmit')");
+    expect(previewModalSrc).toContain("t('workPreview.submitFailedDetail')");
+    expect(ZH_MESSAGES['workPreview.retrySubmit']).toBe('重试提交');
+    expect(ZH_MESSAGES['workPreview.submitFailedDetail']).toBe('提交失败，未扣除星钻，可重试提交。');
   });
 });

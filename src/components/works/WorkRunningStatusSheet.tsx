@@ -7,6 +7,8 @@ import { InkButton } from '@/components/ui/InkButton';
 import { getRunningTaskStageIndex } from '@/domain/influencer/task-lifecycle';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import { formatActiveTaskStatusLabel } from '@/domain/influencer/work-preview';
+import { getLocalizedDemoWorkTitle } from '@/services/api/starmiro-catalog';
+import { useI18n } from '@/stores/locale-store';
 import { COLORS, RADII, SQUIRCLE } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -23,11 +25,12 @@ export function WorkRunningStatusSheet({
   onRefresh,
   canRefresh,
 }: WorkRunningStatusSheetProps) {
+  const { locale, t } = useI18n();
   const accent = useThemeAccent();
   const [refreshing, setRefreshing] = useState(false);
 
-  const stageMeta = task ? getRunningTaskStageIndex(task) : null;
-  const statusLabel = task ? formatActiveTaskStatusLabel(task) : '';
+  const stageMeta = task ? getRunningTaskStageIndex(task, locale) : null;
+  const statusLabel = task ? formatActiveTaskStatusLabel(task, { locale }) : '';
 
   const handleRefresh = async () => {
     if (refreshing || !canRefresh) return;
@@ -43,12 +46,12 @@ export function WorkRunningStatusSheet({
   return (
     <BottomSheetModal
       visible={Boolean(task)}
-      title={task?.title ?? ''}
+      title={task ? getLocalizedDemoWorkTitle(task, locale) : ''}
       fullscreen={false}
       onClose={onClose}
       footer={
         <InkButton
-          label={canRefresh ? '刷新进度' : '知道了'}
+          label={canRefresh ? t('works.refreshProgress') : t('common.gotIt')}
           variant={canRefresh ? 'primary' : 'secondary'}
           loading={refreshing}
           disabled={refreshing}

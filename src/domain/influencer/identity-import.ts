@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   normalizeUploadMimeType,
@@ -52,12 +53,12 @@ export function validateAlbumIdentityCandidates(
       const check = validateImageCandidate({ bytes, mimeType });
       if (!check.ok) {
         rejectedCount += 1;
-        firstError ??= check.reason || '图片格式或大小不符合要求';
+        firstError ??= check.reason || (getActiveLocale() === 'en' ? 'Image format or size is not supported' : '图片格式或大小不符合要求');
         continue;
       }
     } else if (!ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
       rejectedCount += 1;
-      firstError ??= '仅支持 JPG、PNG 或 WebP 格式图片';
+      firstError ??= getActiveLocale() === 'en' ? 'Only JPG, PNG, or WebP images are supported' : '仅支持 JPG、PNG 或 WebP 格式图片';
       continue;
     }
 
@@ -146,7 +147,7 @@ export function mapAlbumPhotosToShots(photos: readonly AlbumPhotoCandidate[]): {
 export function buildDefaultAlbumIdentityName(
   existingNames: readonly string[],
 ): string {
-  const prefix = '相册形象';
+  const prefix = getActiveLocale() === 'en' ? 'Look' : '相册形象';
   const taken = new Set(existingNames.map((n) => n.trim()).filter(Boolean));
   let idx = 1;
   while (taken.has(`${prefix} ${idx}`)) {
@@ -162,7 +163,7 @@ export function buildAlbumImportedIdentity(params: {
   photos: readonly AlbumPhotoCandidate[];
 }): StreamerIdentity {
   if (params.photos.length === 0) {
-    throw new Error('请至少选择一张照片');
+    throw new Error(getActiveLocale() === 'en' ? 'Select at least one photo' : '请至少选择一张照片');
   }
   const trimmedName = params.name.trim().slice(0, 16).trim();
   const resolvedName =

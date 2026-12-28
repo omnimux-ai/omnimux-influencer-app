@@ -15,7 +15,9 @@ import {
 import { FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
 import { GlassSurface } from '@/components/ui/GlassSurface';
 import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
+import { getExploreTemplateTitle } from '@/domain/influencer/explore-adapter';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
+import { useI18n } from '@/stores/locale-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 interface ReferenceTemplateCarouselProps {
@@ -81,6 +83,7 @@ function CarouselVideoOverlay({
 }
 
 export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps) {
+  const { locale, t } = useI18n();
   const { reduceMotion } = useAccessibilityPrefs();
   const [index, setIndex] = useState(0);
   const [muted, setMuted] = useState(true);
@@ -175,6 +178,7 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
   );
 
   if (!current) return null;
+  const currentTitle = getExploreTemplateTitle(current, locale);
 
   const stepBy = (delta: number) => {
     if (count <= 1) return;
@@ -187,7 +191,7 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
       <View style={styles.card} {...panResponder.panHandlers}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="切换下一条参考视频模板"
+          accessibilityLabel={t('carousel.nextTemplate')}
           onPress={() => stepBy(1)}
           style={StyleSheet.absoluteFill}
         >
@@ -220,7 +224,7 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
         <GlassSurface variant="clear" interactive style={styles.muteShell}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={muted ? '开启声音' : '静音'}
+            accessibilityLabel={muted ? t('common.soundOn') : t('common.mute')}
             onPress={() => setMuted((m) => !m)}
             style={({ pressed }) => [styles.muteBtn, pressed && styles.pressed]}
           >
@@ -234,18 +238,18 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
 
         <GlassSurface variant="chrome" style={styles.frostedBar}>
           <Text style={styles.title} numberOfLines={1}>
-            {current.title}
+            {currentTitle}
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`做同款 ${current.title}`}
+            accessibilityLabel={t('carousel.remakeTemplate', { title: currentTitle })}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
               props.onApply(current);
             }}
             style={({ pressed }) => [styles.remakeBtn, pressed && styles.remakePressed]}
           >
-            <Text style={styles.remakeLabel}>做同款</Text>
+            <Text style={styles.remakeLabel}>{t('carousel.remake')}</Text>
           </Pressable>
         </GlassSurface>
       </View>

@@ -113,9 +113,12 @@ import {
 } from '@/services/api/album-picker';
 import { checkLocalUriExists } from '@/services/storage/local-file-exists';
 import {
-  STYLE_DIMS,
   STYLE_PRESETS,
   VIDEO_REF_TEMPLATES,
+  getLocalizedDemoIdentityName,
+  getStyleDimLabel,
+  getStyleDims,
+  getStylePresetDisplayName,
   type HeroTemplateItem,
 } from '@/services/api/starmiro-catalog';
 import {
@@ -123,6 +126,7 @@ import {
   usePublicStyleCatalog,
 } from '@/services/api/use-public-style-catalog';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -151,6 +155,7 @@ function renderStyleDimIcon(dim: StyleDimensionId) {
 }
 
 export default function RemakeModalScreen() {
+  const { locale, t } = useI18n();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const router = useRouter();
@@ -590,7 +595,7 @@ export default function RemakeModalScreen() {
   ]);
   const templateItems = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
 
-  const activeDimLabel = STYLE_DIMS.find((d) => d.id === activeStyleDim)?.label ?? '造型';
+  const activeDimLabel = getStyleDimLabel(activeStyleDim, locale);
   const selectedPresetId = styleOverrides[activeStyleDim];
   const activeCustomImage = styleCustomImages[activeStyleDim] ?? null;
   const activeStyleStatusRecord = styleExtracts[activeStyleDim] ?? null;
@@ -631,7 +636,7 @@ export default function RemakeModalScreen() {
 
   const styleDimOptions = useMemo<SegmentedOption<StyleDockTabId>[]>(
     () => [
-      ...STYLE_DIMS.map((d) => ({
+      ...getStyleDims(locale).map((d) => ({
         value: d.id,
         label: d.label,
         hasDot:
@@ -640,11 +645,11 @@ export default function RemakeModalScreen() {
       })),
       {
         value: 'custom',
-        label: '自定义',
+        label: t('remake.custom'),
         hasDot: hasCustomDraft,
       },
     ],
-    [activeStyleDims, hasCustomDraft, styleExtracts],
+    [activeStyleDims, hasCustomDraft, locale, styleExtracts, t],
   );
 
   const upperGridRows = useMemo(() => {
@@ -688,7 +693,7 @@ export default function RemakeModalScreen() {
 
   const resolveUpperStyleCard = useCallback(
     (dim: StyleDimensionId) => {
-      const dimLabel = STYLE_DIMS.find((d) => d.id === dim)?.label ?? '造型';
+      const dimLabel = getStyleDimLabel(dim, locale);
       const overrideId = styleOverrides[dim];
       const customImg = styleCustomImages[dim];
       const extractRec = styleExtracts[dim];
@@ -727,13 +732,13 @@ export default function RemakeModalScreen() {
         });
         return {
           dimLabel,
-          title: customImg?.label || `自选${dimLabel}`,
+          title: customImg?.label || t('remake.customDimLabel', { dim: dimLabel }),
           meta: generating
             ? `${Math.max(0, Math.min(99, extractRec?.progress ?? 0))}%`
             : failed
-              ? '失败'
+              ? t('common.failed')
               : isDefault
-                ? '默认'
+                ? t('common.default')
                 : null,
           isError: failed,
           isDefault,
@@ -750,7 +755,7 @@ export default function RemakeModalScreen() {
         return {
           dimLabel,
           title: sel?.title ?? dimLabel,
-          meta: isDefault ? '默认' : null,
+          meta: isDefault ? t('common.default') : null,
           isError: false,
           isDefault,
           canSetDefault,
@@ -764,8 +769,8 @@ export default function RemakeModalScreen() {
       const preset = STYLE_PRESETS[dim]?.find((p) => p.id === overrideId);
       return {
         dimLabel,
-        title: preset?.name ?? dimLabel,
-        meta: isDefault ? '默认' : null,
+        title: preset ? getStylePresetDisplayName(preset, locale) : dimLabel,
+        meta: isDefault ? t('common.default') : null,
         isError: false,
         isDefault,
         canSetDefault,
@@ -777,19 +782,21 @@ export default function RemakeModalScreen() {
     },
     [
       dataMode,
+      locale,
       publicStyleSelections,
       styleCustomImages,
       styleDefaults,
       styleExtracts,
       styleOverrides,
       styleReferenceHistory,
+      t,
     ],
   );
 
   const activeDockAction = useMemo(() => {
     if (!dockActionTarget) return null;
     const dim = dockActionTarget.dim;
-    const dimLabel = STYLE_DIMS.find((d) => d.id === dim)?.label ?? '造型';
+    const dimLabel = getStyleDimLabel(dim, locale);
     const currentDefault = styleDefaults[dim];
 
     if (dockActionTarget.kind === 'history') {
@@ -848,14 +855,14 @@ export default function RemakeModalScreen() {
       target: dockActionTarget,
       dim,
       dimLabel,
-      title: preset.name,
+      title: getStylePresetDisplayName(preset, locale),
       imageSource: preset.asset,
       isDefault,
       isArchived: false,
       canFallbackToOriginal: false,
       canBatchRemove: false,
     };
-  }, [cloudFileStatusMap, dataMode, dockActionTarget, styleDefaults, styleReferenceHistory]);
+  }, [cloudFileStatusMap, dataMode, dockActionTarget, locale, styleDefaults, styleReferenceHistory]);
 
   const handleToggleDefaultFromDock = useCallback(
     (target: StyleDockActionTarget) => {
@@ -937,7 +944,7 @@ export default function RemakeModalScreen() {
     const video = buildTemplateRefVideo(tpl, dataMode);
     triggerRefHighlight();
     if (!video) {
-      showToast('Live 模式请从相册选取或通过导入链接添加参考视频', 'info');
+      showToast(t('remake.liveVideoSourceHint'), 'info');
       return;
     }
     useWorkbenchStore.getState().setRefVideo(video);
@@ -988,7 +995,7 @@ export default function RemakeModalScreen() {
       }
       if (res.status === 'picked') {
         if (res.skippedCount > 0 && res.firstError) {
-          showToast(`已跳过 ${res.skippedCount} 张不符合要求的图片：${res.firstError}`, 'info');
+          showToast(t('common.skipInvalidImages', { count: res.skippedCount, reason: res.firstError }), 'info');
         }
         setAlbumImportDrafts(res.images);
         setAlbumImportOpen(true);
@@ -1096,8 +1103,8 @@ export default function RemakeModalScreen() {
       items.push({
         key: 'identity',
         kind: 'identity',
-        label: '出镜形象',
-        title: activeIdentity.name || '出镜形象',
+        label: t('remake.lookSlot'),
+        title: getLocalizedDemoIdentityName(activeIdentity, locale) || t('remake.lookSlot'),
         imageSource: activeIdentity.previewAsset,
       });
     }
@@ -1105,8 +1112,8 @@ export default function RemakeModalScreen() {
       items.push({
         key: 'video',
         kind: 'video',
-        label: '参考视频',
-        title: refVideo.fileName || '参考视频',
+        label: t('remake.videoSlot'),
+        title: refVideo.fileName || t('remake.videoSlot'),
         imageSource: refVideo.cover,
       });
     }
@@ -1114,7 +1121,7 @@ export default function RemakeModalScreen() {
       if (styleOverrides[dim] !== CUSTOM_STYLE_OVERRIDE_ID) continue;
       const customImg = styleCustomImages[dim];
       if (!customImg) continue;
-      const dimLabel = STYLE_DIMS.find((d) => d.id === dim)?.label ?? '造型';
+      const dimLabel = getStyleDimLabel(dim, locale);
       const historyItem = (styleReferenceHistory[dim] ?? []).find((h) => h.id === customImg.id);
       const eff = historyItem ? resolveStyleHistoryEffectiveMedia(historyItem) : null;
       const remoteUrl = eff?.remoteUrl ?? customImg.remoteUrl;
@@ -1135,8 +1142,8 @@ export default function RemakeModalScreen() {
         items.push({
           key: `style:${dim}`,
           kind: dim,
-          label: `${dimLabel}参考`,
-          title: customImg.label || `自选${dimLabel}`,
+          label: t('remake.dimRef', { dim: dimLabel }),
+          title: customImg.label || t('remake.customDimLabel', { dim: dimLabel }),
           imageSource: uri,
           dim,
           ...(historyItem ? { historyId: historyItem.id } : {}),
@@ -1152,8 +1159,8 @@ export default function RemakeModalScreen() {
       items.push({
         key: `custom:${img.id}`,
         kind: 'custom',
-        label: '自定义参考图',
-        title: img.label || '自定义参考图',
+        label: t('remake.customRefImage'),
+        title: img.label || t('remake.customRefImage'),
         imageSource: img.uri,
         customImageId: img.id,
       });
@@ -1166,12 +1173,14 @@ export default function RemakeModalScreen() {
     dataMode,
     isIdentityArchived,
     isRefVideoArchived,
+    locale,
     refVideo,
     remakeCustomImages,
     styleCustomImages,
     styleDefaults,
     styleOverrides,
     styleReferenceHistory,
+    t,
   ]);
 
   const blockedArchiveKeySet = useMemo(() => new Set(blockedArchiveKeys), [blockedArchiveKeys]);
@@ -1218,7 +1227,7 @@ export default function RemakeModalScreen() {
     if (item.dim) {
       useWorkbenchStore.getState().applyStyleDirectImage(item.dim, {
         sourceKind: 'album',
-        label: `自选${STYLE_DIMS.find((d) => d.id === item.dim)?.label ?? '造型'}`,
+        label: t('remake.customDimLabel', { dim: getStyleDimLabel(item.dim, locale) }),
         uri: picked.uri,
         mimeType: picked.mimeType,
         bytes: picked.bytes,
@@ -1326,7 +1335,7 @@ export default function RemakeModalScreen() {
             <User size={14} color={COLORS.textMuted} />
           </View>
           <Text style={styles.slotTitle} numberOfLines={1}>
-            出镜形象
+            {t('remake.lookSlot')}
           </Text>
         </View>
         {isIdentityArchived ? (
@@ -1338,7 +1347,7 @@ export default function RemakeModalScreen() {
             ]}
             numberOfLines={1}
           >
-            已归档
+            {t('common.archived')}
           </Text>
         ) : null}
       </View>
@@ -1352,15 +1361,15 @@ export default function RemakeModalScreen() {
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={isIdentityArchived ? '出镜形象已归档，点按处理' : '更换出镜形象'}
+            accessibilityLabel={isIdentityArchived ? t('remake.changeLookArchived') : t('remake.changeLook')}
             disabled={pickingAlbumIdentity || submitting}
             onPress={() => {
               if (isIdentityArchived) {
                 openArchivedSheetForItem({
                   key: 'identity',
                   kind: 'identity',
-                  label: '出镜形象',
-                  title: activeIdentity.name || '出镜形象',
+                  label: t('remake.lookSlot'),
+                  title: getLocalizedDemoIdentityName(activeIdentity, locale) || t('remake.lookSlot'),
                   imageSource: activeIdentity.previewAsset,
                 });
                 return;
@@ -1377,7 +1386,7 @@ export default function RemakeModalScreen() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="移除出镜形象"
+            accessibilityLabel={t('remake.removeLook')}
             hitSlop={10}
             onPress={() => useWorkbenchStore.getState().selectIdentityForRemake(null)}
             style={({ pressed }) => [styles.slotRemoveBtn, pressed && styles.pressed]}
@@ -1388,28 +1397,28 @@ export default function RemakeModalScreen() {
       ) : identities.length > 0 ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="选择出镜形象"
+          accessibilityLabel={t('remake.chooseLook')}
           onPress={() => setPickerOpen(true)}
           style={({ pressed }) => [styles.mediaSlotEmpty, pressed && styles.pressed]}
         >
           <Plus size={22} color={COLORS.textSecondary} />
-          <Text style={styles.emptySlotLabel}>选择形象</Text>
+          <Text style={styles.emptySlotLabel}>{t('remake.chooseLook')}</Text>
         </Pressable>
       ) : (
         <View style={styles.mediaSlotEmpty}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="从相册导入形象"
+            accessibilityLabel={t('remake.importLookLabel')}
             disabled={pickingAlbumIdentity || submitting}
             onPress={() => void handleStartAlbumImport(false)}
             style={({ pressed }) => [styles.emptySlotBtn, pressed && styles.pressed]}
           >
             <ImagePlus size={14} color={COLORS.textPrimary} />
-            <Text style={styles.emptySlotBtnText}>相册导入</Text>
+            <Text style={styles.emptySlotBtnText}>{t('common.albumImport')}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="创建出镜形象"
+            accessibilityLabel={t('remake.createLookLabel')}
             disabled={pickingAlbumIdentity || submitting}
             onPress={() => {
               useWorkbenchStore.getState().prepareStudio('fresh');
@@ -1418,7 +1427,7 @@ export default function RemakeModalScreen() {
             style={({ pressed }) => [styles.emptySlotBtn, pressed && styles.pressed]}
           >
             <Plus size={14} color={COLORS.textPrimary} />
-            <Text style={styles.emptySlotBtnText}>创建形象</Text>
+            <Text style={styles.emptySlotBtnText}>{t('remake.createLook')}</Text>
           </Pressable>
         </View>
       )}
@@ -1433,7 +1442,7 @@ export default function RemakeModalScreen() {
             <Film size={14} color={COLORS.textMuted} />
           </View>
           <Text style={styles.slotTitle} numberOfLines={1}>
-            参考视频
+            {t('remake.videoSlot')}
           </Text>
         </View>
         {isRefVideoArchived ? (
@@ -1445,7 +1454,7 @@ export default function RemakeModalScreen() {
             ]}
             numberOfLines={1}
           >
-            已归档
+            {t('common.archived')}
           </Text>
         ) : refVideo && Number.isFinite(refVideo.durationSec) && refVideo.durationSec > 0 ? (
           <Text style={styles.slotMeta} numberOfLines={1}>
@@ -1464,14 +1473,14 @@ export default function RemakeModalScreen() {
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={isRefVideoArchived ? '参考视频已归档，点按处理' : '更换参考视频'}
+            accessibilityLabel={isRefVideoArchived ? t('remake.changeVideoArchived') : t('remake.changeVideo')}
             onPress={() => {
               if (isRefVideoArchived) {
                 openArchivedSheetForItem({
                   key: 'video',
                   kind: 'video',
-                  label: '参考视频',
-                  title: refVideo.fileName || '参考视频',
+                  label: t('remake.videoSlot'),
+                  title: refVideo.fileName || t('remake.videoSlot'),
                   imageSource: refVideo.cover,
                 });
                 return;
@@ -1491,7 +1500,7 @@ export default function RemakeModalScreen() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="移除参考视频"
+            accessibilityLabel={t('remake.removeVideo')}
             hitSlop={10}
             onPress={() => useWorkbenchStore.getState().setRefVideo(null)}
             style={({ pressed }) => [styles.slotRemoveBtn, pressed && styles.pressed]}
@@ -1502,7 +1511,7 @@ export default function RemakeModalScreen() {
       ) : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="选取参考视频"
+          accessibilityLabel={t('remake.selectRefVideo')}
           onPress={() => openRecentProjectPicker('album')}
           style={({ pressed }) => [
             styles.mediaSlotEmpty,
@@ -1511,7 +1520,7 @@ export default function RemakeModalScreen() {
           ]}
         >
           <Plus size={22} color={COLORS.textSecondary} />
-          <Text style={styles.emptySlotLabel}>选择视频</Text>
+          <Text style={styles.emptySlotLabel}>{t('remake.chooseVideo')}</Text>
         </Pressable>
       )}
     </View>
@@ -1522,7 +1531,7 @@ export default function RemakeModalScreen() {
     const archivedItem = blockedArchivedSlots.find((s) => s.key === `style:${dim}`) ?? null;
     const isArchived = Boolean(archivedItem);
     const isBlocked = isArchived && blockedArchiveKeySet.has(`style:${dim}`);
-    const displayMeta = isArchived ? '已归档' : info.meta;
+    const displayMeta = isArchived ? t('common.archived') : info.meta;
     return (
       <View style={styles.slotCol}>
         <View style={styles.slotHeader}>
@@ -1559,7 +1568,9 @@ export default function RemakeModalScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
-              isArchived ? `${info.dimLabel}参考已归档，点按处理` : `查看${info.dimLabel}参考`
+              isArchived
+                ? t('remake.dimArchivedTap', { dim: info.dimLabel })
+                : t('remake.viewDimRef', { dim: info.dimLabel })
             }
             onPress={() => {
               if (info.generating) return;
@@ -1586,7 +1597,7 @@ export default function RemakeModalScreen() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`移除${info.dimLabel}参考`}
+            accessibilityLabel={t('remake.removeDimRef', { dim: info.dimLabel })}
             hitSlop={10}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
@@ -1616,7 +1627,7 @@ export default function RemakeModalScreen() {
               <WandSparkles size={14} color={COLORS.textMuted} />
             </View>
             <Text style={styles.slotTitle} numberOfLines={1}>
-              自定义
+              {t('remake.custom')}
             </Text>
           </View>
           {hasArchivedCustom ? (
@@ -1628,11 +1639,11 @@ export default function RemakeModalScreen() {
               ]}
               numberOfLines={1}
             >
-              已归档
+              {t('common.archived')}
             </Text>
           ) : imageCount > 1 ? (
             <Text style={styles.slotMeta} numberOfLines={1}>
-              {`${imageCount} 张`}
+              {t('remake.customImageCount', { count: imageCount })}
             </Text>
           ) : null}
         </View>
@@ -1646,7 +1657,7 @@ export default function RemakeModalScreen() {
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={hasArchivedCustom ? '自定义参考图已归档，点按编辑' : '编辑自定义参考'}
+            accessibilityLabel={hasArchivedCustom ? t('remake.editCustomArchived') : t('remake.editCustom')}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
               setCustomSheetOpen(true);
@@ -1666,7 +1677,7 @@ export default function RemakeModalScreen() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="移除自定义参考"
+            accessibilityLabel={t('remake.removeCustom')}
             hitSlop={10}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
@@ -1707,13 +1718,13 @@ export default function RemakeModalScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <OverlayHeader
-        title="动作复刻"
+        title={t('remake.title')}
         leftKind="close"
         fallbackHref="/"
         rightAccessory={
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel="生成视频"
+            accessibilityLabel={t('remake.generateVideo')}
             accessibilityState={{ disabled: !canSubmit || dispatchingSubmit, busy: dispatchingSubmit }}
             disabled={!canSubmit || dispatchingSubmit}
             haptic
@@ -1727,7 +1738,7 @@ export default function RemakeModalScreen() {
             {dispatchingSubmit ? (
               <ActivityIndicator size="small" color={accent.onPrimary} />
             ) : (
-              <Text style={[styles.headerGenerateText, { color: accent.onPrimary }]}>生成</Text>
+              <Text style={[styles.headerGenerateText, { color: accent.onPrimary }]}>{t('remake.generate')}</Text>
             )}
           </SpringPressable>
         }
@@ -1756,20 +1767,20 @@ export default function RemakeModalScreen() {
               {loadingExplore || (!exploreLoaded && !exploreError) ? (
                 <>
                   <ActivityIndicator color={COLORS.textSecondary} />
-                  <Text style={styles.carouselPlaceholderText}>加载灵感模板</Text>
+                  <Text style={styles.carouselPlaceholderText}>{t('remake.loadingTemplates')}</Text>
                 </>
               ) : (
                 <>
                   <Text style={styles.carouselPlaceholderText}>
-                    {exploreError ? '灵感模板加载失败' : '暂无可用灵感模板'}
+                    {exploreError ? t('remake.templatesLoadFailed') : t('remake.templatesEmpty')}
                   </Text>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="重试加载灵感模板"
+                    accessibilityLabel={t('remake.retryLoadTemplates')}
                     onPress={() => void useWorkbenchStore.getState().loadLiveExplore()}
                     style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
                   >
-                    <Text style={styles.headChipText}>重试</Text>
+                    <Text style={styles.headChipText}>{t('common.retry')}</Text>
                   </Pressable>
                 </>
               )}
@@ -1818,7 +1829,7 @@ export default function RemakeModalScreen() {
           <View pointerEvents="box-none" style={styles.styleDockResetRow}>
             <SpringPressable
               accessibilityRole="button"
-              accessibilityLabel="重置造型参考"
+              accessibilityLabel={t('remake.resetStyling')}
               haptic
               onPress={() => useWorkbenchStore.getState().resetStyleOverrides()}
             >
@@ -1883,7 +1894,7 @@ export default function RemakeModalScreen() {
           openArchivedSheetForItem({
             key: `history:${dim}:${item.id}`,
             kind: dim,
-            label: `${STYLE_DIMS.find((d) => d.id === dim)?.label ?? '造型'}参考`,
+            label: t('remake.dimRef', { dim: getStyleDimLabel(dim, locale) }),
             title: item.label,
             imageSource: item.uri,
             dim,
@@ -1945,14 +1956,14 @@ export default function RemakeModalScreen() {
       {/* Styling Card Preview Detail Sheet */}
       <BottomSheetModal
         visible={Boolean(activeDetailData)}
-        title={activeDetailData ? `${activeDetailData.dimLabel}参考` : '造型参考'}
+        title={activeDetailData ? t('remake.dimRef', { dim: activeDetailData.dimLabel }) : t('remake.stylingRefTitle')}
         presentation="overlay"
         onClose={() => setDetailStyleDim(null)}
         footer={
           activeDetailData ? (
             <>
               <InkButton
-                label="移除参考"
+                label={t('remake.removeRef')}
                 variant="secondary"
                 onPress={() => {
                   clearStyleDim(activeDetailData.dim);
@@ -1961,7 +1972,7 @@ export default function RemakeModalScreen() {
                 style={{ flex: 1 }}
               />
               <InkButton
-                label={`更换${activeDetailData.dimLabel}`}
+                label={t('remake.changeDim', { dim: activeDetailData.dimLabel })}
                 onPress={() => {
                   const dim = activeDetailData.dim;
                   setDetailStyleDim(null);
@@ -1993,10 +2004,10 @@ export default function RemakeModalScreen() {
             {activeDetailData.canSetDefault ? (
               <View style={styles.detailDefaultRow}>
                 <Text style={styles.detailDefaultLabel}>
-                  {`设为默认${activeDetailData.dimLabel}`}
+                  {t('remake.setDefaultDim', { dim: activeDetailData.dimLabel })}
                 </Text>
                 <Switch
-                  accessibilityLabel={`设为默认${activeDetailData.dimLabel}`}
+                  accessibilityLabel={t('remake.setDefaultDim', { dim: activeDetailData.dimLabel })}
                   value={activeDetailData.isDefault}
                   onValueChange={(nextVal) => {
                     void Haptics.selectionAsync().catch(() => undefined);
@@ -2020,8 +2031,8 @@ export default function RemakeModalScreen() {
                   activeDetailData.extractRec.viewMode === 'original' ? 'original' : 'extracted'
                 }
                 options={[
-                  { value: 'extracted', label: '提取图' },
-                  { value: 'original', label: '原图' },
+                  { value: 'extracted', label: t('remake.extractedImage') },
+                  { value: 'original', label: t('remake.originalImage') },
                 ]}
                 onChange={(mode) =>
                   useWorkbenchStore.getState().commitStyleExtractMode(activeDetailData.dim, mode)
@@ -2035,7 +2046,7 @@ export default function RemakeModalScreen() {
       {/* Drawer Item Long-Press Action Sheet */}
       <BottomSheetModal
         visible={Boolean(activeDockAction)}
-        title={activeDockAction ? `${activeDockAction.dimLabel}选项` : '造型选项'}
+        title={activeDockAction ? t('remake.dimOptionsTitle', { dim: activeDockAction.dimLabel }) : t('remake.stylingOptionsTitle')}
         presentation="overlay"
         onClose={() => setDockActionTarget(null)}
       >
@@ -2054,7 +2065,7 @@ export default function RemakeModalScreen() {
                 </Text>
                 {activeDockAction.isDefault ? (
                   <Text style={[styles.defaultTagText, { color: accent.primary }]}>
-                    当前默认
+                    {t('remake.currentDefault')}
                   </Text>
                 ) : null}
               </View>
@@ -2063,7 +2074,7 @@ export default function RemakeModalScreen() {
             <View style={styles.dockActionButtons}>
               {activeDockAction.isArchived && activeDockAction.target.kind === 'history' ? (
                 <InkButton
-                  label="重新选取图片"
+                  label={t('remake.repickImage')}
                   icon={<ImagePlus size={16} color={accent.onPrimary} strokeWidth={2} />}
                   onPress={() => {
                     const target = activeDockAction.target;
@@ -2072,7 +2083,7 @@ export default function RemakeModalScreen() {
                       void handleReplaceArchivedItem({
                         key: `history:${target.dim}:${target.item.id}`,
                         kind: target.dim,
-                        label: `${activeDockAction.dimLabel}参考`,
+                        label: t('remake.dimRef', { dim: activeDockAction.dimLabel }),
                         title: target.item.label,
                         imageSource: target.item.uri,
                         dim: target.dim,
@@ -2087,8 +2098,8 @@ export default function RemakeModalScreen() {
                 <InkButton
                   label={
                     activeDockAction.isDefault
-                      ? `取消默认${activeDockAction.dimLabel}`
-                      : `设为默认${activeDockAction.dimLabel}`
+                      ? t('remake.unsetDefaultDim', { dim: activeDockAction.dimLabel })
+                      : t('remake.setDefaultDim', { dim: activeDockAction.dimLabel })
                   }
                   variant={activeDockAction.isDefault ? 'secondary' : 'primary'}
                   icon={
@@ -2132,7 +2143,7 @@ export default function RemakeModalScreen() {
               {activeDockAction.target.kind === 'history' ? (
                 <>
                   <InkButton
-                    label="移除该素材"
+                    label={t('remake.removeThisAsset')}
                     variant="secondary"
                     icon={<Trash2 size={16} color={COLORS.error} strokeWidth={1.9} />}
                     onPress={() => {
@@ -2147,7 +2158,7 @@ export default function RemakeModalScreen() {
                   />
                   {activeDockAction.canBatchRemove ? (
                     <InkButton
-                      label="批量移除素材"
+                      label={t('remake.batchRemoveAssets')}
                       variant="secondary"
                       onPress={() => {
                         setDockActionTarget(null);
@@ -2165,7 +2176,7 @@ export default function RemakeModalScreen() {
       {/* Identity Picker Sheet */}
       <BottomSheetModal
         visible={pickerOpen}
-        title="选择出镜形象"
+        title={t('remake.chooseLookTitle')}
         scrollable={false}
         sheetSize="medium"
         onClose={() => setPickerOpen(false)}
@@ -2173,7 +2184,7 @@ export default function RemakeModalScreen() {
         footer={
           <>
             <InkButton
-              label="相册导入"
+              label={t('common.albumImport')}
               variant="secondary"
               icon={<ImagePlus size={16} color={COLORS.textPrimary} />}
               loading={pickingAlbumIdentity}
@@ -2182,7 +2193,7 @@ export default function RemakeModalScreen() {
               style={{ flex: 1 }}
             />
             <InkButton
-              label="形象设计"
+              label={t('studio.title')}
               disabled={pickingAlbumIdentity || submitting}
               onPress={() => {
                 closePickerAndRun(() => {
@@ -2249,9 +2260,9 @@ export default function RemakeModalScreen() {
                   />
                 </View>
                 <Text style={styles.identityName} numberOfLines={1}>
-                  {item.name}
+                  {getLocalizedDemoIdentityName(item, locale)}
                 </Text>
-                {isDef ? <Text style={[styles.defaultTagText, { color: accent.primary }]}>默认</Text> : null}
+                {isDef ? <Text style={[styles.defaultTagText, { color: accent.primary }]}>{t('common.default')}</Text> : null}
               </Pressable>
             );
           }}
@@ -2349,8 +2360,8 @@ export default function RemakeModalScreen() {
           void handleReplaceArchivedItem({
             key: `custom:${imageId}`,
             kind: 'custom',
-            label: '自定义参考图',
-            title: '自定义参考图',
+            label: t('remake.customRefImage'),
+            title: t('remake.customRefImage'),
             customImageId: imageId,
           });
         }}
@@ -2367,7 +2378,7 @@ export default function RemakeModalScreen() {
           closeRecentProjectPicker();
           triggerRefHighlight();
           if (opts?.trimmedNotice) {
-            showToast('已截取前 30 秒参考片段', 'info');
+            showToast(t('remake.trimmedTo30s'), 'info');
           }
         }}
         onImportLink={importReferenceLinkToRemake}

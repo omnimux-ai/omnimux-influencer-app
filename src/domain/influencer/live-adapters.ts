@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import {
   getIdentityModelMeta,
   getViewModeSpec,
@@ -682,31 +683,39 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
   if (!params || params.length === 0) {
     const built: string[] = [];
     if (task.kind === 'video') {
+      const isEn = getActiveLocale() === 'en';
       const effectiveResolution = task.delivered_resolution || resolution || '720p';
       const tierLabel =
         input?.quality_tier === 'fast'
-          ? '720P 快速'
+          ? (isEn ? '720P Fast' : '720P 快速')
           : input?.quality_tier === 'pro'
-            ? '720P 精修'
+            ? (isEn ? '720P Studio' : '720P 精修')
             : effectiveResolution;
-      built.push((mode && MODE_LABELS[mode]) || '视频复刻');
+      const enModeLabels: Record<string, string> = {
+        motion: 'Motion Remake',
+        replace: 'Subject Swap',
+        recreate: 'Remake',
+      };
+      built.push((mode && (isEn ? enModeLabels[mode] : MODE_LABELS[mode])) || (isEn ? 'Video Remake' : '视频复刻'));
       if (tierLabel) built.push(tierLabel);
-      if (typeof durationSec === 'number' && durationSec > 0) built.push(`${durationSec} 秒`);
+      if (typeof durationSec === 'number' && durationSec > 0) built.push(isEn ? `${durationSec}s` : `${durationSec} 秒`);
     } else if (task.kind === 'character') {
+      const isEn = getActiveLocale() === 'en';
       if (input?.view_mode || input?.model) {
-        built.push(input.view_mode ? getViewModeSpec(input.view_mode).label : '形象设计');
+        built.push(input.view_mode ? getViewModeSpec(input.view_mode).label : (isEn ? 'Look Studio' : '形象设计'));
         if (input.model) {
           const modelLabel = getIdentityModelMeta(input.model).label;
           if (modelLabel) built.push(modelLabel);
         }
         if (resolution) built.push(resolution);
-        if (multiviewStatus === 'succeeded') built.push('360° 锁脸');
+        if (multiviewStatus === 'succeeded') built.push(isEn ? '360° Lock' : '360° 锁脸');
       } else {
         built.push(tier || 'normal');
-        if (multiviewStatus === 'succeeded') built.push('360° 锁脸');
+        if (multiviewStatus === 'succeeded') built.push(isEn ? '360° Lock' : '360° 锁脸');
       }
     } else if (task.kind === 'styling') {
-      built.push(input?.mode === 'retouch' ? 'AI 修图' : '真人妆造');
+      const isEn = getActiveLocale() === 'en';
+      built.push(input?.mode === 'retouch' ? (isEn ? 'AI Retouch' : 'AI 修图') : (isEn ? 'Look Styling' : '真人妆造'));
       if (input?.model) {
         const modelLabel = getIdentityModelMeta(input.model).label;
         if (modelLabel) built.push(modelLabel);
@@ -714,7 +723,8 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
       if (input?.model_version) built.push(input.model_version);
       if (resolution) built.push(resolution);
     } else if (task.kind === 'style_extract') {
-      built.push('元素提取');
+      const isEn = getActiveLocale() === 'en';
+      built.push(isEn ? 'Style Extract' : '元素提取');
       if (input?.dimension && isStyleExtractDimension(input.dimension)) {
         const dimLabel = STYLE_EXTRACT_DIM_META[input.dimension].label;
         if (dimLabel) built.push(dimLabel);
@@ -722,9 +732,10 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
       const extractModelLabel = getIdentityModelMeta(input?.model || STYLE_EXTRACT_MODEL).label;
       if (extractModelLabel) built.push(extractModelLabel);
     } else if (task.kind === 'video_upscale') {
-      built.push(input?.model ? getVideoUpscaleModelLabel(input.model) : '超清视频');
+      const isEn = getActiveLocale() === 'en';
+      built.push(input?.model ? getVideoUpscaleModelLabel(input.model) : (isEn ? 'HD Video' : '超清视频'));
       if (input?.resolution_limit) {
-        built.push(`短边 ${input.resolution_limit}px`);
+        built.push(isEn ? `Min ${input.resolution_limit}px` : `短边 ${input.resolution_limit}px`);
       } else if (resolution) {
         built.push(resolution.toUpperCase());
       }
@@ -738,9 +749,10 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
         if (styleLabel) built.push(styleLabel);
       }
     } else if (task.kind === 'image_upscale') {
-      built.push(input?.model ? getImageUpscaleModelLabel(input.model) : '超清图片');
+      const isEn = getActiveLocale() === 'en';
+      built.push(input?.model ? getImageUpscaleModelLabel(input.model) : (isEn ? 'HD Photo' : '超清图片'));
       if (input?.model === 'volc-image-upscale') {
-        built.push('2 倍');
+        built.push(isEn ? '2x' : '2 倍');
       } else if (resolution) {
         built.push(resolution);
       }
@@ -749,22 +761,23 @@ export function normalizeGatewayTask(task: InfluencerTask): InfluencerTask {
     params = built;
   }
 
+  const isEnFallback = getActiveLocale() === 'en';
   const fallbackTitle =
     task.kind === 'character'
-      ? '专属形象'
+      ? (isEnFallback ? 'Custom Look' : '专属形象')
       : task.kind === 'styling'
         ? input?.mode === 'retouch'
-          ? 'AI 修图'
-          : '形象妆造'
+          ? (isEnFallback ? 'AI Retouch' : 'AI 修图')
+          : (isEnFallback ? 'Styled Look' : '形象妆造')
         : task.kind === 'style_extract'
-          ? '元素提取'
+          ? (isEnFallback ? 'Style Extract' : '元素提取')
           : task.kind === 'multiview'
-          ? '360° 定妆图'
+          ? (isEnFallback ? '360° Sheet' : '360° 定妆图')
           : task.kind === 'video_upscale'
-            ? '超清视频'
+            ? (isEnFallback ? 'HD Video' : '超清视频')
             : task.kind === 'image_upscale'
-              ? '超清图片'
-              : '爆款成片';
+              ? (isEnFallback ? 'HD Photo' : '超清图片')
+              : (isEnFallback ? 'Remake Video' : '爆款成片');
 
   const progress =
     typeof task.progress === 'number'
@@ -805,7 +818,10 @@ export function hydrateMultiviewTasks(tasks: InfluencerTask[]): InfluencerTask[]
 
     if (mv.status === 'succeeded' && mv.image_uri && !task.multiview_uri) {
       const nextParams = Array.isArray(task.params) ? [...task.params] : [];
-      if (!nextParams.includes('360° 锁脸')) nextParams.push('360° 锁脸');
+      const lockLabel = getActiveLocale() === 'en' ? '360° Lock' : '360° 锁脸';
+      if (!nextParams.includes('360° 锁脸') && !nextParams.includes('360° Lock')) {
+        nextParams.push(lockLabel);
+      }
       return {
         ...task,
         multiview_uri: mv.image_uri,
@@ -862,7 +878,14 @@ export function mergeLocalVideoTaskMetadata(
       task.title === 'AI 修图' ||
       task.title === '360° 定妆图' ||
       task.title === '超清视频' ||
-      task.title === '超清图片';
+      task.title === '超清图片' ||
+      task.title === 'Remake Video' ||
+      task.title === 'Custom Look' ||
+      task.title === 'Styled Look' ||
+      task.title === 'AI Retouch' ||
+      task.title === '360° Sheet' ||
+      task.title === 'HD Video' ||
+      task.title === 'HD Photo';
     const shouldApplyPlaceholderCover =
       isActiveTaskStatus(task.status) &&
       task.image_uri === undefined &&
@@ -947,13 +970,13 @@ export function mergeGatewayCharactersIntoIdentities(
       next.push({
         id: `gw_${task.task_id}`,
         gatewayTaskId: task.task_id,
-        name: localMeta?.title || task.title || '专属形象',
+        name: localMeta?.title || task.title || (getActiveLocale() === 'en' ? 'Custom Look' : '专属形象'),
         shotsCount: 1,
         has360: Boolean(multiviewUrl) || viewMode === 'multiview_8',
         polishLevel: 'studio',
-        polishLabel: viewSpec ? viewSpec.badge : '云端形象',
+        polishLabel: viewSpec ? viewSpec.badge : (getActiveLocale() === 'en' ? 'Cloud Look' : '云端形象'),
         makeupId: modelId || 'raw',
-        makeupLabel: modelId ? getIdentityModelMeta(modelId).label : '已建档',
+        makeupLabel: modelId ? getIdentityModelMeta(modelId).label : (getActiveLocale() === 'en' ? 'Saved' : '已建档'),
         previewAsset: task.image_uri,
         shots: { front: task.image_uri },
         remoteShots: { front: task.image_uri },
@@ -994,11 +1017,15 @@ export function buildIdentityFromCompletedTask(task: InfluencerTask): StreamerId
   return {
     id: newId,
     gatewayTaskId: task.task_id,
-    name: task.title || (task.kind === 'styling' ? '定制妆造形象' : '专属形象'),
+    name: task.title || (task.kind === 'styling'
+      ? (getActiveLocale() === 'en' ? 'Styled Look' : '定制妆造形象')
+      : (getActiveLocale() === 'en' ? 'Custom Look' : '专属形象')),
     shotsCount: 1,
     has360: Boolean(multiviewAsset) || viewMode === 'multiview_8',
     polishLevel: 'studio',
-    polishLabel: task.kind === 'styling' ? '真人妆造' : viewSpec.badge,
+    polishLabel: task.kind === 'styling'
+      ? (getActiveLocale() === 'en' ? 'Look Styling' : '真人妆造')
+      : viewSpec.badge,
     makeupId: modelId,
     makeupLabel: getIdentityModelMeta(modelId).label,
     previewAsset: task.image_uri,

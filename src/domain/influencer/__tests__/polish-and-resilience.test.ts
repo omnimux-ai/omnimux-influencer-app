@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import {
   DEFAULT_PRICING_CONFIG,
   type GatewayCapabilities,
@@ -248,7 +249,8 @@ describe('Batch 4 bundle trim, pricing preservation, and polish contracts', () =
     for (const src of [videoSrc, imageSrc]) {
       expect(src).toContain('refreshingStatus');
       expect(src).toContain('handleRefreshCapabilities');
-      expect(src).toContain('刷新失败，请检查网络后重试');
+      expect(src).toContain("t('error.networkRefreshFailed')");
+      expect(ZH_MESSAGES['error.networkRefreshFailed']).toBe('刷新失败，请检查网络后重试');
       expect(src).toMatch(/refreshBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
       expect(src).toMatch(/headChipBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
       expect(src).toMatch(/changeBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);

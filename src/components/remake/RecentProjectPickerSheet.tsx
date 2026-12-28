@@ -34,15 +34,16 @@ import {
   extractHomeFeedCategories,
   filterTemplatesByCategory,
   formatTemplateDurationSec,
+  getExploreTemplateTitle,
   isLiveExploreCategoryStale,
   resolveVisibleLiveExploreTemplates,
   shouldAutoLoadExplore,
 } from '@/domain/influencer/explore-adapter';
 import {
-  REFERENCE_PICKER_PRIMARY_TABS,
   buildRecentProjectItems,
   evaluateRecentVideoEligibility,
   formatPickerDuration,
+  getReferencePickerPrimaryTabs,
   resolveReferencePickerFooterSummary,
   type AlbumVideoSummary,
   type DemoVideoCandidate,
@@ -73,6 +74,7 @@ import {
   type AlbumPermissionState,
 } from '@/services/media/recent-album-videos';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -88,13 +90,6 @@ export interface RecentProjectPickerSheetProps {
   onOpenTemplateSearch?: () => void;
   onClose: () => void;
 }
-
-const DEMO_CANDIDATES: DemoVideoCandidate[] = DEMO_VIDEOS.map((item, idx) => ({
-  id: `demo_${idx}`,
-  title: item.title,
-  durationSec: item.duration,
-  coverAsset: item.coverAsset,
-}));
 
 const TEMPLATE_PICKER_VIEWABILITY_CONFIG = {
   itemVisiblePercentThreshold: 50,
@@ -157,6 +152,7 @@ export function RecentProjectPickerSheet(props: RecentProjectPickerSheetProps) {
 }
 
 function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
+  const { locale, t } = useI18n();
   const accent = useThemeAccent();
   const { active = true, initialPrimaryTab = 'album' } = props;
   const insets = useSafeAreaInsets();
@@ -315,12 +311,18 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
 
   const gridItems = useMemo(() => {
     if (primaryTab !== 'album') return [];
+    const localizedDemos: DemoVideoCandidate[] = DEMO_VIDEOS.map((item, idx) => ({
+      id: `demo_${idx}`,
+      title: locale === 'en' && item.titleEn ? item.titleEn : item.title,
+      durationSec: item.duration,
+      coverAsset: item.coverAsset,
+    }));
     return buildRecentProjectItems({
       albumVideos,
       dataMode,
-      demoVideos: DEMO_CANDIDATES,
+      demoVideos: localizedDemos,
     });
-  }, [primaryTab, albumVideos, dataMode]);
+  }, [primaryTab, albumVideos, dataMode, locale]);
 
   const selectedItem = useMemo(
     () => gridItems.find((item) => item.key === selectedKey) ?? null,
@@ -345,9 +347,9 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
       extractHomeFeedCategories(
         catalogTemplates,
         dataMode === 'live' ? exploreCategories : undefined,
-        { hasFavorites: favoriteCatalogTemplates.length > 0 },
+        { hasFavorites: favoriteCatalogTemplates.length > 0, locale },
       ),
-    [catalogTemplates, dataMode, exploreCategories, favoriteCatalogTemplates.length],
+    [catalogTemplates, dataMode, exploreCategories, favoriteCatalogTemplates.length, locale],
   );
   const activeTemplateCategory = templateCategories.some((c) => c.id === exploreCategory)
     ? exploreCategory
@@ -657,12 +659,12 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
       });
       const video = buildTemplateRefVideo(tpl, dataMode);
       if (!video) {
-        showToast('该模板暂不可直接用作参考视频', 'info');
+        showToast(t('search.templateNotUsable'), 'info');
         return;
       }
       onSelectVideoRef.current(video);
     },
-    [activeTemplateCategory, dataMode, recordFeedEvent, showToast],
+    [activeTemplateCategory, dataMode, recordFeedEvent, showToast, t],
   );
 
   const flushPendingTemplateSelect = useCallback(() => {
@@ -739,7 +741,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     if (!selectedItem || resolvingSelection) return;
     const eligibility = evaluateRecentVideoEligibility(selectedItem.durationSec, dataMode);
     if (!eligibility.eligible) {
-      showToast(eligibility.reason || '该视频暂不可用作参考视频', 'info');
+      showToast(eligibility.reason || t('videoPicker.videoUnusable'), 'info');
       return;
     }
 
@@ -807,7 +809,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
         accessibilityLabel={`${item.title}${durationLabel ? ` ${durationLabel}` : ''}`}
         onPress={() => {
           if (!eligibility.eligible) {
-            showToast(eligibility.reason || '该视频暂不可用作参考视频', 'info');
+            showToast(eligibility.reason || t('videoPicker.videoUnusable'), 'info');
             return;
           }
           void Haptics.selectionAsync().catch(() => undefined);
@@ -888,7 +890,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
       return (
         <View style={styles.stateBox}>
           <ActivityIndicator color={COLORS.textSecondary} />
-          <Text style={styles.stateText}>加载最新视频</Text>
+          <Text style={styles.stateText}>{t('videoPicker.loadingLatest')}</Text>
         </View>
       );
     }
@@ -897,15 +899,15 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
       return (
         <View style={styles.stateBox}>
           <FolderOpen size={26} color={COLORS.textMuted} />
-          <Text style={styles.stateText}>未开启相册访问权限</Text>
+          <Text style={styles.stateText}>{t('videoPicker.noPermission')}</Text>
           <View style={styles.stateActions}>
             <InkButton
-              label={canAskAgain ? '允许访问相册' : '前往设置'}
+              label={canAskAgain ? t('common.allowPhotos') : t('common.openSettings')}
               onPress={() => void handleRequestOrOpenSettings()}
               style={styles.stateBtn}
             />
             <InkButton
-              label="系统相册选取"
+              label={t('videoPicker.pickFromSystem')}
               variant="secondary"
               loading={pickingSystemAlbum}
               onPress={() => void handlePickFromSystemAlbum()}
@@ -920,16 +922,16 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
       return (
         <View style={styles.stateBox}>
           <FolderOpen size={26} color={COLORS.textMuted} />
-          <Text style={styles.stateText}>从本机选择参考视频</Text>
+          <Text style={styles.stateText}>{t('videoPicker.pickFromDevice')}</Text>
           <View style={styles.stateActions}>
             <InkButton
-              label="系统相册选取"
+              label={t('videoPicker.pickFromSystem')}
               loading={pickingSystemAlbum}
               onPress={() => void handlePickFromSystemAlbum()}
               style={styles.stateBtn}
             />
             <InkButton
-              label="链接导入"
+              label={t('common.importLink')}
               variant="secondary"
               icon={<Link2 size={15} color={COLORS.textPrimary} />}
               onPress={() => setPrimaryTab('link')}
@@ -943,17 +945,17 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     return (
       <View style={styles.stateBox}>
         <FolderOpen size={26} color={COLORS.textMuted} />
-        <Text style={styles.stateText}>相册暂无视频</Text>
+        <Text style={styles.stateText}>{t('videoPicker.albumEmpty')}</Text>
         <View style={styles.stateActions}>
           <InkButton
-            label="系统相册选取"
+            label={t('videoPicker.pickFromSystem')}
             variant="secondary"
             loading={pickingSystemAlbum}
             onPress={() => void handlePickFromSystemAlbum()}
             style={styles.stateBtn}
           />
           <InkButton
-            label="链接导入"
+            label={t('common.importLink')}
             variant="secondary"
             icon={<Link2 size={15} color={COLORS.textPrimary} />}
             onPress={() => setPrimaryTab('link')}
@@ -978,7 +980,8 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     primaryTab,
     hasSelection: hasCurrentSelection,
     selectedDurationLabel,
-    selectedTitle: selectedTemplate?.title ?? null,
+    selectedTitle: selectedTemplate ? getExploreTemplateTitle(selectedTemplate, locale) : null,
+    locale,
   });
 
   const showEmptyTemplates =
@@ -1001,7 +1004,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="关闭参考视频选择"
+            accessibilityLabel={t('videoPicker.close')}
             hitSlop={6}
             disabled={linkImporting || resolvingSelection}
             onPress={props.onClose}
@@ -1011,7 +1014,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
           </Pressable>
 
           <View style={styles.primaryTabList} accessibilityRole="tablist">
-            {REFERENCE_PICKER_PRIMARY_TABS.map((tab) => {
+            {getReferencePickerPrimaryTabs(locale).map((tab) => {
               const active = tab.id === primaryTab;
               return (
                 <Pressable
@@ -1071,7 +1074,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                         key={cat.id}
                         accessibilityRole="tab"
                         accessibilityState={{ selected: active }}
-                        accessibilityLabel={`分类 ${cat.label}`}
+                        accessibilityLabel={t('home.categoryLabel', { label: cat.label })}
                         onPress={() => {
                           if (cat.id === activeTemplateCategory) return;
                           void Haptics.selectionAsync().catch(() => undefined);
@@ -1105,7 +1108,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
               {props.onOpenTemplateSearch ? (
                 <SpringPressable
                   accessibilityRole="button"
-                  accessibilityLabel="搜索模板"
+                  accessibilityLabel={t('home.searchTemplates')}
                   hitSlop={4}
                   haptic
                   disabled={linkImporting || resolvingSelection}
@@ -1140,10 +1143,10 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                 <View style={styles.stateBox}>
                   <Film size={26} color={COLORS.textMuted} />
                   <Text style={styles.stateText}>
-                    {exploreError ? '推荐模板加载失败' : '暂无可用推荐模板'}
+                    {exploreError ? t('pickerGrid.loadFailed') : t('pickerGrid.empty')}
                   </Text>
                   <InkButton
-                    label={exploreError ? '重试' : '刷新'}
+                    label={exploreError ? t('common.retry') : t('common.refresh')}
                     variant="secondary"
                     onPress={() =>
                       void loadExploreFeed({ category: activeTemplateCategory, refresh: true })
@@ -1155,9 +1158,9 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
             ) : filteredTemplates.length === 0 ? (
               <View style={styles.stateBox}>
                 <Film size={26} color={COLORS.textMuted} />
-                <Text style={styles.stateText}>当前分类暂无可推荐模板</Text>
+                <Text style={styles.stateText}>{t('pickerGrid.categoryEmpty')}</Text>
                 <InkButton
-                  label="返回推荐"
+                  label={t('pickerGrid.backToRecommended')}
                   variant="secondary"
                   onPress={() => handleSelectTemplateCategory('recommended')}
                   style={styles.stateBtn}
@@ -1209,6 +1212,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                   >
                     {row.map((item) => {
                       const selected = item.id === selectedTemplateId;
+                      const tplTitle = getExploreTemplateTitle(item, locale);
                       const durationLabel = formatTemplateDurationSec(item.duration);
                       return (
                         <View
@@ -1225,8 +1229,8 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                             accessibilityRole="button"
                             accessibilityLabel={
                               durationLabel
-                                ? `预览模板 ${item.title} ${durationLabel}`
-                                : `预览模板 ${item.title}`
+                                ? t('videoPicker.previewTemplateWithDuration', { title: tplTitle, duration: durationLabel })
+                                : t('videoPicker.previewTemplate', { title: tplTitle })
                             }
                             onPress={() => handleOpenTemplatePreview(item)}
                             style={({ pressed }) => [
@@ -1248,7 +1252,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                             </View>
                             <View pointerEvents="none" style={styles.templateMetaRow}>
                               <Text style={styles.templateTitle} numberOfLines={1}>
-                                {item.title}
+                                {tplTitle}
                               </Text>
                               {durationLabel ? (
                                 <Text style={styles.templateDuration} numberOfLines={1}>
@@ -1261,7 +1265,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                           <Pressable
                             accessibilityRole="radio"
                             accessibilityState={{ checked: selected }}
-                            accessibilityLabel={`选择模板 ${item.title}`}
+                            accessibilityLabel={t('pickerGrid.selectTemplate', { title: tplTitle })}
                             onPress={() => {
                               void Haptics.selectionAsync().catch(() => undefined);
                               setSelectedTemplateId((prev) =>
@@ -1308,7 +1312,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                   setLinkUrlInput(txt);
                   if (linkError) setLinkError(null);
                 }}
-                placeholder="支持链接导入"
+                placeholder={t('common.pasteLinkPlaceholder')}
                 placeholderTextColor={COLORS.textMuted}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -1319,7 +1323,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
               {linkUrlInput.trim().length > 0 ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="清空链接输入"
+                  accessibilityLabel={t('common.clearLinkInput')}
                   hitSlop={10}
                   onPress={() => {
                     setLinkUrlInput('');
@@ -1336,7 +1340,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
 
             <Pressable
               accessibilityRole="checkbox"
-              accessibilityLabel="确认已获得链接内容使用授权"
+              accessibilityLabel={t('common.confirmLinkAuth')}
               accessibilityState={{ checked: linkAuthorized }}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => undefined);
@@ -1355,7 +1359,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                 ) : null}
               </View>
               <Text style={styles.consentText}>
-                我已获得使用该链接内容的必要授权，且依法有权对其进行使用。
+                {t('common.linkAuthConsent')}
               </Text>
             </Pressable>
           </ScrollView>
@@ -1364,16 +1368,16 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
             {showLimitedPickMore ? (
               <View style={styles.limitedBanner}>
                 <Text style={styles.limitedBannerText} numberOfLines={1}>
-                  仅可访问部分相册视频
+                  {t('videoPicker.limitedAccess')}
                 </Text>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="选择更多相册视频"
+                  accessibilityLabel={t('videoPicker.selectMoreLabel')}
                   onPress={() => void handleOpenLimitedPicker()}
                   style={({ pressed }) => [styles.pickMoreBtn, pressed && styles.pressed]}
                 >
                   <Text style={[styles.pickMoreText, { color: accent.primary }]} numberOfLines={1}>
-                    选择更多
+                    {t('videoPicker.selectMore')}
                   </Text>
                 </Pressable>
               </View>
@@ -1413,7 +1417,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
         <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
           {primaryTab === 'link' ? (
             <InkButton
-              label="导入"
+              label={t('common.import')}
               variant="primary"
               loading={linkImporting}
               disabled={linkImporting || !linkAuthorized || !linkUrlInput.trim()}
@@ -1426,7 +1430,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                 {footerSummary}
               </Text>
               <InkButton
-                label="下一步"
+                label={t('common.next')}
                 variant="primary"
                 loading={primaryTab === 'album' && resolvingSelection}
                 disabled={
@@ -1452,7 +1456,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
         template={previewTemplate}
         templates={previewSessionTemplates ?? filteredTemplates}
         active={previewTemplate !== null}
-        primaryActionLabel="选用参考"
+        primaryActionLabel={t('search.useReference')}
         onClose={handleCloseTemplatePreview}
         onRemake={handlePreviewSelectTemplate}
         onDismiss={flushPendingTemplateSelect}

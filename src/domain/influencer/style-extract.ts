@@ -1,3 +1,4 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import { formatTemplateDurationSec } from './explore-adapter';
 import { CREDITS_PER_USD } from './pricing';
 import type {
@@ -91,8 +92,50 @@ export const STYLE_EXTRACT_DIM_META: Record<StyleDimensionId, StyleExtractDimMet
   },
 };
 
-export function getStyleExtractDimMeta(dim: StyleDimensionId): StyleExtractDimMeta {
-  return STYLE_EXTRACT_DIM_META[dim];
+const STYLE_EXTRACT_DIM_META_EN: Record<StyleDimensionId, StyleExtractDimMeta> = {
+  outfit: {
+    id: 'outfit',
+    label: 'Outfit',
+    title: 'Outfit Ref',
+    extractBtnLabel: 'Extract Outfit',
+    loadingLabel: 'Extracting outfit',
+    resultLabel: 'Outfit Ref',
+    summaryHint: 'Keep garment cut and fabric without person or background',
+  },
+  hair: {
+    id: 'hair',
+    label: 'Hair',
+    title: 'Hair Ref',
+    extractBtnLabel: 'Extract Hair',
+    loadingLabel: 'Extracting hair',
+    resultLabel: 'Hair Ref',
+    summaryHint: 'Keep hair color, silhouette, and bangs only',
+  },
+  accessory: {
+    id: 'accessory',
+    label: 'Accessory',
+    title: 'Accessory Ref',
+    extractBtnLabel: 'Extract Acc',
+    loadingLabel: 'Extracting accessory',
+    resultLabel: 'Accessory Ref',
+    summaryHint: 'Isolate eyewear, bag, earrings, and jewelry',
+  },
+  scene: {
+    id: 'scene',
+    label: 'Scene',
+    title: 'Scene Ref',
+    extractBtnLabel: 'Extract Scene',
+    loadingLabel: 'Extracting scene',
+    resultLabel: 'Scene Ref',
+    summaryHint: 'Remove person and keep lighting and empty setting',
+  },
+};
+
+export function getStyleExtractDimMeta(
+  dim: StyleDimensionId,
+  locale?: AppLocale,
+): StyleExtractDimMeta {
+  return resolveLocale(locale) === 'en' ? STYLE_EXTRACT_DIM_META_EN[dim] : STYLE_EXTRACT_DIM_META[dim];
 }
 
 export function isStyleExtractDimension(value: unknown): value is StyleDimensionId {
@@ -385,14 +428,21 @@ export function validateStyleFrameVideoCandidate(input: {
 }
 
 export function resolveStyleTemplateFooterSummary(
-  selectedTemplate: { title: string; duration?: number | null } | null,
+  selectedTemplate: { title: string; titleEn?: string; duration?: number | null } | null,
+  locale?: AppLocale,
 ): string {
+  const isEn = resolveLocale(locale) === 'en';
   if (!selectedTemplate) {
-    return '选择模板截取画面';
+    return isEn ? 'Choose a template to grab a frame' : '选择模板截取画面';
   }
   const dur = formatTemplateDurationSec(selectedTemplate.duration);
   const durSuffix = dur ? ` ${dur}` : '';
-  const title = selectedTemplate.title.trim();
+  const title = (isEn && selectedTemplate.titleEn?.trim()
+    ? selectedTemplate.titleEn.trim()
+    : selectedTemplate.title.trim());
+  if (isEn) {
+    return title ? `Selected ${title}${durSuffix}` : `1 template selected${durSuffix}`;
+  }
   return title ? `已选 ${title}${durSuffix}` : `已选 1 个模板${durSuffix}`;
 }
 

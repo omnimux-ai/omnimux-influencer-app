@@ -1,3 +1,4 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import type { StylingTaxonomyOption } from './types';
 
 export type FemaleMakeupCategoryId =
@@ -13,11 +14,13 @@ export type MakeupIntensityId = 'light' | 'standard' | 'bold';
 export interface FemaleMakeupCategorySpec {
   id: FemaleMakeupCategoryId;
   labelZh: string;
+  labelEn: string;
 }
 
 export interface MakeupIntensityOptionSpec {
   id: MakeupIntensityId;
   labelZh: string;
+  labelEn: string;
   directiveZh: string;
 }
 
@@ -38,31 +41,55 @@ export const MAKEUP_INTENSITY_OPTIONS: readonly MakeupIntensityOptionSpec[] = [
   {
     id: 'light',
     labelZh: '清淡自然',
+    labelEn: 'Soft',
     directiveZh:
       '妆感调整为清淡自然档：明显减弱腮红、眼影、修容与唇妆显色饱和度，线条更柔和轻薄，呈现近距离原相机直出日常淡妆效果',
   },
   {
     id: 'standard',
     labelZh: '标准上镜',
+    labelEn: 'Balanced',
     directiveZh:
       '妆感保持标准上镜档：忠实均衡呈现该妆容标志性的底妆质地、眉眼层次、腮红位置与唇色饱和度，兼顾真实肌理与镜头立体感',
   },
   {
     id: 'bold',
     labelZh: '浓妆抗灯',
+    labelEn: 'Bold',
     directiveZh:
       '妆感强化为浓妆抗灯档：针对直播间强补光灯、舞台与夜拍环境显著提升眉形毛流清晰度、眼线睫毛存在感、卧蚕与眼影层次、面中修容对比度及腮红唇妆显色饱和度，确保强光下依然立体有神不吃妆',
   },
 ];
 
 export const FEMALE_MAKEUP_CATEGORIES: readonly FemaleMakeupCategorySpec[] = [
-  { id: 'all', labelZh: '全部' },
-  { id: 'bare_daily', labelZh: '清透伪素颜' },
-  { id: 'live_camera', labelZh: '直播上镜' },
-  { id: 'mood_editorial', labelZh: '氛围气质' },
-  { id: 'stage_glam', labelZh: '舞台辣妹' },
-  { id: 'chinese_heritage', labelZh: '国风古韵' },
+  { id: 'all', labelZh: '全部', labelEn: 'All' },
+  { id: 'bare_daily', labelZh: '清透伪素颜', labelEn: 'Natural' },
+  { id: 'live_camera', labelZh: '直播上镜', labelEn: 'On-Cam' },
+  { id: 'mood_editorial', labelZh: '氛围气质', labelEn: 'Editorial' },
+  { id: 'stage_glam', labelZh: '舞台辣妹', labelEn: 'Stage' },
+  { id: 'chinese_heritage', labelZh: '国风古韵', labelEn: 'Guofeng' },
 ];
+
+export function getFemaleMakeupCategoryLabel(
+  spec: Pick<FemaleMakeupCategorySpec, 'labelZh' | 'labelEn'>,
+  locale?: AppLocale,
+): string {
+  return resolveLocale(locale) === 'en' ? spec.labelEn : spec.labelZh;
+}
+
+export function getMakeupIntensityOptionLabel(
+  spec: Pick<MakeupIntensityOptionSpec, 'labelZh' | 'labelEn'>,
+  locale?: AppLocale,
+): string {
+  return resolveLocale(locale) === 'en' ? spec.labelEn : spec.labelZh;
+}
+
+export function getFemaleMakeupTitle(
+  spec: Pick<FemaleMakeupSpec, 'titleZh' | 'titleEn'>,
+  locale?: AppLocale,
+): string {
+  return resolveLocale(locale) === 'en' ? spec.titleEn : spec.titleZh;
+}
 
 export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
   // bare_daily (5)
@@ -358,8 +385,12 @@ export function getFemaleMakeupByAssetId(
 }
 
 /** Returns the display label for a makeup intensity level. */
-export function getMakeupIntensityLabel(id: MakeupIntensityId): string {
-  return INTENSITY_BY_ID.get(id)?.labelZh ?? '标准上镜';
+export function getMakeupIntensityLabel(id: MakeupIntensityId, locale?: AppLocale): string {
+  const spec = INTENSITY_BY_ID.get(id);
+  if (!spec) {
+    return resolveLocale(locale) === 'en' ? 'Balanced' : '标准上镜';
+  }
+  return getMakeupIntensityOptionLabel(spec, locale);
 }
 
 /** Checks whether the active makeup selection or cloud asset represents bare skin. */

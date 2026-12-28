@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import { Asset as ExpoAsset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
@@ -43,7 +44,9 @@ export async function resolveBundledAssetToLocalFile(
   }
 
   if (!localUri) {
-    throw new Error('参考图片资源加载失败');
+    throw new Error(
+      getActiveLocale() === 'en' ? 'Could not load reference image' : '参考图片资源加载失败',
+    );
   }
   const inferred = inferMimeFromUri(localUri, rawType ? `image/${rawType === 'jpg' ? 'jpeg' : rawType}` : 'image/webp');
   const ext =

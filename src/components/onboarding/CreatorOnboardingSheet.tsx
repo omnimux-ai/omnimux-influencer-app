@@ -16,6 +16,7 @@ import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import {
   CREATOR_ROLE_OPTIONS,
   ONBOARDING_ROLE_CARDS,
+  getCreatorRoleLabel,
   type CreatorRoleId,
 } from '@/domain/influencer/recommendation-taxonomy';
 import {
@@ -25,6 +26,7 @@ import {
 } from '@/domain/influencer/user-preferences';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -49,6 +51,7 @@ const ROLE_CARD_SCRIM_STOPS: GradientStop[] = [
 ];
 
 export function CreatorOnboardingSheet() {
+  const { locale, t } = useI18n();
   const accent = useThemeAccent();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -83,7 +86,7 @@ export function CreatorOnboardingSheet() {
     ? ONBOARDING_ROLE_CARDS.find((r) => r.id === selectedRole)
     : undefined;
   const preferBrowseFirst = Boolean(selectedRoleOption?.preferBrowseFirst);
-  const importLabel = freeSingleViewEligible ? '免费导入直播截图' : '导入直播截图';
+  const importLabel = freeSingleViewEligible ? t('onboarding.importFree') : t('onboarding.import');
 
   const visible =
     pathname === '/' &&
@@ -169,13 +172,13 @@ export function CreatorOnboardingSheet() {
           ]}
         >
           <Text accessibilityRole="header" style={styles.welcomeTitle}>
-            {'一张照片\n拍出百变爆款'}
+            {t('onboarding.heroTitle')}
           </Text>
           <Text style={styles.welcomeSubtitle}>
-            {'专为女性主播与博主打造，\n保留真实出镜形象，换妆造、拍同款短视频'}
+            {t('onboarding.heroSubtitle')}
           </Text>
           <InkButton
-            label="继续"
+            label={t('common.continue')}
             style={styles.welcomeContinueBtn}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
@@ -197,10 +200,10 @@ export function CreatorOnboardingSheet() {
           ]}
         >
           <Text accessibilityRole="header" style={styles.roleScreenTitle}>
-            选择创作赛道
+            {t('onboarding.pickRoleTitle')}
           </Text>
           <Text style={styles.roleScreenSubtitle}>
-            选一个最贴近你的赛道，首页将优先推荐对应模板
+            {t('onboarding.pickRoleSubtitle')}
           </Text>
         </View>
 
@@ -213,12 +216,13 @@ export function CreatorOnboardingSheet() {
             {ONBOARDING_ROLE_CARDS.map((card) => {
               const selected = selectedRole === card.id;
               const asset = MEDIA_ASSETS[card.mediaAssetKey];
+              const roleCopy = getCreatorRoleLabel(card, locale);
               return (
                 <View key={card.id} style={styles.roleGridItem}>
                   <SpringPressable
                     accessibilityRole="radio"
                     accessibilityState={{ selected }}
-                    accessibilityLabel={`${card.label} ${card.description}`}
+                    accessibilityLabel={`${roleCopy.label} ${roleCopy.description}`}
                     haptic
                     pressScale={0.96}
                     onPress={() => setSelectedRole(card.id)}
@@ -247,10 +251,10 @@ export function CreatorOnboardingSheet() {
                     ) : null}
                     <View style={styles.roleGridTextWrap}>
                       <Text style={styles.roleGridLabel} numberOfLines={1}>
-                        {card.label}
+                        {roleCopy.label}
                       </Text>
                       <Text style={styles.roleGridDesc} numberOfLines={1}>
-                        {card.description}
+                        {roleCopy.description}
                       </Text>
                     </View>
                   </SpringPressable>
@@ -267,7 +271,7 @@ export function CreatorOnboardingSheet() {
           ]}
         >
           <InkButton
-            label="继续"
+            label={t('common.continue')}
             disabled={!selectedRole}
             style={styles.roleContinueBtn}
             onPress={() => {
@@ -303,7 +307,7 @@ export function CreatorOnboardingSheet() {
         }
         asset = res.assets[0];
       } catch {
-        useToastStore.getState().show('无法打开相册，请检查系统相册权限后重试', 'error');
+        useToastStore.getState().show(t('error.albumOpenFailed'), 'error');
         return;
       }
 
@@ -316,7 +320,7 @@ export function CreatorOnboardingSheet() {
       if (metaInfo.bytes > 0) {
         const check = validateImageCandidate(metaInfo);
         if (!check.ok) {
-          useToastStore.getState().show(check.reason || '图片格式或大小不符合要求', 'error');
+          useToastStore.getState().show(check.reason || t('common.imageInvalid'), 'error');
           return;
         }
       }
@@ -350,7 +354,7 @@ export function CreatorOnboardingSheet() {
   const footer = preferBrowseFirst ? (
     <View style={styles.footerCol}>
       <InkButton
-        label="先逛首页模板"
+        label={t('onboarding.browseFirst')}
         onPress={() => void handleFinishToHome()}
       />
       <InkButton
@@ -372,18 +376,18 @@ export function CreatorOnboardingSheet() {
         onPress={() => void handleImportLiveScreenshot()}
       />
       <InkButton
-        label="先试一次真人妆造"
+        label={t('onboarding.tryStudio')}
         variant="secondary"
         icon={<WandSparkles size={15} color={COLORS.textPrimary} />}
         onPress={() => void handleStartStyling()}
       />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="先逛首页模板"
+        accessibilityLabel={t('onboarding.browseFirst')}
         onPress={() => void handleFinishToHome()}
         style={({ pressed }) => [styles.laterBtn, pressed && styles.pressed]}
       >
-        <Text style={styles.laterText}>先逛首页模板</Text>
+        <Text style={styles.laterText}>{t('onboarding.browseFirst')}</Text>
       </Pressable>
     </View>
   );
@@ -391,7 +395,7 @@ export function CreatorOnboardingSheet() {
   return (
     <BottomSheetModal
       visible={visible}
-      title="导入直播截图"
+      title={t('onboarding.importTitle')}
       presentation="overlay"
       sheetSize="auto"
       onClose={handleSkip}
@@ -400,12 +404,12 @@ export function CreatorOnboardingSheet() {
       <View style={styles.utilityRow}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="上一步"
+          accessibilityLabel={t('common.previousStep')}
           onPress={() => setStep(1)}
           style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
         >
           <ChevronLeft size={16} color={COLORS.textSecondary} />
-          <Text style={styles.backText}>上一步</Text>
+          <Text style={styles.backText}>{t('common.previousStep')}</Text>
         </Pressable>
       </View>
 
@@ -423,24 +427,28 @@ export function CreatorOnboardingSheet() {
 
       <View style={styles.stepBody}>
         <Text style={styles.finishCopy}>
-          导入一张直播截图将进入形象设计直出白灰底单视图，完成后自动设为默认出镜形象。
+          {t('onboarding.importDesc')}
         </Text>
         <View style={styles.summaryRows}>
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryKey}>创作赛道</Text>
+            <Text style={styles.summaryKey}>{t('onboarding.summaryRole')}</Text>
             <Text style={styles.summaryVal}>
-              {selectedRoleCard?.label ?? selectedRoleOption?.label ?? '未选择'}
+              {selectedRoleCard
+                ? getCreatorRoleLabel(selectedRoleCard, locale).label
+                : selectedRoleOption
+                  ? getCreatorRoleLabel(selectedRoleOption, locale).label
+                  : t('onboarding.unselected')}
             </Text>
           </View>
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryKey}>默认底图</Text>
+            <Text style={styles.summaryKey}>{t('onboarding.summaryBase')}</Text>
             <Text style={styles.summaryVal}>
-              {freeSingleViewEligible ? '白灰底单视图（限免 1 次）' : '白灰底单视图'}
+              {freeSingleViewEligible ? t('onboarding.baseFree') : t('onboarding.baseStandard')}
             </Text>
           </View>
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryKey}>浏览与收藏</Text>
-            <Text style={styles.summaryVal}>全免费，拍同款按星钻计费</Text>
+            <Text style={styles.summaryKey}>{t('onboarding.summaryPrice')}</Text>
+            <Text style={styles.summaryVal}>{t('onboarding.summaryPriceValue')}</Text>
           </View>
         </View>
       </View>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import {
   applySelectedExtractedVariant,
   buildSafeVideoUploadFileName,
@@ -399,8 +400,12 @@ describe('research video extraction domain', () => {
     expect(homeSrc).not.toContain('视频提取');
     expect(homeSrc).not.toContain('/extract');
     expect(layoutSrc).not.toContain('extract_link');
-    expect(pickerSrc).toContain('支持链接导入');
-    expect(pickerSrc).toContain('我已获得使用该链接内容的必要授权，且依法有权对其进行使用。');
+    expect(pickerSrc).toContain("placeholder={t('common.pasteLinkPlaceholder')}");
+    expect(pickerSrc).toContain("t('common.linkAuthConsent')");
+    expect(ZH_MESSAGES['common.pasteLinkPlaceholder']).toBe('支持链接导入');
+    expect(ZH_MESSAGES['common.linkAuthConsent']).toBe(
+      '我已获得使用该链接内容的必要授权，且依法有权对其进行使用。',
+    );
     expect(pickerSrc).toContain('accessibilityRole="checkbox"');
     expect(remakeSrc).not.toContain('linkImportOpen');
     expect(remakeSrc).toContain('onImportLink={importReferenceLinkToRemake}');

@@ -1,6 +1,7 @@
 import { RefreshCw } from 'lucide-react-native';
 import { memo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useI18n } from '@/stores/locale-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -12,6 +13,7 @@ export interface LazyLoadFooterProps {
 }
 
 export const LazyLoadFooter = memo(function LazyLoadFooter(props: LazyLoadFooterProps) {
+  const { t } = useI18n();
   const accent = useThemeAccent();
   const orientation = props.orientation ?? 'vertical';
 
@@ -19,7 +21,7 @@ export const LazyLoadFooter = memo(function LazyLoadFooter(props: LazyLoadFooter
     return (
       <View
         style={orientation === 'horizontal' ? styles.horizontalLoading : styles.verticalLoading}
-        accessibilityLabel="正在加载更多"
+        accessibilityLabel={t('common.loadingMore')}
       >
         <ActivityIndicator size="small" color={accent.primary} />
       </View>
@@ -31,26 +33,26 @@ export const LazyLoadFooter = memo(function LazyLoadFooter(props: LazyLoadFooter
       return (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="重试加载更多"
+          accessibilityLabel={t('common.retryLoadMore')}
           onPress={props.onRetry}
           style={({ pressed }) => [styles.horizontalRetryCard, pressed && styles.pressed]}
         >
           <RefreshCw size={18} color={COLORS.textSecondary} />
-          <Text style={styles.horizontalRetryText}>重试</Text>
+          <Text style={styles.horizontalRetryText}>{t('common.retry')}</Text>
         </Pressable>
       );
     }
 
     return (
       <View style={styles.verticalErrorRow}>
-        <Text style={styles.verticalErrorText}>加载失败</Text>
+        <Text style={styles.verticalErrorText}>{t('common.loadFailed')}</Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="重试加载更多"
+          accessibilityLabel={t('common.retryLoadMore')}
           onPress={props.onRetry}
           style={({ pressed }) => [styles.verticalRetryBtn, pressed && styles.pressed]}
         >
-          <Text style={[styles.verticalRetryText, { color: accent.primary }]}>重试</Text>
+          <Text style={[styles.verticalRetryText, { color: accent.primary }]}>{t('common.retry')}</Text>
         </Pressable>
       </View>
     );

@@ -29,11 +29,13 @@ import {
   buildTemplateRefVideo,
   chunkTemplateRows,
   formatTemplateDurationSec,
+  getExploreTemplateTitle,
   mapExploreSnapshotToTemplates,
   type ExploreCatalogTemplate,
 } from '@/domain/influencer/explore-adapter';
 import { buildLinkImportTelemetryHeaders } from '@/domain/influencer/link-telemetry';
 import {
+  getCuratedHotSearchKeywords,
   mapGatewayExploreSearchResponse,
   normalizeTemplateSearchQuery,
   parseTemplateSearchMode,
@@ -43,6 +45,7 @@ import {
 } from '@/domain/influencer/template-search';
 import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
 import { VIDEO_REF_TEMPLATES, type HeroTemplateItem } from '@/services/api/starmiro-catalog';
+import { useI18n } from '@/stores/locale-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -63,7 +66,9 @@ const SearchTemplateCard = memo(function SearchTemplateCard({
   item: ExploreCatalogTemplate;
   onPress: (item: HeroTemplateItem) => void;
 }) {
+  const { locale, t } = useI18n();
   const durationLabel = formatTemplateDurationSec(item.duration);
+  const title = getExploreTemplateTitle(item, locale);
   const handlePress = useCallback(() => {
     onPress(item);
   }, [item, onPress]);
@@ -71,7 +76,9 @@ const SearchTemplateCard = memo(function SearchTemplateCard({
     <SpringPressable
       accessibilityRole="button"
       accessibilityLabel={
-        durationLabel ? `播放模板 ${item.title} ${durationLabel}` : `播放模板 ${item.title}`
+        durationLabel
+          ? t('search.playTemplateWithDuration', { title, duration: durationLabel })
+          : t('search.playTemplate', { title })
       }
       haptic
       pressScale={0.97}
@@ -101,7 +108,7 @@ const SearchTemplateCard = memo(function SearchTemplateCard({
       <GradientScrim stops={TEMPLATE_CARD_SCRIM_STOPS} />
       <View pointerEvents="none" style={styles.templateMetaRow}>
         <Text style={styles.templateTitle} numberOfLines={1}>
-          {item.title}
+          {title}
         </Text>
         {durationLabel ? (
           <Text style={styles.templateDuration} numberOfLines={1}>
@@ -136,6 +143,7 @@ const searchRowKeyExtractor = (row: ExploreCatalogTemplate[], idx: number) =>
   row.map((item) => item.id).join('_') || `search_row_${idx}`;
 
 export default function SearchScreen() {
+  const { locale, t } = useI18n();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const focused = useIsFocused();
@@ -145,8 +153,8 @@ export default function SearchScreen() {
   }>();
   const searchMode = useMemo(() => parseTemplateSearchMode(modeParam), [modeParam]);
   const previewPrimaryActionLabel = useMemo(
-    () => resolveTemplateSearchPreviewActionLabel(searchMode),
-    [searchMode],
+    () => resolveTemplateSearchPreviewActionLabel(searchMode, locale),
+    [locale, searchMode],
   );
   const safeBack = useSafeBack(searchMode === 'pick' ? '/remake' : '/');
   const accent = useThemeAccent();
@@ -158,7 +166,13 @@ export default function SearchScreen() {
   const dislikedTemplateIds = useWorkbenchStore((s) => s.dislikedTemplateIds);
   const favoriteTemplates = useWorkbenchStore((s) => s.favoriteTemplates);
   const recentSearches = useWorkbenchStore((s) => s.recentSearches);
-  const hotSearchKeywords = useWorkbenchStore((s) => s.hotSearchKeywords);
+  const rawHotSearchKeywords = useWorkbenchStore((s) => s.hotSearchKeywords);
+  const hotSearchKeywords = useMemo(() => {
+    if (locale === 'en' && dataMode === 'mock') {
+      return getCuratedHotSearchKeywords('en').map((query) => ({ query }));
+    }
+    return rawHotSearchKeywords;
+  }, [dataMode, locale, rawHotSearchKeywords]);
 
   const initialQuery = useMemo(
     () => (typeof initialQueryParam === 'string' ? normalizeTemplateSearchQuery(initialQueryParam) : ''),
@@ -539,7 +553,7 @@ export default function SearchScreen() {
     const video = buildTemplateRefVideo(target, dataMode);
     if (searchMode === 'pick') {
       if (!video) {
-        showToast('该模板暂不可直接用作参考视频', 'info');
+        showToast(t('search.templateNotUsable'), 'info');
         return;
       }
       commitPickedRefVideoFromSearch(video);
@@ -548,13 +562,13 @@ export default function SearchScreen() {
     }
     if (!video) {
       prepareRemake();
-      showToast('Live 模式请在动作复刻中选取真实参考视频', 'info');
+      showToast(t('home.liveSelectRealVideo'), 'info');
       router.push('/remake');
       return;
     }
     prepareRemake({ video });
     router.push('/remake');
-  }, [dataMode, router, safeBack, searchMode]);
+  }, [dataMode, router, safeBack, searchMode, t]);
 
   const handleTemplateRemake = useCallback(
     (tpl: HeroTemplateItem) => {
@@ -595,7 +609,7 @@ export default function SearchScreen() {
       >
         <SpringPressable
           accessibilityRole="button"
-          accessibilityLabel="返回"
+          accessibilityLabel={t('common.back')}
           hitSlop={6}
           haptic
           onPress={() => safeBack()}
@@ -617,20 +631,20 @@ export default function SearchScreen() {
             value={inputText}
             onChangeText={handleChangeText}
             onSubmitEditing={() => handleExplicitSubmit(undefined, 'input')}
-            placeholder="搜索爆款模板或风格"
+            placeholder={t('search.placeholder')}
             placeholderTextColor={COLORS.textMuted}
             returnKeyType="search"
             autoFocus={!initialQuery}
             autoCorrect={false}
             autoCapitalize="none"
             clearButtonMode="never"
-            accessibilityLabel="搜索爆款模板输入框"
+            accessibilityLabel={t('search.inputLabel')}
             style={styles.input}
           />
           {hasSubmitText ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="清空搜索词"
+              accessibilityLabel={t('search.clearQuery')}
               hitSlop={8}
               onPress={handleClearInput}
               style={({ pressed }) => [styles.clearBtn, pressed && styles.pressed]}
@@ -645,12 +659,12 @@ export default function SearchScreen() {
         {hasSubmitText ? (
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel="搜索"
+            accessibilityLabel={t('search.submit')}
             haptic
             onPress={() => handleExplicitSubmit(undefined, 'input')}
             style={[styles.submitPill, { backgroundColor: accent.primary }]}
           >
-            <Text style={[styles.submitPillText, { color: accent.onPrimary }]}>搜索</Text>
+            <Text style={[styles.submitPillText, { color: accent.onPrimary }]}>{t('search.submit')}</Text>
           </SpringPressable>
         ) : null}
       </GlassSurface>
@@ -670,12 +684,12 @@ export default function SearchScreen() {
           {recentSearches.length > 0 ? (
             <View style={styles.section}>
               <View style={styles.sectionHead}>
-                <Text style={styles.sectionTitle}>最近搜索</Text>
+                <Text style={styles.sectionTitle}>{t('search.recent')}</Text>
                 {editingHistory ? (
                   <View style={styles.historyEditActions}>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="清空全部最近搜索"
+                      accessibilityLabel={t('search.clearAll')}
                       hitSlop={6}
                       onPress={() => {
                         useWorkbenchStore.getState().clearRecentSearches();
@@ -683,22 +697,22 @@ export default function SearchScreen() {
                       }}
                       style={({ pressed }) => [styles.textActionBtn, pressed && styles.pressed]}
                     >
-                      <Text style={styles.textActionMuted}>清空</Text>
+                      <Text style={styles.textActionMuted}>{t('common.clear')}</Text>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="完成编辑最近搜索"
+                      accessibilityLabel={t('search.doneEditing')}
                       hitSlop={6}
                       onPress={() => setEditingHistory(false)}
                       style={({ pressed }) => [styles.textActionBtn, pressed && styles.pressed]}
                     >
-                      <Text style={[styles.textActionAccent, { color: accent.primary }]}>完成</Text>
+                      <Text style={[styles.textActionAccent, { color: accent.primary }]}>{t('common.done')}</Text>
                     </Pressable>
                   </View>
                 ) : (
                   <SpringPressable
                     accessibilityRole="button"
-                    accessibilityLabel="管理最近搜索"
+                    accessibilityLabel={t('search.manageRecent')}
                     hitSlop={6}
                     haptic
                     onPress={() => setEditingHistory(true)}
@@ -715,7 +729,9 @@ export default function SearchScreen() {
                     key={item.query}
                     accessibilityRole="button"
                     accessibilityLabel={
-                      editingHistory ? `移除搜索记录 ${item.query}` : `搜索 ${item.query}`
+                      editingHistory
+                        ? t('search.removeRecord', { query: item.query })
+                        : t('search.queryLabel', { query: item.query })
                     }
                     haptic
                     hitSlop={{ top: 4, bottom: 4 }}
@@ -749,7 +765,7 @@ export default function SearchScreen() {
           {/* Hot Searches (WeChat-style 2-column grid) */}
           <View style={styles.section}>
             <View style={styles.sectionHead}>
-              <Text style={styles.sectionTitle}>大家在搜</Text>
+              <Text style={styles.sectionTitle}>{t('search.trending')}</Text>
             </View>
 
             <View style={styles.hotGrid}>
@@ -761,7 +777,7 @@ export default function SearchScreen() {
                       <SpringPressable
                         key={item.query}
                         accessibilityRole="button"
-                        accessibilityLabel={`热搜 ${rank} ${item.query}`}
+                        accessibilityLabel={t('search.hotRankLabel', { rank, query: item.query })}
                         haptic
                         onPress={() => handleExplicitSubmit(item.query, 'hot')}
                         containerStyle={styles.hotCellWrap}
@@ -816,52 +832,52 @@ export default function SearchScreen() {
               </View>
             ) : searchError ? (
               <View style={styles.stateCard}>
-                <Text style={styles.stateTitle}>搜索失败</Text>
-                <Text style={styles.stateHint}>请检查网络后重试</Text>
+                <Text style={styles.stateTitle}>{t('search.failed')}</Text>
+                <Text style={styles.stateHint}>{t('search.failedHint')}</Text>
                 <SpringPressable
                   accessibilityRole="button"
-                  accessibilityLabel="重试搜索"
+                  accessibilityLabel={t('search.retry')}
                   haptic
                   onPress={() => void executeSearch(activeQuery || inputText)}
                   style={styles.stateBtn}
                 >
-                  <Text style={styles.stateBtnText}>重试</Text>
+                  <Text style={styles.stateBtnText}>{t('common.retry')}</Text>
                 </SpringPressable>
               </View>
             ) : hasSearched && visibleResults.length === 0 ? (
               <View style={styles.emptyWrap}>
                 <View style={styles.stateCard}>
                   <Text style={styles.stateTitle}>
-                    {`未找到「${activeQuery || normalizeTemplateSearchQuery(inputText)}」相关模板`}
+                    {t('search.noResults', { query: activeQuery || normalizeTemplateSearchQuery(inputText) })}
                   </Text>
                   <Text style={styles.stateHint}>
                     {dataMode === 'live' &&
                     queuedNoticeQuery &&
                     queuedNoticeQuery === (activeQuery || normalizeTemplateSearchQuery(inputText))
-                      ? '已记录该搜索词，将持续补充相关模板'
-                      : '换个风格或舞种关键词试试'}
+                      ? t('search.recordedHint')
+                      : t('search.tryAnotherHint')}
                   </Text>
                   <SpringPressable
                     accessibilityRole="button"
-                    accessibilityLabel="清空搜索"
+                    accessibilityLabel={t('search.clearSearch')}
                     haptic
                     onPress={handleClearInput}
                     style={styles.stateBtn}
                   >
-                    <Text style={styles.stateBtnText}>清空搜索</Text>
+                    <Text style={styles.stateBtnText}>{t('search.clearSearch')}</Text>
                   </SpringPressable>
                 </View>
 
                 <View style={styles.section}>
                   <View style={styles.sectionHead}>
-                    <Text style={styles.sectionTitle}>大家在搜</Text>
+                    <Text style={styles.sectionTitle}>{t('search.trending')}</Text>
                   </View>
                   <View style={styles.chipWrap}>
                     {hotSearchKeywords.map((item) => (
                       <SpringPressable
                         key={item.query}
                         accessibilityRole="button"
-                        accessibilityLabel={`搜索 ${item.query}`}
+                        accessibilityLabel={t('search.queryLabel', { query: item.query })}
                         haptic
                         hitSlop={{ top: 4, bottom: 4 }}
                         onPress={() => handleExplicitSubmit(item.query, 'hot')}

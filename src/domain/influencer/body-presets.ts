@@ -1,8 +1,10 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import type { FemaleBodyPresetId } from './types';
 
 export interface FemaleBodyPresetMeta {
   id: FemaleBodyPresetId;
   label: string;
+  labelEn: string;
   heightCm: number;
   bodyDesc: string;
 }
@@ -13,34 +15,46 @@ export const FEMALE_BODY_PRESETS: readonly FemaleBodyPresetMeta[] = [
   {
     id: 'female_158_petite',
     label: '158 娇小',
+    labelEn: '158 Petite',
     heightCm: 158,
     bodyDesc: '158cm 娇小纤巧成年女性体型',
   },
   {
     id: 'female_164_standard',
     label: '164 匀称',
+    labelEn: '164 Balanced',
     heightCm: 164,
     bodyDesc: '164cm 成年女性自然匀称体型',
   },
   {
     id: 'female_164_curvy',
     label: '164 丰润',
+    labelEn: '164 Curvy',
     heightCm: 164,
     bodyDesc: '164cm 丰润曲线成年女性体型',
   },
   {
     id: 'female_168_balanced',
     label: '168 舒展',
+    labelEn: '168 Slender',
     heightCm: 168,
     bodyDesc: '168cm 舒展修长成年女性体型',
   },
   {
     id: 'female_175_tall',
     label: '175 高挑',
+    labelEn: '175 Tall',
     heightCm: 175,
     bodyDesc: '175cm 高挑纤细成年女性体型',
   },
 ];
+
+export function getFemaleBodyPresetLabel(
+  preset: Pick<FemaleBodyPresetMeta, 'label' | 'labelEn'>,
+  locale?: AppLocale,
+): string {
+  return resolveLocale(locale) === 'en' ? preset.labelEn : preset.label;
+}
 
 const BODY_PRESET_ID_SET = new Set<string>(FEMALE_BODY_PRESETS.map((item) => item.id));
 

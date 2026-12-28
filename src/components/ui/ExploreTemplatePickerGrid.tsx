@@ -20,6 +20,7 @@ import {
   extractHomeFeedCategories,
   filterTemplatesByCategory,
   formatTemplateDurationSec,
+  getExploreTemplateTitle,
   isLiveExploreCategoryStale,
   resolveVisibleLiveExploreTemplates,
   shouldAutoLoadExplore,
@@ -34,6 +35,7 @@ import {
   type HeroTemplateItem,
 } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -54,6 +56,7 @@ export function ExploreTemplatePickerGrid({
   selectedTemplateId,
   onSelectTemplate,
 }: ExploreTemplatePickerGridProps) {
+  const { locale, t } = useI18n();
   const accent = useThemeAccent();
   const dataMode = useAuthStore((s) => s.dataMode);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
@@ -237,7 +240,7 @@ export function ExploreTemplatePickerGrid({
               key={cat.id}
               accessibilityRole="tab"
               accessibilityState={{ selected: isSelected }}
-              accessibilityLabel={`分类 ${cat.label}`}
+              accessibilityLabel={t('home.categoryLabel', { label: cat.label })}
               onPress={() => {
                 if (cat.id === activeTemplateCategory) return;
                 void Haptics.selectionAsync().catch(() => undefined);
@@ -285,10 +288,10 @@ export function ExploreTemplatePickerGrid({
             <View style={styles.templateStateBox}>
               <Film size={26} color={COLORS.textMuted} />
               <Text style={styles.templateStateText}>
-                {exploreError ? '推荐模板加载失败' : '暂无可用推荐模板'}
+                {exploreError ? t('pickerGrid.loadFailed') : t('pickerGrid.empty')}
               </Text>
               <InkButton
-                label={exploreError ? '重试' : '刷新'}
+                label={exploreError ? t('common.retry') : t('common.refresh')}
                 variant="secondary"
                 onPress={() =>
                   void loadExploreFeed({ category: activeTemplateCategory, refresh: true })
@@ -300,9 +303,9 @@ export function ExploreTemplatePickerGrid({
         ) : filteredTemplates.length === 0 ? (
           <View style={styles.templateStateBox}>
             <Film size={26} color={COLORS.textMuted} />
-            <Text style={styles.templateStateText}>当前分类暂无可推荐模板</Text>
+            <Text style={styles.templateStateText}>{t('pickerGrid.categoryEmpty')}</Text>
             <InkButton
-              label="返回推荐"
+              label={t('pickerGrid.backToRecommended')}
               variant="secondary"
               onPress={() => handleSelectTemplateCategory('recommended')}
               style={styles.templateStateBtn}
@@ -346,6 +349,7 @@ export function ExploreTemplatePickerGrid({
               <View style={[styles.templateRow, index > 0 && styles.templateRowNext]}>
                 {row.map((item) => {
                   const selected = item.id === selectedTemplateId;
+                  const tplTitle = getExploreTemplateTitle(item, locale);
                   const durationLabel = formatTemplateDurationSec(item.duration);
                   return (
                     <Pressable
@@ -354,8 +358,8 @@ export function ExploreTemplatePickerGrid({
                       accessibilityState={{ checked: selected }}
                       accessibilityLabel={
                         durationLabel
-                          ? `选择模板 ${item.title} ${durationLabel}`
-                          : `选择模板 ${item.title}`
+                          ? t('pickerGrid.selectTemplateWithDuration', { title: tplTitle, duration: durationLabel })
+                          : t('pickerGrid.selectTemplate', { title: tplTitle })
                       }
                       onPress={() => {
                         void Haptics.selectionAsync().catch(() => undefined);
@@ -384,7 +388,7 @@ export function ExploreTemplatePickerGrid({
                       </View>
                       <View pointerEvents="none" style={styles.templateMetaRow}>
                         <Text style={styles.templateTitle} numberOfLines={1}>
-                          {item.title}
+                          {getExploreTemplateTitle(item, locale)}
                         </Text>
                         {durationLabel ? (
                           <Text style={styles.templateDuration} numberOfLines={1}>

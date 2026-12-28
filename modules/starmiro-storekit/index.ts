@@ -1,5 +1,6 @@
 import { EventEmitter, requireOptionalNativeModule, type EventSubscription } from 'expo-modules-core';
 import { Platform } from 'react-native';
+import { getActiveLocale, translate } from '@/domain/i18n';
 
 export interface StoreKitIntroOffer {
   displayPrice: string;
@@ -69,7 +70,7 @@ export const StarmiroStoreKit = {
   async purchase(productId: string, appAccountToken: string): Promise<StoreKitPurchaseResult> {
     const mod = getNativeModule();
     if (!mod) {
-      throw new Error('当前环境不支持 Apple 内购，请在真机或 TestFlight 安装包中使用');
+      throw new Error(translate('error.storekitUnavailable', undefined, getActiveLocale()));
     }
     return mod.purchase(productId, appAccountToken);
   },

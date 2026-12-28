@@ -1,3 +1,4 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import {
   resolvePreferredVideoResolution,
   type GatewayCapabilities,
@@ -14,20 +15,25 @@ import type { VideoGenerationResolution, VideoQualityTier } from './types';
 
 export const REMAKE_QUALITY_META: Record<
   VideoGenerationResolution,
-  { label: string; tierName: string }
+  { label: string; tierName: string; tierNameEn: string }
 > = {
-  '480p': { label: '480P', tierName: '标清' },
-  '720p': { label: '720P', tierName: '高清' },
-  '1080p': { label: '1080P', tierName: '超清' },
+  '480p': { label: '480P', tierName: '标清', tierNameEn: 'SD' },
+  '720p': { label: '720P', tierName: '高清', tierNameEn: 'HD' },
+  '1080p': { label: '1080P', tierName: '超清', tierNameEn: 'Full HD' },
 };
 
 export const REMAKE_QUALITY_TIER_META: Record<
   VideoQualityTier,
-  { label: string; resolutionLabel: string; resolution: '720p' }
+  { label: string; labelEn: string; resolutionLabel: string; resolution: '720p' }
 > = {
-  fast: { label: '快速', resolutionLabel: '720P', resolution: '720p' },
-  pro: { label: '精修', resolutionLabel: '720P', resolution: '720p' },
+  fast: { label: '快速', labelEn: 'Fast', resolutionLabel: '720P', resolution: '720p' },
+  pro: { label: '精修', labelEn: 'Studio', resolutionLabel: '720P', resolution: '720p' },
 };
+
+export function getRemakeQualityTierLabel(tier: VideoQualityTier, locale?: AppLocale): string {
+  const meta = REMAKE_QUALITY_TIER_META[tier];
+  return resolveLocale(locale) === 'en' ? meta.labelEn : meta.label;
+}
 
 export interface RemakeQualityOption {
   resolution: VideoGenerationResolution;
@@ -133,7 +139,9 @@ export function buildRemakeQualityOptions(params: {
   pricingConfig: Pick<LivePricingConfig, 'videoPricePerSecUsd' | 'groupRatio' | 'isLiveSynced'>;
   videoResolutionPricesUsd?: Partial<Record<VideoGenerationResolution, number>>;
   capabilities: Pick<GatewayCapabilities, 'videoResolutions'>;
+  locale?: AppLocale;
 }): RemakeQualityOption[] {
+  const isEn = resolveLocale(params.locale) === 'en';
   const billableDurationSec = normalizeBillableVideoDurationSec(params.durationSec);
   return VIDEO_GENERATION_RESOLUTIONS.map((resolution) => {
     const meta = REMAKE_QUALITY_META[resolution];
@@ -152,7 +160,7 @@ export function buildRemakeQualityOptions(params: {
     return {
       resolution,
       label: meta.label,
-      tierName: meta.tierName,
+      tierName: isEn ? meta.tierNameEn : meta.tierName,
       available,
       credits: quote ? quote.displayCredits : null,
       exactCredits: quote ? quote.credits : null,
@@ -168,7 +176,9 @@ export function buildRemakeQualityTierOptions(params: {
   videoQualityTierPricesUsd?: Partial<Record<VideoQualityTier, number>>;
   videoResolutionPricesUsd?: Partial<Record<VideoGenerationResolution, number>>;
   capabilities: Pick<GatewayCapabilities, 'videoQualityTiers' | 'videoResolutions'>;
+  locale?: AppLocale;
 }): RemakeQualityTierOption[] {
+  const isEn = resolveLocale(params.locale) === 'en';
   const billableDurationSec = normalizeBillableVideoDurationSec(params.durationSec);
   return VIDEO_QUALITY_TIERS.map((tier) => {
     const meta = REMAKE_QUALITY_TIER_META[tier];
@@ -185,7 +195,7 @@ export function buildRemakeQualityTierOptions(params: {
       : null;
     return {
       tier,
-      label: meta.label,
+      label: isEn ? meta.labelEn : meta.label,
       resolutionLabel: meta.resolutionLabel,
       resolution: meta.resolution,
       available,

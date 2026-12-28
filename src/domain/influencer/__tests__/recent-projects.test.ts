@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import {
   REFERENCE_PICKER_PRIMARY_TABS,
   buildRecentProjectItems,
@@ -229,7 +230,8 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(remakeSrc).not.toContain('onSyncWorks=');
     expect(remakeSrc).not.toContain('works={works}');
     expect(remakeSrc).not.toContain('linkImportOpen');
-    expect(remakeSrc).toContain('>选择视频<');
+    expect(remakeSrc).toContain("t('remake.chooseVideo')");
+    expect(ZH_MESSAGES['remake.chooseVideo']).toBe('选择视频');
   });
 
   it('enforces overlay presentation, 3 level-1 tabs, recommendation feed, typography, touch targets, and neutral link rules in RecentProjectPickerSheet', async () => {
@@ -238,7 +240,7 @@ describe('recent project picker architectural and UI contracts', () => {
       readRepoText('src/components/ui/TemplateVideoPreviewModal.tsx'),
     ]);
 
-    expect(sheetSrc).toContain('REFERENCE_PICKER_PRIMARY_TABS');
+    expect(sheetSrc).toContain('getReferencePickerPrimaryTabs');
     expect(sheetSrc).not.toContain('RECENT_PROJECT_TABS');
     expect(sheetSrc).not.toContain('最近项目');
     expect(sheetSrc).not.toContain('worksPagination');
@@ -248,9 +250,12 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(sheetSrc).not.toContain('formatPickerDuration(item.duration)');
     expect(sheetSrc).not.toContain('formatPickerDuration(selectedTemplate.duration)');
     expect(sheetSrc).toMatch(/templateDuration:\s*\{[\s\S]*?flexShrink:\s*0[\s\S]*?tabular-nums/);
-    expect(sheetSrc).toContain('关闭参考视频选择');
-    expect(sheetSrc).toContain('仅可访问部分相册视频');
-    expect(sheetSrc).toContain('选择更多');
+    expect(sheetSrc).toContain("accessibilityLabel={t('videoPicker.close')}");
+    expect(ZH_MESSAGES['videoPicker.close']).toBe('关闭参考视频选择');
+    expect(sheetSrc).toContain("t('videoPicker.limitedAccess')");
+    expect(sheetSrc).toContain("t('videoPicker.selectMore')");
+    expect(ZH_MESSAGES['videoPicker.limitedAccess']).toBe('仅可访问部分相册视频');
+    expect(ZH_MESSAGES['videoPicker.selectMore']).toBe('选择更多');
     expect(sheetSrc).toContain("primaryTab === 'templates'");
     expect(sheetSrc).toContain("primaryTab === 'link'");
     expect(sheetSrc).toContain("primaryTab === 'album'");
@@ -264,7 +269,8 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(sheetSrc).toContain('dislikeTemplate');
     expect(sheetSrc).toContain('toggleFavoriteTemplate');
     expect(sheetSrc).toContain('TemplateVideoPreviewModal');
-    expect(sheetSrc).toContain('primaryActionLabel="选用参考"');
+    expect(sheetSrc).toContain("primaryActionLabel={t('search.useReference')}");
+    expect(ZH_MESSAGES['search.useReference']).toBe('选用参考');
     expect(sheetSrc).toContain('RefreshControl');
     expect(sheetSrc).toContain('LazyLoadFooter');
     expect(sheetSrc).toContain('key="templates-feed-list"');
@@ -274,14 +280,21 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(sheetSrc).toContain('TOUCH_TARGET_MIN');
     expect(sheetSrc).toContain('insets.bottom');
     expect(sheetSrc).toContain('accessibilityRole="checkbox"');
-    expect(sheetSrc).toContain('支持链接导入');
-    expect(sheetSrc).toContain('我已获得使用该链接内容的必要授权，且依法有权对其进行使用。');
-    expect(sheetSrc).toContain('label="下一步"');
-    expect(sheetSrc).toContain('label="导入"');
+    expect(sheetSrc).toContain("placeholder={t('common.pasteLinkPlaceholder')}");
+    expect(sheetSrc).toContain("t('common.linkAuthConsent')");
+    expect(sheetSrc).toContain("label={t('common.next')}");
+    expect(sheetSrc).toContain("label={t('common.import')}");
+    expect(ZH_MESSAGES['common.pasteLinkPlaceholder']).toBe('支持链接导入');
+    expect(ZH_MESSAGES['common.linkAuthConsent']).toBe(
+      '我已获得使用该链接内容的必要授权，且依法有权对其进行使用。',
+    );
+    expect(ZH_MESSAGES['common.next']).toBe('下一步');
+    expect(ZH_MESSAGES['common.import']).toBe('导入');
     expect(sheetSrc).toMatch(/linkInput:\s*\{[\s\S]*?fontSize:\s*16/);
 
     expect(modalSrc).toContain('primaryActionLabel?: string;');
-    expect(modalSrc).toContain("props.primaryActionLabel ?? '做同款'");
+    expect(modalSrc).toContain("props.primaryActionLabel ?? t('carousel.remake')");
+    expect(ZH_MESSAGES['carousel.remake']).toBe('做同款');
 
     expect(sheetSrc).not.toContain('·');
     expect(sheetSrc).not.toContain('✦');
@@ -335,7 +348,8 @@ describe('recent project picker architectural and UI contracts', () => {
       readRepoText('src/stores/workbench-store.ts'),
     ]);
 
-    expect(sheetSrc).toContain('accessibilityLabel="搜索模板"');
+    expect(sheetSrc).toContain("accessibilityLabel={t('home.searchTemplates')}");
+    expect(ZH_MESSAGES['home.searchTemplates']).toBe('搜索模板');
     expect(sheetSrc).toContain('props.onOpenTemplateSearch');
     expect(sheetSrc).toContain('templateTabBarRow');
     expect(sheetSrc).toContain("if (Platform.OS === 'web' || !active) return;");

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import {
   DEFAULT_PRICING_CONFIG,
   extractGatewayVideoQualityTierPrices,
@@ -295,8 +296,10 @@ describe('remake video quality pricing, availability, and UI contracts', () => {
     expect(remakeSrc).not.toContain('showCredits');
     expect(remakeSrc).not.toContain('onCreditsPress');
     expect(remakeSrc).toContain('rightAccessory=');
-    expect(remakeSrc).toContain('>生成<');
-    expect(remakeSrc).toContain('accessibilityLabel="生成视频"');
+    expect(remakeSrc).toContain("t('remake.generate')");
+    expect(remakeSrc).toContain("accessibilityLabel={t('remake.generateVideo')}");
+    expect(ZH_MESSAGES['remake.generate']).toBe('生成');
+    expect(ZH_MESSAGES['remake.generateVideo']).toBe('生成视频');
     expect(remakeSrc).not.toContain('styles.footer');
     expect(remakeSrc).toContain('paddingBottom: Math.max(insets.bottom');
     expect(remakeSrc).toContain('<RemakeGenerateSheet');
@@ -304,10 +307,12 @@ describe('remake video quality pricing, availability, and UI contracts', () => {
     expect(remakeSrc).toContain('qualityTier: effectiveQualityTier');
 
     expect(sheetSrc).toContain('presentation="overlay"');
-    expect(sheetSrc).toContain('title="选择视频质量"');
+    expect(sheetSrc).toContain("title={t('generateSheet.title')}");
+    expect(ZH_MESSAGES['generateSheet.title']).toBe('选择视频质量');
     expect(sheetSrc).toContain('accessibilityRole="radio"');
     expect(sheetSrc).toContain('checked: selected');
-    expect(sheetSrc).toContain("'确认生成'");
+    expect(sheetSrc).toContain("t('generateSheet.confirm')");
+    expect(ZH_MESSAGES['generateSheet.confirm']).toBe('确认生成');
     expect(sheetSrc).toContain("fontVariant: ['tabular-nums']");
     expect(sheetSrc).toContain('minHeight: 56');
     expect(sheetSrc).not.toContain('·');

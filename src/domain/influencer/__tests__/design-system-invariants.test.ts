@@ -470,6 +470,7 @@ describe('repo-wide design-system & boundary invariants', () => {
     const DEVICE_LOCAL_ALLOWLIST = new Set([
       'src/services/storage/app-update-storage.ts',
       'src/services/storage/local-file-exists.ts',
+      'src/services/storage/locale-storage.ts',
       'src/services/storage/theme-storage.ts',
     ]);
     const violations: string[] = [];

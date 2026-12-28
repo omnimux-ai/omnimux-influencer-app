@@ -65,6 +65,7 @@ import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { cleanupCapturedFrameFile } from '@/services/media/video-frame-capture';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import type { StyleReferenceInput } from '@/stores/workbench-store';
@@ -185,6 +186,7 @@ function deriveInitialSheetState(
 }
 
 function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visible'>) {
+  const { locale, t } = useI18n();
   const accent = useThemeAccent();
   const showToast = useToastStore((s) => s.show);
   const clearToast = useToastStore((s) => s.clear);
@@ -195,7 +197,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     (s) => s.importStyleReferenceVideoFromLink,
   );
 
-  const dimMeta = getStyleExtractDimMeta(props.dim);
+  const dimMeta = getStyleExtractDimMeta(props.dim, locale);
 
   const [initial] = useState(() =>
     deriveInitialSheetState(props.existingRecord, props.existingCustomImage),
@@ -291,7 +293,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     openScrubberWithVideo(
       {
         uri: props.refVideo.uri,
-        fileName: props.refVideo.fileName || '参考视频',
+        fileName: props.refVideo.fileName || t('remake.videoSlot'),
         durationSec: props.refVideo.durationSec || 10,
         cover: props.refVideo.cover,
         isRealVideo: isPlayableVideoUri(props.refVideo.uri),
@@ -338,7 +340,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         openScrubberWithVideo(
           {
             uri: asset.uri,
-            fileName: asset.fileName || '相册视频',
+            fileName: asset.fileName || t('styleRef.albumVideoName'),
             durationSec: check.durationSec,
             isRealVideo: true,
           },
@@ -356,13 +358,13 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       if (meta.bytes > 0) {
         const check = validateImageCandidate(meta);
         if (!check.ok) {
-          showToast(check.reason || '图片格式或大小不符合要求', 'error');
+          showToast(check.reason || t('common.imageInvalid'), 'error');
           return;
         }
       }
       setDraftInput({
         uri: asset.uri,
-        label: `自选${dimMeta.label}`,
+        label: t('remake.customDimLabel', { dim: dimMeta.label }),
         sourceKind: 'album',
         mimeType: meta.mimeType,
         bytes: meta.bytes > 0 ? meta.bytes : asset.fileSize,
@@ -372,9 +374,9 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     } catch {
       const perm = await ImagePicker.getMediaLibraryPermissionsAsync().catch(() => null);
       if (perm && perm.status === 'denied' && perm.canAskAgain === false) {
-        showToast('未开启相册访问权限，请在系统设置中允许星镜拍访问照片', 'error');
+        showToast(t('error.albumPermissionDenied'), 'error');
       } else {
-        showToast('无法读取相册素材，请重试', 'error');
+        showToast(t('error.albumReadFailed'), 'error');
       }
     } finally {
       setPickingMedia(false);
@@ -419,7 +421,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     if (!selectedTemplate) return;
     const video = buildTemplateRefVideo(selectedTemplate, dataMode);
     if (!video) {
-      showToast('该模板暂不可截取画面', 'info');
+      showToast(t('styleRef.templateFrameUnavailable'), 'info');
       return;
     }
     void Haptics.selectionAsync().catch(() => undefined);
@@ -437,7 +439,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
 
   const resolveCurrentCapturedFrame = async (): Promise<StyleReferenceInput> => {
     if (!scrubberRef.current) {
-      throw new Error('请先选择要截取的视频');
+      throw new Error(t('styleRef.selectVideoFirst'));
     }
     const frame = await scrubberRef.current.captureCurrentFrame();
     if (frame.isTempFile) {
@@ -445,7 +447,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
     }
     return {
       uri: frame.uri,
-      label: `自选${dimMeta.label}`,
+      label: t('remake.customDimLabel', { dim: dimMeta.label }),
       sourceKind: 'video_frame',
       sourceTimeSec: frame.timeSec,
       sourceDurationSec: frame.durationSec,
@@ -466,7 +468,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         token: authToken,
       });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-      showToast('已保存到相册', 'success');
+      showToast(t('common.savedToPhotos'), 'success');
     } catch (err) {
       showToast(classifyMediaSaveError(err).message, 'error');
     } finally {
@@ -484,7 +486,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       setDraftFromVideo(true);
       setPhase('ready');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '截取画面失败，请重试', 'error');
+      showToast(err instanceof Error ? err.message : t('styleRef.captureFailed'), 'error');
     } finally {
       setCapturing(false);
     }
@@ -536,11 +538,11 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
 
   const sheetTitle =
     phase === 'link'
-      ? '链接导入'
+      ? t('common.importLink')
       : phase === 'template'
-        ? '模板导入'
+        ? t('styleRef.templateImport')
         : phase === 'scrubber'
-          ? '截取画面'
+          ? t('styleRef.captureFrame')
           : dimMeta.title;
 
   const extractedPreviewUri =
@@ -555,14 +557,14 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       return (
         <View key="footer-link" style={styles.footerPhaseRow}>
           <InkButton
-            label="返回"
+            label={t('common.back')}
             variant="secondary"
             disabled={linkImporting}
             onPress={() => setPhase('source')}
             style={{ flex: 1 }}
           />
           <InkButton
-            label="导入"
+            label={t('common.import')}
             variant="primary"
             loading={linkImporting}
             disabled={linkImporting || !linkAuthorized || !linkUrlInput.trim()}
@@ -577,10 +579,10 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       return (
         <View key="footer-template" style={styles.footerPhaseRow}>
           <Text style={styles.templateFooterSummary} numberOfLines={1}>
-            {resolveStyleTemplateFooterSummary(selectedTemplate)}
+            {resolveStyleTemplateFooterSummary(selectedTemplate, locale)}
           </Text>
           <InkButton
-            label="截取画面"
+            label={t('styleRef.captureFrame')}
             disabled={!selectedTemplate}
             onPress={handleConfirmTemplateSelection}
             style={styles.templateConfirmBtn}
@@ -593,7 +595,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       return (
         <View key="footer-scrubber" style={styles.footerPhaseRow}>
           <InkButton
-            label="保存画面"
+            label={t('styleRef.saveFrame')}
             variant="secondary"
             icon={<Download size={16} color={COLORS.textPrimary} />}
             loading={savingFrame}
@@ -602,7 +604,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
             style={{ flex: 1 }}
           />
           <InkButton
-            label="选定画面"
+            label={t('styleRef.useFrame')}
             loading={capturing}
             disabled={savingFrame}
             onPress={() => void handleConfirmScrubbedFrame()}
@@ -616,14 +618,14 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       return (
         <View key={`footer-${phase}`} style={styles.footerPhaseRow}>
           <InkButton
-            label="直接用原图"
+            label={t('styleRef.useOriginal')}
             variant="secondary"
             disabled={submittingExtract || !draftInput}
             onPress={handleUseOriginalDirect}
             style={{ flex: 1 }}
           />
           <InkButton
-            label={phase === 'error' ? '重新提取' : dimMeta.extractBtnLabel}
+            label={phase === 'error' ? t('styleRef.reExtract') : dimMeta.extractBtnLabel}
             trailingIcon={
               props.extractAvailable ? <Gem size={14} color={accent.onPrimary} /> : undefined
             }
@@ -643,7 +645,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
       return (
         <View key="footer-compare" style={styles.footerPhaseRow}>
           <InkButton
-            label="重新提取"
+            label={t('styleRef.reExtract')}
             variant="secondary"
             icon={<RefreshCw size={15} color={COLORS.textPrimary} />}
             disabled={!props.extractAvailable}
@@ -652,7 +654,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
             style={{ flex: 1 }}
           />
           <InkButton
-            label="使用参考"
+            label={t('styleRef.useRef')}
             disabled={submittingExtract}
             onPress={handleCommitComparison}
             style={{ flex: 1 }}
@@ -672,7 +674,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         backPhase ? (
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel="返回上一步"
+            accessibilityLabel={t('common.backToPrev')}
             disabled={busy}
             haptic
             onPress={handleNavigateBack}
@@ -694,7 +696,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
           {props.refVideo ? (
             <SpringPressable
               accessibilityRole="button"
-              accessibilityLabel="从当前视频截取"
+              accessibilityLabel={t('styleRef.captureFromCurrent')}
               haptic
               onPress={handleOpenCurrentVideoScrubber}
               style={styles.heroCard}
@@ -709,7 +711,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
               <View style={styles.heroMeta}>
                 <View style={styles.heroTitleRow}>
                   <Film size={16} color={accent.primary} />
-                  <Text style={styles.heroTitle}>从当前视频截取</Text>
+                  <Text style={styles.heroTitle}>{t('styleRef.captureFromCurrent')}</Text>
                 </View>
                 <Text style={styles.heroSub} numberOfLines={1}>
                   {props.refVideo.fileName}
@@ -724,7 +726,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
           <View style={styles.threeColRow}>
             <SpringPressable
               accessibilityRole="button"
-              accessibilityLabel="相册导入照片或视频"
+              accessibilityLabel={t('styleRef.albumPhotosOrVideo')}
               disabled={pickingMedia}
               haptic
               onPress={() => void handlePickAlbumMedia()}
@@ -733,16 +735,16 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
             >
               <ImagePlus size={22} color={COLORS.textPrimary} />
               <Text style={styles.actionTileTitle} numberOfLines={1}>
-                相册导入
+                {t('common.albumImport')}
               </Text>
               <Text style={styles.actionTileSub} numberOfLines={1}>
-                照片 / 视频
+                {t('styleRef.albumSub')}
               </Text>
             </SpringPressable>
 
             <SpringPressable
               accessibilityRole="button"
-              accessibilityLabel="链接导入视频"
+              accessibilityLabel={t('styleRef.linkVideo')}
               disabled={pickingMedia}
               haptic
               onPress={() => {
@@ -754,16 +756,16 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
             >
               <Link2 size={22} color={COLORS.textPrimary} />
               <Text style={styles.actionTileTitle} numberOfLines={1}>
-                链接导入
+                {t('common.importLink')}
               </Text>
               <Text style={styles.actionTileSub} numberOfLines={1}>
-                视频链接
+                {t('styleRef.linkSub')}
               </Text>
             </SpringPressable>
 
             <SpringPressable
               accessibilityRole="button"
-              accessibilityLabel="模板导入视频"
+              accessibilityLabel={t('styleRef.templateVideo')}
               disabled={pickingMedia}
               haptic
               onPress={() => {
@@ -774,10 +776,10 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
             >
               <Clapperboard size={22} color={COLORS.textPrimary} />
               <Text style={styles.actionTileTitle} numberOfLines={1}>
-                模板导入
+                {t('styleRef.templateImport')}
               </Text>
               <Text style={styles.actionTileSub} numberOfLines={1}>
-                热门模板
+                {t('styleRef.templateSub')}
               </Text>
             </SpringPressable>
           </View>
@@ -793,19 +795,19 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
                 setLinkUrlInput(txt);
                 if (linkError) setLinkError(null);
               }}
-              placeholder="粘贴视频分享链接或直链"
+              placeholder={t('styleRef.linkPlaceholder')}
               placeholderTextColor={COLORS.textMuted}
               autoCapitalize="none"
               autoCorrect={false}
               multiline
               textAlignVertical="top"
-              accessibilityLabel="视频链接输入框"
+              accessibilityLabel={t('common.videoLinkInput')}
               style={styles.linkInput}
             />
             {linkUrlInput.trim().length > 0 ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="清空链接输入"
+                accessibilityLabel={t('common.clearLinkInput')}
                 hitSlop={10}
                 onPress={() => {
                   setLinkUrlInput('');
@@ -822,7 +824,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
 
           <Pressable
             accessibilityRole="checkbox"
-            accessibilityLabel="确认已获得链接内容使用授权"
+            accessibilityLabel={t('common.confirmLinkAuth')}
             accessibilityState={{ checked: linkAuthorized }}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
@@ -844,7 +846,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
               ) : null}
             </View>
             <Text style={styles.consentText}>
-              我已获得使用该链接内容的必要授权，且依法有权对其进行使用。
+              {t('common.linkAuthConsent')}
             </Text>
           </Pressable>
         </View>
@@ -874,23 +876,23 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
           {phase === 'error' ? (
             <View style={styles.errorBanner}>
               <Text style={styles.errorText}>
-                {props.existingRecord?.errorMessage || '元素提取失败，可重新提取或直接使用原图'}
+                {props.existingRecord?.errorMessage || t('styleRef.extractFailed')}
               </Text>
             </View>
           ) : (
             <Text style={styles.hintText}>
               {props.extractAvailable
                 ? dimMeta.summaryHint
-                : '当前环境暂不支持元素提取，可点击直接用原图'}
+                : t('styleRef.extractUnsupported')}
             </Text>
           )}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="更换参考素材"
+            accessibilityLabel={t('styleRef.changeSourceLabel')}
             onPress={() => setPhase('source')}
             style={({ pressed }) => [styles.switchSourceBtn, pressed && styles.pressed]}
           >
-            <Text style={styles.switchSourceText}>更换素材</Text>
+            <Text style={styles.switchSourceText}>{t('styleRef.changeSource')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -901,14 +903,14 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
             value={viewMode}
             onChange={(next) => setViewMode(next)}
             options={[
-              { value: 'extracted', label: '提取后' },
-              { value: 'original', label: '提取前' },
+              { value: 'extracted', label: t('styleRef.afterExtract') },
+              { value: 'original', label: t('styleRef.beforeExtract') },
             ]}
             style={styles.compareTrack}
           />
           <Pressable
             accessibilityRole="imagebutton"
-            accessibilityLabel="长按对比提取前原图"
+            accessibilityLabel={t('styleRef.holdCompareLabel')}
             onPressIn={() => setPeekingOriginal(true)}
             onPressOut={() => setPeekingOriginal(false)}
             style={styles.previewFrame}
@@ -923,14 +925,14 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
               <ActivityIndicator color={accent.primary} />
             )}
           </Pressable>
-          <Text style={styles.hintText}>长按画面可临时查看提取前原图</Text>
+          <Text style={styles.hintText}>{t('styleRef.holdCompareHint')}</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="更换参考素材"
+            accessibilityLabel={t('styleRef.changeSourceLabel')}
             onPress={() => setPhase('source')}
             style={({ pressed }) => [styles.switchSourceBtn, pressed && styles.pressed]}
           >
-            <Text style={styles.switchSourceText}>更换素材</Text>
+            <Text style={styles.switchSourceText}>{t('styleRef.changeSource')}</Text>
           </Pressable>
         </View>
       ) : null}

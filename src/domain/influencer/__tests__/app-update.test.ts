@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { ZH_MESSAGES } from '@/domain/i18n';
 import { getUpdateCheckUrl, getWebBuildId } from '../../../config/env';
 import {
   APP_ABOUT_COPY,
@@ -828,32 +829,43 @@ describe('app version and update check contract', () => {
     expect(layoutSrc).toContain("checkForUpdate({ source: 'auto' })");
 
     expect(meSrc).toContain("router.push('/about')");
-    expect(meSrc).toContain('关于');
+    expect(meSrc).toContain("t('me.about')");
+    expect(ZH_MESSAGES['me.about']).toBe('关于');
     expect(meSrc).toContain('hasAvailableAppUpdate');
 
     expect(indexSrc).toContain('shouldShowHomeUpdateBadge');
-    expect(indexSrc).toContain('我的，有新版本');
+    expect(indexSrc).toContain("t('home.meWithUpdate')");
+    expect(ZH_MESSAGES['home.meWithUpdate']).toBe('我的，有新版本');
 
     expect(sheetSrc).toContain('dismissible');
     expect(sheetSrc).toContain('overlayZIndex');
 
-    expect(modalSrc).toContain('发现新版本');
-    expect(modalSrc).toContain('需要升级版本');
-    expect(modalSrc).toContain('忽略此版本');
-    expect(modalSrc).toContain('稍后提醒');
-    expect(modalSrc).toContain('立即更新');
-    expect(modalSrc).toContain('刷新获取新版');
-    expect(modalSrc).toContain('重新检查');
+    expect(modalSrc).toContain("t('update.availableTitle')");
+    expect(modalSrc).toContain("t('update.requiredTitle')");
+    expect(modalSrc).toContain("t('update.ignoreVersion')");
+    expect(modalSrc).toContain("t('update.remindLater')");
+    expect(modalSrc).toContain("t('update.updateNow')");
+    expect(modalSrc).toContain("t('update.refreshNow')");
+    expect(modalSrc).toContain("t('update.recheck')");
+    expect(ZH_MESSAGES['update.availableTitle']).toBe('发现新版本');
+    expect(ZH_MESSAGES['update.requiredTitle']).toBe('需要升级版本');
+    expect(ZH_MESSAGES['update.ignoreVersion']).toBe('忽略此版本');
+    expect(ZH_MESSAGES['update.remindLater']).toBe('稍后提醒');
+    expect(ZH_MESSAGES['update.updateNow']).toBe('立即更新');
+    expect(ZH_MESSAGES['update.refreshNow']).toBe('刷新获取新版');
+    expect(ZH_MESSAGES['update.recheck']).toBe('重新检查');
     expect(modalSrc).toContain('tabular-nums');
     expect(modalSrc).not.toContain('·');
     expect(modalSrc).not.toContain('✦');
     expect(modalSrc).not.toContain('OmniMux');
 
-    expect(aboutSrc).toContain('APP_ABOUT_COPY');
+    expect(aboutSrc).toContain('getAppAboutCopy');
     expect(aboutSrc).toContain('TOUCH_TARGET_MIN');
     expect(aboutSrc).toContain('tabular-nums');
-    expect(aboutSrc).toContain('当前版本');
-    expect(aboutSrc).toContain('检查更新');
+    expect(aboutSrc).toContain("t('update.currentVersion')");
+    expect(aboutSrc).toContain("t('about.checkForUpdates')");
+    expect(ZH_MESSAGES['update.currentVersion']).toBe('当前版本');
+    expect(ZH_MESSAGES['about.checkForUpdates']).toBe('检查更新');
     expect(aboutSrc).toContain("updateState.status === 'checking'");
     expect(aboutSrc).toContain("updateState.status === 'up_to_date'");
     expect(aboutSrc).toContain("updateState.status === 'update_available'");

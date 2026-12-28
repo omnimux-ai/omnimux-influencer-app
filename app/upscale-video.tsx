@@ -27,10 +27,6 @@ import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { normalizePickedVideoDurationSec } from '@/domain/influencer/media-validation';
 import {
   DEFAULT_VIDEO_UPSCALE_OPTIONS,
-  VIDEO_UPSCALE_BITRATE_LABELS,
-  VIDEO_UPSCALE_MODEL_LABELS,
-  VIDEO_UPSCALE_SCENE_LABELS,
-  VIDEO_UPSCALE_STYLE_LABELS,
   applyRecommendedVideoUpscaleDefaults,
   buildUpscaleVideoSourceFromTask,
   coerceVideoUpscaleForm,
@@ -38,6 +34,10 @@ import {
   extractFileExtension,
   formatUpscaleCredits,
   getUpscaleVideoSourceLabel,
+  getVideoUpscaleBitrateLabel,
+  getVideoUpscaleModelLabel,
+  getVideoUpscaleSceneLabel,
+  getVideoUpscaleStyleLabel,
   isSelectableUpscaleVideoWork,
   quoteVideoUpscaleCredits,
   resolveActiveVideoUpscaleModel,
@@ -50,9 +50,10 @@ import {
   resolveVideoThumbnailCacheKey,
   shouldPreferVideoFirstFramePreview,
 } from '@/domain/influencer/work-preview';
-import { DEMO_VIDEOS } from '@/services/api/starmiro-catalog';
+import { DEMO_VIDEOS, getLocalizedDemoWorkTitle } from '@/services/api/starmiro-catalog';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
@@ -61,6 +62,7 @@ import { useThemeAccent } from '@/theme/use-theme-accent';
 const PICKER_LIST_SEP = () => <View style={styles.pickerSeparator} />;
 
 export default function UpscaleVideoScreen() {
+  const { locale, t } = useI18n();
   const insets = useSafeAreaInsets();
   const accent = useThemeAccent();
   const router = useRouter();
@@ -106,7 +108,7 @@ export default function UpscaleVideoScreen() {
     try {
       const ok = await refreshLivePricing();
       if (!ok) {
-        showToast('刷新失败，请检查网络后重试', 'error');
+        showToast(t('error.networkRefreshFailed'), 'error');
       }
     } finally {
       setRefreshingStatus(false);
@@ -272,7 +274,7 @@ export default function UpscaleVideoScreen() {
       });
       if (!result.canceled && result.assets[0]) {
         const asset = result.assets[0];
-        const fileName = asset.fileName ?? '相册原片视频.mp4';
+        const fileName = asset.fileName ?? t('upscaleVideo.defaultFileName');
         const rawSec = normalizePickedVideoDurationSec(asset.duration, Platform.OS);
         const width = asset.width && asset.width > 0 ? asset.width : undefined;
         const height = asset.height && asset.height > 0 ? asset.height : undefined;
@@ -317,7 +319,7 @@ export default function UpscaleVideoScreen() {
       if (!result.canceled) return;
     } catch {
       if (dataMode === 'live') {
-        showToast('请从相册选取需要提升画质的视频', 'info');
+        showToast(t('upscaleVideo.pickEmptyToast'), 'info');
         return;
       }
     }
@@ -374,7 +376,7 @@ export default function UpscaleVideoScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <OverlayHeader
-        title="超清视频"
+        title={t('upscaleVideo.title')}
         leftKind="close"
         fallbackHref="/"
         showCredits
@@ -389,9 +391,9 @@ export default function UpscaleVideoScreen() {
       >
         {serviceUnavailable ? (
           <View style={styles.unavailableBanner}>
-            <Text style={styles.unavailableText}>云端视频超清暂未开启</Text>
+            <Text style={styles.unavailableText}>{t('upscaleVideo.unavailable')}</Text>
             <InkButton
-              label="刷新状态"
+              label={t('upscaleImage.refreshStatus')}
               variant="secondary"
               loading={refreshingStatus}
               disabled={refreshingStatus}
@@ -403,15 +405,15 @@ export default function UpscaleVideoScreen() {
 
         <View style={styles.panelCard}>
           <View style={styles.panelHead}>
-            <Text style={styles.panelTitle}>原片素材</Text>
+            <Text style={styles.panelTitle}>{t('upscaleVideo.sourceSection')}</Text>
             {upscaleVideoSource ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="更换原片视频"
+                accessibilityLabel={t('upscaleVideo.fromWorksLabel')}
                 onPress={() => setWorkPickerOpen(true)}
                 style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
               >
-                <Text style={styles.headChipText}>从作品选</Text>
+                <Text style={styles.headChipText}>{t('upscaleImage.fromWorks')}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -432,7 +434,7 @@ export default function UpscaleVideoScreen() {
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="移除原片视频"
+                  accessibilityLabel={t('upscaleVideo.removeLabel')}
                   hitSlop={10}
                   disabled={dispatchingSubmit}
                   onPress={() => setUpscaleVideoSource(null)}
@@ -447,12 +449,12 @@ export default function UpscaleVideoScreen() {
                 </Text>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="重新选取原片视频"
+                  accessibilityLabel={t('upscaleVideo.changeLabel')}
                   disabled={dispatchingSubmit}
                   onPress={() => void handlePickAlbumVideo()}
                   style={({ pressed }) => [styles.changeBtn, pressed && styles.pressed]}
                 >
-                  <Text style={styles.changeBtnText}>更换</Text>
+                  <Text style={styles.changeBtnText}>{t('upscaleImage.change')}</Text>
                 </Pressable>
               </View>
             </View>
@@ -460,49 +462,49 @@ export default function UpscaleVideoScreen() {
             <View style={styles.emptyBox}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="从相册选取视频"
+                accessibilityLabel={t('upscaleVideo.fromPhotosLabel')}
                 disabled={dispatchingSubmit}
                 onPress={() => void handlePickAlbumVideo()}
                 style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
               >
                 <Upload size={15} color={COLORS.textPrimary} />
-                <Text style={styles.emptyBtnText}>相册选取</Text>
+                <Text style={styles.emptyBtnText}>{t('upscaleImage.fromPhotos')}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="从作品选视频"
+                accessibilityLabel={t('upscaleVideo.fromWorksEmptyLabel')}
                 disabled={dispatchingSubmit}
                 onPress={() => setWorkPickerOpen(true)}
                 style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
               >
                 <Film size={15} color={COLORS.textPrimary} />
-                <Text style={styles.emptyBtnText}>从作品选</Text>
+                <Text style={styles.emptyBtnText}>{t('upscaleImage.fromWorks')}</Text>
               </Pressable>
             </View>
           )}
         </View>
 
         <View style={styles.panelCard}>
-          <Text style={styles.panelTitle}>画质模式</Text>
+          <Text style={styles.panelTitle}>{t('upscaleImage.modeSection')}</Text>
           <SegmentedTrack
             value={activeModel.id}
             onChange={handleSelectModel}
             options={options.models.map((m) => ({
               value: m.id,
-              label: VIDEO_UPSCALE_MODEL_LABELS[m.id] ?? m.id,
+              label: getVideoUpscaleModelLabel(m.id, locale),
               disabled: dataMode === 'live' && !isGuest && !m.available,
             }))}
           />
           {activeModel.requireSdr ? (
-            <Text style={styles.factNote}>暂不支持 HDR 视频，原片不超过 1080P</Text>
+            <Text style={styles.factNote}>{t('upscaleVideo.noHdrNote')}</Text>
           ) : null}
         </View>
 
         <View style={styles.panelCard}>
-          <Text style={styles.panelTitle}>导出设置</Text>
+          <Text style={styles.panelTitle}>{t('upscaleImage.exportSection')}</Text>
 
           <View style={styles.fieldBlock}>
-            <Text style={styles.fieldLabel}>清晰度</Text>
+            <Text style={styles.fieldLabel}>{t('upscaleImage.resolution')}</Text>
             <View style={styles.grid4} accessibilityRole="radiogroup">
               {activeModel.resolutions.map((res) => {
                 const selected =
@@ -540,11 +542,11 @@ export default function UpscaleVideoScreen() {
 
           {activeModel.scenes.length > 0 ? (
             <View style={styles.fieldBlock}>
-              <Text style={styles.fieldLabel}>视频类型</Text>
+              <Text style={styles.fieldLabel}>{t('upscaleVideo.videoType')}</Text>
               <View style={styles.grid3} accessibilityRole="radiogroup">
-                {[{ value: '', label: '自动' }, ...activeModel.scenes.map((sc) => ({
+                {[{ value: '', label: t('common.auto') }, ...activeModel.scenes.map((sc) => ({
                   value: sc,
-                  label: VIDEO_UPSCALE_SCENE_LABELS[sc] ?? sc,
+                  label: getVideoUpscaleSceneLabel(sc, locale),
                 }))].map((item) => {
                   const selected = normalizedForm.scene === item.value;
                   return (
@@ -581,15 +583,15 @@ export default function UpscaleVideoScreen() {
 
           {activeModel.enhanceStyles.length > 0 ? (
             <View style={styles.fieldBlock}>
-              <Text style={styles.fieldLabel}>画面风格</Text>
+              <Text style={styles.fieldLabel}>{t('upscaleVideo.enhanceStyle')}</Text>
               <SegmentedTrack
                 value={normalizedForm.enhanceStyle}
                 onChange={(val) => setForm((prev) => ({ ...prev, enhanceStyle: val }))}
                 options={[
-                  { value: '', label: '自动' },
+                  { value: '', label: t('common.auto') },
                   ...activeModel.enhanceStyles.map((st) => ({
                     value: st,
-                    label: VIDEO_UPSCALE_STYLE_LABELS[st] ?? st,
+                    label: getVideoUpscaleStyleLabel(st, locale),
                   })),
                 ]}
               />
@@ -605,7 +607,7 @@ export default function UpscaleVideoScreen() {
             }}
             style={({ pressed }) => [styles.advancedToggle, pressed && styles.pressed]}
           >
-            <Text style={styles.advancedToggleText}>高级设置</Text>
+            <Text style={styles.advancedToggleText}>{t('upscaleVideo.advanced')}</Text>
             {advancedOpen ? (
               <ChevronUp size={16} color={COLORS.textSecondary} />
             ) : (
@@ -617,7 +619,7 @@ export default function UpscaleVideoScreen() {
             <View style={styles.advancedBody}>
               {activeModel.supportsResolutionLimit ? (
                 <View style={styles.fieldBlock}>
-                  <Text style={styles.fieldLabel}>自定义短边 (px)</Text>
+                  <Text style={styles.fieldLabel}>{t('upscaleVideo.customShortEdge')}</Text>
                   <TextInput
                     value={normalizedForm.resolutionLimit}
                     onChangeText={(txt) =>
@@ -638,7 +640,7 @@ export default function UpscaleVideoScreen() {
               ) : null}
 
               <View style={styles.fieldBlock}>
-                <Text style={styles.fieldLabel}>画面帧率 (fps)</Text>
+                <Text style={styles.fieldLabel}>{t('upscaleVideo.frameRate')}</Text>
                 <TextInput
                   value={normalizedForm.fps}
                   onChangeText={(txt) => setForm((prev) => ({ ...prev, fps: txt }))}
@@ -653,22 +655,22 @@ export default function UpscaleVideoScreen() {
               </View>
 
               <View style={styles.fieldBlock}>
-                <Text style={styles.fieldLabel}>画质档位</Text>
+                <Text style={styles.fieldLabel}>{t('upscaleVideo.bitrateTier')}</Text>
                 <SegmentedTrack
                   value={normalizedForm.bitrateLevel}
                   onChange={(val) => setForm((prev) => ({ ...prev, bitrateLevel: val }))}
                   options={[
-                    { value: '', label: '自动' },
+                    { value: '', label: t('common.auto') },
                     ...activeModel.bitrateLevels.map((lv) => ({
                       value: lv,
-                      label: VIDEO_UPSCALE_BITRATE_LABELS[lv] ?? lv,
+                      label: getVideoUpscaleBitrateLabel(lv, locale),
                     })),
                   ]}
                 />
               </View>
 
               <View style={styles.fieldBlock}>
-                <Text style={styles.fieldLabel}>自定义码率 (kbps)</Text>
+                <Text style={styles.fieldLabel}>{t('upscaleVideo.customBitrate')}</Text>
                 <TextInput
                   value={normalizedForm.bitrate}
                   onChangeText={(txt) => setForm((prev) => ({ ...prev, bitrate: txt }))}
@@ -688,7 +690,7 @@ export default function UpscaleVideoScreen() {
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
         <InkButton
-          label="提升画质"
+          label={t('workPreview.enhanceQuality')}
           trailingIcon={upscaleQuote ? <Gem size={13} color={COLORS.textOnInk} /> : undefined}
           trailingLabel={upscaleQuote ? formatUpscaleCredits(upscaleQuote.credits) : undefined}
           disabled={!canSubmit || dispatchingSubmit}
@@ -700,7 +702,7 @@ export default function UpscaleVideoScreen() {
 
       <BottomSheetModal
         visible={workPickerOpen}
-        title="选择视频作品"
+        title={t('upscaleVideo.pickerTitle')}
         scrollable={false}
         sheetSize="medium"
         onClose={() => setWorkPickerOpen(false)}
@@ -727,7 +729,7 @@ export default function UpscaleVideoScreen() {
               </View>
             ) : (
               <View style={styles.pickerEmpty}>
-                <Text style={styles.pickerEmptyText}>暂无已完成视频作品</Text>
+                <Text style={styles.pickerEmptyText}>{t('upscaleVideo.pickerEmpty')}</Text>
               </View>
             )
           }
@@ -798,7 +800,7 @@ export default function UpscaleVideoScreen() {
                   />
                 </View>
                 <Text style={styles.pickerTitle} numberOfLines={1}>
-                  {item.title}
+                  {getLocalizedDemoWorkTitle(item, locale)}
                 </Text>
                 {selected ? <Check size={16} color={accent.primary} /> : null}
               </Pressable>

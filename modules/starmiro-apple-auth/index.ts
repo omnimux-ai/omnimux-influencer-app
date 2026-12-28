@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
+import { getActiveLocale, translate } from '@/domain/i18n';
 
 export type AppleAuthSignInResult =
   | {
@@ -42,7 +43,7 @@ export const StarmiroAppleAuth = {
   async signIn(nonceHash: string): Promise<AppleAuthSignInResult> {
     const mod = getNativeModule();
     if (!mod) {
-      throw new Error('当前预览环境暂不支持原生 Apple 登录，请使用验证码或网页授权登录');
+      throw new Error(translate('error.appleAuthUnavailable', undefined, getActiveLocale()));
     }
     return mod.signIn(nonceHash);
   },

@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import type { IdentityStorageScope } from './identity-scope';
 import {
   STYLE_EXTRACT_DIMENSIONS,
@@ -39,9 +40,9 @@ export function getStyleRefHistoryDefaultLabel(
 ): string {
   const dimLabel = STYLE_EXTRACT_DIM_META[dim].label;
   if (opts?.hasExtracted && opts.viewMode !== 'original') {
-    return `提取${dimLabel}`;
+    return getActiveLocale() === 'en' ? `${dimLabel}` : `提取${dimLabel}`;
   }
-  return `自选${dimLabel}`;
+  return getActiveLocale() === 'en' ? `Custom ${dimLabel}` : `自选${dimLabel}`;
 }
 
 export function inferStyleRefFileExtension(

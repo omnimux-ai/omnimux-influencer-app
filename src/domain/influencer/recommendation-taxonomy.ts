@@ -1,3 +1,5 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
+
 export type GatewayCreatorRoleId =
   | 'live_streamer'
   | 'beauty_blogger'
@@ -344,8 +346,45 @@ export function isValidTemplateFraming(value: unknown): value is TemplateFraming
   return typeof value === 'string' && TEMPLATE_FRAMING_SET.has(value.trim());
 }
 
-export function getTemplateFramingLabel(framing: TemplateFramingTag): string {
-  return TEMPLATE_FRAMING_LABELS[framing];
+const TEMPLATE_FRAMING_LABELS_EN: Record<TemplateFramingTag, string> = {
+  closeup: 'Close-up',
+  half_body: 'Half Body',
+  full_body: 'Full Body',
+};
+
+const CREATOR_ROLE_LABELS_EN: Record<CreatorRoleId, { label: string; description: string }> = {
+  talent_streamer: { label: 'Live Performer', description: 'Dance and vocal promo clips' },
+  chat_beauty_streamer: { label: 'Beauty Streamer', description: 'Close-up chat and glow-up hooks' },
+  group_streamer: { label: 'Stage Group', description: 'K-Pop beats and stage lighting' },
+  commerce_streamer: { label: 'Fashion Host', description: 'Outfit walks and quick try-ons' },
+  short_video_creator: { label: 'Style Creator', description: 'Editorial transitions and looks' },
+  mcn_operator: { label: 'Agency Ops', description: 'Multi-niche trend testing' },
+};
+
+const ONBOARDING_ROLE_LABELS_EN: Partial<
+  Record<CreatorRoleId, { label: string; description: string }>
+> = {
+  talent_streamer: { label: 'Live Performer', description: 'Stage dance & warm-ups' },
+  commerce_streamer: { label: 'Fashion Host', description: 'Outfit walks & try-ons' },
+  short_video_creator: { label: 'Style Creator', description: 'Transitions & portraits' },
+  mcn_operator: { label: 'Agency Ops', description: 'Batch trend testing' },
+};
+
+export function getCreatorRoleLabel(
+  role: Pick<CreatorRoleOption, 'id' | 'label' | 'description'>,
+  locale?: AppLocale,
+): { label: string; description: string } {
+  if (resolveLocale(locale) === 'en') {
+    const en = ONBOARDING_ROLE_LABELS_EN[role.id] ?? CREATOR_ROLE_LABELS_EN[role.id];
+    if (en) return en;
+  }
+  return { label: role.label, description: role.description };
+}
+
+export function getTemplateFramingLabel(framing: TemplateFramingTag, locale?: AppLocale): string {
+  return resolveLocale(locale) === 'en'
+    ? TEMPLATE_FRAMING_LABELS_EN[framing]
+    : TEMPLATE_FRAMING_LABELS[framing];
 }
 
 export function isValidHomeFeedCategory(value: unknown): value is HomeFeedCategoryId {

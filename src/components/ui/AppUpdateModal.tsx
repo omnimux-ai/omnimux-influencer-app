@@ -1,9 +1,10 @@
 import { ExternalLink, RefreshCw } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { APP_ABOUT_COPY } from '@/domain/influencer/app-update';
+import { getAppAboutCopy } from '@/domain/influencer/app-update';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
+import { useI18n } from '@/stores/locale-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 import { BottomSheetModal } from './BottomSheetModal';
@@ -50,6 +51,8 @@ function AppUpdateModalContent({
     { status: 'update_available' }
   >;
 }) {
+  const { locale, t } = useI18n();
+  const aboutCopy = getAppAboutCopy(locale);
   const accent = useThemeAccent();
   const openingUpdate = useAppUpdateStore((s) => s.openingUpdate);
   const checkingMode = useAppUpdateStore((s) => s.checkingMode);
@@ -62,11 +65,11 @@ function AppUpdateModalContent({
 
   const latestDisplay = available
     ? available.canReloadWeb && available.currentLabel === available.latestLabel
-      ? '新版已就绪'
+      ? t('update.readyToast')
       : available.latestLabel
     : '';
 
-  const primaryLabel = available?.canReloadWeb ? '刷新获取新版' : '立即更新';
+  const primaryLabel = available?.canReloadWeb ? t('update.refreshNow') : t('update.updateNow');
   const primaryIcon = available?.canReloadWeb ? (
     <RefreshCw size={15} color={accent.onPrimary} />
   ) : (
@@ -88,7 +91,7 @@ function AppUpdateModalContent({
         />
       ) : (
         <InkButton
-          label="重新检查"
+          label={t('update.recheck')}
           icon={<RefreshCw size={15} color={accent.onPrimary} />}
           loading={checkingMode === 'manual'}
           onPress={() => void checkForUpdate({ source: 'manual', forceCheck: true })}
@@ -99,7 +102,7 @@ function AppUpdateModalContent({
       footerTop = (
         <>
           <InkButton
-            label="稍后提醒"
+            label={t('update.remindLater')}
             variant="secondary"
             onPress={snoozePrompt}
             style={styles.flexBtn}
@@ -116,24 +119,24 @@ function AppUpdateModalContent({
       footer = (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="忽略此版本"
+          accessibilityLabel={t('update.ignoreVersion')}
           onPress={() => void dismissCurrentRelease()}
           style={({ pressed }) => [styles.dismissRow, pressed && styles.dismissRowPressed]}
         >
-          <Text style={styles.dismissText}>忽略此版本</Text>
+          <Text style={styles.dismissText}>{t('update.ignoreVersion')}</Text>
         </Pressable>
       );
     } else {
       footer = (
         <>
           <InkButton
-            label="忽略此版本"
+            label={t('update.ignoreVersion')}
             variant="secondary"
             onPress={() => void dismissCurrentRelease()}
             style={styles.flexBtn}
           />
           <InkButton
-            label="稍后更新"
+            label={t('update.updateLater')}
             onPress={snoozePrompt}
             style={styles.flexBtn}
           />
@@ -145,7 +148,7 @@ function AppUpdateModalContent({
   return (
     <BottomSheetModal
       visible={visible}
-      title={isForced ? '需要升级版本' : '发现新版本'}
+      title={isForced ? t('update.requiredTitle') : t('update.availableTitle')}
       presentation="overlay"
       overlayZIndex={920}
       dismissible={!isForced}
@@ -158,14 +161,14 @@ function AppUpdateModalContent({
           <View style={styles.summaryCard}>
             <View style={styles.summaryRow}>
               <View style={styles.summaryCol}>
-                <Text style={styles.summaryLabel}>当前版本</Text>
+                <Text style={styles.summaryLabel}>{t('update.currentVersion')}</Text>
                 <Text style={styles.summaryValue} numberOfLines={1}>
                   {available.currentLabel}
                 </Text>
               </View>
               <View style={styles.summaryDivider} />
               <View style={styles.summaryCol}>
-                <Text style={styles.summaryLabel}>最新版本</Text>
+                <Text style={styles.summaryLabel}>{t('update.latestVersion')}</Text>
                 <Text style={[styles.summaryValue, { color: accent.primary }]} numberOfLines={1}>
                   {latestDisplay}
                 </Text>
@@ -175,7 +178,7 @@ function AppUpdateModalContent({
 
           {available.notes.length > 0 ? (
             <View style={styles.notesBlock}>
-              <Text style={styles.notesTitle}>更新内容</Text>
+              <Text style={styles.notesTitle}>{t('update.releaseNotes')}</Text>
               <View style={styles.notesList}>
                 {available.notes.map((line, index) => (
                   <View key={`${index}-${line}`} style={styles.noteRow}>
@@ -188,11 +191,11 @@ function AppUpdateModalContent({
           ) : null}
 
           {isForced ? (
-            <Text style={styles.hintText}>{APP_ABOUT_COPY.forceUpdateHint}</Text>
+            <Text style={styles.hintText}>{aboutCopy.forceUpdateHint}</Text>
           ) : null}
 
           {!available.canReloadWeb && !available.updateUrl ? (
-            <Text style={styles.hintText}>{APP_ABOUT_COPY.storeUpdateHint}</Text>
+            <Text style={styles.hintText}>{aboutCopy.storeUpdateHint}</Text>
           ) : null}
         </>
       ) : null}

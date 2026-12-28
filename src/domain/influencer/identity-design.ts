@@ -1,3 +1,4 @@
+import { resolveLocale, type AppLocale } from '@/domain/i18n';
 import {
   getIdentityModelMeta,
   quoteIdentityGenerationCredits,
@@ -41,6 +42,17 @@ export const SHOT_SLOT_LABELS: Record<ShotSlotId, string> = {
   full: '全身',
   side_full: '侧全身',
 };
+
+const SHOT_SLOT_LABELS_EN: Record<ShotSlotId, string> = {
+  front: 'Front',
+  half: 'Half Body',
+  full: 'Full Body',
+  side_full: 'Side Full',
+};
+
+export function getShotSlotLabel(slot: ShotSlotId, locale?: AppLocale): string {
+  return resolveLocale(locale) === 'en' ? SHOT_SLOT_LABELS_EN[slot] : SHOT_SLOT_LABELS[slot];
+}
 
 export interface IdentityViewModeSpec {
   id: IdentityViewMode;
@@ -242,11 +254,34 @@ export interface SelectableIdentityModel extends IdentityModelOption {
   disabledReason?: string;
 }
 
-export function getViewModeSpec(mode?: IdentityViewMode): IdentityViewModeSpec {
-  return (
+const IDENTITY_VIEW_MODE_LABELS_EN: Record<IdentityViewMode, { label: string; badge: string }> = {
+  dual_sheet: { label: 'Dual Card', badge: 'Dual' },
+  portrait: { label: 'Portrait', badge: 'Portrait' },
+  turnaround_3: { label: '3-View', badge: '3-View' },
+  expression_4: { label: '4 Expressions', badge: '4-Grid' },
+  multiview_8: { label: '360° Sheet', badge: '360°' },
+};
+
+const IDENTITY_FRAMING_LABELS_EN: Record<IdentityFraming, string> = {
+  closeup: 'Close-Up',
+  half_body: 'Half Body',
+  full_body: 'Full Body',
+};
+
+export function getIdentityFramingLabel(framing: IdentityFraming, locale?: AppLocale): string {
+  if (resolveLocale(locale) === 'en') {
+    return IDENTITY_FRAMING_LABELS_EN[framing] ?? framing;
+  }
+  return IDENTITY_FRAMINGS.find((item) => item.value === framing)?.label ?? framing;
+}
+
+export function getViewModeSpec(mode?: IdentityViewMode, locale?: AppLocale): IdentityViewModeSpec {
+  const base =
     IDENTITY_VIEW_MODES.find((item) => item.id === mode) ??
-    IDENTITY_VIEW_MODES[0]
-  );
+    IDENTITY_VIEW_MODES[0];
+  if (resolveLocale(locale) !== 'en') return base;
+  const en = IDENTITY_VIEW_MODE_LABELS_EN[base.id];
+  return en ? { ...base, label: en.label, badge: en.badge } : base;
 }
 
 export function isMultiPanelViewMode(mode?: IdentityViewMode): boolean {
@@ -257,7 +292,9 @@ export function resolveSelectableIdentityModels(params: {
   gatewayModels?: IdentityModelOption[];
   refCount: number;
   viewMode: IdentityViewMode;
+  locale?: AppLocale;
 }): SelectableIdentityModel[] {
+  const isEn = resolveLocale(params.locale) === 'en';
   const source =
     params.gatewayModels && params.gatewayModels.length > 0
       ? params.gatewayModels
@@ -267,23 +304,27 @@ export function resolveSelectableIdentityModels(params: {
   const filtered = hasAnyAvailable ? source.filter((m) => m.available) : source;
 
   return filtered.map((model) => {
+    const meta = getIdentityModelMeta(model.id, params.locale);
+    const localizedModel = isEn
+      ? { ...model, label: meta.label, tag: meta.tag }
+      : model;
     if (!model.available) {
-      return { ...model, eligible: false, disabledReason: '当前不可用' };
+      return { ...localizedModel, eligible: false, disabledReason: isEn ? 'Unavailable' : '当前不可用' };
     }
     if (params.refCount > 0 && (!model.supportsReference || params.refCount > model.maxReferenceImages)) {
       return {
-        ...model,
+        ...localizedModel,
         eligible: false,
         disabledReason:
           !model.supportsReference || model.maxReferenceImages === 0
-            ? '仅纯描述生图'
-            : `最多 ${model.maxReferenceImages} 张参考`,
+            ? (isEn ? 'Text only' : '仅纯描述生图')
+            : (isEn ? `Max ${model.maxReferenceImages} refs` : `最多 ${model.maxReferenceImages} 张参考`),
       };
     }
     if (model.id === 'gpt-image-2.5-sunburst' && params.viewMode !== 'dual_sheet') {
-      return { ...model, eligible: false, disabledReason: '仅双图建档' };
+      return { ...localizedModel, eligible: false, disabledReason: isEn ? 'Dual Card only' : '仅双图建档' };
     }
-    return { ...model, eligible: true };
+    return { ...localizedModel, eligible: true };
   });
 }
 

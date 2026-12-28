@@ -14,6 +14,7 @@ import {
   type ResolvedSaveTarget,
 } from '@/domain/influencer/media-save';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
+import { useI18n } from '@/stores/locale-store';
 
 const POST_SAVE_NOTICE_DURATION_MS = 3200;
 
@@ -30,7 +31,8 @@ interface UseMediaSaveActionOptions {
 }
 
 export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
-  const { targetKey, idleLabel = '保存相册' } = options;
+  const { t } = useI18n();
+  const { targetKey, idleLabel = t('common.saveToPhotos') } = options;
   const [saveState, setSaveState] = useState<MediaSaveHookState>({
     forKey: targetKey,
     phase: 'idle',
@@ -138,7 +140,7 @@ export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
           downloadProgress: null,
           notice: {
             tone: 'error',
-            message: '暂无可保存的媒体文件',
+            message: t('common.noSavableMedia'),
           },
         });
         return;
@@ -250,7 +252,7 @@ export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
         });
       }
     },
-    [clearTimers, phase, targetKey],
+    [clearTimers, phase, t, targetKey],
   );
 
   const handleNoticeAction = useCallback(() => {
@@ -272,9 +274,9 @@ export function useMediaSaveAction(options: UseMediaSaveActionOptions) {
   const label = formatMediaSaveButtonLabel(phase, downloadProgress, idleLabel);
   const actionLabel =
     notice?.actionKind === 'open_settings'
-      ? '去设置'
+      ? t('common.openSettings')
       : notice?.actionKind === 'retry'
-        ? '重试'
+        ? t('common.retry')
         : undefined;
 
   return {

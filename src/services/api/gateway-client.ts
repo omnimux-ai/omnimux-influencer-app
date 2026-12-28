@@ -1,3 +1,4 @@
+import { formatAcceptLanguageHeader, getActiveLocale, translate } from '@/domain/i18n';
 import { getApiBaseUrl } from '@/config/env';
 import {
   DEFAULT_MUTATION_TIMEOUT_MS,
@@ -120,6 +121,7 @@ async function requestJson<T>(
 ): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'Accept-Language': formatAcceptLanguageHeader(getActiveLocale()),
     ...(init.headers as Record<string, string> | undefined),
   };
   if (token) {
@@ -143,7 +145,9 @@ async function requestJson<T>(
     );
   } catch (err) {
     if (isRequestTimeoutError(err)) {
-      throw new GatewayError('请求超时，请稍后重试', 'request_timeout', 408, { retryable: true });
+      throw new GatewayError(translate('error.requestTimeout'), 'request_timeout', 408, {
+        retryable: true,
+      });
     }
     throw err;
   }
@@ -161,7 +165,8 @@ async function requestJson<T>(
 
   if (!res.ok || body.success === false) {
     const code = body.code ?? body.error?.code ?? `http_${res.status}`;
-    const msg = body.message ?? body.msg ?? body.error?.message ?? '请求失败，请稍后重试';
+    const msg =
+      body.message ?? body.msg ?? body.error?.message ?? translate('error.requestFailed');
     throw new GatewayError(msg, code, res.status, {
       retryable: body.retryable,
       retryAfterSec: typeof body.retry_after_sec === 'number' ? body.retry_after_sec : undefined,
@@ -520,7 +525,7 @@ export const gatewayApi = {
       return readResolvedPublicStyleUrls(raw, items, getApiBaseUrl());
     } catch (error) {
       if (error instanceof GatewayError && (error.status === 404 || error.status === 410)) {
-        throw new PublicStyleCatalogError('参考素材已不可用，请重新选择');
+        throw new PublicStyleCatalogError(translate('error.publicRefUnavailable'));
       }
       if (error instanceof PublicStyleCatalogError) throw error;
       throw new PublicStyleCatalogError();

@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import { File, FileMode, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { hasValidIsoBmffHeader } from '@/domain/influencer/media-validation';
@@ -33,23 +34,27 @@ async function readVideoHeaderBytes(file: File): Promise<Uint8Array> {
 }
 
 function translateDownloadError(err: unknown): string {
+  const isEn = getActiveLocale() === 'en';
   const msg = err instanceof Error ? err.message : '';
-  if (/[\u4e00-\u9fff]/.test(msg)) {
+  if (!isEn && /[\u4e00-\u9fff]/.test(msg)) {
+    return msg;
+  }
+  if (isEn && msg && !/[\u4e00-\u9fff]/.test(msg) && !/\b(403|404|410|413|429|502|503|504)\b/.test(msg)) {
     return msg;
   }
   if (/\b(403|404|410)\b/.test(msg)) {
-    return '提取链接已过期，请重新提取';
+    return isEn ? 'Link expired. Please extract again.' : '提取链接已过期，请重新提取';
   }
   if (/\b429\b/.test(msg)) {
-    return '当前下载任务较多，请稍后再试';
+    return isEn ? 'Too many downloads right now. Try again shortly.' : '当前下载任务较多，请稍后再试';
   }
   if (/\b413\b/.test(msg)) {
-    return '视频超过 200 MB 大小上限';
+    return isEn ? 'Video exceeds the 200 MB limit.' : '视频超过 200 MB 大小上限';
   }
   if (/\b(502|503|504)\b/.test(msg)) {
-    return '视频源站暂不可用，请稍后重试';
+    return isEn ? 'Source site unavailable. Please try again later.' : '视频源站暂不可用，请稍后重试';
   }
-  return '视频下载失败，请稍后重试';
+  return isEn ? 'Video download failed. Please try again.' : '视频下载失败，请稍后重试';
 }
 
 /**
@@ -84,12 +89,12 @@ export async function downloadExtractedVideoToCache(params: {
   }
 
   if (isResearchMediaExpired(params.expiresAt)) {
-    throw new Error('提取链接已过期，请重新提取');
+    throw new Error(getActiveLocale() === 'en' ? 'Link expired. Please extract again.' : '提取链接已过期，请重新提取');
   }
 
   const downloadUrl = params.downloadUrl.trim();
   if (!downloadUrl) {
-    throw new Error('视频下载地址不可用');
+    throw new Error(getActiveLocale() === 'en' ? 'Video download URL unavailable' : '视频下载地址不可用');
   }
 
   if (Platform.OS === 'web') {
@@ -129,15 +134,21 @@ export async function downloadExtractedVideoToCache(params: {
       const info = downloaded.info();
       const bytes = typeof info.size === 'number' && info.size > 0 ? info.size : downloaded.size;
       if (!info.exists || bytes <= 0) {
-        throw new Error('下载的视频文件为空，请重新提取');
+        throw new Error(
+          getActiveLocale() === 'en' ? 'Downloaded video is empty. Please extract again.' : '下载的视频文件为空，请重新提取',
+        );
       }
       if (bytes > MAX_EXTRACTED_VIDEO_BYTES) {
-        throw new Error('视频超过 200 MB 大小上限');
+        throw new Error(getActiveLocale() === 'en' ? 'Video exceeds the 200 MB limit.' : '视频超过 200 MB 大小上限');
       }
 
       const header = await readVideoHeaderBytes(downloaded);
       if (!hasValidIsoBmffHeader(header)) {
-        throw new Error('下载内容不是有效的视频文件，请重新提取');
+        throw new Error(
+          getActiveLocale() === 'en'
+            ? 'Downloaded content is not a valid video file. Please extract again.'
+            : '下载内容不是有效的视频文件，请重新提取',
+        );
       }
 
       return {

@@ -1,3 +1,4 @@
+import { getActiveLocale, translate } from '@/domain/i18n';
 import { Asset as ExpoAsset } from 'expo-asset';
 import { File, Paths } from 'expo-file-system';
 import { Asset as MediaLibraryAsset, requestPermissionsAsync } from 'expo-media-library';
@@ -49,7 +50,9 @@ async function resolveWebMediaUrl(source: string | number): Promise<string> {
     await asset.downloadAsync().catch(() => undefined);
     const resolved = asset.localUri ?? asset.uri;
     if (!resolved) {
-      throw new Error('本地素材加载失败，请重试');
+      throw new Error(
+        getActiveLocale() === 'en' ? 'Failed to load local asset. Please try again.' : '本地素材加载失败，请重试',
+      );
     }
     return resolved;
   }
@@ -57,7 +60,7 @@ async function resolveWebMediaUrl(source: string | number): Promise<string> {
     const trimmed = source.trim();
     if (trimmed) return trimmed;
   }
-  throw new MediaSaveError('missing_source', '当前素材暂无可保存的真实文件');
+  throw new MediaSaveError('missing_source', translate('common.noSavableMedia'));
 }
 
 function triggerWebBlobDownload(blob: Blob, fileName: string): void {
@@ -111,7 +114,11 @@ async function saveMediaOnWeb(params: {
   if (openWebUrl(targetUrl)) {
     return 'opened_tab';
   }
-  throw new Error('浏览器拦截了下载窗口，请允许弹窗或长按媒体保存');
+  throw new Error(
+    getActiveLocale() === 'en'
+      ? 'Download popup blocked. Allow popups or long-press to save.'
+      : '浏览器拦截了下载窗口，请允许弹窗或长按媒体保存',
+  );
 }
 
 export async function saveMediaToPhotoLibrary(params: {
@@ -128,9 +135,13 @@ export async function saveMediaToPhotoLibrary(params: {
 
   const perm = await requestPermissionsAsync(true);
   if (!perm.granted) {
-    throw new MediaSaveError('permission_denied', '未开启相册写入权限', {
-      canAskAgain: perm.canAskAgain,
-    });
+    throw new MediaSaveError(
+      'permission_denied',
+      getActiveLocale() === 'en' ? 'Photos write permission is turned off' : '未开启相册写入权限',
+      {
+        canAskAgain: perm.canAskAgain,
+      },
+    );
   }
 
   let tempFile: File | null = null;
@@ -159,7 +170,10 @@ export async function saveMediaToPhotoLibrary(params: {
         const downloaded = await File.downloadFileAsync(asset.uri, tempFile, { idempotent: true });
         localUri = downloaded.uri;
       } else {
-        throw new MediaSaveError('save_failed', '本地素材加载失败，请重试');
+        throw new MediaSaveError(
+          'save_failed',
+          getActiveLocale() === 'en' ? 'Failed to load local asset. Please try again.' : '本地素材加载失败，请重试',
+        );
       }
     } else if (typeof source === 'string' && isDirectHttpMediaUrl(source)) {
       params.onStageChange?.('downloading');
@@ -197,7 +211,10 @@ export async function saveMediaToPhotoLibrary(params: {
           controller.signal.aborted ||
           (err instanceof Error && err.name === 'AbortError')
         ) {
-          throw new MediaSaveError('network_timeout', '下载超时，未保存到相册');
+          throw new MediaSaveError(
+            'network_timeout',
+            getActiveLocale() === 'en' ? 'Download timed out. Not saved.' : '下载超时，未保存到相册',
+          );
         }
         throw err;
       } finally {
@@ -215,11 +232,14 @@ export async function saveMediaToPhotoLibrary(params: {
         localUri = tempFile.uri;
       }
     } else {
-      throw new MediaSaveError('missing_source', '当前素材暂无可保存的真实文件');
+      throw new MediaSaveError('missing_source', translate('common.noSavableMedia'));
     }
 
     if (!localUri) {
-      throw new MediaSaveError('save_failed', '媒体文件准备失败，请重试');
+      throw new MediaSaveError(
+        'save_failed',
+        getActiveLocale() === 'en' ? 'Could not prepare media file. Please try again.' : '媒体文件准备失败，请重试',
+      );
     }
 
     await MediaLibraryAsset.create(localUri);

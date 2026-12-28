@@ -567,14 +567,18 @@ describe('converged motion MVP remake recipe', () => {
     expect(presetsMatch).not.toBeNull();
     const presetsBlock = presetsMatch![0];
     const promptMatches = Array.from(
-      presetsBlock.matchAll(/id:\s*'([^']+)',\s*\n\s*name:\s*'([^']+)',\s*\n\s*prompt:\s*'([^']+)'/g),
+      presetsBlock.matchAll(
+        /id:\s*'([^']+)',\s*\n\s*name:\s*'([^']+)',\s*\n\s*(?:nameEn:\s*'([^']+)',\s*\n\s*)?prompt:\s*'([^']+)'/g,
+      ),
     );
     expect(promptMatches).toHaveLength(22);
 
     for (const match of promptMatches) {
       const id = match[1]!;
       const name = match[2]!;
-      const promptText = match[3]!;
+      const nameEn = match[3] ?? '';
+      const promptText = match[4]!;
+      expect(nameEn.trim().length).toBeGreaterThan(0);
       expect(promptText.trim().length).toBeGreaterThan(0);
       const resNoAsset = prepareRemakeStyleReferences({
         mode: 'mock',

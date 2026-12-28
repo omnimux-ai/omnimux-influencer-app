@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import * as Linking from 'expo-linking';
 import { Platform, Share } from 'react-native';
 import type { NativeShareAppTarget } from '@/domain/influencer/template-share';
@@ -49,7 +50,10 @@ function copyTextViaWebFallback(text: string): boolean {
 export async function copyTextToClipboard(text: string): Promise<ClipboardCopyResult> {
   const value = typeof text === 'string' ? text : '';
   if (!value.trim()) {
-    return { ok: false, error: '当前没有可复制的链接内容' };
+    return {
+      ok: false,
+      error: getActiveLocale() === 'en' ? 'No link available to copy' : '当前没有可复制的链接内容',
+    };
   }
 
   if (Platform.OS === 'web') {
@@ -65,7 +69,13 @@ export async function copyTextToClipboard(text: string): Promise<ClipboardCopyRe
     if (copyTextViaWebFallback(value)) {
       return { ok: true };
     }
-    return { ok: false, error: '当前浏览器不支持自动复制，请长按链接手动复制' };
+    return {
+      ok: false,
+      error:
+        getActiveLocale() === 'en'
+          ? 'Auto-copy is unavailable in this browser. Long press the link to copy.'
+          : '当前浏览器不支持自动复制，请长按链接手动复制',
+    };
   }
 
   try {
@@ -73,7 +83,13 @@ export async function copyTextToClipboard(text: string): Promise<ClipboardCopyRe
     await Clipboard.setStringAsync(value);
     return { ok: true };
   } catch {
-    return { ok: false, error: '未能写入剪贴板，请重试或使用更多应用分享' };
+    return {
+      ok: false,
+      error:
+        getActiveLocale() === 'en'
+          ? 'Could not copy to clipboard. Retry or use Share.'
+          : '未能写入剪贴板，请重试或使用更多应用分享',
+    };
   }
 }
 

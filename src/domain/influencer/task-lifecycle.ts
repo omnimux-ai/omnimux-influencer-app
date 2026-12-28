@@ -1,3 +1,4 @@
+import { getActiveLocale, resolveLocale, type AppLocale } from '@/domain/i18n';
 import { isActiveTaskStatus } from './live-adapters';
 import type { InfluencerTask } from './types';
 import { isImageTaskKind, isVideoTaskKind } from './upscale';
@@ -171,10 +172,10 @@ function buildBatchNoticeMessage(
   kind: 'succeeded' | 'failed',
 ): string {
   if (tasks.length === 1) {
-    const title = tasks[0].title.trim() || '作品';
-    return kind === 'succeeded' ? `「${title}」已完成` : `「${title}」生成失败`;
+    const title = tasks[0].title.trim() || (getActiveLocale() === 'en' ? 'Work' : '作品');
+    return getActiveLocale() === 'en' ? (kind === 'succeeded' ? `"${title}" is ready` : `"${title}" failed`) : (kind === 'succeeded' ? `「${title}」已完成` : `「${title}」生成失败`);
   }
-  return kind === 'succeeded' ? `${tasks.length} 个作品已完成` : `${tasks.length} 个任务生成失败`;
+  return getActiveLocale() === 'en' ? (kind === 'succeeded' ? `${tasks.length} works are ready` : `${tasks.length} tasks failed`) : (kind === 'succeeded' ? `${tasks.length} 个作品已完成` : `${tasks.length} 个任务生成失败`);
 }
 
 function allMatchWorksFilter(tasks: readonly InfluencerTask[], filter: TaskWorksFilter): boolean {
@@ -233,14 +234,16 @@ export function resolveTaskCompletionFeedbackPlan(params: {
 
 export interface RunningTaskStageMeta {
   stageIndex: 0 | 1 | 2;
-  steps: readonly ['素材准备', '云端生成', '成片输出'];
+  steps: readonly [string, string, string];
   hint: string;
 }
 
 export const RUNNING_TASK_STAGE_STEPS = ['素材准备', '云端生成', '成片输出'] as const;
+export const RUNNING_TASK_STAGE_STEPS_EN = ['Queued', 'Rendering', 'Finalizing'] as const;
 
 export function getRunningTaskStageIndex(
   task: Pick<InfluencerTask, 'status' | 'submission_phase' | 'stage' | 'artifact_status'>,
+  locale?: AppLocale,
 ): RunningTaskStageMeta {
   let stageIndex: 0 | 1 | 2 = 1;
   if (
@@ -260,10 +263,11 @@ export function getRunningTaskStageIndex(
     stageIndex = 1;
   }
 
+  const isEn = resolveLocale(locale) === 'en';
   return {
     stageIndex,
-    steps: RUNNING_TASK_STAGE_STEPS,
-    hint: '后台生成中，完成后会自动更新',
+    steps: isEn ? RUNNING_TASK_STAGE_STEPS_EN : RUNNING_TASK_STAGE_STEPS,
+    hint: isEn ? 'Running in the background. Updates automatically.' : '后台生成中，完成后会自动更新',
   };
 }
 

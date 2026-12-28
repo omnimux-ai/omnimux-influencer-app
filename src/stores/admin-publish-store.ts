@@ -1,3 +1,4 @@
+import { getActiveLocale } from '@/domain/i18n';
 import { create } from 'zustand';
 import {
   buildMockExtractedElements,
@@ -128,7 +129,10 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
   async enqueueLink(rawInput, extractElements) {
     get().ensureScope();
     if (get().submitting) {
-      return { kind: 'in_progress', message: '正在提交上一条链接，请稍候' };
+      return {
+        kind: 'in_progress',
+        message: getActiveLocale() === 'en' ? 'Submitting previous link. Please wait.' : '正在提交上一条链接，请稍候',
+      };
     }
 
     const validated = validateAdminPublishLinkInput(rawInput);
@@ -141,7 +145,10 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
     const myEpoch = scopeEpoch;
 
     if (hasActiveJobForDedupeKey(get().jobs, validated.dedupeKey)) {
-      return { kind: 'in_progress', message: '该链接正在发布处理中，请稍候' };
+      return {
+        kind: 'in_progress',
+        message: getActiveLocale() === 'en' ? 'This link is already being published.' : '该链接正在发布处理中，请稍候',
+      };
     }
 
     if (auth.dataMode === 'mock') {
@@ -150,7 +157,10 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
         return {
           kind: 'duplicate',
           template: existing,
-          message: '该链接已发布过模板，无需重复发布',
+          message:
+          getActiveLocale() === 'en'
+            ? 'A template from this link already exists.'
+            : '该链接已发布过模板，无需重复发布',
         };
       }
       const now = new Date().toISOString();
@@ -248,7 +258,10 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
     }
 
     if (!auth.token) {
-      return { kind: 'error', message: '登录状态已过期，请重新登录' };
+      return {
+        kind: 'error',
+        message: getActiveLocale() === 'en' ? 'Session expired. Please sign in again.' : '登录状态已过期，请重新登录',
+      };
     }
 
     set({ submitting: true });
@@ -258,11 +271,20 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
         ...(normalizedElements.length > 0 ? { extract_elements: normalizedElements } : {}),
       });
       if (myEpoch !== scopeEpoch) {
-        return { kind: 'error', message: '账号状态已切换，请重试' };
+        return {
+          kind: 'error',
+          message: getActiveLocale() === 'en' ? 'Account changed. Please try again.' : '账号状态已切换，请重试',
+        };
       }
       const parsedJob = parseAdminPublishJobDto(res?.job);
       if (!parsedJob) {
-        return { kind: 'error', message: '服务返回任务信息异常，请稍后到首页确认是否已发布' };
+        return {
+          kind: 'error',
+          message:
+            getActiveLocale() === 'en'
+              ? 'Unexpected job response. Check Home shortly.'
+              : '服务返回任务信息异常，请稍后到首页确认是否已发布',
+        };
       }
       consecutivePollErrors = 0;
       set((state) => ({
@@ -273,7 +295,10 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
       return { kind: 'enqueued', job: parsedJob };
     } catch (err) {
       if (myEpoch !== scopeEpoch) {
-        return { kind: 'error', message: '账号状态已切换，请重试' };
+        return {
+          kind: 'error',
+          message: getActiveLocale() === 'en' ? 'Account changed. Please try again.' : '账号状态已切换，请重试',
+        };
       }
       const outcome = classifyAdminPublishError(err);
       if (outcome.kind === 'duplicate') {
@@ -395,7 +420,10 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
     get().ensureScope();
     const target = get().jobs.find((item) => item.id === jobId);
     if (!target) {
-      return { kind: 'error', message: '未找到待重试的任务' };
+      return {
+        kind: 'error',
+        message: getActiveLocale() === 'en' ? 'Job not found to retry' : '未找到待重试的任务',
+      };
     }
     const result = await get().enqueueLink(target.source_url, target.extract_elements);
     if (result.kind === 'enqueued' && result.job.id !== jobId) {
