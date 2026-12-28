@@ -4,6 +4,7 @@ import {
   Check,
   Clapperboard,
   Download,
+  Flag,
   Orbit,
   Share2,
   Sparkles,
@@ -14,6 +15,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { getEditionCapabilities } from '@/config/env';
 import {
   isLocalImportedTask,
   isLocalWorkMediaUpscalable,
@@ -36,6 +38,7 @@ import {
   resolveTaskMediaAspectRatio,
   shouldPreferVideoFirstFramePreview,
 } from '@/domain/influencer/work-preview';
+import { useT } from '@/i18n';
 import { verifyCachedWorkFileExists } from '@/services/storage/work-media-cache-storage';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -43,6 +46,7 @@ import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SQUIRCLE } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 import { BottomSheetModal } from './BottomSheetModal';
+import { ContentReportSheet } from './ContentReportSheet';
 import {
   FullscreenImageViewer,
   type FullscreenImageViewerActionItem,
@@ -83,6 +87,8 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
 
 function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   const accent = useThemeAccent();
+  const t = useT();
+  const enableContentReport = getEditionCapabilities().enableContentReport;
   const { task } = props;
   const router = useRouter();
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -93,6 +99,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
 
   const [multiViewTaskId, setMultiViewTaskId] = useState<string | null>(null);
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
+  const [reportTaskId, setReportTaskId] = useState<string | null>(null);
   const pendingPostDismissRef = useRef<(() => void) | null>(null);
   const pendingPostDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -104,6 +111,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   });
   const savingMedia = saveAction.busy;
   const confirmingDelete = Boolean(taskId && confirmDeleteTaskId === taskId);
+  const reportingWork = Boolean(taskId && reportTaskId === taskId);
 
   useEffect(() => {
     if (taskId && taskStatus === 'succeeded') {
@@ -329,6 +337,10 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       setConfirmDeleteTaskId(null);
       return;
     }
+    if (reportingWork) {
+      setReportTaskId(null);
+      return;
+    }
     closeModal();
   };
 
@@ -510,6 +522,22 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         ]
       : [];
 
+  const reportMoreActions: FullscreenImageViewerActionItem[] =
+    enableContentReport && task && !isLocalTask
+      ? [
+          {
+            key: 'report',
+            label: t('report.title'),
+            accessibilityLabel: t('report.title'),
+            disabled: savingMedia,
+            icon: <Flag size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
+            onPress: () => {
+              setReportTaskId(task.task_id);
+            },
+          },
+        ]
+      : [];
+
   const imageMoreActions: FullscreenImageViewerActionItem[] =
     task && isImagePreview
       ? [
@@ -530,8 +558,12 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
                 },
               ]
             : []),
+          ...reportMoreActions,
         ]
       : [];
+
+  const videoMoreActions: FullscreenImageViewerActionItem[] =
+    task && isVideoPreview ? reportMoreActions : [];
 
   const canUpscaleCurrentVideo = Boolean(
     task && isVideoPreview && isVideoTaskKind(task.kind) && (isLocalTask ? canUpscaleLocal : canUpscaleVideo),
@@ -584,6 +616,18 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       <Text style={styles.confirmDesc}>{deleteConfirmDesc}</Text>
     </BottomSheetModal>
   ) : undefined;
+
+  const reportOverlayNode =
+    enableContentReport && reportingWork && taskId ? (
+      <ContentReportSheet
+        visible
+        targetType="work"
+        targetId={taskId}
+        onClose={() => setReportTaskId(null)}
+      />
+    ) : undefined;
+
+  const activePreviewOverlayNode = confirmDeleteOverlayNode ?? reportOverlayNode;
 
   let failedSheetFooter: ReactNode;
   if (task && isFailedSheet) {
@@ -651,7 +695,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         rightAction={sharedRightAction}
         moreActions={imageMoreActions}
         footerNotice={isImagePreview ? saveActionNoticeNode : undefined}
-        overlay={isImagePreview ? confirmDeleteOverlayNode : undefined}
+        overlay={isImagePreview ? activePreviewOverlayNode : undefined}
       />
 
       <FullscreenVideoViewer
@@ -670,7 +714,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         durationSec={task?.duration_sec ?? null}
         title={task?.title}
         presentation="modal"
-        suspended={confirmingDelete}
+        suspended={confirmingDelete || reportingWork}
         onClose={handleModalClose}
         onDismiss={flushPendingPostDismiss}
         onCacheInvalidated={() => {
@@ -686,8 +730,9 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         leftAction={sharedLeftAction}
         centerActions={videoCenterActions}
         rightAction={sharedRightAction}
+        moreActions={videoMoreActions}
         footerNotice={isVideoPreview ? saveActionNoticeNode : undefined}
-        overlay={isVideoPreview ? confirmDeleteOverlayNode : undefined}
+        overlay={isVideoPreview ? activePreviewOverlayNode : undefined}
       />
 
       <BottomSheetModal

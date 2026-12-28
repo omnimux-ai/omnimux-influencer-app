@@ -1,3 +1,5 @@
+import type { PublicAssetMarket } from './app-edition';
+
 export type WorkbenchSurface = 'video' | 'character';
 
 export type MotionMode = 'motion' | 'replace' | 'recreate';
@@ -431,7 +433,7 @@ export type StylingRefSlot =
 export interface StylingReferenceInput {
   slot: StylingRefSlot;
   url: string;
-  market?: 'cn';
+  market?: PublicAssetMarket;
   sourcePresetId?: string;
   template_id?: string;
   revision?: string;
@@ -513,7 +515,7 @@ export interface ReferenceTemplateVariant {
 
 export interface ReferenceTemplateItem {
   id: string;
-  market?: 'cn';
+  market?: PublicAssetMarket;
   revision?: string;
   default_variant?: string;
   slot: StylingRefSlot | string;

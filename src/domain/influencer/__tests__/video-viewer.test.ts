@@ -185,7 +185,7 @@ describe('FullscreenVideoViewer Apple Photos contract', () => {
     expect(modalSrc).toContain('<FullscreenVideoViewer');
     expect(modalSrc).toContain('mediaKey={task?.task_id}');
     expect(modalSrc).toContain('centerActions={videoCenterActions}');
-    expect(modalSrc).toContain('suspended={confirmingDelete}');
+    expect(modalSrc).toContain('suspended={confirmingDelete || reportingWork}');
     expect(modalSrc).toContain('presentation="modal"');
     expect(modalSrc).toContain('presentation="overlay"');
     expect(modalSrc).not.toContain('previewMediaBox');

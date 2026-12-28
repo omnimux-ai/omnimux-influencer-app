@@ -1,3 +1,4 @@
+import type { AppEdition } from './app-edition';
 import { isRequestTimeoutError } from './network-resilience';
 
 export type AppPlatform = 'ios' | 'android' | 'web';
@@ -152,7 +153,11 @@ export function parsePositiveBuildNumber(raw: unknown): number | null {
 /**
  * Allows `https://` update URLs and, on iOS, bare `itms-beta://` or allowlisted Apple TestFlight hosts.
  */
-export function normalizeSafeUpdateUrl(raw: unknown, platform?: AppPlatform): string | null {
+export function normalizeSafeUpdateUrl(
+  raw: unknown,
+  platform?: AppPlatform,
+  edition: AppEdition = 'cn',
+): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -167,6 +172,14 @@ export function normalizeSafeUpdateUrl(raw: unknown, platform?: AppPlatform): st
     if (parsed.username || parsed.password) return null;
 
     if (parsed.protocol === 'https:') {
+      if (edition === 'global' && (platform === 'ios' || platform === 'android')) {
+        const host = parsed.hostname.toLowerCase();
+        const allowedHosts =
+          platform === 'ios' ? IOS_SYSTEM_LINKING_HOSTS : ANDROID_SYSTEM_LINKING_HOSTS;
+        if (!allowedHosts.has(host)) {
+          return null;
+        }
+      }
       return parsed.toString();
     }
 
@@ -501,13 +514,16 @@ export function evaluateAppUpdate(
   installed: InstalledAppVersion,
   manifest: AppVersionManifest,
   now = Date.now(),
+  edition: AppEdition = 'cn',
 ): UpdateCheckEvaluation {
   const target = manifest[installed.platform];
   const remoteVersion = target?.version ?? manifest.version;
   const remoteBuild = target?.buildNumber ?? null;
   const remoteWebBuildId = target?.webBuildId ?? null;
   const notes = target?.notes && target.notes.length > 0 ? target.notes : manifest.notes;
-  const updateUrl = target?.updateUrl ?? null;
+  const updateUrl = target?.updateUrl
+    ? normalizeSafeUpdateUrl(target.updateUrl, installed.platform, edition)
+    : null;
 
   const currentLabel = formatAppVersionLabel(
     installed.version,

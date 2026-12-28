@@ -16,6 +16,7 @@ function isShareRoute(parsed: URL): boolean {
 
 /**
  * Parses share deep links sent by iOS Share Extension / Android Intent filter:
+ * - starmiro://share?uri=...&kind=video|image
  * - xingjingpai://share?uri=...&kind=video|image
  */
 export function parseShareDeepLink(rawUrl: string): IncomingSharedMedia | null {

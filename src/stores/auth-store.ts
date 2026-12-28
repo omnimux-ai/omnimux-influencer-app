@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 import {
   getApiBaseUrl,
+  getAppEdition,
   getEditionCapabilities,
   getInitialDataMode,
   getWeChatAppId,
@@ -53,7 +54,7 @@ import {
   type PendingPaywallSubmission,
 } from '@/domain/influencer/wallet-recovery';
 import { gatewayApi } from '@/services/api/gateway-client';
-import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
+import { getDefaultAppBillingCatalog } from '@/services/api/starmiro-catalog';
 import { StarmiroAppleAuth } from '../../modules/starmiro-apple-auth';
 import { StarmiroStoreKit } from '../../modules/starmiro-storekit';
 import { StarmiroWeChatAuth } from '../../modules/starmiro-wechat-auth';
@@ -227,7 +228,7 @@ function createInitialMockBillingMe(permanentCredits = INITIAL_MOCK_CREDITS): Ap
   return {
     enabled: true,
     app_account_token: '00000000-0000-5000-8000-000000000000',
-    allow_gateway_wallet_fallback: true,
+    allow_gateway_wallet_fallback: getEditionCapabilities().allowIosWebWalletFallback,
     balances: {
       subscription_quota: 0,
       subscription_credits: 0,
@@ -349,7 +350,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   rawQuota: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS * 50_000 : 0,
   credits: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS : 0,
   bootstrapError: null,
-  billingCatalog: INITIAL_DATA_MODE === 'mock' ? DEFAULT_APP_BILLING_CATALOG : null,
+  billingCatalog:
+    INITIAL_DATA_MODE === 'mock' ? getDefaultAppBillingCatalog(getAppEdition()) : null,
   billingMe: INITIAL_DATA_MODE === 'mock' ? createInitialMockBillingMe() : null,
   billingBusy: false,
   billingError: null,
@@ -527,7 +529,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         appleBound: false,
         rawQuota: INITIAL_MOCK_CREDITS * 50_000,
         credits: INITIAL_MOCK_CREDITS,
-        billingCatalog: DEFAULT_APP_BILLING_CATALOG,
+        billingCatalog: getDefaultAppBillingCatalog(getAppEdition()),
         billingMe: createInitialMockBillingMe(),
         billingBusy: false,
         billingError: null,
@@ -656,7 +658,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       appleBound: false,
       rawQuota: INITIAL_MOCK_CREDITS * 50_000,
       credits: INITIAL_MOCK_CREDITS,
-      billingCatalog: DEFAULT_APP_BILLING_CATALOG,
+      billingCatalog: getDefaultAppBillingCatalog(getAppEdition()),
       billingMe: createInitialMockBillingMe(INITIAL_MOCK_CREDITS),
       onboardingGuideDismissed: false,
       bootstrapError: null,
@@ -1546,7 +1548,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!StarmiroStoreKit.isNativeAvailable()) {
       return;
     }
-    const targetCatalog = catalogOverride ?? get().billingCatalog ?? DEFAULT_APP_BILLING_CATALOG;
+    const targetCatalog =
+      catalogOverride ??
+      get().billingCatalog ??
+      getDefaultAppBillingCatalog(getAppEdition());
     const productIds = collectCatalogAppleProductIds(targetCatalog);
     if (productIds.length === 0) {
       return;
@@ -1873,6 +1878,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   async openWebWallet() {
+    if (Platform.OS === 'ios' && !getEditionCapabilities().allowIosWebWalletFallback) {
+      useToastStore
+        .getState()
+        .show(
+          useLocaleStore.getState().locale === 'en'
+            ? 'Please use App Store in-app purchase on iOS.'
+            : 'iOS 端请使用 App Store 内购充值',
+          'info',
+        );
+      return;
+    }
     set({ paywallAwaiting: true, awaitingWalletRefresh: true });
     if (get().dataMode === 'live') {
       const walletUrl = `${getApiBaseUrl()}/wallet`;

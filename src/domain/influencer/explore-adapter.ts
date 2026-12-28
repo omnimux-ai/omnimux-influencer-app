@@ -1,3 +1,4 @@
+import type { AppLocale } from './app-edition';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS } from './pricing';
 import {
   HOME_FEED_CATEGORY_ORDER,
@@ -103,9 +104,30 @@ const EXPLORE_CATEGORY_LABELS: Record<string, string> = {
   ootd: '穿搭街拍',
 };
 
-export function getExploreCategoryLabel(category: string): string {
+const EXPLORE_CATEGORY_LABELS_EN: Record<string, string> = {
+  all: 'All',
+  recommended: 'For You',
+  favorites: 'Saved',
+  guofeng: 'Eastern',
+  gesture: 'Gesture',
+  jazz: 'Jazz',
+  kpop: 'K-Pop',
+  vibe_transform: 'Transform',
+  ootd: 'OOTD',
+  氛围感: 'Mood',
+  变装卡点: 'Transition',
+  甜妹互动: 'Sweet',
+  质感穿搭: 'Chic',
+  妆造美学: 'Glam',
+  生活随拍: 'Daily',
+};
+
+export function getExploreCategoryLabel(category: string, locale: AppLocale = 'zh-CN'): string {
   const key = category.trim();
   if (!key) return '';
+  if (locale === 'en') {
+    return EXPLORE_CATEGORY_LABELS_EN[key] ?? EXPLORE_CATEGORY_LABELS[key] ?? key;
+  }
   return EXPLORE_CATEGORY_LABELS[key] ?? key;
 }
 

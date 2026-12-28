@@ -1,3 +1,4 @@
+import type { PublicAssetMarket } from './app-edition';
 import type { IdentityStorageScope } from './identity-scope';
 import { isLiveAccountScope } from './identity-scope';
 import {
@@ -82,12 +83,13 @@ function sanitizePersistedPublicAsset(
   raw: unknown,
   dim: StyleDimensionId,
   expectedSelection: PublicStyleSelection,
+  expectedMarket: PublicAssetMarket = APP_PUBLIC_ASSET_MARKET,
 ): PublicStyleAsset | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   const expectedUsage = PUBLIC_STYLE_USAGE[dim];
   if (
-    obj.market !== APP_PUBLIC_ASSET_MARKET ||
+    obj.market !== expectedMarket ||
     obj.usage !== expectedUsage ||
     !isPublicStyleKey(obj.id) ||
     !isPublicStyleKey(obj.revision) ||
@@ -145,7 +147,7 @@ function sanitizePersistedPublicAsset(
 
   return {
     id: obj.id,
-    market: APP_PUBLIC_ASSET_MARKET,
+    market: expectedMarket,
     usage: expectedUsage,
     revision: obj.revision,
     title,
@@ -177,6 +179,7 @@ export function getStyleDefaultKey(entry?: StyleDefaultEntry | null): string {
 export function filterStyleDefaultsForScope(
   defaults: StyleDefaultsByDim,
   scope: IdentityStorageScope | null,
+  expectedMarket: PublicAssetMarket = APP_PUBLIC_ASSET_MARKET,
 ): StyleDefaultsByDim {
   if (!scope) return {};
   const out: StyleDefaultsByDim = {};
@@ -198,7 +201,7 @@ export function filterStyleDefaultsForScope(
     }
     if (entry.kind === 'public' && allowPublic) {
       if (
-        entry.selection.market === APP_PUBLIC_ASSET_MARKET &&
+        entry.selection.market === expectedMarket &&
         entry.selection.ref.usage === PUBLIC_STYLE_USAGE[dim]
       ) {
         out[dim] = { ...entry };
@@ -215,7 +218,10 @@ export function serializeStyleDefaultsPayload(defaults: StyleDefaultsByDim): str
   });
 }
 
-export function parseStyleDefaultsPayloadRaw(raw: string): StyleDefaultsByDim {
+export function parseStyleDefaultsPayloadRaw(
+  raw: string,
+  expectedMarket: PublicAssetMarket = APP_PUBLIC_ASSET_MARKET,
+): StyleDefaultsByDim {
   const out: StyleDefaultsByDim = {};
   if (!raw || typeof raw !== 'string') {
     return out;
@@ -286,7 +292,7 @@ export function parseStyleDefaultsPayloadRaw(raw: string): StyleDefaultsByDim {
       const ref = rawRef as Record<string, unknown>;
       const title = cleanOptionalString(sel.title);
       if (
-        sel.market !== APP_PUBLIC_ASSET_MARKET ||
+        sel.market !== expectedMarket ||
         ref.usage !== PUBLIC_STYLE_USAGE[dim] ||
         !isPublicStyleKey(ref.asset_id) ||
         !isPublicStyleKey(ref.revision) ||
@@ -300,7 +306,7 @@ export function parseStyleDefaultsPayloadRaw(raw: string): StyleDefaultsByDim {
       const width = cleanPositiveInt(sel.width);
       const height = cleanPositiveInt(sel.height);
       const selection: PublicStyleSelection = {
-        market: APP_PUBLIC_ASSET_MARKET,
+        market: expectedMarket,
         ref: {
           asset_id: ref.asset_id,
           revision: ref.revision,
@@ -312,7 +318,7 @@ export function parseStyleDefaultsPayloadRaw(raw: string): StyleDefaultsByDim {
         ...(width ? { width } : {}),
         ...(height ? { height } : {}),
       };
-      const asset = sanitizePersistedPublicAsset(obj.asset, dim, selection);
+      const asset = sanitizePersistedPublicAsset(obj.asset, dim, selection, expectedMarket);
       out[dim] = {
         kind: 'public',
         selection,
@@ -330,11 +336,16 @@ export function validateStyleDefaults(params: {
   scope: IdentityStorageScope | null;
   history: StyleReferenceHistoryByDim;
   mockPresetIdsByDim?: Readonly<Partial<Record<StyleDimensionId, readonly string[]>>>;
+  expectedMarket?: PublicAssetMarket;
 }): {
   validDefaults: StyleDefaultsByDim;
   prunedDims: StyleDimensionId[];
 } {
-  const scoped = filterStyleDefaultsForScope(params.defaults, params.scope);
+  const scoped = filterStyleDefaultsForScope(
+    params.defaults,
+    params.scope,
+    params.expectedMarket ?? APP_PUBLIC_ASSET_MARKET,
+  );
   const validDefaults: StyleDefaultsByDim = {};
   const prunedDims: StyleDimensionId[] = [];
 
@@ -384,6 +395,7 @@ export function applyStyleDefaultsToDraft(params: {
   currentPublicAssets: Partial<Record<StyleDimensionId, PublicStyleAsset>>;
   currentSelectionOrder: readonly StyleDimensionId[];
   onlyUnselectedDims?: boolean;
+  expectedMarket?: PublicAssetMarket;
 }): {
   styleOverrides: StyleOverrides;
   styleCustomImages: StyleCustomImages;
@@ -394,6 +406,7 @@ export function applyStyleDefaultsToDraft(params: {
   appliedDims: StyleDimensionId[];
 } {
   const onlyUnselected = params.onlyUnselectedDims !== false;
+  const expectedMarket = params.expectedMarket ?? APP_PUBLIC_ASSET_MARKET;
   const styleOverrides: StyleOverrides = { ...params.currentOverrides };
   const styleCustomImages: StyleCustomImages = { ...params.currentCustomImages };
   const styleExtracts: Partial<Record<StyleDimensionId, StyleExtractRecord>> = {
@@ -445,7 +458,7 @@ export function applyStyleDefaultsToDraft(params: {
 
     if (entry.kind === 'public') {
       if (
-        entry.selection.market !== APP_PUBLIC_ASSET_MARKET ||
+        entry.selection.market !== expectedMarket ||
         entry.selection.ref.usage !== PUBLIC_STYLE_USAGE[dim]
       ) {
         continue;
@@ -540,8 +553,10 @@ export function canSetActiveStyleAsDefault(params: {
   customImage?: RefImageItem | null;
   publicSelection?: PublicStyleSelection | null;
   historyItems: readonly StyleReferenceHistoryItem[];
+  expectedMarket?: PublicAssetMarket;
 }): boolean {
   const { dim, mode, overrideId, customImage, publicSelection, historyItems } = params;
+  const expectedMarket = params.expectedMarket ?? APP_PUBLIC_ASSET_MARKET;
   if (!overrideId || overrideId === FOLLOW_STYLE_OVERRIDE_ID) {
     return false;
   }
@@ -551,7 +566,7 @@ export function canSetActiveStyleAsDefault(params: {
   if (mode === 'live') {
     return Boolean(
       publicSelection &&
-        publicSelection.market === APP_PUBLIC_ASSET_MARKET &&
+        publicSelection.market === expectedMarket &&
         publicSelection.ref.usage === PUBLIC_STYLE_USAGE[dim] &&
         publicStyleReferenceKey(publicSelection.ref) === overrideId,
     );
@@ -568,6 +583,7 @@ export function resolveDefaultStyleEntryFromActive(params: {
   publicAsset?: PublicStyleAsset | null;
   historyItems: readonly StyleReferenceHistoryItem[];
   now?: number;
+  expectedMarket?: PublicAssetMarket;
 }): StyleDefaultEntry | null {
   const now = params.now ?? Date.now();
   if (
@@ -578,6 +594,7 @@ export function resolveDefaultStyleEntryFromActive(params: {
       customImage: params.customImage,
       publicSelection: params.publicSelection,
       historyItems: params.historyItems,
+      expectedMarket: params.expectedMarket,
     })
   ) {
     return null;
@@ -656,7 +673,7 @@ function buildSynthesizedPublicStyleCard(
 
   const fallbackAsset: PublicStyleAsset = {
     id: selection.ref.asset_id,
-    market: APP_PUBLIC_ASSET_MARKET,
+    market: selection.market,
     usage: selection.ref.usage,
     revision: selection.ref.revision,
     title: selection.title,

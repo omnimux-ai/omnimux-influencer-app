@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
-import { getUpdateCheckUrl, getWebBuildId } from '@/config/env';
+import { getAppEdition, getUpdateCheckUrl, getWebBuildId } from '@/config/env';
 import {
   buildUpdateCheckRequestUrl,
   evaluateAppUpdate,
@@ -103,7 +103,7 @@ export async function checkForAppUpdate(opts?: {
     throw new AppUpdateCheckError('invalid_manifest', '暂时无法获取最新版本信息，请稍后重试');
   }
 
-  return evaluateAppUpdate(installed, manifest);
+  return evaluateAppUpdate(installed, manifest, Date.now(), getAppEdition());
 }
 
 /**

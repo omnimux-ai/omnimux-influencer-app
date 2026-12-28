@@ -11,6 +11,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
+import { getDefaultCurrency } from '@/config/env';
 import {
   buildSubscriptionBenefitGrid,
   buildSubscriptionPlanCards,
@@ -26,6 +27,7 @@ import {
   type PlanBenefitIconKey,
   type StorePriceMap,
 } from '@/domain/influencer/app-billing';
+import { useLocale, useT } from '@/i18n';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -69,6 +71,9 @@ function renderBenefitIcon(id: PlanBenefitIconKey, color: string) {
 
 export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
   const accent = useThemeAccent();
+  const t = useT();
+  const locale = useLocale();
+  const fallbackCurrency = getDefaultCurrency();
   const {
     tab,
     onTabChange,
@@ -105,7 +110,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
 
   const benefitItems =
     tab === 'subscription' && activeProduct
-      ? buildSubscriptionBenefitGrid(activeProduct)
+      ? buildSubscriptionBenefitGrid(activeProduct, locale)
       : [];
 
   const scrollCardIntoView = useCallback((index: number, count: number, animated: boolean) => {
@@ -148,13 +153,23 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
 
   const renderPlanCard = (product: AppBillingProduct, isRail: boolean) => {
     const selected = product.sku_code === (activeProduct?.sku_code ?? '');
-    const primaryPrice = resolveProductPrimaryDisplayPrice(product, storePrices);
+    const primaryPrice = resolveProductPrimaryDisplayPrice(
+      product,
+      storePrices,
+      fallbackCurrency,
+    );
     const priceParts = splitDisplayPrice(primaryPrice.displayPrice);
-    const cardTitle = formatPlanCardTitle(product);
+    const cardTitle = formatPlanCardTitle(product, locale);
     const monthlyPeer =
       tab === 'subscription' ? findMonthlyPeerPlan(product, subscriptions) : null;
-    const subLabel = formatPlanCardSubLabel(product, storePrices);
-    const footerLabel = formatPlanCardFooterLabel(product, monthlyPeer, storePrices);
+    const subLabel = formatPlanCardSubLabel(product, storePrices, locale, fallbackCurrency);
+    const footerLabel = formatPlanCardFooterLabel(
+      product,
+      monthlyPeer,
+      storePrices,
+      locale,
+      fallbackCurrency,
+    );
 
     return (
       <SpringPressable
@@ -251,8 +266,8 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
         value={tab}
         onChange={onTabChange}
         options={[
-          { value: 'subscription', label: '会员订阅' },
-          { value: 'addon_pack', label: '星钻加油' },
+          { value: 'subscription', label: t('billing.tabSubscription') },
+          { value: 'addon_pack', label: t('billing.tabAddon') },
         ]}
       />
 
@@ -260,7 +275,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeaderRow}>
             <View style={styles.headerHairline} />
-            <Text style={styles.sectionHeaderTitle}>专享权益</Text>
+            <Text style={styles.sectionHeaderTitle}>{t('billing.benefitsTitle')}</Text>
             <View style={styles.headerHairline} />
           </View>
           <View style={styles.benefitPanel}>
@@ -301,7 +316,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
         <View style={styles.sectionHeaderRow}>
           <View style={styles.headerHairline} />
           <Text style={styles.sectionHeaderTitle}>
-            {tab === 'subscription' ? '选择套餐' : '选择加油包'}
+            {tab === 'subscription' ? t('billing.selectPlan') : t('billing.selectAddon')}
           </Text>
           <View style={styles.headerHairline} />
         </View>
@@ -330,38 +345,38 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
 
       {activeProduct ? (
         <Text style={styles.disclosure}>
-          {formatBillingRenewalDisclosure(activeProduct, storePrices)}
+          {formatBillingRenewalDisclosure(activeProduct, storePrices, locale, fallbackCurrency)}
         </Text>
       ) : null}
 
       <View style={styles.legalRow}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="恢复购买"
+          accessibilityLabel={t('billing.restorePurchases')}
           disabled={busy}
           onPress={onRestorePurchases}
           style={({ pressed }) => [styles.legalLink, pressed && styles.pressed]}
         >
-          <Text style={styles.legalLinkText}>恢复购买</Text>
+          <Text style={styles.legalLinkText}>{t('billing.restorePurchases')}</Text>
         </Pressable>
         {onOpenTerms ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="服务条款"
+            accessibilityLabel={t('auth.terms')}
             onPress={onOpenTerms}
             style={({ pressed }) => [styles.legalLink, pressed && styles.pressed]}
           >
-            <Text style={styles.legalLinkText}>服务条款</Text>
+            <Text style={styles.legalLinkText}>{t('auth.terms')}</Text>
           </Pressable>
         ) : null}
         {onOpenPrivacy ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="隐私政策"
+            accessibilityLabel={t('auth.privacy')}
             onPress={onOpenPrivacy}
             style={({ pressed }) => [styles.legalLink, pressed && styles.pressed]}
           >
-            <Text style={styles.legalLinkText}>隐私政策</Text>
+            <Text style={styles.legalLinkText}>{t('auth.privacy')}</Text>
           </Pressable>
         ) : null}
       </View>

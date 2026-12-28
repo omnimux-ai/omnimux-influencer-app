@@ -1,3 +1,5 @@
+import type { AppCurrency, AppLocale } from './app-edition';
+
 export interface AppProductBenefits {
   daily_free_styling_1k: number;
   unlimited_image_upscale: boolean;
@@ -206,14 +208,16 @@ export function selectRestoreTransactionIdsToFinish(
 
 export function formatRestorePurchasesFeedback(
   result: Pick<AppBillingRestoreResult, 'restored_count' | 'replayed_count' | 'failed_count'>,
+  locale: AppLocale = 'zh-CN',
 ): RestorePurchasesFeedback {
+  const isEn = locale === 'en';
   if (
     !Number.isFinite(result.restored_count) ||
     !Number.isFinite(result.replayed_count) ||
     !Number.isFinite(result.failed_count)
   ) {
     return {
-      message: '购买记录同步结果异常，请稍后重试',
+      message: isEn ? 'Unable to verify restore result. Please try again.' : '购买记录同步结果异常，请稍后重试',
       tone: 'error',
       ok: false,
     };
@@ -222,36 +226,47 @@ export function formatRestorePurchasesFeedback(
   const failed = Math.max(0, result.failed_count);
   if (failed > 0 && synced > 0) {
     return {
-      message: `已同步 ${synced} 笔购买记录，另有 ${failed} 笔核验失败，请稍后重试`,
+      message: isEn
+        ? `Restored ${synced} purchase(s), ${failed} could not be verified. Please retry.`
+        : `已同步 ${synced} 笔购买记录，另有 ${failed} 笔核验失败，请稍后重试`,
       tone: 'error',
       ok: false,
     };
   }
   if (failed > 0) {
     return {
-      message: `${failed} 笔购买记录核验失败，请稍后重试`,
+      message: isEn
+        ? `Could not verify ${failed} purchase(s). Please try again.`
+        : `${failed} 笔购买记录核验失败，请稍后重试`,
       tone: 'error',
       ok: false,
     };
   }
   if (synced === 0) {
     return {
-      message: '未发现可恢复的购买记录',
+      message: isEn ? 'No previous purchases found to restore.' : '未发现可恢复的购买记录',
       tone: 'info',
       ok: true,
     };
   }
   return {
-    message: `已同步 ${synced} 笔购买记录`,
+    message: isEn ? `Restored ${synced} purchase(s).` : `已同步 ${synced} 笔购买记录`,
     tone: 'success',
     ok: true,
   };
 }
 
-export function formatCnyFromCents(cents: number): string {
+export function formatMoneyFromCents(cents: number, currency: AppCurrency = 'CNY'): string {
   const safe = Math.max(0, Math.round(cents));
-  const yuan = safe / 100;
-  return Number.isInteger(yuan) ? `¥${yuan}` : `¥${yuan.toFixed(1)}`;
+  const value = safe / 100;
+  if (currency === 'USD') {
+    return Number.isInteger(value) ? `$${value}` : `$${value.toFixed(2)}`;
+  }
+  return Number.isInteger(value) ? `¥${value}` : `¥${value.toFixed(1)}`;
+}
+
+export function formatCnyFromCents(cents: number): string {
+  return formatMoneyFromCents(cents, 'CNY');
 }
 
 const BIDI_EDGE_RE = /^[\s\u200E\u200F\u202A-\u202E\u2066-\u2069]+|[\s\u200E\u200F\u202A-\u202E\u2066-\u2069]+$/g;
@@ -515,9 +530,10 @@ export function splitDisplayPrice(displayPrice: string): SplitDisplayPrice {
 
 function getPriceCurrencyAffixes(
   storePrice: LocalizedStorePrice | null,
+  fallbackCurrency: AppCurrency = 'CNY',
 ): { prefix: string; suffix: string } {
   if (!storePrice) {
-    return { prefix: '¥', suffix: '' };
+    return { prefix: fallbackCurrency === 'USD' ? '$' : '¥', suffix: '' };
   }
   const parts = splitDisplayPrice(storePrice.display_price);
   if (!parts.prefix && !parts.suffix) {
@@ -534,23 +550,25 @@ function formatDerivedCurrencyAmount(
   storePrice: LocalizedStorePrice | null,
   digits: number,
   stripWholeDecimals = false,
+  fallbackCurrency: AppCurrency = 'CNY',
 ): string {
   const safe = Math.max(0, amount);
   const formatted =
     stripWholeDecimals && Number.isInteger(safe) ? String(safe) : safe.toFixed(digits);
-  const affixes = getPriceCurrencyAffixes(storePrice);
+  const affixes = getPriceCurrencyAffixes(storePrice, fallbackCurrency);
   return `${affixes.prefix}${formatted}${affixes.suffix}`;
 }
 
 export function resolveProductRegularDisplayPrice(
   product: Pick<AppBillingProduct, 'apple_product_id' | 'price_cents'>,
   storePrices?: StorePriceMap | null,
+  fallbackCurrency: AppCurrency = 'CNY',
 ): string {
   const storePrice = findLocalizedStorePrice(product, storePrices);
   if (storePrice) {
     return storePrice.display_price;
   }
-  return formatCnyFromCents(product.price_cents);
+  return formatMoneyFromCents(product.price_cents, fallbackCurrency);
 }
 
 /**
@@ -564,6 +582,7 @@ export function resolveProductIntroDisplayPrice(
     'apple_product_id' | 'product_type' | 'intro_price_cents' | 'intro_period'
   >,
   storePrices?: StorePriceMap | null,
+  fallbackCurrency: AppCurrency = 'CNY',
 ): string | null {
   if (
     product.product_type !== 'subscription' ||
@@ -589,7 +608,7 @@ export function resolveProductIntroDisplayPrice(
     }
     return introPrice;
   }
-  return formatCnyFromCents(product.intro_price_cents);
+  return formatMoneyFromCents(product.intro_price_cents, fallbackCurrency);
 }
 
 export function resolveProductPrimaryDisplayPrice(
@@ -598,13 +617,14 @@ export function resolveProductPrimaryDisplayPrice(
     'apple_product_id' | 'product_type' | 'price_cents' | 'intro_price_cents' | 'intro_period'
   >,
   storePrices?: StorePriceMap | null,
+  fallbackCurrency: AppCurrency = 'CNY',
 ): { displayPrice: string; isIntroWeekly: boolean } {
-  const intro = resolveProductIntroDisplayPrice(product, storePrices);
+  const intro = resolveProductIntroDisplayPrice(product, storePrices, fallbackCurrency);
   if (intro) {
     return { displayPrice: intro, isIntroWeekly: true };
   }
   return {
-    displayPrice: resolveProductRegularDisplayPrice(product, storePrices),
+    displayPrice: resolveProductRegularDisplayPrice(product, storePrices, fallbackCurrency),
     isIntroWeekly: false,
   };
 }
@@ -615,18 +635,26 @@ export function resolveProductPrimaryButtonLabel(
     'apple_product_id' | 'product_type' | 'price_cents' | 'intro_price_cents' | 'intro_period'
   >,
   storePrices?: StorePriceMap | null,
+  locale: AppLocale = 'zh-CN',
+  fallbackCurrency: AppCurrency = 'CNY',
 ): string {
-  const primary = resolveProductPrimaryDisplayPrice(product, storePrices);
-  return primary.isIntroWeekly ? `${primary.displayPrice} 首周` : primary.displayPrice;
+  const primary = resolveProductPrimaryDisplayPrice(product, storePrices, fallbackCurrency);
+  if (primary.isIntroWeekly) {
+    return locale === 'en' ? `${primary.displayPrice} 1st wk` : `${primary.displayPrice} 首周`;
+  }
+  return primary.displayPrice;
 }
 
 export function formatYearlyMonthlyAverage(
   product: Pick<AppBillingProduct, 'apple_product_id' | 'price_cents'>,
   storePrices?: StorePriceMap | null,
+  locale: AppLocale = 'zh-CN',
+  fallbackCurrency: AppCurrency = 'CNY',
 ): string {
   const storePrice = findLocalizedStorePrice(product, storePrices);
   const amount = storePrice ? storePrice.price : product.price_cents / 100;
-  return `月均 ${formatDerivedCurrencyAmount(amount / 12, storePrice, 1, true)}`;
+  const formatted = formatDerivedCurrencyAmount(amount / 12, storePrice, 1, true, fallbackCurrency);
+  return locale === 'en' ? `${formatted}/mo avg` : `月均 ${formatted}`;
 }
 
 export function resolveEffectiveCredits(
@@ -869,8 +897,33 @@ export function partitionSubscriptionCatalog(
 export function formatBillingRenewalDisclosure(
   product: AppBillingProduct,
   storePrices?: StorePriceMap | null,
+  locale: AppLocale = 'zh-CN',
+  fallbackCurrency: AppCurrency = 'CNY',
 ): string {
-  const full = resolveProductRegularDisplayPrice(product, storePrices);
+  const full = resolveProductRegularDisplayPrice(product, storePrices, fallbackCurrency);
+  const intro = resolveProductIntroDisplayPrice(product, storePrices, fallbackCurrency);
+  if (locale === 'en') {
+    if (product.product_type === 'addon_pack') {
+      return `One-time payment of ${full} for ${product.grant_credits} Gems. Never expires and does not auto-renew.`;
+    }
+    if (isNonRenewingSubscription(product)) {
+      const days = product.benefits.duration_days || 7;
+      const limitNote = product.benefits.new_user_only ? ' Limit 1 per new account.' : '';
+      return `One-time payment of ${full} for ${days}-day access with ${product.grant_credits} Gems. Does not auto-renew.${limitNote}`;
+    }
+    const periodEn =
+      product.billing_period === 'weekly'
+        ? 'week'
+        : product.billing_period === 'quarterly'
+          ? 'quarter'
+          : product.billing_period === 'yearly'
+            ? 'year'
+            : 'month';
+    if (intro) {
+      return `Charged ${intro} for the first week, then automatically renews at ${full}/${periodEn} via your Apple Account unless canceled at least 24 hours before renewal in Settings.`;
+    }
+    return `Charged to your Apple Account at confirmation and renews automatically at ${full}/${periodEn} unless canceled at least 24 hours before the current period ends in Settings.`;
+  }
   if (product.product_type === 'addon_pack') {
     return `一次性支付 ${full} 购买 ${product.grant_credits} 星钻，永久有效，不会自动续费。`;
   }
@@ -887,7 +940,6 @@ export function formatBillingRenewalDisclosure(
         : product.billing_period === 'yearly'
           ? '每年'
           : '每月';
-  const intro = resolveProductIntroDisplayPrice(product, storePrices);
   if (intro) {
     return `首周 ${intro}，到期后按 ${full} ${periodLabel}自动续费，可在 Apple ID 订阅设置中提前 24 小时随时取消。`;
   }
@@ -993,11 +1045,20 @@ export function shouldPromptFreeOnboardingMultiview(input: {
   );
 }
 
-export function formatShortResetDate(unixSeconds: number, isExpiringOnce = false): string {
+export function formatShortResetDate(
+  unixSeconds: number,
+  isExpiringOnce = false,
+  locale: AppLocale = 'zh-CN',
+): string {
   if (!unixSeconds || unixSeconds <= 0) return '';
   const d = new Date(unixSeconds * 1000);
   const m = d.getMonth() + 1;
   const day = d.getDate();
+  if (locale === 'en') {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const label = `${months[d.getMonth()] ?? m} ${day}`;
+    return isExpiringOnce ? `Expires ${label}` : `Resets ${label}`;
+  }
   return isExpiringOnce ? `${m} 月 ${day} 日到期` : `${m} 月 ${day} 日重置`;
 }
 
@@ -1021,8 +1082,67 @@ export interface PlanBenefitItem {
  * Projects an AppBillingProduct's real contract entitlements onto a fixed
  * 6-item benefit grid so switching plans updates state without fabricating perks.
  */
-export function buildSubscriptionBenefitGrid(product: AppBillingProduct): PlanBenefitItem[] {
+export function buildSubscriptionBenefitGrid(
+  product: AppBillingProduct,
+  locale: AppLocale = 'zh-CN',
+): PlanBenefitItem[] {
   const { benefits } = product;
+  if (locale === 'en') {
+    return [
+      {
+        id: 'credits',
+        title: 'Plan Gems',
+        value: isNonRenewingSubscription(product)
+          ? `${product.grant_credits} / ${product.benefits.duration_days || 7}d`
+          : product.billing_period === 'weekly'
+            ? `${product.grant_credits} / wk`
+            : `${product.grant_credits} / mo`,
+        included: true,
+        highlighted: true,
+      },
+      {
+        id: 'styling',
+        title: 'Daily Styling',
+        value:
+          benefits.daily_free_styling_1k > 0
+            ? `${benefits.daily_free_styling_1k} free 1K/day`
+            : 'Pay per use',
+        included: benefits.daily_free_styling_1k > 0,
+        highlighted: benefits.daily_free_styling_1k >= 10,
+      },
+      {
+        id: 'upscale',
+        title: 'HD Upscale',
+        value: benefits.unlimited_image_upscale ? 'Unlimited' : 'Pay per use',
+        included: benefits.unlimited_image_upscale,
+        highlighted: false,
+      },
+      {
+        id: 'identities',
+        title: 'Saved Looks',
+        value: benefits.max_identities > 0 ? `Up to ${benefits.max_identities}` : 'Standard',
+        included: benefits.max_identities > 0,
+        highlighted: benefits.max_identities >= 10,
+      },
+      {
+        id: 'multiview',
+        title: '2K Multi-View',
+        value:
+          benefits.quarterly_free_multiview > 0
+            ? `${benefits.quarterly_free_multiview} / qtr`
+            : 'Not included',
+        included: benefits.quarterly_free_multiview > 0,
+        highlighted: benefits.quarterly_free_multiview > 0,
+      },
+      {
+        id: 'priority',
+        title: 'Fast Queue',
+        value: benefits.priority_queue ? 'Priority' : 'Not included',
+        included: benefits.priority_queue,
+        highlighted: benefits.priority_queue,
+      },
+    ];
+  }
   return [
     {
       id: 'credits',
@@ -1082,7 +1202,25 @@ export function buildSubscriptionBenefitGrid(product: AppBillingProduct): PlanBe
 export function formatPlanCardSubLabel(
   product: AppBillingProduct,
   storePrices?: StorePriceMap | null,
+  locale: AppLocale = 'zh-CN',
+  fallbackCurrency: AppCurrency = 'CNY',
 ): string {
+  if (locale === 'en') {
+    if (product.product_type === 'addon_pack') {
+      return 'Never expires';
+    }
+    if (isNonRenewingSubscription(product)) {
+      const days = product.benefits.duration_days || 7;
+      return `${days}d ${product.grant_credits} Gems`;
+    }
+    if (resolveProductIntroDisplayPrice(product, storePrices, fallbackCurrency)) {
+      return `1st wk ${product.grant_credits} Gems`;
+    }
+    if (product.billing_period === 'weekly') {
+      return `${product.grant_credits} Gems/wk`;
+    }
+    return `${product.grant_credits} Gems/mo`;
+  }
   if (product.product_type === 'addon_pack') {
     return '永久有效';
   }
@@ -1090,7 +1228,7 @@ export function formatPlanCardSubLabel(
     const days = product.benefits.duration_days || 7;
     return `${days} 天 ${product.grant_credits} 星钻`;
   }
-  if (resolveProductIntroDisplayPrice(product, storePrices)) {
+  if (resolveProductIntroDisplayPrice(product, storePrices, fallbackCurrency)) {
     return `首周 ${product.grant_credits} 星钻`;
   }
   if (product.billing_period === 'weekly') {
@@ -1099,9 +1237,13 @@ export function formatPlanCardSubLabel(
   return `每月 ${product.grant_credits} 星钻`;
 }
 
-export function formatPlanCardTitle(product: AppBillingProduct): string {
+export function formatPlanCardTitle(
+  product: AppBillingProduct,
+  locale: AppLocale = 'zh-CN',
+): string {
+  const isEn = locale === 'en';
   if (product.product_type === 'addon_pack') {
-    return `${product.grant_credits} 星钻`;
+    return isEn ? `${product.grant_credits} Gems` : `${product.grant_credits} 星钻`;
   }
   if (
     product.benefits.tier_code === 'starter' ||
@@ -1109,17 +1251,17 @@ export function formatPlanCardTitle(product: AppBillingProduct): string {
       Boolean(product.benefits.new_user_only) &&
       (product.benefits.duration_days || 7) === 7)
   ) {
-    return '新人周卡';
+    return isEn ? 'Starter Week' : '新人周卡';
   }
   if (product.benefits.tier_code === 'weekly') {
-    if (product.billing_period === 'monthly') return '周更包月';
-    if (product.billing_period === 'yearly') return '周更包年';
-    if (product.billing_period === 'quarterly') return '周更包季';
+    if (product.billing_period === 'monthly') return isEn ? 'Creator Monthly' : '周更包月';
+    if (product.billing_period === 'yearly') return isEn ? 'Creator Yearly' : '周更包年';
+    if (product.billing_period === 'quarterly') return isEn ? 'Creator Quarterly' : '周更包季';
   }
   if (product.benefits.tier_code === 'daily') {
-    if (product.billing_period === 'monthly') return '日更包月';
-    if (product.billing_period === 'yearly') return '日更包年';
-    if (product.billing_period === 'quarterly') return '日更包季';
+    if (product.billing_period === 'monthly') return isEn ? 'Studio Monthly' : '日更包月';
+    if (product.billing_period === 'yearly') return isEn ? 'Studio Yearly' : '日更包年';
+    if (product.billing_period === 'quarterly') return isEn ? 'Studio Quarterly' : '日更包季';
   }
   return product.title;
 }
@@ -1160,23 +1302,34 @@ export function formatPlanCardFooterLabel(
   product: AppBillingProduct,
   monthlyPeer?: AppBillingProduct | null,
   storePrices?: StorePriceMap | null,
+  locale: AppLocale = 'zh-CN',
+  fallbackCurrency: AppCurrency = 'CNY',
 ): string {
+  const isEn = locale === 'en';
   const storePrice = findLocalizedStorePrice(product, storePrices);
   const amount = storePrice ? storePrice.price : product.price_cents / 100;
   if (product.product_type === 'addon_pack') {
     if (product.grant_credits > 0) {
-      return `约 ${formatDerivedCurrencyAmount(amount / product.grant_credits, storePrice, 2)}/钻`;
+      const unit = formatDerivedCurrencyAmount(
+        amount / product.grant_credits,
+        storePrice,
+        2,
+        false,
+        fallbackCurrency,
+      );
+      return isEn ? `${unit}/gem` : `约 ${unit}/钻`;
     }
     return '';
   }
   if (isNonRenewingSubscription(product)) {
-    return '不自动续费';
+    return isEn ? 'No auto-renew' : '不自动续费';
   }
-  if (resolveProductIntroDisplayPrice(product, storePrices)) {
-    return `次周 ${resolveProductRegularDisplayPrice(product, storePrices)}/周`;
+  if (resolveProductIntroDisplayPrice(product, storePrices, fallbackCurrency)) {
+    const reg = resolveProductRegularDisplayPrice(product, storePrices, fallbackCurrency);
+    return isEn ? `Then ${reg}/wk` : `次周 ${reg}/周`;
   }
   if (product.billing_period === 'yearly') {
-    const monthlyText = formatYearlyMonthlyAverage(product, storePrices);
+    const monthlyText = formatYearlyMonthlyAverage(product, storePrices, locale, fallbackCurrency);
     if (monthlyPeer) {
       const peerStore = findLocalizedStorePrice(monthlyPeer, storePrices);
       const comparable =
@@ -1191,7 +1344,7 @@ export function formatPlanCardFooterLabel(
         const peerAmount = peerStore ? peerStore.price : monthlyPeer.price_cents / 100;
         if (peerAmount > 0 && peerAmount * 12 > amount) {
           const savePct = Math.round((1 - amount / (peerAmount * 12)) * 100);
-          return `${monthlyText} 省 ${savePct}%`;
+          return isEn ? `${monthlyText} Save ${savePct}%` : `${monthlyText} 省 ${savePct}%`;
         }
       }
     }
@@ -1199,7 +1352,7 @@ export function formatPlanCardFooterLabel(
       return monthlyText;
     }
     if (product.benefits.quarterly_free_multiview > 0) {
-      return '含年度权益';
+      return isEn ? 'Annual perks' : '含年度权益';
     }
   }
   const weeks =
@@ -1210,5 +1363,12 @@ export function formatPlanCardFooterLabel(
         : product.billing_period === 'monthly'
           ? 4.33
           : 1;
-  return `约 ${formatDerivedCurrencyAmount(amount / weeks, storePrice, 1)}/周`;
+  const perWeek = formatDerivedCurrencyAmount(
+    amount / weeks,
+    storePrice,
+    1,
+    false,
+    fallbackCurrency,
+  );
+  return isEn ? `${perWeek}/wk` : `约 ${perWeek}/周`;
 }

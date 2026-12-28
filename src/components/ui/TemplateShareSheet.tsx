@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { AlertCircle, Check, Copy, Share2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
-import { getWebOrigin } from '@/config/env';
+import { getAppDeepLinkScheme, getAppEdition, getWebOrigin } from '@/config/env';
 import {
   buildTemplateSharePayload,
   formatShareAppUnavailableMessage,
@@ -11,6 +11,7 @@ import {
   type NativeShareAppTarget,
   type TemplateShareTargetId,
 } from '@/domain/influencer/template-share';
+import { useLocale, useT } from '@/i18n';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import {
   canUseWebNativeShare,
@@ -50,6 +51,9 @@ interface NoticeState {
 
 export function TemplateShareSheet(props: TemplateShareSheetProps) {
   const { visible, template, onClose, onShareComplete } = props;
+  const t = useT();
+  const locale = useLocale();
+  const edition = getAppEdition();
   const activeTemplateId = visible && template ? template.id : null;
   const activeTemplateTitle = visible && template ? template.title : '';
 
@@ -59,8 +63,10 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
       id: activeTemplateId,
       title: activeTemplateTitle,
       webOrigin: getWebOrigin(),
+      deepLinkScheme: getAppDeepLinkScheme(),
+      locale,
     });
-  }, [activeTemplateId, activeTemplateTitle]);
+  }, [activeTemplateId, activeTemplateTitle, locale]);
 
   const channels = useMemo(() => {
     const platform =
@@ -68,8 +74,9 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
     return resolveVisibleShareChannels({
       platform,
       canUseWebShare: canUseWebNativeShare(),
+      edition,
     });
-  }, []);
+  }, [edition]);
 
   const activeSessionKey = visible && sharePayload ? sharePayload.templateId : null;
   const [prevSessionKey, setPrevSessionKey] = useState<string | null>(activeSessionKey);
@@ -107,10 +114,10 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
         setCopyError(null);
       } else {
         setCopyState('failed');
-        setCopyError(result.error ?? '未能自动复制，请点右侧复制');
+        setCopyError(result.error ?? t('share.copyFailed'));
       }
     });
-  }, [visible, sharePayload]);
+  }, [visible, sharePayload, t]);
 
   const ensureCopied = useCallback(
     async (seq: number): Promise<boolean> => {
@@ -170,7 +177,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
       } else if (outcome === 'unavailable' || outcome === 'failed') {
         setNotice({
           tone: 'info',
-          message: '系统分享暂不可用，链接已复制，可直接粘贴',
+          message: t('share.systemUnavailable'),
         });
       }
     } finally {
@@ -179,7 +186,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
         setLaunchingChannel(null);
       }
     }
-  }, [ensureCopied, onClose, onShareComplete, sharePayload, template]);
+  }, [ensureCopied, onClose, onShareComplete, sharePayload, t, template]);
 
   const handleOpenApp = useCallback(
     async (target: NativeShareAppTarget) => {
@@ -198,8 +205,8 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
         } else {
           setNotice({
             tone: 'info',
-            message: formatShareAppUnavailableMessage(target.label),
-            actionLabel: '更多应用',
+            message: formatShareAppUnavailableMessage(target.label, locale),
+            actionLabel: t('share.moreApps'),
             onAction: () => {
               void handleSystemShare();
             },
@@ -212,7 +219,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
         }
       }
     },
-    [ensureCopied, handleSystemShare, onClose, onShareComplete, sharePayload, template],
+    [ensureCopied, handleSystemShare, locale, onClose, onShareComplete, sharePayload, t, template],
   );
 
   const renderStatusRow = () => {
@@ -221,7 +228,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
         <View style={styles.statusRow}>
           <ActivityIndicator size="small" color={COLORS.textSecondary} />
           <Text style={styles.statusMuted} numberOfLines={1}>
-            正在复制链接
+            {t('share.copying')}
           </Text>
         </View>
       );
@@ -231,7 +238,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
         <View style={styles.statusRow}>
           <Check size={14} color={COLORS.success} strokeWidth={2.2} />
           <Text style={styles.statusSuccess} numberOfLines={1}>
-            {copyState === 'auto_copied' ? '已自动复制链接' : '已复制分享链接'}
+            {copyState === 'auto_copied' ? t('share.autoCopied') : t('share.manualCopied')}
           </Text>
         </View>
       );
@@ -241,7 +248,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
         <View style={styles.statusRow}>
           <AlertCircle size={14} color={COLORS.error} strokeWidth={2} />
           <Text style={styles.statusError} numberOfLines={1}>
-            {copyError ? '未能自动复制，请点右侧复制' : '复制失败，请重试'}
+            {copyError ? t('share.copyFailed') : t('share.copyFailed')}
           </Text>
         </View>
       );
@@ -266,7 +273,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
       visible={isSheetVisible}
       presentation="overlay"
       sheetSize="auto"
-      title="分享模板"
+      title={t('share.title')}
       onClose={onClose}
     >
       {template ? (
@@ -300,7 +307,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
                 style={styles.copyPill}
               >
                 <Copy size={14} color={COLORS.textPrimary} strokeWidth={1.9} />
-                <Text style={styles.copyPillLabel}>复制</Text>
+                <Text style={styles.copyPillLabel}>{t('common.copy')}</Text>
               </SpringPressable>
             ) : null}
           </View>
@@ -372,7 +379,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
                     )}
                   </View>
                   <Text style={styles.appLabel} numberOfLines={1}>
-                    更多应用
+                    {t('share.moreApps')}
                   </Text>
                 </SpringPressable>
               ) : null}
@@ -380,7 +387,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
           ) : (
             <View style={styles.webActionsRow}>
               <InkButton
-                label="复制链接"
+                label={t('share.copyLink')}
                 variant="primary"
                 loading={copyState === 'copying'}
                 disabled={!sharePayload}
@@ -391,7 +398,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
               />
               {channels.showSystemShare ? (
                 <InkButton
-                  label="系统分享"
+                  label={t('share.systemShare')}
                   variant="secondary"
                   loading={launchingChannel === 'system'}
                   disabled={!sharePayload}

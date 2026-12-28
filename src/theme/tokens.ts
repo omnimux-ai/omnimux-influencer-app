@@ -243,6 +243,22 @@ export const SHARE_APP_TONES = {
     bg: 'rgba(45, 212, 191, 0.14)',
     fg: '#99F6E4',
   },
+  tiktok: {
+    bg: 'rgba(255, 255, 255, 0.10)',
+    fg: '#FFFFFF',
+  },
+  instagram: {
+    bg: 'rgba(244, 114, 182, 0.16)',
+    fg: '#F9A8D4',
+  },
+  whatsapp: {
+    bg: 'rgba(74, 222, 128, 0.14)',
+    fg: '#86EFAC',
+  },
+  x: {
+    bg: 'rgba(255, 255, 255, 0.10)',
+    fg: '#FFFFFF',
+  },
   system: {
     bg: COLORS.surfaceControl,
     fg: COLORS.textPrimary,

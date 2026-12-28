@@ -1,3 +1,4 @@
+import type { AppEdition, AppLocale } from './app-edition';
 import { validateVideoCandidate } from './media-validation';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS } from './pricing';
 import type {
@@ -234,25 +235,52 @@ export function isResearchPlatform(value: string): value is ResearchVideoPlatfor
   return (SUPPORTED_RESEARCH_PLATFORMS as readonly string[]).includes(value);
 }
 
+export interface ResearchCopyOptions {
+  locale?: AppLocale;
+  edition?: AppEdition;
+}
+
+function isEnglishResearchCopy(options?: ResearchCopyOptions): boolean {
+  if (options?.locale === 'en') return true;
+  if (options?.locale === 'zh-CN') return false;
+  return options?.edition === 'global';
+}
+
 /**
  * Mirrors omnimux-gateway/service/research/url.go ParseTargetURL rules for all 8 platforms + direct MP4/MOV.
  */
-export function classifyExtractUrl(rawInput: string): ClassifyExtractResult {
+export function classifyExtractUrl(
+  rawInput: string,
+  options?: ResearchCopyOptions,
+): ClassifyExtractResult {
+  const isEn = isEnglishResearchCopy(options);
   const trimmed = rawInput.trim();
   if (!trimmed) {
-    return { ok: false, code: 'empty', reason: '请先输入或粘贴视频链接' };
+    return {
+      ok: false,
+      code: 'empty',
+      reason: isEn ? 'Paste or enter a video link first' : '请先输入或粘贴视频链接',
+    };
   }
 
   const extracted = extractUrlFromShareText(trimmed);
   if (!extracted) {
-    return { ok: false, code: 'invalid_url', reason: '请输入有效的视频链接' };
+    return {
+      ok: false,
+      code: 'invalid_url',
+      reason: isEn ? 'Enter a valid video link' : '请输入有效的视频链接',
+    };
   }
 
   let parsed: URL;
   try {
     parsed = new URL(extracted);
   } catch {
-    return { ok: false, code: 'invalid_url', reason: '请输入有效的视频链接' };
+    return {
+      ok: false,
+      code: 'invalid_url',
+      reason: isEn ? 'Enter a valid video link' : '请输入有效的视频链接',
+    };
   }
 
   const host = normalizeHost(parsed.hostname);
@@ -263,7 +291,13 @@ export function classifyExtractUrl(rawInput: string): ClassifyExtractResult {
     const postMatch = pathname.match(TIKTOK_POST_PATH_RE);
     if (postMatch) {
       if (postMatch[1] === 'photo') {
-        return { ok: false, code: 'photo_post', reason: '暂不支持图文帖，请粘贴视频链接' };
+        return {
+          ok: false,
+          code: 'photo_post',
+          reason: isEn
+            ? 'Photo posts are not supported. Paste a video link instead.'
+            : '暂不支持图文帖，请粘贴视频链接',
+        };
       }
       const meta = RESEARCH_PLATFORM_META.tiktok;
       return {
@@ -304,7 +338,13 @@ export function classifyExtractUrl(rawInput: string): ClassifyExtractResult {
         isShort: true,
       };
     }
-    return { ok: false, code: 'invalid_url', reason: '未能识别该 TikTok 视频链接，请检查后重试' };
+    return {
+      ok: false,
+      code: 'invalid_url',
+      reason: isEn
+        ? 'Could not recognize this TikTok video link. Check the URL and try again.'
+        : '未能识别该 TikTok 视频链接，请检查后重试',
+    };
   }
 
   if (matchesHostOrSubdomain(host, 'douyin.com', 'iesdouyin.com')) {
@@ -462,7 +502,9 @@ export function classifyExtractUrl(rawInput: string): ClassifyExtractResult {
     return {
       ok: false,
       code: 'invalid_url',
-      reason: '未能识别该 Instagram 链接，支持 reel、p、tv 视频链接',
+      reason: isEn
+        ? 'Could not recognize this Instagram link. Supports reel, p, and tv video links.'
+        : '未能识别该 Instagram 链接，支持 reel、p、tv 视频链接',
     };
   }
 
@@ -483,7 +525,9 @@ export function classifyExtractUrl(rawInput: string): ClassifyExtractResult {
     return {
       ok: false,
       code: 'invalid_url',
-      reason: '未能识别该 X 帖文链接，请粘贴含 status ID 的链接',
+      reason: isEn
+        ? 'Could not recognize this X post link. Paste a link that includes the status ID.'
+        : '未能识别该 X 帖文链接，请粘贴含 status ID 的链接',
     };
   }
 
@@ -540,7 +584,9 @@ export function classifyExtractUrl(rawInput: string): ClassifyExtractResult {
     return {
       ok: false,
       code: 'unsupported_platform',
-      reason: 'YouTube 暂未开放视频提取，目前支持抖音、视频号、小红书、快手、TikTok、B站、Instagram、X 及直链视频',
+      reason: isEn
+        ? 'YouTube extraction is not available yet. Supported links include TikTok, Instagram, X, and direct MP4/MOV links.'
+        : 'YouTube 暂未开放视频提取，目前支持抖音、视频号、小红书、快手、TikTok、B站、Instagram、X 及直链视频',
     };
   }
 
@@ -560,7 +606,9 @@ export function classifyExtractUrl(rawInput: string): ClassifyExtractResult {
   return {
     ok: false,
     code: 'unsupported_platform',
-    reason: '暂不支持该平台链接，支持抖音、视频号、小红书、快手、TikTok、B站、Instagram、X 及直链视频',
+    reason: isEn
+      ? 'This platform link is not supported yet. Try TikTok, Instagram, X, or direct MP4/MOV links.'
+      : '暂不支持该平台链接，支持抖音、视频号、小红书、快手、TikTok、B站、Instagram、X 及直链视频',
   };
 }
 
@@ -911,12 +959,16 @@ export function validateExtractedVideoForRemake(
   };
 }
 
-export function formatResearchGatewayError(err: {
-  code?: string;
-  status?: number;
-  message?: string;
-  retryAfterSec?: number;
-}): string {
+export function formatResearchGatewayError(
+  err: {
+    code?: string;
+    status?: number;
+    message?: string;
+    retryAfterSec?: number;
+  },
+  options?: ResearchCopyOptions,
+): string {
+  const isEn = isEnglishResearchCopy(options);
   const code = (err.code ?? '').toLowerCase();
   const msg = (err.message ?? '').toLowerCase();
   const status = err.status ?? 0;
@@ -928,35 +980,58 @@ export function formatResearchGatewayError(err: {
     msg.includes('text or image tweets') ||
     msg.includes('only wechat channels video posts')
   ) {
-    return '仅支持视频内容，图文或纯文字暂无法导入';
+    return isEn
+      ? 'Only video posts are supported. Photo or text posts cannot be imported.'
+      : '仅支持视频内容，图文或纯文字暂无法导入';
   }
   if (msg.includes('dash') || msg.includes('multi-segment') || msg.includes('progressive')) {
-    return '该视频暂未提供可直接导入的 MP4 格式，本次未扣费';
+    return isEn
+      ? 'This video has no direct MP4 format available. No credits were charged.'
+      : '该视频暂未提供可直接导入的 MP4 格式，本次未扣费';
   }
   if (msg.includes('filter reason')) {
-    return '该链接内容因访问限制暂不可导入，本次未扣费';
+    return isEn
+      ? 'This link is restricted and cannot be imported. No credits were charged.'
+      : '该链接内容因访问限制暂不可导入，本次未扣费';
   }
   if (status === 401 || status === 403) {
-    return '登录已过期或缺少权限，请重新登录';
+    return isEn
+      ? 'Session expired or access denied. Please sign in again.'
+      : '登录已过期或缺少权限，请重新登录';
   }
   if (status === 402 || code === 'insufficient_balance' || code === 'insufficient_user_quota') {
-    return '账户余额不足，请充值后重试';
+    return isEn
+      ? 'Insufficient credits. Add credits and try again.'
+      : '账户余额不足，请充值后重试';
   }
   if (status === 429 || code === 'rate_limited') {
     const waitSec = err.retryAfterSec && err.retryAfterSec > 0 ? err.retryAfterSec : 30;
-    return `请求过于频繁，请约 ${waitSec} 秒后重试`;
+    return isEn
+      ? `Too many requests. Try again in about ${waitSec}s.`
+      : `请求过于频繁，请约 ${waitSec} 秒后重试`;
   }
   if (code === 'unsupported_platform') {
-    return '暂不支持该链接格式，请检查链接或从相册选取视频';
+    return isEn
+      ? 'This link format is not supported. Use TikTok, Instagram, X, direct MP4/MOV links, or pick a video from Photos.'
+      : '暂不支持该链接格式，请检查链接或从相册选取视频';
   }
   if (code === 'request_timeout' || status === 408) {
-    return '链接解析超时，请稍后重试';
+    return isEn
+      ? 'Link extraction timed out. Please try again.'
+      : '链接解析超时，请稍后重试';
   }
   if (code === 'upstream_blocked' || code === 'upstream_unavailable' || status >= 500) {
-    return '链接资源暂不可用，本次未扣费，请稍后重试';
+    return isEn
+      ? 'This link is temporarily unavailable. No credits were charged.'
+      : '链接资源暂不可用，本次未扣费，请稍后重试';
   }
   if (code === 'invalid_request' || status === 400) {
-    return '视频链接格式有误或暂不可访问，请核对后重试';
+    return isEn
+      ? 'Invalid or inaccessible video link. Check the URL and try again.'
+      : '视频链接格式有误或暂不可访问，请核对后重试';
   }
-  return err.message?.trim() || '链接导入失败，请稍后重试';
+  return (
+    err.message?.trim() ||
+    (isEn ? 'Failed to import link. Please try again.' : '链接导入失败，请稍后重试')
+  );
 }

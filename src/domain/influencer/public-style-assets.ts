@@ -1,6 +1,7 @@
+import type { AppLocale, PublicAssetMarket } from './app-edition';
 import type { StyleDimensionId, StylingRefSlot } from './types';
 
-export const APP_PUBLIC_ASSET_MARKET = 'cn';
+export const APP_PUBLIC_ASSET_MARKET: PublicAssetMarket = 'cn';
 
 export const PUBLIC_STYLE_USAGE = {
   outfit: 'costume',
@@ -31,7 +32,7 @@ export interface PublicStyleVariant {
 
 export interface PublicStyleAsset {
   id: string;
-  market: typeof APP_PUBLIC_ASSET_MARKET;
+  market: PublicAssetMarket;
   usage: PublicStyleUsage;
   aliases?: string[];
   revision: string;
@@ -73,7 +74,7 @@ export interface PublicStyleCollection {
 
 export interface PublicStyleSelection {
   ref: PublicStyleReference;
-  market: typeof APP_PUBLIC_ASSET_MARKET;
+  market: PublicAssetMarket;
   title: string;
   imageUrl: string;
   width?: number;
@@ -133,9 +134,11 @@ function parseAsset(
   value: unknown,
   usage: PublicStyleUsage,
   apiBaseUrl: string,
+  market: PublicAssetMarket = APP_PUBLIC_ASSET_MARKET,
+  locale: AppLocale = 'zh-CN',
 ): PublicStyleAsset | undefined {
   const item = object(value);
-  if (item?.market !== APP_PUBLIC_ASSET_MARKET || item.media_type !== 'image' ||
+  if (item?.market !== market || item.media_type !== 'image' ||
       item.safety !== 'sfw' ||
       !Array.isArray(item.usages) || !item.usages.includes(usage) ||
       !Array.isArray(item.surfaces) || !item.surfaces.includes('app')) return undefined;
@@ -145,7 +148,10 @@ function parseAsset(
 
   const id = key(item.id);
   const revision = key(item.revision);
-  const title = label(item.title_zh) ?? label(item.title) ?? label(item.title_key);
+  const title =
+    locale === 'en'
+      ? label(item.title) ?? label(item.title_key) ?? label(item.title_zh)
+      : label(item.title_zh) ?? label(item.title) ?? label(item.title_key);
   const rawTitleEn = label(item.title);
   const titleEn = rawTitleEn && rawTitleEn !== title ? rawTitleEn : undefined;
   const description = label(item.description);
@@ -201,7 +207,7 @@ function parseAsset(
   ];
   return {
     id,
-    market: APP_PUBLIC_ASSET_MARKET,
+    market,
     usage,
     ...(aliases.length ? { aliases } : {}),
     revision,
@@ -221,6 +227,8 @@ export function readPublicStylePage(
   raw: unknown,
   usage: PublicStyleUsage,
   apiBaseUrl: string,
+  market: PublicAssetMarket = APP_PUBLIC_ASSET_MARKET,
+  locale: AppLocale = 'zh-CN',
 ): PublicStylePage {
   const data = object(raw);
   const version = label(data?.version);
@@ -235,7 +243,7 @@ export function readPublicStylePage(
   const ids = new Set<string>();
   const assets: PublicStyleAsset[] = [];
   for (const value of data.items) {
-    const asset = parseAsset(value, usage, apiBaseUrl);
+    const asset = parseAsset(value, usage, apiBaseUrl, market, locale);
     if (asset && !ids.has(asset.id)) {
       ids.add(asset.id);
       assets.push(asset);
@@ -249,10 +257,12 @@ export function readPublicStyleAssetDetail(
   requestedId: string,
   usage: PublicStyleUsage,
   apiBaseUrl: string,
+  market: PublicAssetMarket = APP_PUBLIC_ASSET_MARKET,
+  locale: AppLocale = 'zh-CN',
 ): { version: string; asset: PublicStyleAsset } {
   const data = object(raw);
   const version = label(data?.version);
-  const asset = parseAsset(data?.item, usage, apiBaseUrl);
+  const asset = parseAsset(data?.item, usage, apiBaseUrl, market, locale);
   if (!version || !asset || (asset.id !== requestedId && !asset.aliases?.includes(requestedId))) {
     throw new PublicStyleCatalogError();
   }
@@ -293,15 +303,20 @@ export function selectPublicStyleAsset(
   usage: PublicStyleUsage,
   variantKey: string = asset.defaultVariant,
   title: string = asset.title,
+  expectedMarket?: PublicAssetMarket,
 ): PublicStyleSelection {
-  if (asset.market !== APP_PUBLIC_ASSET_MARKET || asset.usage !== usage) {
+  if (
+    (expectedMarket && asset.market !== expectedMarket) ||
+    (asset.market !== 'cn' && asset.market !== 'global') ||
+    asset.usage !== usage
+  ) {
     throw new PublicStyleCatalogError();
   }
   const variant = asset.variants.find((item) => item.key === variantKey);
   if (!variant) throw new PublicStyleCatalogError();
   return {
     ref: { asset_id: asset.id, revision: asset.revision, variant: variant.key, usage },
-    market: APP_PUBLIC_ASSET_MARKET,
+    market: asset.market,
     title,
     imageUrl: variant.imageUrl,
     ...(variant.width ? { width: variant.width } : {}),
@@ -320,7 +335,7 @@ export function toStylingPublicReference(
   return {
     slot: selection.ref.usage,
     url: selection.imageUrl,
-    market: APP_PUBLIC_ASSET_MARKET,
+    market: selection.market,
     template_id: selection.ref.asset_id,
     revision: selection.ref.revision,
     variant: selection.ref.variant,
@@ -328,13 +343,17 @@ export function toStylingPublicReference(
   };
 }
 
-/** Checks whether a styling reference carries a pinned CN public asset revision, template ID, variant, and URL. */
+/** Checks whether a styling reference carries a pinned public asset revision, template ID, variant, and URL. */
 export function isPinnedPublicStyleReference(
   ref: import('./types').StylingReferenceInput | undefined,
+  expectedMarket?: PublicAssetMarket,
 ): boolean {
   if (!ref) return false;
+  const marketOk = expectedMarket
+    ? ref.market === expectedMarket
+    : ref.market === 'cn' || ref.market === 'global';
   return (
-    ref.market === APP_PUBLIC_ASSET_MARKET &&
+    marketOk &&
     isPublicStyleKey(ref.template_id) &&
     isPublicStyleKey(ref.revision) &&
     isPublicStyleKey(ref.variant) &&
@@ -346,8 +365,13 @@ export function orderFeaturedStyleAssets(
   assets: readonly PublicStyleAsset[],
   collections: readonly PublicStyleCollection[],
   usage: PublicStyleUsage,
+  expectedMarket?: PublicAssetMarket,
 ): PublicStyleSelection[] {
-  const eligible = assets.filter((asset) => asset.market === APP_PUBLIC_ASSET_MARKET && asset.usage === usage);
+  const eligible = assets.filter(
+    (asset) =>
+      (expectedMarket ? asset.market === expectedMarket : asset.market === 'cn' || asset.market === 'global') &&
+      asset.usage === usage,
+  );
   const byId = new Map(eligible.map((asset) => [asset.id, asset]));
   const byAlias = new Map(
     eligible.flatMap((asset) => (asset.aliases ?? []).map((alias) => [alias, asset] as const)),
@@ -360,7 +384,7 @@ export function orderFeaturedStyleAssets(
       if (!asset || (item.variant && !asset.variants.some((variant) => variant.key === item.variant))) {
         continue;
       }
-      const selection = selectPublicStyleAsset(asset, usage, item.variant, item.title);
+      const selection = selectPublicStyleAsset(asset, usage, item.variant, item.title, expectedMarket);
       const selectionKey = publicStyleReferenceKey(selection.ref);
       if (!featured.has(selectionKey)) featured.set(selectionKey, selection);
     }
@@ -373,18 +397,21 @@ export function buildPublicStyleCards(
   featuredAssets: readonly PublicStyleAsset[],
   collections: readonly PublicStyleCollection[],
   usage: PublicStyleUsage,
+  expectedMarket?: PublicAssetMarket,
 ): PublicStyleCard[] {
   const results: PublicStyleCard[] = [];
   const seenIds = new Set<string>();
+  const matchesMarket = (market: PublicAssetMarket) =>
+    expectedMarket ? market === expectedMarket : market === 'cn' || market === 'global';
   if (featuredAssets.length > 0 && collections.length > 0) {
     const featuredById = new Map<string, PublicStyleAsset>();
     for (let i = 0; i < featuredAssets.length; i += 1) {
       const asset = featuredAssets[i];
-      if (asset.market === APP_PUBLIC_ASSET_MARKET && asset.usage === usage) {
+      if (matchesMarket(asset.market) && asset.usage === usage) {
         featuredById.set(asset.id, asset);
       }
     }
-    const ordered = orderFeaturedStyleAssets(featuredAssets, collections, usage);
+    const ordered = orderFeaturedStyleAssets(featuredAssets, collections, usage, expectedMarket);
     for (let i = 0; i < ordered.length; i += 1) {
       const selection = ordered[i];
       const asset = featuredById.get(selection.ref.asset_id);
@@ -401,7 +428,7 @@ export function buildPublicStyleCards(
   for (let i = 0; i < assets.length; i += 1) {
     const asset = assets[i];
     if (
-      asset.market === APP_PUBLIC_ASSET_MARKET &&
+      matchesMarket(asset.market) &&
       asset.usage === usage &&
       !seenIds.has(asset.id)
     ) {
@@ -416,6 +443,7 @@ export function readResolvedPublicStyleUrls(
   raw: unknown,
   requested: readonly PublicStyleReference[],
   apiBaseUrl: string,
+  market: PublicAssetMarket = APP_PUBLIC_ASSET_MARKET,
 ): ReadonlyMap<string, string> {
   const data = object(raw);
   const items = data?.items;
@@ -428,7 +456,7 @@ export function readResolvedPublicStyleUrls(
     const item = object(items[index]);
     const url = catalogMediaUrl(item?.url, apiBaseUrl);
     const requestedId = item?.requested_asset_id ?? item?.asset_id;
-    if (!item || item.market !== APP_PUBLIC_ASSET_MARKET || item.usage !== ref.usage ||
+    if (!item || item.market !== market || item.usage !== ref.usage ||
         !url || requestedId !== ref.asset_id || !isPublicStyleKey(item.asset_id) ||
         item.revision !== ref.revision || item.variant !== ref.variant) {
       throw new PublicStyleCatalogError();

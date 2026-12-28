@@ -15,7 +15,7 @@ import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import { useSafeBack } from '@/components/ui/useSafeBack';
-import { getPrivacyPolicyUrl, getTermsOfUseUrl } from '@/config/env';
+import { getAppEdition, getDefaultCurrency, getPrivacyPolicyUrl, getTermsOfUseUrl } from '@/config/env';
 import {
   collectCatalogAppleProductIds,
   formatShortResetDate,
@@ -25,7 +25,8 @@ import {
   type AppBillingProduct,
 } from '@/domain/influencer/app-billing';
 import { requiresLoginForAction } from '@/domain/influencer/auth-gate';
-import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
+import { useLocale, useT } from '@/i18n';
+import { getDefaultAppBillingCatalog } from '@/services/api/starmiro-catalog';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
@@ -51,6 +52,10 @@ async function openExternalLegalUrl(url: string): Promise<void> {
 export default function RechargeScreen() {
   const insets = useSafeAreaInsets();
   const accent = useThemeAccent();
+  const t = useT();
+  const locale = useLocale();
+  const fallbackCurrency = getDefaultCurrency();
+  const isGlobal = getAppEdition() === 'global';
   const goBack = useSafeBack('/');
   const focused = useIsFocused();
   const isGuest = useAuthStore((s) => s.isGuest);
@@ -66,7 +71,8 @@ export default function RechargeScreen() {
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const syncStoreKitPrices = useAuthStore((s) => s.syncStoreKitPrices);
 
-  const catalog = billingCatalog ?? DEFAULT_APP_BILLING_CATALOG;
+  const defaultCatalog = getDefaultAppBillingCatalog(getAppEdition());
+  const catalog = billingCatalog ?? defaultCatalog;
   const effectiveStorePrices = dataMode === 'live' ? storeKitPrices : null;
   const subscriptions = catalog.subscriptions;
   const addonPacks = catalog.addon_packs;
@@ -90,9 +96,9 @@ export default function RechargeScreen() {
 
   useEffect(() => {
     if (focused && dataMode === 'live' && productIdsKey) {
-      void syncStoreKitPrices(useAuthStore.getState().billingCatalog ?? DEFAULT_APP_BILLING_CATALOG);
+      void syncStoreKitPrices(useAuthStore.getState().billingCatalog ?? defaultCatalog);
     }
-  }, [focused, dataMode, productIdsKey, syncStoreKitPrices]);
+  }, [focused, dataMode, productIdsKey, syncStoreKitPrices, defaultCatalog]);
 
   const currentList: AppBillingProduct[] = tab === 'subscription' ? subscriptions : addonPacks;
   const activeProduct = useMemo(() => {
@@ -166,7 +172,12 @@ export default function RechargeScreen() {
 
   const needsLogin = dataMode === 'live' && isGuest;
   const primaryPriceLabel = activeProduct
-    ? resolveProductPrimaryButtonLabel(activeProduct, effectiveStorePrices)
+    ? resolveProductPrimaryButtonLabel(
+        activeProduct,
+        effectiveStorePrices,
+        locale,
+        fallbackCurrency,
+      )
     : undefined;
 
   const permanentTotal = billingMe
@@ -183,6 +194,7 @@ export default function RechargeScreen() {
           billingMe.subscription?.current_period_end ||
           0,
         isExpiringOnce,
+        locale,
       )
     : '';
   const hasActiveSubscription = Boolean(!isGuest && billingMe?.subscription);
@@ -201,7 +213,7 @@ export default function RechargeScreen() {
       </View>
 
       <OverlayHeader
-        title="星钻会员"
+        title={t('billing.title')}
         leftKind="back"
         fallbackHref="/"
         rightAccessory={
@@ -307,7 +319,9 @@ export default function RechargeScreen() {
             >
               {hasActiveSubscription
                 ? activeSubscriptionProduct?.title ?? billingMe?.subscription?.sku_code ?? ''
-                : '星镜拍 星钻会员'}
+                : isGlobal
+                  ? 'Starmiro Pro'
+                  : '星镜拍 星钻会员'}
             </Text>
             {hasActiveSubscription && resetDateText ? (
               <Text style={styles.heroResetText} numberOfLines={1}>
@@ -319,27 +333,27 @@ export default function RechargeScreen() {
           <View style={styles.balanceRow}>
             <Gem size={24} color={accent.primary} strokeWidth={2} />
             <Text style={styles.balanceNum}>{isGuest ? 0 : formatCreditsValue(credits)}</Text>
-            <Text style={styles.balanceUnit}>星钻</Text>
+            <Text style={styles.balanceUnit}>{t('currency.unit')}</Text>
           </View>
 
           {showBreakdown ? (
             <View style={styles.statsStrip}>
               <View style={styles.statItem}>
-                <Text style={styles.statLabel}>订阅星钻</Text>
+                <Text style={styles.statLabel}>{t('billing.subscriptionCredits')}</Text>
                 <Text style={styles.statValue}>
                   {formatCreditsValue(billingMe?.balances.subscription_credits ?? 0)}
                 </Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
-                <Text style={styles.statLabel}>永久星钻</Text>
+                <Text style={styles.statLabel}>{t('billing.permanentCredits')}</Text>
                 <Text style={styles.statValue}>{formatCreditsValue(permanentTotal)}</Text>
               </View>
               {(billingMe?.benefits.daily_styling_1k_limit ?? 0) > 0 ? (
                 <>
                   <View style={styles.statDivider} />
                   <View style={styles.statItem}>
-                    <Text style={styles.statLabel}>今日换装</Text>
+                    <Text style={styles.statLabel}>{t('billing.dailyStyling')}</Text>
                     <Text style={[styles.statValue, { color: accent.light }]}>
                       {`${billingMe?.benefits.daily_styling_1k_remaining ?? 0}/${billingMe?.benefits.daily_styling_1k_limit ?? 0}`}
                     </Text>
@@ -364,9 +378,9 @@ export default function RechargeScreen() {
           onOpenPrivacy={() => void openExternalLegalUrl(getPrivacyPolicyUrl())}
           emptyContent={
             <View style={styles.emptyCatalogCard}>
-              <Text style={styles.emptyCatalogText}>当前暂无可购方案，请稍后重试</Text>
+              <Text style={styles.emptyCatalogText}>{t('billing.emptyCatalog')}</Text>
               <InkButton
-                label="重新加载"
+                label={t('billing.reload')}
                 variant="secondary"
                 loading={refreshingBalance}
                 disabled={refreshingBalance || dataMode !== 'live' || isGuest}
@@ -386,10 +400,10 @@ export default function RechargeScreen() {
         <InkButton
           label={
             needsLogin
-              ? '登录后开通'
+              ? t('billing.signInToSubscribe')
               : activeProduct?.product_type === 'addon_pack'
-                ? '立即购买'
-                : '立即开通'
+                ? t('billing.buyNow')
+                : t('billing.subscribeNow')
           }
           trailingLabel={!needsLogin ? primaryPriceLabel : undefined}
           loading={billingBusy}

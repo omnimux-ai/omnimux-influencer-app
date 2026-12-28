@@ -1,4 +1,5 @@
 import { getMediaBaseUrl } from '@/config/env';
+import { useLikenessConsentGate } from '@/components/ui/LikenessConsentSheet';
 import { normalizeTaxonomyMediaUrls } from '@/domain/influencer/media-url';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
@@ -415,6 +416,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const clearStylingGeneration = useWorkbenchStore((s) => s.clearStylingGeneration);
   const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
+  const likenessConsent = useLikenessConsentGate();
   const generateStylingPreview = useWorkbenchStore((s) => s.generateStylingPreview);
   const commitStylingLook = useWorkbenchStore((s) => s.commitStylingLook);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
@@ -1318,7 +1320,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     });
   };
 
-  const handlePickSubjectsFromAlbum = async (mode: 'append' | 'replace' = 'replace') => {
+  const runPickSubjectsFromAlbum = async (mode: 'append' | 'replace' = 'replace') => {
     if (pickingSubjects) return;
     const isAppend = mode === 'append' && subjects.length > 0;
     const limit = isAppend
@@ -1393,7 +1395,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
   };
 
-  const handleTakeSubjectPhoto = async () => {
+  const handlePickSubjectsFromAlbum = (mode: 'append' | 'replace' = 'replace') => {
+    likenessConsent.ensureConsent(() => {
+      void runPickSubjectsFromAlbum(mode);
+    });
+  };
+
+  const runTakeSubjectPhoto = async () => {
     const maxCap = Math.max(0, activeBudget.allowedSubjectMax);
     try {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
@@ -1491,6 +1499,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       return { items: merged, activeIndex: merged.length - 1 };
     });
     setPhotoSheetOpen(false);
+  };
+
+  const handleTakeSubjectPhoto = () => {
+    likenessConsent.ensureConsent(() => {
+      void runTakeSubjectPhoto();
+    });
   };
 
   const commitCustomUpload = (
@@ -4287,6 +4301,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           ) : null}
         </View>
       </BottomSheetModal>
+
+      {likenessConsent.sheet}
 
       {/* Pre-Generate Confirm Sheet */}
       {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
