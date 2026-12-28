@@ -16,7 +16,7 @@ import { GlobalAppUpdateModal } from '@/components/ui/AppUpdateModal';
 import { GlobalTaskLifecycleHost } from '@/components/ui/GlobalTaskLifecycleHost';
 import { GlobalAuthAndPaywallModals } from '@/components/ui/PaywallModal';
 import { ToastHost } from '@/components/ui/ToastHost';
-import { getWebOrigin } from '@/config/env';
+import { getInviteLandingBaseUrl, getWebOrigin } from '@/config/env';
 import {
   buildLinkImportTelemetryHeaders,
   extractReportableRejectedUrl,
@@ -24,6 +24,7 @@ import {
   shouldReportLinkTelemetry,
 } from '@/domain/influencer/link-telemetry';
 import { extractReferralCodeFromUrl } from '@/domain/influencer/app-referral';
+import { rawQuotaToCredits } from '@/domain/influencer/pricing';
 import { parseTemplateShareLink } from '@/domain/influencer/template-share';
 import { parseShareDeepLink } from '@/native/share-intake';
 import { feedEventQueue } from '@/services/analytics/feed-event-queue';
@@ -51,12 +52,33 @@ registerReferralCallbacks({
   onCreditsChanged(addedCreditsMock) {
     const auth = useAuthStore.getState();
     if (auth.dataMode === 'mock' && typeof addedCreditsMock === 'number' && addedCreditsMock > 0) {
-      void auth.simulateMockTopup(addedCreditsMock);
+      const addedQuota = addedCreditsMock * 50_000;
+      const nextRaw = auth.rawQuota + addedQuota;
+      const prevMe = auth.billingMe;
+      useAuthStore.setState({
+        rawQuota: nextRaw,
+        credits: rawQuotaToCredits(nextRaw),
+        ...(prevMe
+          ? {
+              billingMe: {
+                ...prevMe,
+                balances: {
+                  ...prevMe.balances,
+                  permanent_quota: prevMe.balances.permanent_quota + addedQuota,
+                  permanent_credits: rawQuotaToCredits(prevMe.balances.permanent_quota + addedQuota),
+                  total_available_quota: prevMe.balances.total_available_quota + addedQuota,
+                  total_available_credits: rawQuotaToCredits(
+                    prevMe.balances.total_available_quota + addedQuota,
+                  ),
+                },
+              },
+            }
+          : {}),
+      });
       return;
     }
     if (auth.dataMode === 'live' && !auth.isGuest && auth.token) {
       void auth.refreshProfile();
-      void auth.refreshBilling();
     }
   },
 });
@@ -253,7 +275,11 @@ export default function RootLayout() {
     const handleUrl = (url: string | null) => {
       if (!url) return;
       const tryHandleInvite = () => {
-        const inviteCode = extractReferralCodeFromUrl(url, getWebOrigin());
+        const inviteCode = extractReferralCodeFromUrl(
+          url,
+          getWebOrigin(),
+          getInviteLandingBaseUrl(),
+        );
         if (!inviteCode) return false;
         const auth = useAuthStore.getState();
         void useReferralStore.getState().captureIncomingDeepLinkCode(inviteCode, {
@@ -277,27 +303,15 @@ export default function RootLayout() {
               );
               const devAuth = parseDevAuthDeepLink(url);
               if (!devAuth) {
-                const inviteCode = extractReferralCodeFromUrl(url, getWebOrigin());
-                if (inviteCode) {
-                  const auth = useAuthStore.getState();
-                  void useReferralStore.getState().captureIncomingDeepLinkCode(inviteCode, {
-                    dataMode: auth.dataMode,
-                    token: auth.token,
-                    isGuest: auth.isGuest,
-                    accountKey: auth.accountKey,
+                const sharedTemplate = parseTemplateShareLink(url, getWebOrigin());
+                if (sharedTemplate) {
+                  router.replace({
+                    pathname: '/',
+                    params: { template: sharedTemplate.templateId },
                   });
-                  router.push('/invite');
                   return;
                 }
-                const sharedTemplate = parseTemplateShareLink(url, getWebOrigin());
-      if (sharedTemplate) {
-        router.replace({
-          pathname: '/',
-          params: { template: sharedTemplate.templateId },
-        });
-        return;
-      }
-      handleShareUrl(url);
+                handleShareUrl(url);
                 return;
               }
               if (handledDevAuthNoncesRef.current.has(devAuth.nonce)) {

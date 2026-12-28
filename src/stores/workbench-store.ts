@@ -3636,7 +3636,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       const pricingData = pricingRes.status === 'fulfilled' ? pricingRes.value : null;
       const groupsData = groupsRes.status === 'fulfilled' ? groupsRes.value : null;
       const optionsData = optionsRes.status === 'fulfilled' ? optionsRes.value : null;
-      if (optionsData && typeof optionsData === 'object' && 'referral' in optionsData) {
+      if (optionsData && typeof optionsData === 'object') {
         useReferralStore.getState().setOptionsCapability(
           (optionsData as { referral?: unknown }).referral,
         );

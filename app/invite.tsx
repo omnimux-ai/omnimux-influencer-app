@@ -47,6 +47,7 @@ export default function InviteScreen() {
   const bindError = useReferralStore((s) => s.bindError);
   const refreshReferral = useReferralStore((s) => s.refreshReferral);
   const submitBindCode = useReferralStore((s) => s.submitBindCode);
+  const clearError = useReferralStore((s) => s.clearError);
   const clearBindError = useReferralStore((s) => s.clearBindError);
 
   const [codeInput, setCodeInput] = useState('');
@@ -185,6 +186,16 @@ export default function InviteScreen() {
           </View>
         ) : (
           <>
+            {error && summary ? (
+              <ModalActionNotice
+                tone="error"
+                message={error}
+                actionLabel="重试"
+                onAction={() => void refreshReferral({ dataMode, token, isGuest, accountKey })}
+                onDismiss={clearError}
+              />
+            ) : null}
+
             <View style={styles.heroCard}>
               <Text style={[styles.eyebrow, { color: accent.primary }]}>限时活动</Text>
               <Text style={styles.heroTitle}>
@@ -193,6 +204,9 @@ export default function InviteScreen() {
               <Text style={styles.heroSub}>
                 {`好友通过你的专属邀请码加入并完成首张定妆，双方自动获赠永久星钻`}
               </Text>
+              {campaign?.budget_exhausted ? (
+                <Text style={styles.budgetNotice}>本期活动星钻额度已发放完毕</Text>
+              ) : null}
               <View style={styles.statsRow}>
                 <View style={styles.statCell}>
                   <View style={styles.statValueRow}>
@@ -249,12 +263,12 @@ export default function InviteScreen() {
                     placeholderTextColor={COLORS.textMuted}
                     autoCapitalize="characters"
                     autoCorrect={false}
-                    maxLength={80}
+                    maxLength={160}
                     accessibilityLabel="好友邀请码输入框"
                   />
                   <InkButton
                     label={bindingSubmitting ? '绑定中' : '确认绑定'}
-                    variant={codeInput.trim().length > 0 ? 'primary' : 'secondary'}
+                    variant="secondary"
                     onPress={() => void handleBindSubmit()}
                     disabled={bindingSubmitting}
                     style={styles.bindBtn}
@@ -411,6 +425,10 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.caption,
     color: COLORS.textSecondary,
     lineHeight: 20,
+  },
+  budgetNotice: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
   },
   statsRow: {
     marginTop: SPACING.md,

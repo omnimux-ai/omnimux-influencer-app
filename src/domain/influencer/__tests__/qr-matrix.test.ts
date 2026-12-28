@@ -30,6 +30,38 @@ describe('pure TS QR matrix generator', () => {
     expect(svg.path.length).toBeGreaterThan(200);
   });
 
+  it('places identical ISO-compliant BCH(15,5) format info strips in primary and backup locations', () => {
+    const matrix = generateQrMatrix('https://xingjingpai.pages.dev/?ref=STAR2345');
+    const { size, modules } = matrix;
+
+    // Primary strip (top-left): bits 14..0.
+    let primary = 0;
+    for (let i = 0; i <= 5; i += 1) primary = (primary << 1) | (modules[8][i] ? 1 : 0);
+    primary = (primary << 1) | (modules[8][7] ? 1 : 0);
+    primary = (primary << 1) | (modules[8][8] ? 1 : 0);
+    primary = (primary << 1) | (modules[7][8] ? 1 : 0);
+    for (let i = 5; i >= 0; i -= 1) primary = (primary << 1) | (modules[i][8] ? 1 : 0);
+
+    // Backup strip (bottom-left bits 14..8, top-right bits 7..0).
+    let backup = 0;
+    for (let i = 0; i <= 6; i += 1) backup = (backup << 1) | (modules[size - 1 - i][8] ? 1 : 0);
+    for (let i = 0; i <= 7; i += 1) backup = (backup << 1) | (modules[8][size - 8 + i] ? 1 : 0);
+
+    expect(primary).toBe(backup);
+
+    // Unmask and verify BCH(15,5) remainder is 0 with EC level M (0b00).
+    const unmasked = primary ^ 0b101010000010010;
+    expect((unmasked >> 13) & 0b11).toBe(0b00);
+    let rem = unmasked;
+    const poly = 0b10100110111;
+    for (let i = 14; i >= 10; i -= 1) {
+      if ((rem >> i) & 1) {
+        rem ^= poly << (i - 10);
+      }
+    }
+    expect(rem).toBe(0);
+  });
+
   it('rejects oversized payloads beyond version 6 EC-M capacity', () => {
     expect(() => generateQrMatrix('https://example.com/' + 'a'.repeat(120))).toThrow(
       /too long/i,

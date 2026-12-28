@@ -3,6 +3,7 @@ import { Asset as MediaLibraryAsset, requestPermissionsAsync } from 'expo-media-
 import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect, Text as SvgText } from 'react-native-svg';
+import { normalizeReferralCode } from '@/domain/influencer/app-referral';
 import { buildQrSvgPath, generateQrMatrix } from '@/domain/influencer/qr-matrix';
 import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TYPOGRAPHY } from '@/theme/tokens';
@@ -106,13 +107,14 @@ export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterC
             }
           });
 
+          const safeCode = normalizeReferralCode(props.code) ?? 'invite';
           if (Platform.OS === 'web') {
             if (typeof document !== 'undefined') {
               const link = document.createElement('a');
               link.href = base64.startsWith('data:')
                 ? base64
                 : `data:image/png;base64,${base64}`;
-              link.download = `starmiro-invite-${props.code}.png`;
+              link.download = `starmiro-invite-${safeCode}.png`;
               document.body.appendChild(link);
               link.click();
               document.body.removeChild(link);
@@ -127,7 +129,7 @@ export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterC
             return { ok: false, error: '需要相册写入权限，请在系统设置中开启后重试' };
           }
 
-          const file = new File(Paths.cache, `starmiro-invite-${props.code}-${Date.now()}.png`);
+          const file = new File(Paths.cache, `starmiro-invite-${safeCode}-${Date.now()}.png`);
           file.create({ intermediates: true, overwrite: true });
           const bytes = decodeBase64ToBytes(base64);
           await file.write(bytes);

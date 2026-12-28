@@ -30,6 +30,12 @@ describe('app referral domain rules', () => {
     expect(
       extractReferralCodeFromText('打开链接领取星钻 https://xingjingpai.pages.dev/?ref=abcd2345'),
     ).toBe('ABCD2345');
+    expect(
+      extractReferralCodeFromText('快来试试 https://xingjingpai.pages.dev/?ref=WXYZ6789，首张免费！'),
+    ).toBe('WXYZ6789');
+    expect(
+      extractReferralCodeFromText('https://xingjingpai.pages.dev/?code=EFGH2345 装好自动识别。'),
+    ).toBe('EFGH2345');
     expect(extractReferralCodeFromText('WXYZ6789')).toBe('WXYZ6789');
     expect(extractReferralCodeFromText('普通文本没有邀请码')).toBeNull();
 
@@ -40,6 +46,20 @@ describe('app referral domain rules', () => {
     expect(
       extractReferralCodeFromUrl('https://app.omnimux.ai/invite?ref=ABCD2345', 'https://app.omnimux.ai'),
     ).toBe('ABCD2345');
+    expect(
+      extractReferralCodeFromUrl(
+        'https://invite.custom.example/?ref=KMNP2345',
+        'https://app.omnimux.ai',
+        'https://invite.custom.example/',
+      ),
+    ).toBe('KMNP2345');
+    expect(
+      extractReferralCodeFromUrl(
+        'https://other.custom.example/?ref=KMNP2345',
+        'https://app.omnimux.ai',
+        'https://invite.custom.example/',
+      ),
+    ).toBeNull();
     expect(extractReferralCodeFromUrl('https://evil.example/?ref=STAR2345')).toBeNull();
     expect(extractReferralCodeFromUrl('xingjingpai://invite?code=BAD00000')).toBeNull();
   });

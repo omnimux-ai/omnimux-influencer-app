@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
@@ -11,6 +11,7 @@ import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export function InviteBindSheet() {
   const router = useRouter();
+  const pathname = usePathname();
   const accent = useThemeAccent();
   const dataMode = useAuthStore((s) => s.dataMode);
   const token = useAuthStore((s) => s.token);
@@ -44,7 +45,9 @@ export function InviteBindSheet() {
       } else {
         useToastStore.getState().show('已绑定邀请码，完成首张定妆即可到账', 'success');
       }
-      router.push('/invite');
+      if (pathname !== '/invite') {
+        router.push('/invite');
+      }
     }
   };
 

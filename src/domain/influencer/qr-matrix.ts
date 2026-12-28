@@ -219,7 +219,7 @@ function placeFormatInfo(modules: boolean[][], size: number, maskId: number): vo
   modules[8][7] = bit(8);
   modules[8][8] = bit(7);
   modules[7][8] = bit(6);
-  for (let i = 0; i <= 5; i += 1) modules[5 - i][8] = bit(i);
+  for (let i = 0; i <= 5; i += 1) modules[i][8] = bit(i);
 
   // Bottom-left vertical & top-right horizontal
   for (let i = 0; i <= 6; i += 1) modules[size - 1 - i][8] = bit(14 - i);

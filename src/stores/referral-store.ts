@@ -27,6 +27,7 @@ import {
 } from '@/services/storage/referral-storage';
 
 let referralSessionEpoch = 0;
+let refreshSeq = 0;
 
 interface ReferralSessionSnapshot {
   dataMode: DataMode;
@@ -71,6 +72,7 @@ interface ReferralState {
   ) => Promise<void>;
   maybePromptClipboardCodeForNewUser: (session: ReferralSessionSnapshot) => Promise<void>;
   dismissPrompt: () => void;
+  clearError: () => void;
   clearBindError: () => void;
   resetForSignOut: () => void;
 }
@@ -94,21 +96,36 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
 
   async hydrateForSession(session) {
     const scope = resolveIdentityStorageScope(session);
+    const prevScope = get().scope;
+    const prevSummary = get().summary;
+    const switchingAuthenticatedScope =
+      prevScope !== null &&
+      prevScope !== 'guest' &&
+      prevScope !== 'mock' &&
+      prevScope !== scope;
     const epoch = ++referralSessionEpoch;
+    refreshSeq += 1;
+
+    // Synchronously clear previous session state before any async storage or network call.
+    set({
+      scope,
+      summary: null,
+      optionsCapability: null,
+      loading: false,
+      error: null,
+      bindingSubmitting: false,
+      bindError: null,
+      promptVisible: false,
+      dismissedCode: null,
+      clipboardChecked: false,
+      ...(switchingAuthenticatedScope ? { pendingPromptCode: null } : {}),
+    });
 
     if (session.dataMode === 'live' && (session.isGuest || !session.token || !scope)) {
       const pendingCode = scope ? await loadPendingGuestReferralCode(scope) : null;
       if (epoch !== referralSessionEpoch) return;
       set({
-        scope,
-        summary: null,
-        loading: false,
-        error: null,
-        bindError: null,
         pendingPromptCode: pendingCode,
-        promptVisible: false,
-        dismissedCode: null,
-        clipboardChecked: false,
       });
       return;
     }
@@ -126,8 +143,8 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
     });
 
     if (session.dataMode === 'mock') {
-      const existing = get().summary;
-      const mockMe = existing && get().scope === 'mock' ? existing : createInitialMockReferralMe();
+      const mockMe =
+        prevSummary && prevScope === 'mock' ? prevSummary : createInitialMockReferralMe();
       set({
         optionsCapability: {
           enabled: true,
@@ -142,7 +159,6 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
       });
       const candidate = get().pendingPromptCode;
       if (candidate && canShowNewUserBindPrompt(mockMe, prefs.dismissedCode, candidate)) {
-        void savePendingGuestReferralCode('guest', null);
         set({ promptVisible: true });
       }
       return;
@@ -171,12 +187,15 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
       return null;
     }
     const epoch = referralSessionEpoch;
+    const reqSeq = ++refreshSeq;
+    const hadSummary = get().summary !== null;
     const prevEarned = get().summary?.stats?.total_earned_credits ?? 0;
     set({ loading: true, error: null });
     try {
       const deviceId = await getOrCreateInstallDeviceId().catch(() => null);
+      if (epoch !== referralSessionEpoch || reqSeq !== refreshSeq) return null;
       const data = await gatewayApi.fetchReferralMe(session.token, deviceId);
-      if (epoch !== referralSessionEpoch) return null;
+      if (epoch !== referralSessionEpoch || reqSeq !== refreshSeq) return null;
       set({
         summary: data,
         optionsCapability: data.enabled
@@ -192,12 +211,12 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
         error: null,
       });
       const nextEarned = data.stats?.total_earned_credits ?? 0;
-      if (nextEarned > prevEarned && prevEarned >= 0) {
+      if (hadSummary && nextEarned > prevEarned) {
         referralCallbacks.onCreditsChanged?.();
       }
       return data;
     } catch (err) {
-      if (epoch !== referralSessionEpoch) return null;
+      if (epoch !== referralSessionEpoch || reqSeq !== refreshSeq) return null;
       const msg =
         err instanceof GatewayError
           ? err.status === 404 || err.code === 'referral_disabled'
@@ -273,6 +292,9 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
     const epoch = referralSessionEpoch;
     try {
       const deviceId = await getOrCreateInstallDeviceId().catch(() => null);
+      if (epoch !== referralSessionEpoch) {
+        return { ok: false, error: '登录状态已变更，请重试' };
+      }
       const res = await gatewayApi.bindReferralCode(session.token, {
         code: normalized,
         device_id: deviceId,
@@ -310,8 +332,8 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
     if (!normalized) return;
     const scope = resolveIdentityStorageScope(session);
     if (session.dataMode === 'live' && (session.isGuest || !session.token)) {
-      await savePendingGuestReferralCode('guest', normalized);
       set({ pendingPromptCode: normalized });
+      await savePendingGuestReferralCode('guest', normalized);
       return;
     }
     const me = get().summary;
@@ -321,10 +343,10 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
       }
       return;
     }
+    set({ pendingPromptCode: normalized });
     if (scope) {
       await savePendingGuestReferralCode('guest', normalized);
     }
-    set({ pendingPromptCode: normalized });
   },
 
   async maybePromptClipboardCodeForNewUser(session) {
@@ -347,7 +369,9 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
         return;
       }
       const Clipboard = await import('expo-clipboard');
+      if (epoch !== referralSessionEpoch) return;
       const hasStr = await Clipboard.hasStringAsync();
+      if (epoch !== referralSessionEpoch) return;
       if (!hasStr) {
         set({ clipboardChecked: true });
         await saveReferralPromptPrefs(scope, {
@@ -357,6 +381,7 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
         return;
       }
       const content = await Clipboard.getStringAsync();
+      if (epoch !== referralSessionEpoch) return;
       detected = extractReferralCodeFromText(content);
     } catch {
       detected = null;
@@ -367,6 +392,7 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
       clipboardChecked: true,
       dismissedCode: get().dismissedCode,
     });
+    if (epoch !== referralSessionEpoch) return;
     if (detected && canShowNewUserBindPrompt(get().summary, get().dismissedCode, detected)) {
       set({ pendingPromptCode: detected, promptVisible: true, bindError: null });
     }
@@ -388,12 +414,17 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
     }
   },
 
+  clearError() {
+    set({ error: null });
+  },
+
   clearBindError() {
     set({ bindError: null });
   },
 
   resetForSignOut() {
     referralSessionEpoch += 1;
+    refreshSeq += 1;
     set({
       scope: null,
       optionsCapability: null,

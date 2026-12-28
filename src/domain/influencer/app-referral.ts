@@ -89,7 +89,7 @@ const TOKEN_CODE_RE = new RegExp(
   `星镜拍邀请码[\\s:：-]*([${REFERRAL_CODE_ALPHABET}]{${REFERRAL_CODE_LENGTH}})(?![A-Z0-9])`,
   'i',
 );
-const URL_PARAM_RE = /[?&](?:ref|code)=([A-Za-z0-9_-]{8})(?:[&#]|$)/i;
+const URL_PARAM_RE = /[?&](?:ref|code)=([A-Za-z0-9_-]{8})(?:[&#\s,，。!！?？]|$)/i;
 
 export function isValidReferralCode(raw: string | null | undefined): boolean {
   if (typeof raw !== 'string') return false;
@@ -129,6 +129,7 @@ export function extractReferralCodeFromText(input: string | null | undefined): s
 export function extractReferralCodeFromUrl(
   rawUrl: string | null | undefined,
   webOrigin?: string | null,
+  landingBaseUrl?: string | null,
 ): string | null {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
   try {
@@ -145,8 +146,17 @@ export function extractReferralCodeFromUrl(
 
     if (protocol === 'https:' || protocol === 'http:') {
       const normalizedOrigin = webOrigin?.trim().replace(/\/+$/, '').toLowerCase() || '';
+      let landingOrigin = '';
+      if (landingBaseUrl?.trim()) {
+        try {
+          landingOrigin = new URL(landingBaseUrl.trim()).origin.toLowerCase();
+        } catch {
+          landingOrigin = '';
+        }
+      }
       const isInviteHost =
         host === 'xingjingpai.pages.dev' ||
+        (landingOrigin.length > 0 && parsed.origin.toLowerCase() === landingOrigin) ||
         (normalizedOrigin.length > 0 && parsed.origin.toLowerCase() === normalizedOrigin);
       if (isInviteHost && (path === '' || path === '/invite')) {
         return normalizeReferralCode(
