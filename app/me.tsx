@@ -18,6 +18,7 @@ import {
   countActiveAdminPublishJobs,
   shouldShowAdminPublishEntry,
 } from '@/domain/influencer/admin-template-publish';
+import { DEFAULT_REFERRAL_REWARD_CREDITS } from '@/domain/influencer/app-referral';
 import { hasAvailableAppUpdate } from '@/domain/influencer/app-update';
 import {
   LOCALE_OPTION_ORDER,
@@ -82,7 +83,7 @@ export default function MeScreen() {
     Math.round(
       referralSummary?.campaign?.inviter_reward_credits ??
         referralOptions?.inviter_reward_credits ??
-        20,
+        DEFAULT_REFERRAL_REWARD_CREDITS,
     ),
   );
   const ensurePublishScope = useAdminPublishStore((s) => s.ensureScope);

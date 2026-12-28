@@ -2,6 +2,9 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { type DataMode } from '@/config/env';
 import {
+  DEFAULT_REFERRAL_BIND_WINDOW_HOURS,
+  DEFAULT_REFERRAL_MAX_INVITES,
+  DEFAULT_REFERRAL_REWARD_CREDITS,
   canShowNewUserBindPrompt,
   extractReferralCodeFromText,
   formatReferralBindErrorMessage,
@@ -148,10 +151,13 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
       set({
         optionsCapability: {
           enabled: true,
-          inviter_reward_credits: mockMe.campaign?.inviter_reward_credits ?? 20,
-          invitee_reward_credits: mockMe.campaign?.invitee_reward_credits ?? 20,
-          max_rewards_per_inviter: mockMe.campaign?.max_rewards_per_inviter ?? 20,
-          bind_window_hours: mockMe.campaign?.bind_window_hours ?? 24,
+          inviter_reward_credits:
+            mockMe.campaign?.inviter_reward_credits ?? DEFAULT_REFERRAL_REWARD_CREDITS,
+          invitee_reward_credits:
+            mockMe.campaign?.invitee_reward_credits ?? DEFAULT_REFERRAL_REWARD_CREDITS,
+          max_rewards_per_inviter:
+            mockMe.campaign?.max_rewards_per_inviter ?? DEFAULT_REFERRAL_MAX_INVITES,
+          bind_window_hours: mockMe.campaign?.bind_window_hours ?? DEFAULT_REFERRAL_BIND_WINDOW_HOURS,
         },
         summary: mockMe,
         loading: false,
@@ -248,7 +254,8 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
         return { ok: false, error: msg };
       }
       const nowSec = Math.floor(Date.now() / 1000);
-      const rewardCredits = current.campaign?.invitee_reward_credits ?? 20;
+      const rewardCredits =
+        current.campaign?.invitee_reward_credits ?? DEFAULT_REFERRAL_REWARD_CREDITS;
       const nextMe: AppReferralMe = {
         ...current,
         my_binding: {

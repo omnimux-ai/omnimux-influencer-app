@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  DEFAULT_REFERRAL_MAX_INVITES,
+  DEFAULT_REFERRAL_REWARD_CREDITS,
   buildInviteShareContent,
   canShowNewUserBindPrompt,
   extractReferralCodeFromText,
@@ -24,8 +26,11 @@ describe('app referral domain rules', () => {
   });
 
   it('extracts referral codes from clipboard copy, landing URLs, and deep links', () => {
+    expect(DEFAULT_REFERRAL_REWARD_CREDITS).toBe(50);
+    expect(DEFAULT_REFERRAL_MAX_INVITES).toBe(3);
+
     expect(
-      extractReferralCodeFromText('星镜拍邀请码 STAR2345 完成首张定妆双方各得 20 星钻'),
+      extractReferralCodeFromText('星镜拍邀请码 STAR2345 完成首张定妆双方各得 50 星钻'),
     ).toBe('STAR2345');
     expect(
       extractReferralCodeFromText('打开链接领取星钻 https://xingjingpai.pages.dev/?ref=abcd2345'),
@@ -65,9 +70,10 @@ describe('app referral domain rules', () => {
   });
 
   it('builds women-only share copy free of middle dots and star symbols', () => {
-    const share = buildInviteShareContent('star2345', 'https://xingjingpai.pages.dev/', 20);
+    const share = buildInviteShareContent('star2345', 'https://xingjingpai.pages.dev/');
     expect(share.code).toBe('STAR2345');
     expect(share.shareUrl).toBe('https://xingjingpai.pages.dev/?ref=STAR2345');
+    expect(share.tokenText).toContain('双方各得 50 星钻');
     expect(share.tokenText).not.toContain('·');
     expect(share.tokenText).not.toContain('✦');
     expect(share.systemMessage).toContain(share.shareUrl);
@@ -104,22 +110,22 @@ describe('app referral domain rules', () => {
     expect(
       parseReferralOptionsCapability({
         enabled: true,
-        inviter_reward_credits: 20,
-        invitee_reward_credits: 20,
-        max_rewards_per_inviter: 20,
+        inviter_reward_credits: 50,
+        invitee_reward_credits: 50,
+        max_rewards_per_inviter: 3,
         bind_window_hours: 24,
       }),
     ).toEqual({
       enabled: true,
-      inviter_reward_credits: 20,
-      invitee_reward_credits: 20,
-      max_rewards_per_inviter: 20,
+      inviter_reward_credits: 50,
+      invitee_reward_credits: 50,
+      max_rewards_per_inviter: 3,
       bind_window_hours: 24,
     });
 
-    expect(formatReferralStatusLabel('pending_activation', 20)).toBe('待完成首张定妆');
-    expect(formatReferralStatusLabel('rewarded', 20)).toBe('已到账 20 星钻');
-    expect(formatReferralStatusLabel('rejected', 20)).toBe('未满足活动条件');
+    expect(formatReferralStatusLabel('pending_activation')).toBe('待完成首张定妆');
+    expect(formatReferralStatusLabel('rewarded')).toBe('已到账 50 星钻');
+    expect(formatReferralStatusLabel('rejected')).toBe('未满足活动条件');
     expect(formatReferralBindErrorMessage('referral_self_invite')).toBe('不能绑定自己的邀请码');
     expect(formatRemainingBindWindow(1000 + 3600 * 5, 1000)).toBe('剩余 5 小时可补绑');
     expect(formatRemainingBindWindow(1000 + 600, 1000)).toBe('剩余 10 分钟可补绑');

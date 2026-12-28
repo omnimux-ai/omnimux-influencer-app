@@ -13,6 +13,9 @@ import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import { getInviteLandingBaseUrl } from '@/config/env';
 import {
+  DEFAULT_REFERRAL_BIND_WINDOW_HOURS,
+  DEFAULT_REFERRAL_MAX_INVITES,
+  DEFAULT_REFERRAL_REWARD_CREDITS,
   buildInviteShareContent,
   extractReferralCodeFromText,
   formatReferralStatusLabel,
@@ -61,10 +64,16 @@ export default function InviteScreen() {
   }, [focused, dataMode, token, isGuest, accountKey, refreshReferral]);
 
   const campaign = summary?.campaign;
-  const inviterCredits = Math.max(0, Math.round(campaign?.inviter_reward_credits ?? 20));
-  const inviteeCredits = Math.max(0, Math.round(campaign?.invitee_reward_credits ?? 20));
-  const maxPerInviter = campaign?.max_rewards_per_inviter ?? 20;
-  const bindWindowHours = campaign?.bind_window_hours ?? 24;
+  const inviterCredits = Math.max(
+    0,
+    Math.round(campaign?.inviter_reward_credits ?? DEFAULT_REFERRAL_REWARD_CREDITS),
+  );
+  const inviteeCredits = Math.max(
+    0,
+    Math.round(campaign?.invitee_reward_credits ?? DEFAULT_REFERRAL_REWARD_CREDITS),
+  );
+  const maxPerInviter = campaign?.max_rewards_per_inviter ?? DEFAULT_REFERRAL_MAX_INVITES;
+  const bindWindowHours = campaign?.bind_window_hours ?? DEFAULT_REFERRAL_BIND_WINDOW_HOURS;
   const stats = summary?.stats;
   const myBinding = summary?.my_binding;
   const records = summary?.records ?? [];
