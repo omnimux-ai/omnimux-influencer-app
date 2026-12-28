@@ -111,6 +111,64 @@ export async function signInWithWeChatOpenAppCode(code: string): Promise<NativeA
   return parseNativeAuthLoginResponse(raw);
 }
 
+export interface EmailCodeSendResult {
+  challenge_token: string;
+  expires_in: number;
+  cooldown: number;
+}
+
+export async function sendEmailAuthCode(
+  email: string,
+  opts?: { intent?: 'login' | 'bind'; turnstileToken?: string },
+): Promise<EmailCodeSendResult> {
+  const payload: Record<string, unknown> = {
+    email: email.trim().toLowerCase(),
+    intent: opts?.intent ?? 'login',
+    client_type: 'mobile_app',
+  };
+  if (opts?.turnstileToken?.trim()) {
+    payload.turnstile_token = opts.turnstileToken.trim();
+  }
+  const data = await postAuthJson<Partial<EmailCodeSendResult>>('/api/user/auth/email/send', payload);
+  if (!data?.challenge_token) {
+    throw new GatewayError('Failed to send verification code', 'email_send_invalid', 502);
+  }
+  return {
+    challenge_token: data.challenge_token,
+    expires_in: typeof data.expires_in === 'number' && data.expires_in > 0 ? data.expires_in : 300,
+    cooldown: typeof data.cooldown === 'number' && data.cooldown > 0 ? data.cooldown : 60,
+  };
+}
+
+export async function verifyEmailAuthLogin(params: {
+  email: string;
+  challengeToken: string;
+  code: string;
+}): Promise<NativeAuthLoginOutcome> {
+  const raw = await postAuthJson<unknown>('/api/user/auth/email/verify', {
+    email: params.email.trim().toLowerCase(),
+    challenge_token: params.challengeToken,
+    code: params.code.trim(),
+    client_type: 'mobile_app',
+  });
+  return parseNativeAuthLoginResponse(raw);
+}
+
+export async function signInWithGoogleIdToken(params: {
+  idToken: string;
+  rawNonce?: string;
+}): Promise<NativeAuthLoginOutcome> {
+  const body: Record<string, unknown> = {
+    id_token: params.idToken.trim(),
+    client_type: 'mobile_app',
+  };
+  if (params.rawNonce?.trim()) {
+    body.raw_nonce = params.rawNonce.trim();
+  }
+  const raw = await postAuthJson<unknown>('/api/user/auth/google', body);
+  return parseNativeAuthLoginResponse(raw);
+}
+
 export async function signInWithAppleIdentityToken(params: {
   identityToken: string;
   rawNonce: string;

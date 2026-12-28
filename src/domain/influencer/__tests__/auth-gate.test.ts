@@ -6,9 +6,12 @@ import {
   formatNativeAuthErrorMessage,
   isSessionExpiredError,
   isValidCnMobile,
+  isValidEmailAddress,
   isValidSmsOtpCode,
   maskCnMobileDisplay,
+  maskEmailDisplay,
   normalizeCnMobileInput,
+  normalizeEmailInput,
   parseNativeAuthLoginResponse,
   requiresLoginForAction,
   resolveLoginGateCopy,
@@ -67,6 +70,9 @@ describe('auth gate domain rules', () => {
     expect(resolveLoginGateCopy('session_expired').title).toBe('重新登录');
     expect(resolveLoginGateCopy('account').title).toBe('登录星镜拍');
     expect(resolveLoginGateCopy('generate').title).toBe('登录星镜拍');
+    expect(resolveLoginGateCopy('account', 'global', 'en').title).toBe('Sign in to Starmiro');
+    expect(resolveLoginGateCopy('session_expired', 'global', 'en').title).toBe('Sign in again');
+    expect(resolveLoginGateCopy('account', 'global', 'zh-CN').title).toBe('登录 Starmiro');
   });
 
   it('keeps Option 1 no-auto-submit login gate and safe modal dismissal ordering in stores and UI', async () => {
@@ -129,6 +135,44 @@ describe('auth gate domain rules', () => {
       'wechat',
       'browser',
     ]);
+    expect(
+      resolveVisibleAuthIconProviders({ platform: 'ios', dataMode: 'live', edition: 'global' }),
+    ).toEqual(['apple', 'google', 'browser']);
+    expect(
+      resolveVisibleAuthIconProviders({ platform: 'ios', dataMode: 'mock', edition: 'global' }),
+    ).toEqual(['apple', 'google', 'browser']);
+    expect(
+      resolveVisibleAuthIconProviders({ platform: 'android', dataMode: 'live', edition: 'global' }),
+    ).toEqual(['google', 'browser']);
+    expect(
+      resolveVisibleAuthIconProviders({ platform: 'web', dataMode: 'live', edition: 'global' }),
+    ).toEqual(['google', 'browser']);
+    expect(
+      resolveVisibleAuthIconProviders({ platform: 'ios', dataMode: 'live', edition: 'global' }),
+    ).not.toContain('wechat');
+  });
+
+  it('normalizes, validates, and masks email addresses and English auth errors', () => {
+    expect(normalizeEmailInput('  Alice@Example.COM ')).toBe('alice@example.com');
+    expect(isValidEmailAddress('alice@example.com')).toBe(true);
+    expect(isValidEmailAddress('not-an-email')).toBe(false);
+    expect(isValidEmailAddress('a@b')).toBe(false);
+    expect(maskEmailDisplay('alice@example.com')).toBe('al***@example.com');
+    expect(maskEmailDisplay('a@example.com')).toBe('a***@example.com');
+    expect(maskEmailDisplay('al***@example.com')).toBe('al***@example.com');
+
+    expect(
+      formatNativeAuthErrorMessage(
+        new GatewayError('Verification code is incorrect or has expired', 'otp_invalid', 400),
+        'en',
+      ),
+    ).toBe('Verification code is invalid or expired. Request a new code.');
+    expect(
+      formatNativeAuthErrorMessage(new GatewayError('http_404', 'http_404', 404), 'en'),
+    ).toBe('This sign-in method is not enabled yet. Please use Apple or browser sign-in.');
+    expect(formatNativeAuthErrorMessage(new Error('中文错误'), 'en')).toBe(
+      'Sign-in failed. Please try again.',
+    );
   });
 
   it('normalizes, validates, and masks mainland China mobile numbers and OTP codes', () => {

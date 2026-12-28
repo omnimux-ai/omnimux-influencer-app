@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 import {
   getApiBaseUrl,
+  getEditionCapabilities,
   getInitialDataMode,
   getWeChatAppId,
   getWeChatUniversalLink,
@@ -30,9 +31,12 @@ import {
   evaluateWeChatNativePrecheck,
   formatNativeAuthErrorMessage,
   isValidCnMobile,
+  isValidEmailAddress,
   isValidSmsOtpCode,
   maskCnMobileDisplay,
+  maskEmailDisplay,
   normalizeCnMobileInput,
+  normalizeEmailInput,
   validateWeChatNativeAuthResult,
   type LoginGateReason,
   type NativeAuthLoginOutcome,
@@ -53,15 +57,20 @@ import { DEFAULT_APP_BILLING_CATALOG } from '@/services/api/starmiro-catalog';
 import { StarmiroAppleAuth } from '../../modules/starmiro-apple-auth';
 import { StarmiroStoreKit } from '../../modules/starmiro-storekit';
 import { StarmiroWeChatAuth } from '../../modules/starmiro-wechat-auth';
+import { authorizeWithGoogleOidc } from '@/services/auth/google-auth';
 import {
   createAppleAuthNonce,
   createOAuthState,
   revokeMobileAuthToken,
+  sendEmailAuthCode,
   sendSmsAuthCode,
   signInWithAppleIdentityToken,
+  signInWithGoogleIdToken,
   signInWithWeChatOpenAppCode,
+  verifyEmailAuthLogin,
   verifySmsAuthLogin,
 } from '@/services/auth/mobile-native-auth';
+import { useLocaleStore } from './locale-store';
 import {
   checkDeviceLoginTokenOnce,
   clearStoredToken,
@@ -116,7 +125,9 @@ interface AuthState {
   canPublishTemplates: boolean;
   mockAdminEnabled: boolean;
   phoneMasked: string | null;
+  emailMasked: string | null;
   wechatOpenBound: boolean;
+  googleBound: boolean;
   appleBound: boolean;
   rawQuota: number;
   credits: number;
@@ -159,6 +170,20 @@ interface AuthState {
     challengeToken: string;
     code: string;
   }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  sendEmailCode: (
+    email: string,
+  ) => Promise<
+    | { ok: true; challengeToken: string; expiresIn: number; cooldown: number }
+    | { ok: false; error: string }
+  >;
+  signInWithEmailCode: (params: {
+    email: string;
+    challengeToken: string;
+    code: string;
+  }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  signInWithGoogleNative: () => Promise<
+    { ok: true } | { ok: false; cancelled?: boolean; fallbackToBrowser?: boolean; error?: string }
+  >;
   signInWithWeChatOpenCode: (code: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   signInWithWeChatNative: () => Promise<
     { ok: true } | { ok: false; cancelled?: boolean; fallbackToBrowser?: boolean; error?: string }
@@ -280,7 +305,9 @@ async function completeNativeAuthSession(
     isAdmin: isAdminUserRole(me.role),
     canPublishTemplates: hasAdminTemplatePublishPermission(me),
     phoneMasked: me.phone_masked || outcome.user.phone_masked || null,
+    emailMasked: me.email_masked || outcome.user.email_masked || null,
     wechatOpenBound: Boolean(me.wechat_open_bound ?? outcome.user.wechat_open_bound),
+    googleBound: Boolean(me.google_bound ?? outcome.user.google_bound),
     appleBound: Boolean(me.apple_bound ?? outcome.user.apple_bound),
     rawQuota: effectiveQuota,
     credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
@@ -294,7 +321,12 @@ async function completeNativeAuthSession(
     verificationUrl: null,
   });
   void get().syncStoreKitPrices(billing.catalog);
-  useToastStore.getState().show('已登录星镜拍账户', 'success');
+  useToastStore
+    .getState()
+    .show(
+      useLocaleStore.getState().locale === 'en' ? 'Signed in to Starmiro' : '已登录星镜拍账户',
+      'success',
+    );
   return { ok: true };
 }
 
@@ -310,7 +342,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   canPublishTemplates: false,
   mockAdminEnabled: false,
   phoneMasked: null,
+  emailMasked: null,
   wechatOpenBound: false,
+  googleBound: false,
   appleBound: false,
   rawQuota: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS * 50_000 : 0,
   credits: INITIAL_DATA_MODE === 'mock' ? INITIAL_MOCK_CREDITS : 0,
@@ -365,7 +399,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAdmin: false,
         canPublishTemplates: false,
         phoneMasked: null,
+        emailMasked: null,
         wechatOpenBound: false,
+        googleBound: false,
         appleBound: false,
         credits: 0,
         rawQuota: 0,
@@ -408,7 +444,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
         phoneMasked: me.phone_masked || null,
+        emailMasked: me.email_masked || null,
         wechatOpenBound: Boolean(me.wechat_open_bound),
+        googleBound: Boolean(me.google_bound),
         appleBound: Boolean(me.apple_bound),
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
@@ -483,7 +521,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         canPublishTemplates: false,
         mockAdminEnabled: false,
         phoneMasked: null,
+        emailMasked: null,
         wechatOpenBound: false,
+        googleBound: false,
         appleBound: false,
         rawQuota: INITIAL_MOCK_CREDITS * 50_000,
         credits: INITIAL_MOCK_CREDITS,
@@ -515,7 +555,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         canPublishTemplates: false,
         mockAdminEnabled: false,
         phoneMasked: null,
+        emailMasked: null,
         wechatOpenBound: false,
+        googleBound: false,
         appleBound: false,
         rawQuota: 0,
         credits: 0,
@@ -579,7 +621,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isAdmin: false,
       canPublishTemplates: false,
       phoneMasked: null,
+      emailMasked: null,
       wechatOpenBound: false,
+      googleBound: false,
       appleBound: false,
       credits: 0,
       rawQuota: 0,
@@ -606,7 +650,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       accountKey: null,
       username: '内测体验官',
       phoneMasked: null,
+      emailMasked: null,
       wechatOpenBound: false,
+      googleBound: false,
       appleBound: false,
       rawQuota: INITIAL_MOCK_CREDITS * 50_000,
       credits: INITIAL_MOCK_CREDITS,
@@ -643,7 +689,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isGuest: true,
       username: '',
       phoneMasked: null,
+      emailMasked: null,
       wechatOpenBound: false,
+      googleBound: false,
       appleBound: false,
       rawQuota: 0,
       credits: 0,
@@ -765,7 +813,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
         phoneMasked: me.phone_masked || null,
+        emailMasked: me.email_masked || null,
         wechatOpenBound: Boolean(me.wechat_open_bound),
+        googleBound: Boolean(me.google_bound),
         appleBound: Boolean(me.apple_bound),
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
@@ -928,7 +978,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: true,
         phoneMasked: me.phone_masked || null,
+        emailMasked: me.email_masked || null,
         wechatOpenBound: Boolean(me.wechat_open_bound),
+        googleBound: Boolean(me.google_bound),
         appleBound: Boolean(me.apple_bound),
         rawQuota: effectiveQuota,
         credits: resolveEffectiveCredits(billing.me, rawQuotaToCredits(me.quota)),
@@ -1026,6 +1078,144 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
+  async sendEmailCode(email) {
+    const locale = useLocaleStore.getState().locale;
+    if (!isValidEmailAddress(email)) {
+      return {
+        ok: false,
+        error: locale === 'en' ? 'Enter a valid email address' : '请输入正确的邮箱地址',
+      };
+    }
+    const normalized = normalizeEmailInput(email);
+    if (get().dataMode === 'mock') {
+      return { ok: true, challengeToken: 'mock_email_challenge', expiresIn: 300, cooldown: 60 };
+    }
+    try {
+      const sent = await sendEmailAuthCode(normalized, { intent: 'login' });
+      return {
+        ok: true,
+        challengeToken: sent.challenge_token,
+        expiresIn: sent.expires_in,
+        cooldown: sent.cooldown,
+      };
+    } catch (err) {
+      return { ok: false, error: formatNativeAuthErrorMessage(err, locale) };
+    }
+  },
+
+  async signInWithEmailCode({ email, challengeToken, code }) {
+    const locale = useLocaleStore.getState().locale;
+    if (!isValidEmailAddress(email)) {
+      return {
+        ok: false,
+        error: locale === 'en' ? 'Enter a valid email address' : '请输入正确的邮箱地址',
+      };
+    }
+    if (!isValidSmsOtpCode(code)) {
+      return {
+        ok: false,
+        error: locale === 'en' ? 'Enter the 6-digit verification code' : '请输入 6 位数字验证码',
+      };
+    }
+    const normalized = normalizeEmailInput(email);
+    if (get().dataMode === 'mock') {
+      set({ loginBusy: true });
+      try {
+        await get().signInDemo();
+        set({ emailMasked: maskEmailDisplay(normalized) });
+        return { ok: true };
+      } finally {
+        set({ loginBusy: false });
+      }
+    }
+    if (!challengeToken.trim()) {
+      return {
+        ok: false,
+        error:
+          locale === 'en' ? 'Request a verification code first' : '请先获取邮箱验证码',
+      };
+    }
+    const flowEpoch = ++authStateEpoch;
+    activeDevicePollAbort?.abort();
+    activeDevicePollAbort = null;
+    set({ loginBusy: true });
+    try {
+      const outcome = await verifyEmailAuthLogin({
+        email: normalized,
+        challengeToken,
+        code: code.trim(),
+      });
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, error: locale === 'en' ? 'Sign-in cancelled' : '登录已取消' };
+      }
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+    } catch (err) {
+      if (flowEpoch !== authStateEpoch) {
+        return { ok: false, error: locale === 'en' ? 'Sign-in cancelled' : '登录已取消' };
+      }
+      return { ok: false, error: formatNativeAuthErrorMessage(err, locale) };
+    } finally {
+      if (flowEpoch === authStateEpoch) {
+        set({ loginBusy: false });
+      }
+    }
+  },
+
+  async signInWithGoogleNative() {
+    const locale = useLocaleStore.getState().locale;
+    if (get().loginBusy) {
+      return {
+        ok: false,
+        error: locale === 'en' ? 'Sign-in already in progress' : '登录请求正在处理中，请稍候',
+      };
+    }
+    if (get().dataMode === 'mock') {
+      set({ loginBusy: true });
+      try {
+        await get().signInDemo();
+        set({ googleBound: true, emailMasked: 'cr***@gmail.com' });
+        return { ok: true };
+      } finally {
+        set({ loginBusy: false });
+      }
+    }
+    const flowEpoch = ++authStateEpoch;
+    activeDevicePollAbort?.abort();
+    activeDevicePollAbort = null;
+    set({ loginBusy: true });
+    let handoffToBrowser = false;
+    try {
+      const result = await authorizeWithGoogleOidc();
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, cancelled: true };
+      }
+      if (result.status === 'cancelled') {
+        return { ok: false, cancelled: true };
+      }
+      if (result.status === 'fallback_browser') {
+        handoffToBrowser = true;
+        return { ok: false, fallbackToBrowser: true };
+      }
+      const outcome = await signInWithGoogleIdToken({
+        idToken: result.idToken,
+        rawNonce: result.rawNonce,
+      });
+      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+        return { ok: false, cancelled: true };
+      }
+      return await completeNativeAuthSession(outcome, flowEpoch, set, get);
+    } catch (err) {
+      if (flowEpoch !== authStateEpoch) {
+        return { ok: false, cancelled: true };
+      }
+      return { ok: false, error: formatNativeAuthErrorMessage(err, locale) };
+    } finally {
+      if (flowEpoch === authStateEpoch || handoffToBrowser) {
+        set({ loginBusy: false });
+      }
+    }
+  },
+
   async signInWithWeChatOpenCode(code) {
     const trimmed = code.trim();
     if (!trimmed) {
@@ -1059,6 +1249,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   async signInWithWeChatNative() {
+    if (!getEditionCapabilities().supportsWeChatLogin) {
+      return {
+        ok: false,
+        error:
+          useLocaleStore.getState().locale === 'en'
+            ? 'WeChat sign-in is not available in this edition.'
+            : '当前版本不支持微信登录',
+      };
+    }
     const appId = getWeChatAppId();
     const precheck = evaluateWeChatNativePrecheck({
       loginBusy: get().loginBusy,
@@ -1229,7 +1428,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isAdmin: false,
       canPublishTemplates: false,
       phoneMasked: null,
+      emailMasked: null,
       wechatOpenBound: false,
+      googleBound: false,
       appleBound: false,
       credits: 0,
       rawQuota: 0,
@@ -1275,7 +1476,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
         phoneMasked: me.phone_masked || null,
+        emailMasked: me.email_masked || null,
         wechatOpenBound: Boolean(me.wechat_open_bound),
+        googleBound: Boolean(me.google_bound),
         appleBound: Boolean(me.apple_bound),
         bootstrapError: null,
       });
