@@ -254,7 +254,7 @@ export default function InviteScreen() {
             ) : myBinding?.can_bind ? (
               <View style={styles.panel}>
                 <View style={styles.rowBetween}>
-                  <Text style={styles.sectionTitle}>补填好友邀请码</Text>
+                  <Text style={styles.sectionTitle}>填写好友邀请码，领取奖励</Text>
                   {remainingBindHint ? (
                     <Text style={styles.windowHint}>{remainingBindHint}</Text>
                   ) : null}
@@ -276,7 +276,7 @@ export default function InviteScreen() {
                     accessibilityLabel="好友邀请码输入框"
                   />
                   <InkButton
-                    label={bindingSubmitting ? '绑定中' : '确认绑定'}
+                    label={bindingSubmitting ? '兑换中' : '确认兑换'}
                     variant="secondary"
                     onPress={() => void handleBindSubmit()}
                     disabled={bindingSubmitting}
@@ -483,7 +483,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.sm,
+    flexWrap: 'wrap',
+    rowGap: SPACING.xs,
+    columnGap: SPACING.sm,
   },
   sectionTitle: {
     ...TYPOGRAPHY.titleSection,
