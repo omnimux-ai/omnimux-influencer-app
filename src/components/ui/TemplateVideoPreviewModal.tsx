@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { VideoView, useVideoPlayer, type VideoPlayer, type VideoPlayerStatus } from 'expo-video';
-import { Bookmark, EyeOff, MoreHorizontal, Play, Share2, Volume2, VolumeX, X } from 'lucide-react-native';
+import { Bookmark, EyeOff, Flag, MoreHorizontal, Play, Share2, Volume2, VolumeX, X } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
+import { ContentReportSheet } from '@/components/ui/ContentReportSheet';
 import { GlassSurface } from '@/components/ui/GlassSurface';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
@@ -27,6 +28,7 @@ import { TemplateShareSheet } from '@/components/ui/TemplateShareSheet';
 import { ToastHost } from '@/components/ui/ToastHost';
 import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import { useVideoNaturalSize } from '@/components/ui/useVideoNaturalSize';
+import { getEditionCapabilities } from '@/config/env';
 import {
   INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
   resolveAdjacentTemplateIndex,
@@ -41,6 +43,7 @@ import {
 import { classifyPreviewWatchOutcome } from '@/domain/influencer/recommendation-events';
 import type { TemplateShareTargetId } from '@/domain/influencer/template-share';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
+import { useT } from '@/i18n';
 import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -474,8 +477,11 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
     feed.items[feed.initialIndex]?.id ?? props.template?.id ?? null,
   );
   const [canvasSize, setCanvasSize] = useState<{ width: number; height: number } | null>(null);
+  const t = useT();
+  const enableContentReport = getEditionCapabilities().enableContentReport;
   const [menuOpenForId, setMenuOpenForId] = useState<string | null>(null);
   const [shareSheetForId, setShareSheetForId] = useState<string | null>(null);
+  const [reportSheetForId, setReportSheetForId] = useState<string | null>(null);
   const registerModalToastHost = useToastStore((s) => s.registerModalToastHost);
   const unregisterModalToastHost = useToastStore((s) => s.unregisterModalToastHost);
 
@@ -529,6 +535,9 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
     if (shareSheetForId !== null) {
       setShareSheetForId(null);
     }
+    if (reportSheetForId !== null) {
+      setReportSheetForId(null);
+    }
   } else if (incomingId !== null) {
     effectiveActiveIndex = resolveReconciledActiveTemplateIndex({
       items: feed.items,
@@ -556,9 +565,10 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
 
   const menuOpen = Boolean(currentId && menuOpenForId === currentId);
   const shareSheetOpen = Boolean(currentId && shareSheetForId === currentId);
+  const reportSheetOpen = Boolean(currentId && reportSheetForId === currentId);
 
   const effectiveMuted = effectiveClosing || resolvedPlayback.muted || effectiveSessionMuted;
-  const effectivePaused = effectiveClosing || resolvedPlayback.paused || shareSheetOpen;
+  const effectivePaused = effectiveClosing || resolvedPlayback.paused || shareSheetOpen || reportSheetOpen;
 
   const pageHeight = Math.max(1, Math.round(canvasSize?.height ?? windowHeight));
   const listRef = useRef<FlatList<HeroTemplateItem> | null>(null);
@@ -753,6 +763,7 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
     clearScrollTimers();
     setMenuOpenForId(null);
     setShareSheetForId(null);
+    setReportSheetForId(null);
     flushActiveOutcome(false);
     setClosing(true);
     setPlaybackState({ id: currentId, muted: true, paused: true });
@@ -764,6 +775,7 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
       clearScrollTimers();
       setMenuOpenForId(null);
       setShareSheetForId(null);
+      setReportSheetForId(null);
       flushActiveOutcome(true);
       setClosing(true);
       setPlaybackState({ id: target.id, muted: true, paused: true });
@@ -789,6 +801,7 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
     if (!activeTemplate || !props.onDislikeTemplate) return;
     setMenuOpenForId(null);
     setShareSheetForId(null);
+    setReportSheetForId(null);
     flushedTemplateKeyRef.current = `${activeTrackedSessionKeyRef.current}:${activeTemplate.id}`;
     activeStartedAtRef.current = null;
     activeLoopCountRef.current = 0;
@@ -807,6 +820,13 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
     void Haptics.selectionAsync().catch(() => undefined);
     setMenuOpenForId(null);
     setShareSheetForId(activeTemplate.id);
+  }, [activeTemplate]);
+
+  const handleOpenReport = useCallback(() => {
+    if (!activeTemplate) return;
+    void Haptics.selectionAsync().catch(() => undefined);
+    setMenuOpenForId(null);
+    setReportSheetForId(activeTemplate.id);
   }, [activeTemplate]);
 
   const handleTogglePause = useCallback((id: string) => {
@@ -1178,6 +1198,20 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
                         </Pressable>
                       </>
                     ) : null}
+                    {enableContentReport ? (
+                      <>
+                        <View style={styles.actionMenuDivider} />
+                        <Pressable
+                          accessibilityRole="menuitem"
+                          accessibilityLabel={t('report.title')}
+                          onPress={handleOpenReport}
+                          style={({ pressed }) => [styles.actionMenuItem, pressed && styles.pressed]}
+                        >
+                          <Flag size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
+                          <Text style={styles.actionMenuText}>{t('report.title')}</Text>
+                        </Pressable>
+                      </>
+                    ) : null}
                   </View>
                 </>
               ) : null}
@@ -1188,6 +1222,15 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
                 onClose={() => setShareSheetForId(null)}
                 onShareComplete={props.onShareTemplate}
               />
+
+              {enableContentReport ? (
+                <ContentReportSheet
+                  visible={reportSheetOpen}
+                  targetType="template"
+                  targetId={activeTemplate?.id ?? null}
+                  onClose={() => setReportSheetForId(null)}
+                />
+              ) : null}
 
               <ToastHost inModal bottomOffset={Math.max(insets.bottom + 14, 24) + 124} />
             </>

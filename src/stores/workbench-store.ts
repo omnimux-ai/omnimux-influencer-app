@@ -4,7 +4,7 @@ import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { getApiBaseUrl, getMediaBaseUrl, type DataMode } from '@/config/env';
+import { getApiBaseUrl, getMediaBaseUrl, getPublicAssetMarket, type DataMode } from '@/config/env';
 import {
   canUseFreeOnboardingSingleView,
   shouldShowDailyFreeStylingBadge,
@@ -133,7 +133,6 @@ import {
   quoteRemakeVideoTierCredits,
 } from '@/domain/influencer/pricing';
 import {
-  APP_PUBLIC_ASSET_MARKET,
   PUBLIC_STYLE_USAGE,
   PublicStyleCatalogError,
   publicStyleReferenceKey,
@@ -2475,7 +2474,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         continue;
       }
       const selected = currentStyle.publicStyleSelections[dim];
-      if ((mode === 'live' && (selected?.market !== APP_PUBLIC_ASSET_MARKET || publicStyleReferenceKey(selected.ref) !== preset)) ||
+      if ((mode === 'live' && (selected?.market !== getPublicAssetMarket() || publicStyleReferenceKey(selected.ref) !== preset)) ||
           (mode === 'mock' && selected)) {
         overrides[dim] = FOLLOW_STYLE_OVERRIDE_ID;
         delete nextPublicAssets[dim];
@@ -2979,16 +2978,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 .filter((id) => id !== FOLLOW_STYLE_OVERRIDE_ID),
             }
           : undefined;
+      const market = getPublicAssetMarket();
       const validatedDefaults = validateStyleDefaults({
         defaults: persistedStyleDefaults,
         scope: targetScope,
         history: mergedStyleHistory,
         mockPresetIdsByDim,
+        expectedMarket: market,
       });
       const resolvedStyleDefaults: StyleDefaultsByDim = scopeChanged
         ? filterStyleDefaultsForScope(
             { ...validatedDefaults.validDefaults, ...get().styleDefaults },
             targetScope,
+            market,
           )
         : get().styleDefaults;
       if (validatedDefaults.prunedDims.length > 0 && targetScope) {
@@ -3006,6 +3008,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             currentPublicAssets: currentAfterAsync.publicStyleAssets,
             currentSelectionOrder: currentAfterAsync.styleSelectionOrder,
             onlyUnselectedDims: true,
+            expectedMarket: market,
           })
         : null;
 
@@ -3946,7 +3949,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 {
                   slot: item.publicAsset.usage,
                   url: typeof item.uri === 'string' ? item.uri : '',
-                  market: APP_PUBLIC_ASSET_MARKET,
+                  market: getPublicAssetMarket(),
                   template_id: item.publicAsset.asset_id,
                   revision: item.publicAsset.revision,
                   variant: item.publicAsset.variant,
@@ -4517,7 +4520,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 uploadedRetouchRefs.push({
                   slot: item.publicAsset.usage,
                   url: resolvedUrl,
-                  market: APP_PUBLIC_ASSET_MARKET,
+                  market: getPublicAssetMarket(),
                   template_id: item.publicAsset.asset_id,
                   revision: item.publicAsset.revision,
                   variant: item.publicAsset.variant,
@@ -5002,7 +5005,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   },
 
   setPublicStyleSelection(dim, selection, asset) {
-    if (selection.market !== APP_PUBLIC_ASSET_MARKET || selection.ref.usage !== PUBLIC_STYLE_USAGE[dim]) return;
+    if (selection.market !== getPublicAssetMarket() || selection.ref.usage !== PUBLIC_STYLE_USAGE[dim]) return;
     const prevRec = get().styleExtracts[dim];
     if (isStyleExtractActiveStatus(prevRec?.status) || prevRec?.status === 'failed') {
       cancelStyleExtractRun(dim);
@@ -5859,7 +5862,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
   setStyleDefault(dim, entry, opts) {
     const persistScope = getCurrentStorageScope();
-    const scoped = filterStyleDefaultsForScope({ [dim]: entry }, persistScope)[dim];
+    const scoped = filterStyleDefaultsForScope(
+      { [dim]: entry },
+      persistScope,
+      getPublicAssetMarket(),
+    )[dim];
     if (!scoped) return;
 
     const current = get();
@@ -5904,6 +5911,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       publicSelection: state.publicStyleSelections[dim] ?? null,
       publicAsset: state.publicStyleAssets[dim] ?? null,
       historyItems: state.styleReferenceHistory[dim] ?? [],
+      expectedMarket: getPublicAssetMarket(),
     });
     if (!entry) return;
     get().setStyleDefault(dim, entry, { select: false });

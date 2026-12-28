@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '@/i18n/en';
+import { ZH_CN_MESSAGES } from '@/i18n/zh-CN';
 import { getUpdateCheckUrl, getWebBuildId } from '../../../config/env';
 import {
   APP_ABOUT_COPY,
@@ -868,8 +870,12 @@ describe('app version and update check contract', () => {
     expect(aboutSrc).toContain('APP_ABOUT_COPY');
     expect(aboutSrc).toContain('TOUCH_TARGET_MIN');
     expect(aboutSrc).toContain('tabular-nums');
-    expect(aboutSrc).toContain('当前版本');
-    expect(aboutSrc).toContain('检查更新');
+    expect(aboutSrc).toContain("t('about.currentVersion')");
+    expect(aboutSrc).toContain("t('about.checkUpdate')");
+    expect(ZH_CN_MESSAGES['about.currentVersion']).toBe('当前版本');
+    expect(ZH_CN_MESSAGES['about.checkUpdate']).toBe('检查更新');
+    expect(EN_MESSAGES['about.currentVersion']).toBeTruthy();
+    expect(EN_MESSAGES['about.checkUpdate']).toBeTruthy();
     expect(aboutSrc).toContain("updateState.status === 'checking'");
     expect(aboutSrc).toContain("updateState.status === 'up_to_date'");
     expect(aboutSrc).toContain("updateState.status === 'update_available'");
@@ -879,5 +885,20 @@ describe('app version and update check contract', () => {
     expect(APP_ABOUT_COPY.description).not.toContain('·');
     expect(APP_ABOUT_COPY.description).not.toContain('OmniMux');
     expect(APP_ABOUT_COPY.forceUpdateHint).not.toContain('·');
+  });
+
+  it('restricts global native update URLs to official store hosts while keeping CN behavior', () => {
+    expect(
+      normalizeSafeUpdateUrl('https://apps.apple.com/app/id1234567890', 'ios', 'global'),
+    ).toBe('https://apps.apple.com/app/id1234567890');
+    expect(
+      normalizeSafeUpdateUrl('https://testflight.apple.com/join/abc123', 'ios', 'global'),
+    ).toBe('https://testflight.apple.com/join/abc123');
+    expect(
+      normalizeSafeUpdateUrl('https://evil.example.com/app.ipa', 'ios', 'global'),
+    ).toBeNull();
+    expect(
+      normalizeSafeUpdateUrl('https://example.com/download', 'ios', 'cn'),
+    ).toBe('https://example.com/download');
   });
 });

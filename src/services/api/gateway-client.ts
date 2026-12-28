@@ -1,4 +1,6 @@
-import { getApiBaseUrl } from '@/config/env';
+import { getApiBaseUrl, getAppEdition, getPublicAssetMarket } from '@/config/env';
+import type { ContentReportPayload } from '@/domain/influencer/content-report';
+import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import {
   DEFAULT_MUTATION_TIMEOUT_MS,
   DEFAULT_READ_TIMEOUT_MS,
@@ -27,7 +29,6 @@ import {
   type ScreenshotAnalysisRequestDto,
 } from '@/domain/influencer/screenshot-analysis';
 import {
-  APP_PUBLIC_ASSET_MARKET,
   PublicStyleCatalogError,
   publicStyleReferenceKey,
   readPublicStyleCollections,
@@ -124,6 +125,8 @@ async function requestJson<T>(
 ): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'Accept-Language': getActiveLocaleSnapshot(),
+    'X-Starmiro-Edition': getAppEdition(),
     ...(init.headers as Record<string, string> | undefined),
   };
   if (token) {
@@ -462,9 +465,11 @@ export const gatewayApi = {
     } = {},
   ) {
     const page = options.page ?? 1;
+    const market = getPublicAssetMarket();
+    const locale = getActiveLocaleSnapshot();
     const query = new URLSearchParams({
       surface: 'app',
-      market: APP_PUBLIC_ASSET_MARKET,
+      market,
       usage,
       media_type: 'image',
       page: String(page),
@@ -486,7 +491,7 @@ export const gatewayApi = {
       query.set('shuffle_seed', options.shuffleSeed);
     }
     const raw = await requestJson<unknown>(`/api/assets/v1/items?${query}`, null, { signal: options.signal }, { timeoutMs: 15_000 });
-    const result = readPublicStylePage(raw, usage, getApiBaseUrl());
+    const result = readPublicStylePage(raw, usage, getApiBaseUrl(), market, locale);
     if (result.page !== page || (options.version && result.version !== options.version)) {
       throw new PublicStyleCatalogError();
     }
@@ -512,18 +517,20 @@ export const gatewayApi = {
   },
 
   async fetchPublicStyleCollections(signal?: AbortSignal) {
-    const raw = await requestJson<unknown>(`/api/assets/v1/collections?surface=app&market=${APP_PUBLIC_ASSET_MARKET}`, null, { signal }, { timeoutMs: 15_000 });
+    const market = getPublicAssetMarket();
+    const raw = await requestJson<unknown>(`/api/assets/v1/collections?surface=app&market=${market}`, null, { signal }, { timeoutMs: 15_000 });
     return readPublicStyleCollections(raw);
   },
 
   async resolvePublicStyleReferences(items: readonly PublicStyleReference[]) {
     if (!items.length) return new Map<string, string>();
+    const market = getPublicAssetMarket();
     try {
-      const raw = await requestJson<unknown>(`/api/assets/v1/resolve?market=${APP_PUBLIC_ASSET_MARKET}`, null, {
+      const raw = await requestJson<unknown>(`/api/assets/v1/resolve?market=${market}`, null, {
         method: 'POST',
         body: JSON.stringify({ surface: 'app', items }),
       }, { timeoutMs: 15_000 });
-      return readResolvedPublicStyleUrls(raw, items, getApiBaseUrl());
+      return readResolvedPublicStyleUrls(raw, items, getApiBaseUrl(), market);
     } catch (error) {
       if (error instanceof GatewayError && (error.status === 404 || error.status === 410)) {
         throw new PublicStyleCatalogError('参考素材已不可用，请重新选择');
@@ -536,9 +543,10 @@ export const gatewayApi = {
   async verifyPublicStyleReference(
     item: PublicStyleReference,
   ): Promise<{ status: 'valid'; url: string } | { status: 'unavailable' } | { status: 'error' }> {
+    const market = getPublicAssetMarket();
     try {
       const raw = await requestJson<unknown>(
-        `/api/assets/v1/resolve?market=${APP_PUBLIC_ASSET_MARKET}`,
+        `/api/assets/v1/resolve?market=${market}`,
         null,
         {
           method: 'POST',
@@ -546,7 +554,7 @@ export const gatewayApi = {
         },
         { timeoutMs: 12_000 },
       );
-      const resolved = readResolvedPublicStyleUrls(raw, [item], getApiBaseUrl());
+      const resolved = readResolvedPublicStyleUrls(raw, [item], getApiBaseUrl(), market);
       const url = resolved.get(publicStyleReferenceKey(item));
       return url ? { status: 'valid', url } : { status: 'error' };
     } catch (error) {
@@ -555,6 +563,13 @@ export const gatewayApi = {
       }
       return { status: 'error' };
     }
+  },
+
+  submitContentReport(token: string | null, payload: ContentReportPayload) {
+    return requestJson<{ report_id?: string }>('/api/influencer/v1/reports', token, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   fetchOptions(token: string) {

@@ -9,6 +9,7 @@ import {
   isFreeOnboardingPortraitEligible,
   formatBillingRenewalDisclosure,
   formatCnyFromCents,
+  formatMoneyFromCents,
   formatPlanCardFooterLabel,
   formatPlanCardSubLabel,
   formatPlanCardTitle,
@@ -1241,7 +1242,9 @@ describe('app-billing domain helpers', () => {
 
     expect(sheetSrc).toContain('splitDisplayPrice');
     expect(sheetSrc).toContain('resolveProductPrimaryDisplayPrice');
-    expect(sheetSrc).toContain('formatPlanCardSubLabel(product, storePrices)');
+    expect(sheetSrc).toContain(
+      'formatPlanCardSubLabel(product, storePrices, locale, fallbackCurrency)',
+    );
     expect(sheetSrc).not.toContain('formatCnyFromCents');
     expect(sheetSrc).not.toContain('.replace(/^¥/');
     expect(sheetSrc).not.toMatch(/>\s*¥\s*</);
@@ -1386,5 +1389,60 @@ describe('app-billing domain helpers', () => {
     const swiftSrc = await readRepoSource('modules/starmiro-storekit/ios/StarmiroStoreKitModule.swift');
     expect(swiftSrc).toContain('product.type.rawValue');
     expect(swiftSrc).not.toContain('String(describing: product.type)');
+  });
+
+  it('formats USD/CNY money, English renewal disclosures, benefit grids, plan labels, and restore feedback', () => {
+    expect(formatMoneyFromCents(1999, 'USD')).toBe('$19.99');
+    expect(formatMoneyFromCents(500, 'USD')).toBe('$5');
+    expect(formatMoneyFromCents(4800, 'CNY')).toBe('¥48');
+    expect(formatMoneyFromCents(4850, 'CNY')).toBe('¥48.5');
+
+    const usdMonthly: AppBillingProduct = {
+      ...baseProduct,
+      sku_code: 'starmiro_weekly_cadence_monthly',
+      billing_period: 'monthly',
+      title: 'Creator Monthly',
+      currency: 'USD',
+      price_cents: 1999,
+      intro_price_cents: 0,
+      intro_period: '',
+      grant_credits: 300,
+      benefits: { ...baseProduct.benefits, tier_code: 'weekly' },
+      apple_product_id: 'com.starmiro.app.sub.weekly_cadence.monthly',
+    };
+    const usdYearly: AppBillingProduct = {
+      ...usdMonthly,
+      sku_code: 'starmiro_weekly_cadence_yearly',
+      billing_period: 'yearly',
+      title: 'Creator Yearly',
+      price_cents: 14999,
+      apple_product_id: 'com.starmiro.app.sub.weekly_cadence.yearly',
+    };
+
+    const disclosureEn = formatBillingRenewalDisclosure(usdMonthly, null, 'en', 'USD');
+    expect(disclosureEn).toContain('$19.99');
+    expect(disclosureEn).toContain('renews automatically');
+    expect(disclosureEn).not.toMatch(/[\u4e00-\u9fff]/);
+    expect(disclosureEn).not.toContain('·');
+
+    expect(formatPlanCardTitle(usdMonthly, 'en')).toBe('Creator Monthly');
+    expect(formatPlanCardSubLabel(usdMonthly, null, 'en', 'USD')).not.toMatch(/[\u4e00-\u9fff]/);
+    expect(formatPlanCardFooterLabel(usdYearly, usdMonthly, null, 'en', 'USD')).not.toMatch(
+      /[\u4e00-\u9fff]/,
+    );
+
+    const gridEn = buildSubscriptionBenefitGrid(usdMonthly, 'en');
+    expect(gridEn.length).toBeGreaterThan(0);
+    for (const item of gridEn) {
+      expect(item.title).not.toMatch(/[\u4e00-\u9fff]/);
+      expect(item.value).not.toMatch(/[\u4e00-\u9fff]/);
+    }
+
+    expect(
+      formatRestorePurchasesFeedback({ restored_count: 1, replayed_count: 0, failed_count: 0 }, 'en'),
+    ).toMatchObject({ ok: true, tone: 'success' });
+    expect(
+      formatRestorePurchasesFeedback({ restored_count: 0, replayed_count: 0, failed_count: 0 }, 'en'),
+    ).toMatchObject({ ok: true, tone: 'info' });
   });
 });

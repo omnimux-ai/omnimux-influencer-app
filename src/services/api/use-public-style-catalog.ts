@@ -1,13 +1,13 @@
 import { Image } from 'expo-image';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { getApiBaseUrl } from '@/config/env';
+import { getApiBaseUrl, getPublicAssetMarket } from '@/config/env';
 import { collectCatalogThumbPrefetchUrls } from '@/domain/influencer/catalog-image-prefetch';
 import {
-  APP_PUBLIC_ASSET_MARKET,
   buildPublicStyleCards,
   type PublicStyleUsage,
 } from '@/domain/influencer/public-style-assets';
+import { useLocale } from '@/i18n';
 import { gatewayApi, GatewayError } from './gateway-client';
 
 const CATALOG_FRESHNESS_MS = 5 * 60_000;
@@ -34,6 +34,8 @@ export function usePublicStyleCatalog(
   },
 ) {
   const apiBaseUrl = getApiBaseUrl();
+  const market = getPublicAssetMarket();
+  const locale = useLocale();
   const active = enabled && Boolean(usage && browseSeed);
   const query = search.trim();
   const cleanSubcategory = subcategory && subcategory !== 'all' ? subcategory.trim() : '';
@@ -53,12 +55,12 @@ export function usePublicStyleCatalog(
   const queryClient = useQueryClient();
   const itemsKey = useMemo(
     () =>
-      ['public-style-assets', apiBaseUrl, APP_PUBLIC_ASSET_MARKET, usage, cleanSubcategory, facetsKey, query, shuffleSeed] as const,
-    [apiBaseUrl, usage, cleanSubcategory, facetsKey, query, shuffleSeed],
+      ['public-style-assets', apiBaseUrl, market, locale, usage, cleanSubcategory, facetsKey, query, shuffleSeed] as const,
+    [apiBaseUrl, market, locale, usage, cleanSubcategory, facetsKey, query, shuffleSeed],
   );
   const collectionsKey = useMemo(
-    () => ['public-style-collections', apiBaseUrl, APP_PUBLIC_ASSET_MARKET] as const,
-    [apiBaseUrl],
+    () => ['public-style-collections', apiBaseUrl, market] as const,
+    [apiBaseUrl, market],
   );
   const items = useInfiniteQuery({
     queryKey: itemsKey,
@@ -118,8 +120,8 @@ export function usePublicStyleCatalog(
   );
   const featuredKey = useMemo(
     () =>
-      ['public-style-featured', apiBaseUrl, APP_PUBLIC_ASSET_MARKET, usage, version, relevantIdsKey] as const,
-    [apiBaseUrl, usage, version, relevantIdsKey],
+      ['public-style-featured', apiBaseUrl, market, locale, usage, version, relevantIdsKey] as const,
+    [apiBaseUrl, market, locale, usage, version, relevantIdsKey],
   );
   const featured = useQuery({
     queryKey: featuredKey,
@@ -140,9 +142,10 @@ export function usePublicStyleCatalog(
             !query ? featured.data?.flat() ?? [] : [],
             relevant,
             usage,
+            market,
           )
         : [],
-    [usage, items.data, query, featured.data, relevant],
+    [usage, items.data, query, featured.data, relevant, market],
   );
 
   const prefetchedThumbUrlsRef = useRef<Set<string>>(new Set());

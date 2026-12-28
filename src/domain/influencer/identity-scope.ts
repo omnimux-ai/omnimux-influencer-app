@@ -175,6 +175,13 @@ export function getStyleDefaultsStorageFileName(scope: IdentityStorageScope): st
   return `starmiro-style-defaults-v1-${scope}.json`;
 }
 
+export function getLikenessConsentStorageFileName(scope: IdentityStorageScope): string {
+  if (scope !== 'mock' && scope !== 'guest' && !VALID_ACCOUNT_KEY_RE.test(scope)) {
+    throw new Error(`Invalid likeness consent storage scope: ${String(scope)}`);
+  }
+  return `starmiro-likeness-consent-v1-${scope}.json`;
+}
+
 const PERSISTED_SHOT_SLOTS: readonly ShotSlotId[] = ['front', 'half', 'full', 'side_full'];
 
 interface LegacyPersistedModuleCard {

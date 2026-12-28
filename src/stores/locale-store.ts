@@ -6,6 +6,7 @@ import {
   resolveEffectiveLocale,
   type LocalePreference,
 } from '@/domain/influencer/locale';
+import { setActiveLocaleSnapshot } from '@/i18n/active-locale';
 import {
   loadLocalePreference,
   saveLocalePreference,
@@ -67,27 +68,34 @@ interface LocaleState {
   setLocalePreference: (preference: LocalePreference) => void;
 }
 
+const initialLocale = computeLocale('system');
+setActiveLocaleSnapshot(initialLocale);
+
 export const useLocaleStore = create<LocaleState>((set) => ({
   preference: 'system',
-  locale: computeLocale('system'),
+  locale: initialLocale,
   hydrated: false,
 
   async hydrateLocale() {
     const epoch = ++localeHydrationEpoch;
     const stored = await loadLocalePreference();
     if (epoch !== localeHydrationEpoch) return;
+    const nextLocale = computeLocale(stored);
+    setActiveLocaleSnapshot(nextLocale);
     set({
       preference: stored,
-      locale: computeLocale(stored),
+      locale: nextLocale,
       hydrated: true,
     });
   },
 
   setLocalePreference(preference) {
     localeHydrationEpoch += 1;
+    const nextLocale = computeLocale(preference);
+    setActiveLocaleSnapshot(nextLocale);
     set({
       preference,
-      locale: computeLocale(preference),
+      locale: nextLocale,
       hydrated: true,
     });
     void saveLocalePreference(preference);

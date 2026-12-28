@@ -10,6 +10,7 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { GradientScrim, type GradientStop } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
+import { useLikenessConsentGate } from '@/components/ui/LikenessConsentSheet';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import { isFreeOnboardingPortraitEligible } from '@/domain/influencer/app-billing';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
@@ -73,6 +74,7 @@ export function CreatorOnboardingSheet() {
   const [step, setStep] = useState<OnboardingStep>('welcome');
   const [selectedRole, setSelectedRole] = useState<CreatorRoleId | null>(null);
   const [importingScreenshot, setImportingScreenshot] = useState(false);
+  const likenessConsent = useLikenessConsentGate();
 
   const totalSteps = 2;
   const freeSingleViewEligible = isFreeOnboardingPortraitEligible(billingMe);
@@ -359,7 +361,7 @@ export function CreatorOnboardingSheet() {
         loading={importingScreenshot}
         disabled={importingScreenshot}
         icon={<ImagePlus size={15} color={COLORS.textPrimary} />}
-        onPress={() => void handleImportLiveScreenshot()}
+        onPress={() => likenessConsent.ensureConsent(() => void handleImportLiveScreenshot())}
       />
     </View>
   ) : (
@@ -369,7 +371,7 @@ export function CreatorOnboardingSheet() {
         loading={importingScreenshot}
         disabled={importingScreenshot}
         icon={<ImagePlus size={15} color={accent.onPrimary} />}
-        onPress={() => void handleImportLiveScreenshot()}
+        onPress={() => likenessConsent.ensureConsent(() => void handleImportLiveScreenshot())}
       />
       <InkButton
         label="先试一次真人妆造"
@@ -389,14 +391,15 @@ export function CreatorOnboardingSheet() {
   );
 
   return (
-    <BottomSheetModal
-      visible={visible}
-      title="导入直播截图"
-      presentation="overlay"
-      sheetSize="auto"
-      onClose={handleSkip}
-      footer={footer}
-    >
+    <>
+      <BottomSheetModal
+        visible={visible}
+        title="导入直播截图"
+        presentation="overlay"
+        sheetSize="auto"
+        onClose={handleSkip}
+        footer={footer}
+      >
       <View style={styles.utilityRow}>
         <Pressable
           accessibilityRole="button"
@@ -445,6 +448,8 @@ export function CreatorOnboardingSheet() {
         </View>
       </View>
     </BottomSheetModal>
+    {likenessConsent.sheet}
+    </>
   );
 }
 

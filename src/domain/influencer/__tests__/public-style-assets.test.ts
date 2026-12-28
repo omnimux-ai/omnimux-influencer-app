@@ -776,4 +776,31 @@ describe('Gateway public style API adapter', () => {
       ['anime_illustration', 'art_style', 'seed-art'],
     ]);
   });
+
+  it('filters global market items and prefers English titles when locale is en', () => {
+    const parsedEn = readPublicStylePage(
+      {
+        ...page,
+        items: [
+          costume,
+          { ...costume, id: 'global-only', market: 'global', title: 'Silk Trench', title_zh: '丝绸风衣' },
+        ],
+      },
+      'costume',
+      apiBase,
+      'global',
+      'en',
+    );
+    expect(parsedEn.assets.map((item) => item.id)).toEqual(['global-only']);
+    expect(parsedEn.assets[0]?.title).toBe('Silk Trench');
+
+    const cnBilingualEn = readPublicStylePage(
+      { ...page, items: [costume] },
+      'costume',
+      apiBase,
+      'cn',
+      'en',
+    );
+    expect(cnBilingualEn.assets[0]?.title).toBe('New-Chinese silk jacket');
+  });
 });

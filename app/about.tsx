@@ -8,18 +8,27 @@ import {
   ExternalLink,
   RefreshCw,
 } from 'lucide-react-native';
+import * as WebBrowser from 'expo-web-browser';
 import { useMemo } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import {
+  getAppEdition,
+  getPrivacyPolicyUrl,
+  getSupportUrl,
+  getTermsOfUseUrl,
+} from '@/config/env';
+import {
   APP_ABOUT_COPY,
   formatAppVersionLabel,
   type UpdateCheckEvaluation,
 } from '@/domain/influencer/app-update';
+import { useLocale, useT } from '@/i18n';
 import { getInstalledAppVersion } from '@/services/app-update-service';
+import { openWebUrl } from '@/services/web/web-storage';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -33,7 +42,22 @@ type AboutUpdateState =
 export default function AboutScreen() {
   const insets = useSafeAreaInsets();
   const accent = useThemeAccent();
+  const t = useT();
+  const locale = useLocale();
+  const isGlobal = getAppEdition() === 'global';
+  const brandName = isGlobal ? 'Starmiro' : APP_ABOUT_COPY.brandName;
+  const brandDesc = isGlobal ? t('about.descGlobal') : APP_ABOUT_COPY.description;
   const installed = useMemo(() => getInstalledAppVersion(), []);
+
+  const openLegalUrl = (url: string) => {
+    if (Platform.OS === 'web') {
+      if (!openWebUrl(url) && typeof window !== 'undefined') {
+        window.location.assign(url);
+      }
+      return;
+    }
+    void WebBrowser.openBrowserAsync(url);
+  };
   const currentVersionLabel = formatAppVersionLabel(
     installed.version,
     installed.buildNumber,
@@ -70,7 +94,7 @@ export default function AboutScreen() {
   return (
     <View style={styles.root}>
       <OverlayHeader
-        title="关于"
+        title={t('about.title')}
         leftKind="back"
         fallbackHref="/me"
       />
@@ -91,16 +115,16 @@ export default function AboutScreen() {
               contentFit="cover"
               cachePolicy="disk"
               enforceEarlyResizing
-              accessibilityLabel={APP_ABOUT_COPY.brandName}
+              accessibilityLabel={brandName}
             />
           </View>
-          <Text style={styles.brandName}>{APP_ABOUT_COPY.brandName}</Text>
-          <Text style={styles.brandDesc}>{APP_ABOUT_COPY.description}</Text>
+          <Text style={styles.brandName}>{brandName}</Text>
+          <Text style={styles.brandDesc}>{brandDesc}</Text>
         </View>
 
         <View style={styles.infoCard}>
           <View style={styles.infoRow}>
-            <Text style={styles.rowLabel}>当前版本</Text>
+            <Text style={styles.rowLabel}>{t('about.currentVersion')}</Text>
             <Text style={styles.versionValue}>{currentVersionLabel}</Text>
           </View>
 
@@ -108,13 +132,13 @@ export default function AboutScreen() {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="检查更新"
+            accessibilityLabel={t('about.checkUpdate')}
             accessibilityState={{ busy: isChecking, disabled: isChecking }}
             disabled={isChecking}
             onPress={() => void handleCheckUpdate()}
             style={({ pressed }) => [styles.actionRow, pressed && !isChecking && styles.actionRowPressed]}
           >
-            <Text style={styles.rowLabel}>检查更新</Text>
+            <Text style={styles.rowLabel}>{t('about.checkUpdate')}</Text>
             <View style={styles.rowStatusWrap}>
               {updateState.status === 'idle' ? (
                 <ChevronRight size={16} color={COLORS.textSecondary} />
@@ -123,37 +147,73 @@ export default function AboutScreen() {
               {updateState.status === 'checking' ? (
                 <>
                   <ActivityIndicator size="small" color={COLORS.textSecondary} />
-                  <Text style={styles.statusMuted}>检查中</Text>
+                  <Text style={styles.statusMuted}>{t('about.checking')}</Text>
                 </>
               ) : null}
 
               {updateState.status === 'up_to_date' ? (
                 <>
                   <Check size={15} color={COLORS.success} />
-                  <Text style={styles.statusSuccess}>已是最新版本</Text>
+                  <Text style={styles.statusSuccess}>{t('about.upToDate')}</Text>
                 </>
               ) : null}
 
               {updateState.status === 'update_available' ? (
                 <>
                   <ArrowUpCircle size={15} color={accent.primary} />
-                  <Text style={[styles.statusRose, { color: accent.primary }]}>有新版本</Text>
+                  <Text style={[styles.statusRose, { color: accent.primary }]}>{t('about.updateAvailable')}</Text>
                 </>
               ) : null}
 
               {updateState.status === 'error' ? (
                 <>
                   <AlertCircle size={15} color={COLORS.error} />
-                  <Text style={styles.statusError}>检查失败</Text>
+                  <Text style={styles.statusError}>{t('about.checkFailed')}</Text>
                 </>
               ) : null}
             </View>
           </Pressable>
         </View>
 
+        {isGlobal ? (
+          <View style={styles.infoCard}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('about.privacy')}
+              onPress={() => openLegalUrl(getPrivacyPolicyUrl())}
+              style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
+            >
+              <Text style={styles.rowLabel}>{t('about.privacy')}</Text>
+              <ChevronRight size={16} color={COLORS.textSecondary} />
+            </Pressable>
+            <View style={styles.divider} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('about.terms')}
+              onPress={() => openLegalUrl(getTermsOfUseUrl())}
+              style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
+            >
+              <Text style={styles.rowLabel}>{t('about.terms')}</Text>
+              <ChevronRight size={16} color={COLORS.textSecondary} />
+            </Pressable>
+            <View style={styles.divider} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('about.support')}
+              onPress={() => openLegalUrl(getSupportUrl())}
+              style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
+            >
+              <Text style={styles.rowLabel}>{t('about.support')}</Text>
+              <ChevronRight size={16} color={COLORS.textSecondary} />
+            </Pressable>
+          </View>
+        ) : null}
+
         {updateState.status === 'update_available' ? (
           <View style={[styles.updateCard, { borderColor: accent.border }]}>
-            <Text style={styles.updateTitle}>{`发现新版本 ${updateState.latestLabel}`}</Text>
+            <Text style={styles.updateTitle}>
+              {t('about.newVersionTitle', { version: updateState.latestLabel })}
+            </Text>
             {updateState.notes.length > 0 ? (
               <View style={styles.notesList}>
                 {updateState.notes.map((line, index) => (
@@ -168,19 +228,23 @@ export default function AboutScreen() {
             ) : null}
             {updateState.canReloadWeb ? (
               <InkButton
-                label="刷新获取新版"
+                label={t('about.reloadWeb')}
                 icon={<RefreshCw size={15} color={accent.onPrimary} />}
                 onPress={() => void handleOpenUpdate()}
               />
             ) : updateState.updateUrl ? (
               <InkButton
-                label="前往更新"
+                label={t('about.goToUpdate')}
                 icon={<ExternalLink size={15} color={accent.onPrimary} />}
                 loading={openingUpdate}
                 onPress={() => void handleOpenUpdate()}
               />
             ) : (
-              <Text style={styles.updateHint}>{APP_ABOUT_COPY.storeUpdateHint}</Text>
+              <Text style={styles.updateHint}>
+                {locale === 'en'
+                  ? 'Please update from the App Store or TestFlight.'
+                  : APP_ABOUT_COPY.storeUpdateHint}
+              </Text>
             )}
           </View>
         ) : null}

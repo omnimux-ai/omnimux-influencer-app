@@ -13,7 +13,7 @@ import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
-import { getApiBaseUrl, getEditionCapabilities, type DataMode } from '@/config/env';
+import { getAppEdition, getDataDeletionUrl, getEditionCapabilities, type DataMode } from '@/config/env';
 import {
   countActiveAdminPublishJobs,
   shouldShowAdminPublishEntry,
@@ -100,6 +100,7 @@ export default function MeScreen() {
   const tapCountRef = useRef(0);
   const tapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const isGlobalEdition = getAppEdition() === 'global';
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
   const defaultIdentity =
     identities.find((x) => x.id === defaultIdentityId) ?? identities[0] ?? null;
@@ -584,7 +585,7 @@ export default function MeScreen() {
           onLongPress={() => setDevPanelOpen((v) => !v)}
           style={styles.versionFoot}
         >
-          <Text style={styles.versionText}>{`星镜拍 ${appVersion}`}</Text>
+          <Text style={styles.versionText}>{`${isGlobalEdition ? 'Starmiro' : '星镜拍'} ${appVersion}`}</Text>
         </Pressable>
       </ScrollView>
 
@@ -595,28 +596,28 @@ export default function MeScreen() {
 
       <BottomSheetModal
         visible={deleteSheetOpen}
-        title="注销账号"
+        title={t('me.deleteAccount')}
         onClose={() => setDeleteSheetOpen(false)}
         footer={
           <View style={styles.deleteFooter}>
             <InkButton
-              label="取消"
+              label={t('common.cancel')}
               variant="secondary"
               onPress={() => setDeleteSheetOpen(false)}
               style={{ flex: 1 }}
             />
             <InkButton
-              label="前往安全中心"
+              label={t('me.deleteAccountOpenWeb')}
               onPress={() => {
                 setDeleteSheetOpen(false);
-                const securityUrl = `${getApiBaseUrl()}/security`;
+                const targetUrl = getDataDeletionUrl();
                 if (Platform.OS === 'web') {
-                  if (!openWebUrl(securityUrl) && typeof window !== 'undefined') {
-                    window.location.assign(securityUrl);
+                  if (!openWebUrl(targetUrl) && typeof window !== 'undefined') {
+                    window.location.assign(targetUrl);
                   }
                   return;
                 }
-                void WebBrowser.openBrowserAsync(securityUrl);
+                void WebBrowser.openBrowserAsync(targetUrl);
               }}
               style={{ flex: 1 }}
             />
@@ -624,12 +625,8 @@ export default function MeScreen() {
         }
       >
         <View style={styles.deleteBody}>
-          <Text style={styles.deleteText}>
-            永久注销账号后，您的云端形象、历史作品与剩余星钻将被清空且无法恢复。
-          </Text>
-          <Text style={styles.deleteHint}>
-            如已开通 Apple 自动续费会员，请同时在 iPhone「设置」中取消对应订阅。
-          </Text>
+          <Text style={styles.deleteText}>{t('me.deleteAccountBody')}</Text>
+          <Text style={styles.deleteHint}>{t('me.deleteAccountAppleHint')}</Text>
         </View>
       </BottomSheetModal>
     </View>

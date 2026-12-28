@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '@/i18n/en';
+import { ZH_CN_MESSAGES } from '@/i18n/zh-CN';
 import {
+  GLOBAL_SHARE_APP_DEEP_LINK_SCHEME,
+  GLOBAL_SHARE_APP_TARGETS,
   NATIVE_SHARE_APP_TARGETS,
   buildTemplateAppDeepLink,
   buildTemplateShareCopy,
@@ -147,7 +151,10 @@ describe('template share domain rules and UI contracts', () => {
 
     expect(sheetSrc).toContain('presentation="overlay"');
     expect(sheetSrc).toContain('ModalActionNotice');
-    expect(sheetSrc).toContain('已自动复制链接');
+    expect(sheetSrc).toContain("t('share.autoCopied')");
+    expect(ZH_CN_MESSAGES['share.autoCopied']).toContain('已自动复制链接');
+    expect(EN_MESSAGES['share.autoCopied']).toBeTruthy();
+    expect(EN_MESSAGES['share.autoCopied']).not.toMatch(/[\u4e00-\u9fff]/);
     expect(sheetSrc).not.toMatch(/#[0-9A-Fa-f]{3,8}\b/);
     expect(sheetSrc).not.toContain('·');
     expect(sheetSrc).not.toContain('✦');
@@ -162,5 +169,44 @@ describe('template share domain rules and UI contracts', () => {
     }
 
     expect(tokensSrc).toContain('SHARE_APP_TONES');
+  });
+
+  it('supports global share targets, starmiro deep links, and English share copy', () => {
+    const globalChannels = resolveVisibleShareChannels({
+      platform: 'ios',
+      canUseWebShare: false,
+      edition: 'global',
+    });
+    expect(globalChannels.appTargets).toBe(GLOBAL_SHARE_APP_TARGETS);
+    expect(globalChannels.appTargets.map((t) => t.id)).toEqual([
+      'tiktok',
+      'instagram',
+      'whatsapp',
+      'x',
+    ]);
+    expect(globalChannels.showSystemShare).toBe(true);
+
+    const payload = buildTemplateSharePayload({
+      id: 'vt_gala',
+      title: 'Velvet Evening Lookback',
+      webOrigin: 'https://starmiro.omnimux.ai',
+      deepLinkScheme: GLOBAL_SHARE_APP_DEEP_LINK_SCHEME,
+      locale: 'en',
+    });
+    expect(payload).toEqual({
+      templateId: 'vt_gala',
+      title: 'Velvet Evening Lookback',
+      shareUrl: 'https://starmiro.omnimux.ai/?template=vt_gala',
+      appDeepLink: 'starmiro://template?id=vt_gala',
+      clipboardText:
+        'Check out "Velvet Evening Lookback" on Starmiro https://starmiro.omnimux.ai/?template=vt_gala',
+      systemShareTitle: 'Starmiro Velvet Evening Lookback',
+      systemShareMessage:
+        'Check out "Velvet Evening Lookback" on Starmiro https://starmiro.omnimux.ai/?template=vt_gala',
+    });
+    expect(parseTemplateShareLink('starmiro://template?id=vt_gala')).toEqual({
+      templateId: 'vt_gala',
+    });
+    expect(formatShareAppUnavailableMessage('TikTok', 'en')).toContain('TikTok is not installed');
   });
 });

@@ -1,4 +1,15 @@
-export type NativeShareAppId = 'wechat' | 'xiaohongshu' | 'douyin' | 'qq' | 'feishu';
+import type { AppEdition, AppLocale } from './app-edition';
+
+export type NativeShareAppId =
+  | 'wechat'
+  | 'xiaohongshu'
+  | 'douyin'
+  | 'qq'
+  | 'feishu'
+  | 'tiktok'
+  | 'instagram'
+  | 'whatsapp'
+  | 'x';
 
 export type TemplateShareTargetId = NativeShareAppId | 'system' | 'copy';
 
@@ -23,6 +34,7 @@ export interface TemplateSharePayload {
 
 export const DEFAULT_SHARE_WEB_ORIGIN = 'https://app.omnimux.ai';
 export const SHARE_APP_DEEP_LINK_SCHEME = 'xingjingpai:';
+export const GLOBAL_SHARE_APP_DEEP_LINK_SCHEME = 'starmiro:';
 export const MAX_SHARE_TEMPLATE_ID_LENGTH = 128;
 export const MAX_SHARE_TITLE_LENGTH = 60;
 export const SHARE_TEMPLATE_ID_RE = /^[A-Za-z0-9._:-]+$/;
@@ -70,6 +82,41 @@ export const NATIVE_SHARE_APP_TARGETS: readonly NativeShareAppTarget[] = [
   },
 ] as const;
 
+export const GLOBAL_SHARE_APP_TARGETS: readonly NativeShareAppTarget[] = [
+  {
+    id: 'tiktok',
+    label: 'TikTok',
+    badgeText: 'TT',
+    scheme: 'tiktok',
+    launchUrl: 'tiktok://',
+    accessibilityLabel: 'Open TikTok to share link',
+  },
+  {
+    id: 'instagram',
+    label: 'Instagram',
+    badgeText: 'IG',
+    scheme: 'instagram',
+    launchUrl: 'instagram://',
+    accessibilityLabel: 'Open Instagram to share link',
+  },
+  {
+    id: 'whatsapp',
+    label: 'WhatsApp',
+    badgeText: 'WA',
+    scheme: 'whatsapp',
+    launchUrl: 'whatsapp://',
+    accessibilityLabel: 'Open WhatsApp to share link',
+  },
+  {
+    id: 'x',
+    label: 'X',
+    badgeText: 'X',
+    scheme: 'twitter',
+    launchUrl: 'twitter://',
+    accessibilityLabel: 'Open X to share link',
+  },
+] as const;
+
 export function isValidShareTemplateId(raw: unknown): raw is string {
   if (typeof raw !== 'string') return false;
   const trimmed = raw.trim();
@@ -103,9 +150,14 @@ export function buildTemplateShareUrl(templateId: string, webOrigin: string): st
   return `${origin}/?template=${encodeURIComponent(templateId.trim())}`;
 }
 
-export function buildTemplateAppDeepLink(templateId: string): string | null {
+export function buildTemplateAppDeepLink(
+  templateId: string,
+  scheme: string = SHARE_APP_DEEP_LINK_SCHEME,
+): string | null {
   if (!isValidShareTemplateId(templateId)) return null;
-  return `${SHARE_APP_DEEP_LINK_SCHEME}//template?id=${encodeURIComponent(templateId.trim())}`;
+  const cleanScheme = scheme.trim().toLowerCase().replace(/:+$/, '');
+  if (!cleanScheme) return null;
+  return `${cleanScheme}://template?id=${encodeURIComponent(templateId.trim())}`;
 }
 
 function sanitizeShareTitle(rawTitle: string): string {
@@ -119,9 +171,18 @@ function sanitizeShareTitle(rawTitle: string): string {
   return cleaned.slice(0, MAX_SHARE_TITLE_LENGTH).trim();
 }
 
-export function buildTemplateShareCopy(title: string, shareUrl: string): string {
+export function buildTemplateShareCopy(
+  title: string,
+  shareUrl: string,
+  locale: AppLocale = 'zh-CN',
+): string {
   const cleanTitle = sanitizeShareTitle(title);
   const cleanUrl = shareUrl.trim();
+  if (locale === 'en') {
+    return cleanTitle
+      ? `Check out "${cleanTitle}" on Starmiro ${cleanUrl}`
+      : `Check out this template on Starmiro ${cleanUrl}`;
+  }
   return cleanTitle ? `星镜拍爆款模板「${cleanTitle}」 ${cleanUrl}` : `星镜拍爆款模板 ${cleanUrl}`;
 }
 
@@ -129,14 +190,17 @@ export function buildTemplateSharePayload(input: {
   id: string;
   title: string;
   webOrigin: string;
+  deepLinkScheme?: string;
+  locale?: AppLocale;
 }): TemplateSharePayload | null {
   const shareUrl = buildTemplateShareUrl(input.id, input.webOrigin);
-  const appDeepLink = buildTemplateAppDeepLink(input.id);
+  const appDeepLink = buildTemplateAppDeepLink(input.id, input.deepLinkScheme);
   if (!shareUrl || !appDeepLink) return null;
 
+  const locale = input.locale ?? 'zh-CN';
   const templateId = input.id.trim();
   const cleanTitle = sanitizeShareTitle(input.title);
-  const clipboardText = buildTemplateShareCopy(cleanTitle, shareUrl);
+  const clipboardText = buildTemplateShareCopy(cleanTitle, shareUrl, locale);
 
   return {
     templateId,
@@ -144,7 +208,14 @@ export function buildTemplateSharePayload(input: {
     shareUrl,
     appDeepLink,
     clipboardText,
-    systemShareTitle: cleanTitle ? `星镜拍 ${cleanTitle}` : '星镜拍爆款模板',
+    systemShareTitle:
+      locale === 'en'
+        ? cleanTitle
+          ? `Starmiro ${cleanTitle}`
+          : 'Starmiro Template'
+        : cleanTitle
+          ? `星镜拍 ${cleanTitle}`
+          : '星镜拍爆款模板',
     systemShareMessage: clipboardText,
   };
 }
@@ -175,7 +246,10 @@ export function parseTemplateShareLink(
   }
 
   const protocol = parsed.protocol.toLowerCase();
-  if (protocol === SHARE_APP_DEEP_LINK_SCHEME) {
+  if (
+    protocol === SHARE_APP_DEEP_LINK_SCHEME ||
+    protocol === GLOBAL_SHARE_APP_DEEP_LINK_SCHEME
+  ) {
     const host = parsed.hostname.toLowerCase();
     const segments = parsed.pathname
       .split('/')
@@ -212,6 +286,7 @@ export function parseTemplateShareLink(
 export function resolveVisibleShareChannels(input: {
   platform: 'ios' | 'android' | 'web';
   canUseWebShare: boolean;
+  edition?: AppEdition;
 }): {
   appTargets: readonly NativeShareAppTarget[];
   showSystemShare: boolean;
@@ -223,12 +298,19 @@ export function resolveVisibleShareChannels(input: {
     };
   }
   return {
-    appTargets: NATIVE_SHARE_APP_TARGETS,
+    appTargets: input.edition === 'global' ? GLOBAL_SHARE_APP_TARGETS : NATIVE_SHARE_APP_TARGETS,
     showSystemShare: true,
   };
 }
 
-export function formatShareAppUnavailableMessage(appLabel: string): string {
+export function formatShareAppUnavailableMessage(
+  appLabel: string,
+  locale: AppLocale = 'zh-CN',
+): string {
+  if (locale === 'en') {
+    const cleanLabel = appLabel.trim() || 'that app';
+    return `${cleanLabel} is not installed. Link copied, paste it anywhere or use Share.`;
+  }
   const cleanLabel = appLabel.trim() || '目标应用';
   return `未检测到${cleanLabel}，链接已复制，可直接粘贴或使用更多应用`;
 }
