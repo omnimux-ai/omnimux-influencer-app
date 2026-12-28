@@ -2330,6 +2330,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               <View
                 style={[
                   styles.tplThumb,
+                  activeSlot === 'makeup' && styles.tplThumbSquare,
                   styles.tplThumbMedia,
                   previewing && styles.tplThumbPreview,
                   picked && { borderColor: accent.primary },
@@ -3891,7 +3892,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                               <View style={styles.cloudSkeletonRow}>
                                 {[0, 1, 2, 3, 4].map((idx) => (
                                   <View key={idx} style={styles.tplCard}>
-                                    <View style={styles.cloudSkeletonThumb} />
+                                    <View
+                                      style={[
+                                        styles.cloudSkeletonThumb,
+                                        activeSlot === 'makeup' && styles.cloudSkeletonThumbSquare,
+                                      ]}
+                                    />
                                     <View style={styles.cloudSkeletonLine} />
                                   </View>
                                 ))}
@@ -3958,6 +3964,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                 <View
                                   style={[
                                     styles.tplThumb,
+                                    activeSlot === 'makeup' && styles.tplThumbSquare,
                                     styles.tplThumbMedia,
                                     previewing && styles.tplThumbPreview,
                                     picked && { borderColor: accent.primary },
@@ -3969,7 +3976,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                       accessibilityLabel=""
                                       recyclingKey={cardRefKey}
                                       fit={isContainSlot ? 'ambient-contain' : 'cover'}
-                                      contentPosition={isContainSlot ? 'center' : 'top'}
+                                      contentPosition={
+                                        isContainSlot || activeSlot === 'makeup' ? 'center' : 'top'
+                                      }
                                       allowSlightHorizontalCover={false}
                                       studioBackgroundColor={
                                         isContainSlot ? COLORS.surfaceStudioGrey : undefined
@@ -5008,6 +5017,9 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
     position: 'relative',
   },
+  tplThumbSquare: {
+    height: 76,
+  },
   tplThumbMedia: {
     borderColor: COLORS.mediaEdge,
   },
@@ -5229,6 +5241,9 @@ const styles = StyleSheet.create({
     height: 96,
     borderRadius: RADII.xs,
     backgroundColor: COLORS.surfaceControl,
+  },
+  cloudSkeletonThumbSquare: {
+    height: 76,
   },
   cloudSkeletonLine: {
     width: 52,

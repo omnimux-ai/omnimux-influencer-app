@@ -92,7 +92,12 @@ function LiveCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
       <View style={styles.loadingRow} accessibilityLabel="正在加载云端素材">
         {[0, 1, 2, 3].map((idx) => (
           <View key={idx} style={styles.placeholderCard}>
-            <View style={styles.placeholderThumb}>
+            <View
+              style={[
+                styles.placeholderThumb,
+                props.activeSlot === 'makeup' && styles.placeholderThumbSquare,
+              ]}
+            >
               {idx === 0 ? <ActivityIndicator size="small" color={COLORS.textMuted} /> : null}
             </View>
             <View style={styles.placeholderLabel} />
@@ -169,6 +174,7 @@ function LiveCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
             <View
               style={[
                 styles.tplThumb,
+                props.activeSlot === 'makeup' && styles.tplThumbSquare,
                 previewing && styles.tplThumbPreview,
                 picked && { borderColor: accent.primary },
               ]}
@@ -178,7 +184,7 @@ function LiveCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
                 accessibilityLabel=""
                 recyclingKey={`${props.activeSlot}:${card.key}`}
                 fit={isContain ? 'ambient-contain' : 'cover'}
-                contentPosition={isContain ? 'center' : 'top'}
+                contentPosition={isContain || props.activeSlot === 'makeup' ? 'center' : 'top'}
                 allowSlightHorizontalCover={false}
                 studioBackgroundColor={isContain ? COLORS.surfaceStudioGrey : undefined}
                 cachePolicy="memory-disk"
@@ -252,6 +258,7 @@ function MockCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
             <View
               style={[
                 styles.tplThumb,
+                props.activeSlot === 'makeup' && styles.tplThumbSquare,
                 item.isStudioGrey && styles.tplThumbStudioGrey,
                 previewing && styles.tplThumbPreview,
                 picked && { borderColor: accent.primary },
@@ -262,7 +269,7 @@ function MockCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
                 accessibilityLabel=""
                 recyclingKey={`${props.activeSlot}:${item.id}`}
                 fit={isContain ? 'ambient-contain' : 'cover'}
-                contentPosition={isContain ? 'center' : 'top'}
+                contentPosition={isContain || props.activeSlot === 'makeup' ? 'center' : 'top'}
                 allowSlightHorizontalCover={false}
                 studioBackgroundColor={item.isStudioGrey ? COLORS.surfaceStudioGrey : undefined}
                 loadingPlaceholder="none"
@@ -323,6 +330,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  placeholderThumbSquare: {
+    height: 76,
+  },
   placeholderLabel: {
     width: 48,
     height: 12,
@@ -370,6 +380,9 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: COLORS.mediaEdge,
     position: 'relative',
+  },
+  tplThumbSquare: {
+    height: 76,
   },
   tplThumbStudioGrey: {
     backgroundColor: COLORS.surfaceStudioGrey,
