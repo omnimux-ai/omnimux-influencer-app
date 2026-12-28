@@ -150,6 +150,16 @@ import {
   type FemaleHairstyleCategoryId,
 } from '@/domain/influencer/hairstyles';
 import {
+  DEFAULT_MAKEUP_INTENSITY,
+  FEMALE_MAKEUP_CATEGORIES,
+  MAKEUP_INTENSITY_OPTIONS,
+  getFemaleMakeupById,
+  getMakeupIntensityLabel,
+  shouldShowMakeupIntensityControl,
+  type FemaleMakeupCategoryId,
+  type MakeupIntensityId,
+} from '@/domain/influencer/makeups';
+import {
   publicStyleReferenceKey,
   selectPublicStyleAsset,
   toStylingPublicReference,
@@ -503,6 +513,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(undefined);
   const [baseRecipeId, setBaseRecipeId] = useState<string | undefined>(undefined);
   const [presetCategoryFilter, setPresetCategoryFilter] = useState<StylingPresetFilterId>('all');
+  const [makeupCategoryFilter, setMakeupCategoryFilter] = useState<FemaleMakeupCategoryId>('all');
+  const [makeupIntensity, setMakeupIntensity] = useState<MakeupIntensityId>(
+    DEFAULT_MAKEUP_INTENSITY,
+  );
   const [hairCategoryFilter, setHairCategoryFilter] = useState<FemaleHairstyleCategoryId>('all');
   const [propCategoryFilter, setPropCategoryFilter] = useState<FemalePropCategoryId>('all');
   const [selection, setSelection] = useState<Selection>({});
@@ -565,6 +579,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setCloudBrowseSeed(undefined);
     setCloudReferences({});
     setCloudArtStyle(null);
+    setMakeupIntensity(DEFAULT_MAKEUP_INTENSITY);
     setPreviewTarget(null);
   }
   const [stageHeight, setStageHeight] = useState(0);
@@ -789,7 +804,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     propCardsRailRef.current?.scrollToOffset({ offset: 0, animated: false });
     cloudCardsRailRef.current?.scrollToOffset({ offset: 0, animated: false });
     artStyleCardsRailRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [activeCat, activeCloudSubcategory, artStyleSubcategoryFilter, hairCategoryFilter, propCategoryFilter]);
+  }, [
+    activeCat,
+    activeCloudSubcategory,
+    artStyleSubcategoryFilter,
+    hairCategoryFilter,
+    makeupCategoryFilter,
+    propCategoryFilter,
+  ]);
 
   const presetCategories = useMemo(
     () => getAvailablePresetCategories(STYLING_PRESETS),
@@ -815,6 +837,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const visibleCategoryOptions = useMemo(() => {
     const opts = activeCategoryData?.options ?? [];
+    if (activeMenuSpec?.id === 'makeup') {
+      const effectiveMakeupCategory = isLiveCloudSlot ? activeCloudSubcategory : makeupCategoryFilter;
+      if (effectiveMakeupCategory !== 'all') {
+        return opts.filter((opt) => getFemaleMakeupById(opt.id)?.category === effectiveMakeupCategory);
+      }
+    }
     if (activeMenuSpec?.id === 'hair' && hairCategoryFilter !== 'all') {
       return opts.filter((opt) => getFemaleHairstyleById(opt.id)?.category === hairCategoryFilter);
     }
@@ -822,7 +850,15 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       return filterFemalePropOptions(opts, propCategoryFilter);
     }
     return opts;
-  }, [activeCategoryData?.options, activeMenuSpec?.id, hairCategoryFilter, propCategoryFilter]);
+  }, [
+    activeCategoryData?.options,
+    activeCloudSubcategory,
+    activeMenuSpec?.id,
+    hairCategoryFilter,
+    isLiveCloudSlot,
+    makeupCategoryFilter,
+    propCategoryFilter,
+  ]);
 
   const retouchRefSlot = useMemo(
     () => resolveRetouchReferenceSlot(dataMode, gatewayCapabilities.styling),
@@ -1037,9 +1073,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         (!isStudioSheet || isSlotAllowedInThreeView(menu.slot))
       ) {
         const ref = cloudReferences[menu.slot]!;
+        const baseLabel = ref.title || getStylingCategoryLabel(menu.id);
+        const showIntensity =
+          menu.slot === 'makeup' &&
+          makeupIntensity !== DEFAULT_MAKEUP_INTENSITY &&
+          shouldShowMakeupIntensityControl({
+            hasMakeupSelectionOrRef: true,
+            makeupRefAssetId: ref.template_id,
+          });
         items.push({
           key: `cloud-${menu.id}`,
-          label: ref.title || getStylingCategoryLabel(menu.id),
+          label: showIntensity ? `${baseLabel} ${getMakeupIntensityLabel(makeupIntensity)}` : baseLabel,
           source: ref.url,
           isContain: CLOUD_CONTAIN_SLOTS.has(menu.slot),
         });
@@ -1089,6 +1133,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     cloudReferences,
     customUploads,
     isStudioSheet,
+    makeupIntensity,
     selectedPresetId,
     selection.body_type,
     selection.furniture,
@@ -1134,15 +1179,25 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       const optId = selection[catId]?.[0];
       if (!optId) continue;
       const opt = findStylingOption(taxonomy, catId, optId);
+      const baseValueLabel = getStylingOptionLabel(optId, opt?.label_en);
+      const showIntensity =
+        catId === 'makeup' &&
+        makeupIntensity !== DEFAULT_MAKEUP_INTENSITY &&
+        shouldShowMakeupIntensityControl({
+          hasMakeupSelectionOrRef: true,
+          selectedMakeupId: optId,
+        });
       items.push({
         key: catId,
         categoryLabel: getStylingCategoryLabel(catId),
-        valueLabel: getStylingOptionLabel(optId, opt?.label_en),
+        valueLabel: showIntensity
+          ? `${baseValueLabel} ${getMakeupIntensityLabel(makeupIntensity)}`
+          : baseValueLabel,
         swatch: opt?.swatch,
       });
     }
     return items;
-  }, [cloudArtStyle, cloudReferences, customUploads, isStudioSheet, selection, taxonomy]);
+  }, [cloudArtStyle, cloudReferences, customUploads, isStudioSheet, makeupIntensity, selection, taxonomy]);
 
   const readinessCheck = useMemo(() => {
     if (subjects.length === 0) return { ok: false, reason: '请先上传素颜原片' };
@@ -1169,6 +1224,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       references: placeholderRefs,
       cloudArtStyle: isStudioSheet ? null : cloudArtStyle,
       customUploadSlots: customUploads,
+      makeupIntensity,
       userPrompt: prompt,
       taxonomy: dataMode === 'live' ? gatewayCapabilities.styling?.taxonomy : undefined,
     });
@@ -1205,6 +1261,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     cloudArtStyle,
     cloudReferences,
     isStudioSheet,
+    makeupIntensity,
     outputViewMode,
     prompt,
     selectedPresetId,
@@ -1934,6 +1991,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           references: cloudReferences,
           cloudArtStyle: isStudioSheet ? null : cloudArtStyle,
           customUploadSlots: customUploads,
+          makeupIntensity,
           presetId: selectedPresetId,
           recipePresetId: activeRecipeId,
           prompt,
@@ -2029,6 +2087,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setCloudArtStyle(nextDraft.cloudArtStyle ?? null);
     setSelectedPresetId(nextDraft.selectedPresetId);
     setBaseRecipeId(nextDraft.baseRecipeId);
+    if (activeMenuSpec.id === 'preset' || activeMenuSpec.id === 'makeup') {
+      if (activeMenuSpec.id === 'makeup' || !locks.makeup) {
+        setMakeupIntensity(DEFAULT_MAKEUP_INTENSITY);
+      }
+    }
     if (activeMenuSpec.id === 'preset') {
       setImportedCustomUploads((prev) => {
         const next: StylingCustomUploadMap = {};
@@ -2267,6 +2330,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               <View
                 style={[
                   styles.tplThumb,
+                  activeSlot === 'makeup' && styles.tplThumbSquare,
                   styles.tplThumbMedia,
                   previewing && styles.tplThumbPreview,
                   picked && { borderColor: accent.primary },
@@ -3315,6 +3379,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   </View>
 
                   {activeMenuSpec.id === 'hair' ||
+                  (activeMenuSpec.id === 'makeup' && !isLiveCloudSlot) ||
                   (activeMenuSpec.id === 'furniture' && !isLiveCloudSlot) ? (
                     <ScrollView
                       horizontal
@@ -3323,12 +3388,16 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     >
                       {(activeMenuSpec.id === 'hair'
                         ? FEMALE_HAIRSTYLE_CATEGORIES
-                        : FEMALE_PROP_CATEGORIES
+                        : activeMenuSpec.id === 'makeup'
+                          ? FEMALE_MAKEUP_CATEGORIES
+                          : FEMALE_PROP_CATEGORIES
                       ).map((cat) => {
                         const picked =
                           activeMenuSpec.id === 'hair'
                             ? hairCategoryFilter === cat.id
-                            : propCategoryFilter === cat.id;
+                            : activeMenuSpec.id === 'makeup'
+                              ? makeupCategoryFilter === cat.id
+                              : propCategoryFilter === cat.id;
                         return (
                           <Pressable
                             key={cat.id}
@@ -3338,6 +3407,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                               void Haptics.selectionAsync().catch(() => undefined);
                               if (activeMenuSpec.id === 'hair') {
                                 setHairCategoryFilter(cat.id as FemaleHairstyleCategoryId);
+                              } else if (activeMenuSpec.id === 'makeup') {
+                                setMakeupCategoryFilter(cat.id as FemaleMakeupCategoryId);
                               } else {
                                 setPropCategoryFilter(cat.id as FemalePropCategoryId);
                               }
@@ -3433,6 +3504,64 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         );
                       })}
                     </ScrollView>
+                  ) : null}
+
+                  {activeMenuSpec.id === 'makeup' &&
+                  shouldShowMakeupIntensityControl({
+                    hasMakeupSelectionOrRef: Boolean(
+                      customUploads.makeup ||
+                        cloudReferences.makeup ||
+                        selection.makeup?.[0] ||
+                        (previewTarget?.catId === 'makeup' && previewTarget.itemId),
+                    ),
+                    selectedMakeupId:
+                      previewTarget?.catId === 'makeup' &&
+                      !previewTarget.cloudRef &&
+                      !previewTarget.isCustomUpload
+                        ? previewTarget.itemId
+                        : selection.makeup?.[0],
+                    makeupRefAssetId:
+                      previewTarget?.catId === 'makeup'
+                        ? previewTarget.cloudRef?.template_id
+                        : cloudReferences.makeup?.template_id,
+                  }) ? (
+                    <View
+                      style={styles.makeupIntensityBar}
+                      accessibilityLabel="妆感浓淡"
+                    >
+                      <Text style={styles.makeupIntensityLabel}>浓淡</Text>
+                      <View style={styles.makeupIntensityTrack}>
+                        {MAKEUP_INTENSITY_OPTIONS.map((opt) => {
+                          const active = makeupIntensity === opt.id;
+                          return (
+                            <Pressable
+                              key={opt.id}
+                              accessibilityRole="button"
+                              accessibilityLabel={`妆感${opt.labelZh}`}
+                              accessibilityState={{ selected: active }}
+                              hitSlop={4}
+                              onPress={() => {
+                                void Haptics.selectionAsync().catch(() => undefined);
+                                setMakeupIntensity(opt.id);
+                              }}
+                              style={[
+                                styles.makeupIntensityChip,
+                                active && { backgroundColor: accent.container },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.makeupIntensityChipText,
+                                  active && { color: accent.onContainer, fontWeight: '600' },
+                                ]}
+                              >
+                                {opt.labelZh}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
                   ) : null}
 
                   {activeSubCategoryData ? (
@@ -3763,7 +3892,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                               <View style={styles.cloudSkeletonRow}>
                                 {[0, 1, 2, 3, 4].map((idx) => (
                                   <View key={idx} style={styles.tplCard}>
-                                    <View style={styles.cloudSkeletonThumb} />
+                                    <View
+                                      style={[
+                                        styles.cloudSkeletonThumb,
+                                        activeSlot === 'makeup' && styles.cloudSkeletonThumbSquare,
+                                      ]}
+                                    />
                                     <View style={styles.cloudSkeletonLine} />
                                   </View>
                                 ))}
@@ -3830,6 +3964,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                 <View
                                   style={[
                                     styles.tplThumb,
+                                    activeSlot === 'makeup' && styles.tplThumbSquare,
                                     styles.tplThumbMedia,
                                     previewing && styles.tplThumbPreview,
                                     picked && { borderColor: accent.primary },
@@ -3841,7 +3976,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                       accessibilityLabel=""
                                       recyclingKey={cardRefKey}
                                       fit={isContainSlot ? 'ambient-contain' : 'cover'}
-                                      contentPosition={isContainSlot ? 'center' : 'top'}
+                                      contentPosition={
+                                        isContainSlot || activeSlot === 'makeup' ? 'center' : 'top'
+                                      }
                                       allowSlightHorizontalCover={false}
                                       studioBackgroundColor={
                                         isContainSlot ? COLORS.surfaceStudioGrey : undefined
@@ -4800,6 +4937,37 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     gap: 6,
   },
+  makeupIntensityBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    gap: 8,
+  },
+  makeupIntensityLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textMuted,
+  },
+  makeupIntensityTrack: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  makeupIntensityChip: {
+    flex: 1,
+    minHeight: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  makeupIntensityChipText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
   subChip: {
     minHeight: TOUCH_TARGET_MIN,
     paddingHorizontal: 14,
@@ -4848,6 +5016,9 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: 'transparent',
     position: 'relative',
+  },
+  tplThumbSquare: {
+    height: 76,
   },
   tplThumbMedia: {
     borderColor: COLORS.mediaEdge,
@@ -5070,6 +5241,9 @@ const styles = StyleSheet.create({
     height: 96,
     borderRadius: RADII.xs,
     backgroundColor: COLORS.surfaceControl,
+  },
+  cloudSkeletonThumbSquare: {
+    height: 76,
   },
   cloudSkeletonLine: {
     width: 52,

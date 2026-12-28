@@ -2871,11 +2871,11 @@ describe('styling domain compiler and presets', () => {
   it('supports AI retouch cloud-asset categories, deduplication, cap enforcement, and pinned public-asset payloads across retouch and styling modes', () => {
     const mockCats = getRetouchCloudPickCategories('mock');
     expect(mockCats.map((c) => c.slot)).toEqual([
+      'makeup',
       'costume',
       'scene',
       'furniture',
       'hair',
-      'makeup',
       'accessory',
       'style',
       'pose',

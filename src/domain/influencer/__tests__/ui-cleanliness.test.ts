@@ -937,7 +937,11 @@ describe('ui cleanliness contract', () => {
     expect(catalogRailSrc).toContain('usePublicStyleCatalog');
     expect(catalogRailSrc).toContain('AmbientMediaImage');
     expect(catalogRailSrc).toContain('TOUCH_TARGET_MIN');
+    expect(catalogRailSrc).toContain("props.activeSlot === 'makeup' && styles.tplThumbSquare");
+    expect(catalogRailSrc).toContain('placeholderThumbSquare');
     expect(catalogRailSrc).not.toContain('·');
     expect(catalogRailSrc).not.toContain('✦');
+    expect(workbenchSrc).toContain("activeSlot === 'makeup' && styles.tplThumbSquare");
+    expect(workbenchSrc).toContain('cloudSkeletonThumbSquare');
   });
 });

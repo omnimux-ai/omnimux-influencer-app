@@ -15,6 +15,13 @@ import {
   buildHairstyleTransferPromptFragment,
   mergeFemaleHairstyleOptions,
 } from './hairstyles';
+import {
+  FEMALE_MAKEUP_LABELS_ZH,
+  FEMALE_MAKEUP_TAXONOMY_OPTIONS,
+  buildMakeupTransferPromptFragment,
+  mergeFemaleMakeupOptions,
+  type MakeupIntensityId,
+} from './makeups';
 import type { ImageModelPriceEntry } from './pricing';
 import { quoteIdentityGenerationCredits } from './pricing';
 import {
@@ -272,8 +279,6 @@ export const STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR =
   '严格保留基准原片人物的真实五官、骨相与身份特征，避免被参考图中的其他人物覆盖';
 
 export const STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES: Record<StylingRefSlot, string> = {
-  makeup:
-    '妆容仅参考妆容参考图中的眼妆、眉形、腮红、唇色、修容与底妆妆效，自然套用于基准原片女性面部；忽略该参考图中的五官骨相、发型、服饰与背景，严格保持本人五官辨识度不变',
   hair:
     '发型严格参考所选发型参考图，仅迁移参考图的发型轮廓、长度、层次、刘海、颅顶蓬松度与卷度纹理，忽略参考图中的五官、肤色、妆容、服饰与背景，严格保持本人面部骨相与五官一致，完整替换原发型避免颈肩残留发丝',
   costume:
@@ -290,6 +295,8 @@ export const STYLING_CUSTOM_REFERENCE_SLOT_DIRECTIVES: Record<StylingRefSlot, st
     '道具仅提取道具参考图中的主体家具或物件造型、材质纹理与配色，按真实比例自然融入基准原片人物画面；忽略该参考图中的人物、服装、原背景空间与其他无关杂物',
   animal:
     '动物仅提取动物参考图中的动物品种、毛色纹理与自然姿态，作为基准原片女性人物身旁的同框合拍元素自然入镜，绝不替代人物主体；忽略该参考图中的其他人物、服饰与原背景环境',
+  makeup:
+    '妆容严格参考所选妆容参考图，仅迁移参考图中的底妆质地、眉形毛流、眼影晕染、眼线睫毛、卧蚕提亮、腮红落位与色相、骨相修容及唇色唇质；严格保留本人原始五官骨相、发型发色、衣服穿搭、饰品与背景，忽略参考图模特的脸型五官、发型、衣物与配饰',
 };
 
 /** Returns the category-scoped anti-contamination directive for a custom slot reference image. */
@@ -486,6 +493,14 @@ export const DEFAULT_STYLING_CLOUD_SUBCATEGORY: Readonly<Partial<Record<StylingR
 export const STYLING_CLOUD_SUBCATEGORY_FILTERS: Readonly<
   Partial<Record<StylingRefSlot, readonly StylingCloudSubcategorySpec[]>>
 > = {
+  makeup: [
+    { id: 'all', label: '全部' },
+    { id: 'bare_daily', label: '清透伪素颜' },
+    { id: 'live_camera', label: '直播上镜' },
+    { id: 'mood_editorial', label: '氛围气质' },
+    { id: 'stage_glam', label: '舞台辣妹' },
+    { id: 'chinese_heritage', label: '国风古韵' },
+  ],
   costume: [
     { id: 'modern', label: '现代日常' },
     { id: 'all', label: '全部' },
@@ -616,12 +631,7 @@ export const STYLING_OPTION_LABELS_ZH: Record<string, string> = {
   tall_slender: '高挑超模',
   petite: '娇小灵动',
   // makeup
-  no_makeup: '素颜清透',
-  fresh_daily: '清透日常',
-  soft_glam: '氛围微醺',
-  editorial_bold: '立体轻欧美',
-  retro_red_lip: '复古正红',
-  cool_smoky: '冷调小烟熏',
+  ...FEMALE_MAKEUP_LABELS_ZH,
   // hair
   ...FEMALE_HAIRSTYLE_LABELS_ZH,
   // hair_colour
@@ -740,18 +750,11 @@ export const FALLBACK_STYLING_TAXONOMY: StylingTaxonomyData = {
     {
       id: 'makeup',
       label_en: 'Makeup',
-      kind: 'color',
+      kind: 'media',
       max: 1,
       default_open: true,
       template_slot: 'makeup',
-      options: [
-        { id: 'no_makeup', label_en: 'Bare skin', swatch: '#f0d9cd' },
-        { id: 'fresh_daily', label_en: 'Fresh natural', swatch: '#e4988a' },
-        { id: 'soft_glam', label_en: 'Soft glam', swatch: '#d46e66' },
-        { id: 'editorial_bold', label_en: 'Editorial bold', swatch: '#9d353c' },
-        { id: 'retro_red_lip', label_en: 'Classic crimson', swatch: '#b81d2c' },
-        { id: 'cool_smoky', label_en: 'Cool smoky', swatch: '#625263' },
-      ],
+      options: [...FEMALE_MAKEUP_TAXONOMY_OPTIONS],
     },
     {
       id: 'hair',
@@ -1532,6 +1535,7 @@ interface StudioSheetPromptParams {
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   customUploadSlots?: StylingCustomUploadMap;
+  makeupIntensity?: MakeupIntensityId;
   retouchReferenceCount?: number;
   userPrompt?: string;
   taxonomy?: StylingTaxonomyData;
@@ -1608,17 +1612,39 @@ function extractStudioSheetStylingOverrides(
     stylingLines.push(`- 身形：${bodyParts.join('，')}`);
   }
 
-  if (isCustomMakeupRef) {
-    stylingLines.push(`- 妆容：${buildCustomReferenceSlotPromptDirective('makeup')}`);
-  } else if (preset && sameSelectionPicks(params.selection.makeup, preset.selection.makeup)) {
+  const selectedMakeupId = params.selection.makeup?.[0]?.trim() || undefined;
+  const makeupOption = selectedMakeupId
+    ? findStylingOption(params.taxonomy, 'makeup', selectedMakeupId)
+    : undefined;
+  const makeupRef = params.references?.makeup;
+  const makeupDirective = buildMakeupTransferPromptFragment({
+    hasMakeupReference: isCustomMakeupRef,
+    makeupRefTitle:
+      !params.customUploadSlots?.makeup && isPinnedPublicStyleReference(makeupRef)
+        ? makeupRef?.title
+        : undefined,
+    makeupRefAssetId:
+      !params.customUploadSlots?.makeup && isPinnedPublicStyleReference(makeupRef)
+        ? makeupRef?.template_id
+        : undefined,
+    selectedMakeupId: isCustomMakeupRef ? undefined : selectedMakeupId,
+    intensity: params.makeupIntensity,
+    isStudioSheet: true,
+    fallbackMakeupLabel: selectedMakeupId
+      ? getStylingOptionLabel(selectedMakeupId, makeupOption?.label_en)
+      : undefined,
+    fallbackMakeupFragment: makeupOption?.fragment,
+  });
+  if (
+    !isCustomMakeupRef &&
+    (!params.makeupIntensity || params.makeupIntensity === 'standard') &&
+    preset &&
+    sameSelectionPicks(params.selection.makeup, preset.selection.makeup)
+  ) {
     const slotText = preset.promptSlots.makeup.trim();
     if (slotText) stylingLines.push(`- 妆容：${slotText}`);
-  } else {
-    const makeupParts: string[] = [];
-    appendOptionPromptFragments(makeupParts, 'makeup', params.selection.makeup, params.taxonomy);
-    if (makeupParts.length > 0) {
-      stylingLines.push(`- 妆容：${makeupParts.join('，')}`);
-    }
+  } else if (makeupDirective) {
+    stylingLines.push(`- ${makeupDirective}`);
   }
 
   if (
@@ -1777,6 +1803,7 @@ export function compileStylingRecipePrompt(params: {
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   cloudArtStyle?: Pick<StylingCloudArtStyle, 'title' | 'description' | 'subCategory'> | null;
   customUploadSlots?: StylingCustomUploadMap;
+  makeupIntensity?: MakeupIntensityId;
   retouchReferenceCount?: number;
   userPrompt?: string;
   taxonomy?: StylingTaxonomyData;
@@ -1789,6 +1816,7 @@ export function compileStylingRecipePrompt(params: {
       selection: params.selection,
       references: params.references,
       customUploadSlots: params.customUploadSlots,
+      makeupIntensity: params.makeupIntensity,
       userPrompt: params.userPrompt,
       taxonomy: params.taxonomy,
       maxRunes: params.maxRunes,
@@ -1800,6 +1828,7 @@ export function compileStylingRecipePrompt(params: {
       selection: params.selection,
       references: params.references,
       customUploadSlots: params.customUploadSlots,
+      makeupIntensity: params.makeupIntensity,
       userPrompt: params.userPrompt,
       taxonomy: params.taxonomy,
       maxRunes: params.maxRunes,
@@ -1811,6 +1840,16 @@ export function compileStylingRecipePrompt(params: {
     ? STYLING_PRESET_BY_ID.get(params.presetId)
     : undefined;
 
+  const isCustomMakeupRef = isCustomReferenceSlot(
+    'makeup',
+    params.customUploadSlots,
+    params.references,
+  );
+  const selectedMakeupId = params.selection.makeup?.[0]?.trim() || undefined;
+  const makeupOption = selectedMakeupId
+    ? findStylingOption(params.taxonomy, 'makeup', selectedMakeupId)
+    : undefined;
+  const makeupRef = params.references?.makeup;
   const isCustomHairRef = isCustomReferenceSlot('hair', params.customUploadSlots, params.references);
   const selectedHairId = params.selection.hair?.[0]?.trim() || undefined;
   const hairOption = selectedHairId
@@ -1875,7 +1914,31 @@ export function compileStylingRecipePrompt(params: {
       isNonPhotorealStylePrompt(artStyleDesc);
 
     const directiveParts: string[] = [];
+    const makeupDirective = buildMakeupTransferPromptFragment({
+      hasMakeupReference: isCustomMakeupRef,
+      makeupRefTitle:
+        !params.customUploadSlots?.makeup && isPinnedPublicStyleReference(makeupRef)
+          ? makeupRef?.title
+          : undefined,
+      makeupRefAssetId:
+        !params.customUploadSlots?.makeup && isPinnedPublicStyleReference(makeupRef)
+          ? makeupRef?.template_id
+          : undefined,
+      selectedMakeupId: isCustomMakeupRef ? undefined : selectedMakeupId,
+      intensity: params.makeupIntensity,
+      isNonPhotoreal: nonPhotoreal,
+      fallbackMakeupLabel: selectedMakeupId
+        ? getStylingOptionLabel(selectedMakeupId, makeupOption?.label_en)
+        : undefined,
+      fallbackMakeupFragment: makeupOption?.fragment,
+    });
     for (const catId of STYLING_PROMPT_CATEGORY_ORDER) {
+      if (catId === 'makeup') {
+        if (makeupDirective) {
+          directiveParts.push(makeupDirective);
+        }
+        continue;
+      }
       if (catId === 'hair') {
         if (hairDirective) {
           directiveParts.push(hairDirective);
@@ -1993,12 +2056,32 @@ export function compileStylingRecipePrompt(params: {
       ? [STYLING_CUSTOM_REFERENCE_SUBJECT_ANCHOR, presetIdentityAnchor]
       : [presetIdentityAnchor];
   appendOptionPromptFragments(parts, 'body_type', params.selection.body_type, params.taxonomy);
-  if (customSlotSet.has('makeup')) {
-    parts.push(buildCustomReferenceSlotPromptDirective('makeup'));
-  } else if (sameSelectionPicks(params.selection.makeup, preset.selection.makeup)) {
+  const presetMakeupDirective = buildMakeupTransferPromptFragment({
+    hasMakeupReference: isCustomMakeupRef,
+    makeupRefTitle:
+      !params.customUploadSlots?.makeup && isPinnedPublicStyleReference(makeupRef)
+        ? makeupRef?.title
+        : undefined,
+    makeupRefAssetId:
+      !params.customUploadSlots?.makeup && isPinnedPublicStyleReference(makeupRef)
+        ? makeupRef?.template_id
+        : undefined,
+    selectedMakeupId: isCustomMakeupRef ? undefined : selectedMakeupId,
+    intensity: params.makeupIntensity,
+    isNonPhotoreal: presetNonPhotoreal,
+    fallbackMakeupLabel: selectedMakeupId
+      ? getStylingOptionLabel(selectedMakeupId, makeupOption?.label_en)
+      : undefined,
+    fallbackMakeupFragment: makeupOption?.fragment,
+  });
+  if (
+    !isCustomMakeupRef &&
+    (!params.makeupIntensity || params.makeupIntensity === 'standard') &&
+    sameSelectionPicks(params.selection.makeup, preset.selection.makeup)
+  ) {
     parts.push(preset.promptSlots.makeup);
-  } else {
-    appendOptionPromptFragments(parts, 'makeup', params.selection.makeup, params.taxonomy);
+  } else if (presetMakeupDirective) {
+    parts.push(presetMakeupDirective);
   }
   if (
     !customSlotSet.has('hair') &&
@@ -2168,8 +2251,8 @@ export function resolveStylingPreviewActionLabel(params: {
   if (params.catId === 'preset') return '选用此套装';
   if (params.catId === 'body_type') return '选用此身形';
   if (params.catId === 'furniture') return '选用此道具';
-  if (params.catId === 'hair') return '选用此发型';
   if (params.catId === 'makeup') return '选用此妆容';
+  if (params.catId === 'hair') return '选用此发型';
   if (params.catId === 'costume') return '选用此服饰';
   if (params.catId === 'accessory') return '选用此饰品';
   if (params.catId === 'scene') return '选用此场景';
@@ -2293,6 +2376,11 @@ const mergedHairOptionMapCache = new WeakMap<
   StylingTaxonomyCategory,
   Map<string, StylingTaxonomyOption>
 >();
+const mergedMakeupOptionsCache = new WeakMap<StylingTaxonomyCategory, StylingTaxonomyOption[]>();
+const mergedMakeupOptionMapCache = new WeakMap<
+  StylingTaxonomyCategory,
+  Map<string, StylingTaxonomyOption>
+>();
 let femalePropOptionByIdCache: Map<string, StylingTaxonomyOption> | null = null;
 
 function getTaxonomyIndex(taxonomy: StylingTaxonomyData): Map<string, IndexedStylingCategory> {
@@ -2328,6 +2416,19 @@ export function getMergedStylingCategory(
 ): StylingTaxonomyCategory | undefined {
   const cat = getStylingCategory(taxonomy, categoryId);
   if (!cat) return undefined;
+  if (categoryId === 'makeup') {
+    let options = mergedMakeupOptionsCache.get(cat);
+    if (!options) {
+      options = mergeFemaleMakeupOptions(cat.options);
+      mergedMakeupOptionsCache.set(cat, options);
+    }
+    return {
+      ...cat,
+      kind: 'media',
+      template_slot: 'makeup',
+      options,
+    };
+  }
   if (categoryId === 'hair') {
     let options = mergedHairOptionsCache.get(cat);
     if (!options) {
@@ -2345,12 +2446,6 @@ export function getMergedStylingCategory(
       ...cat,
       template_slot: 'hair',
       options: normalizedOptions,
-    };
-  }
-  if (categoryId === 'makeup') {
-    return {
-      ...cat,
-      template_slot: 'makeup',
     };
   }
   if (categoryId === 'furniture') {
@@ -2385,6 +2480,22 @@ export function findStylingOption(
   const source = taxonomy?.categories?.length ? taxonomy : FALLBACK_STYLING_TAXONOMY;
   const indexed = getTaxonomyIndex(source).get(categoryId);
   if (!indexed) return undefined;
+  if (categoryId === 'makeup') {
+    let optMap = mergedMakeupOptionMapCache.get(indexed.category);
+    if (!optMap) {
+      let options = mergedMakeupOptionsCache.get(indexed.category);
+      if (!options) {
+        options = mergeFemaleMakeupOptions(indexed.category.options);
+        mergedMakeupOptionsCache.set(indexed.category, options);
+      }
+      optMap = new Map();
+      for (let i = 0; i < options.length; i += 1) {
+        optMap.set(options[i].id, options[i]);
+      }
+      mergedMakeupOptionMapCache.set(indexed.category, optMap);
+    }
+    return optMap.get(optionId);
+  }
   if (categoryId === 'hair') {
     let optMap = mergedHairOptionMapCache.get(indexed.category);
     if (!optMap) {
@@ -2843,11 +2954,11 @@ export interface StylingCustomUploadItem {
 }
 
 export const RETOUCH_CLOUD_PICK_CATEGORY_ORDER: readonly StylingRefSlot[] = [
+  'makeup',
   'costume',
   'scene',
   'furniture',
   'hair',
-  'makeup',
   'accessory',
   'style',
   'pose',

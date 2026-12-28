@@ -1,5 +1,6 @@
 import { FEMALE_PROP_PROMPT_FRAGMENTS } from './female-props';
 import { FEMALE_HAIRSTYLE_PROMPT_FRAGMENTS } from './hairstyles';
+import { FEMALE_MAKEUP_PROMPT_FRAGMENTS } from './makeups';
 import type { StylingTaxonomyOption } from './types';
 
 export const STYLING_PROMPT_CATEGORY_ORDER = [
@@ -27,20 +28,7 @@ export const STYLING_OPTION_PROMPT_FRAGMENTS: Readonly<
     tall_slender: '女性身形高挑修长，四肢舒展比例出众，穿衣垂坠感利落自然',
     petite: '女性身形娇小灵动，骨架小巧精致，整体比例协调真实且具亲和感',
   },
-  makeup: {
-    no_makeup:
-      '近似纯素颜的真实裸感皮肤，保留鼻梁与面中细微毛孔、下颌极细绒毛、T区自然微皮脂光泽与自然唇纹',
-    fresh_daily:
-      '清透日常女性淡妆，轻薄底妆不遮盖鼻周细微毛孔与真实眼下肌理，低饱和蜜桃玫瑰哑光唇保留自然唇纹',
-    soft_glam:
-      '氛围微醺轻熟女妆容，面部保留未磨皮真实肤质与细微毛孔，眼尾柔和晕染配微光卧蚕与半哑光豆沙玫瑰唇真实唇纹',
-    editorial_bold:
-      '立体感轻欧美骨相妆容，清晰眉弓与自然野生眉毛流感下保留真实皮肤肌理与毛孔，哑光裸棕修容配深调玫瑰唇真实唇纹',
-    retro_red_lip:
-      '复古90年代港风原生感妆容，清晰眉眼轮廓下保留真实肌肤毛孔与眼周自然微纹，丝绒哑光正红唇呈现清晰唇纹',
-    cool_smoky:
-      '冷调小烟熏女团妆容，利落细眼线与微烟熏灰棕眼影下保留真实皮肤质感与细微毛孔，配合低饱和浆果裸粉唇真实唇纹',
-  },
+  makeup: FEMALE_MAKEUP_PROMPT_FRAGMENTS,
   hair: FEMALE_HAIRSTYLE_PROMPT_FRAGMENTS,
   hair_colour: {
     hc_black: '自然深邃曜石黑发色，保留真实发根层次与柔和自然光泽',
