@@ -8,18 +8,22 @@ import {
   MoreHorizontal,
   Orbit,
   Pencil,
+  Plus,
   Sparkles,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   FlatList,
   Platform,
-  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlbumImportSheet } from '@/components/identity/AlbumImportSheet';
@@ -29,22 +33,25 @@ import {
   FullscreenImageViewer,
   type FullscreenImageViewerActionItem,
 } from '@/components/ui/FullscreenImageViewer';
-import { GlassSurface } from '@/components/ui/GlassSurface';
-import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { ModalActionNotice } from '@/components/ui/ModalActionNotice';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SpringPressable } from '@/components/ui/SpringPressable';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
 import { useMediaSaveAction } from '@/components/ui/useMediaSaveAction';
 import { isMultiPanelViewMode } from '@/domain/influencer/identity-design';
-import {
-  buildIdentityGalleryRows,
-  type IdentityGalleryRow,
-} from '@/domain/influencer/identity-gallery-layout';
 import type { AlbumPhotoCandidate } from '@/domain/influencer/identity-import';
+import {
+  THUMB_ITEM_GAP,
+  THUMB_ITEM_HEIGHT,
+  THUMB_ITEM_WIDTH,
+  computeIdentityStageMetrics,
+  resolveIdentityStageIndex,
+  resolveSnappedStageIndex,
+} from '@/domain/influencer/identity-stage';
 import { resolveIdentitySaveTarget } from '@/domain/influencer/media-save';
 import { pinDefaultIdentityFirst } from '@/domain/influencer/remake-recipe';
 import type { StreamerIdentity } from '@/domain/influencer/types';
@@ -62,16 +69,11 @@ import {
   SPACING,
   SQUIRCLE,
   TOUCH_TARGET_MIN,
-  TYPOGRAPHY,
 } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
-const CARD_SCRIM_STOPS = [
-  { offset: '0%', color: COLORS.mediaScrim, opacity: 0 },
-  { offset: '100%', color: COLORS.mediaScrim, opacity: 0.88 },
-] as const;
-
-const galleryRowKeyExtractor = (row: IdentityGalleryRow<StreamerIdentity>) => row.key;
+const THUMB_SLOT_STRIDE = THUMB_ITEM_WIDTH + THUMB_ITEM_GAP;
+const identityKeyExtractor = (item: StreamerIdentity) => item.id;
 
 function triggerLightImpact(): void {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
@@ -87,6 +89,8 @@ function getStudioRouteForIdentity(item: StreamerIdentity): '/identity-studio' {
 
 export default function IdentitiesLibraryScreen() {
   const insets = useSafeAreaInsets();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { reduceMotion } = useAccessibilityPrefs();
   const accent = useThemeAccent();
   const router = useRouter();
   const focused = useIsFocused();
@@ -103,16 +107,48 @@ export default function IdentitiesLibraryScreen() {
   const loadingMoreTasks = useWorkbenchStore((s) => s.loadingMoreTasks);
   const tasksLoadMoreError = useWorkbenchStore((s) => s.tasksLoadMoreError);
 
-  const listRef = useRef<FlatList<IdentityGalleryRow<StreamerIdentity>>>(null);
+  const stageListRef = useRef<FlatList<StreamerIdentity>>(null);
+  const thumbListRef = useRef<FlatList<StreamerIdentity>>(null);
+  const [scrollX] = useState(() => new Animated.Value(0));
+  const lastSnappedIndexRef = useRef(0);
+  const programmaticTargetIndexRef = useRef<number | null>(null);
+  const pendingScrollToIdRef = useRef<string | null>(null);
   const { getRatio, onImageLoad } = useMeasuredMediaRatios();
 
+  const [activeIdentityId, setActiveIdentityId] = useState<string | null>(null);
   const [previewIdentityId, setPreviewIdentityId] = useState<string | null>(null);
   const [showingMultiView, setShowingMultiView] = useState(false);
   const [pickingAlbum, setPickingAlbum] = useState(false);
-  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [createSheetOpen, setCreateSheetOpen] = useState(false);
   const [actionSheetIdentityId, setActionSheetIdentityId] = useState<string | null>(null);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+
+  const orderedIdentities = useMemo(
+    () => pinDefaultIdentityFirst(identities, defaultIdentityId),
+    [identities, defaultIdentityId],
+  );
+  const orderedIds = useMemo(
+    () => orderedIdentities.map((item) => item.id),
+    [orderedIdentities],
+  );
+  const activeIndex = useMemo(
+    () => resolveIdentityStageIndex(orderedIds, activeIdentityId, 0),
+    [orderedIds, activeIdentityId],
+  );
+  const activeIdentity = orderedIdentities[activeIndex] ?? null;
+  const isActiveDefault = Boolean(activeIdentity && activeIdentity.id === defaultIdentityId);
+
+  const metrics = useMemo(
+    () =>
+      computeIdentityStageMetrics({
+        windowWidth,
+        windowHeight,
+        topInset: insets.top,
+        bottomInset: insets.bottom,
+      }),
+    [windowWidth, windowHeight, insets.top, insets.bottom],
+  );
 
   const previewIdentity = useMemo(
     () => (previewIdentityId ? (identities.find((x) => x.id === previewIdentityId) ?? null) : null),
@@ -174,19 +210,15 @@ export default function IdentitiesLibraryScreen() {
     [flushPendingPostDismiss, saveAction],
   );
 
-  const filtered = useMemo(
-    () => pinDefaultIdentityFirst(identities, defaultIdentityId),
-    [identities, defaultIdentityId],
-  );
-  const rows = useMemo(
-    () =>
-      buildIdentityGalleryRows(filtered, {
-        getKey: (item) => item.id,
-        getAspectRatio: (item) =>
-          resolveIdentityMediaAspectRatio(item, getRatio(item.previewAsset)),
-      }),
-    [filtered, getRatio],
-  );
+  useEffect(() => {
+    lastSnappedIndexRef.current = activeIndex;
+    if (orderedIdentities.length === 0) return;
+    thumbListRef.current?.scrollToIndex({
+      index: activeIndex,
+      viewPosition: 0.5,
+      animated: !reduceMotion,
+    });
+  }, [activeIndex, orderedIdentities.length, reduceMotion]);
 
   const handleLoadMoreLiveTasks = useCallback(
     () => useWorkbenchStore.getState().loadMoreLiveTasks(),
@@ -195,53 +227,113 @@ export default function IdentitiesLibraryScreen() {
 
   const pagination = useLazyListPagination({
     enabled: focused && dataMode === 'live' && !isGuest,
-    axis: 'vertical',
+    axis: 'horizontal',
     hasLoadedInitial: tasksLoadedOnce,
     hasMore: tasksHasMore,
     loading: syncingTasks,
     loadingMore: loadingMoreTasks,
     hasError: Boolean(tasksLoadMoreError),
-    itemsCount: rows.length,
+    itemsCount: orderedIdentities.length,
     resetKey: dataMode,
     onLoadMore: handleLoadMoreLiveTasks,
   });
 
-  const handleManualRefresh = useCallback(async () => {
-    if (manualRefreshing || dataMode !== 'live' || isGuest) return;
-    setManualRefreshing(true);
-    try {
-      await useWorkbenchStore.getState().syncLiveTasks({ fresh: true });
-    } finally {
-      setManualRefreshing(false);
-    }
-  }, [dataMode, isGuest, manualRefreshing]);
-
-  const activePreviewSource = previewIdentity
-    ? showingMultiView && previewIdentity.multiviewAsset
-      ? previewIdentity.multiviewAsset
-      : previewIdentity.previewAsset
-    : null;
-  const previewMeasuredRatio = getRatio(activePreviewSource);
-  const previewResolvedRatio = resolveIdentityMediaAspectRatio(
-    previewIdentity,
-    previewMeasuredRatio,
+  const scrollToStageIndex = useCallback(
+    (index: number, animated = !reduceMotion) => {
+      const clamped = Math.max(0, Math.min(orderedIdentities.length - 1, index));
+      const target = orderedIdentities[clamped];
+      if (!target) return;
+      lastSnappedIndexRef.current = clamped;
+      programmaticTargetIndexRef.current = animated ? clamped : null;
+      setActiveIdentityId(target.id);
+      stageListRef.current?.scrollToOffset({
+        offset: clamped * metrics.snapInterval,
+        animated,
+      });
+    },
+    [metrics.snapInterval, orderedIdentities, reduceMotion],
   );
-  const effectivePreviewRatio = showingMultiView
-    ? (previewMeasuredRatio ?? 16 / 9)
-    : previewResolvedRatio;
 
-  const handleSaveIdentity = () => {
-    if (!previewIdentity || activePreviewSource === null) return;
-    void saveAction.runSave(
-      () => resolveIdentitySaveTarget(previewIdentity, showingMultiView),
-      token,
-    );
-  };
+  useEffect(() => {
+    const pendingId = pendingScrollToIdRef.current;
+    if (!pendingId) return;
+    const idx = orderedIds.indexOf(pendingId);
+    if (idx < 0) return;
+    pendingScrollToIdRef.current = null;
+    lastSnappedIndexRef.current = idx;
+    programmaticTargetIndexRef.current = !reduceMotion ? idx : null;
+    stageListRef.current?.scrollToOffset({
+      offset: idx * metrics.snapInterval,
+      animated: !reduceMotion,
+    });
+  }, [metrics.snapInterval, orderedIds, reduceMotion]);
+
+  useEffect(() => {
+    const id = scrollX.addListener(({ value }) => {
+      const nextIdx = resolveSnappedStageIndex(
+        value,
+        metrics.snapInterval,
+        orderedIdentities.length,
+      );
+      if (programmaticTargetIndexRef.current !== null) {
+        if (nextIdx !== programmaticTargetIndexRef.current) {
+          return;
+        }
+        programmaticTargetIndexRef.current = null;
+      }
+      if (nextIdx !== lastSnappedIndexRef.current) {
+        lastSnappedIndexRef.current = nextIdx;
+        const nextItem = orderedIdentities[nextIdx];
+        if (nextItem) {
+          setActiveIdentityId(nextItem.id);
+        }
+      }
+    });
+    return () => {
+      scrollX.removeListener(id);
+    };
+  }, [metrics.snapInterval, orderedIdentities, scrollX]);
+
+  const handleStageScrollBeginDrag = useCallback(() => {
+    programmaticTargetIndexRef.current = null;
+    pagination.handleScrollBeginDrag();
+  }, [pagination]);
+
+  const handleStageScrollEnd = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      programmaticTargetIndexRef.current = null;
+      const nextIdx = resolveSnappedStageIndex(
+        event.nativeEvent.contentOffset.x,
+        metrics.snapInterval,
+        orderedIdentities.length,
+      );
+      if (nextIdx !== lastSnappedIndexRef.current) {
+        lastSnappedIndexRef.current = nextIdx;
+        const nextItem = orderedIdentities[nextIdx];
+        if (nextItem) {
+          setActiveIdentityId(nextItem.id);
+        }
+      }
+    },
+    [metrics.snapInterval, orderedIdentities],
+  );
+
+  const stageScrollHandler = useMemo(
+    () =>
+      Animated.event(
+        [{ nativeEvent: { contentOffset: { x: scrollX } } }],
+        { useNativeDriver: true },
+      ),
+    [scrollX],
+  );
 
   const handleSetDefault = useCallback((id: string) => {
     triggerLightImpact();
     useWorkbenchStore.getState().setDefaultIdentity(id);
-    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    setActiveIdentityId(id);
+    lastSnappedIndexRef.current = 0;
+    programmaticTargetIndexRef.current = 0;
+    stageListRef.current?.scrollToOffset({ offset: 0, animated: true });
   }, []);
 
   const handleRemake = useCallback(
@@ -269,6 +361,28 @@ export default function IdentitiesLibraryScreen() {
     if (haptic) triggerLightImpact();
     setActionSheetIdentityId(id);
   }, []);
+
+  const activePreviewSource = previewIdentity
+    ? showingMultiView && previewIdentity.multiviewAsset
+      ? previewIdentity.multiviewAsset
+      : previewIdentity.previewAsset
+    : null;
+  const previewMeasuredRatio = getRatio(activePreviewSource);
+  const previewResolvedRatio = resolveIdentityMediaAspectRatio(
+    previewIdentity,
+    previewMeasuredRatio,
+  );
+  const effectivePreviewRatio = showingMultiView
+    ? (previewMeasuredRatio ?? 16 / 9)
+    : previewResolvedRatio;
+
+  const handleSaveIdentity = () => {
+    if (!previewIdentity || activePreviewSource === null) return;
+    void saveAction.runSave(
+      () => resolveIdentitySaveTarget(previewIdentity, showingMultiView),
+      token,
+    );
+  };
 
   const openRenameForIdentity = (item: StreamerIdentity) => {
     closePreviewAndRun(() => {
@@ -384,518 +498,398 @@ export default function IdentitiesLibraryScreen() {
     }
   };
 
-  const renderSplitPortraitCard = useCallback(
-    (item: StreamerIdentity, featured: boolean) => {
+  const getStageItemLayout = useCallback(
+    (_data: ArrayLike<StreamerIdentity> | null | undefined, index: number) => ({
+      length: metrics.snapInterval,
+      offset: metrics.snapInterval * index,
+      index,
+    }),
+    [metrics.snapInterval],
+  );
+
+  const getThumbItemLayout = useCallback(
+    (_data: ArrayLike<StreamerIdentity> | null | undefined, index: number) => ({
+      length: THUMB_SLOT_STRIDE,
+      offset: THUMB_SLOT_STRIDE * index,
+      index,
+    }),
+    [],
+  );
+
+  const renderStageItem = useCallback(
+    ({ item, index }: { item: StreamerIdentity; index: number }) => {
+      const isCurrent = index === activeIndex;
       const isDef = item.id === defaultIdentityId;
       const useContain = shouldContainIdentityImage(item, {
         measuredRatio: getRatio(item.previewAsset),
       });
 
-      return (
-        <View
-          style={[
-            styles.splitCard,
-            featured ? styles.featuredCard : styles.regularCard,
-            isDef && { borderColor: accent.border },
-          ]}
-        >
-          <SpringPressable
-            accessibilityRole="button"
-            accessibilityLabel={`预览形象 ${item.name}`}
-            haptic
-            pressScale={0.99}
-            onPress={() => handleOpenPreview(item.id)}
-            onLongPress={() => handleOpenQuickActions(item.id, true)}
-            containerStyle={styles.splitMediaWrap}
-            style={styles.splitMediaBox}
-          >
-            <AmbientMediaImage
-              source={item.previewAsset}
-              fit={useContain ? 'ambient-contain' : 'cover'}
-              contentPosition={useContain ? 'center' : 'top'}
-              blurRadius={14}
-              onLoad={onImageLoad(item.previewAsset)}
-            />
-          </SpringPressable>
-
-          <View style={styles.splitBody}>
-            <View style={styles.splitTop}>
-              {featured ? (
-                <View style={styles.spotlightStatusRow}>
-                  <Check size={13} color={accent.primary} strokeWidth={2.5} />
-                  <Text style={[styles.spotlightStatusText, { color: accent.light }]}>
-                    当前默认
-                  </Text>
-                </View>
-              ) : null}
-
-              <View style={styles.splitTitleRow}>
-                <Text
-                  style={[
-                    styles.splitTitle,
-                    featured ? styles.featuredTitle : styles.soloTitle,
-                  ]}
-                  numberOfLines={2}
-                >
-                  {item.name}
-                </Text>
-                {!featured ? (
-                  <SpringPressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`更多操作 ${item.name}`}
-                    hitSlop={4}
-                    haptic
-                    onPress={() => handleOpenQuickActions(item.id)}
-                    style={styles.moreIconBtn}
-                  >
-                    <MoreHorizontal size={18} color={COLORS.textSecondary} strokeWidth={2} />
-                  </SpringPressable>
-                ) : null}
-              </View>
-            </View>
-
-            <View style={styles.splitActions}>
-              <SpringPressable
-                accessibilityRole="button"
-                accessibilityLabel={`使用 ${item.name} 去复刻`}
-                haptic
-                onPress={() => handleRemake(item.id)}
-                style={[styles.cardBtn, styles.pillBtn, { backgroundColor: accent.primary }]}
-              >
-                <Clapperboard size={15} color={accent.onPrimary} strokeWidth={2} />
-                <Text style={[styles.cardBtnPrimaryText, { color: accent.onPrimary }]}>
-                  去复刻
-                </Text>
-              </SpringPressable>
-
-              {featured ? (
-                <View style={styles.splitSubRow}>
-                  <SpringPressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`微调重绘 ${item.name}`}
-                    haptic
-                    onPress={() => handleRefine(item)}
-                    containerStyle={styles.flexOne}
-                    style={[styles.cardBtn, styles.pillBtn, styles.tonalBtn]}
-                  >
-                    <Sparkles size={14} color={COLORS.textPrimary} strokeWidth={1.9} />
-                    <Text
-                      style={styles.tonalBtnText}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.85}
-                    >
-                      微调重绘
-                    </Text>
-                  </SpringPressable>
-                  <SpringPressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`更多操作 ${item.name}`}
-                    haptic
-                    onPress={() => handleOpenQuickActions(item.id)}
-                    style={styles.moreCircleBtn}
-                  >
-                    <MoreHorizontal size={18} color={COLORS.textPrimary} strokeWidth={2} />
-                  </SpringPressable>
-                </View>
-              ) : (
-                <SpringPressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`将 ${item.name} 设为默认`}
-                  disabled={isDef}
-                  haptic
-                  onPress={() => handleSetDefault(item.id)}
-                  style={[
-                    styles.cardBtn,
-                    styles.pillBtn,
-                    isDef ? { backgroundColor: accent.container } : styles.tonalBtn,
-                  ]}
-                >
-                  <Text style={[styles.tonalBtnText, isDef && { color: accent.onContainer }]}>
-                    {isDef ? '当前默认' : '设为默认'}
-                  </Text>
-                </SpringPressable>
-              )}
-            </View>
-          </View>
-        </View>
-      );
-    },
-    [
-      accent.border,
-      accent.container,
-      accent.light,
-      accent.onContainer,
-      accent.onPrimary,
-      accent.primary,
-      defaultIdentityId,
-      getRatio,
-      handleOpenPreview,
-      handleOpenQuickActions,
-      handleRefine,
-      handleRemake,
-      handleSetDefault,
-      onImageLoad,
-    ],
-  );
-
-  const renderWideCard = useCallback(
-    (item: StreamerIdentity, aspectRatio: number, featured: boolean) => {
-      const isDef = item.id === defaultIdentityId;
+      const animatedCardStyle = reduceMotion
+        ? null
+        : {
+            transform: [
+              {
+                scale: scrollX.interpolate({
+                  inputRange: [
+                    (index - 1) * metrics.snapInterval,
+                    index * metrics.snapInterval,
+                    (index + 1) * metrics.snapInterval,
+                  ],
+                  outputRange: [0.95, 1, 0.95],
+                  extrapolate: 'clamp',
+                }),
+              },
+            ],
+            opacity: scrollX.interpolate({
+              inputRange: [
+                (index - 1) * metrics.snapInterval,
+                index * metrics.snapInterval,
+                (index + 1) * metrics.snapInterval,
+              ],
+              outputRange: [0.64, 1, 0.64],
+              extrapolate: 'clamp',
+            }),
+          };
 
       return (
-        <View
-          style={[
-            styles.card,
-            featured ? styles.featuredCard : styles.regularCard,
-            isDef && { borderColor: accent.border },
-          ]}
-        >
-          <SpringPressable
-            accessibilityRole="button"
-            accessibilityLabel={`预览形象 ${item.name}`}
-            haptic
-            pressScale={0.99}
-            onPress={() => handleOpenPreview(item.id)}
-            onLongPress={() => handleOpenQuickActions(item.id, true)}
-            style={[styles.mediaBoxWide, { aspectRatio }]}
-          >
-            <AmbientMediaImage
-              source={item.previewAsset}
-              fit="ambient-contain"
-              contentPosition="center"
-              blurRadius={14}
-              onLoad={onImageLoad(item.previewAsset)}
-            />
-            {!featured ? (
-              <View pointerEvents="none" style={styles.scrimBox}>
-                <GradientScrim stops={CARD_SCRIM_STOPS} />
-                <Text style={styles.wideScrimTitle} numberOfLines={1}>
-                  {item.name}
-                </Text>
-              </View>
-            ) : null}
-          </SpringPressable>
-
-          {featured ? (
-            <View style={styles.featuredWideFooter}>
-              <View style={styles.featuredWideHeader}>
-                <View style={styles.featuredWideMeta}>
-                  <View style={styles.spotlightStatusRow}>
-                    <Check size={13} color={accent.primary} strokeWidth={2.5} />
-                    <Text style={[styles.spotlightStatusText, { color: accent.light }]}>
-                      当前默认
-                    </Text>
-                  </View>
-                  <Text style={styles.featuredTitle} numberOfLines={1}>
-                    {item.name}
-                  </Text>
-                </View>
-                <SpringPressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`更多操作 ${item.name}`}
-                  haptic
-                  onPress={() => handleOpenQuickActions(item.id)}
-                  style={styles.moreCircleBtn}
-                >
-                  <MoreHorizontal size={18} color={COLORS.textPrimary} strokeWidth={2} />
-                </SpringPressable>
-              </View>
-
-              <View style={styles.wideActionsRow}>
-                <SpringPressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`微调重绘 ${item.name}`}
-                  haptic
-                  onPress={() => handleRefine(item)}
-                  containerStyle={styles.flexOne}
-                  style={[styles.cardBtn, styles.pillBtn, styles.tonalBtn]}
-                >
-                  <Sparkles size={14} color={COLORS.textPrimary} strokeWidth={1.9} />
-                  <Text style={styles.tonalBtnText}>微调重绘</Text>
-                </SpringPressable>
-                <SpringPressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`使用 ${item.name} 去复刻`}
-                  haptic
-                  onPress={() => handleRemake(item.id)}
-                  containerStyle={styles.widePrimaryWrap}
-                  style={[styles.cardBtn, styles.pillBtn, { backgroundColor: accent.primary }]}
-                >
-                  <Clapperboard size={15} color={accent.onPrimary} strokeWidth={2} />
-                  <Text style={[styles.cardBtnPrimaryText, { color: accent.onPrimary }]}>
-                    去复刻
-                  </Text>
-                </SpringPressable>
-              </View>
-            </View>
-          ) : (
-            <View style={styles.wideActionsRowPadded}>
-              <SpringPressable
-                accessibilityRole="button"
-                accessibilityLabel={`将 ${item.name} 设为默认`}
-                disabled={isDef}
-                haptic
-                onPress={() => handleSetDefault(item.id)}
-                containerStyle={styles.flexOne}
-                style={[
-                  styles.cardBtn,
-                  styles.pillBtn,
-                  isDef ? { backgroundColor: accent.container } : styles.tonalBtn,
-                ]}
-              >
-                <Text style={[styles.cardBtnText, isDef && { color: accent.onContainer }]}>
-                  {isDef ? '当前默认' : '设为默认'}
-                </Text>
-              </SpringPressable>
-              <SpringPressable
-                accessibilityRole="button"
-                accessibilityLabel={`使用 ${item.name} 去复刻`}
-                haptic
-                onPress={() => handleRemake(item.id)}
-                containerStyle={styles.widePrimaryWrap}
-                style={[styles.cardBtn, styles.pillBtn, { backgroundColor: accent.primary }]}
-              >
-                <Clapperboard size={15} color={accent.onPrimary} strokeWidth={2} />
-                <Text style={[styles.cardBtnPrimaryText, { color: accent.onPrimary }]}>
-                  去复刻
-                </Text>
-              </SpringPressable>
-              <SpringPressable
-                accessibilityRole="button"
-                accessibilityLabel={`更多操作 ${item.name}`}
-                haptic
-                onPress={() => handleOpenQuickActions(item.id)}
-                style={styles.moreCircleBtn}
-              >
-                <MoreHorizontal size={18} color={COLORS.textPrimary} strokeWidth={2} />
-              </SpringPressable>
-            </View>
-          )}
-        </View>
-      );
-    },
-    [
-      accent.border,
-      accent.container,
-      accent.light,
-      accent.onContainer,
-      accent.onPrimary,
-      accent.primary,
-      defaultIdentityId,
-      handleOpenPreview,
-      handleOpenQuickActions,
-      handleRefine,
-      handleRemake,
-      handleSetDefault,
-      onImageLoad,
-    ],
-  );
-
-  const renderPairedPortraitCard = useCallback(
-    (item: StreamerIdentity) => {
-      const isDef = item.id === defaultIdentityId;
-      const useContain = shouldContainIdentityImage(item, {
-        measuredRatio: getRatio(item.previewAsset),
-      });
-
-      return (
-        <View
-          key={item.id}
-          style={[styles.card, styles.cardPortrait, styles.regularCard, isDef && { borderColor: accent.border }]}
-        >
-          <SpringPressable
-            accessibilityRole="button"
-            accessibilityLabel={`预览形象 ${item.name}`}
-            haptic
-            pressScale={0.98}
-            onPress={() => handleOpenPreview(item.id)}
-            onLongPress={() => handleOpenQuickActions(item.id, true)}
-            style={styles.mediaBoxPortrait}
-          >
-            <AmbientMediaImage
-              source={item.previewAsset}
-              fit={useContain ? 'ambient-contain' : 'cover'}
-              contentPosition={useContain ? 'center' : 'top'}
-              blurRadius={14}
-              onLoad={onImageLoad(item.previewAsset)}
-            />
-            <View pointerEvents="none" style={styles.scrimBox}>
-              <GradientScrim stops={CARD_SCRIM_STOPS} />
-              <Text style={styles.cardTitle} numberOfLines={1}>
-                {item.name}
-              </Text>
-            </View>
-          </SpringPressable>
-
-          <View style={styles.pairActionsRow}>
+        <View style={[styles.stageSlot, { width: metrics.snapInterval }]}>
+          <Animated.View style={animatedCardStyle}>
             <SpringPressable
               accessibilityRole="button"
-              accessibilityLabel={`将 ${item.name} 设为默认`}
-              disabled={isDef}
+              accessibilityLabel={isCurrent ? `预览形象 ${item.name}` : `切换至 ${item.name}`}
               haptic
-              onPress={() => handleSetDefault(item.id)}
-              containerStyle={styles.flexOne}
+              pressScale={0.98}
+              onPress={() => {
+                if (isCurrent) {
+                  handleOpenPreview(item.id);
+                } else {
+                  scrollToStageIndex(index);
+                }
+              }}
+              onLongPress={() => handleOpenQuickActions(item.id, true)}
               style={[
-                styles.cardBtn,
-                styles.pillBtnCompact,
-                isDef ? { backgroundColor: accent.container } : styles.tonalBtn,
+                styles.stageCard,
+                { width: metrics.cardWidth, height: metrics.cardHeight },
+                isDef && isCurrent && { borderColor: accent.border },
               ]}
             >
-              <Text
-                style={[styles.cardBtnText, isDef && { color: accent.onContainer }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.85}
-              >
-                {isDef ? '当前默认' : '设为默认'}
-              </Text>
+              <AmbientMediaImage
+                source={item.previewAsset}
+                fit={useContain ? 'ambient-contain' : 'cover'}
+                contentPosition={useContain ? 'center' : 'top'}
+                blurRadius={16}
+                onLoad={onImageLoad(item.previewAsset)}
+              />
             </SpringPressable>
-            <SpringPressable
-              accessibilityRole="button"
-              accessibilityLabel={`使用 ${item.name} 去复刻`}
-              haptic
-              onPress={() => handleRemake(item.id)}
-              containerStyle={styles.flexOne}
-              style={[styles.cardBtn, styles.pillBtnCompact, { backgroundColor: accent.primary }]}
-            >
-              <Text
-                style={[styles.cardBtnPrimaryText, { color: accent.onPrimary }]}
-                numberOfLines={1}
-              >
-                去复刻
-              </Text>
-            </SpringPressable>
-          </View>
+          </Animated.View>
         </View>
       );
     },
     [
       accent.border,
-      accent.container,
-      accent.onContainer,
-      accent.onPrimary,
-      accent.primary,
+      activeIndex,
       defaultIdentityId,
       getRatio,
       handleOpenPreview,
       handleOpenQuickActions,
-      handleRemake,
-      handleSetDefault,
+      metrics.cardHeight,
+      metrics.cardWidth,
+      metrics.snapInterval,
       onImageLoad,
+      reduceMotion,
+      scrollToStageIndex,
+      scrollX,
     ],
   );
 
-  const renderGalleryRow = useCallback(
-    ({ item: row }: { item: IdentityGalleryRow<StreamerIdentity> }) => {
-      switch (row.kind) {
-        case 'featured-portrait':
-          return renderSplitPortraitCard(row.item, true);
-        case 'featured-wide':
-          return renderWideCard(row.item, row.aspectRatio, true);
-        case 'section-header':
-          return (
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>{row.title}</Text>
-            </View>
-          );
-        case 'solo-portrait':
-          return renderSplitPortraitCard(row.item, false);
-        case 'wide':
-          return renderWideCard(row.item, row.aspectRatio, false);
-        case 'pair':
-          return (
-            <View style={styles.gridRow}>
-              {renderPairedPortraitCard(row.items[0])}
-              {renderPairedPortraitCard(row.items[1])}
-            </View>
-          );
-      }
+  const renderThumbItem = useCallback(
+    ({ item, index }: { item: StreamerIdentity; index: number }) => {
+      const isCurrent = index === activeIndex;
+      const isDef = item.id === defaultIdentityId;
+      const useContain = shouldContainIdentityImage(item, {
+        measuredRatio: getRatio(item.previewAsset),
+      });
+
+      return (
+        <View style={styles.thumbSlot}>
+          <SpringPressable
+            accessibilityRole="button"
+            accessibilityLabel={`定位形象 ${item.name}${isDef ? '，当前默认' : ''}`}
+            accessibilityState={{ selected: isCurrent }}
+            haptic
+            pressScale={0.95}
+            onPress={() => {
+              triggerLightImpact();
+              scrollToStageIndex(index);
+            }}
+            style={[
+              styles.thumbCard,
+              isCurrent
+                ? [styles.thumbCardActive, { borderColor: accent.primary }]
+                : styles.thumbCardInactive,
+            ]}
+          >
+            <AmbientMediaImage
+              source={item.previewAsset}
+              fit={useContain ? 'ambient-contain' : 'cover'}
+              contentPosition={useContain ? 'center' : 'top'}
+              blurRadius={6}
+            />
+          </SpringPressable>
+          <View
+            style={[
+              styles.thumbDefaultDot,
+              isDef && { backgroundColor: accent.primary },
+            ]}
+          />
+        </View>
+      );
     },
-    [renderPairedPortraitCard, renderSplitPortraitCard, renderWideCard],
+    [accent.primary, activeIndex, defaultIdentityId, getRatio, scrollToStageIndex],
   );
 
   const actionSheetIsDefault = actionSheetIdentity
     ? actionSheetIdentity.id === defaultIdentityId
     : false;
+  const actionSheetUseContain = actionSheetIdentity
+    ? shouldContainIdentityImage(actionSheetIdentity, {
+        measuredRatio: getRatio(actionSheetIdentity.previewAsset),
+      })
+    : false;
+
+  const showStageFooterLoader =
+    dataMode === 'live' && !isGuest && (loadingMoreTasks || Boolean(tasksLoadMoreError));
 
   return (
     <View style={styles.root}>
-      <OverlayHeader title="我的形象" leftKind="back" fallbackHref="/" />
-
-      <FlatList<IdentityGalleryRow<StreamerIdentity>>
-        ref={listRef}
-        data={rows}
-        keyExtractor={galleryRowKeyExtractor}
-        contentContainerStyle={[
-          styles.gridContent,
-          { paddingBottom: Math.max(insets.bottom + 88, 96) },
-        ]}
-        initialNumToRender={8}
-        maxToRenderPerBatch={8}
-        windowSize={5}
-        showsVerticalScrollIndicator={false}
-        onEndReached={pagination.handleEndReached}
-        onEndReachedThreshold={0.4}
-        onLayout={pagination.handleLayout}
-        onContentSizeChange={pagination.handleContentSizeChange}
-        onScrollBeginDrag={pagination.handleScrollBeginDrag}
-        refreshControl={
-          dataMode === 'live' && !isGuest ? (
-            <RefreshControl
-              refreshing={manualRefreshing}
-              tintColor={accent.primary}
-              colors={[accent.primary]}
-              onRefresh={() => void handleManualRefresh()}
-            />
-          ) : undefined
+      <OverlayHeader
+        title="我的形象"
+        leftKind="back"
+        fallbackHref="/"
+        rightAccessory={
+          <SpringPressable
+            accessibilityRole="button"
+            accessibilityLabel="新建形象"
+            haptic
+            onPress={() => setCreateSheetOpen(true)}
+            style={styles.headerCreateBtn}
+          >
+            <Plus size={15} color={COLORS.textPrimary} strokeWidth={2.2} />
+            <Text style={styles.headerCreateText}>新建</Text>
+          </SpringPressable>
         }
-        ListEmptyComponent={
-          dataMode === 'live' && !isGuest && loadingMoreTasks ? (
-            <View style={styles.emptyBox}>
-              <ActivityIndicator size="small" color={accent.primary} />
-            </View>
+      />
+
+      {orderedIdentities.length === 0 ? (
+        <View style={styles.emptyWrap}>
+          {dataMode === 'live' && !isGuest && (syncingTasks || loadingMoreTasks) ? (
+            <ActivityIndicator size="small" color={accent.primary} />
           ) : (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>暂无形象，可相册导入或新建形象</Text>
+              <View style={styles.emptyActions}>
+                <InkButton
+                  label="相册导入"
+                  variant="secondary"
+                  icon={<ImagePlus size={16} color={COLORS.textPrimary} />}
+                  loading={pickingAlbum}
+                  disabled={submitting}
+                  onPress={() => void handleStartAlbumImport()}
+                  style={styles.flexOne}
+                />
+                <InkButton
+                  label="形象设计"
+                  disabled={pickingAlbum || submitting}
+                  onPress={() => {
+                    useWorkbenchStore.getState().prepareStudio('fresh');
+                    router.push('/identity-studio');
+                  }}
+                  style={styles.flexOne}
+                />
+              </View>
             </View>
-          )
-        }
-        ListFooterComponent={
-          dataMode === 'live' && !isGuest ? (
-            <LazyLoadFooter
-              loadingMore={loadingMoreTasks}
-              error={Boolean(tasksLoadMoreError)}
-              onRetry={() => void useWorkbenchStore.getState().loadMoreLiveTasks()}
+          )}
+        </View>
+      ) : (
+        <View style={styles.stageContainer}>
+          <View style={styles.stageArea}>
+            <Animated.FlatList
+              ref={stageListRef}
+              data={orderedIdentities}
+              keyExtractor={identityKeyExtractor}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              snapToInterval={metrics.snapInterval}
+              snapToAlignment="start"
+              decelerationRate="fast"
+              disableIntervalMomentum
+              scrollEventThrottle={16}
+              initialNumToRender={4}
+              maxToRenderPerBatch={4}
+              windowSize={5}
+              getItemLayout={getStageItemLayout}
+              contentContainerStyle={{
+                paddingHorizontal: Math.max(0, metrics.sideInset - metrics.cardGap / 2),
+                alignItems: 'center',
+              }}
+              onScroll={stageScrollHandler}
+              onMomentumScrollEnd={handleStageScrollEnd}
+              onScrollEndDrag={handleStageScrollEnd}
+              onEndReached={pagination.handleEndReached}
+              onEndReachedThreshold={0.4}
+              onLayout={pagination.handleLayout}
+              onContentSizeChange={pagination.handleContentSizeChange}
+              onScrollBeginDrag={handleStageScrollBeginDrag}
+              ListFooterComponent={
+                showStageFooterLoader ? (
+                  <View style={[styles.stageFooterLoader, { height: metrics.cardHeight }]}>
+                    <LazyLoadFooter
+                      loadingMore={loadingMoreTasks}
+                      error={Boolean(tasksLoadMoreError)}
+                      onRetry={() => void useWorkbenchStore.getState().loadMoreLiveTasks()}
+                    />
+                  </View>
+                ) : undefined
+              }
+              renderItem={renderStageItem}
             />
-          ) : undefined
-        }
-        renderItem={renderGalleryRow}
-      />
+          </View>
 
-      <GlassSurface
-        variant="chrome"
-        style={[styles.footerGlass, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}
+          {activeIdentity ? (
+            <View style={styles.metaRow}>
+              <View style={styles.metaTextWrap}>
+                <View style={styles.metaTitleRow}>
+                  <Text style={styles.activeName} numberOfLines={1}>
+                    {activeIdentity.name}
+                  </Text>
+                  {isActiveDefault ? (
+                    <View style={styles.defaultStatus}>
+                      <Check size={13} color={accent.primary} strokeWidth={2.5} />
+                      <Text style={[styles.defaultStatusText, { color: accent.light }]}>
+                        当前默认
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+
+              <SpringPressable
+                accessibilityRole="button"
+                accessibilityLabel={`更多操作 ${activeIdentity.name}`}
+                haptic
+                onPress={() => handleOpenQuickActions(activeIdentity.id)}
+                style={styles.moreCircleBtn}
+              >
+                <MoreHorizontal size={18} color={COLORS.textPrimary} strokeWidth={2} />
+              </SpringPressable>
+            </View>
+          ) : null}
+
+          <View style={styles.thumbRailWrap}>
+            <FlatList<StreamerIdentity>
+              ref={thumbListRef}
+              data={orderedIdentities}
+              keyExtractor={identityKeyExtractor}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              getItemLayout={getThumbItemLayout}
+              onScrollToIndexFailed={() => undefined}
+              contentContainerStyle={styles.thumbRailContent}
+              ListFooterComponent={
+                <View style={styles.thumbSlotLast}>
+                  <SpringPressable
+                    accessibilityRole="button"
+                    accessibilityLabel="添加形象"
+                    haptic
+                    pressScale={0.95}
+                    onPress={() => setCreateSheetOpen(true)}
+                    style={styles.thumbAddTile}
+                  >
+                    <Plus size={18} color={COLORS.textSecondary} strokeWidth={2} />
+                  </SpringPressable>
+                  <View style={styles.thumbDefaultDot} />
+                </View>
+              }
+              renderItem={renderThumbItem}
+            />
+          </View>
+
+          {activeIdentity ? (
+            <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
+              {isActiveDefault ? (
+                <SpringPressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`微调重绘 ${activeIdentity.name}`}
+                  haptic
+                  onPress={() => handleRefine(activeIdentity)}
+                  containerStyle={styles.flexOne}
+                  style={[styles.cardBtn, styles.tonalPill]}
+                >
+                  <Sparkles size={15} color={COLORS.textPrimary} strokeWidth={1.9} />
+                  <Text style={styles.tonalPillText}>微调重绘</Text>
+                </SpringPressable>
+              ) : (
+                <SpringPressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`将 ${activeIdentity.name} 设为默认`}
+                  haptic
+                  onPress={() => handleSetDefault(activeIdentity.id)}
+                  containerStyle={styles.flexOne}
+                  style={[styles.cardBtn, styles.tonalPill]}
+                >
+                  <Check size={15} color={COLORS.textPrimary} strokeWidth={2.1} />
+                  <Text style={styles.tonalPillText}>设为默认</Text>
+                </SpringPressable>
+              )}
+
+              <SpringPressable
+                accessibilityRole="button"
+                accessibilityLabel={`使用 ${activeIdentity.name} 去复刻`}
+                haptic
+                onPress={() => handleRemake(activeIdentity.id)}
+                containerStyle={styles.primaryCtaWrap}
+                style={[styles.cardBtn, { backgroundColor: accent.primary }]}
+              >
+                <Clapperboard size={16} color={accent.onPrimary} strokeWidth={2} />
+                <Text style={[styles.primaryPillText, { color: accent.onPrimary }]}>
+                  去复刻
+                </Text>
+              </SpringPressable>
+            </View>
+          ) : null}
+        </View>
+      )}
+
+      <BottomSheetModal
+        visible={createSheetOpen}
+        title="新建形象"
+        presentation="overlay"
+        onClose={() => setCreateSheetOpen(false)}
       >
-        <InkButton
-          label="相册导入"
-          variant="secondary"
-          icon={<ImagePlus size={16} color={COLORS.textPrimary} />}
-          loading={pickingAlbum}
-          disabled={submitting}
-          onPress={() => void handleStartAlbumImport()}
-          style={styles.flexOne}
-        />
-        <InkButton
-          label="形象设计"
-          disabled={pickingAlbum || submitting}
-          onPress={() => {
-            useWorkbenchStore.getState().prepareStudio('fresh');
-            router.push('/identity-studio');
-          }}
-          style={styles.flexOne}
-        />
-      </GlassSurface>
+        <View style={styles.sheetActions}>
+          <InkButton
+            label="相册导入"
+            variant="secondary"
+            icon={<ImagePlus size={16} color={COLORS.textPrimary} />}
+            loading={pickingAlbum}
+            disabled={submitting}
+            onPress={() => {
+              setCreateSheetOpen(false);
+              void handleStartAlbumImport();
+            }}
+          />
+          <InkButton
+            label="形象设计"
+            icon={<Sparkles size={16} color={accent.onPrimary} strokeWidth={1.9} />}
+            disabled={pickingAlbum || submitting}
+            onPress={() => {
+              setCreateSheetOpen(false);
+              useWorkbenchStore.getState().prepareStudio('fresh');
+              router.push('/identity-studio');
+            }}
+          />
+        </View>
+      </BottomSheetModal>
 
       <AlbumImportSheet
         visible={importSheetOpen}
@@ -907,14 +901,16 @@ export default function IdentitiesLibraryScreen() {
         onConfirm={async (payload) => {
           const created = await useWorkbenchStore.getState().importAlbumIdentity(payload);
           if (created) {
+            pendingScrollToIdRef.current = created.id;
             setImportSheetOpen(false);
+            setActiveIdentityId(created.id);
           }
         }}
       />
 
       <BottomSheetModal
         visible={actionSheetIdentity !== null}
-        title={actionSheetIdentity?.name ?? '形象操作'}
+        title="更多操作"
         presentation="overlay"
         onClose={() => setActionSheetIdentityId(null)}
       >
@@ -924,14 +920,8 @@ export default function IdentitiesLibraryScreen() {
               <View style={styles.quickSheetThumb}>
                 <AmbientMediaImage
                   source={actionSheetIdentity.previewAsset}
-                  fit={
-                    shouldContainIdentityImage(actionSheetIdentity, {
-                      measuredRatio: getRatio(actionSheetIdentity.previewAsset),
-                    })
-                      ? 'ambient-contain'
-                      : 'cover'
-                  }
-                  contentPosition="top"
+                  fit={actionSheetUseContain ? 'ambient-contain' : 'cover'}
+                  contentPosition={actionSheetUseContain ? 'center' : 'top'}
                   blurRadius={8}
                 />
               </View>
@@ -940,23 +930,14 @@ export default function IdentitiesLibraryScreen() {
                   {actionSheetIdentity.name}
                 </Text>
                 {actionSheetIsDefault ? (
-                  <Text style={[styles.quickSheetStatus, { color: accent.primary }]}>
+                  <Text style={[styles.defaultStatusText, { color: accent.primary }]}>
                     当前默认
                   </Text>
                 ) : null}
               </View>
             </View>
 
-            <View style={styles.quickSheetActions}>
-              <InkButton
-                label="去复刻"
-                icon={<Clapperboard size={16} color={accent.onPrimary} strokeWidth={2} />}
-                onPress={() => {
-                  const id = actionSheetIdentity.id;
-                  setActionSheetIdentityId(null);
-                  handleRemake(id);
-                }}
-              />
+            <View style={styles.sheetActions}>
               <InkButton
                 label="微调重绘"
                 variant="secondary"
@@ -988,6 +969,15 @@ export default function IdentitiesLibraryScreen() {
                   setActionSheetIdentityId(null);
                   setRenameDraft(target.name);
                   setRenameTargetId(target.id);
+                }}
+              />
+              <InkButton
+                label="查看高清大图"
+                variant="secondary"
+                onPress={() => {
+                  const id = actionSheetIdentity.id;
+                  setActionSheetIdentityId(null);
+                  handleOpenPreview(id);
                 }}
               />
             </View>
@@ -1058,197 +1048,100 @@ const styles = StyleSheet.create({
   flexOne: {
     flex: 1,
   },
-  gridContent: {
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.md,
-    gap: SPACING.md,
-  },
-  sectionHeader: {
-    paddingTop: SPACING.sm,
-    paddingBottom: 2,
-  },
-  sectionTitle: {
-    ...TYPOGRAPHY.titleSection,
-    color: COLORS.textPrimary,
-  },
-  gridRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  card: {
-    ...SQUIRCLE,
-    overflow: 'hidden',
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.mediaEdge,
-  },
-  splitCard: {
-    ...SQUIRCLE,
-    flexDirection: 'row',
-    overflow: 'hidden',
-    backgroundColor: COLORS.surfaceCard,
-    borderWidth: 1,
-    borderColor: COLORS.mediaEdge,
-  },
-  featuredCard: {
-    borderRadius: RADII.media,
-  },
-  regularCard: {
-    borderRadius: RADII.card,
-  },
-  cardPortrait: {
-    flex: 1,
-  },
-  splitMediaWrap: {
-    width: '46%',
-  },
-  splitMediaBox: {
-    width: '100%',
-    aspectRatio: 3 / 4,
-    backgroundColor: COLORS.surfaceMedia,
-    overflow: 'hidden',
-  },
-  splitBody: {
-    flex: 1,
-    padding: 14,
-    justifyContent: 'space-between',
-    gap: SPACING.md,
-  },
-  splitTop: {
-    gap: 6,
-  },
-  spotlightStatusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  spotlightStatusText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  splitTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 4,
-  },
-  splitTitle: {
-    flex: 1,
-    color: COLORS.textPrimary,
-  },
-  featuredTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    lineHeight: 24,
-  },
-  soloTitle: {
-    fontSize: 17,
-    fontWeight: '600',
-    lineHeight: 22,
-  },
-  splitActions: {
-    gap: SPACING.sm,
-  },
-  splitSubRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  mediaBoxPortrait: {
-    aspectRatio: 3 / 4,
-    backgroundColor: COLORS.surfaceMedia,
-    overflow: 'hidden',
-  },
-  mediaBoxWide: {
-    width: '100%',
-    backgroundColor: COLORS.surfaceCard,
-    overflow: 'hidden',
-  },
-  scrimBox: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingTop: 24,
-    paddingHorizontal: 10,
-    paddingBottom: 8,
-  },
-  wideScrimTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  cardTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  featuredWideFooter: {
-    padding: SPACING.md,
-    gap: 10,
-    backgroundColor: COLORS.surfaceCard,
-  },
-  featuredWideHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.sm,
-  },
-  featuredWideMeta: {
-    flex: 1,
-    gap: 2,
-  },
-  wideActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  wideActionsRowPadded: {
-    padding: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-    backgroundColor: COLORS.surfaceCard,
-  },
-  widePrimaryWrap: {
-    flex: 1.25,
-  },
-  pairActionsRow: {
-    padding: 8,
-    flexDirection: 'row',
-    gap: 6,
-    backgroundColor: COLORS.surfaceCard,
-  },
-  cardBtn: {
+  headerCreateBtn: {
     minHeight: TOUCH_TARGET_MIN,
+    paddingLeft: 12,
+    paddingRight: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
   },
-  pillBtn: {
-    borderRadius: RADII.pill,
-    paddingHorizontal: 12,
-  },
-  pillBtnCompact: {
-    borderRadius: RADII.pill,
-    paddingHorizontal: 8,
-  },
-  tonalBtn: {
-    backgroundColor: COLORS.surfaceControl,
-  },
-  tonalBtnText: {
+  headerCreateText: {
     fontSize: 13,
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  cardBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
+  emptyWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: SPACING.xl,
   },
-  cardBtnPrimaryText: {
-    fontSize: 13,
+  emptyBox: {
+    width: '100%',
+    alignItems: 'center',
+    gap: SPACING.lg,
+  },
+  emptyText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  emptyActions: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: 10,
+  },
+  stageContainer: {
+    flex: 1,
+    justifyContent: 'space-between',
+  },
+  stageArea: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingTop: SPACING.md,
+  },
+  stageSlot: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stageCard: {
+    ...SQUIRCLE,
+    borderRadius: RADII.media,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceMedia,
+    borderWidth: 1,
+    borderColor: COLORS.mediaEdge,
+  },
+  stageFooterLoader: {
+    width: 88,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.sm,
+    minHeight: 52,
+  },
+  metaTextWrap: {
+    flex: 1,
+  },
+  metaTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  activeName: {
+    flexShrink: 1,
+    fontSize: 20,
+    fontWeight: '700',
+    lineHeight: 26,
+    color: COLORS.textPrimary,
+  },
+  defaultStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  defaultStatusText: {
+    fontSize: 12,
     fontWeight: '600',
   },
   moreCircleBtn: {
@@ -1259,14 +1152,87 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  moreIconBtn: {
-    width: TOUCH_TARGET_MIN,
-    height: TOUCH_TARGET_MIN,
-    marginTop: -10,
-    marginRight: -10,
+  thumbRailWrap: {
+    height: 74,
+    justifyContent: 'center',
+  },
+  thumbRailContent: {
+    paddingHorizontal: SPACING.lg,
+    alignItems: 'center',
+  },
+  thumbSlot: {
+    marginRight: THUMB_ITEM_GAP,
+    alignItems: 'center',
+    gap: 5,
+  },
+  thumbSlotLast: {
+    alignItems: 'center',
+    gap: 5,
+  },
+  thumbCard: {
+    ...SQUIRCLE,
+    width: THUMB_ITEM_WIDTH,
+    height: THUMB_ITEM_HEIGHT,
+    borderRadius: RADII.sm,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceMedia,
+  },
+  thumbCardActive: {
+    borderWidth: 2,
+    opacity: 1,
+  },
+  thumbCardInactive: {
+    borderWidth: 1,
+    borderColor: COLORS.mediaEdge,
+    opacity: 0.58,
+  },
+  thumbDefaultDot: {
+    width: 5,
+    height: 5,
     borderRadius: RADII.pill,
+    backgroundColor: 'transparent',
+  },
+  thumbAddTile: {
+    ...SQUIRCLE,
+    width: THUMB_ITEM_WIDTH,
+    height: THUMB_ITEM_HEIGHT,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  bottomBar: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.sm,
+    flexDirection: 'row',
+    gap: 10,
+  },
+  primaryCtaWrap: {
+    flex: 1.45,
+  },
+  cardBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  tonalPill: {
+    backgroundColor: COLORS.surfaceControl,
+  },
+  tonalPillText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  primaryPillText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   quickSheetBody: {
     gap: SPACING.lg,
@@ -1291,14 +1257,11 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   quickSheetName: {
-    ...TYPOGRAPHY.cardTitle,
+    fontSize: 16,
+    fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  quickSheetStatus: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  quickSheetActions: {
+  sheetActions: {
     gap: 10,
   },
   renameInput: {
@@ -1311,25 +1274,5 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceSoft,
     color: COLORS.textPrimary,
     fontSize: 16,
-  },
-  footerGlass: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.borderLight,
-    flexDirection: 'row',
-    gap: 10,
-  },
-  emptyBox: {
-    paddingTop: 72,
-    alignItems: 'center',
-  },
-  emptyText: {
-    fontSize: 14,
-    color: COLORS.textSecondary,
   },
 });
