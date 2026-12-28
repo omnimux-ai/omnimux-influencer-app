@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formatDiagnostic, formatDiagnostics } from './diagnostics.mjs';
-import { checkVersionSync, checkWebExportDist } from './verify-export.mjs';
+import { checkIosExportDist, checkVersionSync, checkWebExportDist } from './verify-export.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WORKTREE_ROOT = resolve(HERE, '..', '..');
@@ -259,6 +259,136 @@ test('checkVersionSync validates dual-edition CN and global build numbers and fl
     const rules = new Set(badRes.problems.map((p) => p.rule));
     assert.ok(rules.has('version-mismatch-manifest-global'));
     assert.ok(rules.has('buildnumber-mismatch-manifest-ios-global'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('checkWebExportDist enforces edition forbidden patterns and expected API/media URLs', () => {
+  const globalCross = makeCleanWebDist({
+    chunkContent: 'const u = "https://api.shuangziyun.cn"; const s = "weixinULAPI";',
+  });
+  try {
+    const res = checkWebExportDist({
+      distDir: globalCross,
+      expectedVersion: '1.0.0',
+      expectLive: true,
+      edition: 'global',
+      expectApiUrl: 'https://omnimux.ai',
+      expectMediaUrl: 'https://files.omnimux.ai',
+    });
+    assert.equal(res.ok, false);
+    const rules = new Set(res.problems.map((p) => p.rule));
+    assert.ok(rules.has('cross-edition-cn-domain'));
+    assert.ok(rules.has('cross-edition-wechat-scheme'));
+    assert.ok(rules.has('missing-expected-api-url'));
+    assert.ok(rules.has('missing-expected-media-url'));
+  } finally {
+    rmSync(globalCross, { recursive: true, force: true });
+  }
+});
+
+test('checkIosExportDist validates metadata, bundle, assets, UTF-16LE Hermes markers, and edition isolation', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'starmiro-ios-dist-test-'));
+  mkdirSync(join(dir, '_expo', 'static', 'js', 'ios'), { recursive: true });
+  mkdirSync(join(dir, 'assets'), { recursive: true });
+  writeFileSync(join(dir, 'assets', 'icon.bin'), 'asset-bytes');
+  writeFileSync(
+    join(dir, 'metadata.json'),
+    JSON.stringify({
+      version: 0,
+      bundler: 'metro',
+      fileMetadata: {
+        ios: {
+          bundle: '_expo/static/js/ios/entry.hbc',
+          assets: [{ path: 'assets/icon.bin', ext: 'png' }],
+        },
+      },
+    }),
+  );
+  const validBuf = Buffer.concat([
+    Buffer.from([0xc6, 0x1f, 0xbc, 0x03]),
+    Buffer.from('https://omnimux.ai https://files.omnimux.ai', 'utf8'),
+  ]);
+  writeFileSync(join(dir, '_expo', 'static', 'js', 'ios', 'entry.hbc'), validBuf);
+  try {
+    const okRes = checkIosExportDist({
+      distDir: dir,
+      expectLive: true,
+      edition: 'global',
+      expectApiUrl: 'https://omnimux.ai',
+      expectMediaUrl: 'https://files.omnimux.ai',
+      minBundleBytes: 10,
+    });
+    assert.equal(okRes.ok, true, JSON.stringify(okRes.problems));
+    assert.equal(okRes.assetCount, 1);
+
+    // UTF-16LE Chinese dev-auth toast + cross-edition CN domain + uninlined edition env + missing asset.
+    const badBuf = Buffer.concat([
+      Buffer.from([0xc6, 0x1f, 0xbc, 0x03]),
+      Buffer.from('本地开发授权握手失败', 'utf16le'),
+      Buffer.from(' https://api.shuangziyun.cn process.env.EXPO_PUBLIC_APP_EDITION', 'utf8'),
+    ]);
+    writeFileSync(join(dir, '_expo', 'static', 'js', 'ios', 'entry.hbc'), badBuf);
+    rmSync(join(dir, 'assets', 'icon.bin'));
+    const badGlobal = checkIosExportDist({
+      distDir: dir,
+      expectLive: true,
+      edition: 'global',
+      expectApiUrl: 'https://omnimux.ai',
+      expectMediaUrl: 'https://files.omnimux.ai',
+      minBundleBytes: 10,
+    });
+    assert.equal(badGlobal.ok, false);
+    const rules = new Set(badGlobal.problems.map((p) => p.rule));
+    assert.ok(rules.has('dev-auth-runtime-toast'));
+    assert.ok(rules.has('cross-edition-cn-domain'));
+    assert.ok(rules.has('uninlined-app-edition-env'));
+    assert.ok(rules.has('missing-expected-api-url'));
+    assert.ok(rules.has('missing-expected-media-url'));
+    assert.ok(rules.has('ios-asset-missing'));
+
+    // CN iOS allows framework-originated localhost:8081 and expo-linking sample scheme
+    // (including when Hermes folds an adjacent string onto the end),
+    // while still blocking exp://127.0.0.1 and real Google OAuth schemes/client IDs.
+    writeFileSync(join(dir, 'assets', 'icon.bin'), 'ok');
+    writeFileSync(
+      join(dir, '_expo', 'static', 'js', 'ios', 'entry.hbc'),
+      Buffer.from(
+        'https://api.shuangziyun.cn https://media.shuangziyun.cn http://localhost:8081 com.googleusercontent.apps.603386649315-vp4revvrcgrcjme51ebuhbkbspl048l9borderStartStartRadius',
+        'utf8',
+      ),
+    );
+    const okCn = checkIosExportDist({
+      distDir: dir,
+      expectLive: true,
+      edition: 'cn',
+      expectApiUrl: 'https://api.shuangziyun.cn',
+      expectMediaUrl: 'https://media.shuangziyun.cn',
+      minBundleBytes: 10,
+    });
+    assert.equal(okCn.ok, true, JSON.stringify(okCn.problems));
+
+    writeFileSync(
+      join(dir, '_expo', 'static', 'js', 'ios', 'entry.hbc'),
+      Buffer.from(
+        'https://api.shuangziyun.cn https://media.shuangziyun.cn exp://127.0.0.1 com.googleusercontent.apps.123456789012-realclientid12345 123456789012-realclientid12345.apps.googleusercontent.com',
+        'utf8',
+      ),
+    );
+    const badCn = checkIosExportDist({
+      distDir: dir,
+      expectLive: true,
+      edition: 'cn',
+      expectApiUrl: 'https://api.shuangziyun.cn',
+      expectMediaUrl: 'https://media.shuangziyun.cn',
+      minBundleBytes: 10,
+    });
+    assert.equal(badCn.ok, false);
+    const badCnRules = new Set(badCn.problems.map((p) => p.rule));
+    assert.ok(badCnRules.has('metro-dev-deeplink'));
+    assert.ok(badCnRules.has('cross-edition-google-oauth-scheme'));
+    assert.ok(badCnRules.has('cross-edition-google-client-id'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -2,6 +2,15 @@
 
 > Companion operational runbook to [`AGENTS.md`](../AGENTS.md) and [`CONTRIBUTING.md`](../CONTRIBUTING.md). Always-on rules and hard red lines remain in `AGENTS.md`; this file documents detailed flags, triage procedures, and closeout steps.
 
+## Dual-Edition Release Gates (CN & Global)
+
+This single repository builds two strictly isolated store apps (`cn` / `app.xingjingpai` and `global` / `com.starmiro.app`) with separate version manifests (`public/version.json` vs. `public/version-global.json`), origins, login capabilities, and TestFlight/App Store targets.
+
+- **Static config gate (`bun run check:editions`)**: Runs `scripts/ops/verify-edition-release.mjs` to validate `eas.json` profiles (`preview-cn`, `production-cn`, `preview-global`, `production-global` and submit targets), verify `landing/.well-known/apple-app-site-association` keeps its Team ID placeholder in the public repo, and evaluate `app.config.ts` in an isolated environment for both editions (bundle ID, Android package, scheme, display name, `ITSAppUsesNonExemptEncryption=false`, `NSPrivacyTracking=false`, query/URL schemes, and `associatedDomains`).
+- **Pre-archive environment gate**: Before archiving or uploading either edition, run `node scripts/ops/verify-edition-release.mjs --edition <cn|global> --check-env --bundle-id <id> --expected-build <n>` with that edition's `EXPO_PUBLIC_*` environment variables. It rejects missing or cross-edition API/web/media origins, cross-edition OAuth/WeChat keys, wrong bundle IDs, and build-number drift against the edition manifest.
+- **Export artifact & cross-edition scan (`scripts/ops/verify-export.mjs`)**: Supports `--platform web|ios`, `--edition cn|global`, `--expect-api-url`, and `--expect-media-url` (wrapped by `bun run check:export:ios:cn` and `bun run check:export:ios:global`). Scans both UTF-8 and UTF-16LE representations for Hermes `.hbc` bundles, checks required assets and size limits, rejects un-inlined `process.env.EXPO_PUBLIC_*` reads (and `exp://127.0.0.1` on both platforms; `http://localhost:8081` remains blocked on Web while excluded on iOS Hermes where React Native's runtime embeds it), blocks `shuangziyun.cn` and WeChat query schemes in `global` bundles, and blocks real Google OAuth URL schemes and client IDs (excluding `expo-linking`'s built-in sample scheme) in `cn` bundles.
+- **CI enforcement**: `.github/workflows/ci.yml` executes `bun run check:editions`, Web H5 exports for both editions, and iOS bundle exports + artifact gates for both editions on every PR and push to `main`.
+
 ## rescue-primary Triage
 
 If `worktree.sh sync` or `merge` encounters unexpected dirty or untracked files in the primary checkout, never discard them blindly or edit in place on `main`. Run `./scripts/ops/worktree.sh rescue-primary` to atomically migrate them into `.worktrees/rescue-primary-*` (double-verified by diff/SHA-256 before cleaning primary and fast-forwarding `main`), then triage fail-closed (anything not 100% certain to be Category 0 or 1 defaults to Category 2 and stops for human review):

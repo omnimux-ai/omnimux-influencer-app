@@ -8,7 +8,8 @@
  *      and zero leaked dev-auth runtime or secret markers.
  *
  * Usage:
- *   node scripts/ops/verify-export.mjs [--versions-only] [--dist <dir>] [--cwd <dir>] [--expect-live]
+ *   node scripts/ops/verify-export.mjs [--versions-only] [--platform web|ios] [--dist <dir>] [--cwd <dir>]
+ *     [--expect-live] [--edition cn|global] [--expect-api-url <url>] [--expect-media-url <url>]
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
@@ -17,6 +18,9 @@ import { formatDiagnostics } from './diagnostics.mjs';
 
 export const MAX_WEB_DIST_BYTES = 25 * 1024 * 1024;
 export const MAX_WEB_JS_CHUNK_BYTES = 8 * 1024 * 1024;
+export const MAX_IOS_DIST_BYTES = 50 * 1024 * 1024;
+export const MAX_IOS_BUNDLE_BYTES = 25 * 1024 * 1024;
+export const MIN_IOS_BUNDLE_BYTES = 512 * 1024;
 export const REQUIRED_WEB_FILES = ['index.html', '_redirects', 'version.json', '_headers'];
 
 export const FORBIDDEN_PROD_BUNDLE_PATTERNS = [
@@ -109,6 +113,21 @@ export const FORBIDDEN_LIVE_EXPORT_PATTERNS = [
     regex: /process\.env\.EXPO_PUBLIC_DATA_MODE/,
   },
   {
+    rule: 'uninlined-app-edition-env',
+    label: 'uninlined process.env.EXPO_PUBLIC_APP_EDITION read',
+    regex: /process\.env\.EXPO_PUBLIC_APP_EDITION/,
+  },
+  {
+    rule: 'uninlined-api-base-url-env',
+    label: 'uninlined process.env.EXPO_PUBLIC_API_BASE_URL read',
+    regex: /process\.env\.EXPO_PUBLIC_API_BASE_URL/,
+  },
+  {
+    rule: 'uninlined-media-base-url-env',
+    label: 'uninlined process.env.EXPO_PUBLIC_MEDIA_BASE_URL read',
+    regex: /process\.env\.EXPO_PUBLIC_MEDIA_BASE_URL/,
+  },
+  {
     rule: 'metro-localhost-url',
     label: 'local Metro dev server URL (localhost:8081)',
     regex: /https?:\/\/localhost:8081\b/,
@@ -119,6 +138,78 @@ export const FORBIDDEN_LIVE_EXPORT_PATTERNS = [
     regex: /exp:\/\/127\.0\.0\.1\b/,
   },
 ];
+
+// React Native's iOS runtime embeds http://localhost:8081 in the Hermes string table;
+// exp://127.0.0.1 and uninlined process.env.EXPO_PUBLIC_* reads remain blocked.
+export const FORBIDDEN_IOS_LIVE_EXPORT_PATTERNS = FORBIDDEN_LIVE_EXPORT_PATTERNS.filter(
+  (pattern) => pattern.rule !== 'metro-localhost-url',
+);
+
+export const FORBIDDEN_EDITION_BUNDLE_PATTERNS = Object.freeze({
+  global: Object.freeze([
+    {
+      rule: 'cross-edition-cn-domain',
+      label: 'CN domain (shuangziyun.cn) in global bundle',
+      regex: /shuangziyun\.cn/i,
+    },
+    {
+      rule: 'cross-edition-wechat-scheme',
+      label: 'WeChat query scheme (weixinULAPI / weixinURLParamsAPI) in global bundle',
+      regex: /weixinULAPI|weixinURLParamsAPI/,
+    },
+  ]),
+  cn: Object.freeze([
+    {
+      rule: 'cross-edition-google-oauth-scheme',
+      label: 'Google OAuth iOS URL scheme in CN bundle',
+      // Omit trailing \b inside the negative lookahead because Hermes folds adjacent strings together.
+      regex: /com\.googleusercontent\.apps\.(?!603386649315-vp4revvrcgrcjme51ebuhbkbspl048l9)[0-9]{6,}-[a-z0-9]{10,}/i,
+    },
+    {
+      rule: 'cross-edition-google-client-id',
+      label: 'Google OAuth client ID in CN bundle',
+      regex: /\b(?!603386649315-vp4revvrcgrcjme51ebuhbkbspl048l9\b)[0-9]{6,}-[a-z0-9]{10,}\.apps\.googleusercontent\.com\b/i,
+    },
+  ]),
+});
+
+const HERMES_BYTECODE_MAGIC = Buffer.from([0xc6, 0x1f, 0xbc, 0x03]);
+
+function scanBundleBuffer(buffer, relPath) {
+  const isHermes =
+    relPath.endsWith('.hbc') ||
+    (buffer.length >= 4 && buffer.subarray(0, 4).equals(HERMES_BYTECODE_MAGIC));
+  if (isHermes) {
+    return [buffer.toString('utf8'), buffer.toString('utf16le')];
+  }
+  return [buffer.toString('utf8')];
+}
+
+function checkForbiddenPatternsInTexts(texts, patterns, target, problems) {
+  for (const pattern of patterns) {
+    if (texts.some((text) => pattern.regex.test(text))) {
+      problems.push({
+        rule: pattern.rule,
+        target,
+        observed: `matched ${pattern.label}`,
+        constraint: `Production bundle ${target} must not contain ${pattern.label}.`,
+        fix: `Ensure dev-only or cross-edition code is guarded properly and no secrets/local URLs are bundled into ${target}.`,
+      });
+    }
+  }
+}
+
+function checkEditionBundleContent({
+  texts,
+  target,
+  edition,
+  problems,
+}) {
+  if (!edition) return;
+  const editionPatterns = FORBIDDEN_EDITION_BUNDLE_PATTERNS[edition];
+  if (!editionPatterns) return;
+  checkForbiddenPatternsInTexts(texts, editionPatterns, target, problems);
+}
 
 function formatMiB(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB (${bytes} bytes)`;
@@ -335,6 +426,9 @@ export function checkWebExportDist({
   distDir,
   expectedVersion = null,
   expectLive = false,
+  edition = null,
+  expectApiUrl = null,
+  expectMediaUrl = null,
   maxDistBytes = MAX_WEB_DIST_BYTES,
   maxChunkBytes = MAX_WEB_JS_CHUNK_BYTES,
 }) {
@@ -492,6 +586,8 @@ export function checkWebExportDist({
     : FORBIDDEN_PROD_BUNDLE_PATTERNS;
 
   let maxChunkBytesSeen = 0;
+  let foundApiUrl = !expectApiUrl;
+  let foundMediaUrl = !expectMediaUrl;
   for (const chunk of jsChunks) {
     if (chunk.size > maxChunkBytesSeen) {
       maxChunkBytesSeen = chunk.size;
@@ -506,17 +602,33 @@ export function checkWebExportDist({
       });
     }
     const content = readFileSync(chunk.fullPath, 'utf8');
-    for (const pattern of patterns) {
-      if (pattern.regex.test(content)) {
-        problems.push({
-          rule: pattern.rule,
-          target: chunk.rel,
-          observed: `matched ${pattern.label}`,
-          constraint: `Production bundle ${chunk.rel} must not contain ${pattern.label}.`,
-          fix: `Ensure dev-only code stays guarded behind \`__DEV__\` and no secrets/local URLs are bundled into ${chunk.rel}.`,
-        });
-      }
+    checkForbiddenPatternsInTexts([content], patterns, chunk.rel, problems);
+    checkEditionBundleContent({ texts: [content], target: chunk.rel, edition, problems });
+    if (!foundApiUrl && content.includes(expectApiUrl)) {
+      foundApiUrl = true;
     }
+    if (!foundMediaUrl && content.includes(expectMediaUrl)) {
+      foundMediaUrl = true;
+    }
+  }
+
+  if (!foundApiUrl) {
+    problems.push({
+      rule: 'missing-expected-api-url',
+      target: root,
+      observed: `${expectApiUrl} not found in exported web JS chunks`,
+      constraint: `Exported ${edition ?? 'web'} bundle must inline ${expectApiUrl}.`,
+      fix: `Export with EXPO_PUBLIC_API_BASE_URL=${expectApiUrl}.`,
+    });
+  }
+  if (!foundMediaUrl) {
+    problems.push({
+      rule: 'missing-expected-media-url',
+      target: root,
+      observed: `${expectMediaUrl} not found in exported web JS chunks`,
+      constraint: `Exported ${edition ?? 'web'} bundle must inline ${expectMediaUrl}.`,
+      fix: `Export with EXPO_PUBLIC_MEDIA_BASE_URL=${expectMediaUrl}.`,
+    });
   }
 
   return {
@@ -528,9 +640,161 @@ export function checkWebExportDist({
   };
 }
 
+export function checkIosExportDist({
+  distDir,
+  expectLive = false,
+  edition = null,
+  expectApiUrl = null,
+  expectMediaUrl = null,
+  maxDistBytes = MAX_IOS_DIST_BYTES,
+  maxBundleBytes = MAX_IOS_BUNDLE_BYTES,
+  minBundleBytes = MIN_IOS_BUNDLE_BYTES,
+}) {
+  const root = resolve(distDir);
+  const problems = [];
+
+  if (!existsSync(root) || !statSync(root).isDirectory()) {
+    problems.push({
+      rule: 'ios-dist-dir-missing',
+      target: root,
+      observed: 'directory does not exist',
+      constraint: 'iOS export output directory must exist.',
+      fix: 'Run `bun run export:ios` before verifying the iOS export directory.',
+    });
+    return { ok: false, totalBytes: 0, bundleBytes: 0, assetCount: 0, problems };
+  }
+
+  const metadata = readJsonFile(join(root, 'metadata.json'), 'metadata.json', problems, 'ios-metadata');
+  const allFiles = walkDirectory(root, root);
+  const totalBytes = allFiles.reduce((sum, file) => sum + file.size, 0);
+  if (totalBytes > maxDistBytes) {
+    problems.push({
+      rule: 'ios-dist-exceeds-size-limit',
+      target: root,
+      observed: formatMiB(totalBytes),
+      constraint: `Total iOS export size must be <= ${formatMiB(maxDistBytes)}.`,
+      fix: 'Audit newly bundled dependencies or assets in dist/ and trim unnecessary payloads.',
+    });
+  }
+
+  const bundleRel = metadata?.fileMetadata?.ios?.bundle;
+  const assets = Array.isArray(metadata?.fileMetadata?.ios?.assets) ? metadata.fileMetadata.ios.assets : [];
+  let bundleBytes = 0;
+
+  if (typeof bundleRel !== 'string' || !bundleRel.trim()) {
+    if (metadata) {
+      problems.push({
+        rule: 'ios-metadata-missing-bundle',
+        target: 'metadata.json',
+        observed: String(bundleRel ?? 'missing'),
+        constraint: 'metadata.json must declare fileMetadata.ios.bundle.',
+        fix: 'Re-run `bun run export:ios` and inspect metadata.json.',
+      });
+    }
+  } else {
+    const cleanBundleRel = bundleRel.replace(/^\.?\//, '');
+    const bundlePath = resolve(root, cleanBundleRel);
+    const insideDist = bundlePath.startsWith(`${root}${sep}`);
+    if (!insideDist || !existsSync(bundlePath) || !statSync(bundlePath).isFile()) {
+      problems.push({
+        rule: 'ios-bundle-missing',
+        target: cleanBundleRel,
+        observed: 'missing or outside dist/',
+        constraint: 'iOS bundle referenced in metadata.json must exist inside dist/.',
+        fix: 'Re-run `bun run export:ios` cleanly after removing stale dist/ files.',
+      });
+    } else {
+      bundleBytes = statSync(bundlePath).size;
+      if (bundleBytes < minBundleBytes) {
+        problems.push({
+          rule: 'ios-bundle-too-small',
+          target: cleanBundleRel,
+          observed: formatMiB(bundleBytes),
+          constraint: `iOS bundle size must be >= ${formatMiB(minBundleBytes)}.`,
+          fix: 'Verify `bun run export:ios` emitted a complete JS/Hermes bundle.',
+        });
+      }
+      if (bundleBytes > maxBundleBytes) {
+        problems.push({
+          rule: 'ios-bundle-exceeds-size-limit',
+          target: cleanBundleRel,
+          observed: formatMiB(bundleBytes),
+          constraint: `iOS bundle size must be <= ${formatMiB(maxBundleBytes)}.`,
+          fix: `Audit newly bundled dependencies or assets growing ${cleanBundleRel}.`,
+        });
+      }
+
+      const buffer = readFileSync(bundlePath);
+      const texts = scanBundleBuffer(buffer, cleanBundleRel);
+      const patterns = expectLive
+        ? [...FORBIDDEN_PROD_BUNDLE_PATTERNS, ...FORBIDDEN_IOS_LIVE_EXPORT_PATTERNS]
+        : FORBIDDEN_PROD_BUNDLE_PATTERNS;
+
+      checkForbiddenPatternsInTexts(texts, patterns, cleanBundleRel, problems);
+      checkEditionBundleContent({ texts, target: cleanBundleRel, edition, problems });
+
+      if (expectApiUrl && !texts.some((text) => text.includes(expectApiUrl))) {
+        problems.push({
+          rule: 'missing-expected-api-url',
+          target: cleanBundleRel,
+          observed: `${expectApiUrl} not found in exported iOS bundle`,
+          constraint: `Exported ${edition ?? 'ios'} bundle must inline ${expectApiUrl}.`,
+          fix: `Export with EXPO_PUBLIC_API_BASE_URL=${expectApiUrl}.`,
+        });
+      }
+      if (expectMediaUrl && !texts.some((text) => text.includes(expectMediaUrl))) {
+        problems.push({
+          rule: 'missing-expected-media-url',
+          target: cleanBundleRel,
+          observed: `${expectMediaUrl} not found in exported iOS bundle`,
+          constraint: `Exported ${edition ?? 'ios'} bundle must inline ${expectMediaUrl}.`,
+          fix: `Export with EXPO_PUBLIC_MEDIA_BASE_URL=${expectMediaUrl}.`,
+        });
+      }
+    }
+  }
+
+  for (const asset of assets) {
+    const assetRel = typeof asset?.path === 'string' ? asset.path.replace(/^\.?\//, '') : '';
+    if (!assetRel) {
+      problems.push({
+        rule: 'ios-asset-missing-path',
+        target: 'metadata.json',
+        observed: JSON.stringify(asset),
+        constraint: 'Each entry in fileMetadata.ios.assets must include a non-empty path.',
+        fix: 'Re-run `bun run export:ios` and inspect metadata.json.',
+      });
+      continue;
+    }
+    const assetPath = resolve(root, assetRel);
+    const insideDist = assetPath.startsWith(`${root}${sep}`);
+    if (!insideDist || !existsSync(assetPath) || !statSync(assetPath).isFile() || statSync(assetPath).size <= 0) {
+      problems.push({
+        rule: 'ios-asset-missing',
+        target: assetRel,
+        observed: 'missing, empty, or outside dist/',
+        constraint: 'Every iOS asset referenced by metadata.json must exist and be non-empty.',
+        fix: 'Re-run `bun run export:ios` cleanly after removing stale dist/ files.',
+      });
+    }
+  }
+
+  return {
+    ok: problems.length === 0,
+    totalBytes,
+    bundleBytes,
+    assetCount: assets.length,
+    problems,
+  };
+}
+
 function parseCliArgs(argv) {
   let versionsOnly = false;
   let expectLive = false;
+  let platform = 'web';
+  let edition = null;
+  let expectApiUrl = null;
+  let expectMediaUrl = null;
   let dist = 'dist';
   let cwd = process.cwd();
   let help = false;
@@ -543,29 +807,49 @@ function parseCliArgs(argv) {
       expectLive = true;
     } else if (arg === '--help' || arg === '-h') {
       help = true;
+    } else if (arg === '--platform') {
+      const next = argv[++i];
+      if (next !== 'web' && next !== 'ios') {
+        throw new Error(`Invalid --platform value: ${String(next)} (expected web|ios)`);
+      }
+      platform = next;
+    } else if (arg === '--edition') {
+      const next = argv[++i];
+      if (next !== 'cn' && next !== 'global') {
+        throw new Error(`Invalid --edition value: ${String(next)} (expected cn|global)`);
+      }
+      edition = next;
+    } else if (arg === '--expect-api-url') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing URL after --expect-api-url');
+      expectApiUrl = next;
+    } else if (arg === '--expect-media-url') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing URL after --expect-media-url');
+      expectMediaUrl = next;
     } else if (arg === '--dist') {
-      const next = argv[i + 1];
+      const next = argv[++i];
       if (!next) throw new Error('Missing directory after --dist');
       dist = next;
-      i++;
     } else if (arg === '--cwd') {
-      const next = argv[i + 1];
+      const next = argv[++i];
       if (!next) throw new Error('Missing directory after --cwd');
       cwd = next;
-      i++;
     } else {
       throw new Error(`Unknown option: ${arg}`);
     }
   }
 
-  return { versionsOnly, expectLive, dist, cwd, help };
+  return { versionsOnly, expectLive, platform, edition, expectApiUrl, expectMediaUrl, dist, cwd, help };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = parseCliArgs(process.argv.slice(2));
     if (args.help) {
-      console.log('Usage: node scripts/ops/verify-export.mjs [--versions-only] [--dist <dir>] [--cwd <dir>] [--expect-live]');
+      console.log(
+        'Usage: node scripts/ops/verify-export.mjs [--versions-only] [--platform web|ios] [--dist <dir>] [--cwd <dir>] [--expect-live] [--edition cn|global] [--expect-api-url <url>] [--expect-media-url <url>]',
+      );
       process.exit(0);
     }
 
@@ -574,13 +858,29 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     let distSummary = '';
 
     if (!args.versionsOnly) {
-      const distResult = checkWebExportDist({
-        distDir: resolve(args.cwd, args.dist),
-        expectedVersion: versionResult.version,
-        expectLive: args.expectLive,
-      });
-      allProblems.push(...distResult.problems);
-      distSummary = `, dist=${formatMiB(distResult.totalBytes)}, chunks=${distResult.jsChunkCount}`;
+      const editionTag = args.edition ? `, edition=${args.edition}` : '';
+      if (args.platform === 'ios') {
+        const iosResult = checkIosExportDist({
+          distDir: resolve(args.cwd, args.dist),
+          expectLive: args.expectLive,
+          edition: args.edition,
+          expectApiUrl: args.expectApiUrl,
+          expectMediaUrl: args.expectMediaUrl,
+        });
+        allProblems.push(...iosResult.problems);
+        distSummary = `, platform=ios${editionTag}, dist=${formatMiB(iosResult.totalBytes)}, bundle=${formatMiB(iosResult.bundleBytes)}, assets=${iosResult.assetCount}`;
+      } else {
+        const distResult = checkWebExportDist({
+          distDir: resolve(args.cwd, args.dist),
+          expectedVersion: versionResult.version,
+          expectLive: args.expectLive,
+          edition: args.edition,
+          expectApiUrl: args.expectApiUrl,
+          expectMediaUrl: args.expectMediaUrl,
+        });
+        allProblems.push(...distResult.problems);
+        distSummary = `${editionTag}, dist=${formatMiB(distResult.totalBytes)}, chunks=${distResult.jsChunkCount}`;
+      }
     }
 
     if (allProblems.length > 0) {
