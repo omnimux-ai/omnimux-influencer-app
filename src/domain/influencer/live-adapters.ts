@@ -530,7 +530,8 @@ export function parseGatewayCapabilities(
             s === 'style' ||
             s === 'accessory' ||
             s === 'furniture' ||
-            s === 'animal',
+            s === 'animal' ||
+            s === 'makeup',
         )
       : [];
 

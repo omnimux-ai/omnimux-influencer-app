@@ -9,6 +9,7 @@ import {
   canUseFreeOnboardingSingleView,
   shouldShowDailyFreeStylingBadge,
 } from '@/domain/influencer/app-billing';
+import type { MakeupIntensityId } from '@/domain/influencer/makeups';
 import {
   buildMockScreenshotAnalysis,
   parseScreenshotAnalysisDto,
@@ -809,6 +810,7 @@ export interface StylingGenerationInput {
   selection: Selection;
   references?: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
   cloudArtStyle?: StylingCloudArtStyle | null;
+  makeupIntensity?: MakeupIntensityId;
   customUploadSlots?: Partial<
     Record<StylingRefSlot, { uri: string | number; bytes?: number; mimeType?: string }>
   >;
@@ -3976,6 +3978,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       references: preCheckRefs,
       cloudArtStyle: input.cloudArtStyle,
       customUploadSlots: retouchUploads.length > 0 ? undefined : input.customUploadSlots,
+      makeupIntensity: input.makeupIntensity,
       retouchReferenceCount: preCheckRetouchRefs.length,
       userPrompt: input.prompt,
       taxonomy: auth.dataMode === 'live' ? caps?.taxonomy : undefined,
@@ -4552,6 +4555,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             references: resolvedRefs,
             cloudArtStyle: input.cloudArtStyle,
             customUploadSlots: retouchUploads.length > 0 ? undefined : input.customUploadSlots,
+            makeupIntensity: input.makeupIntensity,
             retouchReferenceCount: uploadedRetouchRefs.length,
             userPrompt: input.prompt,
             taxonomy: useAuthStore.getState().dataMode === 'live' ? capsNow?.taxonomy : undefined,

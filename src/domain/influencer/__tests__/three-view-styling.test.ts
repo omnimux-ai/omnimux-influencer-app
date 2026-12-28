@@ -467,7 +467,8 @@ describe('legacy persisted module migration', () => {
         },
       },
     });
-    expect(threeView).toContain('- 妆容：妆容仅参考妆容参考图中的眼妆');
+    expect(threeView).toContain('- 妆容严格参考所选妆容参考图（清透淡妆）');
+    expect(threeView).toContain('母版规范：自动省略眼下碎钻贴饰');
 
     const payload = compileStylingRequestPayload({
       outputViewMode: 'three_view',

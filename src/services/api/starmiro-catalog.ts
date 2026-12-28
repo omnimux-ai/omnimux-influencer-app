@@ -787,16 +787,40 @@ export const MOCK_RETOUCH_CLOUD_ASSETS: Record<StylingRefSlot, readonly MockReto
   {
     makeup: [
       {
-        id: 'mock-makeup-clean',
+        id: 'mock-makeup-bare',
         slot: 'makeup',
-        label: '清透淡妆',
+        label: '白开水伪素颜',
         asset: MEDIA_ASSETS.starmiroBareClean as number,
       },
       {
-        id: 'mock-makeup-kr',
+        id: 'mock-makeup-peach',
         slot: 'makeup',
-        label: '韩系水光',
-        asset: MEDIA_ASSETS.starmiroKrPortrait as number,
+        label: '纯欲白桃妆',
+        asset: MEDIA_ASSETS.starmiroHomeKnit as number,
+      },
+      {
+        id: 'mock-makeup-hk',
+        slot: 'makeup',
+        label: '复古港风红唇',
+        asset: MEDIA_ASSETS.starmiroHkRetro as number,
+      },
+      {
+        id: 'mock-makeup-kpop',
+        slot: 'makeup',
+        label: '女团打歌舞台',
+        asset: MEDIA_ASSETS.starmiroKpopStage as number,
+      },
+      {
+        id: 'mock-makeup-chinese',
+        slot: 'makeup',
+        label: '新中式玉瓷妆',
+        asset: MEDIA_ASSETS.starmiroChineseStyle as number,
+      },
+      {
+        id: 'mock-makeup-gala',
+        slot: 'makeup',
+        label: '暗夜晚宴浓妆',
+        asset: MEDIA_ASSETS.starmiroGalaVelvet as number,
       },
     ],
     costume: [
