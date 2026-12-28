@@ -61,7 +61,7 @@ jobs:
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          STAGE_DIR="$(mktemp -d)"
+          export STAGE_DIR="$(mktemp -d)"
           echo "STAGE_DIR=$STAGE_DIR" >> "$GITHUB_ENV"
           cp -R landing/. "$STAGE_DIR/"
           cp public/version-global.json "$STAGE_DIR/version-global.json"
