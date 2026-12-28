@@ -34,6 +34,8 @@ import { StarmiroStoreKit } from '../modules/starmiro-storekit';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { registerSessionPreHydrate, useAuthStore } from '@/stores/auth-store';
 import { registerReferralCallbacks, useReferralStore } from '@/stores/referral-store';
+import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
+import { translate } from '@/i18n';
 import { useLocaleStore } from '@/stores/locale-store';
 import { useThemeStore } from '@/stores/theme-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -216,7 +218,7 @@ export default function RootLayout() {
         wb.prepareRemake({
           video: {
             uri: incoming.uri,
-            fileName: '分享导入视频.mp4',
+            fileName: translate(getActiveLocaleSnapshot(), 'layout.sharedVideoName'),
             container: 'mp4',
             durationSec: 12,
             rawDurationSec: 12,
@@ -265,11 +267,11 @@ export default function RootLayout() {
             })
             .catch(() => undefined);
         }
-        useToastStore.getState().show('已导入参考视频并进入动作复刻', 'success');
+        useToastStore.getState().show(translate(getActiveLocaleSnapshot(), 'layout.importedRefToast'), 'success');
         router.push('/remake');
       } else {
         wb.prepareStudio('fresh');
-        useToastStore.getState().show('已打开形象设计', 'info');
+        useToastStore.getState().show(translate(getActiveLocaleSnapshot(), 'layout.openedStudioToast'), 'info');
         router.push('/identity-studio');
       }
     };
@@ -340,17 +342,24 @@ export default function RootLayout() {
               }
               const claimedToken = await claimDevAuthToken(devAuth);
               if (!claimedToken) {
-                useToastStore.getState().show('本地开发授权握手失败，请重试', 'error');
+                useToastStore
+                  .getState()
+                  .show('Local dev auth handshake failed. Please retry.', 'error');
                 return;
               }
               const applied = await useAuthStore.getState().applyDevAuthToken(claimedToken);
               if (!applied) {
                 useToastStore
                   .getState()
-                  .show('本地测试令牌无效或已过期，请更新 Keychain 凭据', 'error');
+                  .show(
+                    'Local test token is invalid or expired. Update Keychain credentials.',
+                    'error',
+                  );
               }
             } catch {
-              useToastStore.getState().show('本地开发授权握手失败，请重试', 'error');
+              useToastStore
+                .getState()
+                .show('Local dev auth handshake failed. Please retry.', 'error');
             }
           })();
           return;

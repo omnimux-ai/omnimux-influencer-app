@@ -9,6 +9,7 @@ import {
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { MediaSlotPreview } from '@/components/ui/MediaSlotPreview';
 import { computeCompareSplitCardSize } from '@/domain/influencer/styling';
+import { useT } from '@/i18n';
 import { COLORS, RADII, SQUIRCLE } from '@/theme/tokens';
 
 export type CompareDisplayMode = 'before' | 'split' | 'after';
@@ -73,9 +74,10 @@ function SingleCompareStage(props: SingleCompareStageProps) {
 }
 
 export function BeforeAfterCompare(props: BeforeAfterCompareProps) {
+  const t = useT();
   const { beforeSource, afterSource, mode, onSelectMode } = props;
-  const beforeLabel = props.beforeLabel ?? '原片';
-  const afterLabel = props.afterLabel ?? '定妆';
+  const beforeLabel = props.beforeLabel ?? t('compare.original');
+  const afterLabel = props.afterLabel ?? t('compare.styled');
 
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
 
@@ -123,7 +125,7 @@ export function BeforeAfterCompare(props: BeforeAfterCompareProps) {
             <Pressable
               key={card.key}
               accessibilityRole="button"
-              accessibilityLabel={`查看${card.label}`}
+              accessibilityLabel={t('compare.viewLabel', { label: card.label })}
               onPress={() => onSelectMode?.(card.key)}
               style={({ pressed }) => [
                 styles.splitCard,

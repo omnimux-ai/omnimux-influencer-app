@@ -846,22 +846,35 @@ describe('app version and update check contract', () => {
     expect(layoutSrc).toContain("checkForUpdate({ source: 'auto' })");
 
     expect(meSrc).toContain("router.push('/about')");
-    expect(meSrc).toContain('关于');
+    expect(meSrc).toContain("t('me.about')");
+    expect(ZH_CN_MESSAGES['me.about']).toBe('关于');
+    expect(EN_MESSAGES['me.about']).toBeTruthy();
+    expect(EN_MESSAGES['me.about']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(meSrc).toContain('hasAvailableAppUpdate');
 
     expect(indexSrc).toContain('shouldShowHomeUpdateBadge');
-    expect(indexSrc).toContain('我的，有新版本');
+    expect(indexSrc).toContain("t('home.meHasUpdateA11y')");
+    expect(ZH_CN_MESSAGES['home.meHasUpdateA11y']).toBe('我的，有新版本');
+    expect(EN_MESSAGES['home.meHasUpdateA11y']).toBeTruthy();
+    expect(EN_MESSAGES['home.meHasUpdateA11y']).not.toMatch(/[\u4e00-\u9fff·✦]/);
 
     expect(sheetSrc).toContain('dismissible');
     expect(sheetSrc).toContain('overlayZIndex');
 
-    expect(modalSrc).toContain('发现新版本');
-    expect(modalSrc).toContain('需要升级版本');
-    expect(modalSrc).toContain('忽略此版本');
-    expect(modalSrc).toContain('稍后提醒');
-    expect(modalSrc).toContain('立即更新');
-    expect(modalSrc).toContain('刷新获取新版');
-    expect(modalSrc).toContain('重新检查');
+    for (const [key, expectedZh] of [
+      ['update.availableTitle', '发现新版本'],
+      ['update.forceTitle', '需要升级版本'],
+      ['update.skipVersion', '忽略此版本'],
+      ['update.remindLater', '稍后提醒'],
+      ['update.updateNow', '立即更新'],
+      ['about.reloadWeb', '刷新获取新版'],
+      ['update.recheck', '重新检查'],
+    ] as const) {
+      expect(modalSrc).toContain(`t('${key}')`);
+      expect(ZH_CN_MESSAGES[key]).toBe(expectedZh);
+      expect(EN_MESSAGES[key]).toBeTruthy();
+      expect(EN_MESSAGES[key]).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    }
     expect(modalSrc).toContain('tabular-nums');
     expect(modalSrc).not.toContain('·');
     expect(modalSrc).not.toContain('✦');

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import {
   buildIdentityFromCompletedTask,
   reconcileAutoDefaultIdentityTasks,
@@ -61,11 +63,20 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(sheetSrc).not.toContain('label="下一步"');
     expect(sheetSrc).toContain("'welcome'");
     expect(sheetSrc).toContain('MEDIA_ASSETS.onboardingHeroBg');
-    expect(sheetSrc).toContain('一张照片');
-    expect(sheetSrc).toContain('拍出百变爆款');
-    expect(sheetSrc).toContain('专为女性主播与博主打造，');
-    expect(sheetSrc).toContain('保留真实出镜形象，换妆造、拍同款短视频');
-    expect(sheetSrc).toContain('label="继续"');
+    expect(sheetSrc).toContain("t('onboarding.welcomeTitle')");
+    expect(ZH_CN_MESSAGES['onboarding.welcomeTitle']).toContain('一张照片');
+    expect(ZH_CN_MESSAGES['onboarding.welcomeTitle']).toContain('拍出百变爆款');
+    expect(EN_MESSAGES['onboarding.welcomeTitle']).toBeTruthy();
+    expect(EN_MESSAGES['onboarding.welcomeTitle']).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    expect(sheetSrc).toContain("t('onboarding.welcomeDesc')");
+    expect(ZH_CN_MESSAGES['onboarding.welcomeDesc']).toContain('专为女性主播与博主打造，');
+    expect(ZH_CN_MESSAGES['onboarding.welcomeDesc']).toContain('保留真实出镜形象，换妆造、拍同款短视频');
+    expect(EN_MESSAGES['onboarding.welcomeDesc']).toBeTruthy();
+    expect(EN_MESSAGES['onboarding.welcomeDesc']).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    expect(sheetSrc).toContain("label={t('common.continue')}");
+    expect(ZH_CN_MESSAGES['common.continue']).toBe('继续');
+    expect(EN_MESSAGES['common.continue']).toBeTruthy();
+    expect(EN_MESSAGES['common.continue']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(sheetSrc).toContain('GradientScrim');
     expect(sheetSrc).toContain('ONBOARDING_ROLE_CARDS');
     expect(sheetSrc).toContain('useSafeAreaInsets');
@@ -73,9 +84,13 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(sheetSrc).toContain('shouldPromptCreatorOnboarding');
     expect(sheetSrc).toContain('CREATOR_ROLE_OPTIONS');
     expect(sheetSrc).toContain('isFreeOnboardingPortraitEligible');
-    expect(sheetSrc).toContain('免费导入直播截图');
+    expect(sheetSrc).toContain("t('onboarding.importFree')");
+    expect(ZH_CN_MESSAGES['onboarding.importFree']).toBe('免费导入直播截图');
+    expect(EN_MESSAGES['onboarding.importFree']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(sheetSrc).toContain('/identity-studio?view=single&guide=onboarding_live_portrait');
-    expect(sheetSrc).toContain('导入直播截图');
+    expect(sheetSrc).toContain("t('onboarding.importPaid')");
+    expect(ZH_CN_MESSAGES['onboarding.importPaid']).toBe('导入直播截图');
+    expect(EN_MESSAGES['onboarding.importPaid']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(sheetSrc).toContain('launchImageLibraryAsync');
     expect(sheetSrc).toContain('validateImageCandidate');
     expect(sheetSrc).toContain("prepareStudio('fresh', undefined, { uri: asset.uri, meta: pickedMeta })");
@@ -86,11 +101,17 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(sheetSrc).not.toContain("'success'");
 
     expect(readySrc).toContain('selectOnboardingAhaTemplates');
-    expect(readySrc).toContain('为你的形象挑好的模板');
-    expect(readySrc).toContain('免费逛全部模板');
-    expect(readySrc).toContain('浏览与收藏免费，生成同款视频按星钻计费');
-    expect(readySrc).toContain("const pool = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;");
-    expect(readySrc).toContain('该模板暂不可直接拍同款，请从首页选择其他模板');
+    for (const [key, expectedZh] of [
+      ['onboarding.readySectionTitle', '为你的形象挑好的模板'],
+      ['onboarding.readyBrowseAll', '免费逛全部模板'],
+      ['onboarding.readyFooterNote', '浏览与收藏免费，生成同款视频按星钻计费'],
+      ['onboarding.readyTemplateUnavailable', '该模板暂不可直接拍同款，请从首页选择其他模板'],
+    ] as const) {
+      expect(readySrc).toContain(`t('${key}')`);
+      expect(ZH_CN_MESSAGES[key]).toBe(expectedZh);
+      expect(EN_MESSAGES[key]).toBeTruthy();
+      expect(EN_MESSAGES[key]).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    }
     expect(readySrc).toContain('useToastStore');
     expect(readySrc).toContain('formatTemplateDurationSec(template.duration)');
     expect(readySrc).not.toContain('${template.duration}s');
@@ -113,7 +134,10 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(studioSrc).toContain('guideMode={guideMode}');
     expect(studioSrc).toContain('parseStylingGuideParam');
     expect(studioSrc).toContain('onGuideStepChange={setOnboardingGuideStep}');
-    expect(studioSrc).toContain("'生成形象'");
+    expect(studioSrc).toContain("t('studio.generateLook')");
+    expect(ZH_CN_MESSAGES['studio.generateLook']).toBe('生成形象');
+    expect(EN_MESSAGES['studio.generateLook']).toBeTruthy();
+    expect(EN_MESSAGES['studio.generateLook']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(studioSrc).not.toContain('styleHint');
     expect(studioSrc).not.toContain('onboardingStyleHint');
 
@@ -123,7 +147,9 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(workbenchSrc).toContain('resolveOnboardingStudioGuideStep');
     expect(workbenchSrc).toContain('autoSaveAsDefaultIdentity: isOnboardingLivePortrait');
     expect(workbenchSrc).toContain('studioInitialSubject');
-    expect(workbenchSrc).toContain('上传直播截图');
+    expect(workbenchSrc).toContain("t('styling.uploadLiveShot')");
+    expect(ZH_CN_MESSAGES['styling.uploadLiveShot']).toBe('上传直播截图');
+    expect(EN_MESSAGES['styling.uploadLiveShot']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(workbenchSrc).toContain('useState<Selection>({})');
     expect(workbenchSrc).not.toContain('styleHint');
     expect(workbenchSrc).not.toContain('onboardingStyleHint');
@@ -133,7 +159,9 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(workbenchSrc).not.toContain('✦');
 
     expect(workbenchSrc).toContain('canUseFreeOnboardingSingleView');
-    expect(workbenchSrc).toContain("'限免 1 次'");
+    expect(workbenchSrc).toContain("t('styling.freeOnce')");
+    expect(ZH_CN_MESSAGES['styling.freeOnce']).toBe('限免 1 次');
+    expect(EN_MESSAGES['styling.freeOnce']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(storeSrc).toContain('StudioInitialSubjectDraft');
     expect(storeSrc).toContain('studioInitialSubject: StudioInitialSubjectDraft | null');
     expect(storeSrc).toContain('autoSaveAsDefaultIdentity?: boolean');

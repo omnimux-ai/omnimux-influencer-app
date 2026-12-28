@@ -65,6 +65,7 @@ import {
   stepVideoPlaybackTime,
 } from '@/domain/influencer/video-viewer';
 import { useToastStore } from '@/stores/toast-store';
+import { useT } from '@/i18n';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -155,6 +156,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     footerNotice,
   } = props;
   const accent = useThemeAccent();
+  const t = useT();
   const { reduceMotion } = useAccessibilityPrefs();
   const insets = useSafeAreaInsets();
   const { width: winWidth, height: winHeight } = useWindowDimensions();
@@ -870,7 +872,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
         <Animated.View
           collapsable={false}
           onLayout={handleStageLayout}
-          accessibilityLabel={title ? `${title} 全屏视频预览` : '全屏视频预览'}
+          accessibilityLabel={title ? t('viewer.videoPreviewTitle', { title }) : t('viewer.videoPreview')}
           style={styles.stage}
         >
           <Animated.View
@@ -913,7 +915,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
           <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.topCircleShell}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="关闭"
+              accessibilityLabel={t('common.close')}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => undefined);
                 onClose();
@@ -938,7 +940,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
             <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.topCircleShell}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="更多操作"
+                accessibilityLabel={t('common.moreActions')}
                 accessibilityState={{ expanded: moreMenuOpen }}
                 onPress={() => {
                   void Haptics.selectionAsync().catch(() => undefined);
@@ -958,7 +960,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
           <>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="收起更多菜单"
+              accessibilityLabel={t('common.collapseMenu')}
               onPress={() => setMoreMenuOpen(false)}
               style={styles.popoverScrim}
             />
@@ -1034,7 +1036,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={playback.playing ? '暂停' : '播放'}
+              accessibilityLabel={playback.playing ? t('viewer.pause') : t('viewer.play')}
               accessibilityState={{ selected: playback.playing, disabled: suspended }}
               disabled={suspended}
               onPress={() => {
@@ -1069,16 +1071,19 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
                 collapsable={false}
                 accessible
                 accessibilityRole="adjustable"
-                accessibilityLabel="视频播放进度"
+                accessibilityLabel={t('viewer.seekA11y')}
                 accessibilityValue={{
                   min: 0,
                   max: Math.round(effectiveDuration),
                   now: Math.round(displayCurrentTime),
-                  text: `${formatVideoPlaybackTime(displayCurrentTime)}，共 ${formatVideoPlaybackTime(effectiveDuration)}`,
+                  text: t('viewer.seekValueText', {
+                    current: formatVideoPlaybackTime(displayCurrentTime),
+                    total: formatVideoPlaybackTime(effectiveDuration),
+                  }),
                 }}
                 accessibilityActions={[
-                  { name: 'increment', label: '快进 5 秒' },
-                  { name: 'decrement', label: '快退 5 秒' },
+                  { name: 'increment', label: t('viewer.seekForward5') },
+                  { name: 'decrement', label: t('viewer.seekBack5') },
                 ]}
                 onAccessibilityAction={(event) => {
                   const actionName = event.nativeEvent.actionName;
@@ -1126,7 +1131,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={playback.muted ? '取消静音' : '静音'}
+              accessibilityLabel={playback.muted ? t('viewer.unmute') : t('viewer.mute')}
               accessibilityState={{ selected: playback.muted }}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => undefined);

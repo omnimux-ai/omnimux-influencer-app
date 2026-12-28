@@ -9,8 +9,10 @@ import {
   buildTemplateRefVideo,
   formatTemplateDurationSec,
 } from '@/domain/influencer/explore-adapter';
+import { localizeIdentityName, localizeTemplateTitle } from '@/domain/influencer/mock-catalog-en';
 import { getTemplateFramingLabel } from '@/domain/influencer/recommendation-taxonomy';
 import { selectOnboardingAhaTemplates } from '@/domain/influencer/user-preferences';
+import { useLocale, useT } from '@/i18n';
 import { VIDEO_REF_TEMPLATES } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -36,6 +38,8 @@ function OnboardingPortraitReadySheetContent({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const t = useT();
+  const locale = useLocale();
   const dataMode = useAuthStore((s) => s.dataMode);
   const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
   const paywallOpen = useAuthStore((s) => s.paywallOpen);
@@ -71,14 +75,14 @@ function OnboardingPortraitReadySheetContent({
   }
 
   const framingLabel = userPreferences?.detectedFraming
-    ? getTemplateFramingLabel(userPreferences.detectedFraming)
+    ? getTemplateFramingLabel(userPreferences.detectedFraming, locale)
     : null;
   const fitCount = ahaPicks.filter((pick) => pick.kind === 'fit').length;
   const contrastCount = ahaPicks.filter((pick) => pick.kind === 'contrast').length;
   const sectionCaption =
     fitCount > 0 && contrastCount > 0
-      ? `${fitCount} 贴合 ${contrastCount} 反差`
-      : `${ahaPicks.length} 个推荐模板`;
+      ? t('onboarding.readyFitContrast', { fit: fitCount, contrast: contrastCount })
+      : t('onboarding.readyCount', { count: ahaPicks.length });
 
   const handleCloseToHome = () => {
     void Haptics.selectionAsync().catch(() => undefined);
@@ -92,7 +96,7 @@ function OnboardingPortraitReadySheetContent({
     void Haptics.selectionAsync().catch(() => undefined);
     const refVideo = buildTemplateRefVideo(template, dataMode);
     if (!refVideo) {
-      useToastStore.getState().show('该模板暂不可直接拍同款，请从首页选择其他模板', 'info');
+      useToastStore.getState().show(t('onboarding.readyTemplateUnavailable'), 'info');
       return;
     }
     dismissOnboardingReadySheet();
@@ -106,15 +110,15 @@ function OnboardingPortraitReadySheetContent({
   return (
     <BottomSheetModal
       visible={visible}
-      title="默认形象已就绪"
+      title={t('onboarding.readyTitle')}
       presentation="overlay"
       sheetSize="tall"
       onClose={handleCloseToHome}
       footer={
         <View style={styles.footerStack}>
-          <Text style={styles.footerNote}>浏览与收藏免费，生成同款视频按星钻计费</Text>
+          <Text style={styles.footerNote}>{t('onboarding.readyFooterNote')}</Text>
           <InkButton
-            label="免费逛全部模板"
+            label={t('onboarding.readyBrowseAll')}
             style={styles.fullWidthBtn}
             onPress={handleCloseToHome}
           />
@@ -139,11 +143,13 @@ function OnboardingPortraitReadySheetContent({
           </View>
           <View style={styles.identityMeta}>
             <Text style={styles.identityName} numberOfLines={1}>
-              {readyIdentity.name}
+              {localizeIdentityName(readyIdentity.id, readyIdentity.name, locale)}
             </Text>
-            <Text style={styles.identityHint}>已自动设为默认出镜形象</Text>
+            <Text style={styles.identityHint}>{t('onboarding.readyIdentityHint')}</Text>
             {framingLabel ? (
-              <Text style={styles.identitySub}>{`已匹配景别：${framingLabel}`}</Text>
+              <Text style={styles.identitySub}>
+                {t('onboarding.readyFraming', { framing: framingLabel })}
+              </Text>
             ) : null}
           </View>
         </View>
@@ -151,19 +157,21 @@ function OnboardingPortraitReadySheetContent({
         {ahaPicks.length > 0 ? (
           <>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>为你的形象挑好的模板</Text>
+              <Text style={styles.sectionTitle}>{t('onboarding.readySectionTitle')}</Text>
               <Text style={styles.sectionCaption}>{sectionCaption}</Text>
             </View>
 
             <View style={styles.grid}>
               {ahaPicks.map(({ template, kind }) => {
-                const kindLabel = kind === 'fit' ? '贴合本色' : '反差爆款';
+                const kindLabel =
+                  kind === 'fit' ? t('onboarding.kindFit') : t('onboarding.kindContrast');
                 const durationLabel = formatTemplateDurationSec(template.duration);
+                const localizedTitle = localizeTemplateTitle(template.id, template.title, locale);
                 return (
                   <Pressable
                     key={template.id}
                     accessibilityRole="button"
-                    accessibilityLabel={`${template.title} ${kindLabel}`}
+                    accessibilityLabel={`${localizedTitle} ${kindLabel}`}
                     onPress={() => handleSelectTemplate(template)}
                     style={({ pressed }) => [styles.card, pressed && styles.pressed]}
                   >
@@ -182,7 +190,7 @@ function OnboardingPortraitReadySheetContent({
                       />
                     </View>
                     <Text style={styles.cardTitle} numberOfLines={1}>
-                      {template.title}
+                      {localizedTitle}
                     </Text>
                     <Text style={styles.cardMeta}>
                       {durationLabel ? `${kindLabel} ${durationLabel}` : kindLabel}
@@ -193,7 +201,7 @@ function OnboardingPortraitReadySheetContent({
             </View>
           </>
         ) : (
-          <Text style={styles.emptyHint}>首页已按你的形象偏好排序，点击下方开始浏览模板</Text>
+          <Text style={styles.emptyHint}>{t('onboarding.readyEmptyHint')}</Text>
         )}
       </View>
     </BottomSheetModal>

@@ -175,7 +175,7 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
         <View style={styles.quickList}>
           {displayedPlans.length === 0 ? (
             <View style={styles.card}>
-              <Text style={styles.cardDesc}>暂无可直接购买的方案，请前往全部套餐查看。</Text>
+              <Text style={styles.cardDesc}>{t('billing.emptyQuickPlans')}</Text>
             </View>
           ) : null}
           {displayedPlans.map((plan) => {
@@ -189,52 +189,31 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
             );
             const isIntroWeekly = !isAddon && primaryPrice.isIntroWeekly;
             const displayPrice = primaryPrice.displayPrice;
-            const isEn = locale === 'en';
             const suffix = isAddon
               ? ''
               : isIntroWeekly
-                ? isEn
-                  ? '1st wk'
-                  : '首周'
+                ? t('billing.firstWeek')
                 : isOncePass
-                  ? isEn
-                    ? `${plan.benefits.duration_days || 7}d`
-                    : `${plan.benefits.duration_days || 7} 天`
+                  ? t('billing.durationDays', { days: plan.benefits.duration_days || 7 })
                   : plan.billing_period === 'monthly'
-                    ? isEn
-                      ? '/mo'
-                      : '/月'
+                    ? t('billing.perMonth')
                     : plan.billing_period === 'quarterly'
-                      ? isEn
-                        ? '/qtr'
-                        : '/季'
+                      ? t('billing.perQuarter')
                       : plan.billing_period === 'yearly'
-                        ? isEn
-                          ? '/yr'
-                          : '/年'
-                        : isEn
-                          ? '/wk'
-                          : '/周';
+                        ? t('billing.perYear')
+                        : t('billing.perWeek');
             const meta = isAddon
               ? plan.title.includes(String(plan.grant_credits))
-                ? isEn
-                  ? 'Never expires No auto-renew'
-                  : '永久有效 不自动续费'
-                : isEn
-                  ? `${plan.grant_credits} Gems Never expires`
-                  : `${plan.grant_credits} 星钻 永久有效`
+                ? t('billing.permanentNoRenew')
+                : t('billing.creditsPermanent', { credits: plan.grant_credits })
               : isIntroWeekly
-                ? isEn
-                  ? `Then ${resolveProductRegularDisplayPrice(plan, effectiveStorePrices, fallbackCurrency)}/wk`
-                  : `次周起 ${resolveProductRegularDisplayPrice(plan, effectiveStorePrices, fallbackCurrency)}/周`
+                ? t('billing.thenPerWeek', {
+                    price: resolveProductRegularDisplayPrice(plan, effectiveStorePrices, fallbackCurrency),
+                  })
                 : isOncePass
-                  ? isEn
-                    ? `${plan.grant_credits} Gems No auto-renew`
-                    : `${plan.grant_credits} 星钻 不自动续费`
+                  ? t('billing.creditsNoRenew', { credits: plan.grant_credits })
                   : plan.billing_period === 'monthly'
-                    ? isEn
-                      ? `${plan.grant_credits} Gems/mo`
-                      : `每月 ${plan.grant_credits} 星钻`
+                    ? t('billing.monthlyCredits', { credits: plan.grant_credits })
                     : plan.billing_period === 'yearly'
                       ? formatYearlyMonthlyAverage(plan, effectiveStorePrices, locale, fallbackCurrency)
                       : formatWeeklyEquivalentCny(plan, effectiveStorePrices);

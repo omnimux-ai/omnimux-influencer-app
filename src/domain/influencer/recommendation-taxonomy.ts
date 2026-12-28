@@ -1,3 +1,5 @@
+import type { AppLocale } from './locale';
+
 export type GatewayCreatorRoleId =
   | 'live_streamer'
   | 'beauty_blogger'
@@ -153,6 +155,78 @@ const TEMPLATE_FRAMING_LABELS: Record<TemplateFramingTag, string> = {
   closeup: '近景特写',
   half_body: '半身坐播',
   full_body: '全身舞台',
+};
+
+const TEMPLATE_FRAMING_LABELS_EN: Record<TemplateFramingTag, string> = {
+  closeup: 'Close-Up',
+  half_body: 'Half-Body',
+  full_body: 'Full-Body Stage',
+};
+
+const CREATOR_ROLE_COPY_EN: Record<CreatorRoleId, { label: string; description: string }> = {
+  talent_streamer: {
+    label: 'Live Talent',
+    description: 'Stage dance, vocals, and pre-live clips',
+  },
+  chat_beauty_streamer: {
+    label: 'Beauty Streamer',
+    description: 'Close-up seated chats and mood switches',
+  },
+  group_streamer: {
+    label: 'Group Idol Host',
+    description: 'Sharp girl-group beats and stage lighting',
+  },
+  commerce_streamer: {
+    label: 'Fashion Host',
+    description: 'Dynamic try-ons and fast outfit testing',
+  },
+  short_video_creator: {
+    label: 'Style Blogger',
+    description: 'Polished transitions and editorial looks',
+  },
+  mcn_operator: {
+    label: 'Agency Manager',
+    description: 'Batch trend testing across creator niches',
+  },
+};
+
+const ONBOARDING_ROLE_CARD_COPY_EN: Record<
+  CreatorRoleId,
+  { label: string; description: string }
+> = {
+  talent_streamer: {
+    label: 'Live Talent',
+    description: 'Stage dance and pre-live clips',
+  },
+  chat_beauty_streamer: {
+    label: 'Beauty Streamer',
+    description: 'Close-up chats and vibe switches',
+  },
+  group_streamer: {
+    label: 'Group Idol Host',
+    description: 'Girl-group beats and stage looks',
+  },
+  commerce_streamer: {
+    label: 'Fashion Host',
+    description: 'Try-on motion and outfit tests',
+  },
+  short_video_creator: {
+    label: 'Style Blogger',
+    description: 'Transitions and portrait series',
+  },
+  mcn_operator: {
+    label: 'Agency Manager',
+    description: 'Multi-niche trend testing',
+  },
+};
+
+const ONBOARDING_STYLE_CARD_LABELS_EN: Record<string, string> = {
+  pure_knit: 'Cozy Home Knit',
+  gala_velvet: 'Gala Glamour',
+  kpop_stage: 'K-Pop Stage',
+  cool_guofeng: 'Modern Heritage',
+  island_sunset: 'Sunset Resort',
+  street_ootd: 'Street Chic',
 };
 
 export const CREATOR_ROLE_OPTIONS: readonly CreatorRoleOption[] = [
@@ -344,8 +418,43 @@ export function isValidTemplateFraming(value: unknown): value is TemplateFraming
   return typeof value === 'string' && TEMPLATE_FRAMING_SET.has(value.trim());
 }
 
-export function getTemplateFramingLabel(framing: TemplateFramingTag): string {
-  return TEMPLATE_FRAMING_LABELS[framing];
+export function getTemplateFramingLabel(
+  framing: TemplateFramingTag,
+  locale: AppLocale = 'zh-CN',
+): string {
+  return locale === 'en' ? TEMPLATE_FRAMING_LABELS_EN[framing] : TEMPLATE_FRAMING_LABELS[framing];
+}
+
+export function getCreatorRoleCopy(
+  id: CreatorRoleId,
+  locale: AppLocale = 'zh-CN',
+): { label: string; description: string } {
+  if (locale === 'en') {
+    return CREATOR_ROLE_COPY_EN[id];
+  }
+  const match = CREATOR_ROLE_OPTIONS.find((item) => item.id === id);
+  return { label: match?.label ?? id, description: match?.description ?? '' };
+}
+
+export function getOnboardingRoleCardCopy(
+  id: CreatorRoleId,
+  locale: AppLocale = 'zh-CN',
+): { label: string; description: string } {
+  if (locale === 'en') {
+    return ONBOARDING_ROLE_CARD_COPY_EN[id];
+  }
+  const match = ONBOARDING_ROLE_CARDS.find((item) => item.id === id);
+  return { label: match?.label ?? id, description: match?.description ?? '' };
+}
+
+export function getOnboardingStyleCardLabel(
+  id: string,
+  locale: AppLocale = 'zh-CN',
+): string {
+  if (locale === 'en') {
+    return ONBOARDING_STYLE_CARD_LABELS_EN[id] ?? id;
+  }
+  return ONBOARDING_STYLE_CARDS.find((item) => item.id === id)?.label ?? id;
 }
 
 export function isValidHomeFeedCategory(value: unknown): value is HomeFeedCategoryId {

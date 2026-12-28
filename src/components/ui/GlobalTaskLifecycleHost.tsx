@@ -23,7 +23,9 @@ import {
   resolveTaskPollingIntervalMs,
 } from '@/domain/influencer/task-lifecycle';
 import type { InfluencerTask } from '@/domain/influencer/types';
+import { localizeTaskTitle } from '@/domain/influencer/mock-catalog-en';
 import { resolveWorkCardMedia } from '@/domain/influencer/work-preview';
+import { useLocale, useT } from '@/i18n';
 import { useAuthStore } from '@/stores/auth-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, MOTION_SPRINGS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -50,6 +52,8 @@ export function GlobalTaskLifecycleHost() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const accent = useThemeAccent();
+  const t = useT();
+  const locale = useLocale();
   const { reduceMotion } = useAccessibilityPrefs();
 
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -116,15 +120,25 @@ export function GlobalTaskLifecycleHost() {
 
   const feedbackPlan = useMemo(() => {
     if (!latestTaskCompletionNotice) return null;
+    const localizeList = (tasks: typeof latestTaskCompletionNotice.tasks) =>
+      tasks.map((task) => ({
+        ...task,
+        title: localizeTaskTitle(task.title, locale),
+      }));
     return resolveTaskCompletionFeedbackPlan({
       pathname,
       worksFilter,
       newlySucceeded:
-        latestTaskCompletionNotice.kind === 'succeeded' ? latestTaskCompletionNotice.tasks : [],
+        latestTaskCompletionNotice.kind === 'succeeded'
+          ? localizeList(latestTaskCompletionNotice.tasks)
+          : [],
       newlyFailed:
-        latestTaskCompletionNotice.kind === 'failed' ? latestTaskCompletionNotice.tasks : [],
+        latestTaskCompletionNotice.kind === 'failed'
+          ? localizeList(latestTaskCompletionNotice.tasks)
+          : [],
+      locale,
     });
-  }, [latestTaskCompletionNotice, pathname, worksFilter]);
+  }, [latestTaskCompletionNotice, pathname, worksFilter, locale]);
 
   const banner = useMemo<BannerDisplayState | null>(() => {
     if (
@@ -282,7 +296,7 @@ export function GlobalTaskLifecycleHost() {
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${banner.message}，点击查看`}
+            accessibilityLabel={t('layout.bannerTapView', { message: banner.message })}
             onPress={handlePressBanner}
             style={({ pressed }) => [styles.pressable, pressed && styles.pressed]}
           >
@@ -327,7 +341,7 @@ export function GlobalTaskLifecycleHost() {
                   },
                 ]}
               >
-                查看
+                {t('common.view')}
               </Text>
             </View>
           </Pressable>

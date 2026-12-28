@@ -132,10 +132,10 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
         return true;
       }
       setCopyState('failed');
-      setCopyError(result.error ?? '未能自动复制，请点右侧复制');
+      setCopyError(result.error ?? t('share.copyFailed'));
       return false;
     },
-    [sharePayload],
+    [sharePayload, t],
   );
 
   const handleManualCopy = useCallback(async () => {
@@ -153,9 +153,9 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
       onShareComplete?.({ template, channel: 'copy' });
     } else {
       setCopyState('failed');
-      setCopyError(result.error ?? '未能自动复制，请点右侧复制');
+      setCopyError(result.error ?? t('share.copyFailed'));
     }
-  }, [onShareComplete, sharePayload, template]);
+  }, [onShareComplete, sharePayload, t, template]);
 
   const handleSystemShare = useCallback(async () => {
     if (!template || !sharePayload || launchingRef.current) return;
@@ -298,7 +298,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
             {channels.appTargets.length > 0 ? (
               <SpringPressable
                 accessibilityRole="button"
-                accessibilityLabel="复制分享链接"
+                accessibilityLabel={t('share.copyLinkA11y')}
                 haptic
                 disabled={copyState === 'copying' || !sharePayload}
                 onPress={() => {
@@ -356,7 +356,7 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
               {channels.showSystemShare ? (
                 <SpringPressable
                   accessibilityRole="button"
-                  accessibilityLabel="通过更多应用分享"
+                  accessibilityLabel={t('share.moreAppsA11y')}
                   accessibilityState={{
                     disabled: launchingChannel !== null,
                     busy: launchingChannel === 'system',

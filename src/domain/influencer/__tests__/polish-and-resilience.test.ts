@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import {
   DEFAULT_PRICING_CONFIG,
   type GatewayCapabilities,
@@ -248,7 +250,10 @@ describe('Batch 4 bundle trim, pricing preservation, and polish contracts', () =
     for (const src of [videoSrc, imageSrc]) {
       expect(src).toContain('refreshingStatus');
       expect(src).toContain('handleRefreshCapabilities');
-      expect(src).toContain('刷新失败，请检查网络后重试');
+      expect(src).toContain("t('upscale.refreshFailed')");
+      expect(ZH_CN_MESSAGES['upscale.refreshFailed']).toBe('刷新失败，请检查网络后重试');
+      expect(EN_MESSAGES['upscale.refreshFailed']).toBeTruthy();
+      expect(EN_MESSAGES['upscale.refreshFailed']).not.toMatch(/[\u4e00-\u9fff·✦]/);
       expect(src).toMatch(/refreshBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
       expect(src).toMatch(/headChipBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
       expect(src).toMatch(/changeBtn:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);

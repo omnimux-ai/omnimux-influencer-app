@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import {
   appendRetouchTemplateFrameReference,
   buildRetouchTemplateFrameReference,
@@ -141,7 +143,10 @@ describe('retouch-template-frame domain rules', () => {
       readRepoText('src/components/identity/RetouchTemplateFrameSheet.tsx'),
     ]);
 
-    expect(workbenchSrc).toContain('label="爆款模板截取"');
+    expect(workbenchSrc).toContain("label={t('styling.templateFrameBtn')}");
+    expect(ZH_CN_MESSAGES['styling.templateFrameBtn']).toBe('爆款模板截取');
+    expect(EN_MESSAGES['styling.templateFrameBtn']).toBeTruthy();
+    expect(EN_MESSAGES['styling.templateFrameBtn']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(workbenchSrc).toContain('RetouchTemplateFrameSheet');
     expect(workbenchSrc).toContain('resolveRetouchSourceSheetOptions');
     expect(workbenchSrc).toContain('appendRetouchTemplateFrameReference');

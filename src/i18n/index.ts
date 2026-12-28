@@ -1,18 +1,15 @@
+import { useCallback } from 'react';
 import { NativeModules, Platform } from 'react-native';
 import { getAppEdition } from '@/config/env';
 import type { AppLocale } from '@/domain/influencer/app-edition';
-import { interpolateTemplate, type LocalePreference } from '@/domain/influencer/locale';
+import type { LocalePreference } from '@/domain/influencer/locale';
 import { useLocaleStore } from '@/stores/locale-store';
 import { EN_MESSAGES } from './en';
+import { translate } from './translate';
 import { ZH_CN_MESSAGES, type MessageKey } from './zh-CN';
 
 export type { MessageKey, LocalePreference, AppLocale };
-export { EN_MESSAGES, ZH_CN_MESSAGES };
-
-const CATALOGS: Readonly<Record<AppLocale, Readonly<Record<MessageKey, string>>>> = {
-  'zh-CN': ZH_CN_MESSAGES,
-  en: EN_MESSAGES,
-};
+export { EN_MESSAGES, ZH_CN_MESSAGES, translate };
 
 export function detectDeviceLocaleTag(): string | null {
   try {
@@ -54,16 +51,6 @@ export function detectDeviceLocaleTag(): string | null {
   return getAppEdition() === 'global' ? 'en-US' : 'zh-CN';
 }
 
-export function translate(
-  locale: AppLocale,
-  key: MessageKey,
-  params?: Readonly<Record<string, string | number>>,
-): string {
-  const catalog = CATALOGS[locale] ?? CATALOGS['zh-CN'];
-  const template = catalog[key] ?? ZH_CN_MESSAGES[key];
-  return interpolateTemplate(template, params);
-}
-
 export function getActiveLocale(): AppLocale {
   return useLocaleStore.getState().locale;
 }
@@ -74,6 +61,9 @@ export function useLocale(): AppLocale {
 
 export function useT() {
   const locale = useLocaleStore((s) => s.locale);
-  return (key: MessageKey, params?: Readonly<Record<string, string | number>>): string =>
-    translate(locale, key, params);
+  return useCallback(
+    (key: MessageKey, params?: Readonly<Record<string, string | number>>): string =>
+      translate(locale, key, params),
+    [locale],
+  );
 }

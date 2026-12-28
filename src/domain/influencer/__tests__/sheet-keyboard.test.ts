@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import {
   DEFAULT_FOCUSED_INPUT_MARGIN_PT,
   DEFAULT_OVERLAY_FULLSCREEN_OFFSET_PT,
@@ -230,8 +232,11 @@ describe('sheet-keyboard geometry helpers', () => {
       expect(sheetSrc).toContain('keyboardVisible\n            ? []\n            : [\'bottom\']');
 
       expect(workbenchSrc).toMatch(
-        /title="确认生成清单"[\s\S]{0,120}presentation="overlay"[\s\S]{0,120}avoidKeyboard=\{false\}/,
+        /title=\{t\('styling\.confirmSheetTitle'\)\}[\s\S]{0,120}presentation="overlay"[\s\S]{0,120}avoidKeyboard=\{false\}/,
       );
+      expect(ZH_CN_MESSAGES['styling.confirmSheetTitle']).toBe('确认生成清单');
+      expect(EN_MESSAGES['styling.confirmSheetTitle']).toBeTruthy();
+      expect(EN_MESSAGES['styling.confirmSheetTitle']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     });
 
     it('decouples overlay backdrop opacity from non-fullscreen sheet cards and slides sheets fully off-screen on close', async () => {

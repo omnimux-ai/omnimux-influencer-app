@@ -1,4 +1,7 @@
+import type { AppLocale } from './app-edition';
+
 export const REFERRAL_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+
 export const REFERRAL_CODE_LENGTH = 8;
 export const DEFAULT_REFERRAL_REWARD_CREDITS = 50;
 export const DEFAULT_REFERRAL_MAX_INVITES = 3;
@@ -174,17 +177,21 @@ export function buildInviteShareContent(
   code: string,
   landingBaseUrl: string,
   rewardCredits = DEFAULT_REFERRAL_REWARD_CREDITS,
+  locale: AppLocale = 'zh-CN',
 ): InviteShareContent {
   const normalizedCode = normalizeReferralCode(code) ?? code.trim().toUpperCase();
   const cleanBase = (landingBaseUrl.trim() || 'https://xingjingpai.pages.dev').replace(/\/+$/, '');
   const shareUrl = `${cleanBase}/?ref=${encodeURIComponent(normalizedCode)}`;
   const roundedCredits = Math.max(0, Math.round(rewardCredits));
-  const tokenText = `星镜拍邀请码 ${normalizedCode} 完成首张定妆双方各得 ${roundedCredits} 星钻`;
+  const tokenText =
+    locale === 'en'
+      ? `Starmiro invite code ${normalizedCode}. Complete your first look so we both earn ${roundedCredits} Gems.`
+      : `星镜拍邀请码 ${normalizedCode} 完成首张定妆双方各得 ${roundedCredits} 星钻`;
   return {
     code: normalizedCode,
     shareUrl,
     tokenText,
-    systemTitle: '星镜拍邀请好友得星钻',
+    systemTitle: locale === 'en' ? 'Invite Friends to Starmiro' : '星镜拍邀请好友得星钻',
     systemMessage: `${tokenText} ${shareUrl}`,
   };
 }
@@ -241,7 +248,19 @@ export function canShowNewUserBindPrompt(
 export function formatReferralStatusLabel(
   status: AppReferralBindingStatus | undefined,
   rewardCredits = DEFAULT_REFERRAL_REWARD_CREDITS,
+  locale: AppLocale = 'zh-CN',
 ): string {
+  if (locale === 'en') {
+    switch (status) {
+      case 'rewarded':
+        return `${Math.max(0, Math.round(rewardCredits))} Gems added`;
+      case 'rejected':
+        return 'Not eligible';
+      case 'pending_activation':
+      default:
+        return 'Awaiting first look';
+    }
+  }
   switch (status) {
     case 'rewarded':
       return `已到账 ${Math.max(0, Math.round(rewardCredits))} 星钻`;
@@ -253,7 +272,38 @@ export function formatReferralStatusLabel(
   }
 }
 
-export function formatReferralBindErrorMessage(code: string | undefined, fallback?: string): string {
+export function formatReferralBindErrorMessage(
+  code: string | undefined,
+  fallback?: string,
+  locale: AppLocale = 'zh-CN',
+): string {
+  if (locale === 'en') {
+    switch (code) {
+      case 'referral_code_invalid':
+        return 'Enter a valid 8-character invite code';
+      case 'referral_code_not_found':
+        return 'Invite code not found. Please check and retry.';
+      case 'referral_self_invite':
+        return 'You cannot use your own invite code';
+      case 'referral_mutual_invite':
+        return 'Mutual invite codes are not allowed';
+      case 'referral_already_bound':
+        return 'An invite code is already applied to this account';
+      case 'referral_bind_window_expired':
+        return 'The new-user window to apply an invite code has expired';
+      case 'referral_identity_reused':
+        return 'This identity has already joined the campaign';
+      case 'referral_device_abuse':
+        return 'This device is not eligible for referral rewards';
+      case 'referral_disabled':
+      case 'referral_campaign_inactive':
+        return 'Referral program is not open right now';
+      case 'http_429':
+        return 'Too many attempts. Please try again later.';
+      default:
+        return fallback?.trim() || 'Could not apply invite code. Please try again.';
+    }
+  }
   switch (code) {
     case 'referral_code_invalid':
       return '请输入正确的 8 位邀请码';
@@ -281,13 +331,23 @@ export function formatReferralBindErrorMessage(code: string | undefined, fallbac
   }
 }
 
-export function formatRemainingBindWindow(bindDeadlineAt: number, nowSec = Math.floor(Date.now() / 1000)): string | null {
+export function formatRemainingBindWindow(
+  bindDeadlineAt: number,
+  nowSec = Math.floor(Date.now() / 1000),
+  locale: AppLocale = 'zh-CN',
+): string | null {
   if (!Number.isFinite(bindDeadlineAt) || bindDeadlineAt <= nowSec) {
     return null;
   }
   const diff = Math.floor(bindDeadlineAt - nowSec);
   const hours = Math.floor(diff / 3600);
   const minutes = Math.floor((diff % 3600) / 60);
+  if (locale === 'en') {
+    if (hours >= 1) {
+      return `${hours}h left`;
+    }
+    return `${Math.max(minutes, 1)}m left`;
+  }
   if (hours >= 1) {
     return `剩余 ${hours} 小时可补绑`;
   }

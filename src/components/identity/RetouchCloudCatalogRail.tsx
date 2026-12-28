@@ -12,7 +12,9 @@ import {
   getRetouchReferenceKey,
   type StylingCustomUploadItem,
 } from '@/domain/influencer/styling';
+import { getMockRetouchAssetLabelLocalized } from '@/domain/influencer/styling-labels-en';
 import type { StylingRefSlot } from '@/domain/influencer/types';
+import { useLocale, useT } from '@/i18n';
 import {
   MOCK_RETOUCH_CLOUD_ASSETS,
   type MockRetouchCloudAssetItem,
@@ -68,6 +70,7 @@ function buildMockCandidate(item: MockRetouchCloudAssetItem): StylingCustomUploa
 
 function LiveCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
   const accent = useThemeAccent();
+  const t = useT();
   const catalog = usePublicStyleCatalog(props.activeSlot, {
     enabled: true,
     browseSeed: props.browseSeed,
@@ -89,7 +92,7 @@ function LiveCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
 
   if (catalog.loading && catalog.cards.length === 0) {
     return (
-      <View style={styles.loadingRow} accessibilityLabel="正在加载云端素材">
+      <View style={styles.loadingRow} accessibilityLabel={t('retouch.loadingCloud')}>
         {[0, 1, 2, 3].map((idx) => (
           <View key={idx} style={styles.placeholderCard}>
             <View
@@ -110,15 +113,15 @@ function LiveCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
   if (catalog.error && catalog.cards.length === 0) {
     return (
       <View style={styles.stateRow}>
-        <Text style={styles.stateText}>云端素材加载失败</Text>
+        <Text style={styles.stateText}>{t('retouch.cloudFailed')}</Text>
         <SpringPressable
           accessibilityRole="button"
-          accessibilityLabel="重试加载云端素材"
+          accessibilityLabel={t('retouch.cloudRetryA11y')}
           onPress={catalog.refresh}
           style={styles.retryBtn}
         >
           <RefreshCw size={14} color={COLORS.textPrimary} />
-          <Text style={styles.retryText}>重试</Text>
+          <Text style={styles.retryText}>{t('common.retry')}</Text>
         </SpringPressable>
       </View>
     );
@@ -127,7 +130,7 @@ function LiveCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
   if (catalog.hasLoadedInitial && catalog.cards.length === 0) {
     return (
       <View style={styles.stateRow}>
-        <Text style={styles.stateText}>暂无可用云端素材</Text>
+        <Text style={styles.stateText}>{t('retouch.cloudEmpty')}</Text>
       </View>
     );
   }
@@ -215,6 +218,8 @@ function LiveCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
 
 function MockCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
   const accent = useThemeAccent();
+  const t = useT();
+  const locale = useLocale();
   const items = useMemo(() => {
     const raw = MOCK_RETOUCH_CLOUD_ASSETS[props.activeSlot] ?? [];
     if (props.activeSlot === 'furniture' && props.propSubCategory !== 'all') {
@@ -226,7 +231,7 @@ function MockCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
   if (items.length === 0) {
     return (
       <View style={styles.stateRow}>
-        <Text style={styles.stateText}>暂无可用云端素材</Text>
+        <Text style={styles.stateText}>{t('retouch.cloudEmpty')}</Text>
       </View>
     );
   }
@@ -242,7 +247,8 @@ function MockCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
       maxToRenderPerBatch={8}
       windowSize={5}
       renderItem={({ item }) => {
-        const candidate = buildMockCandidate(item);
+        const displayLabel = getMockRetouchAssetLabelLocalized(item.id, item.label, locale);
+        const candidate = { ...buildMockCandidate(item), title: displayLabel };
         const key = getRetouchReferenceKey(candidate);
         const picked = props.selectedKeys.has(key);
         const previewing = props.previewKey === key;
@@ -250,7 +256,7 @@ function MockCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
         return (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={item.label}
+            accessibilityLabel={displayLabel}
             accessibilityState={{ selected: picked }}
             onPress={() => props.onToggleItem(candidate)}
             style={styles.tplCard}
@@ -288,7 +294,7 @@ function MockCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
               ]}
               numberOfLines={1}
             >
-              {item.label}
+              {displayLabel}
             </Text>
           </Pressable>
         );

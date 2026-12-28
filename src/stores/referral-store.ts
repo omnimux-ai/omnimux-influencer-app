@@ -19,6 +19,8 @@ import {
   type AccountStorageScope,
   type IdentityStorageScope,
 } from '@/domain/influencer/identity-scope';
+import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
+import { tActive } from '@/i18n/translate';
 import { gatewayApi, GatewayError } from '@/services/api/gateway-client';
 import { createInitialMockReferralMe } from '@/services/api/starmiro-catalog';
 import { getOrCreateInstallDeviceId } from '@/services/auth/device-id';
@@ -226,9 +228,9 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
       const msg =
         err instanceof GatewayError
           ? err.status === 404 || err.code === 'referral_disabled'
-            ? '邀请活动暂未开启'
-            : '加载邀请信息失败，请稍后重试'
-          : '网络异常，请检查连接后重试';
+            ? tActive('store.referral.disabled')
+            : tActive('store.referral.loadFailed')
+          : tActive('store.referral.networkError');
       set({ loading: false, error: msg });
       return null;
     }
@@ -237,19 +239,19 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
   async submitBindCode(rawInput, session) {
     const normalized = extractReferralCodeFromText(rawInput) ?? normalizeReferralCode(rawInput);
     if (!normalized) {
-      const msg = '请输入正确的 8 位邀请码';
+      const msg = tActive('store.referral.invalidCode');
       set({ bindError: msg });
       return { ok: false, error: msg };
     }
     if (get().bindingSubmitting) {
-      return { ok: false, error: '正在处理绑定，请稍候' };
+      return { ok: false, error: tActive('store.referral.bindingBusy') };
     }
     set({ bindingSubmitting: true, bindError: null });
 
     if (session.dataMode === 'mock') {
       const current = get().summary ?? createInitialMockReferralMe();
       if (current.my_code && normalized === current.my_code) {
-        const msg = '不能绑定自己的邀请码';
+        const msg = tActive('store.referral.selfBind');
         set({ bindingSubmitting: false, bindError: msg });
         return { ok: false, error: msg };
       }
@@ -291,7 +293,7 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
     }
 
     if (session.isGuest || !session.token) {
-      const msg = '请先登录星镜拍账号后再绑定邀请码';
+      const msg = tActive('store.referral.signInRequired');
       set({ bindingSubmitting: false, bindError: msg });
       return { ok: false, error: msg };
     }
@@ -300,14 +302,14 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
     try {
       const deviceId = await getOrCreateInstallDeviceId().catch(() => null);
       if (epoch !== referralSessionEpoch) {
-        return { ok: false, error: '登录状态已变更，请重试' };
+        return { ok: false, error: tActive('store.referral.authChanged') };
       }
       const res = await gatewayApi.bindReferralCode(session.token, {
         code: normalized,
         device_id: deviceId,
       });
       if (epoch !== referralSessionEpoch) {
-        return { ok: false, error: '登录状态已变更，请重试' };
+        return { ok: false, error: tActive('store.referral.authChanged') };
       }
       void savePendingGuestReferralCode('guest', null);
       set({
@@ -323,12 +325,12 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
       return { ok: true, result: res };
     } catch (err) {
       if (epoch !== referralSessionEpoch) {
-        return { ok: false, error: '登录状态已变更，请重试' };
+        return { ok: false, error: tActive('store.referral.authChanged') };
       }
       const msg =
         err instanceof GatewayError
-          ? formatReferralBindErrorMessage(err.code, err.message)
-          : '绑定邀请码失败，请稍后重试';
+          ? formatReferralBindErrorMessage(err.code, err.message, getActiveLocaleSnapshot())
+          : tActive('store.referral.bindFailed');
       set({ bindingSubmitting: false, bindError: msg });
       return { ok: false, error: msg };
     }

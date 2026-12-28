@@ -1,3 +1,5 @@
+import type { AppLocale } from './app-edition';
+
 export type WorksFilterKind = 'all' | 'video' | 'character' | 'running';
 
 export const WORKS_FILTER_ORDER: readonly WorksFilterKind[] = [
@@ -14,18 +16,33 @@ const WORKS_FILTER_LABELS: Record<WorksFilterKind, string> = {
   running: '进行中',
 };
 
+const WORKS_FILTER_LABELS_EN: Record<WorksFilterKind, string> = {
+  all: 'All Creations',
+  video: 'Videos',
+  character: 'Looks',
+  running: 'Active',
+};
+
 /**
  * Resolves the compact header title reflecting the active works filter.
  */
-export function resolveWorksFilterHeaderTitle(filter: WorksFilterKind): string {
-  return WORKS_FILTER_LABELS[filter] ?? WORKS_FILTER_LABELS.all;
+export function resolveWorksFilterHeaderTitle(
+  filter: WorksFilterKind,
+  locale: AppLocale = 'zh-CN',
+): string {
+  const table = locale === 'en' ? WORKS_FILTER_LABELS_EN : WORKS_FILTER_LABELS;
+  return table[filter] ?? table.all;
 }
 
 /**
  * Resolves the display label for an option inside the works filter menu.
  */
-export function resolveWorksFilterOptionLabel(filter: WorksFilterKind): string {
-  return WORKS_FILTER_LABELS[filter] ?? WORKS_FILTER_LABELS.all;
+export function resolveWorksFilterOptionLabel(
+  filter: WorksFilterKind,
+  locale: AppLocale = 'zh-CN',
+): string {
+  const table = locale === 'en' ? WORKS_FILTER_LABELS_EN : WORKS_FILTER_LABELS;
+  return table[filter] ?? table.all;
 }
 
 /**

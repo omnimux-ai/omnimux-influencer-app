@@ -4,9 +4,11 @@ import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
+import { localizeTaskTitle } from '@/domain/influencer/mock-catalog-en';
 import { getRunningTaskStageIndex } from '@/domain/influencer/task-lifecycle';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import { formatActiveTaskStatusLabel } from '@/domain/influencer/work-preview';
+import { useLocale, useT } from '@/i18n';
 import { COLORS, RADII, SQUIRCLE } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -24,10 +26,13 @@ export function WorkRunningStatusSheet({
   canRefresh,
 }: WorkRunningStatusSheetProps) {
   const accent = useThemeAccent();
+  const t = useT();
+  const locale = useLocale();
   const [refreshing, setRefreshing] = useState(false);
 
-  const stageMeta = task ? getRunningTaskStageIndex(task) : null;
-  const statusLabel = task ? formatActiveTaskStatusLabel(task) : '';
+  const stageMeta = task ? getRunningTaskStageIndex(task, locale) : null;
+  const statusLabel = task ? formatActiveTaskStatusLabel(task, { locale }) : '';
+  const localizedTitle = task ? localizeTaskTitle(task.title, locale) : '';
 
   const handleRefresh = async () => {
     if (refreshing || !canRefresh) return;
@@ -43,12 +48,12 @@ export function WorkRunningStatusSheet({
   return (
     <BottomSheetModal
       visible={Boolean(task)}
-      title={task?.title ?? ''}
+      title={localizedTitle}
       fullscreen={false}
       onClose={onClose}
       footer={
         <InkButton
-          label={canRefresh ? '刷新进度' : '知道了'}
+          label={canRefresh ? t('workStatus.refreshProgress') : t('common.gotIt')}
           variant={canRefresh ? 'primary' : 'secondary'}
           loading={refreshing}
           disabled={refreshing}

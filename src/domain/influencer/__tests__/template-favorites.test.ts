@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import { extractHomeFeedCategories } from '../explore-adapter';
 import { getTemplateFavoritesStorageFileName } from '../identity-scope';
 import {
@@ -207,8 +209,12 @@ describe('template favorites domain rules and UI/store contracts', () => {
     ]);
 
     expect(modalSrc).toContain('Bookmark');
-    expect(modalSrc).toContain('收藏模板');
-    expect(modalSrc).toContain('取消收藏模板');
+    expect(modalSrc).toContain("t('viewer.favoriteTemplate')");
+    expect(ZH_CN_MESSAGES['viewer.favoriteTemplate']).toBe('收藏模板');
+    expect(EN_MESSAGES['viewer.favoriteTemplate']).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    expect(modalSrc).toContain("t('viewer.unfavoriteTemplate')");
+    expect(ZH_CN_MESSAGES['viewer.unfavoriteTemplate']).toBe('取消收藏模板');
+    expect(EN_MESSAGES['viewer.unfavoriteTemplate']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(modalSrc).toContain('bottomActionsRow');
     expect(modalSrc).toContain('favoriteTemplateIds: props.favoriteTemplateIds');
     expect(modalSrc).not.toContain('metaPill');

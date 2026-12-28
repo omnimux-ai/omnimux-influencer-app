@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import { areTaskListsEqual } from '../live-adapters';
 import {
   ACTIVE_POLL_INTERVAL_FAST_MS,
@@ -285,7 +287,10 @@ describe('task lifecycle domain logic', () => {
     expect(worksSrc).toContain('WorkRunningStatusSheet');
     expect(worksSrc).toContain('WorkRunningProgressBar');
     expect(worksSrc).toContain('clearFailedThumbnailMemory');
-    expect(worksSrc).toContain('刚完成的任务已归入全部作品');
+    expect(worksSrc).toContain("t('works.emptyFilteredHint')");
+    expect(ZH_CN_MESSAGES['works.emptyFilteredHint']).toBe('刚完成的任务已归入全部作品');
+    expect(EN_MESSAGES['works.emptyFilteredHint']).toBeTruthy();
+    expect(EN_MESSAGES['works.emptyFilteredHint']).not.toMatch(/[\u4e00-\u9fff·✦]/);
 
     expect(homeSrc).toContain('clearFailedThumbnailMemory');
     expect(homeSrc).toContain('refreshNonce={thumbRefreshNonce}');

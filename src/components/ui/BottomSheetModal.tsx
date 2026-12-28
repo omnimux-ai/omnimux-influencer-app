@@ -27,6 +27,7 @@ import {
   computeKeyboardSheetMaxHeight,
   computeOverlaySheetCloseTranslateY,
 } from '@/domain/influencer/sheet-keyboard';
+import { useT } from '@/i18n';
 import { useToastStore } from '@/stores/toast-store';
 import {
   COLORS,
@@ -73,6 +74,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   const insets = useSafeAreaInsets();
   const { reduceMotion } = useAccessibilityPrefs();
   const registerModalToastHost = useToastStore((s) => s.registerModalToastHost);
+  const t = useT();
   const unregisterModalToastHost = useToastStore((s) => s.unregisterModalToastHost);
   const hasFooter = Boolean(props.footerTop || props.footer);
   const [footerHeight, setFooterHeight] = useState(
@@ -486,7 +488,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
         {dismissible ? (
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel="关闭"
+            accessibilityLabel={t('common.close')}
             haptic
             onPress={props.onClose}
             style={styles.closeBtn}
@@ -578,7 +580,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
           />
           {!props.fullscreen ? (
             dismissible ? (
-              <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel="关闭弹窗" />
+              <Pressable style={styles.dismissArea} onPress={props.onClose} accessibilityLabel={t('common.closeModal')} />
             ) : (
               <View style={styles.dismissArea} />
             )

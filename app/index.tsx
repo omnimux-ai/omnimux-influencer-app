@@ -60,6 +60,7 @@ import {
   extractHomeFeedCategories,
   filterTemplatesByCategory,
   formatTemplateDurationSec,
+  getExploreCategoryLabel,
   isLiveExploreCategoryStale,
   resolveVisibleLiveExploreTemplates,
   shouldAutoLoadExplore,
@@ -102,6 +103,8 @@ import {
 import { VIDEO_REF_TEMPLATES, type HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { clearFailedThumbnailMemory } from '@/services/media/video-thumbnail-service';
 import { useAppUpdateStore } from '@/stores/app-update-store';
+import { localizeTaskTitle, localizeTemplateTitle } from '@/domain/influencer/mock-catalog-en';
+import { useLocale, useT } from '@/i18n';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -149,6 +152,9 @@ const HomeTemplateCard = memo(function HomeTemplateCard({
   item: HeroTemplateItem;
   onPress: (item: HeroTemplateItem) => void;
 }) {
+  const t = useT();
+  const locale = useLocale();
+  const displayTitle = localizeTemplateTitle(item.id, item.title, locale);
   const durationLabel = formatTemplateDurationSec(item.duration);
   const handlePress = useCallback(() => {
     onPress(item);
@@ -158,8 +164,8 @@ const HomeTemplateCard = memo(function HomeTemplateCard({
       accessibilityRole="button"
       accessibilityLabel={
         durationLabel
-          ? `播放爆款模板 ${item.title} ${durationLabel}`
-          : `播放爆款模板 ${item.title}`
+          ? t('home.playTemplateDurA11y', { title: displayTitle, duration: durationLabel })
+          : t('home.playTemplateA11y', { title: displayTitle })
       }
       haptic
       pressScale={0.97}
@@ -189,7 +195,7 @@ const HomeTemplateCard = memo(function HomeTemplateCard({
       <GradientScrim stops={TEMPLATE_CARD_SCRIM_STOPS} />
       <View pointerEvents="none" style={styles.templateMetaRow}>
         <Text style={styles.templateTitle} numberOfLines={1}>
-          {item.title}
+          {displayTitle}
         </Text>
         {durationLabel ? (
           <Text style={styles.templateDuration} numberOfLines={1}>
@@ -234,6 +240,8 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const router = useRouter();
+  const t = useT();
+  const locale = useLocale();
   const { template: sharedTemplateParam } = useLocalSearchParams<{
     template?: string | string[];
   }>();
@@ -757,7 +765,7 @@ export default function HomeScreen() {
     router.setParams({ template: undefined });
 
     if (!isValidShareTemplateId(candidateId)) {
-      showToast('该模板链接无效或已失效', 'info');
+      showToast(t('home.shareInvalid'), 'info');
       return;
     }
 
@@ -776,7 +784,7 @@ export default function HomeScreen() {
         );
         setPreviewTemplate(result.template);
       } else if (result.status === 'not_found') {
-        showToast('该模板已下架或暂不可查看', 'info');
+        showToast(t('home.shareUnavailable'), 'info');
       } else {
         showToast(result.message, 'error');
       }
@@ -788,6 +796,7 @@ export default function HomeScreen() {
     router,
     filteredTemplates,
     showToast,
+    t,
   ]);
 
   useEffect(() => {
@@ -1008,14 +1017,14 @@ export default function HomeScreen() {
     const video = buildTemplateRefVideo(target, dataMode);
     if (!video) {
       prepareRemake();
-      showToast('Live 模式请在动作复刻中选取真实参考视频', 'info');
+      showToast(t('home.liveTemplateFallback'), 'info');
       router.push('/remake');
       return;
     }
 
     prepareRemake({ video });
     router.push('/remake');
-  }, [dataMode, router, showToast]);
+  }, [dataMode, router, showToast, t]);
 
   const handleTemplateRemake = (tpl: HeroTemplateItem) => {
     useWorkbenchStore.getState().recordFeedEvent({
@@ -1040,7 +1049,7 @@ export default function HomeScreen() {
   const renderAllWorksButton = (docked: boolean) => (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="全部作品"
+      accessibilityLabel={t('home.allWorks')}
       onPress={() => router.push('/works')}
       style={({ pressed }) => [
         styles.recentAllZone,
@@ -1048,10 +1057,14 @@ export default function HomeScreen() {
         pressed && styles.recentAllZonePressed,
       ]}
     >
-      <View style={styles.recentAllChars}>
-        <Text style={styles.recentAllText}>全</Text>
-        <Text style={styles.recentAllText}>部</Text>
-      </View>
+      {locale === 'en' ? (
+        <Text style={styles.recentAllText}>{t('home.allShort')}</Text>
+      ) : (
+        <View style={styles.recentAllChars}>
+          <Text style={styles.recentAllText}>{t('home.allVerticalTop')}</Text>
+          <Text style={styles.recentAllText}>{t('home.allVerticalBottom')}</Text>
+        </View>
+      )}
       <View style={styles.recentAllIconCircle}>
         <ChevronRight size={12} color={COLORS.textPrimary} strokeWidth={2.2} />
       </View>
@@ -1073,12 +1086,14 @@ export default function HomeScreen() {
       >
         {categories.map((cat) => {
           const active = cat.id === activeCategory;
+          const catLabel =
+            locale === 'en' ? getExploreCategoryLabel(cat.id, 'en') : cat.label;
           return (
             <SpringPressable
               key={cat.id}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
-              accessibilityLabel={`分类 ${cat.label}`}
+              accessibilityLabel={t('home.categoryA11y', { label: catLabel })}
               hitSlop={{ top: 6, bottom: 6 }}
               haptic
               onPress={() => handleSelectCategory(cat.id)}
@@ -1093,7 +1108,7 @@ export default function HomeScreen() {
                   active && { color: accent.onPrimary, fontWeight: '600' },
                 ]}
               >
-                {cat.label}
+                {catLabel}
               </Text>
             </SpringPressable>
           );
@@ -1200,7 +1215,7 @@ export default function HomeScreen() {
               <View style={styles.navActions}>
                 <SpringPressable
                   accessibilityRole="button"
-                  accessibilityLabel="充值星钻"
+                  accessibilityLabel={t('currency.topUp')}
                   haptic
                   onPress={() => router.push('/recharge')}
                 >
@@ -1210,7 +1225,7 @@ export default function HomeScreen() {
                 </SpringPressable>
                 <SpringPressable
                   accessibilityRole="button"
-                  accessibilityLabel={showHomeUpdateDot ? '我的，有新版本' : '我的'}
+                  accessibilityLabel={showHomeUpdateDot ? t('home.meHasUpdateA11y') : t('home.meA11y')}
                   haptic
                   onPress={() => router.push('/me')}
                   containerStyle={styles.circleBtnWrap}
@@ -1234,7 +1249,7 @@ export default function HomeScreen() {
               <View style={styles.heroActionRow}>
                 <SpringPressable
                   accessibilityRole="button"
-                  accessibilityLabel="动作复刻"
+                  accessibilityLabel={t('home.actionRemake')}
                   haptic
                   onPress={() => {
                     useWorkbenchStore.getState().prepareRemake();
@@ -1251,7 +1266,7 @@ export default function HomeScreen() {
                       style={[styles.primaryCardLabel, { color: accent.onPrimary }]}
                       numberOfLines={1}
                     >
-                      动作复刻
+                      {t('home.actionRemake')}
                     </Text>
                     <ChevronRight size={18} color={accent.onPrimary} strokeWidth={2.2} />
                   </View>
@@ -1259,7 +1274,7 @@ export default function HomeScreen() {
 
                 <SpringPressable
                   accessibilityRole="button"
-                  accessibilityLabel="形象设计"
+                  accessibilityLabel={t('home.actionStudio')}
                   haptic
                   onPress={() => {
                     useWorkbenchStore.getState().prepareStudio('fresh');
@@ -1273,7 +1288,7 @@ export default function HomeScreen() {
                     <Sparkles size={17} color={accent.primary} strokeWidth={2} />
                   </View>
                   <Text style={styles.secondaryCardLabel} numberOfLines={1}>
-                    形象设计
+                    {t('home.actionStudio')}
                   </Text>
                 </SpringPressable>
               </View>
@@ -1311,13 +1326,16 @@ export default function HomeScreen() {
 
                         if (isRunning) {
                           const statusLabel = isTaskPendingCompletion(item)
-                            ? formatActiveTaskStatusLabel(item, { compact: true })
-                            : '定妆中';
+                            ? formatActiveTaskStatusLabel(item, { compact: true, locale })
+                            : t('home.stylingStatus');
                           return (
                             <Pressable
                               key={item.task_id}
                               accessibilityRole="button"
-                              accessibilityLabel={`查看进行中任务 ${item.title} ${statusLabel}`}
+                              accessibilityLabel={t('home.activeTaskA11y', {
+                                title: localizeTaskTitle(item.title, locale),
+                                status: statusLabel,
+                              })}
                               accessibilityState={{ busy: true }}
                               onPress={() => {
                                 useWorkbenchStore.getState().setWorksFilter('all');
@@ -1368,7 +1386,15 @@ export default function HomeScreen() {
                           <Pressable
                             key={item.task_id}
                             accessibilityRole="button"
-                            accessibilityLabel={`预览作品 ${item.title}${isJustCompleted ? '，新完成' : ''}`}
+                            accessibilityLabel={
+                              isJustCompleted
+                                ? t('home.previewWorkJustDoneA11y', {
+                                    title: localizeTaskTitle(item.title, locale),
+                                  })
+                                : t('home.previewWorkA11y', {
+                                    title: localizeTaskTitle(item.title, locale),
+                                  })
+                            }
                             onPress={() => {
                               if (isJustCompleted) {
                                 useWorkbenchStore.getState().acknowledgeCompletedTask(item.task_id);
@@ -1448,7 +1474,7 @@ export default function HomeScreen() {
                     ) : dataMode === 'live' && !isGuest && tasksSyncError ? (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="重试同步近期作品"
+                        accessibilityLabel={t('home.recentSyncRetryA11y')}
                         onPress={() => void useWorkbenchStore.getState().syncLiveTasks({ fresh: true })}
                         style={({ pressed }) => [styles.recentRetryBtn, pressed && styles.pressed]}
                       >
@@ -1458,7 +1484,7 @@ export default function HomeScreen() {
                           adjustsFontSizeToFit
                           minimumFontScale={0.85}
                         >
-                          同步失败，点此重试
+                          {t('home.recentSyncFailed')}
                         </Text>
                       </Pressable>
                     ) : (
@@ -1468,7 +1494,7 @@ export default function HomeScreen() {
                         adjustsFontSizeToFit
                         minimumFontScale={0.85}
                       >
-                        暂无近期作品，开始创作吧
+                        {t('home.recentEmpty')}
                       </Text>
                     )}
                   </View>
@@ -1479,11 +1505,11 @@ export default function HomeScreen() {
 
               {/* Row 3: Popular Tools */}
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>热门工具</Text>
+                <Text style={styles.sectionTitle}>{t('home.toolsTitle')}</Text>
                 <View style={styles.toolsRow}>
                   <SpringPressable
                     accessibilityRole="button"
-                    accessibilityLabel="我的形象"
+                    accessibilityLabel={t('home.toolIdentities')}
                     haptic
                     onPress={() => router.push('/identities')}
                     containerStyle={styles.toolCardWrap}
@@ -1497,13 +1523,13 @@ export default function HomeScreen() {
                       adjustsFontSizeToFit
                       minimumFontScale={0.85}
                     >
-                      我的形象
+                      {t('home.toolIdentities')}
                     </Text>
                   </SpringPressable>
 
                   <SpringPressable
                     accessibilityRole="button"
-                    accessibilityLabel="超清视频"
+                    accessibilityLabel={t('home.toolUpscaleVideo')}
                     haptic
                     onPress={() => {
                       useWorkbenchStore.getState().prepareUpscaleVideo(null);
@@ -1520,13 +1546,13 @@ export default function HomeScreen() {
                       adjustsFontSizeToFit
                       minimumFontScale={0.85}
                     >
-                      超清视频
+                      {t('home.toolUpscaleVideo')}
                     </Text>
                   </SpringPressable>
 
                   <SpringPressable
                     accessibilityRole="button"
-                    accessibilityLabel="超清图片"
+                    accessibilityLabel={t('home.toolUpscaleImage')}
                     haptic
                     onPress={() => {
                       useWorkbenchStore.getState().prepareUpscaleImage(null);
@@ -1543,7 +1569,7 @@ export default function HomeScreen() {
                       adjustsFontSizeToFit
                       minimumFontScale={0.85}
                     >
-                      超清图片
+                      {t('home.toolUpscaleImage')}
                     </Text>
                   </SpringPressable>
                 </View>
@@ -1552,10 +1578,10 @@ export default function HomeScreen() {
               {/* Row 4: Viral Templates Header & Filter */}
               <View onLayout={handleTemplatesSectionLayout} style={styles.section}>
                 <View style={styles.sectionHead}>
-                  <Text style={styles.sectionTitle}>爆款模板</Text>
+                  <Text style={styles.sectionTitle}>{t('home.templatesTitle')}</Text>
                   <SpringPressable
                     accessibilityRole="button"
-                    accessibilityLabel="搜索模板"
+                    accessibilityLabel={t('home.searchTemplatesA11y')}
                     haptic
                     onPress={() => router.push('/search')}
                     style={styles.sectionSearchBtn}
@@ -1591,17 +1617,17 @@ export default function HomeScreen() {
                   ) : (
                     <View style={styles.templateStateCard}>
                       <Text style={styles.templateStateText}>
-                        {exploreError ? '爆款模板加载失败' : '暂无可用爆款模板'}
+                        {exploreError ? t('home.templatesLoadFailed') : t('home.templatesEmpty')}
                       </Text>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={exploreError ? '重试加载爆款模板' : '刷新爆款模板'}
+                        accessibilityLabel={exploreError ? t('home.templatesRetryA11y') : t('home.templatesRefreshA11y')}
                         hitSlop={4}
                         onPress={() => void useWorkbenchStore.getState().loadExploreFeed({ category: activeCategory, refresh: true })}
                         style={({ pressed }) => [styles.templateRetryBtn, pressed && styles.pressed]}
                       >
                         <Text style={styles.templateRetryText}>
-                          {exploreError ? '重试' : '刷新'}
+                          {exploreError ? t('common.retry') : t('common.refresh')}
                         </Text>
                       </Pressable>
                     </View>
@@ -1640,7 +1666,7 @@ export default function HomeScreen() {
       >
         <SpringPressable
           accessibilityRole="button"
-          accessibilityLabel="回到顶部"
+          accessibilityLabel={t('home.scrollToTopA11y')}
           hitSlop={6}
           haptic
           disabled={!showBackToTop}

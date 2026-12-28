@@ -16,12 +16,14 @@ import {
   type StylingGuideMode,
   type StylingOutputViewMode,
 } from '@/domain/influencer/styling';
+import { useT } from '@/i18n';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, MOTION_SPRINGS, RADII, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export default function IdentityStudioModalScreen() {
   const accent = useThemeAccent();
+  const t = useT();
   const router = useRouter();
   const { view, guide } = useLocalSearchParams<{ view?: string; guide?: string }>();
   const initialOutputViewMode: StylingOutputViewMode = parseStylingOutputViewModeParam(view);
@@ -71,10 +73,10 @@ export default function IdentityStudioModalScreen() {
   const isGuidePickPhoto = !stylingResultMode && onboardingGuideStep === 'pick_photo';
   const isGuideReady = !stylingResultMode && onboardingGuideStep === 'ready_to_generate';
   const headerActionLabel = stylingResultMode
-    ? '继续微调'
+    ? t('studio.continueTweak')
     : isGuideReady
-      ? '生成形象'
-      : '生成';
+      ? t('studio.generateLook')
+      : t('common.generate');
 
   return (
     <KeyboardAvoidingView
@@ -82,7 +84,7 @@ export default function IdentityStudioModalScreen() {
       style={styles.root}
     >
       <OverlayHeader
-        title="形象设计"
+        title={t('studio.title')}
         leftKind="back"
         onLeftPress={() => {
           if (!stylingWorkbenchRef.current?.handleBackPress?.()) {

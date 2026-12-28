@@ -17,6 +17,7 @@ import {
   VIDEO_VIEWER_TIME_UPDATE_INTERVAL_SEC,
   resolveVideoDurationSeconds,
 } from '@/domain/influencer/video-viewer';
+import { useT } from '@/i18n';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
 export interface TaskVideoPlaybackSnapshot {
@@ -62,6 +63,7 @@ function readFiniteNonNegative(value: unknown, fallback: number): number {
 }
 
 export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
+  const t = useT();
   const {
     uri,
     cachedUri,
@@ -508,14 +510,14 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
       {status === 'error' ? (
         <View style={styles.centerOverlay}>
           <View style={styles.errorCard}>
-            <Text style={styles.errorText}>视频加载失败</Text>
+            <Text style={styles.errorText}>{t('viewer.videoLoadFailed')}</Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="重试播放"
+              accessibilityLabel={t('viewer.retryPlayA11y')}
               onPress={handleRetry}
               style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
             >
-              <Text style={styles.retryBtnText}>重试</Text>
+              <Text style={styles.retryBtnText}>{t('common.retry')}</Text>
             </Pressable>
           </View>
         </View>

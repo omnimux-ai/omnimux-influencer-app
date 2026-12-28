@@ -1,3 +1,5 @@
+import type { AppLocale } from './app-edition';
+
 export type ThemeAccentId = 'studio-rose' | 'warm-peach' | 'champagne-gold' | 'pearl-sage';
 
 export const DEFAULT_THEME_ACCENT_ID: ThemeAccentId = 'studio-rose';
@@ -87,6 +89,22 @@ export const THEME_ACCENT_PALETTES: Record<ThemeAccentId, ThemeAccentPalette> = 
 
 export function isThemeAccentId(value: unknown): value is ThemeAccentId {
   return typeof value === 'string' && value in THEME_ACCENT_PALETTES;
+}
+
+export function getThemeAccentLabel(id: ThemeAccentId, locale: AppLocale = 'zh-CN'): string {
+  if (locale === 'en') {
+    switch (id) {
+      case 'studio-rose':
+        return 'Studio Rose';
+      case 'warm-peach':
+        return 'Warm Peach';
+      case 'champagne-gold':
+        return 'Champagne Gold';
+      case 'pearl-sage':
+        return 'Pearl Sage';
+    }
+  }
+  return THEME_ACCENT_PALETTES[id].label;
 }
 
 export function resolveThemeAccentPalette(id?: string | null): ThemeAccentPalette {

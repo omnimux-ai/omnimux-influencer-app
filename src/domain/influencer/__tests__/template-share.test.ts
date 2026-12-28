@@ -144,8 +144,12 @@ describe('template share domain rules and UI contracts', () => {
     expect(modalSrc).toContain('<ToastHost inModal');
     expect(modalSrc).toContain('TemplateShareSheet');
     expect(modalSrc).toContain('Share2');
-    expect(modalSrc).toContain('分享');
-    expect(modalSrc).toContain('减少此类推荐');
+    expect(modalSrc).toContain("t('common.share')");
+    expect(ZH_CN_MESSAGES['common.share']).toBe('分享');
+    expect(EN_MESSAGES['common.share']).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    expect(modalSrc).toContain("t('viewer.dislikeTemplate')");
+    expect(ZH_CN_MESSAGES['viewer.dislikeTemplate']).toBe('减少此类推荐');
+    expect(EN_MESSAGES['viewer.dislikeTemplate']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(modalSrc).not.toContain('·');
     expect(modalSrc).not.toContain('✦');
 
@@ -162,7 +166,9 @@ describe('template share domain rules and UI contracts', () => {
     expect(layoutSrc).toContain('parseTemplateShareLink');
     expect(homeSrc).toContain('resolveSharedTemplateById');
     expect(homeSrc).toContain('useLocalSearchParams');
-    expect(homeSrc).toContain('该模板已下架或暂不可查看');
+    expect(homeSrc).toContain("t('home.shareUnavailable')");
+    expect(ZH_CN_MESSAGES['home.shareUnavailable']).toBe('该模板已下架或暂不可查看');
+    expect(EN_MESSAGES['home.shareUnavailable']).not.toMatch(/[\u4e00-\u9fff·✦]/);
 
     for (const scheme of ['itms-beta', 'weixin', 'xhsdiscover', 'snssdk1128', 'mqq', 'lark']) {
       expect(appConfigSrc).toContain(`'${scheme}'`);

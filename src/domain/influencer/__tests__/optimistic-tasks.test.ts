@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import {
   EAGER_VIDEO_PREUPLOAD_MAX_BYTES,
   LOCAL_UPLOAD_CACHE_MAX_ENTRIES,
@@ -435,13 +437,27 @@ describe('optimistic submission tasks and scoped upload cache', () => {
 
     expect(worksSrc).toContain('isOptimisticTask');
     expect(worksSrc).toContain('retryOptimisticTask');
-    expect(worksSrc).toContain('提交失败');
-    expect(worksSrc).toContain('点击查看或重试');
-    expect(worksSrc).toContain('余额不足，充值后重试');
+    for (const [key, expectedZh] of [
+      ['works.submitFailed', '提交失败'],
+      ['works.tapRetry', '点击查看或重试'],
+      ['currency.insufficientRetry', '余额不足，充值后重试'],
+    ] as const) {
+      expect(worksSrc).toContain(`t('${key}')`);
+      expect(ZH_CN_MESSAGES[key]).toBe(expectedZh);
+      expect(EN_MESSAGES[key]).toBeTruthy();
+      expect(EN_MESSAGES[key]).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    }
 
     expect(previewModalSrc).toContain('isOptimisticTask');
     expect(previewModalSrc).toContain('retryOptimisticTask');
-    expect(previewModalSrc).toContain('重试提交');
-    expect(previewModalSrc).toContain('提交失败，未扣除星钻，可重试提交。');
+    for (const [key, expectedZh] of [
+      ['workPreview.retrySubmit', '重试提交'],
+      ['workPreview.optimisticFailFallback', '提交失败，未扣除星钻，可重试提交。'],
+    ] as const) {
+      expect(previewModalSrc).toContain(`t('${key}')`);
+      expect(ZH_CN_MESSAGES[key]).toBe(expectedZh);
+      expect(EN_MESSAGES[key]).toBeTruthy();
+      expect(EN_MESSAGES[key]).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    }
   });
 });

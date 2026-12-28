@@ -59,6 +59,7 @@ import {
 } from '@/domain/influencer/image-viewer';
 import { isRemoteMediaSource } from '@/domain/influencer/media-framing';
 import { useToastStore } from '@/stores/toast-store';
+import { useT } from '@/i18n';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -179,6 +180,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     onEndReached,
   } = props;
   const accent = useThemeAccent();
+  const t = useT();
   const { reduceMotion } = useAccessibilityPrefs();
   const insets = useSafeAreaInsets();
   const { width: winWidth, height: winHeight } = useWindowDimensions();
@@ -825,10 +827,10 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
             source: item.thumbnailSource ?? item.source,
             useContain: item.useContainThumbnail,
             isMarked: item.isMarked,
-            accessibilityLabel: item.title ? `定位 ${item.title}` : undefined,
+            accessibilityLabel: item.title ? t('viewer.locateTitle', { title: item.title }) : undefined,
           }))
         : [],
-    [galleryItems],
+    [galleryItems, t],
   );
 
   const renderAdjacentSlide = (item: FullscreenGalleryItem, offsetX: number) => {
@@ -915,7 +917,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         <Animated.View
           collapsable={false}
           onLayout={handleStageLayout}
-          accessibilityLabel={title ? `${title} 全屏预览` : '全屏图片预览'}
+          accessibilityLabel={title ? t('viewer.imagePreviewTitle', { title }) : t('viewer.imagePreview')}
           style={styles.stage}
         >
           <Animated.View
@@ -932,9 +934,9 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
 
             {failed ? (
               <View style={styles.errorCard}>
-                <Text style={styles.errorText}>图片加载失败</Text>
+                <Text style={styles.errorText}>{t('viewer.imageLoadFailed')}</Text>
                 <InkButton
-                  label="重试"
+                  label={t('common.retry')}
                   variant="secondary"
                   onPress={() => {
                     setFailedKeys((prev) => ({ ...prev, [sourceKey]: false }));
@@ -964,7 +966,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
                   allowDownscaling={false}
                   cachePolicy="disk"
                   priority="high"
-                  accessibilityLabel={title ?? '全屏预览图片'}
+                  accessibilityLabel={title ?? t('viewer.imagePreview')}
                   onLoad={(event) => {
                     setLoadedKeys((prev) => (prev[sourceKey] ? prev : { ...prev, [sourceKey]: true }));
                     setFailedKeys((prev) => (!prev[sourceKey] ? prev : { ...prev, [sourceKey]: false }));
@@ -1004,7 +1006,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
           <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.topCircleShell}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="关闭"
+              accessibilityLabel={t('common.close')}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => undefined);
                 onClose();
@@ -1029,7 +1031,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
             <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.topCircleShell}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="更多操作"
+                accessibilityLabel={t('common.moreActions')}
                 accessibilityState={{ expanded: moreMenuOpen }}
                 onPress={() => {
                   void Haptics.selectionAsync().catch(() => undefined);
@@ -1049,7 +1051,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
           <>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="收起更多菜单"
+              accessibilityLabel={t('common.collapseMenu')}
               onPress={() => setMoreMenuOpen(false)}
               style={styles.popoverScrim}
             />

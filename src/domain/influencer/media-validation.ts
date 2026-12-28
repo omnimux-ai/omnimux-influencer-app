@@ -1,3 +1,4 @@
+import type { AppLocale } from './locale';
 import {
   DEFAULT_MUTATION_TIMEOUT_MS,
   fetchWithTimeout,
@@ -113,9 +114,16 @@ export type VideoValidationResult =
   | { status: 'needs_trim'; maxAllowedSec: number; reason: string }
   | { status: 'invalid'; reason: string };
 
-export function validateVideoCandidate(input: VideoCandidateInput): VideoValidationResult {
+export function validateVideoCandidate(
+  input: VideoCandidateInput,
+  locale: AppLocale = 'zh-CN',
+): VideoValidationResult {
+  const isEn = locale === 'en';
   if (input.container === 'other') {
-    return { status: 'invalid', reason: '仅支持 MP4 或 MOV 格式视频' };
+    return {
+      status: 'invalid',
+      reason: isEn ? 'Only MP4 or MOV videos are supported' : '仅支持 MP4 或 MOV 格式视频',
+    };
   }
   if (
     input.width < VIDEO_MIN_DIM ||
@@ -123,27 +131,48 @@ export function validateVideoCandidate(input: VideoCandidateInput): VideoValidat
     input.width > VIDEO_MAX_DIM ||
     input.height > VIDEO_MAX_DIM
   ) {
-    return { status: 'invalid', reason: '视频分辨率需在 300 至 6000 像素之间' };
+    return {
+      status: 'invalid',
+      reason: isEn
+        ? 'Video resolution must be between 300 and 6000 px'
+        : '视频分辨率需在 300 至 6000 像素之间',
+    };
   }
   const pixels = input.width * input.height;
   if (pixels < VIDEO_MIN_PIXELS || pixels > VIDEO_MAX_PIXELS) {
-    return { status: 'invalid', reason: '视频总像素超出支持范围' };
+    return {
+      status: 'invalid',
+      reason: isEn ? 'Video pixel count is outside the supported range' : '视频总像素超出支持范围',
+    };
   }
   const aspect = input.width / input.height;
   if (aspect < VIDEO_MIN_ASPECT || aspect > VIDEO_MAX_ASPECT) {
-    return { status: 'invalid', reason: '视频画面宽高比需在 0.4 至 2.5 之间' };
+    return {
+      status: 'invalid',
+      reason: isEn
+        ? 'Video aspect ratio must be between 0.4 and 2.5'
+        : '视频画面宽高比需在 0.4 至 2.5 之间',
+    };
   }
   if (input.fps != null && (input.fps < VIDEO_MIN_FPS || input.fps > VIDEO_MAX_FPS)) {
-    return { status: 'invalid', reason: '视频帧率需在 24 至 60 帧之间' };
+    return {
+      status: 'invalid',
+      reason: isEn ? 'Video frame rate must be between 24 and 60 fps' : '视频帧率需在 24 至 60 帧之间',
+    };
   }
   if (input.durationSec < MIN_VIDEO_SECONDS) {
-    return { status: 'invalid', reason: '参考视频时长不能少于 4 秒' };
+    return {
+      status: 'invalid',
+      reason: isEn ? 'Reference video must be at least 4 seconds long' : '参考视频时长不能少于 4 秒',
+    };
   }
   if (input.durationSec > MAX_VIDEO_SECONDS) {
     return {
       status: 'needs_trim',
       maxAllowedSec: MAX_VIDEO_SECONDS,
-      reason: '参考视频超过 30 秒，请裁剪至 4 至 30 秒',
+      reason: isEn
+        ? 'Reference video exceeds 30s. Trim it to 4 to 30 seconds.'
+        : '参考视频超过 30 秒，请裁剪至 4 至 30 秒',
     };
   }
   return { status: 'valid' };
@@ -176,16 +205,26 @@ export function normalizeUploadMimeType(
   return 'application/octet-stream';
 }
 
-export function validateImageCandidate(input: {
-  bytes: number;
-  mimeType: string;
-}): { ok: boolean; reason?: string } {
+export function validateImageCandidate(
+  input: {
+    bytes: number;
+    mimeType: string;
+  },
+  locale: AppLocale = 'zh-CN',
+): { ok: boolean; reason?: string } {
+  const isEn = locale === 'en';
   const mime = input.mimeType.toLowerCase().trim();
   if (!ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
-    return { ok: false, reason: '仅支持 JPG、PNG 或 WebP 格式图片' };
+    return {
+      ok: false,
+      reason: isEn ? 'Only JPG, PNG, or WebP images are supported' : '仅支持 JPG、PNG 或 WebP 格式图片',
+    };
   }
   if (!Number.isFinite(input.bytes) || input.bytes <= 0 || input.bytes > MAX_REFERENCE_IMAGE_BYTES) {
-    return { ok: false, reason: '单张参考图不能超过 5 MB' };
+    return {
+      ok: false,
+      reason: isEn ? 'Each reference image must be 5 MB or smaller' : '单张参考图不能超过 5 MB',
+    };
   }
   return { ok: true };
 }

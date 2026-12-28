@@ -20,6 +20,7 @@ import {
   clampFrameTimeSec,
   formatFrameTimeSec,
 } from '@/domain/influencer/style-extract';
+import { useT } from '@/i18n';
 import {
   captureNativeVideoFrameToFile,
   captureWebVideoFrameToFile,
@@ -185,6 +186,7 @@ export interface VideoFrameScrubberProps {
 export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFrameScrubberProps>(
   function VideoFrameScrubber({ video }, ref) {
     const accent = useThemeAccent();
+    const t = useT();
     const initialDurationSec = Math.max(0.5, video.durationSec || 10);
     const [resolvedDurationSec, setResolvedDurationSec] = useState(initialDurationSec);
     const [currentTimeSec, setCurrentTimeSec] = useState(() =>
@@ -300,7 +302,7 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
         }
         const player = playerRef.current;
         if (!player) {
-          throw new Error('视频播放器尚未就绪，请稍候重试');
+          throw new Error(t('scrubber.playerNotReady'));
         }
         const frame = await captureNativeVideoFrameToFile(player, safeTime, dur, 1080);
         return {
@@ -318,7 +320,7 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
         await asset.downloadAsync().catch(() => undefined);
         const resolvedUri = asset.localUri ?? asset.uri;
         if (!resolvedUri) {
-          throw new Error('模板画面加载失败，请从相册选取图片或视频');
+          throw new Error(t('scrubber.coverLoadFailed'));
         }
         return {
           uri: resolvedUri,
@@ -340,8 +342,8 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
         };
       }
 
-      throw new Error('当前模板缺少可截取的画面');
-    }, [currentTimeSec, resolvedDurationSec, video.cover, video.isRealVideo, video.uri]);
+      throw new Error(t('scrubber.missingFrame'));
+    }, [currentTimeSec, resolvedDurationSec, t, video.cover, video.isRealVideo, video.uri]);
 
     useImperativeHandle(
       ref,
@@ -398,7 +400,7 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
         <View style={styles.transportRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={playing ? '暂停播放' : '播放视频'}
+            accessibilityLabel={playing ? t('scrubber.pause') : t('scrubber.play')}
             disabled={!video.isRealVideo}
             onPress={togglePlayPause}
             style={({ pressed }) => [
@@ -416,7 +418,7 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="后退 0.1 秒"
+            accessibilityLabel={t('scrubber.stepBack')}
             onPress={() => seekToTime(currentTimeSec - 0.1)}
             style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed]}
           >
@@ -430,7 +432,7 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="前进 0.1 秒"
+            accessibilityLabel={t('scrubber.stepForward')}
             onPress={() => seekToTime(currentTimeSec + 0.1)}
             style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed]}
           >
@@ -448,7 +450,7 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
           onResponderGrant={(e) => handleStripSeekFromX(e.nativeEvent.locationX)}
           onResponderMove={(e) => handleStripSeekFromX(e.nativeEvent.locationX)}
           accessibilityRole="adjustable"
-          accessibilityLabel="视频帧时间轴滑块"
+          accessibilityLabel={t('scrubber.sliderA11y')}
         >
           <View style={styles.filmstripCells}>
             {sampleFramesToRender.map((frame, index) => (

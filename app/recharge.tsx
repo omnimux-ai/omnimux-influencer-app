@@ -55,7 +55,6 @@ export default function RechargeScreen() {
   const t = useT();
   const locale = useLocale();
   const fallbackCurrency = getDefaultCurrency();
-  const isGlobal = getAppEdition() === 'global';
   const goBack = useSafeBack('/');
   const focused = useIsFocused();
   const isGuest = useAuthStore((s) => s.isGuest);
@@ -220,7 +219,7 @@ export default function RechargeScreen() {
           dataMode === 'live' && !isGuest ? (
             <SpringPressable
               accessibilityRole="button"
-              accessibilityLabel="刷新星钻余额"
+              accessibilityLabel={t('billing.refreshBalanceA11y')}
               disabled={refreshingBalance}
               haptic
               onPress={() => void handleRefreshBalance()}
@@ -319,9 +318,7 @@ export default function RechargeScreen() {
             >
               {hasActiveSubscription
                 ? activeSubscriptionProduct?.title ?? billingMe?.subscription?.sku_code ?? ''
-                : isGlobal
-                  ? 'Starmiro Pro'
-                  : '星镜拍 星钻会员'}
+                : t('billing.titleWithBrand')}
             </Text>
             {hasActiveSubscription && resetDateText ? (
               <Text style={styles.heroResetText} numberOfLines={1}>

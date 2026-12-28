@@ -166,7 +166,18 @@ import {
   toStylingPublicReference,
   type PublicStyleCard,
 } from '@/domain/influencer/public-style-assets';
+import {
+  getArtStyleSubcategoryLabelLocalized,
+  getCloudSubcategoryLabelLocalized,
+  getMakeupIntensityLabelLocalized,
+  getStylingCategoryLabelLocalized,
+  getStylingOptionLabelLocalized,
+  getStylingPresetCategoryLabelLocalized,
+  getStylingPresetLabelLocalized,
+} from '@/domain/influencer/styling-labels-en';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
+import { useLocale, useT } from '@/i18n';
+import type { AppLocale } from '@/domain/influencer/app-edition';
 import type {
   IdentityAspectRatio,
   Selection,
@@ -344,13 +355,16 @@ function formatCredits(value: number): string {
     : rounded.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
 
-function buildPresetPreviewTarget(presetId: string | undefined): PreviewTargetState | null {
+function buildPresetPreviewTarget(
+  presetId: string | undefined,
+  locale: AppLocale = 'zh-CN',
+): PreviewTargetState | null {
   const desc = resolveStylingPresetPreview(presetId);
   if (!desc) return null;
   return {
     catId: desc.catId,
     itemId: desc.itemId,
-    title: desc.title,
+    title: getStylingPresetLabelLocalized(desc.itemId, desc.title, locale),
     imageSource: MEDIA_ASSETS[desc.previewAssetKey] as number,
     isContain: desc.isContain,
   };
@@ -393,6 +407,8 @@ function renderCategoryIcon(catId: string, active: boolean): ReactNode {
 
 export function StylingWorkbench(props: StylingWorkbenchProps) {
   const accent = useThemeAccent();
+  const t = useT();
+  const locale = useLocale();
   const insets = useSafeAreaInsets();
   const { width: winWidth } = useWindowDimensions();
   const { reduceMotion } = useAccessibilityPrefs();
@@ -734,9 +750,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     [activeTierSpec.modelId, activeTierSpec.resolution, billingMe],
   );
   const stylingPriceLabel = freeOnboardingSingleView
-    ? '限免 1 次'
+    ? t('styling.freeOnce')
     : dailyFreeStyling.free
-      ? `今日免费 剩余 ${dailyFreeStyling.remaining}/${dailyFreeStyling.limit}`
+      ? t('styling.dailyFreeBadge', {
+          remaining: dailyFreeStyling.remaining,
+          limit: dailyFreeStyling.limit,
+        })
       : formatCredits(quotedCredits);
 
   const effectiveSubmitAspectRatio: IdentityAspectRatio = isStudioSheet
@@ -1009,7 +1028,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         tags.push({
           catId,
           targetCatId,
-          label: `自选${getStylingCategoryLabel(catId)}`,
+          label: t('styleDock.customLabel', {
+            dim: getStylingCategoryLabelLocalized(catId, getStylingCategoryLabel(catId), locale),
+          }),
           locked: Boolean(locks[targetCatId]),
         });
         continue;
@@ -1018,7 +1039,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         tags.push({
           catId,
           targetCatId,
-          label: cloudRef.title || getStylingCategoryLabel(catId),
+          label:
+            cloudRef.title ||
+            getStylingCategoryLabelLocalized(catId, getStylingCategoryLabel(catId), locale),
           locked: Boolean(locks[targetCatId]),
         });
         continue;
@@ -1029,20 +1052,27 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         tags.push({
           catId,
           targetCatId,
-          label: getStylingOptionLabel(pickedOpt, opt?.label_en),
+          label: getStylingOptionLabelLocalized(
+            pickedOpt,
+            getStylingOptionLabel(pickedOpt, opt?.label_en),
+            locale,
+          ),
           locked: Boolean(locks[targetCatId]),
         });
       }
     }
     return tags;
-  }, [cloudArtStyle, cloudReferences, customUploads, locks, selection, taxonomy]);
+  }, [cloudArtStyle, cloudReferences, customUploads, locale, locks, selection, t, taxonomy]);
 
   const confirmMediaItems = useMemo(() => {
     const items: { key: string; label: string; source: string | number; isContain?: boolean }[] = [];
     subjects.forEach((subj, idx) => {
       items.push({
         key: `subject-${subj.id}`,
-        label: subjects.length > 1 ? `原片 ${idx + 1}` : '原片',
+        label:
+          subjects.length > 1
+            ? t('styling.subjectIndexed', { index: idx + 1 })
+            : t('compare.original'),
         source: subj.uri,
       });
     });
@@ -1053,11 +1083,20 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     if (activeRecipePreset) {
       items.push({
         key: `preset-${activeRecipePreset.id}`,
-        label: activeRecipePreset.label,
+        label: getStylingPresetLabelLocalized(
+          activeRecipePreset.id,
+          activeRecipePreset.label,
+          locale,
+        ),
         source: MEDIA_ASSETS[activeRecipePreset.previewAssetKey] as number,
       });
     }
     for (const menu of STYLING_MENU_CATEGORIES) {
+      const catLabel = getStylingCategoryLabelLocalized(
+        menu.id,
+        getStylingCategoryLabel(menu.id),
+        locale,
+      );
       if (
         menu.slot &&
         customUploads[menu.slot] &&
@@ -1065,7 +1104,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       ) {
         items.push({
           key: `custom-${menu.id}`,
-          label: `自选${getStylingCategoryLabel(menu.id)}`,
+          label: t('styleDock.customLabel', { dim: catLabel }),
           source: customUploads[menu.slot]!.uri,
           isContain: true,
         });
@@ -1075,7 +1114,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         (!isStudioSheet || isSlotAllowedInThreeView(menu.slot))
       ) {
         const ref = cloudReferences[menu.slot]!;
-        const baseLabel = ref.title || getStylingCategoryLabel(menu.id);
+        const baseLabel = ref.title || catLabel;
         const showIntensity =
           menu.slot === 'makeup' &&
           makeupIntensity !== DEFAULT_MAKEUP_INTENSITY &&
@@ -1085,7 +1124,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           });
         items.push({
           key: `cloud-${menu.id}`,
-          label: showIntensity ? `${baseLabel} ${getMakeupIntensityLabel(makeupIntensity)}` : baseLabel,
+          label: showIntensity
+            ? `${baseLabel} ${getMakeupIntensityLabelLocalized(makeupIntensity, getMakeupIntensityLabel(makeupIntensity), locale)}`
+            : baseLabel,
           source: ref.url,
           isContain: CLOUD_CONTAIN_SLOTS.has(menu.slot),
         });
@@ -1106,7 +1147,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         const opt = findStylingOption(taxonomy, 'body_type', bodyOptId);
         items.push({
           key: 'body_type',
-          label: getStylingOptionLabel(bodyOptId, opt?.label_en),
+          label: getStylingOptionLabelLocalized(
+            bodyOptId,
+            getStylingOptionLabel(bodyOptId, opt?.label_en),
+            locale,
+          ),
           source: bodyImg,
           isContain: true,
         });
@@ -1122,7 +1167,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         const opt = findStylingOption(taxonomy, 'furniture', furnitureOptId);
         items.push({
           key: 'furniture',
-          label: getStylingOptionLabel(furnitureOptId, opt?.label_en),
+          label: getStylingOptionLabelLocalized(
+            furnitureOptId,
+            getStylingOptionLabel(furnitureOptId, opt?.label_en),
+            locale,
+          ),
           source: furnitureImg,
           isContain: true,
         });
@@ -1135,11 +1184,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     cloudReferences,
     customUploads,
     isStudioSheet,
+    locale,
     makeupIntensity,
     selectedPresetId,
     selection.body_type,
     selection.furniture,
     subjects,
+    t,
     taxonomy,
   ]);
 
@@ -1181,7 +1232,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       const optId = selection[catId]?.[0];
       if (!optId) continue;
       const opt = findStylingOption(taxonomy, catId, optId);
-      const baseValueLabel = getStylingOptionLabel(optId, opt?.label_en);
+      const baseValueLabel = getStylingOptionLabelLocalized(
+        optId,
+        getStylingOptionLabel(optId, opt?.label_en),
+        locale,
+      );
       const showIntensity =
         catId === 'makeup' &&
         makeupIntensity !== DEFAULT_MAKEUP_INTENSITY &&
@@ -1191,18 +1246,22 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         });
       items.push({
         key: catId,
-        categoryLabel: getStylingCategoryLabel(catId),
+        categoryLabel: getStylingCategoryLabelLocalized(
+          catId,
+          getStylingCategoryLabel(catId),
+          locale,
+        ),
         valueLabel: showIntensity
-          ? `${baseValueLabel} ${getMakeupIntensityLabel(makeupIntensity)}`
+          ? `${baseValueLabel} ${getMakeupIntensityLabelLocalized(makeupIntensity, getMakeupIntensityLabel(makeupIntensity), locale)}`
           : baseValueLabel,
         swatch: opt?.swatch,
       });
     }
     return items;
-  }, [cloudArtStyle, cloudReferences, customUploads, isStudioSheet, makeupIntensity, selection, taxonomy]);
+  }, [cloudArtStyle, cloudReferences, customUploads, isStudioSheet, locale, makeupIntensity, selection, taxonomy]);
 
   const readinessCheck = useMemo(() => {
-    if (subjects.length === 0) return { ok: false, reason: '请先上传素颜原片' };
+    if (subjects.length === 0) return { ok: false, reason: t('styling.uploadSubjectFirst') };
     const placeholderRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
     for (const [k, v] of Object.entries(cloudReferences)) {
       const slot = k as StylingRefSlot;
@@ -1271,6 +1330,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     stylingBudget.maxSubjectImages,
     stylingBudget.maxTotalImages,
     subjects,
+    t,
     taxonomy,
   ]);
 
@@ -1328,7 +1388,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       : Math.max(1, activeBudget.allowedSubjectMax);
     if (limit <= 0) {
       showToast(
-        `原片与参考图合计最多 ${activeBudget.maxTotalImages} 张，请先移除部分图片`,
+        t('styling.totalLimitToast', { max: activeBudget.maxTotalImages }),
         'info',
       );
       return;
@@ -1345,7 +1405,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         return;
       }
       if (res.skippedCount > 0 && res.firstError) {
-        showToast(`已跳过 ${res.skippedCount} 张不符合要求的图片：${res.firstError}`, 'info');
+        showToast(
+          t('albumImport.skippedImages', {
+            count: res.skippedCount,
+            reason: res.firstError,
+          }),
+          'info',
+        );
       }
       const nextDrafts: StylingSubjectDraft[] = res.images.map((cand, idx) => ({
         id: makeSubjectDraftId(`subj-${idx}`),
@@ -1419,9 +1485,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             fallbackMime: 'image/jpeg',
           });
           if (metaInfo.bytes > 0) {
-            const check = validateImageCandidate(metaInfo);
+            const check = validateImageCandidate(metaInfo, locale);
             if (!check.ok) {
-              showToast(check.reason || '图片格式或大小不符合要求', 'error');
+              showToast(check.reason || t('onboarding.imageInvalid'), 'error');
               return;
             }
           }
@@ -1436,7 +1502,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           };
           if (subjects.length > 0 && subjects.length >= maxCap) {
             showToast(
-              `原片与参考图合计最多 ${activeBudget.maxTotalImages} 张，请先移除部分图片`,
+              t('styling.totalLimitToast', { max: activeBudget.maxTotalImages }),
               'info',
             );
             return;
@@ -1465,7 +1531,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       // Simulator fallback below
     }
     if (dataMode === 'live') {
-      showToast('相机不可用，请从相册选取照片', 'error');
+      showToast(t('styling.cameraUnavailable'), 'error');
       return;
     }
     if (subjects.length === 0) {
@@ -1474,7 +1540,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
     if (subjects.length >= maxCap) {
       showToast(
-        `原片与参考图合计最多 ${activeBudget.maxTotalImages} 张，请先移除部分图片`,
+        t('styling.totalLimitToast', { max: activeBudget.maxTotalImages }),
         'info',
       );
       return;
@@ -1546,7 +1612,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     const isReplacingExistingSlot = Boolean(customUploads[slot] || cloudReferences[slot]);
     if (!isReplacingExistingSlot && stylingBudget.totalCount >= stylingBudget.maxTotalImages) {
       showToast(
-        `原片与参考图合计最多 ${stylingBudget.maxTotalImages} 张，请先移除部分图片`,
+        t('styling.totalLimitToast', { max: stylingBudget.maxTotalImages }),
         'info',
       );
       return;
@@ -1568,9 +1634,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         fallbackMime: 'image/jpeg',
       });
       if (metaInfo.bytes > 0) {
-        const check = validateImageCandidate(metaInfo);
+        const check = validateImageCandidate(metaInfo, locale);
         if (!check.ok) {
-          showToast(check.reason || '参考图格式或大小不符合要求', 'error');
+          showToast(check.reason || t('styling.refInvalid'), 'error');
           return;
         }
       }
@@ -1702,8 +1768,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     if (remainingSlots <= 0) {
       showToast(
         !retouchBudget.retouchSupportsMultipleReferences
-          ? '当前服务端暂仅支持 1 张修图参考图'
-          : `原片与参考图合计最多 ${retouchBudget.maxTotalImages} 张，请先移除部分图片`,
+          ? t('styling.retouchSingleRefToast')
+          : t('styling.totalLimitToast', { max: retouchBudget.maxTotalImages }),
         'info',
       );
       return;
@@ -1720,7 +1786,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         return;
       }
       if (res.skippedCount > 0 && res.firstError) {
-        showToast(`已跳过 ${res.skippedCount} 张不符合要求的图片：${res.firstError}`, 'info');
+        showToast(
+          t('albumImport.skippedImages', {
+            count: res.skippedCount,
+            reason: res.firstError,
+          }),
+          'info',
+        );
       }
       setRetouchReferences((prev) => {
         const seen = new Set(prev.map((item) => subjectKey(item.uri)));
@@ -1747,8 +1819,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     if (retouchBudget.remainingRetouchReferenceSlots <= 0) {
       showToast(
         !retouchBudget.retouchSupportsMultipleReferences
-          ? '当前服务端暂仅支持 1 张修图参考图'
-          : `原片与参考图合计最多 ${retouchBudget.maxTotalImages} 张，请先移除部分图片`,
+          ? t('styling.retouchSingleRefToast')
+          : t('styling.totalLimitToast', { max: retouchBudget.maxTotalImages }),
         'info',
       );
       return;
@@ -1767,8 +1839,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     if (retouchBudget.remainingRetouchReferenceSlots <= 0) {
       showToast(
         !retouchBudget.retouchSupportsMultipleReferences
-          ? '当前服务端暂仅支持 1 张修图参考图'
-          : `原片与参考图合计最多 ${retouchBudget.maxTotalImages} 张，请先移除部分图片`,
+          ? t('styling.retouchSingleRefToast')
+          : t('styling.totalLimitToast', { max: retouchBudget.maxTotalImages }),
         'info',
       );
       return;
@@ -1780,6 +1852,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         maxReferences: retouchBudget.allowedRetouchReferenceMax,
         supportsMultipleReferences: retouchBudget.retouchSupportsMultipleReferences,
         maxTotalImages: retouchBudget.maxTotalImages,
+        locale,
       });
       if (!res.ok) {
         return prev;
@@ -1838,7 +1911,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       setPreviewTarget({
         catId: activeCloudSlot,
         itemId: key,
-        title: candidate.title || '云端素材',
+        title: candidate.title || t('styling.cloudAssetDefault'),
         imageSource: candidate.uri,
         isContain: Boolean(candidate.isContain || candidate.isStudioGrey),
         isStudioGrey: Boolean(candidate.isStudioGrey),
@@ -1853,7 +1926,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setPreviewTarget({
       catId: item.publicAsset?.usage ?? activeCloudSlot,
       itemId: key,
-      title: item.title || '修图参考图',
+      title: item.title || t('styling.retouchRefDefault'),
       imageSource: item.uri,
       isContain: Boolean(item.isContain || item.isStudioGrey),
       isStudioGrey: Boolean(item.isStudioGrey),
@@ -1869,18 +1942,18 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     if (retouchBudget.hasOverflow) {
       showToast(
         !retouchBudget.retouchSupportsMultipleReferences && retouchReferences.length > 1
-          ? '当前服务端暂仅支持 1 张修图参考图，请移除多余参考图'
+          ? t('styling.retouchSingleRefError')
           : retouchBudget.retouchSupportsMultipleReferences &&
               retouchReferences.length > retouchBudget.maxRetouchReferences
-            ? `修图参考图最多支持 ${retouchBudget.maxRetouchReferences} 张，请移除多余参考图`
-            : `原片与参考图合计最多 ${retouchBudget.maxTotalImages} 张，请先移除部分图片`,
+            ? t('styling.retouchMaxRefError', { max: retouchBudget.maxRetouchReferences })
+            : t('styling.totalLimitToast', { max: retouchBudget.maxTotalImages }),
         'error',
       );
       return;
     }
     Keyboard.dismiss();
     if (subjects.length === 0 || !subjectUri) {
-      showToast('请先上传需要修图的原片', 'info');
+      showToast(t('styling.uploadSubjectRetouch'), 'info');
       setPhotoSheetOpen(true);
       return;
     }
@@ -1979,8 +2052,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         : undefined;
       const isOnboardingLivePortrait = props.guideMode === 'onboarding_live_portrait';
       const title =
-        activePreset?.label ??
-        (activeRecipeTags[0]?.label || (isOnboardingLivePortrait ? '直播形象' : '定制妆造'));
+        (activePreset
+          ? getStylingPresetLabelLocalized(activePreset.id, activePreset.label, locale)
+          : undefined) ??
+        (activeRecipeTags[0]?.label ||
+          (isOnboardingLivePortrait
+            ? t('styling.defaultLiveLookTitle')
+            : t('styling.defaultCustomLookTitle')));
       const navigateToWorks = () => {
         prepareStudio('fresh');
         setGuideDismissed(true);
@@ -2262,7 +2340,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               <Pressable
                 key={subj.id}
                 accessibilityRole="button"
-                accessibilityLabel={`切换到第 ${idx + 1} 张原片`}
+                accessibilityLabel={t('styling.switchSubjectA11y', { index: idx + 1 })}
                 accessibilityState={{ selected: active }}
                 onPress={() => {
                   void Haptics.selectionAsync().catch(() => undefined);
@@ -2321,18 +2399,23 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               previewTarget.slot === activeSlot &&
               previewTarget.itemId === itemId,
           );
+          const activeMenuLabel = getStylingCategoryLabelLocalized(
+            activeMenuSpec.id,
+            activeMenuSpec.label,
+            locale,
+          );
           return (
             <Pressable
               key={`custom-upload-${activeSlot}`}
               accessibilityRole="button"
-              accessibilityLabel={`相册导入${activeMenuSpec.label}参考图`}
+              accessibilityLabel={t('styling.importRefA11y', { label: activeMenuLabel })}
               accessibilityState={{ selected: picked }}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => undefined);
                 setPreviewTarget({
                   catId: activeMenuSpec.id,
                   itemId,
-                  title: `自选${activeMenuSpec.label}`,
+                  title: t('styleDock.customLabel', { dim: activeMenuLabel }),
                   imageSource: activeImportedUpload.uri,
                   isContain: true,
                   isCustomUpload: true,
@@ -2368,7 +2451,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 style={[styles.tplName, (picked || previewing) && { color: accent.light, fontWeight: '600' }]}
                 numberOfLines={1}
               >
-                相册导入
+                {t('common.importFromAlbum')}
               </Text>
             </Pressable>
           );
@@ -2412,34 +2495,34 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     <>
       {opts?.showViewMode ? (
         <View style={styles.sheetSection}>
-          <Text style={styles.sheetFieldLabel}>出图视图</Text>
+          <Text style={styles.sheetFieldLabel}>{t('styling.outputView')}</Text>
           <SegmentedTrack<StylingOutputViewMode>
             value={outputViewMode}
             onChange={setOutputViewMode}
             options={[
-              { value: 'single', label: '单视图' },
-              { value: 'three_view', label: '三视图' },
-              { value: 'six_view', label: '六视图' },
+              { value: 'single', label: t('studio.viewSingle') },
+              { value: 'three_view', label: t('studio.viewThree') },
+              { value: 'six_view', label: t('studio.viewSix') },
             ]}
           />
         </View>
       ) : null}
 
       <View style={styles.sheetSection}>
-        <Text style={styles.sheetFieldLabel}>出图档位</Text>
+        <Text style={styles.sheetFieldLabel}>{t('styling.outputTier')}</Text>
         <SegmentedTrack<StylingGenerationTierId>
           value={tierId}
           onChange={setTierId}
           options={[
-            { value: 'fast', label: '快速 1K' },
-            { value: 'studio', label: '精修 2K' },
+            { value: 'fast', label: t('styling.tierFast') },
+            { value: 'studio', label: t('styling.tierStudio') },
           ]}
         />
       </View>
 
       {!(opts?.showViewMode && isStudioSheet) ? (
         <View style={styles.sheetSection}>
-          <Text style={styles.sheetFieldLabel}>画面比例</Text>
+          <Text style={styles.sheetFieldLabel}>{t('styling.aspectRatio')}</Text>
           <AspectRatioPicker
             value={effectiveAspectRatio}
             onChange={setAspectRatio}
@@ -2478,7 +2561,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               beforeSource={activeResultEntry.subjectUri}
               afterSource={activeResultEntry.imageUri}
               mode={compareMode}
-              beforeLabel="原片"
+              beforeLabel={t('compare.original')}
               afterLabel={activeResultEntry.title}
               onSelectMode={setCompareMode}
             />
@@ -2519,7 +2602,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 {subjectUri ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="返回素颜原片"
+                    accessibilityLabel={t('styling.backToSubjectA11y')}
                     onPress={() => setPreviewTarget(null)}
                     style={({ pressed }) => [styles.pipButton, pressed && styles.pipButtonPressed]}
                   >
@@ -2548,7 +2631,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                             { offset: '100%', color: COLORS.bgApp, opacity: 0.68 },
                           ]}
                         />
-                        <Text style={styles.pipLabelText}>原片</Text>
+                        <Text style={styles.pipLabelText}>{t('compare.original')}</Text>
                       </View>
                       <View pointerEvents="none" style={styles.pipInsetBorder} />
                     </View>
@@ -2561,14 +2644,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       style={styles.glassPill}
                     >
                       <Upload size={14} color={COLORS.textPrimary} />
-                      <Text style={styles.glassPillText}>上传原片</Text>
+                      <Text style={styles.glassPillText}>{t('styling.uploadSubject')}</Text>
                     </Pressable>
                   </GlassSurface>
                 ) : (
                   <GlassSurface variant="clear" interactive style={styles.previewCloseShell}>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="关闭预览"
+                      accessibilityLabel={t('styling.closePreviewA11y')}
                       onPress={() => setPreviewTarget(null)}
                       style={styles.previewClose}
                     >
@@ -2580,7 +2663,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="随机搭配"
+                      accessibilityLabel={t('styling.randomizeA11y')}
                       onPress={randomizeUnlocked}
                       style={styles.stageActionIconBtn}
                     >
@@ -2627,7 +2710,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           stylingBudget.totalCount >= stylingBudget.maxTotalImages
                         ) {
                           showToast(
-                            `原片与参考图合计最多 ${stylingBudget.maxTotalImages} 张，请先移除部分图片`,
+                            t('styling.totalLimitToast', { max: stylingBudget.maxTotalImages }),
                             'info',
                           );
                           return;
@@ -2705,7 +2788,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           subjects.length + nextRefCount > stylingBudget.maxTotalImages
                         ) {
                           showToast(
-                            `原片与参考图合计最多 ${stylingBudget.maxTotalImages} 张，请先移除部分图片`,
+                            t('styling.totalLimitToast', { max: stylingBudget.maxTotalImages }),
                             'info',
                           );
                           return;
@@ -2738,11 +2821,23 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         isPreviewSelected && { color: accent.onPrimary },
                       ]}
                     >
-                      {resolveStylingPreviewActionLabel({
-                        catId: previewTarget.catId,
-                        isSelected: isPreviewSelected,
-                        isCustomUpload: previewTarget.isCustomUpload,
-                      })}
+                      {(() => {
+                        if (previewTarget.catId === 'preset') {
+                          return isPreviewSelected
+                            ? t('styling.actionSelected')
+                            : t('styling.actionUsePreset');
+                        }
+                        if (isPreviewSelected) {
+                          return t('styling.actionCancelSelect');
+                        }
+                        return locale === 'en'
+                          ? t('styling.actionUse')
+                          : resolveStylingPreviewActionLabel({
+                              catId: previewTarget.catId,
+                              isSelected: isPreviewSelected,
+                              isCustomUpload: previewTarget.isCustomUpload,
+                            });
+                      })()}
                     </Text>
                   </Pressable>
                 </GlassSurface>
@@ -2793,14 +2888,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           <View style={styles.emptyIconCircle}>
                             <Camera size={24} color={COLORS.textMuted} />
                           </View>
-                          <Text style={styles.emptyTitle}>原片加载失败</Text>
+                          <Text style={styles.emptyTitle}>{t('styling.subjectLoadFailed')}</Text>
                           <Pressable
                             accessibilityRole="button"
                             onPress={() => setPhotoSheetOpen(true)}
                             style={styles.retryPill}
                           >
                             <RotateCcw size={14} color={COLORS.textPrimary} />
-                            <Text style={styles.retryPillText}>重新选取</Text>
+                            <Text style={styles.retryPillText}>{t('styling.repick')}</Text>
                           </Pressable>
                         </View>
                       ) : (
@@ -2825,7 +2920,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="添加更多原片"
+                        accessibilityLabel={t('styling.addMoreSubjectsA11y')}
                         onPress={() => setPhotoSheetOpen(true)}
                         style={styles.stageActionIconBtn}
                       >
@@ -2836,7 +2931,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="移除当前原片"
+                      accessibilityLabel={t('styling.removeSubjectA11y')}
                       onPress={() => handleRemoveSubject(safeActiveSubjectIndex)}
                       style={styles.stageActionIconBtn}
                     >
@@ -2847,7 +2942,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="随机搭配"
+                        accessibilityLabel={t('styling.randomizeA11y')}
                         onPress={randomizeUnlocked}
                         style={styles.stageActionIconBtn}
                       >
@@ -2897,15 +2992,15 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   <View style={styles.emptyIconCircle}>
                     <Camera size={24} color={accent.primary} />
                   </View>
-                  <Text style={styles.emptyTitle}>上传素颜原片</Text>
+                  <Text style={styles.emptyTitle}>{t('styling.uploadBareSubject')}</Text>
                   <View style={styles.emptyBtnsRow}>
                     <InkButton
-                      label="从相册选"
+                      label={t('styling.pickAlbumShort')}
                       onPress={() => void handlePickSubjectsFromAlbum('replace')}
                       style={{ flex: 1 }}
                     />
                     <InkButton
-                      label="立即拍照"
+                      label={t('styling.takePhotoNow')}
                       variant="secondary"
                       onPress={() => void handleTakeSubjectPhoto()}
                       style={{ flex: 1 }}
@@ -2921,7 +3016,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       }}
                       style={styles.sampleTextBtn}
                     >
-                      <Text style={[styles.sampleTextLabel, { color: accent.primary }]}>加载示例原片</Text>
+                      <Text style={[styles.sampleTextLabel, { color: accent.primary }]}>
+                        {t('styling.loadSample')}
+                      </Text>
                     </Pressable>
                   ) : null}
                 </Pressable>
@@ -2935,16 +3032,18 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   <Camera size={24} color={accent.primary} />
                 </View>
                 <Text style={styles.emptyTitle}>
-                  {props.guideMode === 'onboarding_live_portrait' ? '上传直播截图' : '上传素颜原片'}
+                  {props.guideMode === 'onboarding_live_portrait'
+                    ? t('styling.uploadLiveShot')
+                    : t('styling.uploadBareSubject')}
                 </Text>
                 <View style={styles.emptyBtnsRow}>
                   <InkButton
-                    label="从相册选"
+                    label={t('styling.pickAlbumShort')}
                     onPress={() => void handlePickSubjectsFromAlbum('replace')}
                     style={{ flex: 1 }}
                   />
                   <InkButton
-                    label="立即拍照"
+                    label={t('styling.takePhotoNow')}
                     variant="secondary"
                     onPress={() => void handleTakeSubjectPhoto()}
                     style={{ flex: 1 }}
@@ -2960,7 +3059,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                     }}
                     style={styles.sampleTextBtn}
                   >
-                    <Text style={[styles.sampleTextLabel, { color: accent.primary }]}>加载示例原片</Text>
+                    <Text style={[styles.sampleTextLabel, { color: accent.primary }]}>
+                      {t('styling.loadSample')}
+                    </Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -2984,8 +3085,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               <ActivityIndicator size="small" color={accent.primary} />
               <Text style={styles.generatingTitle}>
                 {stylingGeneration?.status === 'uploading'
-                  ? '上传原片中'
-                  : `生成造型中 ${stylingGeneration?.progress ?? 24}%`}
+                  ? t('styling.uploadingSubject')
+                  : t('styling.generatingPct', { pct: stylingGeneration?.progress ?? 24 })}
               </Text>
               <View style={styles.progressTrack}>
                 <View
@@ -3003,7 +3104,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             <View style={styles.generatingOverlay}>
               <AlertCircle size={22} color={COLORS.error} />
               <Text style={styles.errorText} numberOfLines={2}>
-                {stylingGeneration.error || '生成未完成'}
+                {stylingGeneration.error || t('styling.generateIncomplete')}
               </Text>
               <Pressable
                 accessibilityRole="button"
@@ -3011,7 +3112,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 style={styles.retryPill}
               >
                 <RotateCcw size={14} color={COLORS.textPrimary} />
-                <Text style={styles.retryPillText}>重试</Text>
+                <Text style={styles.retryPillText}>{t('common.retry')}</Text>
               </Pressable>
             </View>
           ) : null}
@@ -3029,9 +3130,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 onChange={setCompareMode}
                 style={styles.resultCompareTrack}
                 options={[
-                  { value: 'before', label: '看原片' },
-                  { value: 'split', label: '左右对比' },
-                  { value: 'after', label: '看成片' },
+                  { value: 'before', label: t('styling.viewBefore') },
+                  { value: 'split', label: t('styling.viewSplit') },
+                  { value: 'after', label: t('styling.viewAfter') },
                 ]}
               />
               {stylingHistory.length > 1 ? (
@@ -3076,7 +3177,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             </View>
             <View style={styles.resultFooter}>
               <InkButton
-                label="存为形象"
+                label={t('styling.saveAsLook')}
                 disabled={isResultBusy}
                 onPress={handleSaveLook}
               />
@@ -3087,7 +3188,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   onPress={handleRemakeFromLook}
                   style={styles.secFooterBtn}
                 >
-                  <Text style={styles.secFooterText}>去复刻</Text>
+                  <Text style={styles.secFooterText}>{t('styling.goRemake')}</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
@@ -3095,7 +3196,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   onPress={() => setStageMode('edit')}
                   style={styles.secFooterBtn}
                 >
-                  <Text style={styles.secFooterText}>微调重出</Text>
+                  <Text style={styles.secFooterText}>{t('styling.tweakAgain')}</Text>
                 </Pressable>
               </View>
             </View>
@@ -3111,14 +3212,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 </View>
                 <Text style={styles.guideStripText} numberOfLines={1}>
                   {activeGuideStep === 'pick_photo'
-                    ? '选 1 张直播截图，直出单视图形象'
-                    : '已预设单视图，生成设默认'}
+                    ? t('styling.guidePickPhoto')
+                    : t('styling.guideReady')}
                 </Text>
                 <View style={styles.guideStripActions}>
                   {activeGuideStep === 'ready_to_generate' ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="立即生成单视图形象"
+                      accessibilityLabel={t('styling.guideGenerateA11y')}
                       hitSlop={6}
                       onPress={() => {
                         void Haptics.selectionAsync().catch(() => undefined);
@@ -3128,12 +3229,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       }}
                       style={({ pressed }) => [styles.guideActionBtn, pressed && styles.pressed]}
                     >
-                      <Text style={styles.guideActionText}>立即生成</Text>
+                      <Text style={styles.guideActionText}>{t('styling.guideGenerate')}</Text>
                     </Pressable>
                   ) : null}
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="关闭引导提示"
+                    accessibilityLabel={t('styling.closeGuideA11y')}
                     hitSlop={6}
                     onPress={() => setGuideDismissed(true)}
                     style={({ pressed }) => [styles.guideCloseBtn, pressed && styles.pressed]}
@@ -3147,7 +3248,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
               <>
                 <View style={styles.templateTray}>
                   <View style={styles.cloudTrayHead}>
-                    <Text style={styles.cloudTrayTitle}>云端素材</Text>
+                    <Text style={styles.cloudTrayTitle}>{t('styling.cloudAssetsTitle')}</Text>
                     <Text style={styles.cloudTrayCount}>
                       {`${retouchReferences.length}/${retouchBudget.allowedRetouchReferenceMax}`}
                     </Text>
@@ -3180,7 +3281,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                 picked && { color: accent.onContainer, fontWeight: '600' },
                               ]}
                             >
-                              {cat.labelZh}
+                              {getCloudSubcategoryLabelLocalized(cat.id, cat.labelZh, locale)}
                             </Text>
                           </Pressable>
                         );
@@ -3222,7 +3323,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         >
                           {renderCategoryIcon(cat.id, active)}
                           <Text style={[styles.catMenuLabel, active && styles.catMenuLabelActive]}>
-                            {cat.label}
+                            {getStylingCategoryLabelLocalized(cat.id, cat.label, locale)}
                           </Text>
                           {hasPick ? (
                             <View style={[styles.catDot, { backgroundColor: accent.primary }]} />
@@ -3250,7 +3351,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   >
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`清除${activeMenuSpec.label}`}
+                      accessibilityLabel={t('styling.clearDimA11y', {
+                        label: getStylingCategoryLabelLocalized(
+                          activeMenuSpec.id,
+                          activeMenuSpec.label,
+                          locale,
+                        ),
+                      })}
                       accessibilityState={{ disabled: !canClearActiveCat }}
                       disabled={!canClearActiveCat}
                       hitSlop={4}
@@ -3271,7 +3378,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           !canClearActiveCat && styles.clearCatBtnTextDisabled,
                         ]}
                       >
-                        清除
+                        {t('styling.clearShort')}
                       </Text>
                     </Pressable>
 
@@ -3304,7 +3411,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                   picked && { color: accent.onContainer, fontWeight: '600' },
                                 ]}
                               >
-                                {cat.label}
+                                {getStylingPresetCategoryLabelLocalized(cat.id, cat.label, locale)}
                               </Text>
                             </Pressable>
                           );
@@ -3315,7 +3422,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         {(isLiveCloudSlot && activeSlot) || isLiveArtStyleCat ? (
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel="换一批"
+                            accessibilityLabel={t('styling.shuffleBatchA11y')}
                             hitSlop={4}
                             onPress={() => {
                               void Haptics.selectionAsync().catch(() => undefined);
@@ -3349,7 +3456,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         {activeMenuSpec.id !== 'preset' ? (
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel={activeCatLocked ? '解除锁定' : '锁定当前项'}
+                            accessibilityLabel={
+                              activeCatLocked
+                                ? t('styling.unlockItemA11y')
+                                : t('styling.lockItemA11y')
+                            }
                             accessibilityState={{ selected: activeCatLocked }}
                             hitSlop={4}
                             onPress={() => {
@@ -3372,7 +3483,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         {activeSlot && activeSlotSupported ? (
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel={hasCustomSlotUpload ? '重新导入自传图' : '自传图'}
+                            accessibilityLabel={
+                              hasCustomSlotUpload
+                                ? t('styling.reuploadRefA11y')
+                                : t('styling.uploadRefA11y')
+                            }
                             accessibilityState={{ selected: hasCustomSlotUpload }}
                             hitSlop={4}
                             onPress={() => void handlePickCustomReference(activeSlot)}
@@ -3438,7 +3553,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                 picked && { color: accent.onContainer, fontWeight: '600' },
                               ]}
                             >
-                              {cat.labelZh}
+                              {getCloudSubcategoryLabelLocalized(cat.id, cat.labelZh, locale)}
                             </Text>
                           </Pressable>
                         );
@@ -3472,7 +3587,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                 picked && { color: accent.onContainer, fontWeight: '600' },
                               ]}
                             >
-                              {cat.label}
+                              {getArtStyleSubcategoryLabelLocalized(cat.id, cat.label, locale)}
                             </Text>
                           </Pressable>
                         );
@@ -3512,7 +3627,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                 picked && { color: accent.onContainer, fontWeight: '600' },
                               ]}
                             >
-                              {cat.label}
+                              {getCloudSubcategoryLabelLocalized(cat.id, cat.label, locale)}
                             </Text>
                           </Pressable>
                         );
@@ -3541,17 +3656,26 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                   }) ? (
                     <View
                       style={styles.makeupIntensityBar}
-                      accessibilityLabel="妆感浓淡"
+                      accessibilityLabel={t('styling.makeupIntensityA11y')}
                     >
-                      <Text style={styles.makeupIntensityLabel}>浓淡</Text>
+                      <Text style={styles.makeupIntensityLabel}>
+                        {t('styling.makeupIntensityLabel')}
+                      </Text>
                       <View style={styles.makeupIntensityTrack}>
                         {MAKEUP_INTENSITY_OPTIONS.map((opt) => {
                           const active = makeupIntensity === opt.id;
+                          const intensityLabel = getMakeupIntensityLabelLocalized(
+                            opt.id,
+                            opt.labelZh,
+                            locale,
+                          );
                           return (
                             <Pressable
                               key={opt.id}
                               accessibilityRole="button"
-                              accessibilityLabel={`妆感${opt.labelZh}`}
+                              accessibilityLabel={t('styling.makeupIntensityItemA11y', {
+                                label: intensityLabel,
+                              })}
                               accessibilityState={{ selected: active }}
                               hitSlop={4}
                               onPress={() => {
@@ -3569,7 +3693,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                   active && { color: accent.onContainer, fontWeight: '600' },
                                 ]}
                               >
-                                {opt.labelZh}
+                                {intensityLabel}
                               </Text>
                             </Pressable>
                           );
@@ -3605,7 +3729,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                 picked && { color: accent.onContainer, fontWeight: '600' },
                               ]}
                             >
-                              {getStylingOptionLabel(opt.id, opt.label_en)}
+                              {getStylingOptionLabelLocalized(
+                                opt.id,
+                                getStylingOptionLabel(opt.id, opt.label_en),
+                                locale,
+                              )}
                             </Text>
                           </Pressable>
                         );
@@ -3619,7 +3747,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       const picked = selection[currentCatId]?.[0] === opt.id;
                       const previewing =
                         previewTarget?.catId === currentCatId && previewTarget.itemId === opt.id;
-                      const label = getStylingOptionLabel(opt.id, opt.label_en);
+                      const label = getStylingOptionLabelLocalized(
+                        opt.id,
+                        getStylingOptionLabel(opt.id, opt.label_en),
+                        locale,
+                      );
                       const builtInImage = resolveBuiltInOptionImage(currentCatId, opt.id);
                       const isPropCard = currentCatId === 'furniture';
 
@@ -3753,20 +3885,24 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                               </View>
                             ) : artStyleCatalog.error ? (
                               <View style={styles.cloudStateBox}>
-                                <Text style={styles.cloudStateText}>风格加载失败</Text>
+                                <Text style={styles.cloudStateText}>
+                                  {t('styling.stylesLoadFailed')}
+                                </Text>
                                 <Pressable
                                   accessibilityRole="button"
-                                  accessibilityLabel="重试加载风格"
+                                  accessibilityLabel={t('styling.retryStylesA11y')}
                                   onPress={() => artStyleCatalog.refresh()}
                                   style={styles.cloudRetryBtn}
                                 >
                                   <RotateCcw size={13} color={COLORS.textPrimary} />
-                                  <Text style={styles.cloudRetryText}>重试</Text>
+                                  <Text style={styles.cloudRetryText}>{t('common.retry')}</Text>
                                 </Pressable>
                               </View>
                             ) : (
                               <View style={styles.cloudStateBox}>
-                                <Text style={styles.cloudStateText}>暂无可用风格</Text>
+                                <Text style={styles.cloudStateText}>
+                                  {t('styling.stylesEmpty')}
+                                </Text>
                               </View>
                             )
                           }
@@ -3918,20 +4054,24 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                               </View>
                             ) : cloudCatalog.error ? (
                               <View style={styles.cloudStateBox}>
-                                <Text style={styles.cloudStateText}>素材加载失败</Text>
+                                <Text style={styles.cloudStateText}>
+                                  {t('styling.assetsLoadFailed')}
+                                </Text>
                                 <Pressable
                                   accessibilityRole="button"
-                                  accessibilityLabel="重试加载素材"
+                                  accessibilityLabel={t('styling.retryAssetsA11y')}
                                   onPress={() => cloudCatalog.refresh()}
                                   style={styles.cloudRetryBtn}
                                 >
                                   <RotateCcw size={13} color={COLORS.textPrimary} />
-                                  <Text style={styles.cloudRetryText}>重试</Text>
+                                  <Text style={styles.cloudRetryText}>{t('common.retry')}</Text>
                                 </Pressable>
                               </View>
                             ) : (
                               <View style={styles.cloudStateBox}>
-                                <Text style={styles.cloudStateText}>暂无可用素材</Text>
+                                <Text style={styles.cloudStateText}>
+                                  {t('styling.assetsEmpty')}
+                                </Text>
                               </View>
                             )
                           }
@@ -4073,7 +4213,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                     if (dataMode === 'mock' && !subjectUri) {
                                       applyPresetSelection(preset.id);
                                     }
-                                    setPreviewTarget(buildPresetPreviewTarget(preset.id));
+                                    setPreviewTarget(buildPresetPreviewTarget(preset.id, locale));
                                   }}
                                   style={styles.tplCard}
                                 >
@@ -4107,7 +4247,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                     ]}
                                     numberOfLines={1}
                                   >
-                                    {preset.label}
+                                    {getStylingPresetLabelLocalized(preset.id, preset.label, locale)}
                                   </Text>
                                 </Pressable>
                               );
@@ -4160,14 +4300,16 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                         }
                         setActiveCat(cat.id);
                         setPreviewTarget(
-                          cat.id === 'preset' ? buildPresetPreviewTarget(selectedPresetId) : null,
+                          cat.id === 'preset'
+                            ? buildPresetPreviewTarget(selectedPresetId, locale)
+                            : null,
                         );
                       }}
                       style={[styles.catMenuItem, active && styles.catMenuItemActive]}
                     >
                       {renderCategoryIcon(cat.id, active)}
                       <Text style={[styles.catMenuLabel, active && styles.catMenuLabelActive]}>
-                        {cat.label}
+                        {getStylingCategoryLabelLocalized(cat.id, cat.label, locale)}
                       </Text>
                       {hasPick && cat.id !== 'preset' ? (
                         <View style={[styles.catDot, { backgroundColor: accent.primary }]} />
@@ -4193,7 +4335,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         return (
           <BottomSheetModal
             visible={retouchSourceSheetOpen}
-            title="添加参考图"
+            title={t('styling.addRefTitle')}
             presentation="overlay"
             avoidKeyboard={false}
             onClose={() => setRetouchSourceSheetOpen(false)}
@@ -4201,13 +4343,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             <View style={styles.sheetGap}>
               {retouchSourceOptions.showCloudAssets ? (
                 <InkButton
-                  label="云端素材"
+                  label={t('styling.cloudAssetsTitle')}
                   icon={<Cloud size={18} color={accent.onPrimary} strokeWidth={2} />}
                   onPress={handleEnterRetouchCloudPick}
                 />
               ) : null}
               <InkButton
-                label="从相册选取"
+                label={t('common.pickFromAlbum')}
                 variant={retouchSourceOptions.albumVariant}
                 icon={
                   <Images
@@ -4227,7 +4369,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 }}
               />
               <InkButton
-                label="爆款模板截取"
+                label={t('styling.templateFrameBtn')}
                 variant="secondary"
                 icon={<Clapperboard size={18} color={COLORS.textPrimary} strokeWidth={1.9} />}
                 onPress={handleOpenRetouchTemplateFrameSheet}
@@ -4249,10 +4391,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         visible={photoSheetOpen}
         title={
           props.guideMode === 'onboarding_live_portrait'
-            ? '选择直播截图'
+            ? t('styling.pickLiveShotTitle')
             : subjects.length > 0 && !isSubjectImageFailed
-              ? '添加原片'
-              : '素颜基准原片'
+              ? t('styling.addSubjectTitle')
+              : t('styling.baseSubjectTitle')
         }
         presentation="overlay"
         avoidKeyboard={false}
@@ -4261,14 +4403,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         <View style={styles.sheetGap}>
           {subjects.length > 0 && activeBudget.remainingSubjectSlots > 0 ? (
             <InkButton
-              label="从相册添加"
+              label={t('styling.addFromAlbum')}
               loading={pickingSubjects}
               onPress={() => void handlePickSubjectsFromAlbum('append')}
             />
           ) : null}
           {subjects.length === 0 || isSubjectImageFailed ? (
             <InkButton
-              label={subjects.length > 0 ? '重新选取' : '从相册选取'}
+              label={subjects.length > 0 ? t('styling.repick') : t('common.pickFromAlbum')}
               variant={
                 subjects.length > 0 && activeBudget.remainingSubjectSlots > 0
                   ? 'secondary'
@@ -4282,14 +4424,14 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           ) : null}
           {subjects.length === 0 || activeBudget.remainingSubjectSlots > 0 ? (
             <InkButton
-              label="立即拍照"
+              label={t('styling.takePhotoNow')}
               variant="secondary"
               onPress={() => void handleTakeSubjectPhoto()}
             />
           ) : null}
           {dataMode === 'mock' && subjects.length === 0 ? (
             <InkButton
-              label="加载示例原片"
+              label={t('styling.loadSample')}
               variant="secondary"
               onPress={() => {
                 replaceWithSingleSubject(MEDIA_ASSETS.starmiroModelBase as number, {
@@ -4308,7 +4450,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
       <BottomSheetModal
         visible={confirmSheetOpen}
-        title="确认生成清单"
+        title={t('styling.confirmSheetTitle')}
         presentation="overlay"
         avoidKeyboard={false}
         onClose={() => {
@@ -4323,7 +4465,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         }
         footer={
           <InkButton
-            label="开始生成"
+            label={t('styling.startGenerate')}
             trailingIcon={
               freeOnboardingSingleView || dailyFreeStyling.free ? undefined : (
                 <Gem size={14} color={accent.onPrimary} />
@@ -4397,7 +4539,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             multiline
             numberOfLines={3}
             textAlignVertical="top"
-            placeholder="补充细节要求，如保留眼下小痣、光线更自然偏暖"
+            placeholder={t('styling.promptPlaceholder')}
             placeholderTextColor={COLORS.textMuted}
             maxLength={500}
             style={styles.promptField}
@@ -4409,13 +4551,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       {/* app/identity-studio.tsx already wraps StylingWorkbench in KeyboardAvoidingView. */}
       <BottomSheetModal
         visible={retouchSpecSheetOpen}
-        title="出图设置"
+        title={t('styling.specSheetTitle')}
         presentation="overlay"
         avoidKeyboard={false}
         onClose={() => setRetouchSpecSheetOpen(false)}
         footer={
           <InkButton
-            label="完成"
+            label={t('common.done')}
             onPress={() => setRetouchSpecSheetOpen(false)}
             style={{ flex: 1 }}
           />

@@ -1,4 +1,5 @@
 import type { DataMode } from '@/config/env';
+import type { AppLocale } from './app-edition';
 import {
   inferLocalWorkFileExtension,
   isLocalImportedTask,
@@ -64,9 +65,20 @@ export const VIDEO_UPSCALE_MODEL_LABELS: Record<string, string> = {
   'volc-video-upscale-fast': '快速高清',
 };
 
+export const VIDEO_UPSCALE_MODEL_LABELS_EN: Record<string, string> = {
+  'volc-video-upscale-gen': 'Detail',
+  'volc-video-upscale-standard': 'Standard',
+  'volc-video-upscale-fast': 'Fast',
+};
+
 export const IMAGE_UPSCALE_MODEL_LABELS: Record<string, string> = {
   'nano-banana-3': '细节精修',
   'volc-image-upscale': '快速高清',
+};
+
+export const IMAGE_UPSCALE_MODEL_LABELS_EN: Record<string, string> = {
+  'nano-banana-3': 'Detail',
+  'volc-image-upscale': 'Fast',
 };
 
 export const VIDEO_UPSCALE_SCENE_LABELS: Record<string, string> = {
@@ -77,9 +89,22 @@ export const VIDEO_UPSCALE_SCENE_LABELS: Record<string, string> = {
   old_film: '老电影',
 };
 
+export const VIDEO_UPSCALE_SCENE_LABELS_EN: Record<string, string> = {
+  common: 'General',
+  ugc: 'Daily Clip',
+  short_series: 'Short Drama',
+  aigc: 'AI Video',
+  old_film: 'Vintage',
+};
+
 export const VIDEO_UPSCALE_STYLE_LABELS: Record<string, string> = {
   hd: '高清',
   natural: '自然',
+};
+
+export const VIDEO_UPSCALE_STYLE_LABELS_EN: Record<string, string> = {
+  hd: 'Crisp HD',
+  natural: 'Natural',
 };
 
 export const VIDEO_UPSCALE_BITRATE_LABELS: Record<string, string> = {
@@ -87,6 +112,37 @@ export const VIDEO_UPSCALE_BITRATE_LABELS: Record<string, string> = {
   medium: '均衡',
   high: '高画质',
 };
+
+export const VIDEO_UPSCALE_BITRATE_LABELS_EN: Record<string, string> = {
+  low: 'Compact',
+  medium: 'Balanced',
+  high: 'High',
+};
+
+export function getVideoUpscaleModelOptionLabel(id: string, locale: AppLocale = 'zh-CN'): string {
+  const table = locale === 'en' ? VIDEO_UPSCALE_MODEL_LABELS_EN : VIDEO_UPSCALE_MODEL_LABELS;
+  return table[id] ?? id;
+}
+
+export function getImageUpscaleModelOptionLabel(id: string, locale: AppLocale = 'zh-CN'): string {
+  const table = locale === 'en' ? IMAGE_UPSCALE_MODEL_LABELS_EN : IMAGE_UPSCALE_MODEL_LABELS;
+  return table[id] ?? id;
+}
+
+export function getVideoUpscaleSceneLabel(scene: string, locale: AppLocale = 'zh-CN'): string {
+  const table = locale === 'en' ? VIDEO_UPSCALE_SCENE_LABELS_EN : VIDEO_UPSCALE_SCENE_LABELS;
+  return table[scene] ?? scene;
+}
+
+export function getVideoUpscaleStyleLabel(style: string, locale: AppLocale = 'zh-CN'): string {
+  const table = locale === 'en' ? VIDEO_UPSCALE_STYLE_LABELS_EN : VIDEO_UPSCALE_STYLE_LABELS;
+  return table[style] ?? style;
+}
+
+export function getVideoUpscaleBitrateLabel(level: string, locale: AppLocale = 'zh-CN'): string {
+  const table = locale === 'en' ? VIDEO_UPSCALE_BITRATE_LABELS_EN : VIDEO_UPSCALE_BITRATE_LABELS;
+  return table[level] ?? level;
+}
 
 export const DEFAULT_VIDEO_UPSCALE_OPTIONS: VideoUpscaleCapabilityOptions = {
   defaultModel: 'volc-video-upscale-gen',

@@ -4,6 +4,8 @@ import {
   type AppLocale,
 } from './app-edition';
 
+export type { AppLocale };
+
 export type LocalePreference = 'system' | AppLocale;
 
 export const LOCALE_PREFERENCE_STORAGE_KEY = 'starmiro_locale_pref_v1';

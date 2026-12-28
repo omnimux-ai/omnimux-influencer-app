@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import {
   DEFAULT_PRICING_CONFIG,
   extractGatewayVideoQualityTierPrices,
@@ -295,8 +297,12 @@ describe('remake video quality pricing, availability, and UI contracts', () => {
     expect(remakeSrc).not.toContain('showCredits');
     expect(remakeSrc).not.toContain('onCreditsPress');
     expect(remakeSrc).toContain('rightAccessory=');
-    expect(remakeSrc).toContain('>生成<');
-    expect(remakeSrc).toContain('accessibilityLabel="生成视频"');
+    expect(remakeSrc).toContain("{t('common.generate')}");
+    expect(ZH_CN_MESSAGES['common.generate']).toBe('生成');
+    expect(EN_MESSAGES['common.generate']).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    expect(remakeSrc).toContain("accessibilityLabel={t('remake.generateVideoA11y')}");
+    expect(ZH_CN_MESSAGES['remake.generateVideoA11y']).toBe('生成视频');
+    expect(EN_MESSAGES['remake.generateVideoA11y']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(remakeSrc).not.toContain('styles.footer');
     expect(remakeSrc).toContain('paddingBottom: Math.max(insets.bottom');
     expect(remakeSrc).toContain('<RemakeGenerateSheet');
@@ -304,10 +310,14 @@ describe('remake video quality pricing, availability, and UI contracts', () => {
     expect(remakeSrc).toContain('qualityTier: effectiveQualityTier');
 
     expect(sheetSrc).toContain('presentation="overlay"');
-    expect(sheetSrc).toContain('title="选择视频质量"');
+    expect(sheetSrc).toContain("title={t('remakeSheet.chooseQuality')}");
+    expect(ZH_CN_MESSAGES['remakeSheet.chooseQuality']).toBe('选择视频质量');
+    expect(EN_MESSAGES['remakeSheet.chooseQuality']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(sheetSrc).toContain('accessibilityRole="radio"');
     expect(sheetSrc).toContain('checked: selected');
-    expect(sheetSrc).toContain("'确认生成'");
+    expect(sheetSrc).toContain("t('remakeSheet.confirmGenerate')");
+    expect(ZH_CN_MESSAGES['remakeSheet.confirmGenerate']).toBe('确认生成');
+    expect(EN_MESSAGES['remakeSheet.confirmGenerate']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(sheetSrc).toContain("fontVariant: ['tabular-nums']");
     expect(sheetSrc).toContain('minHeight: 56');
     expect(sheetSrc).not.toContain('·');

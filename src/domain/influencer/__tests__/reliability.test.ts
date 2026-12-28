@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import { GatewayError } from '../../../services/api/gateway-client';
 import {
   MAX_HIDDEN_WORK_IDS,
@@ -173,7 +175,10 @@ describe('Batch 1 store & service resilience contracts', () => {
 
     expect(authStoreSrc).toContain('shouldClearTokenOnBootstrapError');
     expect(authStoreSrc).toContain('INITIAL_DATA_MODE');
-    expect(authStoreSrc).toContain("'星镜拍账户'");
+    expect(authStoreSrc).toContain("tActive('store.auth.accountFallback')");
+    expect(ZH_CN_MESSAGES['store.auth.accountFallback']).toBe('星镜拍账户');
+    expect(EN_MESSAGES['store.auth.accountFallback']).toBeTruthy();
+    expect(EN_MESSAGES['store.auth.accountFallback']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(authStoreSrc).toContain('bootstrapError');
     expect(authStoreSrc).toContain('awaitingWalletRefresh');
     expect(authStoreSrc).not.toContain('已切换至离线 Mock 演示模式');

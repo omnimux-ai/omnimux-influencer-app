@@ -24,11 +24,13 @@ import {
   LOCALE_OPTION_ORDER,
   type LocalePreference,
 } from '@/domain/influencer/locale';
+import { localizeIdentityName } from '@/domain/influencer/mock-catalog-en';
 import {
+  getThemeAccentLabel,
   THEME_ACCENT_ORDER,
   THEME_ACCENT_PALETTES,
 } from '@/domain/influencer/theme-accent';
-import { useT } from '@/i18n';
+import { useLocale, useT } from '@/i18n';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAdminPublishStore } from '@/stores/admin-publish-store';
 import { useAppUpdateStore } from '@/stores/app-update-store';
@@ -45,11 +47,13 @@ export default function MeScreen() {
   const router = useRouter();
   const focused = useIsFocused();
   const accent = useThemeAccent();
+  const locale = useLocale();
   const t = useT();
   const supportsLanguageSwitch = getEditionCapabilities().supportedLocales.length > 1;
   const localePreference = useLocaleStore((s) => s.preference);
   const setLocalePreference = useLocaleStore((s) => s.setLocalePreference);
   const accentId = useThemeStore((s) => s.accentId);
+  const accentLabel = getThemeAccentLabel(accentId, locale);
   const setAccentId = useThemeStore((s) => s.setAccentId);
   const isGuest = useAuthStore((s) => s.isGuest);
   const username = useAuthStore((s) => s.username);
@@ -111,13 +115,16 @@ export default function MeScreen() {
     mockAdminEnabled,
   });
   const contactMasked = !isGuest ? (phoneMasked || emailMasked) : null;
+  const defaultIdentityName = defaultIdentity
+    ? localizeIdentityName(defaultIdentity.id, defaultIdentity.name, locale)
+    : null;
   const accountSubtitle = contactMasked
-    ? defaultIdentity
-      ? `${contactMasked} ${defaultIdentity.name}`
+    ? defaultIdentityName
+      ? `${contactMasked} ${defaultIdentityName}`
       : contactMasked
-    : defaultIdentity
-      ? `默认形象 ${defaultIdentity.name}`
-      : '点击进入个人形象库';
+    : defaultIdentityName
+      ? t('me.defaultIdentity', { name: defaultIdentityName })
+      : t('me.identitiesHint');
 
   if (prevFocused !== focused) {
     setPrevFocused(focused);
@@ -192,7 +199,7 @@ export default function MeScreen() {
   return (
     <View style={styles.root}>
       <OverlayHeader
-        title="我的"
+        title={t('me.title')}
         leftKind="back"
         fallbackHref="/"
       />
@@ -208,7 +215,7 @@ export default function MeScreen() {
         <View style={styles.accountCard}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="我的形象"
+            accessibilityLabel={t('me.myIdentities')}
             onPress={() => router.push('/identities')}
             style={({ pressed }) => [styles.accountLeft, pressed && styles.pressed]}
           >
@@ -224,7 +231,7 @@ export default function MeScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.accountName} numberOfLines={1}>
-                {isGuest ? '游客模式' : username || '星镜拍账户'}
+                {isGuest ? t('me.guest') : username || t('me.accountFallback')}
               </Text>
               <Text style={styles.accountSub} numberOfLines={1}>
                 {accountSubtitle}
@@ -232,7 +239,7 @@ export default function MeScreen() {
             </View>
           </Pressable>
           <InkButton
-            label={isGuest ? '登录' : dataMode === 'mock' ? '重置额度' : '退出登录'}
+            label={isGuest ? t('me.signIn') : dataMode === 'mock' ? t('me.resetCredits') : t('me.signOut')}
             variant="secondary"
             onPress={() => {
               if (isGuest) openLoginGate('account');
@@ -253,26 +260,26 @@ export default function MeScreen() {
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="重试连接账户"
+              accessibilityLabel={t('me.retryConnectA11y')}
               disabled={retryingAccount}
               onPress={() => void handleRetryAccount()}
               style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
             >
               <Text style={[styles.retryText, { color: accent.primary }]}>
-                {retryingAccount ? '连接中' : '重试'}
+                {retryingAccount ? t('me.connecting') : t('common.retry')}
               </Text>
             </Pressable>
           </View>
         ) : null}
 
         <View style={styles.walletCard}>
-          <Text style={styles.walletLabel}>星钻余额</Text>
+          <Text style={styles.walletLabel}>{t('currency.balanceLabel')}</Text>
           <View style={styles.walletValueRow}>
             <Gem size={24} color={accent.primary} />
             <Text style={styles.walletNum}>{isGuest ? 0 : credits}</Text>
           </View>
           <InkButton
-            label="充值星钻"
+            label={t('currency.topUp')}
             onPress={() => router.push('/recharge')}
           />
         </View>
@@ -282,17 +289,17 @@ export default function MeScreen() {
             <>
               <SpringPressable
                 accessibilityRole="button"
-                accessibilityLabel={`邀请好友得星钻，各得 ${referralRewardCredits} 星钻`}
+                accessibilityLabel={t('me.inviteA11y', { credits: referralRewardCredits })}
                 haptic
                 pressScale={0.985}
                 onPress={() => router.push('/invite')}
                 style={styles.groupedNavRow}
                 pressedStyle={styles.groupedNavRowPressed}
               >
-                <Text style={styles.rowTitle}>邀请好友得星钻</Text>
+                <Text style={styles.rowTitle}>{t('me.inviteFriends')}</Text>
                 <View style={styles.navRight}>
                   <Text style={[styles.publishActiveText, { color: accent.primary }]}>
-                    {`各得 ${referralRewardCredits} 星钻`}
+                    {t('me.inviteRewardShort', { credits: referralRewardCredits })}
                   </Text>
                   <ChevronRight size={16} color={COLORS.textMuted} />
                 </View>
@@ -304,14 +311,14 @@ export default function MeScreen() {
 
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel="我的形象"
+            accessibilityLabel={t('me.myIdentities')}
             haptic
             pressScale={0.985}
             onPress={() => router.push('/identities')}
             style={styles.groupedNavRow}
             pressedStyle={styles.groupedNavRowPressed}
           >
-            <Text style={styles.rowTitle}>我的形象</Text>
+            <Text style={styles.rowTitle}>{t('me.myIdentities')}</Text>
             <ChevronRight size={16} color={COLORS.textMuted} />
           </SpringPressable>
 
@@ -319,14 +326,14 @@ export default function MeScreen() {
 
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel="我的作品"
+            accessibilityLabel={t('me.myWorks')}
             haptic
             pressScale={0.985}
             onPress={() => router.push('/works')}
             style={styles.groupedNavRow}
             pressedStyle={styles.groupedNavRowPressed}
           >
-            <Text style={styles.rowTitle}>我的作品</Text>
+            <Text style={styles.rowTitle}>{t('me.myWorks')}</Text>
             <ChevronRight size={16} color={COLORS.textMuted} />
           </SpringPressable>
 
@@ -336,7 +343,9 @@ export default function MeScreen() {
               <SpringPressable
                 accessibilityRole="button"
                 accessibilityLabel={
-                  activePublishCount > 0 ? `发布模板，处理中 ${activePublishCount}` : '发布模板'
+                  activePublishCount > 0
+                    ? t('me.publishA11yActive', { count: activePublishCount })
+                    : t('me.publishTemplate')
                 }
                 haptic
                 pressScale={0.985}
@@ -344,11 +353,11 @@ export default function MeScreen() {
                 style={styles.groupedNavRow}
                 pressedStyle={styles.groupedNavRowPressed}
               >
-                <Text style={styles.rowTitle}>发布模板</Text>
+                <Text style={styles.rowTitle}>{t('me.publishTemplate')}</Text>
                 <View style={styles.navRight}>
                   {activePublishCount > 0 ? (
                     <Text style={[styles.publishActiveText, { color: accent.primary }]}>
-                      {`处理中 ${activePublishCount}`}
+                      {t('me.publishActive', { count: activePublishCount })}
                     </Text>
                   ) : null}
                   <ChevronRight size={16} color={COLORS.textMuted} />
@@ -361,7 +370,7 @@ export default function MeScreen() {
 
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel={`主题色，当前${accent.label}`}
+            accessibilityLabel={t('me.themeAccentA11y', { label: accentLabel })}
             accessibilityState={{ expanded: themePickerOpen }}
             haptic
             pressScale={0.985}
@@ -369,7 +378,7 @@ export default function MeScreen() {
             style={styles.groupedNavRow}
             pressedStyle={styles.groupedNavRowPressed}
           >
-            <Text style={styles.rowTitle}>主题色</Text>
+            <Text style={styles.rowTitle}>{t('me.themeAccent')}</Text>
             <View style={styles.navRight}>
               {!themePickerOpen ? (
                 <>
@@ -380,7 +389,7 @@ export default function MeScreen() {
                     ]}
                   />
                   <Text style={styles.themeCurrentLabel} numberOfLines={1}>
-                    {accent.label}
+                    {accentLabel}
                   </Text>
                 </>
               ) : null}
@@ -395,7 +404,7 @@ export default function MeScreen() {
           {themePickerOpen ? (
             <View
               accessibilityRole="radiogroup"
-              accessibilityLabel="主题色选项"
+              accessibilityLabel={t('me.themeAccentOptionsA11y')}
               style={styles.themeSwatchPanel}
             >
               <View style={styles.swatchRow}>
@@ -406,7 +415,7 @@ export default function MeScreen() {
                     <SpringPressable
                       key={id}
                       accessibilityRole="radio"
-                      accessibilityLabel={palette.label}
+                      accessibilityLabel={getThemeAccentLabel(id, locale)}
                       accessibilityState={{ checked: selected }}
                       haptic
                       pressScale={0.95}
@@ -435,7 +444,7 @@ export default function MeScreen() {
                         ]}
                         numberOfLines={1}
                       >
-                        {palette.label}
+                        {getThemeAccentLabel(id, locale)}
                       </Text>
                     </SpringPressable>
                   );
@@ -505,14 +514,14 @@ export default function MeScreen() {
 
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel={hasAvailableUpdate ? '关于，有新版本' : '关于'}
+            accessibilityLabel={hasAvailableUpdate ? t('me.aboutHasUpdate') : t('me.about')}
             haptic
             pressScale={0.985}
             onPress={() => router.push('/about')}
             style={styles.groupedNavRow}
             pressedStyle={styles.groupedNavRowPressed}
           >
-            <Text style={styles.rowTitle}>关于</Text>
+            <Text style={styles.rowTitle}>{t('me.about')}</Text>
             <View style={styles.navRight}>
               {hasAvailableUpdate ? (
                 <View style={[styles.updateDot, { backgroundColor: accent.primary }]} />
@@ -526,14 +535,14 @@ export default function MeScreen() {
               <View style={styles.groupedDivider} />
               <SpringPressable
                 accessibilityRole="button"
-                accessibilityLabel="注销账号"
+                accessibilityLabel={t('me.deleteAccount')}
                 haptic
                 pressScale={0.985}
                 onPress={() => setDeleteSheetOpen(true)}
                 style={styles.groupedNavRow}
                 pressedStyle={styles.groupedNavRowPressed}
               >
-                <Text style={[styles.rowTitle, { color: COLORS.error }]}>注销账号</Text>
+                <Text style={[styles.rowTitle, { color: COLORS.error }]}>{t('me.deleteAccount')}</Text>
                 <ChevronRight size={16} color={COLORS.textMuted} />
               </SpringPressable>
             </>
@@ -543,34 +552,34 @@ export default function MeScreen() {
         {devPanelOpen ? (
           <View style={styles.card}>
             <View style={styles.rowBetween}>
-              <Text style={styles.rowTitle}>开发者调试</Text>
+              <Text style={styles.rowTitle}>{t('me.devDebug')}</Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="收起开发者调试"
+                accessibilityLabel={t('me.collapseDevA11y')}
                 onPress={() => setDevPanelOpen(false)}
                 style={({ pressed }) => [styles.collapseBtn, pressed && styles.pressed]}
               >
-                <Text style={styles.collapseText}>收起</Text>
+                <Text style={styles.collapseText}>{t('me.collapse')}</Text>
               </Pressable>
             </View>
-            <Text style={styles.devSubLabel}>数据源模式</Text>
+            <Text style={styles.devSubLabel}>{t('me.dataMode')}</Text>
             <SegmentedTrack<DataMode>
               value={dataMode}
               onChange={setDataMode}
               options={[
-                { value: 'mock', label: 'Mock 演示' },
-                { value: 'live', label: 'Live 网关' },
+                { value: 'mock', label: t('me.dataModeMock') },
+                { value: 'live', label: t('me.dataModeLive') },
               ]}
             />
             {dataMode === 'mock' ? (
               <>
-                <Text style={styles.devSubLabel}>模拟管理员权限</Text>
+                <Text style={styles.devSubLabel}>{t('me.mockAdmin')}</Text>
                 <SegmentedTrack<'off' | 'on'>
                   value={mockAdminEnabled ? 'on' : 'off'}
                   onChange={(val) => setMockAdminEnabled(val === 'on')}
                   options={[
-                    { value: 'off', label: '关闭' },
-                    { value: 'on', label: '开启' },
+                    { value: 'off', label: t('common.off') },
+                    { value: 'on', label: t('common.on') },
                   ]}
                 />
               </>
@@ -580,12 +589,12 @@ export default function MeScreen() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="版本信息"
+          accessibilityLabel={t('me.versionInfoA11y')}
           onPress={handleVersionTap}
           onLongPress={() => setDevPanelOpen((v) => !v)}
           style={styles.versionFoot}
         >
-          <Text style={styles.versionText}>{`${isGlobalEdition ? 'Starmiro' : '星镜拍'} ${appVersion}`}</Text>
+          <Text style={styles.versionText}>{`${isGlobalEdition ? t('brand.name.global') : t('brand.name.cn')} ${appVersion}`}</Text>
         </Pressable>
       </ScrollView>
 

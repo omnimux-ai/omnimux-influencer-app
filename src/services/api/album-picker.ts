@@ -4,6 +4,7 @@ import {
   validateAlbumIdentityCandidates,
   type AlbumPhotoCandidate,
 } from '@/domain/influencer/identity-import';
+import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import { resolveLocalFileMeta } from './media-probe';
 
 export type PickAlbumImagesResult =
@@ -57,11 +58,19 @@ export async function pickValidatedAlbumImages(opts?: {
       }),
     );
 
-    const { accepted, rejectedCount, firstError } = validateAlbumIdentityCandidates(probed, limit);
+    const locale = getActiveLocaleSnapshot();
+    const isEn = locale === 'en';
+    const { accepted, rejectedCount, firstError } = validateAlbumIdentityCandidates(
+      probed,
+      limit,
+      locale,
+    );
     if (accepted.length === 0) {
       return {
         status: 'error',
-        reason: firstError || '图片格式或大小不符合要求',
+        reason:
+          firstError ||
+          (isEn ? 'Unsupported image format or file size' : '图片格式或大小不符合要求'),
       };
     }
 
@@ -72,16 +81,19 @@ export async function pickValidatedAlbumImages(opts?: {
       ...(firstError ? { firstError } : {}),
     };
   } catch {
+    const isEn = getActiveLocaleSnapshot() === 'en';
     const perm = await ImagePicker.getMediaLibraryPermissionsAsync().catch(() => null);
     if (perm && perm.status === 'denied' && perm.canAskAgain === false) {
       return {
         status: 'error',
-        reason: '未开启相册访问权限，请在系统设置中允许星镜拍访问照片',
+        reason: isEn
+          ? 'Photo library access is off. Allow Starmiro in Settings to pick photos.'
+          : '未开启相册访问权限，请在系统设置中允许星镜拍访问照片',
       };
     }
     return {
       status: 'error',
-      reason: '无法打开系统相册，请稍后重试',
+      reason: isEn ? 'Cannot open Photos. Please try again.' : '无法打开系统相册，请稍后重试',
     };
   }
 }
