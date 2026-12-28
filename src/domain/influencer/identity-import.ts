@@ -1,3 +1,4 @@
+import type { AppLocale } from './app-edition';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   normalizeUploadMimeType,
@@ -32,7 +33,9 @@ export interface AlbumCandidateValidationResult {
 export function validateAlbumIdentityCandidates(
   candidates: readonly AlbumPhotoCandidate[],
   maxCount: number = MAX_ALBUM_IDENTITY_SHOTS,
+  locale: AppLocale = 'zh-CN',
 ): AlbumCandidateValidationResult {
+  const isEn = locale === 'en';
   const cap = Math.max(0, maxCount);
   const accepted: AlbumPhotoCandidate[] = [];
   const seenUris = new Set<string>();
@@ -49,15 +52,19 @@ export function validateAlbumIdentityCandidates(
     const bytes = Number.isFinite(item.bytes) && item.bytes > 0 ? Math.round(item.bytes) : 0;
 
     if (bytes > 0) {
-      const check = validateImageCandidate({ bytes, mimeType });
+      const check = validateImageCandidate({ bytes, mimeType }, locale);
       if (!check.ok) {
         rejectedCount += 1;
-        firstError ??= check.reason || '图片格式或大小不符合要求';
+        firstError ??=
+          check.reason ||
+          (isEn ? 'Unsupported image format or file size' : '图片格式或大小不符合要求');
         continue;
       }
     } else if (!ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
       rejectedCount += 1;
-      firstError ??= '仅支持 JPG、PNG 或 WebP 格式图片';
+      firstError ??= isEn
+        ? 'Only JPG, PNG, or WebP images are supported'
+        : '仅支持 JPG、PNG 或 WebP 格式图片';
       continue;
     }
 
@@ -145,8 +152,9 @@ export function mapAlbumPhotosToShots(photos: readonly AlbumPhotoCandidate[]): {
  */
 export function buildDefaultAlbumIdentityName(
   existingNames: readonly string[],
+  locale: AppLocale = 'zh-CN',
 ): string {
-  const prefix = '相册形象';
+  const prefix = locale === 'en' ? 'My Look' : '相册形象';
   const taken = new Set(existingNames.map((n) => n.trim()).filter(Boolean));
   let idx = 1;
   while (taken.has(`${prefix} ${idx}`)) {

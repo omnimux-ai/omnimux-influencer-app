@@ -6,6 +6,7 @@ import {
   shouldIgnoreDuplicateBackPress,
   type FallbackBackHref,
 } from '@/domain/influencer/navigation';
+import { useT } from '@/i18n';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -28,6 +29,7 @@ interface OverlayHeaderProps {
 export function OverlayHeader(props: OverlayHeaderProps) {
   const insets = useSafeAreaInsets();
   const accent = useThemeAccent();
+  const t = useT();
   const isGuest = useAuthStore((s) => s.isGuest);
   const credits = useAuthStore((s) => s.credits);
   const safeBack = useSafeBack(props.fallbackHref ?? '/');
@@ -59,7 +61,7 @@ export function OverlayHeader(props: OverlayHeaderProps) {
       <View style={styles.sideLeft}>
         <SpringPressable
           accessibilityRole="button"
-          accessibilityLabel={props.leftKind === 'close' ? '关闭窗口' : '返回'}
+          accessibilityLabel={props.leftKind === 'close' ? t('common.closeWindow') : t('common.back')}
           hitSlop={8}
           haptic
           onPress={handleLeftPress}
@@ -88,7 +90,7 @@ export function OverlayHeader(props: OverlayHeaderProps) {
         ) : props.showCredits && props.onCreditsPress ? (
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel="充值星钻"
+            accessibilityLabel={t('currency.topUp')}
             haptic
             onPress={props.onCreditsPress}
             style={styles.creditPill}

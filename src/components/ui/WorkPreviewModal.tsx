@@ -22,6 +22,7 @@ import {
 } from '@/domain/influencer/local-works';
 import { resolveWorkPreviewMeasuredRatio } from '@/domain/influencer/media-framing';
 import { resolveTaskSaveTarget } from '@/domain/influencer/media-save';
+import { localizeTaskTitle } from '@/domain/influencer/mock-catalog-en';
 import { isOptimisticTask } from '@/domain/influencer/optimistic-tasks';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import {
@@ -38,7 +39,7 @@ import {
   resolveTaskMediaAspectRatio,
   shouldPreferVideoFirstFramePreview,
 } from '@/domain/influencer/work-preview';
-import { useT } from '@/i18n';
+import { useLocale, useT } from '@/i18n';
 import { verifyCachedWorkFileExists } from '@/services/storage/work-media-cache-storage';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -88,8 +89,11 @@ export function WorkPreviewModal(props: WorkPreviewModalProps) {
 function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   const accent = useThemeAccent();
   const t = useT();
+  const locale = useLocale();
+  const brandName = getEditionCapabilities().brandName[locale];
   const enableContentReport = getEditionCapabilities().enableContentReport;
-  const { task } = props;
+  const { task, onClose } = props;
+  const localizedTitle = task ? localizeTaskTitle(task.title, locale) : '';
   const router = useRouter();
   const dataMode = useAuthStore((s) => s.dataMode);
   const token = useAuthStore((s) => s.token);
@@ -172,12 +176,14 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     };
   }, []);
 
+  const { reset: resetSaveAction } = saveAction;
   const closeModal = useCallback(() => {
-    saveAction.reset();
+    resetSaveAction();
     setMultiViewTaskId(null);
     setConfirmDeleteTaskId(null);
-    props.onClose();
-  }, [saveAction, props]);
+    setReportTaskId(null);
+    onClose();
+  }, [onClose, resetSaveAction, setConfirmDeleteTaskId, setMultiViewTaskId, setReportTaskId]);
 
   const closeAndRunAfterDismiss = useCallback(
     (action: () => void) => {
@@ -234,7 +240,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       const prepareRemake = useWorkbenchStore.getState().prepareRemake;
       if (plan.needsLiveVideoPicker) {
         prepareRemake();
-        showToast('Live 模式请在动作复刻中选取真实参考视频', 'info');
+        showToast(t('workPreview.livePickVideoHint'), 'info');
         router.push('/remake');
         return;
       }
@@ -257,8 +263,8 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         if (remoteSourceUrl && nav && typeof nav.share === 'function') {
           void nav
             .share({
-              title: `星镜拍 ${task.title}`,
-              text: `${task.title} ${remoteSourceUrl}`,
+              title: t('workPreview.shareTitle', { brand: brandName, title: localizedTitle }),
+              text: `${localizedTitle} ${remoteSourceUrl}`,
               url: remoteSourceUrl,
             })
             .catch(() => undefined);
@@ -267,11 +273,11 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         if (remoteSourceUrl && nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
           void nav.clipboard
             .writeText(remoteSourceUrl)
-            .then(() => showToast('已复制来源链接', 'success'))
-            .catch(() => showToast('当前浏览器不支持自动复制', 'info'));
+            .then(() => showToast(t('workPreview.copiedSource'), 'success'))
+            .catch(() => showToast(t('workPreview.copyUnsupported'), 'info'));
           return;
         }
-        showToast('已保存在本机，可点击保存相册导出', 'info');
+        showToast(t('workPreview.localSavedHint'), 'info');
         return;
       }
 
@@ -280,10 +286,10 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         return;
       }
       if (remoteSourceUrl) {
-        void Share.share({ message: `${task.title} ${remoteSourceUrl}` });
+        void Share.share({ message: `${localizedTitle} ${remoteSourceUrl}` });
         return;
       }
-      void Share.share({ message: task.title });
+      void Share.share({ message: localizedTitle });
       return;
     }
 
@@ -300,13 +306,15 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     }
 
     const shareUrl = task.video_uri ?? '';
-    const message = shareUrl ? `星镜拍成片 ${task.title} ${shareUrl}` : `星镜拍成片 ${task.title}`;
+    const message = shareUrl
+      ? t('workPreview.shareMessage', { brand: brandName, title: localizedTitle, url: shareUrl })
+      : t('workPreview.shareMessageNoUrl', { brand: brandName, title: localizedTitle });
     if (Platform.OS === 'web') {
       const nav = typeof navigator !== 'undefined' ? navigator : undefined;
       if (nav && typeof nav.share === 'function') {
         void nav
           .share({
-            title: `星镜拍 ${task.title}`,
+            title: t('workPreview.shareTitle', { brand: brandName, title: localizedTitle }),
             text: message,
             ...(shareUrl ? { url: shareUrl } : {}),
           })
@@ -316,11 +324,11 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
         void nav.clipboard
           .writeText(shareUrl || message)
-          .then(() => showToast('已复制作品链接', 'success'))
-          .catch(() => showToast('当前浏览器不支持自动复制', 'info'));
+          .then(() => showToast(t('workPreview.copiedWork'), 'success'))
+          .catch(() => showToast(t('workPreview.copyUnsupported'), 'info'));
         return;
       }
-      showToast('请长按视频或复制地址栏链接分享', 'info');
+      showToast(t('workPreview.webShareHint'), 'info');
       return;
     }
     void Share.share({ message });
@@ -350,24 +358,24 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
 
   const deleteConfirmDesc = task
     ? isLocalTask
-      ? `删除后将从本机移除「${task.title}」。`
+      ? t('workPreview.deleteConfirmLocal', { title: localizedTitle })
       : isOptimistic
-        ? `删除后将从列表移除「${task.title}」。`
+        ? t('workPreview.deleteConfirmOptimistic', { title: localizedTitle })
         : dataMode === 'live'
-          ? `删除后将从本机作品列表移除「${task.title}」，刷新后也不会重新出现。`
-          : `删除后将从本地作品列表移除「${task.title}」。`
+          ? t('workPreview.deleteConfirmLive', { title: localizedTitle })
+          : t('workPreview.deleteConfirmMock', { title: localizedTitle })
     : '';
 
   const deleteConfirmFooter = task ? (
     <>
       <InkButton
-        label="取消"
+        label={t('common.cancel')}
         variant="secondary"
         onPress={() => setConfirmDeleteTaskId(null)}
         style={{ flex: 1 }}
       />
       <InkButton
-        label="确认删除"
+        label={t('workPreview.confirmDelete')}
         variant="danger"
         onPress={() => {
           useWorkbenchStore.getState().deleteWork(task.task_id);
@@ -382,8 +390,8 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     task && (isImagePreview || isVideoPreview)
       ? {
           key: 'share',
-          label: '分享',
-          accessibilityLabel: '分享',
+          label: t('common.share'),
+          accessibilityLabel: t('common.share'),
           icon: <Share2 size={20} color={COLORS.textPrimary} strokeWidth={1.85} />,
           onPress: () => handleShare(),
         }
@@ -393,8 +401,8 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     task && (isImagePreview || isVideoPreview)
       ? {
           key: 'delete',
-          label: '删除作品',
-          accessibilityLabel: '删除作品',
+          label: t('workPreview.deleteWork'),
+          accessibilityLabel: t('workPreview.deleteWork'),
           tone: 'danger',
           disabled: savingMedia,
           icon: <Trash2 size={20} color={COLORS.error} strokeWidth={1.85} />,
@@ -410,7 +418,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       ? [
           {
             key: 'save',
-            label: saveAction.phase === 'idle' ? '保存' : saveAction.label,
+            label: saveAction.phase === 'idle' ? t('common.save') : saveAction.label,
             accessibilityLabel: saveAction.label,
             tone: saveAction.phase === 'saved' ? 'success' : 'default',
             loading: savingMedia,
@@ -424,8 +432,8 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
           },
           {
             key: 'remake',
-            label: '拍同款',
-            accessibilityLabel: '拍同款',
+            label: t('workPreview.remake'),
+            accessibilityLabel: t('workPreview.remake'),
             disabled: savingMedia,
             icon: <Clapperboard size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
             onPress: () => handleRemake(),
@@ -467,8 +475,10 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
             ? [
                 {
                   key: 'multiview-toggle',
-                  label: showingMultiView ? '看主图' : '360° 图',
-                  accessibilityLabel: showingMultiView ? '查看主图' : '360° 定妆图',
+                  label: showingMultiView ? t('workPreview.viewMain') : t('workPreview.view360'),
+                  accessibilityLabel: showingMultiView
+                    ? t('workPreview.viewMainA11y')
+                    : t('workPreview.view360A11y'),
                   tone: (showingMultiView ? 'active' : 'default') as 'active' | 'default',
                   disabled: savingMedia,
                   icon: (
@@ -487,8 +497,12 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
             ? [
                 {
                   key: 'save-identity',
-                  label: savedAlready ? '已存形象' : '存为形象',
-                  accessibilityLabel: savedAlready ? '已存形象库' : '存为形象',
+                  label: savedAlready
+                    ? t('workPreview.savedIdentity')
+                    : t('workPreview.saveAsIdentity'),
+                  accessibilityLabel: savedAlready
+                    ? t('workPreview.savedIdentityA11y')
+                    : t('workPreview.saveAsIdentity'),
                   tone: (savedAlready ? 'active' : 'default') as 'active' | 'default',
                   disabled: savedAlready || savingMedia,
                   icon: savedAlready ? (
@@ -506,8 +520,8 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
             ? [
                 {
                   key: 'upscale',
-                  label: '提升画质',
-                  accessibilityLabel: '提升画质',
+                  label: t('workPreview.upscale'),
+                  accessibilityLabel: t('workPreview.upscale'),
                   disabled: savingMedia,
                   icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
                   onPress: () => {
@@ -545,8 +559,8 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
             ? [
                 {
                   key: 'upscale',
-                  label: '提升画质',
-                  accessibilityLabel: '提升画质',
+                  label: t('workPreview.upscale'),
+                  accessibilityLabel: t('workPreview.upscale'),
                   disabled: savingMedia,
                   icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
                   onPress: () => {
@@ -579,8 +593,8 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
             ? [
                 {
                   key: 'upscale',
-                  label: '提升画质',
-                  accessibilityLabel: '提升画质',
+                  label: t('workPreview.upscale'),
+                  accessibilityLabel: t('workPreview.upscale'),
                   disabled: savingMedia,
                   icon: <Sparkles size={18} color={COLORS.textPrimary} strokeWidth={1.85} />,
                   onPress: () => {
@@ -609,7 +623,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     <BottomSheetModal
       visible
       presentation="overlay"
-      title="确认删除作品"
+      title={t('workPreview.confirmDeleteTitle')}
       onClose={() => setConfirmDeleteTaskId(null)}
       footer={deleteConfirmFooter}
     >
@@ -637,13 +651,13 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
       failedSheetFooter = (
         <>
           <InkButton
-            label="删除作品"
+            label={t('workPreview.deleteWork')}
             variant="danger"
             onPress={() => setConfirmDeleteTaskId(task.task_id)}
             style={{ flex: 1 }}
           />
           <InkButton
-            label={isOptimistic ? '重试提交' : '重新生成'}
+            label={isOptimistic ? t('workPreview.retrySubmit') : t('workPreview.regenerate')}
             onPress={() => {
               if (isOptimistic) {
                 const retryId = task.task_id;
@@ -685,7 +699,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         visible={isImagePreview}
         source={activeImageSource}
         aspectRatio={effectiveRatio}
-        title={task?.title}
+        title={localizedTitle}
         presentation="modal"
         onClose={handleModalClose}
         onDismiss={flushPendingPostDismiss}
@@ -712,7 +726,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
         posterSource={posterSource}
         aspectRatio={effectiveRatio}
         durationSec={task?.duration_sec ?? null}
-        title={task?.title}
+        title={localizedTitle}
         presentation="modal"
         suspended={confirmingDelete || reportingWork}
         onClose={handleModalClose}
@@ -737,7 +751,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
 
       <BottomSheetModal
         visible={isFailedSheet}
-        title={confirmingDelete ? '确认删除作品' : (task?.title ?? '')}
+        title={confirmingDelete ? t('workPreview.confirmDeleteTitle') : localizedTitle}
         fullscreen={false}
         onClose={handleModalClose}
         onDismiss={flushPendingPostDismiss}
@@ -751,8 +765,8 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
               <Text style={styles.failReason}>
                 {task.fail_reason ||
                   (isOptimistic
-                    ? '提交失败，未扣除星钻，可重试提交。'
-                    : '生成超时，系统已自动退回星钻。')}
+                    ? t('workPreview.optimisticFailFallback')
+                    : t('workPreview.timeoutFailFallback'))}
               </Text>
             </View>
           )

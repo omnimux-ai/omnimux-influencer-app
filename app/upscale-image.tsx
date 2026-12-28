@@ -24,7 +24,7 @@ import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { shouldShowUnlimitedImageUpscaleBadge } from '@/domain/influencer/app-billing';
 import {
   DEFAULT_IMAGE_UPSCALE_OPTIONS,
-  IMAGE_UPSCALE_MODEL_LABELS,
+  getImageUpscaleModelOptionLabel,
   buildUpscaleImageSourceFromTask,
   coerceImageUpscaleForm,
   formatUpscaleCredits,
@@ -37,6 +37,7 @@ import {
   type ImageUpscaleFormState,
 } from '@/domain/influencer/upscale';
 import type { UpscaleImageItem } from '@/domain/influencer/types';
+import { useLocale, useT } from '@/i18n';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -49,6 +50,8 @@ const PICKER_LIST_SEP = () => <View style={styles.pickerSeparator} />;
 export default function UpscaleImageScreen() {
   const insets = useSafeAreaInsets();
   const accent = useThemeAccent();
+  const locale = useLocale();
+  const t = useT();
   const router = useRouter();
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -86,7 +89,7 @@ export default function UpscaleImageScreen() {
     try {
       const ok = await refreshLivePricing();
       if (!ok) {
-        showToast('刷新失败，请检查网络后重试', 'error');
+        showToast(t('upscale.refreshFailed'), 'error');
       }
     } finally {
       setRefreshingStatus(false);
@@ -216,7 +219,7 @@ export default function UpscaleImageScreen() {
 
         for (let i = 0; i < result.assets.length; i += 1) {
           const asset = result.assets[i];
-          const fileName = asset.fileName ?? `原图_${i + 1}.jpg`;
+          const fileName = asset.fileName ?? t('upscale.defaultImageName', { index: i + 1 });
           const meta = await resolveLocalFileMeta({
             uri: asset.uri,
             knownBytes: asset.fileSize,
@@ -251,7 +254,9 @@ export default function UpscaleImageScreen() {
 
         if (skipped > 0 && firstError) {
           showToast(
-            skipped === result.assets.length ? firstError : `已跳过 ${skipped} 张不符合要求的图片`,
+            skipped === result.assets.length
+              ? firstError
+              : t('upscale.skippedImages', { count: skipped }),
             accepted.length === 0 ? 'error' : 'info',
           );
         }
@@ -264,7 +269,7 @@ export default function UpscaleImageScreen() {
       if (!result.canceled) return;
     } catch {
       if (dataMode === 'live') {
-        showToast('请从相册选取需要提升画质的图片', 'info');
+        showToast(t('upscale.pickImageToast'), 'info');
         return;
       }
     }
@@ -272,7 +277,7 @@ export default function UpscaleImageScreen() {
       const mockItem: UpscaleImageItem = {
         id: `mock_img_${Date.now()}`,
         uri: MEDIA_ASSETS.starmiroGalaVelvet as number,
-        fileName: '高定棚拍主图.png',
+        fileName: t('upscale.mockStudioImageName'),
         mimeType: 'image/png',
         isMock: true,
       };
@@ -323,7 +328,7 @@ export default function UpscaleImageScreen() {
   return (
     <View style={styles.root}>
       <OverlayHeader
-        title="超清图片"
+        title={t('upscale.imageTitle')}
         leftKind="close"
         fallbackHref="/"
         showCredits
@@ -337,9 +342,9 @@ export default function UpscaleImageScreen() {
       >
         {serviceUnavailable ? (
           <View style={styles.unavailableBanner}>
-            <Text style={styles.unavailableText}>云端图片超清暂未开启</Text>
+            <Text style={styles.unavailableText}>{t('upscale.imageUnavailable')}</Text>
             <InkButton
-              label="刷新状态"
+              label={t('upscale.refreshStatus')}
               variant="secondary"
               loading={refreshingStatus}
               disabled={refreshingStatus}
@@ -351,25 +356,25 @@ export default function UpscaleImageScreen() {
 
         <View style={styles.panelCard}>
           <View style={styles.panelHead}>
-            <Text style={styles.panelTitle}>原图素材</Text>
+            <Text style={styles.panelTitle}>{t('upscale.sourceImage')}</Text>
             {upscaleImageSource ? (
               <View style={styles.panelActions}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="从作品选图片"
+                  accessibilityLabel={t('upscale.pickImageWorksA11y')}
                   onPress={() => setWorkPickerOpen(true)}
                   style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
                 >
-                  <Text style={styles.headChipText}>从作品选</Text>
+                  <Text style={styles.headChipText}>{t('common.pickFromWorks')}</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="清空原图"
+                  accessibilityLabel={t('upscale.clearSourceImageA11y')}
                   disabled={dispatchingSubmit}
                   onPress={() => setUpscaleImageSource(null)}
                   style={({ pressed }) => [styles.headChipBtn, pressed && styles.pressed]}
                 >
-                  <Text style={styles.headChipText}>清空</Text>
+                  <Text style={styles.headChipText}>{t('common.clearAll')}</Text>
                 </Pressable>
               </View>
             ) : null}
@@ -379,23 +384,23 @@ export default function UpscaleImageScreen() {
             <View style={styles.emptyBox}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="从相册选取图片"
+                accessibilityLabel={t('upscale.pickImageAlbumA11y')}
                 disabled={dispatchingSubmit}
                 onPress={() => void handlePickAlbumImages(false)}
                 style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
               >
                 <ImagePlus size={15} color={COLORS.textPrimary} />
-                <Text style={styles.emptyBtnText}>相册选取</Text>
+                <Text style={styles.emptyBtnText}>{t('common.pickFromAlbum')}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="从作品选图片"
+                accessibilityLabel={t('upscale.pickImageWorksA11y')}
                 disabled={dispatchingSubmit}
                 onPress={() => setWorkPickerOpen(true)}
                 style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
               >
                 <ImageIcon size={15} color={COLORS.textPrimary} />
-                <Text style={styles.emptyBtnText}>从作品选</Text>
+                <Text style={styles.emptyBtnText}>{t('common.pickFromWorks')}</Text>
               </Pressable>
             </View>
           ) : upscaleImageSource.kind === 'task' ? (
@@ -407,7 +412,7 @@ export default function UpscaleImageScreen() {
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="移除原图"
+                  accessibilityLabel={t('upscale.removeSourceImageA11y')}
                   hitSlop={10}
                   disabled={dispatchingSubmit}
                   onPress={() => setUpscaleImageSource(null)}
@@ -422,12 +427,12 @@ export default function UpscaleImageScreen() {
                 </Text>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="更换原图"
+                  accessibilityLabel={t('upscale.changeSourceImageA11y')}
                   disabled={dispatchingSubmit}
                   onPress={() => void handlePickAlbumImages(false)}
                   style={({ pressed }) => [styles.changeBtn, pressed && styles.pressed]}
                 >
-                  <Text style={styles.changeBtnText}>更换</Text>
+                  <Text style={styles.changeBtnText}>{t('common.change')}</Text>
                 </Pressable>
               </View>
             </View>
@@ -440,7 +445,7 @@ export default function UpscaleImageScreen() {
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="移除原图"
+                  accessibilityLabel={t('upscale.removeSourceImageA11y')}
                   hitSlop={10}
                   disabled={dispatchingSubmit}
                   onPress={() => setUpscaleImageSource(null)}
@@ -455,12 +460,12 @@ export default function UpscaleImageScreen() {
                 </Text>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="更换原图"
+                  accessibilityLabel={t('upscale.changeSourceImageA11y')}
                   disabled={dispatchingSubmit}
                   onPress={() => void handlePickAlbumImages(false)}
                   style={({ pressed }) => [styles.changeBtn, pressed && styles.pressed]}
                 >
-                  <Text style={styles.changeBtnText}>更换</Text>
+                  <Text style={styles.changeBtnText}>{t('common.change')}</Text>
                 </Pressable>
               </View>
             </View>
@@ -476,7 +481,7 @@ export default function UpscaleImageScreen() {
                     <MediaSlotPreview imageSource={item.uri} emptyKind="image" />
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`移除图片 ${item.fileName}`}
+                      accessibilityLabel={t('upscale.removeImageItemA11y', { name: item.fileName })}
                       hitSlop={10}
                       disabled={dispatchingSubmit}
                       onPress={() => handleRemoveLocalItem(item.id)}
@@ -489,43 +494,43 @@ export default function UpscaleImageScreen() {
                 {upscaleImageSource.items.length < activeModel.maxImages ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="添加图片"
+                    accessibilityLabel={t('upscale.addImageA11y')}
                     disabled={dispatchingSubmit}
                     onPress={() => void handlePickAlbumImages(true)}
                     style={({ pressed }) => [styles.multiAddCard, pressed && styles.pressed]}
                   >
                     <Plus size={20} color={COLORS.textSecondary} />
-                    <Text style={styles.multiAddText}>添加</Text>
+                    <Text style={styles.multiAddText}>{t('common.add')}</Text>
                   </Pressable>
                 ) : null}
               </ScrollView>
               <Text style={styles.countNote}>
-                {`已选 ${upscaleImageSource.items.length} 张，最多 ${activeModel.maxImages} 张`}
+                {t('upscale.selectedImageCount', { count: upscaleImageSource.items.length, max: activeModel.maxImages })}
               </Text>
             </View>
           )}
         </View>
 
         <View style={styles.panelCard}>
-          <Text style={styles.panelTitle}>画质模式</Text>
+          <Text style={styles.panelTitle}>{t('upscale.qualityMode')}</Text>
           <SegmentedTrack
             value={activeModel.id}
             onChange={handleSelectModel}
             options={options.models.map((m) => ({
               value: m.id,
-              label: IMAGE_UPSCALE_MODEL_LABELS[m.id] ?? m.id,
+              label: getImageUpscaleModelOptionLabel(m.id, locale),
               disabled: dataMode === 'live' && !isGuest && !m.available,
             }))}
           />
         </View>
 
         <View style={styles.panelCard}>
-          <Text style={styles.panelTitle}>导出设置</Text>
+          <Text style={styles.panelTitle}>{t('upscale.exportSettings')}</Text>
           {activeModel.resolutions.length > 0 || activeModel.outputFormats.length > 0 ? (
             <>
               {activeModel.resolutions.length > 0 ? (
                 <View style={styles.fieldBlock}>
-                  <Text style={styles.fieldLabel}>清晰度</Text>
+                  <Text style={styles.fieldLabel}>{t('upscale.resolution')}</Text>
                   <SegmentedTrack
                     value={normalizedForm.resolution}
                     onChange={(val) => setForm((prev) => ({ ...prev, resolution: val }))}
@@ -539,7 +544,7 @@ export default function UpscaleImageScreen() {
 
               {activeModel.outputFormats.length > 0 ? (
                 <View style={styles.fieldBlock}>
-                  <Text style={styles.fieldLabel}>图片格式</Text>
+                  <Text style={styles.fieldLabel}>{t('upscale.imageFormat')}</Text>
                   <SegmentedTrack
                     value={normalizedForm.outputFormat}
                     onChange={(val) => setForm((prev) => ({ ...prev, outputFormat: val }))}
@@ -553,9 +558,9 @@ export default function UpscaleImageScreen() {
             </>
           ) : (
             <View style={styles.scaleRow}>
-              <Text style={styles.fieldLabel}>放大倍数</Text>
+              <Text style={styles.fieldLabel}>{t('upscale.scaleFactor')}</Text>
               <Text style={styles.scaleValue}>
-                {`${activeModel.scaleFactor ?? 2} 倍`}
+                {t('upscale.scaleFactorValue', { factor: activeModel.scaleFactor ?? 2 })}
               </Text>
             </View>
           )}
@@ -564,7 +569,7 @@ export default function UpscaleImageScreen() {
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
         <InkButton
-          label="提升画质"
+          label={t('upscale.enhanceAction')}
           trailingIcon={
             isMemberFreeUpscale
               ? undefined
@@ -574,7 +579,7 @@ export default function UpscaleImageScreen() {
           }
           trailingLabel={
             isMemberFreeUpscale
-              ? '会员免费'
+              ? t('currency.memberFree')
               : upscaleQuote
                 ? formatUpscaleCredits(upscaleQuote.credits)
                 : undefined
@@ -588,7 +593,7 @@ export default function UpscaleImageScreen() {
 
       <BottomSheetModal
         visible={workPickerOpen}
-        title="选择图片作品"
+        title={t('upscale.pickImageWorkTitle')}
         scrollable={false}
         sheetSize="medium"
         onClose={() => setWorkPickerOpen(false)}
@@ -615,7 +620,7 @@ export default function UpscaleImageScreen() {
               </View>
             ) : (
               <View style={styles.pickerEmpty}>
-                <Text style={styles.pickerEmptyText}>暂无已完成图片作品</Text>
+                <Text style={styles.pickerEmptyText}>{t('upscale.noCompletedImages')}</Text>
               </View>
             )
           }

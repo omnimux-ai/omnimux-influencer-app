@@ -1,4 +1,5 @@
 import type { DataMode } from '@/config/env';
+import type { AppLocale } from './app-edition';
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS } from './pricing';
 
 export type ReferencePickerPrimaryTab = 'album' | 'templates' | 'link';
@@ -11,6 +12,23 @@ export const REFERENCE_PICKER_PRIMARY_TABS: readonly {
   { id: 'templates', label: '模板推荐' },
   { id: 'link', label: '链接导入' },
 ];
+
+export function getReferencePickerPrimaryTabLabel(
+  id: ReferencePickerPrimaryTab,
+  locale: AppLocale = 'zh-CN',
+): string {
+  if (locale === 'en') {
+    switch (id) {
+      case 'album':
+        return 'Photos';
+      case 'templates':
+        return 'Templates';
+      case 'link':
+        return 'Link';
+    }
+  }
+  return REFERENCE_PICKER_PRIMARY_TABS.find((item) => item.id === id)?.label ?? id;
+}
 
 export interface AlbumVideoSummary {
   id: string;
@@ -94,21 +112,27 @@ export function formatPickerDuration(durationSec: number | null | undefined): st
 export function evaluateRecentVideoEligibility(
   durationSec: number | null | undefined,
   dataMode: DataMode,
+  locale: AppLocale = 'zh-CN',
 ): RecentVideoEligibility {
+  const isEn = locale === 'en';
   if (durationSec == null || !Number.isFinite(durationSec) || durationSec <= 0) {
     return { eligible: true };
   }
   if (durationSec < MIN_VIDEO_SECONDS) {
     return {
       eligible: false,
-      reason: '参考视频时长不能少于 4 秒',
+      reason: isEn
+        ? 'Reference video must be at least 4 seconds long'
+        : '参考视频时长不能少于 4 秒',
     };
   }
   if (durationSec > MAX_VIDEO_SECONDS) {
     if (dataMode === 'live') {
       return {
         eligible: false,
-        reason: 'Live 模式请先在系统相册将视频裁剪至 4 至 30 秒',
+        reason: isEn
+          ? 'Trim the video to 4 to 30 seconds in Photos first'
+          : 'Live 模式请先在系统相册将视频裁剪至 4 至 30 秒',
       };
     }
     return {
@@ -138,7 +162,9 @@ export function buildRecentProjectItems(params: {
   albumVideos: readonly AlbumVideoSummary[];
   dataMode: DataMode;
   demoVideos?: readonly DemoVideoCandidate[];
+  locale?: AppLocale;
 }): RecentProjectItem[] {
+  const isEn = params.locale === 'en';
   const albumEntries: RecentProjectItem[] =
     params.albumVideos.length > 0
       ? params.albumVideos.map((album) => ({
@@ -147,7 +173,7 @@ export function buildRecentProjectItems(params: {
           album,
           durationSec: album.durationSec,
           sortTimeMs: album.createdAtMs,
-          title: album.fileName?.trim() || '相册视频',
+          title: album.fileName?.trim() || (isEn ? 'Album Video' : '相册视频'),
         }))
       : params.dataMode === 'mock' && params.demoVideos?.length
         ? params.demoVideos.map((demo) => ({
@@ -171,8 +197,15 @@ export function resolveReferencePickerFooterSummary(params: {
   hasSelection: boolean;
   selectedDurationLabel: string;
   selectedTitle?: string | null;
+  locale?: AppLocale;
 }): string {
+  const isEn = params.locale === 'en';
   if (!params.hasSelection) {
+    if (isEn) {
+      return params.primaryTab === 'templates'
+        ? 'Select a template as reference'
+        : 'Select a 4 to 30s video';
+    }
     return params.primaryTab === 'templates'
       ? '选择推荐模板作为参考视频'
       : '选择 4 至 30 秒参考视频';
@@ -180,9 +213,12 @@ export function resolveReferencePickerFooterSummary(params: {
   const durSuffix = params.selectedDurationLabel ? ` ${params.selectedDurationLabel}` : '';
   if (params.primaryTab === 'templates') {
     const title = params.selectedTitle?.trim();
+    if (isEn) {
+      return title ? `Selected ${title}${durSuffix}` : `1 template selected${durSuffix}`;
+    }
     return title ? `已选 ${title}${durSuffix}` : `已选 1 个模板${durSuffix}`;
   }
-  return `已选 1 个视频${durSuffix}`;
+  return isEn ? `1 video selected${durSuffix}` : `已选 1 个视频${durSuffix}`;
 }
 
 /**

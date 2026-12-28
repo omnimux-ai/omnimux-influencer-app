@@ -1,4 +1,5 @@
 import { isActiveTaskStatus } from './live-adapters';
+import type { AppLocale } from './locale';
 import type { InfluencerTask } from './types';
 import { isImageTaskKind, isVideoTaskKind } from './upscale';
 
@@ -169,10 +170,20 @@ export function detectTaskLifecycleTransitions(
 function buildBatchNoticeMessage(
   tasks: readonly InfluencerTask[],
   kind: 'succeeded' | 'failed',
+  locale: AppLocale = 'zh-CN',
 ): string {
+  const isEn = locale === 'en';
   if (tasks.length === 1) {
-    const title = tasks[0].title.trim() || '作品';
+    const title = tasks[0].title.trim() || (isEn ? 'Creation' : '作品');
+    if (isEn) {
+      return kind === 'succeeded' ? `"${title}" is ready` : `"${title}" failed`;
+    }
     return kind === 'succeeded' ? `「${title}」已完成` : `「${title}」生成失败`;
+  }
+  if (isEn) {
+    return kind === 'succeeded'
+      ? `${tasks.length} creations ready`
+      : `${tasks.length} tasks failed`;
   }
   return kind === 'succeeded' ? `${tasks.length} 个作品已完成` : `${tasks.length} 个任务生成失败`;
 }
@@ -194,8 +205,9 @@ export function resolveTaskCompletionFeedbackPlan(params: {
   worksFilter: TaskWorksFilter;
   newlySucceeded: readonly InfluencerTask[];
   newlyFailed: readonly InfluencerTask[];
+  locale?: AppLocale;
 }): TaskCompletionFeedbackPlan {
-  const { pathname, worksFilter, newlySucceeded, newlyFailed } = params;
+  const { pathname, worksFilter, newlySucceeded, newlyFailed, locale = 'zh-CN' } = params;
   const hasSucceeded = newlySucceeded.length > 0;
   const hasFailed = newlyFailed.length > 0;
 
@@ -213,7 +225,7 @@ export function resolveTaskCompletionFeedbackPlan(params: {
   const bannerKind: 'succeeded' | 'failed' = hasSucceeded ? 'succeeded' : 'failed';
   const focusTasks = hasSucceeded ? newlySucceeded : newlyFailed;
   const primaryTask = focusTasks[0] ?? null;
-  const message = buildBatchNoticeMessage(focusTasks, bannerKind);
+  const message = buildBatchNoticeMessage(focusTasks, bannerKind, locale);
 
   const settledAll = [...newlySucceeded, ...newlyFailed];
   const visibleInPlaceOnWorks =
@@ -233,14 +245,16 @@ export function resolveTaskCompletionFeedbackPlan(params: {
 
 export interface RunningTaskStageMeta {
   stageIndex: 0 | 1 | 2;
-  steps: readonly ['素材准备', '云端生成', '成片输出'];
+  steps: readonly [string, string, string];
   hint: string;
 }
 
 export const RUNNING_TASK_STAGE_STEPS = ['素材准备', '云端生成', '成片输出'] as const;
+export const RUNNING_TASK_STAGE_STEPS_EN = ['Preparing', 'Generating', 'Finishing'] as const;
 
 export function getRunningTaskStageIndex(
   task: Pick<InfluencerTask, 'status' | 'submission_phase' | 'stage' | 'artifact_status'>,
+  locale: AppLocale = 'zh-CN',
 ): RunningTaskStageMeta {
   let stageIndex: 0 | 1 | 2 = 1;
   if (
@@ -262,8 +276,11 @@ export function getRunningTaskStageIndex(
 
   return {
     stageIndex,
-    steps: RUNNING_TASK_STAGE_STEPS,
-    hint: '后台生成中，完成后会自动更新',
+    steps: locale === 'en' ? RUNNING_TASK_STAGE_STEPS_EN : RUNNING_TASK_STAGE_STEPS,
+    hint:
+      locale === 'en'
+        ? 'Generating in the background. It updates automatically when ready.'
+        : '后台生成中，完成后会自动更新',
   };
 }
 

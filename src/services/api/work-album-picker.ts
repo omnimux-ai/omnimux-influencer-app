@@ -7,6 +7,7 @@ import {
   type ValidatedLocalWorkAlbumItem,
 } from '@/domain/influencer/local-works';
 import { normalizePickedVideoDurationSec } from '@/domain/influencer/media-validation';
+import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import { resolveLocalFileMeta } from './media-probe';
 
 export type PickWorkAlbumResult =
@@ -83,16 +84,19 @@ export async function pickWorkMediaFromAlbum(opts?: {
               ? asset.fileSize
               : undefined;
 
-        return validateLocalWorkAlbumCandidate({
-          uri: asset.uri,
-          mediaType,
-          fileName: asset.fileName,
-          mimeType: meta.mimeType,
-          bytes: resolvedBytes,
-          width: asset.width,
-          height: asset.height,
-          durationSec,
-        });
+        return validateLocalWorkAlbumCandidate(
+          {
+            uri: asset.uri,
+            mediaType,
+            fileName: asset.fileName,
+            mimeType: meta.mimeType,
+            bytes: resolvedBytes,
+            width: asset.width,
+            height: asset.height,
+            durationSec,
+          },
+          getActiveLocaleSnapshot(),
+        );
       }),
     );
 
@@ -110,9 +114,14 @@ export async function pickWorkMediaFromAlbum(opts?: {
     }
 
     if (accepted.length === 0) {
+      const isEn = getActiveLocaleSnapshot() === 'en';
       return {
         status: 'error',
-        reason: firstError || '所选媒体格式或大小不符合要求',
+        reason:
+          firstError ||
+          (isEn
+            ? 'Selected media format or file size is not supported'
+            : '所选媒体格式或大小不符合要求'),
       };
     }
 
@@ -123,16 +132,19 @@ export async function pickWorkMediaFromAlbum(opts?: {
       ...(firstError ? { firstError } : {}),
     };
   } catch {
+    const isEn = getActiveLocaleSnapshot() === 'en';
     const perm = await ImagePicker.getMediaLibraryPermissionsAsync().catch(() => null);
     if (perm && perm.status === 'denied' && perm.canAskAgain === false) {
       return {
         status: 'error',
-        reason: '未开启相册访问权限，请在系统设置中允许星镜拍访问照片',
+        reason: isEn
+          ? 'Photo library access is off. Allow Starmiro in Settings to import photos or videos.'
+          : '未开启相册访问权限，请在系统设置中允许星镜拍访问照片',
       };
     }
     return {
       status: 'error',
-      reason: '无法打开系统相册，请稍后重试',
+      reason: isEn ? 'Cannot open Photos. Please try again.' : '无法打开系统相册，请稍后重试',
     };
   }
 }

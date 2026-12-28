@@ -25,6 +25,7 @@ import {
   copyTextToClipboard,
   invokeSystemShare,
 } from '@/services/share/template-share-service';
+import { useLocale, useT } from '@/i18n';
 import { useAuthStore } from '@/stores/auth-store';
 import { useReferralStore } from '@/stores/referral-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -35,6 +36,8 @@ export default function InviteScreen() {
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
   const accent = useThemeAccent();
+  const locale = useLocale();
+  const t = useT();
   const posterRef = useRef<InvitePosterCardHandle | null>(null);
 
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -85,16 +88,16 @@ export default function InviteScreen() {
   const shareUrl = summary?.share_url || shareContent?.shareUrl || '';
   const shareTokenText = summary?.share_token_text || shareContent?.tokenText || '';
   const remainingBindHint = myBinding?.bind_deadline_at
-    ? formatRemainingBindWindow(myBinding.bind_deadline_at)
+    ? formatRemainingBindWindow(myBinding.bind_deadline_at, undefined, locale)
     : null;
 
   const handleCopyToken = async () => {
     if (!shareTokenText) return;
     const res = await copyTextToClipboard(`${shareTokenText} ${shareUrl}`.trim());
     if (res.ok) {
-      useToastStore.getState().show('已复制邀请口令', 'success');
+      useToastStore.getState().show(t('invite.copiedToken'), 'success');
     } else {
-      useToastStore.getState().show(res.error ?? '复制失败，请长按邀请码手动复制', 'error');
+      useToastStore.getState().show(res.error ?? t('invite.copyTokenFailed'), 'error');
     }
   };
 
@@ -102,9 +105,9 @@ export default function InviteScreen() {
     if (!myCode) return;
     const res = await copyTextToClipboard(myCode);
     if (res.ok) {
-      useToastStore.getState().show('已复制邀请码', 'success');
+      useToastStore.getState().show(t('invite.copiedCode'), 'success');
     } else {
-      useToastStore.getState().show(res.error ?? '复制失败', 'error');
+      useToastStore.getState().show(res.error ?? t('invite.copyFailed'), 'error');
     }
   };
 
@@ -115,7 +118,7 @@ export default function InviteScreen() {
     try {
       const res = await posterRef.current.savePoster();
       if (!res.ok) {
-        setPosterError(res.error ?? '保存海报失败，请稍后重试');
+        setPosterError(res.error ?? t('invite.savePosterFailed'));
       }
     } finally {
       setSavingPoster(false);
@@ -147,16 +150,19 @@ export default function InviteScreen() {
       if (outcome.result.rewarded) {
         useToastStore
           .getState()
-          .show(`已到账 ${Math.round(outcome.result.reward_credits)} 星钻`, 'success');
+          .show(
+            t('invite.rewardArrived', { credits: Math.round(outcome.result.reward_credits) }),
+            'success',
+          );
       } else {
-        useToastStore.getState().show('已绑定好友邀请，完成首张定妆即可到账', 'success');
+        useToastStore.getState().show(t('invite.bindSuccess'), 'success');
       }
     }
   };
 
   return (
     <View style={styles.root}>
-      <OverlayHeader title="邀请好友" leftKind="back" fallbackHref="/me" />
+      <OverlayHeader title={t('invite.title')} leftKind="back" fallbackHref="/me" />
 
       <ScrollView
         style={styles.scroll}
@@ -169,11 +175,9 @@ export default function InviteScreen() {
       >
         {dataMode === 'live' && isGuest ? (
           <View style={styles.panel}>
-            <Text style={styles.heroTitle}>邀请好友得星钻</Text>
-            <Text style={styles.bodyMuted}>
-              登录后获取专属邀请码与二维码海报，好友完成首张定妆后双方各得星钻
-            </Text>
-            <InkButton label="登录星镜拍账号" onPress={() => openLoginGate('account')} />
+            <Text style={styles.heroTitle}>{t('invite.heroTitle')}</Text>
+            <Text style={styles.bodyMuted}>{t('invite.guestDesc')}</Text>
+            <InkButton label={t('invite.signInBtn')} onPress={() => openLoginGate('account')} />
           </View>
         ) : loading && !summary ? (
           <View style={styles.centerBox}>
@@ -183,15 +187,15 @@ export default function InviteScreen() {
           <View style={styles.panel}>
             <Text style={styles.errorText}>{error}</Text>
             <InkButton
-              label="重试加载"
+              label={t('invite.retryLoad')}
               variant="secondary"
               onPress={() => void refreshReferral({ dataMode, token, isGuest, accountKey })}
             />
           </View>
         ) : !summary?.enabled ? (
           <View style={styles.panel}>
-            <Text style={styles.heroTitle}>邀请活动暂未开启</Text>
-            <Text style={styles.bodyMuted}>活动开放后可在此获取专属邀请码与分享海报</Text>
+            <Text style={styles.heroTitle}>{t('invite.inactiveTitle')}</Text>
+            <Text style={styles.bodyMuted}>{t('invite.inactiveDesc')}</Text>
           </View>
         ) : (
           <>
@@ -199,22 +203,20 @@ export default function InviteScreen() {
               <ModalActionNotice
                 tone="error"
                 message={error}
-                actionLabel="重试"
+                actionLabel={t('common.retry')}
                 onAction={() => void refreshReferral({ dataMode, token, isGuest, accountKey })}
                 onDismiss={clearError}
               />
             ) : null}
 
             <View style={styles.heroCard}>
-              <Text style={[styles.eyebrow, { color: accent.primary }]}>限时活动</Text>
+              <Text style={[styles.eyebrow, { color: accent.primary }]}>{t('invite.eyebrow')}</Text>
               <Text style={styles.heroTitle}>
-                {`邀请好友 各得 ${inviterCredits} 星钻`}
+                {t('invite.headline', { credits: inviterCredits })}
               </Text>
-              <Text style={styles.heroSub}>
-                {`好友通过你的专属邀请码加入并完成首张定妆，双方自动获赠永久星钻`}
-              </Text>
+              <Text style={styles.heroSub}>{t('invite.subline')}</Text>
               {campaign?.budget_exhausted ? (
-                <Text style={styles.budgetNotice}>本期活动星钻额度已发放完毕</Text>
+                <Text style={styles.budgetNotice}>{t('invite.budgetExhausted')}</Text>
               ) : null}
               <View style={styles.statsRow}>
                 <View style={styles.statCell}>
@@ -222,17 +224,17 @@ export default function InviteScreen() {
                     <Gem size={16} color={accent.primary} />
                     <Text style={styles.statValue}>{stats?.total_earned_credits ?? 0}</Text>
                   </View>
-                  <Text style={styles.statLabel}>已获星钻</Text>
+                  <Text style={styles.statLabel}>{t('invite.statEarned')}</Text>
                 </View>
                 <View style={styles.statDivider} />
                 <View style={styles.statCell}>
                   <Text style={styles.statValue}>{stats?.rewarded_count ?? 0}</Text>
-                  <Text style={styles.statLabel}>已成功邀请</Text>
+                  <Text style={styles.statLabel}>{t('invite.statInvited')}</Text>
                 </View>
                 <View style={styles.statDivider} />
                 <View style={styles.statCell}>
                   <Text style={styles.statValue}>{stats?.remaining_quota_count ?? 0}</Text>
-                  <Text style={styles.statLabel}>剩余名额</Text>
+                  <Text style={styles.statLabel}>{t('invite.statRemaining')}</Text>
                 </View>
               </View>
             </View>
@@ -240,7 +242,7 @@ export default function InviteScreen() {
             {myBinding?.bound ? (
               <View style={styles.boundRow}>
                 <Text style={styles.boundLabel}>
-                  {`已绑定邀请码 ${myBinding.referral_code ?? ''}`}
+                  {t('invite.boundCode', { code: myBinding.referral_code ?? '' })}
                 </Text>
                 <Text
                   style={[
@@ -248,13 +250,13 @@ export default function InviteScreen() {
                     myBinding.status === 'rewarded' && { color: accent.primary },
                   ]}
                 >
-                  {formatReferralStatusLabel(myBinding.status, myBinding.reward_credits ?? inviteeCredits)}
+                  {formatReferralStatusLabel(myBinding.status, myBinding.reward_credits ?? inviteeCredits, locale)}
                 </Text>
               </View>
             ) : myBinding?.can_bind ? (
               <View style={styles.panel}>
                 <View style={styles.rowBetween}>
-                  <Text style={styles.sectionTitle}>填写好友邀请码，领取奖励</Text>
+                  <Text style={styles.sectionTitle}>{t('invite.bindSection')}</Text>
                   {remainingBindHint ? (
                     <Text style={styles.windowHint}>{remainingBindHint}</Text>
                   ) : null}
@@ -268,15 +270,15 @@ export default function InviteScreen() {
                       setCodeInput(extracted ?? next);
                       if (bindError) clearBindError();
                     }}
-                    placeholder="输入或粘贴 8 位邀请码"
+                    placeholder={t('invite.bindPlaceholder')}
                     placeholderTextColor={COLORS.textMuted}
                     autoCapitalize="characters"
                     autoCorrect={false}
                     maxLength={160}
-                    accessibilityLabel="好友邀请码输入框"
+                    accessibilityLabel={t('invite.bindInputA11y')}
                   />
                   <InkButton
-                    label={bindingSubmitting ? '兑换中' : '确认兑换'}
+                    label={bindingSubmitting ? t('invite.binding') : t('invite.confirmBind')}
                     variant="secondary"
                     onPress={() => void handleBindSubmit()}
                     disabled={bindingSubmitting}
@@ -294,10 +296,10 @@ export default function InviteScreen() {
             ) : null}
 
             <View style={styles.panel}>
-              <Text style={styles.sectionTitle}>我的专属邀请码</Text>
+              <Text style={styles.sectionTitle}>{t('invite.myCodeTitle')}</Text>
               <SpringPressable
                 accessibilityRole="button"
-                accessibilityLabel={`复制邀请码 ${myCode}`}
+                accessibilityLabel={t('invite.copyCodeA11y', { code: myCode })}
                 haptic
                 pressScale={0.985}
                 onPress={() => void handleCopyCodeOnly()}
@@ -308,13 +310,13 @@ export default function InviteScreen() {
               </SpringPressable>
 
               <InkButton
-                label="复制邀请口令"
+                label={t('invite.copyToken')}
                 onPress={() => void handleCopyToken()}
               />
 
               <View style={styles.secondaryActions}>
                 <InkButton
-                  label={savingPoster ? '保存中' : '保存专属海报'}
+                  label={savingPoster ? t('invite.savingPoster') : t('invite.savePoster')}
                   variant="secondary"
                   disabled={savingPoster}
                   onPress={() => void handleSavePoster()}
@@ -322,7 +324,7 @@ export default function InviteScreen() {
                   style={styles.secondaryBtn}
                 />
                 <InkButton
-                  label="分享给好友"
+                  label={t('invite.shareFriends')}
                   variant="secondary"
                   onPress={() => void handleShare()}
                   icon={<Share2 size={16} color={COLORS.textPrimary} strokeWidth={2} />}
@@ -349,11 +351,9 @@ export default function InviteScreen() {
             ) : null}
 
             <View style={styles.panel}>
-              <Text style={styles.sectionTitle}>邀请进度</Text>
+              <Text style={styles.sectionTitle}>{t('invite.progressTitle')}</Text>
               {records.length === 0 ? (
-                <Text style={styles.emptyText}>
-                  还没有邀请记录，把专属口令或海报发给闺蜜吧
-                </Text>
+                <Text style={styles.emptyText}>{t('invite.emptyRecords')}</Text>
               ) : (
                 <View style={styles.recordsList}>
                   {records.map((item, idx) => (
@@ -369,7 +369,7 @@ export default function InviteScreen() {
                             item.status === 'rewarded' && { color: accent.primary },
                           ]}
                         >
-                          {formatReferralStatusLabel(item.status, item.reward_credits || inviterCredits)}
+                          {formatReferralStatusLabel(item.status, item.reward_credits || inviterCredits, locale)}
                         </Text>
                       </View>
                     </View>
@@ -379,15 +379,13 @@ export default function InviteScreen() {
             </View>
 
             <View style={styles.rulesCard}>
-              <Text style={styles.rulesTitle}>活动规则</Text>
+              <Text style={styles.rulesTitle}>{t('invite.rulesTitle')}</Text>
               <Text style={styles.ruleLine}>
-                {`新用户注册后 ${bindWindowHours} 小时内可绑定 1 次好友邀请码，不可自邀或互邀`}
+                {t('invite.rule1', { hours: bindWindowHours })}
               </Text>
+              <Text style={styles.ruleLine}>{t('invite.rule2')}</Text>
               <Text style={styles.ruleLine}>
-                {`被邀请人完成首张形象定妆或首次创作后，双方自动获赠永久星钻`}
-              </Text>
-              <Text style={styles.ruleLine}>
-                {`本期单人最多可获 ${maxPerInviter} 次奖励，达到活动总预算后自动停止发放`}
+                {t('invite.rule3', { max: maxPerInviter })}
               </Text>
             </View>
           </>

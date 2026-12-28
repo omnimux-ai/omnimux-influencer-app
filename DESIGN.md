@@ -607,6 +607,23 @@ components:
 | 界面配色切换 | `主题色`（`柔雾玫瑰` / `暖桃珊瑚` / `香槟流金` / `雾青珠光`） | 皮肤中心、换肤工厂、主题包 |
 | 邀请拉新活动 | `邀请好友得星钻` / `专属邀请码` / `保存专属海报` / `待完成首张定妆` | 返现、分销、拉人头、提现 |
 
+5. **Starmiro 英文官方统一词表（Global Edition）**：
+
+   面向海外女性创作者默认使用简洁、自然的英文短词（同步真源 `src/i18n/en.ts` 与 `src/domain/influencer/styling-labels-en.ts`），严禁出现中点（`·`）、装饰星号（`✦`）、工程术语（`OmniMux`、`Upscale`、`Prompt`、`Credits`、`USD` 以外的内部计价词）或男性/通用性别表述。语言选择器保留中文自称 `简体中文` 以便中英互切。
+
+| 概念 | 英文标准用词 | 避免混用 |
+| :--- | :--- | :--- |
+| 品牌名 | `Starmiro` | OmniMux, XingJingPai |
+| 核心视频工作台 | `Video Remake` | Motion Workflow, Video Transfer |
+| 形象设计与多视图 | `Look Studio` / `Single` / `3-View` / `6-View` | Character Modeling, Avatar Builder |
+| 个人形象库 | `My Looks` | Characters, Digital Humans, Avatars |
+| 造型分类（套装与修图） | `Looks` / `AI Retouch` | Presets Pack, Filter Factory |
+| 首页模板区 | `Trending` | Reference Templates, Hot Feed |
+| 作品页总视图 | `All Creations` | Task Queue, Job Center |
+| 画质工具 | `HD Video` / `HD Image` | Upscaler, Super-Res, SR Engine |
+| 计费单位 | `Gems` | Credits, Coins, Tokens |
+| 安全与合规弹窗 | `Report Content` / `Photo Consent Check` | Flag Bot, Abuse Form |
+
 ---
 
 ## 10. Do's, Don'ts & Responsive Behavior

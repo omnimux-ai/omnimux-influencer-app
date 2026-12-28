@@ -1,6 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useT } from '@/i18n';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -14,6 +15,7 @@ export interface ModalActionNoticeProps {
 
 export function ModalActionNotice(props: ModalActionNoticeProps) {
   const accent = useThemeAccent();
+  const t = useT();
   const bgColor =
     props.tone === 'warning'
       ? COLORS.surfaceElevated
@@ -73,7 +75,7 @@ export function ModalActionNotice(props: ModalActionNoticeProps) {
       ) : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="关闭提示"
+        accessibilityLabel={t('common.dismissNotice')}
         onPress={() => {
           void Haptics.selectionAsync().catch(() => undefined);
           props.onDismiss();

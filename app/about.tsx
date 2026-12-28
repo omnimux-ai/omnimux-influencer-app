@@ -259,11 +259,11 @@ export default function AboutScreen() {
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="重试检查更新"
+              accessibilityLabel={t('about.retryCheckA11y')}
               onPress={() => void handleCheckUpdate()}
               style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
             >
-              <Text style={styles.retryText}>重试</Text>
+              <Text style={styles.retryText}>{t('common.retry')}</Text>
             </Pressable>
           </View>
         ) : null}

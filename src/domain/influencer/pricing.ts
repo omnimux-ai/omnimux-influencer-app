@@ -1,3 +1,4 @@
+import type { AppLocale } from './app-edition';
 import type {
   IdentityImageModelId,
   IdentityModelVersion,
@@ -140,24 +141,46 @@ const MODEL_META_BY_ID: Record<
   },
 };
 
-export function getIdentityModelMeta(modelId?: string): {
+const MODEL_META_EN_BY_ID: Record<
+  IdentityImageModelId,
+  { label: string; tag: string }
+> = {
+  'nano-banana-3': { label: 'Nano Banana 3', tag: 'Flagship' },
+  'gpt-image-2.6': { label: 'Studio Image 2.6', tag: 'Layout Pro' },
+  'nano-banana-2-lite': { label: 'Nano Banana 2 Lite', tag: 'Face Lock' },
+  'nano-banana-2-1': { label: 'Nano Banana 2.1', tag: 'HD Detail' },
+  'nano-banana-2': { label: 'Nano Banana 2', tag: 'Fast Try-On' },
+  'nano-banana-pro': { label: 'Nano Banana Pro', tag: 'Photoreal HD' },
+  'seedream-5-5': { label: 'Seedream 5.5', tag: 'Soft Portrait' },
+  'gpt-image-2.5-sunburst': { label: 'Studio Image 2.5 Classic', tag: 'Dual Ref' },
+};
+
+export function getIdentityModelMeta(
+  modelId?: string,
+  locale: AppLocale = 'zh-CN',
+): {
   label: string;
   tag: string;
   fallbackUsd: Partial<Record<IdentityResolution, number>> & { default: number };
 } {
   if (modelId && modelId in MODEL_META_BY_ID) {
-    return MODEL_META_BY_ID[modelId as IdentityImageModelId];
+    const id = modelId as IdentityImageModelId;
+    const base = MODEL_META_BY_ID[id];
+    if (locale === 'en') {
+      return { ...base, ...MODEL_META_EN_BY_ID[id] };
+    }
+    return base;
   }
   if (modelId?.trim().toLowerCase() === 'gpt-image-2.5') {
     return {
-      label: '全能生图 2.5',
-      tag: '生图模型',
+      label: locale === 'en' ? 'Studio Image 2.5' : '全能生图 2.5',
+      tag: locale === 'en' ? 'Image Model' : '生图模型',
       fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
     };
   }
   return {
-    label: modelId || '全能生图 2.6',
-    tag: '生图模型',
+    label: modelId || (locale === 'en' ? 'Studio Image 2.6' : '全能生图 2.6'),
+    tag: locale === 'en' ? 'Image Model' : '生图模型',
     fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
   };
 }

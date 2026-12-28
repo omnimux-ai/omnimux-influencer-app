@@ -20,6 +20,7 @@ import {
   extractHomeFeedCategories,
   filterTemplatesByCategory,
   formatTemplateDurationSec,
+  getExploreCategoryLabel,
   isLiveExploreCategoryStale,
   resolveVisibleLiveExploreTemplates,
   shouldAutoLoadExplore,
@@ -33,6 +34,8 @@ import {
   VIDEO_REF_TEMPLATES,
   type HeroTemplateItem,
 } from '@/services/api/starmiro-catalog';
+import { localizeTemplateTitle } from '@/domain/influencer/mock-catalog-en';
+import { useLocale, useT } from '@/i18n';
 import { useAuthStore } from '@/stores/auth-store';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -55,6 +58,8 @@ export function ExploreTemplatePickerGrid({
   onSelectTemplate,
 }: ExploreTemplatePickerGridProps) {
   const accent = useThemeAccent();
+  const locale = useLocale();
+  const t = useT();
   const dataMode = useAuthStore((s) => s.dataMode);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
   const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
@@ -232,12 +237,13 @@ export function ExploreTemplatePickerGrid({
       >
         {templateCategories.map((cat) => {
           const isSelected = cat.id === activeTemplateCategory;
+          const catLabel = locale === 'en' ? getExploreCategoryLabel(cat.id, 'en') : cat.label;
           return (
             <Pressable
               key={cat.id}
               accessibilityRole="tab"
               accessibilityState={{ selected: isSelected }}
-              accessibilityLabel={`分类 ${cat.label}`}
+              accessibilityLabel={t('home.categoryA11y', { label: catLabel })}
               onPress={() => {
                 if (cat.id === activeTemplateCategory) return;
                 void Haptics.selectionAsync().catch(() => undefined);
@@ -249,7 +255,7 @@ export function ExploreTemplatePickerGrid({
                 style={[styles.templateTabText, isSelected && styles.templateTabTextActive]}
                 numberOfLines={1}
               >
-                {cat.label}
+                {catLabel}
               </Text>
               {isSelected ? (
                 <View
@@ -285,10 +291,10 @@ export function ExploreTemplatePickerGrid({
             <View style={styles.templateStateBox}>
               <Film size={26} color={COLORS.textMuted} />
               <Text style={styles.templateStateText}>
-                {exploreError ? '推荐模板加载失败' : '暂无可用推荐模板'}
+                {exploreError ? t('picker.failed') : t('picker.empty')}
               </Text>
               <InkButton
-                label={exploreError ? '重试' : '刷新'}
+                label={exploreError ? t('common.retry') : t('common.refresh')}
                 variant="secondary"
                 onPress={() =>
                   void loadExploreFeed({ category: activeTemplateCategory, refresh: true })
@@ -300,9 +306,9 @@ export function ExploreTemplatePickerGrid({
         ) : filteredTemplates.length === 0 ? (
           <View style={styles.templateStateBox}>
             <Film size={26} color={COLORS.textMuted} />
-            <Text style={styles.templateStateText}>当前分类暂无可推荐模板</Text>
+            <Text style={styles.templateStateText}>{t('picker.categoryEmpty')}</Text>
             <InkButton
-              label="返回推荐"
+              label={t('picker.backRecommended')}
               variant="secondary"
               onPress={() => handleSelectTemplateCategory('recommended')}
               style={styles.templateStateBtn}
@@ -354,8 +360,13 @@ export function ExploreTemplatePickerGrid({
                       accessibilityState={{ checked: selected }}
                       accessibilityLabel={
                         durationLabel
-                          ? `选择模板 ${item.title} ${durationLabel}`
-                          : `选择模板 ${item.title}`
+                          ? t('picker.selectTemplateDurA11y', {
+                              title: localizeTemplateTitle(item.id, item.title, locale),
+                              duration: durationLabel,
+                            })
+                          : t('picker.selectTemplateA11y', {
+                              title: localizeTemplateTitle(item.id, item.title, locale),
+                            })
                       }
                       onPress={() => {
                         void Haptics.selectionAsync().catch(() => undefined);
@@ -384,7 +395,7 @@ export function ExploreTemplatePickerGrid({
                       </View>
                       <View pointerEvents="none" style={styles.templateMetaRow}>
                         <Text style={styles.templateTitle} numberOfLines={1}>
-                          {item.title}
+                          {localizeTemplateTitle(item.id, item.title, locale)}
                         </Text>
                         {durationLabel ? (
                           <Text style={styles.templateDuration} numberOfLines={1}>

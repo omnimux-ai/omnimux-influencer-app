@@ -43,7 +43,8 @@ import {
 import { classifyPreviewWatchOutcome } from '@/domain/influencer/recommendation-events';
 import type { TemplateShareTargetId } from '@/domain/influencer/template-share';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
-import { useT } from '@/i18n';
+import { localizeTemplateTitle } from '@/domain/influencer/mock-catalog-en';
+import { useLocale, useT } from '@/i18n';
 import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -206,10 +207,11 @@ function FullscreenVideoStage(props: FullscreenVideoStageProps) {
     }
   }, [player, props.active, props.paused]);
 
+  const t = useT();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={props.paused ? '继续播放' : '暂停播放'}
+      accessibilityLabel={props.paused ? t('viewer.resumePlay') : t('viewer.pausePlay')}
       onPress={props.onTogglePause}
       style={StyleSheet.absoluteFill}
     >
@@ -239,7 +241,7 @@ function FullscreenVideoStage(props: FullscreenVideoStageProps) {
       {status === 'error' ? (
         <View pointerEvents="none" style={styles.centerOverlay}>
           <View style={styles.errorChip}>
-            <Text style={styles.errorChipText}>视频预览加载失败</Text>
+            <Text style={styles.errorChipText}>{t('viewer.videoPreviewFailed')}</Text>
           </View>
         </View>
       ) : null}
@@ -280,6 +282,8 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
     primaryActionLabel,
   } = props;
 
+  const t = useT();
+  const locale = useLocale();
   const [coverSize, setCoverSize] = useState<{ id: string; width: number; height: number } | null>(
     null,
   );
@@ -379,7 +383,7 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
         <GradientScrim stops={BOTTOM_SCRIM_STOPS} />
         <View style={styles.bottomContent}>
           <Text style={styles.title} numberOfLines={2}>
-            {template.title}
+            {localizeTemplateTitle(template.id, template.title, locale)}
           </Text>
 
           {onToggleFavorite ? (
@@ -387,7 +391,7 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
               <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={isFavorited ? '取消收藏模板' : '收藏模板'}
+                  accessibilityLabel={isFavorited ? t('viewer.unfavoriteTemplate') : t('viewer.favoriteTemplate')}
                   accessibilityState={{ selected: isFavorited }}
                   onPress={() => onToggleFavorite(template)}
                   style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
@@ -1026,7 +1030,7 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
           isFavorited={favoriteIdSet.has(item.id)}
           accentPrimary={accent.primary}
           onToggleFavorite={props.onToggleFavorite ? handleToggleFavorite : undefined}
-          primaryActionLabel={props.primaryActionLabel ?? '做同款'}
+          primaryActionLabel={props.primaryActionLabel ?? t('viewer.remakeCta')}
         />
       );
     },
@@ -1047,6 +1051,7 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
       favoriteIdSet,
       accent.primary,
       handleToggleFavorite,
+      t,
     ],
   );
 
@@ -1119,7 +1124,7 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
                 <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="关闭模板预览"
+                    accessibilityLabel={t('viewer.closeTemplatePreview')}
                     onPress={handleClose}
                     style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
                   >
@@ -1132,7 +1137,7 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
                     <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={effectiveMuted ? '开启声音' : '静音'}
+                        accessibilityLabel={effectiveMuted ? t('viewer.enableAudio') : t('viewer.mute')}
                         onPress={handleToggleMute}
                         style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
                       >
@@ -1149,7 +1154,7 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
                     <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="更多操作"
+                        accessibilityLabel={t('common.moreActions')}
                         accessibilityState={{ expanded: menuOpen }}
                         onPress={() => setMenuOpenForId((prev) => (prev === currentId ? null : currentId))}
                         style={({ pressed }) => [styles.glassCircleBtn, pressed && styles.pressed]}
@@ -1165,7 +1170,7 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
                 <>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="关闭更多操作菜单"
+                    accessibilityLabel={t('common.closeMenu')}
                     onPress={() => setMenuOpenForId(null)}
                     style={styles.menuBackdrop}
                   />
@@ -1177,24 +1182,24 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
                   >
                     <Pressable
                       accessibilityRole="menuitem"
-                      accessibilityLabel="分享模板"
+                      accessibilityLabel={t('viewer.shareTemplate')}
                       onPress={handleOpenShare}
                       style={({ pressed }) => [styles.actionMenuItem, pressed && styles.pressed]}
                     >
                       <Share2 size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                      <Text style={styles.actionMenuText}>分享</Text>
+                      <Text style={styles.actionMenuText}>{t('common.share')}</Text>
                     </Pressable>
                     {props.onDislikeTemplate ? (
                       <>
                         <View style={styles.actionMenuDivider} />
                         <Pressable
                           accessibilityRole="menuitem"
-                          accessibilityLabel="减少此类推荐"
+                          accessibilityLabel={t('viewer.dislikeTemplate')}
                           onPress={handleDislikeCurrent}
                           style={({ pressed }) => [styles.actionMenuItem, pressed && styles.pressed]}
                         >
                           <EyeOff size={16} color={COLORS.textPrimary} strokeWidth={1.9} />
-                          <Text style={styles.actionMenuText}>减少此类推荐</Text>
+                          <Text style={styles.actionMenuText}>{t('viewer.dislikeTemplate')}</Text>
                         </Pressable>
                       </>
                     ) : null}

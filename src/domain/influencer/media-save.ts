@@ -1,3 +1,4 @@
+import type { AppLocale } from './app-edition';
 import { DEFAULT_MEDIA_BASE_URL } from './media-url';
 import { isLocalImportedTask } from './local-works';
 import { RESEARCH_MEDIA_PATH } from './research-video';
@@ -49,14 +50,19 @@ export function formatMediaSaveButtonLabel(
   phase: MediaSavePhase,
   progressPct: number | null,
   idleLabel = '保存相册',
+  locale: AppLocale = 'zh-CN',
 ): string {
+  const isEn = locale === 'en';
   switch (phase) {
     case 'downloading':
+      if (isEn) {
+        return progressPct !== null ? `Downloading ${progressPct}%` : 'Downloading';
+      }
       return progressPct !== null ? `下载中 ${progressPct}%` : '下载中';
     case 'saving':
-      return '保存中';
+      return isEn ? 'Saving' : '保存中';
     case 'saved':
-      return '已存相册';
+      return isEn ? 'Saved' : '已存相册';
     case 'idle':
     default:
       return idleLabel;
@@ -75,11 +81,15 @@ export function shouldShowPostSaveNotice(
 
 const CJK_CHAR_RE = /[\u4e00-\u9fff]/;
 
-export function classifyMediaSaveError(err: unknown): {
+export function classifyMediaSaveError(
+  err: unknown,
+  locale: AppLocale = 'zh-CN',
+): {
   code: MediaSaveErrorCode;
   message: string;
   actionKind?: MediaSaveNoticeActionKind;
 } {
+  const isEn = locale === 'en';
   const errObj =
     typeof err === 'object' && err !== null ? (err as { code?: unknown; name?: unknown; message?: unknown }) : null;
   const rawCode = typeof errObj?.code === 'string' ? errObj.code : '';
@@ -97,7 +107,7 @@ export function classifyMediaSaveError(err: unknown): {
   ) {
     return {
       code: 'permission_denied',
-      message: '未开启相册写入权限',
+      message: isEn ? 'Photo library write access is off' : '未开启相册写入权限',
       actionKind: 'open_settings',
     };
   }
@@ -109,7 +119,7 @@ export function classifyMediaSaveError(err: unknown): {
   ) {
     return {
       code: 'network_timeout',
-      message: '下载超时，未保存到相册',
+      message: isEn ? 'Download timed out. Could not save.' : '下载超时，未保存到相册',
       actionKind: 'retry',
     };
   }
@@ -117,14 +127,17 @@ export function classifyMediaSaveError(err: unknown): {
   if (rawCode === 'missing_source' || /暂无可保存/.test(rawMessage)) {
     return {
       code: 'missing_source',
-      message: rawMessage || '当前素材暂无可保存的真实文件',
+      message:
+        isEn
+          ? 'No downloadable file available for this item'
+          : rawMessage || '当前素材暂无可保存的真实文件',
     };
   }
 
   if (/network|offline|internet|failed to download|fetch/i.test(rawMessage)) {
     return {
       code: 'save_failed',
-      message: '网络连接异常，未保存到相册',
+      message: isEn ? 'Network error. Could not save to Photos.' : '网络连接异常，未保存到相册',
       actionKind: 'retry',
     };
   }
@@ -132,12 +145,14 @@ export function classifyMediaSaveError(err: unknown): {
   if (/space|storage|disk|enospc/i.test(rawMessage)) {
     return {
       code: 'save_failed',
-      message: '本机存储空间不足，请清理后重试',
+      message: isEn
+        ? 'Not enough device storage. Free up space and retry.'
+        : '本机存储空间不足，请清理后重试',
       actionKind: 'retry',
     };
   }
 
-  if (rawMessage && CJK_CHAR_RE.test(rawMessage)) {
+  if (!isEn && rawMessage && CJK_CHAR_RE.test(rawMessage)) {
     return {
       code: 'save_failed',
       message: rawMessage,
@@ -147,7 +162,7 @@ export function classifyMediaSaveError(err: unknown): {
 
   return {
     code: 'save_failed',
-    message: '保存失败，请重试',
+    message: isEn ? 'Save failed. Please retry.' : '保存失败，请重试',
     actionKind: 'retry',
   };
 }
@@ -155,16 +170,33 @@ export function classifyMediaSaveError(err: unknown): {
 export function formatMediaSaveSuccessMessage(
   target: Pick<ResolvedSaveTarget, 'label' | 'isFallbackCover'>,
   delivery: MediaSaveDelivery,
+  locale: AppLocale = 'zh-CN',
 ): string {
+  const isEn = locale === 'en';
   if (delivery === 'download') {
+    if (isEn) {
+      return target.isFallbackCover
+        ? 'Started downloading cover image'
+        : 'Started downloading file';
+    }
     return target.isFallbackCover
       ? '演示视频已开始下载封面图'
       : `已开始下载${target.label}`;
   }
   if (delivery === 'opened_tab') {
+    if (isEn) {
+      return target.isFallbackCover
+        ? 'Opened cover image in a new tab. Long-press to save.'
+        : 'Opened file in a new tab. Long-press to save.';
+    }
     return target.isFallbackCover
       ? '已在新标签页打开封面图，长按或点击下载即可保存'
       : `已打开${target.label}，请长按或点击下载保存`;
+  }
+  if (isEn) {
+    return target.isFallbackCover
+      ? 'Saved cover image to Photos'
+      : 'Saved to Photos';
   }
   return target.isFallbackCover
     ? '演示视频已将封面图保存至系统相册'

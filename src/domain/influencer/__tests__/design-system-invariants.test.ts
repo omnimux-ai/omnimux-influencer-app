@@ -17,6 +17,31 @@ const REPO_ROOT_URL = new URL('../../../../', import.meta.url);
 const REPO_ROOT_PATH = bunRuntime.fileURLToPath(REPO_ROOT_URL);
 
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const CJK_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
+
+function findCjkViolations(relPath: string, content: string): string[] {
+  const sf = parseSource(relPath, content);
+  const violations: string[] = [];
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node) ||
+      ts.isJsxText(node)
+    ) {
+      if (CJK_RE.test(node.text)) {
+        violations.push(`${relPath}:${lineOf(sf, node)}: ${node.text.trim().slice(0, 40)}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+  return violations;
+}
 
 function readRepoText(relPath: string): Promise<string> {
   return bunRuntime.file(new URL(relPath, REPO_ROOT_URL)).text();
@@ -554,6 +579,80 @@ describe('repo-wide design-system & boundary invariants', () => {
       expect(enVal).not.toContain('✦');
       expect(extractTemplatePlaceholders(enVal)).toEqual(extractTemplatePlaceholders(zhVal));
     }
+  });
+
+  it('blocks unallowlisted CJK literals across app/ and src/components/ and keeps EN catalogs CJK-free', async () => {
+    const uiFiles = [
+      ...scanRepoFiles('app/**/*.ts'),
+      ...scanRepoFiles('app/**/*.tsx'),
+      ...scanRepoFiles('src/components/**/*.ts'),
+      ...scanRepoFiles('src/components/**/*.tsx'),
+    ].sort();
+    expect(uiFiles.length).toBeGreaterThan(0);
+
+    // Minimal allowlist for CN-only literals unreachable in `global`:
+    // - app/+html.tsx: static web fallback <title>
+    // - src/components/ui/AuthLoginSheet.tsx: CN-only +86 SMS / WeChat branch
+    const CJK_ALLOWLIST = new Set([
+      'app/+html.tsx',
+      'src/components/ui/AuthLoginSheet.tsx',
+    ]);
+
+    const uiViolations: string[] = [];
+    for (const relPath of uiFiles) {
+      if (CJK_ALLOWLIST.has(relPath)) continue;
+      const content = await readRepoText(relPath);
+      uiViolations.push(...findCjkViolations(relPath, content));
+    }
+    expect(uiViolations).toEqual([]);
+
+    const enViolations: string[] = [];
+    // `me.languageZhCn` intentionally renders the Chinese autonym in the Language switcher.
+    for (const [key, val] of Object.entries(EN_MESSAGES)) {
+      if (key === 'me.languageZhCn') continue;
+      if (CJK_RE.test(val)) {
+        enViolations.push(`src/i18n/en.ts:${key}: ${val.slice(0, 40)}`);
+      }
+      if (val.includes('·') || val.includes('✦')) {
+        enViolations.push(`src/i18n/en.ts:${key}: forbidden dot/star`);
+      }
+    }
+
+    const stylingEnSrc = await readRepoText('src/domain/influencer/styling-labels-en.ts');
+    enViolations.push(...findCjkViolations('src/domain/influencer/styling-labels-en.ts', stylingEnSrc));
+    enViolations.push(
+      ...findMiddleDotOrStarViolations('src/domain/influencer/styling-labels-en.ts', stylingEnSrc),
+    );
+
+    // Check English output values in mock-catalog-en.ts (source lookup keys may be Chinese).
+    const mockEnPath = 'src/domain/influencer/mock-catalog-en.ts';
+    const mockEnSrc = await readRepoText(mockEnPath);
+    const mockSf = parseSource(mockEnPath, mockEnSrc);
+    const visitMockEn = (node: ts.Node): void => {
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.name.text.endsWith('_EN') &&
+        node.initializer &&
+        ts.isObjectLiteralExpression(node.initializer)
+      ) {
+        for (const prop of node.initializer.properties) {
+          if (ts.isPropertyAssignment(prop) && ts.isStringLiteral(prop.initializer)) {
+            if (CJK_RE.test(prop.initializer.text)) {
+              enViolations.push(
+                `${mockEnPath}:${lineOf(mockSf, prop.initializer)}: ${prop.initializer.text.slice(0, 40)}`,
+              );
+            }
+            if (prop.initializer.text.includes('·') || prop.initializer.text.includes('✦')) {
+              enViolations.push(`${mockEnPath}:${lineOf(mockSf, prop.initializer)}: forbidden dot/star`);
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visitMockEn);
+    };
+    visitMockEn(mockSf);
+    expect(enViolations).toEqual([]);
   });
 });
 

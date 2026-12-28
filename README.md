@@ -88,6 +88,31 @@ bun install
 - `bun run export:ios`：验证 iOS 生产环境 Metro 打包构建
 - `bun run export:web`：导出生产环境静态 Web/H5 构建产物（`dist/`，可通过 `EXPO_PUBLIC_WEB_ORIGIN` 配置规范域名）
 
+### 双版本构建（国内版 `cn` / 海外版 `global`）
+
+同一代码仓库通过 `EXPO_PUBLIC_APP_EDITION` 构建两个独立版本（均严格面向女性创作者）：
+
+- **国内版（星镜拍，`cn` 默认）**：包名 `app.xingjingpai`，深链 `xingjingpai://`，iOS `buildNumber = 44`，默认中文锁定，支持手机号验证码、微信与苹果登录，使用 `public/version.json` 与人民币档位。
+  ```bash
+  EXPO_PUBLIC_APP_EDITION=cn EXPO_PUBLIC_DATA_MODE=live bun run export:ios
+  EXPO_PUBLIC_APP_EDITION=cn EXPO_PUBLIC_DATA_MODE=live EXPO_PUBLIC_API_BASE_URL=https://omnimux.ai EXPO_PUBLIC_WEB_ORIGIN=https://app.omnimux.ai bun run export:web && bun run check:export
+  ```
+- **海外版（Starmiro，`global`）**：包名 `com.starmiro.app`（可用 `EXPO_PUBLIC_IOS_BUNDLE_ID` 覆盖），深链 `starmiro://`，iOS `buildNumber = 1`，默认英文并支持在「我的 -> Language」切换中英，支持 Apple 登录、Google 登录（PKCE）与邮箱 6 位验证码登录，使用 `public/version-global.json`、美元 StoreKit 2 档位（`Gems`）、内容举报弹窗与肖像授权确认弹窗。
+  ```bash
+  EXPO_PUBLIC_APP_EDITION=global EXPO_PUBLIC_DATA_MODE=live bun run export:ios
+  EXPO_PUBLIC_APP_EDITION=global EXPO_PUBLIC_DATA_MODE=live EXPO_PUBLIC_API_BASE_URL=https://omnimux.ai EXPO_PUBLIC_WEB_ORIGIN=https://starmiro.omnimux.ai EXPO_PUBLIC_PUBLIC_ASSET_MARKET=cn bun run export:web && bun run check:export
+  ```
+- **海外落地页与合规站点（`landing/`）**：零构建静态 HTML，目标部署至 `https://starmiro.omnimux.ai`（含首页、隐私政策、服务条款、支持页、账号注销说明与 `.well-known/apple-app-site-association`）。
+
+#### 已交付客户端能力与外部上线前置条件
+
+- **已交付客户端代码**：双版本配置与独立构建号、中英双语全路由/组件/状态层与纯英文显示标签映射、静态中文泄露防线、Apple + Google PKCE + 邮箱验证码登录界面与状态流、美元 StoreKit 2 目录、内容举报与肖像授权弹层、仅限官方商店域名的更新链接校验、海外落地页静态文件。
+- **需在外部平台与服务端完成的上线前置条件**：
+  1. App Store Connect 新建海外版独立应用（排除中国大陆）、配置 `com.starmiro.app.*` 订阅与加油包商品及 Server Notifications V2 回调。
+  2. 在 `landing/.well-known/apple-app-site-association` 中填入正式 Apple Team ID，并将 `landing/` 部署至 `https://starmiro.omnimux.ai`。
+  3. 网关侧放行海外包 Apple `aud`、启用 Google 与邮箱验证码登录、开放 `market=global` 目录（当前客户端默认 `cn` 双语目录兜底）以及接入 `/api/influencer/v1/reports` 举报接收接口。
+  4. 准备 App Review 演示账号与多尺寸商店截图。
+
 ---
 
 ## 4. Mock 演示模式与 Live 网关联调

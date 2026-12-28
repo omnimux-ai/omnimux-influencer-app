@@ -4,6 +4,7 @@ import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { ModalActionNotice } from '@/components/ui/ModalActionNotice';
 import { DEFAULT_REFERRAL_REWARD_CREDITS } from '@/domain/influencer/app-referral';
+import { useT } from '@/i18n';
 import { useAuthStore } from '@/stores/auth-store';
 import { useReferralStore } from '@/stores/referral-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -14,6 +15,7 @@ export function InviteBindSheet() {
   const router = useRouter();
   const pathname = usePathname();
   const accent = useThemeAccent();
+  const t = useT();
   const dataMode = useAuthStore((s) => s.dataMode);
   const token = useAuthStore((s) => s.token);
   const isGuest = useAuthStore((s) => s.isGuest);
@@ -45,9 +47,12 @@ export function InviteBindSheet() {
       if (outcome.result.rewarded) {
         useToastStore
           .getState()
-          .show(`已到账 ${Math.round(outcome.result.reward_credits)} 星钻`, 'success');
+          .show(
+            t('invite.rewardArrived', { credits: Math.round(outcome.result.reward_credits) }),
+            'success',
+          );
       } else {
-        useToastStore.getState().show('已绑定邀请码，完成首张定妆即可到账', 'success');
+        useToastStore.getState().show(t('invite.bindSuccess'), 'success');
       }
       if (pathname !== '/invite') {
         router.push('/invite');
@@ -58,7 +63,7 @@ export function InviteBindSheet() {
   return (
     <BottomSheetModal
       visible={visible && Boolean(pendingCode)}
-      title="识别到好友邀请码"
+      title={t('invite.detectedTitle')}
       onClose={() => {
         if (bindingSubmitting) return;
         dismissPrompt();
@@ -66,13 +71,13 @@ export function InviteBindSheet() {
       footer={
         <View style={styles.footerActions}>
           <InkButton
-            label={bindingSubmitting ? '兑换中' : '确认兑换'}
+            label={bindingSubmitting ? t('invite.binding') : t('invite.confirmBind')}
             onPress={() => void handleConfirmBind()}
             disabled={bindingSubmitting}
             style={styles.flexBtn}
           />
           <InkButton
-            label="暂不使用"
+            label={t('invite.skipForNow')}
             variant="secondary"
             onPress={() => dismissPrompt()}
             disabled={bindingSubmitting}
@@ -83,13 +88,13 @@ export function InviteBindSheet() {
     >
       <View style={styles.body}>
         <View style={styles.codeBox}>
-          <Text style={styles.codeLabel}>好友邀请码</Text>
+          <Text style={styles.codeLabel}>{t('invite.detectedCodeLabel')}</Text>
           <Text style={[styles.codeValue, { color: accent.primary }]}>
             {pendingCode ?? ''}
           </Text>
         </View>
         <Text style={styles.desc}>
-          {`绑定后完成首张个人形象定妆，你与好友各得 ${rewardCredits} 永久星钻`}
+          {t('invite.detectedDesc', { credits: rewardCredits })}
         </Text>
         {bindError ? (
           <ModalActionNotice

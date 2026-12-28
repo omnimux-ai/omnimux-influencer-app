@@ -21,6 +21,8 @@ import {
 } from '@/domain/influencer/retouch-template-frame';
 import { resolveStyleTemplateFooterSummary } from '@/domain/influencer/style-extract';
 import type { StylingCustomUploadItem } from '@/domain/influencer/styling';
+import { localizeTemplateTitle } from '@/domain/influencer/mock-catalog-en';
+import { useLocale, useT } from '@/i18n';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { cleanupCapturedFrameFile } from '@/services/media/video-frame-capture';
@@ -40,6 +42,8 @@ function RetouchTemplateFrameSheetContent(
 ) {
   const dataMode = useAuthStore((s) => s.dataMode);
   const authToken = useAuthStore((s) => s.token);
+  const t = useT();
+  const locale = useLocale();
   const showToast = useToastStore((s) => s.show);
   const clearToast = useToastStore((s) => s.clear);
 
@@ -77,7 +81,7 @@ function RetouchTemplateFrameSheetContent(
     if (!selectedTemplate) return;
     const video = buildTemplateRefVideo(selectedTemplate, dataMode);
     if (!video) {
-      showToast('该模板暂不可截取画面', 'info');
+      showToast(t('retouch.templateUnavailable'), 'info');
       return;
     }
     void Haptics.selectionAsync().catch(() => undefined);
@@ -108,9 +112,9 @@ function RetouchTemplateFrameSheetContent(
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
         () => undefined,
       );
-      showToast('已保存到相册', 'success');
+      showToast(t('common.savedToPhotos'), 'success');
     } catch (err) {
-      showToast(classifyMediaSaveError(err).message, 'error');
+      showToast(classifyMediaSaveError(err, locale).message, 'error');
     } finally {
       if (isTempFile && capturedUri) {
         cleanupCapturedFrameFile(capturedUri);
@@ -132,12 +136,13 @@ function RetouchTemplateFrameSheetContent(
         templateTitle: scrubberVideo.fileName,
         bytes: frame.bytes,
         mimeType: frame.mimeType,
+        locale,
       });
       props.onSelectFrame(candidate);
       scrubberRef.current?.pause();
       props.onClose();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '截取画面失败，请重试', 'error');
+      showToast(err instanceof Error ? err.message : t('retouch.captureFailed'), 'error');
     } finally {
       setCapturing(false);
     }
@@ -145,13 +150,19 @@ function RetouchTemplateFrameSheetContent(
 
   const renderFooter = () => {
     if (phase === 'template') {
+      const localizedTpl = selectedTemplate
+        ? {
+            ...selectedTemplate,
+            title: localizeTemplateTitle(selectedTemplate.id, selectedTemplate.title, locale),
+          }
+        : null;
       return (
         <View key="footer-template" style={styles.footerPhaseRow}>
           <Text style={styles.templateFooterSummary} numberOfLines={1}>
-            {resolveStyleTemplateFooterSummary(selectedTemplate)}
+            {resolveStyleTemplateFooterSummary(localizedTpl, locale)}
           </Text>
           <InkButton
-            label="截取画面"
+            label={t('retouch.captureFrame')}
             disabled={!selectedTemplate}
             onPress={handleConfirmTemplateSelection}
             style={styles.templateConfirmBtn}
@@ -163,7 +174,7 @@ function RetouchTemplateFrameSheetContent(
     return (
       <View key="footer-scrubber" style={styles.footerPhaseRow}>
         <InkButton
-          label="保存画面"
+          label={t('retouch.saveFrame')}
           variant="secondary"
           icon={<Download size={16} color={COLORS.textPrimary} />}
           loading={savingFrame}
@@ -172,7 +183,7 @@ function RetouchTemplateFrameSheetContent(
           style={{ flex: 1 }}
         />
         <InkButton
-          label="选定画面"
+          label={t('retouch.selectFrame')}
           loading={capturing}
           disabled={savingFrame}
           onPress={() => void handleConfirmScrubbedFrame()}
@@ -185,12 +196,12 @@ function RetouchTemplateFrameSheetContent(
   return (
     <BottomSheetModal
       visible
-      title={resolveRetouchTemplateFrameTitle(phase)}
+      title={resolveRetouchTemplateFrameTitle(phase, locale)}
       headerLeft={
         backPhase ? (
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel="返回上一步"
+            accessibilityLabel={t('retouch.backPrevStep')}
             disabled={busy}
             haptic
             onPress={handleNavigateBack}

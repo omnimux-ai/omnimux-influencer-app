@@ -1,4 +1,5 @@
 import { getExploreCategoryLabel } from './explore-adapter';
+import type { AppLocale } from './locale';
 import { classifyExtractUrl } from './research-video';
 
 export const ROLE_ADMIN_USER = 10;
@@ -215,24 +216,86 @@ function parseTemplateDto(raw: unknown): AdminPublishedTemplateDto | null {
   };
 }
 
-export function formatAdminTemplateCategory(category?: string, serverLabel?: string): string {
+const ADMIN_PUBLISH_EXTRACT_ELEMENT_LABELS_EN: Record<AdminPublishExtractElement, string> = {
+  hair: 'Hair',
+  accessory: 'Accessory',
+  makeup: 'Makeup',
+  costume: 'Outfit',
+  scene: 'Scene',
+  furniture: 'Prop',
+};
+
+const ADMIN_TAG_DISPLAY_LABELS_EN: Record<string, string> = {
+  gesture_dance: 'Hand Dance',
+  kpop_beat: 'K-Pop Beat',
+  jazz_groove: 'Jazz Groove',
+  slow_lookback: 'Slow Turn',
+  outfit_transition: 'Outfit Switch',
+  street_walk: 'Street Walk',
+  seated_tease: 'Seated Vibe',
+  lipsync_closeup: 'Lip-Sync',
+  pure_desire: 'Soft Allure',
+  old_money_gala: 'Gala Glamour',
+  kpop_idol: 'Idol Vibe',
+  cool_guofeng: 'Modern Heritage',
+  hk_retro: 'Retro Cinema',
+  quiet_luxury: 'Quiet Luxury',
+  sweet_spicy_y2k: 'Y2K Edge',
+  island_sunset: 'Sunset Resort',
+  french_chic: 'French Chic',
+  new_chinese: 'Modern Heritage',
+  hanfu: 'Hanfu',
+  silk: 'Silk',
+  knit: 'Knit',
+  warm_home: 'Warm Home',
+  city_street: 'City Street',
+  clean_studio: 'Clean Studio',
+  garden_courtyard: 'Garden Light',
+};
+
+const ADMIN_PUBLISH_PLATFORM_LABELS_EN: Record<string, string> = {
+  wechat_channels: 'WeChat Channels',
+  douyin: 'Douyin',
+  xiaohongshu: 'Xiaohongshu',
+  kuaishou: 'Kuaishou',
+  tiktok: 'TikTok',
+  bilibili: 'Bilibili',
+  instagram: 'Instagram',
+  x: 'X',
+  twitter: 'X',
+  youtube: 'YouTube',
+  direct: 'Direct Video',
+};
+
+export function formatAdminTemplateCategory(
+  category?: string,
+  serverLabel?: string,
+  locale: AppLocale = 'zh-CN',
+): string {
   const trimmedServer = serverLabel?.trim() ?? '';
-  if (trimmedServer) return trimmedServer;
+  if (trimmedServer && locale !== 'en') return trimmedServer;
   const trimmedCat = category?.trim() ?? '';
-  if (!trimmedCat) return '';
-  return getExploreCategoryLabel(trimmedCat);
+  if (!trimmedCat) return locale === 'en' ? '' : trimmedServer;
+  return getExploreCategoryLabel(trimmedCat, locale);
 }
 
-export function formatAdminTemplateMetaLine(template: {
-  category?: string;
-  categoryLabel?: string;
-  durationSec?: number;
-}): string {
+export function formatAdminTemplateMetaLine(
+  template: {
+    category?: string;
+    categoryLabel?: string;
+    durationSec?: number;
+  },
+  locale: AppLocale = 'zh-CN',
+): string {
   const parts: string[] = [];
-  const label = formatAdminTemplateCategory(template.category, template.categoryLabel);
+  const label = formatAdminTemplateCategory(template.category, template.categoryLabel, locale);
   if (label) parts.push(label);
   if (typeof template.durationSec === 'number' && template.durationSec > 0) {
-    parts.push(`${Math.round(template.durationSec)} 秒`);
+    parts.push(
+      locale === 'en'
+        ? `${Math.round(template.durationSec)}s`
+        : `${Math.round(template.durationSec)} 秒`,
+    );
   }
   return parts.join(' ');
 }
@@ -342,13 +405,19 @@ const ADMIN_TAG_DISPLAY_LABELS: Record<string, string> = {
   garden_courtyard: '庭院光影',
 };
 
-export function formatAdminTagLabels(tags: string[] | undefined): string[] {
+export function formatAdminTagLabels(
+  tags: string[] | undefined,
+  locale: AppLocale = 'zh-CN',
+): string[] {
   if (!tags || tags.length === 0) return [];
   const out: string[] = [];
   for (const raw of tags) {
     const cleaned = sanitizeAdminCopyText(raw);
     if (!cleaned) continue;
-    const mapped = ADMIN_TAG_DISPLAY_LABELS[cleaned.toLowerCase()];
+    const mapped =
+      locale === 'en'
+        ? ADMIN_TAG_DISPLAY_LABELS_EN[cleaned.toLowerCase()]
+        : ADMIN_TAG_DISPLAY_LABELS[cleaned.toLowerCase()];
     const display = mapped ?? (/^[a-z0-9_:-]+$/i.test(cleaned) ? '' : cleaned);
     if (display && !out.includes(display)) {
       out.push(display);
@@ -410,13 +479,34 @@ export function toggleAdminPublishExtractElement(
   return normalizeAdminPublishExtractElements([...current, target]);
 }
 
-export function getAdminPublishExtractElementLabel(id: AdminPublishExtractElement): string {
+export function getAdminPublishExtractElementLabel(
+  id: AdminPublishExtractElement,
+  locale: AppLocale = 'zh-CN',
+): string {
+  if (locale === 'en') {
+    return ADMIN_PUBLISH_EXTRACT_ELEMENT_LABELS_EN[id] ?? id;
+  }
   return ADMIN_PUBLISH_EXTRACT_ELEMENT_LABELS.get(id) ?? id;
 }
 
 export function getAdminPublishExtractElementStatusLabel(
   status: AdminPublishExtractElementStatus,
+  locale: AppLocale = 'zh-CN',
 ): string {
+  if (locale === 'en') {
+    switch (status) {
+      case 'queued':
+        return 'Queued';
+      case 'running':
+        return 'Extracting';
+      case 'ingested':
+        return 'Saved';
+      case 'skipped':
+        return 'Skipped';
+      case 'failed':
+        return 'Failed';
+    }
+  }
   switch (status) {
     case 'queued':
       return '排队中';
@@ -514,7 +604,22 @@ export function countActiveAdminPublishJobs(jobs: readonly AdminPublishJobDto[])
 export function getAdminPublishJobStatusLabel(
   status: AdminPublishJobStatus,
   stage?: string,
+  locale: AppLocale = 'zh-CN',
 ): string {
+  if (locale === 'en') {
+    switch (status) {
+      case 'queued':
+        return 'Queued';
+      case 'running':
+        return stage === 'extracting_elements' ? 'Extracting assets' : 'Analyzing video';
+      case 'succeeded':
+        return 'Published';
+      case 'duplicate':
+        return 'Already exists';
+      case 'failed':
+        return 'Failed';
+    }
+  }
   switch (status) {
     case 'queued':
       return '排队中';
@@ -531,9 +636,13 @@ export function getAdminPublishJobStatusLabel(
 
 export function formatAdminPublishJobSourceLabel(
   job: Pick<AdminPublishJobDto, 'platform' | 'source_url'>,
+  locale: AppLocale = 'zh-CN',
 ): string {
   const platformKey = job.platform.trim().toLowerCase();
-  const platformLabel = ADMIN_PUBLISH_PLATFORM_LABELS[platformKey] ?? '视频链接';
+  const platformLabel =
+    locale === 'en'
+      ? (ADMIN_PUBLISH_PLATFORM_LABELS_EN[platformKey] ?? 'Video Link')
+      : (ADMIN_PUBLISH_PLATFORM_LABELS[platformKey] ?? '视频链接');
   const rawUrl = job.source_url.trim();
   let tail = '';
   try {

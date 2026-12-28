@@ -1,3 +1,4 @@
+import type { AppLocale } from './app-edition';
 import { formatTemplateDurationSec } from './explore-adapter';
 import { CREDITS_PER_USD } from './pricing';
 import type {
@@ -91,8 +92,50 @@ export const STYLE_EXTRACT_DIM_META: Record<StyleDimensionId, StyleExtractDimMet
   },
 };
 
-export function getStyleExtractDimMeta(dim: StyleDimensionId): StyleExtractDimMeta {
-  return STYLE_EXTRACT_DIM_META[dim];
+const STYLE_EXTRACT_DIM_META_EN: Record<StyleDimensionId, StyleExtractDimMeta> = {
+  outfit: {
+    id: 'outfit',
+    label: 'Outfit',
+    title: 'Outfit Ref',
+    extractBtnLabel: 'Extract Outfit',
+    loadingLabel: 'Extracting outfit',
+    resultLabel: 'Outfit reference',
+    summaryHint: 'Keeps garment cut and fabric while removing person and background.',
+  },
+  hair: {
+    id: 'hair',
+    label: 'Hair',
+    title: 'Hair Ref',
+    extractBtnLabel: 'Extract Hair',
+    loadingLabel: 'Extracting hair',
+    resultLabel: 'Hair reference',
+    summaryHint: 'Preserves color, texture, and bangs silhouette only.',
+  },
+  accessory: {
+    id: 'accessory',
+    label: 'Accessory',
+    title: 'Accessory Ref',
+    extractBtnLabel: 'Extract Accessory',
+    loadingLabel: 'Extracting accessory',
+    resultLabel: 'Accessory reference',
+    summaryHint: 'Isolates glasses, bags, earrings, and jewelry neatly.',
+  },
+  scene: {
+    id: 'scene',
+    label: 'Scene',
+    title: 'Scene Ref',
+    extractBtnLabel: 'Extract Scene',
+    loadingLabel: 'Extracting scene',
+    resultLabel: 'Scene reference',
+    summaryHint: 'Removes the subject and preserves lighting and empty room.',
+  },
+};
+
+export function getStyleExtractDimMeta(
+  dim: StyleDimensionId,
+  locale: AppLocale = 'zh-CN',
+): StyleExtractDimMeta {
+  return locale === 'en' ? STYLE_EXTRACT_DIM_META_EN[dim] : STYLE_EXTRACT_DIM_META[dim];
 }
 
 export function isStyleExtractDimension(value: unknown): value is StyleDimensionId {
@@ -368,12 +411,19 @@ export function resolveStyleReferenceContainer(input: {
  * Validates videos selected solely for local single-frame capture in style references.
  * Deliberately omits min/max duration bounds because the full video is never uploaded or billed.
  */
-export function validateStyleFrameVideoCandidate(input: {
-  container: StyleReferenceVideoContainer;
-  durationSec?: number | null;
-}): { ok: true; durationSec: number } | { ok: false; reason: string } {
+export function validateStyleFrameVideoCandidate(
+  input: {
+    container: StyleReferenceVideoContainer;
+    durationSec?: number | null;
+  },
+  locale: AppLocale = 'zh-CN',
+): { ok: true; durationSec: number } | { ok: false; reason: string } {
   if (input.container === 'other') {
-    return { ok: false, reason: '仅支持 MP4 或 MOV 格式视频' };
+    return {
+      ok: false,
+      reason:
+        locale === 'en' ? 'Only MP4 or MOV videos are supported' : '仅支持 MP4 或 MOV 格式视频',
+    };
   }
   const durationSec =
     typeof input.durationSec === 'number' &&
@@ -386,13 +436,18 @@ export function validateStyleFrameVideoCandidate(input: {
 
 export function resolveStyleTemplateFooterSummary(
   selectedTemplate: { title: string; duration?: number | null } | null,
+  locale: AppLocale = 'zh-CN',
 ): string {
+  const isEn = locale === 'en';
   if (!selectedTemplate) {
-    return '选择模板截取画面';
+    return isEn ? 'Pick a template to capture frame' : '选择模板截取画面';
   }
   const dur = formatTemplateDurationSec(selectedTemplate.duration);
   const durSuffix = dur ? ` ${dur}` : '';
   const title = selectedTemplate.title.trim();
+  if (isEn) {
+    return title ? `Selected ${title}${durSuffix}` : `1 template selected${durSuffix}`;
+  }
   return title ? `已选 ${title}${durSuffix}` : `已选 1 个模板${durSuffix}`;
 }
 

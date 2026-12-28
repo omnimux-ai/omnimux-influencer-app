@@ -15,6 +15,8 @@ import {
 import { FULL_BLEED_VIDEO_STYLE } from '@/components/ui/AmbientMediaImage';
 import { GlassSurface } from '@/components/ui/GlassSurface';
 import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
+import { localizeTemplateTitle } from '@/domain/influencer/mock-catalog-en';
+import { useLocale, useT } from '@/i18n';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 
@@ -158,6 +160,8 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
     elapsedRef.current = 0;
   }, [safeIndex]);
 
+  const t = useT();
+  const locale = useLocale();
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -187,7 +191,7 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
       <View style={styles.card} {...panResponder.panHandlers}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="切换下一条参考视频模板"
+          accessibilityLabel={t('viewer.nextTemplateA11y')}
           onPress={() => stepBy(1)}
           style={StyleSheet.absoluteFill}
         >
@@ -220,7 +224,7 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
         <GlassSurface variant="clear" interactive style={styles.muteShell}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={muted ? '开启声音' : '静音'}
+            accessibilityLabel={muted ? t('viewer.enableAudio') : t('viewer.mute')}
             onPress={() => setMuted((m) => !m)}
             style={({ pressed }) => [styles.muteBtn, pressed && styles.pressed]}
           >
@@ -234,18 +238,20 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
 
         <GlassSurface variant="chrome" style={styles.frostedBar}>
           <Text style={styles.title} numberOfLines={1}>
-            {current.title}
+            {localizeTemplateTitle(current.id, current.title, locale)}
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`做同款 ${current.title}`}
+            accessibilityLabel={t('viewer.remakeTemplateA11y', {
+              title: localizeTemplateTitle(current.id, current.title, locale),
+            })}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
               props.onApply(current);
             }}
             style={({ pressed }) => [styles.remakeBtn, pressed && styles.remakePressed]}
           >
-            <Text style={styles.remakeLabel}>做同款</Text>
+            <Text style={styles.remakeLabel}>{t('viewer.remakeCta')}</Text>
           </Pressable>
         </GlassSurface>
       </View>

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import {
   applySelectedExtractedVariant,
   buildSafeVideoUploadFileName,
@@ -399,8 +401,16 @@ describe('research video extraction domain', () => {
     expect(homeSrc).not.toContain('视频提取');
     expect(homeSrc).not.toContain('/extract');
     expect(layoutSrc).not.toContain('extract_link');
-    expect(pickerSrc).toContain('支持链接导入');
-    expect(pickerSrc).toContain('我已获得使用该链接内容的必要授权，且依法有权对其进行使用。');
+    expect(pickerSrc).toContain("t('workImport.linkPlaceholder')");
+    expect(ZH_CN_MESSAGES['workImport.linkPlaceholder']).toBe('支持链接导入');
+    expect(EN_MESSAGES['workImport.linkPlaceholder']).toBeTruthy();
+    expect(EN_MESSAGES['workImport.linkPlaceholder']).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    expect(pickerSrc).toContain("t('workImport.rightsLabel')");
+    expect(ZH_CN_MESSAGES['workImport.rightsLabel']).toBe(
+      '我已获得使用该链接内容的必要授权，且依法有权对其进行使用。',
+    );
+    expect(EN_MESSAGES['workImport.rightsLabel']).toBeTruthy();
+    expect(EN_MESSAGES['workImport.rightsLabel']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(pickerSrc).toContain('accessibilityRole="checkbox"');
     expect(remakeSrc).not.toContain('linkImportOpen');
     expect(remakeSrc).toContain('onImportLink={importReferenceLinkToRemake}');

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import {
   REFERENCE_PICKER_PRIMARY_TABS,
   buildRecentProjectItems,
@@ -229,7 +231,9 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(remakeSrc).not.toContain('onSyncWorks=');
     expect(remakeSrc).not.toContain('works={works}');
     expect(remakeSrc).not.toContain('linkImportOpen');
-    expect(remakeSrc).toContain('>选择视频<');
+    expect(remakeSrc).toContain("t('remake.selectVideo')");
+    expect(ZH_CN_MESSAGES['remake.selectVideo']).toBe('选择视频');
+    expect(EN_MESSAGES['remake.selectVideo']).not.toMatch(/[\u4e00-\u9fff·✦]/);
   });
 
   it('enforces overlay presentation, 3 level-1 tabs, recommendation feed, typography, touch targets, and neutral link rules in RecentProjectPickerSheet', async () => {
@@ -248,9 +252,15 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(sheetSrc).not.toContain('formatPickerDuration(item.duration)');
     expect(sheetSrc).not.toContain('formatPickerDuration(selectedTemplate.duration)');
     expect(sheetSrc).toMatch(/templateDuration:\s*\{[\s\S]*?flexShrink:\s*0[\s\S]*?tabular-nums/);
-    expect(sheetSrc).toContain('关闭参考视频选择');
-    expect(sheetSrc).toContain('仅可访问部分相册视频');
-    expect(sheetSrc).toContain('选择更多');
+    expect(sheetSrc).toContain("t('refPicker.closeA11y')");
+    expect(ZH_CN_MESSAGES['refPicker.closeA11y']).toBe('关闭参考视频选择');
+    expect(EN_MESSAGES['refPicker.closeA11y']).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    expect(sheetSrc).toContain("t('refPicker.limitedBanner')");
+    expect(ZH_CN_MESSAGES['refPicker.limitedBanner']).toBe('仅可访问部分相册视频');
+    expect(EN_MESSAGES['refPicker.limitedBanner']).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    expect(sheetSrc).toContain("t('refPicker.pickMore')");
+    expect(ZH_CN_MESSAGES['refPicker.pickMore']).toBe('选择更多');
+    expect(EN_MESSAGES['refPicker.pickMore']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(sheetSrc).toContain("primaryTab === 'templates'");
     expect(sheetSrc).toContain("primaryTab === 'link'");
     expect(sheetSrc).toContain("primaryTab === 'album'");
@@ -264,7 +274,9 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(sheetSrc).toContain('dislikeTemplate');
     expect(sheetSrc).toContain('toggleFavoriteTemplate');
     expect(sheetSrc).toContain('TemplateVideoPreviewModal');
-    expect(sheetSrc).toContain('primaryActionLabel="选用参考"');
+    expect(sheetSrc).toContain("primaryActionLabel={t('refPicker.useReference')}");
+    expect(ZH_CN_MESSAGES['refPicker.useReference']).toBe('选用参考');
+    expect(EN_MESSAGES['refPicker.useReference']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(sheetSrc).toContain('RefreshControl');
     expect(sheetSrc).toContain('LazyLoadFooter');
     expect(sheetSrc).toContain('key="templates-feed-list"');
@@ -274,14 +286,23 @@ describe('recent project picker architectural and UI contracts', () => {
     expect(sheetSrc).toContain('TOUCH_TARGET_MIN');
     expect(sheetSrc).toContain('insets.bottom');
     expect(sheetSrc).toContain('accessibilityRole="checkbox"');
-    expect(sheetSrc).toContain('支持链接导入');
-    expect(sheetSrc).toContain('我已获得使用该链接内容的必要授权，且依法有权对其进行使用。');
-    expect(sheetSrc).toContain('label="下一步"');
-    expect(sheetSrc).toContain('label="导入"');
+    for (const [key, expectedZh] of [
+      ['workImport.linkPlaceholder', '支持链接导入'],
+      ['workImport.rightsLabel', '我已获得使用该链接内容的必要授权，且依法有权对其进行使用。'],
+      ['refPicker.nextStep', '下一步'],
+      ['common.import', '导入'],
+    ] as const) {
+      expect(sheetSrc).toContain(`t('${key}')`);
+      expect(ZH_CN_MESSAGES[key]).toBe(expectedZh);
+      expect(EN_MESSAGES[key]).toBeTruthy();
+      expect(EN_MESSAGES[key]).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    }
     expect(sheetSrc).toMatch(/linkInput:\s*\{[\s\S]*?fontSize:\s*16/);
 
     expect(modalSrc).toContain('primaryActionLabel?: string;');
-    expect(modalSrc).toContain("props.primaryActionLabel ?? '做同款'");
+    expect(modalSrc).toContain("props.primaryActionLabel ?? t('viewer.remakeCta')");
+    expect(ZH_CN_MESSAGES['viewer.remakeCta']).toBe('做同款');
+    expect(EN_MESSAGES['viewer.remakeCta']).not.toMatch(/[\u4e00-\u9fff·✦]/);
 
     expect(sheetSrc).not.toContain('·');
     expect(sheetSrc).not.toContain('✦');
@@ -335,7 +356,9 @@ describe('recent project picker architectural and UI contracts', () => {
       readRepoText('src/stores/workbench-store.ts'),
     ]);
 
-    expect(sheetSrc).toContain('accessibilityLabel="搜索模板"');
+    expect(sheetSrc).toContain("accessibilityLabel={t('home.searchTemplatesA11y')}");
+    expect(ZH_CN_MESSAGES['home.searchTemplatesA11y']).toBe('搜索模板');
+    expect(EN_MESSAGES['home.searchTemplatesA11y']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(sheetSrc).toContain('props.onOpenTemplateSearch');
     expect(sheetSrc).toContain('templateTabBarRow');
     expect(sheetSrc).toContain("if (Platform.OS === 'web' || !active) return;");

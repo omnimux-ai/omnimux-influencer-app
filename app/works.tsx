@@ -61,6 +61,8 @@ import {
   resolveWorksFilterOptionLabel,
   shouldShowWorksFilterTitleDot,
 } from '@/domain/influencer/works-filter';
+import { localizeTaskTitle } from '@/domain/influencer/mock-catalog-en';
+import { useLocale, useT } from '@/i18n';
 import { clearFailedThumbnailMemory } from '@/services/media/video-thumbnail-service';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -86,6 +88,8 @@ export default function WorksScreen() {
   const insets = useSafeAreaInsets();
   const { reduceMotion } = useAccessibilityPrefs();
   const accent = useThemeAccent();
+  const locale = useLocale();
+  const t = useT();
   const router = useRouter();
   const focused = useIsFocused();
   const dataMode = useAuthStore((s) => s.dataMode);
@@ -278,14 +282,15 @@ export default function WorksScreen() {
     const isRunning = isTaskPendingCompletion(item);
 
     if (isRunning) {
-      const label = formatActiveTaskStatusLabel(item);
+      const label = formatActiveTaskStatusLabel(item, { locale });
+      const displayTitle = localizeTaskTitle(item.title, locale);
       const progressRatio = resolveTaskProgressRatio(item);
       return (
         <SpringPressable
           key={item.task_id}
           accessibilityRole="button"
           accessibilityState={{ busy: true }}
-          accessibilityLabel={`${item.title} ${label}，点击查看进度`}
+          accessibilityLabel={t('works.runningA11y', { title: displayTitle, label })}
           haptic
           pressScale={0.98}
           onPress={() => setRunningSheetTaskId(item.task_id)}
@@ -316,7 +321,7 @@ export default function WorksScreen() {
           </View>
           <View style={styles.bottomBar}>
             <Text style={styles.workTitle} numberOfLines={1}>
-              {item.title}
+              {displayTitle}
             </Text>
           </View>
           <WorkRunningProgressBar ratio={progressRatio} />
@@ -331,25 +336,27 @@ export default function WorksScreen() {
         <View key={item.task_id} style={cardStyle}>
           <View style={styles.statusHeader}>
             <Text style={[styles.statusText, { color: COLORS.warning }]} numberOfLines={1}>
-              星钻不足
+              {t('currency.insufficient')}
             </Text>
           </View>
           <View style={styles.centerBox}>
             <Text style={styles.cardFailTitle} numberOfLines={1}>
-              {item.title}
+              {localizeTaskTitle(item.title, locale)}
             </Text>
             <Text style={styles.needCredits}>
-              {requiredCredits > 0 ? `需要 ${requiredCredits} 星钻` : '余额不足，充值后重试'}
+              {requiredCredits > 0
+                ? t('currency.needed', { count: requiredCredits })
+                : t('currency.insufficientRetry')}
             </Text>
             <InkButton
-              label="去充值"
+              label={t('currency.goTopUp')}
               onPress={() =>
                 useAuthStore.getState().openPaywall(requiredCredits, async () => {
                   if (isOptimisticTask(item)) {
                     await useWorkbenchStore.getState().retryOptimisticTask(item.task_id);
                     return;
                   }
-                  useToastStore.getState().show('充值到账后可重新提交', 'success');
+                  useToastStore.getState().show(t('currency.topUpRetryToast'), 'success');
                 })
               }
               style={{ paddingHorizontal: 14 }}
@@ -370,15 +377,17 @@ export default function WorksScreen() {
         >
           <View style={styles.statusHeader}>
             <Text style={[styles.statusText, { color: COLORS.error }]} numberOfLines={1}>
-              {optimisticFailed ? '提交失败' : '已退回星钻'}
+              {optimisticFailed ? t('works.submitFailed') : t('currency.refunded')}
             </Text>
           </View>
           <View style={styles.centerBox}>
             <AlertCircle size={24} color={COLORS.textMuted} />
             <Text style={styles.cardFailTitle} numberOfLines={1}>
-              {item.title}
+              {localizeTaskTitle(item.title, locale)}
             </Text>
-            <Text style={styles.failHint}>{optimisticFailed ? '点击查看或重试' : '点击查看原因'}</Text>
+            <Text style={styles.failHint}>
+              {optimisticFailed ? t('works.tapRetry') : t('works.tapReason')}
+            </Text>
           </View>
         </Pressable>
       );
@@ -402,7 +411,11 @@ export default function WorksScreen() {
       <SpringPressable
         key={item.task_id}
         accessibilityRole="button"
-        accessibilityLabel={`查看作品 ${item.title}${isJustCompleted ? '，新完成' : ''}`}
+        accessibilityLabel={
+          isJustCompleted
+            ? t('works.viewWorkJustDoneA11y', { title: localizeTaskTitle(item.title, locale) })
+            : t('works.viewWorkA11y', { title: localizeTaskTitle(item.title, locale) })
+        }
         haptic
         pressScale={0.97}
         onPress={() => {
@@ -462,7 +475,7 @@ export default function WorksScreen() {
             <View style={[styles.completedUnreadDot, { backgroundColor: accent.primary }]} />
           ) : null}
           <Text style={styles.workTitle} numberOfLines={1}>
-            {item.title}
+            {localizeTaskTitle(item.title, locale)}
           </Text>
         </View>
       </SpringPressable>
@@ -474,6 +487,7 @@ export default function WorksScreen() {
       accent.primary,
       getRatio,
       localVideoMetaByTaskId,
+      locale,
       onImageLoad,
       recentlyCompletedTaskIds,
       recordDimensions,
@@ -481,6 +495,7 @@ export default function WorksScreen() {
       setPreviewTaskId,
       setRunningSheetTaskId,
       storageScope,
+      t,
       token,
     ],
   );
@@ -506,18 +521,18 @@ export default function WorksScreen() {
 
   const filterOptions = useMemo(
     () => [
-      { value: 'all' as const, label: resolveWorksFilterOptionLabel('all') },
-      { value: 'video' as const, label: resolveWorksFilterOptionLabel('video') },
-      { value: 'character' as const, label: resolveWorksFilterOptionLabel('character') },
+      { value: 'all' as const, label: resolveWorksFilterOptionLabel('all', locale) },
+      { value: 'video' as const, label: resolveWorksFilterOptionLabel('video', locale) },
+      { value: 'character' as const, label: resolveWorksFilterOptionLabel('character', locale) },
       {
         value: 'running' as const,
-        label: resolveWorksFilterOptionLabel('running'),
+        label: resolveWorksFilterOptionLabel('running', locale),
         hasDot: activeCount > 0,
       },
     ],
-    [activeCount],
+    [activeCount, locale],
   );
-  const headerTitle = resolveWorksFilterHeaderTitle(worksFilter);
+  const headerTitle = resolveWorksFilterHeaderTitle(worksFilter, locale);
   const filterActive = isWorksFilterActive(worksFilter);
   const showTitleDot = shouldShowWorksFilterTitleDot(activeCount);
   const chevronRotate = menuAnim.interpolate({
@@ -547,12 +562,12 @@ export default function WorksScreen() {
         worksFilter === 'running' && Object.keys(recentlyCompletedTaskIds).length > 0;
       return (
         <View style={styles.emptyBox}>
-          <Text style={styles.emptyTitle}>当前筛选下暂无作品</Text>
+          <Text style={styles.emptyTitle}>{t('works.emptyFilteredTitle')}</Text>
           {showMovedHint ? (
-            <Text style={styles.emptyHint}>刚完成的任务已归入全部作品</Text>
+            <Text style={styles.emptyHint}>{t('works.emptyFilteredHint')}</Text>
           ) : null}
           <InkButton
-            label="查看全部"
+            label={t('works.viewAll')}
             variant="secondary"
             onPress={() => handleSetWorksFilter('all')}
           />
@@ -562,8 +577,8 @@ export default function WorksScreen() {
     if (dataMode === 'live' && isGuest) {
       return (
         <View style={styles.emptyBox}>
-          <Text style={styles.emptyTitle}>登录后查看云端作品</Text>
-          <InkButton label="立即登录" onPress={() => useAuthStore.getState().openLoginGate('account')} />
+          <Text style={styles.emptyTitle}>{t('works.emptyGuestTitle')}</Text>
+          <InkButton label={t('works.signInNow')} onPress={() => useAuthStore.getState().openLoginGate('account')} />
         </View>
       );
     }
@@ -583,7 +598,7 @@ export default function WorksScreen() {
           <AlertCircle size={24} color={COLORS.error} />
           <Text style={styles.emptyTitle}>{tasksSyncError}</Text>
           <InkButton
-            label="重新加载"
+            label={t('common.reload')}
             onPress={() => void useWorkbenchStore.getState().syncLiveTasks({ fresh: true })}
           />
         </View>
@@ -592,10 +607,10 @@ export default function WorksScreen() {
     return (
       <View style={styles.emptyBox}>
         <Text style={styles.emptyTitle}>
-          {dataMode === 'live' ? '暂无云端生成作品' : '暂无匹配作品'}
+          {dataMode === 'live' ? t('works.emptyLive') : t('works.emptyMock')}
         </Text>
         <InkButton
-          label="去拍同款"
+          label={t('works.goCreate')}
           onPress={() => {
             useWorkbenchStore.getState().prepareRemake();
             router.push('/remake');
@@ -615,7 +630,11 @@ export default function WorksScreen() {
         titleAccessory={
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel={`切换作品筛选，当前${headerTitle}${showTitleDot ? `，有 ${activeCount} 个进行中` : ''}`}
+            accessibilityLabel={
+              showTitleDot
+                ? t('works.filterActiveA11y', { title: headerTitle, count: activeCount })
+                : t('works.filterA11y', { title: headerTitle })
+            }
             accessibilityState={{ expanded: isFilterMenuVisible }}
             haptic
             pressScale={0.96}
@@ -652,7 +671,7 @@ export default function WorksScreen() {
         rightAccessory={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="导入作品"
+            accessibilityLabel={t('works.importA11y')}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
               setFilterMenuOpen(false);
@@ -661,7 +680,7 @@ export default function WorksScreen() {
             style={({ pressed }) => [styles.importBtn, pressed && styles.pressed]}
           >
             <Plus size={15} color={COLORS.textPrimary} strokeWidth={2} />
-            <Text style={styles.importBtnText}>导入</Text>
+            <Text style={styles.importBtnText}>{t('common.import')}</Text>
           </Pressable>
         }
       />
@@ -670,7 +689,7 @@ export default function WorksScreen() {
         <>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="收起作品筛选菜单"
+            accessibilityLabel={t('works.collapseFilterA11y')}
             onPress={() => setFilterMenuOpen(false)}
             style={styles.filterBackdrop}
           />
@@ -697,7 +716,11 @@ export default function WorksScreen() {
                   <Pressable
                     key={opt.value}
                     accessibilityRole="menuitem"
-                    accessibilityLabel={showCount ? `${opt.label} ${activeCount} 个` : opt.label}
+                    accessibilityLabel={
+                      showCount
+                        ? t('works.filterCountA11y', { label: opt.label, count: activeCount })
+                        : opt.label
+                    }
                     accessibilityState={{ selected }}
                     onPress={() => {
                       void Haptics.selectionAsync().catch(() => undefined);
@@ -771,16 +794,16 @@ export default function WorksScreen() {
               <View style={styles.syncErrorLeft}>
                 <AlertCircle size={16} color={COLORS.error} />
                 <Text style={styles.syncErrorText} numberOfLines={1}>
-                  同步失败，当前显示缓存作品
+                  {t('works.syncFailedCached')}
                 </Text>
               </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="重试同步作品"
+                accessibilityLabel={t('works.retrySyncA11y')}
                 onPress={() => void useWorkbenchStore.getState().syncLiveTasks({ fresh: true })}
                 style={({ pressed }) => [styles.syncRetryBtn, pressed && styles.pressed]}
               >
-                <Text style={styles.syncRetryText}>重试</Text>
+                <Text style={styles.syncRetryText}>{t('common.retry')}</Text>
               </Pressable>
             </View>
           ) : undefined

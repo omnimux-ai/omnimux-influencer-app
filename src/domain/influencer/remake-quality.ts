@@ -1,3 +1,4 @@
+import type { AppLocale } from './app-edition';
 import {
   resolvePreferredVideoResolution,
   type GatewayCapabilities,
@@ -21,6 +22,15 @@ export const REMAKE_QUALITY_META: Record<
   '1080p': { label: '1080P', tierName: '超清' },
 };
 
+export const REMAKE_QUALITY_META_EN: Record<
+  VideoGenerationResolution,
+  { label: string; tierName: string }
+> = {
+  '480p': { label: '480P', tierName: 'SD' },
+  '720p': { label: '720P', tierName: 'HD' },
+  '1080p': { label: '1080P', tierName: 'FHD' },
+};
+
 export const REMAKE_QUALITY_TIER_META: Record<
   VideoQualityTier,
   { label: string; resolutionLabel: string; resolution: '720p' }
@@ -28,6 +38,23 @@ export const REMAKE_QUALITY_TIER_META: Record<
   fast: { label: '快速', resolutionLabel: '720P', resolution: '720p' },
   pro: { label: '精修', resolutionLabel: '720P', resolution: '720p' },
 };
+
+export const REMAKE_QUALITY_TIER_META_EN: Record<
+  VideoQualityTier,
+  { label: string; resolutionLabel: string; resolution: '720p' }
+> = {
+  fast: { label: 'Fast', resolutionLabel: '720P', resolution: '720p' },
+  pro: { label: 'Pro', resolutionLabel: '720P', resolution: '720p' },
+};
+
+export function getRemakeQualityTierLabel(
+  tier: VideoQualityTier,
+  locale: AppLocale = 'zh-CN',
+): string {
+  return locale === 'en'
+    ? REMAKE_QUALITY_TIER_META_EN[tier].label
+    : REMAKE_QUALITY_TIER_META[tier].label;
+}
 
 export interface RemakeQualityOption {
   resolution: VideoGenerationResolution;

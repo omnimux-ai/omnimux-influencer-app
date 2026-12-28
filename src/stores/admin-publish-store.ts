@@ -13,6 +13,7 @@ import {
   type AdminPublishJobDto,
   type AdminPublishedTemplateDto,
 } from '@/domain/influencer/admin-template-publish';
+import { tActive } from '@/i18n/translate';
 import { gatewayApi } from '@/services/api/gateway-client';
 import { useAuthStore } from './auth-store';
 import { useWorkbenchStore } from './workbench-store';
@@ -128,7 +129,7 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
   async enqueueLink(rawInput, extractElements) {
     get().ensureScope();
     if (get().submitting) {
-      return { kind: 'in_progress', message: '正在提交上一条链接，请稍候' };
+      return { kind: 'in_progress', message: tActive('store.admin.submittingPrev') };
     }
 
     const validated = validateAdminPublishLinkInput(rawInput);
@@ -141,7 +142,7 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
     const myEpoch = scopeEpoch;
 
     if (hasActiveJobForDedupeKey(get().jobs, validated.dedupeKey)) {
-      return { kind: 'in_progress', message: '该链接正在发布处理中，请稍候' };
+      return { kind: 'in_progress', message: tActive('store.admin.linkInProgress') };
     }
 
     if (auth.dataMode === 'mock') {
@@ -150,7 +151,7 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
         return {
           kind: 'duplicate',
           template: existing,
-          message: '该链接已发布过模板，无需重复发布',
+          message: tActive('store.admin.duplicate'),
         };
       }
       const now = new Date().toISOString();
@@ -248,7 +249,7 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
     }
 
     if (!auth.token) {
-      return { kind: 'error', message: '登录状态已过期，请重新登录' };
+      return { kind: 'error', message: tActive('store.admin.sessionExpired') };
     }
 
     set({ submitting: true });
@@ -258,11 +259,11 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
         ...(normalizedElements.length > 0 ? { extract_elements: normalizedElements } : {}),
       });
       if (myEpoch !== scopeEpoch) {
-        return { kind: 'error', message: '账号状态已切换，请重试' };
+        return { kind: 'error', message: tActive('store.admin.accountSwitched') };
       }
       const parsedJob = parseAdminPublishJobDto(res?.job);
       if (!parsedJob) {
-        return { kind: 'error', message: '服务返回任务信息异常，请稍后到首页确认是否已发布' };
+        return { kind: 'error', message: tActive('store.admin.badJobPayload') };
       }
       consecutivePollErrors = 0;
       set((state) => ({
@@ -273,7 +274,7 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
       return { kind: 'enqueued', job: parsedJob };
     } catch (err) {
       if (myEpoch !== scopeEpoch) {
-        return { kind: 'error', message: '账号状态已切换，请重试' };
+        return { kind: 'error', message: tActive('store.admin.accountSwitched') };
       }
       const outcome = classifyAdminPublishError(err);
       if (outcome.kind === 'duplicate') {
@@ -395,7 +396,7 @@ export const useAdminPublishStore = create<AdminPublishState>((set, get) => ({
     get().ensureScope();
     const target = get().jobs.find((item) => item.id === jobId);
     if (!target) {
-      return { kind: 'error', message: '未找到待重试的任务' };
+      return { kind: 'error', message: tActive('store.admin.retryNotFound') };
     }
     const result = await get().enqueueLink(target.source_url, target.extract_elements);
     if (result.kind === 'enqueued' && result.job.id !== jobId) {

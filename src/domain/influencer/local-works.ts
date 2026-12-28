@@ -1,6 +1,7 @@
 import type { DataMode } from '@/config/env';
 import type { IdentityStorageScope } from './identity-scope';
 import { isValidResearchImportId } from './link-telemetry';
+import type { AppLocale } from './locale';
 import { MAX_EXTRACTED_VIDEO_BYTES } from './research-video';
 import type {
   ExtractSourceKind,
@@ -209,10 +210,15 @@ export function extractDirectVideoTitleFromUrl(rawUrl: string): string {
 
 export function validateLocalWorkAlbumCandidate(
   candidate: LocalWorkAlbumCandidate,
+  locale: AppLocale = 'zh-CN',
 ): { ok: true; item: ValidatedLocalWorkAlbumItem } | { ok: false; reason: string } {
+  const isEn = locale === 'en';
   const uri = candidate.uri.trim();
   if (!uri) {
-    return { ok: false, reason: '未获取到有效的媒体文件路径' };
+    return {
+      ok: false,
+      reason: isEn ? 'Could not read a valid media file path' : '未获取到有效的媒体文件路径',
+    };
   }
 
   const nameOrUri = candidate.fileName?.trim() || uri;
@@ -227,14 +233,25 @@ export function validateLocalWorkAlbumCandidate(
       : ALLOWED_LOCAL_VIDEO_MIMES.has(resolvedMime) && ALLOWED_LOCAL_VIDEO_EXTS.has(ext);
     const extOk = !ext || ALLOWED_LOCAL_VIDEO_EXTS.has(ext);
     if (!mimeOk || !extOk) {
-      return { ok: false, reason: '仅支持导入 MP4、MOV 或 M4V 格式视频' };
+      return {
+        ok: false,
+        reason: isEn
+          ? 'Only MP4, MOV, or M4V videos can be imported'
+          : '仅支持导入 MP4、MOV 或 M4V 格式视频',
+      };
     }
     if (candidate.bytes !== undefined) {
       if (!Number.isFinite(candidate.bytes) || candidate.bytes <= 0) {
-        return { ok: false, reason: '所选视频文件为空，请重新选择' };
+        return {
+          ok: false,
+          reason: isEn ? 'Selected video file is empty. Please choose another.' : '所选视频文件为空，请重新选择',
+        };
       }
       if (candidate.bytes > MAX_LOCAL_WORK_VIDEO_BYTES) {
-        return { ok: false, reason: '单个视频不能超过 200 MB' };
+        return {
+          ok: false,
+          reason: isEn ? 'Each video must be 200 MB or smaller' : '单个视频不能超过 200 MB',
+        };
       }
     }
   } else {
@@ -244,22 +261,33 @@ export function validateLocalWorkAlbumCandidate(
       : ALLOWED_LOCAL_IMAGE_MIMES.has(resolvedMime) && ALLOWED_LOCAL_IMAGE_EXTS.has(ext);
     const extOk = !ext || ALLOWED_LOCAL_IMAGE_EXTS.has(ext);
     if (!mimeOk || !extOk) {
-      return { ok: false, reason: '仅支持导入 JPG、PNG、WebP 或 HEIC 格式图片' };
+      return {
+        ok: false,
+        reason: isEn
+          ? 'Only JPG, PNG, WebP, or HEIC images can be imported'
+          : '仅支持导入 JPG、PNG、WebP 或 HEIC 格式图片',
+      };
     }
     if (candidate.bytes !== undefined) {
       if (!Number.isFinite(candidate.bytes) || candidate.bytes <= 0) {
-        return { ok: false, reason: '所选图片文件为空，请重新选择' };
+        return {
+          ok: false,
+          reason: isEn ? 'Selected image file is empty. Please choose another.' : '所选图片文件为空，请重新选择',
+        };
       }
       if (candidate.bytes > MAX_LOCAL_WORK_IMAGE_BYTES) {
-        return { ok: false, reason: '单张图片不能超过 25 MB' };
+        return {
+          ok: false,
+          reason: isEn ? 'Each image must be 25 MB or smaller' : '单张图片不能超过 25 MB',
+        };
       }
     }
   }
 
   const fallbackName =
     candidate.mediaType === 'video'
-      ? `相册导入视频.${inferLocalWorkFileExtension('video', resolvedMime, nameOrUri)}`
-      : `相册导入图片.${inferLocalWorkFileExtension('image', resolvedMime, nameOrUri)}`;
+      ? `${isEn ? 'Imported Video' : '相册导入视频'}.${inferLocalWorkFileExtension('video', resolvedMime, nameOrUri)}`
+      : `${isEn ? 'Imported Image' : '相册导入图片'}.${inferLocalWorkFileExtension('image', resolvedMime, nameOrUri)}`;
 
   return {
     ok: true,

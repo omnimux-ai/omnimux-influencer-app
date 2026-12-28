@@ -5,6 +5,7 @@ import { Platform, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect, Text as SvgText } from 'react-native-svg';
 import { normalizeReferralCode } from '@/domain/influencer/app-referral';
 import { buildQrSvgPath, generateQrMatrix } from '@/domain/influencer/qr-matrix';
+import { useT } from '@/i18n';
 import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TYPOGRAPHY } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -63,6 +64,7 @@ const QR_INNER_SIZE = QR_FRAME_SIZE - QR_PAD * 2;
 export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterCardProps>(
   function InvitePosterCard(props, ref) {
     const accent = useThemeAccent();
+    const t = useT();
     const exportSvgRef = useRef<SvgWithDataUrl | null>(null);
 
     const qrData = useMemo(() => {
@@ -79,14 +81,14 @@ export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterC
     useImperativeHandle(ref, () => ({
       async savePoster() {
         if (!qrData) {
-          return { ok: false, error: '二维码生成失败，请稍后重试' };
+          return { ok: false, error: t('invite.posterQrError') };
         }
         const svgInstance = exportSvgRef.current;
         if (!svgInstance || typeof svgInstance.toDataURL !== 'function') {
           if (Platform.OS === 'web') {
-            return { ok: false, error: '网页端请长按或截屏保存专属海报' };
+            return { ok: false, error: t('invite.posterWebHint') };
           }
-          return { ok: false, error: '海报导出暂不可用，请截屏分享' };
+          return { ok: false, error: t('invite.posterExportUnavailable') };
         }
 
         try {
@@ -118,15 +120,15 @@ export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterC
               document.body.appendChild(link);
               link.click();
               document.body.removeChild(link);
-              useToastStore.getState().show('已下载专属海报', 'success');
+              useToastStore.getState().show(t('invite.posterDownloaded'), 'success');
               return { ok: true };
             }
-            return { ok: false, error: '网页端请截屏保存专属海报' };
+            return { ok: false, error: t('invite.posterWebScreenshot') };
           }
 
           const perm = await requestPermissionsAsync(true);
           if (!perm.granted) {
-            return { ok: false, error: '需要相册写入权限，请在系统设置中开启后重试' };
+            return { ok: false, error: t('invite.posterPermError') };
           }
 
           const file = new File(Paths.cache, `starmiro-invite-${safeCode}-${Date.now()}.png`);
@@ -139,10 +141,10 @@ export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterC
           } catch {
             // Best-effort temp cleanup.
           }
-          useToastStore.getState().show('已保存到相册', 'success');
+          useToastStore.getState().show(t('common.savedToPhotos'), 'success');
           return { ok: true };
         } catch {
-          return { ok: false, error: '保存海报失败，请稍后重试或直接截屏分享' };
+          return { ok: false, error: t('invite.posterSaveError') };
         }
       },
     }));
@@ -186,7 +188,7 @@ export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterC
               fontWeight="600"
               textAnchor="middle"
             >
-              星镜拍 公开内测
+              {t('invite.posterBadge')}
             </SvgText>
             <SvgText
               x={POSTER_SVG_WIDTH / 2}
@@ -196,7 +198,7 @@ export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterC
               fontWeight="700"
               textAnchor="middle"
             >
-              定制出镜形象
+              {t('invite.posterLine1')}
             </SvgText>
             <SvgText
               x={POSTER_SVG_WIDTH / 2}
@@ -206,7 +208,7 @@ export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterC
               fontWeight="700"
               textAnchor="middle"
             >
-              复刻高定短片
+              {t('invite.posterLine2')}
             </SvgText>
             <SvgText
               x={POSTER_SVG_WIDTH / 2}
@@ -216,7 +218,7 @@ export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterC
               fontWeight="400"
               textAnchor="middle"
             >
-              {`完成首张定妆 双方各得 ${roundedCredits} 星钻`}
+              {t('invite.posterReward', { credits: roundedCredits })}
             </SvgText>
 
             <Rect
@@ -243,7 +245,7 @@ export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterC
               fontWeight="500"
               textAnchor="middle"
             >
-              专属邀请码
+              {t('invite.posterCodeLabel')}
             </SvgText>
             <SvgText
               x={POSTER_SVG_WIDTH / 2}
@@ -258,7 +260,7 @@ export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterC
             </SvgText>
           </Svg>
         </View>
-        <Text style={styles.caption}>扫码进入星镜拍安装引导页</Text>
+        <Text style={styles.caption}>{t('invite.posterCaption')}</Text>
       </View>
     );
   },

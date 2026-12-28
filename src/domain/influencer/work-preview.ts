@@ -2,6 +2,7 @@ import type { DataMode } from '@/config/env';
 import { getViewModeSpec, isMultiPanelViewMode } from './identity-design';
 import { isValidResearchImportId } from './link-telemetry';
 import { isLocalImportedTask } from './local-works';
+import type { AppLocale } from './locale';
 import { resolvePickedVideoContainer } from './media-validation';
 import type { InfluencerTask, MediaVideoMeta, StreamerIdentity } from './types';
 import { isVideoTaskKind } from './upscale';
@@ -526,30 +527,39 @@ export function resolveRemakeFromTaskPlan(
  */
 export function formatActiveTaskStatusLabel(
   task: Pick<InfluencerTask, 'status' | 'progress' | 'submission_phase' | 'stage'>,
-  opts?: { compact?: boolean },
+  opts?: { compact?: boolean; locale?: AppLocale },
 ): string {
+  const isEn = opts?.locale === 'en';
   if (task.submission_phase === 'uploading') {
-    return opts?.compact ? '上传中' : '上传素材中';
+    return isEn ? 'Uploading' : opts?.compact ? '上传中' : '上传素材中';
   }
   if (task.submission_phase === 'creating') {
-    return opts?.compact ? '提交中' : '提交任务中';
+    return isEn ? 'Submitting' : opts?.compact ? '提交中' : '提交任务中';
   }
   if (task.stage === 'upscaling') {
-    return opts?.compact ? '超清增强' : '超清增强中';
+    return isEn ? 'Enhancing' : opts?.compact ? '超清增强' : '超清增强中';
   }
   const rawProgress = Number.isFinite(task.progress) ? Math.round(task.progress) : 0;
   const progress = Math.min(100, Math.max(0, rawProgress));
   if (task.status === 'queued' || task.status === 'waiting') {
-    return '排队中';
+    return isEn ? 'Queued' : '排队中';
   }
   if (task.status === 'analyzing') {
-    return `拆解中 ${progress}%`;
+    return isEn ? `Analyzing ${progress}%` : `拆解中 ${progress}%`;
   }
   if (task.status === 'submitting') {
-    return opts?.compact ? `解析中 ${progress}%` : `深度解析 ${progress}%`;
+    return isEn
+      ? `Processing ${progress}%`
+      : opts?.compact
+        ? `解析中 ${progress}%`
+        : `深度解析 ${progress}%`;
   }
   if (task.status === 'reconciling') {
-    return opts?.compact ? `核对中 ${progress}%` : `结果核对 ${progress}%`;
+    return isEn
+      ? `Checking ${progress}%`
+      : opts?.compact
+        ? `核对中 ${progress}%`
+        : `结果核对 ${progress}%`;
   }
-  return `生成中 ${progress}%`;
+  return isEn ? `Generating ${progress}%` : `生成中 ${progress}%`;
 }

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import {
   filterVisibleWorkTasks,
   normalizeGatewayTask,
@@ -409,10 +411,17 @@ describe('style-extract domain rules', () => {
     ]);
 
     expect(sheetSrc).toContain("mediaTypes: ['images', 'videos']");
-    expect(sheetSrc).toContain('相册导入');
-    expect(sheetSrc).toContain('链接导入');
-    expect(sheetSrc).toContain('模板导入');
-    expect(sheetSrc).toContain('截取画面');
+    for (const [key, expectedZh] of [
+      ['common.importFromAlbum', '相册导入'],
+      ['styleRef.linkTitle', '链接导入'],
+      ['styleRef.templateTitle', '模板导入'],
+      ['retouch.captureFrame', '截取画面'],
+    ] as const) {
+      expect(sheetSrc).toContain(`t('${key}')`);
+      expect(ZH_CN_MESSAGES[key]).toBe(expectedZh);
+      expect(EN_MESSAGES[key]).toBeTruthy();
+      expect(EN_MESSAGES[key]).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    }
     expect(sheetSrc).toContain('importStyleReferenceVideoFromLink');
     expect(sheetSrc).toContain('preuploadLocalImage');
     expect(sheetSrc).toContain('ExploreTemplatePickerGrid');

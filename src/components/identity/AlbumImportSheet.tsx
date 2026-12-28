@@ -13,6 +13,7 @@ import {
   type AlbumPhotoCandidate,
 } from '@/domain/influencer/identity-import';
 import { pickIdentityImagesFromAlbum } from '@/services/api/album-picker';
+import { useLocale, useT } from '@/i18n';
 import { useToastStore } from '@/stores/toast-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -40,6 +41,8 @@ interface AlbumImportDraft {
 
 export function AlbumImportSheet(props: AlbumImportSheetProps) {
   const accent = useThemeAccent();
+  const t = useT();
+  const locale = useLocale();
   const showToast = useToastStore((s) => s.show);
 
   const [draft, setDraft] = useState<AlbumImportDraft | null>(null);
@@ -51,7 +54,7 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
       : {
           anchor: props.initialPhotos,
           photos: props.initialPhotos,
-          nameInput: buildDefaultAlbumIdentityName(props.existingNames),
+          nameInput: buildDefaultAlbumIdentityName(props.existingNames, locale),
           setAsDefault: props.defaultSetAsDefault,
         };
 
@@ -66,7 +69,7 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
           : {
               anchor: props.initialPhotos,
               photos: props.initialPhotos,
-              nameInput: buildDefaultAlbumIdentityName(props.existingNames),
+              nameInput: buildDefaultAlbumIdentityName(props.existingNames, locale),
               setAsDefault: props.defaultSetAsDefault,
             };
       return updater(base);
@@ -91,7 +94,13 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
       }
       if (res.status === 'picked') {
         if (res.skippedCount > 0 && res.firstError) {
-          showToast(`已跳过 ${res.skippedCount} 张不符合要求的图片：${res.firstError}`, 'info');
+          showToast(
+            t('albumImport.skippedImages', {
+              count: res.skippedCount,
+              reason: res.firstError,
+            }),
+            'info',
+          );
         }
         updateDraft((curr) => ({ ...curr, photos: res.images }));
       }
@@ -112,7 +121,13 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
       }
       if (res.status === 'picked') {
         if (res.skippedCount > 0 && res.firstError) {
-          showToast(`已跳过 ${res.skippedCount} 张不符合要求的图片：${res.firstError}`, 'info');
+          showToast(
+            t('albumImport.skippedImages', {
+              count: res.skippedCount,
+              reason: res.firstError,
+            }),
+            'info',
+          );
         }
         updateDraft((curr) => ({
           ...curr,
@@ -148,19 +163,19 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
   return (
     <BottomSheetModal
       visible={props.visible}
-      title="相册导入形象"
+      title={t('albumImport.title')}
       onClose={handleClose}
       footer={
         <>
           <InkButton
-            label="取消"
+            label={t('common.cancel')}
             variant="secondary"
             disabled={props.submitting}
             onPress={handleClose}
             style={{ flex: 1 }}
           />
           <InkButton
-            label="确认导入"
+            label={t('albumImport.confirmImport')}
             disabled={photos.length === 0 || pickingMore}
             loading={props.submitting}
             onPress={() =>
@@ -177,15 +192,17 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
     >
       <View style={styles.section}>
         <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>已选照片</Text>
+          <Text style={styles.sectionTitle}>{t('albumImport.selectedPhotos')}</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="重新选择照片"
+            accessibilityLabel={t('albumImport.repickA11y')}
             disabled={busy}
             onPress={() => void handleRepick()}
             style={({ pressed }) => [styles.chipBtn, pressed && !busy && styles.pressed]}
           >
-            <Text style={styles.chipText}>{pickingMore ? '读取中' : '重新选择'}</Text>
+            <Text style={styles.chipText}>
+              {pickingMore ? t('albumImport.reading') : t('albumImport.repick')}
+            </Text>
           </Pressable>
         </View>
 
@@ -196,7 +213,11 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
               <Pressable
                 key={photo.uri}
                 accessibilityRole="button"
-                accessibilityLabel={isPrimary ? '主图照片' : `将第 ${idx + 1} 张照片设为主图`}
+                accessibilityLabel={
+                  isPrimary
+                    ? t('albumImport.primaryPhotoA11y')
+                    : t('albumImport.promotePhotoA11y', { index: idx + 1 })
+                }
                 onPress={() => handlePromote(idx)}
                 style={({ pressed }) => [
                   styles.photoCell,
@@ -213,7 +234,7 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
 
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`移除第 ${idx + 1} 张照片`}
+                    accessibilityLabel={t('albumImport.removePhotoA11y', { index: idx + 1 })}
                     hitSlop={10}
                     disabled={busy}
                     onPress={() => handleRemove(idx)}
@@ -231,7 +252,7 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
                     ]}
                     numberOfLines={1}
                   >
-                    {isPrimary ? '主图' : '设为主图'}
+                    {isPrimary ? t('albumImport.primary') : t('albumImport.setPrimary')}
                   </Text>
                 ) : null}
               </Pressable>
@@ -242,13 +263,13 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
             <View style={styles.photoCell}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="添加照片"
+                accessibilityLabel={t('albumImport.addPhoto')}
                 disabled={busy}
                 onPress={() => void handleAddMore()}
                 style={({ pressed }) => [styles.addTile, pressed && !busy && styles.pressed]}
               >
                 <Plus size={20} color={COLORS.textSecondary} />
-                <Text style={styles.addTileText}>添加照片</Text>
+                <Text style={styles.addTileText}>{t('albumImport.addPhoto')}</Text>
               </Pressable>
             </View>
           ) : null}
@@ -260,23 +281,23 @@ export function AlbumImportSheet(props: AlbumImportSheetProps) {
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>形象名称</Text>
+        <Text style={styles.sectionTitle}>{t('albumImport.identityName')}</Text>
         <TextInput
           value={nameInput}
           onChangeText={(txt) => {
             updateDraft((curr) => ({ ...curr, nameInput: txt }));
           }}
           maxLength={16}
-          placeholder="输入形象名称"
+          placeholder={t('albumImport.identityNamePlaceholder')}
           placeholderTextColor={COLORS.textMuted}
           style={styles.textInput}
         />
       </View>
 
       <View style={styles.switchRow}>
-        <Text style={styles.sectionTitle}>设为默认形象</Text>
+        <Text style={styles.sectionTitle}>{t('albumImport.setAsDefault')}</Text>
         <Switch
-          accessibilityLabel="设为默认形象"
+          accessibilityLabel={t('albumImport.setAsDefault')}
           value={setAsDefault}
           onValueChange={(val) => updateDraft((curr) => ({ ...curr, setAsDefault: val }))}
           trackColor={{ false: COLORS.surfaceHistory, true: accent.primary }}

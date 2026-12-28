@@ -20,6 +20,8 @@ import {
   type RetouchPromptSuggestion,
   type StylingCustomUploadItem,
 } from '@/domain/influencer/styling';
+import { getRetouchSuggestionLabelLocalized } from '@/domain/influencer/styling-labels-en';
+import { useLocale, useT } from '@/i18n';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
@@ -49,6 +51,8 @@ export interface RetouchComposerProps {
 
 export function RetouchComposer(props: RetouchComposerProps) {
   const accent = useThemeAccent();
+  const t = useT();
+  const locale = useLocale();
   const refRowScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const prevRefCountRef = useRef(props.references.length);
   const sendActive = props.canSubmit && !props.submitting;
@@ -98,7 +102,7 @@ export function RetouchComposer(props: RetouchComposerProps) {
           ]}
           numberOfLines={1}
         >
-          {item.label}
+          {item.label ? getRetouchSuggestionLabelLocalized(item.id, item.label, locale) : ''}
         </Text>
       </Pressable>
     );
@@ -148,7 +152,7 @@ export function RetouchComposer(props: RetouchComposerProps) {
                       {ref.isContain || ref.isStudioGrey ? (
                         <AmbientMediaImage
                           source={ref.uri}
-                          accessibilityLabel={`已选第 ${idx + 1} 张参考图`}
+                          accessibilityLabel={t('retouch.selectedRefA11y', { index: idx + 1 })}
                           fit="ambient-contain"
                           contentPosition="center"
                           studioBackgroundColor={
@@ -160,7 +164,7 @@ export function RetouchComposer(props: RetouchComposerProps) {
                       ) : (
                         <Image
                           source={ref.uri}
-                          accessibilityLabel={`已选第 ${idx + 1} 张参考图`}
+                          accessibilityLabel={t('retouch.selectedRefA11y', { index: idx + 1 })}
                           style={StyleSheet.absoluteFill}
                           contentFit="cover"
                           contentPosition="top"
@@ -171,7 +175,7 @@ export function RetouchComposer(props: RetouchComposerProps) {
                     </View>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`移除第 ${idx + 1} 张参考图`}
+                      accessibilityLabel={t('retouch.removeRefA11y', { index: idx + 1 })}
                       hitSlop={11}
                       onPress={() => {
                         void Haptics.selectionAsync().catch(() => undefined);
@@ -187,7 +191,7 @@ export function RetouchComposer(props: RetouchComposerProps) {
               {canAddMore ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="添加参考图"
+                  accessibilityLabel={t('retouch.addRefA11y')}
                   accessibilityState={{
                     disabled: Boolean(props.pickingReferences),
                     busy: Boolean(props.pickingReferences),
@@ -214,18 +218,24 @@ export function RetouchComposer(props: RetouchComposerProps) {
             {overflowCount > 0 ? (
               <Text style={styles.refErrorText}>
                 {isLegacyMultiRefError
-                  ? '当前仅支持 1 张修图参考图，请移除多余参考图'
+                  ? t('retouch.legacyMultiRefError')
                   : isRetouchOwnCapError
-                    ? `修图参考图最多支持 ${props.maxRetouchReferences} 张，请移除 ${retouchOwnOverflowCount} 张`
-                    : `原片与参考图合计超出 ${props.maxTotalImages} 张上限，请移除 ${overflowCount} 张`}
+                    ? t('retouch.retouchOwnCapError', {
+                        max: props.maxRetouchReferences,
+                        overflow: retouchOwnOverflowCount,
+                      })
+                    : t('retouch.totalCapError', {
+                        max: props.maxTotalImages,
+                        overflow: overflowCount,
+                      })}
               </Text>
             ) : showCapHint ? (
               <Text style={styles.refCapHintText}>
                 {!props.supportsMultipleReferences && props.maxReferences <= 1
-                  ? '当前仅支持 1 张修图参考图'
+                  ? t('retouch.legacyMultiRefHint')
                   : props.references.length >= props.maxRetouchReferences
-                    ? `已达 ${props.maxRetouchReferences} 张修图参考图上限`
-                    : `已达 ${props.maxTotalImages} 张合计上限`}
+                    ? t('retouch.retouchOwnCapHint', { max: props.maxRetouchReferences })
+                    : t('retouch.totalCapHint', { max: props.maxTotalImages })}
               </Text>
             ) : null}
           </View>
@@ -234,19 +244,23 @@ export function RetouchComposer(props: RetouchComposerProps) {
         <TextInput
           value={props.prompt}
           onChangeText={props.onChangePrompt}
-          placeholder="请输入修图、改图要求，支持添加参考图"
+          placeholder={t('retouch.promptPlaceholder')}
           placeholderTextColor={COLORS.textMuted}
           multiline
           maxLength={500}
           textAlignVertical="top"
-          accessibilityLabel="修图要求输入框"
+          accessibilityLabel={t('retouch.promptA11y')}
           style={styles.promptInput}
         />
 
         <View style={styles.actionRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`出图设置，当前 ${props.specResolution} ${props.specAspectRatio}，消耗 ${props.quotedCreditsLabel} 星钻`}
+            accessibilityLabel={t('retouch.specBtnA11y', {
+              resolution: props.specResolution,
+              ratio: props.specAspectRatio,
+              credits: props.quotedCreditsLabel,
+            })}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
               props.onOpenSpecSheet();
@@ -264,7 +278,7 @@ export function RetouchComposer(props: RetouchComposerProps) {
 
           <SpringPressable
             accessibilityRole="button"
-            accessibilityLabel="开始 AI 修图"
+            accessibilityLabel={t('retouch.submitA11y')}
             accessibilityState={{
               disabled: !props.canSubmit || props.submitting,
               busy: props.submitting,
