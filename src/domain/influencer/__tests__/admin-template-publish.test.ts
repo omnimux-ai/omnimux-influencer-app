@@ -1,18 +1,25 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  ADMIN_PUBLISH_EXTRACT_ELEMENTS,
+  buildMockExtractedElements,
   buildMockPublishedTemplate,
   classifyAdminPublishError,
   countActiveAdminPublishJobs,
   formatAdminPublishJobSourceLabel,
   formatAdminTagLabels,
   formatAdminTemplateMetaLine,
+  getAdminPublishExtractElementLabel,
+  getAdminPublishExtractElementStatusLabel,
   getAdminPublishJobStatusLabel,
   hasAdminTemplatePublishPermission,
+  hasIngestedAdminPublishElements,
   isAdminPublishJobActive,
   isAdminUserRole,
   mergeAdminPublishJobs,
+  normalizeAdminPublishExtractElements,
   parseAdminPublishJobDto,
   shouldShowAdminPublishEntry,
+  toggleAdminPublishExtractElement,
   validateAdminPublishLinkInput,
   type AdminPublishJobDto,
 } from '../admin-template-publish';
@@ -247,5 +254,65 @@ describe('admin template publish domain rules', () => {
         updated_at: '2026-12-23T00:00:00Z',
       })?.id,
     ).toBe('pub_1');
+  });
+
+  it('normalizes, toggles, parses, and formats element extraction states without middle dots', () => {
+    expect(ADMIN_PUBLISH_EXTRACT_ELEMENTS.map((item) => item.label)).toEqual([
+      '发型',
+      '饰品',
+      '妆容',
+      '服饰',
+      '场景',
+      '道具',
+    ]);
+    expect(normalizeAdminPublishExtractElements(['prop', 'outfit', 'hair', 'invalid', 'hair'])).toEqual([
+      'hair',
+      'costume',
+      'furniture',
+    ]);
+    expect(toggleAdminPublishExtractElement([], 'makeup')).toEqual(['makeup']);
+    expect(toggleAdminPublishExtractElement(['makeup', 'hair'], 'makeup')).toEqual(['hair']);
+
+    expect(getAdminPublishJobStatusLabel('running', 'extracting_elements')).toBe('提取素材中');
+    expect(getAdminPublishJobStatusLabel('running', 'publishing_template')).toBe('解析识别中');
+    for (const st of ['queued', 'running', 'ingested', 'skipped', 'failed'] as const) {
+      expect(getAdminPublishExtractElementStatusLabel(st)).not.toContain('·');
+    }
+    for (const el of ADMIN_PUBLISH_EXTRACT_ELEMENTS) {
+      expect(getAdminPublishExtractElementLabel(el.id)).toBe(el.label);
+    }
+
+    const parsed = parseAdminPublishJobDto({
+      id: 'pub_ext_1',
+      source_url: 'https://weixin.qq.com/sph/EXT1',
+      platform: 'wechat_channels',
+      status: 'running',
+      stage: 'extracting_elements',
+      extract_elements: ['furniture', 'makeup', 'hair', 'bad'],
+      extracted_elements: [
+        { element: 'hair', status: 'ingested', asset_id: 'dyn-hair-1', title: '微卷·长发' },
+        { element: 'makeup', status: 'skipped', reason: '遮挡·跳过' },
+        { element: 'unknown', status: 'ingested' },
+      ],
+      created_at: '2026-12-28T00:00:00Z',
+      updated_at: '2026-12-28T00:00:01Z',
+    });
+    expect(parsed?.stage).toBe('extracting_elements');
+    expect(parsed?.extract_elements).toEqual(['hair', 'makeup', 'furniture']);
+    expect(parsed?.extracted_elements).toHaveLength(2);
+    expect(parsed?.extracted_elements?.[0].title).toBe('微卷 长发');
+    expect(parsed?.extracted_elements?.[1].reason).toBe('遮挡 跳过');
+    expect(hasIngestedAdminPublishElements(parsed!)).toBe(true);
+
+    const mockElems = buildMockExtractedElements(['hair', 'makeup', 'furniture'], 'mock_pub_123456');
+    expect(mockElems.map((e) => `${e.element}:${e.status}`)).toEqual([
+      'hair:ingested',
+      'makeup:ingested',
+      'furniture:skipped',
+    ]);
+    for (const e of mockElems) {
+      expect(e.title ?? '').not.toContain('·');
+      expect(e.reason ?? '').not.toContain('·');
+    }
   });
 });

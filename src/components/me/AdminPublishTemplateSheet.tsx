@@ -1,7 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { CheckCircle2, X } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { Check, CheckCircle2, X } from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -15,13 +16,20 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import {
+  ADMIN_PUBLISH_EXTRACT_ELEMENTS,
   countActiveAdminPublishJobs,
   formatAdminPublishJobSourceLabel,
   formatAdminTagLabels,
   formatAdminTemplateMetaLine,
+  getAdminPublishExtractElementLabel,
+  getAdminPublishExtractElementStatusLabel,
   getAdminPublishJobStatusLabel,
+  hasIngestedAdminPublishElements,
   isAdminPublishJobActive,
   sanitizeAdminCopyText,
+  toggleAdminPublishExtractElement,
+  type AdminPublishExtractedElementDto,
+  type AdminPublishExtractElement,
   type AdminPublishedTemplateDto,
   type AdminPublishJobDto,
 } from '@/domain/influencer/admin-template-publish';
@@ -50,7 +58,9 @@ interface DuplicateNotice {
 
 function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const accent = useThemeAccent();
+  const invalidatedJobIdsRef = useRef<Set<string>>(new Set());
   const dataMode = useAuthStore((s) => s.dataMode);
   const isAdmin = useAuthStore((s) => s.isAdmin);
   const canPublishTemplates = useAuthStore((s) => s.canPublishTemplates);
@@ -72,9 +82,27 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
   const clearFinishedJobs = useAdminPublishStore((s) => s.clearFinishedJobs);
 
   const [urlInput, setUrlInput] = useState('');
+  const [selectedElements, setSelectedElements] = useState<AdminPublishExtractElement[]>([]);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [errorTone, setErrorTone] = useState<'error' | 'info'>('error');
   const [duplicateNotice, setDuplicateNotice] = useState<DuplicateNotice | null>(null);
+
+  useEffect(() => {
+    let shouldInvalidate = false;
+    for (const job of jobs) {
+      if (
+        job.status === 'succeeded' &&
+        hasIngestedAdminPublishElements(job) &&
+        !invalidatedJobIdsRef.current.has(job.id)
+      ) {
+        invalidatedJobIdsRef.current.add(job.id);
+        shouldInvalidate = true;
+      }
+    }
+    if (shouldInvalidate) {
+      void queryClient.invalidateQueries({ queryKey: ['public-style-assets'] });
+    }
+  }, [jobs, queryClient]);
 
   const activeCount = countActiveAdminPublishJobs(jobs);
   const hasSucceededJob = jobs.some((item) => item.status === 'succeeded');
@@ -127,7 +155,10 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
 
   const applyEnqueueResult = (result: EnqueueAdminPublishResult, clearInputOnSuccess: boolean) => {
     if (result.kind === 'enqueued') {
-      if (clearInputOnSuccess) setUrlInput('');
+      if (clearInputOnSuccess) {
+        setUrlInput('');
+        setSelectedElements([]);
+      }
       setErrorText(null);
       setErrorTone('error');
       setDuplicateNotice(null);
@@ -155,7 +186,7 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
     setErrorTone('error');
     setErrorText(null);
     setDuplicateNotice(null);
-    const result = await enqueueLink(urlInput);
+    const result = await enqueueLink(urlInput, selectedElements);
     applyEnqueueResult(result, true);
   };
 
@@ -168,10 +199,67 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
     applyEnqueueResult(result, false);
   };
 
+  const renderExtractedElementsRow = (elements: AdminPublishExtractedElementDto[] | undefined) => {
+    if (!elements || elements.length === 0) return null;
+    const reasonSummary = elements
+      .filter((item) => (item.status === 'skipped' || item.status === 'failed') && item.reason)
+      .map(
+        (item) =>
+          `${getAdminPublishExtractElementLabel(item.element)} ${sanitizeAdminCopyText(item.reason ?? '')}`,
+      )
+      .slice(0, 2)
+      .join('；');
+    const hasFailed = elements.some((item) => item.status === 'failed');
+    return (
+      <View style={styles.elemResultBlock}>
+        <View style={styles.elemResultWrap}>
+          {elements.map((item) => {
+            const label = getAdminPublishExtractElementLabel(item.element);
+            const statusText = getAdminPublishExtractElementStatusLabel(item.status);
+            const isIngested = item.status === 'ingested';
+            const isFailed = item.status === 'failed';
+            const isSkipped = item.status === 'skipped';
+            return (
+              <View
+                key={item.element}
+                style={[
+                  styles.elemBadge,
+                  isIngested && styles.elemBadgeSuccess,
+                  isFailed && styles.elemBadgeError,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.elemBadgeText,
+                    isIngested && styles.elemBadgeTextSuccess,
+                    isFailed && styles.elemBadgeTextError,
+                    isSkipped && styles.elemBadgeTextMuted,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {`${label} ${statusText}`}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+        {reasonSummary ? (
+          <Text
+            style={[styles.elemReasonText, hasFailed && styles.jobError]}
+            numberOfLines={2}
+          >
+            {reasonSummary}
+          </Text>
+        ) : null}
+      </View>
+    );
+  };
+
   const renderCompactTemplate = (
     template: AdminPublishedTemplateDto,
     categoryLabel?: string,
     trailing?: React.ReactNode,
+    extractedElements?: AdminPublishExtractedElementDto[],
   ) => {
     const metaLine = formatAdminTemplateMetaLine({
       category: template.category,
@@ -185,44 +273,64 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
     const tagsLine = formatAdminTagLabels(template.tags).join(' ');
 
     return (
-      <View style={styles.jobCard}>
-        <View style={styles.coverFrame}>
-          <Image
-            source={coverSource}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            contentPosition="top"
-            cachePolicy="disk"
-            enforceEarlyResizing
-          />
-        </View>
-        <View style={styles.jobMeta}>
-          <Text style={styles.jobTitle} numberOfLines={1}>
-            {displayTitle}
-          </Text>
-          {metaLine ? <Text style={styles.jobSub}>{metaLine}</Text> : null}
-          {tagsLine ? (
-            <Text style={styles.jobTags} numberOfLines={1}>
-              {tagsLine}
+      <View style={styles.jobCardOuter}>
+        <View style={styles.jobCardRow}>
+          <View style={styles.coverFrame}>
+            <Image
+              source={coverSource}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              contentPosition="top"
+              cachePolicy="disk"
+              enforceEarlyResizing
+            />
+          </View>
+          <View style={styles.jobMeta}>
+            <Text style={styles.jobTitle} numberOfLines={1}>
+              {displayTitle}
             </Text>
-          ) : null}
+            {metaLine ? <Text style={styles.jobSub}>{metaLine}</Text> : null}
+            {tagsLine ? (
+              <Text style={styles.jobTags} numberOfLines={1}>
+                {tagsLine}
+              </Text>
+            ) : null}
+          </View>
+          {trailing}
         </View>
-        {trailing}
+        {renderExtractedElementsRow(extractedElements)}
       </View>
     );
   };
 
   const renderJobRow = (job: AdminPublishJobDto) => {
     if (isAdminPublishJobActive(job.status)) {
-      return (
-        <View key={job.id} style={styles.jobCard}>
-          <ActivityIndicator size="small" color={accent.primary} />
-          <View style={styles.jobMeta}>
-            <Text style={styles.jobTitle} numberOfLines={1}>
-              {formatAdminPublishJobSourceLabel(job)}
-            </Text>
-            <Text style={styles.jobSub}>{getAdminPublishJobStatusLabel(job.status)}</Text>
+      if (job.stage === 'extracting_elements' && job.template) {
+        return (
+          <View key={job.id}>
+            {renderCompactTemplate(
+              job.template,
+              job.category_label,
+              <ActivityIndicator size="small" color={accent.primary} />,
+              job.extracted_elements,
+            )}
           </View>
+        );
+      }
+      return (
+        <View key={job.id} style={styles.jobCardOuter}>
+          <View style={styles.jobCardRow}>
+            <ActivityIndicator size="small" color={accent.primary} />
+            <View style={styles.jobMeta}>
+              <Text style={styles.jobTitle} numberOfLines={1}>
+                {formatAdminPublishJobSourceLabel(job)}
+              </Text>
+              <Text style={styles.jobSub}>
+                {getAdminPublishJobStatusLabel(job.status, job.stage)}
+              </Text>
+            </View>
+          </View>
+          {renderExtractedElementsRow(job.extracted_elements)}
         </View>
       );
     }
@@ -235,19 +343,25 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
               job.template,
               job.category_label,
               <CheckCircle2 size={18} color={COLORS.success} />,
+              job.extracted_elements,
             )}
           </View>
         );
       }
       return (
-        <View key={job.id} style={styles.jobCard}>
-          <View style={styles.jobMeta}>
-            <Text style={styles.jobTitle} numberOfLines={1}>
-              {formatAdminPublishJobSourceLabel(job)}
-            </Text>
-            <Text style={styles.jobSub}>{getAdminPublishJobStatusLabel(job.status)}</Text>
+        <View key={job.id} style={styles.jobCardOuter}>
+          <View style={styles.jobCardRow}>
+            <View style={styles.jobMeta}>
+              <Text style={styles.jobTitle} numberOfLines={1}>
+                {formatAdminPublishJobSourceLabel(job)}
+              </Text>
+              <Text style={styles.jobSub}>
+                {getAdminPublishJobStatusLabel(job.status, job.stage)}
+              </Text>
+            </View>
+            <CheckCircle2 size={18} color={COLORS.success} />
           </View>
-          <CheckCircle2 size={18} color={COLORS.success} />
+          {renderExtractedElementsRow(job.extracted_elements)}
         </View>
       );
     }
@@ -445,6 +559,53 @@ function AdminPublishTemplateSheetContent({ onClose }: { onClose: () => void }) 
             ) : null}
           </View>
 
+          <View style={styles.extractSection}>
+            <View style={styles.extractHeader}>
+              <Text style={styles.extractTitle}>同步提取素材</Text>
+              {selectedElements.length > 0 ? (
+                <Text style={[styles.extractCount, { color: accent.primary }]}>
+                  {`已选 ${selectedElements.length} 项`}
+                </Text>
+              ) : null}
+            </View>
+            <View style={styles.extractGrid}>
+              {ADMIN_PUBLISH_EXTRACT_ELEMENTS.map((item) => {
+                const checked = selectedElements.includes(item.id);
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={`提取${item.label}`}
+                    accessibilityState={{ checked, disabled: submitting }}
+                    disabled={submitting}
+                    onPress={() =>
+                      setSelectedElements((prev) => toggleAdminPublishExtractElement(prev, item.id))
+                    }
+                    style={({ pressed }) => [
+                      styles.extractChip,
+                      checked && {
+                        backgroundColor: accent.container,
+                        borderColor: accent.border,
+                      },
+                      submitting && styles.disabledControl,
+                      pressed && !submitting && styles.pressed,
+                    ]}
+                  >
+                    {checked ? <Check size={14} color={accent.onContainer} /> : null}
+                    <Text
+                      style={[
+                        styles.extractChipText,
+                        checked && { color: accent.onContainer, fontWeight: '600' },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
           {errorText ? (
             <Text style={[styles.errorText, errorTone === 'info' && styles.infoText]}>
               {errorText}
@@ -607,6 +768,60 @@ const styles = StyleSheet.create({
   queueList: {
     gap: SPACING.sm,
   },
+  extractSection: {
+    gap: SPACING.sm,
+  },
+  extractHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  extractTitle: {
+    ...TYPOGRAPHY.caption,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  extractCount: {
+    ...TYPOGRAPHY.micro,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  extractGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  extractChip: {
+    minHeight: TOUCH_TARGET_MIN,
+    width: '31%',
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  extractChipText: {
+    ...TYPOGRAPHY.caption,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  jobCardOuter: {
+    ...SQUIRCLE,
+    gap: SPACING.sm,
+    padding: SPACING.md,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceSoft,
+  },
+  jobCardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+  },
   jobCard: {
     ...SQUIRCLE,
     flexDirection: 'row',
@@ -615,6 +830,43 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceSoft,
+  },
+  elemResultBlock: {
+    gap: 6,
+  },
+  elemResultWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  elemBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceControl,
+  },
+  elemBadgeSuccess: {
+    backgroundColor: COLORS.successBg,
+  },
+  elemBadgeError: {
+    backgroundColor: COLORS.errorBg,
+  },
+  elemBadgeText: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.textSecondary,
+  },
+  elemBadgeTextSuccess: {
+    color: COLORS.successText,
+  },
+  elemBadgeTextError: {
+    color: COLORS.errorText,
+  },
+  elemBadgeTextMuted: {
+    color: COLORS.textMuted,
+  },
+  elemReasonText: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.textMuted,
   },
   coverFrame: {
     ...SQUIRCLE,

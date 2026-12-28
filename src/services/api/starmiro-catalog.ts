@@ -785,6 +785,20 @@ const MOCK_FURNITURE_CLOUD_ASSETS: readonly MockRetouchCloudAssetItem[] = FEMALE
 
 export const MOCK_RETOUCH_CLOUD_ASSETS: Record<StylingRefSlot, readonly MockRetouchCloudAssetItem[]> =
   {
+    makeup: [
+      {
+        id: 'mock-makeup-clean',
+        slot: 'makeup',
+        label: '清透淡妆',
+        asset: MEDIA_ASSETS.starmiroBareClean as number,
+      },
+      {
+        id: 'mock-makeup-kr',
+        slot: 'makeup',
+        label: '韩系水光',
+        asset: MEDIA_ASSETS.starmiroKrPortrait as number,
+      },
+    ],
     costume: [
       {
         id: 'mock-costume-chinese',

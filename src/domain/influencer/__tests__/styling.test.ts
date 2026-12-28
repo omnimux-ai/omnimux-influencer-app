@@ -2875,6 +2875,7 @@ describe('styling domain compiler and presets', () => {
       'scene',
       'furniture',
       'hair',
+      'makeup',
       'accessory',
       'style',
       'pose',
@@ -3270,6 +3271,90 @@ describe('styling domain compiler and presets', () => {
         o.imageUrl?.startsWith('https://media.shuangziyun.cn/influencer/options/'),
       ),
     ).toBe(true);
+  });
+
+  it('keeps makeup cloud slot parity with hair across capability gating, merging, labels, compile, and randomize', () => {
+    const legacyTaxonomy = {
+      ...FALLBACK_STYLING_TAXONOMY,
+      categories: FALLBACK_STYLING_TAXONOMY.categories.map((cat) =>
+        cat.id === 'makeup' ? { ...cat, template_slot: undefined } : cat,
+      ),
+    };
+
+    expect(isStylingSlotSupported('makeup', 'mock')).toBe(true);
+    expect(isStylingSlotSupported('makeup', 'live')).toBe(false);
+    expect(
+      isStylingSlotSupported('makeup', 'live', {
+        defaultModel: 'gpt-image-2.6',
+        aspectRatios: ['auto', '3:4'],
+        defaultAspectRatio: 'auto',
+        framings: ['half_body'],
+        defaultFraming: 'half_body',
+        referenceSlots: ['costume', 'pose', 'scene'],
+        maxSubjectImages: 3,
+        maxReferenceImages: 7,
+        maxPromptCharacters: 2000,
+        models: [],
+      }),
+    ).toBe(false);
+    expect(
+      isStylingSlotSupported('makeup', 'live', {
+        defaultModel: 'gpt-image-2.6',
+        aspectRatios: ['auto', '3:4'],
+        defaultAspectRatio: 'auto',
+        framings: ['half_body'],
+        defaultFraming: 'half_body',
+        referenceSlots: ['costume', 'makeup'],
+        maxSubjectImages: 3,
+        maxReferenceImages: 7,
+        maxPromptCharacters: 2000,
+        models: [],
+      }),
+    ).toBe(true);
+
+    expect(getMergedStylingCategory(legacyTaxonomy, 'makeup')?.template_slot).toBe('makeup');
+    expect(resolveStylingPreviewActionLabel({ catId: 'makeup', isSelected: false })).toBe(
+      '选用此妆容',
+    );
+
+    const compiledWithMakeupRef = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: { makeup: ['soft_glam'], costume: ['smart_casual'] },
+      references: {
+        makeup: {
+          slot: 'makeup',
+          url: 'https://omnimux.ai/api/influencer/v1/media/custom_makeup_1',
+          title: '自选妆容',
+        },
+      },
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      taxonomy: legacyTaxonomy,
+      supportedReferenceSlots: ['makeup', 'costume'],
+    });
+    expect(compiledWithMakeupRef.ok).toBe(true);
+    if (compiledWithMakeupRef.ok) {
+      expect(compiledWithMakeupRef.payload.references).toHaveLength(1);
+      expect(compiledWithMakeupRef.payload.references[0]?.slot).toBe('makeup');
+      expect(compiledWithMakeupRef.payload.selection).toEqual({ costume: ['smart_casual'] });
+    }
+
+    const lockedMakeupRef = {
+      slot: 'makeup' as const,
+      url: 'https://omnimux.ai/api/influencer/v1/media/custom_makeup_1',
+      title: '自选妆容',
+    };
+    const randomizedLocked = randomizeUnlockedStylingDraft({
+      taxonomy: legacyTaxonomy,
+      prevSelection: { makeup: ['fresh_daily'] },
+      prevReferences: { makeup: lockedMakeupRef },
+      prevCustomUploads: {},
+      locks: { makeup: true },
+    });
+    expect(randomizedLocked.selection.makeup).toEqual(['fresh_daily']);
+    expect(randomizedLocked.references.makeup).toEqual(lockedMakeupRef);
   });
 });
 
