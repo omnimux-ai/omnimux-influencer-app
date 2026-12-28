@@ -15,6 +15,8 @@ import { useSafeBack } from './useSafeBack';
 
 interface OverlayHeaderProps {
   title: string;
+  titleAccessory?: ReactNode;
+  onHeaderLayout?: (height: number) => void;
   leftKind: 'close' | 'back';
   onLeftPress?: () => void;
   fallbackHref?: FallbackBackHref;
@@ -47,6 +49,11 @@ export function OverlayHeader(props: OverlayHeaderProps) {
   return (
     <GlassSurface
       variant="chrome"
+      onLayout={
+        props.onHeaderLayout
+          ? (event) => props.onHeaderLayout?.(event.nativeEvent.layout.height)
+          : undefined
+      }
       style={[styles.header, { paddingTop: Math.max(insets.top + 6, 14) }]}
     >
       <View style={styles.sideLeft}>
@@ -67,9 +74,13 @@ export function OverlayHeader(props: OverlayHeaderProps) {
         </SpringPressable>
       </View>
 
-      <Text style={styles.title} numberOfLines={1}>
-        {props.title}
-      </Text>
+      {props.titleAccessory ? (
+        props.titleAccessory
+      ) : (
+        <Text style={styles.title} numberOfLines={1}>
+          {props.title}
+        </Text>
+      )}
 
       <View style={styles.sideRight}>
         {props.rightAccessory ? (
