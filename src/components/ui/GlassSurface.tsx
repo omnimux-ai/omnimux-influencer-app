@@ -5,7 +5,14 @@ import {
   isLiquidGlassAvailable,
 } from 'expo-glass-effect';
 import { memo, type ReactNode } from 'react';
-import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  Platform,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { MATERIALS, SQUIRCLE, type GlassMaterialVariant } from '@/theme/tokens';
 import { useAccessibilityPrefs } from './useAccessibilityPrefs';
 
@@ -19,6 +26,7 @@ interface GlassSurfaceProps {
   allowLiquidGlass?: boolean;
   tintColor?: string;
   style?: StyleProp<ViewStyle>;
+  onLayout?: (event: LayoutChangeEvent) => void;
   children?: ReactNode;
 }
 
@@ -53,6 +61,7 @@ export const GlassSurface = memo(function GlassSurface(props: GlassSurfaceProps)
   if (reduceTransparency || Platform.OS === 'android') {
     return (
       <View
+        onLayout={props.onLayout}
         style={[
           SQUIRCLE,
           styles.clip,
@@ -73,7 +82,7 @@ export const GlassSurface = memo(function GlassSurface(props: GlassSurfaceProps)
     } as unknown as ViewStyle;
 
     return (
-      <View style={[SQUIRCLE, styles.clip, webGlassStyle, props.style]}>
+      <View onLayout={props.onLayout} style={[SQUIRCLE, styles.clip, webGlassStyle, props.style]}>
         {props.children}
       </View>
     );
@@ -82,6 +91,7 @@ export const GlassSurface = memo(function GlassSurface(props: GlassSurfaceProps)
   if (allowLiquidGlass && canUseNativeLiquidGlass()) {
     return (
       <GlassView
+        onLayout={props.onLayout}
         colorScheme="dark"
         glassEffectStyle={spec.liquidGlassStyle}
         isInteractive={Boolean(props.interactive)}
@@ -94,7 +104,7 @@ export const GlassSurface = memo(function GlassSurface(props: GlassSurfaceProps)
   }
 
   return (
-    <View style={[SQUIRCLE, styles.clip, props.style]}>
+    <View onLayout={props.onLayout} style={[SQUIRCLE, styles.clip, props.style]}>
       <BlurView
         intensity={spec.blurIntensity}
         tint="systemChromeMaterialDark"

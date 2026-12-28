@@ -1,18 +1,31 @@
 import * as Haptics from 'expo-haptics';
 import { useIsFocused, useRouter } from 'expo-router';
-import { AlertCircle, Play, Plus } from 'lucide-react-native';
+import { AlertCircle, Check, ChevronDown, Play, Plus } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Animated,
+  BackHandler,
+  Easing,
+  FlatList,
+  Platform,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
+import { GlassSurface } from '@/components/ui/GlassSurface';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { LazyLoadFooter } from '@/components/ui/LazyLoadFooter';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
-import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import { VideoCardPreview } from '@/components/ui/VideoCardPreview';
 import { WorkPreviewModal } from '@/components/ui/WorkPreviewModal';
+import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import { useActiveTasksPolling } from '@/components/ui/useActiveTasksPolling';
 import { useLazyListPagination } from '@/components/ui/useLazyListPagination';
 import { useMeasuredMediaRatios } from '@/components/ui/useMeasuredMediaRatios';
@@ -42,11 +55,17 @@ import {
   shouldPreferVideoFirstFramePreview,
   type AdaptiveGridRow,
 } from '@/domain/influencer/work-preview';
+import {
+  isWorksFilterActive,
+  resolveWorksFilterHeaderTitle,
+  resolveWorksFilterOptionLabel,
+  shouldShowWorksFilterTitleDot,
+} from '@/domain/influencer/works-filter';
 import { clearFailedThumbnailMemory } from '@/services/media/video-thumbnail-service';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useWorkbenchStore, type WorksFilter } from '@/stores/workbench-store';
-import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
+import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
 const WORKS_RUNNING_SCRIM_STOPS = [
@@ -65,6 +84,7 @@ const worksRowKeyExtractor = (row: AdaptiveGridRow<InfluencerTask>) => row.key;
 
 export default function WorksScreen() {
   const insets = useSafeAreaInsets();
+  const { reduceMotion } = useAccessibilityPrefs();
   const accent = useThemeAccent();
   const router = useRouter();
   const focused = useIsFocused();
@@ -100,8 +120,36 @@ export default function WorksScreen() {
   const [previewTaskId, setPreviewTaskId] = useState<string | null>(null);
   const [runningSheetTaskId, setRunningSheetTaskId] = useState<string | null>(null);
   const [importSheetOpen, setImportSheetOpen] = useState(false);
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [menuAnim] = useState(() => new Animated.Value(0));
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const isFilterMenuVisible = focused && filterMenuOpen;
+
+  useEffect(() => {
+    menuAnim.stopAnimation();
+    const target = isFilterMenuVisible ? 1 : 0;
+    if (reduceMotion) {
+      menuAnim.setValue(target);
+      return;
+    }
+    Animated.timing(menuAnim, {
+      toValue: target,
+      duration: 150,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [isFilterMenuVisible, reduceMotion, menuAnim]);
+
+  useEffect(() => {
+    if (!isFilterMenuVisible || Platform.OS === 'web') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setFilterMenuOpen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [isFilterMenuVisible]);
   const effectivePreviewTaskId =
     previewTaskId ?? (focused && pendingPreviewTaskId ? pendingPreviewTaskId : null);
   const previewTask = effectivePreviewTaskId
@@ -430,6 +478,8 @@ export default function WorksScreen() {
       recentlyCompletedTaskIds,
       recordDimensions,
       refreshNonce,
+      setPreviewTaskId,
+      setRunningSheetTaskId,
       storageScope,
       token,
     ],
@@ -456,13 +506,30 @@ export default function WorksScreen() {
 
   const filterOptions = useMemo(
     () => [
-      { value: 'all' as const, label: '全部' },
-      { value: 'video' as const, label: '视频' },
-      { value: 'character' as const, label: '形象' },
-      { value: 'running' as const, label: '进行中', hasDot: activeCount > 0 },
+      { value: 'all' as const, label: resolveWorksFilterOptionLabel('all') },
+      { value: 'video' as const, label: resolveWorksFilterOptionLabel('video') },
+      { value: 'character' as const, label: resolveWorksFilterOptionLabel('character') },
+      {
+        value: 'running' as const,
+        label: resolveWorksFilterOptionLabel('running'),
+        hasDot: activeCount > 0,
+      },
     ],
     [activeCount],
   );
+  const headerTitle = resolveWorksFilterHeaderTitle(worksFilter);
+  const filterActive = isWorksFilterActive(worksFilter);
+  const showTitleDot = shouldShowWorksFilterTitleDot(activeCount);
+  const chevronRotate = menuAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '180deg'],
+  });
+  const popoverTranslateY = menuAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-6, 0],
+  });
+  const popoverTop =
+    (headerHeight > 0 ? headerHeight : Math.max(insets.top + 6, 14) + TOUCH_TARGET_MIN + 10) + 6;
 
   const showStaleSyncBanner =
     dataMode === 'live' && !isGuest && Boolean(tasksSyncError) && works.length > 0;
@@ -541,15 +608,54 @@ export default function WorksScreen() {
   return (
     <View style={styles.root}>
       <OverlayHeader
-        title="作品"
+        title={headerTitle}
         leftKind="back"
         fallbackHref="/"
+        onHeaderLayout={setHeaderHeight}
+        titleAccessory={
+          <SpringPressable
+            accessibilityRole="button"
+            accessibilityLabel={`切换作品筛选，当前${headerTitle}${showTitleDot ? `，有 ${activeCount} 个进行中` : ''}`}
+            accessibilityState={{ expanded: isFilterMenuVisible }}
+            haptic
+            pressScale={0.96}
+            onPress={() => setFilterMenuOpen((open) => !open)}
+            style={[
+              styles.titleTrigger,
+              (filterActive || isFilterMenuVisible) && {
+                backgroundColor: accent.container,
+                borderColor: accent.border,
+              },
+            ]}
+          >
+            {showTitleDot ? (
+              <View style={[styles.titleDot, { backgroundColor: accent.primary }]} />
+            ) : null}
+            <Text
+              style={[
+                styles.titleTriggerText,
+                filterActive && { color: accent.light },
+              ]}
+              numberOfLines={1}
+            >
+              {headerTitle}
+            </Text>
+            <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
+              <ChevronDown
+                size={16}
+                color={filterActive ? accent.light : COLORS.textSecondary}
+                strokeWidth={2.2}
+              />
+            </Animated.View>
+          </SpringPressable>
+        }
         rightAccessory={
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="导入作品"
             onPress={() => {
               void Haptics.selectionAsync().catch(() => undefined);
+              setFilterMenuOpen(false);
               setImportSheetOpen(true);
             }}
             style={({ pressed }) => [styles.importBtn, pressed && styles.pressed]}
@@ -560,13 +666,88 @@ export default function WorksScreen() {
         }
       />
 
-      <View style={styles.filterBar}>
-        <SegmentedTrack<WorksFilter>
-          value={worksFilter}
-          onChange={handleSetWorksFilter}
-          options={filterOptions}
-        />
-      </View>
+      {isFilterMenuVisible ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="收起作品筛选菜单"
+            onPress={() => setFilterMenuOpen(false)}
+            style={styles.filterBackdrop}
+          />
+          <Animated.View
+            pointerEvents="box-none"
+            style={[
+              styles.filterPopoverWrap,
+              {
+                top: popoverTop,
+                opacity: menuAnim,
+                transform: [{ translateY: popoverTranslateY }],
+              },
+            ]}
+          >
+            <GlassSurface
+              variant="floating"
+              allowLiquidGlass={false}
+              style={styles.filterPopover}
+            >
+              {filterOptions.map((opt) => {
+                const selected = opt.value === worksFilter;
+                const showCount = opt.value === 'running' && activeCount > 0;
+                return (
+                  <Pressable
+                    key={opt.value}
+                    accessibilityRole="menuitem"
+                    accessibilityLabel={showCount ? `${opt.label} ${activeCount} 个` : opt.label}
+                    accessibilityState={{ selected }}
+                    onPress={() => {
+                      void Haptics.selectionAsync().catch(() => undefined);
+                      setFilterMenuOpen(false);
+                      if (!selected) {
+                        handleSetWorksFilter(opt.value);
+                        listRef.current?.scrollToOffset({ offset: 0, animated: false });
+                      }
+                    }}
+                    style={({ pressed }) => [
+                      styles.filterOption,
+                      selected && { backgroundColor: accent.container },
+                      pressed && styles.filterOptionPressed,
+                    ]}
+                  >
+                    <View style={styles.filterOptionLeft}>
+                      <Text
+                        style={[
+                          styles.filterOptionLabel,
+                          selected && { color: accent.light, fontWeight: '600' },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                      {opt.hasDot ? (
+                        <View
+                          style={[
+                            styles.filterOptionDot,
+                            { backgroundColor: accent.primary },
+                          ]}
+                        />
+                      ) : null}
+                    </View>
+                    <View style={styles.filterOptionRight}>
+                      {showCount ? (
+                        <Text style={[styles.filterOptionCount, { color: accent.light }]}>
+                          {activeCount}
+                        </Text>
+                      ) : null}
+                      {selected ? (
+                        <Check size={16} color={accent.primary} strokeWidth={2.4} />
+                      ) : null}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </GlassSurface>
+          </Animated.View>
+        </>
+      ) : null}
 
       <FlatList<AdaptiveGridRow<InfluencerTask>>
         ref={listRef}
@@ -676,14 +857,92 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  filterBar: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 6,
+  titleTrigger: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 12,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  titleTriggerText: {
+    ...TYPOGRAPHY.titlePage,
+    color: COLORS.textPrimary,
+  },
+  titleDot: {
+    width: 6,
+    height: 6,
+    borderRadius: RADII.pill,
+  },
+  filterBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 30,
+    backgroundColor: 'transparent',
+  },
+  filterPopoverWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 40,
+  },
+  filterPopover: {
+    ...SQUIRCLE,
+    width: 196,
+    padding: 6,
+    gap: 2,
+    borderRadius: RADII.card,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+  },
+  filterOption: {
+    ...SQUIRCLE,
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 12,
+    borderRadius: RADII.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  filterOptionPressed: {
+    backgroundColor: COLORS.surfaceTile,
+  },
+  filterOptionLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  filterOptionRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  filterOptionLabel: {
+    fontSize: 15,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+  },
+  filterOptionDot: {
+    width: 6,
+    height: 6,
+    borderRadius: RADII.pill,
+  },
+  filterOptionCount: {
+    fontSize: 13,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   gridContent: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 10,
     paddingBottom: 28,
     gap: 10,
   },
