@@ -3632,7 +3632,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                               </View>
                             ) : undefined
                           }
-                          renderItem={({ item: card }) => {
+                          renderItem={({ item: card, index }) => {
                             const variantKey = card.variant ?? card.asset.defaultVariant;
                             const cardRefKey = publicStyleReferenceKey({
                               asset_id: card.asset.id,
@@ -3677,6 +3677,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                       recyclingKey={cardRefKey}
                                       fit="cover"
                                       contentPosition="top"
+                                      cachePolicy="memory-disk"
+                                      priority={index < 6 ? 'high' : 'normal'}
                                       blurRadius={8}
                                     />
                                   ) : null}
@@ -3772,7 +3774,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                               </View>
                             ) : undefined
                           }
-                          renderItem={({ item: card }) => {
+                          renderItem={({ item: card, index }) => {
                             const variantKey = card.variant ?? card.asset.defaultVariant;
                             const cardRefKey = publicStyleReferenceKey({
                               asset_id: card.asset.id,
@@ -3824,6 +3826,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                       studioBackgroundColor={
                                         isContainSlot ? COLORS.surfaceStudioGrey : undefined
                                       }
+                                      cachePolicy="memory-disk"
+                                      priority={index < 6 ? 'high' : 'normal'}
                                       blurRadius={8}
                                     />
                                   ) : null}
