@@ -249,10 +249,21 @@ export const SHARE_APP_TONES = {
   },
 } as const;
 
+export const GOOGLE_LOGO_COLORS = {
+  blue: '#4285F4',
+  green: '#34A853',
+  yellow: '#FBBC05',
+  red: '#EA4335',
+} as const;
+
 export const AUTH_PROVIDER_TONES = {
   apple: {
     bg: '#FFFFFF',
     fg: '#000000',
+  },
+  google: {
+    bg: '#FFFFFF',
+    fg: '#1F1F1F',
   },
   wechat: {
     bg: COLORS.surfaceControl,

@@ -187,7 +187,9 @@ export interface SelfUserInfo {
     [key: string]: unknown;
   };
   phone_masked?: string;
+  email_masked?: string;
   wechat_open_bound?: boolean;
+  google_bound?: boolean;
   apple_bound?: boolean;
 }
 

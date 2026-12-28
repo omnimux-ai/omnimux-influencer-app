@@ -1,5 +1,7 @@
+import type { AppEdition, AppLocale } from './app-edition';
+
 export type LoginGateReason = 'generate' | 'session_expired' | 'account';
-export type AuthIconProviderId = 'apple' | 'wechat' | 'browser';
+export type AuthIconProviderId = 'apple' | 'google' | 'wechat' | 'browser';
 
 export interface LoginGateCopy {
   title: string;
@@ -8,7 +10,15 @@ export interface LoginGateCopy {
 export function resolveVisibleAuthIconProviders(params: {
   platform: 'ios' | 'android' | 'web';
   dataMode: 'mock' | 'live';
+  edition?: AppEdition;
 }): AuthIconProviderId[] {
+  const edition = params.edition ?? 'cn';
+  if (edition === 'global') {
+    if (params.platform === 'ios' || params.dataMode === 'mock') {
+      return ['apple', 'google', 'browser'];
+    }
+    return ['google', 'browser'];
+  }
   if (params.platform === 'ios' || params.dataMode === 'mock') {
     return ['apple', 'wechat', 'browser'];
   }
@@ -21,7 +31,9 @@ export interface NativeAuthUserSummary {
   display_name?: string;
   quota: number;
   phone_masked?: string;
+  email_masked?: string;
   wechat_open_bound?: boolean;
+  google_bound?: boolean;
   apple_bound?: boolean;
 }
 
@@ -47,6 +59,38 @@ export function normalizeCnMobileInput(raw: string): string {
 
 export function isValidCnMobile(raw: string): boolean {
   return /^1[3-9]\d{9}$/.test(normalizeCnMobileInput(raw));
+}
+
+export function normalizeEmailInput(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export function isValidEmailAddress(raw: string): boolean {
+  const normalized = normalizeEmailInput(raw);
+  if (!normalized || normalized.length > 254) {
+    return false;
+  }
+  return SIMPLE_EMAIL_RE.test(normalized);
+}
+
+export function maskEmailDisplay(raw: string): string {
+  const normalized = normalizeEmailInput(raw);
+  const atIndex = normalized.indexOf('@');
+  if (atIndex <= 0) {
+    return normalized;
+  }
+  const local = normalized.slice(0, atIndex);
+  const domain = normalized.slice(atIndex + 1);
+  if (!domain) {
+    return normalized;
+  }
+  if (local.includes('*')) {
+    return normalized;
+  }
+  const visible = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
+  return `${visible}***@${domain}`;
 }
 
 export function isValidSmsOtpCode(raw: string): boolean {
@@ -99,10 +143,14 @@ export function parseNativeAuthLoginResponse(raw: unknown): NativeAuthLoginOutco
         quota: typeof userObj.quota === 'number' ? userObj.quota : 0,
         phone_masked:
           typeof userObj.phone_masked === 'string' ? userObj.phone_masked : undefined,
+        email_masked:
+          typeof userObj.email_masked === 'string' ? userObj.email_masked : undefined,
         wechat_open_bound:
           typeof userObj.wechat_open_bound === 'boolean'
             ? userObj.wechat_open_bound
             : undefined,
+        google_bound:
+          typeof userObj.google_bound === 'boolean' ? userObj.google_bound : undefined,
         apple_bound:
           typeof userObj.apple_bound === 'boolean' ? userObj.apple_bound : undefined,
       },
@@ -129,8 +177,10 @@ export function parseNativeAuthLoginResponse(raw: unknown): NativeAuthLoginOutco
   throw new Error('登录响应异常，请稍后重试');
 }
 
-const NATIVE_AUTH_ERROR_MAP: readonly (readonly [string, string])[] = [
+const NATIVE_AUTH_ERROR_MAP_ZH: readonly (readonly [string, string])[] = [
   ['sms authentication is not enabled', '当前暂未开放手机验证码登录，请使用浏览器授权登录'],
+  ['email authentication is not enabled', '当前暂未开放邮箱验证码登录，请使用浏览器授权登录'],
+  ['google authentication is not enabled', '当前暂未开放 Google 登录，请使用邮箱或浏览器授权登录'],
   ['too many requests, please try again later', '操作过于频繁，请稍后再试'],
   ['verification code must be 6 digits', '请输入 6 位数字验证码'],
   ['verification code is incorrect or has expired', '验证码错误或已过期，请重新获取'],
@@ -145,6 +195,7 @@ const NATIVE_AUTH_ERROR_MAP: readonly (readonly [string, string])[] = [
   ['login and registration has not been enabled', '当前暂未开放该登录方式'],
   ['apple authentication is not enabled', '当前暂未开放 Apple 登录，请使用验证码或网页授权登录'],
   ['apple identity token', 'Apple 登录凭据验证失败，请重试'],
+  ['google id token', 'Google 登录凭据验证失败，请重试'],
   ['invalid nonce', 'Apple 登录校验已过期，请重试'],
   ['wechat authentication is not enabled', '当前暂未开放微信登录，请使用验证码或网页授权登录'],
   ['wechat authorization already in progress', '微信授权正在进行中，请稍候再试'],
@@ -161,7 +212,34 @@ const NATIVE_AUTH_ERROR_MAP: readonly (readonly [string, string])[] = [
   ['request_timeout', '网络请求超时，请稍后重试'],
 ];
 
-export function formatNativeAuthErrorMessage(err: unknown): string {
+const NATIVE_AUTH_ERROR_MAP_EN: readonly (readonly [string, string])[] = [
+  ['email authentication is not enabled', 'Email code sign-in is not available right now. Try Apple, Google, or browser sign-in.'],
+  ['google authentication is not enabled', 'Google sign-in is not available right now. Try Apple, email, or browser sign-in.'],
+  ['sms authentication is not enabled', 'SMS sign-in is not available in this edition.'],
+  ['too many requests, please try again later', 'Too many requests. Please try again in a moment.'],
+  ['verification code must be 6 digits', 'Enter the 6-digit verification code.'],
+  ['verification code is incorrect or has expired', 'Verification code is invalid or expired. Request a new code.'],
+  ['two-factor authentication is required', 'Two-factor authentication is enabled. Please sign in via browser.'],
+  ['new user registration has been disabled by administrator', 'New account sign-ups are temporarily disabled.'],
+  ['user has been banned', 'This account has been suspended. Please contact support.'],
+  ['user has been deleted', 'This account has been deleted.'],
+  ['turnstile', 'Additional security verification is required. Please sign in via browser.'],
+  ['invalid parameters', 'Check your email address or verification code and try again.'],
+  ['failed to send verification code', 'Unable to send verification code. Please try again shortly.'],
+  ['invalid credentials', 'Sign-in credentials are invalid or expired. Please try again.'],
+  ['login and registration has not been enabled', 'This sign-in option is currently unavailable.'],
+  ['apple authentication is not enabled', 'Apple sign-in is not available right now. Try Google, email, or browser sign-in.'],
+  ['apple identity token', 'Could not verify your Apple sign-in. Please try again.'],
+  ['google id token', 'Could not verify your Google sign-in. Please try again.'],
+  ['invalid nonce', 'Sign-in session expired. Please try again.'],
+  ['authorizationerror error 1000', 'Apple sign-in is unavailable on this device. Check your Apple Account settings or use Google or email.'],
+  ['authorizationerror error 1004', 'Apple sign-in request failed. Check your connection and try again.'],
+  ['http_404', 'This sign-in method is not enabled yet. Please use Apple or browser sign-in.'],
+  ['http_501', 'This sign-in method is not enabled yet. Please use Apple or browser sign-in.'],
+  ['request_timeout', 'Request timed out. Please try again.'],
+];
+
+export function formatNativeAuthErrorMessage(err: unknown, locale: AppLocale = 'zh-CN'): string {
   const rawMessage =
     typeof err === 'string'
       ? err
@@ -176,13 +254,20 @@ export function formatNativeAuthErrorMessage(err: unknown): string {
       : '';
 
   const haystack = `${rawMessage}\n${code}`.toLowerCase();
-  for (const [needle, localized] of NATIVE_AUTH_ERROR_MAP) {
+  const table = locale === 'en' ? NATIVE_AUTH_ERROR_MAP_EN : NATIVE_AUTH_ERROR_MAP_ZH;
+  for (const [needle, localized] of table) {
     if (haystack.includes(needle)) {
       return localized;
     }
   }
 
-  const sanitized = rawMessage.replace(/·/g, ' ').trim();
+  const sanitized = rawMessage.replace(/·/g, ' ').replace(/✦/g, ' ').trim();
+  if (locale === 'en') {
+    if (sanitized && !/[\u4e00-\u9fff]/.test(sanitized) && sanitized.length <= 140) {
+      return sanitized;
+    }
+    return 'Sign-in failed. Please try again.';
+  }
   if (sanitized && /[\u4e00-\u9fff]/.test(sanitized)) {
     return sanitized;
   }
@@ -256,10 +341,19 @@ export function validateWeChatNativeAuthResult(
   return { ok: true, code };
 }
 
-export function resolveLoginGateCopy(reason: LoginGateReason): LoginGateCopy {
+export function resolveLoginGateCopy(
+  reason: LoginGateReason,
+  edition: AppEdition = 'cn',
+  locale: AppLocale = 'zh-CN',
+): LoginGateCopy {
   if (reason === 'session_expired') {
     return {
-      title: '重新登录',
+      title: locale === 'en' ? 'Sign in again' : '重新登录',
+    };
+  }
+  if (edition === 'global') {
+    return {
+      title: locale === 'en' ? 'Sign in to Starmiro' : '登录 Starmiro',
     };
   }
   return {

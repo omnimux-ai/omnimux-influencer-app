@@ -54,6 +54,7 @@ export default function MeScreen() {
   const isGuest = useAuthStore((s) => s.isGuest);
   const username = useAuthStore((s) => s.username);
   const phoneMasked = useAuthStore((s) => s.phoneMasked);
+  const emailMasked = useAuthStore((s) => s.emailMasked);
   const credits = useAuthStore((s) => s.credits);
   const dataMode = useAuthStore((s) => s.dataMode);
   const isAdmin = useAuthStore((s) => s.isAdmin);
@@ -108,14 +109,14 @@ export default function MeScreen() {
     isAdmin,
     mockAdminEnabled,
   });
-  const accountSubtitle =
-    !isGuest && phoneMasked
-      ? defaultIdentity
-        ? `${phoneMasked} ${defaultIdentity.name}`
-        : phoneMasked
-      : defaultIdentity
-        ? `默认形象 ${defaultIdentity.name}`
-        : '点击进入个人形象库';
+  const contactMasked = !isGuest ? (phoneMasked || emailMasked) : null;
+  const accountSubtitle = contactMasked
+    ? defaultIdentity
+      ? `${contactMasked} ${defaultIdentity.name}`
+      : contactMasked
+    : defaultIdentity
+      ? `默认形象 ${defaultIdentity.name}`
+      : '点击进入个人形象库';
 
   if (prevFocused !== focused) {
     setPrevFocused(focused);

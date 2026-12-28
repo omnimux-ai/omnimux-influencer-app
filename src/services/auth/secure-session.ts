@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
-import { getApiBaseUrl } from '@/config/env';
+import { getApiBaseUrl, getAppEdition } from '@/config/env';
 import {
   normalizeStoredAccountKey,
   type AccountStorageScope,
@@ -112,8 +112,9 @@ export async function startDeviceLogin(opts?: {
   scopeProfile?: 'personal' | 'influencer_admin';
 }): Promise<DeviceCodeStart> {
   let res: Response;
+  const brand = getAppEdition() === 'global' ? 'Starmiro' : '星镜拍';
   const payload: Record<string, string> = {
-    client_name: Platform.OS === 'web' ? '星镜拍 H5' : '星镜拍 iOS/Android App',
+    client_name: Platform.OS === 'web' ? `${brand} H5` : `${brand} iOS/Android App`,
   };
   if (opts?.scopeProfile === 'influencer_admin') {
     payload.scope_profile = 'influencer_admin';
