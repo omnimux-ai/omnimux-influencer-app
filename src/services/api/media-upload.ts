@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { getApiBaseUrl } from '@/config/env';
+import { getAllowedUploadHosts, getApiBaseUrl } from '@/config/env';
 import {
   readValidatedUploadBlob,
   validatePresignUploadTarget,
@@ -156,7 +156,9 @@ export async function uploadLocalMediaToGateway(params: {
     );
   }
 
-  const check = validatePresignUploadTarget(ticket.upload_url, ticket.upload_headers);
+  const check = validatePresignUploadTarget(ticket.upload_url, ticket.upload_headers, {
+    extraAllowedHosts: getAllowedUploadHosts(),
+  });
   if (!check.ok) {
     throw new Error(check.reason || '上传地址校验失败');
   }
