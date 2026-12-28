@@ -1,5 +1,11 @@
 import type { ExpoConfig } from 'expo/config';
 
+const APP_VERSION = '1.0.0';
+const CN_IOS_BUILD_NUMBER = '42';
+const GLOBAL_IOS_BUILD_NUMBER = '1';
+
+const isGlobal = process.env.EXPO_PUBLIC_APP_EDITION?.trim().toLowerCase() === 'global';
+
 const rawAssociatedDomains = process.env.EXPO_PUBLIC_ASSOCIATED_DOMAINS;
 const parsedAssociatedDomains = rawAssociatedDomains
   ? rawAssociatedDomains
@@ -7,64 +13,147 @@ const parsedAssociatedDomains = rawAssociatedDomains
       .map((item: string) => item.trim())
       .filter(Boolean)
   : [];
-const associatedDomains = parsedAssociatedDomains.length > 0 ? parsedAssociatedDomains : undefined;
+const associatedDomains =
+  parsedAssociatedDomains.length > 0
+    ? parsedAssociatedDomains
+    : isGlobal
+      ? ['applinks:starmiro.omnimux.ai']
+      : undefined;
 
 const rawWeChatAppId = process.env.EXPO_PUBLIC_WECHAT_APP_ID?.trim() ?? '';
-const weChatAppId = /^wx[0-9a-fA-F]{16}$/.test(rawWeChatAppId) ? rawWeChatAppId : null;
-const webOrigin = process.env.EXPO_PUBLIC_WEB_ORIGIN?.trim() || 'https://app.omnimux.ai';
+const weChatAppId =
+  !isGlobal && /^wx[0-9a-fA-F]{16}$/.test(rawWeChatAppId) ? rawWeChatAppId : null;
+
+const rawGoogleIosUrlScheme = process.env.EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME?.trim() ?? '';
+const googleIosUrlScheme =
+  isGlobal && /^com\.googleusercontent\.apps\.[A-Za-z0-9._-]+$/.test(rawGoogleIosUrlScheme)
+    ? rawGoogleIosUrlScheme
+    : null;
+
+const webOrigin =
+  process.env.EXPO_PUBLIC_WEB_ORIGIN?.trim() ||
+  (isGlobal ? 'https://starmiro.omnimux.ai' : 'https://app.omnimux.ai');
+
+const iosBundleIdentifier = isGlobal
+  ? process.env.EXPO_PUBLIC_IOS_BUNDLE_ID?.trim() || 'com.starmiro.app'
+  : 'app.xingjingpai';
+
+const androidPackage = isGlobal
+  ? process.env.EXPO_PUBLIC_ANDROID_PACKAGE?.trim() || 'com.starmiro.app'
+  : 'app.xingjingpai';
+
+const appScheme = isGlobal ? 'starmiro' : 'xingjingpai';
+
+const photosPermission = isGlobal
+  ? 'Select your portrait photos and reference videos for styling and video remake.'
+  : '用于选取本人形象照片与爆款参考视频';
+const cameraPermission = isGlobal
+  ? 'Take front, half-body, and full-body portrait photos for your looks.'
+  : '用于拍摄本人正脸、半身与全身定妆照片';
+const savePhotosPermission = isGlobal
+  ? 'Save your generated portraits and videos to your photo library.'
+  : '用于保存生成的定妆照与视频至系统相册';
+
+const cnQuerySchemes = [
+  'itms-beta',
+  'weixin',
+  'weixinULAPI',
+  'weixinURLParamsAPI',
+  'xhsdiscover',
+  'snssdk1128',
+  'mqq',
+  'lark',
+];
+
+const globalQuerySchemes = ['itms-beta', 'tiktok', 'instagram', 'whatsapp', 'twitter'];
+
+const globalUrlTypes = [
+  {
+    CFBundleTypeRole: 'Editor',
+    CFBundleURLName: iosBundleIdentifier,
+    CFBundleURLSchemes: [appScheme, iosBundleIdentifier],
+  },
+  ...(googleIosUrlScheme
+    ? [
+        {
+          CFBundleTypeRole: 'Editor',
+          CFBundleURLName: 'google-oauth',
+          CFBundleURLSchemes: [googleIosUrlScheme],
+        },
+      ]
+    : []),
+];
+
+const cnUrlTypes = weChatAppId
+  ? [
+      {
+        CFBundleTypeRole: 'Editor',
+        CFBundleURLName: 'app.xingjingpai',
+        CFBundleURLSchemes: ['xingjingpai', 'app.xingjingpai'],
+      },
+      {
+        CFBundleTypeRole: 'Editor',
+        CFBundleURLName: 'weixin',
+        CFBundleURLSchemes: [weChatAppId],
+      },
+    ]
+  : [];
+
+const urlTypes = isGlobal ? globalUrlTypes : cnUrlTypes;
 
 const config: ExpoConfig = {
-  name: '星镜拍',
-  slug: 'xingjingpai',
-  version: '1.0.0',
+  name: isGlobal ? 'Starmiro' : '星镜拍',
+  slug: isGlobal ? 'starmiro' : 'xingjingpai',
+  version: APP_VERSION,
   orientation: 'portrait',
-  scheme: 'xingjingpai',
+  scheme: appScheme,
   icon: './assets/icon.png',
   userInterfaceStyle: 'dark',
   backgroundColor: '#09090B',
+  locales: {
+    en: './locales/en.json',
+    'zh-Hans': './locales/zh-Hans.json',
+  },
   ios: {
     supportsTablet: false,
-    bundleIdentifier: 'app.xingjingpai',
-    buildNumber: '42',
+    bundleIdentifier: iosBundleIdentifier,
+    buildNumber: isGlobal ? GLOBAL_IOS_BUILD_NUMBER : CN_IOS_BUILD_NUMBER,
     entitlements: {
       'com.apple.developer.applesignin': ['Default'],
     },
     ...(associatedDomains ? { associatedDomains } : {}),
+    privacyManifests: {
+      NSPrivacyTracking: false,
+      NSPrivacyTrackingDomains: [],
+      NSPrivacyCollectedDataTypes: [],
+      NSPrivacyAccessedAPITypes: [
+        {
+          NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults',
+          NSPrivacyAccessedAPITypeReasons: ['CA92.1'],
+        },
+        {
+          NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryFileTimestamp',
+          NSPrivacyAccessedAPITypeReasons: ['C617.1'],
+        },
+        {
+          NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryDiskSpace',
+          NSPrivacyAccessedAPITypeReasons: ['E174.1'],
+        },
+      ],
+    },
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
-      LSApplicationQueriesSchemes: [
-        'itms-beta',
-        'weixin',
-        'weixinULAPI',
-        'weixinURLParamsAPI',
-        'xhsdiscover',
-        'snssdk1128',
-        'mqq',
-        'lark',
-      ],
-      ...(weChatAppId
-        ? {
-            CFBundleURLTypes: [
-              {
-                CFBundleTypeRole: 'Editor',
-                CFBundleURLName: 'app.xingjingpai',
-                CFBundleURLSchemes: ['xingjingpai', 'app.xingjingpai'],
-              },
-              {
-                CFBundleTypeRole: 'Editor',
-                CFBundleURLName: 'weixin',
-                CFBundleURLSchemes: [weChatAppId],
-              },
-            ],
-          }
-        : {}),
-      NSPhotoLibraryUsageDescription: '用于选取本人形象照片与爆款参考视频',
-      NSCameraUsageDescription: '用于拍摄本人正脸、半身与全身定妆照片',
-      NSPhotoLibraryAddUsageDescription: '用于保存生成的定妆照与视频至系统相册',
+      CFBundleAllowMixedLocalizations: true,
+      CFBundleLocalizations: isGlobal ? ['en', 'zh-Hans'] : ['zh-Hans'],
+      LSApplicationQueriesSchemes: isGlobal ? globalQuerySchemes : cnQuerySchemes,
+      ...(urlTypes.length > 0 ? { CFBundleURLTypes: urlTypes } : {}),
+      NSPhotoLibraryUsageDescription: photosPermission,
+      NSCameraUsageDescription: cameraPermission,
+      NSPhotoLibraryAddUsageDescription: savePhotosPermission,
     },
   },
   android: {
-    package: 'app.xingjingpai',
+    package: androidPackage,
     backgroundColor: '#09090B',
     adaptiveIcon: {
       backgroundColor: '#000000',
@@ -78,11 +167,11 @@ const config: ExpoConfig = {
     bundler: 'metro',
     output: 'single',
     favicon: './assets/favicon.png',
-    name: '星镜拍',
-    shortName: '星镜拍',
+    name: isGlobal ? 'Starmiro' : '星镜拍',
+    shortName: isGlobal ? 'Starmiro' : '星镜拍',
     backgroundColor: '#09090B',
     themeColor: '#09090B',
-    lang: 'zh-CN',
+    lang: isGlobal ? 'en' : 'zh-CN',
   },
   plugins: [
     [
@@ -96,15 +185,15 @@ const config: ExpoConfig = {
     [
       'expo-image-picker',
       {
-        photosPermission: '用于选取本人形象照片与爆款参考视频',
-        cameraPermission: '用于拍摄本人正脸、半身与全身定妆照片',
+        photosPermission,
+        cameraPermission,
       },
     ],
     [
       'expo-media-library',
       {
-        photosPermission: '用于保存生成的定妆照与视频至系统相册',
-        savePhotosPermission: '用于保存生成的定妆照与视频至系统相册',
+        photosPermission: savePhotosPermission,
+        savePhotosPermission,
         isAccessMediaLocationEnabled: false,
       },
     ],

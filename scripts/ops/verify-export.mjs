@@ -172,27 +172,36 @@ export function checkVersionSync(repoRoot = process.cwd()) {
 
   let appVersion = null;
   let iosBuildNumber = null;
+  let globalIosBuildNumber = null;
   if (appConfigSrc !== null) {
-    appVersion = /\bversion:\s*['"]([^'"]+)['"]/.exec(appConfigSrc)?.[1] ?? null;
+    appVersion =
+      /\bversion:\s*['"]([^'"]+)['"]/.exec(appConfigSrc)?.[1] ??
+      /\bAPP_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(appConfigSrc)?.[1] ??
+      null;
     if (!appVersion) {
       problems.push({
         rule: 'app-config-version-missing',
         target: 'app.config.ts',
         observed: 'version literal not found',
-        constraint: "app.config.ts must declare an explicit string `version: '...'`.",
-        fix: "Set an explicit semver string `version: 'x.y.z'` in app.config.ts.",
+        constraint: "app.config.ts must declare an explicit string `version: '...'` or `APP_VERSION = '...'`.",
+        fix: "Set an explicit semver string `version: 'x.y.z'` (or `const APP_VERSION = 'x.y.z'`) in app.config.ts.",
       });
     }
-    iosBuildNumber = /\bbuildNumber:\s*['"]([^'"]+)['"]/.exec(appConfigSrc)?.[1] ?? null;
+    iosBuildNumber =
+      /\bbuildNumber:\s*['"]([^'"]+)['"]/.exec(appConfigSrc)?.[1] ??
+      /\bCN_IOS_BUILD_NUMBER\s*=\s*['"]([^'"]+)['"]/.exec(appConfigSrc)?.[1] ??
+      null;
     if (!iosBuildNumber) {
       problems.push({
         rule: 'app-config-buildnumber-missing',
         target: 'app.config.ts',
         observed: 'ios.buildNumber literal not found',
-        constraint: "app.config.ts must declare an explicit string `buildNumber: '...'` under ios.",
-        fix: "Set an explicit string `buildNumber: '<n>'` under `ios` in app.config.ts.",
+        constraint: "app.config.ts must declare an explicit string `buildNumber: '...'` or `CN_IOS_BUILD_NUMBER = '...'`.",
+        fix: "Set an explicit string `buildNumber: '<n>'` under `ios` (or `const CN_IOS_BUILD_NUMBER = '<n>'`) in app.config.ts.",
       });
     }
+    globalIosBuildNumber =
+      /\bGLOBAL_IOS_BUILD_NUMBER\s*=\s*['"]([^'"]+)['"]/.exec(appConfigSrc)?.[1] ?? null;
   }
 
   const pkgVersion = typeof pkg?.version === 'string' && pkg.version.trim() ? pkg.version.trim() : null;
@@ -216,64 +225,86 @@ export function checkVersionSync(repoRoot = process.cwd()) {
     });
   }
 
-  if (manifest !== null) {
-    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest) || manifest.schemaVersion !== 1) {
+  function validateManifest(targetManifest, relPath, expectedIosBuild, ruleSuffix = '') {
+    if (!targetManifest || typeof targetManifest !== 'object' || Array.isArray(targetManifest) || targetManifest.schemaVersion !== 1) {
       problems.push({
-        rule: 'manifest-invalid-schema',
-        target: 'public/version.json',
-        observed: `schemaVersion=${String(manifest?.schemaVersion)}`,
-        constraint: 'public/version.json must be a JSON object with schemaVersion === 1.',
-        fix: 'Set `"schemaVersion": 1` in public/version.json.',
+        rule: `manifest-invalid-schema${ruleSuffix}`,
+        target: relPath,
+        observed: `schemaVersion=${String(targetManifest?.schemaVersion)}`,
+        constraint: `${relPath} must be a JSON object with schemaVersion === 1.`,
+        fix: `Set \`"schemaVersion": 1\` in ${relPath}.`,
       });
     }
 
     if (appVersion) {
-      if (manifest?.version !== appVersion) {
+      if (targetManifest?.version !== appVersion) {
         problems.push({
-          rule: 'version-mismatch-manifest',
-          target: 'public/version.json',
-          observed: `manifest.version=${String(manifest?.version)}, app.config.ts=${appVersion}`,
-          constraint: 'public/version.json version must match app.config.ts version.',
-          fix: `Update "version" in public/version.json to "${appVersion}".`,
+          rule: `version-mismatch-manifest${ruleSuffix}`,
+          target: relPath,
+          observed: `manifest.version=${String(targetManifest?.version)}, app.config.ts=${appVersion}`,
+          constraint: `${relPath} version must match app.config.ts version.`,
+          fix: `Update "version" in ${relPath} to "${appVersion}".`,
         });
       }
-      if (manifest?.ios?.version !== appVersion) {
+      if (targetManifest?.ios?.version !== appVersion) {
         problems.push({
-          rule: 'version-mismatch-manifest-ios',
-          target: 'public/version.json',
-          observed: `manifest.ios.version=${String(manifest?.ios?.version)}, app.config.ts=${appVersion}`,
-          constraint: 'public/version.json ios.version must match app.config.ts version.',
-          fix: `Update "ios.version" in public/version.json to "${appVersion}".`,
+          rule: `version-mismatch-manifest-ios${ruleSuffix}`,
+          target: relPath,
+          observed: `manifest.ios.version=${String(targetManifest?.ios?.version)}, app.config.ts=${appVersion}`,
+          constraint: `${relPath} ios.version must match app.config.ts version.`,
+          fix: `Update "ios.version" in ${relPath} to "${appVersion}".`,
         });
       }
-      if (manifest?.android?.version !== appVersion) {
+      if (targetManifest?.android?.version !== appVersion) {
         problems.push({
-          rule: 'version-mismatch-manifest-android',
-          target: 'public/version.json',
-          observed: `manifest.android.version=${String(manifest?.android?.version)}, app.config.ts=${appVersion}`,
-          constraint: 'public/version.json android.version must match app.config.ts version.',
-          fix: `Update "android.version" in public/version.json to "${appVersion}".`,
+          rule: `version-mismatch-manifest-android${ruleSuffix}`,
+          target: relPath,
+          observed: `manifest.android.version=${String(targetManifest?.android?.version)}, app.config.ts=${appVersion}`,
+          constraint: `${relPath} android.version must match app.config.ts version.`,
+          fix: `Update "android.version" in ${relPath} to "${appVersion}".`,
         });
       }
-      if (manifest?.web?.version !== appVersion) {
+      if (targetManifest?.web?.version !== appVersion) {
         problems.push({
-          rule: 'version-mismatch-manifest-web',
-          target: 'public/version.json',
-          observed: `manifest.web.version=${String(manifest?.web?.version)}, app.config.ts=${appVersion}`,
-          constraint: 'public/version.json web.version must match app.config.ts version.',
-          fix: `Update "web.version" in public/version.json to "${appVersion}".`,
+          rule: `version-mismatch-manifest-web${ruleSuffix}`,
+          target: relPath,
+          observed: `manifest.web.version=${String(targetManifest?.web?.version)}, app.config.ts=${appVersion}`,
+          constraint: `${relPath} web.version must match app.config.ts version.`,
+          fix: `Update "web.version" in ${relPath} to "${appVersion}".`,
         });
       }
     }
 
-    if (iosBuildNumber && String(manifest?.ios?.buildNumber ?? '') !== iosBuildNumber) {
+    if (expectedIosBuild && String(targetManifest?.ios?.buildNumber ?? '') !== expectedIosBuild) {
       problems.push({
-        rule: 'buildnumber-mismatch-manifest-ios',
-        target: 'public/version.json',
-        observed: `manifest.ios.buildNumber=${String(manifest?.ios?.buildNumber)}, app.config.ts=${iosBuildNumber}`,
-        constraint: 'public/version.json ios.buildNumber must match app.config.ts ios.buildNumber.',
-        fix: `Update "ios.buildNumber" in public/version.json to "${iosBuildNumber}".`,
+        rule: `buildnumber-mismatch-manifest-ios${ruleSuffix}`,
+        target: relPath,
+        observed: `manifest.ios.buildNumber=${String(targetManifest?.ios?.buildNumber)}, app.config.ts=${expectedIosBuild}`,
+        constraint: `${relPath} ios.buildNumber must match app.config.ts.`,
+        fix: `Update "ios.buildNumber" in ${relPath} to "${expectedIosBuild}".`,
       });
+    }
+  }
+
+  if (manifest !== null) {
+    validateManifest(manifest, 'public/version.json', iosBuildNumber);
+  }
+
+  const globalManifestPath = join(root, 'public', 'version-global.json');
+  if (globalIosBuildNumber !== null || existsSync(globalManifestPath)) {
+    const globalManifest = readJsonFile(
+      globalManifestPath,
+      'public/version-global.json',
+      problems,
+      'version-manifest-global',
+    );
+    if (globalManifest !== null) {
+      validateManifest(
+        globalManifest,
+        'public/version-global.json',
+        globalIosBuildNumber,
+        '-global',
+      );
     }
   }
 
@@ -281,6 +312,7 @@ export function checkVersionSync(repoRoot = process.cwd()) {
     ok: problems.length === 0,
     version: appVersion,
     iosBuildNumber,
+    globalIosBuildNumber,
     problems,
   };
 }

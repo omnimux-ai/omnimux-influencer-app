@@ -1,8 +1,42 @@
+import {
+  getEditionCapabilitiesFor,
+  normalizeAppEdition,
+  normalizePublicAssetMarket,
+  type AppCurrency,
+  type AppEdition,
+  type AppEditionCapabilities,
+  type PublicAssetMarket,
+} from '@/domain/influencer/app-edition';
+
 export type DataMode = 'mock' | 'live';
 
 const DEFAULT_API_BASE_URL = 'https://omnimux.ai';
-const DEFAULT_WEB_ORIGIN = 'https://app.omnimux.ai';
+const DEFAULT_CN_WEB_ORIGIN = 'https://app.omnimux.ai';
+const DEFAULT_GLOBAL_WEB_ORIGIN = 'https://starmiro.omnimux.ai';
 const DEFAULT_MEDIA_BASE_URL = 'https://files.omnimux.ai';
+
+export function getAppEdition(): AppEdition {
+  return normalizeAppEdition(process.env.EXPO_PUBLIC_APP_EDITION);
+}
+
+export function getEditionCapabilities(): AppEditionCapabilities {
+  return getEditionCapabilitiesFor(getAppEdition());
+}
+
+export function getPublicAssetMarket(): PublicAssetMarket {
+  return normalizePublicAssetMarket(
+    process.env.EXPO_PUBLIC_PUBLIC_ASSET_MARKET,
+    getEditionCapabilities().defaultMarket,
+  );
+}
+
+export function getAppDeepLinkScheme(): string {
+  return getEditionCapabilities().deepLinkScheme;
+}
+
+export function getDefaultCurrency(): AppCurrency {
+  return getEditionCapabilities().defaultCurrency;
+}
 
 export function normalizeOriginUrl(raw: string | undefined, fallback: string): string {
   const trimmed = raw?.trim();
@@ -15,7 +49,9 @@ export function getApiBaseUrl(): string {
 }
 
 export function getWebOrigin(): string {
-  return normalizeOriginUrl(process.env.EXPO_PUBLIC_WEB_ORIGIN, DEFAULT_WEB_ORIGIN);
+  const fallback =
+    getAppEdition() === 'global' ? DEFAULT_GLOBAL_WEB_ORIGIN : DEFAULT_CN_WEB_ORIGIN;
+  return normalizeOriginUrl(process.env.EXPO_PUBLIC_WEB_ORIGIN, fallback);
 }
 
 export function getMediaBaseUrl(): string {
@@ -50,7 +86,8 @@ export function getUpdateCheckUrl(
   ) {
     return `${window.location.origin.replace(/\/+$/, '')}/version.json`;
   }
-  return `${getWebOrigin()}/version.json`;
+  const manifestFile = getAppEdition() === 'global' ? 'version-global.json' : 'version.json';
+  return `${getWebOrigin()}/${manifestFile}`;
 }
 
 export function getWebBuildId(): string | null {
@@ -62,17 +99,45 @@ const DEFAULT_TERMS_OF_USE_URL =
   'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 
 export function getTermsOfUseUrl(): string {
-  return normalizeOriginUrl(process.env.EXPO_PUBLIC_TERMS_URL, DEFAULT_TERMS_OF_USE_URL);
+  const fallback =
+    getAppEdition() === 'global' ? `${getWebOrigin()}/terms` : DEFAULT_TERMS_OF_USE_URL;
+  return normalizeOriginUrl(process.env.EXPO_PUBLIC_TERMS_URL, fallback);
 }
 
 export function getPrivacyPolicyUrl(): string {
-  return normalizeOriginUrl(
-    process.env.EXPO_PUBLIC_PRIVACY_URL,
-    `${getApiBaseUrl()}/privacy`,
-  );
+  const fallback =
+    getAppEdition() === 'global' ? `${getWebOrigin()}/privacy` : `${getApiBaseUrl()}/privacy`;
+  return normalizeOriginUrl(process.env.EXPO_PUBLIC_PRIVACY_URL, fallback);
+}
+
+export function getSupportUrl(): string {
+  const fallback =
+    getAppEdition() === 'global' ? `${getWebOrigin()}/support` : `${getApiBaseUrl()}/support`;
+  return normalizeOriginUrl(process.env.EXPO_PUBLIC_SUPPORT_URL, fallback);
+}
+
+export function getDataDeletionUrl(): string {
+  const fallback =
+    getAppEdition() === 'global'
+      ? `${getWebOrigin()}/delete-account`
+      : `${getApiBaseUrl()}/security`;
+  return normalizeOriginUrl(process.env.EXPO_PUBLIC_DATA_DELETION_URL, fallback);
+}
+
+export function getGoogleIosClientId(): string | null {
+  const raw = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim();
+  return raw || null;
+}
+
+export function getGoogleWebClientId(): string | null {
+  const raw = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim();
+  return raw || null;
 }
 
 export function getWeChatAppId(): string | null {
+  if (getAppEdition() === 'global') {
+    return null;
+  }
   const raw = process.env.EXPO_PUBLIC_WECHAT_APP_ID?.trim() ?? '';
   return /^wx[0-9a-fA-F]{16}$/.test(raw) ? raw : null;
 }

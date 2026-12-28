@@ -535,20 +535,29 @@ describe('app version and update check contract', () => {
   });
 
   it('keeps public/version.json synced with app.config.ts and public/_headers configured', async () => {
-    const [appConfigSrc, versionJsonText, headersText, updateServiceSrc, updateStoreSrc] =
+    const [appConfigSrc, versionJsonText, globalVersionJsonText, headersText, updateServiceSrc, updateStoreSrc] =
       await Promise.all([
         readRepoFile('app.config.ts'),
         readRepoFile('public/version.json'),
+        readRepoFile('public/version-global.json'),
         readRepoFile('public/_headers'),
         readRepoFile('src/services/app-update-service.ts'),
         readRepoFile('src/stores/app-update-store.ts'),
       ]);
 
-    const versionMatch = /version:\s*'([^']+)'/.exec(appConfigSrc);
-    const buildMatch = /buildNumber:\s*'([^']+)'/.exec(appConfigSrc);
+    const versionMatch =
+      /version:\s*'([^']+)'/.exec(appConfigSrc) ??
+      /APP_VERSION\s*=\s*'([^']+)'/.exec(appConfigSrc);
+    const buildMatch =
+      /buildNumber:\s*'([^']+)'/.exec(appConfigSrc) ??
+      /CN_IOS_BUILD_NUMBER\s*=\s*'([^']+)'/.exec(appConfigSrc);
+    const globalBuildMatch = /GLOBAL_IOS_BUILD_NUMBER\s*=\s*'([^']+)'/.exec(appConfigSrc);
     expect(versionMatch).not.toBeNull();
     expect(buildMatch).not.toBeNull();
-    expect(appConfigSrc).toMatch(/LSApplicationQueriesSchemes:\s*\[[^\]]*'itms-beta'[^\]]*\]/);
+    expect(globalBuildMatch).not.toBeNull();
+    expect(appConfigSrc).toMatch(/cnQuerySchemes\s*=\s*\[[^\]]*'itms-beta'[^\]]*\]/);
+    expect(appConfigSrc).toMatch(/globalQuerySchemes\s*=\s*\[[^\]]*'itms-beta'[^\]]*\]/);
+    expect(appConfigSrc).toMatch(/globalQuerySchemes\s*=\s*\[(?![^\]]*'weixin')[^\]]*\]/);
     expect(updateServiceSrc).toContain('executeAppUpdateOpen');
     expect(updateStoreSrc).toContain('formatUpdateOpenErrorMessage');
 
@@ -558,6 +567,13 @@ describe('app version and update check contract', () => {
     expect(parsed!.ios?.version).toBe(versionMatch![1]);
     expect(parsed!.ios?.buildNumber).toBe(buildMatch![1]);
     expect(parsed!.ios?.updateUrl).toBeNull();
+
+    const parsedGlobal = parseVersionManifest(JSON.parse(globalVersionJsonText));
+    expect(parsedGlobal).not.toBeNull();
+    expect(parsedGlobal!.version).toBe(versionMatch![1]);
+    expect(parsedGlobal!.ios?.version).toBe(versionMatch![1]);
+    expect(parsedGlobal!.ios?.buildNumber).toBe(globalBuildMatch![1]);
+    expect(parsedGlobal!.ios?.updateUrl).toBeNull();
 
     expect(headersText).toContain('/version.json');
     expect(headersText).toContain('no-store');
