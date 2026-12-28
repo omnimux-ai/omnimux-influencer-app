@@ -32,6 +32,17 @@ import { InkButton } from '@/components/ui/InkButton';
 import { ToastHost } from '@/components/ui/ToastHost';
 import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
 import {
+  PhotoFilmstripScrubber,
+  type PhotoFilmstripItem,
+} from '@/components/ui/PhotoFilmstripScrubber';
+import {
+  GALLERY_PAGE_GAP,
+  SCRUBBER_ACTIVE_HEIGHT,
+  computeGalleryDragOffset,
+  resolveGallerySwipeDecision,
+  shouldStartGalleryHorizontalSwipe,
+} from '@/domain/influencer/identity-photos-grid';
+import {
   IMAGE_VIEWER_MAX_SCALE,
   IMAGE_VIEWER_MIN_SCALE,
   clampViewerTransform,
@@ -66,6 +77,16 @@ export interface FullscreenImageViewerActionItem {
   onPress: () => void;
 }
 
+export interface FullscreenGalleryItem {
+  key: string;
+  source: AmbientMediaSource;
+  thumbnailSource?: AmbientMediaSource;
+  aspectRatio?: number | null;
+  title?: string;
+  isMarked?: boolean;
+  useContainThumbnail?: boolean;
+}
+
 export interface FullscreenImageViewerProps {
   visible: boolean;
   source: AmbientMediaSource | null;
@@ -82,6 +103,10 @@ export interface FullscreenImageViewerProps {
   footerTopAccessory?: ReactNode;
   overlay?: ReactNode;
   onImageLoad?: (event: ImageLoadEventData) => void;
+  galleryItems?: readonly FullscreenGalleryItem[];
+  activeIndex?: number;
+  onActiveIndexChange?: (nextIndex: number) => void;
+  onEndReached?: () => void;
 }
 
 const DEFAULT_ASPECT_RATIO = 3 / 4;
@@ -125,7 +150,13 @@ interface FullscreenImageViewerStageProps {
   footerNotice?: ReactNode;
   footerTopAccessory?: ReactNode;
   onImageLoad?: (event: ImageLoadEventData) => void;
+  galleryItems?: readonly FullscreenGalleryItem[];
+  activeIndex?: number;
+  onActiveIndexChange?: (nextIndex: number) => void;
+  onEndReached?: () => void;
 }
+
+const SCRUBBER_BAND_HEIGHT = SCRUBBER_ACTIVE_HEIGHT + 16;
 
 function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
   const {
@@ -142,25 +173,48 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     footerNotice,
     footerTopAccessory,
     onImageLoad,
+    galleryItems,
+    activeIndex = 0,
+    onActiveIndexChange,
+    onEndReached,
   } = props;
   const accent = useThemeAccent();
   const { reduceMotion } = useAccessibilityPrefs();
   const insets = useSafeAreaInsets();
   const { width: winWidth, height: winHeight } = useWindowDimensions();
 
+  const isGallery = Boolean(galleryItems && galleryItems.length > 0);
+  const itemCount = galleryItems?.length ?? 1;
+  const hasMultipleGalleryItems = isGallery && itemCount > 1;
+  const safeActiveIndex = isGallery
+    ? Math.max(0, Math.min(itemCount - 1, activeIndex))
+    : 0;
+  const prevGalleryItem =
+    hasMultipleGalleryItems && safeActiveIndex > 0 ? galleryItems?.[safeActiveIndex - 1] ?? null : null;
+  const nextGalleryItem =
+    hasMultipleGalleryItems && safeActiveIndex < itemCount - 1
+      ? galleryItems?.[safeActiveIndex + 1] ?? null
+      : null;
+
   const isRemote = isRemoteMediaSource(source);
 
   const [stageSize, setStageSize] = useState<{ width: number; height: number } | null>(null);
-  const [measuredRatio, setMeasuredRatio] = useState<number | null>(null);
-  const [loaded, setLoaded] = useState(!isRemote);
-  const [failed, setFailed] = useState(false);
-  const [retryKey, setRetryKey] = useState(0);
+  const [measuredRatios, setMeasuredRatios] = useState<Record<string, number>>({});
+  const [loadedKeys, setLoadedKeys] = useState<Record<string, boolean>>({});
+  const [failedKeys, setFailedKeys] = useState<Record<string, boolean>>({});
+  const [retryKeys, setRetryKeys] = useState<Record<string, number>>({});
   const [chromeVisible, setChromeVisible] = useState(true);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+
+  const measuredRatio = measuredRatios[sourceKey] ?? null;
+  const loaded = loadedKeys[sourceKey] ?? !isRemote;
+  const failed = failedKeys[sourceKey] ?? false;
+  const retryKey = retryKeys[sourceKey] ?? 0;
 
   const viewportWidth =
     stageSize?.width ?? (Platform.OS === 'web' ? Math.min(winWidth, 430) : winWidth);
   const viewportHeight = stageSize?.height ?? winHeight;
+  const pageStride = viewportWidth + GALLERY_PAGE_GAP;
   const effectiveAspectRatio =
     measuredRatio ?? (isPositiveFinite(aspectRatio) ? aspectRatio : DEFAULT_ASPECT_RATIO);
   const fitBox = computeFullscreenFitBox({
@@ -173,6 +227,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
   const [txAnim] = useState(() => new Animated.Value(0));
   const [tyAnim] = useState(() => new Animated.Value(0));
   const [dismissYAnim] = useState(() => new Animated.Value(0));
+  const [pagerXAnim] = useState(() => new Animated.Value(0));
   const [backdropOpacityAnim] = useState(() => new Animated.Value(1));
   const [chromeOpacityAnim] = useState(() => new Animated.Value(1));
 
@@ -201,7 +256,8 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     translateY: 0,
   });
   const isPinchingRef = useRef(false);
-  const isDismissDraggingRef = useRef(false);
+  const dragModeRef = useRef<'none' | 'dismiss' | 'pager'>('none');
+  const isPagingAnimatingRef = useRef(false);
 
   const viewportRef = useRef({ width: viewportWidth, height: viewportHeight });
   const fitBoxRef = useRef<ImageViewerFitBox>(fitBox);
@@ -210,6 +266,11 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
   const moreMenuOpenRef = useRef(moreMenuOpen);
   const onCloseRef = useRef(onClose);
   const onImageLoadRef = useRef(onImageLoad);
+  const hasMultipleGalleryItemsRef = useRef(hasMultipleGalleryItems);
+  const activeIndexRef = useRef(safeActiveIndex);
+  const itemCountRef = useRef(itemCount);
+  const onActiveIndexChangeRef = useRef(onActiveIndexChange);
+  const onEndReachedRef = useRef(onEndReached);
 
   const setChromeVisibility = useCallback(
     (nextVisible: boolean) => {
@@ -295,9 +356,27 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     [scaleAnim, txAnim, tyAnim],
   );
 
+  // Reset zoom and pager translation whenever the active gallery slide changes.
+  useEffect(() => {
+    pagerXAnim.stopAnimation();
+    pagerXAnim.setValue(0);
+    isPagingAnimatingRef.current = false;
+    dragModeRef.current = 'none';
+    applyTransform(
+      { scale: IMAGE_VIEWER_MIN_SCALE, translateX: 0, translateY: 0 },
+      false,
+    );
+  }, [sourceKey, pagerXAnim, applyTransform]);
+
+  useEffect(() => {
+    if (isGallery && safeActiveIndex >= itemCount - 2) {
+      onEndReachedRef.current?.();
+    }
+  }, [isGallery, safeActiveIndex, itemCount]);
+
   // Keep zoomed translation clamped cleanly when stage layout or measured ratio settles.
   useEffect(() => {
-    if (isPinchingRef.current || isDismissDraggingRef.current) return;
+    if (isPinchingRef.current || dragModeRef.current !== 'none') return;
     const clamped = clampViewerTransform({
       transform: transformRef.current,
       viewportWidth,
@@ -327,6 +406,11 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     onImageLoadRef.current = onImageLoad;
     setChromeVisibilityRef.current = setChromeVisibility;
     toggleChromeRef.current = toggleChrome;
+    hasMultipleGalleryItemsRef.current = hasMultipleGalleryItems;
+    activeIndexRef.current = safeActiveIndex;
+    itemCountRef.current = itemCount;
+    onActiveIndexChangeRef.current = onActiveIndexChange;
+    onEndReachedRef.current = onEndReached;
   }, [
     viewportWidth,
     viewportHeight,
@@ -338,9 +422,14 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     onImageLoad,
     setChromeVisibility,
     toggleChrome,
+    hasMultipleGalleryItems,
+    safeActiveIndex,
+    itemCount,
+    onActiveIndexChange,
+    onEndReached,
   ]);
 
-  // Support desktop Web Esc and pointer-anchored wheel zoom without visible zoom chrome.
+  // Support desktop Web Esc, Arrow paging, and pointer-anchored wheel zoom without visible zoom chrome.
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -352,6 +441,20 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
           return;
         }
         onCloseRef.current();
+        return;
+      }
+      if (hasMultipleGalleryItemsRef.current && event.key === 'ArrowLeft') {
+        event.preventDefault();
+        if (activeIndexRef.current > 0) {
+          onActiveIndexChangeRef.current?.(activeIndexRef.current - 1);
+        }
+        return;
+      }
+      if (hasMultipleGalleryItemsRef.current && event.key === 'ArrowRight') {
+        event.preventDefault();
+        if (activeIndexRef.current < itemCountRef.current - 1) {
+          onActiveIndexChangeRef.current?.(activeIndexRef.current + 1);
+        }
       }
     };
 
@@ -426,14 +529,31 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     ]).start();
   }, [dismissYAnim, backdropOpacityAnim]);
 
+  const snapPagerBack = useCallback(() => {
+    pagerXAnim.stopAnimation();
+    if (reduceMotionRef.current) {
+      pagerXAnim.setValue(0);
+      return;
+    }
+    Animated.timing(pagerXAnim, {
+      toValue: 0,
+      duration: 150,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [pagerXAnim]);
+
   const pinchGesture = usePinchGesture({
     disableReanimated: true,
     enabled: !failed,
     onActivate: (event) => {
       isPinchingRef.current = true;
-      if (isDismissDraggingRef.current) {
-        isDismissDraggingRef.current = false;
+      if (dragModeRef.current === 'dismiss') {
+        dragModeRef.current = 'none';
         snapDismissBack();
+      } else if (dragModeRef.current === 'pager') {
+        dragModeRef.current = 'none';
+        snapPagerBack();
       }
       pinchStartRef.current = {
         transform: { ...transformRef.current },
@@ -493,37 +613,63 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     maxPointers: 1,
     minDistance: 6,
     onActivate: () => {
-      if (isPinchingRef.current) return;
+      if (isPinchingRef.current || isPagingAnimatingRef.current) return;
       panStartRef.current = { ...transformRef.current };
-      isDismissDraggingRef.current = false;
+      dragModeRef.current = 'none';
     },
     onUpdate: (event) => {
-      if (isPinchingRef.current) return;
+      if (isPinchingRef.current || isPagingAnimatingRef.current) return;
       const box = fitBoxRef.current;
       const { width: vw, height: vh } = viewportRef.current;
       const start = panStartRef.current;
-      const { maxY } = computePanBounds({
+      const { maxX, maxY } = computePanBounds({
         viewportWidth: vw,
         viewportHeight: vh,
         visualWidth: box.width,
         visualHeight: box.height,
         scale: start.scale,
       });
-      if (
-        isDismissDraggingRef.current ||
-        shouldPanDragDismiss({
-          scale: start.scale,
-          maxPanY: maxY,
-          translationY: event.translationY,
-          translationX: event.translationX,
-        })
-      ) {
-        isDismissDraggingRef.current = true;
+
+      if (dragModeRef.current === 'none') {
+        if (
+          shouldPanDragDismiss({
+            scale: start.scale,
+            maxPanY: maxY,
+            translationY: event.translationY,
+            translationX: event.translationX,
+          })
+        ) {
+          dragModeRef.current = 'dismiss';
+        } else if (
+          hasMultipleGalleryItemsRef.current &&
+          shouldStartGalleryHorizontalSwipe({
+            scale: start.scale,
+            maxPanX: maxX,
+            translationX: event.translationX,
+            translationY: event.translationY,
+          })
+        ) {
+          dragModeRef.current = 'pager';
+        }
+      }
+
+      if (dragModeRef.current === 'dismiss') {
         const dy = Math.max(0, event.translationY);
         dismissYAnim.setValue(dy);
         backdropOpacityAnim.setValue(computeDismissBackdropOpacity(dy, vh));
         return;
       }
+
+      if (dragModeRef.current === 'pager') {
+        const dragOffset = computeGalleryDragOffset({
+          translationX: event.translationX,
+          activeIndex: activeIndexRef.current,
+          itemCount: itemCountRef.current,
+        });
+        pagerXAnim.setValue(dragOffset);
+        return;
+      }
+
       const clamped = clampViewerTransform({
         transform: {
           scale: start.scale,
@@ -538,24 +684,76 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
       applyTransform(clamped, false);
     },
     onDeactivate: (event) => {
-      if (!isDismissDraggingRef.current) return;
-      isDismissDraggingRef.current = false;
-      if (
-        !event.canceled &&
-        shouldDismissOnDragEnd({
-          translationY: event.translationY,
-          velocityY: event.velocityY,
-        })
-      ) {
-        onCloseRef.current();
+      const mode = dragModeRef.current;
+      dragModeRef.current = 'none';
+      if (mode === 'dismiss') {
+        if (
+          !event.canceled &&
+          shouldDismissOnDragEnd({
+            translationY: event.translationY,
+            velocityY: event.velocityY,
+          })
+        ) {
+          onCloseRef.current();
+          return;
+        }
+        snapDismissBack();
         return;
       }
-      snapDismissBack();
+      if (mode === 'pager') {
+        const vw = viewportRef.current.width;
+        const currentIdx = activeIndexRef.current;
+        const count = itemCountRef.current;
+        const decision = event.canceled
+          ? 'stay'
+          : resolveGallerySwipeDecision({
+              translationX: event.translationX,
+              velocityX: event.velocityX,
+              viewportWidth: vw,
+              activeIndex: currentIdx,
+              itemCount: count,
+            });
+        if (decision === 'stay') {
+          snapPagerBack();
+          return;
+        }
+        const nextIdx = decision === 'prev' ? currentIdx - 1 : currentIdx + 1;
+        const stride = vw + GALLERY_PAGE_GAP;
+        const targetOffset = decision === 'prev' ? stride : -stride;
+        if (reduceMotionRef.current) {
+          pagerXAnim.setValue(0);
+          void Haptics.selectionAsync().catch(() => undefined);
+          onActiveIndexChangeRef.current?.(nextIdx);
+          return;
+        }
+        isPagingAnimatingRef.current = true;
+        Animated.timing(pagerXAnim, {
+          toValue: targetOffset,
+          duration: 180,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }).start(({ finished }) => {
+          isPagingAnimatingRef.current = false;
+          if (!finished) {
+            pagerXAnim.setValue(0);
+            return;
+          }
+          pagerXAnim.setValue(0);
+          void Haptics.selectionAsync().catch(() => undefined);
+          onActiveIndexChangeRef.current?.(nextIdx);
+        });
+      }
     },
     onFinalize: () => {
-      if (!isDismissDraggingRef.current) return;
-      isDismissDraggingRef.current = false;
-      snapDismissBack();
+      if (dragModeRef.current === 'dismiss') {
+        dragModeRef.current = 'none';
+        snapDismissBack();
+      } else if (dragModeRef.current === 'pager') {
+        dragModeRef.current = 'none';
+        if (!isPagingAnimatingRef.current) {
+          snapPagerBack();
+        }
+      }
     },
   });
 
@@ -614,8 +812,71 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
   const hasBottomChrome = Boolean(leftAction || visibleCenterActions.length > 0 || rightAction);
   const topOffset = Math.max(insets.top + 8, 16);
   const bottomOffset = Math.max(insets.bottom + 14, 22);
+  const scrubberBottom = bottomOffset + (hasBottomChrome ? 64 : 12);
+  const scrubberReserve = hasMultipleGalleryItems ? SCRUBBER_BAND_HEIGHT : 0;
   const noticeBottom =
-    bottomOffset + (hasBottomChrome ? 64 : 12) + (footerTopAccessory ? 52 : 0);
+    scrubberBottom + scrubberReserve + (footerTopAccessory ? 52 : 0);
+
+  const filmstripItems: PhotoFilmstripItem[] = useMemo(
+    () =>
+      galleryItems
+        ? galleryItems.map((item) => ({
+            key: item.key,
+            source: item.thumbnailSource ?? item.source,
+            useContain: item.useContainThumbnail,
+            isMarked: item.isMarked,
+            accessibilityLabel: item.title ? `定位 ${item.title}` : undefined,
+          }))
+        : [],
+    [galleryItems],
+  );
+
+  const renderAdjacentSlide = (item: FullscreenGalleryItem, offsetX: number) => {
+    const itemKey = getSourceIdentityKey(item.source);
+    const ratio =
+      measuredRatios[itemKey] ??
+      (isPositiveFinite(item.aspectRatio) ? item.aspectRatio : DEFAULT_ASPECT_RATIO);
+    const box = computeFullscreenFitBox({
+      viewportWidth,
+      viewportHeight,
+      imageAspectRatio: ratio,
+    });
+    return (
+      <View
+        pointerEvents="none"
+        style={[
+          styles.adjacentSlide,
+          {
+            width: viewportWidth,
+            height: viewportHeight,
+            left: offsetX,
+          },
+        ]}
+      >
+        <View style={{ width: box.width, height: box.height }}>
+          <Image
+            key={`adj:${item.key}`}
+            source={item.source}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            contentPosition="center"
+            allowDownscaling={false}
+            cachePolicy="disk"
+            priority="normal"
+            onLoad={(event) => {
+              const w = event.source?.width;
+              const h = event.source?.height;
+              if (isPositiveFinite(w) && isPositiveFinite(h)) {
+                setMeasuredRatios((prev) =>
+                  prev[itemKey] === w / h ? prev : { ...prev, [itemKey]: w / h },
+                );
+              }
+            }}
+          />
+        </View>
+      </View>
+    );
+  };
 
   const renderCircleAction = (item: FullscreenImageViewerActionItem) => {
     const disabled = Boolean(item.disabled || item.loading);
@@ -657,58 +918,75 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
           accessibilityLabel={title ? `${title} 全屏预览` : '全屏图片预览'}
           style={styles.stage}
         >
-          {failed ? (
-            <View style={styles.errorCard}>
-              <Text style={styles.errorText}>图片加载失败</Text>
-              <InkButton
-                label="重试"
-                variant="secondary"
-                onPress={() => {
-                  setFailed(false);
-                  setLoaded(false);
-                  setRetryKey((k) => k + 1);
+          <Animated.View
+            style={[
+              styles.pagerTrack,
+              {
+                width: viewportWidth,
+                height: viewportHeight,
+              },
+              hasMultipleGalleryItems ? { transform: [{ translateX: pagerXAnim }] } : null,
+            ]}
+          >
+            {prevGalleryItem ? renderAdjacentSlide(prevGalleryItem, -pageStride) : null}
+
+            {failed ? (
+              <View style={styles.errorCard}>
+                <Text style={styles.errorText}>图片加载失败</Text>
+                <InkButton
+                  label="重试"
+                  variant="secondary"
+                  onPress={() => {
+                    setFailedKeys((prev) => ({ ...prev, [sourceKey]: false }));
+                    setLoadedKeys((prev) => ({ ...prev, [sourceKey]: false }));
+                    setRetryKeys((prev) => ({ ...prev, [sourceKey]: (prev[sourceKey] ?? 0) + 1 }));
+                  }}
+                />
+              </View>
+            ) : (
+              <Animated.View
+                style={{
+                  width: fitBox.width,
+                  height: fitBox.height,
+                  transform: [
+                    { translateX: txAnim },
+                    { translateY: combinedTranslateY },
+                    { scale: scaleAnim },
+                  ],
                 }}
-              />
-            </View>
-          ) : (
-            <Animated.View
-              style={{
-                width: fitBox.width,
-                height: fitBox.height,
-                transform: [
-                  { translateX: txAnim },
-                  { translateY: combinedTranslateY },
-                  { scale: scaleAnim },
-                ],
-              }}
-            >
-              <Image
-                key={`${sourceKey}:${retryKey}`}
-                source={source}
-                style={StyleSheet.absoluteFill}
-                contentFit="cover"
-                contentPosition="center"
-                allowDownscaling={false}
-                cachePolicy="disk"
-                priority="high"
-                accessibilityLabel={title ?? '全屏预览图片'}
-                onLoad={(event) => {
-                  setLoaded(true);
-                  setFailed(false);
-                  const w = event.source?.width;
-                  const h = event.source?.height;
-                  if (isPositiveFinite(w) && isPositiveFinite(h)) {
-                    setMeasuredRatio(w / h);
-                  }
-                  onImageLoadRef.current?.(event);
-                }}
-                onError={() => {
-                  setLoaded(true);
-                  setFailed(true);
-                }}
-              />
-            </Animated.View>
-          )}
+              >
+                <Image
+                  key={`${sourceKey}:${retryKey}`}
+                  source={source}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="cover"
+                  contentPosition="center"
+                  allowDownscaling={false}
+                  cachePolicy="disk"
+                  priority="high"
+                  accessibilityLabel={title ?? '全屏预览图片'}
+                  onLoad={(event) => {
+                    setLoadedKeys((prev) => (prev[sourceKey] ? prev : { ...prev, [sourceKey]: true }));
+                    setFailedKeys((prev) => (!prev[sourceKey] ? prev : { ...prev, [sourceKey]: false }));
+                    const w = event.source?.width;
+                    const h = event.source?.height;
+                    if (isPositiveFinite(w) && isPositiveFinite(h)) {
+                      setMeasuredRatios((prev) =>
+                        prev[sourceKey] === w / h ? prev : { ...prev, [sourceKey]: w / h },
+                      );
+                    }
+                    onImageLoadRef.current?.(event);
+                  }}
+                  onError={() => {
+                    setLoadedKeys((prev) => (prev[sourceKey] ? prev : { ...prev, [sourceKey]: true }));
+                    setFailedKeys((prev) => (prev[sourceKey] ? prev : { ...prev, [sourceKey]: true }));
+                  }}
+                />
+              </Animated.View>
+            )}
+
+            {nextGalleryItem ? renderAdjacentSlide(nextGalleryItem, pageStride) : null}
+          </Animated.View>
 
           {!loaded && !failed && isRemote ? (
             <View pointerEvents="none" style={styles.loadingOverlay}>
@@ -830,12 +1108,32 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
           </>
         ) : null}
 
+        {hasMultipleGalleryItems ? (
+          <View
+            pointerEvents="box-none"
+            style={[
+              styles.scrubberWrap,
+              { bottom: scrubberBottom },
+            ]}
+          >
+            <PhotoFilmstripScrubber
+              items={filmstripItems}
+              activeIndex={safeActiveIndex}
+              viewportWidth={viewportWidth}
+              reduceMotion={reduceMotion}
+              onSelectIndex={(nextIdx) => {
+                onActiveIndexChangeRef.current?.(nextIdx);
+              }}
+            />
+          </View>
+        ) : null}
+
         {footerTopAccessory ? (
           <View
             pointerEvents="box-none"
             style={[
               styles.footerNoticeWrap,
-              { bottom: bottomOffset + (hasBottomChrome ? 62 : 10) },
+              { bottom: scrubberBottom + scrubberReserve },
             ]}
           >
             {footerTopAccessory}
@@ -858,7 +1156,14 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
                 allowLiquidGlass={false}
                 style={[
                   styles.centerCapsule,
-                  { maxWidth: leftAction || rightAction ? 260 : 358 },
+                  {
+                    maxWidth:
+                      leftAction && rightAction
+                        ? 260
+                        : leftAction || rightAction
+                          ? 292
+                          : 358,
+                  },
                 ]}
               >
                 {visibleCenterActions.map((item) => {
@@ -921,8 +1226,19 @@ export function FullscreenImageViewer(props: FullscreenImageViewerProps) {
   const insets = useSafeAreaInsets();
   const registerModalToastHost = useToastStore((s) => s.registerModalToastHost);
   const unregisterModalToastHost = useToastStore((s) => s.unregisterModalToastHost);
-  const activeSourceKey = props.source ? getSourceIdentityKey(props.source) : 'none';
-  const isModalVisible = presentation === 'modal' && props.visible && props.source !== null;
+  const isGallery = Boolean(props.galleryItems && props.galleryItems.length > 0);
+  const safeActiveIndex = isGallery
+    ? Math.max(0, Math.min((props.galleryItems?.length ?? 1) - 1, props.activeIndex ?? 0))
+    : 0;
+  const activeGalleryItem = isGallery ? props.galleryItems?.[safeActiveIndex] ?? null : null;
+  const effectiveSource = activeGalleryItem ? activeGalleryItem.source : props.source;
+  const effectiveAspectRatio = activeGalleryItem
+    ? (activeGalleryItem.aspectRatio ?? props.aspectRatio)
+    : props.aspectRatio;
+  const effectiveTitle = activeGalleryItem ? (activeGalleryItem.title ?? props.title) : props.title;
+  const activeSourceKey = effectiveSource ? getSourceIdentityKey(effectiveSource) : 'none';
+  const stageMountKey = isGallery ? 'gallery' : activeSourceKey;
+  const isModalVisible = presentation === 'modal' && props.visible && effectiveSource !== null;
 
   useEffect(() => {
     if (!isModalVisible) return;
@@ -935,14 +1251,16 @@ export function FullscreenImageViewer(props: FullscreenImageViewerProps) {
   const hasBottomChrome = Boolean(
     props.leftAction || (props.centerActions && props.centerActions.length > 0) || props.rightAction,
   );
+  const scrubberReserve =
+    isGallery && (props.galleryItems?.length ?? 0) > 1 ? SCRUBBER_BAND_HEIGHT : 0;
   const bottomOffset = Math.max(insets.bottom + 14, 22);
   const toastBottomOffset =
-    bottomOffset + (hasBottomChrome ? (props.footerNotice ? 140 : 72) : 16);
+    bottomOffset + scrubberReserve + (hasBottomChrome ? (props.footerNotice ? 140 : 72) : 16);
 
   if (presentation === 'modal') {
     return (
       <Modal
-        visible={props.visible && props.source !== null}
+        visible={props.visible && effectiveSource !== null}
         transparent
         animationType={Platform.OS === 'web' ? 'none' : 'fade'}
         presentationStyle="overFullScreen"
@@ -951,14 +1269,14 @@ export function FullscreenImageViewer(props: FullscreenImageViewerProps) {
       >
         <View style={styles.modalBackdrop}>
           <GestureHandlerRootView style={styles.modalRoot}>
-            {props.visible && props.source !== null ? (
+            {props.visible && effectiveSource !== null ? (
               <>
                 <FullscreenImageViewerStage
-                  key={activeSourceKey}
-                  source={props.source}
+                  key={stageMountKey}
+                  source={effectiveSource}
                   sourceKey={activeSourceKey}
-                  aspectRatio={props.aspectRatio}
-                  title={props.title}
+                  aspectRatio={effectiveAspectRatio}
+                  title={effectiveTitle}
                   presentation="modal"
                   onClose={props.onClose}
                   leftAction={props.leftAction}
@@ -968,6 +1286,10 @@ export function FullscreenImageViewer(props: FullscreenImageViewerProps) {
                   footerNotice={props.footerNotice}
                   footerTopAccessory={props.footerTopAccessory}
                   onImageLoad={props.onImageLoad}
+                  galleryItems={props.galleryItems}
+                  activeIndex={safeActiveIndex}
+                  onActiveIndexChange={props.onActiveIndexChange}
+                  onEndReached={props.onEndReached}
                 />
                 {props.overlay}
                 <ToastHost inModal bottomOffset={toastBottomOffset} />
@@ -979,18 +1301,18 @@ export function FullscreenImageViewer(props: FullscreenImageViewerProps) {
     );
   }
 
-  if (!props.visible || props.source === null) {
+  if (!props.visible || effectiveSource === null) {
     return null;
   }
 
   return (
     <View style={[StyleSheet.absoluteFill, styles.overlayRoot]} accessibilityViewIsModal>
       <FullscreenImageViewerStage
-        key={activeSourceKey}
-        source={props.source}
+        key={stageMountKey}
+        source={effectiveSource}
         sourceKey={activeSourceKey}
-        aspectRatio={props.aspectRatio}
-        title={props.title}
+        aspectRatio={effectiveAspectRatio}
+        title={effectiveTitle}
         presentation="overlay"
         onClose={props.onClose}
         leftAction={props.leftAction}
@@ -1000,6 +1322,10 @@ export function FullscreenImageViewer(props: FullscreenImageViewerProps) {
         footerNotice={props.footerNotice}
         footerTopAccessory={props.footerTopAccessory}
         onImageLoad={props.onImageLoad}
+        galleryItems={props.galleryItems}
+        activeIndex={safeActiveIndex}
+        onActiveIndexChange={props.onActiveIndexChange}
+        onEndReached={props.onEndReached}
       />
       {props.overlay}
     </View>
@@ -1050,6 +1376,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  pagerTrack: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  adjacentSlide: {
+    position: 'absolute',
+    top: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scrubberWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 30,
   },
   loadingOverlay: {
     position: 'absolute',
