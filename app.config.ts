@@ -25,7 +25,7 @@ const config: ExpoConfig = {
   ios: {
     supportsTablet: false,
     bundleIdentifier: 'app.xingjingpai',
-    buildNumber: '41',
+    buildNumber: '42',
     entitlements: {
       'com.apple.developer.applesignin': ['Default'],
     },
