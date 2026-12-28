@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.0",
+  "ios": {
+    "version": "1.0.0",
+    "buildNumber": "1",
+    "updateUrl": null
+  },
+  "android": {
+    "version": "1.0.0",
+    "versionCode": 1,
+    "updateUrl": null
+  },
+  "web": {
+    "version": "1.0.0"
+  },
+  "notes": [
+    "Initial global iOS release of Starmiro for female creators and livestreamers"
+  ]
+}

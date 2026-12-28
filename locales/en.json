@@ -1,0 +1,8 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Starmiro",
+    "NSPhotoLibraryUsageDescription": "Select your portrait photos and reference videos for styling and video remake.",
+    "NSCameraUsageDescription": "Take front, half-body, and full-body portrait photos for your looks.",
+    "NSPhotoLibraryAddUsageDescription": "Save your generated portraits and videos to your photo library."
+  }
+}

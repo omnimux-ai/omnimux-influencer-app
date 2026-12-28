@@ -55,11 +55,23 @@ jobs:
       - name: Run ops workflow tests
         run: bun run test:ops
 
-      - name: Verify Web H5 static export
+      - name: Verify Web H5 static export (CN)
         env:
+          EXPO_PUBLIC_APP_EDITION: cn
           EXPO_PUBLIC_DATA_MODE: live
           EXPO_PUBLIC_API_BASE_URL: https://omnimux.ai
           EXPO_PUBLIC_WEB_ORIGIN: https://app.omnimux.ai
+        run: |
+          bun run export:web
+          bun run check:export
+
+      - name: Verify Web H5 static export (Global)
+        env:
+          EXPO_PUBLIC_APP_EDITION: global
+          EXPO_PUBLIC_DATA_MODE: live
+          EXPO_PUBLIC_API_BASE_URL: https://omnimux.ai
+          EXPO_PUBLIC_WEB_ORIGIN: https://starmiro.omnimux.ai
+          EXPO_PUBLIC_PUBLIC_ASSET_MARKET: cn
         run: |
           bun run export:web
           bun run check:export

@@ -8,6 +8,7 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
+        "EXPO_PUBLIC_APP_EDITION": "cn",
         "EXPO_PUBLIC_API_BASE_URL": "https://omnimux.ai",
         "EXPO_PUBLIC_DATA_MODE": "mock"
       }
@@ -15,6 +16,7 @@
     "preview": {
       "distribution": "internal",
       "env": {
+        "EXPO_PUBLIC_APP_EDITION": "cn",
         "EXPO_PUBLIC_API_BASE_URL": "https://omnimux.ai",
         "EXPO_PUBLIC_DATA_MODE": "live"
       }
@@ -22,13 +24,47 @@
     "production": {
       "autoIncrement": true,
       "env": {
+        "EXPO_PUBLIC_APP_EDITION": "cn",
         "EXPO_PUBLIC_API_BASE_URL": "https://omnimux.ai",
+        "EXPO_PUBLIC_DATA_MODE": "live"
+      }
+    },
+    "preview-global": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_APP_EDITION": "global",
+        "EXPO_PUBLIC_PUBLIC_ASSET_MARKET": "cn",
+        "EXPO_PUBLIC_API_BASE_URL": "https://omnimux.ai",
+        "EXPO_PUBLIC_WEB_ORIGIN": "https://starmiro.omnimux.ai",
+        "EXPO_PUBLIC_MEDIA_BASE_URL": "https://files.omnimux.ai",
+        "EXPO_PUBLIC_PRIVACY_URL": "https://starmiro.omnimux.ai/privacy",
+        "EXPO_PUBLIC_TERMS_URL": "https://starmiro.omnimux.ai/terms",
+        "EXPO_PUBLIC_SUPPORT_URL": "https://starmiro.omnimux.ai/support",
+        "EXPO_PUBLIC_DATA_DELETION_URL": "https://starmiro.omnimux.ai/delete-account",
+        "EXPO_PUBLIC_ASSOCIATED_DOMAINS": "applinks:starmiro.omnimux.ai",
+        "EXPO_PUBLIC_DATA_MODE": "live"
+      }
+    },
+    "production-global": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_APP_EDITION": "global",
+        "EXPO_PUBLIC_PUBLIC_ASSET_MARKET": "cn",
+        "EXPO_PUBLIC_API_BASE_URL": "https://omnimux.ai",
+        "EXPO_PUBLIC_WEB_ORIGIN": "https://starmiro.omnimux.ai",
+        "EXPO_PUBLIC_MEDIA_BASE_URL": "https://files.omnimux.ai",
+        "EXPO_PUBLIC_PRIVACY_URL": "https://starmiro.omnimux.ai/privacy",
+        "EXPO_PUBLIC_TERMS_URL": "https://starmiro.omnimux.ai/terms",
+        "EXPO_PUBLIC_SUPPORT_URL": "https://starmiro.omnimux.ai/support",
+        "EXPO_PUBLIC_DATA_DELETION_URL": "https://starmiro.omnimux.ai/delete-account",
+        "EXPO_PUBLIC_ASSOCIATED_DOMAINS": "applinks:starmiro.omnimux.ai",
         "EXPO_PUBLIC_DATA_MODE": "live"
       }
     },
     "preview-cn": {
       "distribution": "internal",
       "env": {
+        "EXPO_PUBLIC_APP_EDITION": "cn",
         "EXPO_PUBLIC_API_BASE_URL": "https://api.shuangziyun.cn",
         "EXPO_PUBLIC_WEB_ORIGIN": "https://shuangziyun.cn",
         "EXPO_PUBLIC_MEDIA_BASE_URL": "https://media.shuangziyun.cn",
@@ -42,6 +78,7 @@
     "production-cn": {
       "autoIncrement": true,
       "env": {
+        "EXPO_PUBLIC_APP_EDITION": "cn",
         "EXPO_PUBLIC_API_BASE_URL": "https://api.shuangziyun.cn",
         "EXPO_PUBLIC_WEB_ORIGIN": "https://shuangziyun.cn",
         "EXPO_PUBLIC_MEDIA_BASE_URL": "https://media.shuangziyun.cn",
@@ -54,6 +91,8 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {},
+    "production-global": {},
+    "production-cn": {}
   }
 }

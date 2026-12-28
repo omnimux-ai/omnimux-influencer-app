@@ -1,6 +1,6 @@
 import { ScrollViewStyleReset } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
-import { getWebOrigin } from '@/config/env';
+import { getAppEdition, getWebOrigin } from '@/config/env';
 
 const ROOT_CSS = `
 html, body, #root {
@@ -19,9 +19,11 @@ body {
 `;
 
 export default function RootHtml({ children }: PropsWithChildren) {
+  const edition = getAppEdition();
+  const isGlobal = edition === 'global';
   const webOrigin = getWebOrigin();
   return (
-    <html lang="zh-CN">
+    <html lang={isGlobal ? 'en' : 'zh-CN'}>
       <head>
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
@@ -29,7 +31,7 @@ export default function RootHtml({ children }: PropsWithChildren) {
           name="viewport"
           content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
         />
-        <title>星镜拍</title>
+        <title>{isGlobal ? 'Starmiro' : '星镜拍'}</title>
         <meta name="theme-color" content="#09090B" />
         <link rel="canonical" href={webOrigin} />
         <ScrollViewStyleReset />

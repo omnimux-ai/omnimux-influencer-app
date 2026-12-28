@@ -1,0 +1,15 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "REPLACE_WITH_APPLE_TEAM_ID.com.starmiro.app",
+        "paths": [
+          "/",
+          "/template/*",
+          "/share/*"
+        ]
+      }
+    ]
+  }
+}

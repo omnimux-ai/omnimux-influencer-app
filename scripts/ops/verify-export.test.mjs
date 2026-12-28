@@ -204,6 +204,66 @@ test('checkWebExportDist rejects leaked dev-auth markers, secrets, uninlined liv
   }
 });
 
+test('checkVersionSync validates dual-edition CN and global build numbers and flags mismatches', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'starmiro-dual-ver-test-'));
+  mkdirSync(join(dir, 'public'), { recursive: true });
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'test-app', version: '1.2.0' }, null, 2));
+  writeFileSync(
+    join(dir, 'app.config.ts'),
+    [
+      "const APP_VERSION = '1.2.0';",
+      "const CN_IOS_BUILD_NUMBER = '42';",
+      "const GLOBAL_IOS_BUILD_NUMBER = '3';",
+      'const config = { version: APP_VERSION, ios: { buildNumber: CN_IOS_BUILD_NUMBER } };',
+      'export default config;',
+    ].join('\n'),
+  );
+  writeFileSync(
+    join(dir, 'public', 'version.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      version: '1.2.0',
+      ios: { version: '1.2.0', buildNumber: '42' },
+      android: { version: '1.2.0', versionCode: 1 },
+      web: { version: '1.2.0' },
+    }),
+  );
+  writeFileSync(
+    join(dir, 'public', 'version-global.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      version: '1.2.0',
+      ios: { version: '1.2.0', buildNumber: '3' },
+      android: { version: '1.2.0', versionCode: 1 },
+      web: { version: '1.2.0' },
+    }),
+  );
+  try {
+    const okRes = checkVersionSync(dir);
+    assert.equal(okRes.ok, true, JSON.stringify(okRes.problems));
+    assert.equal(okRes.iosBuildNumber, '42');
+    assert.equal(okRes.globalIosBuildNumber, '3');
+
+    writeFileSync(
+      join(dir, 'public', 'version-global.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        version: '1.2.1',
+        ios: { version: '1.2.1', buildNumber: '9' },
+        android: { version: '1.2.0', versionCode: 1 },
+        web: { version: '1.2.0' },
+      }),
+    );
+    const badRes = checkVersionSync(dir);
+    assert.equal(badRes.ok, false);
+    const rules = new Set(badRes.problems.map((p) => p.rule));
+    assert.ok(rules.has('version-mismatch-manifest-global'));
+    assert.ok(rules.has('buildnumber-mismatch-manifest-ios-global'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('verify-export CLI --versions-only passes on current worktree', () => {
   const res = spawnSync(process.execPath, [VERIFY_CLI, '--versions-only', '--cwd', WORKTREE_ROOT], {
     encoding: 'utf8',
