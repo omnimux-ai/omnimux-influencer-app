@@ -150,7 +150,7 @@ function LiveCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
           onRetry={() => void catalog.loadMore()}
         />
       }
-      renderItem={({ item: card }) => {
+      renderItem={({ item: card, index }) => {
         const candidate = buildLiveCandidate(card, props.activeSlot);
         if (!candidate) return null;
         const key = getRetouchReferenceKey(candidate);
@@ -180,6 +180,9 @@ function LiveCloudCatalogRail(props: RetouchCloudCatalogRailProps) {
                 fit={isContain ? 'ambient-contain' : 'cover'}
                 contentPosition={isContain ? 'center' : 'top'}
                 allowSlightHorizontalCover={false}
+                studioBackgroundColor={isContain ? COLORS.surfaceStudioGrey : undefined}
+                cachePolicy="memory-disk"
+                priority={index < 6 ? 'high' : 'normal'}
                 blurRadius={8}
               />
               {picked ? (

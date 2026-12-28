@@ -376,7 +376,7 @@ export function ExploreTemplatePickerGrid({
                         contentFit="cover"
                         contentPosition="top"
                         recyclingKey={item.id}
-                        cachePolicy="disk"
+                        cachePolicy="memory-disk"
                         enforceEarlyResizing
                       />
                       <View pointerEvents="none" style={styles.templateBottomScrim}>
