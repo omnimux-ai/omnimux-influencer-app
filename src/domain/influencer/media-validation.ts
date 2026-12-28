@@ -190,13 +190,57 @@ export function validateImageCandidate(input: {
   return { ok: true };
 }
 
+const HOST_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const IPV4_LITERAL_RE = /^\d+(?:\.\d+){3}$/;
+const R2_PRESIGN_HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+r2\.cloudflarestorage\.com$/;
+const VOLC_TOS_S3_PRESIGN_HOST_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)?tos-s3-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.volces\.com$/;
+
+function isValidMultiLabelHostname(hostname: string): boolean {
+  if (!hostname || hostname.length > 253 || IPV4_LITERAL_RE.test(hostname)) {
+    return false;
+  }
+  const labels = hostname.split('.');
+  return labels.length >= 2 && labels.every((label) => HOST_LABEL_RE.test(label));
+}
+
+export function isTrustedPresignUploadHostname(
+  hostname: string,
+  extraAllowedHosts: readonly string[] = [],
+): boolean {
+  const host = hostname.trim().toLowerCase();
+  if (!isValidMultiLabelHostname(host)) {
+    return false;
+  }
+  if (R2_PRESIGN_HOST_RE.test(host) || VOLC_TOS_S3_PRESIGN_HOST_RE.test(host)) {
+    return true;
+  }
+  for (const rawEntry of extraAllowedHosts) {
+    const entry = rawEntry.trim().toLowerCase();
+    if (!entry) continue;
+    if (entry.startsWith('.')) {
+      const suffixHost = entry.slice(1);
+      if (isValidMultiLabelHostname(suffixHost) && host.endsWith(entry) && host.length > entry.length) {
+        return true;
+      }
+      continue;
+    }
+    if (isValidMultiLabelHostname(entry) && host === entry) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Mirrors web/src/features/influencer/api.ts R2 presign target guard:
- * enforces HTTPS, no embedded credentials, R2 host allowlist, and no sensitive headers.
+ * Enforces HTTPS without credentials or custom ports, a trusted object-storage
+ * presign hostname allowlist (Cloudflare R2, public Volcengine TOS S3 endpoints,
+ * or configured exact/.suffix hosts), and strips or rejects unsafe headers.
  */
 export function validatePresignUploadTarget(
   uploadUrl: string,
   headers: Record<string, string> = {},
+  options?: { extraAllowedHosts?: readonly string[] },
 ): { ok: boolean; cleanHeaders: Record<string, string>; reason?: string } {
   let parsed: URL;
   try {
@@ -208,7 +252,8 @@ export function validatePresignUploadTarget(
     parsed.protocol !== 'https:' ||
     parsed.username !== '' ||
     parsed.password !== '' ||
-    !parsed.hostname.endsWith('.r2.cloudflarestorage.com')
+    parsed.port !== '' ||
+    !isTrustedPresignUploadHostname(parsed.hostname, options?.extraAllowedHosts)
   ) {
     return { ok: false, cleanHeaders: {}, reason: '上传目标域名不受信任' };
   }

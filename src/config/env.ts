@@ -32,6 +32,17 @@ export function getMediaBaseUrl(): string {
   return DEFAULT_MEDIA_BASE_URL;
 }
 
+export function getAllowedUploadHosts(): string[] {
+  const raw = process.env.EXPO_PUBLIC_UPLOAD_ALLOWED_HOSTS;
+  if (typeof raw !== 'string') return [];
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  return trimmed
+    .split(',')
+    .map((item: string) => item.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 export function getInitialDataMode(): DataMode {
   return process.env.EXPO_PUBLIC_DATA_MODE === 'live' ? 'live' : 'mock';
 }

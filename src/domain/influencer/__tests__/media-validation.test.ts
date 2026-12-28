@@ -41,18 +41,82 @@ describe('media validation and R2 presign guard', () => {
     expect(validateImageCandidate({ bytes: 1024, mimeType: 'image/gif' }).ok).toBe(false);
   });
 
-  it('enforces R2 hostname allowlist and strips/rejects dangerous headers', () => {
-    const valid = validatePresignUploadTarget(
+  it('enforces presign hostname allowlist and strips/rejects dangerous headers', () => {
+    const validR2 = validatePresignUploadTarget(
       'https://bucket.account.r2.cloudflarestorage.com/object-key?X-Amz-Signature=abc',
       { Host: 'evil.com', 'Content-Type': 'video/mp4' },
     );
-    expect(valid.ok).toBe(true);
-    expect(valid.cleanHeaders).toEqual({ 'Content-Type': 'video/mp4' });
+    expect(validR2.ok).toBe(true);
+    expect(validR2.cleanHeaders).toEqual({ 'Content-Type': 'video/mp4' });
 
+    const validTosVirtual = validatePresignUploadTarget(
+      'https://media-bucket.tos-s3-cn-beijing.volces.com/photos/file_1.png?X-Amz-Signature=abc',
+      {
+        Host: 'media-bucket.tos-s3-cn-beijing.volces.com',
+        'Content-Length': '70',
+        'Content-Type': 'image/png',
+        'If-None-Match': '*',
+      },
+    );
+    expect(validTosVirtual.ok).toBe(true);
+    expect(validTosVirtual.cleanHeaders).toEqual({
+      'Content-Type': 'image/png',
+      'If-None-Match': '*',
+    });
+
+    const validTosPathStyle = validatePresignUploadTarget(
+      'https://tos-s3-cn-beijing.volces.com/media-bucket/photos/file_1.png?X-Amz-Signature=abc',
+    );
+    expect(validTosPathStyle.ok).toBe(true);
+
+    // Reject internal Volcengine endpoints, arbitrary subdomains, lookalikes, custom ports, HTTP, and userinfo.
+    expect(
+      validatePresignUploadTarget('https://media-bucket.tos-s3-cn-beijing.ivolces.com/photos/file_1.png').ok,
+    ).toBe(false);
+    expect(validatePresignUploadTarget('https://evil.volces.com/photos/file_1.png').ok).toBe(false);
+    expect(
+      validatePresignUploadTarget('https://tos-s3-cn-beijing.volces.com.evil.com/photos/file_1.png').ok,
+    ).toBe(false);
+    expect(
+      validatePresignUploadTarget('https://media-bucket.tos-s3-cn-beijing.volces.com:8443/photos/file_1.png').ok,
+    ).toBe(false);
+    expect(
+      validatePresignUploadTarget('http://media-bucket.tos-s3-cn-beijing.volces.com/photos/file_1.png').ok,
+    ).toBe(false);
+    expect(
+      validatePresignUploadTarget('https://user:pass@media-bucket.tos-s3-cn-beijing.volces.com/photos/file_1.png').ok,
+    ).toBe(false);
     expect(validatePresignUploadTarget('https://evil.example.com/upload').ok).toBe(false);
     expect(
       validatePresignUploadTarget('https://bucket.r2.cloudflarestorage.com/x', {
         Authorization: 'Bearer secret',
+      }).ok,
+    ).toBe(false);
+    expect(
+      validatePresignUploadTarget('https://media-bucket.tos-s3-cn-beijing.volces.com/x', {
+        Cookie: 'session=abc',
+      }).ok,
+    ).toBe(false);
+
+    // Extra configured hosts support exact hosts and multi-label .suffix rules while ignoring invalid entries.
+    expect(
+      validatePresignUploadTarget('https://uploads.example-storage.net/file.png', {}, {
+        extraAllowedHosts: ['uploads.example-storage.net'],
+      }).ok,
+    ).toBe(true);
+    expect(
+      validatePresignUploadTarget('https://bucket.s3.example-storage.net/file.png', {}, {
+        extraAllowedHosts: ['.s3.example-storage.net'],
+      }).ok,
+    ).toBe(true);
+    expect(
+      validatePresignUploadTarget('https://s3.example-storage.net/file.png', {}, {
+        extraAllowedHosts: ['.s3.example-storage.net'],
+      }).ok,
+    ).toBe(false);
+    expect(
+      validatePresignUploadTarget('https://anything.com/file.png', {}, {
+        extraAllowedHosts: ['.com', 'https://anything.com', ''],
       }).ok,
     ).toBe(false);
   });
