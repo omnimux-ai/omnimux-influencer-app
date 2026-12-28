@@ -1,0 +1,153 @@
+name: Deploy Global Landing
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'landing/**'
+      - 'public/version-global.json'
+      - '.github/workflows/deploy-landing.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-landing-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Global Landing to Cloudflare Pages
+    if: github.repository == 'omnimux-ai/omnimux-influencer-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify deployment secrets
+        env:
+          HAS_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ "$HAS_API_TOKEN" != "true" ] || [ "$HAS_ACCOUNT_ID" != "true" ]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID repository secret."
+            exit 1
+          fi
+          if [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::error::Missing APPLE_TEAM_ID repository secret."
+            exit 1
+          fi
+          if ! [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
+            echo "::error::APPLE_TEAM_ID secret must be a 10-character uppercase alphanumeric string."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Stage landing site and inject AASA Team ID
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          STAGE_DIR="$(mktemp -d)"
+          echo "STAGE_DIR=$STAGE_DIR" >> "$GITHUB_ENV"
+          cp -R landing/. "$STAGE_DIR/"
+          cp public/version-global.json "$STAGE_DIR/version-global.json"
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const stage = process.env.STAGE_DIR;
+            const teamId = (process.env.APPLE_TEAM_ID || "").trim();
+            const aasaFile = path.join(stage, ".well-known", "apple-app-site-association");
+            const raw = fs.readFileSync(aasaFile, "utf8");
+            if (!raw.includes("REPLACE_WITH_APPLE_TEAM_ID")) {
+              throw new Error("AASA placeholder missing in landing/.well-known/apple-app-site-association");
+            }
+            const next = raw.replace(/REPLACE_WITH_APPLE_TEAM_ID/g, teamId);
+            const parsed = JSON.parse(next);
+            const ids = (parsed?.applinks?.details || [])
+              .flatMap((d) => [d.appID, ...(d.appIDs || [])])
+              .filter(Boolean);
+            if (next.includes("REPLACE_WITH_APPLE_TEAM_ID") || ids.length === 0 || !ids.every((id) => /^[A-Z0-9]{10}\.com\.starmiro\.app$/.test(id))) {
+              throw new Error("Invalid AASA payload after Team ID substitution");
+            }
+            fs.writeFileSync(aasaFile, JSON.stringify(parsed, null, 2) + "\n");
+            const manifest = JSON.parse(fs.readFileSync(path.join(stage, "version-global.json"), "utf8"));
+            if (manifest.schemaVersion !== 1 || !manifest.version) {
+              throw new Error("Invalid version-global.json manifest");
+            }
+            console.log("Staged landing OK (aasaAppIds=" + ids.length + ", version=" + manifest.version + ")");
+          '
+
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PAGES_PROJECT: ${{ vars.CLOUDFLARE_LANDING_PROJECT || 'starmiro-landing' }}
+        run: |
+          npx --yes wrangler@4.173.1 pages deploy "$STAGE_DIR" \
+            --project-name="$CF_PAGES_PROJECT" \
+            --branch=main \
+            --commit-hash="$GITHUB_SHA" \
+            --commit-dirty=true
+
+      - name: Clean staged directory
+        if: always()
+        run: |
+          if [ -n "${STAGE_DIR:-}" ] && [ -d "$STAGE_DIR" ]; then
+            rm -rf "$STAGE_DIR"
+          fi
+
+      - name: Verify deployed landing endpoints
+        env:
+          LANDING_ORIGIN: ${{ vars.GLOBAL_LANDING_ORIGIN || 'https://starmiro-landing.pages.dev' }}
+        run: |
+          for path in "/" "/privacy" "/terms" "/support" "/delete-account"; do
+            ok=0
+            for attempt in 1 2 3 4 5; do
+              code=$(curl -sS -L -o /dev/null -w "%{http_code}" "${LANDING_ORIGIN}${path}")
+              echo "Attempt ${attempt}: GET ${LANDING_ORIGIN}${path} -> HTTP ${code}"
+              if [ "$code" -eq 200 ]; then
+                ok=1
+                break
+              fi
+              sleep 3
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "::error::Post-deploy verification failed for ${LANDING_ORIGIN}${path}"
+              exit 1
+            fi
+          done
+          TMP_AASA="$(mktemp)"
+          curl -fsS -L "${LANDING_ORIGIN}/.well-known/apple-app-site-association" -o "$TMP_AASA"
+          node -e '
+            const fs = require("node:fs");
+            const raw = fs.readFileSync(process.argv[1], "utf8");
+            const parsed = JSON.parse(raw);
+            const ids = (parsed?.applinks?.details || [])
+              .flatMap((d) => [d.appID, ...(d.appIDs || [])])
+              .filter(Boolean);
+            if (raw.includes("REPLACE_WITH_APPLE_TEAM_ID") || ids.length === 0 || !ids.every((id) => /^[A-Z0-9]{10}\.com\.starmiro\.app$/.test(id))) {
+              throw new Error("Live AASA validation failed");
+            }
+            console.log("Live AASA OK (appIds=" + ids.length + ")");
+          ' "$TMP_AASA"
+          rm -f "$TMP_AASA"
+          VER_HDR="$(curl -fsS -D - -o /dev/null "${LANDING_ORIGIN}/version-global.json" | tr -d "\r")"
+          echo "$VER_HDR" | grep -iq "^cache-control:.*no-store" || {
+            echo "::error::version-global.json missing Cache-Control: no-store"
+            exit 1
+          }
+          echo "Live version-global.json OK"
