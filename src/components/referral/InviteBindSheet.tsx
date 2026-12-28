@@ -66,7 +66,7 @@ export function InviteBindSheet() {
       footer={
         <View style={styles.footerActions}>
           <InkButton
-            label={bindingSubmitting ? '绑定中' : '确认绑定'}
+            label={bindingSubmitting ? '兑换中' : '确认兑换'}
             onPress={() => void handleConfirmBind()}
             disabled={bindingSubmitting}
             style={styles.flexBtn}
