@@ -44,6 +44,10 @@ import type {
   AppBillingRestoreResult,
 } from '@/domain/influencer/app-billing';
 import type {
+  AppReferralBindResponse,
+  AppReferralMe,
+} from '@/domain/influencer/app-referral';
+import type {
   AdminPublishAsyncResponse,
   AdminPublishExtractElement,
   AdminPublishJobsResponse,
@@ -843,6 +847,37 @@ export const gatewayApi = {
       page: number;
       page_size: number;
     }>(`/api/influencer/v1/billing/orders?page=${page}&page_size=${pageSize}`, token);
+  },
+
+  fetchReferralMe(token: string, deviceId?: string | null) {
+    const headers = deviceId?.trim() ? { 'X-Starmiro-Device-Id': deviceId.trim() } : undefined;
+    return requestJson<AppReferralMe>(
+      '/api/influencer/v1/referral/me',
+      token,
+      headers ? { headers } : undefined,
+      { timeoutMs: DEFAULT_READ_TIMEOUT_MS },
+    );
+  },
+
+  bindReferralCode(
+    token: string,
+    payload: { code: string; device_id?: string | null },
+  ) {
+    const cleanDeviceId = payload.device_id?.trim() || '';
+    const body: { code: string; device_id?: string } = { code: payload.code };
+    if (cleanDeviceId) {
+      body.device_id = cleanDeviceId;
+    }
+    return requestJson<AppReferralBindResponse>(
+      '/api/influencer/v1/referral/bind',
+      token,
+      {
+        method: 'POST',
+        headers: cleanDeviceId ? { 'X-Starmiro-Device-Id': cleanDeviceId } : undefined,
+        body: JSON.stringify(body),
+      },
+      { timeoutMs: DEFAULT_MUTATION_TIMEOUT_MS },
+    );
   },
 
   async checkFilesStatus(

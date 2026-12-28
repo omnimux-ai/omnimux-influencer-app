@@ -1,0 +1,604 @@
+import { useIsFocused } from 'expo-router';
+import { Copy, Download, Gem, Share2 } from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  InvitePosterCard,
+  type InvitePosterCardHandle,
+} from '@/components/referral/InvitePosterCard';
+import { InkButton } from '@/components/ui/InkButton';
+import { ModalActionNotice } from '@/components/ui/ModalActionNotice';
+import { OverlayHeader } from '@/components/ui/OverlayHeader';
+import { SpringPressable } from '@/components/ui/SpringPressable';
+import { getInviteLandingBaseUrl } from '@/config/env';
+import {
+  buildInviteShareContent,
+  extractReferralCodeFromText,
+  formatReferralStatusLabel,
+  formatRemainingBindWindow,
+} from '@/domain/influencer/app-referral';
+import {
+  copyTextToClipboard,
+  invokeSystemShare,
+} from '@/services/share/template-share-service';
+import { useAuthStore } from '@/stores/auth-store';
+import { useReferralStore } from '@/stores/referral-store';
+import { useToastStore } from '@/stores/toast-store';
+import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
+
+export default function InviteScreen() {
+  const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
+  const accent = useThemeAccent();
+  const posterRef = useRef<InvitePosterCardHandle | null>(null);
+
+  const dataMode = useAuthStore((s) => s.dataMode);
+  const token = useAuthStore((s) => s.token);
+  const isGuest = useAuthStore((s) => s.isGuest);
+  const accountKey = useAuthStore((s) => s.accountKey);
+  const openLoginGate = useAuthStore((s) => s.openLoginGate);
+
+  const summary = useReferralStore((s) => s.summary);
+  const loading = useReferralStore((s) => s.loading);
+  const error = useReferralStore((s) => s.error);
+  const bindingSubmitting = useReferralStore((s) => s.bindingSubmitting);
+  const bindError = useReferralStore((s) => s.bindError);
+  const refreshReferral = useReferralStore((s) => s.refreshReferral);
+  const submitBindCode = useReferralStore((s) => s.submitBindCode);
+  const clearError = useReferralStore((s) => s.clearError);
+  const clearBindError = useReferralStore((s) => s.clearBindError);
+
+  const [codeInput, setCodeInput] = useState('');
+  const [posterError, setPosterError] = useState<string | null>(null);
+  const [savingPoster, setSavingPoster] = useState(false);
+
+  useEffect(() => {
+    if (!focused) return;
+    if (dataMode === 'live' && isGuest) return;
+    void refreshReferral({ dataMode, token, isGuest, accountKey });
+  }, [focused, dataMode, token, isGuest, accountKey, refreshReferral]);
+
+  const campaign = summary?.campaign;
+  const inviterCredits = Math.max(0, Math.round(campaign?.inviter_reward_credits ?? 20));
+  const inviteeCredits = Math.max(0, Math.round(campaign?.invitee_reward_credits ?? 20));
+  const maxPerInviter = campaign?.max_rewards_per_inviter ?? 20;
+  const bindWindowHours = campaign?.bind_window_hours ?? 24;
+  const stats = summary?.stats;
+  const myBinding = summary?.my_binding;
+  const records = summary?.records ?? [];
+  const myCode = summary?.my_code ?? '';
+
+  const shareContent = myCode
+    ? buildInviteShareContent(myCode, getInviteLandingBaseUrl(), inviteeCredits)
+    : null;
+  const shareUrl = summary?.share_url || shareContent?.shareUrl || '';
+  const shareTokenText = summary?.share_token_text || shareContent?.tokenText || '';
+  const remainingBindHint = myBinding?.bind_deadline_at
+    ? formatRemainingBindWindow(myBinding.bind_deadline_at)
+    : null;
+
+  const handleCopyToken = async () => {
+    if (!shareTokenText) return;
+    const res = await copyTextToClipboard(`${shareTokenText} ${shareUrl}`.trim());
+    if (res.ok) {
+      useToastStore.getState().show('已复制邀请口令', 'success');
+    } else {
+      useToastStore.getState().show(res.error ?? '复制失败，请长按邀请码手动复制', 'error');
+    }
+  };
+
+  const handleCopyCodeOnly = async () => {
+    if (!myCode) return;
+    const res = await copyTextToClipboard(myCode);
+    if (res.ok) {
+      useToastStore.getState().show('已复制邀请码', 'success');
+    } else {
+      useToastStore.getState().show(res.error ?? '复制失败', 'error');
+    }
+  };
+
+  const handleSavePoster = async () => {
+    if (savingPoster || !posterRef.current) return;
+    setSavingPoster(true);
+    setPosterError(null);
+    try {
+      const res = await posterRef.current.savePoster();
+      if (!res.ok) {
+        setPosterError(res.error ?? '保存海报失败，请稍后重试');
+      }
+    } finally {
+      setSavingPoster(false);
+    }
+  };
+
+  const handleShare = async () => {
+    if (!shareContent) return;
+    const outcome = await invokeSystemShare({
+      title: shareContent.systemTitle,
+      message: `${shareTokenText} ${shareUrl}`.trim(),
+      url: shareUrl,
+    });
+    if (outcome === 'unavailable' || outcome === 'failed') {
+      await handleCopyToken();
+    }
+  };
+
+  const handleBindSubmit = async () => {
+    if (bindingSubmitting) return;
+    const outcome = await submitBindCode(codeInput, {
+      dataMode,
+      token,
+      isGuest,
+      accountKey,
+    });
+    if (outcome.ok) {
+      setCodeInput('');
+      if (outcome.result.rewarded) {
+        useToastStore
+          .getState()
+          .show(`已到账 ${Math.round(outcome.result.reward_credits)} 星钻`, 'success');
+      } else {
+        useToastStore.getState().show('已绑定好友邀请，完成首张定妆即可到账', 'success');
+      }
+    }
+  };
+
+  return (
+    <View style={styles.root}>
+      <OverlayHeader title="邀请好友" leftKind="back" fallbackHref="/me" />
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom + 24, 36) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {dataMode === 'live' && isGuest ? (
+          <View style={styles.panel}>
+            <Text style={styles.heroTitle}>邀请好友得星钻</Text>
+            <Text style={styles.bodyMuted}>
+              登录后获取专属邀请码与二维码海报，好友完成首张定妆后双方各得星钻
+            </Text>
+            <InkButton label="登录星镜拍账号" onPress={() => openLoginGate('account')} />
+          </View>
+        ) : loading && !summary ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator color={accent.primary} />
+          </View>
+        ) : error && !summary ? (
+          <View style={styles.panel}>
+            <Text style={styles.errorText}>{error}</Text>
+            <InkButton
+              label="重试加载"
+              variant="secondary"
+              onPress={() => void refreshReferral({ dataMode, token, isGuest, accountKey })}
+            />
+          </View>
+        ) : !summary?.enabled ? (
+          <View style={styles.panel}>
+            <Text style={styles.heroTitle}>邀请活动暂未开启</Text>
+            <Text style={styles.bodyMuted}>活动开放后可在此获取专属邀请码与分享海报</Text>
+          </View>
+        ) : (
+          <>
+            {error && summary ? (
+              <ModalActionNotice
+                tone="error"
+                message={error}
+                actionLabel="重试"
+                onAction={() => void refreshReferral({ dataMode, token, isGuest, accountKey })}
+                onDismiss={clearError}
+              />
+            ) : null}
+
+            <View style={styles.heroCard}>
+              <Text style={[styles.eyebrow, { color: accent.primary }]}>限时活动</Text>
+              <Text style={styles.heroTitle}>
+                {`邀请好友 各得 ${inviterCredits} 星钻`}
+              </Text>
+              <Text style={styles.heroSub}>
+                {`好友通过你的专属邀请码加入并完成首张定妆，双方自动获赠永久星钻`}
+              </Text>
+              {campaign?.budget_exhausted ? (
+                <Text style={styles.budgetNotice}>本期活动星钻额度已发放完毕</Text>
+              ) : null}
+              <View style={styles.statsRow}>
+                <View style={styles.statCell}>
+                  <View style={styles.statValueRow}>
+                    <Gem size={16} color={accent.primary} />
+                    <Text style={styles.statValue}>{stats?.total_earned_credits ?? 0}</Text>
+                  </View>
+                  <Text style={styles.statLabel}>已获星钻</Text>
+                </View>
+                <View style={styles.statDivider} />
+                <View style={styles.statCell}>
+                  <Text style={styles.statValue}>{stats?.rewarded_count ?? 0}</Text>
+                  <Text style={styles.statLabel}>已成功邀请</Text>
+                </View>
+                <View style={styles.statDivider} />
+                <View style={styles.statCell}>
+                  <Text style={styles.statValue}>{stats?.remaining_quota_count ?? 0}</Text>
+                  <Text style={styles.statLabel}>剩余名额</Text>
+                </View>
+              </View>
+            </View>
+
+            {myBinding?.bound ? (
+              <View style={styles.boundRow}>
+                <Text style={styles.boundLabel}>
+                  {`已绑定邀请码 ${myBinding.referral_code ?? ''}`}
+                </Text>
+                <Text
+                  style={[
+                    styles.boundStatus,
+                    myBinding.status === 'rewarded' && { color: accent.primary },
+                  ]}
+                >
+                  {formatReferralStatusLabel(myBinding.status, myBinding.reward_credits ?? inviteeCredits)}
+                </Text>
+              </View>
+            ) : myBinding?.can_bind ? (
+              <View style={styles.panel}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.sectionTitle}>补填好友邀请码</Text>
+                  {remainingBindHint ? (
+                    <Text style={styles.windowHint}>{remainingBindHint}</Text>
+                  ) : null}
+                </View>
+                <View style={styles.bindRow}>
+                  <TextInput
+                    style={styles.codeInput}
+                    value={codeInput}
+                    onChangeText={(next) => {
+                      const extracted = extractReferralCodeFromText(next);
+                      setCodeInput(extracted ?? next);
+                      if (bindError) clearBindError();
+                    }}
+                    placeholder="输入或粘贴 8 位邀请码"
+                    placeholderTextColor={COLORS.textMuted}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    maxLength={160}
+                    accessibilityLabel="好友邀请码输入框"
+                  />
+                  <InkButton
+                    label={bindingSubmitting ? '绑定中' : '确认绑定'}
+                    variant="secondary"
+                    onPress={() => void handleBindSubmit()}
+                    disabled={bindingSubmitting}
+                    style={styles.bindBtn}
+                  />
+                </View>
+                {bindError ? (
+                  <ModalActionNotice
+                    tone="error"
+                    message={bindError}
+                    onDismiss={clearBindError}
+                  />
+                ) : null}
+              </View>
+            ) : null}
+
+            <View style={styles.panel}>
+              <Text style={styles.sectionTitle}>我的专属邀请码</Text>
+              <SpringPressable
+                accessibilityRole="button"
+                accessibilityLabel={`复制邀请码 ${myCode}`}
+                haptic
+                pressScale={0.985}
+                onPress={() => void handleCopyCodeOnly()}
+                style={styles.codeDisplay}
+              >
+                <Text style={styles.codeDisplayText}>{myCode}</Text>
+                <Copy size={18} color={COLORS.textSecondary} strokeWidth={1.9} />
+              </SpringPressable>
+
+              <InkButton
+                label="复制邀请口令"
+                onPress={() => void handleCopyToken()}
+              />
+
+              <View style={styles.secondaryActions}>
+                <InkButton
+                  label={savingPoster ? '保存中' : '保存专属海报'}
+                  variant="secondary"
+                  disabled={savingPoster}
+                  onPress={() => void handleSavePoster()}
+                  icon={<Download size={16} color={COLORS.textPrimary} strokeWidth={2} />}
+                  style={styles.secondaryBtn}
+                />
+                <InkButton
+                  label="分享给好友"
+                  variant="secondary"
+                  onPress={() => void handleShare()}
+                  icon={<Share2 size={16} color={COLORS.textPrimary} strokeWidth={2} />}
+                  style={styles.secondaryBtn}
+                />
+              </View>
+
+              {posterError ? (
+                <ModalActionNotice
+                  tone="error"
+                  message={posterError}
+                  onDismiss={() => setPosterError(null)}
+                />
+              ) : null}
+            </View>
+
+            {myCode && shareUrl ? (
+              <InvitePosterCard
+                ref={posterRef}
+                code={myCode}
+                shareUrl={shareUrl}
+                rewardCredits={inviteeCredits}
+              />
+            ) : null}
+
+            <View style={styles.panel}>
+              <Text style={styles.sectionTitle}>邀请进度</Text>
+              {records.length === 0 ? (
+                <Text style={styles.emptyText}>
+                  还没有邀请记录，把专属口令或海报发给闺蜜吧
+                </Text>
+              ) : (
+                <View style={styles.recordsList}>
+                  {records.map((item, idx) => (
+                    <View key={item.id}>
+                      {idx > 0 ? <View style={styles.divider} /> : null}
+                      <View style={styles.recordRow}>
+                        <Text style={styles.recordName} numberOfLines={1}>
+                          {item.invitee_label}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.recordStatus,
+                            item.status === 'rewarded' && { color: accent.primary },
+                          ]}
+                        >
+                          {formatReferralStatusLabel(item.status, item.reward_credits || inviterCredits)}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+
+            <View style={styles.rulesCard}>
+              <Text style={styles.rulesTitle}>活动规则</Text>
+              <Text style={styles.ruleLine}>
+                {`新用户注册后 ${bindWindowHours} 小时内可绑定 1 次好友邀请码，不可自邀或互邀`}
+              </Text>
+              <Text style={styles.ruleLine}>
+                {`被邀请人完成首张形象定妆或首次创作后，双方自动获赠永久星钻`}
+              </Text>
+              <Text style={styles.ruleLine}>
+                {`本期单人最多可获 ${maxPerInviter} 次奖励，达到活动总预算后自动停止发放`}
+              </Text>
+            </View>
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: COLORS.bgApp,
+  },
+  scroll: {
+    flex: 1,
+  },
+  content: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    gap: SPACING.md,
+  },
+  centerBox: {
+    paddingVertical: SPACING.xxl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroCard: {
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    padding: SPACING.xl,
+    gap: SPACING.sm,
+  },
+  eyebrow: {
+    ...TYPOGRAPHY.micro,
+    fontWeight: '600',
+  },
+  heroTitle: {
+    ...TYPOGRAPHY.titleHero,
+    color: COLORS.textPrimary,
+  },
+  heroSub: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+    lineHeight: 20,
+  },
+  budgetNotice: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+  },
+  statsRow: {
+    marginTop: SPACING.md,
+    paddingTop: SPACING.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.borderLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  statCell: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+  },
+  statValueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  statValue: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  statLabel: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.textMuted,
+  },
+  statDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 28,
+    backgroundColor: COLORS.borderLight,
+  },
+  panel: {
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    padding: SPACING.lg,
+    gap: SPACING.md,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  sectionTitle: {
+    ...TYPOGRAPHY.titleSection,
+    color: COLORS.textPrimary,
+  },
+  windowHint: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  bindRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  codeInput: {
+    ...SQUIRCLE,
+    flex: 1,
+    minHeight: TOUCH_TARGET_MIN,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surfaceSoft,
+    paddingHorizontal: SPACING.md,
+    fontSize: 16,
+    color: COLORS.textPrimary,
+  },
+  bindBtn: {
+    paddingHorizontal: SPACING.lg,
+  },
+  boundRow: {
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceCard,
+    paddingHorizontal: SPACING.lg,
+    minHeight: TOUCH_TARGET_MIN + 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  boundLabel: {
+    ...TYPOGRAPHY.cardTitle,
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  boundStatus: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  codeDisplay: {
+    ...SQUIRCLE,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surfaceSoft,
+    minHeight: 56,
+    paddingHorizontal: SPACING.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  codeDisplayText: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    letterSpacing: 3,
+    fontVariant: ['tabular-nums'],
+  },
+  secondaryActions: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  secondaryBtn: {
+    flex: 1,
+  },
+  recordsList: {
+    gap: 0,
+  },
+  recordRow: {
+    minHeight: TOUCH_TARGET_MIN,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  recordName: {
+    ...TYPOGRAPHY.cardTitle,
+    color: COLORS.textPrimary,
+    flex: 1,
+  },
+  recordStatus: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: COLORS.borderLight,
+  },
+  emptyText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textMuted,
+    paddingVertical: SPACING.sm,
+  },
+  bodyMuted: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+    lineHeight: 20,
+  },
+  errorText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.error,
+  },
+  rulesCard: {
+    paddingHorizontal: SPACING.xs,
+    paddingTop: SPACING.xs,
+    gap: SPACING.xs,
+  },
+  rulesTitle: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.textMuted,
+    marginBottom: 2,
+  },
+  ruleLine: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.textMuted,
+    lineHeight: 19,
+  },
+});

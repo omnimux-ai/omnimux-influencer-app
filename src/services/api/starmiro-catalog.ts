@@ -1,6 +1,7 @@
 import { getFemalePropMediaAsset } from '@/assets/female-prop-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import type { AppBillingCatalog, AppBillingProduct } from '@/domain/influencer/app-billing';
+import type { AppReferralMe } from '@/domain/influencer/app-referral';
 import { FEMALE_PROPS, type FemalePropCategoryId } from '@/domain/influencer/female-props';
 import type { TemplateFramingTag } from '@/domain/influencer/recommendation-taxonomy';
 import type {
@@ -622,6 +623,64 @@ export const DEFAULT_APP_BILLING_CATALOG: AppBillingCatalog = {
   subscriptions: SUBSCRIPTION_PLANS,
   addon_packs: ADDON_PACK_PRODUCTS,
 };
+
+export function createInitialMockReferralMe(
+  nowSec = Math.floor(Date.now() / 1000),
+): AppReferralMe {
+  return {
+    enabled: true,
+    campaign: {
+      code: 'starmiro_launch_2026',
+      title: '邀请好友得星钻',
+      inviter_reward_credits: 20,
+      invitee_reward_credits: 20,
+      max_rewards_per_inviter: 20,
+      bind_window_hours: 24,
+      budget_exhausted: false,
+      ends_at: nowSec + 30 * 24 * 3600,
+    },
+    my_code: 'STAR2345',
+    share_url: 'https://xingjingpai.pages.dev/?ref=STAR2345',
+    share_token_text: '星镜拍邀请码 STAR2345 完成首张定妆双方各得 20 星钻',
+    stats: {
+      rewarded_count: 2,
+      pending_count: 1,
+      remaining_quota_count: 18,
+      total_earned_credits: 40,
+    },
+    my_binding: {
+      bound: false,
+      can_bind: true,
+      bind_deadline_at: nowSec + 20 * 3600,
+    },
+    records: [
+      {
+        id: 103,
+        invitee_label: '林**雅',
+        status: 'pending_activation',
+        reward_credits: 0,
+        bound_at: nowSec - 1800,
+        rewarded_at: 0,
+      },
+      {
+        id: 102,
+        invitee_label: '陈*',
+        status: 'rewarded',
+        reward_credits: 20,
+        bound_at: nowSec - 2 * 24 * 3600,
+        rewarded_at: nowSec - 2 * 24 * 3600 + 600,
+      },
+      {
+        id: 101,
+        invitee_label: '周**瑶',
+        status: 'rewarded',
+        reward_credits: 20,
+        bound_at: nowSec - 4 * 24 * 3600,
+        rewarded_at: nowSec - 4 * 24 * 3600 + 900,
+      },
+    ],
+  };
+}
 
 export const RECHARGE_PACKS: RechargePackItem[] = [
   { id: 'starmiro_pack_90', name: '90 星钻加油包', diamonds: 90, price: '¥48', sub: '永久有效 随时补充', tag: '' },

@@ -1,0 +1,141 @@
+import { usePathname, useRouter } from 'expo-router';
+import { StyleSheet, Text, View } from 'react-native';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { InkButton } from '@/components/ui/InkButton';
+import { ModalActionNotice } from '@/components/ui/ModalActionNotice';
+import { useAuthStore } from '@/stores/auth-store';
+import { useReferralStore } from '@/stores/referral-store';
+import { useToastStore } from '@/stores/toast-store';
+import { COLORS, RADII, SPACING, SQUIRCLE, TYPOGRAPHY } from '@/theme/tokens';
+import { useThemeAccent } from '@/theme/use-theme-accent';
+
+export function InviteBindSheet() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const accent = useThemeAccent();
+  const dataMode = useAuthStore((s) => s.dataMode);
+  const token = useAuthStore((s) => s.token);
+  const isGuest = useAuthStore((s) => s.isGuest);
+  const accountKey = useAuthStore((s) => s.accountKey);
+
+  const visible = useReferralStore((s) => s.promptVisible);
+  const pendingCode = useReferralStore((s) => s.pendingPromptCode);
+  const summary = useReferralStore((s) => s.summary);
+  const bindingSubmitting = useReferralStore((s) => s.bindingSubmitting);
+  const bindError = useReferralStore((s) => s.bindError);
+  const submitBindCode = useReferralStore((s) => s.submitBindCode);
+  const dismissPrompt = useReferralStore((s) => s.dismissPrompt);
+  const clearBindError = useReferralStore((s) => s.clearBindError);
+
+  const rewardCredits = Math.max(0, Math.round(summary?.campaign?.invitee_reward_credits ?? 20));
+
+  const handleConfirmBind = async () => {
+    if (!pendingCode || bindingSubmitting) return;
+    const outcome = await submitBindCode(pendingCode, {
+      dataMode,
+      token,
+      isGuest,
+      accountKey,
+    });
+    if (outcome.ok) {
+      if (outcome.result.rewarded) {
+        useToastStore
+          .getState()
+          .show(`已到账 ${Math.round(outcome.result.reward_credits)} 星钻`, 'success');
+      } else {
+        useToastStore.getState().show('已绑定邀请码，完成首张定妆即可到账', 'success');
+      }
+      if (pathname !== '/invite') {
+        router.push('/invite');
+      }
+    }
+  };
+
+  return (
+    <BottomSheetModal
+      visible={visible && Boolean(pendingCode)}
+      title="识别到好友邀请码"
+      onClose={() => {
+        if (bindingSubmitting) return;
+        dismissPrompt();
+      }}
+      footer={
+        <View style={styles.footerActions}>
+          <InkButton
+            label={bindingSubmitting ? '绑定中' : '确认绑定'}
+            onPress={() => void handleConfirmBind()}
+            disabled={bindingSubmitting}
+            style={styles.flexBtn}
+          />
+          <InkButton
+            label="暂不使用"
+            variant="secondary"
+            onPress={() => dismissPrompt()}
+            disabled={bindingSubmitting}
+            style={styles.cancelBtn}
+          />
+        </View>
+      }
+    >
+      <View style={styles.body}>
+        <View style={styles.codeBox}>
+          <Text style={styles.codeLabel}>好友邀请码</Text>
+          <Text style={[styles.codeValue, { color: accent.primary }]}>
+            {pendingCode ?? ''}
+          </Text>
+        </View>
+        <Text style={styles.desc}>
+          {`绑定后完成首张个人形象定妆，你与好友各得 ${rewardCredits} 永久星钻`}
+        </Text>
+        {bindError ? (
+          <ModalActionNotice
+            tone="error"
+            message={bindError}
+            onDismiss={clearBindError}
+          />
+        ) : null}
+      </View>
+    </BottomSheetModal>
+  );
+}
+
+const styles = StyleSheet.create({
+  body: {
+    gap: SPACING.md,
+    paddingBottom: SPACING.sm,
+  },
+  codeBox: {
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
+    backgroundColor: COLORS.surfaceSoft,
+    paddingVertical: SPACING.lg,
+    paddingHorizontal: SPACING.xl,
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  codeLabel: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.textMuted,
+  },
+  codeValue: {
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: 3,
+    fontVariant: ['tabular-nums'],
+  },
+  desc: {
+    ...TYPOGRAPHY.body,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  footerActions: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  flexBtn: {
+    flex: 1,
+  },
+  cancelBtn: {
+    paddingHorizontal: SPACING.lg,
+  },
+});
