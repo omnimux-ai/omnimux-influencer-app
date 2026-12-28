@@ -1,3 +1,4 @@
+import { DEFAULT_MEDIA_BASE_URL } from './media-url';
 import { isLocalImportedTask } from './local-works';
 import { RESEARCH_MEDIA_PATH } from './research-video';
 import type { InfluencerTask, StreamerIdentity } from './types';
@@ -241,7 +242,11 @@ const GATEWAY_EXPLORE_MEDIA_PREFIX = '/api/influencer/explore/media/';
  * Checks whether a reference video URL is already an owned gateway-hosted file,
  * explore catalog video, or task artifact (never a transient /api/research/v1/media proxy URL or third-party CDN link).
  */
-export function isOwnedGatewayReferenceUrl(targetUrl: string, apiBaseUrl: string): boolean {
+export function isOwnedGatewayReferenceUrl(
+  targetUrl: string,
+  apiBaseUrl: string,
+  mediaBaseUrl: string = DEFAULT_MEDIA_BASE_URL,
+): boolean {
   try {
     const target = new URL(targetUrl.trim());
     if ((target.protocol !== 'http:' && target.protocol !== 'https:') || target.username !== '' || target.password !== '') {
@@ -250,8 +255,15 @@ export function isOwnedGatewayReferenceUrl(targetUrl: string, apiBaseUrl: string
     if (target.pathname === RESEARCH_MEDIA_PATH) {
       return false;
     }
-    if (target.protocol === 'https:' && target.hostname.toLowerCase() === 'files.omnimux.ai') {
-      return true;
+    if (target.protocol === 'https:') {
+      try {
+        const media = new URL(mediaBaseUrl.trim());
+        if (media.protocol === 'https:' && target.origin.toLowerCase() === media.origin.toLowerCase()) {
+          return true;
+        }
+      } catch {
+        // Ignore invalid mediaBaseUrl and fall through to gateway origin checks.
+      }
     }
     const base = new URL(apiBaseUrl.trim());
     return (

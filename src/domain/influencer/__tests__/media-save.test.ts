@@ -48,6 +48,34 @@ describe('media save domain helpers', () => {
     expect(isOwnedGatewayReferenceUrl('https://omnimux.ai/api/research/v1/media?p=douyin&t=video', 'https://omnimux.ai')).toBe(false);
     expect(isOwnedGatewayReferenceUrl('https://cdn.example.com/clip.mp4', 'https://omnimux.ai')).toBe(false);
     expect(isOwnedGatewayReferenceUrl('https://user:pass@files.omnimux.ai/clip.mp4', 'https://omnimux.ai')).toBe(false);
+    expect(
+      isOwnedGatewayReferenceUrl(
+        'https://media.shuangziyun.cn/influencer/catalog/app/media/clip.mp4',
+        'https://api.shuangziyun.cn',
+        'https://media.shuangziyun.cn',
+      ),
+    ).toBe(true);
+    expect(
+      isOwnedGatewayReferenceUrl(
+        'https://files.omnimux.ai/influencer/catalog/app/media/clip.mp4',
+        'https://api.shuangziyun.cn',
+        'https://media.shuangziyun.cn',
+      ),
+    ).toBe(false);
+    expect(
+      isOwnedGatewayReferenceUrl(
+        'http://media.shuangziyun.cn/influencer/catalog/app/media/clip.mp4',
+        'https://api.shuangziyun.cn',
+        'https://media.shuangziyun.cn',
+      ),
+    ).toBe(false);
+    expect(
+      isOwnedGatewayReferenceUrl(
+        'https://user:pass@media.shuangziyun.cn/influencer/catalog/app/media/clip.mp4',
+        'https://api.shuangziyun.cn',
+        'https://media.shuangziyun.cn',
+      ),
+    ).toBe(false);
   });
 
   it('detects direct MP4/MOV URLs while rejecting short share links', () => {
