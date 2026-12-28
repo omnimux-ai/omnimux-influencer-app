@@ -1,7 +1,11 @@
 import { getFemalePropMediaAsset } from '@/assets/female-prop-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import type { AppBillingCatalog, AppBillingProduct } from '@/domain/influencer/app-billing';
-import type { AppReferralMe } from '@/domain/influencer/app-referral';
+import {
+  DEFAULT_REFERRAL_MAX_INVITES,
+  DEFAULT_REFERRAL_REWARD_CREDITS,
+  type AppReferralMe,
+} from '@/domain/influencer/app-referral';
 import { FEMALE_PROPS, type FemalePropCategoryId } from '@/domain/influencer/female-props';
 import type { TemplateFramingTag } from '@/domain/influencer/recommendation-taxonomy';
 import type {
@@ -632,21 +636,21 @@ export function createInitialMockReferralMe(
     campaign: {
       code: 'starmiro_launch_2026',
       title: '邀请好友得星钻',
-      inviter_reward_credits: 20,
-      invitee_reward_credits: 20,
-      max_rewards_per_inviter: 20,
+      inviter_reward_credits: DEFAULT_REFERRAL_REWARD_CREDITS,
+      invitee_reward_credits: DEFAULT_REFERRAL_REWARD_CREDITS,
+      max_rewards_per_inviter: DEFAULT_REFERRAL_MAX_INVITES,
       bind_window_hours: 24,
       budget_exhausted: false,
       ends_at: nowSec + 30 * 24 * 3600,
     },
     my_code: 'STAR2345',
     share_url: 'https://xingjingpai.pages.dev/?ref=STAR2345',
-    share_token_text: '星镜拍邀请码 STAR2345 完成首张定妆双方各得 20 星钻',
+    share_token_text: '星镜拍邀请码 STAR2345 完成首张定妆双方各得 50 星钻',
     stats: {
       rewarded_count: 2,
       pending_count: 1,
-      remaining_quota_count: 18,
-      total_earned_credits: 40,
+      remaining_quota_count: 1,
+      total_earned_credits: 100,
     },
     my_binding: {
       bound: false,
@@ -666,7 +670,7 @@ export function createInitialMockReferralMe(
         id: 102,
         invitee_label: '陈*',
         status: 'rewarded',
-        reward_credits: 20,
+        reward_credits: DEFAULT_REFERRAL_REWARD_CREDITS,
         bound_at: nowSec - 2 * 24 * 3600,
         rewarded_at: nowSec - 2 * 24 * 3600 + 600,
       },
@@ -674,7 +678,7 @@ export function createInitialMockReferralMe(
         id: 101,
         invitee_label: '周**瑶',
         status: 'rewarded',
-        reward_credits: 20,
+        reward_credits: DEFAULT_REFERRAL_REWARD_CREDITS,
         bound_at: nowSec - 4 * 24 * 3600,
         rewarded_at: nowSec - 4 * 24 * 3600 + 900,
       },

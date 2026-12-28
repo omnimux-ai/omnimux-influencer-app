@@ -1,7 +1,7 @@
 export const REFERRAL_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const REFERRAL_CODE_LENGTH = 8;
-export const DEFAULT_REFERRAL_REWARD_CREDITS = 20;
-export const DEFAULT_REFERRAL_MAX_INVITES = 20;
+export const DEFAULT_REFERRAL_REWARD_CREDITS = 50;
+export const DEFAULT_REFERRAL_MAX_INVITES = 3;
 export const DEFAULT_REFERRAL_BIND_WINDOW_HOURS = 24;
 
 export type AppReferralBindingStatus = 'pending_activation' | 'rewarded' | 'rejected';

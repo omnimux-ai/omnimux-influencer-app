@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { ModalActionNotice } from '@/components/ui/ModalActionNotice';
+import { DEFAULT_REFERRAL_REWARD_CREDITS } from '@/domain/influencer/app-referral';
 import { useAuthStore } from '@/stores/auth-store';
 import { useReferralStore } from '@/stores/referral-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -27,7 +28,10 @@ export function InviteBindSheet() {
   const dismissPrompt = useReferralStore((s) => s.dismissPrompt);
   const clearBindError = useReferralStore((s) => s.clearBindError);
 
-  const rewardCredits = Math.max(0, Math.round(summary?.campaign?.invitee_reward_credits ?? 20));
+  const rewardCredits = Math.max(
+    0,
+    Math.round(summary?.campaign?.invitee_reward_credits ?? DEFAULT_REFERRAL_REWARD_CREDITS),
+  );
 
   const handleConfirmBind = async () => {
     if (!pendingCode || bindingSubmitting) return;
