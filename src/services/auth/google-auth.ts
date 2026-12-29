@@ -6,6 +6,19 @@ import {
   getGoogleIosClientId,
   getGoogleWebClientId,
 } from '@/config/env';
+import {
+  base64ToBase64Url,
+  buildGooglePkceAuthUrl,
+  buildReversedClientIdScheme,
+  bytesToBase64Url,
+  parseGoogleOAuthCallbackUrl,
+} from '@/domain/influencer/google-oauth';
+import {
+  DEFAULT_MUTATION_TIMEOUT_MS,
+  fetchWithTimeout,
+} from '@/domain/influencer/network-resilience';
+
+const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 
 export type GoogleNativeAuthResult =
   | {
@@ -20,44 +33,50 @@ export type GoogleNativeAuthResult =
       status: 'fallback_browser';
     };
 
-function buildReversedClientIdScheme(iosClientId: string): string | null {
-  const suffix = '.apps.googleusercontent.com';
-  if (!iosClientId.endsWith(suffix)) {
-    return null;
-  }
-  const prefix = iosClientId.slice(0, -suffix.length).trim();
-  if (!prefix || !/^[A-Za-z0-9-]+$/.test(prefix)) {
-    return null;
-  }
-  return `com.googleusercontent.apps.${prefix}`;
-}
-
-function readHashOrQueryParam(url: string, key: string): string | null {
-  const hashIndex = url.indexOf('#');
-  if (hashIndex !== -1) {
-    const hashParams = new URLSearchParams(url.slice(hashIndex + 1));
-    const val = hashParams.get(key);
-    if (val) return val;
-  }
-  try {
-    const parsed = new URL(url);
-    return parsed.searchParams.get(key);
-  } catch {
-    return null;
-  }
-}
-
 async function createRandomHex(byteLength = 32): Promise<string> {
   const bytes = await Crypto.getRandomBytesAsync(byteLength);
   let out = '';
   for (let i = 0; i < bytes.length; i += 1) {
-    out += bytes[i].toString(16).padStart(2, '0');
+    out += bytes[i]!.toString(16).padStart(2, '0');
   }
   return out;
 }
 
+async function exchangeGoogleAuthCodeForIdToken(params: {
+  clientId: string;
+  code: string;
+  codeVerifier: string;
+  redirectUri: string;
+}): Promise<string> {
+  const form = new URLSearchParams({
+    grant_type: 'authorization_code',
+    client_id: params.clientId,
+    code: params.code,
+    code_verifier: params.codeVerifier,
+    redirect_uri: params.redirectUri,
+  });
+  const res = await fetchWithTimeout(
+    GOOGLE_TOKEN_ENDPOINT,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    },
+    DEFAULT_MUTATION_TIMEOUT_MS,
+  );
+  const parsed = (await res.json().catch(() => ({}))) as {
+    id_token?: unknown;
+    error?: unknown;
+  };
+  const idToken = typeof parsed.id_token === 'string' ? parsed.id_token.trim() : '';
+  if (!res.ok || !idToken) {
+    throw new Error('Invalid Google ID token');
+  }
+  return idToken;
+}
+
 /**
- * Initiates Google OpenID Connect sign-in through ASWebAuthenticationSession / Custom Tabs.
+ * Initiates Google OpenID Connect sign-in using Authorization Code + PKCE (S256).
  * Falls back cleanly to Gateway device-flow browser sign-in when mobile client IDs are not configured.
  */
 export async function authorizeWithGoogleOidc(): Promise<GoogleNativeAuthResult> {
@@ -80,17 +99,20 @@ export async function authorizeWithGoogleOidc(): Promise<GoogleNativeAuthResult>
   const state = await createRandomHex(16);
   const rawNonce = await createRandomHex(24);
   const nonceHash = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, rawNonce);
+  const codeVerifier = bytesToBase64Url(await Crypto.getRandomBytesAsync(32));
+  const codeChallenge = base64ToBase64Url(
+    await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, codeVerifier, {
+      encoding: Crypto.CryptoEncoding.BASE64,
+    }),
+  );
 
-  const authParams = new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    response_type: 'id_token',
-    scope: 'openid email profile',
+  const authUrl = buildGooglePkceAuthUrl({
+    clientId,
+    redirectUri,
     state,
-    nonce: nonceHash,
-    prompt: 'select_account',
+    nonceHash,
+    codeChallenge,
   });
-  const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${authParams.toString()}`;
 
   const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUri);
   if (result.type === 'cancel' || result.type === 'dismiss') {
@@ -100,21 +122,20 @@ export async function authorizeWithGoogleOidc(): Promise<GoogleNativeAuthResult>
     throw new Error('Google sign-in did not complete. Please try again.');
   }
 
-  const returnedState = readHashOrQueryParam(result.url, 'state');
-  if (!returnedState || returnedState !== state) {
-    throw new Error('Google sign-in security check failed. Please try again.');
-  }
-  const errorParam = readHashOrQueryParam(result.url, 'error');
-  if (errorParam === 'access_denied') {
+  const callback = parseGoogleOAuthCallbackUrl(result.url, state);
+  if (callback.status === 'cancelled') {
     return { status: 'cancelled' };
   }
-  if (errorParam) {
-    throw new Error(`Google sign-in failed (${errorParam}).`);
+  if (callback.status === 'error') {
+    throw new Error(callback.message);
   }
-  const idToken = readHashOrQueryParam(result.url, 'id_token')?.trim();
-  if (!idToken) {
-    throw new Error('Invalid Google ID token');
-  }
+
+  const idToken = await exchangeGoogleAuthCodeForIdToken({
+    clientId,
+    code: callback.code,
+    codeVerifier,
+    redirectUri,
+  });
   return {
     status: 'authorized',
     idToken,

@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { getApiBaseUrl, getAppEdition } from '@/config/env';
+import { tActive } from '@/i18n/translate';
 import {
   normalizeAccountOrigin,
   normalizeStoredAccountKey,
@@ -223,7 +224,7 @@ export async function startDeviceLogin(opts?: {
     );
   } catch (error) {
     if (isRequestTimeoutError(error)) {
-      throw new Error('登录服务连接超时，请稍后重试');
+      throw new Error(tActive('store.auth.deviceLoginTimeout'));
     }
     throw error;
   }
@@ -233,7 +234,7 @@ export async function startDeviceLogin(opts?: {
     data?: DeviceCodeStart;
   };
   if (!res.ok || !body.success || !body.data) {
-    throw new Error(body.message || '无法发起设备登录，请稍后重试');
+    throw new Error(body.message || tActive('store.auth.deviceLoginFailed'));
   }
   return body.data;
 }

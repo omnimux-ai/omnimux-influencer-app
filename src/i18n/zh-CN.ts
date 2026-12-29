@@ -1004,6 +1004,8 @@ export const ZH_CN_MESSAGES = {
   'store.auth.requestEmailFirst': '请先获取邮箱验证码',
   'store.auth.wechatMissingCred': '未获取到微信授权凭据，请重试',
   'store.auth.wechatUnsupported': '当前版本不支持微信登录',
+  'store.auth.deviceLoginTimeout': '登录服务连接超时，请稍后重试',
+  'store.auth.deviceLoginFailed': '无法发起设备登录，请稍后重试',
   'store.wb.imageValidateFailed': '图片校验失败',
   'store.wb.imageUploadFailed': '图片上传失败，请重新选择图片',
   'store.wb.livePickRealImage': 'Live 模式请选取真实图片文件',

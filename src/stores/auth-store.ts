@@ -300,6 +300,19 @@ async function fetchOptionalAppBilling(
   };
 }
 
+function resolveMaskedEmail(
+  me: { email_masked?: string; email?: string },
+  fallback?: string,
+): string | null {
+  if (me.email_masked) return me.email_masked;
+  if (fallback) return fallback;
+  if (me.email) {
+    const masked = maskEmailDisplay(me.email);
+    return masked || null;
+  }
+  return null;
+}
+
 async function completeNativeAuthSession(
   outcome: NativeAuthLoginOutcome,
   flowEpoch: number,
@@ -334,7 +347,7 @@ async function completeNativeAuthSession(
     isAdmin: isAdminUserRole(me.role),
     canPublishTemplates: hasAdminTemplatePublishPermission(me),
     phoneMasked: me.phone_masked || outcome.user.phone_masked || null,
-    emailMasked: me.email_masked || outcome.user.email_masked || null,
+    emailMasked: resolveMaskedEmail(me, outcome.user.email_masked),
     wechatOpenBound: Boolean(me.wechat_open_bound ?? outcome.user.wechat_open_bound),
     googleBound: Boolean(me.google_bound ?? outcome.user.google_bound),
     appleBound: Boolean(me.apple_bound ?? outcome.user.apple_bound),
@@ -503,7 +516,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
         phoneMasked: me.phone_masked || null,
-        emailMasked: me.email_masked || null,
+        emailMasked: resolveMaskedEmail(me),
         wechatOpenBound: Boolean(me.wechat_open_bound),
         googleBound: Boolean(me.google_bound),
         appleBound: Boolean(me.apple_bound),
@@ -534,7 +547,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           isAdmin: false,
           canPublishTemplates: false,
           phoneMasked: null,
+          emailMasked: null,
           wechatOpenBound: false,
+          googleBound: false,
           appleBound: false,
           credits: 0,
           rawQuota: 0,
@@ -879,7 +894,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
         phoneMasked: me.phone_masked || null,
-        emailMasked: me.email_masked || null,
+        emailMasked: resolveMaskedEmail(me),
         wechatOpenBound: Boolean(me.wechat_open_bound),
         googleBound: Boolean(me.google_bound),
         appleBound: Boolean(me.apple_bound),
@@ -1046,7 +1061,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: true,
         phoneMasked: me.phone_masked || null,
-        emailMasked: me.email_masked || null,
+        emailMasked: resolveMaskedEmail(me),
         wechatOpenBound: Boolean(me.wechat_open_bound),
         googleBound: Boolean(me.google_bound),
         appleBound: Boolean(me.apple_bound),
@@ -1095,7 +1110,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         cooldown: sent.cooldown,
       };
     } catch (err) {
-      return { ok: false, error: formatNativeAuthErrorMessage(err) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot()) };
     }
   },
 
@@ -1138,7 +1153,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
-      return { ok: false, error: formatNativeAuthErrorMessage(err) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
@@ -1307,7 +1322,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
-      return { ok: false, error: formatNativeAuthErrorMessage(err) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
@@ -1342,7 +1357,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (precheck === 'unconfigured' || !appId) {
       return {
         ok: false,
-        error: formatNativeAuthErrorMessage(new Error('WeChat app ID is not configured')),
+        error: formatNativeAuthErrorMessage(
+          new Error('WeChat app ID is not configured'),
+          getActiveLocaleSnapshot(),
+        ),
       };
     }
     const universalLink = getWeChatUniversalLink();
@@ -1376,7 +1394,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, cancelled: true };
       }
-      return { ok: false, error: formatNativeAuthErrorMessage(err) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
@@ -1410,7 +1428,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
-      return { ok: false, error: formatNativeAuthErrorMessage(err) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
@@ -1456,7 +1474,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, cancelled: true };
       }
-      return { ok: false, error: formatNativeAuthErrorMessage(err) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
@@ -1566,7 +1584,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAdmin: isAdminUserRole(me.role),
         canPublishTemplates: hasAdminTemplatePublishPermission(me),
         phoneMasked: me.phone_masked || null,
-        emailMasked: me.email_masked || null,
+        emailMasked: resolveMaskedEmail(me),
         wechatOpenBound: Boolean(me.wechat_open_bound),
         googleBound: Boolean(me.google_bound),
         appleBound: Boolean(me.apple_bound),

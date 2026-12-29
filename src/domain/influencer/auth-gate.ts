@@ -144,11 +144,18 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-export function parseNativeAuthLoginResponse(raw: unknown): NativeAuthLoginOutcome {
+export function parseNativeAuthLoginResponse(
+  raw: unknown,
+  locale: AppLocale = 'zh-CN',
+): NativeAuthLoginOutcome {
   const root = asRecord(raw);
   const payload = asRecord(root?.data) ?? root;
   if (!payload) {
-    throw new Error('登录响应异常，请稍后重试');
+    throw new Error(
+      locale === 'en'
+        ? 'Unexpected sign-in response. Please try again.'
+        : '登录响应异常，请稍后重试',
+    );
   }
 
   const accessToken =
@@ -199,11 +206,18 @@ export function parseNativeAuthLoginResponse(raw: unknown): NativeAuthLoginOutco
   if (looksLikeMfaChallenge) {
     return {
       kind: 'mfa_required',
-      message: '当前账号已开启双重验证，请使用浏览器授权登录',
+      message:
+        locale === 'en'
+          ? 'Two-factor authentication is enabled. Please sign in via browser.'
+          : '当前账号已开启双重验证，请使用浏览器授权登录',
     };
   }
 
-  throw new Error('登录响应异常，请稍后重试');
+  throw new Error(
+    locale === 'en'
+      ? 'Unexpected sign-in response. Please try again.'
+      : '登录响应异常，请稍后重试',
+  );
 }
 
 const NATIVE_AUTH_ERROR_MAP_ZH: readonly (readonly [string, string])[] = [
@@ -221,6 +235,11 @@ const NATIVE_AUTH_ERROR_MAP_ZH: readonly (readonly [string, string])[] = [
   ['invalid parameters', '手机号或验证码格式不正确'],
   ['failed to send verification code', '验证码发送失败，请稍后重试'],
   ['invalid credentials', '登录凭据无效或已过期，请重试'],
+  ['http_404', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
+  ['http_501', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
+  ['invalid url', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
+  ['multiple accounts share this email', '该邮箱关联了多个账号，请使用浏览器授权登录'],
+  ['not allowed by the administrator', '该邮箱域名暂不支持登录，请更换邮箱或使用其他方式'],
   ['wechat login and registration has not been enabled', '当前暂未开放微信登录，请改用手机号验证码或 Apple 登录'],
   ['login and registration has not been enabled', '当前暂未开放该登录方式'],
   ['apple authentication is not enabled', '当前暂未开放 Apple 登录，请使用验证码或网页授权登录'],
@@ -268,6 +287,9 @@ const NATIVE_AUTH_ERROR_MAP_EN: readonly (readonly [string, string])[] = [
   ['authorizationerror error 1004', 'Apple sign-in request failed. Check your connection and try again.'],
   ['http_404', 'This sign-in method is not enabled yet. Please use Apple or browser sign-in.'],
   ['http_501', 'This sign-in method is not enabled yet. Please use Apple or browser sign-in.'],
+  ['invalid url', 'This sign-in method is not enabled yet. Please use Apple or browser sign-in.'],
+  ['multiple accounts share this email', 'Multiple accounts share this email. Please sign in via browser.'],
+  ['not allowed by the administrator', 'This email domain is not allowed. Try another email or sign-in method.'],
   ['request_timeout', 'Request timed out. Please try again.'],
 ];
 

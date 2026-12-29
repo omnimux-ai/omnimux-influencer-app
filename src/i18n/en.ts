@@ -1006,6 +1006,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'store.auth.requestEmailFirst': 'Request a verification code first',
   'store.auth.wechatMissingCred': 'Missing WeChat credential. Please retry.',
   'store.auth.wechatUnsupported': 'WeChat Sign-In is not available in this edition',
+  'store.auth.deviceLoginTimeout': 'Sign-in service timed out. Please try again.',
+  'store.auth.deviceLoginFailed': 'Unable to start browser sign-in. Please try again.',
   'store.wb.imageValidateFailed': 'Image validation failed',
   'store.wb.imageUploadFailed': 'Image upload failed. Please pick another photo.',
   'store.wb.livePickRealImage': 'Please select a valid image file',
