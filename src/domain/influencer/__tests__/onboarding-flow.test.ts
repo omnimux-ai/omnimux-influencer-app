@@ -23,10 +23,9 @@ const readRepoFile = (relPath: string) =>
 
 describe('M2 creator onboarding flow contracts', () => {
   it('wires fullscreen welcome screen with bundled hero backdrop and 2-step women-only onboarding sheet without middle dots or misleading free-video copy', async () => {
-    const [sheetSrc, readySrc, guideSrc, layoutSrc] = await Promise.all([
+    const [sheetSrc, readySrc, layoutSrc] = await Promise.all([
       readRepoFile('src/components/onboarding/CreatorOnboardingSheet.tsx'),
       readRepoFile('src/components/onboarding/OnboardingPortraitReadySheet.tsx'),
-      readRepoFile('src/components/onboarding/FreeMultiviewGuideSheet.tsx'),
       readRepoFile('app/_layout.tsx'),
     ]);
 
@@ -118,7 +117,9 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(readySrc).not.toContain('先拍一条试试');
     expect(readySrc).not.toContain('·');
 
-    expect(guideSrc).toContain('CreatorOnboardingSheet');
+    expect(layoutSrc).toContain('<CreatorOnboardingSheet />');
+    expect(layoutSrc).not.toContain('FreeMultiviewGuideSheet');
+    expect(sheetSrc).toContain("t('onboarding.skip')");
     expect(layoutSrc).toContain('OnboardingPortraitReadySheet');
     expect(layoutSrc).toContain('feedEventQueue.flush()');
   });

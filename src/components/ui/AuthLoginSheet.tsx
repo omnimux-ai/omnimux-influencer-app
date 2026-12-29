@@ -252,6 +252,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
         }
         setChallengeToken(result.challengeToken);
         startOtpCooldown(activeSession, result.cooldown);
+        setTimeout(() => otpInputRef.current?.focus(), 80);
         if (dataMode === 'mock') {
           setAuthFeedback({ kind: 'ok', text: t('auth.mockEmailSent') });
         }
@@ -277,6 +278,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
       }
       setChallengeToken(result.challengeToken);
       startOtpCooldown(activeSession, result.cooldown);
+      setTimeout(() => otpInputRef.current?.focus(), 80);
       if (dataMode === 'mock') {
         setAuthFeedback({ kind: 'ok', text: '演示模式已模拟发送验证码，请输入任意 6 位数字' });
       }
@@ -616,6 +618,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
       visible={loginGateOpen}
       title={loginCopy.title}
       presentation="overlay"
+      dismissible={!loginBusy && !sendingCode}
       onClose={closeLoginGate}
       overlay={
         <AuthConsentSheet

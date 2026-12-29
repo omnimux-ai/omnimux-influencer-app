@@ -1093,7 +1093,7 @@ export default function HomeScreen() {
     if (pendingNavTimerRef.current) {
       clearTimeout(pendingNavTimerRef.current);
     }
-    pendingNavTimerRef.current = setTimeout(flushPendingRemake, Platform.OS === 'ios' ? 360 : 60);
+    pendingNavTimerRef.current = setTimeout(flushPendingRemake, Platform.OS === 'ios' ? 200 : 16);
   };
 
   const heroHeight = resolveHeroHeight(insets.top, windowHeight);

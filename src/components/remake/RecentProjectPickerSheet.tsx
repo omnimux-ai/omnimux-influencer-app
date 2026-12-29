@@ -122,6 +122,9 @@ interface AlbumSnapshot {
   hasMore: boolean;
 }
 
+// Cache the first album page snapshot across sheet opens for instant reopen rendering.
+let cachedAlbumSnapshot: AlbumSnapshot | null = null;
+
 async function loadAlbumFirstPageSnapshot(requestIfUndetermined: boolean): Promise<AlbumSnapshot> {
   try {
     const perm = await ensureAlbumVideoReadPermission({ requestIfUndetermined });
@@ -201,11 +204,17 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   const [manualRefreshingTemplates, setManualRefreshingTemplates] = useState(false);
   const [gridWidth, setGridWidth] = useState(() => Math.min(windowWidth, 430));
 
-  const [permissionState, setPermissionState] = useState<AlbumPermissionState>('loading');
-  const [canAskAgain, setCanAskAgain] = useState(true);
-  const [albumVideos, setAlbumVideos] = useState<AlbumVideoSummary[]>([]);
-  const [hasMoreAlbum, setHasMoreAlbum] = useState(false);
-  const [loadingAlbum, setLoadingAlbum] = useState(() => Platform.OS !== 'web');
+  const [permissionState, setPermissionState] = useState<AlbumPermissionState>(
+    () => cachedAlbumSnapshot?.permissionState ?? 'loading',
+  );
+  const [canAskAgain, setCanAskAgain] = useState(() => cachedAlbumSnapshot?.canAskAgain ?? true);
+  const [albumVideos, setAlbumVideos] = useState<AlbumVideoSummary[]>(
+    () => cachedAlbumSnapshot?.items ?? [],
+  );
+  const [hasMoreAlbum, setHasMoreAlbum] = useState(() => cachedAlbumSnapshot?.hasMore ?? false);
+  const [loadingAlbum, setLoadingAlbum] = useState(
+    () => Platform.OS !== 'web' && !cachedAlbumSnapshot,
+  );
   const [loadingMoreAlbum, setLoadingMoreAlbum] = useState(false);
   const [resolvingSelection, setResolvingSelection] = useState(false);
   const [pickingSystemAlbum, setPickingSystemAlbum] = useState(false);
@@ -216,7 +225,17 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   const [linkError, setLinkError] = useState<string | null>(null);
 
   const epochRef = useRef(0);
-  const albumOffsetRef = useRef(0);
+  const albumOffsetRef = useRef(cachedAlbumSnapshot?.items.length ?? 0);
+  const albumLoadedRef = useRef(Boolean(cachedAlbumSnapshot));
+  const resolveSeqRef = useRef(0);
+  const preResolvedRef = useRef<
+    Map<
+      string,
+      Promise<
+        { ok: true; video: MediaVideoMeta; trimmedNotice: boolean } | { ok: false; reason: string }
+      >
+    >
+  >(new Map());
   const templateListRef = useRef<FlatList<HeroTemplateItem[]> | null>(null);
   const recentListRef = useRef<FlatList<RecentProjectItem> | null>(null);
   const onCloseRef = useRef(props.onClose);
@@ -240,6 +259,8 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   }, []);
 
   const applyAlbumSnapshot = useCallback((snapshot: AlbumSnapshot) => {
+    cachedAlbumSnapshot = snapshot;
+    albumLoadedRef.current = true;
     albumOffsetRef.current = snapshot.items.length;
     setPermissionState(snapshot.permissionState);
     setCanAskAgain(snapshot.canAskAgain);
@@ -289,17 +310,18 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
   }, [loadingAlbum, loadingMoreAlbum, hasMoreAlbum, permissionState]);
 
   useEffect(() => {
-    let active = true;
+    if (primaryTab !== 'album' || Platform.OS === 'web') return;
+    let isMounted = true;
     const reqEpoch = ++epochRef.current;
-    void loadAlbumFirstPageSnapshot(true).then((snapshot) => {
-      if (!active || epochRef.current !== reqEpoch) return;
+    void loadAlbumFirstPageSnapshot(!albumLoadedRef.current).then((snapshot) => {
+      if (!isMounted || epochRef.current !== reqEpoch) return;
       applyAlbumSnapshot(snapshot);
     });
     return () => {
-      active = false;
+      isMounted = false;
       epochRef.current += 1;
     };
-  }, [applyAlbumSnapshot]);
+  }, [applyAlbumSnapshot, primaryTab]);
 
   useEffect(() => {
     if (permissionState !== 'granted' && permissionState !== 'limited') return;
@@ -312,12 +334,14 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
     if (Platform.OS === 'web' || !active) return;
     Keyboard.dismiss();
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (linkImporting || resolvingSelection) return true;
+      if (linkImporting) return true;
+      resolveSeqRef.current += 1;
+      setResolvingSelection(false);
       onCloseRef.current();
       return true;
     });
     return () => sub.remove();
-  }, [active, linkImporting, resolvingSelection]);
+  }, [active, linkImporting]);
 
   const gridItems = useMemo(() => {
     if (primaryTab !== 'album') return [];
@@ -693,7 +717,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
       }
       pendingTemplateTimerRef.current = setTimeout(
         flushPendingTemplateSelect,
-        Platform.OS === 'ios' ? 320 : 60,
+        16,
       );
     },
     [flushPendingTemplateSelect],
@@ -768,16 +792,22 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
       return;
     }
 
+    const reqSeq = ++resolveSeqRef.current;
     setResolvingSelection(true);
     try {
-      const resolved = await resolveAlbumVideoToRefMeta(selectedItem.album, dataMode);
+      const cachedPromise = preResolvedRef.current.get(selectedItem.album.id);
+      const resolved = await (cachedPromise ??
+        resolveAlbumVideoToRefMeta(selectedItem.album, dataMode));
+      if (reqSeq !== resolveSeqRef.current) return;
       if (!resolved.ok) {
         showToast(resolved.reason, 'error');
         return;
       }
       props.onSelectVideo(resolved.video, { trimmedNotice: resolved.trimmedNotice });
     } finally {
-      setResolvingSelection(false);
+      if (reqSeq === resolveSeqRef.current) {
+        setResolvingSelection(false);
+      }
     }
   };
 
@@ -822,7 +852,16 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
             return;
           }
           void Haptics.selectionAsync().catch(() => undefined);
-          setSelectedKey((prev) => (prev === item.key ? null : item.key));
+          setSelectedKey((prev) => {
+            const next = prev === item.key ? null : item.key;
+            if (next && item.kind === 'album' && !preResolvedRef.current.has(item.album.id)) {
+              preResolvedRef.current.set(
+                item.album.id,
+                resolveAlbumVideoToRefMeta(item.album, dataMode),
+              );
+            }
+            return next;
+          });
         }}
         style={({ pressed }) => [
           styles.tile,
@@ -1017,8 +1056,12 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
             accessibilityRole="button"
             accessibilityLabel={t('refPicker.closeA11y')}
             hitSlop={6}
-            disabled={linkImporting || resolvingSelection}
-            onPress={props.onClose}
+            disabled={linkImporting}
+            onPress={() => {
+              resolveSeqRef.current += 1;
+              setResolvingSelection(false);
+              props.onClose();
+            }}
             style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
           >
             <X size={22} color={COLORS.textPrimary} />
@@ -1034,9 +1077,13 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                   accessibilityRole="tab"
                   accessibilityState={{ selected: active }}
                   accessibilityLabel={tabLabel}
-                  disabled={linkImporting || resolvingSelection}
+                  disabled={linkImporting}
                   onPress={() => {
                     if (tab.id === primaryTab) return;
+                    if (resolvingSelection) {
+                      resolveSeqRef.current += 1;
+                      setResolvingSelection(false);
+                    }
                     if (primaryTab === 'link') {
                       Keyboard.dismiss();
                     }
@@ -1124,7 +1171,7 @@ function RecentProjectPickerContent(props: RecentProjectPickerSheetProps) {
                   accessibilityLabel={t('home.searchTemplatesA11y')}
                   hitSlop={4}
                   haptic
-                  disabled={linkImporting || resolvingSelection}
+                  disabled={linkImporting}
                   onPress={props.onOpenTemplateSearch}
                   style={styles.templateSearchBtn}
                   pressedStyle={styles.templateSearchBtnPressed}

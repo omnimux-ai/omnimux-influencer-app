@@ -60,6 +60,20 @@ export default function MeScreen() {
   const phoneMasked = useAuthStore((s) => s.phoneMasked);
   const emailMasked = useAuthStore((s) => s.emailMasked);
   const credits = useAuthStore((s) => s.credits);
+  const billingMe = useAuthStore((s) => s.billingMe);
+  const activeSubscription =
+    billingMe?.subscription &&
+    (billingMe.subscription.status === 'active' ||
+      billingMe.subscription.status === 'in_grace')
+      ? billingMe.subscription
+      : null;
+  const formattedCredits = (() => {
+    const val = isGuest ? 0 : credits;
+    const rounded = Math.round(val * 100) / 100;
+    return Number.isInteger(rounded)
+      ? String(rounded)
+      : rounded.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  })();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isAdmin = useAuthStore((s) => s.isAdmin);
   const canPublishTemplates = useAuthStore((s) => s.canPublishTemplates);
@@ -273,10 +287,17 @@ export default function MeScreen() {
         ) : null}
 
         <View style={styles.walletCard}>
-          <Text style={styles.walletLabel}>{t('currency.balanceLabel')}</Text>
+          <View style={styles.walletLabelRow}>
+            <Text style={styles.walletLabel}>{t('currency.balanceLabel')}</Text>
+            {activeSubscription ? (
+              <Text style={[styles.subBadgeText, { color: accent.primary }]}>
+                {t('me.subscriptionActive')}
+              </Text>
+            ) : null}
+          </View>
           <View style={styles.walletValueRow}>
             <Gem size={24} color={accent.primary} />
-            <Text style={styles.walletNum}>{isGuest ? 0 : credits}</Text>
+            <Text style={styles.walletNum}>{formattedCredits}</Text>
           </View>
           <InkButton
             label={t('currency.topUp')}
@@ -591,7 +612,11 @@ export default function MeScreen() {
           accessibilityRole="button"
           accessibilityLabel={t('me.versionInfoA11y')}
           onPress={handleVersionTap}
-          onLongPress={() => setDevPanelOpen((v) => !v)}
+          onLongPress={
+            typeof __DEV__ !== 'undefined' && __DEV__
+              ? () => setDevPanelOpen((v) => !v)
+              : undefined
+          }
           style={styles.versionFoot}
         >
           <Text style={styles.versionText}>{`${isGlobalEdition ? t('brand.name.global') : t('brand.name.cn')} ${appVersion}`}</Text>
@@ -696,10 +721,20 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceCard,
     gap: 12,
   },
+  walletLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   walletLabel: {
     ...TYPOGRAPHY.caption,
     fontWeight: '500',
     color: COLORS.textSecondary,
+  },
+  subBadgeText: {
+    ...TYPOGRAPHY.micro,
+    fontWeight: '600',
   },
   walletValueRow: {
     flexDirection: 'row',

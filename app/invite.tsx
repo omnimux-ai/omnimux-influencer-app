@@ -1,7 +1,16 @@
 import { useIsFocused } from 'expo-router';
 import { Copy, Download, Gem, Share2 } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   InvitePosterCard,
@@ -167,7 +176,10 @@ export default function InviteScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={styles.root}
+    >
       <OverlayHeader title={t('invite.title')} leftKind="back" fallbackHref="/me" />
 
       <ScrollView
@@ -397,7 +409,7 @@ export default function InviteScreen() {
           </>
         )}
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

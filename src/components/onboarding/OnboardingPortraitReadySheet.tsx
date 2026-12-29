@@ -1,8 +1,8 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { usePathname, useRouter } from 'expo-router';
-import { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import {
@@ -48,6 +48,8 @@ function OnboardingPortraitReadySheetContent({
   const identities = useWorkbenchStore((s) => s.identities);
   const userPreferences = useWorkbenchStore((s) => s.userPreferences);
   const liveExploreTemplates = useWorkbenchStore((s) => s.liveExploreTemplates);
+  const loadingExplore = useWorkbenchStore((s) => s.loadingExplore);
+  const loadExploreFeed = useWorkbenchStore((s) => s.loadExploreFeed);
   const dislikedTemplateIds = useWorkbenchStore((s) => s.dislikedTemplateIds);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
 
@@ -59,8 +61,14 @@ function OnboardingPortraitReadySheetContent({
     Boolean(readyIdentity) &&
     !loginGateOpen &&
     !paywallOpen &&
-    pathname !== '/identity-studio' &&
-    pathname !== '/remake';
+    pathname === '/';
+
+  useEffect(() => {
+    if (!visible || dataMode !== 'live' || liveExploreTemplates.length > 0 || loadingExplore) {
+      return;
+    }
+    void loadExploreFeed({ category: 'recommended', refresh: false });
+  }, [dataMode, liveExploreTemplates.length, loadExploreFeed, loadingExplore, visible]);
 
   const ahaPicks = useMemo(() => {
     const pool = dataMode === 'live' ? liveExploreTemplates : VIDEO_REF_TEMPLATES;
@@ -200,8 +208,13 @@ function OnboardingPortraitReadySheetContent({
               })}
             </View>
           </>
+        ) : loadingExplore ? (
+          <View style={styles.sectionHeader}>
+            <ActivityIndicator size="small" color={COLORS.textSecondary} />
+            <Text style={styles.emptyHint}>{t('onboarding.readyLoadingTemplates')}</Text>
+          </View>
         ) : (
-          <Text style={styles.emptyHint}>{t('onboarding.readyEmptyHint')}</Text>
+          <Text style={styles.emptyHint}>{t('onboarding.readyEmptyTemplates')}</Text>
         )}
       </View>
     </BottomSheetModal>

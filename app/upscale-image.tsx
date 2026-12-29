@@ -386,27 +386,30 @@ export default function UpscaleImageScreen() {
           </View>
 
           {!upscaleImageSource ? (
-            <View style={styles.emptyBox}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('upscale.pickImageAlbumA11y')}
-                disabled={dispatchingSubmit}
-                onPress={() => void handlePickAlbumImages(false)}
-                style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
-              >
-                <ImagePlus size={15} color={COLORS.textPrimary} />
-                <Text style={styles.emptyBtnText}>{t('common.pickFromAlbum')}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('upscale.pickImageWorksA11y')}
-                disabled={dispatchingSubmit}
-                onPress={() => setWorkPickerOpen(true)}
-                style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
-              >
-                <ImageIcon size={15} color={COLORS.textPrimary} />
-                <Text style={styles.emptyBtnText}>{t('common.pickFromWorks')}</Text>
-              </Pressable>
+            <View style={styles.emptyBoxWrap}>
+              <View style={styles.emptyBox}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('upscale.pickImageAlbumA11y')}
+                  disabled={dispatchingSubmit}
+                  onPress={() => void handlePickAlbumImages(false)}
+                  style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
+                >
+                  <ImagePlus size={15} color={COLORS.textPrimary} />
+                  <Text style={styles.emptyBtnText}>{t('common.pickFromAlbum')}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('upscale.pickImageWorksA11y')}
+                  disabled={dispatchingSubmit}
+                  onPress={() => setWorkPickerOpen(true)}
+                  style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
+                >
+                  <ImageIcon size={15} color={COLORS.textPrimary} />
+                  <Text style={styles.emptyBtnText}>{t('common.pickFromWorks')}</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.prePickHint}>{t('upscale.imagePrePickHint')}</Text>
             </View>
           ) : upscaleImageSource.kind === 'task' ? (
             <View style={styles.filledSingle}>
@@ -766,6 +769,15 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     color: COLORS.textSecondary,
+  },
+  emptyBoxWrap: {
+    gap: 8,
+  },
+  prePickHint: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: COLORS.textMuted,
+    textAlign: 'center',
   },
   emptyBox: {
     flexDirection: 'row',

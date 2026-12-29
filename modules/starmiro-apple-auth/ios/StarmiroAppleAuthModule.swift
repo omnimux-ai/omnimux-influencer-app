@@ -16,6 +16,10 @@ public final class StarmiroAppleAuthModule: Module {
     AsyncFunction("signIn") { (nonceHash: String) async throws -> [String: Any] in
       return try await self.coordinator.signIn(nonceHash: nonceHash)
     }
+
+    AsyncFunction("cancelPending") { () async -> Void in
+      await self.coordinator.cancelPending()
+    }
   }
 }
 
@@ -23,8 +27,15 @@ public final class StarmiroAppleAuthModule: Module {
 private final class AppleSignInCoordinator {
   private var activeSession: AppleSignInSession?
   private var activeController: ASAuthorizationController?
+  private var timeoutTask: Task<Void, Never>?
 
   nonisolated init() {}
+
+  func cancelPending() {
+    timeoutTask?.cancel()
+    timeoutTask = nil
+    activeSession?.cancel(reason: "cancelled")
+  }
 
   func signIn(nonceHash: String) async throws -> [String: Any] {
     if activeSession != nil || activeController != nil {
@@ -46,6 +57,8 @@ private final class AppleSignInCoordinator {
 
       let controller = ASAuthorizationController(authorizationRequests: [request])
       let session = AppleSignInSession(continuation: continuation) { [weak self] in
+        self?.timeoutTask?.cancel()
+        self?.timeoutTask = nil
         self?.activeSession = nil
         self?.activeController = nil
       }
@@ -54,6 +67,16 @@ private final class AppleSignInCoordinator {
       self.activeController = controller
       controller.delegate = session
       controller.presentationContextProvider = session
+      self.timeoutTask = Task { @MainActor [weak self, weak session] in
+        try? await Task.sleep(nanoseconds: 120_000_000_000)
+        guard !Task.isCancelled else { return }
+        session?.cancel(reason: "timeout")
+        if self?.activeSession === session {
+          self?.activeSession = nil
+          self?.activeController = nil
+          self?.timeoutTask = nil
+        }
+      }
       controller.performRequests()
     }
   }
@@ -72,6 +95,22 @@ private final class AppleSignInSession: NSObject, ASAuthorizationControllerDeleg
     self.continuation = continuation
     self.onCleanup = onCleanup
     super.init()
+  }
+
+  func cancel(reason: String) {
+    if reason == "timeout" {
+      finish(
+        with: .failure(
+          NSError(
+            domain: "StarmiroAppleAuth",
+            code: 4,
+            userInfo: [NSLocalizedDescriptionKey: "Apple authorization timed out"]
+          )
+        )
+      )
+      return
+    }
+    finish(with: .success(["status": "cancelled"]))
   }
 
   private func finish(with result: Result<[String: Any], Error>) {
