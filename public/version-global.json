@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "ios": {
     "version": "1.0.0",
-    "buildNumber": "1",
+    "buildNumber": "2",
     "updateUrl": null
   },
   "android": {
@@ -15,6 +15,6 @@
     "version": "1.0.0"
   },
   "notes": [
-    "Initial global iOS release of Starmiro for female creators and livestreamers"
+    "Starmiro global iOS release 1.0.0 (2): dual-edition isolation, StoreKit 2 hardening, video upload and normalizer improvements, and login consent polish"
   ]
 }
