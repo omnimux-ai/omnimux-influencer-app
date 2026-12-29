@@ -18,11 +18,14 @@ import {
   formatWeeklyEquivalent,
   formatWeeklyEquivalentCny,
   formatYearlyMonthlyAverage,
+  GLOBAL_ADDON_PACK_PRODUCTS,
+  GLOBAL_SUBSCRIPTION_PLANS,
   indexStoreKitProducts,
   isNewUserWeeklyEligible,
   isNonRenewingSubscription,
   parseLocalizedDisplayPriceAmount,
   partitionSubscriptionCatalog,
+  resolveConsistentStorePrices,
   resolveEffectiveCredits,
   resolveProductIntroDisplayPrice,
   resolveProductPrimaryButtonLabel,
@@ -1451,5 +1454,87 @@ describe('app-billing domain helpers', () => {
     expect(
       formatRestorePurchasesFeedback({ restored_count: 0, replayed_count: 0, failed_count: 0 }, 'en'),
     ).toMatchObject({ ok: true, tone: 'info' });
+  });
+
+  it('prevents currency mixing when StoreKit returns only a partial non-fallback storefront response', async () => {
+    const partialCnyPrices = indexStoreKitProducts([
+      {
+        id: 'com.starmiro.app.pass.weekly.newuser',
+        displayPrice: '¥38.00',
+        price: 38,
+        currencyCode: 'CNY',
+      },
+    ]);
+    const res = resolveConsistentStorePrices(GLOBAL_SUBSCRIPTION_PLANS, partialCnyPrices, 'USD');
+    expect(res.storefrontCurrency).toBe('CNY');
+    expect(res.unpricedProductSkus.has('starmiro_new_user_weekly')).toBe(false);
+    expect(res.unpricedProductSkus.has('starmiro_weekly_cadence_monthly')).toBe(true);
+    expect(res.unpricedProductSkus.has('starmiro_weekly_cadence_yearly')).toBe(true);
+    expect(res.unpricedProductSkus.has('starmiro_daily_cadence_monthly')).toBe(true);
+    expect(res.unpricedProductSkus.has('starmiro_daily_cadence_yearly')).toBe(true);
+
+    // Cross-tab storefront detection: pack SKU in CNY prevents USD fallback on Subscriptions tab.
+    const packOnlyCny = indexStoreKitProducts([
+      {
+        id: GLOBAL_ADDON_PACK_PRODUCTS[0]!.apple_product_id!,
+        displayPrice: '¥48.00',
+        price: 48,
+        currencyCode: 'CNY',
+      },
+    ]);
+    const crossTab = resolveConsistentStorePrices(
+      [...GLOBAL_SUBSCRIPTION_PLANS, ...GLOBAL_ADDON_PACK_PRODUCTS],
+      packOnlyCny,
+      'USD',
+    );
+    expect(crossTab.storefrontCurrency).toBe('CNY');
+    expect(crossTab.unpricedProductSkus.has('starmiro_pack_90')).toBe(false);
+    expect(crossTab.unpricedProductSkus.has('starmiro_weekly_cadence_monthly')).toBe(true);
+
+    // Partial EUR storefront response against USD fallback also marks missing SKUs unpriced.
+    const partialEur = indexStoreKitProducts([
+      {
+        id: 'com.starmiro.app.pass.weekly.newuser',
+        displayPrice: '4,99 €',
+        price: 4.99,
+        currencyCode: 'EUR',
+      },
+    ]);
+    const eurRes = resolveConsistentStorePrices(GLOBAL_SUBSCRIPTION_PLANS, partialEur, 'USD');
+    expect(eurRes.storefrontCurrency).toBe('EUR');
+    expect(eurRes.unpricedProductSkus.has('starmiro_weekly_cadence_monthly')).toBe(true);
+
+    // Full CNY response leaves zero unpriced SKUs.
+    const fullCny = indexStoreKitProducts(
+      GLOBAL_SUBSCRIPTION_PLANS.map((p) => ({
+        id: p.apple_product_id!,
+        displayPrice: '¥38.00',
+        price: 38,
+        currencyCode: 'CNY',
+      })),
+    );
+    expect(resolveConsistentStorePrices(GLOBAL_SUBSCRIPTION_PLANS, fullCny, 'USD').unpricedProductSkus.size).toBe(0);
+
+    // Same-currency partial response or missing/null store prices do not suppress fallback pricing.
+    const partialUsd = indexStoreKitProducts([
+      {
+        id: 'com.starmiro.app.pass.weekly.newuser',
+        displayPrice: '$4.99',
+        price: 4.99,
+        currencyCode: 'USD',
+      },
+    ]);
+    expect(resolveConsistentStorePrices(GLOBAL_SUBSCRIPTION_PLANS, partialUsd, 'USD').unpricedProductSkus.size).toBe(0);
+    expect(resolveConsistentStorePrices(GLOBAL_SUBSCRIPTION_PLANS, null, 'USD').unpricedProductSkus.size).toBe(0);
+    expect(resolveConsistentStorePrices(GLOBAL_SUBSCRIPTION_PLANS, {}, 'USD').unpricedProductSkus.size).toBe(0);
+
+    const [sheetSrc, rechargeSrc, paywallSrc] = await Promise.all([
+      readRepoSource('src/components/billing/SubscriptionPaywallSheet.tsx'),
+      readRepoSource('app/recharge.tsx'),
+      readRepoSource('src/components/ui/PaywallModal.tsx'),
+    ]);
+    expect(sheetSrc).toContain('resolveConsistentStorePrices(');
+    expect(rechargeSrc).toContain('resolveConsistentStorePrices(');
+    expect(paywallSrc).toContain('resolveConsistentStorePrices(');
   });
 });
