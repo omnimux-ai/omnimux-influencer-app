@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'bun:test';
+import { EN_MESSAGES } from '../../../i18n/en';
+import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import { GatewayError } from '../../../services/api/gateway-client';
 import {
   classifyDeviceBrowserResult,
+  evaluateAuthConsentGate,
   evaluateWeChatNativePrecheck,
   formatNativeAuthErrorMessage,
   isSessionExpiredError,
@@ -311,5 +314,121 @@ describe('auth gate domain rules', () => {
       ok: true,
       code: 'wx_code_1',
     });
+  });
+
+  it('auto-prompts consent sheet on unchecked login/OTP actions while preserving mock browser shortcut', () => {
+    const gatedProviders = ['apple', 'google', 'wechat'] as const;
+    for (const dataMode of ['mock', 'live'] as const) {
+      expect(
+        evaluateAuthConsentGate({
+          consented: true,
+          dataMode,
+          pending: { kind: 'send_code' },
+        }),
+      ).toEqual({ action: 'proceed' });
+      expect(
+        evaluateAuthConsentGate({
+          consented: true,
+          dataMode,
+          pending: { kind: 'submit_otp' },
+        }),
+      ).toEqual({ action: 'proceed' });
+
+      expect(
+        evaluateAuthConsentGate({
+          consented: false,
+          dataMode,
+          pending: { kind: 'send_code' },
+        }),
+      ).toEqual({ action: 'prompt', pending: { kind: 'send_code' } });
+      expect(
+        evaluateAuthConsentGate({
+          consented: false,
+          dataMode,
+          pending: { kind: 'submit_otp' },
+        }),
+      ).toEqual({ action: 'prompt', pending: { kind: 'submit_otp' } });
+
+      for (const providerId of gatedProviders) {
+        expect(
+          evaluateAuthConsentGate({
+            consented: true,
+            dataMode,
+            pending: { kind: 'provider', providerId },
+          }),
+        ).toEqual({ action: 'proceed' });
+        expect(
+          evaluateAuthConsentGate({
+            consented: false,
+            dataMode,
+            pending: { kind: 'provider', providerId },
+          }),
+        ).toEqual({ action: 'prompt', pending: { kind: 'provider', providerId } });
+      }
+    }
+
+    expect(
+      evaluateAuthConsentGate({
+        consented: true,
+        dataMode: 'live',
+        pending: { kind: 'provider', providerId: 'browser' },
+      }),
+    ).toEqual({ action: 'proceed' });
+    expect(
+      evaluateAuthConsentGate({
+        consented: false,
+        dataMode: 'live',
+        pending: { kind: 'provider', providerId: 'browser' },
+      }),
+    ).toEqual({ action: 'prompt', pending: { kind: 'provider', providerId: 'browser' } });
+    expect(
+      evaluateAuthConsentGate({
+        consented: false,
+        dataMode: 'mock',
+        pending: { kind: 'provider', providerId: 'browser' },
+      }),
+    ).toEqual({ action: 'proceed' });
+  });
+
+  it('wires AuthConsentSheet overlay contract and localized copy without CJK leakage or forbidden symbols', async () => {
+    const bunFile = (
+      globalThis as unknown as { Bun: { file: (u: URL) => { text: () => Promise<string> } } }
+    ).Bun.file;
+    const readRepoFile = (relPath: string) =>
+      bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
+    const [authLoginSrc, consentSheetSrc] = await Promise.all([
+      readRepoFile('src/components/ui/AuthLoginSheet.tsx'),
+      readRepoFile('src/components/ui/AuthConsentSheet.tsx'),
+    ]);
+
+    expect(authLoginSrc).toContain('evaluateAuthConsentGate');
+    expect(authLoginSrc).toContain('<AuthConsentSheet');
+    expect(authLoginSrc).toContain('overlay={');
+    expect(authLoginSrc).toContain('Keyboard.dismiss()');
+    expect(authLoginSrc.match(/presentation="overlay"/g) ?? []).toHaveLength(1);
+    expect(authLoginSrc).not.toContain('requireConsent');
+
+    expect(consentSheetSrc).toContain('presentation="overlay"');
+    expect(consentSheetSrc).toContain('overlayZIndex={910}');
+    expect(consentSheetSrc).toContain('avoidKeyboard={false}');
+    expect(consentSheetSrc).not.toContain('scrollable={false}');
+
+    const newKeys = [
+      'auth.consentSheetTitle',
+      'auth.consentSheetLead',
+      'auth.consentSheetMiddle',
+      'auth.consentSheetTail',
+      'auth.consentDecline',
+      'auth.consentAgree',
+    ] as const;
+    for (const key of newKeys) {
+      expect(consentSheetSrc).toContain(key);
+      expect(ZH_CN_MESSAGES[key].trim().length).toBeGreaterThan(0);
+      expect(EN_MESSAGES[key].trim().length).toBeGreaterThan(0);
+      expect(ZH_CN_MESSAGES[key]).not.toMatch(/[·✦]/);
+      expect(EN_MESSAGES[key]).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    }
+    expect('auth.consentRequired' in ZH_CN_MESSAGES).toBe(false);
+    expect('auth.consentRequired' in EN_MESSAGES).toBe(false);
   });
 });

@@ -1,10 +1,11 @@
 import * as WebBrowser from 'expo-web-browser';
 import { Check, Globe, UserCheck } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { getAppEdition, getPrivacyPolicyUrl, getTermsOfUseUrl } from '@/config/env';
 import {
+  evaluateAuthConsentGate,
   isValidCnMobile,
   isValidEmailAddress,
   isValidSmsOtpCode,
@@ -13,6 +14,7 @@ import {
   resolveLoginGateCopy,
   resolveVisibleAuthIconProviders,
   type AuthIconProviderId,
+  type PendingAuthConsentAction,
 } from '@/domain/influencer/auth-gate';
 import { useT } from '@/i18n';
 import { openWebUrl } from '@/services/web/web-storage';
@@ -28,6 +30,7 @@ import {
   TYPOGRAPHY,
 } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
+import { AuthConsentSheet } from './AuthConsentSheet';
 import { BottomSheetModal } from './BottomSheetModal';
 import { InkButton } from './InkButton';
 import { SpringPressable } from './SpringPressable';
@@ -114,7 +117,8 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
   const [otpInput, setOtpInput] = useState('');
   const [challengeToken, setChallengeToken] = useState('');
   const [consented, setConsented] = useState(false);
-  const [consentError, setConsentError] = useState(false);
+  const [pendingConsentAction, setPendingConsentAction] =
+    useState<PendingAuthConsentAction | null>(null);
   const [activeProvider, setActiveProvider] = useState<ActiveLoginProvider>(null);
   const [phoneFocused, setPhoneFocused] = useState(false);
   const [emailFocused, setEmailFocused] = useState(false);
@@ -128,6 +132,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
   const [prevLoginBusy, setPrevLoginBusy] = useState(loginBusy);
   const otpTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const sheetSessionRef = useRef(0);
+  const pendingConsentActionRef = useRef<PendingAuthConsentAction | null>(null);
   const phoneInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const emailInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const otpInputRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -138,7 +143,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
       setOtpInput('');
       setChallengeToken('');
       setConsented(false);
-      setConsentError(false);
+      setPendingConsentAction(null);
       setActiveProvider(null);
       setPhoneFocused(false);
       setEmailFocused(false);
@@ -158,12 +163,16 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
 
   useEffect(() => {
     sheetSessionRef.current += 1;
-    if (!loginGateOpen && otpTimerRef.current) {
-      clearInterval(otpTimerRef.current);
-      otpTimerRef.current = null;
+    if (!loginGateOpen) {
+      pendingConsentActionRef.current = null;
+      if (otpTimerRef.current) {
+        clearInterval(otpTimerRef.current);
+        otpTimerRef.current = null;
+      }
     }
     return () => {
       sheetSessionRef.current += 1;
+      pendingConsentActionRef.current = null;
       if (otpTimerRef.current) {
         clearInterval(otpTimerRef.current);
         otpTimerRef.current = null;
@@ -187,14 +196,18 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
     void WebBrowser.openBrowserAsync(url);
   };
 
-  const requireConsent = () => {
-    if (consented) {
-      setConsentError(false);
-      return true;
+  const openConsentPrompt = (action: PendingAuthConsentAction) => {
+    Keyboard.dismiss();
+    if (authFeedback?.kind === 'error') {
+      setAuthFeedback(null);
     }
-    setConsentError(true);
-    setAuthFeedback({ kind: 'error', text: t('auth.consentRequired') });
-    return false;
+    pendingConsentActionRef.current = action;
+    setPendingConsentAction(action);
+  };
+
+  const handleDeclineConsent = () => {
+    pendingConsentActionRef.current = null;
+    setPendingConsentAction(null);
   };
 
   const startOtpCooldown = (activeSession: number, seconds: number) => {
@@ -223,14 +236,8 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
     }, 1000);
   };
 
-  const handleSendCode = async () => {
-    if (sendingCode || cooldown > 0 || loginBusy) return;
+  const executeSendCode = async () => {
     if (isGlobal) {
-      if (!isValidEmailAddress(emailInput)) {
-        setAuthFeedback({ kind: 'error', text: t('auth.invalidEmail') });
-        return;
-      }
-      if (!requireConsent()) return;
       const activeSession = sheetSessionRef.current;
       setSendingCode(true);
       setAuthFeedback(null);
@@ -256,11 +263,6 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
       return;
     }
 
-    if (!isValidCnMobile(phoneInput)) {
-      setAuthFeedback({ kind: 'error', text: '请输入正确的 11 位中国内地手机号' });
-      return;
-    }
-    if (!requireConsent()) return;
     const activeSession = sheetSessionRef.current;
     setSendingCode(true);
     setAuthFeedback(null);
@@ -285,18 +287,31 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
     }
   };
 
-  const handleOtpSubmit = async () => {
-    if (loginBusy) return;
+  const handleSendCode = async () => {
+    if (sendingCode || cooldown > 0 || loginBusy) return;
     if (isGlobal) {
       if (!isValidEmailAddress(emailInput)) {
         setAuthFeedback({ kind: 'error', text: t('auth.invalidEmail') });
         return;
       }
-      if (!requireConsent()) return;
-      if (!isValidSmsOtpCode(otpInput)) {
-        setAuthFeedback({ kind: 'error', text: t('auth.invalidOtp') });
-        return;
-      }
+    } else if (!isValidCnMobile(phoneInput)) {
+      setAuthFeedback({ kind: 'error', text: '请输入正确的 11 位中国内地手机号' });
+      return;
+    }
+    const decision = evaluateAuthConsentGate({
+      consented,
+      dataMode,
+      pending: { kind: 'send_code' },
+    });
+    if (decision.action === 'prompt') {
+      openConsentPrompt(decision.pending);
+      return;
+    }
+    await executeSendCode();
+  };
+
+  const executeOtpSubmit = async () => {
+    if (isGlobal) {
       const activeSession = sheetSessionRef.current;
       setActiveProvider('email');
       setAuthFeedback(null);
@@ -320,15 +335,6 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
       return;
     }
 
-    if (!isValidCnMobile(phoneInput)) {
-      setAuthFeedback({ kind: 'error', text: '请输入正确的 11 位中国内地手机号' });
-      return;
-    }
-    if (!requireConsent()) return;
-    if (!isValidSmsOtpCode(otpInput)) {
-      setAuthFeedback({ kind: 'error', text: '请输入 6 位数字验证码' });
-      return;
-    }
     const activeSession = sheetSessionRef.current;
     setActiveProvider('sms');
     setAuthFeedback(null);
@@ -351,11 +357,40 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
     }
   };
 
-  const handleProviderPress = async (providerId: AuthIconProviderId) => {
-    if (useAuthStore.getState().loginBusy) return;
-    if (dataMode === 'live' || providerId !== 'browser') {
-      if (!requireConsent()) return;
+  const handleOtpSubmit = async () => {
+    if (loginBusy) return;
+    if (isGlobal) {
+      if (!isValidEmailAddress(emailInput)) {
+        setAuthFeedback({ kind: 'error', text: t('auth.invalidEmail') });
+        return;
+      }
+      if (!isValidSmsOtpCode(otpInput)) {
+        setAuthFeedback({ kind: 'error', text: t('auth.invalidOtp') });
+        return;
+      }
+    } else {
+      if (!isValidCnMobile(phoneInput)) {
+        setAuthFeedback({ kind: 'error', text: '请输入正确的 11 位中国内地手机号' });
+        return;
+      }
+      if (!isValidSmsOtpCode(otpInput)) {
+        setAuthFeedback({ kind: 'error', text: '请输入 6 位数字验证码' });
+        return;
+      }
     }
+    const decision = evaluateAuthConsentGate({
+      consented,
+      dataMode,
+      pending: { kind: 'submit_otp' },
+    });
+    if (decision.action === 'prompt') {
+      openConsentPrompt(decision.pending);
+      return;
+    }
+    await executeOtpSubmit();
+  };
+
+  const executeProviderLogin = async (providerId: AuthIconProviderId) => {
     const activeSession = sheetSessionRef.current;
     setAuthFeedback(null);
     setActiveProvider(providerId);
@@ -434,6 +469,46 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
     }
   };
 
+  const handleProviderPress = async (providerId: AuthIconProviderId) => {
+    if (useAuthStore.getState().loginBusy) return;
+    const decision = evaluateAuthConsentGate({
+      consented,
+      dataMode,
+      pending: { kind: 'provider', providerId },
+    });
+    if (decision.action === 'prompt') {
+      openConsentPrompt(decision.pending);
+      return;
+    }
+    await executeProviderLogin(providerId);
+  };
+
+  const handleConfirmConsent = () => {
+    const action = pendingConsentActionRef.current;
+    if (!action) return;
+    pendingConsentActionRef.current = null;
+    setPendingConsentAction(null);
+    setConsented(true);
+    if (authFeedback?.kind === 'error') {
+      setAuthFeedback(null);
+    }
+    if (action.kind === 'send_code') {
+      if (!sendingCode && cooldown <= 0 && !useAuthStore.getState().loginBusy) {
+        void executeSendCode();
+      }
+      return;
+    }
+    if (action.kind === 'submit_otp') {
+      if (!useAuthStore.getState().loginBusy) {
+        void executeOtpSubmit();
+      }
+      return;
+    }
+    if (!useAuthStore.getState().loginBusy) {
+      void executeProviderLogin(action.providerId);
+    }
+  };
+
   const canRequestCode = !sendingCode && cooldown <= 0 && !loginBusy;
   const anyInputFocused = phoneFocused || emailFocused || otpFocused;
   const showAppleButton = providers.includes('apple');
@@ -504,7 +579,6 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
         accessibilityState={{ checked: consented }}
         onPress={() => {
           setConsented((prev) => !prev);
-          setConsentError(false);
           if (authFeedback?.kind === 'error') setAuthFeedback(null);
         }}
         style={styles.consentHit}
@@ -512,7 +586,6 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
         <View
           style={[
             styles.consentCircle,
-            consentError && !consented && { borderColor: COLORS.error },
             consented && {
               backgroundColor: accent.primary,
               borderColor: accent.primary,
@@ -551,6 +624,15 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
       title={loginCopy.title}
       presentation="overlay"
       onClose={closeLoginGate}
+      overlay={
+        <AuthConsentSheet
+          visible={loginGateOpen && pendingConsentAction !== null && !userCodePrompt}
+          onAgree={handleConfirmConsent}
+          onDecline={handleDeclineConsent}
+          onOpenTerms={() => openLegalDocument(getTermsOfUseUrl())}
+          onOpenPrivacy={() => openLegalDocument(getPrivacyPolicyUrl())}
+        />
+      }
       footer={
         userCodePrompt ? (
           <>

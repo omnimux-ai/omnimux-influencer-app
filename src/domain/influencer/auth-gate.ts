@@ -3,6 +3,35 @@ import type { AppEdition, AppLocale } from './app-edition';
 export type LoginGateReason = 'generate' | 'session_expired' | 'account';
 export type AuthIconProviderId = 'apple' | 'google' | 'wechat' | 'browser';
 
+export type PendingAuthConsentAction =
+  | { kind: 'send_code' }
+  | { kind: 'submit_otp' }
+  | { kind: 'provider'; providerId: AuthIconProviderId };
+
+export type AuthConsentGateDecision =
+  | { action: 'proceed' }
+  | { action: 'prompt'; pending: PendingAuthConsentAction };
+
+export function evaluateAuthConsentGate(params: {
+  consented: boolean;
+  dataMode: 'mock' | 'live';
+  pending: PendingAuthConsentAction;
+}): AuthConsentGateDecision {
+  if (params.consented) {
+    return { action: 'proceed' };
+  }
+  // Preserve mock-mode one-click test account shortcut (`UserCheck` / browser icon)
+  // while requiring consent for all Live triggers and non-browser Mock triggers.
+  if (
+    params.dataMode === 'mock' &&
+    params.pending.kind === 'provider' &&
+    params.pending.providerId === 'browser'
+  ) {
+    return { action: 'proceed' };
+  }
+  return { action: 'prompt', pending: params.pending };
+}
+
 export interface LoginGateCopy {
   title: string;
 }
