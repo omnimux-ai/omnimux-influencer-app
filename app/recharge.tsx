@@ -20,9 +20,11 @@ import {
   formatShortResetDate,
   getDefaultAppBillingCatalog,
   isNewUserWeeklyEligible,
+  partitionSubscriptionCatalog,
   resolveConsistentStorePrices,
   resolveProductPrimaryButtonLabel,
   selectRecommendedPlanSku,
+  shouldUseTierSplitBillingTabs,
   type AppBillingProduct,
 } from '@/domain/influencer/app-billing';
 import { requiresLoginForAction } from '@/domain/influencer/auth-gate';
@@ -82,11 +84,38 @@ export default function RechargeScreen() {
   const subscriptions = catalog.subscriptions;
   const addonPacks = catalog.addon_packs;
 
-  const [tab, setTab] = useState<BillingTab>('subscription');
+  const partitioned = useMemo(
+    () => partitionSubscriptionCatalog(subscriptions, billingMe),
+    [billingMe, subscriptions],
+  );
+  const tierSplitMode = useMemo(
+    () => shouldUseTierSplitBillingTabs(subscriptions, billingMe),
+    [billingMe, subscriptions],
+  );
+
+  const [tab, setTab] = useState<BillingTab>(() => {
+    if (shouldUseTierSplitBillingTabs(subscriptions, billingMe)) {
+      return billingMe?.subscription?.sku_code?.startsWith('starmiro_daily_')
+        ? 'studio'
+        : 'creator';
+    }
+    return 'subscription';
+  });
   const [selectedSku, setSelectedSku] = useState<string>(() =>
     selectRecommendedPlanSku(subscriptions, billingMe?.subscription?.sku_code, billingMe),
   );
   const [refreshingBalance, setRefreshingBalance] = useState(false);
+
+  const effectiveTab: BillingTab =
+    tab === 'addon_pack'
+      ? 'addon_pack'
+      : tierSplitMode
+        ? tab === 'studio' || tab === 'creator'
+          ? tab
+          : billingMe?.subscription?.sku_code?.startsWith('starmiro_daily_')
+            ? 'studio'
+            : 'creator'
+        : 'subscription';
 
   const productIdsKey = useMemo(
     () => collectCatalogAppleProductIds(catalog).join('|'),
@@ -105,26 +134,41 @@ export default function RechargeScreen() {
     }
   }, [focused, dataMode, productIdsKey, syncStoreKitPrices, defaultCatalog]);
 
-  const currentList: AppBillingProduct[] = tab === 'subscription' ? subscriptions : addonPacks;
+  const creatorPlans = useMemo(
+    () => partitioned.tiers.find((tier) => tier.id === 'weekly')?.plans ?? [],
+    [partitioned.tiers],
+  );
+  const studioPlans = useMemo(
+    () => partitioned.tiers.find((tier) => tier.id === 'daily')?.plans ?? [],
+    [partitioned.tiers],
+  );
+  const currentList: AppBillingProduct[] =
+    effectiveTab === 'addon_pack'
+      ? addonPacks
+      : effectiveTab === 'creator'
+        ? creatorPlans
+        : effectiveTab === 'studio'
+          ? studioPlans
+          : subscriptions;
   const activeProduct = useMemo(() => {
     const matched = currentList.find((p) => p.sku_code === selectedSku);
     if (
       matched &&
-      (tab !== 'subscription' || isNewUserWeeklyEligible(matched, billingMe))
+      (effectiveTab === 'addon_pack' || isNewUserWeeklyEligible(matched, billingMe))
     ) {
       return matched;
     }
-    if (tab === 'subscription') {
+    if (effectiveTab !== 'addon_pack') {
       const eligibleSubs = currentList.filter((p) => isNewUserWeeklyEligible(p, billingMe));
       const recSku = selectRecommendedPlanSku(
-        subscriptions,
+        currentList,
         billingMe?.subscription?.sku_code,
         billingMe,
       );
       return eligibleSubs.find((p) => p.sku_code === recSku) ?? eligibleSubs[0] ?? null;
     }
     return currentList[0] ?? null;
-  }, [billingMe, currentList, selectedSku, subscriptions, tab]);
+  }, [billingMe, currentList, effectiveTab, selectedSku]);
 
   const activeSubscriptionProduct = useMemo(() => {
     const sku = billingMe?.subscription?.sku_code;
@@ -134,18 +178,28 @@ export default function RechargeScreen() {
 
   const handleTabChange = (nextTab: BillingTab) => {
     setTab(nextTab);
-    if (nextTab === 'subscription') {
-      const matched = subscriptions.find((p) => p.sku_code === selectedSku);
-      if (!matched || !isNewUserWeeklyEligible(matched, billingMe)) {
-        setSelectedSku(
-          selectRecommendedPlanSku(subscriptions, billingMe?.subscription?.sku_code, billingMe),
-        );
+    if (nextTab === 'addon_pack') {
+      const hasMatch = addonPacks.some((p) => p.sku_code === selectedSku);
+      if (!hasMatch && addonPacks[0]) {
+        setSelectedSku(addonPacks[0].sku_code);
       }
       return;
     }
-    const hasMatch = addonPacks.some((p) => p.sku_code === selectedSku);
-    if (!hasMatch && addonPacks[0]) {
-      setSelectedSku(addonPacks[0].sku_code);
+    const targetList =
+      nextTab === 'creator'
+        ? creatorPlans
+        : nextTab === 'studio'
+          ? studioPlans
+          : subscriptions;
+    const matched = targetList.find((p) => p.sku_code === selectedSku);
+    if (!matched || !isNewUserWeeklyEligible(matched, billingMe)) {
+      const recSku = selectRecommendedPlanSku(
+        targetList,
+        billingMe?.subscription?.sku_code,
+        billingMe,
+      );
+      const fallback = targetList.find((p) => isNewUserWeeklyEligible(p, billingMe));
+      setSelectedSku(recSku || fallback?.sku_code || '');
     }
   };
 
@@ -395,7 +449,7 @@ export default function RechargeScreen() {
         ) : null}
 
         <SubscriptionPaywallSheet
-          tab={tab}
+          tab={effectiveTab}
           onTabChange={handleTabChange}
           subscriptions={subscriptions}
           addonPacks={addonPacks}
@@ -477,14 +531,14 @@ const styles = StyleSheet.create({
   },
   balanceHero: {
     ...SQUIRCLE,
-    paddingVertical: 10,
+    paddingVertical: 8,
     paddingHorizontal: 18,
     borderRadius: RADII.media,
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     overflow: 'hidden',
-    gap: 6,
+    gap: 4,
   },
   heroWatermark: {
     position: 'absolute',

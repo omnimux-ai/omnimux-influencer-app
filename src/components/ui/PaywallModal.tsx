@@ -4,7 +4,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { getAppEdition, getDefaultCurrency } from '@/config/env';
 import {
   collectCatalogAppleProductIds,
+  estimateFastRemakeVideosFromCredits,
+  findMonthlyPeerPlan,
   formatBillingRenewalDisclosure,
+  formatPlanCardFooterLabel,
+  formatPlanCardTitle,
   formatWeeklyEquivalent,
   formatYearlyMonthlyAverage,
   getDefaultAppBillingCatalog,
@@ -229,23 +233,50 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
                         : plan.billing_period === 'yearly'
                           ? t('billing.perYear')
                           : t('billing.perWeek');
+            const monthlyPeer = findMonthlyPeerPlan(plan, activeCatalog.subscriptions);
+            const estVideos = estimateFastRemakeVideosFromCredits(plan.grant_credits);
+            const cardTitle = formatPlanCardTitle(plan, locale);
+            const metaSep = locale === 'en' ? ', ' : ' ';
             const meta = isUnavailable
               ? t('billing.priceUnavailableShort')
               : isAddon
-                ? plan.title.includes(String(plan.grant_credits))
-                  ? t('billing.permanentNoRenew')
-                  : t('billing.creditsPermanent', { credits: plan.grant_credits })
+                ? `${
+                    plan.title.includes(String(plan.grant_credits))
+                      ? t('billing.permanentNoRenew')
+                      : t('billing.creditsPermanent', { credits: plan.grant_credits })
+                  }${estVideos > 0 ? `${metaSep}${t('billing.approxVideosTotal', { count: estVideos })}` : ''}`
                 : isIntroWeekly
-                  ? t('billing.thenPerWeek', {
+                  ? `${t('billing.thenPerWeek', {
                       price: resolveProductRegularDisplayPrice(plan, effectiveStorePrices, fallbackCurrency),
-                    })
+                    })}${estVideos > 0 ? `${metaSep}${t('billing.approxVideosPerWeek', { count: estVideos })}` : ''}`
                   : isOncePass
                     ? t('billing.creditsNoRenew', { credits: plan.grant_credits })
-                    : plan.billing_period === 'monthly'
-                      ? t('billing.monthlyCredits', { credits: plan.grant_credits })
-                      : plan.billing_period === 'yearly'
-                        ? formatYearlyMonthlyAverage(plan, effectiveStorePrices, locale, fallbackCurrency)
-                        : formatWeeklyEquivalent(plan, effectiveStorePrices, locale, fallbackCurrency);
+                    : plan.billing_period === 'weekly'
+                      ? `${t('billing.weeklyCredits', { credits: plan.grant_credits })}${
+                          estVideos > 0 ? `${metaSep}${t('billing.approxVideosPerWeek', { count: estVideos })}` : ''
+                        }`
+                      : plan.billing_period === 'monthly'
+                        ? `${t('billing.monthlyCredits', { credits: plan.grant_credits })}${
+                            estVideos > 0 ? `${metaSep}${t('billing.approxVideosPerMonth', { count: estVideos })}` : ''
+                          }`
+                        : plan.billing_period === 'yearly'
+                          ? `${
+                              monthlyPeer
+                                ? formatPlanCardFooterLabel(
+                                    plan,
+                                    monthlyPeer,
+                                    effectiveStorePrices,
+                                    locale,
+                                    fallbackCurrency,
+                                  )
+                                : formatYearlyMonthlyAverage(
+                                    plan,
+                                    effectiveStorePrices,
+                                    locale,
+                                    fallbackCurrency,
+                                  )
+                            }${estVideos > 0 ? `${metaSep}${t('billing.approxVideosPerMonth', { count: estVideos })}` : ''}`
+                          : formatWeeklyEquivalent(plan, effectiveStorePrices, locale, fallbackCurrency);
 
             return (
               <SpringPressable
@@ -265,7 +296,7 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
                 ]}
               >
                 <View style={styles.planLeft}>
-                  <Text style={styles.planTitle}>{plan.title}</Text>
+                  <Text style={styles.planTitle}>{cardTitle}</Text>
                   <Text style={styles.planMeta}>{meta}</Text>
                 </View>
                 <View style={styles.planPriceWrap}>

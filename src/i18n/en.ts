@@ -459,6 +459,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'billing.refreshBalanceA11y': 'Refresh Gems balance',
   'billing.insufficientTitle': 'More Gems Needed',
   'billing.tabSubscription': 'Plans',
+  'billing.tabCreator': 'Creator',
+  'billing.tabStudio': 'Studio',
   'billing.tabAddon': 'Gem Packs',
   'billing.benefitsTitle': 'Included Benefits',
   'billing.selectPlan': 'Choose a Plan',
@@ -489,6 +491,13 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'billing.thenPerWeek': 'Then {{price}}/wk',
   'billing.creditsNoRenew': '{{credits}} Gems, no auto-renew',
   'billing.monthlyCredits': '{{credits}} Gems/mo',
+  'billing.weeklyCredits': '{{credits}} Gems/wk',
+  'billing.videoEstimateMonthly': 'About {{count}} HD videos/mo (10s Fast)',
+  'billing.videoEstimateWeekly': 'About {{count}} HD videos/wk (10s Fast)',
+  'billing.videoEstimateOnce': 'About {{count}} HD videos in {{days}}d (10s Fast)',
+  'billing.approxVideosPerMonth': '~{{count}} videos/mo',
+  'billing.approxVideosPerWeek': '~{{count}} videos/wk',
+  'billing.approxVideosTotal': '~{{count}} videos',
 
   // Share
   'share.title': 'Share Template',

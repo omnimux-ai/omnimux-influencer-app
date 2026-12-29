@@ -129,29 +129,37 @@ describe('architecture decomposition and TanStack Query isolation (#332)', () =>
     );
   });
 
-  it('maintains CN vs Global billing fallback SKU parity from shared base definitions', () => {
-    const checkPairs = (
-      cnList: readonly typeof SUBSCRIPTION_PLANS[number][],
-      globalList: readonly typeof GLOBAL_SUBSCRIPTION_PLANS[number][],
+  it('enforces CN vs Global billing isolation and quota invariants across independent edition catalogs', () => {
+    const checkCatalog = (
+      list: readonly typeof SUBSCRIPTION_PLANS[number][],
+      currency: 'CNY' | 'USD',
+      applePrefix: string,
+      forbidWeChat: boolean,
     ) => {
-      expect(cnList.length).toBe(globalList.length);
-      for (let i = 0; i < cnList.length; i += 1) {
-        const cn = cnList[i]!;
-        const gl = globalList[i]!;
-        expect(cn.sku_code).toBe(gl.sku_code);
-        expect(cn.grant_quota).toBe(gl.grant_quota);
-        expect(cn.grant_credits).toBe(gl.grant_credits);
-        expect(cn.sort_order).toBe(gl.sort_order);
-        expect(cn.benefits).toEqual(gl.benefits);
-        expect(cn.currency).toBe('CNY');
-        expect(gl.currency).toBe('USD');
-        expect(cn.apple_product_id?.startsWith('app.xingjingpai.')).toBe(true);
-        expect(gl.apple_product_id?.startsWith('com.starmiro.app.')).toBe(true);
-        expect(gl.wechat_product_code).toBeUndefined();
+      const seenSkus = new Set<string>();
+      const seenAppleIds = new Set<string>();
+      for (const item of list) {
+        expect(seenSkus.has(item.sku_code)).toBe(false);
+        seenSkus.add(item.sku_code);
+        expect(item.currency).toBe(currency);
+        expect(item.grant_credits).toBeGreaterThan(0);
+        expect(item.grant_quota).toBe(item.grant_credits * 50_000);
+        expect(item.apple_product_id?.startsWith(applePrefix)).toBe(true);
+        if (item.apple_product_id) {
+          expect(seenAppleIds.has(item.apple_product_id)).toBe(false);
+          seenAppleIds.add(item.apple_product_id);
+        }
+        if (forbidWeChat) {
+          expect(item.wechat_product_code).toBeUndefined();
+        }
       }
     };
-    checkPairs(SUBSCRIPTION_PLANS, GLOBAL_SUBSCRIPTION_PLANS);
-    checkPairs(ADDON_PACK_PRODUCTS, GLOBAL_ADDON_PACK_PRODUCTS);
+    checkCatalog(SUBSCRIPTION_PLANS, 'CNY', 'app.xingjingpai.', false);
+    checkCatalog(ADDON_PACK_PRODUCTS, 'CNY', 'app.xingjingpai.', false);
+    checkCatalog(GLOBAL_SUBSCRIPTION_PLANS, 'USD', 'com.starmiro.app.', true);
+    checkCatalog(GLOBAL_ADDON_PACK_PRODUCTS, 'USD', 'com.starmiro.app.', true);
+    expect(GLOBAL_SUBSCRIPTION_PLANS.length).toBeGreaterThanOrEqual(4);
+    expect(GLOBAL_ADDON_PACK_PRODUCTS.length).toBe(ADDON_PACK_PRODUCTS.length);
   });
 
   it('isolates TanStack Query keys by edition, apiOrigin, accountKey, locale, and category and clears on auth transitions', async () => {
