@@ -145,6 +145,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'me.themeAccentA11y': 'Accent Color, current {{label}}',
   'me.themeAccentOptionsA11y': 'Accent Color options',
   'me.language': 'Language',
+  'me.languageA11y': 'Language, current {{label}}',
+  'me.languageOptionsA11y': 'Language options',
   'me.languageSystem': 'System',
   'me.languageEn': 'English',
   'me.languageZhCn': '简体中文',

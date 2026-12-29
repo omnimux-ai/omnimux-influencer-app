@@ -143,6 +143,8 @@ export const ZH_CN_MESSAGES = {
   'me.themeAccentA11y': '主题色，当前{{label}}',
   'me.themeAccentOptionsA11y': '主题色选项',
   'me.language': '语言',
+  'me.languageA11y': '语言，当前{{label}}',
+  'me.languageOptionsA11y': '语言选项',
   'me.languageSystem': '跟随系统',
   'me.languageEn': 'English',
   'me.languageZhCn': '简体中文',

@@ -2,12 +2,16 @@ import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import { useIsFocused, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { AlertCircle, Check, ChevronDown, ChevronRight, ChevronUp, Gem } from 'lucide-react-native';
+import { AlertCircle, ChevronRight, Gem } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { AdminPublishTemplateSheet } from '@/components/me/AdminPublishTemplateSheet';
+import {
+  LanguagePickerSheet,
+  ThemeAccentPickerSheet,
+} from '@/components/me/MePreferenceSheets';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
@@ -20,16 +24,8 @@ import {
 } from '@/domain/influencer/admin-template-publish';
 import { DEFAULT_REFERRAL_REWARD_CREDITS } from '@/domain/influencer/app-referral';
 import { getEditionIcpFiling, hasAvailableAppUpdate } from '@/domain/influencer/app-update';
-import {
-  LOCALE_OPTION_ORDER,
-  type LocalePreference,
-} from '@/domain/influencer/locale';
 import { localizeIdentityName } from '@/domain/influencer/mock-catalog-en';
-import {
-  getThemeAccentLabel,
-  THEME_ACCENT_ORDER,
-  THEME_ACCENT_PALETTES,
-} from '@/domain/influencer/theme-accent';
+import { getThemeAccentLabel } from '@/domain/influencer/theme-accent';
 import { useLocale, useT } from '@/i18n';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAdminPublishStore } from '@/stores/admin-publish-store';
@@ -52,6 +48,12 @@ export default function MeScreen() {
   const supportsLanguageSwitch = getEditionCapabilities().supportedLocales.length > 1;
   const localePreference = useLocaleStore((s) => s.preference);
   const setLocalePreference = useLocaleStore((s) => s.setLocalePreference);
+  const languageLabel =
+    localePreference === 'en'
+      ? t('me.languageEn')
+      : localePreference === 'zh-CN'
+        ? t('me.languageZhCn')
+        : t('me.languageCurrentSystem');
   const accentId = useThemeStore((s) => s.accentId);
   const accentLabel = getThemeAccentLabel(accentId, locale);
   const setAccentId = useThemeStore((s) => s.setAccentId);
@@ -404,87 +406,29 @@ export default function MeScreen() {
           <SpringPressable
             accessibilityRole="button"
             accessibilityLabel={t('me.themeAccentA11y', { label: accentLabel })}
-            accessibilityState={{ expanded: themePickerOpen }}
             haptic
             pressScale={0.985}
-            onPress={() => setThemePickerOpen((v) => !v)}
+            onPress={() => {
+              setLanguagePickerOpen(false);
+              setThemePickerOpen(true);
+            }}
             style={styles.groupedNavRow}
             pressedStyle={styles.groupedNavRowPressed}
           >
             <Text style={styles.rowTitle}>{t('me.themeAccent')}</Text>
             <View style={styles.navRight}>
-              {!themePickerOpen ? (
-                <>
-                  <View
-                    style={[
-                      styles.themePreviewDot,
-                      { backgroundColor: accent.swatch },
-                    ]}
-                  />
-                  <Text style={styles.themeCurrentLabel} numberOfLines={1}>
-                    {accentLabel}
-                  </Text>
-                </>
-              ) : null}
-              {themePickerOpen ? (
-                <ChevronUp size={16} color={COLORS.textMuted} />
-              ) : (
-                <ChevronDown size={16} color={COLORS.textMuted} />
-              )}
+              <View
+                style={[
+                  styles.themePreviewDot,
+                  { backgroundColor: accent.swatch },
+                ]}
+              />
+              <Text style={styles.themeCurrentLabel} numberOfLines={1}>
+                {accentLabel}
+              </Text>
+              <ChevronRight size={16} color={COLORS.textMuted} />
             </View>
           </SpringPressable>
-
-          {themePickerOpen ? (
-            <View
-              accessibilityRole="radiogroup"
-              accessibilityLabel={t('me.themeAccentOptionsA11y')}
-              style={styles.themeSwatchPanel}
-            >
-              <View style={styles.swatchRow}>
-                {THEME_ACCENT_ORDER.map((id) => {
-                  const palette = THEME_ACCENT_PALETTES[id];
-                  const selected = id === accentId;
-                  return (
-                    <SpringPressable
-                      key={id}
-                      accessibilityRole="radio"
-                      accessibilityLabel={getThemeAccentLabel(id, locale)}
-                      accessibilityState={{ checked: selected }}
-                      haptic
-                      pressScale={0.95}
-                      onPress={() => setAccentId(id)}
-                      containerStyle={styles.swatchItemWrap}
-                      style={[
-                        styles.swatchItem,
-                        selected && { backgroundColor: palette.container },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.swatchDot,
-                          { backgroundColor: palette.swatch },
-                          selected && styles.swatchDotSelected,
-                        ]}
-                      >
-                        {selected ? (
-                          <Check size={13} color={palette.onPrimary} strokeWidth={3} />
-                        ) : null}
-                      </View>
-                      <Text
-                        style={[
-                          styles.swatchLabel,
-                          selected && { color: palette.onContainer, fontWeight: '600' },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {getThemeAccentLabel(id, locale)}
-                      </Text>
-                    </SpringPressable>
-                  );
-                })}
-              </View>
-            </View>
-          ) : null}
 
           {supportsLanguageSwitch ? (
             <>
@@ -492,54 +436,24 @@ export default function MeScreen() {
 
               <SpringPressable
                 accessibilityRole="button"
-                accessibilityLabel={t('me.language')}
-                accessibilityState={{ expanded: languagePickerOpen }}
+                accessibilityLabel={t('me.languageA11y', { label: languageLabel })}
                 haptic
                 pressScale={0.985}
-                onPress={() => setLanguagePickerOpen((v) => !v)}
+                onPress={() => {
+                  setThemePickerOpen(false);
+                  setLanguagePickerOpen(true);
+                }}
                 style={styles.groupedNavRow}
                 pressedStyle={styles.groupedNavRowPressed}
               >
                 <Text style={styles.rowTitle}>{t('me.language')}</Text>
                 <View style={styles.navRight}>
-                  {!languagePickerOpen ? (
-                    <Text style={styles.themeCurrentLabel} numberOfLines={1}>
-                      {localePreference === 'en'
-                        ? t('me.languageEn')
-                        : localePreference === 'zh-CN'
-                          ? t('me.languageZhCn')
-                          : t('me.languageCurrentSystem')}
-                    </Text>
-                  ) : null}
-                  {languagePickerOpen ? (
-                    <ChevronUp size={16} color={COLORS.textMuted} />
-                  ) : (
-                    <ChevronDown size={16} color={COLORS.textMuted} />
-                  )}
+                  <Text style={styles.themeCurrentLabel} numberOfLines={1}>
+                    {languageLabel}
+                  </Text>
+                  <ChevronRight size={16} color={COLORS.textMuted} />
                 </View>
               </SpringPressable>
-
-              {languagePickerOpen ? (
-                <View
-                  accessibilityRole="radiogroup"
-                  accessibilityLabel={t('me.language')}
-                  style={styles.themeSwatchPanel}
-                >
-                  <SegmentedTrack<LocalePreference>
-                    value={localePreference}
-                    onChange={setLocalePreference}
-                    options={LOCALE_OPTION_ORDER.map((pref) => ({
-                      value: pref,
-                      label:
-                        pref === 'en'
-                          ? t('me.languageEn')
-                          : pref === 'zh-CN'
-                            ? t('me.languageZhCn')
-                            : t('me.languageSystem'),
-                    }))}
-                  />
-                </View>
-              ) : null}
             </>
           ) : null}
 
@@ -651,6 +565,22 @@ export default function MeScreen() {
         visible={publishSheetOpen}
         onClose={() => setPublishSheetOpen(false)}
       />
+
+      <ThemeAccentPickerSheet
+        visible={themePickerOpen}
+        value={accentId}
+        onSelect={setAccentId}
+        onClose={() => setThemePickerOpen(false)}
+      />
+
+      {supportsLanguageSwitch ? (
+        <LanguagePickerSheet
+          visible={languagePickerOpen}
+          value={localePreference}
+          onSelect={setLocalePreference}
+          onClose={() => setLanguagePickerOpen(false)}
+        />
+      ) : null}
 
       <BottomSheetModal
         visible={deleteSheetOpen}
@@ -769,45 +699,6 @@ const styles = StyleSheet.create({
   },
   themeCurrentLabel: {
     ...TYPOGRAPHY.caption,
-    color: COLORS.textSecondary,
-  },
-  themeSwatchPanel: {
-    paddingHorizontal: 16,
-    paddingTop: 2,
-    paddingBottom: 16,
-  },
-  swatchRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  swatchItemWrap: {
-    flex: 1,
-  },
-  swatchItem: {
-    ...SQUIRCLE,
-    minHeight: TOUCH_TARGET_MIN + 20,
-    paddingVertical: 10,
-    paddingHorizontal: 4,
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.surfaceSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  swatchDot: {
-    width: 24,
-    height: 24,
-    borderRadius: RADII.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  swatchDotSelected: {
-    borderWidth: 2,
-    borderColor: COLORS.textPrimary,
-  },
-  swatchLabel: {
-    fontSize: 12,
-    fontWeight: '500',
     color: COLORS.textSecondary,
   },
   card: {
