@@ -618,6 +618,7 @@ export const gatewayApi = {
           reference_images?: IdentityReferenceUpload[];
           identity_lock?: boolean;
           tier?: CharacterTier;
+          selection?: Selection;
           use_free_onboarding_multiview?: boolean;
         },
     opts?: { deviceId?: string },

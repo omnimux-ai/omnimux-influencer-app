@@ -13,6 +13,7 @@ import {
   Shirt,
   SlidersHorizontal,
   Smile,
+  Sparkles,
   Star,
   User,
   UserCheck,
@@ -21,6 +22,7 @@ import {
 import type { ReactNode } from 'react';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import type { CharacterDesignPresetPreviewKey } from '@/domain/influencer/character-design-taxonomy';
+import { resolveStylingBodyTypeAssetKey } from '@/domain/influencer/styling';
 
 export const CHARACTER_DESIGN_TIER_TAB_ID = 'tier' as const;
 
@@ -35,10 +37,13 @@ export function renderCharacterCategoryIcon(catId: string, color: string, stroke
       return <User size={size} color={color} strokeWidth={strokeWidth} />;
     case 'hair':
       return <Scissors size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'makeup':
+      return <Sparkles size={size} color={color} strokeWidth={strokeWidth} />;
     case 'hair_colour':
     case 'coat_color':
       return <Palette size={size} color={color} strokeWidth={strokeWidth} />;
     case 'aesthetic':
+    case 'costume':
       return <Shirt size={size} color={color} strokeWidth={strokeWidth} />;
     case 'ethnicity_origin_base':
       return <Globe size={size} color={color} strokeWidth={strokeWidth} />;
@@ -52,6 +57,7 @@ export function renderCharacterCategoryIcon(catId: string, color: string, stroke
     case 'proportions':
       return <SlidersHorizontal size={size} color={color} strokeWidth={strokeWidth} />;
     case 'freak_head':
+    case 'face_shape':
       return <User size={size} color={color} strokeWidth={strokeWidth} />;
     case 'freak_neck':
     case 'coat_pattern':
@@ -59,6 +65,7 @@ export function renderCharacterCategoryIcon(catId: string, color: string, stroke
     case 'eye_shape':
       return <Eye size={size} color={color} strokeWidth={strokeWidth} />;
     case 'freak_face':
+    case 'face_details':
       return <Smile size={size} color={color} strokeWidth={strokeWidth} />;
     case 'facial_hair':
       return <UserCheck size={size} color={color} strokeWidth={strokeWidth} />;
@@ -75,6 +82,17 @@ export function renderCharacterCategoryIcon(catId: string, color: string, stroke
 
 export function getPresetPreviewAsset(key: CharacterDesignPresetPreviewKey): number {
   return MEDIA_ASSETS[key] as number;
+}
+
+export function resolveCnLocalCharacterOptionImage(
+  catId: string,
+  optId: string,
+): number | undefined {
+  if (catId === 'body_type') {
+    const assetKey = resolveStylingBodyTypeAssetKey(optId);
+    return assetKey ? (MEDIA_ASSETS[assetKey] as number) : undefined;
+  }
+  return undefined;
 }
 
 export function formatCharacterCredits(credits: number): string {

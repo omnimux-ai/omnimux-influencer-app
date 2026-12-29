@@ -1,5 +1,14 @@
 import type { AppLocale } from './app-edition';
 import {
+  CN_CHARACTER_CLOUD_SLOTS,
+  CN_CHARACTER_DESIGN_TAXONOMY,
+  isCnCharacterCloudSlot,
+  isCnCloudPlaceholderOptionId,
+  type CharacterDesignCloudRef,
+  type CnCharacterCloudSlot,
+  type CnCharacterDesignPreset,
+} from './character-design-cn';
+import {
   FALLBACK_CHARACTER_DESIGN_TAXONOMY,
   getCharacterOptionLabel,
   getCharacterTierLabel,
@@ -27,6 +36,8 @@ export interface CharacterDesignDraftState {
   selection: Selection;
   locks: Record<string, boolean>;
   refPhoto: CharacterDesignRefPhoto | null;
+  cloudRefs?: Partial<Record<CnCharacterCloudSlot, CharacterDesignCloudRef>>;
+  presetHint?: string;
 }
 
 const DEFAULT_FEMALE_SELECTION_CANDIDATES: Selection = {
@@ -37,6 +48,37 @@ const DEFAULT_FEMALE_SELECTION_CANDIDATES: Selection = {
   hair_colour: ['hc_black'],
   aesthetic: ['casual'],
 };
+
+const DEFAULT_CN_SELECTION: Selection = {
+  body_type: ['slim'],
+  hair_colour: ['hc_black'],
+  skin_tone: ['st_fair'],
+  age: ['light_mature'],
+};
+
+/**
+ * Builds the default CN domestic women-only character design starting state.
+ */
+export function createInitialCnCharacterDesignState(): CharacterDesignDraftState {
+  return {
+    tier: 'normal',
+    selection: sanitizeSelectionForTier('normal', DEFAULT_CN_SELECTION, CN_CHARACTER_DESIGN_TAXONOMY),
+    locks: {},
+    refPhoto: null,
+    cloudRefs: {},
+  };
+}
+
+export function isDraftCompatibleWithTaxonomy(
+  draft: CharacterDesignDraftState,
+  taxonomy: CharacterDesignTaxonomy,
+): boolean {
+  const validCatIds = new Set(taxonomy.categories.map((c) => c.id));
+  for (const catId of Object.keys(draft.selection)) {
+    if (!validCatIds.has(catId)) return false;
+  }
+  return true;
+}
 
 function sanitizeSelectionForTier(
   tier: CharacterTier,
@@ -84,14 +126,21 @@ export function getVisibleCharacterCategory(
 }
 
 export function countSelectedCharacterTraits(
-  state: Pick<CharacterDesignDraftState, 'tier' | 'selection'>,
+  state: Pick<CharacterDesignDraftState, 'tier' | 'selection' | 'cloudRefs'>,
   taxonomy: CharacterDesignTaxonomy = FALLBACK_CHARACTER_DESIGN_TAXONOMY,
 ): number {
   const visibleIds = new Set(getOrderedCategoriesForCharacterTier(state.tier, taxonomy).map((c) => c.id));
   let count = 0;
   for (const [catId, vals] of Object.entries(state.selection)) {
     if (!visibleIds.has(catId) || !Array.isArray(vals)) continue;
-    count += vals.length;
+    count += vals.filter((id) => !isCnCloudPlaceholderOptionId(id)).length;
+  }
+  if (state.cloudRefs) {
+    for (const slot of CN_CHARACTER_CLOUD_SLOTS) {
+      if (state.cloudRefs[slot] && visibleIds.has(slot)) {
+        count += 1;
+      }
+    }
   }
   return count;
 }
@@ -195,21 +244,65 @@ export function toggleCharacterDesignOption(
   };
 }
 
+/**
+ * Toggles a CN domestic cloud asset selection (hair/makeup/costume/accessory).
+ * Explicit selection locks the slot; deselecting releases it.
+ */
+export function toggleCharacterDesignCloudRef(
+  state: CharacterDesignDraftState,
+  ref: CharacterDesignCloudRef,
+): { state: CharacterDesignDraftState; selected: boolean } {
+  const current = state.cloudRefs?.[ref.slot];
+  const nextCloudRefs: Partial<Record<CnCharacterCloudSlot, CharacterDesignCloudRef>> = {
+    ...(state.cloudRefs ?? {}),
+  };
+  const nextLocks: Record<string, boolean> = { ...state.locks };
+  let selected = false;
+
+  if (current && current.assetId === ref.assetId) {
+    delete nextCloudRefs[ref.slot];
+    delete nextLocks[ref.slot];
+  } else {
+    nextCloudRefs[ref.slot] = ref;
+    nextLocks[ref.slot] = true;
+    selected = true;
+  }
+
+  return {
+    state: {
+      ...state,
+      cloudRefs: nextCloudRefs,
+      locks: nextLocks,
+      ...(selected ? { presetHint: undefined } : {}),
+    },
+    selected,
+  };
+}
+
 export function clearCharacterDesignCategory(
   state: CharacterDesignDraftState,
   categoryId: string,
 ): CharacterDesignDraftState {
-  if (!state.selection[categoryId] && !state.locks[categoryId]) {
+  const hasCloud = isCnCharacterCloudSlot(categoryId) && Boolean(state.cloudRefs?.[categoryId]);
+  if (!state.selection[categoryId] && !state.locks[categoryId] && !hasCloud) {
     return state;
   }
   const nextSelection: Selection = { ...state.selection };
   const nextLocks: Record<string, boolean> = { ...state.locks };
   delete nextSelection[categoryId];
   delete nextLocks[categoryId];
+  const nextCloudRefs =
+    isCnCharacterCloudSlot(categoryId) && state.cloudRefs
+      ? { ...state.cloudRefs }
+      : state.cloudRefs;
+  if (isCnCharacterCloudSlot(categoryId) && nextCloudRefs) {
+    delete nextCloudRefs[categoryId];
+  }
   return {
     ...state,
     selection: nextSelection,
     locks: nextLocks,
+    ...(nextCloudRefs !== state.cloudRefs ? { cloudRefs: nextCloudRefs } : {}),
   };
 }
 
@@ -233,17 +326,34 @@ export function rollUnlockedCharacterDesign(
   state: CharacterDesignDraftState,
   taxonomy: CharacterDesignTaxonomy = FALLBACK_CHARACTER_DESIGN_TAXONOMY,
   randomFn: () => number = Math.random,
+  cloudPoolBySlot?: Partial<Record<CnCharacterCloudSlot, readonly CharacterDesignCloudRef[]>>,
 ): { state: CharacterDesignDraftState; changedCategories: number } {
   const visible = getOrderedCategoriesForCharacterTier(state.tier, taxonomy);
   const nextSelection: Selection = { ...state.selection };
+  const nextCloudRefs: Partial<Record<CnCharacterCloudSlot, CharacterDesignCloudRef>> = {
+    ...(state.cloudRefs ?? {}),
+  };
   let changedCategories = 0;
 
   for (const cat of visible) {
     if (state.locks[cat.id]) continue;
-    if (cat.options.length === 0) continue;
-    const rawIdx = Math.floor(randomFn() * cat.options.length);
-    const idx = Math.max(0, Math.min(cat.options.length - 1, rawIdx));
-    const chosen = cat.options[idx];
+    if (isCnCharacterCloudSlot(cat.id) && cat.options.every((o) => isCnCloudPlaceholderOptionId(o.id))) {
+      const pool = cloudPoolBySlot?.[cat.id];
+      if (!pool || pool.length === 0) continue;
+      const rawIdx = Math.floor(randomFn() * pool.length);
+      const idx = Math.max(0, Math.min(pool.length - 1, rawIdx));
+      const chosenRef = pool[idx];
+      if (chosenRef) {
+        nextCloudRefs[cat.id] = chosenRef;
+        changedCategories += 1;
+      }
+      continue;
+    }
+    const realOptions = cat.options.filter((o) => !isCnCloudPlaceholderOptionId(o.id));
+    if (realOptions.length === 0) continue;
+    const rawIdx = Math.floor(randomFn() * realOptions.length);
+    const idx = Math.max(0, Math.min(realOptions.length - 1, rawIdx));
+    const chosen = realOptions[idx];
     if (chosen) {
       nextSelection[cat.id] = [chosen.id];
       changedCategories += 1;
@@ -254,6 +364,7 @@ export function rollUnlockedCharacterDesign(
     state: {
       ...state,
       selection: nextSelection,
+      ...(Object.keys(nextCloudRefs).length > 0 || state.cloudRefs ? { cloudRefs: nextCloudRefs } : {}),
     },
     changedCategories,
   };
@@ -263,19 +374,25 @@ export function rollUnlockedCharacterDesign(
  * Applies a curated preset without setting category locks so subsequent random rolls remain flexible.
  */
 export function applyCharacterDesignPreset(
-  preset: CharacterDesignPreset,
+  preset: CharacterDesignPreset | CnCharacterDesignPreset,
   taxonomy: CharacterDesignTaxonomy = FALLBACK_CHARACTER_DESIGN_TAXONOMY,
 ): CharacterDesignDraftState {
+  const presetHint =
+    'presetPromptHintZh' in preset && preset.presetPromptHintZh
+      ? preset.presetPromptHintZh
+      : undefined;
   return {
     tier: preset.tier,
     selection: sanitizeSelectionForTier(preset.tier, preset.selection, taxonomy),
     locks: {},
     refPhoto: null,
+    cloudRefs: {},
+    ...(presetHint ? { presetHint } : {}),
   };
 }
 
 export function canSubmitCharacterDesign(
-  state: Pick<CharacterDesignDraftState, 'tier' | 'selection' | 'refPhoto'>,
+  state: Pick<CharacterDesignDraftState, 'tier' | 'selection' | 'refPhoto' | 'cloudRefs'>,
   taxonomy: CharacterDesignTaxonomy = FALLBACK_CHARACTER_DESIGN_TAXONOMY,
 ): boolean {
   if (isCharacterAnimalTier(state.tier)) return true;

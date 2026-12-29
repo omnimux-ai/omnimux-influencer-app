@@ -1,0 +1,320 @@
+import { describe, expect, it } from 'bun:test';
+import {
+  CN_CHARACTER_CLOUD_SLOTS,
+  CN_CHARACTER_DESIGN_PRESETS,
+  CN_CHARACTER_DESIGN_TAXONOMY,
+  buildCnCharacterDesignPayload,
+  compileCnCharacterDesignPrompt,
+  isCnCharacterCloudSlot,
+  isCnCloudPlaceholderOptionId,
+  isCnCloudRefVisualEligible,
+  quoteCnCharacterDesignCredits,
+  resolveCnCharacterDesignModel,
+  usesCnDomesticCharacterDesign,
+  type CharacterDesignCloudRef,
+} from '../character-design-cn';
+import {
+  applyCharacterDesignPreset,
+  canSubmitCharacterDesign,
+  clearCharacterDesignCategory,
+  countSelectedCharacterTraits,
+  createInitialCharacterDesignState,
+  createInitialCnCharacterDesignState,
+  isDraftCompatibleWithTaxonomy,
+  rollUnlockedCharacterDesign,
+  toggleCharacterDesignCloudRef,
+} from '../character-design-state';
+import { getOrderedCategoriesForCharacterTier } from '../character-design-taxonomy';
+
+const CJK_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
+
+const SAMPLE_CLOUD_REFS: Record<(typeof CN_CHARACTER_CLOUD_SLOTS)[number], CharacterDesignCloudRef> = {
+  hair: {
+    slot: 'hair',
+    assetId: 'hair-butterfly-layers',
+    revision: 'r1',
+    variant: 'full',
+    market: 'cn',
+    title: '蝴蝶高层次剪',
+    imageUrl: 'https://media.shuangziyun.cn/asset-catalog/v1/hair-butterfly-layers.webp',
+    width: 1024,
+    height: 1024,
+  },
+  makeup: {
+    slot: 'makeup',
+    assetId: 'makeup-pure-peach',
+    revision: 'r1',
+    variant: 'full',
+    market: 'cn',
+    title: '纯欲白桃妆',
+    imageUrl: 'https://media.shuangziyun.cn/asset-catalog/v1/makeup-pure-peach.webp',
+    width: 1024,
+    height: 1024,
+  },
+  costume: {
+    slot: 'costume',
+    assetId: 'costume-new-chinese',
+    revision: 'r1',
+    variant: 'full',
+    market: 'cn',
+    title: '新中式丝绸外套 AUT-0149',
+    description: '米白色真丝盘扣上衣与垂感长裤',
+    imageUrl: 'https://media.shuangziyun.cn/asset-catalog/v1/costume-new-chinese.webp',
+    width: 1024,
+    height: 1280,
+  },
+  accessory: {
+    slot: 'accessory',
+    assetId: 'acc-earring-french-pearl-stud',
+    revision: 'r1',
+    variant: 'full',
+    market: 'cn',
+    title: '法式金边珍珠耳钉',
+    imageUrl: 'https://media.shuangziyun.cn/asset-catalog/v1/acc-earring-french-pearl-stud.webp',
+    width: 800,
+    height: 800,
+  },
+};
+
+describe('CN domestic character design taxonomy & presets', () => {
+  it('enables CN domestic mode only for cn edition', () => {
+    expect(usesCnDomesticCharacterDesign('cn')).toBe(true);
+    expect(usesCnDomesticCharacterDesign('global')).toBe(false);
+  });
+
+  it('ships 14 women-only categories with zero overseas URLs, male options, or banned symbols', () => {
+    expect(CN_CHARACTER_DESIGN_TAXONOMY.tiers.map((t) => t.id)).toEqual(['normal']);
+    expect(CN_CHARACTER_DESIGN_TAXONOMY.categories.length).toBe(14);
+
+    const catIds = CN_CHARACTER_DESIGN_TAXONOMY.categories.map((c) => c.id);
+    expect(catIds.slice(0, 5)).toEqual(['hair', 'makeup', 'costume', 'accessory', 'body_type']);
+    expect(catIds).not.toContain('gender');
+    expect(catIds).not.toContain('facial_hair');
+    expect(catIds).not.toContain('animal_breed');
+    expect(catIds).not.toContain('coat_color');
+    expect(catIds).not.toContain('coat_pattern');
+
+    for (const cat of CN_CHARACTER_DESIGN_TAXONOMY.categories) {
+      expect(CJK_RE.test(cat.labelEn)).toBe(false);
+      expect(CJK_RE.test(cat.shortLabelEn)).toBe(false);
+      expect(`${cat.labelZh}${cat.labelEn}`).not.toContain('·');
+      expect(`${cat.labelZh}${cat.labelEn}`).not.toContain('✦');
+      for (const opt of cat.options) {
+        expect(opt.imageUrl).toBeUndefined();
+        expect(CJK_RE.test(opt.labelEn)).toBe(false);
+        expect(`${opt.labelZh}${opt.labelEn}`).not.toContain('·');
+        expect(`${opt.labelZh}${opt.labelEn}`).not.toContain('✦');
+        if (isCnCharacterCloudSlot(cat.id)) {
+          expect(isCnCloudPlaceholderOptionId(opt.id)).toBe(true);
+        } else {
+          expect(isCnCloudPlaceholderOptionId(opt.id)).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('validates every CN preset against CN taxonomy visibility', () => {
+    const ordered = getOrderedCategoriesForCharacterTier('normal', CN_CHARACTER_DESIGN_TAXONOMY);
+    const validByCat = new Map(ordered.map((c) => [c.id, new Set(c.options.map((o) => o.id))]));
+    expect(CN_CHARACTER_DESIGN_PRESETS.length).toBe(4);
+    for (const preset of CN_CHARACTER_DESIGN_PRESETS) {
+      expect(preset.tier).toBe('normal');
+      expect(preset.presetPromptHintZh?.length).toBeGreaterThan(0);
+      for (const [catId, vals] of Object.entries(preset.selection)) {
+        const allowed = validByCat.get(catId);
+        expect(allowed).toBeDefined();
+        for (const val of vals) {
+          expect(allowed?.has(val)).toBe(true);
+        }
+      }
+    }
+  });
+});
+
+describe('CN domestic character design state transitions', () => {
+  it('initializes clean defaults and rejects incompatible legacy overseas drafts', () => {
+    const cnInitial = createInitialCnCharacterDesignState();
+    expect(cnInitial.tier).toBe('normal');
+    expect(countSelectedCharacterTraits(cnInitial, CN_CHARACTER_DESIGN_TAXONOMY)).toBe(4);
+    expect(canSubmitCharacterDesign(cnInitial, CN_CHARACTER_DESIGN_TAXONOMY)).toBe(true);
+    expect(isDraftCompatibleWithTaxonomy(cnInitial, CN_CHARACTER_DESIGN_TAXONOMY)).toBe(true);
+
+    const overseasDraft = createInitialCharacterDesignState();
+    expect(isDraftCompatibleWithTaxonomy(overseasDraft, CN_CHARACTER_DESIGN_TAXONOMY)).toBe(false);
+  });
+
+  it('toggles, locks, counts, rolls, and clears cloud refs without placeholder leaks', () => {
+    let state = createInitialCnCharacterDesignState();
+    const toggledOn = toggleCharacterDesignCloudRef(state, SAMPLE_CLOUD_REFS.hair);
+    expect(toggledOn.selected).toBe(true);
+    expect(toggledOn.state.locks.hair).toBe(true);
+    expect(countSelectedCharacterTraits(toggledOn.state, CN_CHARACTER_DESIGN_TAXONOMY)).toBe(5);
+
+    const rolled = rollUnlockedCharacterDesign(
+      toggledOn.state,
+      CN_CHARACTER_DESIGN_TAXONOMY,
+      () => 0,
+      {
+        hair: [SAMPLE_CLOUD_REFS.hair],
+        makeup: [SAMPLE_CLOUD_REFS.makeup],
+        costume: [SAMPLE_CLOUD_REFS.costume],
+      },
+    );
+    expect(rolled.state.cloudRefs?.hair?.assetId).toBe('hair-butterfly-layers');
+    expect(rolled.state.cloudRefs?.makeup?.assetId).toBe('makeup-pure-peach');
+    expect(rolled.state.cloudRefs?.costume?.assetId).toBe('costume-new-chinese');
+    for (const slot of CN_CHARACTER_CLOUD_SLOTS) {
+      expect(rolled.state.selection[slot]).toBeUndefined();
+    }
+
+    const cleared = clearCharacterDesignCategory(rolled.state, 'hair');
+    expect(cleared.cloudRefs?.hair).toBeUndefined();
+    expect(cleared.locks.hair).toBeUndefined();
+
+    const toggledOff = toggleCharacterDesignCloudRef(toggledOn.state, SAMPLE_CLOUD_REFS.hair);
+    expect(toggledOff.selected).toBe(false);
+    expect(toggledOff.state.cloudRefs?.hair).toBeUndefined();
+    expect(toggledOff.state.locks.hair).toBeUndefined();
+
+    const presetApplied = applyCharacterDesignPreset(
+      CN_CHARACTER_DESIGN_PRESETS[0],
+      CN_CHARACTER_DESIGN_TAXONOMY,
+    );
+    expect(presetApplied.cloudRefs).toEqual({});
+    expect(presetApplied.presetHint).toBe(CN_CHARACTER_DESIGN_PRESETS[0].presetPromptHintZh);
+  });
+});
+
+describe('CN domestic character design payload & pricing compiler', () => {
+  it('passes up to 4 cloud refs with unique valid slots when no selfie is attached', () => {
+    const modelSpec = resolveCnCharacterDesignModel([
+      {
+        id: 'gpt-image-2.6',
+        label: '全能生图 2.6',
+        tag: '',
+        available: true,
+        versions: ['flare', 'sunburst'],
+        defaultVersion: 'flare',
+        supportsReference: true,
+        maxReferenceImages: 4,
+        resolutions: ['1K', '2K'],
+        defaultResolution: '1K',
+        aspectRatios: ['16:9'],
+      },
+    ]);
+    expect(modelSpec).toEqual({
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'flare',
+      resolution: '1K',
+    });
+
+    const resolvedUrls = new Map([
+      ['hair', 'https://media.shuangziyun.cn/asset-catalog/v1/hair.webp'],
+      ['makeup', 'https://media.shuangziyun.cn/asset-catalog/v1/makeup.webp'],
+      ['costume', 'https://media.shuangziyun.cn/asset-catalog/v1/costume.webp'],
+      ['accessory', 'https://media.shuangziyun.cn/asset-catalog/v1/acc.webp'],
+    ] as const);
+
+    const payload = buildCnCharacterDesignPayload({
+      requestId: 'char_cn_1',
+      selection: {
+        body_type: ['slim'],
+        face_shape: ['oval'],
+        eye_shape: ['almond'],
+        face_details: ['dimples', 'tear_mole'],
+      },
+      cloudRefs: SAMPLE_CLOUD_REFS,
+      resolvedCloudUrls: resolvedUrls,
+      modelSpec,
+    });
+
+    expect(payload.view_mode).toBe('dual_sheet');
+    expect(payload.aspect_ratio).toBe('16:9');
+    expect(payload.tier).toBe('normal');
+    expect(payload.identity_lock).toBe(false);
+    expect(payload.selection).toEqual({
+      gender: ['female'],
+      ethnicity_origin_base: ['east_asian'],
+    });
+    expect(payload.reference_images).toEqual([
+      { url: 'https://media.shuangziyun.cn/asset-catalog/v1/hair.webp', slot: 'half' },
+      { url: 'https://media.shuangziyun.cn/asset-catalog/v1/makeup.webp' },
+      { url: 'https://media.shuangziyun.cn/asset-catalog/v1/costume.webp', slot: 'full' },
+      { url: 'https://media.shuangziyun.cn/asset-catalog/v1/acc.webp' },
+    ]);
+    expect(payload.prompt).toContain('蝴蝶高层次剪');
+    expect(payload.prompt).toContain('纯欲白桃妆');
+    expect(payload.prompt).toContain('新中式丝绸外套');
+    expect(payload.prompt).not.toContain('AUT-0149');
+    expect(payload.prompt).toContain('参考图1仅作发型参考');
+    expect(payload.prompt).not.toContain('·');
+    expect(payload.prompt.length).toBeLessThanOrEqual(3800);
+  });
+
+  it('sends only the selfie front reference when selfie is uploaded (anti-face-leakage)', () => {
+    const resolvedUrls = new Map([
+      ['hair', 'https://media.shuangziyun.cn/asset-catalog/v1/hair.webp'],
+      ['costume', 'https://media.shuangziyun.cn/asset-catalog/v1/costume.webp'],
+    ] as const);
+
+    const payload = buildCnCharacterDesignPayload({
+      requestId: 'char_cn_2',
+      selection: { body_type: ['slim'] },
+      cloudRefs: {
+        hair: SAMPLE_CLOUD_REFS.hair,
+        costume: SAMPLE_CLOUD_REFS.costume,
+      },
+      resolvedCloudUrls: resolvedUrls,
+      uploadedSelfieUrl: 'https://media.shuangziyun.cn/photos/selfie.jpg',
+      modelSpec: { modelId: 'gpt-image-2.6', modelVersion: 'flare', resolution: '1K' },
+    });
+
+    expect(payload.identity_lock).toBe(true);
+    expect(payload.reference_images).toEqual([
+      { url: 'https://media.shuangziyun.cn/photos/selfie.jpg', slot: 'front' },
+    ]);
+    expect(payload.prompt).toContain('蝴蝶高层次剪');
+    expect(payload.prompt).not.toContain('参考图1仅作发型参考');
+  });
+
+  it('excludes undersized cloud variants (<300px) from visual references while keeping prompt fallback', () => {
+    const tinyRef: CharacterDesignCloudRef = {
+      ...SAMPLE_CLOUD_REFS.accessory,
+      width: 240,
+      height: 240,
+    };
+    expect(isCnCloudRefVisualEligible(tinyRef)).toBe(false);
+
+    const payload = buildCnCharacterDesignPayload({
+      requestId: 'char_cn_3',
+      selection: { body_type: ['slim'] },
+      cloudRefs: { accessory: tinyRef },
+      resolvedCloudUrls: new Map([['accessory', 'https://media.shuangziyun.cn/tiny.webp']]),
+      modelSpec: { modelId: 'gpt-image-2.6', modelVersion: 'flare', resolution: '1K' },
+    });
+
+    expect(payload.reference_images).toBeUndefined();
+    expect(payload.prompt).toContain('法式金边珍珠耳钉');
+
+    const promptOnly = compileCnCharacterDesignPrompt({
+      selection: { body_type: ['petite'] },
+      hasSelfieRef: false,
+      presetHint: '温柔日常穿搭',
+    });
+    expect(promptOnly).toContain('温柔日常穿搭');
+  });
+
+  it('quotes CN character credits from live gpt-image-2.6 1K pricing', () => {
+    const liveCredits = quoteCnCharacterDesignCredits({
+      dataMode: 'live',
+      pricingConfig: { characterUnitPriceUsd: 0.4, groupRatio: 1 },
+      imageModelPricesUsd: {
+        'gpt-image-2.6': {
+          byResolution: { '1K': 0.011, '2K': 0.039 },
+          defaultUsd: 0.011,
+        },
+      },
+    });
+    expect(liveCredits).toBeCloseTo(0.11, 2);
+  });
+});

@@ -47,6 +47,7 @@ export interface CharacterDesignTaxonomy {
 export type CharacterDesignPresetPreviewKey =
   | 'starmiroModelBase'
   | 'starmiroCafeFilm'
+  | 'starmiroChineseStyle'
   | 'starmiroKpopStage'
   | 'starmiroPetCat'
   | 'starmiroStreetOotd';
