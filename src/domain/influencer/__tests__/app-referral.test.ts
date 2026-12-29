@@ -75,7 +75,10 @@ describe('app referral domain rules', () => {
     const share = buildInviteShareContent('star2345', 'https://xingjingpai.pages.dev/');
     expect(share.code).toBe('STAR2345');
     expect(share.shareUrl).toBe('https://xingjingpai.pages.dev/?ref=STAR2345');
-    expect(share.tokenText).toContain('双方各得 50 星钻');
+    expect(share.tokenText).toBe(
+      '一张照片，就能复刻爆款视频，填码领 50 星钻免费体验。星镜拍邀请码：STAR2345',
+    );
+    expect(extractReferralCodeFromText(share.tokenText)).toBe('STAR2345');
     expect(share.tokenText).not.toContain('·');
     expect(share.tokenText).not.toContain('✦');
     expect(share.systemMessage).toContain(share.shareUrl);
@@ -197,13 +200,23 @@ describe('app referral domain rules', () => {
 
     const globalEn = buildInviteShareContent('STAR2345', '', 50, 'en', 'global');
     expect(globalEn.shareUrl).toBe('https://starmiro.omnimux.ai/?ref=STAR2345');
-    expect(globalEn.tokenText).toContain('Starmiro invite code STAR2345');
+    expect(globalEn.tokenText).toBe(
+      'One photo to remake viral videos. Get 50 Gems to try it free with Starmiro invite code: STAR2345',
+    );
+    expect(extractReferralCodeFromText(globalEn.tokenText)).toBe('STAR2345');
     expect(globalEn.tokenText).not.toMatch(/[\u4e00-\u9fff]/);
+    expect(globalEn.tokenText).not.toContain('·');
+    expect(globalEn.tokenText).not.toContain('✦');
 
     const globalZh = buildInviteShareContent('STAR2345', '', 50, 'zh-CN', 'global');
     expect(globalZh.shareUrl).toBe('https://starmiro.omnimux.ai/?ref=STAR2345');
-    expect(globalZh.tokenText).toContain('Starmiro 邀请码 STAR2345');
+    expect(globalZh.tokenText).toBe(
+      '一张照片，就能复刻爆款视频，填码领 50 星钻免费体验。Starmiro 邀请码：STAR2345',
+    );
+    expect(extractReferralCodeFromText(globalZh.tokenText)).toBe('STAR2345');
     expect(globalZh.tokenText).not.toContain('星镜拍');
+    expect(globalZh.tokenText).not.toContain('·');
+    expect(globalZh.tokenText).not.toContain('✦');
     expect(globalZh.systemTitle).toBe('Starmiro 邀请好友得星钻');
 
     expect(

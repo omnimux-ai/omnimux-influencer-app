@@ -195,10 +195,10 @@ export function buildInviteShareContent(
   const roundedCredits = Math.max(0, Math.round(rewardCredits));
   const tokenText =
     locale === 'en'
-      ? `Starmiro invite code ${normalizedCode}. Complete your first look so we both earn ${roundedCredits} Gems.`
+      ? `One photo to remake viral videos. Get ${roundedCredits} Gems to try it free with Starmiro invite code: ${normalizedCode}`
       : isGlobal
-        ? `Starmiro 邀请码 ${normalizedCode} 完成首张定妆双方各得 ${roundedCredits} 星钻`
-        : `星镜拍邀请码 ${normalizedCode} 完成首张定妆双方各得 ${roundedCredits} 星钻`;
+        ? `一张照片，就能复刻爆款视频，填码领 ${roundedCredits} 星钻免费体验。Starmiro 邀请码：${normalizedCode}`
+        : `一张照片，就能复刻爆款视频，填码领 ${roundedCredits} 星钻免费体验。星镜拍邀请码：${normalizedCode}`;
   const systemTitle =
     locale === 'en'
       ? 'Invite Friends to Starmiro'
