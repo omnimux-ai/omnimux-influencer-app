@@ -6,7 +6,7 @@ import ExpoModulesCore
 import Foundation
 import Network
 
-private final class NetworkCostMonitor {
+private final class NetworkCostMonitor: @unchecked Sendable {
   static let shared = NetworkCostMonitor()
 
   private let monitor = NWPathMonitor()
@@ -54,9 +54,123 @@ private final class NetworkCostMonitor {
   }
 }
 
+private final class ActiveNormalizationRegistry: @unchecked Sendable {
+  static let shared = ActiveNormalizationRegistry()
+
+  private let lock = NSLock()
+  private var handlers: [String: () -> Void] = [:]
+
+  private init() {}
+
+  func register(key: String, cancel: @escaping () -> Void) {
+    lock.lock()
+    handlers[key] = cancel
+    lock.unlock()
+  }
+
+  func unregister(key: String) {
+    lock.lock()
+    handlers.removeValue(forKey: key)
+    lock.unlock()
+  }
+
+  func cancel(key: String?) -> Bool {
+    lock.lock()
+    let targets: [() -> Void]
+    if let key, !key.isEmpty {
+      if let handler = handlers.removeValue(forKey: key) {
+        targets = [handler]
+      } else {
+        targets = []
+      }
+    } else {
+      targets = Array(handlers.values)
+      handlers.removeAll()
+    }
+    lock.unlock()
+    for handler in targets {
+      handler()
+    }
+    return !targets.isEmpty
+  }
+}
+
+private final class NormalizationCancelToken: @unchecked Sendable {
+  private let lock = NSLock()
+  private var cancelled = false
+  private var onCancel: (() -> Void)?
+
+  var isCancelled: Bool {
+    lock.lock()
+    let value = cancelled
+    lock.unlock()
+    return value
+  }
+
+  func setHandler(_ handler: (() -> Void)?) {
+    var shouldInvokeNow = false
+    lock.lock()
+    onCancel = handler
+    if cancelled && handler != nil {
+      shouldInvokeNow = true
+    }
+    lock.unlock()
+    if shouldInvokeNow {
+      handler?()
+    }
+  }
+
+  func cancel() {
+    var handler: (() -> Void)?
+    lock.lock()
+    if !cancelled {
+      cancelled = true
+      handler = onCancel
+    }
+    lock.unlock()
+    handler?()
+  }
+}
+
+private final class ProgressThrottle: @unchecked Sendable {
+  private let lock = NSLock()
+  private let uri: String
+  private let minIntervalSec: CFAbsoluteTime
+  private let emitBlock: ([String: Any]) -> Void
+  private var lastEmitTime: CFAbsoluteTime = 0
+  private var lastPhase: String = ""
+
+  init(uri: String, minIntervalSec: CFAbsoluteTime = 0.25, emit: @escaping ([String: Any]) -> Void) {
+    self.uri = uri
+    self.minIntervalSec = minIntervalSec
+    self.emitBlock = emit
+  }
+
+  func emit(phase: String, progress: Double) {
+    let clamped = min(1.0, max(0.0, progress.isFinite ? progress : 0.0))
+    let now = CFAbsoluteTimeGetCurrent()
+    var shouldEmit = false
+    lock.lock()
+    if phase != lastPhase || clamped >= 1.0 || now - lastEmitTime >= minIntervalSec {
+      lastPhase = phase
+      lastEmitTime = now
+      shouldEmit = true
+    }
+    lock.unlock()
+    if shouldEmit {
+      emitBlock([
+        "uri": uri,
+        "phase": phase,
+        "progress": clamped,
+      ])
+    }
+  }
+}
+
 public final class StarmiroVideoNormalizerModule: Module {
   public func definition() -> ModuleDefinition {
     Name("StarmiroVideoNormalizer")
+    Events("onNormalizationProgress")
 
     Function("isAvailable") { () -> Bool in
       if #available(iOS 15.0, *) {
@@ -75,16 +189,40 @@ public final class StarmiroVideoNormalizerModule: Module {
 
     AsyncFunction("inspectVideo") { (localUri: String) async throws -> [String: Any] in
       let url = try StarmiroVideoNormalizerCore.resolveLocalFileURL(localUri)
-      return try await Task.detached(priority: .userInitiated) {
-        try StarmiroVideoNormalizerCore.inspectVideo(url: url)
-      }.value
+      return try await StarmiroVideoNormalizerCore.inspectVideo(url: url)
     }
 
     AsyncFunction("normalizeVideo") { (localUri: String, force: Bool) async throws -> [String: Any] in
       let url = try StarmiroVideoNormalizerCore.resolveLocalFileURL(localUri)
-      return try await Task.detached(priority: .userInitiated) {
-        try StarmiroVideoNormalizerCore.normalizeVideo(url: url, force: force)
-      }.value
+      let key = url.path
+      let cancelToken = NormalizationCancelToken()
+      let throttle = ProgressThrottle(uri: localUri) { [weak self] payload in
+        self?.sendEvent("onNormalizationProgress", payload)
+      }
+      ActiveNormalizationRegistry.shared.register(key: key) {
+        cancelToken.cancel()
+      }
+      defer {
+        ActiveNormalizationRegistry.shared.unregister(key: key)
+      }
+      return try await StarmiroVideoNormalizerCore.normalizeVideo(
+        url: url,
+        force: force,
+        onProgress: { phase, progress in
+          throttle.emit(phase: phase, progress: progress)
+        },
+        cancelToken: cancelToken
+      )
+    }
+
+    AsyncFunction("cancelNormalization") { (localUri: String?) async -> Bool in
+      guard let raw = localUri?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+        return ActiveNormalizationRegistry.shared.cancel(key: nil)
+      }
+      if let resolved = try? StarmiroVideoNormalizerCore.resolveLocalFileURL(raw) {
+        return ActiveNormalizationRegistry.shared.cancel(key: resolved.path)
+      }
+      return ActiveNormalizationRegistry.shared.cancel(key: raw)
     }
   }
 }
@@ -102,7 +240,7 @@ internal enum StarmiroVideoNormalizerCore {
   static let maxElstMediaTime: Int64 = 1_000_000_000
   static let unityFixedRate: UInt32 = 65536
   static let cacheDirName = "starmiro-normalized-videos"
-  static let maxCachedFiles = 6
+  static let maxCachedFiles = 12
   static let maxCachedAgeSec: TimeInterval = 24 * 60 * 60
   static let targetSampleRate: Double = 44100
   static let targetChannels = 2
@@ -128,6 +266,7 @@ internal enum StarmiroVideoNormalizerCore {
     let hasAudio: Bool
     let sarIsSquareOrMissing: Bool
     let videoOrigin: CMTime
+    let audioOrigin: CMTime?
     let sizeBytes: Int64
   }
 
@@ -447,7 +586,10 @@ internal enum StarmiroVideoNormalizerCore {
     )
   }
 
-  static func readTrackFacts(url: URL) throws -> MediaTrackFacts {
+  static func readTrackFacts(url: URL) async throws -> MediaTrackFacts {
+    guard #available(iOS 15.0, *) else {
+      throw makeError(code: 1, message: "当前系统版本不支持视频格式处理")
+    }
     let accessed = url.startAccessingSecurityScopedResource()
     defer {
       if accessed {
@@ -461,46 +603,65 @@ internal enum StarmiroVideoNormalizerCore {
     }
 
     let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-    let loadSem = DispatchSemaphore(value: 0)
-    asset.loadValuesAsynchronously(forKeys: ["tracks", "duration"]) {
-      loadSem.signal()
+    let loadedData: (tracks: [AVAssetTrack], assetDuration: CMTime)
+    do {
+      loadedData = try await withThrowingTaskGroup(of: (tracks: [AVAssetTrack], assetDuration: CMTime).self) { group in
+        group.addTask {
+          let (tracks, duration) = try await asset.load(.tracks, .duration)
+          return (tracks, duration)
+        }
+        group.addTask {
+          try await Task.sleep(nanoseconds: 15_000_000_000)
+          asset.cancelLoading()
+          throw makeError(code: 6, message: "读取参考视频超时，请确认视频已下载至本地后重试")
+        }
+        guard let first = try await group.next() else {
+          throw makeError(code: 6, message: "读取参考视频超时，请确认视频已下载至本地后重试")
+        }
+        group.cancelAll()
+        return first
+      }
+    } catch let nsErr as NSError {
+      if nsErr.domain == "StarmiroVideoNormalizer" {
+        throw nsErr
+      }
+      throw makeError(
+        code: 6,
+        message: "无法解析参考视频画面（\(formatFailureDetail("tracks_load", error: nsErr))），请尝试重新导出 MP4 后重试"
+      )
     }
-    guard loadSem.wait(timeout: .now() + 15) == .success else {
-      asset.cancelLoading()
-      throw makeError(code: 6, message: "读取参考视频超时，请确认视频已下载至本地后重试")
-    }
-    var tracksError: NSError?
-    let tracksStatus = asset.statusOfValue(forKey: "tracks", error: &tracksError)
-    if tracksStatus == .failed {
-      throw makeError(code: 6, message: "无法解析参考视频画面（\(formatFailureDetail("tracks_load", error: tracksError))），请尝试重新导出 MP4 后重试")
-    }
-    guard tracksStatus == .loaded else {
-      throw makeError(code: 6, message: "读取参考视频超时，请确认视频已下载至本地后重试")
-    }
-    guard let videoTrack = asset.tracks(withMediaType: .video).first else {
+
+    guard let videoTrack = loadedData.tracks.first(where: { $0.mediaType == .video }) else {
       throw makeError(code: 6, message: "未检测到有效视频画面")
     }
 
-    let naturalSize = videoTrack.naturalSize
+    let (naturalSize, preferredTransform, videoTimeRange, nominalFpsRaw, videoFormatDescs, videoSegments) = try await videoTrack.load(
+      .naturalSize,
+      .preferredTransform,
+      .timeRange,
+      .nominalFrameRate,
+      .formatDescriptions,
+      .segments
+    )
     let naturalW = max(0, Int(abs(naturalSize.width).rounded()))
     let naturalH = max(0, Int(abs(naturalSize.height).rounded()))
-    let transformed = naturalSize.applying(videoTrack.preferredTransform)
+    let transformed = naturalSize.applying(preferredTransform)
     let displayW = max(0, Int(abs(transformed.width).rounded()))
     let displayH = max(0, Int(abs(transformed.height).rounded()))
 
-    let rawDuration = CMTimeGetSeconds(videoTrack.timeRange.duration)
-    let assetDuration = CMTimeGetSeconds(asset.duration)
+    let rawDuration = CMTimeGetSeconds(videoTimeRange.duration)
+    let assetDuration = CMTimeGetSeconds(loadedData.assetDuration)
     let durationSec = rawDuration.isFinite && rawDuration > 0
       ? rawDuration
       : (assetDuration.isFinite && assetDuration > 0 ? assetDuration : 0)
 
-    let nominalFps = Double(videoTrack.nominalFrameRate)
+    let nominalFps = Double(nominalFpsRaw)
     let fps = nominalFps.isFinite && nominalFps > 0 ? nominalFps : 0
 
     var videoCodec: FourCharCode = 0
     var sarIsSquareOrMissing = true
-    if let desc = videoTrack.formatDescriptions.first {
-      let fd = desc as! CMFormatDescription
+    if let desc = videoFormatDescs.first {
+      let fd = desc as CMFormatDescription
       videoCodec = CMFormatDescriptionGetMediaSubType(fd)
       if let exts = CMFormatDescriptionGetExtensions(fd) as? [String: Any],
          let pasp = exts[kCMFormatDescriptionExtension_PixelAspectRatio as String] as? [String: Any] {
@@ -512,14 +673,23 @@ internal enum StarmiroVideoNormalizerCore {
       }
     }
 
-    let audioTrack = asset.tracks(withMediaType: .audio).first
+    let audioTrack = loadedData.tracks.first(where: { $0.mediaType == .audio })
     var audioCodec: FourCharCode?
-    if let aTrack = audioTrack, let desc = aTrack.formatDescriptions.first {
-      let fd = desc as! CMFormatDescription
-      audioCodec = CMFormatDescriptionGetMediaSubType(fd)
+    var audioOrigin: CMTime?
+    if let aTrack = audioTrack {
+      let (audioFormatDescs, audioTimeRange, audioSegments) = try await aTrack.load(
+        .formatDescriptions,
+        .timeRange,
+        .segments
+      )
+      if let desc = audioFormatDescs.first {
+        let fd = desc as CMFormatDescription
+        audioCodec = CMFormatDescriptionGetMediaSubType(fd)
+      }
+      audioOrigin = audioSegments.first(where: { !$0.isEmpty })?.timeMapping.target.start ?? audioTimeRange.start
     }
 
-    let videoOrigin = videoTrack.segments.first(where: { !$0.isEmpty })?.timeMapping.target.start ?? .zero
+    let videoOrigin = videoSegments.first(where: { !$0.isEmpty })?.timeMapping.target.start ?? .zero
 
     return MediaTrackFacts(
       width: naturalW,
@@ -533,6 +703,7 @@ internal enum StarmiroVideoNormalizerCore {
       hasAudio: audioTrack != nil,
       sarIsSquareOrMissing: sarIsSquareOrMissing,
       videoOrigin: videoOrigin,
+      audioOrigin: audioOrigin,
       sizeBytes: sizeBytes
     )
   }
@@ -597,7 +768,7 @@ internal enum StarmiroVideoNormalizerCore {
     return (true, "ok")
   }
 
-  static func inspectVideo(url: URL) throws -> [String: Any] {
+  static func inspectVideo(url: URL) async throws -> [String: Any] {
     let cacheDir = try prepareCacheDirectory()
     let staged = try stageSourceIfNeeded(url: url, cacheDir: cacheDir)
     defer {
@@ -607,7 +778,7 @@ internal enum StarmiroVideoNormalizerCore {
     }
     let workingURL = staged.workingURL
     let boxes = inspectIsoBmffBoxes(url: workingURL)
-    let facts = try readTrackFacts(url: workingURL)
+    let facts = try await readTrackFacts(url: workingURL)
     let (compliant, reason) = checkMediaCompliance(boxes: boxes, facts: facts)
     let effectiveFps = boxes.estimatedFps > 0 ? boxes.estimatedFps : facts.fps
     return [
@@ -622,7 +793,13 @@ internal enum StarmiroVideoNormalizerCore {
     ]
   }
 
-  static func normalizeVideo(url: URL, force: Bool) throws -> [String: Any] {
+  static func normalizeVideo(
+    url: URL,
+    force: Bool,
+    onProgress: ((String, Double) -> Void)? = nil,
+    cancelToken: NormalizationCancelToken? = nil
+  ) async throws -> [String: Any] {
+    onProgress?("inspect", 0.05)
     let cacheDir = try prepareCacheDirectory()
     pruneCacheDirectory(cacheDir, excluding: url)
 
@@ -636,15 +813,21 @@ internal enum StarmiroVideoNormalizerCore {
     let workingURL = staged.workingURL
 
     let initialBoxes = inspectIsoBmffBoxes(url: workingURL)
-    let initialFacts = try readTrackFacts(url: workingURL)
+    let initialFacts = try await readTrackFacts(url: workingURL)
     let (initialCompliant, initialReason) = checkMediaCompliance(boxes: initialBoxes, facts: initialFacts)
     let initialFps = initialBoxes.estimatedFps > 0 ? initialBoxes.estimatedFps : initialFacts.fps
+    onProgress?("inspect", 0.15)
+
+    if cancelToken?.isCancelled == true {
+      throw makeError(code: 10, message: "已取消视频格式转换")
+    }
 
     if !force && initialCompliant {
       if staged.cleanupURL != nil {
         keepStagedOutput = true
       }
       let outMime = workingURL.pathExtension.lowercased() == "mov" ? "video/quicktime" : "video/mp4"
+      onProgress?("inspect", 1.0)
       return [
         "normalized": false,
         "uri": workingURL.absoluteString,
@@ -660,37 +843,49 @@ internal enum StarmiroVideoNormalizerCore {
     }
 
     let readerSourceURL = workingURL
-
     let outURL = cacheDir.appendingPathComponent("norm-\(Int64(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8)).mp4")
 
-    let canPass1 = isSupportedVideoCodec(initialFacts.videoCodec) &&
+    let canPass1 = !force &&
+      isSupportedVideoCodec(initialFacts.videoCodec) &&
       initialFacts.sarIsSquareOrMissing &&
       dimensionsCompliant(width: initialFacts.displayWidth, height: initialFacts.displayHeight) &&
       initialFps >= minFps &&
       initialFps <= maxFps &&
-      CMTimeCompare(initialFacts.videoOrigin, .zero) == 0 &&
+      CMTimeCompare(initialFacts.videoOrigin, .zero) >= 0 &&
       initialBoxes.reason != "fragmented"
 
     var usedMode = "transcode"
     var pass1Succeeded = false
+    var verifiedBoxes: BoxInspection?
+    var verifiedFacts: MediaTrackFacts?
 
     if canPass1 {
-      let pass1 = remuxCleanMP4(
+      let pass1 = await remuxCleanMP4(
         srcURL: readerSourceURL,
         outURL: outURL,
         reencodeVideo: false,
         facts: initialFacts,
         sourceFps: initialFps,
-        includeAudio: true
+        includeAudio: true,
+        onProgress: { pct in
+          onProgress?("pass1", 0.15 + pct * 0.8)
+        },
+        cancelToken: cancelToken
       )
+      if cancelToken?.isCancelled == true {
+        try? FileManager.default.removeItem(at: outURL)
+        throw makeError(code: 10, message: "已取消视频格式转换")
+      }
       if pass1.ok {
         let outBoxes = inspectIsoBmffBoxes(url: outURL)
-        if let outFacts = try? readTrackFacts(url: outURL) {
+        if let outFacts = try? await readTrackFacts(url: outURL) {
           let (outCompliant, _) = checkMediaCompliance(boxes: outBoxes, facts: outFacts)
           let outFps = outBoxes.estimatedFps > 0 ? outBoxes.estimatedFps : outFacts.fps
           if outCompliant && outFps >= minFps && outFps <= maxFps {
             usedMode = "passthrough"
             pass1Succeeded = true
+            verifiedBoxes = outBoxes
+            verifiedFacts = outFacts
           }
         }
       }
@@ -700,24 +895,44 @@ internal enum StarmiroVideoNormalizerCore {
     }
 
     if !pass1Succeeded {
-      var pass2 = remuxCleanMP4(
+      if min(initialFacts.displayWidth, initialFacts.displayHeight) < minDimension ||
+         Int64(initialFacts.displayWidth) * Int64(initialFacts.displayHeight) < Int64(minPixels) {
+        throw makeError(code: 8, message: "视频分辨率低于最低要求（dimensions_out_of_range），请更换清晰度更高的视频")
+      }
+      var pass2 = await remuxCleanMP4(
         srcURL: readerSourceURL,
         outURL: outURL,
         reencodeVideo: true,
         facts: initialFacts,
         sourceFps: initialFps,
-        includeAudio: true
+        includeAudio: true,
+        onProgress: { pct in
+          onProgress?("pass2", 0.15 + pct * 0.8)
+        },
+        cancelToken: cancelToken
       )
+      if cancelToken?.isCancelled == true {
+        try? FileManager.default.removeItem(at: outURL)
+        throw makeError(code: 10, message: "已取消视频格式转换")
+      }
       if !pass2.ok && pass2.detail.hasPrefix("audio") {
         try? FileManager.default.removeItem(at: outURL)
-        pass2 = remuxCleanMP4(
+        pass2 = await remuxCleanMP4(
           srcURL: readerSourceURL,
           outURL: outURL,
           reencodeVideo: true,
           facts: initialFacts,
           sourceFps: initialFps,
-          includeAudio: false
+          includeAudio: false,
+          onProgress: { pct in
+            onProgress?("pass2", 0.15 + pct * 0.8)
+          },
+          cancelToken: cancelToken
         )
+        if cancelToken?.isCancelled == true {
+          try? FileManager.default.removeItem(at: outURL)
+          throw makeError(code: 10, message: "已取消视频格式转换")
+        }
       }
       guard pass2.ok else {
         try? FileManager.default.removeItem(at: outURL)
@@ -725,8 +940,15 @@ internal enum StarmiroVideoNormalizerCore {
       }
     }
 
-    let finalBoxes = inspectIsoBmffBoxes(url: outURL)
-    let finalFacts = try readTrackFacts(url: outURL)
+    let finalBoxes: BoxInspection
+    let finalFacts: MediaTrackFacts
+    if let reusedBoxes = verifiedBoxes, let reusedFacts = verifiedFacts {
+      finalBoxes = reusedBoxes
+      finalFacts = reusedFacts
+    } else {
+      finalBoxes = inspectIsoBmffBoxes(url: outURL)
+      finalFacts = try await readTrackFacts(url: outURL)
+    }
     let (finalCompliant, finalReason) = checkMediaCompliance(boxes: finalBoxes, facts: finalFacts)
     guard finalCompliant else {
       try? FileManager.default.removeItem(at: outURL)
@@ -734,6 +956,7 @@ internal enum StarmiroVideoNormalizerCore {
     }
 
     let finalFps = finalBoxes.estimatedFps > 0 ? finalBoxes.estimatedFps : finalFacts.fps
+    onProgress?(pass1Succeeded ? "pass1" : "pass2", 1.0)
     return [
       "normalized": true,
       "mode": usedMode,
@@ -810,6 +1033,14 @@ internal enum StarmiroVideoNormalizerCore {
     let fm = FileManager.default
     try? fm.removeItem(at: stagedURL)
 
+    // Prefer O(1) APFS clone first; fall back to chunked FileHandle copy wrapped in autoreleasepool.
+    do {
+      try fm.copyItem(at: url, to: stagedURL)
+      return (stagedURL, stagedURL)
+    } catch {
+      try? fm.removeItem(at: stagedURL)
+    }
+
     do {
       guard fm.createFile(atPath: stagedURL.path, contents: nil) else {
         throw makeError(code: 9, message: "无法读取相册视频文件，请重试")
@@ -822,22 +1053,23 @@ internal enum StarmiroVideoNormalizerCore {
       }
       let chunkSize = 1024 * 1024
       while true {
-        let chunk = try reader.read(upToCount: chunkSize)
-        guard let data = chunk, !data.isEmpty else {
+        var reachedEOF = false
+        try autoreleasepool {
+          let chunk = try reader.read(upToCount: chunkSize)
+          guard let data = chunk, !data.isEmpty else {
+            reachedEOF = true
+            return
+          }
+          try writer.write(contentsOf: data)
+        }
+        if reachedEOF {
           break
         }
-        try writer.write(contentsOf: data)
       }
       return (stagedURL, stagedURL)
     } catch {
       try? fm.removeItem(at: stagedURL)
-      do {
-        try fm.copyItem(at: url, to: stagedURL)
-        return (stagedURL, stagedURL)
-      } catch {
-        try? fm.removeItem(at: stagedURL)
-        throw makeError(code: 9, message: "无法读取相册视频文件，请重试")
-      }
+      throw makeError(code: 9, message: "无法读取相册视频文件，请重试")
     }
   }
 
@@ -873,8 +1105,16 @@ internal enum StarmiroVideoNormalizerCore {
     var w = Double(max(2, naturalWidth))
     var h = Double(max(2, naturalHeight))
     let longEdge = max(w, h)
-    if w * h > Double(maxPixels) || longEdge > Double(maxDimension) {
-      let scale = min(1920.0 / longEdge, sqrt(Double(maxPixels) / (w * h)))
+    let shortEdge = min(w, h)
+    if longEdge > 1920.0 || w * h > Double(maxPixels) {
+      let capScale = min(1920.0 / longEdge, sqrt(Double(maxPixels) / (w * h)))
+      let floorScale: Double
+      if shortEdge >= Double(minDimension) && w * h >= Double(minPixels) {
+        floorScale = max(Double(minDimension) / shortEdge, sqrt(Double(minPixels) / (w * h)))
+      } else {
+        floorScale = 0
+      }
+      let scale = min(1.0, max(capScale, floorScale))
       w *= scale
       h *= scale
     }
@@ -1030,14 +1270,44 @@ internal enum StarmiroVideoNormalizerCore {
     reencodeVideo: Bool,
     facts: MediaTrackFacts,
     sourceFps: Double,
-    includeAudio: Bool = true
-  ) -> (ok: Bool, detail: String) {
+    includeAudio: Bool = true,
+    onProgress: ((Double) -> Void)? = nil,
+    cancelToken: NormalizationCancelToken? = nil
+  ) async -> (ok: Bool, detail: String) {
+    guard #available(iOS 15.0, *) else {
+      return (false, "unsupported_os")
+    }
     try? FileManager.default.removeItem(at: outURL)
     let asset = AVURLAsset(url: srcURL, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-    guard let videoTrack = asset.tracks(withMediaType: .video).first else {
+    let tracks: [AVAssetTrack]
+    do {
+      tracks = try await asset.load(.tracks)
+    } catch {
+      return (false, formatFailureDetail("tracks_load", error: error))
+    }
+    guard let videoTrack = tracks.first(where: { $0.mediaType == .video }) else {
       return (false, "missing_video_track")
     }
-    let audioTrack = includeAudio ? asset.tracks(withMediaType: .audio).first : nil
+    let audioTrack = includeAudio ? tracks.first(where: { $0.mediaType == .audio }) : nil
+
+    let transform: CGAffineTransform
+    let videoFormatDescs: [CMFormatDescription]
+    let estimatedDataRate: Float
+    do {
+      let loaded = try await videoTrack.load(.preferredTransform, .formatDescriptions, .estimatedDataRate)
+      transform = loaded.0
+      videoFormatDescs = loaded.1
+      estimatedDataRate = loaded.2
+    } catch {
+      return (false, formatFailureDetail("video_props_load", error: error))
+    }
+
+    var audioFormatHint: CMFormatDescription?
+    if let aTrack = audioTrack {
+      if let descs = try? await aTrack.load(.formatDescriptions) {
+        audioFormatHint = descs.first
+      }
+    }
 
     let reader: AVAssetReader
     let writer: AVAssetWriter
@@ -1049,7 +1319,6 @@ internal enum StarmiroVideoNormalizerCore {
     }
     writer.shouldOptimizeForNetworkUse = true
 
-    let transform = videoTrack.preferredTransform
     let videoOutput: AVAssetReaderTrackOutput
     let videoInput: AVAssetWriterInput
     var pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor?
@@ -1064,9 +1333,11 @@ internal enum StarmiroVideoNormalizerCore {
       targetFps = min(60, max(24, Int32(sourceFps.rounded())))
     }
 
+    let lowFpsNeedsDup = reencodeVideo && sourceFps > 0 && sourceFps < 23.0
+
     if !reencodeVideo {
       videoOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: nil)
-      let hint = videoTrack.formatDescriptions.first.map { $0 as! CMFormatDescription }
+      let hint = videoFormatDescs.first
       videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: hint)
       videoInput.transform = transform
     } else {
@@ -1074,9 +1345,9 @@ internal enum StarmiroVideoNormalizerCore {
       videoOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: [
         kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
       ])
-      videoOutput.alwaysCopiesSampleData = false
-      let estimated = Int(videoTrack.estimatedDataRate > 0 ? videoTrack.estimatedDataRate : 8_000_000)
-      let bitrate = max(2_000_000, min(12_000_000, estimated))
+      videoOutput.alwaysCopiesSampleData = lowFpsNeedsDup
+      let estimated = Int(estimatedDataRate > 0 ? estimatedDataRate : 6_000_000)
+      let bitrate = max(2_000_000, min(8_000_000, estimated))
       let compressionProps: [String: Any] = [
         AVVideoAverageBitRateKey: bitrate,
         AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
@@ -1104,27 +1375,41 @@ internal enum StarmiroVideoNormalizerCore {
     reader.add(videoOutput)
     writer.add(videoInput)
 
+    let videoOrigin = facts.videoOrigin
+    let audioOriginSec = facts.audioOrigin.map { CMTimeGetSeconds($0) } ?? 0
+    let canPassthroughAudio = !reencodeVideo &&
+      CMTimeCompare(videoOrigin, .zero) == 0 &&
+      (facts.audioCodec == kAudioFormatMPEG4AAC || facts.audioCodec == fourCC("mp4a")) &&
+      audioOriginSec.isFinite && audioOriginSec >= 0 && audioOriginSec <= 0.005
+
     var audioOutput: AVAssetReaderTrackOutput?
     var audioInput: AVAssetWriterInput?
     if let aTrack = audioTrack {
-      let layoutData = makeStereoChannelLayoutData()
-      let aOut = AVAssetReaderTrackOutput(track: aTrack, outputSettings: [
-        AVFormatIDKey: kAudioFormatLinearPCM,
-        AVLinearPCMBitDepthKey: 16,
-        AVLinearPCMIsBigEndianKey: false,
-        AVLinearPCMIsFloatKey: false,
-        AVLinearPCMIsNonInterleaved: false,
-        AVSampleRateKey: targetSampleRate,
-        AVNumberOfChannelsKey: targetChannels,
-        AVChannelLayoutKey: layoutData,
-      ])
-      let aIn = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-        AVFormatIDKey: kAudioFormatMPEG4AAC,
-        AVSampleRateKey: targetSampleRate,
-        AVNumberOfChannelsKey: targetChannels,
-        AVChannelLayoutKey: layoutData,
-        AVEncoderBitRateKey: 128_000,
-      ])
+      let aOut: AVAssetReaderTrackOutput
+      let aIn: AVAssetWriterInput
+      if canPassthroughAudio {
+        aOut = AVAssetReaderTrackOutput(track: aTrack, outputSettings: nil)
+        aIn = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: audioFormatHint)
+      } else {
+        let layoutData = makeStereoChannelLayoutData()
+        aOut = AVAssetReaderTrackOutput(track: aTrack, outputSettings: [
+          AVFormatIDKey: kAudioFormatLinearPCM,
+          AVLinearPCMBitDepthKey: 16,
+          AVLinearPCMIsBigEndianKey: false,
+          AVLinearPCMIsFloatKey: false,
+          AVLinearPCMIsNonInterleaved: false,
+          AVSampleRateKey: targetSampleRate,
+          AVNumberOfChannelsKey: targetChannels,
+          AVChannelLayoutKey: layoutData,
+        ])
+        aIn = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+          AVFormatIDKey: kAudioFormatMPEG4AAC,
+          AVSampleRateKey: targetSampleRate,
+          AVNumberOfChannelsKey: targetChannels,
+          AVChannelLayoutKey: layoutData,
+          AVEncoderBitRateKey: 128_000,
+        ])
+      }
       aIn.expectsMediaDataInRealTime = false
       if reader.canAdd(aOut) && writer.canAdd(aIn) {
         reader.add(aOut)
@@ -1142,223 +1427,350 @@ internal enum StarmiroVideoNormalizerCore {
     }
     writer.startSession(atSourceTime: .zero)
 
-    let group = DispatchGroup()
+    let pipelineQueue = DispatchQueue(label: "com.starmiro.normalizer.pipeline", qos: .userInitiated)
     let videoQueue = DispatchQueue(label: "com.starmiro.normalizer.video")
     let audioQueue = DispatchQueue(label: "com.starmiro.normalizer.audio")
-    let videoOrigin = facts.videoOrigin
-    let lowFpsNeedsDup = reencodeVideo && sourceFps > 0 && sourceFps < 23.0
+    let totalDurationSec = max(0.1, facts.durationSec)
 
     let lock = NSLock()
     var writeFailed = false
     var failureDetail = ""
 
+    func isFailed() -> Bool {
+      lock.lock()
+      let val = writeFailed || (cancelToken?.isCancelled == true)
+      lock.unlock()
+      return val
+    }
+
     func markFailed(_ stage: String, error: Error? = nil) {
+      var shouldCancelReader = false
       lock.lock()
       if !writeFailed {
         writeFailed = true
         failureDetail = formatFailureDetail(stage, error: error)
+        shouldCancelReader = true
       }
       lock.unlock()
+      if shouldCancelReader {
+        reader.cancelReading()
+      }
     }
 
-    group.enter()
-    var videoBasePTS: CMTime?
-    var emittedVideoFrames: Int64 = 0
-    var pendingDupPixelBuffer: CVPixelBuffer?
-    var pendingDupTargetCount: Int64 = 0
+    cancelToken?.setHandler {
+      markFailed("cancelled")
+    }
+    defer {
+      cancelToken?.setHandler(nil)
+    }
 
-    videoInput.requestMediaDataWhenReady(on: videoQueue) {
-      while videoInput.isReadyForMoreMediaData {
-        if reencodeVideo, let adaptor = pixelBufferAdaptor, let dupPB = pendingDupPixelBuffer {
-          if emittedVideoFrames < pendingDupTargetCount {
-            let pts = CMTime(value: emittedVideoFrames, timescale: targetFps)
-            if !adaptor.append(dupPB, withPresentationTime: pts) {
-              markFailed("video_dup_append", error: writer.error)
+    var emittedVideoFrames: Int64 = 0
+
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      let group = DispatchGroup()
+      group.enter()
+      var videoBasePTS: CMTime?
+      var pendingDupPixelBuffer: CVPixelBuffer?
+      var pendingDupTargetCount: Int64 = 0
+      var videoFinished = false
+
+      videoInput.requestMediaDataWhenReady(on: videoQueue) {
+        while videoInput.isReadyForMoreMediaData && !videoFinished {
+          if isFailed() {
+            videoFinished = true
+            videoInput.markAsFinished()
+            group.leave()
+            return
+          }
+          var shouldBreakLoop = false
+          autoreleasepool {
+            if reencodeVideo, let adaptor = pixelBufferAdaptor, let dupPB = pendingDupPixelBuffer {
+              if emittedVideoFrames < pendingDupTargetCount {
+                let pts = CMTime(value: emittedVideoFrames, timescale: targetFps)
+                if !adaptor.append(dupPB, withPresentationTime: pts) {
+                  markFailed("video_dup_append", error: writer.error)
+                  videoFinished = true
+                  videoInput.markAsFinished()
+                  group.leave()
+                  shouldBreakLoop = true
+                  return
+                }
+                emittedVideoFrames += 1
+                return
+              }
+              pendingDupPixelBuffer = nil
+            }
+
+            guard let sample = videoOutput.copyNextSampleBuffer() else {
+              if reader.status == .failed {
+                markFailed("video_read", error: reader.error)
+              }
+              videoFinished = true
               videoInput.markAsFinished()
               group.leave()
+              shouldBreakLoop = true
               return
             }
-            emittedVideoFrames += 1
-            continue
-          }
-          pendingDupPixelBuffer = nil
-        }
-
-        guard let sample = videoOutput.copyNextSampleBuffer() else {
-          if reader.status == .failed {
-            markFailed("video_read", error: reader.error)
-          }
-          videoInput.markAsFinished()
-          group.leave()
-          return
-        }
-        if CMSampleBufferGetNumSamples(sample) == 0 {
-          continue
-        }
-        let rawPTS = CMSampleBufferGetPresentationTimeStamp(sample)
-        if !rawPTS.isValid {
-          continue
-        }
-
-        if reencodeVideo {
-          guard let adaptor = pixelBufferAdaptor,
-                let pixelBuffer = CMSampleBufferGetImageBuffer(sample) else {
-            continue
-          }
-          if videoBasePTS == nil {
-            videoBasePTS = rawPTS
-          }
-          guard let base = videoBasePTS else { continue }
-          let relSec = max(0.0, CMTimeGetSeconds(CMTimeSubtract(rawPTS, base)))
-          if emittedVideoFrames > 0 {
-            let nextTargetSec = Double(emittedVideoFrames) / Double(targetFps)
-            if relSec + 0.002 < nextTargetSec {
-              continue
-            }
-          }
-          let pts = CMTime(value: emittedVideoFrames, timescale: targetFps)
-          if !adaptor.append(pixelBuffer, withPresentationTime: pts) {
-            markFailed("video_append", error: writer.error)
-            videoInput.markAsFinished()
-            group.leave()
-            return
-          }
-          emittedVideoFrames += 1
-          if lowFpsNeedsDup {
-            let desiredCount = Int64(floor(relSec * Double(targetFps) + 0.001)) + 1
-            if desiredCount > emittedVideoFrames {
-              pendingDupPixelBuffer = pixelBuffer
-              pendingDupTargetCount = min(desiredCount, emittedVideoFrames + Int64(targetFps))
-            }
-          }
-        } else {
-          let rawDTS = CMSampleBufferGetDecodeTimeStamp(sample)
-          if CMTimeCompare(rawPTS, .zero) < 0 || (rawDTS.isValid && CMTimeCompare(rawDTS, .zero) < 0) {
-            markFailed("pass1_negative_ts")
-            videoInput.markAsFinished()
-            group.leave()
-            return
-          }
-          if !videoInput.append(sample) {
-            markFailed("pass1_video_append", error: writer.error)
-            videoInput.markAsFinished()
-            group.leave()
-            return
-          }
-          emittedVideoFrames += 1
-        }
-      }
-    }
-
-    if let aOut = audioOutput, let aIn = audioInput {
-      group.enter()
-      let audioTimescale = CMTimeScale(targetSampleRate)
-      let unitAudioDuration = CMTime(value: 1, timescale: audioTimescale)
-      var pendingSilenceFrames: Int?
-      var audioCursorFrames: Int64 = 0
-      var bufferedFirst: CMSampleBuffer?
-      var capturedAudioFormatDesc: CMAudioFormatDescription?
-
-      aIn.requestMediaDataWhenReady(on: audioQueue) {
-        while aIn.isReadyForMoreMediaData {
-          if let remaining = pendingSilenceFrames, remaining > 0 {
-            let chunk = min(remaining, 4096)
-            let pts = CMTime(value: audioCursorFrames, timescale: audioTimescale)
-            guard let silent = makeSilentAudioBuffer(
-              frameCount: chunk,
-              sampleRate: targetSampleRate,
-              channels: targetChannels,
-              pts: pts,
-              formatDescription: capturedAudioFormatDesc
-            ) else {
-              markFailed("audio_silence_alloc")
-              aIn.markAsFinished()
-              group.leave()
+            if CMSampleBufferGetNumSamples(sample) == 0 {
               return
             }
-            if !aIn.append(silent) {
-              markFailed("audio_silence_append", error: writer.error)
-              aIn.markAsFinished()
-              group.leave()
-              return
-            }
-            audioCursorFrames += Int64(chunk)
-            pendingSilenceFrames = remaining - chunk
-            continue
-          }
-
-          if let first = bufferedFirst {
-            bufferedFirst = nil
-            let pts = CMTime(value: audioCursorFrames, timescale: audioTimescale)
-            guard let retimed = retimedSampleBuffer(
-              first,
-              overridePTS: pts,
-              overrideDuration: unitAudioDuration
-            ) else {
-              markFailed("audio_first_retime")
-              aIn.markAsFinished()
-              group.leave()
-              return
-            }
-            if !aIn.append(retimed) {
-              markFailed("audio_first_append", error: writer.error)
-              aIn.markAsFinished()
-              group.leave()
-              return
-            }
-            audioCursorFrames += Int64(max(0, CMSampleBufferGetNumSamples(first)))
-            continue
-          }
-
-          guard let sample = aOut.copyNextSampleBuffer() else {
-            if reader.status == .failed {
-              markFailed("audio_read", error: reader.error)
-            }
-            aIn.markAsFinished()
-            group.leave()
-            return
-          }
-          let numSamples = CMSampleBufferGetNumSamples(sample)
-          if numSamples <= 0 {
-            continue
-          }
-
-          if pendingSilenceFrames == nil {
-            capturedAudioFormatDesc = CMSampleBufferGetFormatDescription(sample)
             let rawPTS = CMSampleBufferGetPresentationTimeStamp(sample)
-            let relSec = CMTimeGetSeconds(CMTimeSubtract(rawPTS, videoOrigin))
-            if relSec.isFinite && relSec > 0.005 && relSec < 29.0 {
-              pendingSilenceFrames = Int(floor(relSec * targetSampleRate))
-            } else {
-              pendingSilenceFrames = 0
+            if !rawPTS.isValid {
+              return
             }
-            bufferedFirst = sample
-            continue
-          }
 
-          let pts = CMTime(value: audioCursorFrames, timescale: audioTimescale)
-          guard let retimed = retimedSampleBuffer(
-            sample,
-            overridePTS: pts,
-            overrideDuration: unitAudioDuration
-          ) else {
-            markFailed("audio_retime")
-            aIn.markAsFinished()
-            group.leave()
+            if reencodeVideo {
+              guard let adaptor = pixelBufferAdaptor,
+                    let pixelBuffer = CMSampleBufferGetImageBuffer(sample) else {
+                return
+              }
+              if videoBasePTS == nil {
+                videoBasePTS = rawPTS
+              }
+              guard let base = videoBasePTS else { return }
+              let relSec = max(0.0, CMTimeGetSeconds(CMTimeSubtract(rawPTS, base)))
+              if emittedVideoFrames > 0 {
+                let nextTargetSec = Double(emittedVideoFrames) / Double(targetFps)
+                if relSec + 0.002 < nextTargetSec {
+                  return
+                }
+              }
+              let pts = CMTime(value: emittedVideoFrames, timescale: targetFps)
+              if !adaptor.append(pixelBuffer, withPresentationTime: pts) {
+                markFailed("video_append", error: writer.error)
+                videoFinished = true
+                videoInput.markAsFinished()
+                group.leave()
+                shouldBreakLoop = true
+                return
+              }
+              emittedVideoFrames += 1
+              onProgress?(min(0.99, relSec / totalDurationSec))
+              if lowFpsNeedsDup {
+                let desiredCount = Int64(floor(relSec * Double(targetFps) + 0.001)) + 1
+                if desiredCount > emittedVideoFrames {
+                  pendingDupPixelBuffer = pixelBuffer
+                  pendingDupTargetCount = min(desiredCount, emittedVideoFrames + Int64(targetFps))
+                }
+              }
+            } else {
+              let outSample: CMSampleBuffer
+              if CMTimeCompare(videoOrigin, .zero) > 0 {
+                guard let shifted = retimedSampleBuffer(sample, shiftBy: videoOrigin) else {
+                  markFailed("pass1_video_retime")
+                  videoFinished = true
+                  videoInput.markAsFinished()
+                  group.leave()
+                  shouldBreakLoop = true
+                  return
+                }
+                outSample = shifted
+              } else {
+                outSample = sample
+              }
+              let adjPTS = CMSampleBufferGetPresentationTimeStamp(outSample)
+              let adjDTS = CMSampleBufferGetDecodeTimeStamp(outSample)
+              if CMTimeCompare(adjPTS, .zero) < 0 || (adjDTS.isValid && CMTimeCompare(adjDTS, .zero) < 0) {
+                markFailed("pass1_negative_ts")
+                videoFinished = true
+                videoInput.markAsFinished()
+                group.leave()
+                shouldBreakLoop = true
+                return
+              }
+              if !videoInput.append(outSample) {
+                markFailed("pass1_video_append", error: writer.error)
+                videoFinished = true
+                videoInput.markAsFinished()
+                group.leave()
+                shouldBreakLoop = true
+                return
+              }
+              emittedVideoFrames += 1
+              let adjSec = max(0.0, CMTimeGetSeconds(adjPTS))
+              onProgress?(min(0.99, adjSec / totalDurationSec))
+            }
+          }
+          if shouldBreakLoop {
             return
           }
-          if !aIn.append(retimed) {
-            markFailed("audio_append", error: writer.error)
-            aIn.markAsFinished()
-            group.leave()
-            return
-          }
-          audioCursorFrames += Int64(numSamples)
         }
       }
-    }
 
-    group.wait()
+      if let aOut = audioOutput, let aIn = audioInput {
+        group.enter()
+        let audioTimescale = CMTimeScale(targetSampleRate)
+        let unitAudioDuration = CMTime(value: 1, timescale: audioTimescale)
+        var pendingSilenceFrames: Int?
+        var audioCursorFrames: Int64 = 0
+        var bufferedFirst: CMSampleBuffer?
+        var capturedAudioFormatDesc: CMAudioFormatDescription?
+        var audioFinished = false
+
+        aIn.requestMediaDataWhenReady(on: audioQueue) {
+          while aIn.isReadyForMoreMediaData && !audioFinished {
+            if isFailed() {
+              audioFinished = true
+              aIn.markAsFinished()
+              group.leave()
+              return
+            }
+            var shouldBreakLoop = false
+            autoreleasepool {
+              if canPassthroughAudio {
+                guard let sample = aOut.copyNextSampleBuffer() else {
+                  if reader.status == .failed {
+                    markFailed("pass1_audio_read", error: reader.error)
+                  }
+                  audioFinished = true
+                  aIn.markAsFinished()
+                  group.leave()
+                  shouldBreakLoop = true
+                  return
+                }
+                if CMSampleBufferGetNumSamples(sample) <= 0 {
+                  return
+                }
+                let rawPTS = CMSampleBufferGetPresentationTimeStamp(sample)
+                let rawDTS = CMSampleBufferGetDecodeTimeStamp(sample)
+                if !rawPTS.isValid || CMTimeCompare(rawPTS, .zero) < 0 || (rawDTS.isValid && CMTimeCompare(rawDTS, .zero) < 0) {
+                  markFailed("pass1_audio_negative_ts")
+                  audioFinished = true
+                  aIn.markAsFinished()
+                  group.leave()
+                  shouldBreakLoop = true
+                  return
+                }
+                if !aIn.append(sample) {
+                  markFailed("pass1_audio_append", error: writer.error)
+                  audioFinished = true
+                  aIn.markAsFinished()
+                  group.leave()
+                  shouldBreakLoop = true
+                  return
+                }
+                return
+              }
+
+              if let remaining = pendingSilenceFrames, remaining > 0 {
+                let chunk = min(remaining, 4096)
+                let pts = CMTime(value: audioCursorFrames, timescale: audioTimescale)
+                guard let silent = makeSilentAudioBuffer(
+                  frameCount: chunk,
+                  sampleRate: targetSampleRate,
+                  channels: targetChannels,
+                  pts: pts,
+                  formatDescription: capturedAudioFormatDesc
+                ) else {
+                  markFailed("audio_silence_alloc")
+                  audioFinished = true
+                  aIn.markAsFinished()
+                  group.leave()
+                  shouldBreakLoop = true
+                  return
+                }
+                if !aIn.append(silent) {
+                  markFailed("audio_silence_append", error: writer.error)
+                  audioFinished = true
+                  aIn.markAsFinished()
+                  group.leave()
+                  shouldBreakLoop = true
+                  return
+                }
+                audioCursorFrames += Int64(chunk)
+                pendingSilenceFrames = remaining - chunk
+                return
+              }
+
+              if let first = bufferedFirst {
+                bufferedFirst = nil
+                let pts = CMTime(value: audioCursorFrames, timescale: audioTimescale)
+                guard let retimed = retimedSampleBuffer(
+                  first,
+                  overridePTS: pts,
+                  overrideDuration: unitAudioDuration
+                ) else {
+                  markFailed("audio_first_retime")
+                  audioFinished = true
+                  aIn.markAsFinished()
+                  group.leave()
+                  shouldBreakLoop = true
+                  return
+                }
+                if !aIn.append(retimed) {
+                  markFailed("audio_first_append", error: writer.error)
+                  audioFinished = true
+                  aIn.markAsFinished()
+                  group.leave()
+                  shouldBreakLoop = true
+                  return
+                }
+                audioCursorFrames += Int64(max(0, CMSampleBufferGetNumSamples(first)))
+                return
+              }
+
+              guard let sample = aOut.copyNextSampleBuffer() else {
+                if reader.status == .failed {
+                  markFailed("audio_read", error: reader.error)
+                }
+                audioFinished = true
+                aIn.markAsFinished()
+                group.leave()
+                shouldBreakLoop = true
+                return
+              }
+              let numSamples = CMSampleBufferGetNumSamples(sample)
+              if numSamples <= 0 {
+                return
+              }
+
+              if pendingSilenceFrames == nil {
+                capturedAudioFormatDesc = CMSampleBufferGetFormatDescription(sample)
+                let rawPTS = CMSampleBufferGetPresentationTimeStamp(sample)
+                let relSec = CMTimeGetSeconds(CMTimeSubtract(rawPTS, videoOrigin))
+                if relSec.isFinite && relSec > 0.005 && relSec < 29.0 {
+                  pendingSilenceFrames = Int(floor(relSec * targetSampleRate))
+                } else {
+                  pendingSilenceFrames = 0
+                }
+                bufferedFirst = sample
+                return
+              }
+
+              let pts = CMTime(value: audioCursorFrames, timescale: audioTimescale)
+              guard let retimed = retimedSampleBuffer(
+                sample,
+                overridePTS: pts,
+                overrideDuration: unitAudioDuration
+              ) else {
+                markFailed("audio_retime")
+                audioFinished = true
+                aIn.markAsFinished()
+                group.leave()
+                shouldBreakLoop = true
+                return
+              }
+              if !aIn.append(retimed) {
+                markFailed("audio_append", error: writer.error)
+                audioFinished = true
+                aIn.markAsFinished()
+                group.leave()
+                shouldBreakLoop = true
+                return
+              }
+              audioCursorFrames += Int64(numSamples)
+            }
+            if shouldBreakLoop {
+              return
+            }
+          }
+        }
+      }
+
+      group.notify(queue: pipelineQueue) {
+        continuation.resume()
+      }
+    }
 
     lock.lock()
     let preFinishFailed = writeFailed
@@ -1369,9 +1781,7 @@ internal enum StarmiroVideoNormalizerCore {
       writer.endSession(atSourceTime: CMTime(value: emittedVideoFrames, timescale: targetFps))
     }
 
-    let finSem = DispatchSemaphore(value: 0)
-    writer.finishWriting { finSem.signal() }
-    finSem.wait()
+    await writer.finishWriting()
 
     if preFinishFailed {
       return (false, preFinishDetail)

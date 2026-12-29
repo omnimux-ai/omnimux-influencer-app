@@ -3,8 +3,11 @@ import { shouldCheckLocalVideoForNormalization } from '@/domain/influencer/video
 import {
   StarmiroVideoNormalizer,
   type VideoContainerInspection,
+  type VideoNormalizationProgressEvent,
   type VideoNormalizationResult,
 } from '../../../modules/starmiro-video-normalizer';
+
+export type { VideoNormalizationProgressEvent };
 
 export interface NormalizedReferenceVideo {
   uri: string;
@@ -21,6 +24,10 @@ interface NormalizerRuntime {
   isNativeAvailable(): boolean;
   inspectVideo(localUri: string): Promise<VideoContainerInspection | null>;
   normalizeVideo(localUri: string, opts?: { force?: boolean }): Promise<VideoNormalizationResult>;
+  cancelNormalization?: (localUri?: string) => Promise<boolean>;
+  addNormalizationProgressListener?: (
+    listener: (event: VideoNormalizationProgressEvent) => void,
+  ) => { remove(): void };
 }
 
 const MAX_CACHE_ENTRIES = 12;
@@ -115,6 +122,8 @@ export async function normalizeReferenceVideoForGateway(
     mimeType?: string;
     bytes?: number;
     force?: boolean;
+    onProgress?: (event: VideoNormalizationProgressEvent) => void;
+    signal?: AbortSignal;
   },
   runtime: NormalizerRuntime = StarmiroVideoNormalizer,
   existsCheck: (uri: string) => boolean = verifyCachedOutputExists,
@@ -131,6 +140,12 @@ export async function normalizeReferenceVideoForGateway(
     normalized: false,
   };
 
+  if (params.signal?.aborted) {
+    const abortErr = new Error('已取消视频格式转换');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
+
   if (!shouldCheckLocalVideoForNormalization(params.localUri) || !runtime.isNativeAvailable()) {
     return passthroughFallback;
   }
@@ -144,47 +159,68 @@ export async function normalizeReferenceVideoForGateway(
     resolvedCache.delete(key);
   }
 
-  const inFlight = inFlightCache.get(key);
-  if (inFlight) {
-    return inFlight;
+  const progressSub =
+    params.onProgress && typeof runtime.addNormalizationProgressListener === 'function'
+      ? runtime.addNormalizationProgressListener((event) => {
+          if (event && event.uri === params.localUri) {
+            params.onProgress?.(event);
+          }
+        })
+      : null;
+
+  const onAbort = () => {
+    void runtime.cancelNormalization?.(params.localUri).catch(() => undefined);
+  };
+  if (params.signal) {
+    params.signal.addEventListener('abort', onAbort, { once: true });
   }
 
-  const task = (async (): Promise<NormalizedReferenceVideo> => {
-    const res = await runtime.normalizeVideo(params.localUri, { force });
-    const didNormalize = Boolean(res.normalized);
-    const outMime = didNormalize ? 'video/mp4' : (res.mimeType?.trim() || baseMime);
-    const normalizedOutMime = outMime.split(';')[0].trim().toLowerCase();
-    const outContainer: 'mp4' | 'mov' = didNormalize
-      ? 'mp4'
-      : normalizedOutMime === 'video/quicktime' || normalizedOutMime === 'video/x-quicktime'
-        ? 'mov'
-        : baseContainer;
-    const outFileName = didNormalize
-      ? replaceWithMp4Extension(params.fileName || res.fileName || 'reference.mp4')
-      : params.fileName;
-    const outBytes =
-      typeof res.bytes === 'number' && Number.isFinite(res.bytes) && res.bytes > 0
-        ? Math.round(res.bytes)
-        : params.bytes;
+  let task = inFlightCache.get(key);
+  const isOwner = !task;
+  if (!task) {
+    task = (async (): Promise<NormalizedReferenceVideo> => {
+      const res = await runtime.normalizeVideo(params.localUri, { force });
+      const didNormalize = Boolean(res.normalized);
+      const outMime = didNormalize ? 'video/mp4' : (res.mimeType?.trim() || baseMime);
+      const normalizedOutMime = outMime.split(';')[0].trim().toLowerCase();
+      const outContainer: 'mp4' | 'mov' = didNormalize
+        ? 'mp4'
+        : normalizedOutMime === 'video/quicktime' || normalizedOutMime === 'video/x-quicktime'
+          ? 'mov'
+          : baseContainer;
+      const outFileName = didNormalize
+        ? replaceWithMp4Extension(params.fileName || res.fileName || 'reference.mp4')
+        : params.fileName;
+      const outBytes =
+        typeof res.bytes === 'number' && Number.isFinite(res.bytes) && res.bytes > 0
+          ? Math.round(res.bytes)
+          : params.bytes;
 
-    const normalized: NormalizedReferenceVideo = {
-      uri: res.uri || params.localUri,
-      fileName: outFileName,
-      container: outContainer,
-      mimeType: outMime,
-      ...(outBytes && outBytes > 0 ? { bytes: outBytes } : {}),
-      normalized: didNormalize,
-      ...(didNormalize && res.mode ? { mode: res.mode } : {}),
-      ...(res.reason ? { reason: res.reason } : {}),
-    };
-    rememberNormalized(key, normalized);
-    return normalized;
-  })();
+      const normalized: NormalizedReferenceVideo = {
+        uri: res.uri || params.localUri,
+        fileName: outFileName,
+        container: outContainer,
+        mimeType: outMime,
+        ...(outBytes && outBytes > 0 ? { bytes: outBytes } : {}),
+        normalized: didNormalize,
+        ...(didNormalize && res.mode ? { mode: res.mode } : {}),
+        ...(res.reason ? { reason: res.reason } : {}),
+      };
+      rememberNormalized(key, normalized);
+      return normalized;
+    })();
+    inFlightCache.set(key, task);
+  }
 
-  inFlightCache.set(key, task);
   try {
     return await task;
   } finally {
-    inFlightCache.delete(key);
+    if (isOwner) {
+      inFlightCache.delete(key);
+    }
+    progressSub?.remove();
+    if (params.signal) {
+      params.signal.removeEventListener('abort', onAbort);
+    }
   }
 }

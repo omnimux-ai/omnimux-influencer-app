@@ -280,7 +280,7 @@ describe('video-normalizer service', () => {
     ).text();
 
     const inspectIdx = src.indexOf('static func inspectVideo(url: URL)');
-    const normalizeIdx = src.indexOf('static func normalizeVideo(url: URL, force: Bool)');
+    const normalizeIdx = src.indexOf('static func normalizeVideo(');
     expect(inspectIdx).toBeGreaterThan(-1);
     expect(normalizeIdx).toBeGreaterThan(inspectIdx);
 
@@ -304,9 +304,141 @@ describe('video-normalizer service', () => {
     expect(normalizeBody).toContain('keepStagedOutput = true');
     expect(normalizeBody).toContain('pruneCacheDirectory(cacheDir, excluding: url)');
 
-    expect(src).toContain('loadValuesAsynchronously(forKeys: ["tracks", "duration"])');
+    // Async non-blocking contract (zero DispatchSemaphore or group.wait), APFS clone first,
+    // cache alignment, progress events, cancellation, and PR 1 NetworkCostMonitor preserved.
+    expect(src).toContain('asset.load(.tracks, .duration)');
     expect(src).toContain('asset.cancelLoading()');
-    expect(src).toContain('statusOfValue(forKey: "tracks", error: &tracksError)');
     expect(src).toContain('tracks_load');
+    expect(src).not.toContain('DispatchSemaphore');
+    expect(src).not.toContain('group.wait()');
+    expect(src).toContain('await writer.finishWriting()');
+    expect(src).toContain('static let maxCachedFiles = 12');
+    expect(src).toContain('Events("onNormalizationProgress")');
+    expect(src).toContain('AsyncFunction("cancelNormalization")');
+    expect(src).toContain('NetworkCostMonitor');
+    expect(src).toContain('getNetworkCostStatus');
+    expect(src).toContain('let canPass1 = !force &&');
+    expect(src).toContain('videoOutput.alwaysCopiesSampleData = lowFpsNeedsDup');
+    expect(src).toContain('min(8_000_000, estimated)');
+    expect(src).toContain('autoreleasepool');
+
+    const stageStart = src.indexOf('private static func stageSourceIfNeeded(');
+    const stageEnd = src.indexOf('private static func pruneCacheDirectory(', stageStart);
+    const stageBody = src.slice(stageStart, stageEnd);
+    expect(stageBody.indexOf('fm.copyItem(at: url, to: stagedURL)')).toBeGreaterThan(-1);
+    expect(stageBody.indexOf('fm.copyItem(at: url, to: stagedURL)')).toBeLessThan(
+      stageBody.indexOf('FileHandle(forReadingFrom: url)'),
+    );
+  });
+
+  it('forwards progress events, triggers native cancellation on AbortSignal, and enforces 12-entry LRU cache', async () => {
+    const progressEvents: { uri: string; phase: string; progress: number }[] = [];
+    const cancelledUris: (string | undefined)[] = [];
+    let listenerCb: ((ev: { uri: string; phase: 'inspect' | 'pass1' | 'pass2'; progress: number }) => void) | null = null;
+    let removed = false;
+    const controller = new AbortController();
+
+    const runtime = {
+      isNativeAvailable: () => true,
+      inspectVideo: async () => null,
+      addNormalizationProgressListener: (cb: typeof listenerCb extends infer T ? Exclude<T, null> : never) => {
+        listenerCb = cb;
+        return {
+          remove: () => {
+            removed = true;
+            listenerCb = null;
+          },
+        };
+      },
+      cancelNormalization: async (uri?: string) => {
+        cancelledUris.push(uri);
+        return true;
+      },
+      normalizeVideo: async (uri: string) => {
+        listenerCb?.({ uri: 'file:///other.mp4', phase: 'pass1', progress: 0.2 });
+        listenerCb?.({ uri, phase: 'pass2', progress: 0.5 });
+        controller.abort();
+        return {
+          normalized: true,
+          mode: 'transcode' as const,
+          uri: `file:///cache/${encodeURIComponent(uri)}.mp4`,
+          mimeType: 'video/mp4',
+          bytes: 2048,
+          width: 720,
+          height: 1280,
+          durationSec: 10,
+          fps: 30,
+          reason: 'elst_multi_entry',
+        };
+      },
+    };
+
+    const res = await normalizeReferenceVideoForGateway(
+      {
+        localUri: 'file:///clip-progress.mov',
+        fileName: 'clip-progress.mov',
+        onProgress: (ev) => progressEvents.push(ev),
+        signal: controller.signal,
+      },
+      runtime,
+      () => true,
+    );
+    expect(res.normalized).toBe(true);
+    expect(progressEvents).toEqual([
+      { uri: 'file:///clip-progress.mov', phase: 'pass2', progress: 0.5 },
+    ]);
+    expect(cancelledUris).toEqual(['file:///clip-progress.mov']);
+    expect(removed).toBe(true);
+
+    // Pre-aborted signal fails fast before invoking native module.
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(
+      normalizeReferenceVideoForGateway(
+        { localUri: 'file:///aborted.mp4', fileName: 'aborted.mp4', signal: preAborted.signal },
+        runtime,
+        () => true,
+      ),
+    ).rejects.toThrow();
+
+    // Cache holds 12 entries before evicting the oldest.
+    let normCalls = 0;
+    const cacheRuntime = makeRuntime({
+      normalize: async (uri) => {
+        normCalls += 1;
+        return {
+          normalized: true,
+          mode: 'passthrough',
+          uri: `file:///cache/norm-${normCalls}-${uri.split('/').pop()}`,
+          mimeType: 'video/mp4',
+          bytes: 1024,
+          width: 720,
+          height: 1280,
+          durationSec: 6,
+          fps: 30,
+          reason: 'dref_non_url',
+        };
+      },
+    });
+    for (let i = 0; i < 13; i += 1) {
+      await normalizeReferenceVideoForGateway(
+        { localUri: `file:///clip-${i}.mov`, fileName: `clip-${i}.mov` },
+        cacheRuntime,
+        () => true,
+      );
+    }
+    expect(normCalls).toBe(13);
+    await normalizeReferenceVideoForGateway(
+      { localUri: 'file:///clip-12.mov', fileName: 'clip-12.mov' },
+      cacheRuntime,
+      () => true,
+    );
+    expect(normCalls).toBe(13);
+    await normalizeReferenceVideoForGateway(
+      { localUri: 'file:///clip-0.mov', fileName: 'clip-0.mov' },
+      cacheRuntime,
+      () => true,
+    );
+    expect(normCalls).toBe(14);
   });
 });
