@@ -53,8 +53,11 @@ export function ArchivedAssetSheet(props: ArchivedAssetSheetProps) {
           <InkButton
             label={props.onContinueGenerate ? t('archived.continueGenerate') : t('archived.backToStudio')}
             onPress={() => {
-              props.onClose();
-              props.onContinueGenerate?.();
+              if (props.onContinueGenerate) {
+                props.onContinueGenerate();
+              } else {
+                props.onClose();
+              }
             }}
             style={{ flex: 1 }}
           />

@@ -353,7 +353,7 @@ export default function RemakeModalScreen() {
     if (pickerPostDismissTimerRef.current) {
       clearTimeout(pickerPostDismissTimerRef.current);
     }
-    pickerPostDismissTimerRef.current = setTimeout(flushPickerPostDismiss, 420);
+    pickerPostDismissTimerRef.current = setTimeout(flushPickerPostDismiss, 200);
   };
 
   const usage = PUBLIC_STYLE_USAGE[activeStyleDim];
@@ -1005,9 +1005,7 @@ export default function RemakeModalScreen() {
     if (pickingAlbumIdentity || submitting) return;
     if (fromPickerSheet) {
       setPickerOpen(false);
-      if (Platform.OS === 'ios') {
-        await new Promise((resolve) => setTimeout(resolve, 320));
-      }
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
     }
     setPickingAlbumIdentity(true);
     try {
@@ -2357,6 +2355,8 @@ export default function RemakeModalScreen() {
           }
         }}
         onContinueGenerate={() => {
+          setArchivedSheetVisible(false);
+          setArchivedSheetTarget(null);
           setBlockedArchiveKeys([]);
           setArchiveSheetFromSubmit(false);
           if (dataMode === 'live') {

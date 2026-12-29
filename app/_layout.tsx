@@ -8,7 +8,7 @@ import { useEffect, useRef } from 'react';
 import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { FreeMultiviewGuideSheet } from '@/components/onboarding/FreeMultiviewGuideSheet';
+import { CreatorOnboardingSheet } from '@/components/onboarding/CreatorOnboardingSheet';
 import { OnboardingPortraitReadySheet } from '@/components/onboarding/OnboardingPortraitReadySheet';
 import { InviteBindSheet } from '@/components/referral/InviteBindSheet';
 import { GlobalAppUpdateModal } from '@/components/ui/AppUpdateModal';
@@ -436,7 +436,7 @@ export default function RootLayout() {
             <Stack.Screen name="works" />
           </Stack>
           <GlobalAuthAndPaywallModals />
-          <FreeMultiviewGuideSheet />
+          <CreatorOnboardingSheet />
           <OnboardingPortraitReadySheet />
           <InviteBindSheet />
           <GlobalAppUpdateModal />

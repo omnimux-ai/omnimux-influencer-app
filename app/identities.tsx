@@ -180,7 +180,7 @@ export default function IdentitiesLibraryScreen() {
       }
       pendingPostDismissTimerRef.current = setTimeout(
         flushPendingPostDismiss,
-        Platform.OS === 'ios' ? 380 : 60,
+        Platform.OS === 'ios' ? 200 : 16,
       );
     },
     [flushPendingPostDismiss, saveAction],

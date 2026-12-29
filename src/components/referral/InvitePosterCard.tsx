@@ -24,33 +24,8 @@ interface SvgWithDataUrl {
   toDataURL?: (cb: (base64: string) => void, opts?: { width?: number; height?: number }) => void;
 }
 
-function decodeBase64ToBytes(base64: string): Uint8Array {
-  const clean = base64.replace(/^data:image\/png;base64,/, '').replace(/\s+/g, '');
-  if (typeof globalThis.atob === 'function') {
-    const binary = globalThis.atob(clean);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
-  }
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  const out: number[] = [];
-  let buffer = 0;
-  let bits = 0;
-  for (let i = 0; i < clean.length; i += 1) {
-    const ch = clean[i];
-    if (ch === '=') break;
-    const val = alphabet.indexOf(ch);
-    if (val < 0) continue;
-    buffer = (buffer << 6) | val;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out.push((buffer >> bits) & 0xff);
-    }
-  }
-  return Uint8Array.from(out);
+function stripBase64DataUrlPrefix(base64: string): string {
+  return base64.replace(/^data:image\/png;base64,/, '').replace(/\s+/g, '');
 }
 
 const POSTER_SVG_WIDTH = 360;
@@ -133,8 +108,7 @@ export const InvitePosterCard = forwardRef<InvitePosterCardHandle, InvitePosterC
 
           const file = new File(Paths.cache, `starmiro-invite-${safeCode}-${Date.now()}.png`);
           file.create({ intermediates: true, overwrite: true });
-          const bytes = decodeBase64ToBytes(base64);
-          await file.write(bytes);
+          await file.write(stripBase64DataUrlPrefix(base64), { encoding: 'base64' });
           await MediaLibraryAsset.create(file.uri);
           try {
             if (file.exists) file.delete();

@@ -1,11 +1,12 @@
 import { X } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   Animated,
   BackHandler,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -107,8 +108,9 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   const closedOffset = props.fullscreen
     ? DEFAULT_OVERLAY_FULLSCREEN_OFFSET_PT
     : DEFAULT_OVERLAY_SHEET_OPEN_OFFSET_PT;
-  const [sheetTranslateY] = useState(() => new Animated.Value(props.visible ? 0 : closedOffset));
-  const [backdropOpacity] = useState(() => new Animated.Value(props.visible ? 1 : 0));
+  // Always start closed so conditionally mounted overlay sheets animate cleanly on entrance.
+  const [sheetTranslateY] = useState(() => new Animated.Value(closedOffset));
+  const [backdropOpacity] = useState(() => new Animated.Value(0));
 
   if (presentation === 'overlay' && prevVisible !== props.visible) {
     setPrevVisible(props.visible);
@@ -263,7 +265,14 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
 
   const handleScrollTouchEndCapture = useCallback(
     (event: GestureResponderEvent) => {
-      if (!scrollable || isDraggingScrollRef.current || Platform.OS === 'web') return;
+      if (
+        !scrollable ||
+        !keyboardVisibleRef.current ||
+        isDraggingScrollRef.current ||
+        Platform.OS === 'web'
+      ) {
+        return;
+      }
       const touchTarget = event.target;
       if (touchCheckRafRef.current !== null) {
         cancelAnimationFrame(touchCheckRafRef.current);
@@ -364,7 +373,6 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   }, [presentation, props.visible, registerModalToastHost, unregisterModalToastHost]);
 
   useEffect(() => {
-    if (presentation !== 'overlay') return;
     if (!props.visible && !closingOut) return;
 
     const useNativeDriver = Platform.OS !== 'web';
@@ -393,7 +401,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
           useNativeDriver,
         }),
       ]).start();
-    } else {
+    } else if (presentation === 'overlay') {
       const closeToY = computeOverlaySheetCloseTranslateY({
         fullscreen: props.fullscreen,
         backdropHeight: backdropHeightRef.current,
@@ -415,8 +423,45 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
           setClosingOut(false);
         }
       });
+    } else {
+      sheetTranslateY.setValue(reopenOffset);
+      backdropOpacity.setValue(0);
     }
   }, [presentation, props.visible, props.fullscreen, closingOut, reduceMotion, sheetTranslateY, backdropOpacity]);
+
+  const { onClose, fullscreen } = props;
+  const grabberPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => !fullscreen && dismissible,
+        onMoveShouldSetPanResponder: (_evt, g) =>
+          !fullscreen && dismissible && g.dy > 4 && Math.abs(g.dy) > Math.abs(g.dx),
+        onPanResponderMove: (_evt, g) => {
+          if (g.dy > 0) {
+            sheetTranslateY.setValue(g.dy);
+          }
+        },
+        onPanResponderRelease: (_evt, g) => {
+          if (g.dy > 64 || g.vy > 0.65) {
+            onClose();
+            return;
+          }
+          Animated.spring(sheetTranslateY, {
+            toValue: 0,
+            ...MOTION_SPRINGS.sheet,
+            useNativeDriver: Platform.OS !== 'web',
+          }).start();
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(sheetTranslateY, {
+            toValue: 0,
+            ...MOTION_SPRINGS.sheet,
+            useNativeDriver: Platform.OS !== 'web',
+          }).start();
+        },
+      }),
+    [dismissible, fullscreen, onClose, sheetTranslateY],
+  );
 
   useEffect(() => {
     if (presentation !== 'overlay' || Platform.OS === 'web') return;
@@ -476,7 +521,10 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
       ]}
     >
       {!props.fullscreen ? (
-        <View pointerEvents="none" style={styles.grabberRow}>
+        <View
+          {...(dismissible ? grabberPanResponder.panHandlers : {})}
+          style={styles.grabberRow}
+        >
           <View style={styles.grabber} />
         </View>
       ) : null}
@@ -602,6 +650,19 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
             >
               {sheetCardContent}
             </Animated.View>
+          ) : !props.fullscreen && !reduceMotion ? (
+            <Animated.View
+              style={[
+                styles.overlaySheetWrap,
+                sheetSize === 'auto' && styles.sheetAuto,
+                sheetSize === 'medium' && styles.sheetMedium,
+                sheetSize === 'tall' && styles.sheetTall,
+                keyboardSheetMaxHeight !== null && { maxHeight: keyboardSheetMaxHeight },
+                { transform: [{ translateY: sheetTranslateY }] },
+              ]}
+            >
+              {sheetCardContent}
+            </Animated.View>
           ) : (
             sheetCardContent
           )}
@@ -630,7 +691,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
     <Modal
       visible={props.visible}
       transparent
-      animationType={Platform.OS === 'web' ? 'none' : 'slide'}
+      animationType={Platform.OS === 'web' ? 'none' : 'fade'}
       presentationStyle="overFullScreen"
       onDismiss={props.onDismiss}
       onRequestClose={dismissible ? props.onClose : () => undefined}

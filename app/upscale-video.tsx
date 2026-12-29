@@ -474,27 +474,30 @@ export default function UpscaleVideoScreen() {
               </View>
             </View>
           ) : (
-            <View style={styles.emptyBox}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('upscale.pickVideoAlbumA11y')}
-                disabled={dispatchingSubmit}
-                onPress={() => void handlePickAlbumVideo()}
-                style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
-              >
-                <Upload size={15} color={COLORS.textPrimary} />
-                <Text style={styles.emptyBtnText}>{t('common.pickFromAlbum')}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('upscale.pickVideoWorksA11y')}
-                disabled={dispatchingSubmit}
-                onPress={() => setWorkPickerOpen(true)}
-                style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
-              >
-                <Film size={15} color={COLORS.textPrimary} />
-                <Text style={styles.emptyBtnText}>{t('common.pickFromWorks')}</Text>
-              </Pressable>
+            <View style={styles.emptyBoxWrap}>
+              <View style={styles.emptyBox}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('upscale.pickVideoAlbumA11y')}
+                  disabled={dispatchingSubmit}
+                  onPress={() => void handlePickAlbumVideo()}
+                  style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
+                >
+                  <Upload size={15} color={COLORS.textPrimary} />
+                  <Text style={styles.emptyBtnText}>{t('common.pickFromAlbum')}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('upscale.pickVideoWorksA11y')}
+                  disabled={dispatchingSubmit}
+                  onPress={() => setWorkPickerOpen(true)}
+                  style={({ pressed }) => [styles.emptyBtn, pressed && styles.pressed]}
+                >
+                  <Film size={15} color={COLORS.textPrimary} />
+                  <Text style={styles.emptyBtnText}>{t('common.pickFromWorks')}</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.prePickHint}>{t('upscale.videoPrePickHint')}</Text>
             </View>
           )}
         </View>
@@ -888,6 +891,15 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     color: COLORS.textSecondary,
+  },
+  emptyBoxWrap: {
+    gap: 8,
+  },
+  prePickHint: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: COLORS.textMuted,
+    textAlign: 'center',
   },
   emptyBox: {
     flexDirection: 'row',

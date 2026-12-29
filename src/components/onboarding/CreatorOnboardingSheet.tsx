@@ -202,6 +202,14 @@ function CreatorOnboardingSheetContent({
               setStep(1);
             }}
           />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('onboarding.skip')}
+            onPress={handleSkip}
+            style={({ pressed }) => [styles.laterBtn, pressed && styles.pressed]}
+          >
+            <Text style={styles.laterText}>{t('onboarding.skip')}</Text>
+          </Pressable>
         </View>
       </View>
     );
@@ -216,9 +224,20 @@ function CreatorOnboardingSheetContent({
             { paddingTop: Math.max(insets.top, 16) + 20 },
           ]}
         >
-          <Text accessibilityRole="header" style={styles.roleScreenTitle}>
-            {t('onboarding.roleTitle')}
-          </Text>
+          <View style={styles.roleHeaderRow}>
+            <Text accessibilityRole="header" style={[styles.roleScreenTitle, styles.roleTitleFlex]}>
+              {t('onboarding.roleTitle')}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('onboarding.skip')}
+              hitSlop={8}
+              onPress={handleSkip}
+              style={({ pressed }) => [styles.roleSkipBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.skipPillText}>{t('onboarding.skip')}</Text>
+            </Pressable>
+          </View>
           <Text style={styles.roleScreenSubtitle}>
             {t('onboarding.roleDesc')}
           </Text>
@@ -673,5 +692,25 @@ const styles = StyleSheet.create({
   },
   pressed: {
     transform: [{ scale: 0.96 }],
+  },
+  skipPillText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  roleHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  roleTitleFlex: {
+    flex: 1,
+  },
+  roleSkipBtn: {
+    minHeight: TOUCH_TARGET_MIN,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });

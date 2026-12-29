@@ -126,7 +126,7 @@ private final class WeChatAuthCoordinator: NSObject {
     guard let attemptId = pendingAttemptId else { return }
     foregroundCancelTask?.cancel()
     foregroundCancelTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(nanoseconds: 3_000_000_000)
+      try? await Task.sleep(nanoseconds: 4_000_000_000)
       guard !Task.isCancelled else { return }
       self?.finishPending(attemptId: attemptId, result: .success(["status": "cancelled"]))
     }
