@@ -885,17 +885,37 @@ export function mergeGatewayCharactersIntoIdentities(
   localIdentities: StreamerIdentity[],
   gatewayTasks: InfluencerTask[],
   localMetaByTaskId?: Record<string, LocalTaskMetadata>,
+  opts?: { alreadyNormalized?: boolean },
 ): StreamerIdentity[] {
-  const next = localIdentities.map((item) => ({ ...item }));
+  let next: StreamerIdentity[] | null = null;
+  const byGatewayTaskId = new Map<string, number>();
+  const byId = new Map<string, number>();
+
+  const ensureIndex = () => {
+    if (byGatewayTaskId.size > 0 || byId.size > 0 || localIdentities.length === 0) return;
+    for (let i = 0; i < localIdentities.length; i += 1) {
+      const item = localIdentities[i];
+      if (item.gatewayTaskId && !byGatewayTaskId.has(item.gatewayTaskId)) {
+        byGatewayTaskId.set(item.gatewayTaskId, i);
+      }
+      if (!byId.has(item.id)) {
+        byId.set(item.id, i);
+      }
+    }
+  };
 
   for (const rawTask of gatewayTasks) {
-    const task = normalizeGatewayTask(rawTask);
+    const task = opts?.alreadyNormalized ? rawTask : normalizeGatewayTask(rawTask);
     if (task.kind !== 'character' || task.status !== 'succeeded') continue;
     if (typeof task.image_uri !== 'string' || !task.image_uri) continue;
 
-    const existingIdx = next.findIndex(
-      (item) => item.gatewayTaskId === task.task_id || item.id === `gw_${task.task_id}`,
-    );
+    ensureIndex();
+    if (!next) {
+      next = localIdentities.map((item) => ({ ...item }));
+    }
+
+    const existingIdx =
+      byGatewayTaskId.get(task.task_id) ?? byId.get(`gw_${task.task_id}`) ?? -1;
 
     const viewMode = task.input?.view_mode;
     const modelId = task.input?.model;
@@ -944,6 +964,7 @@ export function mergeGatewayCharactersIntoIdentities(
       };
     } else {
       const viewSpec = viewMode ? getViewModeSpec(viewMode) : null;
+      const addedIdx = next.length;
       next.push({
         id: `gw_${task.task_id}`,
         gatewayTaskId: task.task_id,
@@ -968,10 +989,12 @@ export function mergeGatewayCharactersIntoIdentities(
         ...(multiviewUrl ? { multiviewAsset: multiviewUrl } : {}),
         isDemo: false,
       });
+      byGatewayTaskId.set(task.task_id, addedIdx);
+      byId.set(`gw_${task.task_id}`, addedIdx);
     }
   }
 
-  return next;
+  return next ?? localIdentities;
 }
 
 /** Builds a persisted StreamerIdentity record from a completed character or styling task. */
@@ -1031,6 +1054,15 @@ export function reconcileAutoDefaultIdentityTasks(input: {
   pendingTaskIds: Record<string, boolean>;
   pendingChanged: boolean;
 } {
+  if (Object.keys(input.pendingTaskIds).length === 0) {
+    return {
+      identities: input.identities,
+      promotedIdentityId: null,
+      promotedTitle: null,
+      pendingTaskIds: input.pendingTaskIds,
+      pendingChanged: false,
+    };
+  }
   const nextIdentities = input.identities.map((item) => ({ ...item }));
   const nextPending = { ...input.pendingTaskIds };
   let promotedIdentityId: string | null = null;

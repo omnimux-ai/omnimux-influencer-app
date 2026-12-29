@@ -7,7 +7,52 @@ export type TaskWorksFilter = 'all' | 'character' | 'video' | 'running';
 
 export const ACTIVE_POLL_INTERVAL_FAST_MS = 2500;
 export const ACTIVE_POLL_INTERVAL_NORMAL_MS = 3500;
+export const ACTIVE_POLL_INTERVAL_AGED_MS = 5000;
+export const ACTIVE_POLL_INTERVAL_LONG_MS = 8000;
+export const ACTIVE_POLL_AGED_THRESHOLD_MS = 60_000;
+export const ACTIVE_POLL_LONG_THRESHOLD_MS = 150_000;
+export const FRESH_TASK_SYNC_COALESCE_MS = 1500;
+export const IDLE_TASK_SYNC_STALE_MS = 15_000;
 export const POLL_ERROR_BACKOFF_MAX_MS = 10_000;
+
+/**
+ * Coalesces back-to-back `{ fresh: true }` task sync requests (e.g. cold-start race or
+ * foreground resume) inside a short window without delaying explicit manual refreshes.
+ */
+export function shouldCoalesceFreshTaskSync(params: {
+  lastFreshSyncAtMs: number;
+  nowMs: number;
+  windowMs?: number;
+  showLoading?: boolean;
+}): boolean {
+  if (params.showLoading) return false;
+  if (!Number.isFinite(params.lastFreshSyncAtMs) || params.lastFreshSyncAtMs <= 0) return false;
+  const windowMs =
+    typeof params.windowMs === 'number' && Number.isFinite(params.windowMs)
+      ? Math.max(0, params.windowMs)
+      : FRESH_TASK_SYNC_COALESCE_MS;
+  return params.nowMs - params.lastFreshSyncAtMs < windowMs;
+}
+
+/**
+ * Returns true when an idle tab switch can skip an automatic `/tasks` refetch because
+ * the last successful sync is still fresh inside `staleTimeMs`.
+ */
+export function shouldSkipIdleTaskSync(params: {
+  tasksLoadedOnce: boolean;
+  hasActiveTasks: boolean;
+  lastSyncAtMs: number;
+  nowMs: number;
+  staleTimeMs?: number;
+}): boolean {
+  if (!params.tasksLoadedOnce || params.hasActiveTasks) return false;
+  if (!Number.isFinite(params.lastSyncAtMs) || params.lastSyncAtMs <= 0) return false;
+  const staleTimeMs =
+    typeof params.staleTimeMs === 'number' && Number.isFinite(params.staleTimeMs)
+      ? Math.max(0, params.staleTimeMs)
+      : IDLE_TASK_SYNC_STALE_MS;
+  return params.nowMs - params.lastSyncAtMs < staleTimeMs;
+}
 export const COMPLETION_HIGHLIGHT_TTL_MS = 10 * 60 * 1000;
 
 export interface TaskCompletionNotice {
@@ -81,10 +126,13 @@ export function countPendingWorkTasks(tasks: readonly InfluencerTask[]): number 
  */
 export function resolveTaskPollingIntervalMs(
   tasks: readonly InfluencerTask[],
-  opts?: { hasPendingMultiview?: boolean; consecutiveErrors?: number },
+  opts?: { hasPendingMultiview?: boolean; consecutiveErrors?: number; nowMs?: number },
 ): number | null {
   let hasAnyPending = Boolean(opts?.hasPendingMultiview);
   let needsFastPoll = Boolean(opts?.hasPendingMultiview);
+  let oldestPendingAgeMs = 0;
+  const nowMs =
+    typeof opts?.nowMs === 'number' && Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
 
   for (const task of tasks) {
     if (!isTaskPendingCompletion(task)) continue;
@@ -97,11 +145,22 @@ export function resolveTaskPollingIntervalMs(
     ) {
       needsFastPoll = true;
     }
+    if (typeof task.created_at === 'number' && Number.isFinite(task.created_at) && task.created_at > 0) {
+      const createdAtMs = task.created_at < 1e12 ? task.created_at * 1000 : task.created_at;
+      if (nowMs > createdAtMs) {
+        oldestPendingAgeMs = Math.max(oldestPendingAgeMs, nowMs - createdAtMs);
+      }
+    }
   }
 
   if (!hasAnyPending) return null;
 
-  const base = needsFastPoll ? ACTIVE_POLL_INTERVAL_FAST_MS : ACTIVE_POLL_INTERVAL_NORMAL_MS;
+  let base = needsFastPoll ? ACTIVE_POLL_INTERVAL_FAST_MS : ACTIVE_POLL_INTERVAL_NORMAL_MS;
+  if (oldestPendingAgeMs >= ACTIVE_POLL_LONG_THRESHOLD_MS) {
+    base = Math.max(base, ACTIVE_POLL_INTERVAL_LONG_MS);
+  } else if (oldestPendingAgeMs >= ACTIVE_POLL_AGED_THRESHOLD_MS) {
+    base = Math.max(base, ACTIVE_POLL_INTERVAL_AGED_MS);
+  }
   const errors =
     typeof opts?.consecutiveErrors === 'number' && Number.isFinite(opts.consecutiveErrors)
       ? Math.max(0, Math.floor(opts.consecutiveErrors))

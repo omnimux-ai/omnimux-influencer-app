@@ -293,6 +293,7 @@ export const gatewayApi = {
       sessionSignals?: readonly SessionRealtimeSignal[];
     } = {},
     headers?: Record<string, string>,
+    options?: { signal?: AbortSignal },
   ) {
     const query = new URLSearchParams({ surface: 'app' });
     if (params.category?.trim()) {
@@ -316,7 +317,7 @@ export const gatewayApi = {
     return requestJson<GatewayExploreFeedResponse>(
       `/api/influencer/v1/explore/feed?${query.toString()}`,
       token,
-      { headers },
+      { headers, signal: options?.signal },
     );
   },
 
@@ -328,6 +329,7 @@ export const gatewayApi = {
       pageSize?: number;
     },
     headers?: Record<string, string>,
+    options?: { signal?: AbortSignal },
   ) {
     const query = new URLSearchParams({
       surface: 'app',
@@ -342,7 +344,7 @@ export const gatewayApi = {
     return requestJson<GatewayExploreSearchResponse>(
       `/api/influencer/v1/explore/search?${query.toString()}`,
       token,
-      { headers },
+      { headers, signal: options?.signal },
     );
   },
 

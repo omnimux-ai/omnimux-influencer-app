@@ -53,29 +53,62 @@ const ROLE_CARD_SCRIM_STOPS: GradientStop[] = [
 ];
 
 export function CreatorOnboardingSheet() {
+  const pathname = usePathname();
+  const initialized = useAuthStore((s) => s.initialized);
+  const dataMode = useAuthStore((s) => s.dataMode);
+  const isGuest = useAuthStore((s) => s.isGuest);
+  const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
+  const paywallOpen = useAuthStore((s) => s.paywallOpen);
+  const dismissed = useAuthStore((s) => s.onboardingGuideDismissed);
+  const hasRealIdentities = useWorkbenchStore((s) => s.identities.some((x) => !x.isDemo));
+  const userPreferences = useWorkbenchStore((s) => s.userPreferences);
+  const preferencesLoaded = useWorkbenchStore((s) => s.preferencesLoaded);
+
+  const visible =
+    pathname === '/' &&
+    preferencesLoaded &&
+    shouldPromptCreatorOnboarding({
+      initialized,
+      dataMode,
+      isGuest,
+      hasIdentities: hasRealIdentities,
+      preferences: userPreferences,
+      dismissedInSession: dismissed,
+      loginGateOpen,
+      paywallOpen,
+    });
+
+  if (!visible) {
+    return null;
+  }
+  return (
+    <CreatorOnboardingSheetContent
+      dataMode={dataMode}
+      userPreferences={userPreferences}
+    />
+  );
+}
+
+function CreatorOnboardingSheetContent({
+  dataMode,
+  userPreferences,
+}: {
+  dataMode: 'mock' | 'live';
+  userPreferences: UserCreatorPreferences | null;
+}) {
   const accent = useThemeAccent();
   const t = useT();
   const locale = useLocale();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const pathname = usePathname();
-  const initialized = useAuthStore((s) => s.initialized);
-  const dataMode = useAuthStore((s) => s.dataMode);
-  const isGuest = useAuthStore((s) => s.isGuest);
   const billingMe = useAuthStore((s) => s.billingMe);
-  const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
-  const paywallOpen = useAuthStore((s) => s.paywallOpen);
-  const dismissed = useAuthStore((s) => s.onboardingGuideDismissed);
   const dismissOnboardingGuide = useAuthStore((s) => s.dismissOnboardingGuide);
-
-  const hasRealIdentities = useWorkbenchStore((s) => s.identities.some((x) => !x.isDemo));
-  const userPreferences = useWorkbenchStore((s) => s.userPreferences);
-  const preferencesLoaded = useWorkbenchStore((s) => s.preferencesLoaded);
   const saveUserPreferences = useWorkbenchStore((s) => s.saveUserPreferences);
   const skipCreatorOnboarding = useWorkbenchStore((s) => s.skipCreatorOnboarding);
   const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
 
+  const visible = true;
   const [step, setStep] = useState<OnboardingStep>('welcome');
   const [selectedRole, setSelectedRole] = useState<CreatorRoleId | null>(null);
   const [importingScreenshot, setImportingScreenshot] = useState(false);
@@ -93,28 +126,6 @@ export function CreatorOnboardingSheet() {
   const importLabel = freeSingleViewEligible
     ? t('onboarding.importFree')
     : t('onboarding.importPaid');
-
-  const visible =
-    pathname === '/' &&
-    preferencesLoaded &&
-    shouldPromptCreatorOnboarding({
-      initialized,
-      dataMode,
-      isGuest,
-      hasIdentities: hasRealIdentities,
-      preferences: userPreferences,
-      dismissedInSession: dismissed,
-      loginGateOpen,
-      paywallOpen,
-    });
-
-  const [prevVisible, setPrevVisible] = useState(visible);
-  if (prevVisible !== visible) {
-    setPrevVisible(visible);
-    if (visible) {
-      setStep('welcome');
-    }
-  }
 
   const handleSkip = useCallback(() => {
     void Haptics.selectionAsync().catch(() => undefined);

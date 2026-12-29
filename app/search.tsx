@@ -196,11 +196,25 @@ export default function SearchScreen() {
   );
 
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const inputTextRef = useRef(inputText);
+  const activeQueryRef = useRef(activeQuery);
+  const visibleResultsRef = useRef<ExploreCatalogTemplate[]>([]);
   const reqEpochRef = useRef(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const inFlightQueryRef = useRef<string | null>(null);
+  const loadingMoreRef = useRef(false);
+  const searchCacheRef = useRef<
+    Map<string, { items: ExploreCatalogTemplate[]; nextCursor: string | null; hasMore: boolean }>
+  >(new Map());
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const committedKeysRef = useRef<Set<string>>(new Set());
   const pendingRemakeRef = useRef<HeroTemplateItem | null>(null);
   const pendingNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    inputTextRef.current = inputText;
+    activeQueryRef.current = activeQuery;
+  }, [inputText, activeQuery]);
 
   const favoriteTemplateIds = useMemo(
     () => favoriteTemplates.map((item) => item.id),
@@ -242,6 +256,10 @@ export default function SearchScreen() {
   );
 
   useEffect(() => {
+    visibleResultsRef.current = visibleResults;
+  }, [visibleResults]);
+
+  useEffect(() => {
     const store = useWorkbenchStore.getState();
     void store.ensureDeferredHydration();
     void store.loadHotSearchKeywords();
@@ -249,6 +267,7 @@ export default function SearchScreen() {
 
   useEffect(() => {
     return () => {
+      searchAbortRef.current?.abort();
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       if (pendingNavTimerRef.current) clearTimeout(pendingNavTimerRef.current);
     };
@@ -282,6 +301,10 @@ export default function SearchScreen() {
     ) => {
       const query = normalizeTemplateSearchQuery(rawQuery);
       if (!query) {
+        searchAbortRef.current?.abort();
+        searchAbortRef.current = null;
+        inFlightQueryRef.current = null;
+        loadingMoreRef.current = false;
         reqEpochRef.current += 1;
         setActiveQuery('');
         setResults([]);
@@ -297,26 +320,65 @@ export default function SearchScreen() {
       }
 
       const isLoadMore = Boolean(opts.loadMore);
+      const cacheKey = `${dataMode}:${query.toLowerCase()}`;
       if (isLoadMore) {
-        if (loadingMore || loading || !hasMore || !nextCursor) return;
+        if (loadingMoreRef.current || loadingMore || loading || !hasMore || !nextCursor) return;
+        loadingMoreRef.current = true;
         setLoadingMore(true);
         setLoadMoreError(false);
       } else {
+        // Do not self-cancel an identical in-flight debounced query on explicit submit.
+        if (inFlightQueryRef.current === cacheKey && searchAbortRef.current) {
+          if (opts.commitSource) {
+            useWorkbenchStore.getState().addRecentSearch(query);
+          }
+          return;
+        }
+        searchAbortRef.current?.abort();
+        searchAbortRef.current = null;
+        inFlightQueryRef.current = null;
+        loadingMoreRef.current = false;
+
+        const cached = searchCacheRef.current.get(cacheKey);
         setActiveQuery(query);
         setQueuedNoticeQuery(null);
-        setLoading(true);
         setLoadingMore(false);
         setSearchError(false);
         setLoadMoreError(false);
+        if (cached) {
+          setResults(cached.items);
+          setNextCursor(cached.nextCursor);
+          setHasMore(cached.hasMore);
+          setHasSearched(true);
+          setLoading(false);
+          if (opts.commitSource) {
+            useWorkbenchStore.getState().addRecentSearch(query);
+          }
+          return;
+        }
+        setLoading(true);
       }
 
       const epoch = isLoadMore ? reqEpochRef.current : ++reqEpochRef.current;
+      const controller = new AbortController();
+      if (!isLoadMore) {
+        searchAbortRef.current = controller;
+        inFlightQueryRef.current = cacheKey;
+      }
 
       if (dataMode === 'mock') {
         const matched = searchTemplatesLocally(VIDEO_REF_TEMPLATES, query).filter(
           (item) => !dislikedTemplateIds.includes(item.id),
         );
         if (epoch !== reqEpochRef.current) return;
+        searchCacheRef.current.set(cacheKey, { items: matched, nextCursor: null, hasMore: false });
+        if (searchCacheRef.current.size > 24) {
+          const oldest = searchCacheRef.current.keys().next().value;
+          if (oldest !== undefined) searchCacheRef.current.delete(oldest);
+        }
+        searchAbortRef.current = null;
+        inFlightQueryRef.current = null;
+        loadingMoreRef.current = false;
         setResults(matched);
         setNextCursor(null);
         setHasMore(false);
@@ -343,8 +405,9 @@ export default function SearchScreen() {
             pageSize: SEARCH_PAGE_SIZE,
           },
           headers,
+          { signal: controller.signal },
         );
-        if (epoch !== reqEpochRef.current) return;
+        if (epoch !== reqEpochRef.current || controller.signal.aborted) return;
         const mapped = mapGatewayExploreSearchResponse(response, getApiBaseUrl());
         const dislikedSet = new Set(dislikedTemplateIds);
         const filtered = mapped.items.filter((item) => !dislikedSet.has(item.id));
@@ -352,10 +415,25 @@ export default function SearchScreen() {
           setResults((prev) => {
             const seen = new Set(prev.map((item) => item.id));
             const appended = filtered.filter((item) => !seen.has(item.id));
-            return appended.length > 0 ? [...prev, ...appended] : prev;
+            const merged = appended.length > 0 ? [...prev, ...appended] : prev;
+            searchCacheRef.current.set(cacheKey, {
+              items: merged,
+              nextCursor: mapped.nextCursor,
+              hasMore: mapped.hasMore,
+            });
+            return merged;
           });
         } else {
           setResults(filtered);
+          searchCacheRef.current.set(cacheKey, {
+            items: filtered,
+            nextCursor: mapped.nextCursor,
+            hasMore: mapped.hasMore,
+          });
+          if (searchCacheRef.current.size > 24) {
+            const oldest = searchCacheRef.current.keys().next().value;
+            if (oldest !== undefined) searchCacheRef.current.delete(oldest);
+          }
         }
         setNextCursor(mapped.nextCursor);
         setHasMore(mapped.hasMore);
@@ -366,7 +444,13 @@ export default function SearchScreen() {
           void commitQueryForHistoryAndCrawl(query, mapped.total, opts.commitSource);
         }
       } catch (err) {
-        if (epoch !== reqEpochRef.current) return;
+        if (
+          epoch !== reqEpochRef.current ||
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === 'AbortError')
+        ) {
+          return;
+        }
         if (!isLoadMore && err instanceof GatewayError && err.status === 404) {
           let pool = liveExploreTemplates;
           if (pool.length === 0) {
@@ -402,6 +486,13 @@ export default function SearchScreen() {
           setHasSearched(true);
         }
       } finally {
+        if (!isLoadMore && searchAbortRef.current === controller) {
+          searchAbortRef.current = null;
+          inFlightQueryRef.current = null;
+        }
+        if (isLoadMore) {
+          loadingMoreRef.current = false;
+        }
         if (epoch === reqEpochRef.current) {
           setLoading(false);
           setLoadingMore(false);
@@ -498,14 +589,20 @@ export default function SearchScreen() {
   const handleOpenTemplatePreview = useCallback(
     (tpl: HeroTemplateItem) => {
       inputRef.current?.blur();
-      const normalized = normalizeTemplateSearchQuery(activeQuery || inputText);
+      const normalized = normalizeTemplateSearchQuery(
+        activeQueryRef.current || inputTextRef.current,
+      );
       if (normalized) {
-        void commitQueryForHistoryAndCrawl(normalized, visibleResults.length, 'result_click');
+        void commitQueryForHistoryAndCrawl(
+          normalized,
+          visibleResultsRef.current.length,
+          'result_click',
+        );
       }
-      setPreviewSessionTemplates(visibleResults);
+      setPreviewSessionTemplates(visibleResultsRef.current);
       setPreviewTemplate(tpl);
     },
-    [activeQuery, commitQueryForHistoryAndCrawl, inputText, visibleResults],
+    [commitQueryForHistoryAndCrawl],
   );
 
   const handleCloseTemplatePreview = useCallback(() => {
@@ -831,6 +928,9 @@ export default function SearchScreen() {
           style={styles.bodyScroll}
           data={loading || searchError ? [] : resultRows}
           keyExtractor={searchRowKeyExtractor}
+          initialNumToRender={6}
+          maxToRenderPerBatch={6}
+          windowSize={5}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}

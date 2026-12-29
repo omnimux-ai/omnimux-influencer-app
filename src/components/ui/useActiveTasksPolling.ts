@@ -13,10 +13,11 @@ function isAppStateActive(state: AppStateStatus | string | null | undefined): bo
 export function useActiveTasksPolling(params: {
   enabled: boolean;
   hasActiveTasks: boolean;
-  onSync: (opts?: { fresh?: boolean }) => Promise<void>;
+  onSync: (opts?: { fresh?: boolean; staleTimeMs?: number }) => Promise<void>;
   intervalMs?: number;
   freshOnResume?: boolean;
   syncOnMountWhenIdle?: boolean;
+  idleStaleTimeMs?: number;
 }): void {
   const {
     enabled,
@@ -25,6 +26,7 @@ export function useActiveTasksPolling(params: {
     intervalMs = 3500,
     freshOnResume = true,
     syncOnMountWhenIdle = true,
+    idleStaleTimeMs,
   } = params;
   const [appActive, setAppActive] = useState<boolean>(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
@@ -63,8 +65,17 @@ export function useActiveTasksPolling(params: {
   useEffect(() => {
     if (!enabled || !appActive) return;
     if (!syncOnMountWhenIdle && !hasActiveTasksRef.current) return;
-    void onSyncRef.current(freshOnResume ? { fresh: true } : undefined).catch(() => undefined);
-  }, [enabled, appActive, freshOnResume, syncOnMountWhenIdle]);
+    void onSyncRef
+      .current(
+        freshOnResume || idleStaleTimeMs
+          ? {
+              ...(freshOnResume ? { fresh: true } : {}),
+              ...(!hasActiveTasksRef.current && idleStaleTimeMs ? { staleTimeMs: idleStaleTimeMs } : {}),
+            }
+          : undefined,
+      )
+      .catch(() => undefined);
+  }, [enabled, appActive, freshOnResume, syncOnMountWhenIdle, idleStaleTimeMs]);
 
   useEffect(() => {
     if (!enabled || !appActive || !hasActiveTasks) return;

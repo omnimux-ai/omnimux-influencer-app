@@ -38,6 +38,7 @@ import { isOptimisticTask } from '@/domain/influencer/optimistic-tasks';
 import {
   countPendingWorkTasks,
   hasPendingWorkTasks,
+  IDLE_TASK_SYNC_STALE_MS,
   isTaskPendingCompletion,
   resolveTaskPollingIntervalMs,
   resolveTaskProgressRatio,
@@ -186,7 +187,8 @@ export default function WorksScreen() {
   );
 
   const handleSyncLiveTasks = useCallback(
-    (opts?: { fresh?: boolean }) => useWorkbenchStore.getState().syncLiveTasks(opts),
+    (opts?: { fresh?: boolean; staleTimeMs?: number }) =>
+      useWorkbenchStore.getState().syncLiveTasks(opts),
     [],
   );
 
@@ -205,6 +207,7 @@ export default function WorksScreen() {
     hasActiveTasks,
     intervalMs: pollIntervalMs,
     onSync: handleSyncLiveTasks,
+    idleStaleTimeMs: IDLE_TASK_SYNC_STALE_MS,
   });
 
   const handleManualRefresh = async () => {
@@ -824,7 +827,7 @@ export default function WorksScreen() {
             onRefresh={() => void handleManualRefresh()}
           />
         }
-        ListEmptyComponent={renderEmptyState()}
+        ListEmptyComponent={renderEmptyState}
         renderItem={renderWorksRow}
       />
 
