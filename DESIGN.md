@@ -554,6 +554,7 @@ components:
 - `app/search.tsx`（模板搜索）：吸顶磨砂玻璃搜索栏、最近搜索（支持逐项删除与清空）、仿微信双列「大家在搜」、双列 `2:3` 模板结果流与空态推荐兜底。
 - `app/remake.tsx`（动作复刻）：双槽纯净人像/视频 + 底部磨砂造型 Dock 与两档弹簧抽屉 + 质量确认弹窗。
 - `app/identities.tsx` & `app/identity-studio.tsx`（我的形象 / 形象设计）：仿 iOS 相册的三列等格无遮罩女性形象网格（`3:4` 满幅贴边、横版 `3:2` 居中柔和底衬、底部悬浮玻璃操作栏与长按快捷操作，点开进入支持左右滑切图与连续胶片快拖条的全屏看图器并保留历史 `360°` 只读切换）、专注妆造与 `单视图` / `三视图` / `六视图`（`3:2` 三格或六格中灰棚拍母版）生成的暗房工作台与磨砂 AI 修图输入浮层。
+- `app/character-design.tsx`（角色设计）：对齐网关 Web 角色工作台的独立工具（经产品明确授权开放 `普通` / `大胆` / `极致` / `猫` / `狗` 5 档与全部 21 个特征维度，默认落位 `普通` + `女性`），包含居中暗房预览画板、可选参考图、浮动可点击已选特征速览条、5 格一排角色类型切换、维度锁定与随机搭配、灵感预设、确认弹窗、结果页 `定妆成片` / `多视图 360°` 切换及 `存入我的形象` / `去拍同款` / `形象设计` / `保存相册` 后链路；其余页面保持纯女性专属定位。
 - `app/upscale-video.tsx` & `app/upscale-image.tsx`（超清视频 / 超清图片）：直观前后对比工作台。
 - `app/works.tsx`（作品）：顶部标题下拉筛选（含进行中状态指示与轻量磨砂浮层菜单）、任务队列、自适应网格与全屏玻璃控制条预览。
 - `app/me.tsx`、`app/invite.tsx`、`app/about.tsx` & `app/recharge.tsx`（我的 / 邀请好友 / 关于 / 星钻会员）：Apple 式柔和分组列表（含能力门控的「邀请好友得星钻」入口，以及默认收起、点击后从底部弹出菜单切换的「主题色」与海外版「语言」选项）、暗房专属邀请码与矢量二维码海报、高亮 `display-kpi` 星钻余额与无硬框会员套餐卡。
@@ -600,6 +601,7 @@ components:
 | 造型微调区 | `造型参考` / `素材库` / `重置` / `添加参考` | Prompt 配方、魔改、滤镜工厂 |
 | 造型元素提取与对比 | `截取画面` / `选定画面` / `保存画面` / `直接用原图` / `提取后` / `提取前` / `生成中` | 抠图、特征剥离、AI 抽帧 |
 | 形象设计工具 | `形象设计` / `真人妆造` / `单视图` / `三视图` / `六视图` | 形象建模、形象模组、二次元滤镜、LoRA 建档 |
+| 角色设计工具 | `角色设计` / `角色类型` / `灵感预设` / `已选特征` | Character Builder、捏脸工厂 |
 | 画质工具 | `超清视频` / `超清图片` | Upscale、超分算力引擎 |
 | 成片任务页 | `作品` | 生成队列管理中心、Tasks |
 | 计费单位 | `星钻` | Credits、USD、积分点 |
@@ -616,6 +618,7 @@ components:
 | 品牌名 | `Starmiro` | OmniMux, XingJingPai |
 | 核心视频工作台 | `Video Remake` | Motion Workflow, Video Transfer |
 | 形象设计与多视图 | `Look Studio` / `Single` / `3-View` / `6-View` | Character Modeling, Avatar Builder |
+| 角色设计工具 | `Character Design` / `Character Type` / `Selected Traits` | Character Factory, Avatar Builder |
 | 个人形象库 | `My Looks` | Characters, Digital Humans, Avatars |
 | 造型分类（套装与修图） | `Looks` / `AI Retouch` | Presets Pack, Filter Factory |
 | 首页模板区 | `Trending` | Reference Templates, Hot Feed |

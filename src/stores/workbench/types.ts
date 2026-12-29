@@ -13,7 +13,8 @@ import { type StyleSessionSnapshot } from '@/domain/influencer/remake-style-dock
 import { type FeedEventType, type SessionRealtimeSignal } from '@/domain/influencer/recommendation-events';
 import { type StyleDefaultEntry, type StyleDefaultsByDim } from '@/domain/influencer/style-defaults';
 import { type StylingCloudArtStyle, type StylingCustomUploadItem, type StylingCustomUploadMap, type StylingGenerationTierId, type StylingOutputViewMode } from '@/domain/influencer/styling';
-import type { ExtractSourceKind, ExtractedVideoInfo, IdentityAspectRatio, IdentityFraming, IdentityModelVersion, IdentityResolution, ImageUpscaleModelOption, InfluencerTask, MediaVideoMeta, RefImageItem, Selection, StreamerIdentity, StyleCustomImages, StyleDimensionId, StyleExtractRecord, StyleOverrides, StyleReferenceHistoryByDim, StyleReferenceHistoryItem, StylingRefSlot, StylingReferenceInput, TaskKind, UpscaleImageItem, UpscaleImageSource, UpscaleVideoSource, VideoGenerationResolution, VideoQualityTier } from '@/domain/influencer/types';
+import { type CharacterDesignDraftState } from '@/domain/influencer/character-design-state';
+import type { CharacterTier, ExtractSourceKind, ExtractedVideoInfo, IdentityAspectRatio, IdentityFraming, IdentityModelVersion, IdentityResolution, ImageUpscaleModelOption, InfluencerTask, MediaVideoMeta, RefImageItem, Selection, StreamerIdentity, StyleCustomImages, StyleDimensionId, StyleExtractRecord, StyleOverrides, StyleReferenceHistoryByDim, StyleReferenceHistoryItem, StylingRefSlot, StylingReferenceInput, TaskKind, UpscaleImageItem, UpscaleImageSource, UpscaleVideoSource, VideoGenerationResolution, VideoQualityTier } from '@/domain/influencer/types';
 import { type ImageUpscaleFormState, type VideoUpscaleFormState } from '@/domain/influencer/upscale';
 import { type CachedExtractedVideo } from '@/services/api/research-media-service';
 import { type HeroTemplateItem } from '@/services/api/starmiro-catalog';
@@ -219,6 +220,17 @@ export interface StylingWorkbenchDraft {
   retouchReferences: StylingCustomUploadItem[];
 }
 
+export interface CharacterDesignSubmitInput {
+  tier: CharacterTier;
+  selection: Selection;
+  refPhoto: CharacterDesignDraftState['refPhoto'];
+  title: string;
+}
+
+export type CharacterDesignSubmitResult =
+  | { ok: true; taskId: string }
+  | { ok: false; reason: 'login' | 'paywall' | 'unavailable' };
+
 export interface WorkbenchState {
   hydratedScope: IdentityStorageScope | null;
   identities: StreamerIdentity[];
@@ -230,6 +242,8 @@ export interface WorkbenchState {
   stylingDraft: { scope: string; data: StylingWorkbenchDraft } | null;
   stylingGeneration: StylingGenerationDraft | null;
   stylingHistory: StylingHistoryEntry[];
+  characterDesignDraft: { scope: string; data: CharacterDesignDraftState } | null;
+  characterDesignActiveTaskId: string | null;
 
   refVideo: MediaVideoMeta | null;
   activeStyleDim: StyleDimensionId;
@@ -497,6 +511,10 @@ export interface WorkbenchState {
     taskId: string,
     opts?: { deferGate?: boolean },
   ) => Promise<MultiViewSubmitResult>;
+  setCharacterDesignDraft: (scope: string, data: CharacterDesignDraftState) => void;
+  clearCharacterDesignDraft: (scope?: string) => void;
+  setCharacterDesignActiveTaskId: (taskId: string | null) => void;
+  submitCharacterDesign: (input: CharacterDesignSubmitInput) => Promise<CharacterDesignSubmitResult>;
   deleteWork: (taskId: string) => void;
   touchWorkMediaCache: (taskId: string) => void;
   releaseProtectedWorkCache: (taskId: string) => void;
@@ -630,6 +648,14 @@ export type RemakeSlice = Pick<
   | 'markExtractedSaved'
   | 'clearExtractedVideo'
   | 'clearExtractError'
+>;
+
+export type CharacterDesignSlice = Pick<
+  WorkbenchState,
+  | 'setCharacterDesignDraft'
+  | 'clearCharacterDesignDraft'
+  | 'setCharacterDesignActiveTaskId'
+  | 'submitCharacterDesign'
 >;
 
 export type WorksUpscaleSlice = Pick<

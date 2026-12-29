@@ -412,6 +412,10 @@ export default function RootLayout() {
               options={{ animation: 'slide_from_bottom' }}
             />
             <Stack.Screen
+              name="character-design"
+              options={{ animation: 'slide_from_bottom' }}
+            />
+            <Stack.Screen
               name="upscale-video"
               options={{ animation: 'slide_from_bottom' }}
             />

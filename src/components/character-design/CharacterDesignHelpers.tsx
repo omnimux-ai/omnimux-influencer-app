@@ -1,0 +1,95 @@
+import {
+  Calendar,
+  Droplet,
+  Eye,
+  Gem,
+  Globe,
+  Layers,
+  LayoutGrid,
+  Palette,
+  PawPrint,
+  Ruler,
+  Scissors,
+  Shirt,
+  SlidersHorizontal,
+  Smile,
+  Star,
+  User,
+  UserCheck,
+  Users,
+} from 'lucide-react-native';
+import type { ReactNode } from 'react';
+import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import type { CharacterDesignPresetPreviewKey } from '@/domain/influencer/character-design-taxonomy';
+
+export const CHARACTER_DESIGN_TIER_TAB_ID = 'tier' as const;
+
+export function renderCharacterCategoryIcon(catId: string, color: string, strokeWidth: number): ReactNode {
+  const size = 18;
+  switch (catId) {
+    case CHARACTER_DESIGN_TIER_TAB_ID:
+      return <LayoutGrid size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'gender':
+      return <Users size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'body_type':
+      return <User size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'hair':
+      return <Scissors size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'hair_colour':
+    case 'coat_color':
+      return <Palette size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'aesthetic':
+      return <Shirt size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'ethnicity_origin_base':
+      return <Globe size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'age':
+      return <Calendar size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'skin_tone':
+    case 'eye_color':
+      return <Droplet size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'height':
+      return <Ruler size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'proportions':
+      return <SlidersHorizontal size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'freak_head':
+      return <User size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'freak_neck':
+    case 'coat_pattern':
+      return <Layers size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'eye_shape':
+      return <Eye size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'freak_face':
+      return <Smile size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'facial_hair':
+      return <UserCheck size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'distinctive':
+      return <Star size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'accessory':
+      return <Gem size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'animal_breed':
+      return <PawPrint size={size} color={color} strokeWidth={strokeWidth} />;
+    default:
+      return <LayoutGrid size={size} color={color} strokeWidth={strokeWidth} />;
+  }
+}
+
+export function getPresetPreviewAsset(key: CharacterDesignPresetPreviewKey): number {
+  return MEDIA_ASSETS[key] as number;
+}
+
+export function formatCharacterCredits(credits: number): string {
+  if (!Number.isFinite(credits) || credits <= 0) return '0';
+  return Number.isInteger(credits) ? String(credits) : credits.toFixed(2).replace(/\.?0+$/, '');
+}
+
+export function isLightHexSwatch(hex?: string): boolean {
+  if (!hex) return false;
+  const cleaned = hex.trim();
+  const match = /^#([0-9a-fA-F]{6})$/.exec(cleaned);
+  if (!match) return false;
+  const value = parseInt(match[1], 16);
+  const r = (value >> 16) & 0xff;
+  const g = (value >> 8) & 0xff;
+  const b = value & 0xff;
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.68;
+}

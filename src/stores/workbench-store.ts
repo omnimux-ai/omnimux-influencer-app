@@ -59,6 +59,7 @@ import {
   dedupeIdentities,
   dedupeTasksById,
 } from './workbench/runtime';
+import { createCharacterDesignSlice } from './workbench/character-design-slice';
 import { createExploreSlice } from './workbench/explore-slice';
 import { createStylingSlice } from './workbench/styling-slice';
 import { createRemakeSlice } from './workbench/remake-slice';
@@ -102,6 +103,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   stylingDraft: null,
   stylingGeneration: null,
   stylingHistory: [],
+  characterDesignDraft: null,
+  characterDesignActiveTaskId: null,
 
   refVideo: IS_INITIAL_LIVE ? null : getDefaultRefVideo(),
   activeStyleDim: 'outfit',
@@ -307,6 +310,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         ? {
             styleReferenceHistory: createEmptyStyleReferenceHistory(),
             styleDefaults: {},
+            characterDesignDraft: null,
+            characterDesignActiveTaskId: null,
           }
         : {}),
       remakeCustomImages: nextCustomImages,
@@ -939,6 +944,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
     ...createExploreSlice(set, get),
     ...createStylingSlice(set, get, helpers),
+    ...createCharacterDesignSlice(set, get, helpers),
     ...createRemakeSlice(set, get, helpers),
     ...createWorksUpscaleSlice(set, get, helpers),
   };
