@@ -170,6 +170,7 @@ import {
   getArtStyleSubcategoryLabelLocalized,
   getCloudSubcategoryLabelLocalized,
   getMakeupIntensityLabelLocalized,
+  getStylingAspectRatioLabelLocalized,
   getStylingCategoryLabelLocalized,
   getStylingOptionLabelLocalized,
   getStylingPresetCategoryLabelLocalized,
@@ -1307,6 +1308,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       models: gatewayCapabilities.styling?.models,
       supportedReferenceSlots:
         dataMode === 'live' ? gatewayCapabilities.styling?.referenceSlots : undefined,
+      locale,
     });
   }, [
     activeTierSpec.modelId,
@@ -1322,6 +1324,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     cloudArtStyle,
     cloudReferences,
     isStudioSheet,
+    locale,
     makeupIntensity,
     outputViewMode,
     prompt,
@@ -2477,7 +2480,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         setRetouchPrompt((prev) => applyRetouchPromptSuggestion(prev, suggestionId))
       }
       specResolution={activeTierSpec.resolution}
-      specAspectRatio={formatStylingAspectRatioLabel(effectiveAspectRatio)}
+      specAspectRatio={getStylingAspectRatioLabelLocalized(
+        effectiveAspectRatio,
+        formatStylingAspectRatioLabel(effectiveAspectRatio),
+        locale,
+      )}
       quotedCreditsLabel={stylingPriceLabel}
       onOpenSpecSheet={() => {
         Keyboard.dismiss();

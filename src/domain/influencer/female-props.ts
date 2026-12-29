@@ -37,7 +37,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_iced_latte',
     titleZh: '冰拿铁',
-    titleEn: 'Iced Latte Cup',
+    titleEn: 'Iced Latte',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -46,7 +46,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_iced_americano',
     titleZh: '冰美式',
-    titleEn: 'Iced Americano Cup',
+    titleEn: 'Iced Americano',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -55,7 +55,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_ceramic_coffee_cup',
     titleZh: '法式咖啡杯',
-    titleEn: 'French Ceramic Cup & Saucer',
+    titleEn: 'Ceramic Coffee Cup',
     category: 'cafe_floral',
     interactionType: 'tabletop',
     promptZh:
@@ -64,7 +64,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_champagne_flute',
     titleZh: '香槟杯',
-    titleEn: 'Crystal Champagne Flute',
+    titleEn: 'Champagne Flute',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -73,7 +73,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_red_wine_glass',
     titleZh: '红酒杯',
-    titleEn: 'Burgundy Red Wine Glass',
+    titleEn: 'Red Wine Glass',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -82,7 +82,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_strawberry_mini_cake',
     titleZh: '草莓小蛋糕',
-    titleEn: 'Strawberry Cream Cake',
+    titleEn: 'Strawberry Cake',
     category: 'cafe_floral',
     interactionType: 'tabletop',
     promptZh:
@@ -91,7 +91,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_croissant_paper_bag',
     titleZh: '牛皮纸可颂',
-    titleEn: 'Croissant Kraft Paper Bag',
+    titleEn: 'Croissant Bag',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -100,7 +100,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_matcha_latte_glass',
     titleZh: '冰抹茶拿铁',
-    titleEn: 'Iced Matcha Latte Glass',
+    titleEn: 'Iced Matcha',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -109,7 +109,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_macaron_box',
     titleZh: '马卡龙礼盒',
-    titleEn: 'Pastel Macaron Gift Box',
+    titleEn: 'Macaron Box',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -118,7 +118,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_tulip_bouquet',
     titleZh: '郁金香花束',
-    titleEn: 'White & Pink Tulip Bouquet',
+    titleEn: 'Tulip Bouquet',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -127,7 +127,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_white_rose_bouquet',
     titleZh: '白玫瑰花束',
-    titleEn: 'French White Rose Bouquet',
+    titleEn: 'White Roses',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -136,7 +136,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_pink_rose_bouquet',
     titleZh: '粉玫瑰花束',
-    titleEn: 'Blush Garden Rose Bouquet',
+    titleEn: 'Pink Roses',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -145,7 +145,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_sunflower_bouquet',
     titleZh: '向日葵花束',
-    titleEn: 'Warm Sunflower Bouquet',
+    titleEn: 'Sunflowers',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -154,7 +154,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_babysbreath_bouquet',
     titleZh: '满天星花束',
-    titleEn: 'Cloudy Baby Breath Bouquet',
+    titleEn: 'Baby\'s Breath',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -163,7 +163,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_glass_vase_flowers',
     titleZh: '玻璃瓶插花',
-    titleEn: 'Minimalist Glass Vase Blooms',
+    titleEn: 'Glass Flower Vase',
     category: 'cafe_floral',
     interactionType: 'tabletop',
     promptZh:
@@ -172,7 +172,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_picnic_basket',
     titleZh: '藤编野餐篮',
-    titleEn: 'French Wicker Picnic Basket',
+    titleEn: 'Woven Picnic Basket',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -181,7 +181,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_calla_lily_stem',
     titleZh: '白色马蹄莲',
-    titleEn: 'Minimalist White Calla Lilies',
+    titleEn: 'Calla Lily',
     category: 'cafe_floral',
     interactionType: 'handheld',
     promptZh:
@@ -190,7 +190,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_dried_flower_ceramic_vase',
     titleZh: '陶瓶干花',
-    titleEn: 'Cream Ceramic Dried Floral Vase',
+    titleEn: 'Dried Flower Vase',
     category: 'cafe_floral',
     interactionType: 'tabletop',
     promptZh:
@@ -199,7 +199,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_vintage_film_camera',
     titleZh: '复古胶片机',
-    titleEn: 'Silver Black Rangefinder Camera',
+    titleEn: 'Film Camera',
     category: 'retro_lifestyle',
     interactionType: 'handheld',
     promptZh:
@@ -208,7 +208,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_silver_ccd_camera',
     titleZh: '银色卡片机',
-    titleEn: 'Compact Silver CCD Camera',
+    titleEn: 'Silver CCD Camera',
     category: 'retro_lifestyle',
     interactionType: 'handheld',
     promptZh:
@@ -217,7 +217,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_cream_instant_camera',
     titleZh: '奶白成像机',
-    titleEn: 'Cream Instant Film Camera',
+    titleEn: 'Instant Camera',
     category: 'retro_lifestyle',
     interactionType: 'handheld',
     promptZh:
@@ -226,7 +226,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_retro_headphones',
     titleZh: '头戴耳机',
-    titleEn: 'Retro Silver Over-Ear Headphones',
+    titleEn: 'Retro Headphones',
     category: 'retro_lifestyle',
     interactionType: 'handheld',
     promptZh:
@@ -235,7 +235,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_fashion_magazine',
     titleZh: '时尚杂志',
-    titleEn: 'Minimalist Editorial Magazine',
+    titleEn: 'Fashion Magazine',
     category: 'retro_lifestyle',
     interactionType: 'handheld',
     promptZh:
@@ -244,7 +244,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_hardcover_art_book',
     titleZh: '精装画册',
-    titleEn: 'Cream Linen Hardcover Art Book',
+    titleEn: 'Art Book',
     category: 'retro_lifestyle',
     interactionType: 'handheld',
     promptZh:
@@ -253,7 +253,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_vintage_leather_case',
     titleZh: '复古小皮箱',
-    titleEn: 'Caramel Vintage Vanity Trunk',
+    titleEn: 'Mini Trunk Case',
     category: 'retro_lifestyle',
     interactionType: 'handheld',
     promptZh:
@@ -262,7 +262,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_pearl_evening_clutch',
     titleZh: '珍珠晚宴包',
-    titleEn: 'Pearl Strap Evening Clutch',
+    titleEn: 'Pearl Clutch',
     category: 'retro_lifestyle',
     interactionType: 'handheld',
     promptZh:
@@ -271,7 +271,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_vinyl_record_player',
     titleZh: '黑胶唱片机',
-    titleEn: 'Cream Retro Vinyl Turntable',
+    titleEn: 'Vinyl Player',
     category: 'retro_lifestyle',
     interactionType: 'tabletop',
     promptZh:
@@ -280,7 +280,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_desktop_condenser_mic',
     titleZh: '复古电容麦',
-    titleEn: 'Cream Gold Desktop Condenser Mic',
+    titleEn: 'Desk Condenser Mic',
     category: 'streamer_bedroom',
     interactionType: 'tabletop',
     promptZh:
@@ -289,7 +289,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_plush_bunny',
     titleZh: '垂耳兔玩偶',
-    titleEn: 'Cream Plush Bunny Doll',
+    titleEn: 'Plush Bunny',
     category: 'streamer_bedroom',
     interactionType: 'handheld',
     promptZh:
@@ -298,7 +298,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_knit_throw_pillow',
     titleZh: '针织流苏枕',
-    titleEn: 'Cream Cable-Knit Throw Pillow',
+    titleEn: 'Knit Pillow',
     category: 'streamer_bedroom',
     interactionType: 'handheld',
     promptZh:
@@ -307,7 +307,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_scented_candle',
     titleZh: '香薰蜡烛',
-    titleEn: 'Amber Glass Scented Candle',
+    titleEn: 'Scented Candle',
     category: 'streamer_bedroom',
     interactionType: 'tabletop',
     promptZh:
@@ -316,7 +316,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_glass_perfume_bottle',
     titleZh: '棱面香水瓶',
-    titleEn: 'Faceted Crystal Perfume Bottle',
+    titleEn: 'Perfume Bottle',
     category: 'streamer_bedroom',
     interactionType: 'handheld',
     promptZh:
@@ -325,7 +325,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_vanity_table_mirror',
     titleZh: '台式化妆镜',
-    titleEn: 'Rose Gold Oval Vanity Mirror',
+    titleEn: 'Vanity Mirror',
     category: 'streamer_bedroom',
     interactionType: 'tabletop',
     promptZh:
@@ -334,7 +334,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_pleated_table_lamp',
     titleZh: '百褶台灯',
-    titleEn: 'Cream Pleated Table Lamp',
+    titleEn: 'Pleated Lamp',
     category: 'streamer_bedroom',
     interactionType: 'tabletop',
     promptZh:
@@ -343,7 +343,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_sunset_lamp',
     titleZh: '落日小台灯',
-    titleEn: 'Minimalist Sunset Projection Lamp',
+    titleEn: 'Sunset Lamp',
     category: 'streamer_bedroom',
     interactionType: 'tabletop',
     promptZh:
@@ -352,7 +352,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_vintage_hand_mirror',
     titleZh: '复古手持镜',
-    titleEn: 'Vintage Silver Hand Mirror',
+    titleEn: 'Hand Mirror',
     category: 'streamer_bedroom',
     interactionType: 'handheld',
     promptZh:
@@ -361,7 +361,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_cream_boucle_armchair',
     titleZh: '羊羔绒单椅',
-    titleEn: 'Cream Boucle Cloud Armchair',
+    titleEn: 'Boucle Chair',
     category: 'studio_seating_ootd',
     interactionType: 'seated',
     promptZh:
@@ -370,7 +370,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_rattan_cane_chair',
     titleZh: '中古藤编椅',
-    titleEn: 'Mid-Century Rattan Cane Chair',
+    titleEn: 'Cane Armchair',
     category: 'studio_seating_ootd',
     interactionType: 'seated',
     promptZh:
@@ -379,7 +379,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_clear_acrylic_chair',
     titleZh: '透明亚克力椅',
-    titleEn: 'Clear Acrylic Ghost Chair',
+    titleEn: 'Acrylic Chair',
     category: 'studio_seating_ootd',
     interactionType: 'seated',
     promptZh:
@@ -388,7 +388,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_marble_bistro_table',
     titleZh: '大理石圆桌',
-    titleEn: 'French Marble Bistro Table',
+    titleEn: 'Marble Table',
     category: 'studio_seating_ootd',
     interactionType: 'tabletop',
     promptZh:
@@ -397,7 +397,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_velvet_accent_chair',
     titleZh: '酒红丝绒椅',
-    titleEn: 'Burgundy Velvet Accent Chair',
+    titleEn: 'Velvet Chair',
     category: 'studio_seating_ootd',
     interactionType: 'seated',
     promptZh:
@@ -406,7 +406,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_champagne_chaise_lounge',
     titleZh: '香槟贵妃榻',
-    titleEn: 'Champagne Velvet Chaise Lounge',
+    titleEn: 'Chaise Lounge',
     category: 'studio_seating_ootd',
     interactionType: 'seated',
     promptZh:
@@ -415,7 +415,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_high_bar_stool',
     titleZh: '细黑吧台凳',
-    titleEn: 'Minimalist Black High Bar Stool',
+    titleEn: 'High Bar Stool',
     category: 'studio_seating_ootd',
     interactionType: 'seated',
     promptZh:
@@ -424,7 +424,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_cantilever_steel_chair',
     titleZh: '中古悬臂椅',
-    titleEn: 'Tubular Steel Leather Cantilever Chair',
+    titleEn: 'Cantilever Chair',
     category: 'studio_seating_ootd',
     interactionType: 'seated',
     promptZh:
@@ -433,7 +433,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_wavy_floor_mirror',
     titleZh: '波浪落地镜',
-    titleEn: 'Cream Wavy Full-Length Mirror',
+    titleEn: 'Wavy Floor Mirror',
     category: 'studio_seating_ootd',
     interactionType: 'floor_set',
     promptZh:
@@ -442,7 +442,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_arched_wood_mirror',
     titleZh: '拱形试衣镜',
-    titleEn: 'Arched Oak Dressing Mirror',
+    titleEn: 'Arched Mirror',
     category: 'studio_seating_ootd',
     interactionType: 'floor_set',
     promptZh:
@@ -451,7 +451,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_minimal_garment_rack',
     titleZh: '细金挂衣架',
-    titleEn: 'Minimalist Brass Garment Rack',
+    titleEn: 'Gold Clothing Rack',
     category: 'studio_seating_ootd',
     interactionType: 'floor_set',
     promptZh:
@@ -460,7 +460,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_roman_plaster_column',
     titleZh: '罗马石膏柱',
-    titleEn: 'Fluted White Plaster Pedestal',
+    titleEn: 'Plaster Column',
     category: 'studio_seating_ootd',
     interactionType: 'floor_set',
     promptZh:
@@ -469,7 +469,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_white_studio_cube',
     titleZh: '白色几何墩',
-    titleEn: 'Matte White Studio Cube Block',
+    titleEn: 'Studio Cube',
     category: 'studio_seating_ootd',
     interactionType: 'seated',
     promptZh:
@@ -478,7 +478,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_cream_louver_shutter',
     titleZh: '奶白百叶窗',
-    titleEn: 'Vintage Cream Louver Shutter Screen',
+    titleEn: 'Louver Shutter',
     category: 'studio_seating_ootd',
     interactionType: 'floor_set',
     promptZh:
@@ -487,7 +487,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_clear_umbrella',
     titleZh: '透明长柄伞',
-    titleEn: 'Japanese Clear Bubble Umbrella',
+    titleEn: 'Clear Umbrella',
     category: 'studio_seating_ootd',
     interactionType: 'handheld',
     promptZh:
@@ -496,7 +496,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_lace_parasol',
     titleZh: '白色蕾丝伞',
-    titleEn: 'French Ivory Lace Parasol',
+    titleEn: 'Lace Parasol',
     category: 'studio_seating_ootd',
     interactionType: 'handheld',
     promptZh:
@@ -505,7 +505,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_vintage_stand_mic',
     titleZh: '立式电容麦',
-    titleEn: 'Vintage Silver Floor Stand Mic',
+    titleEn: 'Stand Condenser Mic',
     category: 'talent_new_chinese',
     interactionType: 'floor_set',
     promptZh:
@@ -514,7 +514,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_acoustic_guitar',
     titleZh: '原木民谣吉他',
-    titleEn: 'Natural Spruce Acoustic Guitar',
+    titleEn: 'Acoustic Guitar',
     category: 'talent_new_chinese',
     interactionType: 'handheld',
     promptZh:
@@ -523,7 +523,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_classical_violin',
     titleZh: '古典小提琴',
-    titleEn: 'Classical Violin & Bow',
+    titleEn: 'Classical Violin',
     category: 'talent_new_chinese',
     interactionType: 'handheld',
     promptZh:
@@ -532,7 +532,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_classical_pipa',
     titleZh: '中式琵琶',
-    titleEn: 'Classical Chinese Pipa Lute',
+    titleEn: 'Classical Pipa',
     category: 'talent_new_chinese',
     interactionType: 'handheld',
     promptZh:
@@ -541,7 +541,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_silk_round_fan',
     titleZh: '苏绣真丝扇',
-    titleEn: 'Embroidered Silk Round Fan',
+    titleEn: 'Silk Round Fan',
     category: 'talent_new_chinese',
     interactionType: 'handheld',
     promptZh:
@@ -550,7 +550,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_oil_paper_umbrella',
     titleZh: '红梅油纸伞',
-    titleEn: 'Plum Blossom Oil-Paper Umbrella',
+    titleEn: 'Plum Paper Umbrella',
     category: 'talent_new_chinese',
     interactionType: 'handheld',
     promptZh:
@@ -559,7 +559,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_wooden_palace_lantern',
     titleZh: '木雕手提灯',
-    titleEn: 'Chinese Carved Palace Lantern',
+    titleEn: 'Wood Lantern',
     category: 'talent_new_chinese',
     interactionType: 'handheld',
     promptZh:
@@ -568,7 +568,7 @@ export const FEMALE_PROPS = [
   {
     id: 'prop_celadon_plum_vase',
     titleZh: '青瓷梅瓶',
-    titleEn: 'Celadon Vase with White Plum',
+    titleEn: 'Celadon Vase',
     category: 'talent_new_chinese',
     interactionType: 'tabletop',
     promptZh:

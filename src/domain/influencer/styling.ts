@@ -1,3 +1,4 @@
+import type { AppLocale } from './app-edition';
 import { normalizeMediaBaseUrl, rewriteLegacyMediaUrl } from './media-url';
 import {
   FEMALE_PROP_LABELS_ZH,
@@ -396,6 +397,7 @@ export interface StylingCompileInput {
    * while retouch validation semantics (empty `selection`, retouch error reason) stay active.
    */
   supportedModes?: readonly StylingPromptMode[];
+  locale?: AppLocale;
 }
 
 export interface CompiledStylingRequest {
@@ -2722,11 +2724,15 @@ export function resolveStylingImageBudget(params: {
 export function compileStylingRequestPayload(
   input: StylingCompileInput,
 ): { ok: true; payload: CompiledStylingRequest } | { ok: false; reason: string } {
+  const isEn = input.locale === 'en';
   const subjects = input.subjectImages
     .map((u) => u.trim())
     .filter(Boolean);
   if (subjects.length === 0) {
-    return { ok: false, reason: '请先上传素颜原片' };
+    return {
+      ok: false,
+      reason: isEn ? 'Upload a bare-face photo first' : '请先上传素颜原片',
+    };
   }
   const subjectCap = Math.max(
     1,
@@ -2736,11 +2742,21 @@ export function compileStylingRequestPayload(
     ),
   );
   if (subjects.length > subjectCap) {
-    return { ok: false, reason: `原片最多支持 ${subjectCap} 张，请移除多余原片` };
+    return {
+      ok: false,
+      reason: isEn
+        ? `Up to ${subjectCap} source photos allowed. Remove extras to continue.`
+        : `原片最多支持 ${subjectCap} 张，请移除多余原片`,
+    };
   }
   for (const subUrl of subjects) {
     if (isTrustedTemplateOrCdnUrl(subUrl, input.mediaBaseUrl)) {
-      return { ok: false, reason: '原片仅限本人实拍照片，不能使用官方模板图片' };
+      return {
+        ok: false,
+        reason: isEn
+          ? 'Use your own real photo instead of an official template image'
+          : '原片仅限本人实拍照片，不能使用官方模板图片',
+      };
     }
   }
 
@@ -2762,7 +2778,12 @@ export function compileStylingRequestPayload(
       (ref) => ref && (Boolean(ref.revision) || !isSystemTemplateReference(ref, input.mediaBaseUrl)),
     );
     if (input.retouchSupportsMultipleReferences === false && filteredRetouchRefs.length > 1) {
-      return { ok: false, reason: '当前服务端暂仅支持 1 张修图参考图，请移除多余参考图' };
+      return {
+        ok: false,
+        reason: isEn
+          ? 'Only 1 retouch reference image is supported right now. Remove extras to continue.'
+          : '当前服务端暂仅支持 1 张修图参考图，请移除多余参考图',
+      };
     }
     if (
       typeof input.maxRetouchReferences === 'number' &&
@@ -2771,13 +2792,20 @@ export function compileStylingRequestPayload(
     ) {
       return {
         ok: false,
-        reason: `修图参考图最多支持 ${input.maxRetouchReferences} 张，请移除多余参考图`,
+        reason: isEn
+          ? `Up to ${input.maxRetouchReferences} retouch references allowed. Remove extras to continue.`
+          : `修图参考图最多支持 ${input.maxRetouchReferences} 张，请移除多余参考图`,
       };
     }
     for (const ref of filteredRetouchRefs) {
       const slot = ref.slot;
       if (input.supportedReferenceSlots?.length && !input.supportedReferenceSlots.includes(slot)) {
-        return { ok: false, reason: '当前服务端暂未开启该参考图槽位，请改用内置选项或补充描述' };
+        return {
+          ok: false,
+          reason: isEn
+            ? 'This reference slot is unavailable right now. Use built-in options or prompt details instead.'
+            : '当前服务端暂未开启该参考图槽位，请改用内置选项或补充描述',
+        };
       }
       if (ref.revision) {
         if (
@@ -2785,7 +2813,12 @@ export function compileStylingRequestPayload(
           !isPublicStyleKey(ref.revision) ||
           !isPublicStyleKey(ref.variant)
         ) {
-          return { ok: false, reason: '参考素材已不可用，请重新选择' };
+          return {
+            ok: false,
+            reason: isEn
+              ? 'This reference asset is no longer available. Please pick another.'
+              : '参考素材已不可用，请重新选择',
+          };
         }
         references.push({
           slot,
@@ -2810,7 +2843,12 @@ export function compileStylingRequestPayload(
       if (!ref || !isVisualReferenceAccepted(ref)) continue;
       const url = ref.url.trim();
       if (input.supportedReferenceSlots?.length && !input.supportedReferenceSlots.includes(slot)) {
-        return { ok: false, reason: '当前服务端暂未开启该参考图槽位，请改用内置选项或补充描述' };
+        return {
+          ok: false,
+          reason: isEn
+            ? 'This reference slot is unavailable right now. Use built-in options or prompt details instead.'
+            : '当前服务端暂未开启该参考图槽位，请改用内置选项或补充描述',
+        };
       }
       if (isPinnedPublicStyleReference(ref)) {
         references.push({
@@ -2841,7 +2879,9 @@ export function compileStylingRequestPayload(
   if (subjects.length + references.length > effectiveTotalCap) {
     return {
       ok: false,
-      reason: `原片与参考图合计最多 ${effectiveTotalCap} 张，请先移除部分图片`,
+      reason: isEn
+        ? `Source photos and references combined cannot exceed ${effectiveTotalCap} images.`
+        : `原片与参考图合计最多 ${effectiveTotalCap} 张，请先移除部分图片`,
     };
   }
 
@@ -2883,14 +2923,30 @@ export function compileStylingRequestPayload(
       ok: false,
       reason:
         input.mode === 'retouch'
-          ? '请输入修图要求或上传参考图'
-          : '请至少选择一项妆造参数、模板或补充描述',
+          ? isEn
+            ? 'Enter retouch instructions or add a reference image'
+            : '请输入修图要求或上传参考图'
+          : isEn
+            ? 'Choose at least one styling option, preset, or prompt description'
+            : '请至少选择一项妆造参数、模板或补充描述',
     };
   }
   if (isStudioSheet && !trimmedPrompt) {
+    const viewLabel =
+      input.outputViewMode === 'six_view'
+        ? isEn
+          ? '6-View Sheet'
+          : '六视图'
+        : input.outputViewMode === 'three_view'
+          ? isEn
+            ? '3-View Sheet'
+            : '三视图'
+          : getStylingOutputViewModeLabel(input.outputViewMode);
     return {
       ok: false,
-      reason: `${getStylingOutputViewModeLabel(input.outputViewMode)}提示词生成失败，请重试`,
+      reason: isEn
+        ? `Could not prepare ${viewLabel} prompt. Please retry.`
+        : `${viewLabel}提示词生成失败，请重试`,
     };
   }
 
@@ -2900,7 +2956,9 @@ export function compileStylingRequestPayload(
   ) {
     return {
       ok: false,
-      reason: '当前出图模型不支持所选画面比例，请切换比例或档位',
+      reason: isEn
+        ? 'The selected model does not support this aspect ratio. Choose another ratio or tier.'
+        : '当前出图模型不支持所选画面比例，请切换比例或档位',
     };
   }
   let resolvedResolution: IdentityResolution = modelSpec.resolutions.includes(input.resolution)

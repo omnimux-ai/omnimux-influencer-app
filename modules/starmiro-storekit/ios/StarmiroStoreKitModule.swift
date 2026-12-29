@@ -2,6 +2,22 @@ import ExpoModulesCore
 import Foundation
 import StoreKit
 
+@available(iOS 15.0, *)
+private actor StoreKitProductCache {
+  static let shared = StoreKitProductCache()
+  private var productsById: [String: Product] = [:]
+
+  func store(_ products: [Product]) {
+    for product in products {
+      productsById[product.id] = product
+    }
+  }
+
+  func get(_ id: String) -> Product? {
+    productsById[id]
+  }
+}
+
 public final class StarmiroStoreKitModule: Module {
   private var updateTask: Task<Void, Never>?
 
@@ -25,16 +41,30 @@ public final class StarmiroStoreKitModule: Module {
         return []
       }
       let products = try await Product.products(for: uniqueIds)
-      return products.map { Self.serializeProduct($0) }
+      await StoreKitProductCache.shared.store(products)
+      var serialized: [[String: Any]] = []
+      serialized.reserveCapacity(products.count)
+      for product in products {
+        serialized.append(await Self.serializeProduct(product))
+      }
+      return serialized
     }
 
     AsyncFunction("purchase") { (productId: String, appAccountToken: String) async throws -> [String: Any] in
       guard #available(iOS 15.0, *) else {
         throw NSError(domain: "StarmiroStoreKit", code: 1, userInfo: [NSLocalizedDescriptionKey: "StoreKit 2 requires iOS 15 or newer"])
       }
-      let products = try await Product.products(for: [productId])
-      guard let product = products.first else {
-        throw NSError(domain: "StarmiroStoreKit", code: 2, userInfo: [NSLocalizedDescriptionKey: "Product not found in App Store"])
+      let trimmedId = productId.trimmingCharacters(in: .whitespacesAndNewlines)
+      let product: Product
+      if let cached = await StoreKitProductCache.shared.get(trimmedId) {
+        product = cached
+      } else {
+        let products = try await Product.products(for: [trimmedId])
+        await StoreKitProductCache.shared.store(products)
+        guard let fetched = products.first else {
+          throw NSError(domain: "StarmiroStoreKit", code: 2, userInfo: [NSLocalizedDescriptionKey: "Product not found in App Store"])
+        }
+        product = fetched
       }
       var options: Set<Product.PurchaseOption> = []
       if let uuid = UUID(uuidString: appAccountToken.trimmingCharacters(in: .whitespacesAndNewlines)) {
@@ -87,6 +117,28 @@ public final class StarmiroStoreKitModule: Module {
         }
       }
       return false
+    }
+
+    AsyncFunction("getUnfinishedTransactions") { () async -> [[String: Any]] in
+      guard #available(iOS 15.0, *) else {
+        return []
+      }
+      var collected: [[String: Any]] = []
+      var seenIds = Set<String>()
+      for await result in Transaction.unfinished {
+        if case .verified(let tx) = result {
+          let tid = String(tx.id)
+          if seenIds.insert(tid).inserted {
+            collected.append([
+              "transactionId": tid,
+              "originalTransactionId": String(tx.originalID),
+              "productId": tx.productID,
+              "jwsRepresentation": result.jwsRepresentation,
+            ])
+          }
+        }
+      }
+      return collected
     }
 
     AsyncFunction("restorePurchases") { () async throws -> [[String: Any]] in
@@ -148,7 +200,7 @@ public final class StarmiroStoreKitModule: Module {
   }
 
   @available(iOS 15.0, *)
-  private static func serializeProduct(_ product: Product) -> [String: Any] {
+  private static func serializeProduct(_ product: Product) async -> [String: Any] {
     var payload: [String: Any] = [
       "id": product.id,
       "displayName": product.displayName,
@@ -158,13 +210,16 @@ public final class StarmiroStoreKitModule: Module {
       "currencyCode": product.priceFormatStyle.currencyCode,
       "type": product.type.rawValue,
     ]
-    if let intro = product.subscription?.introductoryOffer {
-      payload["introOffer"] = [
-        "displayPrice": intro.displayPrice,
-        "periodValue": intro.period.value,
-        "periodUnit": String(describing: intro.period.unit),
-        "paymentMode": intro.paymentMode.rawValue,
-      ]
+    if let subscription = product.subscription, let intro = subscription.introductoryOffer {
+      let eligible = await subscription.isEligibleForIntroOffer
+      if eligible {
+        payload["introOffer"] = [
+          "displayPrice": intro.displayPrice,
+          "periodValue": intro.period.value,
+          "periodUnit": String(describing: intro.period.unit),
+          "paymentMode": intro.paymentMode.rawValue,
+        ]
+      }
     }
     return payload
   }

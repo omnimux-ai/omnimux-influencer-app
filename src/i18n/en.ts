@@ -965,6 +965,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'store.auth.creditsReset': 'Reset to 40 Gems',
   'store.auth.balanceUpdated': 'Gem balance updated',
   'store.auth.topUpResuming': 'Top-up received. Resuming generation.',
+  'store.auth.iapPurchaseSuccess': '{{title}} confirmed. Gems added.',
+  'billing.priceLoadingHint': 'Syncing App Store prices',
   'store.auth.invalidCnMobile': 'Enter a valid 11-digit mainland China phone number',
   'store.auth.invalidOtp6': 'Enter the 6-digit verification code',
   'store.auth.requestSmsFirst': 'Request a verification code first',

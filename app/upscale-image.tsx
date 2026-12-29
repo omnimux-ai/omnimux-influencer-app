@@ -235,6 +235,7 @@ export default function UpscaleImageScreen() {
               height: asset.height,
             },
             activeModel,
+            locale,
           );
           if (!check.ok) {
             skipped += 1;
@@ -659,6 +660,7 @@ export default function UpscaleImageScreen() {
                         height: first.height,
                       },
                       activeModel,
+                      locale,
                     );
                     if (!check.ok) {
                       showToast(check.reason, 'error');

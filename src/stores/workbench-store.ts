@@ -1694,6 +1694,7 @@ async function uploadUpscaleLocalImageToGateway(params: {
         height: item.height,
       },
       params.activeModel,
+      getActiveLocaleSnapshot(),
     );
     if (!check.ok) {
       throw new GatewayError(check.reason);
@@ -4164,6 +4165,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       models: caps?.models,
       supportedReferenceSlots: auth.dataMode === 'live' ? caps?.referenceSlots : undefined,
       supportedModes: resolveStylingSupportedModes(auth.dataMode, caps),
+      locale: getActiveLocaleSnapshot(),
     });
     if (!preCheck.ok) {
       useToastStore.getState().show(preCheck.reason, 'error');
@@ -4758,6 +4760,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 useAuthStore.getState().dataMode,
                 capsNow,
               ),
+              locale: getActiveLocaleSnapshot(),
             });
 
           const compiled = compileStylingPayloadForUrls(uploadedSubjectUrls);
@@ -8206,7 +8209,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return { ok: false, reason: tActive('store.wb.importLinkFirst') };
     }
     const auth = useAuthStore.getState();
-    const validation = validateExtractedVideoForRemake(curr, auth.dataMode);
+    const validation = validateExtractedVideoForRemake(
+      curr,
+      auth.dataMode,
+      Date.now(),
+      getActiveLocaleSnapshot(),
+    );
     if (!validation.ok) {
       if (!silent) {
         useToastStore.getState().show(validation.reason, 'error');
@@ -8344,6 +8352,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       videoUrl: source.kind === 'local' ? source.uri : undefined,
       model: activeModel,
       form,
+      locale: getActiveLocaleSnapshot(),
     });
     if (!validationCompile.ok) {
       useToastStore.getState().show(validationCompile.message, 'error');
@@ -8571,6 +8580,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             videoUrl,
             model: activeModel,
             form,
+            locale: getActiveLocaleSnapshot(),
           });
           if (!compiled.ok) {
             throw new GatewayError(compiled.message);
@@ -8630,6 +8640,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           : undefined,
       model: activeModel,
       form,
+      locale: getActiveLocaleSnapshot(),
     });
     if (!validationCompile.ok) {
       useToastStore.getState().show(validationCompile.message, 'error');
@@ -8748,6 +8759,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               height: item.height,
             },
             activeModel,
+            getActiveLocaleSnapshot(),
           );
           if (!preCheck.ok) {
             useToastStore.getState().show(preCheck.reason, 'error');
@@ -8883,6 +8895,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             imageUrls: uploadedUrls,
             model: activeModel,
             form,
+            locale: getActiveLocaleSnapshot(),
           });
           if (!compiled.ok) {
             throw new GatewayError(compiled.message);

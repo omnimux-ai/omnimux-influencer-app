@@ -209,9 +209,10 @@ export default function UpscaleVideoScreen() {
       sourceTaskId: 'validation_placeholder',
       model: activeModel,
       form: normalizedForm,
+      locale,
     });
     return res.ok ? {} : res.fieldErrors;
-  }, [activeModel, normalizedForm]);
+  }, [activeModel, normalizedForm, locale]);
 
   const canSubmit = Boolean(
     upscaleVideoSource && !serviceUnavailable && Object.keys(fieldCheck).length === 0,
@@ -296,6 +297,7 @@ export default function UpscaleVideoScreen() {
           },
           options,
           activeModel,
+          locale,
         );
         if (!check.ok) {
           showToast(check.reason, 'error');
@@ -768,6 +770,7 @@ export default function UpscaleVideoScreen() {
                       },
                       options,
                       activeModel,
+                      locale,
                     );
                     if (!check.ok) {
                       showToast(check.reason, 'error');

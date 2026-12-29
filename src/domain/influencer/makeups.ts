@@ -70,7 +70,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'no_makeup',
     assetId: 'makeup-bare-skin',
     titleZh: '纯净素颜',
-    titleEn: 'Bare skin',
+    titleEn: 'Bare Skin',
     category: 'bare_daily',
     isBareSkin: true,
     isExistingStylingId: true,
@@ -81,7 +81,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'fresh_daily',
     assetId: 'makeup-water-bare',
     titleZh: '白开水伪素颜',
-    titleEn: 'Fresh natural',
+    titleEn: 'Clean Daily',
     category: 'bare_daily',
     isExistingStylingId: true,
     promptZh:
@@ -91,7 +91,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'korean_glass',
     assetId: 'makeup-korean-glass',
     titleZh: '韩系水光肌',
-    titleEn: 'Korean glass skin',
+    titleEn: 'Glass Skin',
     category: 'bare_daily',
     isExistingStylingId: false,
     promptZh:
@@ -101,7 +101,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'oxygen_commute',
     assetId: 'makeup-oxygen-commute',
     titleZh: '氧气通勤淡妆',
-    titleEn: 'Oxygen daily',
+    titleEn: 'Fresh Office',
     category: 'bare_daily',
     isExistingStylingId: false,
     promptZh:
@@ -111,7 +111,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'jp_apricot',
     assetId: 'makeup-jp-apricot',
     titleZh: '日杂杏桃裸妆',
-    titleEn: 'Japanese apricot',
+    titleEn: 'Soft Apricot',
     category: 'bare_daily',
     isExistingStylingId: false,
     promptZh:
@@ -123,7 +123,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'pure_peach',
     assetId: 'makeup-pure-peach',
     titleZh: '纯欲白桃妆',
-    titleEn: 'Pure peach',
+    titleEn: 'Sweet Peach',
     category: 'live_camera',
     isExistingStylingId: false,
     promptZh:
@@ -133,7 +133,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'camera_idol',
     assetId: 'makeup-camera-idol',
     titleZh: '网感上镜妆',
-    titleEn: 'Camera idol',
+    titleEn: 'On-Cam Glow',
     category: 'live_camera',
     isExistingStylingId: false,
     promptZh:
@@ -143,7 +143,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'chaebol_glam',
     assetId: 'makeup-chaebol-glam',
     titleZh: '财阀千金妆',
-    titleEn: 'Chaebol glam',
+    titleEn: 'Gala Glam',
     category: 'live_camera',
     isExistingStylingId: false,
     promptZh:
@@ -153,7 +153,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'sweet_vitality',
     assetId: 'makeup-sweet-vitality',
     titleZh: '甜妹元气妆',
-    titleEn: 'Sweet vitality',
+    titleEn: 'Fresh Berry',
     category: 'live_camera',
     isExistingStylingId: false,
     promptZh:
@@ -163,7 +163,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'soft_glam',
     assetId: 'makeup-tipsy-blush',
     titleZh: '氛围微醺妆',
-    titleEn: 'Soft glam',
+    titleEn: 'Soft Flush',
     category: 'live_camera',
     isExistingStylingId: true,
     promptZh:
@@ -175,7 +175,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'cold_crystal',
     assetId: 'makeup-cold-crystal',
     titleZh: '清冷碎钻妆',
-    titleEn: 'Cold crystal',
+    titleEn: 'Frost Shimmer',
     category: 'mood_editorial',
     isExistingStylingId: false,
     promptZh:
@@ -185,7 +185,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'maillard_warm',
     assetId: 'makeup-maillard-warm',
     titleZh: '暖调美拉德',
-    titleEn: 'Maillard warm',
+    titleEn: 'Warm Cocoa',
     category: 'mood_editorial',
     isExistingStylingId: false,
     promptZh:
@@ -195,7 +195,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'retro_red_lip',
     assetId: 'makeup-hk-retro-red',
     titleZh: '复古港风红唇',
-    titleEn: 'Classic crimson',
+    titleEn: 'Retro Red Lip',
     category: 'mood_editorial',
     isExistingStylingId: true,
     promptZh:
@@ -205,7 +205,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'french_red',
     assetId: 'makeup-french-red',
     titleZh: '法式松弛红唇',
-    titleEn: 'French red lip',
+    titleEn: 'French Red Lip',
     category: 'mood_editorial',
     isExistingStylingId: false,
     promptZh:
@@ -215,7 +215,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'sunset_freckle',
     assetId: 'makeup-sunset-freckle',
     titleZh: '落日晒伤雀斑',
-    titleEn: 'Sunset freckles',
+    titleEn: 'Sun-Kissed',
     category: 'mood_editorial',
     isExistingStylingId: false,
     promptZh:
@@ -225,7 +225,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'high_intellect',
     assetId: 'makeup-high-intellect',
     titleZh: '雾感高智轻妆',
-    titleEn: 'High-intellect matte',
+    titleEn: 'Soft Matte',
     category: 'mood_editorial',
     isExistingStylingId: false,
     promptZh:
@@ -237,7 +237,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'kpop_stage',
     assetId: 'makeup-kpop-stage',
     titleZh: '女团打歌舞台',
-    titleEn: 'K-pop stage',
+    titleEn: 'Stage Idol',
     category: 'stage_glam',
     isExistingStylingId: false,
     promptZh:
@@ -247,7 +247,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'cool_smoky',
     assetId: 'makeup-thai-smoky',
     titleZh: '轻泰小烟熏',
-    titleEn: 'Cool smoky',
+    titleEn: 'Soft Smoky',
     category: 'stage_glam',
     isExistingStylingId: true,
     promptZh:
@@ -257,7 +257,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'editorial_bold',
     assetId: 'makeup-asian-bold',
     titleZh: '亚裔轻欧美',
-    titleEn: 'Editorial bold',
+    titleEn: 'Soft Glam Bold',
     category: 'stage_glam',
     isExistingStylingId: true,
     promptZh:
@@ -267,7 +267,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'y2k_spicy',
     assetId: 'makeup-y2k-spicy',
     titleZh: '千禧辣妹妆',
-    titleEn: 'Y2K spicy',
+    titleEn: 'Y2K Edge',
     category: 'stage_glam',
     isExistingStylingId: false,
     promptZh:
@@ -277,7 +277,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'velvet_gala',
     assetId: 'makeup-velvet-gala',
     titleZh: '暗夜晚宴浓妆',
-    titleEn: 'Velvet gala',
+    titleEn: 'Velvet Evening',
     category: 'stage_glam',
     isExistingStylingId: false,
     promptZh:
@@ -289,7 +289,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'new_chinese_jade',
     assetId: 'makeup-new-chinese-jade',
     titleZh: '新中式玉瓷妆',
-    titleEn: 'New Chinese jade',
+    titleEn: 'Jade Porcelain',
     category: 'chinese_heritage',
     isExistingStylingId: false,
     promptZh:
@@ -299,7 +299,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'jiangnan_mist',
     assetId: 'makeup-jiangnan-mist',
     titleZh: '江南烟雨淡妆',
-    titleEn: 'Jiangnan mist',
+    titleEn: 'Misty Ink',
     category: 'chinese_heritage',
     isExistingStylingId: false,
     promptZh:
@@ -309,7 +309,7 @@ export const FEMALE_MAKEUPS: readonly FemaleMakeupSpec[] = [
     id: 'festive_crimson',
     assetId: 'makeup-festive-crimson',
     titleZh: '节庆开运红妆',
-    titleEn: 'Festive crimson',
+    titleEn: 'Festive Red',
     category: 'chinese_heritage',
     isExistingStylingId: false,
     promptZh:

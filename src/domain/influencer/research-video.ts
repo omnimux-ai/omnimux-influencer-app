@@ -389,7 +389,9 @@ export function classifyExtractUrl(
     return {
       ok: false,
       code: 'invalid_url',
-      reason: '未能识别该抖音视频链接，请粘贴视频页或 v.douyin.com 分享短链',
+      reason: isEn
+        ? 'Could not recognize this Douyin video link. Paste a video page or v.douyin.com short link.'
+        : '未能识别该抖音视频链接，请粘贴视频页或 v.douyin.com 分享短链',
     };
   }
 
@@ -410,7 +412,9 @@ export function classifyExtractUrl(
     return {
       ok: false,
       code: 'invalid_url',
-      reason: '请粘贴视频号官方分享链接（weixin.qq.com/sph/...）',
+      reason: isEn
+        ? 'Paste an official WeChat Channels share link (weixin.qq.com/sph/...).'
+        : '请粘贴视频号官方分享链接（weixin.qq.com/sph/...）',
     };
   }
 
@@ -428,7 +432,13 @@ export function classifyExtractUrl(
           isShort: true,
         };
       }
-      return { ok: false, code: 'invalid_url', reason: '未能识别该小红书笔记链接，请检查后重试' };
+      return {
+        ok: false,
+        code: 'invalid_url',
+        reason: isEn
+          ? 'Could not recognize this Xiaohongshu note link. Check the URL and try again.'
+          : '未能识别该小红书笔记链接，请检查后重试',
+      };
     }
 
     const xhsMatch = pathname.match(XHS_EXPLORE_PATH_RE) ?? pathname.match(XHS_PROFILE_PATH_RE);
@@ -453,7 +463,13 @@ export function classifyExtractUrl(
         videoId: noteId,
       };
     }
-    return { ok: false, code: 'invalid_url', reason: '未能识别该小红书笔记链接，请检查后重试' };
+    return {
+      ok: false,
+      code: 'invalid_url',
+      reason: isEn
+        ? 'Could not recognize this Xiaohongshu note link. Check the URL and try again.'
+        : '未能识别该小红书笔记链接，请检查后重试',
+    };
   }
 
   if (matchesHostOrSubdomain(host, 'kuaishou.com', 'chenzhongtech.com', 'gifshow.com')) {
@@ -482,7 +498,13 @@ export function classifyExtractUrl(
         isShort: true,
       };
     }
-    return { ok: false, code: 'invalid_url', reason: '未能识别该快手视频链接，请检查后重试' };
+    return {
+      ok: false,
+      code: 'invalid_url',
+      reason: isEn
+        ? 'Could not recognize this Kuaishou video link. Check the URL and try again.'
+        : '未能识别该快手视频链接，请检查后重试',
+    };
   }
 
   if (host === 'instagr.am' || matchesHostOrSubdomain(host, 'instagram.com')) {
@@ -545,25 +567,49 @@ export function classifyExtractUrl(
           isShort: true,
         };
       }
-      return { ok: false, code: 'invalid_url', reason: '未能识别该 B站短链，请检查后重试' };
+      return {
+        ok: false,
+        code: 'invalid_url',
+        reason: isEn
+          ? 'Could not recognize this Bilibili short link. Check the URL and try again.'
+          : '未能识别该 B站短链，请检查后重试',
+      };
     }
 
     const bvMatch = pathname.match(BILIBILI_BV_PATH_RE);
     const avMatch = bvMatch ? null : pathname.match(BILIBILI_AV_PATH_RE);
     const videoId = bvMatch ? bvMatch[1] : avMatch ? `av${avMatch[1]}` : '';
     if (!videoId) {
-      return { ok: false, code: 'invalid_url', reason: '未能识别该 B站视频链接，请检查后重试' };
+      return {
+        ok: false,
+        code: 'invalid_url',
+        reason: isEn
+          ? 'Could not recognize this Bilibili video link. Check the URL and try again.'
+          : '未能识别该 B站视频链接，请检查后重试',
+      };
     }
 
     let page = 1;
     const rawPage = parsed.searchParams.get('p')?.trim() ?? '';
     if (rawPage !== '') {
       if (!/^\d+$/.test(rawPage)) {
-        return { ok: false, code: 'invalid_url', reason: 'B站分P参数 p 需在 1 至 999 之间' };
+        return {
+          ok: false,
+          code: 'invalid_url',
+          reason: isEn
+            ? 'Bilibili page parameter p must be between 1 and 999.'
+            : 'B站分P参数 p 需在 1 至 999 之间',
+        };
       }
       const parsedPage = Number(rawPage);
       if (!Number.isInteger(parsedPage) || parsedPage < 1 || parsedPage > 999) {
-        return { ok: false, code: 'invalid_url', reason: 'B站分P参数 p 需在 1 至 999 之间' };
+        return {
+          ok: false,
+          code: 'invalid_url',
+          reason: isEn
+            ? 'Bilibili page parameter p must be between 1 and 999.'
+            : 'B站分P参数 p 需在 1 至 999 之间',
+        };
       }
       page = parsedPage;
     }
@@ -892,7 +938,9 @@ export function validateExtractedVideoForRemake(
   video: ExtractedVideoInfo,
   dataMode: 'mock' | 'live',
   nowMs: number = Date.now(),
+  locale: AppLocale = 'zh-CN',
 ): RemakeValidationOutcome {
+  const isEn = locale === 'en';
   const hasCachedFile = Boolean(video.cachedLocalUris?.[video.selectedQuality]);
   if (
     !video.isMock &&
@@ -900,20 +948,29 @@ export function validateExtractedVideoForRemake(
     !hasCachedFile &&
     isResearchMediaExpired(video.expiresAt, nowMs)
   ) {
-    return { ok: false, reason: '参考视频链接已过期，请重新导入' };
+    return {
+      ok: false,
+      reason: isEn
+        ? 'Reference video link expired. Please import it again.'
+        : '参考视频链接已过期，请重新导入',
+    };
   }
 
   if (!isRemakeCompatibleVideoCodec(video.codec)) {
     return {
       ok: false,
-      reason: '该视频编码暂不支持（需 H.264 或 H.265），请更换视频或从相册选取',
+      reason: isEn
+        ? 'Unsupported video codec (H.264 or H.265 required). Choose another video from Photos.'
+        : '该视频编码暂不支持（需 H.264 或 H.265），请更换视频或从相册选取',
     };
   }
 
   if (video.durationSec != null && video.durationSec < MIN_VIDEO_SECONDS) {
     return {
       ok: false,
-      reason: '视频不足 4 秒，暂不支持作为参考视频',
+      reason: isEn
+        ? 'Reference video must be at least 4 seconds long'
+        : '视频不足 4 秒，暂不支持作为参考视频',
     };
   }
 
@@ -923,7 +980,9 @@ export function validateExtractedVideoForRemake(
     if (dataMode === 'live') {
       return {
         ok: false,
-        reason: '参考视频超过 30 秒，请从相册选取 4 至 30 秒的视频或使用较短片段',
+        reason: isEn
+          ? 'Reference video exceeds 30s. Pick a 4 to 30 second clip from Photos.'
+          : '参考视频超过 30 秒，请从相册选取 4 至 30 秒的视频或使用较短片段',
       };
     }
     effectiveDurationSec = MAX_VIDEO_SECONDS;
@@ -939,12 +998,15 @@ export function validateExtractedVideoForRemake(
   const effectiveHeight = hasExplicitDims ? (video.height as number) : 1920;
 
   if (hasExplicitDims) {
-    const check = validateVideoCandidate({
-      container: 'mp4',
-      durationSec: effectiveDurationSec,
-      width: effectiveWidth,
-      height: effectiveHeight,
-    });
+    const check = validateVideoCandidate(
+      {
+        container: 'mp4',
+        durationSec: effectiveDurationSec,
+        width: effectiveWidth,
+        height: effectiveHeight,
+      },
+      locale,
+    );
     if (check.status === 'invalid') {
       return { ok: false, reason: check.reason };
     }

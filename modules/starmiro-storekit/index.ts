@@ -35,6 +35,7 @@ interface NativeStarmiroStoreKit {
   fetchProducts(productIds: string[]): Promise<StoreKitProduct[]>;
   purchase(productId: string, appAccountToken: string): Promise<StoreKitPurchaseResult>;
   finishTransaction(transactionId: string): Promise<boolean>;
+  getUnfinishedTransactions?: () => Promise<StoreKitTransactionPayload[]>;
   restorePurchases(): Promise<StoreKitTransactionPayload[]>;
 }
 
@@ -78,6 +79,12 @@ export const StarmiroStoreKit = {
     const mod = getNativeModule();
     if (!mod) return false;
     return mod.finishTransaction(transactionId);
+  },
+
+  async getUnfinishedTransactions(): Promise<StoreKitTransactionPayload[]> {
+    const mod = getNativeModule();
+    if (!mod || typeof mod.getUnfinishedTransactions !== 'function') return [];
+    return mod.getUnfinishedTransactions();
   },
 
   async restorePurchases(): Promise<StoreKitTransactionPayload[]> {
