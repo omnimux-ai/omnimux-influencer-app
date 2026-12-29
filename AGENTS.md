@@ -1,21 +1,22 @@
 # AGENTS.md
 
-Repository instructions for AI agents and contributors working in `omnimux-influencer-app` (Starmiro / 星镜拍 — a **strictly women-only** mobile video & portrait creation app for female live streamers, female beauty/fashion/lifestyle bloggers, womenswear live-commerce hosts, and MCN/guild operators managing female talent).
+Repository instructions for AI agents and contributors working in `omnimux-influencer-app` (Starmiro / 星镜拍 — a **strictly women-only** mobile video & portrait creation app for female live streamers, female beauty/fashion/lifestyle bloggers, womenswear live-commerce hosts, and MCN/guild operators managing female talent). A single repository builds two isolated store editions via `EXPO_PUBLIC_APP_EDITION`: `cn` (`星镜拍` / `app.xingjingpai`) and `global` (`Starmiro` / `com.starmiro.app`).
 
 - **Single authority**: This file is the authoritative always-on rulebook, paired with [`DESIGN.md`](./DESIGN.md) for brand visuals and UI standards. Detailed route/module catalogs live in [`docs/architecture.md`](./docs/architecture.md); operational QA, rescue, and merge runbooks live in [`docs/engineering-workflows.md`](./docs/engineering-workflows.md). Keep referenced paths and commands accurate when editing.
 
 ## Anti-Rework Engineering Gates
 
-- **Pre-code contract & DDR freeze**: Before adding/splitting/merging routes or altering prompt/payload compilers (`remake-recipe.ts`, `styling.ts`), load `.agents/skills/starmiro-feature-preflight/SKILL.md`, verify Gateway `/api/influencer/v1/options` capabilities and upstream media limits (`>= 300px` asset variants, 72h temp upload TTL, ISOBMFF containers), confirm women-only boundaries, and capture a 5-line design decision in the PR body to avoid multi-PR protocol oscillation.
-- **Decompose before expanding monoliths**: Do not keep adding new sub-domains inline to `src/stores/workbench-store.ts`, `src/components/identity/StylingWorkbench.tsx`, `src/domain/influencer/styling.ts`, or `app/remake.tsx`. Extract pure rules into focused `src/domain/influencer/*.ts` modules and share one primitive/storage helper across siblings (`Mock`/`Live`, `identity-studio`/`remake`/`upscale`, `restore`/`purchase`, `accountScope` persistence).
+- **Pre-code contract & DDR freeze**: Before adding/splitting/merging routes or altering prompt/payload compilers (`remake-recipe.ts`, `styling.ts`), load `.agents/skills/starmiro-feature-preflight/SKILL.md`, verify Gateway `/api/influencer/v1/options` capabilities, dual-edition (`cn`/`global`) and `src/i18n/` impact, and upstream media limits (`>= 300px` asset variants, 72h temp upload TTL, ISOBMFF containers), confirm women-only boundaries, and capture a 5-line design decision in the PR body to avoid multi-PR protocol oscillation.
+- **Decompose before expanding monoliths**: Do not keep adding new sub-domains inline to `src/stores/workbench-store.ts`, `src/components/identity/StylingWorkbench.tsx`, `src/domain/influencer/styling.ts`, or `app/remake.tsx`. Extract pure rules into focused `src/domain/influencer/*.ts` modules and share one primitive/storage helper across siblings (`Mock`/`Live`, `cn`/`global`, `zh-CN`/`en`, `identity-studio`/`remake`/`upscale`, `restore`/`purchase`, `accountScope` persistence via `atomic-json-file.ts`).
 - **Generalize static invariants**: Add repo-wide UI, storage, and transport rules to `src/domain/influencer/__tests__/design-system-invariants.test.ts` rather than brittle per-component substring snapshots in `ui-cleanliness.test.ts`.
-- **Batch TestFlight bumps**: Do not open standalone `chore(ios): bump iOS buildNumber` PRs after individual fixes; bump only when preparing an actual TestFlight upload.
+- **Batch TestFlight bumps**: Do not open standalone `chore(ios): bump iOS buildNumber` PRs after individual fixes; bump `CN_IOS_BUILD_NUMBER` (`public/version.json`) and `GLOBAL_IOS_BUILD_NUMBER` (`public/version-global.json`) separately only when preparing an actual TestFlight upload.
 
 ## Public Repository Red Lines
 
 This is a **public repository**: every commit, PR, issue, and comment is immediately visible worldwide.
 
 - **MUST NOT commit**: `.env` / `.env.*` (except `.env.example`), API keys, OAuth tokens, cookies, internal/staging endpoints, SSH hosts, private deployment/ops scripts, personal absolute paths, private upstream provider routing names, relay/proxy channels, internal cost/pricing formulas (distinct from public `/api/influencer/v1/*` identifiers), Apple signing identities / Team IDs, production Keychain service names, `.npmrc` or registry mirror overrides in `bunfig.toml` / `bun.lock`, or oversized/disallowed binaries (`> 300 KiB`, outside `assets/`, or video/archive/design dumps — enforced by `scripts/ops/repo-hygiene.mjs` via `.githooks/pre-commit`/CI and `scripts/ops/check-pr-body.mjs` for PR bodies).
+- **Dual-edition & AASA hygiene**: Keep the `REPLACE_WITH_APPLE_TEAM_ID` placeholder intact in `landing/.well-known/apple-app-site-association` (real Team ID is injected only in CI), and keep `cn`/`global` origins, update manifests, and auth schemes strictly isolated (enforced by `bun run check:editions` and `scripts/ops/verify-export.mjs`).
 - **Open-Core Gateway Boundary**: Public client talks to private OmniMux Gateway solely via `/api/influencer/v1/*`; never add private ops/server logic or internal routing. Document required Gateway compatibility or external dependencies in the PR.
 - **Public-audience hygiene**: Keep commits, PRs, issues, and comments safe for the public internet — include only verifiable technical evidence, never usernames, backup locations, session UUIDs, local ports, account IDs, or credential locations.
 - **Subprocess environment & scratch cwd**: Run watchers/daemons/ad-hoc CLIs from `/tmp` (outside the repo) to avoid dropping untracked state dirs (e.g. `.local/`). Inherit full `process.env` before overriding keys (or preserve `HOME`, `PATH`, `USER`, and keyring vars for macOS `gh`).
@@ -31,11 +32,13 @@ This is a **public repository**: every commit, PR, issue, and comment is immedia
 ## Architecture & Directory Boundaries
 
 - **Stack**: React Native + Expo SDK 58 + Expo Router (`app/*.tsx`) + TypeScript (`strict: true`) + Zustand + TanStack Query, managed with **Bun** (`bun.lock`).
-- `app/` — Expo Router screens (`_layout`, `index`, `search`, `remake`, `identities`, `identity-studio`, `upscale-video`, `upscale-image`, `works`, `me`, `about`, `recharge`).
-- `modules/` — local Swift Expo modules (`starmiro-storekit`, `starmiro-video-normalizer`, `starmiro-apple-auth`).
+- `app/` — Expo Router screens (`+html`, `_layout`, `index`, `search`, `remake`, `identities`, `identity-studio`, `upscale-video`, `upscale-image`, `works`, `me`, `invite`, `about`, `recharge`).
+- `modules/` — local Swift Expo modules (`starmiro-storekit`, `starmiro-video-normalizer`, `starmiro-apple-auth`, `starmiro-wechat-auth` for CN-only conditional WeChat OpenSDK).
+- `src/i18n/` — type-safe `zh-CN.ts` / `en.ts` catalogs, `index.ts` (`useT()`/`useLocale()`), `translate.ts`, and `active-locale.ts`.
+- `landing/` — zero-build static landing and compliance pages for the `global` edition (`https://starmiro.omnimux.ai`).
 - `src/domain/influencer/` — pure business rules, pricing, styling/remake compilers, validation, and unit tests (`__tests__/`).
-- `src/services/` — Gateway API client (`/api/influencer/v1/*`), uploads, auth/session, scoped storage, active catalog (`starmiro-catalog.ts`), legacy `mock-adapter.ts`.
-- `src/stores/` — Zustand stores (`workbench`, `auth`, `app-update`, `toast`, `theme`, `admin-publish`).
+- `src/services/` — Gateway API client (`/api/influencer/v1/*`), uploads, auth/session (incl. `google-auth.ts`), atomic scoped storage (`storage/atomic-json-file.ts`), media helpers (incl. `media/network-cost.ts`), active catalog (`starmiro-catalog.ts`), legacy `mock-adapter.ts`.
+- `src/stores/` — Zustand stores (`workbench`, `auth`, `app-update`, `toast`, `theme`, `locale`, `referral`, `admin-publish`).
 - `src/theme/` & `src/components/ui/` — darkroom tokens and shared UI primitives governed by [`DESIGN.md`](./DESIGN.md).
 - Full per-route details, native module contracts, and change-impact matrix: [`docs/architecture.md`](./docs/architecture.md).
 
@@ -52,14 +55,17 @@ Once the user confirms the problem, expected outcome, and boundaries:
 1. **Gateway & Domain Single Source of Truth**:
    - `/api/influencer/v1/*` contracts are the single source of truth; keep active Mock (`starmiro-catalog.ts`, `workbench-store.ts`) and Live (`gateway-client.ts`) aligned (treat `mock-adapter.ts` as legacy only). Never fabricate defaults, infer undocumented fields, fake ready states, or silently swallow upstream errors.
    - Keep pure business rules, pricing, validation, and recipe compilers in `src/domain/influencer/`. Domain purity (no React/Expo/UI/store/service imports; `@/config/*` type-only) is enforced via `@typescript-eslint/no-restricted-imports` in `eslint.config.js`.
-2. **Design System ([`DESIGN.md`](./DESIGN.md))**:
+   - **Storage, Media & Transport Guardrails**: Route native JSON storage writes/deletes through `src/services/storage/atomic-json-file.ts` (never raw `overwrite: true` + `.write()`) with `identity-scope.ts` scoping; resolve public/preset/owned media URLs through `EXPO_PUBLIC_MEDIA_BASE_URL` (`src/domain/influencer/media-url.ts`); keep `EXPO_PUBLIC_*` reads inside `src/config/` and raw `fetch()` solely in `src/domain/influencer/network-resilience.ts` (AST-enforced).
+2. **Dual-Edition & i18n Contract**:
+   - Every user-facing string in `app/` and `src/components/` uses `useT()` (`src/i18n/`); pure-TS stores/services use `translate`/`tActive` + `getActiveLocaleSnapshot`. Maintain exact `zh-CN.ts` / `en.ts` key and placeholder parity, update `styling-labels-en.ts` / `mock-catalog-en.ts` for new presets/mock items, and never add unallowlisted CJK literals in UI (AST-enforced in `design-system-invariants.test.ts`; follow `DESIGN.md` §9 CN & EN glossaries).
+3. **Design System ([`DESIGN.md`](./DESIGN.md))**:
    - Read and follow [`DESIGN.md`](./DESIGN.md) (`Atelier Glass & Tonal Motion`) before changing any screen, component, token, UI copy, icon, or promotional visual. Reuse `src/components/ui/` primitives and `src/theme/tokens.ts` tokens first.
    - Guardrails: neutral darkroom grounds, active soft accent CTAs with deep ink (`>= 7.0:1`), zero purple/neon/glows; `GlassSurface` floating chrome only with `Reduce Transparency`/Android fallbacks and `allowLiquidGlass={false}` under animated-opacity or fade `<Modal>` ancestors; continuous squircles + pill controls + interruptible springs; `<= 2` border nesting, concentric radii, `>= 44pt` touch targets, `>= 12pt` CJK floor (`>= 16px` `<TextInput>`), `tabular-nums`, `lucide-react-native` icons (no Emoji UI icons); unobstructed `aspectRatio` media; women-only imagery/copy and `DESIGN.md` §9 glossary.
-3. **UI Interaction & Feedback**:
-   - Use overlay `ToastHost` (`src/stores/toast-store.ts`), never flow-shifting banners. Preserve geometric loading placeholders and recoverable error states. Skip test-only UI copy; limit Toasts to failures/blockers, user-remediation exceptions, and invisible-in-place actions (copy, save to Photos).
-4. **Documentation Reviewed with Code**:
+4. **UI Interaction & Feedback**:
+   - Use overlay `ToastHost` (`src/stores/toast-store.ts`), never flow-shifting banners or native `Alert.alert`. Use `BottomSheetModal` `presentation="overlay"` for global/nested sheets (mounting secondary confirm sheets via the `overlay` prop), `formatTemplateDurationSec` + `tabular-nums` on template card grids, and shared `evaluateAuthConsentGate` + `AuthConsentSheet` for consent-gated auth triggers. Preserve geometric loading placeholders and recoverable error states; skip test-only UI copy; limit Toasts to failures/blockers, user-remediation exceptions, and invisible-in-place actions (copy, save to Photos).
+5. **Documentation Reviewed with Code**:
    - PRs changing routes, architecture, contracts, UI standards, tokens, scripts, or release boundaries must update affected docs (`DESIGN.md`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `docs/architecture.md`, `docs/engineering-workflows.md`, `NOTICE`, `.env.example`, or `docs/`) in the same PR and distinguish shipped behavior from planned items.
-5. **High-Frequency Change-Impact Matrix**: see [`docs/architecture.md#high-frequency-change-impact-matrix`](./docs/architecture.md#high-frequency-change-impact-matrix).
+6. **High-Frequency Change-Impact Matrix**: see [`docs/architecture.md#high-frequency-change-impact-matrix`](./docs/architecture.md#high-frequency-change-impact-matrix).
 
 ## Worktree & Branch Discipline
 
@@ -72,8 +78,8 @@ Once the user confirms the problem, expected outcome, and boundaries:
 
 - **Reuse existing dependencies**: Only run `bun install --frozen-lockfile` when `package.json` or `bun.lock` changed or local `node_modules` is missing/broken; otherwise reuse existing dependencies.
 - **No over-verification inertia**: Match verification strictly to the change boundary; record executed commands and exact observed outputs in PR descriptions.
-- **Exit-code discipline & diagnostics**: Run `bun run check` (`check:deps`, `typecheck`, `lint`, `bun test`), `bun run check:hygiene`, `bun run check:versions`. Gate on exit codes (never pipe into `tail`/`grep`/`head` without `set -o pipefail`). Hooks and `scripts/ops/*.mjs` emit structured failures (`rule`, `target`, `observed`, `constraint`, `fix`) via `scripts/ops/diagnostics.mjs`.
-- **Protected referee paths**: Never silence failing checks (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, weakened assertions, loosened `.gitleaks.toml`/hook/CI guards) in routine PRs. Keep changes to `eslint.config.js`, `tsconfig.json`, `.gitleaks.toml`, `.githooks/`, `.agents/hooks.json`, `.github/workflows/`, `scripts/ops/guard-worktree.mjs`, `scripts/ops/repo-hygiene.mjs`, `scripts/ops/verify-export.mjs`, `scripts/ops/check-deps-sync.mjs`, and `scripts/ops/diagnostics.mjs` intentional, justified in the PR body, and separate from unrelated diffs.
+- **Exit-code discipline & diagnostics**: Run `bun run check` (`check:deps`, `typecheck`, `lint`, `bun test`), `bun run check:hygiene`, `bun run check:versions`, `bun run check:editions`. Gate on exit codes (never pipe into `tail`/`grep`/`head` without `set -o pipefail`). Hooks and `scripts/ops/*.mjs` emit structured failures (`rule`, `target`, `observed`, `constraint`, `fix`) via `scripts/ops/diagnostics.mjs`.
+- **Protected referee paths**: Never silence failing checks (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, weakened assertions, loosened `.gitleaks.toml`/hook/CI guards) in routine PRs. Keep changes to `eslint.config.js`, `tsconfig.json`, `.gitleaks.toml`, `.githooks/`, `.agents/hooks.json`, `.github/workflows/`, `scripts/ops/guard-worktree.mjs`, `scripts/ops/repo-hygiene.mjs`, `scripts/ops/verify-export.mjs`, `scripts/ops/verify-edition-release.mjs`, `scripts/ops/check-deps-sync.mjs`, and `scripts/ops/diagnostics.mjs` intentional, justified in the PR body, and separate from unrelated diffs.
 
 | Change Scope | Required Verification |
 | --- | --- |
@@ -81,7 +87,7 @@ Once the user confirms the problem, expected outcome, and boundaries:
 | Pure domain / service / store / unit test code (no screen or UI rendering change) | `bun run check` (`check:deps`, `typecheck`, `lint`, `bun test`) (iOS Simulator exempt) |
 | Screens, UI components, theme/styles, navigation, media/modal flows, or state/adapter changes affecting rendered UI (`app/`, `src/components/`, `src/theme/`) | Above + mandatory iOS Simulator runtime verification from the active worktree + inline user-facing screenshots |
 | Worktree / Git hook / ops scripts (`scripts/ops/`) | Above + `bun run test:ops` + `bun run check:hygiene` + `bun run check:versions` (iOS Simulator exempt) |
-| Bundling / Expo config (`app.config.ts`, `public/version.json`, `eas.json`) / Native plugin (`src/native/`, `modules/`) / Asset / `.github/workflows/` changes | Above + `bun run check:versions` + `bun run export:ios` + `bun run export:web && bun run check:export` (plus `bun run test:ops` for workflow/ops changes) |
+| Bundling / Expo config (`app.config.ts`, `public/version.json`, `public/version-global.json`, `eas.json`, `landing/`) / Native plugin (`src/native/`, `modules/`) / Asset / `.github/workflows/` changes | Above + `bun run check:versions` + `bun run check:editions` + `bun run export:ios` (`bun run check:export:ios:cn` / `bun run check:export:ios:global`) + `bun run export:web && bun run check:export` (plus `bun run test:ops` for workflow/ops changes) |
 | Any pre-push / PR gate | `bun run check:hygiene`, `bun run check:versions`, and `gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner` |
 
 ### iOS Simulator & Metro Isolation
@@ -111,4 +117,4 @@ Once the user confirms the problem, expected outcome, and boundaries:
   3. **Worktree Runtime Verification**: iOS Simulator or device verification noting Mock vs. Live, verified states, and screenshots (mark **Not run** with reason when exempt or unavailable).
   4. **Live Gateway / Real Model Calls**: Verified against real OmniMux Gateway `/api/influencer/v1/*` endpoints.
   5. **Human Visual Sign-off**: Visibility only — does **not** block automatic PR merge unless requested.
-- **Formal Release Requires Explicit Authorization**: Automatic merging applies to landing reviewed PRs onto `main`, and automated static Web/H5 deployments run on `main` via `.github/workflows/deploy-h5.yml`. Public Git tags, GitHub Releases, EAS production / TestFlight / App Store / Play Store builds and submissions, and external distribution pushes always require explicit user authorization and must only be built from reviewed commits already merged on `main`.
+- **Formal Release Requires Explicit Authorization**: Automatic merging applies to landing reviewed PRs onto `main`, and automated static Web/H5 and global landing deployments run on `main` via `.github/workflows/deploy-h5.yml` and `.github/workflows/deploy-landing.yml`. Public Git tags, GitHub Releases, EAS production / TestFlight / App Store / Play Store builds and submissions, and external distribution pushes always require explicit user authorization and must only be built from reviewed commits already merged on `main`.
