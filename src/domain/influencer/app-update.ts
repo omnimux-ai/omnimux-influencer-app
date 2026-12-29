@@ -13,6 +13,20 @@ export const APP_ABOUT_COPY = {
   forceUpdateHint: '当前版本已停止兼容，升级后即可继续使用。',
 } as const;
 
+export interface EditionIcpFiling {
+  number: string;
+  url: string;
+}
+
+export const CN_APP_ICP_FILING: EditionIcpFiling = {
+  number: '蜀ICP备2026084965号-2A',
+  url: 'https://beian.miit.gov.cn/',
+};
+
+export function getEditionIcpFiling(edition: AppEdition): EditionIcpFiling | null {
+  return edition === 'cn' ? CN_APP_ICP_FILING : null;
+}
+
 export interface InstalledAppVersion {
   platform: AppPlatform;
   version: string;

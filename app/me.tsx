@@ -19,7 +19,7 @@ import {
   shouldShowAdminPublishEntry,
 } from '@/domain/influencer/admin-template-publish';
 import { DEFAULT_REFERRAL_REWARD_CREDITS } from '@/domain/influencer/app-referral';
-import { hasAvailableAppUpdate } from '@/domain/influencer/app-update';
+import { getEditionIcpFiling, hasAvailableAppUpdate } from '@/domain/influencer/app-update';
 import {
   LOCALE_OPTION_ORDER,
   type LocalePreference,
@@ -118,8 +118,20 @@ export default function MeScreen() {
   const tapCountRef = useRef(0);
   const tapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isGlobalEdition = getAppEdition() === 'global';
+  const appEdition = getAppEdition();
+  const isGlobalEdition = appEdition === 'global';
+  const icpFiling = getEditionIcpFiling(appEdition);
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+
+  const openExternalUrl = (url: string) => {
+    if (Platform.OS === 'web') {
+      if (!openWebUrl(url) && typeof window !== 'undefined') {
+        window.location.assign(url);
+      }
+      return;
+    }
+    void WebBrowser.openBrowserAsync(url);
+  };
   const defaultIdentity =
     identities.find((x) => x.id === defaultIdentityId) ?? identities[0] ?? null;
   const showAdminPublishEntry = shouldShowAdminPublishEntry({
@@ -608,19 +620,31 @@ export default function MeScreen() {
           </View>
         ) : null}
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('me.versionInfoA11y')}
-          onPress={handleVersionTap}
-          onLongPress={
-            typeof __DEV__ !== 'undefined' && __DEV__
-              ? () => setDevPanelOpen((v) => !v)
-              : undefined
-          }
-          style={styles.versionFoot}
-        >
-          <Text style={styles.versionText}>{`${isGlobalEdition ? t('brand.name.global') : t('brand.name.cn')} ${appVersion}`}</Text>
-        </Pressable>
+        <View style={styles.footerGroup}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('me.versionInfoA11y')}
+            onPress={handleVersionTap}
+            onLongPress={
+              typeof __DEV__ !== 'undefined' && __DEV__
+                ? () => setDevPanelOpen((v) => !v)
+                : undefined
+            }
+            style={styles.versionFoot}
+          >
+            <Text style={styles.versionText}>{`${isGlobalEdition ? t('brand.name.global') : t('brand.name.cn')} ${appVersion}`}</Text>
+          </Pressable>
+          {icpFiling ? (
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel={t('about.icpFilingA11y', { number: icpFiling.number })}
+              onPress={() => openExternalUrl(icpFiling.url)}
+              style={({ pressed }) => [styles.icpFoot, pressed && styles.pressed]}
+            >
+              <Text style={styles.icpFootText}>{icpFiling.number}</Text>
+            </Pressable>
+          ) : null}
+        </View>
       </ScrollView>
 
       <AdminPublishTemplateSheet
@@ -644,14 +668,7 @@ export default function MeScreen() {
               label={t('me.deleteAccountOpenWeb')}
               onPress={() => {
                 setDeleteSheetOpen(false);
-                const targetUrl = getDataDeletionUrl();
-                if (Platform.OS === 'web') {
-                  if (!openWebUrl(targetUrl) && typeof window !== 'undefined') {
-                    window.location.assign(targetUrl);
-                  }
-                  return;
-                }
-                void WebBrowser.openBrowserAsync(targetUrl);
+                openExternalUrl(getDataDeletionUrl());
               }}
               style={{ flex: 1 }}
             />
@@ -897,13 +914,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.textMuted,
   },
+  footerGroup: {
+    alignItems: 'center',
+    marginTop: 4,
+  },
   versionFoot: {
     minHeight: TOUCH_TARGET_MIN,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 4,
+    paddingHorizontal: SPACING.md,
   },
   versionText: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  icpFoot: {
+    minHeight: TOUCH_TARGET_MIN,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.md,
+  },
+  icpFootText: {
     fontSize: 12,
     color: COLORS.textMuted,
     fontVariant: ['tabular-nums'],

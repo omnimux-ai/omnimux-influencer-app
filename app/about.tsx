@@ -24,6 +24,7 @@ import {
 import {
   APP_ABOUT_COPY,
   formatAppVersionLabel,
+  getEditionIcpFiling,
   type UpdateCheckEvaluation,
 } from '@/domain/influencer/app-update';
 import { useT } from '@/i18n';
@@ -43,7 +44,9 @@ export default function AboutScreen() {
   const insets = useSafeAreaInsets();
   const accent = useThemeAccent();
   const t = useT();
-  const isGlobal = getAppEdition() === 'global';
+  const edition = getAppEdition();
+  const isGlobal = edition === 'global';
+  const icpFiling = getEditionIcpFiling(edition);
   const brandName = isGlobal ? 'Starmiro' : APP_ABOUT_COPY.brandName;
   const brandDesc = isGlobal ? t('about.descGlobal') : APP_ABOUT_COPY.description;
   const installed = useMemo(() => getInstalledAppVersion(), []);
@@ -174,39 +177,64 @@ export default function AboutScreen() {
           </Pressable>
         </View>
 
-        {isGlobal ? (
-          <View style={styles.infoCard}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('about.privacy')}
-              onPress={() => openLegalUrl(getPrivacyPolicyUrl())}
-              style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
-            >
-              <Text style={styles.rowLabel}>{t('about.privacy')}</Text>
-              <ChevronRight size={16} color={COLORS.textSecondary} />
-            </Pressable>
-            <View style={styles.divider} />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('about.terms')}
-              onPress={() => openLegalUrl(getTermsOfUseUrl())}
-              style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
-            >
-              <Text style={styles.rowLabel}>{t('about.terms')}</Text>
-              <ChevronRight size={16} color={COLORS.textSecondary} />
-            </Pressable>
-            <View style={styles.divider} />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('about.support')}
-              onPress={() => openLegalUrl(getSupportUrl())}
-              style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
-            >
-              <Text style={styles.rowLabel}>{t('about.support')}</Text>
-              <ChevronRight size={16} color={COLORS.textSecondary} />
-            </Pressable>
-          </View>
-        ) : null}
+        <View style={styles.infoCard}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('about.privacy')}
+            onPress={() => openLegalUrl(getPrivacyPolicyUrl())}
+            style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
+          >
+            <Text style={styles.rowLabel}>{t('about.privacy')}</Text>
+            <ChevronRight size={16} color={COLORS.textSecondary} />
+          </Pressable>
+          <View style={styles.divider} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('about.terms')}
+            onPress={() => openLegalUrl(getTermsOfUseUrl())}
+            style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
+          >
+            <Text style={styles.rowLabel}>{t('about.terms')}</Text>
+            <ChevronRight size={16} color={COLORS.textSecondary} />
+          </Pressable>
+          {isGlobal ? (
+            <>
+              <View style={styles.divider} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('about.support')}
+                onPress={() => openLegalUrl(getSupportUrl())}
+                style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
+              >
+                <Text style={styles.rowLabel}>{t('about.support')}</Text>
+                <ChevronRight size={16} color={COLORS.textSecondary} />
+              </Pressable>
+            </>
+          ) : icpFiling ? (
+            <>
+              <View style={styles.divider} />
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={t('about.icpFilingA11y', { number: icpFiling.number })}
+                onPress={() => openLegalUrl(icpFiling.url)}
+                style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
+              >
+                <Text style={styles.rowLabel}>{t('about.icpFiling')}</Text>
+                <View style={styles.icpValueWrap}>
+                  <Text
+                    style={styles.icpValue}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
+                  >
+                    {icpFiling.number}
+                  </Text>
+                  <ChevronRight size={16} color={COLORS.textSecondary} />
+                </View>
+              </Pressable>
+            </>
+          ) : null}
+        </View>
 
         {updateState.status === 'update_available' ? (
           <View style={[styles.updateCard, { borderColor: accent.border }]}>
@@ -343,6 +371,22 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '500',
     color: COLORS.textPrimary,
+    flexShrink: 0,
+  },
+  icpValueWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 6,
+    flexShrink: 1,
+  },
+  icpValue: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
+    flexShrink: 1,
+    textAlign: 'right',
   },
   versionValue: {
     fontSize: 14,

@@ -435,6 +435,8 @@ export const ZH_CN_MESSAGES = {
   'about.support': '帮助与支持',
   'about.privacy': '隐私政策',
   'about.terms': '服务条款',
+  'about.icpFiling': 'APP 备案号',
+  'about.icpFilingA11y': 'APP 备案号 {{number}}，打开工信部备案查询',
   'about.descGlobal': '面向女性主播与博主的短视频创作工具，支持形象建档、真人妆造、动作复刻和画质提升。',
   'update.ready': '新版已就绪',
   'update.updateNow': '立即更新',

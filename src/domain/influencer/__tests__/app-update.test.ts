@@ -5,6 +5,7 @@ import { getUpdateCheckUrl, getWebBuildId } from '../../../config/env';
 import {
   APP_ABOUT_COPY,
   AUTO_UPDATE_CHECK_COOLDOWN_MS,
+  CN_APP_ICP_FILING,
   buildUpdateCheckRequestUrl,
   compareSemver,
   evaluateAppUpdate,
@@ -13,6 +14,7 @@ import {
   formatAppVersionLabel,
   formatUpdateCheckErrorMessage,
   formatUpdateOpenErrorMessage,
+  getEditionIcpFiling,
   hasAvailableAppUpdate,
   isTestFlightSchemeUrl,
   normalizeSafeUpdateUrl,
@@ -913,5 +915,19 @@ describe('app version and update check contract', () => {
     expect(
       normalizeSafeUpdateUrl('https://example.com/download', 'ios', 'cn'),
     ).toBe('https://example.com/download');
+  });
+
+  it('exposes clickable CN MIIT APP ICP filing metadata strictly for CN edition', () => {
+    expect(getEditionIcpFiling('cn')).toEqual({
+      number: '蜀ICP备2026084965号-2A',
+      url: 'https://beian.miit.gov.cn/',
+    });
+    expect(getEditionIcpFiling('global')).toBeNull();
+    expect(CN_APP_ICP_FILING.url.startsWith('https://')).toBe(true);
+    expect(CN_APP_ICP_FILING.number).not.toContain('·');
+    expect(ZH_CN_MESSAGES['about.icpFiling']).toBe('APP 备案号');
+    expect(ZH_CN_MESSAGES['about.icpFilingA11y']).toContain('{{number}}');
+    expect(EN_MESSAGES['about.icpFiling']).toBe('ICP Filing');
+    expect(EN_MESSAGES['about.icpFilingA11y']).toContain('{{number}}');
   });
 });
