@@ -3,9 +3,11 @@ import { Platform } from 'react-native';
 import {
   normalizeReferralCode,
 } from '@/domain/influencer/app-referral';
-import type {
-  AccountStorageScope,
-  IdentityStorageScope,
+import {
+  getReferralPrefsStorageFileName,
+  getReferralPrefsStorageKey,
+  type AccountStorageScope,
+  type IdentityStorageScope,
 } from '@/domain/influencer/identity-scope';
 import {
   readWebStorage,
@@ -27,11 +29,11 @@ const DEFAULT_PROMPT_PREFS: ReferralPromptPrefs = {
 const PENDING_GUEST_CODE_KEY = 'starmiro-referral-pending-code-v1';
 
 function getScopedStorageKey(scope: AccountStorageScope | IdentityStorageScope): string {
-  return `starmiro-referral-prefs-v1-${scope}`;
+  return getReferralPrefsStorageKey(scope);
 }
 
 function getScopedFile(scope: AccountStorageScope | IdentityStorageScope): File {
-  return new File(Paths.document, `${getScopedStorageKey(scope)}.json`);
+  return new File(Paths.document, getReferralPrefsStorageFileName(scope));
 }
 
 function parsePromptPrefs(raw: string | null | undefined): ReferralPromptPrefs {

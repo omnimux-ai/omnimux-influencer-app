@@ -43,7 +43,12 @@ import {
   type NativeAuthLoginOutcome,
 } from '@/domain/influencer/auth-gate';
 import {
+  evaluateBootstrapScopeMigration,
+  isLegacyUnscopedAccountKey,
+  normalizeAccountOrigin,
   resolveAccountKeyFromSelf,
+  shouldOptimisticallyPreHydrate,
+  shouldRejectCrossOriginStoredToken,
   type AccountStorageScope,
 } from '@/domain/influencer/identity-scope';
 import { shouldClearTokenOnBootstrapError } from '@/domain/influencer/network-resilience';
@@ -81,10 +86,13 @@ import {
   pollDeviceLoginToken,
   readStoredAccountKey,
   readStoredToken,
+  readStoredTokenOrigin,
   startDeviceLogin,
   writeStoredAccountKey,
   writeStoredToken,
+  writeStoredTokenOrigin,
 } from '@/services/auth/secure-session';
+import { migrateLegacyAccountStorageScope } from '@/services/storage/account-scope-migration';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useToastStore } from './toast-store';
 
@@ -296,8 +304,9 @@ async function completeNativeAuthSession(
   if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
     return { ok: false, error: tActive('store.referral.authChanged') };
   }
-  const resolvedAccountKey = resolveAccountKeyFromSelf(me);
-  await writeStoredToken(outcome.accessToken, resolvedAccountKey);
+  const currentApiOrigin = getApiBaseUrl();
+  const resolvedAccountKey = resolveAccountKeyFromSelf(me, currentApiOrigin);
+  await writeStoredToken(outcome.accessToken, resolvedAccountKey, currentApiOrigin);
   if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
     return { ok: false, error: tActive('store.referral.authChanged') };
   }
@@ -385,16 +394,28 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       return;
     }
-    const [stored, storedAccountKey] = await Promise.all([
+    const currentApiOrigin = getApiBaseUrl();
+    const [stored, storedAccountKey, storedTokenOrigin] = await Promise.all([
       readStoredToken(),
       readStoredAccountKey(),
+      readStoredTokenOrigin(),
     ]);
     if (epoch !== authStateEpoch || get().dataMode !== 'live') {
       return;
     }
-    if (!stored) {
-      if (storedAccountKey) {
-        void writeStoredAccountKey(null);
+    if (!stored || shouldRejectCrossOriginStoredToken(storedTokenOrigin, currentApiOrigin)) {
+      if (stored) {
+        await clearStoredToken();
+        if (epoch !== authStateEpoch || get().dataMode !== 'live') {
+          return;
+        }
+      } else {
+        if (storedAccountKey) {
+          void writeStoredAccountKey(null);
+        }
+        if (storedTokenOrigin) {
+          void writeStoredTokenOrigin(null);
+        }
       }
       set({
         initialized: true,
@@ -417,9 +438,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       sessionPreHydrateFn?.('live', null, { isGuest: true, accountKey: null });
       return;
     }
-    // Commit known local credentials optimistically (keeping initialized: false) so
-    // pre-hydration passes the latestAuth consistency check while profile/billing fetch.
-    if (storedAccountKey) {
+    // Commit known local credentials optimistically (keeping initialized: false) only when
+    // the stored key is already host-scoped for the active API origin.
+    if (shouldOptimisticallyPreHydrate(storedAccountKey, storedTokenOrigin, currentApiOrigin)) {
       set({ token: stored, accountKey: storedAccountKey, isGuest: false });
       sessionPreHydrateFn?.('live', stored, { isGuest: false, accountKey: storedAccountKey });
     }
@@ -431,9 +452,28 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (epoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
       }
-      const resolvedAccountKey = resolveAccountKeyFromSelf(me);
+      const migration = evaluateBootstrapScopeMigration({
+        storedAccountKey,
+        storedTokenOrigin,
+        currentApiOrigin,
+        self: me,
+      });
+      const resolvedAccountKey = migration.targetKey;
+      if (migration.shouldMigrateLegacy && migration.legacyKey && resolvedAccountKey) {
+        await migrateLegacyAccountStorageScope(migration.legacyKey, resolvedAccountKey);
+        if (epoch !== authStateEpoch || get().dataMode !== 'live') {
+          return;
+        }
+      }
       if (resolvedAccountKey !== storedAccountKey) {
         await writeStoredAccountKey(resolvedAccountKey);
+        if (epoch !== authStateEpoch || get().dataMode !== 'live') {
+          return;
+        }
+      }
+      const normalizedCurrentOrigin = normalizeAccountOrigin(currentApiOrigin);
+      if (normalizedCurrentOrigin && storedTokenOrigin !== normalizedCurrentOrigin) {
+        await writeStoredTokenOrigin(normalizedCurrentOrigin);
         if (epoch !== authStateEpoch || get().dataMode !== 'live') {
           return;
         }
@@ -806,8 +846,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
       }
-      const resolvedAccountKey = resolveAccountKeyFromSelf(me);
-      await writeStoredToken(resolvedToken, resolvedAccountKey);
+      const currentApiOrigin = getApiBaseUrl();
+      const resolvedAccountKey = resolveAccountKeyFromSelf(me, currentApiOrigin);
+      await writeStoredToken(resolvedToken, resolvedAccountKey, currentApiOrigin);
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
       }
@@ -957,7 +998,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (isStale()) {
         return false;
       }
-      const resolvedAccountKey = resolveAccountKeyFromSelf(me);
+      const currentApiOrigin = getApiBaseUrl();
+      const resolvedAccountKey = resolveAccountKeyFromSelf(me, currentApiOrigin);
       const granted = hasAdminTemplatePublishPermission(me);
       if (expectedAccountKey && resolvedAccountKey && resolvedAccountKey !== expectedAccountKey) {
         set({ userCodePrompt: null, verificationUrl: null });
@@ -973,7 +1015,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (isStale()) {
         return false;
       }
-      await writeStoredToken(resolvedToken, resolvedAccountKey);
+      await writeStoredToken(resolvedToken, resolvedAccountKey, currentApiOrigin);
       if (isStale()) {
         return false;
       }
@@ -1456,8 +1498,36 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (get().dataMode !== 'live' || get().token !== token) {
         return null;
       }
-      const resolvedAccountKey = resolveAccountKeyFromSelf(me);
-      if (resolvedAccountKey !== get().accountKey) {
+      const currentApiOrigin = getApiBaseUrl();
+      const prevAccountKey = get().accountKey;
+      const storedTokenOrigin = isLegacyUnscopedAccountKey(prevAccountKey)
+        ? await readStoredTokenOrigin()
+        : null;
+      if (get().dataMode !== 'live' || get().token !== token) {
+        return null;
+      }
+      if (
+        isLegacyUnscopedAccountKey(prevAccountKey) &&
+        shouldRejectCrossOriginStoredToken(storedTokenOrigin, currentApiOrigin)
+      ) {
+        await get().handleSessionExpired({ deferGate: true });
+        return null;
+      }
+      const migration = evaluateBootstrapScopeMigration({
+        storedAccountKey: prevAccountKey,
+        storedTokenOrigin,
+        currentApiOrigin,
+        self: me,
+      });
+      const resolvedAccountKey = migration.targetKey;
+      if (migration.shouldMigrateLegacy && migration.legacyKey && resolvedAccountKey) {
+        await migrateLegacyAccountStorageScope(migration.legacyKey, resolvedAccountKey);
+        if (get().dataMode !== 'live' || get().token !== token) {
+          return null;
+        }
+        await writeStoredTokenOrigin(currentApiOrigin);
+      }
+      if (resolvedAccountKey !== prevAccountKey) {
         void writeStoredAccountKey(resolvedAccountKey);
       }
       const effectiveQuota = billing.me?.enabled

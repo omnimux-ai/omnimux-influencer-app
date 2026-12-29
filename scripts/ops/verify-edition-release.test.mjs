@@ -48,6 +48,9 @@ function makeCnConfig(overrides = {}) {
     name: '星镜拍',
     scheme: 'xingjingpai',
     version: '1.0.0',
+    locales: {
+      'zh-Hans': { ios: { CFBundleDisplayName: '星镜拍' } },
+    },
     ios: {
       bundleIdentifier: 'app.xingjingpai',
       buildNumber: '43',
@@ -77,6 +80,10 @@ function makeGlobalConfig(overrides = {}) {
     name: 'Starmiro',
     scheme: 'starmiro',
     version: '1.0.0',
+    locales: {
+      en: { ios: { CFBundleDisplayName: 'Starmiro' } },
+      'zh-Hans': { ios: { CFBundleDisplayName: 'Starmiro' } },
+    },
     ios: {
       bundleIdentifier: 'com.starmiro.app',
       buildNumber: '1',
@@ -297,4 +304,42 @@ test('CLI --check-env accepts matching edition env and blocks cross-edition mism
   );
   assert.notEqual(badCross.status, 0);
   assert.match(badCross.stderr, /edition-api-origin-mismatch/);
+
+  const badInviteLanding = validateReleaseEnv({
+    edition: 'global',
+    env: {
+      ...VALID_GLOBAL_ENV,
+      EXPO_PUBLIC_INVITE_LANDING_URL: 'https://xingjingpai.pages.dev',
+    },
+  });
+  assert.equal(badInviteLanding.ok, false);
+  assert.ok(badInviteLanding.problems.some((p) => p.rule === 'edition-cross-domain-url'));
+
+  const badGlobalLocale = checkResolvedExpoConfig({
+    edition: 'global',
+    config: makeGlobalConfig({
+      locales: {
+        en: './locales/en.json',
+        'zh-Hans': './locales/zh-Hans.json',
+      },
+    }),
+    repoRoot: WORKTREE_ROOT,
+  });
+  assert.equal(badGlobalLocale.ok, false);
+  const glr = new Set(badGlobalLocale.problems.map((p) => p.rule));
+  assert.ok(glr.has('expo-config-locale-display-name-mismatch'));
+  assert.ok(glr.has('expo-config-global-locale-cn-brand-leak'));
+
+  const badCnLocale = checkResolvedExpoConfig({
+    edition: 'cn',
+    config: makeCnConfig({
+      locales: {
+        en: './locales/en.json',
+        'zh-Hans': './locales/zh-Hans.json',
+      },
+    }),
+    repoRoot: WORKTREE_ROOT,
+  });
+  assert.equal(badCnLocale.ok, false);
+  assert.ok(badCnLocale.problems.some((p) => p.rule === 'expo-config-forbidden-locale'));
 });

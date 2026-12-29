@@ -175,6 +175,7 @@ export function buildTemplateShareCopy(
   title: string,
   shareUrl: string,
   locale: AppLocale = 'zh-CN',
+  edition: AppEdition = 'cn',
 ): string {
   const cleanTitle = sanitizeShareTitle(title);
   const cleanUrl = shareUrl.trim();
@@ -183,7 +184,11 @@ export function buildTemplateShareCopy(
       ? `Check out "${cleanTitle}" on Starmiro ${cleanUrl}`
       : `Check out this template on Starmiro ${cleanUrl}`;
   }
-  return cleanTitle ? `星镜拍爆款模板「${cleanTitle}」 ${cleanUrl}` : `星镜拍爆款模板 ${cleanUrl}`;
+  const brand = edition === 'global' ? 'Starmiro' : '星镜拍';
+  const sep = edition === 'global' ? ' ' : '';
+  return cleanTitle
+    ? `${brand}${sep}爆款模板「${cleanTitle}」 ${cleanUrl}`
+    : `${brand}${sep}爆款模板 ${cleanUrl}`;
 }
 
 export function buildTemplateSharePayload(input: {
@@ -192,15 +197,23 @@ export function buildTemplateSharePayload(input: {
   webOrigin: string;
   deepLinkScheme?: string;
   locale?: AppLocale;
+  edition?: AppEdition;
 }): TemplateSharePayload | null {
   const shareUrl = buildTemplateShareUrl(input.id, input.webOrigin);
   const appDeepLink = buildTemplateAppDeepLink(input.id, input.deepLinkScheme);
   if (!shareUrl || !appDeepLink) return null;
 
   const locale = input.locale ?? 'zh-CN';
+  const resolvedEdition: AppEdition =
+    input.edition ??
+    (input.deepLinkScheme?.trim().toLowerCase().replace(/:+$/, '') === 'starmiro'
+      ? 'global'
+      : 'cn');
   const templateId = input.id.trim();
   const cleanTitle = sanitizeShareTitle(input.title);
-  const clipboardText = buildTemplateShareCopy(cleanTitle, shareUrl, locale);
+  const clipboardText = buildTemplateShareCopy(cleanTitle, shareUrl, locale, resolvedEdition);
+  const zhBrand = resolvedEdition === 'global' ? 'Starmiro' : '星镜拍';
+  const zhSep = resolvedEdition === 'global' ? ' ' : '';
 
   return {
     templateId,
@@ -214,8 +227,8 @@ export function buildTemplateSharePayload(input: {
           ? `Starmiro ${cleanTitle}`
           : 'Starmiro Template'
         : cleanTitle
-          ? `星镜拍 ${cleanTitle}`
-          : '星镜拍爆款模板',
+          ? `${zhBrand} ${cleanTitle}`
+          : `${zhBrand}${zhSep}爆款模板`,
     systemShareMessage: clipboardText,
   };
 }

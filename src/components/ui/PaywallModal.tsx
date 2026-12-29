@@ -5,7 +5,7 @@ import { getAppEdition, getDefaultCurrency } from '@/config/env';
 import {
   collectCatalogAppleProductIds,
   formatBillingRenewalDisclosure,
-  formatWeeklyEquivalentCny,
+  formatWeeklyEquivalent,
   formatYearlyMonthlyAverage,
   isNonRenewingSubscription,
   resolveProductPrimaryButtonLabel,
@@ -225,7 +225,7 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
                     ? t('billing.monthlyCredits', { credits: plan.grant_credits })
                     : plan.billing_period === 'yearly'
                       ? formatYearlyMonthlyAverage(plan, effectiveStorePrices, locale, fallbackCurrency)
-                      : formatWeeklyEquivalentCny(plan, effectiveStorePrices, locale, fallbackCurrency);
+                      : formatWeeklyEquivalent(plan, effectiveStorePrices, locale, fallbackCurrency);
 
             return (
               <SpringPressable

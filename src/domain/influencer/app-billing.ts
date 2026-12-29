@@ -743,7 +743,7 @@ export function shouldShowUnlimitedImageUpscaleBadge(
   return cap <= 0 || me.benefits.image_upscale_daily_used < cap;
 }
 
-export function formatWeeklyEquivalentCny(
+export function formatWeeklyEquivalent(
   product: AppBillingProduct,
   storePrices?: StorePriceMap | null,
   locale: AppLocale = 'zh-CN',
@@ -767,6 +767,15 @@ export function formatWeeklyEquivalentCny(
     fallbackCurrency,
   );
   return locale === 'en' ? `~${formatted}/wk` : `折合 ${formatted}/周`;
+}
+
+export function formatWeeklyEquivalentCny(
+  product: AppBillingProduct,
+  storePrices?: StorePriceMap | null,
+  locale: AppLocale = 'zh-CN',
+  fallbackCurrency: AppCurrency = 'CNY',
+): string {
+  return formatWeeklyEquivalent(product, storePrices, locale, fallbackCurrency);
 }
 
 export function isNonRenewingSubscription(product: AppBillingProduct): boolean {

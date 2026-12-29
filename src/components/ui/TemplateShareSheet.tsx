@@ -65,8 +65,9 @@ export function TemplateShareSheet(props: TemplateShareSheetProps) {
       webOrigin: getWebOrigin(),
       deepLinkScheme: getAppDeepLinkScheme(),
       locale,
+      edition,
     });
-  }, [activeTemplateId, activeTemplateTitle, locale]);
+  }, [activeTemplateId, activeTemplateTitle, edition, locale]);
 
   const channels = useMemo(() => {
     const platform =

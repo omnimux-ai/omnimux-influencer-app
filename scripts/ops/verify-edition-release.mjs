@@ -64,6 +64,7 @@ export const EDITION_RELEASE_CONTRACTS = Object.freeze({
       'shuangziyun.cn',
       'api.shuangziyun.cn',
       'media.shuangziyun.cn',
+      'xingjingpai.pages.dev',
     ]),
     forbiddenEnvKeys: Object.freeze([
       'EXPO_PUBLIC_WECHAT_APP_ID',
@@ -90,6 +91,7 @@ const OPTIONAL_URL_ENV_KEYS = Object.freeze([
   'EXPO_PUBLIC_TERMS_URL',
   'EXPO_PUBLIC_SUPPORT_URL',
   'EXPO_PUBLIC_DATA_DELETION_URL',
+  'EXPO_PUBLIC_INVITE_LANDING_URL',
   'EXPO_PUBLIC_WECHAT_UNIVERSAL_LINK',
 ]);
 
@@ -403,6 +405,89 @@ export function checkEasEditionProfiles(repoRoot = process.cwd()) {
     }
   }
 
+  // Validate legacy default profiles stay aligned with CN domestic endpoints.
+  for (const legacyProfileName of ['preview', 'production']) {
+    const profile = eas.build?.[legacyProfileName];
+    if (!profile || typeof profile !== 'object') continue;
+    const envResult = validateReleaseEnv({
+      edition: 'cn',
+      env: profile.env ?? {},
+      sourceLabel: `eas.json#build.${legacyProfileName}.env`,
+    });
+    problems.push(...envResult.problems);
+  }
+
+  const devProfile = eas.build?.development;
+  if (devProfile && typeof devProfile === 'object') {
+    const devEnv = devProfile.env ?? {};
+    const cnContract = EDITION_RELEASE_CONTRACTS.cn;
+    const devEdition = typeof devEnv.EXPO_PUBLIC_APP_EDITION === 'string'
+      ? devEnv.EXPO_PUBLIC_APP_EDITION.trim().toLowerCase()
+      : '';
+    if (devEdition !== 'cn') {
+      problems.push({
+        rule: 'edition-env-mismatch',
+        target: 'eas.json#build.development.env.EXPO_PUBLIC_APP_EDITION',
+        observed: devEdition || '(unset)',
+        constraint: 'EXPO_PUBLIC_APP_EDITION must be "cn" on the default development profile.',
+        fix: 'Set EXPO_PUBLIC_APP_EDITION=cn in eas.json#build.development.env.',
+      });
+    }
+    for (const [key, allowed] of [
+      ['EXPO_PUBLIC_API_BASE_URL', cnContract.allowedApiOrigins],
+      ['EXPO_PUBLIC_WEB_ORIGIN', cnContract.allowedWebOrigins],
+      ['EXPO_PUBLIC_MEDIA_BASE_URL', cnContract.allowedMediaOrigins],
+    ]) {
+      const raw = devEnv[key];
+      const origin = parseStrictHttpsOrigin(raw);
+      if (!origin || !allowed.includes(origin)) {
+        problems.push({
+          rule: 'edition-origin-mismatch',
+          target: `eas.json#build.development.env.${key}`,
+          observed: typeof raw === 'string' && raw.trim() ? raw.trim() : '(unset)',
+          constraint: `${key} for CN development must be one of: ${allowed.join(', ')}.`,
+          fix: `Set ${key}=${allowed[0]} in eas.json#build.development.env.`,
+        });
+      }
+    }
+    for (const key of OPTIONAL_URL_ENV_KEYS) {
+      const raw = devEnv[key];
+      if (typeof raw !== 'string' || !raw.trim()) continue;
+      try {
+        const parsed = new URL(raw.trim());
+        const hit = hostMatchesForbidden(parsed.hostname, cnContract.forbiddenUrlHosts);
+        if (hit) {
+          problems.push({
+            rule: 'edition-cross-domain-url',
+            target: `eas.json#build.development.env.${key}`,
+            observed: raw.trim(),
+            constraint: `${key} for CN development must not reference overseas host ${hit}.`,
+            fix: `Replace ${key} with a CN-edition URL.`,
+          });
+        }
+      } catch {
+        problems.push({
+          rule: 'edition-optional-url-invalid',
+          target: `eas.json#build.development.env.${key}`,
+          observed: raw.trim(),
+          constraint: `${key} must be a valid HTTPS URL when set.`,
+          fix: `Provide a valid HTTPS URL for ${key} or unset it.`,
+        });
+      }
+    }
+    for (const key of cnContract.forbiddenEnvKeys) {
+      if (typeof devEnv[key] === 'string' && devEnv[key].trim()) {
+        problems.push({
+          rule: 'edition-forbidden-env-key',
+          target: `eas.json#build.development.env.${key}`,
+          observed: '(set)',
+          constraint: `${key} must not be set for the CN development profile.`,
+          fix: `Unset ${key} in eas.json#build.development.env.`,
+        });
+      }
+    }
+  }
+
   return { ok: problems.length === 0, eas, problems };
 }
 
@@ -412,6 +497,7 @@ export function checkResolvedExpoConfig({
   expectedVersion = null,
   expectedBuild = null,
   sourceLabel = 'app.config.ts',
+  repoRoot = null,
 }) {
   const problems = [];
   const contract = getEditionContract(edition, problems, sourceLabel);
@@ -630,6 +716,74 @@ export function checkResolvedExpoConfig({
     });
   }
 
+  const locales = config.locales;
+  if (!locales || typeof locales !== 'object' || Array.isArray(locales)) {
+    problems.push({
+      rule: 'expo-config-missing-locales',
+      target: `${sourceLabel}.locales`,
+      observed: String(locales ?? '(missing)'),
+      constraint: `${edition} config must declare locales with matching iOS CFBundleDisplayName.`,
+      fix: `Configure edition-specific locales in app.config.ts for ${edition}.`,
+    });
+  } else {
+    const requiredLocaleKeys = edition === 'global' ? ['en', 'zh-Hans'] : ['zh-Hans'];
+    for (const locKey of requiredLocaleKeys) {
+      const entry = locales[locKey];
+      if (!entry || (typeof entry !== 'string' && typeof entry !== 'object')) {
+        problems.push({
+          rule: 'expo-config-missing-locale-entry',
+          target: `${sourceLabel}.locales.${locKey}`,
+          observed: '(missing)',
+          constraint: `${edition} config must declare locales["${locKey}"].`,
+          fix: `Add "${locKey}" locale file mapping in app.config.ts for ${edition}.`,
+        });
+        continue;
+      }
+      let localeData = null;
+      let localeRaw = '';
+      if (typeof entry === 'object') {
+        localeData = entry;
+        localeRaw = JSON.stringify(entry);
+      } else if (repoRoot) {
+        const fullPath = resolve(repoRoot, entry);
+        localeData = readJsonFile(fullPath, entry, problems, `expo-config-locale-${locKey}`);
+        if (localeData && existsSync(fullPath)) {
+          localeRaw = readFileSync(fullPath, 'utf8');
+        }
+      }
+      if (localeData) {
+        const displayName = localeData?.ios?.CFBundleDisplayName;
+        if (displayName !== contract.name) {
+          problems.push({
+            rule: 'expo-config-locale-display-name-mismatch',
+            target: `${sourceLabel}.locales.${locKey}.ios.CFBundleDisplayName`,
+            observed: String(displayName ?? '(missing)'),
+            constraint: `${edition} locale "${locKey}" CFBundleDisplayName must be "${contract.name}".`,
+            fix: `Point ${edition} "${locKey}" locale to a JSON file with ios.CFBundleDisplayName="${contract.name}".`,
+          });
+        }
+        if (edition === 'global' && locKey === 'zh-Hans' && localeRaw.includes('星镜拍')) {
+          problems.push({
+            rule: 'expo-config-global-locale-cn-brand-leak',
+            target: `${sourceLabel}.locales.zh-Hans`,
+            observed: 'contains CN brand literal',
+            constraint: 'Global zh-Hans locale JSON must not contain CN brand literal "星镜拍".',
+            fix: 'Use locales/global-zh-Hans.json with Starmiro branding for global builds.',
+          });
+        }
+      }
+    }
+    if (edition === 'cn' && locales.en !== undefined) {
+      problems.push({
+        rule: 'expo-config-forbidden-locale',
+        target: `${sourceLabel}.locales.en`,
+        observed: String(locales.en),
+        constraint: 'CN edition must not ship an English locale mapping.',
+        fix: 'Guard locales.en strictly behind isGlobal in app.config.ts.',
+      });
+    }
+  }
+
   return { ok: problems.length === 0, problems };
 }
 
@@ -793,6 +947,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
           expectedVersion: versionResult.version,
           expectedBuild: args.expectedBuild ?? expectedManifestBuild,
           sourceLabel: `app.config.ts[${args.edition}]`,
+          repoRoot: args.cwd,
         });
         problems.push(...configCheck.problems);
       }
@@ -837,6 +992,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
           expectedVersion: versionResult.version,
           expectedBuild: item.expectedBuild,
           sourceLabel: `app.config.ts[${item.profile}]`,
+          repoRoot: args.cwd,
         });
         problems.push(...configCheck.problems);
       }

@@ -1,4 +1,4 @@
-import type { AppLocale } from './app-edition';
+import type { AppEdition, AppLocale } from './app-edition';
 
 export const REFERRAL_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 
@@ -89,7 +89,7 @@ export interface InviteShareContent {
 
 const VALID_CODE_RE = new RegExp(`^[${REFERRAL_CODE_ALPHABET}]{${REFERRAL_CODE_LENGTH}}$`);
 const TOKEN_CODE_RE = new RegExp(
-  `星镜拍邀请码[\\s:：-]*([${REFERRAL_CODE_ALPHABET}]{${REFERRAL_CODE_LENGTH}})(?![A-Z0-9])`,
+  `(?:(?:星镜拍|Starmiro)\\s*邀请码|Starmiro\\s+invite\\s+code)[\\s:：-]*([${REFERRAL_CODE_ALPHABET}]{${REFERRAL_CODE_LENGTH}})(?![A-Z0-9])`,
   'i',
 );
 const URL_PARAM_RE = /[?&](?:ref|code)=([A-Za-z0-9_-]{8})(?:[&#\s,，。!！?？]|$)/i;
@@ -133,6 +133,7 @@ export function extractReferralCodeFromUrl(
   rawUrl: string | null | undefined,
   webOrigin?: string | null,
   landingBaseUrl?: string | null,
+  edition?: AppEdition,
 ): string | null {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
   try {
@@ -141,7 +142,13 @@ export function extractReferralCodeFromUrl(
     const host = parsed.hostname.toLowerCase();
     const path = parsed.pathname.replace(/\/+$/, '');
 
-    if (protocol === 'xingjingpai:' && (host === 'invite' || path === '/invite')) {
+    const allowCnScheme = edition === undefined || edition === 'cn';
+    const allowGlobalScheme = edition === undefined || edition === 'global';
+    if (
+      ((allowCnScheme && protocol === 'xingjingpai:') ||
+        (allowGlobalScheme && protocol === 'starmiro:')) &&
+      (host === 'invite' || path === '/invite')
+    ) {
       return normalizeReferralCode(
         parsed.searchParams.get('code') ?? parsed.searchParams.get('ref'),
       );
@@ -158,7 +165,7 @@ export function extractReferralCodeFromUrl(
         }
       }
       const isInviteHost =
-        host === 'xingjingpai.pages.dev' ||
+        (edition !== 'global' && host === 'xingjingpai.pages.dev') ||
         (landingOrigin.length > 0 && parsed.origin.toLowerCase() === landingOrigin) ||
         (normalizedOrigin.length > 0 && parsed.origin.toLowerCase() === normalizedOrigin);
       if (isInviteHost && (path === '' || path === '/invite')) {
@@ -178,22 +185,71 @@ export function buildInviteShareContent(
   landingBaseUrl: string,
   rewardCredits = DEFAULT_REFERRAL_REWARD_CREDITS,
   locale: AppLocale = 'zh-CN',
+  edition: AppEdition = 'cn',
 ): InviteShareContent {
   const normalizedCode = normalizeReferralCode(code) ?? code.trim().toUpperCase();
-  const cleanBase = (landingBaseUrl.trim() || 'https://xingjingpai.pages.dev').replace(/\/+$/, '');
+  const isGlobal = edition === 'global';
+  const defaultBase = isGlobal ? 'https://starmiro.omnimux.ai' : 'https://xingjingpai.pages.dev';
+  const cleanBase = (landingBaseUrl.trim() || defaultBase).replace(/\/+$/, '');
   const shareUrl = `${cleanBase}/?ref=${encodeURIComponent(normalizedCode)}`;
   const roundedCredits = Math.max(0, Math.round(rewardCredits));
   const tokenText =
     locale === 'en'
       ? `Starmiro invite code ${normalizedCode}. Complete your first look so we both earn ${roundedCredits} Gems.`
-      : `星镜拍邀请码 ${normalizedCode} 完成首张定妆双方各得 ${roundedCredits} 星钻`;
+      : isGlobal
+        ? `Starmiro 邀请码 ${normalizedCode} 完成首张定妆双方各得 ${roundedCredits} 星钻`
+        : `星镜拍邀请码 ${normalizedCode} 完成首张定妆双方各得 ${roundedCredits} 星钻`;
+  const systemTitle =
+    locale === 'en'
+      ? 'Invite Friends to Starmiro'
+      : isGlobal
+        ? 'Starmiro 邀请好友得星钻'
+        : '星镜拍邀请好友得星钻';
   return {
     code: normalizedCode,
     shareUrl,
     tokenText,
-    systemTitle: locale === 'en' ? 'Invite Friends to Starmiro' : '星镜拍邀请好友得星钻',
+    systemTitle,
     systemMessage: `${tokenText} ${shareUrl}`,
   };
+}
+
+const CJK_TEXT_RE = /[\u4e00-\u9fff]/;
+
+function isTrustedInviteShareUrl(rawUrl: string | undefined, edition: AppEdition): boolean {
+  if (!rawUrl?.trim()) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    if (edition === 'global' && parsed.hostname.toLowerCase() === 'xingjingpai.pages.dev') {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveLocalizedInviteShare(params: {
+  summary: Pick<AppReferralMe, 'share_url' | 'share_token_text'> | null | undefined;
+  fallback: InviteShareContent | null;
+  locale: AppLocale;
+  edition: AppEdition;
+}): { shareUrl: string; shareTokenText: string } {
+  const { summary, fallback, locale, edition } = params;
+  const rawUrl = summary?.share_url?.trim() ?? '';
+  const shareUrl = isTrustedInviteShareUrl(rawUrl, edition)
+    ? rawUrl
+    : (fallback?.shareUrl ?? '');
+
+  const rawToken = summary?.share_token_text?.trim() ?? '';
+  const hasBadLocaleOrBrand =
+    (locale === 'en' && CJK_TEXT_RE.test(rawToken)) ||
+    (edition === 'global' && rawToken.includes('星镜拍'));
+  const shareTokenText =
+    rawToken && !hasBadLocaleOrBrand ? rawToken : (fallback?.tokenText ?? '');
+
+  return { shareUrl, shareTokenText };
 }
 
 export function parseReferralOptionsCapability(raw: unknown): AppReferralOptionsCapability {

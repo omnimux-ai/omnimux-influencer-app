@@ -15,6 +15,7 @@ import {
   normalizeRemoteCacheKeyUrl,
   pruneWorkCacheEntriesLru,
   reanchorWorkCacheFileUri,
+  rewriteWorkCacheManifestScope,
   selectPendingWorkCacheJobs,
   serializeCachedTasksSnapshot,
   type WorkMediaCacheEntry,
@@ -483,5 +484,68 @@ describe('work media cache domain contracts', () => {
     expect(storageSrc).toContain('hasValidIsoBmffHeader');
     expect(storageSrc).toContain('downloaded.move(');
     expect(storageSrc).toContain('shouldAttachGatewayAuth');
+  });
+
+  it('rewrites work cache manifest paths across legacy-to-host scope migration without failing on corrupt JSON', () => {
+    const manifest = JSON.stringify({
+      version: 1,
+      entries: {
+        t1: {
+          video: {
+            taskId: 't1',
+            slot: 'video',
+            fileName: 't1-vid.mp4',
+            localUri: `file:///Caches/${WORK_MEDIA_CACHE_DIR_NAME}/user_5/t1-vid.mp4`,
+            remoteUrl: 'https://api.shuangziyun.cn/v1/t1.mp4',
+            bytes: 1024,
+            cachedAt: 1,
+            lastAccessedAt: 1,
+          },
+          image: {
+            taskId: 't1',
+            slot: 'image',
+            fileName: 't1-img.jpg',
+            localUri: `file:///Caches/${WORK_MEDIA_CACHE_DIR_NAME}/user_99/t1-img.jpg`,
+            remoteUrl: 'https://api.shuangziyun.cn/v1/t1.jpg',
+            bytes: 512,
+            cachedAt: 1,
+            lastAccessedAt: 1,
+          },
+        },
+      },
+      cachedTasks: [
+        {
+          task_id: 't1',
+          kind: 'video',
+          status: 'succeeded',
+          progress: 100,
+          title: 'Test',
+          video_uri: `file:///Caches/${WORK_MEDIA_CACHE_DIR_NAME}/user_5/t1-vid.mp4`,
+          cached_image_uri: `file:///Caches/${WORK_MEDIA_CACHE_DIR_NAME}/user_5/t1-img.jpg`,
+        },
+      ],
+    });
+    const rewritten = JSON.parse(
+      rewriteWorkCacheManifestScope(manifest, 'user_5', 'user_h_deadbeef_5'),
+    );
+    expect(rewritten.entries.t1.video.localUri).toBe(
+      `file:///Caches/${WORK_MEDIA_CACHE_DIR_NAME}/user_h_deadbeef_5/t1-vid.mp4`,
+    );
+    expect(rewritten.entries.t1.image.localUri).toBe(
+      `file:///Caches/${WORK_MEDIA_CACHE_DIR_NAME}/user_99/t1-img.jpg`,
+    );
+    expect(rewritten.cachedTasks[0].video_uri).toBe(
+      `file:///Caches/${WORK_MEDIA_CACHE_DIR_NAME}/user_h_deadbeef_5/t1-vid.mp4`,
+    );
+    expect(rewritten.cachedTasks[0].cached_image_uri).toBe(
+      `file:///Caches/${WORK_MEDIA_CACHE_DIR_NAME}/user_h_deadbeef_5/t1-img.jpg`,
+    );
+
+    expect(rewriteWorkCacheManifestScope('{corrupt', 'user_5', 'user_h_deadbeef_5')).toBe(
+      '{corrupt',
+    );
+    expect(rewriteWorkCacheManifestScope('{"version":2}', 'user_5', 'user_h_deadbeef_5')).toBe(
+      '{"version":2}',
+    );
   });
 });

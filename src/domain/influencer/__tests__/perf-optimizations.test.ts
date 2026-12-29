@@ -436,5 +436,22 @@ describe('perf optimizations equivalence & safety', () => {
     expect(getExploreFeedCacheFileName('user_alice')).not.toBe(
       getExploreFeedCacheFileName('user_bob'),
     );
+
+    const originPayload = JSON.stringify({
+      version: 1,
+      savedAt: now - 1000,
+      apiOrigin: 'https://api.shuangziyun.cn',
+      category: 'recommended',
+      feedMode: 'personalized',
+      categories: [],
+      templates: [validItem(0)],
+    });
+    expect(
+      parseExploreFeedCachePayload(originPayload, now, 'https://api.shuangziyun.cn')?.apiOrigin,
+    ).toBe('https://api.shuangziyun.cn');
+    expect(parseExploreFeedCachePayload(originPayload, now, 'https://omnimux.ai')).toBeNull();
+    expect(
+      parseExploreFeedCachePayload(cappedAndMixed, now, 'https://api.shuangziyun.cn'),
+    ).toBeNull();
   });
 });

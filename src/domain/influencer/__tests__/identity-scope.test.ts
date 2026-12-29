@@ -1,14 +1,24 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  evaluateBootstrapScopeMigration,
   filterIdentitiesForScope,
+  getAccountMigrationFileDescriptors,
+  getAccountOriginTag,
   getHiddenWorksStorageFileName,
   getIdentityStorageFileName,
+  getReferralPrefsStorageFileName,
+  getReferralPrefsStorageKey,
   getStyleDefaultsStorageFileName,
   isGatewayBackedIdentity,
+  isHostScopedAccountKey,
+  isLegacyUnscopedAccountKey,
   isLiveAccountScope,
+  normalizeAccountOrigin,
   normalizeStoredAccountKey,
   resolveAccountKeyFromSelf,
   resolveIdentityStorageScope,
+  shouldOptimisticallyPreHydrate,
+  shouldRejectCrossOriginStoredToken,
 } from '../identity-scope';
 import type { StreamerIdentity } from '../types';
 
@@ -231,5 +241,104 @@ describe('identity scope and account isolation rules', () => {
     expect(workbenchSrc).toContain('filterIdentitiesForScope');
     expect(workbenchSrc).toMatch(/scopeChanged\s*\?\s*\[\]/);
     expect(workbenchSrc).not.toContain('const currentNonDemo = get().identities');
+
+    const migrationSrc = await readRepoFile('src/services/storage/account-scope-migration.ts');
+    expect(sessionSrc).toContain('TOKEN_ORIGIN_KEY');
+    expect(sessionSrc).toContain('readStoredTokenOrigin');
+    expect(sessionSrc).toContain('writeStoredTokenOrigin');
+    expect(authStoreSrc).toContain('shouldRejectCrossOriginStoredToken');
+    expect(authStoreSrc).toContain('shouldOptimisticallyPreHydrate');
+    expect(authStoreSrc).toContain('evaluateBootstrapScopeMigration');
+    expect(authStoreSrc).toContain('migrateLegacyAccountStorageScope');
+    expect(migrationSrc).toContain('getAccountMigrationFileDescriptors');
+    expect(migrationSrc).toContain('rewriteWorkCacheManifestScope');
+  });
+
+  it('isolates account keys by API origin and safely gates legacy scope migration', () => {
+    expect(normalizeAccountOrigin('https://API.SHUANGZIYUN.CN/v1/foo')).toBe(
+      'https://api.shuangziyun.cn',
+    );
+    expect(normalizeAccountOrigin('ftp://invalid.example')).toBeNull();
+
+    const cnTag = getAccountOriginTag('https://api.shuangziyun.cn');
+    const globalTag = getAccountOriginTag('https://omnimux.ai');
+    expect(cnTag).toMatch(/^[0-9a-f]{8}$/);
+    expect(globalTag).toMatch(/^[0-9a-f]{8}$/);
+    expect(cnTag).not.toBe(globalTag);
+
+    const cnKey = resolveAccountKeyFromSelf({ id: 5 }, 'https://api.shuangziyun.cn');
+    const globalKey = resolveAccountKeyFromSelf({ id: 5 }, 'https://omnimux.ai');
+    expect(cnKey).toBe(`user_h_${cnTag}_5`);
+    expect(globalKey).toBe(`user_h_${globalTag}_5`);
+    expect(cnKey).not.toBe(globalKey);
+    expect(isHostScopedAccountKey(cnKey, 'https://api.shuangziyun.cn')).toBe(true);
+    expect(isHostScopedAccountKey(cnKey, 'https://omnimux.ai')).toBe(false);
+    expect(isLegacyUnscopedAccountKey('user_5')).toBe(true);
+    expect(isLegacyUnscopedAccountKey(cnKey)).toBe(false);
+
+    expect(
+      shouldRejectCrossOriginStoredToken('https://omnimux.ai', 'https://api.shuangziyun.cn'),
+    ).toBe(true);
+    expect(
+      shouldRejectCrossOriginStoredToken('https://api.shuangziyun.cn', 'https://api.shuangziyun.cn'),
+    ).toBe(false);
+    expect(shouldRejectCrossOriginStoredToken(null, 'https://api.shuangziyun.cn')).toBe(false);
+
+    expect(
+      shouldOptimisticallyPreHydrate(cnKey, 'https://api.shuangziyun.cn', 'https://api.shuangziyun.cn'),
+    ).toBe(true);
+    expect(
+      shouldOptimisticallyPreHydrate('user_5', null, 'https://api.shuangziyun.cn'),
+    ).toBe(false);
+    expect(
+      shouldOptimisticallyPreHydrate(globalKey, 'https://omnimux.ai', 'https://api.shuangziyun.cn'),
+    ).toBe(false);
+
+    expect(
+      evaluateBootstrapScopeMigration({
+        storedAccountKey: 'user_5',
+        storedTokenOrigin: null,
+        currentApiOrigin: 'https://api.shuangziyun.cn',
+        self: { id: 5 },
+      }),
+    ).toEqual({
+      targetKey: cnKey,
+      legacyKey: 'user_5',
+      shouldMigrateLegacy: true,
+    });
+
+    expect(
+      evaluateBootstrapScopeMigration({
+        storedAccountKey: 'user_5',
+        storedTokenOrigin: 'https://omnimux.ai',
+        currentApiOrigin: 'https://api.shuangziyun.cn',
+        self: { id: 5 },
+      }).shouldMigrateLegacy,
+    ).toBe(false);
+
+    expect(
+      evaluateBootstrapScopeMigration({
+        storedAccountKey: cnKey,
+        storedTokenOrigin: 'https://api.shuangziyun.cn',
+        currentApiOrigin: 'https://api.shuangziyun.cn',
+        self: { id: 5 },
+      }).shouldMigrateLegacy,
+    ).toBe(false);
+
+    const descriptors = getAccountMigrationFileDescriptors('user_5');
+    expect(descriptors.map((d) => d.id)).toEqual([
+      'identities',
+      'hiddenWorks',
+      'localWorks',
+      'userPreferences',
+      'favorites',
+      'searchHistory',
+      'styleRefHistory',
+      'styleDefaults',
+      'likenessConsent',
+      'referralPrefs',
+    ]);
+    expect(getReferralPrefsStorageKey('user_5')).toBe('starmiro-referral-prefs-v1-user_5');
+    expect(getReferralPrefsStorageFileName('user_5')).toBe('starmiro-referral-prefs-v1-user_5.json');
   });
 });

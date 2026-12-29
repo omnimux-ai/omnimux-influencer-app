@@ -176,7 +176,7 @@ describe('Batch 1 store & service resilience contracts', () => {
     expect(authStoreSrc).toContain('shouldClearTokenOnBootstrapError');
     expect(authStoreSrc).toContain('INITIAL_DATA_MODE');
     expect(authStoreSrc).toContain("tActive('store.auth.accountFallback')");
-    expect(ZH_CN_MESSAGES['store.auth.accountFallback']).toBe('星镜拍账户');
+    expect(ZH_CN_MESSAGES['store.auth.accountFallback']).toBe('{{brand}}账户');
     expect(EN_MESSAGES['store.auth.accountFallback']).toBeTruthy();
     expect(EN_MESSAGES['store.auth.accountFallback']).not.toMatch(/[\u4e00-\u9fff·✦]/);
     expect(authStoreSrc).toContain('bootstrapError');

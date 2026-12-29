@@ -1,8 +1,7 @@
 import { ExternalLink, RefreshCw } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { APP_ABOUT_COPY } from '@/domain/influencer/app-update';
-import { useLocale, useT } from '@/i18n';
+import { useT } from '@/i18n';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
@@ -52,7 +51,6 @@ function AppUpdateModalContent({
   >;
 }) {
   const accent = useThemeAccent();
-  const locale = useLocale();
   const t = useT();
   const openingUpdate = useAppUpdateStore((s) => s.openingUpdate);
   const checkingMode = useAppUpdateStore((s) => s.checkingMode);
@@ -191,19 +189,11 @@ function AppUpdateModalContent({
           ) : null}
 
           {isForced ? (
-            <Text style={styles.hintText}>
-              {locale === 'en'
-                ? 'Please update to the latest version to continue using Starmiro.'
-                : APP_ABOUT_COPY.forceUpdateHint}
-            </Text>
+            <Text style={styles.hintText}>{t('update.forceHint')}</Text>
           ) : null}
 
           {!available.canReloadWeb && !available.updateUrl ? (
-            <Text style={styles.hintText}>
-              {locale === 'en'
-                ? 'Install the latest version from TestFlight or the App Store.'
-                : APP_ABOUT_COPY.storeUpdateHint}
-            </Text>
+            <Text style={styles.hintText}>{t('update.storeHint')}</Text>
           ) : null}
         </>
       ) : null}
