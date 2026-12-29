@@ -20,6 +20,7 @@ import {
   formatShortResetDate,
   getDefaultAppBillingCatalog,
   isNewUserWeeklyEligible,
+  resolveConsistentStorePrices,
   resolveProductPrimaryButtonLabel,
   selectRecommendedPlanSku,
   type AppBillingProduct,
@@ -170,13 +171,25 @@ export default function RechargeScreen() {
     }
   };
 
+  const priceResolution = useMemo(
+    () =>
+      resolveConsistentStorePrices(
+        [...subscriptions, ...addonPacks],
+        effectiveStorePrices,
+        fallbackCurrency,
+      ),
+    [addonPacks, effectiveStorePrices, fallbackCurrency, subscriptions],
+  );
+  const activeProductUnavailable = Boolean(
+    activeProduct && priceResolution.unpricedProductSkus.has(activeProduct.sku_code),
+  );
   const needsLogin = dataMode === 'live' && isGuest;
   const waitingForInitialPrices =
     dataMode === 'live' &&
     storeKitPricesStatus === 'loading' &&
     Object.keys(storeKitPrices).length === 0;
   const primaryPriceLabel =
-    activeProduct && !waitingForInitialPrices
+    activeProduct && !waitingForInitialPrices && !activeProductUnavailable
       ? resolveProductPrimaryButtonLabel(
           activeProduct,
           effectiveStorePrices,
@@ -417,7 +430,11 @@ export default function RechargeScreen() {
           }
           trailingLabel={!needsLogin ? primaryPriceLabel : undefined}
           loading={billingBusy}
-          disabled={!activeProduct || billingBusy || (!needsLogin && waitingForInitialPrices)}
+          disabled={
+            !activeProduct ||
+            billingBusy ||
+            (!needsLogin && (waitingForInitialPrices || activeProductUnavailable))
+          }
           onPress={() => void handleConfirm()}
           style={{ flex: 1 }}
         />

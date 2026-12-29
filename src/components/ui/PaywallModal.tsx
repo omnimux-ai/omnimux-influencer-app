@@ -9,6 +9,7 @@ import {
   formatYearlyMonthlyAverage,
   getDefaultAppBillingCatalog,
   isNonRenewingSubscription,
+  resolveConsistentStorePrices,
   resolveProductPrimaryButtonLabel,
   resolveProductPrimaryDisplayPrice,
   resolveProductRegularDisplayPrice,
@@ -118,13 +119,25 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
     await purchaseProduct(activePlan);
   };
 
+  const priceResolution = useMemo(
+    () =>
+      resolveConsistentStorePrices(
+        [...activeCatalog.subscriptions, ...activeCatalog.addon_packs],
+        effectiveStorePrices,
+        fallbackCurrency,
+      ),
+    [activeCatalog.addon_packs, activeCatalog.subscriptions, effectiveStorePrices, fallbackCurrency],
+  );
+  const activePlanUnavailable = Boolean(
+    activePlan && priceResolution.unpricedProductSkus.has(activePlan.sku_code),
+  );
   const waitingForInitialPrices =
     dataMode === 'live' &&
     storeKitPricesStatus === 'loading' &&
     Object.keys(storeKitPrices).length === 0;
 
   const activePriceLabel =
-    activePlan && !waitingForInitialPrices
+    activePlan && !waitingForInitialPrices && !activePlanUnavailable
       ? resolveProductPrimaryButtonLabel(activePlan, effectiveStorePrices, locale, fallbackCurrency)
       : undefined;
 
@@ -154,7 +167,7 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
               }
               trailingLabel={activePlan ? activePriceLabel : undefined}
               loading={billingBusy}
-              disabled={billingBusy || waitingForInitialPrices}
+              disabled={billingBusy || waitingForInitialPrices || activePlanUnavailable}
               onPress={() => void handlePurchase()}
               style={{ flex: 1.3 }}
             />
@@ -191,41 +204,43 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
             const selected = plan.sku_code === (activePlan?.sku_code ?? '');
             const isAddon = plan.product_type === 'addon_pack';
             const isOncePass = !isAddon && isNonRenewingSubscription(plan);
-            const primaryPrice = resolveProductPrimaryDisplayPrice(
-              plan,
-              effectiveStorePrices,
-              fallbackCurrency,
-            );
-            const isIntroWeekly = !isAddon && primaryPrice.isIntroWeekly;
-            const displayPrice = primaryPrice.displayPrice;
-            const suffix = isAddon
-              ? ''
-              : isIntroWeekly
-                ? t('billing.firstWeek')
-                : isOncePass
-                  ? t('billing.durationDays', { days: plan.benefits.duration_days || 7 })
-                  : plan.billing_period === 'monthly'
-                    ? t('billing.perMonth')
-                    : plan.billing_period === 'quarterly'
-                      ? t('billing.perQuarter')
+            const isUnavailable = priceResolution.unpricedProductSkus.has(plan.sku_code);
+            const primaryPrice = isUnavailable
+              ? null
+              : resolveProductPrimaryDisplayPrice(plan, effectiveStorePrices, fallbackCurrency);
+            const isIntroWeekly = !isAddon && Boolean(primaryPrice?.isIntroWeekly);
+            const displayPrice = primaryPrice ? primaryPrice.displayPrice : '--';
+            const suffix =
+              isAddon || isUnavailable
+                ? ''
+                : isIntroWeekly
+                  ? t('billing.firstWeek')
+                  : isOncePass
+                    ? t('billing.durationDays', { days: plan.benefits.duration_days || 7 })
+                    : plan.billing_period === 'monthly'
+                      ? t('billing.perMonth')
+                      : plan.billing_period === 'quarterly'
+                        ? t('billing.perQuarter')
+                        : plan.billing_period === 'yearly'
+                          ? t('billing.perYear')
+                          : t('billing.perWeek');
+            const meta = isUnavailable
+              ? t('billing.priceUnavailableShort')
+              : isAddon
+                ? plan.title.includes(String(plan.grant_credits))
+                  ? t('billing.permanentNoRenew')
+                  : t('billing.creditsPermanent', { credits: plan.grant_credits })
+                : isIntroWeekly
+                  ? t('billing.thenPerWeek', {
+                      price: resolveProductRegularDisplayPrice(plan, effectiveStorePrices, fallbackCurrency),
+                    })
+                  : isOncePass
+                    ? t('billing.creditsNoRenew', { credits: plan.grant_credits })
+                    : plan.billing_period === 'monthly'
+                      ? t('billing.monthlyCredits', { credits: plan.grant_credits })
                       : plan.billing_period === 'yearly'
-                        ? t('billing.perYear')
-                        : t('billing.perWeek');
-            const meta = isAddon
-              ? plan.title.includes(String(plan.grant_credits))
-                ? t('billing.permanentNoRenew')
-                : t('billing.creditsPermanent', { credits: plan.grant_credits })
-              : isIntroWeekly
-                ? t('billing.thenPerWeek', {
-                    price: resolveProductRegularDisplayPrice(plan, effectiveStorePrices, fallbackCurrency),
-                  })
-                : isOncePass
-                  ? t('billing.creditsNoRenew', { credits: plan.grant_credits })
-                  : plan.billing_period === 'monthly'
-                    ? t('billing.monthlyCredits', { credits: plan.grant_credits })
-                    : plan.billing_period === 'yearly'
-                      ? formatYearlyMonthlyAverage(plan, effectiveStorePrices, locale, fallbackCurrency)
-                      : formatWeeklyEquivalent(plan, effectiveStorePrices, locale, fallbackCurrency);
+                        ? formatYearlyMonthlyAverage(plan, effectiveStorePrices, locale, fallbackCurrency)
+                        : formatWeeklyEquivalent(plan, effectiveStorePrices, locale, fallbackCurrency);
 
             return (
               <SpringPressable
@@ -280,7 +295,9 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
 
         {activePlan ? (
           <Text style={styles.disclosure}>
-            {formatBillingRenewalDisclosure(activePlan, effectiveStorePrices, locale, fallbackCurrency)}
+            {activePlanUnavailable
+              ? t('billing.priceUnavailableDisclosure')
+              : formatBillingRenewalDisclosure(activePlan, effectiveStorePrices, locale, fallbackCurrency)}
           </Text>
         ) : null}
 

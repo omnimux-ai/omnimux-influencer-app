@@ -59,6 +59,63 @@ export interface LocalizedStorePrice {
 
 export type StorePriceMap = Readonly<Record<string, LocalizedStorePrice>>;
 
+export interface ConsistentStorePriceResolution {
+  effectiveStorePrices: StorePriceMap | null;
+  unpricedProductSkus: ReadonlySet<string>;
+  storefrontCurrency: string | null;
+}
+
+/**
+ * Prevents mixing live StoreKit storefront currency (e.g. CNY/EUR/JPY) with
+ * mismatched fallback catalog prices (e.g. USD) when StoreKit returns only a
+ * subset of SKUs. Products missing from a non-fallback StoreKit response are
+ * reported in `unpricedProductSkus` so UI renders a neutral unavailable state
+ * instead of placing two different currencies side by side.
+ */
+export function resolveConsistentStorePrices(
+  products: readonly Pick<AppBillingProduct, 'sku_code' | 'apple_product_id'>[],
+  storePrices?: StorePriceMap | null,
+  fallbackCurrency: AppCurrency = 'CNY',
+): ConsistentStorePriceResolution {
+  if (!storePrices) {
+    return {
+      effectiveStorePrices: null,
+      unpricedProductSkus: new Set<string>(),
+      storefrontCurrency: null,
+    };
+  }
+  const currencyCounts = new Map<string, number>();
+  for (const entry of Object.values(storePrices)) {
+    const code = entry?.currency_code?.trim().toUpperCase() ?? '';
+    if (code && entry.display_price?.trim() && Number.isFinite(entry.price) && entry.price >= 0) {
+      currencyCounts.set(code, (currencyCounts.get(code) ?? 0) + 1);
+    }
+  }
+  let storefrontCurrency: string | null = null;
+  let maxCount = 0;
+  for (const [code, count] of currencyCounts.entries()) {
+    if (count > maxCount) {
+      storefrontCurrency = code;
+      maxCount = count;
+    }
+  }
+  const normalizedFallback = fallbackCurrency.trim().toUpperCase();
+  const unpriced = new Set<string>();
+  if (storefrontCurrency && storefrontCurrency !== normalizedFallback) {
+    for (const product of products) {
+      const storePrice = findLocalizedStorePrice(product, storePrices);
+      if (!storePrice) {
+        unpriced.add(product.sku_code);
+      }
+    }
+  }
+  return {
+    effectiveStorePrices: storePrices,
+    unpricedProductSkus: unpriced,
+    storefrontCurrency,
+  };
+}
+
 export interface SplitDisplayPrice {
   raw: string;
   prefix: string;

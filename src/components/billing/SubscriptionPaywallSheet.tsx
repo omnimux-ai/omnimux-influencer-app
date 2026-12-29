@@ -6,7 +6,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, type ComponentRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ComponentRef, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
@@ -20,6 +20,7 @@ import {
   formatPlanCardFooterLabel,
   formatPlanCardSubLabel,
   formatPlanCardTitle,
+  resolveConsistentStorePrices,
   resolveProductPrimaryDisplayPrice,
   splitDisplayPrice,
   type AppBillingMe,
@@ -100,10 +101,25 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
     reduceMotionRef.current = reduceMotion;
   }, [reduceMotion]);
 
-  const subscriptionCards = buildSubscriptionPlanCards(subscriptions, billingMe);
+  const subscriptionCards = useMemo(
+    () => buildSubscriptionPlanCards(subscriptions, billingMe),
+    [subscriptions, billingMe],
+  );
   const items = tab === 'subscription' ? subscriptionCards : addonPacks;
+  const priceResolution = useMemo(
+    () =>
+      resolveConsistentStorePrices(
+        [...subscriptionCards, ...addonPacks],
+        storePrices,
+        fallbackCurrency,
+      ),
+    [addonPacks, fallbackCurrency, storePrices, subscriptionCards],
+  );
   const activeProduct: AppBillingProduct | null =
     items.find((p) => p.sku_code === selectedSku) ?? items[0] ?? null;
+  const activeProductUnavailable = Boolean(
+    activeProduct && priceResolution.unpricedProductSkus.has(activeProduct.sku_code),
+  );
   const activeIndex = activeProduct
     ? items.findIndex((p) => p.sku_code === activeProduct.sku_code)
     : -1;
@@ -153,29 +169,33 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
 
   const renderPlanCard = (product: AppBillingProduct, isRail: boolean) => {
     const selected = product.sku_code === (activeProduct?.sku_code ?? '');
-    const primaryPrice = resolveProductPrimaryDisplayPrice(
-      product,
-      storePrices,
-      fallbackCurrency,
-    );
-    const priceParts = splitDisplayPrice(primaryPrice.displayPrice);
+    const isUnavailable = priceResolution.unpricedProductSkus.has(product.sku_code);
+    const primaryPrice = isUnavailable
+      ? null
+      : resolveProductPrimaryDisplayPrice(product, storePrices, fallbackCurrency);
+    const displayPriceText = primaryPrice ? primaryPrice.displayPrice : '--';
+    const priceParts = primaryPrice
+      ? splitDisplayPrice(primaryPrice.displayPrice)
+      : { raw: '--', prefix: '', amount: '--', suffix: '' };
     const cardTitle = formatPlanCardTitle(product, locale);
     const monthlyPeer =
       tab === 'subscription' ? findMonthlyPeerPlan(product, subscriptions) : null;
     const subLabel = formatPlanCardSubLabel(product, storePrices, locale, fallbackCurrency);
-    const footerLabel = formatPlanCardFooterLabel(
-      product,
-      monthlyPeer,
-      storePrices,
-      locale,
-      fallbackCurrency,
-    );
+    const footerLabel = isUnavailable
+      ? t('billing.priceUnavailableShort')
+      : formatPlanCardFooterLabel(
+          product,
+          monthlyPeer,
+          storePrices,
+          locale,
+          fallbackCurrency,
+        );
 
     return (
       <SpringPressable
         key={product.sku_code}
         accessibilityRole="radio"
-        accessibilityLabel={`${cardTitle} ${primaryPrice.displayPrice} ${subLabel}${footerLabel ? ` ${footerLabel}` : ''}`}
+        accessibilityLabel={`${cardTitle} ${displayPriceText} ${subLabel}${footerLabel ? ` ${footerLabel}` : ''}`}
         accessibilityState={{ checked: selected, disabled: Boolean(busy) }}
         disabled={busy}
         haptic
@@ -345,7 +365,9 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
 
       {activeProduct ? (
         <Text style={styles.disclosure}>
-          {formatBillingRenewalDisclosure(activeProduct, storePrices, locale, fallbackCurrency)}
+          {activeProductUnavailable
+            ? t('billing.priceUnavailableDisclosure')
+            : formatBillingRenewalDisclosure(activeProduct, storePrices, locale, fallbackCurrency)}
         </Text>
       ) : null}
 
