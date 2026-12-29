@@ -976,6 +976,8 @@ export const ZH_CN_MESSAGES = {
   'store.auth.busy': '登录请求正在处理中，请稍候',
   'store.auth.appleMissingCred': 'Apple 授权凭据缺失，请重试',
   'store.auth.appleUnavailable': '当前预览环境暂不支持原生 Apple 登录，请使用验证码或网页授权登录',
+  'store.auth.appleUnavailableCn': '当前预览环境暂不支持原生 Apple 登录，请改用手机号验证码或微信登录',
+  'store.auth.browserUnsupported': '当前版本暂不支持浏览器授权登录，请改用手机号验证码、Apple 或微信登录',
   'store.auth.signedOut': '已退出登录',
   'store.auth.billingSyncFailed': '会员状态同步失败',
   'store.auth.starterOnce': '新人专享周卡仅限首次开通体验',

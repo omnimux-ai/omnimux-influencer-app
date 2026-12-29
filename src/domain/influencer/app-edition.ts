@@ -15,6 +15,7 @@ export interface AppEditionCapabilities {
   supportsWeChatLogin: boolean;
   supportsGoogleLogin: boolean;
   supportsEmailOtpLogin: boolean;
+  supportsBrowserLogin: boolean;
   allowIosWebWalletFallback: boolean;
   enableContentReport: boolean;
 }
@@ -37,6 +38,7 @@ export const APP_EDITION_PROFILES: Readonly<Record<AppEdition, AppEditionCapabil
     supportsWeChatLogin: true,
     supportsGoogleLogin: false,
     supportsEmailOtpLogin: false,
+    supportsBrowserLogin: false,
     allowIosWebWalletFallback: true,
     enableContentReport: false,
   },
@@ -52,6 +54,7 @@ export const APP_EDITION_PROFILES: Readonly<Record<AppEdition, AppEditionCapabil
     supportsWeChatLogin: false,
     supportsGoogleLogin: true,
     supportsEmailOtpLogin: true,
+    supportsBrowserLogin: true,
     allowIosWebWalletFallback: false,
     enableContentReport: true,
   },

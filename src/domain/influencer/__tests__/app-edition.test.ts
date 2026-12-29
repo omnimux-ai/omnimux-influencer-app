@@ -38,6 +38,7 @@ describe('app edition domain contract', () => {
     expect(global.supportsWeChatLogin).toBe(false);
     expect(global.supportsGoogleLogin).toBe(true);
     expect(global.supportsEmailOtpLogin).toBe(true);
+    expect(global.supportsBrowserLogin).toBe(true);
     expect(global.allowIosWebWalletFallback).toBe(false);
     expect(global.enableContentReport).toBe(true);
   });
@@ -54,5 +55,6 @@ describe('app edition domain contract', () => {
     expect(cn.supportsWeChatLogin).toBe(true);
     expect(cn.supportsGoogleLogin).toBe(false);
     expect(cn.supportsEmailOtpLogin).toBe(false);
+    expect(cn.supportsBrowserLogin).toBe(false);
   });
 });
