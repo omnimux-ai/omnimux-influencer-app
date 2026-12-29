@@ -1,3 +1,12 @@
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'
+
+/
+  Cache-Control: public, max-age=300
+
 /.well-known/apple-app-site-association
   Content-Type: application/json
   Cache-Control: public, max-age=3600
@@ -5,6 +14,7 @@
 /version-global.json
   Content-Type: application/json; charset=utf-8
   Cache-Control: no-store
+  Access-Control-Allow-Origin: *
 
 /privacy
   Cache-Control: public, max-age=300
