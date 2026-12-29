@@ -131,11 +131,14 @@ void mock.module('expo-video', () => ({
 }));
 
 const {
+  MAX_THUMBNAIL_CACHE,
   THUMBNAIL_MAX_CONCURRENCY,
   THUMBNAIL_RETRY_TIMES_SEC,
   buildThumbnailDiskFileName,
   buildThumbnailDiskScope,
+  cacheThumbnail,
   clearFailedThumbnailMemory,
+  clearMemoryThumbnailCache,
   requestVideoThumbnail,
   selectThumbnailExtractionOrder,
   thumbnailCache,
@@ -315,5 +318,36 @@ describe('video thumbnail service', () => {
 
     expect(result?.diskUri).toBe(diskUri);
     expect(createdPlayers).toHaveLength(0);
+  });
+
+  it('releases evicted and cleared native VideoThumbnail handles only once no cache key references them', () => {
+    const shared = makeThumb();
+    cacheThumbnail('shared_a', shared);
+    cacheThumbnail('shared_b', shared);
+    expect(thumbReleaseCount).toBe(0);
+
+    // Replacing one of two keys leaves the shared handle alive.
+    cacheThumbnail('shared_a', { uri: 'file:///disk/shared.jpg' });
+    expect(thumbReleaseCount).toBe(0);
+
+    // Replacing the last key releases the native handle.
+    cacheThumbnail('shared_b', { uri: 'file:///disk/shared.jpg' });
+    expect(thumbReleaseCount).toBe(1);
+
+    // Evicting the oldest handle via LRU cap releases it immediately.
+    const oldest = makeThumb();
+    cacheThumbnail('evict_0', oldest);
+    for (let i = 1; i <= MAX_THUMBNAIL_CACHE; i += 1) {
+      cacheThumbnail(`fill_${i}`, { uri: `file:///disk/${i}.jpg` });
+    }
+    expect(thumbReleaseCount).toBe(2);
+
+    // clearMemoryThumbnailCache releases native handles while keeping disk URI refs.
+    const memThumb = makeThumb();
+    cacheThumbnail('mem_only', memThumb);
+    clearMemoryThumbnailCache();
+    expect(thumbReleaseCount).toBe(3);
+    expect(thumbnailCache.has('mem_only')).toBe(false);
+    expect(thumbnailCache.has(`fill_${MAX_THUMBNAIL_CACHE}`)).toBe(true);
   });
 });

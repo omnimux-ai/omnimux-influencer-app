@@ -38,8 +38,10 @@ import {
   resolveTemplateModalPlaybackState,
   resolveTemplatePreviewFeed,
   resolveVerticalPagerIndex,
+  shouldShowTemplateSharpCover,
   type TemplateModalPlaybackState,
 } from '@/domain/influencer/media-framing';
+import { collectImageSourcePrefetchUrls } from '@/domain/influencer/catalog-image-prefetch';
 import { classifyPreviewWatchOutcome } from '@/domain/influencer/recommendation-events';
 import type { TemplateShareTargetId } from '@/domain/influencer/template-share';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
@@ -97,6 +99,7 @@ interface TemplatePreviewSlideProps {
   pageHeight: number;
   canvasWidth: number | undefined;
   isActive: boolean;
+  shouldPrebuffer: boolean;
   modalActive: boolean;
   closing: boolean;
   muted: boolean;
@@ -262,12 +265,36 @@ function FullscreenVideoStage(props: FullscreenVideoStageProps) {
   );
 }
 
+function FullscreenVideoPrebuffer({ uri }: { uri: string }) {
+  useVideoPlayer(uri, (instance) => {
+    instance.loop = false;
+    instance.muted = true;
+    if (Platform.OS !== 'web') {
+      try {
+        instance.bufferOptions = {
+          preferredForwardBufferDuration: 2,
+          maxBufferBytes: 6 * 1024 * 1024,
+        };
+      } catch {
+        // Ignore unsupported buffer options on older runtimes.
+      }
+    }
+    try {
+      instance.pause();
+    } catch {
+      // Ignore native pause errors on teardown.
+    }
+  });
+  return null;
+}
+
 const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplatePreviewSlideProps) {
   const {
     template,
     pageHeight,
     canvasWidth,
     isActive,
+    shouldPrebuffer,
     modalActive,
     closing,
     muted,
@@ -325,29 +352,38 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
   });
 
   const videoFirstFrameReady = Boolean(remoteVideoUrl && renderedVideoUrl === remoteVideoUrl);
-  const showSharpCover = !(shouldMountVideo && (videoFit === 'contain' || videoFirstFrameReady));
+  const showSharpCover = shouldShowTemplateSharpCover({
+    shouldMountVideo,
+    videoFirstFrameReady,
+  });
+  const showAmbientBackdrop =
+    coverFit !== 'cover' || (shouldMountVideo && videoFit === 'contain');
 
   return (
     <View style={[styles.slide, { height: pageHeight }]}>
-      <Image
-        source={template.coverAsset}
-        accessibilityLabel=""
-        accessibilityElementsHidden
-        importantForAccessibility="no"
-        style={styles.ambientBackdrop}
-        contentFit="cover"
-        contentPosition="center"
-        blurRadius={BACKDROP_BLUR}
-        cachePolicy="disk"
-        enforceEarlyResizing
-      />
+      {showAmbientBackdrop ? (
+        <Image
+          source={template.coverAsset}
+          recyclingKey={`bg:${template.id}`}
+          accessibilityLabel=""
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+          style={styles.ambientBackdrop}
+          contentFit="cover"
+          contentPosition="center"
+          blurRadius={BACKDROP_BLUR}
+          cachePolicy="memory-disk"
+          enforceEarlyResizing
+        />
+      ) : null}
       {showSharpCover ? (
         <Image
           source={template.coverAsset}
+          recyclingKey={`fg:${template.id}`}
           style={StyleSheet.absoluteFill}
           contentFit={coverFit}
           contentPosition="center"
-          cachePolicy="disk"
+          cachePolicy="memory-disk"
           enforceEarlyResizing
           onLoad={(event) => {
             const w = event.source?.width;
@@ -357,6 +393,10 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
             }
           }}
         />
+      ) : null}
+
+      {!shouldMountVideo && shouldPrebuffer && remoteVideoUrl ? (
+        <FullscreenVideoPrebuffer key={`prebuf:${remoteVideoUrl}`} uri={remoteVideoUrl} />
       ) : null}
 
       {shouldMountVideo && remoteVideoUrl ? (
@@ -388,7 +428,7 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
 
           {onToggleFavorite ? (
             <View style={styles.bottomActionsRow}>
-              <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
+              <View style={styles.translucentCircleShell}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={isFavorited ? t('viewer.unfavoriteTemplate') : t('viewer.favoriteTemplate')}
@@ -403,7 +443,7 @@ const TemplatePreviewSlide = memo(function TemplatePreviewSlide(props: TemplateP
                     strokeWidth={1.9}
                   />
                 </Pressable>
-              </GlassSurface>
+              </View>
               <InkButton
                 label={primaryActionLabel}
                 icon={<Play size={15} color={COLORS.textOnInk} fill={COLORS.textOnInk} />}
@@ -590,8 +630,20 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
   const activeStartedAtRef = useRef<number | null>(null);
   const activeLoopCountRef = useRef<number>(0);
   const flushedTemplateKeyRef = useRef<string | null>(null);
+  const prefetchedCoverUrlsRef = useRef<Set<string>>(new Set());
   const onTemplateOpenRef = useRef(props.onTemplateOpen);
   const onPreviewOutcomeRef = useRef(props.onPreviewOutcome);
+
+  useEffect(() => {
+    if (!props.active || effectiveClosing || feed.items.length === 0) return;
+    const upcomingSources = feed.items
+      .slice(effectiveActiveIndex + 1, effectiveActiveIndex + 3)
+      .map((item) => item.coverAsset);
+    const urls = collectImageSourcePrefetchUrls(upcomingSources, prefetchedCoverUrlsRef.current, 4);
+    if (urls.length > 0) {
+      void Image.prefetch(urls, 'memory-disk').catch(() => undefined);
+    }
+  }, [props.active, effectiveClosing, feed.items, effectiveActiveIndex]);
 
   useEffect(() => {
     onTemplateOpenRef.current = props.onTemplateOpen;
@@ -1013,12 +1065,15 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
   const renderSlide = useCallback(
     ({ item, index }: ListRenderItemInfo<HeroTemplateItem>) => {
       const isSlideActive = index === effectiveActiveIndex;
+      const shouldPrebuffer =
+        props.active && !effectiveClosing && index === effectiveActiveIndex + 1;
       return (
         <TemplatePreviewSlide
           template={item}
           pageHeight={pageHeight}
           canvasWidth={canvasSize?.width}
           isActive={isSlideActive}
+          shouldPrebuffer={shouldPrebuffer}
           modalActive={props.active}
           closing={effectiveClosing}
           muted={effectiveMuted}
@@ -1121,7 +1176,7 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
                 pointerEvents="box-none"
                 style={[styles.topBar, { top: Math.max(insets.top + 8, 16) }]}
               >
-                <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
+                <View style={styles.translucentCircleShell}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('viewer.closeTemplatePreview')}
@@ -1130,11 +1185,11 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
                   >
                     <X size={20} color={COLORS.textPrimary} />
                   </Pressable>
-                </GlassSurface>
+                </View>
 
                 <View style={styles.topRightGroup}>
                   {activeHasRemoteVideo ? (
-                    <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
+                    <View style={styles.translucentCircleShell}>
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={effectiveMuted ? t('viewer.enableAudio') : t('viewer.mute')}
@@ -1147,11 +1202,11 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
                           <Volume2 size={19} color={COLORS.textPrimary} />
                         )}
                       </Pressable>
-                    </GlassSurface>
+                    </View>
                   ) : null}
 
                   {activeTemplate ? (
-                    <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.glassCircleShell}>
+                    <View style={styles.translucentCircleShell}>
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={t('common.moreActions')}
@@ -1161,7 +1216,7 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
                       >
                         <MoreHorizontal size={20} color={COLORS.textPrimary} />
                       </Pressable>
-                    </GlassSurface>
+                    </View>
                   ) : null}
                 </View>
               </View>
@@ -1326,10 +1381,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  glassCircleShell: {
+  translucentCircleShell: {
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
+    backgroundColor: COLORS.floatingChrome,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.glassBorder,
   },
   glassCircleBtn: {
     flex: 1,

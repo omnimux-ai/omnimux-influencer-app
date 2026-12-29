@@ -9,7 +9,6 @@ import {
   SubscriptionPaywallSheet,
   type BillingTab,
 } from '@/components/billing/SubscriptionPaywallSheet';
-import { GlassSurface } from '@/components/ui/GlassSurface';
 import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
@@ -407,10 +406,7 @@ export default function RechargeScreen() {
         />
       </ScrollView>
 
-      <GlassSurface
-        variant="chrome"
-        style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}
-      >
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 16) }]}>
         <InkButton
           label={
             needsLogin
@@ -425,7 +421,7 @@ export default function RechargeScreen() {
           onPress={() => void handleConfirm()}
           style={{ flex: 1 }}
         />
-      </GlassSurface>
+      </View>
     </View>
   );
 }
@@ -576,6 +572,7 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: SPACING.lg,
     paddingTop: 12,
+    backgroundColor: COLORS.bgApp,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: COLORS.borderLight,
     flexDirection: 'row',

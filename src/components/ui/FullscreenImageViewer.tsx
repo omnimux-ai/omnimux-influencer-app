@@ -884,7 +884,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
     const disabled = Boolean(item.disabled || item.loading);
     const toneColor = resolveToneColor(item.tone, accent.primary);
     return (
-      <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.bottomCircleShell}>
+      <View style={styles.bottomCircleShell}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={item.accessibilityLabel ?? item.label}
@@ -902,7 +902,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         >
           {item.loading ? <ActivityIndicator size="small" color={toneColor} /> : item.icon}
         </Pressable>
-      </GlassSurface>
+      </View>
     );
   };
 
@@ -1003,7 +1003,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         style={[styles.chromeLayer, { opacity: chromeOpacityAnim }]}
       >
         <View pointerEvents="box-none" style={[styles.topBar, { top: topOffset }]}>
-          <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.topCircleShell}>
+          <View style={styles.topCircleShell}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('common.close')}
@@ -1015,20 +1015,20 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
             >
               <ChevronLeft size={22} color={COLORS.textPrimary} strokeWidth={2} />
             </Pressable>
-          </GlassSurface>
+          </View>
 
           {title ? (
-            <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.titlePill}>
+            <View style={styles.titlePill}>
               <Text style={styles.titleText} numberOfLines={1}>
                 {title}
               </Text>
-            </GlassSurface>
+            </View>
           ) : (
             <View style={styles.flex} />
           )}
 
           {hasMoreActions ? (
-            <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.topCircleShell}>
+            <View style={styles.topCircleShell}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('common.moreActions')}
@@ -1041,7 +1041,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
               >
                 <MoreHorizontal size={20} color={COLORS.textPrimary} strokeWidth={2} />
               </Pressable>
-            </GlassSurface>
+            </View>
           ) : (
             <View style={styles.topSpacer} />
           )}
@@ -1437,6 +1437,9 @@ const styles = StyleSheet.create({
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
+    backgroundColor: COLORS.floatingChrome,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.glassBorder,
   },
   topCircleBtn: {
     flex: 1,
@@ -1454,6 +1457,9 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     paddingHorizontal: 16,
     borderRadius: RADII.pill,
+    backgroundColor: COLORS.floatingChrome,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1528,6 +1534,9 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: RADII.pill,
+    backgroundColor: COLORS.floatingChrome,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.glassBorder,
   },
   bottomCircleBtn: {
     flex: 1,

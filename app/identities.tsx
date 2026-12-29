@@ -473,7 +473,7 @@ export default function IdentitiesLibraryScreen() {
             source={item.previewAsset}
             fit={useContain ? 'ambient-contain' : 'cover'}
             contentPosition={useContain ? 'center' : 'top'}
-            blurRadius={32}
+            blurRadius={14}
             onLoad={onImageLoad(item.previewAsset)}
           />
           {isDef ? (

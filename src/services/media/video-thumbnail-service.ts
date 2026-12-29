@@ -55,8 +55,38 @@ const thumbnailDimensionCache = new Map<string, { width: number; height: number 
 const failedThumbnailKeys = new Set<string>();
 const inFlightRequests = new Map<string, QueueEntry>();
 const pendingQueue: QueueEntry[] = [];
+const persistingThumbs = new Set<VideoThumbnail>();
+const pendingPruneTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const POSTER_PRUNE_DEBOUNCE_MS = 2000;
 let activeWorkers = 0;
 let enqueueOrder = 0;
+
+function isNativeVideoThumbnail(value: unknown): value is VideoThumbnail {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !('uri' in value) &&
+    typeof (value as { release?: unknown }).release === 'function'
+  );
+}
+
+function isThumbnailStillReferenced(thumb: VideoThumbnail): boolean {
+  if (persistingThumbs.has(thumb)) return true;
+  for (const val of thumbnailCache.values()) {
+    if (val === thumb) return true;
+  }
+  return false;
+}
+
+function releaseThumbnailIfUnused(thumb: CachedThumbnailMedia | undefined): void {
+  if (!isNativeVideoThumbnail(thumb)) return;
+  if (isThumbnailStillReferenced(thumb)) return;
+  try {
+    thumb.release();
+  } catch {
+    // Ignore native release errors on already-disposed thumbnail handles.
+  }
+}
 
 export function buildThumbnailDiskScope(scope?: IdentityStorageScope | null): string {
   if (typeof scope === 'string' && VALID_SCOPE_RE.test(scope)) {
@@ -112,19 +142,29 @@ export function cacheThumbnail(
   key: string,
   thumb: CachedThumbnailMedia,
   dimensions?: { width?: number; height?: number },
+  opts?: { skipReleaseReplaced?: boolean },
 ): void {
   if (!key) return;
+  let displaced: CachedThumbnailMedia | undefined;
   if (thumbnailCache.has(key)) {
+    const prev = thumbnailCache.get(key);
+    if (prev !== thumb) {
+      displaced = prev;
+    }
     thumbnailCache.delete(key);
   } else if (thumbnailCache.size >= MAX_THUMBNAIL_CACHE) {
     const oldestKey = thumbnailCache.keys().next().value;
     if (oldestKey !== undefined) {
+      displaced = thumbnailCache.get(oldestKey);
       thumbnailCache.delete(oldestKey);
       thumbnailDimensionCache.delete(oldestKey);
     }
   }
   thumbnailCache.set(key, thumb);
   failedThumbnailKeys.delete(key);
+  if (displaced && !(opts?.skipReleaseReplaced && isNativeVideoThumbnail(displaced))) {
+    releaseThumbnailIfUnused(displaced);
+  }
 
   const w =
     dimensions?.width ??
@@ -165,9 +205,16 @@ export function clearFailedThumbnailMemory(cacheKey?: string): void {
  * memory pressure while preserving lightweight disk poster `{ uri }` entries.
  */
 export function clearMemoryThumbnailCache(opts?: { dropDiskUris?: boolean }): void {
+  const evicted: CachedThumbnailMedia[] = [];
   if (opts?.dropDiskUris) {
+    for (const value of thumbnailCache.values()) {
+      evicted.push(value);
+    }
     thumbnailCache.clear();
     thumbnailDimensionCache.clear();
+    for (const value of evicted) {
+      releaseThumbnailIfUnused(value);
+    }
     return;
   }
   for (const [key, value] of thumbnailCache.entries()) {
@@ -178,8 +225,12 @@ export function clearMemoryThumbnailCache(opts?: { dropDiskUris?: boolean }): vo
       typeof (value as { uri?: unknown }).uri === 'string' &&
       !('width' in value && typeof (value as { width?: unknown }).width === 'number' && !('uri' in value));
     if (!isLightweightDiskRef) {
+      evicted.push(value);
       thumbnailCache.delete(key);
     }
+  }
+  for (const value of evicted) {
+    releaseThumbnailIfUnused(value);
   }
 }
 
@@ -238,6 +289,18 @@ function pruneScopeDiskPosters(scope?: IdentityStorageScope | null): void {
   }
 }
 
+function schedulePruneScopeDiskPosters(scope?: IdentityStorageScope | null): void {
+  if (Platform.OS === 'web') return;
+  const scopeKey = buildThumbnailDiskScope(scope);
+  const existing = pendingPruneTimers.get(scopeKey);
+  if (existing) clearTimeout(existing);
+  const timer = setTimeout(() => {
+    pendingPruneTimers.delete(scopeKey);
+    pruneScopeDiskPosters(scope);
+  }, POSTER_PRUNE_DEBOUNCE_MS);
+  pendingPruneTimers.set(scopeKey, timer);
+}
+
 async function persistThumbnailToDisk(
   thumb: VideoThumbnail,
   cacheKey: string,
@@ -247,6 +310,7 @@ async function persistThumbnailToDisk(
   let context: ImageManipulatorContext | null = null;
   let rendered: ImageRef | null = null;
   let tempFile: File | null = null;
+  persistingThumbs.add(thumb);
   try {
     const dir = getScopeDiskDir(scope);
     dir.create({ intermediates: true, idempotent: true });
@@ -262,16 +326,19 @@ async function persistThumbnailToDisk(
 
     const srcUri = saved.uri.startsWith('file://') ? saved.uri : `file://${saved.uri}`;
     tempFile = new File(srcUri);
-    const bytes = await tempFile.bytes();
-    if (!bytes || bytes.byteLength === 0) return null;
+    const srcInfo = tempFile.info();
+    const byteLength =
+      typeof srcInfo.size === 'number' && srcInfo.size > 0 ? srcInfo.size : tempFile.size;
+    if (!srcInfo.exists || byteLength <= 0) return null;
 
-    destFile.create({ intermediates: true, overwrite: true });
-    await destFile.write(bytes);
-    pruneScopeDiskPosters(scope);
+    await tempFile.move(destFile, { overwrite: true });
+    tempFile = null;
+    schedulePruneScopeDiskPosters(scope);
     return destFile.uri;
   } catch {
     return null;
   } finally {
+    persistingThumbs.delete(thumb);
     if (tempFile) {
       try {
         if (tempFile.exists) {
@@ -494,9 +561,9 @@ async function executeThumbnailJob(entry: QueueEntry): Promise<ThumbnailResult |
     .then((diskUri) => {
       if (!diskUri) return;
       const diskSource = { uri: diskUri };
-      cacheThumbnail(cacheKey, diskSource, { width, height });
+      cacheThumbnail(cacheKey, diskSource, { width, height }, { skipReleaseReplaced: true });
       if (primaryUri !== cacheKey) {
-        cacheThumbnail(primaryUri, diskSource, { width, height });
+        cacheThumbnail(primaryUri, diskSource, { width, height }, { skipReleaseReplaced: true });
       }
     })
     .catch(() => null);

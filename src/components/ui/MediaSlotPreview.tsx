@@ -138,7 +138,7 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
             ? effectiveThumbKey
             : resolved.key
         }
-        cachePolicy="disk"
+        cachePolicy="memory-disk"
         priority="high"
         transition={{ duration: 180, effect: 'cross-dissolve' }}
         onLoad={() => setLoadedKey(resolved.key)}

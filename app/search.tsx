@@ -32,6 +32,7 @@ import {
   mapExploreSnapshotToTemplates,
   type ExploreCatalogTemplate,
 } from '@/domain/influencer/explore-adapter';
+import { collectImageSourcePrefetchUrls } from '@/domain/influencer/catalog-image-prefetch';
 import { buildLinkImportTelemetryHeaders } from '@/domain/influencer/link-telemetry';
 import {
   localizeHotSearchKeyword,
@@ -92,7 +93,7 @@ const SearchTemplateCard = memo(function SearchTemplateCard({
         style={StyleSheet.absoluteFill}
         contentFit="cover"
         contentPosition="top"
-        cachePolicy="disk"
+        cachePolicy="memory-disk"
         enforceEarlyResizing
         recyclingKey={item.id}
       />
@@ -222,6 +223,19 @@ export default function SearchScreen() {
     [hotSearchKeywords, locale],
   );
   const resultRows = useMemo(() => chunkTemplateRows(visibleResults, 2), [visibleResults]);
+  const prefetchedSearchUrlsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (visibleResults.length === 0) return;
+    const urls = collectImageSourcePrefetchUrls(
+      visibleResults.slice(0, 16).map((item) => item.coverAsset),
+      prefetchedSearchUrlsRef.current,
+      12,
+    );
+    if (urls.length > 0) {
+      void Image.prefetch(urls, 'memory-disk').catch(() => undefined);
+    }
+  }, [visibleResults]);
   const hotRows = useMemo(
     () => chunkTemplateRows(localizedHotSearchKeywords, 2),
     [localizedHotSearchKeywords],

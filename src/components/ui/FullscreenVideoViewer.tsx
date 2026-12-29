@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { ChevronLeft, MoreHorizontal, Pause, Play, Volume2, VolumeX } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -96,6 +96,238 @@ export interface FullscreenVideoViewerProps {
 
 const SCRUBBER_HORIZONTAL_INSET = 7;
 
+interface FullscreenVideoTimeControlsProps {
+  effectiveDuration: number;
+  suspended: boolean;
+  isVideoError: boolean;
+  accentPrimary: string;
+  initialTimeSec: number;
+  subscribeTime: (listener: (timeSec: number) => void) => () => void;
+  controlsRef: React.MutableRefObject<TaskVideoPlayerHandle | null>;
+  playbackRef: React.MutableRefObject<TaskVideoPlaybackSnapshot>;
+  isScrubbingRef: React.MutableRefObject<boolean>;
+}
+
+const FullscreenVideoTimeControls = memo(function FullscreenVideoTimeControls({
+  effectiveDuration,
+  suspended,
+  isVideoError,
+  accentPrimary,
+  initialTimeSec,
+  subscribeTime,
+  controlsRef,
+  playbackRef,
+  isScrubbingRef,
+}: FullscreenVideoTimeControlsProps) {
+  const t = useT();
+  const [liveTimeSec, setLiveTimeSec] = useState(initialTimeSec);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [scrubTimeSec, setScrubTimeSec] = useState(initialTimeSec);
+  const [scrubberTrackWidth, setScrubberTrackWidth] = useState(1);
+
+  const wasPlayingOnScrubRef = useRef(false);
+  const scrubTimeRef = useRef(initialTimeSec);
+  const lastScrubSeekAtRef = useRef(0);
+  const scrubberTrackWidthRef = useRef(scrubberTrackWidth);
+  const effectiveDurationRef = useRef(effectiveDuration);
+  const suspendedRef = useRef(suspended);
+
+  useEffect(() => {
+    scrubberTrackWidthRef.current = scrubberTrackWidth;
+    effectiveDurationRef.current = effectiveDuration;
+    suspendedRef.current = suspended;
+  }, [scrubberTrackWidth, effectiveDuration, suspended]);
+
+  useEffect(() => {
+    return subscribeTime((nextTime) => {
+      if (isScrubbingRef.current) return;
+      setLiveTimeSec(nextTime);
+    });
+  }, [subscribeTime, isScrubbingRef]);
+
+  const panScrubGesture = usePanGesture({
+    disableReanimated: true,
+    enabled: effectiveDuration > 0 && !suspended && !isVideoError,
+    maxPointers: 1,
+    minDistance: 2,
+    onActivate: (event) => {
+      isScrubbingRef.current = true;
+      wasPlayingOnScrubRef.current = playbackRef.current.playing;
+      if (playbackRef.current.playing) {
+        controlsRef.current?.setPlaying(false);
+      }
+      setScrubbing(true);
+      void Haptics.selectionAsync().catch(() => undefined);
+      const nextTime = resolveScrubTimeFromPosition({
+        x: finiteNumber(event.x, SCRUBBER_HORIZONTAL_INSET) - SCRUBBER_HORIZONTAL_INSET,
+        trackWidth: scrubberTrackWidthRef.current,
+        duration: effectiveDurationRef.current,
+      });
+      scrubTimeRef.current = nextTime;
+      setScrubTimeSec(nextTime);
+      lastScrubSeekAtRef.current = Date.now();
+      controlsRef.current?.seekTo(nextTime);
+    },
+    onUpdate: (event) => {
+      if (!isScrubbingRef.current) return;
+      const nextTime = resolveScrubTimeFromPosition({
+        x: finiteNumber(event.x, SCRUBBER_HORIZONTAL_INSET) - SCRUBBER_HORIZONTAL_INSET,
+        trackWidth: scrubberTrackWidthRef.current,
+        duration: effectiveDurationRef.current,
+      });
+      scrubTimeRef.current = nextTime;
+      setScrubTimeSec(nextTime);
+      const now = Date.now();
+      if (
+        !shouldThrottleScrubSeek(
+          lastScrubSeekAtRef.current,
+          now,
+          VIDEO_VIEWER_SCRUB_SEEK_THROTTLE_MS,
+        )
+      ) {
+        lastScrubSeekAtRef.current = now;
+        controlsRef.current?.seekTo(nextTime);
+      }
+    },
+    onDeactivate: (event) => {
+      if (!isScrubbingRef.current) return;
+      const finalTime = event.canceled
+        ? scrubTimeRef.current
+        : resolveScrubTimeFromPosition({
+            x: finiteNumber(event.x, SCRUBBER_HORIZONTAL_INSET) - SCRUBBER_HORIZONTAL_INSET,
+            trackWidth: scrubberTrackWidthRef.current,
+            duration: effectiveDurationRef.current,
+          });
+      scrubTimeRef.current = finalTime;
+      setScrubTimeSec(finalTime);
+      setLiveTimeSec(finalTime);
+      controlsRef.current?.seekTo(finalTime);
+      isScrubbingRef.current = false;
+      setScrubbing(false);
+      if (wasPlayingOnScrubRef.current && !suspendedRef.current) {
+        controlsRef.current?.setPlaying(true);
+      }
+      wasPlayingOnScrubRef.current = false;
+    },
+    onFinalize: () => {
+      if (!isScrubbingRef.current) return;
+      setLiveTimeSec(scrubTimeRef.current);
+      controlsRef.current?.seekTo(scrubTimeRef.current);
+      isScrubbingRef.current = false;
+      setScrubbing(false);
+      if (wasPlayingOnScrubRef.current && !suspendedRef.current) {
+        controlsRef.current?.setPlaying(true);
+      }
+      wasPlayingOnScrubRef.current = false;
+    },
+  });
+
+  const tapScrubGesture = useTapGesture({
+    disableReanimated: true,
+    enabled: effectiveDuration > 0 && !suspended && !isVideoError,
+    numberOfTaps: 1,
+    maxDuration: 250,
+    onDeactivate: (event) => {
+      if (event.canceled) return;
+      void Haptics.selectionAsync().catch(() => undefined);
+      const nextTime = resolveScrubTimeFromPosition({
+        x: finiteNumber(event.x, SCRUBBER_HORIZONTAL_INSET) - SCRUBBER_HORIZONTAL_INSET,
+        trackWidth: scrubberTrackWidthRef.current,
+        duration: effectiveDurationRef.current,
+      });
+      scrubTimeRef.current = nextTime;
+      setScrubTimeSec(nextTime);
+      setLiveTimeSec(nextTime);
+      controlsRef.current?.seekTo(nextTime);
+    },
+  });
+
+  const scrubberGesture = useExclusiveGestures(panScrubGesture, tapScrubGesture);
+  const displayCurrentTime = scrubbing ? scrubTimeSec : liveTimeSec;
+  const progressRatio = resolveVideoProgressRatio(displayCurrentTime, effectiveDuration);
+  const progressPct = Math.round(progressRatio * 1000) / 10;
+
+  const handleScrubberInnerLayout = (event: LayoutChangeEvent) => {
+    const { width } = event.nativeEvent.layout;
+    if (width > 0 && Math.abs(width - scrubberTrackWidthRef.current) > 0.5) {
+      scrubberTrackWidthRef.current = width;
+      setScrubberTrackWidth(width);
+    }
+  };
+
+  return (
+    <>
+      <Text style={styles.elapsedTimeText} numberOfLines={1}>
+        {formatVideoPlaybackTime(displayCurrentTime)}
+      </Text>
+
+      <GestureDetector gesture={scrubberGesture}>
+        <View
+          collapsable={false}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={t('viewer.seekA11y')}
+          accessibilityValue={{
+            min: 0,
+            max: Math.round(effectiveDuration),
+            now: Math.round(displayCurrentTime),
+            text: t('viewer.seekValueText', {
+              current: formatVideoPlaybackTime(displayCurrentTime),
+              total: formatVideoPlaybackTime(effectiveDuration),
+            }),
+          }}
+          accessibilityActions={[
+            { name: 'increment', label: t('viewer.seekForward5') },
+            { name: 'decrement', label: t('viewer.seekBack5') },
+          ]}
+          onAccessibilityAction={(event) => {
+            const actionName = event.nativeEvent.actionName;
+            if (actionName !== 'increment' && actionName !== 'decrement') return;
+            if (effectiveDuration <= 0 || suspended) return;
+            const delta =
+              actionName === 'increment'
+                ? VIDEO_VIEWER_A11Y_STEP_SECONDS
+                : -VIDEO_VIEWER_A11Y_STEP_SECONDS;
+            const nextTime = stepVideoPlaybackTime({
+              currentTime: displayCurrentTime,
+              duration: effectiveDuration,
+              deltaSeconds: delta,
+            });
+            setScrubTimeSec(nextTime);
+            setLiveTimeSec(nextTime);
+            controlsRef.current?.seekTo(nextTime);
+          }}
+          style={styles.scrubberHitArea}
+        >
+          <View onLayout={handleScrubberInnerLayout} style={styles.scrubberTrackInner}>
+            <View style={[styles.scrubberRail, scrubbing && styles.scrubberRailActive]}>
+              <View
+                style={[
+                  styles.scrubberFill,
+                  { width: `${progressPct}%`, backgroundColor: accentPrimary },
+                ]}
+              />
+            </View>
+            <View pointerEvents="none" style={[styles.scrubberThumbAnchor, { left: `${progressPct}%` }]}>
+              <View
+                style={[
+                  styles.scrubberThumb,
+                  { backgroundColor: accentPrimary },
+                  scrubbing && styles.scrubberThumbActive,
+                ]}
+              />
+            </View>
+          </View>
+        </View>
+      </GestureDetector>
+
+      <Text style={styles.durationTimeText} numberOfLines={1}>
+        {formatVideoPlaybackTime(effectiveDuration)}
+      </Text>
+    </>
+  );
+});
+
 function isPositiveFinite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
@@ -174,9 +406,6 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     duration: resolveVideoDurationSeconds(null, durationSec),
     firstFrameRendered: false,
   }));
-  const [scrubbing, setScrubbing] = useState(false);
-  const [scrubTimeSec, setScrubTimeSec] = useState(0);
-  const [scrubberTrackWidth, setScrubberTrackWidth] = useState(1);
 
   const viewportWidth =
     stageSize?.width ?? (Platform.OS === 'web' ? Math.min(winWidth, 430) : winWidth);
@@ -193,9 +422,6 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
 
   const isVideoError = playback.status === 'error';
   const effectiveDuration = resolveVideoDurationSeconds(playback.duration, durationSec);
-  const displayCurrentTime = scrubbing ? scrubTimeSec : playback.currentTime;
-  const progressRatio = resolveVideoProgressRatio(displayCurrentTime, effectiveDuration);
-  const progressPct = Math.round(progressRatio * 1000) / 10;
 
   const [scaleAnim] = useState(() => new Animated.Value(IMAGE_VIEWER_MIN_SCALE));
   const [txAnim] = useState(() => new Animated.Value(0));
@@ -233,12 +459,18 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
 
   const controlsRef = useRef<TaskVideoPlayerHandle | null>(null);
   const isScrubbingRef = useRef(false);
-  const wasPlayingOnScrubRef = useRef(false);
-  const scrubTimeRef = useRef(0);
-  const lastScrubSeekAtRef = useRef(0);
-  const scrubberTrackWidthRef = useRef(scrubberTrackWidth);
+  const playbackTimeRef = useRef(0);
   const effectiveDurationRef = useRef(effectiveDuration);
+  const timeListenersRef = useRef<Set<(timeSec: number) => void>>(new Set());
   const playbackRef = useRef(playback);
+
+  const subscribeTime = useCallback((listener: (timeSec: number) => void) => {
+    timeListenersRef.current.add(listener);
+    listener(playbackTimeRef.current);
+    return () => {
+      timeListenersRef.current.delete(listener);
+    };
+  }, []);
 
   const viewportRef = useRef({ width: viewportWidth, height: viewportHeight });
   const fitBoxRef = useRef<ImageViewerFitBox>(fitBox);
@@ -371,7 +603,6 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     moreMenuOpenRef.current = moreMenuOpen;
     suspendedRef.current = suspended;
     isVideoErrorRef.current = isVideoError;
-    scrubberTrackWidthRef.current = scrubberTrackWidth;
     effectiveDurationRef.current = effectiveDuration;
     playbackRef.current = playback;
     onCloseRef.current = onClose;
@@ -388,7 +619,6 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     moreMenuOpen,
     suspended,
     isVideoError,
-    scrubberTrackWidth,
     effectiveDuration,
     playback,
     onClose,
@@ -430,11 +660,14 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
             ? VIDEO_VIEWER_A11Y_STEP_SECONDS
             : -VIDEO_VIEWER_A11Y_STEP_SECONDS;
         const nextTime = stepVideoPlaybackTime({
-          currentTime: playbackRef.current.currentTime,
+          currentTime: playbackTimeRef.current,
           duration: dur,
           deltaSeconds: delta,
         });
-        setScrubTimeSec(nextTime);
+        playbackTimeRef.current = nextTime;
+        for (const listener of timeListenersRef.current) {
+          listener(nextTime);
+        }
         controlsRef.current?.seekTo(nextTime);
       }
     };
@@ -682,102 +915,6 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
   const tapsGesture = useExclusiveGestures(doubleTapGesture, singleTapGesture);
   const composedStageGesture = useSimultaneousGestures(pinchGesture, panGesture, tapsGesture);
 
-  const panScrubGesture = usePanGesture({
-    disableReanimated: true,
-    enabled: effectiveDuration > 0 && !suspended && !isVideoError,
-    maxPointers: 1,
-    minDistance: 2,
-    onActivate: (event) => {
-      isScrubbingRef.current = true;
-      wasPlayingOnScrubRef.current = playbackRef.current.playing;
-      if (playbackRef.current.playing) {
-        controlsRef.current?.setPlaying(false);
-      }
-      setScrubbing(true);
-      void Haptics.selectionAsync().catch(() => undefined);
-      const nextTime = resolveScrubTimeFromPosition({
-        x: finiteNumber(event.x, SCRUBBER_HORIZONTAL_INSET) - SCRUBBER_HORIZONTAL_INSET,
-        trackWidth: scrubberTrackWidthRef.current,
-        duration: effectiveDurationRef.current,
-      });
-      scrubTimeRef.current = nextTime;
-      setScrubTimeSec(nextTime);
-      lastScrubSeekAtRef.current = Date.now();
-      controlsRef.current?.seekTo(nextTime);
-    },
-    onUpdate: (event) => {
-      if (!isScrubbingRef.current) return;
-      const nextTime = resolveScrubTimeFromPosition({
-        x: finiteNumber(event.x, SCRUBBER_HORIZONTAL_INSET) - SCRUBBER_HORIZONTAL_INSET,
-        trackWidth: scrubberTrackWidthRef.current,
-        duration: effectiveDurationRef.current,
-      });
-      scrubTimeRef.current = nextTime;
-      setScrubTimeSec(nextTime);
-      const now = Date.now();
-      if (
-        !shouldThrottleScrubSeek(
-          lastScrubSeekAtRef.current,
-          now,
-          VIDEO_VIEWER_SCRUB_SEEK_THROTTLE_MS,
-        )
-      ) {
-        lastScrubSeekAtRef.current = now;
-        controlsRef.current?.seekTo(nextTime);
-      }
-    },
-    onDeactivate: (event) => {
-      if (!isScrubbingRef.current) return;
-      const finalTime = event.canceled
-        ? scrubTimeRef.current
-        : resolveScrubTimeFromPosition({
-            x: finiteNumber(event.x, SCRUBBER_HORIZONTAL_INSET) - SCRUBBER_HORIZONTAL_INSET,
-            trackWidth: scrubberTrackWidthRef.current,
-            duration: effectiveDurationRef.current,
-          });
-      scrubTimeRef.current = finalTime;
-      setScrubTimeSec(finalTime);
-      controlsRef.current?.seekTo(finalTime);
-      isScrubbingRef.current = false;
-      setScrubbing(false);
-      if (wasPlayingOnScrubRef.current && !suspendedRef.current) {
-        controlsRef.current?.setPlaying(true);
-      }
-      wasPlayingOnScrubRef.current = false;
-    },
-    onFinalize: () => {
-      if (!isScrubbingRef.current) return;
-      controlsRef.current?.seekTo(scrubTimeRef.current);
-      isScrubbingRef.current = false;
-      setScrubbing(false);
-      if (wasPlayingOnScrubRef.current && !suspendedRef.current) {
-        controlsRef.current?.setPlaying(true);
-      }
-      wasPlayingOnScrubRef.current = false;
-    },
-  });
-
-  const tapScrubGesture = useTapGesture({
-    disableReanimated: true,
-    enabled: effectiveDuration > 0 && !suspended && !isVideoError,
-    numberOfTaps: 1,
-    maxDuration: 250,
-    onDeactivate: (event) => {
-      if (event.canceled) return;
-      void Haptics.selectionAsync().catch(() => undefined);
-      const nextTime = resolveScrubTimeFromPosition({
-        x: finiteNumber(event.x, SCRUBBER_HORIZONTAL_INSET) - SCRUBBER_HORIZONTAL_INSET,
-        trackWidth: scrubberTrackWidthRef.current,
-        duration: effectiveDurationRef.current,
-      });
-      scrubTimeRef.current = nextTime;
-      setScrubTimeSec(nextTime);
-      controlsRef.current?.seekTo(nextTime);
-    },
-  });
-
-  const scrubberGesture = useExclusiveGestures(panScrubGesture, tapScrubGesture);
-
   const handleStageLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     if (width <= 0 || height <= 0) return;
@@ -788,21 +925,25 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     );
   };
 
-  const handleScrubberInnerLayout = (event: LayoutChangeEvent) => {
-    const { width } = event.nativeEvent.layout;
-    if (width > 0 && Math.abs(width - scrubberTrackWidthRef.current) > 0.5) {
-      scrubberTrackWidthRef.current = width;
-      setScrubberTrackWidth(width);
-    }
-  };
-
   const handlePlaybackSnapshot = useCallback((snapshot: TaskVideoPlaybackSnapshot) => {
+    if (!isScrubbingRef.current) {
+      playbackTimeRef.current = snapshot.currentTime;
+      for (const listener of timeListenersRef.current) {
+        listener(snapshot.currentTime);
+      }
+    }
+    playbackRef.current = isScrubbingRef.current
+      ? { ...snapshot, currentTime: playbackTimeRef.current }
+      : snapshot;
     setPlayback((prev) => {
-      if (isScrubbingRef.current) {
-        return {
-          ...snapshot,
-          currentTime: prev.currentTime,
-        };
+      if (
+        prev.status === snapshot.status &&
+        prev.playing === snapshot.playing &&
+        prev.muted === snapshot.muted &&
+        prev.duration === snapshot.duration &&
+        prev.firstFrameRendered === snapshot.firstFrameRendered
+      ) {
+        return prev;
       }
       return snapshot;
     });
@@ -839,7 +980,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
     const disabled = Boolean(item.disabled || item.loading);
     const toneColor = resolveToneColor(item.tone, accent.primary);
     return (
-      <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.bottomCircleShell}>
+      <View style={styles.bottomCircleShell}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={item.accessibilityLabel ?? item.label}
@@ -857,7 +998,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
         >
           {item.loading ? <ActivityIndicator size="small" color={toneColor} /> : item.icon}
         </Pressable>
-      </GlassSurface>
+      </View>
     );
   };
 
@@ -898,6 +1039,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
               showAmbientBackdrop={false}
               initialDurationSec={durationSec}
               suspended={suspended}
+              suppressTimeUpdates={!chromeVisible}
               onVideoSize={handlePlayerVideoSize}
               onCacheInvalidated={handlePlayerCacheInvalidated}
               onPlaybackSnapshot={handlePlaybackSnapshot}
@@ -912,7 +1054,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
         style={[styles.chromeLayer, { opacity: chromeOpacityAnim }]}
       >
         <View pointerEvents="box-none" style={[styles.topBar, { top: topOffset }]}>
-          <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.topCircleShell}>
+          <View style={styles.topCircleShell}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('common.close')}
@@ -924,20 +1066,20 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
             >
               <ChevronLeft size={22} color={COLORS.textPrimary} strokeWidth={2} />
             </Pressable>
-          </GlassSurface>
+          </View>
 
           {title ? (
-            <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.titlePill}>
+            <View style={styles.titlePill}>
               <Text style={styles.titleText} numberOfLines={1}>
                 {title}
               </Text>
-            </GlassSurface>
+            </View>
           ) : (
             <View style={styles.flex} />
           )}
 
           {hasMoreActions ? (
-            <GlassSurface variant="clear" allowLiquidGlass={false} style={styles.topCircleShell}>
+            <View style={styles.topCircleShell}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('common.moreActions')}
@@ -950,7 +1092,7 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
               >
                 <MoreHorizontal size={20} color={COLORS.textPrimary} strokeWidth={2} />
               </Pressable>
-            </GlassSurface>
+            </View>
           ) : (
             <View style={styles.topSpacer} />
           )}
@@ -1062,72 +1204,17 @@ function FullscreenVideoViewerStage(props: FullscreenVideoViewerStageProps) {
               )}
             </Pressable>
 
-            <Text style={styles.elapsedTimeText} numberOfLines={1}>
-              {formatVideoPlaybackTime(displayCurrentTime)}
-            </Text>
-
-            <GestureDetector gesture={scrubberGesture}>
-              <View
-                collapsable={false}
-                accessible
-                accessibilityRole="adjustable"
-                accessibilityLabel={t('viewer.seekA11y')}
-                accessibilityValue={{
-                  min: 0,
-                  max: Math.round(effectiveDuration),
-                  now: Math.round(displayCurrentTime),
-                  text: t('viewer.seekValueText', {
-                    current: formatVideoPlaybackTime(displayCurrentTime),
-                    total: formatVideoPlaybackTime(effectiveDuration),
-                  }),
-                }}
-                accessibilityActions={[
-                  { name: 'increment', label: t('viewer.seekForward5') },
-                  { name: 'decrement', label: t('viewer.seekBack5') },
-                ]}
-                onAccessibilityAction={(event) => {
-                  const actionName = event.nativeEvent.actionName;
-                  if (actionName !== 'increment' && actionName !== 'decrement') return;
-                  if (effectiveDuration <= 0 || suspended) return;
-                  const delta =
-                    actionName === 'increment'
-                      ? VIDEO_VIEWER_A11Y_STEP_SECONDS
-                      : -VIDEO_VIEWER_A11Y_STEP_SECONDS;
-                  const nextTime = stepVideoPlaybackTime({
-                    currentTime: displayCurrentTime,
-                    duration: effectiveDuration,
-                    deltaSeconds: delta,
-                  });
-                  setScrubTimeSec(nextTime);
-                  controlsRef.current?.seekTo(nextTime);
-                }}
-                style={styles.scrubberHitArea}
-              >
-                <View onLayout={handleScrubberInnerLayout} style={styles.scrubberTrackInner}>
-                  <View style={[styles.scrubberRail, scrubbing && styles.scrubberRailActive]}>
-                    <View
-                      style={[
-                        styles.scrubberFill,
-                        { width: `${progressPct}%`, backgroundColor: accent.primary },
-                      ]}
-                    />
-                  </View>
-                  <View pointerEvents="none" style={[styles.scrubberThumbAnchor, { left: `${progressPct}%` }]}>
-                    <View
-                      style={[
-                        styles.scrubberThumb,
-                        { backgroundColor: accent.primary },
-                        scrubbing && styles.scrubberThumbActive,
-                      ]}
-                    />
-                  </View>
-                </View>
-              </View>
-            </GestureDetector>
-
-            <Text style={styles.durationTimeText} numberOfLines={1}>
-              {formatVideoPlaybackTime(effectiveDuration)}
-            </Text>
+            <FullscreenVideoTimeControls
+              effectiveDuration={effectiveDuration}
+              suspended={suspended}
+              isVideoError={isVideoError}
+              accentPrimary={accent.primary}
+              initialTimeSec={playback.currentTime}
+              subscribeTime={subscribeTime}
+              controlsRef={controlsRef}
+              playbackRef={playbackRef}
+              isScrubbingRef={isScrubbingRef}
+            />
 
             <Pressable
               accessibilityRole="button"
@@ -1391,6 +1478,9 @@ const styles = StyleSheet.create({
     width: TOUCH_TARGET_MIN,
     height: TOUCH_TARGET_MIN,
     borderRadius: RADII.pill,
+    backgroundColor: COLORS.floatingChrome,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.glassBorder,
   },
   topCircleBtn: {
     flex: 1,
@@ -1408,6 +1498,9 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     paddingHorizontal: 16,
     borderRadius: RADII.pill,
+    backgroundColor: COLORS.floatingChrome,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1565,6 +1658,9 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: RADII.pill,
+    backgroundColor: COLORS.floatingChrome,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLORS.glassBorder,
   },
   bottomCircleBtn: {
     flex: 1,

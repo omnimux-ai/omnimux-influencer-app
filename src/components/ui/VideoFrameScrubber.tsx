@@ -20,6 +20,10 @@ import {
   clampFrameTimeSec,
   formatFrameTimeSec,
 } from '@/domain/influencer/style-extract';
+import {
+  VIDEO_VIEWER_SCRUB_SEEK_THROTTLE_MS,
+  shouldThrottleScrubSeek,
+} from '@/domain/influencer/video-viewer';
 import { useT } from '@/i18n';
 import {
   captureNativeVideoFrameToFile,
@@ -80,7 +84,7 @@ interface ScrubberPlayerHostProps {
 
 function ScrubberPlayerHost(props: ScrubberPlayerHostProps) {
   const playableUri = props.video.isRealVideo ? props.video.uri : null;
-  const filmstripLoadedForUriRef = useRef<string | null>(null);
+  const filmstripLoadStateRef = useRef<{ uri: string; durationSec: number; usedFallback: boolean } | null>(null);
   const lastDurationRef = useRef(props.video.durationSec);
   const callbacksRef = useRef(props);
   useEffect(() => {
@@ -91,6 +95,16 @@ function ScrubberPlayerHost(props: ScrubberPlayerHostProps) {
     p.loop = true;
     p.muted = true;
     p.timeUpdateEventInterval = 0.2;
+    if (Platform.OS !== 'web') {
+      try {
+        p.bufferOptions = {
+          preferredForwardBufferDuration: 2,
+          maxBufferBytes: 8 * 1024 * 1024,
+        };
+      } catch {
+        // Ignore unsupported buffer options on older runtimes.
+      }
+    }
   });
 
   useEffect(() => {
@@ -101,13 +115,23 @@ function ScrubberPlayerHost(props: ScrubberPlayerHostProps) {
   useEffect(() => {
     if (!playableUri) return;
     let active = true;
-    const maybeLoadStrip = async () => {
-      if (!active || filmstripLoadedForUriRef.current === playableUri) return;
-      filmstripLoadedForUriRef.current = playableUri;
-      const dur =
-        Number.isFinite(player.duration) && player.duration > 0
-          ? player.duration
-          : lastDurationRef.current;
+    const maybeLoadStrip = async (reportedDuration?: number) => {
+      if (!active) return;
+      const realDur =
+        Number.isFinite(reportedDuration) && (reportedDuration ?? 0) > 0
+          ? Number(reportedDuration)
+          : Number.isFinite(player.duration) && player.duration > 0
+            ? player.duration
+            : 0;
+      const dur = realDur > 0 ? realDur : lastDurationRef.current;
+      const usedFallback = realDur <= 0;
+      const prevLoad = filmstripLoadStateRef.current;
+      if (prevLoad && prevLoad.uri === playableUri) {
+        const canUpgradeFromFallback =
+          prevLoad.usedFallback && !usedFallback && Math.abs(prevLoad.durationSec - realDur) > 0.5;
+        if (!canUpgradeFromFallback) return;
+      }
+      filmstripLoadStateRef.current = { uri: playableUri, durationSec: dur || 10, usedFallback };
       if (dur > 0) {
         lastDurationRef.current = dur;
         callbacksRef.current.onDurationResolved(dur);
@@ -117,7 +141,11 @@ function ScrubberPlayerHost(props: ScrubberPlayerHostProps) {
           Platform.OS === 'web'
             ? await generateWebFilmstrip(playableUri, dur || 10, STYLE_FILMSTRIP_COUNT)
             : await generateNativeFilmstrip(player, dur || 10, STYLE_FILMSTRIP_COUNT);
-        if (active && frames.length > 0) {
+        if (!active) {
+          releaseFilmstripFrames(frames);
+          return;
+        }
+        if (frames.length > 0) {
           callbacksRef.current.onFilmstripReady(frames);
         }
       } catch {
@@ -142,6 +170,8 @@ function ScrubberPlayerHost(props: ScrubberPlayerHostProps) {
       if (Number.isFinite(duration) && duration > 0) {
         lastDurationRef.current = duration;
         callbacksRef.current.onDurationResolved(duration);
+        void maybeLoadStrip(duration);
+        return;
       }
       void maybeLoadStrip();
     });
@@ -204,6 +234,8 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
 
     const playerRef = useRef<VideoPlayer | null>(null);
     const filmstripRef = useRef<FilmstripFrame[]>(filmstrip);
+    const lastScrubSeekAtRef = useRef(0);
+    const pendingScrubTimeRef = useRef<number | null>(null);
 
     useEffect(() => {
       filmstripRef.current = filmstrip;
@@ -248,25 +280,53 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
       };
     }, []);
 
-    const seekToTime = useCallback(
-      (nextTime: number) => {
-        const clamped = clampFrameTimeSec(nextTime, resolvedDurationSec);
-        setCurrentTimeSec(clamped);
-        const player = playerRef.current;
-        if (player) {
-          try {
-            if (player.playing) {
-              player.pause();
-              setPlaying(false);
-            }
-            player.currentTime = clamped;
-          } catch {
-            // Ignore seek errors while unloading.
+    const seekPlayerOnly = useCallback((clamped: number) => {
+      const player = playerRef.current;
+      if (player) {
+        try {
+          if (player.playing) {
+            player.pause();
+            setPlaying(false);
           }
+          player.currentTime = clamped;
+        } catch {
+          // Ignore seek errors while unloading.
         }
+      }
+    }, []);
+
+    const seekToTime = useCallback(
+      (nextTime: number, opts?: { throttle?: boolean }) => {
+        const clamped = clampFrameTimeSec(nextTime, resolvedDurationSec);
+        pendingScrubTimeRef.current = clamped;
+        setCurrentTimeSec(clamped);
+        if (opts?.throttle) {
+          const now = Date.now();
+          if (
+            shouldThrottleScrubSeek(
+              lastScrubSeekAtRef.current,
+              now,
+              VIDEO_VIEWER_SCRUB_SEEK_THROTTLE_MS,
+            )
+          ) {
+            return;
+          }
+          lastScrubSeekAtRef.current = now;
+        } else {
+          lastScrubSeekAtRef.current = Date.now();
+        }
+        seekPlayerOnly(clamped);
       },
-      [resolvedDurationSec],
+      [resolvedDurationSec, seekPlayerOnly],
     );
+
+    const flushPendingScrubSeek = useCallback(() => {
+      const pending = pendingScrubTimeRef.current;
+      pendingScrubTimeRef.current = null;
+      if (pending !== null) {
+        seekPlayerOnly(pending);
+      }
+    }, [seekPlayerOnly]);
 
     const togglePlayPause = () => {
       const player = playerRef.current;
@@ -367,10 +427,10 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
       return Math.max(0, Math.min(1, currentTimeSec / resolvedDurationSec));
     }, [currentTimeSec, resolvedDurationSec]);
 
-    const handleStripSeekFromX = (locationX: number) => {
+    const handleStripSeekFromX = (locationX: number, throttle = false) => {
       if (stripWidth <= 1) return;
       const ratio = Math.max(0, Math.min(1, locationX / stripWidth));
-      seekToTime(ratio * resolvedDurationSec);
+      seekToTime(ratio * resolvedDurationSec, { throttle });
     };
 
     return (
@@ -447,8 +507,10 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
           onStartShouldSetResponder={() => true}
           onMoveShouldSetResponder={() => true}
           onResponderTerminationRequest={() => false}
-          onResponderGrant={(e) => handleStripSeekFromX(e.nativeEvent.locationX)}
-          onResponderMove={(e) => handleStripSeekFromX(e.nativeEvent.locationX)}
+          onResponderGrant={(e) => handleStripSeekFromX(e.nativeEvent.locationX, false)}
+          onResponderMove={(e) => handleStripSeekFromX(e.nativeEvent.locationX, true)}
+          onResponderRelease={flushPendingScrubSeek}
+          onResponderTerminate={flushPendingScrubSeek}
           accessibilityRole="adjustable"
           accessibilityLabel={t('scrubber.sliderA11y')}
         >
@@ -460,7 +522,7 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
                     source={frame.thumbnail ?? frame.uri ?? video.cover}
                     style={styles.filmstripCellImg}
                     contentFit="cover"
-                    cachePolicy="disk"
+                    cachePolicy="memory-disk"
                     enforceEarlyResizing
                   />
                 ) : (
@@ -474,10 +536,14 @@ export const VideoFrameScrubber = forwardRef<VideoFrameScrubberHandle, VideoFram
             style={[
               styles.playhead,
               {
-                left: Math.max(
-                  2,
-                  Math.min(stripWidth - 4, progressRatio * stripWidth - 1),
-                ),
+                transform: [
+                  {
+                    translateX: Math.max(
+                      2,
+                      Math.min(stripWidth - 4, progressRatio * stripWidth - 1),
+                    ),
+                  },
+                ],
               },
             ]}
           >
@@ -577,6 +643,7 @@ const styles = StyleSheet.create({
   },
   playhead: {
     position: 'absolute',
+    left: 0,
     top: 0,
     bottom: 0,
     width: 2,

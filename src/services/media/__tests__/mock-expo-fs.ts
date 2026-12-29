@@ -103,6 +103,23 @@ export class MockFile {
     mockFsMtime.set(this.uri, Date.now());
   }
 
+  async move(destination: MockFile, options?: { overwrite?: boolean }): Promise<void> {
+    const data = mockFsStore.get(this.uri);
+    if (!data) {
+      throw new Error(`File does not exist: ${this.uri}`);
+    }
+    if (!options?.overwrite && mockFsStore.has(destination.uri)) {
+      throw new Error(`Destination already exists: ${destination.uri}`);
+    }
+    const mtime = mockFsMtime.get(this.uri) ?? Date.now();
+    mockFsStore.set(destination.uri, data);
+    mockFsMtime.set(destination.uri, mtime);
+    mockFsStore.delete(this.uri);
+    mockFsMtime.delete(this.uri);
+    this.uri = destination.uri;
+    this.name = destination.name;
+  }
+
   delete(): void {
     mockFsStore.delete(this.uri);
     mockFsMtime.delete(this.uri);
