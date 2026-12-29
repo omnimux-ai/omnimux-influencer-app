@@ -12,6 +12,7 @@ import {
   Sparkles,
   User,
   UserCheck,
+  Users,
 } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
@@ -1557,75 +1558,99 @@ export default function HomeScreen() {
                 </View>
               )}
 
-              {/* Row 3: Popular Tools */}
+              {/* Row 3: Popular Tools (2x2) */}
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>{t('home.toolsTitle')}</Text>
-                <View style={styles.toolsRow}>
-                  <SpringPressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('home.toolIdentities')}
-                    haptic
-                    onPress={() => router.push('/identities')}
-                    containerStyle={styles.toolCardWrap}
-                    style={styles.toolCard}
-                    pressedStyle={styles.toolCardPressed}
-                  >
-                    <UserCheck size={15} color={COLORS.textPrimary} strokeWidth={1.9} />
-                    <Text
-                      style={styles.toolLabel}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.85}
+                <View style={styles.toolsGrid}>
+                  <View style={styles.toolsRow}>
+                    <SpringPressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('home.toolCharacterDesign')}
+                      haptic
+                      onPress={() => router.push('/character-design')}
+                      containerStyle={styles.toolCardWrap}
+                      style={[styles.toolCard, styles.toolCardHighlight]}
+                      pressedStyle={styles.toolCardPressed}
                     >
-                      {t('home.toolIdentities')}
-                    </Text>
-                  </SpringPressable>
+                      <Users size={15} color={accent.primary} strokeWidth={1.9} />
+                      <Text
+                        style={styles.toolLabel}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
+                        {t('home.toolCharacterDesign')}
+                      </Text>
+                    </SpringPressable>
 
-                  <SpringPressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('home.toolUpscaleVideo')}
-                    haptic
-                    onPress={() => {
-                      useWorkbenchStore.getState().prepareUpscaleVideo(null);
-                      router.push('/upscale-video');
-                    }}
-                    containerStyle={styles.toolCardWrap}
-                    style={styles.toolCard}
-                    pressedStyle={styles.toolCardPressed}
-                  >
-                    <MonitorUp size={15} color={COLORS.textPrimary} strokeWidth={1.9} />
-                    <Text
-                      style={styles.toolLabel}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.85}
+                    <SpringPressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('home.toolIdentities')}
+                      haptic
+                      onPress={() => router.push('/identities')}
+                      containerStyle={styles.toolCardWrap}
+                      style={styles.toolCard}
+                      pressedStyle={styles.toolCardPressed}
                     >
-                      {t('home.toolUpscaleVideo')}
-                    </Text>
-                  </SpringPressable>
+                      <UserCheck size={15} color={COLORS.textPrimary} strokeWidth={1.9} />
+                      <Text
+                        style={styles.toolLabel}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
+                        {t('home.toolIdentities')}
+                      </Text>
+                    </SpringPressable>
+                  </View>
 
-                  <SpringPressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('home.toolUpscaleImage')}
-                    haptic
-                    onPress={() => {
-                      useWorkbenchStore.getState().prepareUpscaleImage(null);
-                      router.push('/upscale-image');
-                    }}
-                    containerStyle={styles.toolCardWrap}
-                    style={styles.toolCard}
-                    pressedStyle={styles.toolCardPressed}
-                  >
-                    <Focus size={15} color={COLORS.textPrimary} strokeWidth={1.9} />
-                    <Text
-                      style={styles.toolLabel}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.85}
+                  <View style={styles.toolsRow}>
+                    <SpringPressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('home.toolUpscaleVideo')}
+                      haptic
+                      onPress={() => {
+                        useWorkbenchStore.getState().prepareUpscaleVideo(null);
+                        router.push('/upscale-video');
+                      }}
+                      containerStyle={styles.toolCardWrap}
+                      style={styles.toolCard}
+                      pressedStyle={styles.toolCardPressed}
                     >
-                      {t('home.toolUpscaleImage')}
-                    </Text>
-                  </SpringPressable>
+                      <MonitorUp size={15} color={COLORS.textPrimary} strokeWidth={1.9} />
+                      <Text
+                        style={styles.toolLabel}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
+                        {t('home.toolUpscaleVideo')}
+                      </Text>
+                    </SpringPressable>
+
+                    <SpringPressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('home.toolUpscaleImage')}
+                      haptic
+                      onPress={() => {
+                        useWorkbenchStore.getState().prepareUpscaleImage(null);
+                        router.push('/upscale-image');
+                      }}
+                      containerStyle={styles.toolCardWrap}
+                      style={styles.toolCard}
+                      pressedStyle={styles.toolCardPressed}
+                    >
+                      <Focus size={15} color={COLORS.textPrimary} strokeWidth={1.9} />
+                      <Text
+                        style={styles.toolLabel}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
+                        {t('home.toolUpscaleImage')}
+                      </Text>
+                    </SpringPressable>
+                  </View>
                 </View>
               </View>
 
@@ -2023,6 +2048,9 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.titleSection,
     color: COLORS.textPrimary,
   },
+  toolsGrid: {
+    gap: SPACING.sm,
+  },
   toolsRow: {
     flexDirection: 'row',
     gap: SPACING.sm,
@@ -2032,21 +2060,26 @@ const styles = StyleSheet.create({
   },
   toolCard: {
     ...SQUIRCLE,
-    minHeight: 50,
+    minHeight: 52,
     paddingVertical: 12,
-    paddingHorizontal: 10,
+    paddingHorizontal: 14,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
+  },
+  toolCardHighlight: {
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
   },
   toolCardPressed: {
     backgroundColor: COLORS.surfaceElevated,
   },
   toolLabel: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
     color: COLORS.textPrimary,
     flexShrink: 1,

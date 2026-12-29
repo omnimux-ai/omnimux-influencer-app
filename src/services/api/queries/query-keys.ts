@@ -71,3 +71,13 @@ export function billingCatalogQueryKey(scope: QueryScope) {
     norm.locale,
   ] as const;
 }
+
+export function characterTaxonomyQueryKey(scope: QueryScope) {
+  const norm = normalizeQueryScope(scope);
+  return [
+    'character-taxonomy',
+    norm.edition,
+    norm.apiOrigin,
+    norm.locale,
+  ] as const;
+}
