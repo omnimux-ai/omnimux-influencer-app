@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { getApiBaseUrl, getAppEdition } from '@/config/env';
+import { tActive } from '@/i18n/translate';
 import {
   normalizeAccountOrigin,
   normalizeStoredAccountKey,
@@ -223,7 +224,7 @@ export async function startDeviceLogin(opts?: {
     );
   } catch (error) {
     if (isRequestTimeoutError(error)) {
-      throw new Error('登录服务连接超时，请稍后重试');
+      throw new Error(tActive('store.auth.deviceLoginTimeout'));
     }
     throw error;
   }
@@ -233,7 +234,7 @@ export async function startDeviceLogin(opts?: {
     data?: DeviceCodeStart;
   };
   if (!res.ok || !body.success || !body.data) {
-    throw new Error(body.message || '无法发起设备登录，请稍后重试');
+    throw new Error(body.message || tActive('store.auth.deviceLoginFailed'));
   }
   return body.data;
 }
@@ -293,10 +294,10 @@ export async function checkDeviceLoginTokenOnce(deviceCode: string): Promise<Dev
     return { status: 'pending', slowDown: body.code === 'slow_down' };
   }
   if (body.code === 'access_denied' || body.code === 'expired_token') {
-    return { status: 'denied', message: body.message || '授权已取消或超时' };
+    return { status: 'denied', message: body.message || tActive('store.auth.deviceLoginDenied') };
   }
   if (res.status >= 500) {
-    throw new Error(`登录服务暂时不可用 (${res.status})`);
+    throw new Error(tActive('store.auth.deviceLoginUnavailable', { status: res.status }));
   }
   return { status: 'pending' };
 }
@@ -343,7 +344,7 @@ export async function pollDeviceLoginToken(
       }
       consecutiveNetworkErrors += 1;
       if (consecutiveNetworkErrors >= 5) {
-        throw new Error('网络波动，请检查连接后重试登录');
+        throw new Error(tActive('store.auth.deviceLoginNetwork'));
       }
       continue;
     }
@@ -357,5 +358,5 @@ export async function pollDeviceLoginToken(
       waitMs += 2000;
     }
   }
-  throw new Error('登录超时，请重新发起授权');
+  throw new Error(tActive('store.auth.deviceLoginPollTimeout'));
 }

@@ -1,5 +1,6 @@
 import * as Crypto from 'expo-crypto';
 import { getApiBaseUrl } from '@/config/env';
+import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import {
   parseNativeAuthLoginResponse,
   type NativeAuthLoginOutcome,
@@ -101,14 +102,14 @@ export async function verifySmsAuthLogin(params: {
     code: params.code.trim(),
     client_type: 'mobile_app',
   });
-  return parseNativeAuthLoginResponse(raw);
+  return parseNativeAuthLoginResponse(raw, getActiveLocaleSnapshot());
 }
 
 export async function signInWithWeChatOpenAppCode(code: string): Promise<NativeAuthLoginOutcome> {
   const raw = await postAuthJson<unknown>('/api/user/auth/wechat-open/app', {
     code: code.trim(),
   });
-  return parseNativeAuthLoginResponse(raw);
+  return parseNativeAuthLoginResponse(raw, getActiveLocaleSnapshot());
 }
 
 export interface EmailCodeSendResult {
@@ -151,7 +152,7 @@ export async function verifyEmailAuthLogin(params: {
     code: params.code.trim(),
     client_type: 'mobile_app',
   });
-  return parseNativeAuthLoginResponse(raw);
+  return parseNativeAuthLoginResponse(raw, getActiveLocaleSnapshot());
 }
 
 export async function signInWithGoogleIdToken(params: {
@@ -166,7 +167,7 @@ export async function signInWithGoogleIdToken(params: {
     body.raw_nonce = params.rawNonce.trim();
   }
   const raw = await postAuthJson<unknown>('/api/user/auth/google', body);
-  return parseNativeAuthLoginResponse(raw);
+  return parseNativeAuthLoginResponse(raw, getActiveLocaleSnapshot());
 }
 
 export async function signInWithAppleIdentityToken(params: {
@@ -178,7 +179,7 @@ export async function signInWithAppleIdentityToken(params: {
     raw_nonce: params.rawNonce,
     client_type: 'mobile_app',
   });
-  return parseNativeAuthLoginResponse(raw);
+  return parseNativeAuthLoginResponse(raw, getActiveLocaleSnapshot());
 }
 
 export async function createAppleAuthNonce(): Promise<{ rawNonce: string; nonceHash: string }> {

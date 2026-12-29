@@ -191,9 +191,46 @@ describe('auth gate domain rules', () => {
     expect(
       formatNativeAuthErrorMessage(new GatewayError('http_404', 'http_404', 404), 'en'),
     ).toBe('This sign-in method is not enabled yet. Please use Apple or browser sign-in.');
+    expect(
+      formatNativeAuthErrorMessage(new GatewayError('http_404', 'http_404', 404), 'zh-CN'),
+    ).toBe('当前登录方式暂未开放，请使用 Apple 或浏览器授权登录');
+    expect(
+      formatNativeAuthErrorMessage(
+        new GatewayError('Apple authentication is not enabled', 'http_404', 404),
+        'zh-CN',
+      ),
+    ).toBe('当前暂未开放 Apple 登录，请使用验证码或网页授权登录');
+    expect(
+      formatNativeAuthErrorMessage(new GatewayError('http_501', 'http_501', 501), 'zh-CN'),
+    ).toBe('当前登录方式暂未开放，请使用 Apple 或浏览器授权登录');
+    expect(
+      formatNativeAuthErrorMessage(
+        new GatewayError('Invalid URL (POST /api/user/auth/email/send)', 'http_404', 404),
+        'zh-CN',
+      ),
+    ).toBe('当前登录方式暂未开放，请使用 Apple 或浏览器授权登录');
+    expect(
+      formatNativeAuthErrorMessage(
+        new GatewayError('Multiple accounts share this email address', 'http_409', 409),
+        'zh-CN',
+      ),
+    ).toBe('该邮箱关联了多个账号，请使用浏览器授权登录');
+    expect(
+      formatNativeAuthErrorMessage(
+        new GatewayError('This email address is not allowed by the administrator\'s email policy.', 'http_400', 400),
+        'zh-CN',
+      ),
+    ).toBe('该邮箱域名暂不支持登录，请更换邮箱或使用其他方式');
     expect(formatNativeAuthErrorMessage(new Error('中文错误'), 'en')).toBe(
       'Sign-in failed. Please try again.',
     );
+    expect(() => parseNativeAuthLoginResponse(null, 'en')).toThrow(
+      'Unexpected sign-in response. Please try again.',
+    );
+    expect(parseNativeAuthLoginResponse({ data: { require_verification: true } }, 'en')).toEqual({
+      kind: 'mfa_required',
+      message: 'Two-factor authentication is enabled. Please sign in via browser.',
+    });
   });
 
   it('normalizes, validates, and masks mainland China mobile numbers and OTP codes', () => {

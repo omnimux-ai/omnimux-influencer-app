@@ -191,6 +191,7 @@ export interface SelfUserInfo {
   };
   phone_masked?: string;
   email_masked?: string;
+  email?: string;
   wechat_open_bound?: boolean;
   google_bound?: boolean;
   apple_bound?: boolean;
