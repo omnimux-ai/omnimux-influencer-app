@@ -266,7 +266,7 @@ describe('styling-labels-en display label coverage', () => {
     expect(getStylingAspectRatioLabelLocalized('auto', '自动', 'zh-CN')).toBe('自动');
 
     // 3. Global billing pack copy uses Gems consistently and weekly pricing localizes cleanly.
-    const catalogSrc = await readRepoText('src/services/api/starmiro-catalog.ts');
+    const catalogSrc = await readRepoText('src/domain/influencer/app-billing.ts');
     const globalAddonStart = catalogSrc.indexOf('export const GLOBAL_ADDON_PACK_PRODUCTS:');
     const globalAddonEnd = catalogSrc.indexOf('];', globalAddonStart);
     expect(globalAddonStart).toBeGreaterThan(-1);

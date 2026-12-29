@@ -9,11 +9,6 @@ import { getActiveLocaleSnapshot } from './active-locale';
 import { EN_MESSAGES } from './en';
 import { ZH_CN_MESSAGES, type MessageKey } from './zh-CN';
 
-const CATALOGS: Readonly<Record<AppLocale, Readonly<Record<MessageKey, string>>>> = {
-  'zh-CN': ZH_CN_MESSAGES,
-  en: EN_MESSAGES,
-};
-
 /**
  * Pure-TS message translator safe to import in stores, services, and Node/Bun tests
  * without pulling in `react-native` or Zustand store modules.
@@ -24,8 +19,9 @@ export function translate(
   params?: Readonly<Record<string, string | number>>,
   editionOverride?: AppEdition,
 ): string {
-  const catalog = CATALOGS[locale] ?? CATALOGS['zh-CN'];
-  const template = catalog[key] ?? ZH_CN_MESSAGES[key];
+  // Keep catalog lookups inside translate() so Metro inlineRequires skips loading inactive locales.
+  const template =
+    locale === 'en' ? (EN_MESSAGES[key] ?? ZH_CN_MESSAGES[key]) : ZH_CN_MESSAGES[key];
   const needsBrand = template.includes('{{brand}}') && params?.brand === undefined;
   const resolvedParams = needsBrand
     ? {

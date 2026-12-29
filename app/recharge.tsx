@@ -18,6 +18,7 @@ import { getAppEdition, getDefaultCurrency, getPrivacyPolicyUrl, getTermsOfUseUr
 import {
   collectCatalogAppleProductIds,
   formatShortResetDate,
+  getDefaultAppBillingCatalog,
   isNewUserWeeklyEligible,
   resolveProductPrimaryButtonLabel,
   selectRecommendedPlanSku,
@@ -25,7 +26,6 @@ import {
 } from '@/domain/influencer/app-billing';
 import { requiresLoginForAction } from '@/domain/influencer/auth-gate';
 import { useLocale, useT } from '@/i18n';
-import { getDefaultAppBillingCatalog } from '@/services/api/starmiro-catalog';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';

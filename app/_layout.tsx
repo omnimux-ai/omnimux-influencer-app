@@ -8,7 +8,6 @@ import { useEffect, useRef } from 'react';
 import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { FreeMultiviewGuideSheet } from '@/components/onboarding/FreeMultiviewGuideSheet';
 import { OnboardingPortraitReadySheet } from '@/components/onboarding/OnboardingPortraitReadySheet';
 import { InviteBindSheet } from '@/components/referral/InviteBindSheet';
@@ -29,7 +28,6 @@ import { parseTemplateShareLink } from '@/domain/influencer/template-share';
 import { parseShareDeepLink } from '@/native/share-intake';
 import { feedEventQueue } from '@/services/analytics/feed-event-queue';
 import { gatewayApi } from '@/services/api/gateway-client';
-import { clearMemoryThumbnailCache } from '@/services/media/video-thumbnail-service';
 import { StarmiroStoreKit } from '../modules/starmiro-storekit';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { registerSessionPreHydrate, useAuthStore } from '@/stores/auth-store';
@@ -169,7 +167,9 @@ function RootSessionCoordinator() {
         pauseWorkCacheForBackground();
       }
       if (nextState === 'background') {
-        clearMemoryThumbnailCache();
+        void import('@/services/media/video-thumbnail-service')
+          .then((mod) => mod.clearMemoryThumbnailCache())
+          .catch(() => undefined);
         if (Platform.OS !== 'web' && typeof Image.clearMemoryCache === 'function') {
           void Image.clearMemoryCache().catch(() => undefined);
         }
@@ -183,7 +183,9 @@ function RootSessionCoordinator() {
     const memSub =
       typeof AppState.addEventListener === 'function'
         ? AppState.addEventListener('memoryWarning', () => {
-            clearMemoryThumbnailCache({ dropDiskUris: true });
+            void import('@/services/media/video-thumbnail-service')
+              .then((mod) => mod.clearMemoryThumbnailCache({ dropDiskUris: true }))
+              .catch(() => undefined);
             queryClient.clear();
             if (Platform.OS !== 'web' && typeof Image.clearMemoryCache === 'function') {
               void Image.clearMemoryCache().catch(() => undefined);
@@ -221,60 +223,63 @@ function RootSessionCoordinator() {
       if (!incoming) return;
       const wb = useWorkbenchStore.getState();
       if (incoming.kind === 'video') {
-        wb.prepareRemake({
-          video: {
-            uri: incoming.uri,
-            fileName: translate(getActiveLocaleSnapshot(), 'layout.sharedVideoName'),
-            container: 'mp4',
-            durationSec: 12,
-            rawDurationSec: 12,
-            width: 1080,
-            height: 1920,
-            cover: MEDIA_ASSETS.starmiroKpopStage as number,
-          },
-        });
-        const auth = useAuthStore.getState();
-        const cleanSharedUrl = extractReportableRejectedUrl(incoming.uri);
-        if (
-          cleanSharedUrl &&
-          shouldReportLinkTelemetry({
-            dataMode: auth.dataMode,
-            isGuest: auth.isGuest,
-            token: auth.token,
-          }) &&
-          auth.token
-        ) {
-          const clientSurface = Platform.OS;
-          const appVersion = Constants.expoConfig?.version ?? '1.0.0';
-          void gatewayApi
-            .reportLinkImport(
-              auth.token,
-              {
-                entry_point: 'share_extension',
-                url: cleanSharedUrl,
-                source_app: incoming.sourceApp,
-                client_surface: clientSurface,
-                app_version: appVersion,
-              },
-              buildLinkImportTelemetryHeaders({
-                clientSurface,
-                appVersion,
-              }),
-            )
-            .then((res) => {
-              const importId = res?.import_id;
-              if (!isValidResearchImportId(importId)) return;
-              const curr = useWorkbenchStore.getState().refVideo;
-              if (curr && curr.uri === incoming.uri && !curr.sourceImportId) {
-                useWorkbenchStore.setState({
-                  refVideo: { ...curr, sourceImportId: importId },
-                });
-              }
-            })
-            .catch(() => undefined);
-        }
-        useToastStore.getState().show(translate(getActiveLocaleSnapshot(), 'layout.importedRefToast'), 'success');
-        router.push('/remake');
+        void (async () => {
+          const { MEDIA_ASSETS } = await import('@/assets/influencer-media');
+          wb.prepareRemake({
+            video: {
+              uri: incoming.uri,
+              fileName: translate(getActiveLocaleSnapshot(), 'layout.sharedVideoName'),
+              container: 'mp4',
+              durationSec: 12,
+              rawDurationSec: 12,
+              width: 1080,
+              height: 1920,
+              cover: MEDIA_ASSETS.starmiroKpopStage as number,
+            },
+          });
+          const auth = useAuthStore.getState();
+          const cleanSharedUrl = extractReportableRejectedUrl(incoming.uri);
+          if (
+            cleanSharedUrl &&
+            shouldReportLinkTelemetry({
+              dataMode: auth.dataMode,
+              isGuest: auth.isGuest,
+              token: auth.token,
+            }) &&
+            auth.token
+          ) {
+            const clientSurface = Platform.OS;
+            const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+            void gatewayApi
+              .reportLinkImport(
+                auth.token,
+                {
+                  entry_point: 'share_extension',
+                  url: cleanSharedUrl,
+                  source_app: incoming.sourceApp,
+                  client_surface: clientSurface,
+                  app_version: appVersion,
+                },
+                buildLinkImportTelemetryHeaders({
+                  clientSurface,
+                  appVersion,
+                }),
+              )
+              .then((res) => {
+                const importId = res?.import_id;
+                if (!isValidResearchImportId(importId)) return;
+                const curr = useWorkbenchStore.getState().refVideo;
+                if (curr && curr.uri === incoming.uri && !curr.sourceImportId) {
+                  useWorkbenchStore.setState({
+                    refVideo: { ...curr, sourceImportId: importId },
+                  });
+                }
+              })
+              .catch(() => undefined);
+          }
+          useToastStore.getState().show(translate(getActiveLocaleSnapshot(), 'layout.importedRefToast'), 'success');
+          router.push('/remake');
+        })();
       } else {
         wb.prepareStudio('fresh');
         useToastStore.getState().show(translate(getActiveLocaleSnapshot(), 'layout.openedStudioToast'), 'info');

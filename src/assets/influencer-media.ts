@@ -23,7 +23,7 @@ function lazy(key: string, load: () => unknown): ImageSourcePropType {
 }
 
 export const MEDIA_ASSETS = {
-  get brandIcon(): ImageSourcePropType { return lazy('brandIcon', () => require('../../assets/icon.png')); },
+  get brandIcon(): ImageSourcePropType { return lazy('brandIcon', () => require('../../assets/starmiro/brand_icon_small.webp')); },
   get trendUrban(): ImageSourcePropType { return lazy('trendUrban', () => require('../../assets/influencer/8478c38ebbc90e1c.webp')); },
 
   get starmiroModelBase(): ImageSourcePropType { return lazy('starmiroModelBase', () => require('../../assets/starmiro/model_base.webp')); },
