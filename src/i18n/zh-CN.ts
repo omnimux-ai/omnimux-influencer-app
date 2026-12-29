@@ -457,6 +457,8 @@ export const ZH_CN_MESSAGES = {
   'billing.refreshBalanceA11y': '刷新星钻余额',
   'billing.insufficientTitle': '星钻不足',
   'billing.tabSubscription': '会员订阅',
+  'billing.tabCreator': '个人创作',
+  'billing.tabStudio': '专业日更',
   'billing.tabAddon': '星钻加油',
   'billing.benefitsTitle': '专享权益',
   'billing.selectPlan': '选择套餐',
@@ -487,6 +489,13 @@ export const ZH_CN_MESSAGES = {
   'billing.thenPerWeek': '次周起 {{price}}/周',
   'billing.creditsNoRenew': '{{credits}} 星钻 不自动续费',
   'billing.monthlyCredits': '每月 {{credits}} 星钻',
+  'billing.weeklyCredits': '每周 {{credits}} 星钻',
+  'billing.videoEstimateMonthly': '每月约拍 {{count}} 条 10 秒高清视频',
+  'billing.videoEstimateWeekly': '每周约拍 {{count}} 条 10 秒高清视频',
+  'billing.videoEstimateOnce': '{{days}} 天内约拍 {{count}} 条 10 秒高清视频',
+  'billing.approxVideosPerMonth': '约 {{count}} 条/月',
+  'billing.approxVideosPerWeek': '约 {{count}} 条/周',
+  'billing.approxVideosTotal': '约 {{count}} 条',
 
   // Share
   'share.title': '分享模板',

@@ -610,8 +610,9 @@ function formatDerivedCurrencyAmount(
   fallbackCurrency: AppCurrency = 'CNY',
 ): string {
   const safe = Math.max(0, amount);
+  const rounded = Number(safe.toFixed(digits));
   const formatted =
-    stripWholeDecimals && Number.isInteger(safe) ? String(safe) : safe.toFixed(digits);
+    stripWholeDecimals && Number.isInteger(rounded) ? String(rounded) : safe.toFixed(digits);
   const affixes = getPriceCurrencyAffixes(storePrice, fallbackCurrency);
   return `${affixes.prefix}${formatted}${affixes.suffix}`;
 }
@@ -895,7 +896,52 @@ export interface PartitionedSubscriptionCatalog {
   legacyPlans: AppBillingProduct[];
 }
 
-function periodSortRank(period: AppBillingPeriod): number {
+export const FAST_REMAKE_10S_CREDITS = 13;
+
+export function estimateFastRemakeVideosFromCredits(credits: number): number {
+  if (!Number.isFinite(credits) || credits <= 0) {
+    return 0;
+  }
+  return Math.floor(credits / FAST_REMAKE_10S_CREDITS);
+}
+
+export function hasAutoRenewWeeklyCreatorTier(
+  subscriptions: readonly AppBillingProduct[],
+): boolean {
+  return subscriptions.some(
+    (p) =>
+      p.product_type === 'subscription' &&
+      p.benefits.tier_code === 'weekly' &&
+      p.billing_period === 'weekly' &&
+      !isNonRenewingSubscription(p),
+  );
+}
+
+export function shouldUseTierSplitBillingTabs(
+  subscriptions: readonly AppBillingProduct[],
+  me?: AppBillingMe | null,
+): boolean {
+  if (!hasAutoRenewWeeklyCreatorTier(subscriptions)) {
+    return false;
+  }
+  return partitionSubscriptionCatalog(subscriptions, me).tiers.length >= 2;
+}
+
+function periodSortRank(period: AppBillingPeriod, anchorOrder = false): number {
+  if (anchorOrder) {
+    switch (period) {
+      case 'yearly':
+        return 1;
+      case 'weekly':
+        return 2;
+      case 'monthly':
+        return 3;
+      case 'quarterly':
+        return 4;
+      default:
+        return 9;
+    }
+  }
   switch (period) {
     case 'monthly':
       return 1;
@@ -914,7 +960,7 @@ function periodSortRank(period: AppBillingPeriod): number {
  * when connected to an older Gateway returning v2 weekly/quarterly/yearly SKUs.
  */
 export function partitionSubscriptionCatalog(
-  subscriptions: AppBillingProduct[],
+  subscriptions: readonly AppBillingProduct[],
   me?: AppBillingMe | null,
 ): PartitionedSubscriptionCatalog {
   const starterCandidate = subscriptions.find(
@@ -928,9 +974,14 @@ export function partitionSubscriptionCatalog(
       ? starterCandidate
       : null;
 
+  const hasWeeklyAutoRenew = hasAutoRenewWeeklyCreatorTier(subscriptions);
   const weeklyPlans = subscriptions
     .filter((p) => p.benefits.tier_code === 'weekly')
-    .sort((a, b) => periodSortRank(a.billing_period) - periodSortRank(b.billing_period));
+    .sort(
+      (a, b) =>
+        periodSortRank(a.billing_period, hasWeeklyAutoRenew) -
+        periodSortRank(b.billing_period, hasWeeklyAutoRenew),
+    );
   const dailyPlans = subscriptions
     .filter((p) => p.benefits.tier_code === 'daily')
     .sort((a, b) => periodSortRank(a.billing_period) - periodSortRank(b.billing_period));
@@ -1032,13 +1083,27 @@ export function selectRecommendedPlanSku(
     return starterPass.sku_code;
   }
   if (tiers.length > 0) {
+    const creatorWeekly = eligibleSubs.find(
+      (s) =>
+        s.benefits.tier_code === 'weekly' &&
+        s.billing_period === 'weekly' &&
+        !isNonRenewingSubscription(s),
+    );
+    const weeklyYearly = eligibleSubs.find((s) => s.sku_code === 'starmiro_weekly_cadence_yearly');
+    const weeklyMonthly = eligibleSubs.find(
+      (s) => s.sku_code === 'starmiro_weekly_cadence_monthly',
+    );
+    const dailyMonthly = eligibleSubs.find((s) => s.sku_code === 'starmiro_daily_cadence_monthly');
     if (
       currentSkuCode === 'starmiro_new_user_weekly' ||
+      currentSkuCode === 'starmiro_weekly_cadence_weekly' ||
       currentSkuCode === 'starmiro_weekly_cadence_monthly'
     ) {
-      const target =
-        eligibleSubs.find((s) => s.sku_code === 'starmiro_weekly_cadence_yearly') ??
-        eligibleSubs.find((s) => s.sku_code === 'starmiro_weekly_cadence_monthly');
+      const target = weeklyYearly ?? weeklyMonthly;
+      if (target) return target.sku_code;
+    }
+    if (currentSkuCode === 'starmiro_weekly_cadence_yearly' && creatorWeekly) {
+      const target = dailyMonthly ?? weeklyYearly;
       if (target) return target.sku_code;
     }
     if (
@@ -1046,13 +1111,12 @@ export function selectRecommendedPlanSku(
       currentSkuCode === 'starmiro_daily_cadence_yearly'
     ) {
       const target =
-        eligibleSubs.find((s) => s.sku_code === 'starmiro_daily_cadence_yearly') ??
-        eligibleSubs.find((s) => s.sku_code === 'starmiro_daily_cadence_monthly');
+        eligibleSubs.find((s) => s.sku_code === 'starmiro_daily_cadence_yearly') ?? dailyMonthly;
       if (target) return target.sku_code;
     }
-    const weeklyMonthly = eligibleSubs.find(
-      (s) => s.sku_code === 'starmiro_weekly_cadence_monthly',
-    );
+    if (!currentSkuCode && creatorWeekly) {
+      return weeklyYearly?.sku_code ?? creatorWeekly.sku_code;
+    }
     return (
       weeklyMonthly?.sku_code ??
       tiers[0]?.plans.find((p) => isNewUserWeeklyEligible(p, me))?.sku_code ??
@@ -1078,6 +1142,12 @@ export function selectQuickPaywallPlans(
   if (tiers.length === 0) {
     return eligibleSubs.slice(0, 2);
   }
+  const creatorWeekly = eligibleSubs.find(
+    (s) =>
+      s.benefits.tier_code === 'weekly' &&
+      s.billing_period === 'weekly' &&
+      !isNonRenewingSubscription(s),
+  );
   const weeklyMonthly = eligibleSubs.find((s) => s.sku_code === 'starmiro_weekly_cadence_monthly');
   const weeklyYearly = eligibleSubs.find((s) => s.sku_code === 'starmiro_weekly_cadence_yearly');
   const dailyMonthly = eligibleSubs.find((s) => s.sku_code === 'starmiro_daily_cadence_monthly');
@@ -1087,7 +1157,10 @@ export function selectQuickPaywallPlans(
       (p): p is AppBillingProduct => Boolean(p),
     );
   }
-  if (currentSkuCode === 'starmiro_weekly_cadence_monthly') {
+  if (
+    currentSkuCode === 'starmiro_weekly_cadence_weekly' ||
+    currentSkuCode === 'starmiro_weekly_cadence_monthly'
+  ) {
     return [weeklyYearly, dailyMonthly].filter((p): p is AppBillingProduct => Boolean(p));
   }
   if (currentSkuCode === 'starmiro_weekly_cadence_yearly') {
@@ -1098,6 +1171,9 @@ export function selectQuickPaywallPlans(
   }
   if (currentSkuCode === 'starmiro_daily_cadence_yearly') {
     return [];
+  }
+  if (creatorWeekly) {
+    return [weeklyYearly, creatorWeekly].filter((p): p is AppBillingProduct => Boolean(p));
   }
   return [weeklyMonthly, dailyMonthly].filter((p): p is AppBillingProduct => Boolean(p));
 }
@@ -1315,10 +1391,17 @@ export function formatPlanCardSubLabel(
 export function formatPlanCardTitle(
   product: AppBillingProduct,
   locale: AppLocale = 'zh-CN',
+  compactTierScoped = false,
 ): string {
   const isEn = locale === 'en';
   if (product.product_type === 'addon_pack') {
     return isEn ? `${product.grant_credits} Gems` : `${product.grant_credits} 星钻`;
+  }
+  if (compactTierScoped) {
+    if (product.billing_period === 'weekly') return isEn ? 'Weekly' : '包周';
+    if (product.billing_period === 'monthly') return isEn ? 'Monthly' : '包月';
+    if (product.billing_period === 'yearly') return isEn ? 'Yearly' : '包年';
+    if (product.billing_period === 'quarterly') return isEn ? 'Quarterly' : '包季';
   }
   if (
     product.benefits.tier_code === 'starter' ||
@@ -1329,6 +1412,7 @@ export function formatPlanCardTitle(
     return isEn ? 'Starter Week' : '新人周卡';
   }
   if (product.benefits.tier_code === 'weekly') {
+    if (product.billing_period === 'weekly') return isEn ? 'Creator Weekly' : '周更包周';
     if (product.billing_period === 'monthly') return isEn ? 'Creator Monthly' : '周更包月';
     if (product.billing_period === 'yearly') return isEn ? 'Creator Yearly' : '周更包年';
     if (product.billing_period === 'quarterly') return isEn ? 'Creator Quarterly' : '周更包季';
@@ -1403,6 +1487,9 @@ export function formatPlanCardFooterLabel(
     const reg = resolveProductRegularDisplayPrice(product, storePrices, fallbackCurrency);
     return isEn ? `Then ${reg}/wk` : `次周 ${reg}/周`;
   }
+  if (product.billing_period === 'weekly') {
+    return isEn ? 'Billed weekly' : '按周续费';
+  }
   if (product.billing_period === 'yearly') {
     const monthlyText = formatYearlyMonthlyAverage(product, storePrices, locale, fallbackCurrency);
     if (monthlyPeer) {
@@ -1419,7 +1506,11 @@ export function formatPlanCardFooterLabel(
         const peerAmount = peerStore ? peerStore.price : monthlyPeer.price_cents / 100;
         if (peerAmount > 0 && peerAmount * 12 > amount) {
           const savePct = Math.round((1 - amount / (peerAmount * 12)) * 100);
-          return isEn ? `${monthlyText} Save ${savePct}%` : `${monthlyText} 省 ${savePct}%`;
+          if (isEn) {
+            const compactMonthly = `${formatDerivedCurrencyAmount(amount / 12, storePrice, 1, true, fallbackCurrency)}/mo`;
+            return `${compactMonthly} Save ${savePct}%`;
+          }
+          return `${monthlyText} 省 ${savePct}%`;
         }
       }
     }
@@ -1690,49 +1781,6 @@ const CN_SKU_OVERLAYS: Readonly<Record<string, EditionSkuOverlay>> = {
   },
 };
 
-const GLOBAL_SKU_OVERLAYS: Readonly<Record<string, EditionSkuOverlay>> = {
-  starmiro_new_user_weekly: {
-    title: 'Starter 7-Day Pass',
-    subtitle: '7-day access, 100 Gems, no auto-renewal',
-    price_cents: 499,
-  },
-  starmiro_weekly_cadence_monthly: {
-    title: 'Creator Monthly',
-    subtitle: '3 to 5 videos weekly, 300 Gems per month',
-    price_cents: 1999,
-  },
-  starmiro_weekly_cadence_yearly: {
-    title: 'Creator Yearly',
-    subtitle: '300 Gems refreshed monthly, 1 free 2K multi-view each quarter',
-    price_cents: 14999,
-  },
-  starmiro_daily_cadence_monthly: {
-    title: 'Studio Monthly',
-    subtitle: 'Daily video cadence, 600 Gems monthly, priority queue',
-    price_cents: 3499,
-  },
-  starmiro_daily_cadence_yearly: {
-    title: 'Studio Yearly',
-    subtitle: '600 Gems refreshed monthly, 2 free 2K multi-views each quarter',
-    price_cents: 27999,
-  },
-  starmiro_pack_90: {
-    title: '90 Gems Pack',
-    subtitle: 'Never expires, use anytime',
-    price_cents: 699,
-  },
-  starmiro_pack_260: {
-    title: '260 Gems Pack',
-    subtitle: 'Never expires, use anytime',
-    price_cents: 1899,
-  },
-  starmiro_pack_620: {
-    title: '620 Gems Pack',
-    subtitle: 'Never expires, use anytime',
-    price_cents: 4199,
-  },
-};
-
 function buildEditionBillingProducts(
   bases: readonly SharedSkuBase[],
   overlays: Readonly<Record<string, EditionSkuOverlay>>,
@@ -1792,19 +1840,237 @@ export const DEFAULT_APP_BILLING_CATALOG: AppBillingCatalog = {
   addon_packs: ADDON_PACK_PRODUCTS,
 };
 
-export const GLOBAL_SUBSCRIPTION_PLANS: AppBillingProduct[] = buildEditionBillingProducts(
-  SHARED_SUBSCRIPTION_SKU_BASES,
-  GLOBAL_SKU_OVERLAYS,
-  'USD',
-  'com.starmiro.app',
-);
+export const GLOBAL_SUBSCRIPTION_PLANS: AppBillingProduct[] = [
+  {
+    id: 1,
+    sku_code: 'starmiro_weekly_cadence_yearly',
+    product_type: 'subscription',
+    billing_period: 'yearly',
+    title: 'Creator Yearly',
+    subtitle: '200 Gems/mo (~15 HD videos), 1 free 2K multi-view quarterly',
+    currency: 'USD',
+    price_cents: 9999,
+    intro_price_cents: 0,
+    intro_period: '',
+    grant_quota: 10_000_000,
+    grant_credits: 200,
+    allowance_reset_interval: 'monthly',
+    benefits: {
+      daily_free_styling_1k: 5,
+      unlimited_image_upscale: true,
+      image_upscale_daily_soft_cap: 50,
+      quarterly_free_multiview: 1,
+      max_identities: 10,
+      priority_queue: false,
+      tier_code: 'weekly',
+    },
+    apple_product_id: 'com.starmiro.app.sub.weekly_cadence.yearly',
+    status: 'active',
+    sort_order: 10,
+    version: 2,
+    eligible: true,
+  },
+  {
+    id: 2,
+    sku_code: 'starmiro_weekly_cadence_weekly',
+    product_type: 'subscription',
+    billing_period: 'weekly',
+    title: 'Creator Weekly',
+    subtitle: '80 Gems/wk (~6 HD videos), $4.99 first week',
+    currency: 'USD',
+    price_cents: 999,
+    intro_price_cents: 499,
+    intro_period: 'P1W',
+    grant_quota: 4_000_000,
+    grant_credits: 80,
+    allowance_reset_interval: 'none',
+    benefits: {
+      daily_free_styling_1k: 5,
+      unlimited_image_upscale: true,
+      image_upscale_daily_soft_cap: 50,
+      quarterly_free_multiview: 0,
+      max_identities: 10,
+      priority_queue: false,
+      tier_code: 'weekly',
+    },
+    apple_product_id: 'com.starmiro.app.sub.weekly_cadence.weekly',
+    status: 'active',
+    sort_order: 20,
+    version: 2,
+    eligible: true,
+  },
+  {
+    id: 3,
+    sku_code: 'starmiro_weekly_cadence_monthly',
+    product_type: 'subscription',
+    billing_period: 'monthly',
+    title: 'Creator Monthly',
+    subtitle: '200 Gems/mo (~15 HD videos), flexible monthly billing',
+    currency: 'USD',
+    price_cents: 1999,
+    intro_price_cents: 0,
+    intro_period: '',
+    grant_quota: 10_000_000,
+    grant_credits: 200,
+    allowance_reset_interval: 'none',
+    benefits: {
+      daily_free_styling_1k: 5,
+      unlimited_image_upscale: true,
+      image_upscale_daily_soft_cap: 50,
+      quarterly_free_multiview: 0,
+      max_identities: 10,
+      priority_queue: false,
+      tier_code: 'weekly',
+    },
+    apple_product_id: 'com.starmiro.app.sub.weekly_cadence.monthly',
+    status: 'active',
+    sort_order: 30,
+    version: 2,
+    eligible: true,
+  },
+  {
+    id: 4,
+    sku_code: 'starmiro_daily_cadence_monthly',
+    product_type: 'subscription',
+    billing_period: 'monthly',
+    title: 'Studio Monthly',
+    subtitle: '450 Gems/mo (~34 HD videos), priority queue',
+    currency: 'USD',
+    price_cents: 3499,
+    intro_price_cents: 0,
+    intro_period: '',
+    grant_quota: 22_500_000,
+    grant_credits: 450,
+    allowance_reset_interval: 'none',
+    benefits: {
+      daily_free_styling_1k: 10,
+      unlimited_image_upscale: true,
+      image_upscale_daily_soft_cap: 50,
+      quarterly_free_multiview: 0,
+      max_identities: 30,
+      priority_queue: true,
+      tier_code: 'daily',
+    },
+    apple_product_id: 'com.starmiro.app.sub.daily_cadence.monthly',
+    status: 'active',
+    sort_order: 40,
+    version: 2,
+    eligible: true,
+  },
+  {
+    id: 5,
+    sku_code: 'starmiro_daily_cadence_yearly',
+    product_type: 'subscription',
+    billing_period: 'yearly',
+    title: 'Studio Yearly',
+    subtitle: '450 Gems/mo (~34 HD videos), 2 free 2K multi-views quarterly',
+    currency: 'USD',
+    price_cents: 23999,
+    intro_price_cents: 0,
+    intro_period: '',
+    grant_quota: 22_500_000,
+    grant_credits: 450,
+    allowance_reset_interval: 'monthly',
+    benefits: {
+      daily_free_styling_1k: 10,
+      unlimited_image_upscale: true,
+      image_upscale_daily_soft_cap: 50,
+      quarterly_free_multiview: 2,
+      max_identities: 30,
+      priority_queue: true,
+      tier_code: 'daily',
+    },
+    apple_product_id: 'com.starmiro.app.sub.daily_cadence.yearly',
+    status: 'active',
+    sort_order: 50,
+    version: 2,
+    eligible: true,
+  },
+];
 
-export const GLOBAL_ADDON_PACK_PRODUCTS: AppBillingProduct[] = buildEditionBillingProducts(
-  SHARED_ADDON_PACK_SKU_BASES,
-  GLOBAL_SKU_OVERLAYS,
-  'USD',
-  'com.starmiro.app',
-);
+export const GLOBAL_ADDON_PACK_PRODUCTS: AppBillingProduct[] = [
+  {
+    id: 101,
+    sku_code: 'starmiro_pack_50',
+    product_type: 'addon_pack',
+    billing_period: 'once',
+    title: '50 Gems Pack',
+    subtitle: 'Never expires (~3 HD videos)',
+    currency: 'USD',
+    price_cents: 499,
+    intro_price_cents: 0,
+    intro_period: '',
+    grant_quota: 2_500_000,
+    grant_credits: 50,
+    allowance_reset_interval: 'none',
+    benefits: {
+      daily_free_styling_1k: 0,
+      unlimited_image_upscale: false,
+      image_upscale_daily_soft_cap: 0,
+      quarterly_free_multiview: 0,
+      max_identities: 0,
+      priority_queue: false,
+    },
+    apple_product_id: 'com.starmiro.app.pack.50',
+    status: 'active',
+    sort_order: 110,
+    version: 2,
+  },
+  {
+    id: 102,
+    sku_code: 'starmiro_pack_160',
+    product_type: 'addon_pack',
+    billing_period: 'once',
+    title: '160 Gems Pack',
+    subtitle: 'Never expires (~12 HD videos)',
+    currency: 'USD',
+    price_cents: 1499,
+    intro_price_cents: 0,
+    intro_period: '',
+    grant_quota: 8_000_000,
+    grant_credits: 160,
+    allowance_reset_interval: 'none',
+    benefits: {
+      daily_free_styling_1k: 0,
+      unlimited_image_upscale: false,
+      image_upscale_daily_soft_cap: 0,
+      quarterly_free_multiview: 0,
+      max_identities: 0,
+      priority_queue: false,
+    },
+    apple_product_id: 'com.starmiro.app.pack.160',
+    status: 'active',
+    sort_order: 120,
+    version: 2,
+  },
+  {
+    id: 103,
+    sku_code: 'starmiro_pack_480',
+    product_type: 'addon_pack',
+    billing_period: 'once',
+    title: '480 Gems Pack',
+    subtitle: 'Never expires (~36 HD videos)',
+    currency: 'USD',
+    price_cents: 3999,
+    intro_price_cents: 0,
+    intro_period: '',
+    grant_quota: 24_000_000,
+    grant_credits: 480,
+    allowance_reset_interval: 'none',
+    benefits: {
+      daily_free_styling_1k: 0,
+      unlimited_image_upscale: false,
+      image_upscale_daily_soft_cap: 0,
+      quarterly_free_multiview: 0,
+      max_identities: 0,
+      priority_queue: false,
+    },
+    apple_product_id: 'com.starmiro.app.pack.480',
+    status: 'active',
+    sort_order: 130,
+    version: 2,
+  },
+];
 
 export const GLOBAL_APP_BILLING_CATALOG: AppBillingCatalog = {
   enabled: true,

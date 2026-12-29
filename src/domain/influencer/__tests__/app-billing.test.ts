@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  DEFAULT_APP_BILLING_CATALOG,
+  GLOBAL_ADDON_PACK_PRODUCTS,
+  GLOBAL_APP_BILLING_CATALOG,
+  GLOBAL_SUBSCRIPTION_PLANS,
   buildSubscriptionBenefitGrid,
   buildSubscriptionPlanCards,
   canUseFreeOnboardingMultiview,
   canUseFreeOnboardingSingleView,
   collectCatalogAppleProductIds,
+  estimateFastRemakeVideosFromCredits,
   findMonthlyPeerPlan,
   isFreeOnboardingPortraitEligible,
   formatBillingRenewalDisclosure,
@@ -18,8 +23,7 @@ import {
   formatWeeklyEquivalent,
   formatWeeklyEquivalentCny,
   formatYearlyMonthlyAverage,
-  GLOBAL_ADDON_PACK_PRODUCTS,
-  GLOBAL_SUBSCRIPTION_PLANS,
+  hasAutoRenewWeeklyCreatorTier,
   indexStoreKitProducts,
   isNewUserWeeklyEligible,
   isNonRenewingSubscription,
@@ -37,6 +41,7 @@ import {
   shouldPromptFreeOnboardingMultiview,
   shouldShowDailyFreeStylingBadge,
   shouldShowUnlimitedImageUpscaleBadge,
+  shouldUseTierSplitBillingTabs,
   splitDisplayPrice,
   syncBillingCatalogEligibility,
   type AppBillingCatalog,
@@ -1459,7 +1464,7 @@ describe('app-billing domain helpers', () => {
   it('prevents currency mixing when StoreKit returns only a partial non-fallback storefront response', async () => {
     const partialCnyPrices = indexStoreKitProducts([
       {
-        id: 'com.starmiro.app.pass.weekly.newuser',
+        id: 'com.starmiro.app.sub.weekly_cadence.weekly',
         displayPrice: '¥38.00',
         price: 38,
         currencyCode: 'CNY',
@@ -1467,7 +1472,7 @@ describe('app-billing domain helpers', () => {
     ]);
     const res = resolveConsistentStorePrices(GLOBAL_SUBSCRIPTION_PLANS, partialCnyPrices, 'USD');
     expect(res.storefrontCurrency).toBe('CNY');
-    expect(res.unpricedProductSkus.has('starmiro_new_user_weekly')).toBe(false);
+    expect(res.unpricedProductSkus.has('starmiro_weekly_cadence_weekly')).toBe(false);
     expect(res.unpricedProductSkus.has('starmiro_weekly_cadence_monthly')).toBe(true);
     expect(res.unpricedProductSkus.has('starmiro_weekly_cadence_yearly')).toBe(true);
     expect(res.unpricedProductSkus.has('starmiro_daily_cadence_monthly')).toBe(true);
@@ -1488,13 +1493,13 @@ describe('app-billing domain helpers', () => {
       'USD',
     );
     expect(crossTab.storefrontCurrency).toBe('CNY');
-    expect(crossTab.unpricedProductSkus.has('starmiro_pack_90')).toBe(false);
+    expect(crossTab.unpricedProductSkus.has('starmiro_pack_50')).toBe(false);
     expect(crossTab.unpricedProductSkus.has('starmiro_weekly_cadence_monthly')).toBe(true);
 
     // Partial EUR storefront response against USD fallback also marks missing SKUs unpriced.
     const partialEur = indexStoreKitProducts([
       {
-        id: 'com.starmiro.app.pass.weekly.newuser',
+        id: 'com.starmiro.app.sub.weekly_cadence.weekly',
         displayPrice: '4,99 €',
         price: 4.99,
         currencyCode: 'EUR',
@@ -1518,7 +1523,7 @@ describe('app-billing domain helpers', () => {
     // Same-currency partial response or missing/null store prices do not suppress fallback pricing.
     const partialUsd = indexStoreKitProducts([
       {
-        id: 'com.starmiro.app.pass.weekly.newuser',
+        id: 'com.starmiro.app.sub.weekly_cadence.weekly',
         displayPrice: '$4.99',
         price: 4.99,
         currencyCode: 'USD',
@@ -1537,4 +1542,231 @@ describe('app-billing domain helpers', () => {
     expect(rechargeSrc).toContain('resolveConsistentStorePrices(');
     expect(paywallSrc).toContain('resolveConsistentStorePrices(');
   });
+
+  it('configures Global v2 USD catalog with auto-renew weekly intro offer, Studio tier, and premium add-on packs', () => {
+    expect(GLOBAL_APP_BILLING_CATALOG.allow_gateway_wallet_fallback).toBe(false);
+    expect(hasAutoRenewWeeklyCreatorTier(GLOBAL_SUBSCRIPTION_PLANS)).toBe(true);
+    expect(shouldUseTierSplitBillingTabs(GLOBAL_SUBSCRIPTION_PLANS, baseMe)).toBe(true);
+    expect(hasAutoRenewWeeklyCreatorTier(DEFAULT_APP_BILLING_CATALOG.subscriptions)).toBe(false);
+    expect(shouldUseTierSplitBillingTabs(DEFAULT_APP_BILLING_CATALOG.subscriptions, baseMe)).toBe(false);
+    expect(shouldUseTierSplitBillingTabs([baseProduct], baseMe)).toBe(false);
+
+    // Every Global SKU preserves raw quota parity (50,000 quota per Gem) and USD currency.
+    for (const item of [...GLOBAL_SUBSCRIPTION_PLANS, ...GLOBAL_ADDON_PACK_PRODUCTS]) {
+      expect(item.currency).toBe('USD');
+      expect(item.apple_product_id).toMatch(/^com\.starmiro\.app\./);
+      expect(item.grant_quota).toBe(item.grant_credits * 50_000);
+      expect(item.title).not.toMatch(/[\u4e00-\u9fff·✦]/);
+      expect(item.subtitle).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    }
+
+    const bySku = new Map(
+      [...GLOBAL_SUBSCRIPTION_PLANS, ...GLOBAL_ADDON_PACK_PRODUCTS].map((p) => [p.sku_code, p]),
+    );
+    expect(bySku.get('starmiro_weekly_cadence_yearly')).toMatchObject({
+      price_cents: 9999,
+      grant_credits: 200,
+      billing_period: 'yearly',
+      allowance_reset_interval: 'monthly',
+      apple_product_id: 'com.starmiro.app.sub.weekly_cadence.yearly',
+    });
+    expect(bySku.get('starmiro_weekly_cadence_weekly')).toMatchObject({
+      price_cents: 999,
+      intro_price_cents: 499,
+      intro_period: 'P1W',
+      grant_credits: 80,
+      billing_period: 'weekly',
+      apple_product_id: 'com.starmiro.app.sub.weekly_cadence.weekly',
+    });
+    expect(bySku.get('starmiro_weekly_cadence_monthly')).toMatchObject({
+      price_cents: 1999,
+      grant_credits: 200,
+      billing_period: 'monthly',
+      apple_product_id: 'com.starmiro.app.sub.weekly_cadence.monthly',
+    });
+    expect(bySku.get('starmiro_daily_cadence_monthly')).toMatchObject({
+      price_cents: 3499,
+      grant_credits: 450,
+      billing_period: 'monthly',
+      apple_product_id: 'com.starmiro.app.sub.daily_cadence.monthly',
+    });
+    expect(bySku.get('starmiro_daily_cadence_yearly')).toMatchObject({
+      price_cents: 23999,
+      grant_credits: 450,
+      billing_period: 'yearly',
+      allowance_reset_interval: 'monthly',
+      apple_product_id: 'com.starmiro.app.sub.daily_cadence.yearly',
+    });
+    expect(bySku.get('starmiro_pack_50')).toMatchObject({
+      price_cents: 499,
+      grant_credits: 50,
+      apple_product_id: 'com.starmiro.app.pack.50',
+    });
+    expect(bySku.get('starmiro_pack_160')).toMatchObject({
+      price_cents: 1499,
+      grant_credits: 160,
+      apple_product_id: 'com.starmiro.app.pack.160',
+    });
+    expect(bySku.get('starmiro_pack_480')).toMatchObject({
+      price_cents: 3999,
+      grant_credits: 480,
+      apple_product_id: 'com.starmiro.app.pack.480',
+    });
+
+    // Global add-on pack per-gem pricing stays strictly above subscriptions (no cannibalization).
+    expect(estimateFastRemakeVideosFromCredits(50)).toBe(3);
+    expect(estimateFastRemakeVideosFromCredits(80)).toBe(6);
+    expect(estimateFastRemakeVideosFromCredits(160)).toBe(12);
+    expect(estimateFastRemakeVideosFromCredits(200)).toBe(15);
+    expect(estimateFastRemakeVideosFromCredits(450)).toBe(34);
+    expect(estimateFastRemakeVideosFromCredits(480)).toBe(36);
+    expect(estimateFastRemakeVideosFromCredits(0)).toBe(0);
+    expect(estimateFastRemakeVideosFromCredits(-10)).toBe(0);
+
+    // Global partition order anchors Creator as Yearly -> Weekly -> Monthly and Studio as Monthly -> Yearly.
+    const part = partitionSubscriptionCatalog(GLOBAL_SUBSCRIPTION_PLANS, baseMe);
+    expect(part.starterPass).toBeNull();
+    expect(part.tiers.map((t) => t.id)).toEqual(['weekly', 'daily']);
+    expect(part.tiers[0]?.plans.map((p) => p.sku_code)).toEqual([
+      'starmiro_weekly_cadence_yearly',
+      'starmiro_weekly_cadence_weekly',
+      'starmiro_weekly_cadence_monthly',
+    ]);
+    expect(part.tiers[1]?.plans.map((p) => p.sku_code)).toEqual([
+      'starmiro_daily_cadence_monthly',
+      'starmiro_daily_cadence_yearly',
+    ]);
+
+    // CN partition order remains Monthly -> Yearly with starter pass intact.
+    const cnPart = partitionSubscriptionCatalog(DEFAULT_APP_BILLING_CATALOG.subscriptions, baseMe);
+    expect(cnPart.starterPass?.sku_code).toBe('starmiro_new_user_weekly');
+    expect(cnPart.tiers[0]?.plans.map((p) => p.sku_code)).toEqual([
+      'starmiro_weekly_cadence_monthly',
+      'starmiro_weekly_cadence_yearly',
+    ]);
+
+    // Recommendation & 2-card quick paywall upgrade funnel for Global users.
+    expect(selectRecommendedPlanSku(GLOBAL_SUBSCRIPTION_PLANS, null, baseMe)).toBe(
+      'starmiro_weekly_cadence_yearly',
+    );
+    expect(
+      selectRecommendedPlanSku(GLOBAL_SUBSCRIPTION_PLANS, 'starmiro_weekly_cadence_weekly', baseMe),
+    ).toBe('starmiro_weekly_cadence_yearly');
+    expect(
+      selectRecommendedPlanSku(GLOBAL_SUBSCRIPTION_PLANS, 'starmiro_weekly_cadence_yearly', baseMe),
+    ).toBe('starmiro_daily_cadence_monthly');
+    expect(selectQuickPaywallPlans(GLOBAL_SUBSCRIPTION_PLANS, baseMe).map((p) => p.sku_code)).toEqual([
+      'starmiro_weekly_cadence_yearly',
+      'starmiro_weekly_cadence_weekly',
+    ]);
+    expect(
+      selectQuickPaywallPlans(
+        GLOBAL_SUBSCRIPTION_PLANS,
+        baseMe,
+        'starmiro_weekly_cadence_weekly',
+      ).map((p) => p.sku_code),
+    ).toEqual(['starmiro_weekly_cadence_yearly', 'starmiro_daily_cadence_monthly']);
+    expect(
+      selectQuickPaywallPlans(
+        GLOBAL_SUBSCRIPTION_PLANS,
+        baseMe,
+        'starmiro_daily_cadence_yearly',
+      ),
+    ).toEqual([]);
+
+    const creatorYearly = bySku.get('starmiro_weekly_cadence_yearly')!;
+    const creatorWeekly = bySku.get('starmiro_weekly_cadence_weekly')!;
+    const creatorMonthly = bySku.get('starmiro_weekly_cadence_monthly')!;
+    const studioMonthly = bySku.get('starmiro_daily_cadence_monthly')!;
+    const studioYearly = bySku.get('starmiro_daily_cadence_yearly')!;
+    const pack50 = bySku.get('starmiro_pack_50')!;
+    const pack160 = bySku.get('starmiro_pack_160')!;
+    const pack480 = bySku.get('starmiro_pack_480')!;
+
+    expect(formatPlanCardTitle(creatorYearly, 'en', true)).toBe('Yearly');
+    expect(formatPlanCardTitle(creatorWeekly, 'en', true)).toBe('Weekly');
+    expect(formatPlanCardTitle(creatorMonthly, 'en', true)).toBe('Monthly');
+    expect(formatPlanCardTitle(creatorYearly, 'en')).toBe('Creator Yearly');
+    expect(formatPlanCardTitle(creatorWeekly, 'en')).toBe('Creator Weekly');
+    expect(formatPlanCardTitle(creatorMonthly, 'en')).toBe('Creator Monthly');
+    expect(formatPlanCardTitle(creatorWeekly, 'zh-CN')).toBe('周更包周');
+    expect(formatPlanCardTitle(creatorWeekly, 'zh-CN', true)).toBe('包周');
+
+    expect(formatPlanCardFooterLabel(creatorYearly, creatorMonthly, null, 'en', 'USD')).toBe(
+      '$8.3/mo Save 58%',
+    );
+    expect(formatPlanCardFooterLabel(studioYearly, studioMonthly, null, 'en', 'USD')).toBe(
+      '$20/mo Save 43%',
+    );
+    expect(formatPlanCardFooterLabel(creatorWeekly, null, null, 'en', 'USD')).toBe('Then $9.99/wk');
+    expect(formatPlanCardFooterLabel(pack50, null, null, 'en', 'USD')).toBe('$0.10/gem');
+    expect(formatPlanCardFooterLabel(pack160, null, null, 'en', 'USD')).toBe('$0.09/gem');
+    expect(formatPlanCardFooterLabel(pack480, null, null, 'en', 'USD')).toBe('$0.08/gem');
+    expect(formatYearlyMonthlyAverage(studioYearly, null, 'en', 'USD')).toBe('$20/mo avg');
+    expect(formatProductPrimaryLabelCheck(creatorWeekly)).toBe('$4.99 1st wk');
+
+    const weeklyDisclosure = formatBillingRenewalDisclosure(creatorWeekly, null, 'en', 'USD');
+    expect(weeklyDisclosure).toContain('$4.99');
+    expect(weeklyDisclosure).toContain('$9.99/week');
+    expect(weeklyDisclosure).not.toMatch(/[\u4e00-\u9fff·✦]/);
+
+    // Returning Global users whose StoreKit SKU omits introOffer see clean non-rounded weekly footer.
+    const returningStorePrices = indexStoreKitProducts([
+      {
+        id: 'com.starmiro.app.sub.weekly_cadence.weekly',
+        displayPrice: '$9.99',
+        price: 9.99,
+        currencyCode: 'USD',
+      },
+      {
+        id: 'com.starmiro.app.sub.weekly_cadence.yearly',
+        displayPrice: '€109.99',
+        price: 109.99,
+        currencyCode: 'EUR',
+      },
+      {
+        id: 'com.starmiro.app.sub.weekly_cadence.monthly',
+        displayPrice: '€21.99',
+        price: 21.99,
+        currencyCode: 'EUR',
+      },
+    ]);
+    expect(formatPlanCardFooterLabel(creatorWeekly, null, returningStorePrices, 'en', 'USD')).toBe(
+      'Billed weekly',
+    );
+    expect(formatPlanCardSubLabel(creatorWeekly, returningStorePrices, 'en', 'USD')).toBe(
+      '80 Gems/wk',
+    );
+    expect(resolveProductPrimaryButtonLabel(creatorWeekly, returningStorePrices, 'en', 'USD')).toBe(
+      '$9.99',
+    );
+    expect(
+      formatPlanCardFooterLabel(creatorYearly, creatorMonthly, returningStorePrices, 'en', 'USD'),
+    ).toBe('€9.2/mo Save 58%');
+
+    const introStorePrices = indexStoreKitProducts([
+      {
+        id: 'com.starmiro.app.sub.weekly_cadence.weekly',
+        displayPrice: '£8.99',
+        price: 8.99,
+        currencyCode: 'GBP',
+        introOffer: {
+          displayPrice: '£4.49',
+          periodValue: 1,
+          periodUnit: 'week',
+          paymentMode: 'payAsYouGo',
+        },
+      },
+    ]);
+    expect(resolveProductPrimaryButtonLabel(creatorWeekly, introStorePrices, 'en', 'USD')).toBe(
+      '£4.49 1st wk',
+    );
+    expect(formatPlanCardFooterLabel(creatorWeekly, null, introStorePrices, 'en', 'USD')).toBe(
+      'Then £8.99/wk',
+    );
+  });
 });
+
+function formatProductPrimaryLabelCheck(product: AppBillingProduct): string {
+  return resolveProductPrimaryButtonLabel(product, null, 'en', 'USD');
+}

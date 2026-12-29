@@ -15,13 +15,17 @@ import { getDefaultCurrency } from '@/config/env';
 import {
   buildSubscriptionBenefitGrid,
   buildSubscriptionPlanCards,
+  estimateFastRemakeVideosFromCredits,
   findMonthlyPeerPlan,
   formatBillingRenewalDisclosure,
   formatPlanCardFooterLabel,
   formatPlanCardSubLabel,
   formatPlanCardTitle,
+  isNonRenewingSubscription,
+  partitionSubscriptionCatalog,
   resolveConsistentStorePrices,
   resolveProductPrimaryDisplayPrice,
+  shouldUseTierSplitBillingTabs,
   splitDisplayPrice,
   type AppBillingMe,
   type AppBillingProduct,
@@ -32,7 +36,7 @@ import { useLocale, useT } from '@/i18n';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
-export type BillingTab = 'subscription' | 'addon_pack';
+export type BillingTab = 'subscription' | 'creator' | 'studio' | 'addon_pack';
 
 const PLAN_RAIL_CARD_WIDTH = 136;
 const PLAN_CARD_GAP = 10;
@@ -101,19 +105,35 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
     reduceMotionRef.current = reduceMotion;
   }, [reduceMotion]);
 
+  const partitioned = useMemo(
+    () => partitionSubscriptionCatalog(subscriptions, billingMe),
+    [billingMe, subscriptions],
+  );
+  const tierSplitMode = useMemo(
+    () => shouldUseTierSplitBillingTabs(subscriptions, billingMe),
+    [billingMe, subscriptions],
+  );
   const subscriptionCards = useMemo(
     () => buildSubscriptionPlanCards(subscriptions, billingMe),
     [subscriptions, billingMe],
   );
-  const items = tab === 'subscription' ? subscriptionCards : addonPacks;
+  const isTierScopedTab = tab === 'creator' || tab === 'studio';
+  const items =
+    tab === 'addon_pack'
+      ? addonPacks
+      : tab === 'creator'
+        ? partitioned.tiers.find((tier) => tier.id === 'weekly')?.plans ?? []
+        : tab === 'studio'
+          ? partitioned.tiers.find((tier) => tier.id === 'daily')?.plans ?? []
+          : subscriptionCards;
   const priceResolution = useMemo(
     () =>
       resolveConsistentStorePrices(
-        [...subscriptionCards, ...addonPacks],
+        [...subscriptions, ...addonPacks],
         storePrices,
         fallbackCurrency,
       ),
-    [addonPacks, fallbackCurrency, storePrices, subscriptionCards],
+    [addonPacks, fallbackCurrency, storePrices, subscriptions],
   );
   const activeProduct: AppBillingProduct | null =
     items.find((p) => p.sku_code === selectedSku) ?? items[0] ?? null;
@@ -125,9 +145,24 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
     : -1;
 
   const benefitItems =
-    tab === 'subscription' && activeProduct
+    tab !== 'addon_pack' && activeProduct
       ? buildSubscriptionBenefitGrid(activeProduct, locale)
       : [];
+  const activeVideoEstimate =
+    tab !== 'addon_pack' && activeProduct
+      ? estimateFastRemakeVideosFromCredits(activeProduct.grant_credits)
+      : 0;
+  const activeVideoEstimateLabel =
+    activeProduct && activeVideoEstimate > 0
+      ? isNonRenewingSubscription(activeProduct)
+        ? t('billing.videoEstimateOnce', {
+            count: activeVideoEstimate,
+            days: activeProduct.benefits.duration_days || 7,
+          })
+        : activeProduct.billing_period === 'weekly'
+          ? t('billing.videoEstimateWeekly', { count: activeVideoEstimate })
+          : t('billing.videoEstimateMonthly', { count: activeVideoEstimate })
+      : '';
 
   const scrollCardIntoView = useCallback((index: number, count: number, animated: boolean) => {
     if (index < 0 || count <= 3 || railWidthRef.current <= 0) {
@@ -177,9 +212,9 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
     const priceParts = primaryPrice
       ? splitDisplayPrice(primaryPrice.displayPrice)
       : { raw: '--', prefix: '', amount: '--', suffix: '' };
-    const cardTitle = formatPlanCardTitle(product, locale);
+    const cardTitle = formatPlanCardTitle(product, locale, isTierScopedTab);
     const monthlyPeer =
-      tab === 'subscription' ? findMonthlyPeerPlan(product, subscriptions) : null;
+      tab !== 'addon_pack' ? findMonthlyPeerPlan(product, subscriptions) : null;
     const subLabel = formatPlanCardSubLabel(product, storePrices, locale, fallbackCurrency);
     const footerLabel = isUnavailable
       ? t('billing.priceUnavailableShort')
@@ -271,6 +306,8 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
                 { color: selected ? accent.onPrimary : COLORS.textSecondary },
               ]}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
             >
               {footerLabel}
             </Text>
@@ -285,10 +322,18 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
       <SegmentedTrack<BillingTab>
         value={tab}
         onChange={onTabChange}
-        options={[
-          { value: 'subscription', label: t('billing.tabSubscription') },
-          { value: 'addon_pack', label: t('billing.tabAddon') },
-        ]}
+        options={
+          tierSplitMode
+            ? [
+                { value: 'creator', label: t('billing.tabCreator') },
+                { value: 'studio', label: t('billing.tabStudio') },
+                { value: 'addon_pack', label: t('billing.tabAddon') },
+              ]
+            : [
+                { value: 'subscription', label: t('billing.tabSubscription') },
+                { value: 'addon_pack', label: t('billing.tabAddon') },
+              ]
+        }
       />
 
       {benefitItems.length > 0 ? (
@@ -328,6 +373,13 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
                 );
               })}
             </View>
+            {activeVideoEstimateLabel ? (
+              <View style={styles.videoEstimateRow}>
+                <Text style={styles.videoEstimateText} numberOfLines={1}>
+                  {activeVideoEstimateLabel}
+                </Text>
+              </View>
+            ) : null}
           </View>
         </View>
       ) : null}
@@ -336,7 +388,7 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
         <View style={styles.sectionHeaderRow}>
           <View style={styles.headerHairline} />
           <Text style={styles.sectionHeaderTitle}>
-            {tab === 'subscription' ? t('billing.selectPlan') : t('billing.selectAddon')}
+            {tab !== 'addon_pack' ? t('billing.selectPlan') : t('billing.selectAddon')}
           </Text>
           <View style={styles.headerHairline} />
         </View>
@@ -408,10 +460,10 @@ export function SubscriptionPaywallSheet(props: SubscriptionPaywallSheetProps) {
 
 const styles = StyleSheet.create({
   root: {
-    gap: 10,
+    gap: 8,
   },
   sectionBlock: {
-    gap: SPACING.sm,
+    gap: 6,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -433,35 +485,49 @@ const styles = StyleSheet.create({
     ...SQUIRCLE,
     borderRadius: RADII.card,
     backgroundColor: COLORS.surfaceCard,
-    paddingVertical: 9,
+    paddingVertical: 7,
     paddingHorizontal: 10,
   },
   benefitGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    rowGap: 8,
+    rowGap: 6,
   },
   benefitCell: {
     width: '33.33%',
     alignItems: 'center',
     paddingHorizontal: 4,
-    gap: 4,
+    gap: 2,
   },
   benefitIconSlot: {
-    height: 24,
+    height: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 2,
+    marginBottom: 1,
   },
   benefitTitle: {
     fontSize: 13,
     fontWeight: '600',
-    lineHeight: 18,
+    lineHeight: 17,
   },
   benefitValue: {
     fontSize: 12,
     fontWeight: '500',
     lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  videoEstimateRow: {
+    marginTop: 6,
+    paddingTop: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.borderLight,
+    alignItems: 'center',
+  },
+  videoEstimateText: {
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 16,
+    color: COLORS.textSecondary,
     fontVariant: ['tabular-nums'],
   },
   planRail: {
@@ -490,14 +556,14 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderLight,
     overflow: 'hidden',
     justifyContent: 'space-between',
-    minHeight: 108,
+    minHeight: 100,
   },
   planBody: {
-    paddingTop: 9,
-    paddingBottom: 7,
+    paddingTop: 7,
+    paddingBottom: 6,
     paddingHorizontal: 8,
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
   },
   planTitle: {
     fontSize: 13,
@@ -552,7 +618,7 @@ const styles = StyleSheet.create({
   },
   disclosure: {
     fontSize: 12,
-    lineHeight: 18,
+    lineHeight: 16,
     color: COLORS.textMuted,
     fontVariant: ['tabular-nums'],
   },
