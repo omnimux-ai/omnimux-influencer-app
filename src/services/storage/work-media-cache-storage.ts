@@ -25,6 +25,7 @@ import {
   type WorkMediaCacheManifest,
 } from '@/domain/influencer/work-media-cache';
 import { readWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { writeAtomicJsonFile } from './atomic-json-file';
 
 const EMPTY_MANIFEST: WorkMediaCacheManifest = {
   version: 1,
@@ -32,8 +33,13 @@ const EMPTY_MANIFEST: WorkMediaCacheManifest = {
   cachedTasks: [],
 };
 
+const IMAGE_DOWNLOAD_TIMEOUT_MS = 60_000;
+const VIDEO_DOWNLOAD_TIMEOUT_MS = 120_000;
+const MANIFEST_DEBOUNCE_MS = 800;
+
 const inFlightDownloads = new Map<string, Promise<WorkMediaCacheFileRecord | null>>();
-const manifestWriteChains = new Map<string, Promise<void>>();
+const pendingManifestTimers = new Map<AccountStorageScope, ReturnType<typeof setTimeout>>();
+const pendingManifestBuilders = new Map<AccountStorageScope, () => WorkMediaCacheManifest>();
 
 function getScopeCacheDir(scope: AccountStorageScope): Directory {
   return new Directory(Paths.cache, WORK_MEDIA_CACHE_DIR_NAME, scope);
@@ -174,18 +180,11 @@ function parseEntryRecord(
 
   try {
     const file = new File(reanchoredUri);
-    const manifestBytes =
-      typeof obj.bytes === 'number' && Number.isFinite(obj.bytes) && obj.bytes > 0
-        ? Math.round(obj.bytes)
-        : 0;
-    let diskBytes = manifestBytes;
-    if (diskBytes <= 0) {
-      const info = file.info();
-      diskBytes =
-        typeof info.size === 'number' && info.size > 0 ? info.size : file.size;
-      if (!info.exists || diskBytes <= 0) {
-        return undefined;
-      }
+    const info = file.info();
+    const diskBytes =
+      typeof info.size === 'number' && info.size > 0 ? info.size : file.size;
+    if (!info.exists || diskBytes <= 0) {
+      return undefined;
     }
     const now = Date.now();
     return {
@@ -292,54 +291,94 @@ export async function loadWorkMediaCache(
   }
 }
 
-export function saveWorkMediaCacheManifest(
+export async function saveWorkMediaCacheManifest(
   scope: AccountStorageScope,
   manifest: WorkMediaCacheManifest,
 ): Promise<void> {
   if (!isLiveAccountScope(scope)) {
-    return Promise.resolve();
+    return;
   }
-
-  const previous = manifestWriteChains.get(scope) ?? Promise.resolve();
-  const next = previous
-    .catch(() => undefined)
-    .then(async () => {
-      try {
-        const payload = JSON.stringify({
-          version: 1,
-          entries: manifest.entries,
-          cachedTasks: serializeCachedTasksSnapshot(manifest.cachedTasks),
-        });
-
-        if (Platform.OS === 'web') {
-          writeWebStorage(getWorkMediaCacheFileName(scope), payload);
-          return;
-        }
-
-        const file = getManifestFile(scope);
-        file.create({ intermediates: true, overwrite: true });
-        await file.write(payload);
-      } catch {
-        // Persistence is best-effort so playback and task sync stay resilient.
-      }
+  cancelScheduledWorkMediaCacheManifest(scope);
+  try {
+    const payload = JSON.stringify({
+      version: 1,
+      entries: manifest.entries,
+      cachedTasks: serializeCachedTasksSnapshot(manifest.cachedTasks),
     });
 
-  const tracked = next.finally(() => {
-    if (manifestWriteChains.get(scope) === tracked) {
-      manifestWriteChains.delete(scope);
+    if (Platform.OS === 'web') {
+      writeWebStorage(getWorkMediaCacheFileName(scope), payload);
+      return;
     }
-  });
-  manifestWriteChains.set(scope, tracked);
-  return tracked;
+
+    const file = getManifestFile(scope);
+    await writeAtomicJsonFile(file, payload);
+  } catch {
+    // Persistence is best-effort so playback and task sync stay resilient.
+  }
+}
+
+export function scheduleSaveWorkMediaCacheManifest(
+  scope: AccountStorageScope,
+  buildManifest: () => WorkMediaCacheManifest,
+  delayMs: number = MANIFEST_DEBOUNCE_MS,
+): void {
+  if (!isLiveAccountScope(scope)) {
+    return;
+  }
+  pendingManifestBuilders.set(scope, buildManifest);
+  if (pendingManifestTimers.has(scope)) {
+    return;
+  }
+  const timer = setTimeout(() => {
+    pendingManifestTimers.delete(scope);
+    const builder = pendingManifestBuilders.get(scope);
+    pendingManifestBuilders.delete(scope);
+    if (!builder) return;
+    void saveWorkMediaCacheManifest(scope, builder());
+  }, delayMs);
+  if (typeof (timer as unknown as { unref?: () => void }).unref === 'function') {
+    (timer as unknown as { unref: () => void }).unref();
+  }
+  pendingManifestTimers.set(scope, timer);
+}
+
+export function flushScheduledWorkMediaCacheManifest(scope?: AccountStorageScope): void {
+  const scopes: AccountStorageScope[] = scope ? [scope] : Array.from(pendingManifestBuilders.keys());
+  for (const s of scopes) {
+    const timer = pendingManifestTimers.get(s);
+    if (timer) {
+      clearTimeout(timer);
+      pendingManifestTimers.delete(s);
+    }
+    const builder = pendingManifestBuilders.get(s);
+    pendingManifestBuilders.delete(s);
+    if (builder) {
+      void saveWorkMediaCacheManifest(s, builder());
+    }
+  }
+}
+
+export function cancelScheduledWorkMediaCacheManifest(scope: AccountStorageScope): void {
+  const timer = pendingManifestTimers.get(scope);
+  if (timer) {
+    clearTimeout(timer);
+    pendingManifestTimers.delete(scope);
+  }
+  pendingManifestBuilders.delete(scope);
 }
 
 export async function downloadWorkMediaToCache(params: {
   scope: AccountStorageScope;
   job: WorkMediaCacheJob;
   token: string | null;
+  signal?: AbortSignal;
 }): Promise<WorkMediaCacheFileRecord | null> {
-  const { scope, job, token } = params;
+  const { scope, job, token, signal } = params;
   if (Platform.OS === 'web' || !isLiveAccountScope(scope)) {
+    return null;
+  }
+  if (signal?.aborted) {
     return null;
   }
 
@@ -389,6 +428,22 @@ export async function downloadWorkMediaToCache(params: {
       `${fileName}.tmp-${Date.now()}-${Math.random().toString(16).slice(2, 6)}.${ext}`,
     );
 
+    const controller = new AbortController();
+    const timeoutMs =
+      job.mediaKind === 'video' ? VIDEO_DOWNLOAD_TIMEOUT_MS : IMAGE_DOWNLOAD_TIMEOUT_MS;
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    if (typeof (timeoutId as unknown as { unref?: () => void }).unref === 'function') {
+      (timeoutId as unknown as { unref: () => void }).unref();
+    }
+    const onExternalAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) {
+        controller.abort();
+      } else {
+        signal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+
     try {
       const headers =
         token && shouldAttachGatewayAuth(job.remoteUrl, getApiBaseUrl())
@@ -397,6 +452,7 @@ export async function downloadWorkMediaToCache(params: {
 
       const downloaded = await File.downloadFileAsync(job.remoteUrl, tempFile, {
         idempotent: true,
+        signal: controller.signal,
         ...(headers ? { headers } : {}),
       });
 
@@ -431,6 +487,11 @@ export async function downloadWorkMediaToCache(params: {
         // Best-effort temp file cleanup.
       }
       return null;
+    } finally {
+      clearTimeout(timeoutId);
+      if (signal) {
+        signal.removeEventListener('abort', onExternalAbort);
+      }
     }
   })();
 

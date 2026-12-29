@@ -10,6 +10,7 @@ import {
   type RecentSearchRecord,
 } from '@/domain/influencer/template-search';
 import { readWebStorage, removeWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { deleteAtomicJsonFile, writeAtomicJsonFile } from './atomic-json-file';
 
 function getStorageFile(scope: IdentityStorageScope): File {
   return new File(Paths.document, getTemplateSearchHistoryStorageFileName(scope));
@@ -62,13 +63,10 @@ export async function saveStoredRecentSearches(
     }
     const file = getStorageFile(scope);
     if (items.length === 0) {
-      if (file.exists) {
-        file.delete();
-      }
+      await deleteAtomicJsonFile(file);
       return;
     }
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(serializeStoredRecentSearches(items));
+    await writeAtomicJsonFile(file, serializeStoredRecentSearches(items));
   } catch {
     // Persistence is best-effort across storage sandboxes.
   }

@@ -1,7 +1,7 @@
 import { Asset as ExpoAsset } from 'expo-asset';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { getApiBaseUrl, getAppEdition, getMediaBaseUrl, getPublicAssetMarket, type DataMode } from '@/config/env';
@@ -346,6 +346,7 @@ import {
   savePersistedLocalWorks,
 } from '@/services/storage/local-works-storage';
 import {
+  WORK_MEDIA_CACHE_AUTO_VIDEO_LIMIT,
   WORK_MEDIA_CACHE_CONCURRENCY,
   WORK_MEDIA_CACHE_FAIL_COOLDOWN_MS,
   WORK_MEDIA_CACHE_MAX_BYTES,
@@ -368,12 +369,16 @@ import {
   resolveRemoteTaskVideoUri,
   resolveVideoThumbnailCacheKey,
 } from '@/domain/influencer/work-preview';
+import { canAutoDownloadHeavyWorkVideo } from '@/services/media/network-cost';
 import { prefetchVideoThumbnail } from '@/services/media/video-thumbnail-service';
 import {
+  cancelScheduledWorkMediaCacheManifest,
   deleteCachedWorkFiles,
   downloadWorkMediaToCache,
+  flushScheduledWorkMediaCacheManifest,
   loadWorkMediaCache,
   saveWorkMediaCacheManifest,
+  scheduleSaveWorkMediaCacheManifest,
 } from '@/services/storage/work-media-cache-storage';
 import {
   FAVORITE_TEMPLATE_FEED_CATEGORY_ID,
@@ -522,6 +527,11 @@ let activeWorkCacheWorkers = 0;
 const failedWorkCacheCooldown = new Map<string, number>();
 let protectedPreviewTaskId: string | null = null;
 let lastPersistedSnapshotKey = '';
+let workCachePausedForBackground = false;
+const activeWorkCacheAbortControllers = new Set<AbortController>();
+const STYLE_HISTORY_LAST_USED_SAVE_DEBOUNCE_MS = 800;
+let styleHistorySaveTimer: ReturnType<typeof setTimeout> | null = null;
+let styleHistorySaveScope: IdentityStorageScope | null = null;
 let styleExtractRunSeq = 0;
 const activeStyleExtractTokens = new Map<StyleDimensionId, number>();
 const activeStyleExtractTimers = new Map<StyleDimensionId, ReturnType<typeof setTimeout>>();
@@ -1128,6 +1138,7 @@ interface WorkbenchState {
   ) => Promise<MultiViewSubmitResult>;
   deleteWork: (taskId: string) => void;
   touchWorkMediaCache: (taskId: string) => void;
+  releaseProtectedWorkCache: (taskId: string) => void;
   invalidateWorkMediaCache: (taskId: string, slot: WorkCacheSlot) => void;
   syncLiveTasks: (opts?: { fresh?: boolean }) => Promise<void>;
   loadMoreLiveTasks: () => Promise<void>;
@@ -1167,7 +1178,14 @@ function computeTaskLifecyclePatch(
     for (const task of transitions.newlySucceeded) {
       nextRecently[task.task_id] = now;
       const playableUri = resolvePlayableTaskVideoUri(task);
-      if (playableUri) {
+      const hasCachedVideo =
+        typeof task.cached_video_uri === 'string' && task.cached_video_uri.trim().startsWith('file://');
+      const willAutoCacheVideo =
+        Platform.OS !== 'web' &&
+        !hasCachedVideo &&
+        Boolean(resolveRemoteTaskVideoUri(task)) &&
+        canAutoDownloadHeavyWorkVideo();
+      if (playableUri && !willAutoCacheVideo) {
         const remoteUri = resolveRemoteTaskVideoUri(task);
         prefetchVideoThumbnail({
           uri: playableUri,
@@ -1215,12 +1233,88 @@ function buildSnapshotSignature(tasks: readonly InfluencerTask[]): string {
     .join('|');
 }
 
-function resetWorkCacheRuntimeState(): void {
+function cancelDebouncedStyleHistorySave(): void {
+  if (styleHistorySaveTimer) {
+    clearTimeout(styleHistorySaveTimer);
+    styleHistorySaveTimer = null;
+  }
+  styleHistorySaveScope = null;
+}
+
+function flushDebouncedStyleHistorySave(): void {
+  if (!styleHistorySaveTimer) return;
+  clearTimeout(styleHistorySaveTimer);
+  styleHistorySaveTimer = null;
+  const targetScope = styleHistorySaveScope;
+  styleHistorySaveScope = null;
+  if (targetScope) {
+    void savePersistedStyleReferenceHistory(
+      targetScope,
+      useWorkbenchStore.getState().styleReferenceHistory,
+    );
+  }
+}
+
+function scheduleDebouncedStyleHistorySave(scope: IdentityStorageScope | null): void {
+  if (!scope) return;
+  styleHistorySaveScope = scope;
+  if (styleHistorySaveTimer) {
+    clearTimeout(styleHistorySaveTimer);
+  }
+  styleHistorySaveTimer = setTimeout(() => {
+    styleHistorySaveTimer = null;
+    const targetScope = styleHistorySaveScope;
+    styleHistorySaveScope = null;
+    if (targetScope && getCurrentStorageScope() === targetScope) {
+      void savePersistedStyleReferenceHistory(
+        targetScope,
+        useWorkbenchStore.getState().styleReferenceHistory,
+      );
+    }
+  }, STYLE_HISTORY_LAST_USED_SAVE_DEBOUNCE_MS);
+  if (typeof (styleHistorySaveTimer as unknown as { unref?: () => void }).unref === 'function') {
+    (styleHistorySaveTimer as unknown as { unref: () => void }).unref();
+  }
+}
+
+function abortActiveWorkCacheDownloads(): void {
+  for (const controller of activeWorkCacheAbortControllers) {
+    try {
+      controller.abort();
+    } catch {
+      // Ignore already-aborted controllers.
+    }
+  }
+  activeWorkCacheAbortControllers.clear();
+}
+
+export function pauseWorkCacheForBackground(): void {
+  workCachePausedForBackground = true;
+  flushScheduledWorkMediaCacheManifest();
+  flushDebouncedStyleHistorySave();
+  abortActiveWorkCacheDownloads();
+}
+
+export function resumeWorkCacheFromBackground(): void {
+  workCachePausedForBackground = false;
+  const auth = useAuthStore.getState();
+  const scope = getCurrentStorageScope();
+  if (auth.dataMode === 'live' && auth.token && isLiveAccountScope(scope)) {
+    enqueueAutoCacheWorks(scope, auth.token, useWorkbenchStore.getState().works);
+  }
+}
+
+function resetWorkCacheRuntimeState(prevScope?: IdentityStorageScope | null): void {
   workCacheEpoch += 1;
   pendingWorkCacheQueue = [];
   failedWorkCacheCooldown.clear();
   protectedPreviewTaskId = null;
   lastPersistedSnapshotKey = '';
+  abortActiveWorkCacheDownloads();
+  cancelDebouncedStyleHistorySave();
+  if (prevScope && isLiveAccountScope(prevScope)) {
+    cancelScheduledWorkMediaCacheManifest(prevScope);
+  }
 }
 
 function clearWorkCacheFailureCooldown(scope: AccountStorageScope, taskId: string): void {
@@ -1238,11 +1332,22 @@ function enqueueAutoCacheWorks(
   if (Platform.OS === 'web' || !token || !isLiveAccountScope(scope)) {
     return;
   }
+  const hasPriority = Boolean(opts?.priorityTaskIds && opts.priorityTaskIds.size > 0);
+  if (workCachePausedForBackground || (AppState.currentState && AppState.currentState !== 'active')) {
+    if (!hasPriority) {
+      return;
+    }
+  }
 
   const jobs = selectPendingWorkCacheJobs(
     tasks,
     useWorkbenchStore.getState().workMediaCacheEntries,
-    { priorityTaskIds: opts?.priorityTaskIds },
+    {
+      maxAutoVideos: WORK_MEDIA_CACHE_AUTO_VIDEO_LIMIT,
+      allowAutoVideo: canAutoDownloadHeavyWorkVideo(),
+      maxBytes: WORK_MEDIA_CACHE_MAX_BYTES,
+      priorityTaskIds: opts?.priorityTaskIds,
+    },
   );
   if (jobs.length === 0) {
     return;
@@ -1283,7 +1388,11 @@ function enqueueAutoCacheWorks(
   const pumpWorker = async () => {
     try {
       while (pendingWorkCacheQueue.length > 0) {
-        if (epoch !== workCacheEpoch || getCurrentStorageScope() !== scope) {
+        if (
+          epoch !== workCacheEpoch ||
+          getCurrentStorageScope() !== scope ||
+          workCachePausedForBackground
+        ) {
           return;
         }
         const auth = useAuthStore.getState();
@@ -1294,10 +1403,15 @@ function enqueueAutoCacheWorks(
         const nextJob = pendingWorkCacheQueue.shift();
         if (!nextJob) break;
 
+        const controller = new AbortController();
+        activeWorkCacheAbortControllers.add(controller);
         const record = await downloadWorkMediaToCache({
           scope,
           job: nextJob,
           token,
+          signal: controller.signal,
+        }).finally(() => {
+          activeWorkCacheAbortControllers.delete(controller);
         });
 
         if (epoch !== workCacheEpoch || getCurrentStorageScope() !== scope) {
@@ -1305,10 +1419,12 @@ function enqueueAutoCacheWorks(
         }
 
         if (!record) {
-          failedWorkCacheCooldown.set(
-            `${scope}:${nextJob.taskId}:${nextJob.slot}`,
-            Date.now() + WORK_MEDIA_CACHE_FAIL_COOLDOWN_MS,
-          );
+          if (!controller.signal.aborted) {
+            failedWorkCacheCooldown.set(
+              `${scope}:${nextJob.taskId}:${nextJob.slot}`,
+              Date.now() + WORK_MEDIA_CACHE_FAIL_COOLDOWN_MS,
+            );
+          }
           continue;
         }
 
@@ -1350,16 +1466,34 @@ function enqueueAutoCacheWorks(
           ...(worksChanged ? { works: nextWorks } : {}),
         });
 
-        lastPersistedSnapshotKey = buildSnapshotSignature(nextWorks);
-        void saveWorkMediaCacheManifest(scope, {
-          version: 1,
-          entries: pruned.nextEntries,
-          cachedTasks: nextWorks,
+        if (nextJob.slot === 'video') {
+          const cachedTask = nextWorks.find((w) => w.task_id === nextJob.taskId);
+          if (cachedTask) {
+            prefetchVideoThumbnail({
+              uri: record.localUri,
+              fallbackUri: nextJob.remoteUrl,
+              cacheKey: resolveVideoThumbnailCacheKey(cachedTask),
+              authToken: token,
+              scope,
+              priority: nextJob.priority >= 300,
+            });
+          }
+        }
+
+        scheduleSaveWorkMediaCacheManifest(scope, () => {
+          const latest = useWorkbenchStore.getState();
+          lastPersistedSnapshotKey = buildSnapshotSignature(latest.works);
+          return {
+            version: 1,
+            entries: latest.workMediaCacheEntries,
+            cachedTasks: latest.works,
+          };
         });
       }
     } finally {
       activeWorkCacheWorkers = Math.max(0, activeWorkCacheWorkers - 1);
       if (
+        !workCachePausedForBackground &&
         pendingWorkCacheQueue.length > 0 &&
         activeWorkCacheWorkers < WORK_MEDIA_CACHE_CONCURRENCY &&
         epoch === workCacheEpoch &&
@@ -2491,7 +2625,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       mode === 'live' && scopeChanged ? sanitizeLiveMediaDrafts(currentStyle, true) : null;
     if (scopeChanged) {
       rawLiveTaskPages = [];
-      resetWorkCacheRuntimeState();
+      resetWorkCacheRuntimeState(prevScope);
       optimisticSubmissionJobs.clear();
       generatingMultiViewTaskIds.clear();
       localImageUploadCache.clearAll();
@@ -2790,6 +2924,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           resolvedCacheEntries,
         )
       : [];
+    if (workCache) {
+      lastPersistedSnapshotKey = buildSnapshotSignature(workCache.cachedTasks);
+    }
     const baseLiveWorksRaw =
       !token || scopeChanged || onlyDemoWorks
         ? []
@@ -5271,7 +5408,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       };
     });
 
-    void savePersistedStyleReferenceHistory(persistScope, get().styleReferenceHistory);
+    scheduleDebouncedStyleHistorySave(persistScope);
     const liveAuth = useAuthStore.getState();
     if (liveAuth.dataMode === 'live' && !liveAuth.isGuest && liveAuth.token) {
       get().preuploadStyleHistoryItem(dim, historyId);
@@ -6611,7 +6748,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       };
     });
     if (historyChanged) {
-      void savePersistedStyleReferenceHistory(persistScope, get().styleReferenceHistory);
+      scheduleDebouncedStyleHistorySave(persistScope);
     }
   },
 
@@ -7951,8 +8088,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const createdTasks: InfluencerTask[] = [];
 
     try {
-      for (let idx = 0; idx < items.length; idx += 1) {
-        const item = items[idx];
+      const copied = await runWithConcurrencyLimit(items, DEFAULT_UPLOAD_CONCURRENCY, async (item, idx) => {
         const taskId = `${LOCAL_WORK_TASK_PREFIX}${makeHexToken()}`;
         const persistedUri = await persistLocalWorkMediaFile({
           taskId,
@@ -7962,7 +8098,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           fileName: item.fileName,
         });
 
-        const task = buildLocalImportedWorkTask({
+        return buildLocalImportedWorkTask({
           taskId,
           mediaType: item.mediaType,
           importSource: 'album',
@@ -7976,8 +8112,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           mimeType: item.mimeType,
           createdAt: baseNow - idx,
         });
-        createdTasks.push(task);
-      }
+      });
+      createdTasks.push(...copied);
 
       if (getCurrentStorageScope() !== startScope) {
         for (const task of createdTasks) {
@@ -9007,10 +9143,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         [taskId]: touched,
       };
       set({ workMediaCacheEntries: nextEntries });
-      void saveWorkMediaCacheManifest(scope, {
-        version: 1,
-        entries: nextEntries,
-        cachedTasks: get().works,
+      scheduleSaveWorkMediaCacheManifest(scope, () => {
+        const latest = get();
+        return {
+          version: 1,
+          entries: latest.workMediaCacheEntries,
+          cachedTasks: latest.works,
+        };
       });
     }
 
@@ -9020,6 +9159,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         priorityTaskIds: new Set([taskId]),
         bypassCooldown: true,
       });
+    }
+  },
+
+  releaseProtectedWorkCache(taskId) {
+    if (protectedPreviewTaskId === taskId) {
+      protectedPreviewTaskId = null;
     }
   },
 

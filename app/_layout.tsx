@@ -39,7 +39,11 @@ import { translate } from '@/i18n';
 import { useLocaleStore } from '@/stores/locale-store';
 import { useThemeStore } from '@/stores/theme-store';
 import { useToastStore } from '@/stores/toast-store';
-import { useWorkbenchStore } from '@/stores/workbench-store';
+import {
+  pauseWorkCacheForBackground,
+  resumeWorkCacheFromBackground,
+  useWorkbenchStore,
+} from '@/stores/workbench-store';
 import { COLORS } from '@/theme/tokens';
 
 const IMAGE_MEMORY_CACHE_MAX_BYTES = 12 * 1024 * 1024;
@@ -162,6 +166,7 @@ export default function RootLayout() {
       appStateRef.current = nextState;
       if (nextState === 'background' || nextState === 'inactive') {
         void feedEventQueue.flush();
+        pauseWorkCacheForBackground();
       }
       if (nextState === 'background') {
         clearMemoryThumbnailCache();
@@ -170,6 +175,7 @@ export default function RootLayout() {
         }
       }
       if (wasBg && nextState === 'active') {
+        resumeWorkCacheFromBackground();
         void checkWalletResume();
         void useAppUpdateStore.getState().checkForUpdate({ source: 'auto' });
       }

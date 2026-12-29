@@ -16,6 +16,7 @@ import type { InfluencerTask } from '@/domain/influencer/types';
 import { isImageTaskKind, isVideoTaskKind } from '@/domain/influencer/upscale';
 import { EXTRACT_COVERS } from '@/services/api/starmiro-catalog';
 import { readWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { writeAtomicJsonFile } from './atomic-json-file';
 
 function getStorageFile(scope: IdentityStorageScope): File {
   return new File(Paths.document, getLocalWorksStorageFileName(scope));
@@ -338,8 +339,7 @@ export async function savePersistedLocalWorks(
     }
 
     const file = getStorageFile(scope);
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(payload);
+    await writeAtomicJsonFile(file, payload);
   } catch {
     // Persistence is best-effort so offline/web contexts never crash on file I/O.
   }

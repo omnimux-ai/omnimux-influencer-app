@@ -6,6 +6,7 @@ import {
   type StoredAppUpdatePrefs,
 } from '@/domain/influencer/app-update';
 import { readWebStorage, removeWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { deleteAtomicJsonFile, writeAtomicJsonFile } from './atomic-json-file';
 
 function getPrefsFile(): File {
   return new File(Paths.document, `${APP_UPDATE_PREFS_STORAGE_KEY}.json`);
@@ -51,13 +52,10 @@ export async function saveAppUpdatePrefs(prefs: StoredAppUpdatePrefs): Promise<v
 
     const file = getPrefsFile();
     if (!dismissedReleaseKey) {
-      if (file.exists) {
-        file.delete();
-      }
+      await deleteAtomicJsonFile(file);
       return;
     }
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(JSON.stringify({ dismissedReleaseKey }));
+    await writeAtomicJsonFile(file, JSON.stringify({ dismissedReleaseKey }));
   } catch {
     // Persistence is best-effort across storage sandboxes.
   }

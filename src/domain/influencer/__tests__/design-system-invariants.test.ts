@@ -497,6 +497,7 @@ describe('repo-wide design-system & boundary invariants', () => {
     const storageFiles = scanRepoFiles('src/services/storage/*.ts');
     const DEVICE_LOCAL_ALLOWLIST = new Set([
       'src/services/storage/app-update-storage.ts',
+      'src/services/storage/atomic-json-file.ts',
       'src/services/storage/local-file-exists.ts',
       'src/services/storage/locale-storage.ts',
       'src/services/storage/theme-storage.ts',
@@ -515,6 +516,22 @@ describe('repo-wide design-system & boundary invariants', () => {
     }
 
     expect(storageFiles.length).toBeGreaterThan(0);
+    expect(violations).toEqual([]);
+  });
+
+  it('routes all native storage writes through atomic-json-file instead of raw overwrite+write', async () => {
+    const storageFiles = scanRepoFiles('src/services/storage/*.ts');
+    const violations: string[] = [];
+    for (const relPath of storageFiles) {
+      if (relPath === 'src/services/storage/atomic-json-file.ts') continue;
+      const content = await readRepoText(relPath);
+      if (
+        content.includes('create({ intermediates: true, overwrite: true })') &&
+        content.includes('.write(')
+      ) {
+        violations.push(relPath);
+      }
+    }
     expect(violations).toEqual([]);
   });
 

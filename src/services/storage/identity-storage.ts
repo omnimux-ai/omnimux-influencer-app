@@ -21,6 +21,7 @@ import type {
 } from '@/domain/influencer/types';
 import { STUDIO_MAKEUPS } from '@/services/api/starmiro-catalog';
 import { readWebStorage, removeWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { writeAtomicJsonFile } from './atomic-json-file';
 
 export interface PersistedIdentityState {
   identities: StreamerIdentity[];
@@ -78,24 +79,23 @@ export async function persistLocalIdentityImages(
     return limited.map((p) => ({ ...p }));
   }
 
-  const persisted: AlbumPhotoCandidate[] = [];
-  for (let idx = 0; idx < limited.length; idx += 1) {
-    const photo = limited[idx];
-    const slot = ALBUM_SHOT_SLOTS[idx];
-    if (!slot || !photo.uri.startsWith('file://')) {
-      persisted.push({ ...photo });
-      continue;
-    }
+  const persisted = await Promise.all(
+    limited.map(async (photo, idx): Promise<AlbumPhotoCandidate> => {
+      const slot = ALBUM_SHOT_SLOTS[idx];
+      if (!slot || !photo.uri.startsWith('file://')) {
+        return { ...photo };
+      }
 
-    const ext = inferImageExtension(photo.mimeType, photo.uri);
-    const destFile = new File(dir, `${identityId}-${slot}.${ext}`);
-    try {
-      await new File(photo.uri).copy(destFile, { overwrite: true });
-      persisted.push({ ...photo, uri: destFile.uri });
-    } catch {
-      persisted.push({ ...photo });
-    }
-  }
+      const ext = inferImageExtension(photo.mimeType, photo.uri);
+      const destFile = new File(dir, `${identityId}-${slot}.${ext}`);
+      try {
+        await new File(photo.uri).copy(destFile, { overwrite: true });
+        return { ...photo, uri: destFile.uri };
+      } catch {
+        return { ...photo };
+      }
+    }),
+  );
 
   return persisted;
 }
@@ -248,8 +248,7 @@ export async function savePersistedIdentities(
     }
 
     const file = getStorageFile(scope);
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(payload);
+    await writeAtomicJsonFile(file, payload);
   } catch {
     // Persistence is best-effort so offline/web contexts never crash on file I/O.
   }

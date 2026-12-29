@@ -26,8 +26,16 @@ export interface VideoNormalizationResult {
   reason: string;
 }
 
+export interface NetworkCostStatus {
+  isExpensive: boolean;
+  isConstrained: boolean;
+  isWifi: boolean;
+  isSatisfied: boolean;
+}
+
 interface NativeStarmiroVideoNormalizer {
   isAvailable(): boolean;
+  getNetworkCostStatus?: () => NetworkCostStatus;
   inspectVideo(localUri: string): Promise<VideoContainerInspection>;
   normalizeVideo(localUri: string, force: boolean): Promise<VideoNormalizationResult>;
 }
@@ -51,6 +59,23 @@ export const StarmiroVideoNormalizer = {
       return Boolean(mod.isAvailable());
     } catch {
       return false;
+    }
+  },
+
+  getNetworkCostStatus(): NetworkCostStatus | null {
+    const mod = getNativeModule();
+    if (!mod || typeof mod.getNetworkCostStatus !== 'function') return null;
+    try {
+      const status = mod.getNetworkCostStatus();
+      if (!status || typeof status !== 'object') return null;
+      return {
+        isExpensive: Boolean(status.isExpensive),
+        isConstrained: Boolean(status.isConstrained),
+        isWifi: Boolean(status.isWifi),
+        isSatisfied: Boolean(status.isSatisfied),
+      };
+    } catch {
+      return null;
     }
   },
 

@@ -13,6 +13,7 @@ import {
   type StyleDefaultsByDim,
 } from '@/domain/influencer/style-defaults';
 import { readWebStorage, removeWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { deleteAtomicJsonFile, writeAtomicJsonFile } from './atomic-json-file';
 
 function getStorageFile(scope: IdentityStorageScope): File {
   return new File(Paths.document, getStyleDefaultsStorageFileName(scope));
@@ -67,14 +68,11 @@ export async function savePersistedStyleDefaults(
 
     const file = getStorageFile(scope);
     if (isStyleDefaultsEmpty(filtered)) {
-      if (file.exists) {
-        file.delete();
-      }
+      await deleteAtomicJsonFile(file);
       return;
     }
 
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(serializeStyleDefaultsPayload(filtered));
+    await writeAtomicJsonFile(file, serializeStyleDefaultsPayload(filtered));
   } catch {
     // Persistence is best-effort so offline/web contexts never crash on file I/O.
   }

@@ -20,6 +20,7 @@ import type {
   StyleReferenceHistoryItem,
 } from '@/domain/influencer/types';
 import { readWebStorage, removeWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { deleteAtomicJsonFile, writeAtomicJsonFile } from './atomic-json-file';
 
 function getStorageFile(scope: IdentityStorageScope): File {
   return new File(Paths.document, getStyleReferenceHistoryStorageFileName(scope));
@@ -158,17 +159,14 @@ export async function savePersistedStyleReferenceHistory(
 
     const file = getStorageFile(scope);
     if (isHistoryEmpty(filtered)) {
-      if (file.exists) {
-        file.delete();
-      }
+      await deleteAtomicJsonFile(file);
       return;
     }
 
     const serialized = serializeStyleReferenceHistoryPayload(filtered, {
       stripBlobUris: false,
     });
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(serialized);
+    await writeAtomicJsonFile(file, serialized);
   } catch {
     // Persistence is best-effort so offline/web contexts never crash on file I/O.
   }

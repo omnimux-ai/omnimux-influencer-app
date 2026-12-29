@@ -9,6 +9,7 @@ import {
   type UserCreatorPreferences,
 } from '@/domain/influencer/user-preferences';
 import { readWebStorage, removeWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { deleteAtomicJsonFile, writeAtomicJsonFile } from './atomic-json-file';
 
 function getStorageFile(scope: IdentityStorageScope): File {
   return new File(Paths.document, getUserPreferencesStorageFileName(scope));
@@ -62,13 +63,10 @@ export async function saveStoredUserPreferences(
 
     const file = getStorageFile(scope);
     if (!prefs) {
-      if (file.exists) {
-        file.delete();
-      }
+      await deleteAtomicJsonFile(file);
       return;
     }
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(JSON.stringify(prefs));
+    await writeAtomicJsonFile(file, JSON.stringify(prefs));
   } catch {
     // Persistence is best-effort across storage sandboxes.
   }
