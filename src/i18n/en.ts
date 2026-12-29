@@ -437,6 +437,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'about.support': 'Help and Support',
   'about.privacy': 'Privacy Policy',
   'about.terms': 'Terms of Use',
+  'about.icpFiling': 'ICP Filing',
+  'about.icpFilingA11y': 'ICP Filing {{number}}, open MIIT lookup',
   'about.descGlobal': 'AI portrait styling, viral video remake, and HD upscale studio designed exclusively for female creators.',
   'update.ready': 'Update Ready',
   'update.updateNow': 'Update Now',
