@@ -441,4 +441,18 @@ describe('video-normalizer service', () => {
     );
     expect(normCalls).toBe(14);
   });
+
+  it('declares NormalizationCancelToken with internal visibility for internal StarmiroVideoNormalizerCore.normalizeVideo', async () => {
+    const bunFile = (
+      globalThis as unknown as { Bun: { file: (u: URL) => { text: () => Promise<string> } } }
+    ).Bun.file;
+    const swiftSource = await bunFile(
+      new URL(
+        '../../../../modules/starmiro-video-normalizer/ios/StarmiroVideoNormalizerModule.swift',
+        import.meta.url,
+      ),
+    ).text();
+    expect(swiftSource).toMatch(/^\s*internal\s+final\s+class\s+NormalizationCancelToken\b/m);
+    expect(swiftSource).not.toMatch(/^\s*private\s+final\s+class\s+NormalizationCancelToken\b/m);
+  });
 });

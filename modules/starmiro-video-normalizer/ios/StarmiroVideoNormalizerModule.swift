@@ -95,7 +95,7 @@ private final class ActiveNormalizationRegistry: @unchecked Sendable {
   }
 }
 
-private final class NormalizationCancelToken: @unchecked Sendable {
+internal final class NormalizationCancelToken: @unchecked Sendable {
   private let lock = NSLock()
   private var cancelled = false
   private var onCancel: (() -> Void)?
