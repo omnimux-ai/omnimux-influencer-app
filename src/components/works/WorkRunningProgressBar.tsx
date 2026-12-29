@@ -14,6 +14,7 @@ export function WorkRunningProgressBar({ ratio }: { ratio: number }) {
   const clamped = Math.min(1, Math.max(0.06, Number.isFinite(ratio) ? ratio : 0.06));
   const [trackWidth, setTrackWidth] = useState(0);
   const [progressAnim] = useState(() => new Animated.Value(clamped));
+  const [pulseAnim] = useState(() => new Animated.Value(1));
   const initializedRef = useRef(false);
 
   useEffect(() => {
@@ -31,6 +32,31 @@ export function WorkRunningProgressBar({ ratio }: { ratio: number }) {
       useNativeDriver: true,
     }).start();
   }, [clamped, trackWidth, reduceMotion, progressAnim]);
+
+  useEffect(() => {
+    if (reduceMotion || clamped >= 1) {
+      pulseAnim.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 0.68,
+          duration: 1100,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 1100,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [clamped, reduceMotion, pulseAnim]);
 
   const translateX =
     trackWidth > 0
@@ -57,6 +83,7 @@ export function WorkRunningProgressBar({ ratio }: { ratio: number }) {
             {
               width: trackWidth,
               backgroundColor: accent.primary,
+              opacity: pulseAnim,
               transform: [{ translateX }],
             },
           ]}

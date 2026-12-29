@@ -69,10 +69,10 @@ import {
 import {
   CUSTOM_STYLE_OVERRIDE_ID,
   FOLLOW_STYLE_OVERRIDE_ID,
+  collectRemakeStyleReferenceImages,
   computeRemainingRemakeCustomImageSlots,
   hasRemakeCustomDraft,
   pinDefaultIdentityFirst,
-  prepareRemakeStyleReferences,
   resolveActiveRemakeIdentity,
 } from '@/domain/influencer/remake-recipe';
 import {
@@ -596,7 +596,7 @@ export default function RemakeModalScreen() {
   );
   const hasStyleCustomized = activeStyleDims.length > 0 || hasCustomDraft;
   const { remainingTotal: remainingCustomTotal, allowedCustomMax } = useMemo(() => {
-    const { styleRefs } = prepareRemakeStyleReferences({
+    const styleRefs = collectRemakeStyleReferenceImages({
       mode: dataMode,
       overrides: styleOverrides,
       customImages: styleCustomImages,

@@ -7,7 +7,6 @@ import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import {
   Accessibility,
-  AlertCircle,
   Armchair,
   Camera,
   Check,
@@ -95,7 +94,9 @@ import {
   RETOUCH_PROMPT_SUGGESTIONS,
   STYLING_ASPECT_RATIOS,
   STYLING_MENU_CATEGORIES,
+  STYLING_MENU_CATEGORY_BY_ID,
   STYLING_PRESETS,
+  STYLING_PRESET_BY_ID,
   STYLING_REF_SLOTS,
   STYLING_RETOUCH_CATEGORY_ID,
   applyCustomUploadToDraft,
@@ -104,8 +105,6 @@ import {
   applyPresetToStylingDraft,
   buildRetouchTaskTitle,
   clearStylingCategoryDraft,
-  compileStylingRecipePrompt,
-  compileStylingRequestPayload,
   filterStylingPresetsByCategory,
   findStylingOption,
   formatStylingAspectRatioLabel,
@@ -133,6 +132,7 @@ import {
   resolveStylingPreviewActionLabel,
   resolveStylingRailMode,
   resolveStylingStageDisplayMode,
+  validateStylingReadiness,
   resolveStylingTierSpec,
   toggleRetouchCloudReference,
   type OnboardingStudioGuideStep,
@@ -177,6 +177,7 @@ import {
   getStylingPresetLabelLocalized,
 } from '@/domain/influencer/styling-labels-en';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
+import { resolveIdentityStorageScope } from '@/domain/influencer/identity-scope';
 import { useLocale, useT } from '@/i18n';
 import type { AppLocale } from '@/domain/influencer/app-edition';
 import type {
@@ -206,7 +207,6 @@ import { GradientScrim } from '@/components/ui/GradientScrim';
 import { InkButton } from '@/components/ui/InkButton';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
-import { BeforeAfterCompare, type CompareDisplayMode } from './BeforeAfterCompare';
 import { RetouchCloudCatalogRail } from './RetouchCloudCatalogRail';
 import { RetouchCloudPickBar } from './RetouchCloudPickBar';
 import { RetouchComposer } from './RetouchComposer';
@@ -418,27 +418,40 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const showToast = useToastStore((s) => s.show);
 
   const dataMode = useAuthStore((s) => s.dataMode);
+  const isGuest = useAuthStore((s) => s.isGuest);
+  const token = useAuthStore((s) => s.token);
+  const accountKey = useAuthStore((s) => s.accountKey);
   const billingMe = useAuthStore((s) => s.billingMe);
+  const storageScope = resolveIdentityStorageScope({
+    dataMode,
+    isGuest,
+    token,
+    accountKey,
+  });
   const identities = useWorkbenchStore((s) => s.identities);
   const defaultIdentityId = useWorkbenchStore((s) => s.defaultIdentityId);
   const studioEntryMode = useWorkbenchStore((s) => s.studioEntryMode);
   const studioPrefillIdentityId = useWorkbenchStore((s) => s.studioPrefillIdentityId);
   const studioInitialSubject = useWorkbenchStore((s) => s.studioInitialSubject);
-  const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const gatewayCapabilities = useWorkbenchStore((s) => s.gatewayCapabilities);
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
   const imageModelPricesUsd = useWorkbenchStore((s) => s.imageModelPricesUsd);
   const imageModelVersionPricesUsd = useWorkbenchStore((s) => s.imageModelVersionPricesUsd);
-  const stylingGeneration = useWorkbenchStore((s) => s.stylingGeneration);
-  const stylingHistory = useWorkbenchStore((s) => s.stylingHistory);
+  const setStylingDraft = useWorkbenchStore((s) => s.setStylingDraft);
+  const clearStylingDraft = useWorkbenchStore((s) => s.clearStylingDraft);
 
-  const clearStylingGeneration = useWorkbenchStore((s) => s.clearStylingGeneration);
   const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
   const refreshLivePricing = useWorkbenchStore((s) => s.refreshLivePricing);
   const likenessConsent = useLikenessConsentGate();
   const generateStylingPreview = useWorkbenchStore((s) => s.generateStylingPreview);
-  const commitStylingLook = useWorkbenchStore((s) => s.commitStylingLook);
-  const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
+
+  const savedDraft = useMemo(() => {
+    if (studioEntryMode !== 'fresh' || studioInitialSubject || props.guideMode) {
+      return null;
+    }
+    const stored = useWorkbenchStore.getState().stylingDraft;
+    return stored && stored.scope === storageScope ? stored.data : null;
+  }, [props.guideMode, storageScope, studioEntryMode, studioInitialSubject]);
 
   useEffect(() => {
     if (dataMode === 'live') {
@@ -452,7 +465,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         ? gatewayCapabilities.styling.taxonomy
         : FALLBACK_STYLING_TAXONOMY;
     return normalizeTaxonomyMediaUrls(raw, getMediaBaseUrl());
-  }, [dataMode, gatewayCapabilities.styling?.taxonomy]);
+  }, [dataMode, gatewayCapabilities.styling]);
 
   const initialPrefillTarget = useMemo(
     () =>
@@ -525,7 +538,10 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [subjectState, setSubjectState] = useState<{
     items: StylingSubjectDraft[];
     activeIndex: number;
-  }>(() => ({ items: initialSubjects, activeIndex: 0 }));
+  }>(() => ({
+    items: savedDraft ? (savedDraft.subjects as StylingSubjectDraft[]) : initialSubjects,
+    activeIndex: savedDraft ? savedDraft.activeSubjectIndex : 0,
+  }));
   const [failedSubjectUris, setFailedSubjectUris] = useState<Record<string, boolean>>({});
   const subjects = subjectState.items;
   const safeActiveSubjectIndex =
@@ -537,19 +553,23 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const [activeCat, setActiveCat] = useState<string | null>(() =>
     resolveInitialStylingActiveCategory(props.guideMode),
   );
-  const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(undefined);
-  const [baseRecipeId, setBaseRecipeId] = useState<string | undefined>(undefined);
+  const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(
+    () => savedDraft?.selectedPresetId,
+  );
+  const [baseRecipeId, setBaseRecipeId] = useState<string | undefined>(
+    () => savedDraft?.baseRecipeId,
+  );
   const [presetCategoryFilter, setPresetCategoryFilter] = useState<StylingPresetFilterId>('all');
   const [makeupCategoryFilter, setMakeupCategoryFilter] = useState<FemaleMakeupCategoryId>('all');
   const [makeupIntensity, setMakeupIntensity] = useState<MakeupIntensityId>(
-    DEFAULT_MAKEUP_INTENSITY,
+    () => (savedDraft?.makeupIntensity as MakeupIntensityId | undefined) ?? DEFAULT_MAKEUP_INTENSITY,
   );
   const [hairCategoryFilter, setHairCategoryFilter] = useState<FemaleHairstyleCategoryId>('all');
   const [propCategoryFilter, setPropCategoryFilter] = useState<FemalePropCategoryId>('all');
-  const [selection, setSelection] = useState<Selection>({});
+  const [selection, setSelection] = useState<Selection>(() => savedDraft?.selection ?? {});
   const [cloudReferences, setCloudReferences] = useState<
     Partial<Record<StylingRefSlot, StylingReferenceInput>>
-  >({});
+  >(() => savedDraft?.cloudReferences ?? {});
   const [cloudSubcategoryFilters, setCloudSubcategoryFilters] = useState<
     Partial<Record<StylingRefSlot, string>>
   >(() => ({ ...DEFAULT_STYLING_CLOUD_SUBCATEGORY }));
@@ -562,28 +582,43 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
     return initial;
   });
-  const [cloudArtStyle, setCloudArtStyle] = useState<StylingCloudArtStyle | null>(null);
+  const [cloudArtStyle, setCloudArtStyle] = useState<StylingCloudArtStyle | null>(
+    () => savedDraft?.cloudArtStyle ?? null,
+  );
   const [artStyleSubcategoryFilter, setArtStyleSubcategoryFilter] = useState<string>('all');
   const [artStyleBrowseSeed, setArtStyleBrowseSeed] = useState<string>(() =>
     createPublicStyleBrowseSeed(),
   );
-  const [customUploads, setCustomUploads] = useState<StylingCustomUploadMap>({});
+  const [customUploads, setCustomUploads] = useState<StylingCustomUploadMap>(
+    () => savedDraft?.customUploads ?? {},
+  );
   const [guideDismissed, setGuideDismissed] = useState(false);
   const [importedCustomUploads, setImportedCustomUploads] = useState<StylingCustomUploadMap>({});
-  const [locks, setLocks] = useState<Record<string, boolean>>({});
+  const [locks, setLocks] = useState<Record<string, boolean>>(() => savedDraft?.locks ?? {});
   const [previewDraft, setPreviewTarget] = useState<PreviewTargetState | null>(null);
 
   const [outputViewMode, setOutputViewMode] = useState<StylingOutputViewMode>(
-    props.initialOutputViewMode ?? DEFAULT_STYLING_OUTPUT_VIEW_MODE,
+    () =>
+      props.initialOutputViewMode ??
+      savedDraft?.outputViewMode ??
+      DEFAULT_STYLING_OUTPUT_VIEW_MODE,
   );
   const isStudioSheet = isStudioSheetViewMode(outputViewMode);
 
-  const [tierId, setTierId] = useState<StylingGenerationTierId>('fast');
-  const [aspectRatio, setAspectRatio] = useState<IdentityAspectRatio>(DEFAULT_STYLING_ASPECT_RATIO);
-  const [prompt, setPrompt] = useState(() => resolveInitialStylingPrompt(props.guideMode));
+  const [tierId, setTierId] = useState<StylingGenerationTierId>(
+    () => savedDraft?.tierId ?? 'fast',
+  );
+  const [aspectRatio, setAspectRatio] = useState<IdentityAspectRatio>(
+    () => savedDraft?.aspectRatio ?? DEFAULT_STYLING_ASPECT_RATIO,
+  );
+  const [prompt, setPrompt] = useState(
+    () => savedDraft?.prompt ?? resolveInitialStylingPrompt(props.guideMode),
+  );
 
-  const [retouchPrompt, setRetouchPrompt] = useState('');
-  const [retouchReferences, setRetouchReferences] = useState<StylingCustomUploadItem[]>([]);
+  const [retouchPrompt, setRetouchPrompt] = useState(() => savedDraft?.retouchPrompt ?? '');
+  const [retouchReferences, setRetouchReferences] = useState<StylingCustomUploadItem[]>(
+    () => savedDraft?.retouchReferences ?? [],
+  );
   const [pickingRetouchRefs, setPickingRetouchRefs] = useState(false);
   const [pickingSubjects, setPickingSubjects] = useState(false);
   const [retouchSpecSheetOpen, setRetouchSpecSheetOpen] = useState(false);
@@ -630,22 +665,67 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   const lastSyncedStageWidthRef = useRef(0);
   const lastStageDisplayModeRef = useRef<string | null>(null);
 
-  const [viewModeStage, setViewModeStage] = useState<'edit' | 'result'>('edit');
-  const [compareMode, setCompareMode] = useState<CompareDisplayMode>('split');
-  const [selectedHistoryId, setSelectedHistoryId] = useState<string | undefined>(undefined);
-
-  const setStageMode = (nextMode: 'edit' | 'result') => {
-    setViewModeStage(nextMode);
-    props.onResultModeChange?.(nextMode === 'result');
-  };
-
-  const isRetouchMode =
-    (activeCat === STYLING_RETOUCH_CATEGORY_ID || retouchCloudPickMode) &&
-    viewModeStage !== 'result';
+  // Dead result stage removed; generation always routes optimistically to /works.
+  const isRetouchMode = activeCat === STYLING_RETOUCH_CATEGORY_ID || retouchCloudPickMode;
   const onRetouchModeChange = props.onRetouchModeChange;
   useEffect(() => {
     onRetouchModeChange?.(isRetouchMode);
   }, [isRetouchMode, onRetouchModeChange]);
+
+  useEffect(() => {
+    if (!storageScope || studioEntryMode !== 'fresh' || studioInitialSubject || props.guideMode) {
+      return;
+    }
+    setStylingDraft(storageScope, {
+      subjects,
+      activeSubjectIndex: safeActiveSubjectIndex,
+      selection,
+      selectedPresetId,
+      baseRecipeId,
+      makeupIntensity,
+      cloudReferences,
+      cloudArtStyle,
+      customUploads,
+      locks,
+      outputViewMode,
+      tierId,
+      aspectRatio,
+      prompt,
+      retouchPrompt,
+      retouchReferences,
+    });
+  }, [
+    aspectRatio,
+    baseRecipeId,
+    cloudArtStyle,
+    cloudReferences,
+    customUploads,
+    locks,
+    makeupIntensity,
+    outputViewMode,
+    prompt,
+    props.guideMode,
+    retouchPrompt,
+    retouchReferences,
+    safeActiveSubjectIndex,
+    selectedPresetId,
+    selection,
+    setStylingDraft,
+    storageScope,
+    studioEntryMode,
+    studioInitialSubject,
+    subjects,
+    tierId,
+  ]);
+
+  if (
+    isStudioSheet &&
+    activeCat !== null &&
+    activeCat !== 'preset' &&
+    !isCategoryAllowedInThreeView(activeCat)
+  ) {
+    setActiveCat('makeup');
+  }
 
   useEffect(() => {
     if (!retouchCloudPickMode || Platform.OS === 'web') return;
@@ -669,12 +749,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       hideSub.remove();
     };
   }, []);
-
-  useEffect(() => {
-    return () => {
-      clearStylingGeneration();
-    };
-  }, [clearStylingGeneration]);
 
   useEffect(() => {
     if (dataMode !== 'live') return;
@@ -771,25 +845,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     ? THREE_VIEW_LOCKED_ASPECT_RATIO
     : effectiveAspectRatio;
 
-  const isGenerating =
-    stylingGeneration?.status === 'uploading' || stylingGeneration?.status === 'generating';
-  const isResultBusy = isGenerating;
-
-  const activeHistoryId =
-    selectedHistoryId && stylingHistory.some((item) => item.id === selectedHistoryId)
-      ? selectedHistoryId
-      : (stylingGeneration?.activeHistoryId ?? stylingHistory[0]?.id);
-
-  const activeResultEntry = useMemo(
-    () =>
-      stylingHistory.find((item) => item.id === activeHistoryId) ?? stylingHistory[0] ?? null,
-    [activeHistoryId, stylingHistory],
-  );
+  // Generation dispatches optimistically to /works; only dispatchingSubmit tracks in-flight submit.
+  const isGenerating = dispatchingSubmit;
 
   const activeMenuSpec = useMemo(
     () =>
       activeCat
-        ? (STYLING_MENU_CATEGORIES.find((m) => m.id === activeCat) ?? STYLING_MENU_CATEGORIES[0])
+        ? (STYLING_MENU_CATEGORY_BY_ID.get(activeCat) ?? STYLING_MENU_CATEGORIES[0])
         : null,
     [activeCat],
   );
@@ -1029,7 +1091,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         });
         continue;
       }
-      const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
+      const slot = STYLING_MENU_CATEGORY_BY_ID.get(catId)?.slot;
       const custom = slot ? customUploads[slot] : undefined;
       const cloudRef = slot ? cloudReferences[slot] : undefined;
       const targetCatId = catId === 'hair_colour' ? 'hair' : catId;
@@ -1074,6 +1136,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   }, [cloudArtStyle, cloudReferences, customUploads, locale, locks, selection, t, taxonomy]);
 
   const confirmMediaItems = useMemo(() => {
+    if (!confirmSheetOpen) return [];
     const items: { key: string; label: string; source: string | number; isContain?: boolean }[] = [];
     subjects.forEach((subj, idx) => {
       items.push({
@@ -1087,7 +1150,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     });
     const activeRecipeId = selectedPresetId ?? baseRecipeId;
     const activeRecipePreset = activeRecipeId
-      ? STYLING_PRESETS.find((p) => p.id === activeRecipeId)
+      ? STYLING_PRESET_BY_ID.get(activeRecipeId)
       : undefined;
     if (activeRecipePreset) {
       items.push({
@@ -1191,6 +1254,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     baseRecipeId,
     cloudArtStyle,
     cloudReferences,
+    confirmSheetOpen,
     customUploads,
     isStudioSheet,
     locale,
@@ -1204,6 +1268,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   ]);
 
   const confirmPromptSummaryItems = useMemo(() => {
+    if (!confirmSheetOpen) return [];
     const items: { key: string; categoryLabel: string; valueLabel: string; swatch?: string }[] = [];
     const hasBodyMedia = Boolean(
       selection.body_type?.[0] && resolveBuiltInOptionImage('body_type', selection.body_type[0]),
@@ -1236,7 +1301,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       if (catId === 'body_type' && hasBodyMedia) continue;
       if (catId === 'furniture' && hasFurnitureMedia) continue;
       if (catId === 'style' && cloudArtStyle) continue;
-      const slot = STYLING_MENU_CATEGORIES.find((m) => m.id === catId)?.slot;
+      const slot = STYLING_MENU_CATEGORY_BY_ID.get(catId)?.slot;
       if (slot && (customUploads[slot] || cloudReferences[slot])) continue;
       const optId = selection[catId]?.[0];
       if (!optId) continue;
@@ -1267,82 +1332,33 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       });
     }
     return items;
-  }, [cloudArtStyle, cloudReferences, customUploads, isStudioSheet, locale, makeupIntensity, selection, taxonomy]);
+  }, [cloudArtStyle, cloudReferences, confirmSheetOpen, customUploads, isStudioSheet, locale, makeupIntensity, selection, taxonomy]);
 
   const readinessCheck = useMemo(() => {
-    if (subjects.length === 0) return { ok: false, reason: t('styling.uploadSubjectFirst') };
-    const placeholderRefs: Partial<Record<StylingRefSlot, StylingReferenceInput>> = {};
-    for (const [k, v] of Object.entries(cloudReferences)) {
-      const slot = k as StylingRefSlot;
-      if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
-      if (v) placeholderRefs[slot] = v;
-    }
-    for (const [k, v] of Object.entries(customUploads)) {
-      const slot = k as StylingRefSlot;
-      if (isStudioSheet && !isSlotAllowedInThreeView(slot)) continue;
-      if (v) {
-        placeholderRefs[slot] = {
-          slot,
-          url: 'https://placeholder.invalid/ref.jpg',
-        };
-      }
-    }
-    const compiledPrompt = compileStylingRecipePrompt({
-      outputViewMode,
-      presetId: selectedPresetId ?? baseRecipeId,
-      selection,
-      references: placeholderRefs,
-      cloudArtStyle: isStudioSheet ? null : cloudArtStyle,
-      customUploadSlots: customUploads,
-      makeupIntensity,
-      userPrompt: prompt,
-      taxonomy: dataMode === 'live' ? gatewayCapabilities.styling?.taxonomy : undefined,
-    });
-    return compileStylingRequestPayload({
-      mediaBaseUrl: getMediaBaseUrl(),
-      outputViewMode,
-      subjectImages: subjects.map((_, idx) => `https://placeholder.invalid/subject-${idx}.jpg`),
-      selection,
-      references: placeholderRefs,
+    const activeRefCount = countDistinctActiveVisualRefs(
+      customUploads,
+      cloudReferences,
+      isStudioSheet,
+    );
+    return validateStylingReadiness({
+      subjectCount: subjects.length,
+      activeReferenceCount: activeRefCount,
       maxSubjectImages: stylingBudget.maxSubjectImages,
       maxTotalImages: stylingBudget.maxTotalImages,
-      presetId: selectedPresetId,
-      prompt: compiledPrompt,
       aspectRatio: effectiveSubmitAspectRatio,
-      modelId: activeTierSpec.modelId,
-      modelVersion: activeTierSpec.modelVersion,
-      resolution: activeTierSpec.resolution,
-      taxonomy,
-      models: gatewayCapabilities.styling?.models,
-      supportedReferenceSlots:
-        dataMode === 'live' ? gatewayCapabilities.styling?.referenceSlots : undefined,
+      outputViewMode,
       locale,
     });
   }, [
-    activeTierSpec.modelId,
-    activeTierSpec.modelVersion,
-    activeTierSpec.resolution,
-    baseRecipeId,
-    customUploads,
-    dataMode,
-    effectiveSubmitAspectRatio,
-    gatewayCapabilities.styling?.models,
-    gatewayCapabilities.styling?.referenceSlots,
-    gatewayCapabilities.styling?.taxonomy,
-    cloudArtStyle,
     cloudReferences,
+    customUploads,
+    effectiveSubmitAspectRatio,
     isStudioSheet,
     locale,
-    makeupIntensity,
     outputViewMode,
-    prompt,
-    selectedPresetId,
-    selection,
     stylingBudget.maxSubjectImages,
     stylingBudget.maxTotalImages,
-    subjects,
-    t,
-    taxonomy,
+    subjects.length,
   ]);
 
   const applyGuidedLivePortraitAfterImport = () => {
@@ -1686,7 +1702,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   };
 
   const applyPresetSelection = (presetId: string) => {
-    const preset = STYLING_PRESETS.find((p) => p.id === presetId);
+    const preset = STYLING_PRESET_BY_ID.get(presetId);
     if (!preset) return;
     void Haptics.selectionAsync().catch(() => undefined);
     setSelectedPresetId(preset.id);
@@ -1712,7 +1728,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         guideMode: props.guideMode,
         dismissed: guideDismissed,
         hasSubject: Boolean(subjectUri),
-        isResultMode: viewModeStage === 'result',
+        isResultMode: false,
         isRetouchMode,
         isGenerating,
         hasActiveCategoryTray: activeCat !== null,
@@ -1724,7 +1740,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       isRetouchMode,
       props.guideMode,
       subjectUri,
-      viewModeStage,
     ],
   );
   const onGuideStepChange = props.onGuideStepChange;
@@ -1970,8 +1985,39 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     setRetouchReferences((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const handleStartRetouchGenerate = async () => {
-    if (stylingSubmitGuardRef.current || isGenerating || !hasRetouchInput) return;
+  const handleResetDraft = () => {
+    void Haptics.selectionAsync().catch(() => undefined);
+    clearStylingDraft(storageScope ?? undefined);
+    setSubjectState({ items: [], activeIndex: 0 });
+    setSelectedPresetId(undefined);
+    setBaseRecipeId(undefined);
+    setSelection({});
+    setCloudReferences({});
+    setCloudArtStyle(null);
+    setCustomUploads({});
+    setImportedCustomUploads({});
+    setLocks({});
+    setMakeupIntensity(DEFAULT_MAKEUP_INTENSITY);
+    setOutputViewMode(props.initialOutputViewMode ?? DEFAULT_STYLING_OUTPUT_VIEW_MODE);
+    setTierId('fast');
+    setAspectRatio(DEFAULT_STYLING_ASPECT_RATIO);
+    setPrompt('');
+    setRetouchPrompt('');
+    setRetouchReferences([]);
+    setPreviewTarget(null);
+    showToast(t('styling.draftResetToast'), 'info');
+  };
+
+  const handleStartRetouchGenerate = async (promptOverride?: string) => {
+    const effectiveRetouchPrompt = promptOverride ?? retouchPrompt;
+    const effectiveHasRetouch = hasRetouchDraftInput({
+      prompt: effectiveRetouchPrompt,
+      references: retouchReferences,
+    });
+    if (stylingSubmitGuardRef.current || isGenerating || !effectiveHasRetouch) return;
+    if (promptOverride !== undefined && promptOverride !== retouchPrompt) {
+      setRetouchPrompt(promptOverride);
+    }
     if (retouchBudget.hasOverflow) {
       showToast(
         !retouchBudget.retouchSupportsMultipleReferences && retouchReferences.length > 1
@@ -1993,7 +2039,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     stylingSubmitGuardRef.current = true;
     setDispatchingSubmit(true);
     try {
-      const title = buildRetouchTaskTitle(retouchPrompt, retouchReferences.length > 0);
+      const title = buildRetouchTaskTitle(effectiveRetouchPrompt, retouchReferences.length > 0);
       const navigateToWorks = () => {
         setRetouchSpecSheetOpen(false);
         setPreviewTarget(null);
@@ -2015,7 +2061,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           selection: {},
           references: {},
           retouchReferenceUploads: retouchReferences,
-          prompt: retouchPrompt,
+          prompt: effectiveRetouchPrompt,
           title,
         },
         { onRetrySubmitted: navigateToWorks },
@@ -2029,59 +2075,23 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
   };
 
-  useImperativeHandle(
-    props.workbenchRef,
-    () => ({
-      handleHeaderAction() {
-        if (viewModeStage === 'result') {
-          setStageMode('edit');
-          return;
-        }
-        if (retouchCloudPickMode) {
-          handleConfirmRetouchCloudPick();
-          return;
-        }
-        if (activeCat === STYLING_RETOUCH_CATEGORY_ID) {
-          void handleStartRetouchGenerate();
-          return;
-        }
-        if (!subjectUri) {
-          setPhotoSheetOpen(true);
-          return;
-        }
-        setConfirmSheetOpen(true);
-      },
-      handleBackPress() {
-        if (retouchTemplateSheetOpen) {
-          setRetouchTemplateSheetOpen(false);
-          return true;
-        }
-        if (retouchSourceSheetOpen) {
-          setRetouchSourceSheetOpen(false);
-          return true;
-        }
-        if (retouchCloudPickMode) {
-          handleCancelRetouchCloudPick();
-          return true;
-        }
-        return false;
-      },
-    }),
-  );
-
-  const handleStartGenerate = async () => {
+  const handleStartGenerate = async (promptOverride?: string) => {
     if (stylingSubmitGuardRef.current || isGenerating) return;
     if (!subjectUri) {
       setConfirmSheetOpen(false);
       setPhotoSheetOpen(true);
       return;
     }
+    const effectivePrompt = promptOverride ?? prompt;
+    if (promptOverride !== undefined && promptOverride !== prompt) {
+      setPrompt(promptOverride);
+    }
     stylingSubmitGuardRef.current = true;
     setDispatchingSubmit(true);
     try {
       const activeRecipeId = selectedPresetId ?? baseRecipeId;
       const activePreset = activeRecipeId
-        ? STYLING_PRESETS.find((p) => p.id === activeRecipeId)
+        ? STYLING_PRESET_BY_ID.get(activeRecipeId)
         : undefined;
       const isOnboardingLivePortrait = props.guideMode === 'onboarding_live_portrait';
       const title =
@@ -2093,7 +2103,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             ? t('styling.defaultLiveLookTitle')
             : t('styling.defaultCustomLookTitle')));
       const navigateToWorks = () => {
-        prepareStudio('fresh');
         setGuideDismissed(true);
         setConfirmSheetOpen(false);
         setPreviewTarget(null);
@@ -2119,7 +2128,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           makeupIntensity,
           presetId: selectedPresetId,
           recipePresetId: activeRecipeId,
-          prompt,
+          prompt: effectivePrompt,
           title,
           autoSaveAsDefaultIdentity: isOnboardingLivePortrait,
         },
@@ -2134,30 +2143,66 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
   };
 
-  const handleSaveLook = () => {
-    if (!activeResultEntry || isResultBusy) return;
-    const saved = commitStylingLook({
-      entryId: activeResultEntry.id,
-      name: activeResultEntry.title,
-      setAsDefault: true,
-    });
-    if (saved) {
-      router.replace('/identities');
-    }
-  };
+  const canSkipConfirmForOnboarding =
+    props.guideMode === 'onboarding_live_portrait' &&
+    outputViewMode === 'single' &&
+    Boolean(subjectUri);
 
-  const handleRemakeFromLook = () => {
-    if (!activeResultEntry || isResultBusy) return;
-    const saved = commitStylingLook({
-      entryId: activeResultEntry.id,
-      name: activeResultEntry.title,
-      setAsDefault: true,
-    });
-    if (saved) {
-      prepareRemake({ identityId: saved.id });
-      router.push('/remake');
-    }
-  };
+  const imperativeHandlersRef = useRef<StylingWorkbenchHandle>({
+    handleHeaderAction() {},
+    handleBackPress() {
+      return false;
+    },
+  });
+  useEffect(() => {
+    imperativeHandlersRef.current = {
+      handleHeaderAction() {
+        if (retouchCloudPickMode) {
+          handleConfirmRetouchCloudPick();
+          return;
+        }
+        if (activeCat === STYLING_RETOUCH_CATEGORY_ID) {
+          void handleStartRetouchGenerate();
+          return;
+        }
+        if (!subjectUri) {
+          setPhotoSheetOpen(true);
+          return;
+        }
+        if (canSkipConfirmForOnboarding) {
+          void handleStartGenerate(
+            prompt.trim() ? prompt : ONBOARDING_LIVE_SCREENSHOT_PROMPT,
+          );
+          return;
+        }
+        setConfirmSheetOpen(true);
+      },
+      handleBackPress() {
+        if (retouchTemplateSheetOpen) {
+          setRetouchTemplateSheetOpen(false);
+          return true;
+        }
+        if (retouchSourceSheetOpen) {
+          setRetouchSourceSheetOpen(false);
+          return true;
+        }
+        if (retouchCloudPickMode) {
+          handleCancelRetouchCloudPick();
+          return true;
+        }
+        return false;
+      },
+    };
+  });
+
+  useImperativeHandle(
+    props.workbenchRef,
+    () => ({
+      handleHeaderAction: () => imperativeHandlersRef.current.handleHeaderAction(),
+      handleBackPress: () => imperativeHandlersRef.current.handleBackPress?.() ?? false,
+    }),
+    [],
+  );
 
   const isPreviewSelected = useMemo(
     () =>
@@ -2239,8 +2284,8 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
     }
   };
   const stageDisplayMode = resolveStylingStageDisplayMode({
-    viewModeStage,
-    hasResultEntry: Boolean(activeResultEntry),
+    viewModeStage: 'edit',
+    hasResultEntry: false,
     hasSubject: Boolean(subjectUri),
     hasPreviewTarget: Boolean(previewTarget),
   });
@@ -2525,6 +2570,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
       }
       submitting={dispatchingSubmit || isGenerating}
       onSubmit={() => void handleStartRetouchGenerate()}
+      onSubmitPrompt={(latest) => void handleStartRetouchGenerate(latest)}
     />
   );
 
@@ -2573,12 +2619,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   return (
     <View style={styles.root}>
       {/* Main Preview Stage */}
-      <View
-        style={[
-          styles.stageArea,
-          stageDisplayMode === 'result' && compareMode === 'split' && styles.stageAreaSplit,
-        ]}
-      >
+      <View style={styles.stageArea}>
         {/* Top Protagonist Stage */}
         <View
           onLayout={(event) => {
@@ -2587,22 +2628,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             if (nextWidth > 0) setStageWidth(nextWidth);
             if (nextHeight > 0) setStageHeight(nextHeight);
           }}
-          style={[
-            styles.stageBox,
-            viewModeStage === 'result' && styles.stageBoxTall,
-            stageDisplayMode === 'result' && compareMode === 'split' && styles.stageBoxSplit,
-          ]}
+          style={styles.stageBox}
         >
-          {stageDisplayMode === 'result' && activeResultEntry ? (
-            <BeforeAfterCompare
-              beforeSource={activeResultEntry.subjectUri}
-              afterSource={activeResultEntry.imageUri}
-              mode={compareMode}
-              beforeLabel={t('compare.original')}
-              afterLabel={activeResultEntry.title}
-              onSelectMode={setCompareMode}
-            />
-          ) : stageDisplayMode === 'preview' && previewTarget ? (
+          {stageDisplayMode === 'preview' && previewTarget ? (
             <View style={StyleSheet.absoluteFill}>
               <AmbientMediaImage
                 source={previewTarget.imageSource}
@@ -2987,6 +3015,26 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       </Pressable>
                     </GlassSurface>
                   ) : null}
+                  {subjects.length > 0 ||
+                  selectedPresetId !== undefined ||
+                  hasAnyStylingDraftSelection({
+                    selection,
+                    references: cloudReferences,
+                    customUploads,
+                    cloudArtStyle,
+                  }) ||
+                  prompt.trim().length > 0 ? (
+                    <GlassSurface variant="clear" interactive style={styles.glassPillShell}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t('styling.resetDraftA11y')}
+                        onPress={handleResetDraft}
+                        style={styles.stageActionIconBtn}
+                      >
+                        <RotateCcw size={17} color={COLORS.textPrimary} strokeWidth={1.9} />
+                      </Pressable>
+                    </GlassSurface>
+                  ) : null}
                 </View>
               ) : null}
               {isRetouchMode && !retouchCloudPickMode && !isSubjectImageFailed ? (
@@ -3117,128 +3165,12 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             </View>
           ) : null}
 
-          {isGenerating ? (
-            <View style={styles.generatingOverlay}>
-              <ActivityIndicator size="small" color={accent.primary} />
-              <Text style={styles.generatingTitle}>
-                {stylingGeneration?.status === 'uploading'
-                  ? t('styling.uploadingSubject')
-                  : t('styling.generatingPct', { pct: stylingGeneration?.progress ?? 24 })}
-              </Text>
-              <View style={styles.progressTrack}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    {
-                      width: `${Math.max(12, stylingGeneration?.progress ?? 12)}%`,
-                      backgroundColor: accent.primary,
-                    },
-                  ]}
-                />
-              </View>
-            </View>
-          ) : stylingGeneration?.status === 'failed' ? (
-            <View style={styles.generatingOverlay}>
-              <AlertCircle size={22} color={COLORS.error} />
-              <Text style={styles.errorText} numberOfLines={2}>
-                {stylingGeneration.error || t('styling.generateIncomplete')}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setConfirmSheetOpen(true)}
-                style={styles.retryPill}
-              >
-                <RotateCcw size={14} color={COLORS.textPrimary} />
-                <Text style={styles.retryPillText}>{t('common.retry')}</Text>
-              </Pressable>
-            </View>
-          ) : null}
         </View>
       </View>
 
       {/* Unified Bottom Dock (Filter Tray + Category Toolbar) */}
       {!(isRetouchMode && keyboardVisible) ? (
         <View style={[styles.bottomDock, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-        {viewModeStage === 'result' ? (
-          <>
-            <View style={styles.resultControls}>
-              <SegmentedTrack<CompareDisplayMode>
-                value={compareMode}
-                onChange={setCompareMode}
-                style={styles.resultCompareTrack}
-                options={[
-                  { value: 'before', label: t('styling.viewBefore') },
-                  { value: 'split', label: t('styling.viewSplit') },
-                  { value: 'after', label: t('styling.viewAfter') },
-                ]}
-              />
-              {stylingHistory.length > 1 ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.historyRow}
-                >
-                  {stylingHistory.map((item) => {
-                    const active = item.id === activeResultEntry?.id;
-                    return (
-                      <Pressable
-                        key={item.id}
-                        accessibilityRole="button"
-                        onPress={() => setSelectedHistoryId(item.id)}
-                        style={styles.historyCard}
-                      >
-                        <View
-                          style={[
-                            styles.historyThumbWrap,
-                            active && { borderColor: accent.primary },
-                          ]}
-                        >
-                          <Image
-                            source={item.imageUri}
-                            style={StyleSheet.absoluteFill}
-                            contentFit="cover"
-                            contentPosition="top"
-                            cachePolicy="disk"
-                            enforceEarlyResizing
-                            recyclingKey={item.id}
-                          />
-                        </View>
-                        <Text style={styles.historyLabel} numberOfLines={1}>
-                          {item.title}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              ) : null}
-            </View>
-            <View style={styles.resultFooter}>
-              <InkButton
-                label={t('styling.saveAsLook')}
-                disabled={isResultBusy}
-                onPress={handleSaveLook}
-              />
-              <View style={styles.resultSubRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={isResultBusy}
-                  onPress={handleRemakeFromLook}
-                  style={styles.secFooterBtn}
-                >
-                  <Text style={styles.secFooterText}>{t('styling.goRemake')}</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={isResultBusy}
-                  onPress={() => setStageMode('edit')}
-                  style={styles.secFooterBtn}
-                >
-                  <Text style={styles.secFooterText}>{t('styling.tweakAgain')}</Text>
-                </Pressable>
-              </View>
-            </View>
-          </>
-        ) : (
           <>
             {activeGuideStep ? (
               <View style={styles.guideStrip}>
@@ -3260,8 +3192,13 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                       hitSlop={6}
                       onPress={() => {
                         void Haptics.selectionAsync().catch(() => undefined);
+                        const nextPrompt = prompt.trim() ? prompt : ONBOARDING_LIVE_SCREENSHOT_PROMPT;
                         setOutputViewMode('single');
-                        setPrompt((prev) => (prev.trim() ? prev : ONBOARDING_LIVE_SCREENSHOT_PROMPT));
+                        if (canSkipConfirmForOnboarding) {
+                          void handleStartGenerate(nextPrompt);
+                          return;
+                        }
+                        setPrompt(nextPrompt);
                         setConfirmSheetOpen(true);
                       }}
                       style={({ pressed }) => [styles.guideActionBtn, pressed && styles.pressed]}
@@ -3828,15 +3765,19 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                           accessibilityState={{ selected: picked }}
                           onPress={() => {
                             if (builtInImage) {
-                              void Haptics.selectionAsync().catch(() => undefined);
-                              setPreviewTarget({
-                                catId: currentCatId,
-                                itemId: opt.id,
-                                title: label,
-                                imageSource: builtInImage,
-                                isContain: true,
-                                slot: activeMenuSpec.slot,
-                              });
+                              toggleTaxonomyOption(currentCatId, opt.id, activeMenuSpec.slot);
+                              setPreviewTarget(
+                                picked
+                                  ? null
+                                  : {
+                                      catId: currentCatId,
+                                      itemId: opt.id,
+                                      title: label,
+                                      imageSource: builtInImage,
+                                      isContain: true,
+                                      slot: activeMenuSpec.slot,
+                                    },
+                              );
                             } else {
                               toggleTaxonomyOption(currentCatId, opt.id, activeMenuSpec.slot);
                             }
@@ -3976,6 +3917,31 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                   const target = buildArtStylePreviewTarget(card);
                                   if (!target) return;
                                   void Haptics.selectionAsync().catch(() => undefined);
+                                  setSelectedPresetId(undefined);
+                                  if (picked) {
+                                    setCloudArtStyle(null);
+                                    if (
+                                      !hasAnyStylingDraftSelection({
+                                        selection,
+                                        references: cloudReferences,
+                                        customUploads,
+                                        cloudArtStyle: null,
+                                      })
+                                    ) {
+                                      setBaseRecipeId(undefined);
+                                    }
+                                    setPreviewTarget(null);
+                                    return;
+                                  }
+                                  if (target.artStyle) {
+                                    setSelection((prev) => {
+                                      if (!prev.style) return prev;
+                                      const next = { ...prev };
+                                      delete next.style;
+                                      return next;
+                                    });
+                                    setCloudArtStyle(target.artStyle);
+                                  }
                                   setPreviewTarget(target);
                                 }}
                                 style={styles.tplCard}
@@ -4146,8 +4112,57 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                     activeSlot,
                                     activeCatId,
                                   );
-                                  if (!target) return;
+                                  if (!target || !target.cloudRef) return;
                                   void Haptics.selectionAsync().catch(() => undefined);
+                                  setSelectedPresetId(undefined);
+                                  if (picked) {
+                                    const nextRefs = { ...cloudReferences };
+                                    delete nextRefs[activeSlot];
+                                    setCloudReferences(nextRefs);
+                                    if (
+                                      !hasAnyStylingDraftSelection({
+                                        selection,
+                                        references: nextRefs,
+                                        customUploads,
+                                        cloudArtStyle,
+                                      })
+                                    ) {
+                                      setBaseRecipeId(undefined);
+                                    }
+                                    setPreviewTarget(null);
+                                    return;
+                                  }
+                                  const currentRefCount = countDistinctActiveVisualRefs(
+                                    customUploads,
+                                    cloudReferences,
+                                    isStudioSheet,
+                                  );
+                                  const nextRefCount = countDistinctActiveVisualRefs(
+                                    customUploads,
+                                    { ...cloudReferences, [activeSlot]: target.cloudRef },
+                                    isStudioSheet,
+                                  );
+                                  if (
+                                    nextRefCount > currentRefCount &&
+                                    subjects.length + nextRefCount > stylingBudget.maxTotalImages
+                                  ) {
+                                    showToast(
+                                      t('styling.totalLimitToast', { max: stylingBudget.maxTotalImages }),
+                                      'info',
+                                    );
+                                    return;
+                                  }
+                                  const nextDraft = applyCloudReferenceToDraft({
+                                    catId: activeCatId,
+                                    slot: activeSlot,
+                                    reference: target.cloudRef,
+                                    prevSelection: selection,
+                                    prevReferences: cloudReferences,
+                                    prevCustomUploads: customUploads,
+                                  });
+                                  setSelection(nextDraft.selection);
+                                  setCloudReferences(nextDraft.references);
+                                  setCustomUploads(nextDraft.customUploads);
                                   setPreviewTarget(target);
                                 }}
                                 style={styles.tplCard}
@@ -4247,9 +4262,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                                   key={preset.id}
                                   accessibilityRole="button"
                                   onPress={() => {
-                                    if (dataMode === 'mock' && !subjectUri) {
-                                      applyPresetSelection(preset.id);
+                                    if (picked) {
+                                      void Haptics.selectionAsync().catch(() => undefined);
+                                      setSelectedPresetId(undefined);
+                                      setBaseRecipeId(undefined);
+                                      setSelection({});
+                                      setCloudReferences({});
+                                      setCustomUploads({});
+                                      setPreviewTarget(null);
+                                      return;
                                     }
+                                    applyPresetSelection(preset.id);
                                     setPreviewTarget(buildPresetPreviewTarget(preset.id, locale));
                                   }}
                                   style={styles.tplCard}
@@ -4304,7 +4327,9 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.catMenuRail}
               >
-                {STYLING_MENU_CATEGORIES.map((cat) => {
+                {STYLING_MENU_CATEGORIES.filter(
+                  (cat) => !isStudioSheet || cat.id === 'preset' || isCategoryAllowedInThreeView(cat.id),
+                ).map((cat) => {
                   const active = activeCat === cat.id;
                   const hasPick = hasStylingCategorySelection({
                     catId: cat.id,
@@ -4359,7 +4384,6 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             </>
             )}
           </>
-        )}
       </View>
       ) : null}
 
