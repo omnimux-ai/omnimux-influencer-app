@@ -352,12 +352,13 @@ export const gatewayApi = {
     token: string | null,
     limit: number = 10,
     headers?: Record<string, string>,
+    options?: { signal?: AbortSignal },
   ) {
     const safeLimit = Math.max(1, Math.min(20, Math.round(limit)));
     return requestJson<GatewayExploreSearchHotResponse>(
       `/api/influencer/v1/explore/search/hot?surface=app&limit=${safeLimit}`,
       token,
-      { headers },
+      { headers, signal: options?.signal },
     );
   },
 
@@ -574,8 +575,10 @@ export const gatewayApi = {
     });
   },
 
-  fetchOptions(token: string) {
-    return requestJson<Record<string, unknown>>('/api/influencer/v1/options?surface=app', token);
+  fetchOptions(token: string, options?: { signal?: AbortSignal }) {
+    return requestJson<Record<string, unknown>>('/api/influencer/v1/options?surface=app', token, {
+      signal: options?.signal,
+    });
   },
 
   fetchSelf(token: string) {
@@ -829,8 +832,10 @@ export const gatewayApi = {
     );
   },
 
-  fetchBillingCatalog(token: string) {
-    return requestJson<AppBillingCatalog>('/api/influencer/v1/billing/catalog', token);
+  fetchBillingCatalog(token: string, options?: { signal?: AbortSignal }) {
+    return requestJson<AppBillingCatalog>('/api/influencer/v1/billing/catalog', token, {
+      signal: options?.signal,
+    });
   },
 
   fetchBillingMe(token: string) {

@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -269,7 +270,7 @@ describe('Batch 4 bundle trim, pricing preservation, and polish contracts', () =
     const [remakeSrc, remakeDockSrc, stylingSrc, meSrc] = await Promise.all([
       readRepoFile('app/remake.tsx'),
       readRepoFile('src/components/remake/RemakeStyleDock.tsx'),
-      readRepoFile('src/components/identity/StylingWorkbench.tsx'),
+      readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
       readRepoFile('app/me.tsx'),
     ]);
 

@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -220,7 +221,7 @@ describe('sheet-keyboard geometry helpers', () => {
     it('wires focused-input auto-scroll, keyboard-aware SafeAreaView edges, and single KeyboardAvoidingView', async () => {
       const [sheetSrc, workbenchSrc] = await Promise.all([
         readRepoText('src/components/ui/BottomSheetModal.tsx'),
-        readRepoText('src/components/identity/StylingWorkbench.tsx'),
+        readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
       ]);
 
       expect(sheetSrc).toContain('computeFocusedInputScrollOffset');

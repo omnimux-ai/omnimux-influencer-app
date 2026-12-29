@@ -16,6 +16,7 @@ import {
   selectQuickPaywallPlans,
 } from '@/domain/influencer/app-billing';
 import { useLocale, useT } from '@/i18n';
+import { useBillingCatalogQuery } from '@/services/api/queries';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
@@ -59,6 +60,7 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
   const dataMode = useAuthStore((s) => s.dataMode);
   const credits = useAuthStore((s) => s.credits);
 
+  const isGuest = useAuthStore((s) => s.isGuest);
   const pendingPaywall = useAuthStore((s) => s.pendingPaywall);
   const billingCatalog = useAuthStore((s) => s.billingCatalog);
   const billingMe = useAuthStore((s) => s.billingMe);
@@ -73,7 +75,10 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
 
   const effectiveStorePrices = dataMode === 'live' ? storeKitPrices : null;
   const defaultCatalog = getDefaultAppBillingCatalog(getAppEdition());
-  const activeCatalog = billingCatalog ?? defaultCatalog;
+  const billingCatalogQuery = useBillingCatalogQuery({
+    enabled: paywallOpen && dataMode === 'live' && !isGuest && !billingCatalog,
+  });
+  const activeCatalog = billingCatalog ?? billingCatalogQuery.data ?? defaultCatalog;
   const productIdsKey = useMemo(
     () => collectCatalogAppleProductIds(activeCatalog).join('|'),
     [activeCatalog],

@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import {
   INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE,
@@ -552,7 +553,7 @@ describe('no-letterbox preview contract across App and H5', () => {
       'app/index.tsx',
     ];
     for (const relPath of ambientConsumers) {
-      const src = await readRepoText(relPath);
+      const src = await readModuleOrSplitSource(relPath);
       expect(src).toContain('AmbientMediaImage');
     }
 

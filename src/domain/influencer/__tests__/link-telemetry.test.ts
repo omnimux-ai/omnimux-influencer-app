@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import {
   buildLinkImportTelemetryHeaders,
@@ -117,7 +118,7 @@ describe('link import telemetry domain rules', () => {
         readRepoFile('src/components/remake/RecentProjectPickerSheet.tsx'),
         readRepoFile('src/components/works/WorkImportSheet.tsx'),
         readRepoFile('app/me.tsx'),
-        readRepoFile('src/stores/workbench-store.ts'),
+        readModuleOrSplitSource('src/stores/workbench-store.ts'),
         readRepoFile('app/_layout.tsx'),
         readRepoFile('src/services/api/gateway-client.ts'),
         readRepoFile('src/services/storage/local-works-storage.ts'),

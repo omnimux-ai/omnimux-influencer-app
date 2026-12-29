@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
@@ -28,6 +28,7 @@ import { parseTemplateShareLink } from '@/domain/influencer/template-share';
 import { parseShareDeepLink } from '@/native/share-intake';
 import { feedEventQueue } from '@/services/analytics/feed-event-queue';
 import { gatewayApi } from '@/services/api/gateway-client';
+import { appQueryClient } from '@/services/api/query-client';
 import { StarmiroStoreKit } from '../modules/starmiro-storekit';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { registerSessionPreHydrate, useAuthStore } from '@/stores/auth-store';
@@ -99,16 +100,6 @@ if (Platform.OS === 'ios' && typeof Image.configureCache === 'function') {
     // Ignore cache config failures on unsupported runtimes.
   }
 }
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      gcTime: 2 * 60_000,
-      staleTime: 60_000,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
 
 export const unstable_settings = {
   anchor: 'index',
@@ -186,7 +177,7 @@ function RootSessionCoordinator() {
             void import('@/services/media/video-thumbnail-service')
               .then((mod) => mod.clearMemoryThumbnailCache({ dropDiskUris: true }))
               .catch(() => undefined);
-            queryClient.clear();
+            appQueryClient.clear();
             if (Platform.OS !== 'web' && typeof Image.clearMemoryCache === 'function') {
               void Image.clearMemoryCache().catch(() => undefined);
             }
@@ -400,7 +391,7 @@ export default function RootLayout() {
   const appShell = (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: COLORS.bgApp }}>
       <SafeAreaProvider>
-        <QueryClientProvider client={queryClient}>
+        <QueryClientProvider client={appQueryClient}>
           <StatusBar style="light" />
           <RootSessionCoordinator />
           <Stack

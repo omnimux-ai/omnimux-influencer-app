@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -212,7 +213,7 @@ describe('recent-projects domain rules', () => {
 describe('recent project picker architectural and UI contracts', () => {
   it('wires remakeAutoOpenPicker into workbench-store and app/remake.tsx without flash', async () => {
     const [storeSrc, remakeSrc] = await Promise.all([
-      readRepoText('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
       readRepoText('app/remake.tsx'),
     ]);
 
@@ -353,7 +354,7 @@ describe('recent project picker architectural and UI contracts', () => {
     const [sheetSrc, remakeSrc, storeSrc] = await Promise.all([
       readRepoText('src/components/remake/RecentProjectPickerSheet.tsx'),
       readRepoText('app/remake.tsx'),
-      readRepoText('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
     ]);
 
     expect(sheetSrc).toContain("accessibilityLabel={t('home.searchTemplatesA11y')}");

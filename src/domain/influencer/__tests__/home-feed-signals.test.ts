@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -80,7 +81,7 @@ describe('home recommendation feed and preview signals contract', () => {
   });
 
   it('wires workbench store with loadExploreFeed, explicit 404 fallback, feedEventQueue, dislikeTemplate, and rec_trace_id', async () => {
-    const storeSrc = await readRepoText('src/stores/workbench-store.ts');
+    const storeSrc = await readModuleOrSplitSource('src/stores/workbench-store.ts');
     expect(storeSrc).toContain('loadExploreFeed(');
     expect(storeSrc).toContain('gatewayApi.fetchExploreFeed(');
     expect(storeSrc).toContain('err instanceof GatewayError && err.status === 404');

@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import {
   evaluateBootstrapScopeMigration,
@@ -211,7 +212,7 @@ describe('identity scope and account isolation rules', () => {
       readRepoFile('src/services/auth/secure-session.ts'),
       readRepoFile('src/services/storage/identity-storage.ts'),
       readRepoFile('src/services/storage/hidden-works-storage.ts'),
-      readRepoFile('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
     ]);
 
     expect(layoutSrc).toContain('hydrateForSession(dataMode, token, { isGuest, accountKey })');

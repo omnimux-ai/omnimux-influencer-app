@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -204,7 +205,7 @@ describe('template favorites domain rules and UI/store contracts', () => {
     const [modalSrc, homeSrc, storeSrc, docSrc] = await Promise.all([
       readRepoText('src/components/ui/TemplateVideoPreviewModal.tsx'),
       readRepoText('app/index.tsx'),
-      readRepoText('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
       readRepoText('docs/home-recommendation-and-supply-loop.md'),
     ]);
 

@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import ts from 'typescript';
 import {
@@ -496,7 +497,7 @@ describe('perf optimizations equivalence & safety', () => {
       bunRuntime.file(new URL(`../../../../${relPath}`, import.meta.url)).text();
     const [wbSrc, sessionSrc, authSrc, localeSrc, catalogSrc, indexSrc, splashPluginSrc] =
       await Promise.all([
-        readRepoText('src/stores/workbench-store.ts'),
+        readModuleOrSplitSource('src/stores/workbench-store.ts'),
         readRepoText('src/services/auth/secure-session.ts'),
         readRepoText('src/stores/auth-store.ts'),
         readRepoText('src/stores/locale-store.ts'),

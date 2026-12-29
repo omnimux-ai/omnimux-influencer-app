@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -291,7 +292,7 @@ describe('remake video quality pricing, availability, and UI contracts', () => {
     const [remakeSrc, sheetSrc, storeSrc] = await Promise.all([
       readRepoText('app/remake.tsx'),
       readRepoText('src/components/remake/RemakeGenerateSheet.tsx'),
-      readRepoText('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
     ]);
 
     expect(remakeSrc).not.toContain('showCredits');

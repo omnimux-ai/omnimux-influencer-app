@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -139,7 +140,7 @@ describe('retouch-template-frame domain rules', () => {
 
   it('wires RetouchTemplateFrameSheet cleanly into StylingWorkbench using shared primitives', async () => {
     const [workbenchSrc, sheetSrc] = await Promise.all([
-      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('src/components/identity/RetouchTemplateFrameSheet.tsx'),
     ]);
 
