@@ -13,6 +13,7 @@ import { type StyleSessionSnapshot } from '@/domain/influencer/remake-style-dock
 import { type FeedEventType, type SessionRealtimeSignal } from '@/domain/influencer/recommendation-events';
 import { type StyleDefaultEntry, type StyleDefaultsByDim } from '@/domain/influencer/style-defaults';
 import { type StylingCloudArtStyle, type StylingCustomUploadItem, type StylingCustomUploadMap, type StylingGenerationTierId, type StylingOutputViewMode } from '@/domain/influencer/styling';
+import { type CharacterDesignCloudRef, type CnCharacterCloudSlot } from '@/domain/influencer/character-design-cn';
 import { type CharacterDesignDraftState } from '@/domain/influencer/character-design-state';
 import type { CharacterTier, ExtractSourceKind, ExtractedVideoInfo, IdentityAspectRatio, IdentityFraming, IdentityModelVersion, IdentityResolution, ImageUpscaleModelOption, InfluencerTask, MediaVideoMeta, RefImageItem, Selection, StreamerIdentity, StyleCustomImages, StyleDimensionId, StyleExtractRecord, StyleOverrides, StyleReferenceHistoryByDim, StyleReferenceHistoryItem, StylingRefSlot, StylingReferenceInput, TaskKind, UpscaleImageItem, UpscaleImageSource, UpscaleVideoSource, VideoGenerationResolution, VideoQualityTier } from '@/domain/influencer/types';
 import { type ImageUpscaleFormState, type VideoUpscaleFormState } from '@/domain/influencer/upscale';
@@ -225,6 +226,9 @@ export interface CharacterDesignSubmitInput {
   selection: Selection;
   refPhoto: CharacterDesignDraftState['refPhoto'];
   title: string;
+  cnDomestic?: boolean;
+  cloudRefs?: Partial<Record<CnCharacterCloudSlot, CharacterDesignCloudRef>>;
+  presetHint?: string;
 }
 
 export type CharacterDesignSubmitResult =

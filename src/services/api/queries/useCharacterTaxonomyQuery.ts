@@ -40,7 +40,7 @@ export function useCharacterTaxonomyQuery() {
 
   const query = useQuery<CharacterDesignTaxonomy>({
     queryKey,
-    enabled: dataMode === 'live',
+    enabled: dataMode === 'live' && edition !== 'cn',
     staleTime: CHARACTER_TAXONOMY_STALE_MS,
     gcTime: CHARACTER_TAXONOMY_GC_MS,
     queryFn: async () => {

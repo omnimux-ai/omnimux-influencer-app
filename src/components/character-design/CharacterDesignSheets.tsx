@@ -7,10 +7,17 @@ import {
   resolveCharacterDesignMediaSource,
 } from '@/assets/character-design-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
+import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import type { AppLocale } from '@/domain/influencer/app-edition';
+import {
+  CN_CHARACTER_CLOUD_SLOTS,
+  CN_CHARACTER_DESIGN_PRESETS,
+  type CharacterDesignCloudRef,
+  type CnCharacterCloudSlot,
+} from '@/domain/influencer/character-design-cn';
 import {
   CHARACTER_DESIGN_PRESETS,
   getCharacterCategoryLabel,
@@ -29,6 +36,7 @@ import type { useThemeAccent } from '@/theme/use-theme-accent';
 import {
   formatCharacterCredits,
   getPresetPreviewAsset,
+  resolveCnLocalCharacterOptionImage,
 } from './CharacterDesignHelpers';
 import type { SelectedTraitEntry } from './CharacterDesignStage';
 import { characterDesignStyles as styles } from './styles';
@@ -40,6 +48,7 @@ export interface CharacterDesignSheetsProps {
   t: ReturnType<typeof useT>;
   locale: AppLocale;
   dataMode: 'mock' | 'live';
+  isCnDomestic: boolean;
   taxonomy: CharacterDesignTaxonomy;
   orderedCategories: CharacterDesignCategory[];
   draft: CharacterDesignDraftState;
@@ -67,6 +76,7 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
     t,
     locale,
     dataMode,
+    isCnDomestic,
     taxonomy,
     orderedCategories,
     draft,
@@ -92,14 +102,25 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
   const activeTierLabel = activeTierMeta
     ? getCharacterTierLabel(activeTierMeta, locale)
     : draft.tier;
+
+  const activeCloudEntries: { slot: CnCharacterCloudSlot; ref: CharacterDesignCloudRef }[] = [];
+  if (isCnDomestic && draft.cloudRefs) {
+    for (const slot of CN_CHARACTER_CLOUD_SLOTS) {
+      const ref = draft.cloudRefs[slot];
+      if (ref) activeCloudEntries.push({ slot, ref });
+    }
+  }
+
   const pickedCats = orderedCategories.filter(
     (cat) => (draft.selection[cat.id]?.length ?? 0) > 0,
   );
+  const hasAnySummary = pickedCats.length > 0 || activeCloudEntries.length > 0;
 
   const confirmVisuals: {
     key: string;
     source: string | number;
     label: string;
+    isContain?: boolean;
   }[] = [];
   if (draft.refPhoto) {
     confirmVisuals.push({
@@ -108,16 +129,34 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
       label: t('charDesign.refThumbLabel'),
     });
   }
+  for (const entry of activeCloudEntries) {
+    confirmVisuals.push({
+      key: `cloud:${entry.slot}:${entry.ref.assetId}`,
+      source: entry.ref.thumbUrl ?? entry.ref.imageUrl,
+      label: entry.ref.title,
+      isContain: entry.slot === 'costume' || entry.slot === 'accessory',
+    });
+  }
   for (const item of selectedEntries) {
-    if (item.opt.imageUrl) {
-      const resolved = resolveCharacterDesignMediaSource(item.opt.imageUrl) ?? item.opt.imageUrl;
+    const localSrc = isCnDomestic
+      ? resolveCnLocalCharacterOptionImage(item.cat.id, item.opt.id)
+      : undefined;
+    const resolved =
+      localSrc ??
+      (item.opt.imageUrl
+        ? resolveCharacterDesignMediaSource(item.opt.imageUrl) ?? item.opt.imageUrl
+        : undefined);
+    if (resolved) {
       confirmVisuals.push({
         key: `${item.cat.id}:${item.opt.id}`,
         source: resolved,
         label: getCharacterOptionLabel(item.opt, locale),
+        isContain: Boolean(localSrc),
       });
     }
   }
+
+  const presets = isCnDomestic ? CN_CHARACTER_DESIGN_PRESETS : CHARACTER_DESIGN_PRESETS;
 
   return (
     <>
@@ -146,97 +185,162 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
         }
       >
         <View style={styles.sheetGap}>
-          <View style={styles.specRow}>
-            <Text style={styles.specLabel}>{t('charDesign.tierTitle')}</Text>
-            <Text style={styles.specValue}>{activeTierLabel}</Text>
-          </View>
+          {!isCnDomestic ? (
+            <View style={styles.specRow}>
+              <Text style={styles.specLabel}>{t('charDesign.tierTitle')}</Text>
+              <Text style={styles.specValue}>{activeTierLabel}</Text>
+            </View>
+          ) : null}
 
-          {pickedCats.length === 0 ? (
+          {!hasAnySummary ? (
             <View style={styles.specRow}>
               <Text style={styles.specLabel}>{t('charDesign.summaryEmpty')}</Text>
             </View>
           ) : (
-            pickedCats.map((cat) => {
-              const vals = draft.selection[cat.id] ?? [];
-              const isLocked = Boolean(draft.locks[cat.id]);
-              const catLabel = getCharacterCategoryLabel(cat, locale);
-              return (
-                <View key={cat.id} style={styles.summaryEditRow}>
-                  <SpringPressable
-                    accessibilityRole="button"
-                    haptic
-                    onPress={() => {
-                      onJumpCategory(cat.id);
-                      onClose();
-                    }}
-                    containerStyle={styles.summaryEditMainWrap}
-                    style={styles.summaryEditMain}
-                  >
-                    <Text style={styles.summaryEditCat}>{catLabel}</Text>
-                    <View style={styles.summaryEditVals}>
-                      {vals.map((vid) => {
-                        const opt = cat.options.find((o) => o.id === vid);
-                        if (!opt) return null;
-                        return (
-                          <View
-                            key={vid}
-                            style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
-                          >
-                            {opt.swatch ? (
-                              <View
-                                style={[
-                                  styles.inlineSwatch,
-                                  { backgroundColor: opt.swatch },
-                                ]}
-                              />
-                            ) : null}
-                            <Text style={styles.summaryEditValText}>
-                              {getCharacterOptionLabel(opt, locale)}
-                            </Text>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  </SpringPressable>
+            <>
+              {activeCloudEntries.map((entry) => {
+                const cat = orderedCategories.find((c) => c.id === entry.slot);
+                const catLabel = cat ? getCharacterCategoryLabel(cat, locale) : entry.slot;
+                const isLocked = Boolean(draft.locks[entry.slot]);
+                return (
+                  <View key={`cloud:${entry.slot}`} style={styles.summaryEditRow}>
+                    <SpringPressable
+                      accessibilityRole="button"
+                      haptic
+                      onPress={() => {
+                        onJumpCategory(entry.slot);
+                        onClose();
+                      }}
+                      containerStyle={styles.summaryEditMainWrap}
+                      style={styles.summaryEditMain}
+                    >
+                      <Text style={styles.summaryEditCat}>{catLabel}</Text>
+                      <View style={styles.summaryEditVals}>
+                        <Text style={styles.summaryEditValText}>{entry.ref.title}</Text>
+                      </View>
+                    </SpringPressable>
 
-                  <View style={styles.summaryEditActions}>
-                    <SpringPressable
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        isLocked
-                          ? t('charDesign.unlockDimA11y', { label: catLabel })
-                          : t('charDesign.lockDimA11y', { label: catLabel })
-                      }
-                      accessibilityState={{ selected: isLocked }}
-                      haptic
-                      onPress={() => onToggleLock(cat.id)}
-                      style={[
-                        styles.lockBtn,
-                        isLocked && {
-                          backgroundColor: accent.container,
-                          borderColor: accent.border,
-                        },
-                      ]}
-                    >
-                      {isLocked ? (
-                        <Lock size={15} color={accent.primary} strokeWidth={2} />
-                      ) : (
-                        <Unlock size={15} color={COLORS.textSecondary} strokeWidth={2} />
-                      )}
-                    </SpringPressable>
-                    <SpringPressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t('charDesign.removeDimA11y', { label: catLabel })}
-                      haptic
-                      onPress={() => onClearCategory(cat.id)}
-                      style={styles.lockBtn}
-                    >
-                      <X size={15} color={COLORS.textSecondary} strokeWidth={2} />
-                    </SpringPressable>
+                    <View style={styles.summaryEditActions}>
+                      <SpringPressable
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          isLocked
+                            ? t('charDesign.unlockDimA11y', { label: catLabel })
+                            : t('charDesign.lockDimA11y', { label: catLabel })
+                        }
+                        accessibilityState={{ selected: isLocked }}
+                        haptic
+                        onPress={() => onToggleLock(entry.slot)}
+                        style={[
+                          styles.lockBtn,
+                          isLocked && {
+                            backgroundColor: accent.container,
+                            borderColor: accent.border,
+                          },
+                        ]}
+                      >
+                        {isLocked ? (
+                          <Lock size={15} color={accent.primary} strokeWidth={2} />
+                        ) : (
+                          <Unlock size={15} color={COLORS.textSecondary} strokeWidth={2} />
+                        )}
+                      </SpringPressable>
+                      <SpringPressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t('charDesign.removeDimA11y', { label: catLabel })}
+                        haptic
+                        onPress={() => onClearCategory(entry.slot)}
+                        style={styles.lockBtn}
+                      >
+                        <X size={15} color={COLORS.textSecondary} strokeWidth={2} />
+                      </SpringPressable>
+                    </View>
                   </View>
-                </View>
-              );
-            })
+                );
+              })}
+
+              {pickedCats.map((cat) => {
+                const vals = draft.selection[cat.id] ?? [];
+                const isLocked = Boolean(draft.locks[cat.id]);
+                const catLabel = getCharacterCategoryLabel(cat, locale);
+                return (
+                  <View key={cat.id} style={styles.summaryEditRow}>
+                    <SpringPressable
+                      accessibilityRole="button"
+                      haptic
+                      onPress={() => {
+                        onJumpCategory(cat.id);
+                        onClose();
+                      }}
+                      containerStyle={styles.summaryEditMainWrap}
+                      style={styles.summaryEditMain}
+                    >
+                      <Text style={styles.summaryEditCat}>{catLabel}</Text>
+                      <View style={styles.summaryEditVals}>
+                        {vals.map((vid) => {
+                          const opt = cat.options.find((o) => o.id === vid);
+                          if (!opt) return null;
+                          return (
+                            <View
+                              key={vid}
+                              style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+                            >
+                              {opt.swatch ? (
+                                <View
+                                  style={[
+                                    styles.inlineSwatch,
+                                    { backgroundColor: opt.swatch },
+                                  ]}
+                                />
+                              ) : null}
+                              <Text style={styles.summaryEditValText}>
+                                {getCharacterOptionLabel(opt, locale)}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    </SpringPressable>
+
+                    <View style={styles.summaryEditActions}>
+                      <SpringPressable
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          isLocked
+                            ? t('charDesign.unlockDimA11y', { label: catLabel })
+                            : t('charDesign.lockDimA11y', { label: catLabel })
+                        }
+                        accessibilityState={{ selected: isLocked }}
+                        haptic
+                        onPress={() => onToggleLock(cat.id)}
+                        style={[
+                          styles.lockBtn,
+                          isLocked && {
+                            backgroundColor: accent.container,
+                            borderColor: accent.border,
+                          },
+                        ]}
+                      >
+                        {isLocked ? (
+                          <Lock size={15} color={accent.primary} strokeWidth={2} />
+                        ) : (
+                          <Unlock size={15} color={COLORS.textSecondary} strokeWidth={2} />
+                        )}
+                      </SpringPressable>
+                      <SpringPressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t('charDesign.removeDimA11y', { label: catLabel })}
+                        haptic
+                        onPress={() => onClearCategory(cat.id)}
+                        style={styles.lockBtn}
+                      >
+                        <X size={15} color={COLORS.textSecondary} strokeWidth={2} />
+                      </SpringPressable>
+                    </View>
+                  </View>
+                );
+              })}
+            </>
           )}
         </View>
       </BottomSheetModal>
@@ -270,18 +374,20 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
               contentContainerStyle={styles.confirmStrip}
             >
               {confirmVisuals.map((item) => {
-                const bundled = isCharacterDesignBundledSource(item.source);
+                const bundled =
+                  typeof item.source === 'number' ||
+                  isCharacterDesignBundledSource(item.source);
                 return (
                   <View key={item.key} style={styles.confirmItem}>
                     <View style={styles.confirmThumb}>
-                      <Image
+                      <AmbientMediaImage
                         source={item.source}
-                        style={StyleSheet.absoluteFill}
-                        contentFit="cover"
-                        contentPosition="top"
-                        cachePolicy="memory-disk"
-                        enforceEarlyResizing
+                        fit={item.isContain ? 'ambient-contain' : 'cover'}
+                        contentPosition={item.isContain ? 'center' : 'top'}
+                        studioBackgroundColor={COLORS.surfaceInkHover}
+                        loadingPlaceholder={bundled ? 'none' : 'shimmer'}
                         transition={bundled ? 0 : 120}
+                        priority="high"
                       />
                     </View>
                     <Text style={styles.confirmLabel} numberOfLines={1}>
@@ -294,10 +400,23 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
           ) : null}
 
           <View style={styles.summaryBox}>
-            <View style={styles.summaryPair}>
-              <Text style={styles.summaryCat}>{t('charDesign.tierShort')}</Text>
-              <Text style={styles.summaryVal}>{activeTierLabel}</Text>
-            </View>
+            {!isCnDomestic ? (
+              <View style={styles.summaryPair}>
+                <Text style={styles.summaryCat}>{t('charDesign.tierShort')}</Text>
+                <Text style={styles.summaryVal}>{activeTierLabel}</Text>
+              </View>
+            ) : null}
+            {activeCloudEntries.map((entry) => {
+              const cat = orderedCategories.find((c) => c.id === entry.slot);
+              return (
+                <View key={`cloud:${entry.slot}`} style={styles.summaryPair}>
+                  <Text style={styles.summaryCat}>
+                    {cat ? getCharacterCategoryShortLabel(cat, locale) : entry.slot}
+                  </Text>
+                  <Text style={styles.summaryVal}>{entry.ref.title}</Text>
+                </View>
+              );
+            })}
             {selectedEntries.map((item) => (
               <View key={`${item.cat.id}:${item.opt.id}`} style={styles.summaryPair}>
                 <Text style={styles.summaryCat}>
@@ -320,7 +439,11 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
 
           <View style={styles.specRow}>
             <Text style={styles.specLabel}>{t('charDesign.outputSpecLabel')}</Text>
-            <Text style={styles.specValue}>{t('charDesign.outputSpecValue')}</Text>
+            <Text style={styles.specValue}>
+              {isCnDomestic
+                ? t('charDesign.outputSpecCnDual')
+                : t('charDesign.outputSpecValue')}
+            </Text>
           </View>
         </View>
       </BottomSheetModal>
@@ -368,7 +491,7 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
         onClose={onClose}
       >
         <View style={styles.presetGrid}>
-          {CHARACTER_DESIGN_PRESETS.map((preset) => {
+          {presets.map((preset) => {
             const tierMeta = taxonomy.tiers.find((item) => item.id === preset.tier);
             const tierLabel = tierMeta
               ? getCharacterTierLabel(tierMeta, locale)
@@ -395,9 +518,11 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
                   <Text style={styles.presetName} numberOfLines={1}>
                     {getCharacterPresetName(preset, locale)}
                   </Text>
-                  <Text style={styles.presetTier} numberOfLines={1}>
-                    {tierLabel}
-                  </Text>
+                  {!isCnDomestic ? (
+                    <Text style={styles.presetTier} numberOfLines={1}>
+                      {tierLabel}
+                    </Text>
+                  ) : null}
                 </View>
               </SpringPressable>
             );

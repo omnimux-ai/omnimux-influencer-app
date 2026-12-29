@@ -62,7 +62,9 @@ export function useIdleCatalogWarmup({ enabled }: { enabled: boolean }): void {
         })
         .catch(() => undefined);
 
-      const warmupSlots = ['costume', 'hair'] as const;
+      const warmupSlots = edition === 'cn'
+        ? (['costume', 'hair', 'makeup'] as const)
+        : (['costume', 'hair'] as const);
       for (const usage of warmupSlots) {
         const cleanSubcategory = DEFAULT_STYLING_CLOUD_SUBCATEGORY[usage] ?? '';
         const shuffleSeed = getInitialPublicStyleBrowseSeed(usage);
@@ -109,22 +111,24 @@ export function useIdleCatalogWarmup({ enabled }: { enabled: boolean }): void {
           .catch(() => undefined);
       }
 
-      void queryClient
-        .prefetchQuery({
-          queryKey: characterTaxonomyQueryKey({
-            edition,
-            apiOrigin: apiBaseUrl,
-            accountKey: 'public',
-            locale,
-          }),
-          staleTime: TAXONOMY_STALE_MS,
-          gcTime: TAXONOMY_GC_MS,
-          queryFn: async () => {
-            const raw = await gatewayApi.fetchTaxonomy(token);
-            return parseGatewayCharacterTaxonomy(raw, { apiBaseUrl, mediaBaseUrl });
-          },
-        })
-        .catch(() => undefined);
+      if (edition !== 'cn') {
+        void queryClient
+          .prefetchQuery({
+            queryKey: characterTaxonomyQueryKey({
+              edition,
+              apiOrigin: apiBaseUrl,
+              accountKey: 'public',
+              locale,
+            }),
+            staleTime: TAXONOMY_STALE_MS,
+            gcTime: TAXONOMY_GC_MS,
+            queryFn: async () => {
+              const raw = await gatewayApi.fetchTaxonomy(token);
+              return parseGatewayCharacterTaxonomy(raw, { apiBaseUrl, mediaBaseUrl });
+            },
+          })
+          .catch(() => undefined);
+      }
     };
 
     rafId = requestAnimationFrame(() => {

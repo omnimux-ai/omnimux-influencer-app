@@ -1,6 +1,15 @@
 import { Image } from 'expo-image';
 import { Check, Lock, RotateCcw, Slash, Unlock } from 'lucide-react-native';
-import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   isCharacterDesignBundledSource,
@@ -11,6 +20,10 @@ import { InkButton } from '@/components/ui/InkButton';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import type { AppLocale } from '@/domain/influencer/app-edition';
+import type {
+  CharacterDesignCloudRef,
+  CnCharacterCloudSlot,
+} from '@/domain/influencer/character-design-cn';
 import {
   getCharacterCategoryLabel,
   getCharacterCategoryShortLabel,
@@ -24,6 +37,9 @@ import {
   countLockedCharacterCategories,
   type CharacterDesignDraftState,
 } from '@/domain/influencer/character-design-state';
+import { FEMALE_HAIRSTYLE_CATEGORIES } from '@/domain/influencer/hairstyles';
+import { STYLING_CLOUD_SUBCATEGORY_FILTERS } from '@/domain/influencer/styling';
+import { getCloudSubcategoryLabelLocalized } from '@/domain/influencer/styling-labels-en';
 import type { CharacterTier } from '@/domain/influencer/types';
 import type { useT } from '@/i18n';
 import { COLORS } from '@/theme/tokens';
@@ -32,12 +48,14 @@ import {
   CHARACTER_DESIGN_TIER_TAB_ID,
   isLightHexSwatch,
   renderCharacterCategoryIcon,
+  resolveCnLocalCharacterOptionImage,
 } from './CharacterDesignHelpers';
 import { characterDesignStyles as styles } from './styles';
 
 const OPT_CARD_WIDTH = 76;
 const CARDS_RAIL_PAD = 12;
 const CARDS_RAIL_GAP = 8;
+const SKELETON_ITEMS = [0, 1, 2, 3, 4] as const;
 
 const getOptionItemLayout = (_: unknown, index: number) => ({
   length: OPT_CARD_WIDTH,
@@ -45,20 +63,38 @@ const getOptionItemLayout = (_: unknown, index: number) => ({
   index,
 });
 
+function getSubcategoryFilters(slot: CnCharacterCloudSlot): readonly { id: string; label: string }[] {
+  if (slot === 'hair') {
+    return FEMALE_HAIRSTYLE_CATEGORIES.map((c) => ({ id: c.id, label: c.labelZh }));
+  }
+  return STYLING_CLOUD_SUBCATEGORY_FILTERS[slot] ?? [];
+}
+
 export interface CharacterDesignDockProps {
   accent: ReturnType<typeof useThemeAccent>;
   t: ReturnType<typeof useT>;
   locale: AppLocale;
+  isCnDomestic: boolean;
   taxonomy: CharacterDesignTaxonomy;
   orderedCategories: CharacterDesignCategory[];
   draft: CharacterDesignDraftState;
   activeCatId: string | null;
+  activeCloudSlot: CnCharacterCloudSlot | null;
+  cloudSubcategory: string;
+  cloudItems: readonly CharacterDesignCloudRef[];
+  cloudLoading: boolean;
+  cloudError: boolean;
+  cloudLoadingMore: boolean;
   isResultMode: boolean;
   resultView: 'single' | 'multiview';
   savedToIdentities: boolean;
   saveLabel: string;
   saveBusy: boolean;
   onSelectCategoryTab: (catId: string) => void;
+  onSelectCloudSubcategory: (slot: CnCharacterCloudSlot, subcategory: string) => void;
+  onCloudRefresh: () => void;
+  onCloudLoadMore: () => void;
+  onToggleCloudRef: (ref: CharacterDesignCloudRef) => void;
   onSwitchTier: (tier: CharacterTier) => void;
   onToggleOption: (cat: CharacterDesignCategory, opt: CharacterDesignOption) => void;
   onClearCategory: (catId: string) => void;
@@ -76,16 +112,27 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
     accent,
     t,
     locale,
+    isCnDomestic,
     taxonomy,
     orderedCategories,
     draft,
     activeCatId,
+    activeCloudSlot,
+    cloudSubcategory,
+    cloudItems,
+    cloudLoading,
+    cloudError,
+    cloudLoadingMore,
     isResultMode,
     resultView,
     savedToIdentities,
     saveLabel,
     saveBusy,
     onSelectCategoryTab,
+    onSelectCloudSubcategory,
+    onCloudRefresh,
+    onCloudLoadMore,
+    onToggleCloudRef,
     onSwitchTier,
     onToggleOption,
     onClearCategory,
@@ -167,9 +214,11 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
       ? orderedCategories.find((c) => c.id === activeCatId) ?? null
       : null;
 
+  const activeCloudRef = activeCloudSlot ? draft.cloudRefs?.[activeCloudSlot] : undefined;
+
   return (
     <View style={styles.bottomDock}>
-      {activeCatId === CHARACTER_DESIGN_TIER_TAB_ID ? (
+      {!isCnDomestic && activeCatId === CHARACTER_DESIGN_TIER_TAB_ID ? (
         <View style={styles.optionTray}>
           <View style={styles.panelHead}>
             <View style={styles.panelHeadLeft}>
@@ -240,6 +289,232 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
               );
             })}
           </View>
+        </View>
+      ) : activeCategory && isCnDomestic && activeCloudSlot ? (
+        <View style={styles.optionTray}>
+          {(() => {
+            const isLocked = Boolean(draft.locks[activeCloudSlot]);
+            const catLabel = getCharacterCategoryLabel(activeCategory, locale);
+            const hasPick = Boolean(activeCloudRef);
+            const subcatFilters = getSubcategoryFilters(activeCloudSlot);
+            const isContainSlot = activeCloudSlot === 'costume' || activeCloudSlot === 'accessory';
+
+            return (
+              <>
+                <View style={styles.panelHead}>
+                  <View style={styles.panelHeadLeft}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('charDesign.removeDimA11y', {
+                        label: catLabel,
+                      })}
+                      disabled={!hasPick}
+                      onPress={() => onClearCategory(activeCloudSlot)}
+                      style={[
+                        styles.clearBtn,
+                        !hasPick && styles.clearBtnDisabled,
+                      ]}
+                    >
+                      <RotateCcw
+                        size={14}
+                        color={hasPick ? COLORS.textPrimary : COLORS.textSecondary}
+                        strokeWidth={2}
+                      />
+                      <Text style={styles.clearBtnText}>{t('common.clear')}</Text>
+                    </Pressable>
+                    <Text style={styles.panelCatTitle} numberOfLines={1}>
+                      {catLabel}
+                    </Text>
+                    <Text style={styles.panelCatMeta} numberOfLines={1}>
+                      {t('charDesign.singleSelected', { count: hasPick ? 1 : 0 })}
+                    </Text>
+                  </View>
+
+                  <SpringPressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      isLocked
+                        ? t('charDesign.unlockDimA11y', { label: catLabel })
+                        : t('charDesign.lockDimA11y', { label: catLabel })
+                    }
+                    accessibilityState={{ selected: isLocked }}
+                    haptic
+                    onPress={() => onToggleLock(activeCloudSlot)}
+                    style={[
+                      styles.lockBtn,
+                      isLocked && {
+                        backgroundColor: accent.container,
+                        borderColor: accent.border,
+                      },
+                    ]}
+                  >
+                    {isLocked ? (
+                      <Lock size={16} color={accent.primary} strokeWidth={2} />
+                    ) : (
+                      <Unlock size={16} color={COLORS.textSecondary} strokeWidth={2} />
+                    )}
+                  </SpringPressable>
+                </View>
+
+                {subcatFilters.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.subcatRail}
+                  >
+                    {subcatFilters.map((sub) => {
+                      const active = cloudSubcategory === sub.id;
+                      const label = getCloudSubcategoryLabelLocalized(sub.id, sub.label, locale);
+                      return (
+                        <SpringPressable
+                          key={sub.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          haptic
+                          onPress={() => onSelectCloudSubcategory(activeCloudSlot, sub.id)}
+                          style={[
+                            styles.subcatChip,
+                            active && {
+                              backgroundColor: accent.container,
+                              borderColor: accent.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.subcatChipText,
+                              active && { color: accent.onContainer, fontWeight: '600' },
+                            ]}
+                          >
+                            {label}
+                          </Text>
+                        </SpringPressable>
+                      );
+                    })}
+                  </ScrollView>
+                ) : null}
+
+                {cloudLoading && cloudItems.length === 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.cardsRail}
+                  >
+                    {SKELETON_ITEMS.map((idx) => (
+                      <View key={idx} style={styles.cloudSkeletonCard}>
+                        <View style={styles.cloudSkeletonThumb} />
+                        <View style={styles.cloudSkeletonLabel} />
+                      </View>
+                    ))}
+                  </ScrollView>
+                ) : cloudError && cloudItems.length === 0 ? (
+                  <View style={styles.cloudStateBox}>
+                    <Text style={styles.cloudStateText}>{t('charDesign.cloudLoadFailed')}</Text>
+                    <SpringPressable
+                      accessibilityRole="button"
+                      haptic
+                      onPress={onCloudRefresh}
+                      style={styles.cloudRetryBtn}
+                    >
+                      <Text style={styles.cloudRetryText}>{t('common.retry')}</Text>
+                    </SpringPressable>
+                  </View>
+                ) : cloudItems.length === 0 ? (
+                  <View style={styles.cloudStateBox}>
+                    <Text style={styles.cloudStateText}>{t('charDesign.cloudEmpty')}</Text>
+                  </View>
+                ) : (
+                  <FlatList<CharacterDesignCloudRef>
+                    horizontal
+                    data={cloudItems}
+                    keyExtractor={(item) => `${item.slot}:${item.assetId}`}
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.cardsRail}
+                    getItemLayout={getOptionItemLayout}
+                    initialNumToRender={8}
+                    maxToRenderPerBatch={8}
+                    windowSize={5}
+                    removeClippedSubviews={Platform.OS === 'android'}
+                    onEndReachedThreshold={0.4}
+                    onEndReached={onCloudLoadMore}
+                    ListFooterComponent={
+                      cloudLoadingMore ? (
+                        <View style={styles.cloudMoreFooter}>
+                          <ActivityIndicator size="small" color={accent.primary} />
+                        </View>
+                      ) : undefined
+                    }
+                    renderItem={({ item, index }) => {
+                      const picked = activeCloudRef?.assetId === item.assetId;
+                      const cardSource = item.thumbUrl ?? item.imageUrl;
+                      const isBundled = typeof cardSource === 'number';
+                      return (
+                        <SpringPressable
+                          accessibilityRole="button"
+                          accessibilityLabel={item.title}
+                          accessibilityState={{ selected: picked }}
+                          haptic
+                          onPress={() => onToggleCloudRef(item)}
+                          style={styles.optCard}
+                        >
+                          <View
+                            style={[
+                              styles.optThumb,
+                              isContainSlot && styles.optThumbStudio,
+                              picked && { borderColor: accent.primary },
+                            ]}
+                          >
+                            {isContainSlot ? (
+                              <AmbientMediaImage
+                                source={cardSource}
+                                fit="ambient-contain"
+                                contentPosition="center"
+                                studioBackgroundColor={COLORS.surfaceInkHover}
+                                loadingPlaceholder={isBundled ? 'none' : 'shimmer'}
+                                transition={isBundled ? 0 : 120}
+                                priority={index < 8 ? 'high' : 'normal'}
+                              />
+                            ) : (
+                              <Image
+                                source={cardSource}
+                                style={StyleSheet.absoluteFill}
+                                contentFit="cover"
+                                contentPosition="top"
+                                cachePolicy="memory-disk"
+                                enforceEarlyResizing
+                                priority={index < 8 ? 'high' : 'normal'}
+                                transition={isBundled ? 0 : 120}
+                                recyclingKey={`${item.slot}:${item.assetId}`}
+                              />
+                            )}
+                            {picked ? (
+                              <View
+                                style={[
+                                  styles.checkBadge,
+                                  { backgroundColor: accent.primary },
+                                ]}
+                              >
+                                <Check size={12} color={accent.onPrimary} strokeWidth={2.8} />
+                              </View>
+                            ) : null}
+                          </View>
+                          <Text
+                            style={[
+                              styles.optLabel,
+                              picked && { color: accent.light, fontWeight: '600' },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {item.title}
+                          </Text>
+                        </SpringPressable>
+                      );
+                    }}
+                  />
+                )}
+              </>
+            );
+          })()}
         </View>
       ) : activeCategory ? (
         <View style={styles.optionTray}>
@@ -434,8 +709,15 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                     renderItem={({ item: opt, index }) => {
                       const picked = pickedVals.includes(opt.id);
                       const optLabel = getCharacterOptionLabel(opt, locale);
-                      const optSource = resolveCharacterDesignMediaSource(opt.imageUrl);
-                      const optBundled = isCharacterDesignBundledSource(optSource);
+                      const localCnSource = isCnDomestic
+                        ? resolveCnLocalCharacterOptionImage(activeCategory.id, opt.id)
+                        : undefined;
+                      const optSource =
+                        localCnSource ?? resolveCharacterDesignMediaSource(opt.imageUrl);
+                      const optBundled =
+                        typeof optSource === 'number' ||
+                        isCharacterDesignBundledSource(optSource);
+                      const useStudioContain = Boolean(localCnSource);
                       return (
                         <SpringPressable
                           accessibilityRole="button"
@@ -448,21 +730,34 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                           <View
                             style={[
                               styles.optThumb,
+                              useStudioContain && styles.optThumbStudio,
                               picked && { borderColor: accent.primary },
                             ]}
                           >
                             {optSource ? (
-                              <Image
-                                source={optSource}
-                                style={StyleSheet.absoluteFill}
-                                contentFit="cover"
-                                contentPosition="top"
-                                cachePolicy="memory-disk"
-                                enforceEarlyResizing
-                                priority={index < 8 ? 'high' : 'normal'}
-                                transition={optBundled ? 0 : 120}
-                                recyclingKey={`${activeCategory.id}:${opt.id}`}
-                              />
+                              useStudioContain ? (
+                                <AmbientMediaImage
+                                  source={optSource}
+                                  fit="ambient-contain"
+                                  contentPosition="center"
+                                  studioBackgroundColor={COLORS.surfaceInkHover}
+                                  loadingPlaceholder={optBundled ? 'none' : 'shimmer'}
+                                  transition={optBundled ? 0 : 120}
+                                  priority={index < 8 ? 'high' : 'normal'}
+                                />
+                              ) : (
+                                <Image
+                                  source={optSource}
+                                  style={StyleSheet.absoluteFill}
+                                  contentFit="cover"
+                                  contentPosition="top"
+                                  cachePolicy="memory-disk"
+                                  enforceEarlyResizing
+                                  priority={index < 8 ? 'high' : 'normal'}
+                                  transition={optBundled ? 0 : 120}
+                                  recyclingKey={`${activeCategory.id}:${opt.id}`}
+                                />
+                              )
                             ) : (
                               <View style={styles.optFallback}>
                                 <Text style={styles.optFallbackText} numberOfLines={2}>
@@ -514,40 +809,51 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.catMenuRail}
         >
-          <SpringPressable
-            accessibilityRole="button"
-            accessibilityLabel={t('charDesign.tierTitle')}
-            accessibilityState={{
-              selected: activeCatId === CHARACTER_DESIGN_TIER_TAB_ID,
-            }}
-            haptic
-            onPress={() => onSelectCategoryTab(CHARACTER_DESIGN_TIER_TAB_ID)}
-            style={[
-              styles.catMenuItem,
-              activeCatId === CHARACTER_DESIGN_TIER_TAB_ID && styles.catMenuItemActive,
-            ]}
-          >
-            {renderCharacterCategoryIcon(
-              CHARACTER_DESIGN_TIER_TAB_ID,
-              activeCatId === CHARACTER_DESIGN_TIER_TAB_ID
-                ? COLORS.textPrimary
-                : COLORS.textMuted,
-              activeCatId === CHARACTER_DESIGN_TIER_TAB_ID ? 2 : 1.7,
-            )}
-            <Text
+          {!isCnDomestic ? (
+            <SpringPressable
+              accessibilityRole="button"
+              accessibilityLabel={t('charDesign.tierTitle')}
+              accessibilityState={{
+                selected: activeCatId === CHARACTER_DESIGN_TIER_TAB_ID,
+              }}
+              haptic
+              onPress={() => onSelectCategoryTab(CHARACTER_DESIGN_TIER_TAB_ID)}
               style={[
-                styles.catMenuLabel,
-                activeCatId === CHARACTER_DESIGN_TIER_TAB_ID &&
-                  styles.catMenuLabelActive,
+                styles.catMenuItem,
+                activeCatId === CHARACTER_DESIGN_TIER_TAB_ID && styles.catMenuItemActive,
               ]}
             >
-              {t('charDesign.tierShort')}
-            </Text>
-          </SpringPressable>
+              {renderCharacterCategoryIcon(
+                CHARACTER_DESIGN_TIER_TAB_ID,
+                activeCatId === CHARACTER_DESIGN_TIER_TAB_ID
+                  ? COLORS.textPrimary
+                  : COLORS.textMuted,
+                activeCatId === CHARACTER_DESIGN_TIER_TAB_ID ? 2 : 1.7,
+              )}
+              <Text
+                style={[
+                  styles.catMenuLabel,
+                  activeCatId === CHARACTER_DESIGN_TIER_TAB_ID &&
+                    styles.catMenuLabelActive,
+                ]}
+              >
+                {t('charDesign.tierShort')}
+              </Text>
+            </SpringPressable>
+          ) : null}
 
           {orderedCategories.map((cat) => {
             const active = activeCatId === cat.id;
-            const hasPick = (draft.selection[cat.id]?.length ?? 0) > 0;
+            const hasPick =
+              (draft.selection[cat.id]?.length ?? 0) > 0 ||
+              Boolean(
+                isCnDomestic &&
+                  (cat.id === 'hair' ||
+                    cat.id === 'makeup' ||
+                    cat.id === 'costume' ||
+                    cat.id === 'accessory') &&
+                  draft.cloudRefs?.[cat.id],
+              );
             const isLocked = Boolean(draft.locks[cat.id]);
             return (
               <SpringPressable

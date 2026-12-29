@@ -1172,6 +1172,9 @@ export const ZH_CN_MESSAGES = {
   'charDesign.goStyling': '形象设计',
   'charDesign.refThumbLabel': '参考图',
   'charDesign.cameraPermissionDenied': '请先在系统设置中开启相机权限',
+  'charDesign.cloudLoadFailed': '素材加载失败，请重试',
+  'charDesign.cloudEmpty': '当前分类暂无可用素材',
+  'charDesign.outputSpecCnDual': '16:9 双视图角色卡',
 } as const;
 
 export type MessageKey = keyof typeof ZH_CN_MESSAGES;

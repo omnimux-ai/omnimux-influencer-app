@@ -61,6 +61,12 @@ export const RETOUCH_SUGGESTION_LABELS_EN: Readonly<Record<string, string>> = {
 
 export const CLOUD_SUBCATEGORY_LABELS_EN: Readonly<Record<string, string>> = {
   all: 'All',
+  // hair
+  long: 'Long',
+  medium: 'Medium',
+  curly: 'Waves',
+  short: 'Short',
+  updo: 'Updo',
   // makeup
   bare_daily: 'Natural',
   live_camera: 'On-Cam',

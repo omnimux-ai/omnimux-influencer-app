@@ -1174,4 +1174,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'charDesign.goStyling': 'Look Studio',
   'charDesign.refThumbLabel': 'Reference',
   'charDesign.cameraPermissionDenied': 'Enable camera access in Settings first',
+  'charDesign.cloudLoadFailed': 'Could not load assets. Try again.',
+  'charDesign.cloudEmpty': 'No assets in this category yet',
+  'charDesign.outputSpecCnDual': '16:9 Dual-View Sheet',
 };

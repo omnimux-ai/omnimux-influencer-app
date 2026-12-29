@@ -1,6 +1,14 @@
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { requiresLoginForAction } from '@/domain/influencer/auth-gate';
 import {
+  CN_CHARACTER_CLOUD_SLOTS,
+  buildCnCharacterDesignPayload,
+  isCnCloudRefVisualEligible,
+  quoteCnCharacterDesignCredits,
+  resolveCnCharacterDesignModel,
+  type CnCharacterCloudSlot,
+} from '@/domain/influencer/character-design-cn';
+import {
   buildCharacterDesignPayload,
   quoteCharacterDesignCredits,
   type CharacterDesignDraftState,
@@ -10,6 +18,11 @@ import {
   buildOptimisticTask,
   buildScopedLocalUploadCacheKey,
 } from '@/domain/influencer/optimistic-tasks';
+import {
+  PublicStyleCatalogError,
+  publicStyleReferenceKey,
+  type PublicStyleReference,
+} from '@/domain/influencer/public-style-assets';
 import {
   isGatewayStaleReferenceImageError,
   resolveReusableRemoteUrl,
@@ -92,10 +105,22 @@ export function createCharacterDesignSlice(
         return { ok: false, reason: 'login' };
       }
 
-      const quoted = quoteCharacterDesignCredits({
-        dataMode: auth.dataMode,
-        pricingConfig: get().pricingConfig,
-      });
+      const wbState = get();
+      const cnModelSpec = input.cnDomestic
+        ? resolveCnCharacterDesignModel(wbState.gatewayCapabilities.identityModels)
+        : null;
+      const quoted = input.cnDomestic
+        ? quoteCnCharacterDesignCredits({
+            dataMode: auth.dataMode,
+            identityModels: wbState.gatewayCapabilities.identityModels,
+            pricingConfig: wbState.pricingConfig,
+            imageModelPricesUsd: wbState.imageModelPricesUsd,
+            imageModelVersionPricesUsd: wbState.imageModelVersionPricesUsd,
+          })
+        : quoteCharacterDesignCredits({
+            dataMode: auth.dataMode,
+            pricingConfig: wbState.pricingConfig,
+          });
 
       if (auth.credits < quoted) {
         auth.openPaywall(quoted, async () => {
@@ -264,15 +289,71 @@ export function createCharacterDesignSlice(
             }
             markCreating();
 
+            let resolvedCloudUrls: Map<CnCharacterCloudSlot, string> | undefined;
+            if (input.cnDomestic && !uploadedImageUrl && input.cloudRefs) {
+              const pinnedItems: { slot: CnCharacterCloudSlot; ref: PublicStyleReference }[] = [];
+              for (const slot of CN_CHARACTER_CLOUD_SLOTS) {
+                const ref = input.cloudRefs[slot];
+                if (
+                  ref &&
+                  ref.revision &&
+                  ref.variant &&
+                  ref.market &&
+                  isCnCloudRefVisualEligible(ref)
+                ) {
+                  pinnedItems.push({
+                    slot,
+                    ref: {
+                      asset_id: ref.assetId,
+                      revision: ref.revision,
+                      variant: ref.variant,
+                      usage: slot,
+                    },
+                  });
+                }
+              }
+              if (pinnedItems.length > 0) {
+                const resolvedMap = await gatewayApi.resolvePublicStyleReferences(
+                  pinnedItems.map((entry) => entry.ref),
+                );
+                resolvedCloudUrls = new Map<CnCharacterCloudSlot, string>();
+                for (const entry of pinnedItems) {
+                  const key = publicStyleReferenceKey(entry.ref);
+                  const url = resolvedMap.get(key);
+                  if (!url) {
+                    throw new PublicStyleCatalogError();
+                  }
+                  resolvedCloudUrls.set(entry.slot, url);
+                }
+              }
+            }
+
+            if (!isJobActive()) {
+              return { created: null };
+            }
+
+            const buildSubmitPayload = (reqKey: string, selfieUrl?: string) =>
+              input.cnDomestic && cnModelSpec
+                ? buildCnCharacterDesignPayload({
+                    requestId: reqKey,
+                    selection: input.selection,
+                    cloudRefs: input.cloudRefs,
+                    resolvedCloudUrls: selfieUrl ? undefined : resolvedCloudUrls,
+                    uploadedSelfieUrl: selfieUrl,
+                    modelSpec: cnModelSpec,
+                    presetHint: input.presetHint,
+                  })
+                : buildCharacterDesignPayload(
+                    reqKey,
+                    { tier: input.tier, selection: input.selection },
+                    selfieUrl,
+                  );
+
             let created: InfluencerTask;
             try {
               created = await gatewayApi.createCharacter(
                 token,
-                buildCharacterDesignPayload(
-                  reqId,
-                  { tier: input.tier, selection: input.selection },
-                  uploadedImageUrl,
-                ),
+                buildSubmitPayload(reqId, uploadedImageUrl),
               );
             } catch (submitErr) {
               if (
@@ -293,11 +374,7 @@ export function createCharacterDesignSlice(
                 const retryReqId = createIdempotentRequestId('char', makeHexToken());
                 created = await gatewayApi.createCharacter(
                   token,
-                  buildCharacterDesignPayload(
-                    retryReqId,
-                    { tier: input.tier, selection: input.selection },
-                    reuploaded.url,
-                  ),
+                  buildSubmitPayload(retryReqId, reuploaded.url),
                 );
               } else {
                 throw submitErr;
