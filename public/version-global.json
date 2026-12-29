@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "ios": {
     "version": "1.0.0",
-    "buildNumber": "2",
+    "buildNumber": "3",
     "updateUrl": null
   },
   "android": {
@@ -15,6 +15,6 @@
     "version": "1.0.0"
   },
   "notes": [
-    "Completed Starmiro Simplified Chinese display name and global brand isolation, hardened StoreKit 2 billing sync, accelerated photo and 1080p video upload normalization, added login agreement consent prompt, and isolated host-scoped local cache migration"
+    "Prevented mixed currencies on paywalls during partial StoreKit responses, added smoother sheet dismissal and onboarding skip, improved styling draft persistence and cold-start speed, and kept Starmiro global store metadata and availability isolated outside mainland China"
   ]
 }
