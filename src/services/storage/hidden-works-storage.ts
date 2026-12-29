@@ -9,6 +9,7 @@ import {
 } from '@/domain/influencer/identity-scope';
 import { normalizeHiddenWorkIds } from '@/domain/influencer/network-resilience';
 import { readWebStorage, removeWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { writeAtomicJsonFile } from './atomic-json-file';
 
 function getStorageFile(scope: AccountStorageScope): File {
   return new File(Paths.document, getHiddenWorksStorageFileName(scope));
@@ -84,8 +85,7 @@ export async function saveHiddenWorkIds(
     }
 
     const file = getStorageFile(scope);
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(payload);
+    await writeAtomicJsonFile(file, payload);
   } catch {
     // Persistence is best-effort so delete actions remain responsive across storage sandboxes.
   }

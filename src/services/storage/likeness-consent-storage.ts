@@ -10,6 +10,7 @@ import {
   type StoredLikenessConsent,
 } from '@/domain/influencer/likeness-consent';
 import { readWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { writeAtomicJsonFile } from './atomic-json-file';
 
 function storageKey(scope: IdentityStorageScope): string {
   return getLikenessConsentStorageFileName(scope);
@@ -51,8 +52,7 @@ export async function saveLikenessConsentAccepted(
       return record;
     }
     const file = getConsentFile(scope);
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(payload);
+    await writeAtomicJsonFile(file, payload);
   } catch {
     // Persistence is best-effort across storage sandboxes.
   }

@@ -1,0 +1,23 @@
+import { Platform } from 'react-native';
+import { StarmiroVideoNormalizer } from '../../../modules/starmiro-video-normalizer';
+
+/**
+ * Returns whether automatic background heavy media downloads (such as full
+ * generated videos) are allowed on the current connection.
+ * Uses Apple Network.framework (`NWPathMonitor`) on iOS via the existing local
+ * native module without adding external dependencies.
+ */
+export function canAutoDownloadHeavyWorkVideo(): boolean {
+  if (Platform.OS === 'web') {
+    return false;
+  }
+  const status = StarmiroVideoNormalizer.getNetworkCostStatus();
+  if (!status) {
+    // Safe fallback on runtimes without the native module (e.g., Android/Expo Go).
+    return true;
+  }
+  if (!status.isSatisfied) {
+    return false;
+  }
+  return !status.isExpensive && !status.isConstrained;
+}

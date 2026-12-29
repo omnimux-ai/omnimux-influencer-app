@@ -12,6 +12,7 @@ import {
   removeWebStorage,
   writeWebStorage,
 } from '@/services/web/web-storage';
+import { deleteAtomicJsonFile, writeAtomicJsonFile } from './atomic-json-file';
 
 export interface ReferralPromptPrefs {
   clipboardChecked: boolean;
@@ -79,8 +80,7 @@ export async function saveReferralPromptPrefs(
       return;
     }
     const file = getScopedFile(scope);
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(serialized);
+    await writeAtomicJsonFile(file, serialized);
   } catch {
     // Best-effort persistence across restricted sandboxes.
   }
@@ -100,11 +100,10 @@ export async function savePendingGuestReferralCode(
     }
     const file = new File(Paths.document, `${key}.txt`);
     if (!normalized) {
-      if (file.exists) file.delete();
+      await deleteAtomicJsonFile(file);
       return;
     }
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(normalized);
+    await writeAtomicJsonFile(file, normalized);
   } catch {
     // Best-effort persistence.
   }

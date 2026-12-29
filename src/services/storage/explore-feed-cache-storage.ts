@@ -17,6 +17,7 @@ import {
   type IdentityStorageScope,
 } from '@/domain/influencer/identity-scope';
 import { readWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { writeAtomicJsonFile } from './atomic-json-file';
 
 export {
   EXPLORE_FEED_CACHE_MAX_ITEMS,
@@ -80,8 +81,7 @@ export async function saveExploreFeedCache(
       return;
     }
     const file = new File(Paths.cache, fileName);
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(payload);
+    await writeAtomicJsonFile(file, payload);
   } catch {
     // Cache writes are best-effort so feed rendering never fails.
   }

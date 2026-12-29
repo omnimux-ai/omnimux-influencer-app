@@ -7,6 +7,7 @@ import {
   type ThemeAccentId,
 } from '@/domain/influencer/theme-accent';
 import { readWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { writeAtomicJsonFile } from './atomic-json-file';
 
 function getThemeFile(): File {
   return new File(Paths.document, `${THEME_ACCENT_STORAGE_KEY}.json`);
@@ -41,8 +42,7 @@ export async function saveThemeAccent(accentId: ThemeAccentId): Promise<void> {
       return;
     }
     const file = getThemeFile();
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(payload);
+    await writeAtomicJsonFile(file, payload);
   } catch {
     // Persistence is best-effort across storage sandboxes.
   }

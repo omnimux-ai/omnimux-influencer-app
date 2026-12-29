@@ -4,7 +4,10 @@ import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import { getWorkMediaCacheFileName } from '../identity-scope';
 import type { InfluencerTask } from '../types';
 import {
+  WORK_MEDIA_CACHE_AUTO_BUDGET_RATIO,
+  WORK_MEDIA_CACHE_AUTO_VIDEO_LIMIT,
   WORK_MEDIA_CACHE_DIR_NAME,
+  WORK_MEDIA_CACHE_MAX_BYTES,
   attachCachedMediaToTasks,
   buildWorkCacheFileName,
   doesCacheRecordMatchRemoteUrl,
@@ -218,11 +221,79 @@ describe('work media cache domain contracts', () => {
     });
 
     expect(jobs.map((j) => `${j.taskId}:${j.slot}:${j.priority}`)).toEqual([
+      'vid_priority:image:320',
       'vid_priority:video:300',
-      'vid_priority:image:250',
-      'char_1:image:100',
-      'char_1:multiview:90',
+      'char_1:image:200',
+      'char_1:multiview:160',
     ]);
+  });
+
+  it('caps auto video caching to 6 recent videos, prioritizes covers before auto videos, and stops LRU redownload loops', () => {
+    const tasks: InfluencerTask[] = Array.from({ length: 12 }, (_, idx) => ({
+      task_id: `vid_${idx}`,
+      kind: 'video',
+      status: 'succeeded',
+      progress: 100,
+      title: `视频 ${idx}`,
+      video_uri: `https://files.omnimux.ai/vid_${idx}.mp4`,
+      image_uri: `https://files.omnimux.ai/vid_${idx}.jpg`,
+    }));
+
+    const initialJobs = selectPendingWorkCacheJobs(tasks, {}, {
+      maxTasks: 12,
+      maxAutoVideos: WORK_MEDIA_CACHE_AUTO_VIDEO_LIMIT,
+      allowAutoVideo: true,
+      maxBytes: WORK_MEDIA_CACHE_MAX_BYTES,
+    });
+    const autoVideos = initialJobs.filter((j) => j.slot === 'video');
+    const autoImages = initialJobs.filter((j) => j.slot === 'image');
+    expect(autoVideos.map((j) => j.taskId)).toEqual([
+      'vid_0',
+      'vid_1',
+      'vid_2',
+      'vid_3',
+      'vid_4',
+      'vid_5',
+    ]);
+    expect(autoImages).toHaveLength(12);
+    expect(initialJobs[0].slot).toBe('image');
+    expect(initialJobs[11].slot).toBe('image');
+    expect(initialJobs[12].slot).toBe('video');
+
+    // When cellular/constrained disables auto videos, covers and priority videos still enqueue.
+    const cellularJobs = selectPendingWorkCacheJobs(tasks, {}, {
+      allowAutoVideo: false,
+      priorityTaskIds: new Set(['vid_10']),
+    });
+    expect(cellularJobs.filter((j) => j.slot === 'video').map((j) => j.taskId)).toEqual([
+      'vid_10',
+    ]);
+    expect(cellularJobs.filter((j) => j.slot === 'image')).toHaveLength(12);
+
+    // When cached bytes already hit the auto budget ceiling, older missing videos are not re-downloaded.
+    const ceilingBytes = Math.floor(WORK_MEDIA_CACHE_MAX_BYTES * WORK_MEDIA_CACHE_AUTO_BUDGET_RATIO);
+    const fullEntries: Record<string, WorkMediaCacheEntry> = {
+      vid_0: {
+        video: {
+          taskId: 'vid_0',
+          slot: 'video',
+          fileName: 'vid_0.mp4',
+          localUri: 'file:///Caches/vid_0.mp4',
+          remoteUrl: 'https://files.omnimux.ai/vid_0.mp4',
+          bytes: ceilingBytes,
+          cachedAt: 1,
+          lastAccessedAt: 1,
+        },
+      },
+    };
+    const overBudgetJobs = selectPendingWorkCacheJobs(tasks, fullEntries, {
+      maxTasks: 12,
+      maxAutoVideos: WORK_MEDIA_CACHE_AUTO_VIDEO_LIMIT,
+      allowAutoVideo: true,
+      maxBytes: WORK_MEDIA_CACHE_MAX_BYTES,
+    });
+    expect(overBudgetJobs.filter((j) => j.slot === 'video')).toEqual([]);
+    expect(overBudgetJobs.filter((j) => j.slot === 'image')).toHaveLength(12);
   });
 
   it('attaches cached URIs to matching tasks and preserves object references when unchanged', () => {

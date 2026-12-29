@@ -120,7 +120,11 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   useEffect(() => {
     if (taskId && taskStatus === 'succeeded') {
       useWorkbenchStore.getState().touchWorkMediaCache(taskId);
+      return () => {
+        useWorkbenchStore.getState().releaseProtectedWorkCache(taskId);
+      };
     }
+    return undefined;
   }, [taskId, taskStatus]);
 
   const playableVideoUri = resolvePlayableTaskVideoUri(task);

@@ -10,6 +10,7 @@ import {
   type FavoriteTemplateRecord,
 } from '@/domain/influencer/template-favorites';
 import { readWebStorage, removeWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { deleteAtomicJsonFile, writeAtomicJsonFile } from './atomic-json-file';
 
 function getStorageFile(scope: IdentityStorageScope): File {
   return new File(Paths.document, getTemplateFavoritesStorageFileName(scope));
@@ -63,13 +64,10 @@ export async function saveStoredTemplateFavorites(
 
     const file = getStorageFile(scope);
     if (items.length === 0) {
-      if (file.exists) {
-        file.delete();
-      }
+      await deleteAtomicJsonFile(file);
       return;
     }
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(serializeStoredTemplateFavorites(items));
+    await writeAtomicJsonFile(file, serializeStoredTemplateFavorites(items));
   } catch {
     // Persistence is best-effort across storage sandboxes.
   }

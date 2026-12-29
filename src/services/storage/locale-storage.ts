@@ -6,6 +6,7 @@ import {
   type LocalePreference,
 } from '@/domain/influencer/locale';
 import { readWebStorage, writeWebStorage } from '@/services/web/web-storage';
+import { writeAtomicJsonFile } from './atomic-json-file';
 
 function getLocaleFile(): File {
   return new File(Paths.document, `${LOCALE_PREFERENCE_STORAGE_KEY}.json`);
@@ -40,8 +41,7 @@ export async function saveLocalePreference(preference: LocalePreference): Promis
       return;
     }
     const file = getLocaleFile();
-    file.create({ intermediates: true, overwrite: true });
-    await file.write(payload);
+    await writeAtomicJsonFile(file, payload);
   } catch {
     // Persistence is best-effort across storage sandboxes.
   }

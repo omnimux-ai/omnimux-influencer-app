@@ -4,6 +4,55 @@ import CoreMedia
 import CoreVideo
 import ExpoModulesCore
 import Foundation
+import Network
+
+private final class NetworkCostMonitor {
+  static let shared = NetworkCostMonitor()
+
+  private let monitor = NWPathMonitor()
+  private let queue = DispatchQueue(label: "com.starmiro.network.monitor", qos: .utility)
+  private let lock = NSLock()
+  private var started = false
+  private var latestStatus: [String: Any] = [
+    "isExpensive": false,
+    "isConstrained": false,
+    "isWifi": false,
+    "isSatisfied": true,
+  ]
+
+  private init() {}
+
+  func ensureStarted() {
+    lock.lock()
+    if started {
+      lock.unlock()
+      return
+    }
+    started = true
+    lock.unlock()
+    monitor.pathUpdateHandler = { [weak self] path in
+      guard let self else { return }
+      let snapshot: [String: Any] = [
+        "isExpensive": path.isExpensive,
+        "isConstrained": path.isConstrained,
+        "isWifi": path.usesInterfaceType(.wifi),
+        "isSatisfied": path.status == .satisfied,
+      ]
+      self.lock.lock()
+      self.latestStatus = snapshot
+      self.lock.unlock()
+    }
+    monitor.start(queue: queue)
+  }
+
+  func currentStatus() -> [String: Any] {
+    ensureStarted()
+    lock.lock()
+    let snapshot = latestStatus
+    lock.unlock()
+    return snapshot
+  }
+}
 
 public final class StarmiroVideoNormalizerModule: Module {
   public func definition() -> ModuleDefinition {
@@ -14,6 +63,14 @@ public final class StarmiroVideoNormalizerModule: Module {
         return true
       }
       return false
+    }
+
+    Function("getNetworkCostStatus") { () -> [String: Any] in
+      NetworkCostMonitor.shared.currentStatus()
+    }
+
+    OnCreate {
+      NetworkCostMonitor.shared.ensureStarted()
     }
 
     AsyncFunction("inspectVideo") { (localUri: String) async throws -> [String: Any] in
