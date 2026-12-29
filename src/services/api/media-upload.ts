@@ -1,6 +1,9 @@
+import { File, FileMode, UploadType } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { getAllowedUploadHosts, getApiBaseUrl } from '@/config/env';
 import {
+  hasValidIsoBmffHeader,
+  normalizeUploadMimeType,
   readValidatedUploadBlob,
   validatePresignUploadTarget,
 } from '@/domain/influencer/media-validation';
@@ -79,13 +82,52 @@ export async function uploadLocalMediaToGateway(params: {
   purpose?: GatewayUploadPurpose;
 }): Promise<UploadedGatewayMediaResult> {
   const baseUrl = getApiBaseUrl();
-  const { blob, actualSize, normalizedMime } = await readValidatedUploadBlob({
-    localUri: params.localUri,
-    fileName: params.fileName,
-    mimeType: params.mimeType,
-    fileSize: params.fileSize,
-    maxBytes: MAX_EXTRACTED_VIDEO_BYTES,
-  });
+  const isNativeFile =
+    Platform.OS !== 'web' && params.localUri.trim().toLowerCase().startsWith('file://');
+
+  let nativeFile: File | null = null;
+  let blob: Blob | null = null;
+  let actualSize = 0;
+  let normalizedMime = '';
+
+  if (isNativeFile) {
+    nativeFile = new File(params.localUri);
+    const info = nativeFile.info();
+    if (!info.exists) {
+      throw new Error('参考媒体链接已过期，请重新导入或选取');
+    }
+    const diskSize = typeof info.size === 'number' && info.size > 0 ? Math.round(info.size) : 0;
+    actualSize = diskSize > 0 ? diskSize : (params.fileSize ?? 0);
+    if (!Number.isFinite(actualSize) || actualSize <= 0) {
+      throw new Error('无法读取本地媒体文件大小，请重新选择');
+    }
+    if (actualSize > MAX_EXTRACTED_VIDEO_BYTES) {
+      throw new Error('文件大小超过 200 MB 上限');
+    }
+    normalizedMime = normalizeUploadMimeType(params.mimeType, params.fileName);
+    if (normalizedMime === 'video/mp4' || normalizedMime === 'video/quicktime') {
+      const handle = nativeFile.open(FileMode.ReadOnly);
+      try {
+        const header = await handle.readBytes(12);
+        if (!hasValidIsoBmffHeader(header)) {
+          throw new Error('视频文件内容损坏或格式不受支持，请重新选取或导入');
+        }
+      } finally {
+        handle.close();
+      }
+    }
+  } else {
+    const loaded = await readValidatedUploadBlob({
+      localUri: params.localUri,
+      fileName: params.fileName,
+      mimeType: params.mimeType,
+      fileSize: params.fileSize,
+      maxBytes: MAX_EXTRACTED_VIDEO_BYTES,
+    });
+    blob = loaded.blob;
+    actualSize = loaded.actualSize;
+    normalizedMime = loaded.normalizedMime;
+  }
 
   const presignRes = await fetchUploadStep(
     `${baseUrl}/api/v1/files/upload/presign`,
@@ -108,7 +150,7 @@ export async function uploadLocalMediaToGateway(params: {
   if (presignRes.status === 501) {
     const form = new FormData();
     if (Platform.OS === 'web') {
-      form.append('file', blob, params.fileName);
+      form.append('file', blob!, params.fileName);
     } else {
       form.append('file', {
         uri: params.localUri,
@@ -169,17 +211,52 @@ export async function uploadLocalMediaToGateway(params: {
     putHeaders['Content-Type'] = normalizedMime;
   }
 
-  const putRes = await fetchUploadStep(
-    ticket.upload_url,
-    {
-      method: 'PUT',
+  if (nativeFile) {
+    const controller = new AbortController();
+    const timeoutMs = normalizedMime.startsWith('video/')
+      ? Math.max(DEFAULT_UPLOAD_TIMEOUT_MS, 120_000)
+      : Math.max(DEFAULT_UPLOAD_TIMEOUT_MS, 60_000);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const task = nativeFile.createUploadTask(ticket.upload_url, {
+      httpMethod: 'PUT',
+      uploadType: UploadType.BINARY_CONTENT,
       headers: putHeaders,
-      body: blob,
-    },
-    DEFAULT_UPLOAD_TIMEOUT_MS,
-  );
-  if (!putRes.ok) {
-    throw new Error(`上传文件失败 (${putRes.status})`);
+      sessionType: 'foreground',
+      signal: controller.signal,
+    });
+    try {
+      const putRes = await task.uploadAsync();
+      if (putRes.status < 200 || putRes.status >= 300) {
+        throw new Error(`上传文件失败 (${putRes.status})`);
+      }
+    } catch (error) {
+      if (timedOut || isRequestTimeoutError(error)) {
+        throw new GatewayError('媒体上传超时，请稍后重试', 'request_timeout', 408, {
+          retryable: true,
+        });
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      task.release();
+    }
+  } else {
+    const putRes = await fetchUploadStep(
+      ticket.upload_url,
+      {
+        method: 'PUT',
+        headers: putHeaders,
+        body: blob!,
+      },
+      DEFAULT_UPLOAD_TIMEOUT_MS,
+    );
+    if (!putRes.ok) {
+      throw new Error(`上传文件失败 (${putRes.status})`);
+    }
   }
 
   const confirmRes = await fetchUploadStep(

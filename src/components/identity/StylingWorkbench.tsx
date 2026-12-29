@@ -188,6 +188,7 @@ import type {
 } from '@/domain/influencer/types';
 import { pickValidatedAlbumImages } from '@/services/api/album-picker';
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
+import { optimizeLocalImageForUpload } from '@/services/media/image-upload-optimizer';
 import {
   createPublicStyleBrowseSeed,
   usePublicStyleCatalog,
@@ -1487,8 +1488,19 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
             knownMime: asset.mimeType,
             fallbackMime: 'image/jpeg',
           });
-          if (metaInfo.bytes > 0) {
-            const check = validateImageCandidate(metaInfo, locale);
+          const optimized = await optimizeLocalImageForUpload({
+            uri: asset.uri,
+            bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
+            mimeType: metaInfo.mimeType,
+            width: asset.width > 0 ? asset.width : undefined,
+            height: asset.height > 0 ? asset.height : undefined,
+          });
+          const effectiveBytes = optimized.bytes ?? (metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize);
+          if (effectiveBytes && effectiveBytes > 0) {
+            const check = validateImageCandidate(
+              { bytes: effectiveBytes, mimeType: optimized.mimeType },
+              locale,
+            );
             if (!check.ok) {
               showToast(check.reason || t('onboarding.imageInvalid'), 'error');
               return;
@@ -1496,11 +1508,11 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
           }
           const draft: StylingSubjectDraft = {
             id: makeSubjectDraftId('cam'),
-            uri: asset.uri,
+            uri: optimized.uri,
             remoteUrl: undefined,
             meta: {
-              bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
-              mimeType: metaInfo.mimeType,
+              bytes: effectiveBytes,
+              mimeType: optimized.mimeType,
             },
           };
           if (subjects.length > 0 && subjects.length >= maxCap) {
@@ -1636,17 +1648,28 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
         knownMime: asset.mimeType,
         fallbackMime: 'image/jpeg',
       });
-      if (metaInfo.bytes > 0) {
-        const check = validateImageCandidate(metaInfo, locale);
+      const optimized = await optimizeLocalImageForUpload({
+        uri: asset.uri,
+        bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
+        mimeType: metaInfo.mimeType,
+        width: asset.width > 0 ? asset.width : undefined,
+        height: asset.height > 0 ? asset.height : undefined,
+      });
+      const effectiveBytes = optimized.bytes ?? (metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize);
+      if (effectiveBytes && effectiveBytes > 0) {
+        const check = validateImageCandidate(
+          { bytes: effectiveBytes, mimeType: optimized.mimeType },
+          locale,
+        );
         if (!check.ok) {
           showToast(check.reason || t('styling.refInvalid'), 'error');
           return;
         }
       }
       commitCustomUpload(slot, {
-        uri: asset.uri,
-        bytes: metaInfo.bytes > 0 ? metaInfo.bytes : asset.fileSize,
-        mimeType: metaInfo.mimeType,
+        uri: optimized.uri,
+        bytes: effectiveBytes,
+        mimeType: optimized.mimeType,
       });
     } catch {
       if (dataMode === 'mock') {

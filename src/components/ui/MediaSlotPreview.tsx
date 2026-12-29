@@ -10,6 +10,7 @@ import {
   thumbnailCache,
 } from '@/components/ui/VideoCardPreview';
 import { resolveMediaSlotSource } from '@/domain/influencer/remake-recipe';
+import type { IdentityStorageScope } from '@/domain/influencer/identity-scope';
 import { COLORS } from '@/theme/tokens';
 
 export interface MediaSlotPreviewProps {
@@ -17,6 +18,7 @@ export interface MediaSlotPreviewProps {
   videoUri?: string | null;
   cacheKey?: string | null;
   authToken?: string | null;
+  scope?: IdentityStorageScope | null;
   fallbackImageSource?: string | number | null;
   emptyKind?: 'image' | 'video';
   accessibilityLabel?: string;
@@ -107,7 +109,9 @@ export function MediaSlotPreview(props: MediaSlotPreviewProps) {
         <View style={styles.root}>
           <NativeThumbnailExtractor
             uri={resolved.uri}
+            cacheKey={effectiveThumbKey}
             authToken={props.authToken}
+            scope={props.scope}
             onExtracted={handleExtracted}
             onFailed={handleVideoFailed}
           />

@@ -83,7 +83,10 @@ export async function resolveLocalFileMeta(params: {
         return { bytes: Math.round(info.size), mimeType };
       }
     } catch {
-      // Fallback to fetch blob inspection when File.info() cannot read URI directly.
+      // Fallback below applies only to non-video assets so large videos are never read into RAM.
+    }
+    if (mimeType.startsWith('video/')) {
+      return { bytes: 0, mimeType };
     }
   }
 

@@ -217,15 +217,19 @@ export default function UpscaleImageScreen() {
         let firstError = '';
         let skipped = 0;
 
-        for (let i = 0; i < result.assets.length; i += 1) {
-          const asset = result.assets[i];
-          const fileName = asset.fileName ?? t('upscale.defaultImageName', { index: i + 1 });
-          const meta = await resolveLocalFileMeta({
-            uri: asset.uri,
-            knownBytes: asset.fileSize,
-            knownMime: asset.mimeType,
-            fallbackMime: 'image/jpeg',
-          });
+        const probed = await Promise.all(
+          result.assets.map(async (asset, i) => {
+            const fileName = asset.fileName ?? t('upscale.defaultImageName', { index: i + 1 });
+            const meta = await resolveLocalFileMeta({
+              uri: asset.uri,
+              knownBytes: asset.fileSize,
+              knownMime: asset.mimeType,
+              fallbackMime: 'image/jpeg',
+            });
+            return { asset, i, fileName, meta };
+          }),
+        );
+        for (const { asset, i, fileName, meta } of probed) {
           const check = validateUpscaleImageCandidate(
             {
               fileNameOrUri: fileName || asset.uri,

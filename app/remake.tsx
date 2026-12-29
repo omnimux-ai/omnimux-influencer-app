@@ -106,6 +106,11 @@ import {
   resolveStyleHistoryEffectiveMedia,
   type ArchivedRemakeSlotInfo,
 } from '@/domain/influencer/asset-availability';
+import { resolveIdentityStorageScope } from '@/domain/influencer/identity-scope';
+import {
+  DEFAULT_UPLOAD_CONCURRENCY,
+  runWithConcurrencyLimit,
+} from '@/domain/influencer/network-resilience';
 import { getStyleDimLabel, localizeIdentityName } from '@/domain/influencer/mock-catalog-en';
 import { getMockStylePresetLabelLocalized } from '@/domain/influencer/styling-labels-en';
 import { shouldContainIdentityImage } from '@/domain/influencer/work-preview';
@@ -163,6 +168,14 @@ export default function RemakeModalScreen() {
   const t = useT();
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
+  const authToken = useAuthStore((s) => s.token);
+  const accountKey = useAuthStore((s) => s.accountKey);
+  const storageScope = resolveIdentityStorageScope({
+    dataMode,
+    isGuest,
+    token: authToken,
+    accountKey,
+  });
   const showToast = useToastStore((s) => s.show);
 
   const identities = useWorkbenchStore((s) => s.identities);
@@ -380,32 +393,42 @@ export default function RemakeModalScreen() {
   useEffect(() => {
     if (dataMode !== 'live' || isGuest) return;
     const preuploadLocalImage = useWorkbenchStore.getState().preuploadLocalImage;
+    const jobs: (() => Promise<void>)[] = [];
     if (activeIdentity) {
       for (const slot of SHOT_SLOT_ORDER) {
         const raw = activeIdentity.shots[slot];
         if (typeof raw === 'string' && !activeIdentity.remoteShots?.[slot]) {
-          preuploadLocalImage(raw, {
-            tag: `identity_${slot}`,
-            knownMeta: activeIdentity.shotMeta?.[slot],
-          });
+          jobs.push(() =>
+            preuploadLocalImage(raw, {
+              tag: `identity_${slot}`,
+              knownMeta: activeIdentity.shotMeta?.[slot],
+            }),
+          );
         }
       }
     }
     for (const [dim, item] of Object.entries(styleCustomImages)) {
       if (item && !item.remoteUrl && typeof item.uri === 'string') {
-        preuploadLocalImage(item.uri, {
-          tag: `style_${dim}`,
-          knownMeta: { bytes: item.bytes, mimeType: item.mimeType },
-        });
+        jobs.push(() =>
+          preuploadLocalImage(item.uri, {
+            tag: `style_${dim}`,
+            knownMeta: { bytes: item.bytes, mimeType: item.mimeType },
+          }),
+        );
       }
     }
     for (const item of remakeCustomImages) {
       if (item && !item.remoteUrl && typeof item.uri === 'string') {
-        preuploadLocalImage(item.uri, {
-          tag: 'remake_custom',
-          knownMeta: { bytes: item.bytes, mimeType: item.mimeType },
-        });
+        jobs.push(() =>
+          preuploadLocalImage(item.uri, {
+            tag: 'remake_custom',
+            knownMeta: { bytes: item.bytes, mimeType: item.mimeType },
+          }),
+        );
       }
+    }
+    if (jobs.length > 0) {
+      void runWithConcurrencyLimit(jobs, DEFAULT_UPLOAD_CONCURRENCY, (fn) => fn());
     }
   }, [activeIdentity, dataMode, isGuest, remakeCustomImages, styleCustomImages]);
 
@@ -1495,6 +1518,8 @@ export default function RemakeModalScreen() {
             <MediaSlotPreview
               imageSource={refVideo.cover}
               videoUri={refVideo.uri}
+              authToken={authToken}
+              scope={storageScope}
               fallbackImageSource={
                 refVideo.sourceKind === 'mock' ? VIDEO_REF_TEMPLATES[0].coverAsset : null
               }

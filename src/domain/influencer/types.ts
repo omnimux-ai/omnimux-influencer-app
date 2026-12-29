@@ -334,6 +334,7 @@ export interface MediaVideoMeta {
   uploadedGatewayUrl?: string;
   uploadedGatewayFileId?: string;
   uploadedGatewayUrlExpiresAt?: number;
+  normalizedVerified?: boolean;
   sourceUrl?: string;
   sourcePlatform?: ExtractSourceKind;
   sourcePlatformLabel?: string;
