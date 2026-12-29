@@ -180,9 +180,6 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
       return;
     }
 
-    if (prefs.clipboardChecked && !guestPending && !get().pendingPromptCode) {
-      return;
-    }
     await get().refreshReferral(session);
     if (epoch !== referralSessionEpoch) return;
     const latestMe = get().summary;

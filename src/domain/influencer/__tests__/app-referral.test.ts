@@ -235,4 +235,25 @@ describe('app referral domain rules', () => {
       shareTokenText: globalZh.tokenText,
     });
   });
+
+  it('refreshes referral summary on authenticated re-login even after clipboard was already checked', async () => {
+    const bunFile = (
+      globalThis as unknown as {
+        Bun: { file: (url: URL) => { text: () => Promise<string> } };
+      }
+    ).Bun.file;
+    const readRepoFile = (relPath: string) =>
+      bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
+    const [referralStoreSrc, meSrc] = await Promise.all([
+      readRepoFile('src/stores/referral-store.ts'),
+      readRepoFile('app/me.tsx'),
+    ]);
+
+    expect(referralStoreSrc).not.toContain(
+      'if (prefs.clipboardChecked && !guestPending && !get().pendingPromptCode)',
+    );
+    expect(referralStoreSrc).toContain('await get().refreshReferral(session);');
+    expect(referralStoreSrc).toContain('else if (!prefs.clipboardChecked && latestMe?.my_binding?.can_bind)');
+    expect(meSrc).toContain('.refreshReferral({ dataMode, token, isGuest, accountKey })');
+  });
 });

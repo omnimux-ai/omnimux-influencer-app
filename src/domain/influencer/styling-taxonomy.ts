@@ -1,5 +1,8 @@
 import { normalizeMediaBaseUrl, rewriteLegacyMediaUrl } from './media-url';
-import { isPinnedPublicStyleReference } from './public-style-assets';
+import {
+  isPinnedPublicStyleReference,
+  sanitizePublicStyleAssetTitle,
+} from './public-style-assets';
 import {
   FEMALE_PROP_LABELS_ZH,
   FEMALE_PROP_TAXONOMY_OPTIONS,
@@ -1241,12 +1244,12 @@ export function getGalleryVariantLabel(
 export function getGalleryTemplateDisplayTitle(
   item: Pick<ReferenceTemplateItem, 'id' | 'title_zh' | 'title_key' | 'title'>,
 ): string {
-  if (item.title_zh?.trim()) return item.title_zh.trim();
+  if (item.title_zh?.trim()) return sanitizePublicStyleAssetTitle(item.title_zh);
   const suffix = item.title_key?.split('.').pop()?.trim().replace(/-/g, '_');
   if (suffix && STYLING_OPTION_LABELS_ZH[suffix]) return STYLING_OPTION_LABELS_ZH[suffix];
   const idSlug = item.id.replace(/^[a-z]+-/, '').replace(/-/g, '_');
   if (STYLING_OPTION_LABELS_ZH[idSlug]) return STYLING_OPTION_LABELS_ZH[idSlug];
-  if (item.title?.trim()) return item.title.trim();
+  if (item.title?.trim()) return sanitizePublicStyleAssetTitle(item.title);
   return item.id;
 }
 

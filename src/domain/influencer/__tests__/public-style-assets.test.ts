@@ -8,6 +8,7 @@ import {
   readPublicStyleCollections,
   readPublicStylePage,
   readResolvedPublicStyleUrls,
+  sanitizePublicStyleAssetTitle,
   selectPublicStyleAsset,
   toStylingPublicReference,
   type PublicStyleReference,
@@ -802,5 +803,33 @@ describe('Gateway public style API adapter', () => {
       'en',
     );
     expect(cnBilingualEn.assets[0]?.title).toBe('New-Chinese silk jacket');
+  });
+
+  it('strips trailing internal SKU codes from style asset titles without altering numeric names', () => {
+    expect(sanitizePublicStyleAssetTitle('丝带针织短连衣裙 AUT-0149')).toBe('丝带针织短连衣裙');
+    expect(sanitizePublicStyleAssetTitle('红色针织短连衣裙 WIN-0160')).toBe('红色针织短连衣裙');
+    expect(sanitizePublicStyleAssetTitle('藏蓝针织连衣裙 SPR-0184')).toBe('藏蓝针织连衣裙');
+    expect(sanitizePublicStyleAssetTitle('Ivory mini dress SUM-0042')).toBe('Ivory mini dress');
+    expect(sanitizePublicStyleAssetTitle('精选 26')).toBe('精选 26');
+    expect(sanitizePublicStyleAssetTitle('都市街拍 001')).toBe('都市街拍 001');
+    expect(sanitizePublicStyleAssetTitle('SPR-0070')).toBe('SPR-0070');
+
+    const parsed = readPublicStylePage(
+      {
+        ...page,
+        items: [
+          {
+            ...costume,
+            id: 'opc-costume-spr-0070',
+            title: 'Ivory mini dress SPR-0070',
+            title_zh: '象牙白短连衣裙 SPR-0070',
+          },
+        ],
+      },
+      'costume',
+      apiBase,
+    );
+    expect(parsed.assets[0]?.title).toBe('象牙白短连衣裙');
+    expect(parsed.assets[0]?.titleEn).toBe('Ivory mini dress');
   });
 });

@@ -24,6 +24,7 @@ import {
 } from '@/domain/influencer/admin-template-publish';
 import { DEFAULT_REFERRAL_REWARD_CREDITS } from '@/domain/influencer/app-referral';
 import { getEditionIcpFiling, hasAvailableAppUpdate } from '@/domain/influencer/app-update';
+import { isGenericWeChatFallbackName } from '@/domain/influencer/auth-gate';
 import { localizeIdentityName } from '@/domain/influencer/mock-catalog-en';
 import { getThemeAccentLabel } from '@/domain/influencer/theme-accent';
 import { useLocale, useT } from '@/i18n';
@@ -58,6 +59,8 @@ export default function MeScreen() {
   const accentLabel = getThemeAccentLabel(accentId, locale);
   const setAccentId = useThemeStore((s) => s.setAccentId);
   const isGuest = useAuthStore((s) => s.isGuest);
+  const token = useAuthStore((s) => s.token);
+  const accountKey = useAuthStore((s) => s.accountKey);
   const username = useAuthStore((s) => s.username);
   const phoneMasked = useAuthStore((s) => s.phoneMasked);
   const emailMasked = useAuthStore((s) => s.emailMasked);
@@ -166,6 +169,11 @@ export default function MeScreen() {
     ensurePublishScope();
     if (focused && dataMode === 'live' && !isGuest) {
       void refreshProfile();
+      if (token && !useReferralStore.getState().summary && !useReferralStore.getState().loading) {
+        void useReferralStore
+          .getState()
+          .refreshReferral({ dataMode, token, isGuest, accountKey });
+      }
       if (isAdmin && canPublishTemplates) {
         void syncPublishJobs();
       }
@@ -174,6 +182,8 @@ export default function MeScreen() {
     focused,
     dataMode,
     isGuest,
+    token,
+    accountKey,
     isAdmin,
     canPublishTemplates,
     refreshProfile,
@@ -224,6 +234,14 @@ export default function MeScreen() {
     }, 3000);
   };
 
+  const displayAccountName = isGuest
+    ? t('me.guest')
+    : !username || !username.trim()
+      ? t('me.accountFallback')
+      : isGenericWeChatFallbackName(username)
+        ? t('me.wechatUserFallback')
+        : username;
+
   return (
     <View style={styles.root}>
       <OverlayHeader
@@ -259,7 +277,7 @@ export default function MeScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.accountName} numberOfLines={1}>
-                {isGuest ? t('me.guest') : username || t('me.accountFallback')}
+                {displayAccountName}
               </Text>
               <Text style={styles.accountSub} numberOfLines={1}>
                 {accountSubtitle}
@@ -583,6 +601,7 @@ export default function MeScreen() {
       ) : null}
 
       <BottomSheetModal
+        presentation="overlay"
         visible={deleteSheetOpen}
         title={t('me.deleteAccount')}
         onClose={() => setDeleteSheetOpen(false)}
