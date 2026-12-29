@@ -62,7 +62,9 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
   const billingCatalog = useAuthStore((s) => s.billingCatalog);
   const billingMe = useAuthStore((s) => s.billingMe);
   const billingBusy = useAuthStore((s) => s.billingBusy);
+  const billingError = useAuthStore((s) => s.billingError);
   const storeKitPrices = useAuthStore((s) => s.storeKitPrices);
+  const storeKitPricesStatus = useAuthStore((s) => s.storeKitPricesStatus);
   const closePaywall = useAuthStore((s) => s.closePaywall);
   const purchaseProduct = useAuthStore((s) => s.purchaseProduct);
   const restorePurchases = useAuthStore((s) => s.restorePurchases);
@@ -116,15 +118,22 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
     await purchaseProduct(activePlan);
   };
 
-  const activePriceLabel = activePlan
-    ? resolveProductPrimaryButtonLabel(activePlan, effectiveStorePrices, locale, fallbackCurrency)
-    : undefined;
+  const waitingForInitialPrices =
+    dataMode === 'live' &&
+    storeKitPricesStatus === 'loading' &&
+    Object.keys(storeKitPrices).length === 0;
+
+  const activePriceLabel =
+    activePlan && !waitingForInitialPrices
+      ? resolveProductPrimaryButtonLabel(activePlan, effectiveStorePrices, locale, fallbackCurrency)
+      : undefined;
 
   return (
     <BottomSheetModal
         visible={paywallOpen}
         title={t('billing.insufficientTitle')}
         presentation="overlay"
+        dismissible={!billingBusy}
         onClose={closePaywall}
         footer={
           <>
@@ -145,7 +154,7 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
               }
               trailingLabel={activePlan ? activePriceLabel : undefined}
               loading={billingBusy}
-              disabled={billingBusy}
+              disabled={billingBusy || waitingForInitialPrices}
               onPress={() => void handlePurchase()}
               style={{ flex: 1.3 }}
             />
@@ -216,7 +225,7 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
                     ? t('billing.monthlyCredits', { credits: plan.grant_credits })
                     : plan.billing_period === 'yearly'
                       ? formatYearlyMonthlyAverage(plan, effectiveStorePrices, locale, fallbackCurrency)
-                      : formatWeeklyEquivalentCny(plan, effectiveStorePrices);
+                      : formatWeeklyEquivalentCny(plan, effectiveStorePrices, locale, fallbackCurrency);
 
             return (
               <SpringPressable
@@ -258,6 +267,16 @@ function PaywallSheetContent({ paywallOpen }: { paywallOpen: boolean }) {
             );
           })}
         </View>
+
+        {waitingForInitialPrices ? (
+          <Text style={styles.disclosure}>{t('billing.priceLoadingHint')}</Text>
+        ) : null}
+
+        {billingError ? (
+          <View style={styles.errorCard}>
+            <Text style={styles.errorText}>{billingError}</Text>
+          </View>
+        ) : null}
 
         {activePlan ? (
           <Text style={styles.disclosure}>
@@ -389,6 +408,20 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     color: COLORS.textMuted,
     fontVariant: ['tabular-nums'],
+  },
+  errorCard: {
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: COLORS.errorBg,
+    borderWidth: 1,
+    borderColor: COLORS.errorBorder,
+  },
+  errorText: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: COLORS.errorText,
   },
   linksRow: {
     flexDirection: 'row',

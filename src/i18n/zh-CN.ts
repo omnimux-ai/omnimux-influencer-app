@@ -963,6 +963,8 @@ export const ZH_CN_MESSAGES = {
   'store.auth.creditsReset': '已重置为 40 星钻',
   'store.auth.balanceUpdated': '账户星钻余额已更新',
   'store.auth.topUpResuming': '充值已到账，正在继续生成',
+  'store.auth.iapPurchaseSuccess': '已购买「{{title}}」，星钻已到账',
+  'billing.priceLoadingHint': '正在同步商店价格',
   'store.auth.invalidCnMobile': '请输入正确的 11 位中国内地手机号',
   'store.auth.invalidOtp6': '请输入 6 位数字验证码',
   'store.auth.requestSmsFirst': '请先获取短信验证码',

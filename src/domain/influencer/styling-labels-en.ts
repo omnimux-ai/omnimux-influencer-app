@@ -1,4 +1,7 @@
 import type { AppLocale } from './app-edition';
+import { FEMALE_PROPS } from './female-props';
+import { FEMALE_HAIRSTYLES } from './hairstyles';
+import { FEMALE_MAKEUPS } from './makeups';
 
 /**
  * Pure UI display-label dictionary for English (`en`) styling, retouch, and mock
@@ -142,70 +145,10 @@ export const STYLING_OPTION_LABELS_EN: Readonly<Record<string, string>> = {
   curvy: 'Curvy',
   tall_slender: 'Tall Model',
   petite: 'Petite',
-  // makeup
-  no_makeup: 'Bare Skin',
-  fresh_daily: 'Clean Daily',
-  korean_glass: 'Glass Skin',
-  oxygen_commute: 'Fresh Office',
-  jp_apricot: 'Soft Apricot',
-  pure_peach: 'Sweet Peach',
-  camera_idol: 'On-Cam Glow',
-  chaebol_glam: 'Gala Glam',
-  sweet_vitality: 'Fresh Berry',
-  soft_glam: 'Soft Flush',
-  cold_crystal: 'Frost Shimmer',
-  maillard_warm: 'Warm Cocoa',
-  retro_red_lip: 'Retro Red Lip',
-  french_red: 'French Red Lip',
-  sunset_freckle: 'Sun-Kissed',
-  high_intellect: 'Soft Matte',
-  kpop_stage: 'Stage Idol',
-  cool_smoky: 'Soft Smoky',
-  editorial_bold: 'Soft Glam Bold',
-  y2k_spicy: 'Y2K Edge',
-  velvet_gala: 'Velvet Evening',
-  new_chinese_jade: 'Jade Porcelain',
-  jiangnan_mist: 'Misty Ink',
-  festive_crimson: 'Festive Red',
-  // hairstyles
-  butterfly_layers: 'Butterfly Layers',
-  hime_cut: 'Modern Hime Cut',
-  clavicle_layered: 'Clavicle Layers',
-  french_lazy_perm: 'French Waves',
-  vintage_wool_curls: 'Retro Wool Curls',
-  water_ripple_waves: 'Ripple Waves',
-  blunt_tassel_bob: 'Blunt Tassel Bob',
-  spiky_messy_bun: 'Spiky Updo Bun',
-  twin_braids_sweet: 'Twin Braids',
-  sleek_straight: 'Sleek Straight',
-  wolf_cut: 'Soft Wolf Cut',
-  comic_bangs_straight: 'Full Bangs Straight',
-  soft_tea_straight: 'Curtain Bangs Straight',
-  classic_hime_cut: 'Classic Hime Cut',
-  air_cushion_lob: 'Airy Lob',
-  fishtail_flip_lob: 'Flipped Lob',
-  first_love_medium: 'Soft Midi Cut',
-  collarbone_soft_wave: 'Collarbone Wave',
-  soft_waves: 'French Loose Waves',
-  cloud_big_curls: 'Cloud Big Curls',
-  carousel_curls: 'Carousel Curls',
-  wet_beach_waves: 'Wet Beach Waves',
-  side_part_water_waves: 'Side-Part Waves',
-  french_bob: 'French Bob',
-  short_crop: 'Chic Crop',
-  ear_length_first_love: 'Chin-Length Bob',
-  pixie_gamine: 'Pixie Cut',
-  flipped_layer_short: 'Flipped Short',
-  chin_inward_short_bob: 'Inward Short Bob',
-  high_ponytail: 'High Ponytail',
-  low_bun: 'Low Chignon',
-  braided_updo: 'Braided Updo',
-  claw_clip_updo: 'Claw Clip Twist',
-  half_up_princess: 'Half-Up Crown',
-  classic_half_up: 'Soft Half-Up',
-  side_loose_braid: 'Side Loose Braid',
-  classic_high_bun: 'Fluffy High Bun',
-  boxer_braids: 'Stage Boxer Braids',
+  // makeup (derived from FEMALE_MAKEUPS single source of truth)
+  ...Object.fromEntries(FEMALE_MAKEUPS.map((item) => [item.id, item.titleEn])),
+  // hairstyles (derived from FEMALE_HAIRSTYLES single source of truth)
+  ...Object.fromEntries(FEMALE_HAIRSTYLES.map((item) => [item.id, item.titleEn])),
   // hair colors
   hc_black: 'Obsidian Black',
   hc_darkbrown: 'Dark Espresso',
@@ -273,67 +216,8 @@ export const STYLING_OPTION_LABELS_EN: Readonly<Record<string, string>> = {
   marble_table: 'Marble Bistro Table',
   oak_dining_chair: 'Oak Chair',
   step_ladder: 'Wood Studio Ladder',
-  // female props
-  prop_iced_latte: 'Iced Latte',
-  prop_iced_americano: 'Iced Americano',
-  prop_ceramic_coffee_cup: 'Ceramic Coffee Cup',
-  prop_champagne_flute: 'Champagne Flute',
-  prop_red_wine_glass: 'Red Wine Glass',
-  prop_strawberry_mini_cake: 'Strawberry Cake',
-  prop_croissant_paper_bag: 'Croissant Bag',
-  prop_matcha_latte_glass: 'Iced Matcha',
-  prop_macaron_box: 'Macaron Box',
-  prop_tulip_bouquet: 'Tulip Bouquet',
-  prop_white_rose_bouquet: 'White Roses',
-  prop_pink_rose_bouquet: 'Pink Roses',
-  prop_sunflower_bouquet: 'Sunflowers',
-  prop_babysbreath_bouquet: 'Baby\'s Breath',
-  prop_glass_vase_flowers: 'Glass Flower Vase',
-  prop_picnic_basket: 'Woven Picnic Basket',
-  prop_calla_lily_stem: 'Calla Lily',
-  prop_dried_flower_ceramic_vase: 'Dried Flower Vase',
-  prop_vintage_film_camera: 'Film Camera',
-  prop_silver_ccd_camera: 'Silver CCD Camera',
-  prop_cream_instant_camera: 'Instant Camera',
-  prop_retro_headphones: 'Retro Headphones',
-  prop_fashion_magazine: 'Fashion Magazine',
-  prop_hardcover_art_book: 'Art Book',
-  prop_vintage_leather_case: 'Mini Trunk Case',
-  prop_pearl_evening_clutch: 'Pearl Clutch',
-  prop_vinyl_record_player: 'Vinyl Player',
-  prop_desktop_condenser_mic: 'Desk Condenser Mic',
-  prop_plush_bunny: 'Plush Bunny',
-  prop_knit_throw_pillow: 'Knit Pillow',
-  prop_scented_candle: 'Scented Candle',
-  prop_glass_perfume_bottle: 'Perfume Bottle',
-  prop_vanity_table_mirror: 'Vanity Mirror',
-  prop_pleated_table_lamp: 'Pleated Lamp',
-  prop_sunset_lamp: 'Sunset Lamp',
-  prop_vintage_hand_mirror: 'Hand Mirror',
-  prop_cream_boucle_armchair: 'Boucle Chair',
-  prop_rattan_cane_chair: 'Cane Armchair',
-  prop_clear_acrylic_chair: 'Acrylic Chair',
-  prop_marble_bistro_table: 'Marble Table',
-  prop_velvet_accent_chair: 'Velvet Chair',
-  prop_champagne_chaise_lounge: 'Chaise Lounge',
-  prop_high_bar_stool: 'High Bar Stool',
-  prop_cantilever_steel_chair: 'Cantilever Chair',
-  prop_wavy_floor_mirror: 'Wavy Floor Mirror',
-  prop_arched_wood_mirror: 'Arched Mirror',
-  prop_minimal_garment_rack: 'Gold Clothing Rack',
-  prop_roman_plaster_column: 'Plaster Column',
-  prop_white_studio_cube: 'Studio Cube',
-  prop_cream_louver_shutter: 'Louver Shutter',
-  prop_clear_umbrella: 'Clear Umbrella',
-  prop_lace_parasol: 'Lace Parasol',
-  prop_vintage_stand_mic: 'Stand Condenser Mic',
-  prop_acoustic_guitar: 'Acoustic Guitar',
-  prop_classical_violin: 'Classical Violin',
-  prop_classical_pipa: 'Classical Pipa',
-  prop_silk_round_fan: 'Silk Round Fan',
-  prop_oil_paper_umbrella: 'Plum Paper Umbrella',
-  prop_wooden_palace_lantern: 'Wood Lantern',
-  prop_celadon_plum_vase: 'Celadon Vase',
+  // female props (derived from FEMALE_PROPS single source of truth)
+  ...Object.fromEntries(FEMALE_PROPS.map((item) => [item.id, item.titleEn])),
   // companion animals
   sitting_cat: 'Sitting Cat',
   companion_dog: 'Companion Dog',
@@ -402,24 +286,8 @@ export const MOCK_RETOUCH_ASSET_LABELS_EN: Readonly<Record<string, string>> = {
   'mock-animal-cat': 'Sitting Cat',
 };
 
-export const STYLING_VIEW_MODE_LABELS_EN: Readonly<Record<string, string>> = {
-  single: 'Single View',
-  three_view: '3-View Sheet',
-  six_view: '6-View Sheet',
-};
-
 export const STYLING_ASPECT_RATIO_LABELS_EN: Readonly<Record<string, string>> = {
   auto: 'Auto',
-};
-
-export const GALLERY_VARIANT_LABELS_EN: Readonly<Record<string, string>> = {
-  closeup: 'Close-Up',
-  half: 'Half-Body',
-  full: 'Full-Body',
-  front: 'Front',
-  back: 'Back',
-  side: 'Side',
-  default: 'Standard',
 };
 
 export function getStylingCategoryLabelLocalized(
@@ -521,15 +389,6 @@ export function getMockRetouchAssetLabelLocalized(
   return MOCK_RETOUCH_ASSET_LABELS_EN[assetId] ?? fallbackLabel;
 }
 
-export function getStylingOutputViewModeLabelLocalized(
-  mode: string,
-  fallbackLabel: string,
-  locale: AppLocale = 'zh-CN',
-): string {
-  if (locale !== 'en') return fallbackLabel;
-  return STYLING_VIEW_MODE_LABELS_EN[mode] ?? fallbackLabel;
-}
-
 export function getStylingAspectRatioLabelLocalized(
   ratio: string,
   fallbackLabel: string,
@@ -537,13 +396,4 @@ export function getStylingAspectRatioLabelLocalized(
 ): string {
   if (locale !== 'en') return fallbackLabel;
   return STYLING_ASPECT_RATIO_LABELS_EN[ratio] ?? (ratio === 'auto' ? 'Auto' : ratio);
-}
-
-export function getGalleryVariantLabelLocalized(
-  variant: string,
-  fallbackLabel: string,
-  locale: AppLocale = 'zh-CN',
-): string {
-  if (locale !== 'en') return fallbackLabel;
-  return GALLERY_VARIANT_LABELS_EN[variant.trim().toLowerCase()] ?? fallbackLabel;
 }

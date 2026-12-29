@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'bun:test';
 import { formatRemainingBindWindow } from '../app-referral';
 import { FEMALE_BODY_PRESETS } from '../body-presets';
-import { MAKEUP_INTENSITY_OPTIONS } from '../makeups';
+import { FEMALE_PROPS } from '../female-props';
+import { FEMALE_HAIRSTYLES } from '../hairstyles';
+import { FEMALE_MAKEUPS, MAKEUP_INTENSITY_OPTIONS } from '../makeups';
+import { compileStylingRequestPayload, RETOUCH_PROMPT_SUGGESTIONS, STYLING_MENU_CATEGORIES, STYLING_OPTION_LABELS_ZH, STYLING_PRESETS, STYLING_PRESET_CATEGORIES } from '../styling';
+import {
+  DEFAULT_IMAGE_UPSCALE_OPTIONS,
+  DEFAULT_VIDEO_UPSCALE_OPTIONS,
+  IMAGE_UPSCALE_MODEL_LABELS_EN,
+  VIDEO_UPSCALE_MODEL_LABELS_EN,
+  compileImageUpscaleRequest,
+  compileVideoUpscaleRequest,
+  validateUpscaleImageCandidate,
+  validateUpscaleVideoCandidate,
+} from '../upscale';
+import { classifyExtractUrl, validateExtractedVideoForRemake } from '../research-video';
+import { formatWeeklyEquivalentCny, type AppBillingProduct } from '../app-billing';
 import {
   getStyleDimLabel,
   localizeIdentityName,
@@ -9,22 +24,17 @@ import {
   localizeTemplateTitle,
 } from '../mock-catalog-en';
 import {
-  RETOUCH_PROMPT_SUGGESTIONS,
-  STYLING_MENU_CATEGORIES,
-  STYLING_OPTION_LABELS_ZH,
-  STYLING_PRESETS,
-  STYLING_PRESET_CATEGORIES,
-} from '../styling';
-import {
   getBodyPresetLabelLocalized,
   getMakeupIntensityLabelLocalized,
   getMockRetouchAssetLabelLocalized,
   getMockStylePresetLabelLocalized,
   getRetouchSuggestionLabelLocalized,
+  getStylingAspectRatioLabelLocalized,
   getStylingCategoryLabelLocalized,
   getStylingOptionLabelLocalized,
   getStylingPresetCategoryLabelLocalized,
   getStylingPresetLabelLocalized,
+  STYLING_OPTION_LABELS_EN,
 } from '../styling-labels-en';
 import {
   CURATED_WOMEN_HOT_SEARCH_KEYWORDS,
@@ -33,7 +43,6 @@ import {
   resolveHotSearchDisplayList,
   searchTemplatesLocally,
 } from '../template-search';
-import { IMAGE_UPSCALE_MODEL_LABELS_EN, VIDEO_UPSCALE_MODEL_LABELS_EN } from '../upscale';
 import { formatActiveTaskStatusLabel } from '../work-preview';
 
 interface BunFileReader {
@@ -243,5 +252,167 @@ describe('styling-labels-en display label coverage', () => {
       assertCleanEnglishLabel(label, `imageUpscaleModel:${id}`);
       expect(label.length).toBeLessThanOrEqual(10);
     }
+  });
+
+  it('eliminates CJK leaks across domain validators, weekly pricing, aspect ratio, and Global addon naming', async () => {
+    // 1. Single source of truth for all 122 makeup/hair/prop titleEn entries.
+    for (const item of [...FEMALE_MAKEUPS, ...FEMALE_HAIRSTYLES, ...FEMALE_PROPS]) {
+      expect(STYLING_OPTION_LABELS_EN[item.id]).toBe(item.titleEn);
+      assertCleanEnglishLabel(item.titleEn, `titleEn:${item.id}`);
+    }
+
+    // 2. Aspect ratio auto label localized.
+    expect(getStylingAspectRatioLabelLocalized('auto', '自动', 'en')).toBe('Auto');
+    expect(getStylingAspectRatioLabelLocalized('auto', '自动', 'zh-CN')).toBe('自动');
+
+    // 3. Global billing pack copy uses Gems consistently and weekly pricing localizes cleanly.
+    const catalogSrc = await readRepoText('src/services/api/starmiro-catalog.ts');
+    const globalAddonStart = catalogSrc.indexOf('export const GLOBAL_ADDON_PACK_PRODUCTS:');
+    const globalAddonEnd = catalogSrc.indexOf('];', globalAddonStart);
+    expect(globalAddonStart).toBeGreaterThan(-1);
+    const globalAddonBlock = catalogSrc.slice(globalAddonStart, globalAddonEnd);
+    const addonTitles = Array.from(globalAddonBlock.matchAll(/\btitle:\s*'([^']+)'/g), (m) => m[1]);
+    expect(addonTitles.length).toBeGreaterThanOrEqual(3);
+    for (const title of addonTitles) {
+      expect(title).toContain('Gems');
+      expect(title).not.toContain('Credits');
+    }
+    const sampleSub: AppBillingProduct = {
+      id: 1,
+      sku_code: 'sub_weekly_monthly',
+      product_type: 'subscription',
+      billing_period: 'monthly',
+      title: 'Creator Monthly',
+      subtitle: '300 Gems monthly',
+      currency: 'USD',
+      apple_product_id: 'com.starmiro.app.sub.weekly.monthly',
+      price_cents: 1999,
+      intro_price_cents: 0,
+      intro_period: '',
+      grant_quota: 15_000_000,
+      grant_credits: 300,
+      allowance_reset_interval: 'monthly',
+      status: 'active',
+      sort_order: 1,
+      version: 1,
+      benefits: {
+        daily_free_styling_1k: 1,
+        unlimited_image_upscale: true,
+        image_upscale_daily_soft_cap: 50,
+        max_identities: 10,
+        quarterly_free_multiview: 1,
+        priority_queue: false,
+      },
+    };
+    assertCleanEnglishLabel(
+      formatWeeklyEquivalentCny(sampleSub, null, 'en', 'USD'),
+      'weeklyEquivalent:en',
+    );
+    expect(formatWeeklyEquivalentCny(sampleSub, null, 'zh-CN', 'CNY')).toContain('折合 ');
+
+    // 4. Styling payload validation errors contain no CJK in en locale.
+    const stylingErr = compileStylingRequestPayload({
+      subjectImages: [],
+      selection: {},
+      aspectRatio: '3:4',
+      modelId: 'gpt-image-2.6',
+      resolution: '1K',
+      locale: 'en',
+    });
+    expect(stylingErr.ok).toBe(false);
+    if (!stylingErr.ok) {
+      assertCleanEnglishLabel(stylingErr.reason, 'compileStylingRequestPayload:en');
+    }
+
+    // 5. Upscale validators and compilers contain no CJK in en locale.
+    const videoModel = DEFAULT_VIDEO_UPSCALE_OPTIONS.models[0];
+    const imageModel = DEFAULT_IMAGE_UPSCALE_OPTIONS.models[0];
+    const vErr = validateUpscaleVideoCandidate(
+      { fileNameOrUri: 'clip.webm' },
+      DEFAULT_VIDEO_UPSCALE_OPTIONS,
+      videoModel,
+      'en',
+    );
+    expect(vErr.ok).toBe(false);
+    if (!vErr.ok) assertCleanEnglishLabel(vErr.reason, 'validateUpscaleVideoCandidate:en');
+
+    const vDurErr = validateUpscaleVideoCandidate(
+      { fileNameOrUri: 'clip.mp4', durationSec: 9999 },
+      DEFAULT_VIDEO_UPSCALE_OPTIONS,
+      videoModel,
+      'en',
+    );
+    expect(vDurErr.ok).toBe(false);
+    if (!vDurErr.ok) assertCleanEnglishLabel(vDurErr.reason, 'validateUpscaleVideoCandidate:dur:en');
+
+    const iErr = validateUpscaleImageCandidate(
+      { fileNameOrUri: 'photo.gif' },
+      imageModel,
+      'en',
+    );
+    expect(iErr.ok).toBe(false);
+    if (!iErr.ok) assertCleanEnglishLabel(iErr.reason, 'validateUpscaleImageCandidate:en');
+
+    const cvErr = compileVideoUpscaleRequest({
+      model: videoModel,
+      form: {
+        modelId: videoModel.id,
+        resolution: '',
+        resolutionLimit: 'bad',
+        fps: '999',
+        bitrateLevel: '',
+        bitrate: 'bad',
+        scene: '',
+        enhanceStyle: '',
+      },
+      locale: 'en',
+    });
+    expect(cvErr.ok).toBe(false);
+    if (!cvErr.ok) assertCleanEnglishLabel(cvErr.message, 'compileVideoUpscaleRequest:en');
+
+    const ciErr = compileImageUpscaleRequest({
+      model: imageModel,
+      form: { modelId: imageModel.id, resolution: '', outputFormat: '' },
+      locale: 'en',
+    });
+    expect(ciErr.ok).toBe(false);
+    if (!ciErr.ok) assertCleanEnglishLabel(ciErr.message, 'compileImageUpscaleRequest:en');
+
+    // 6. Research video validators & CN platform classifyExtractUrl branches stay CJK-free in en locale.
+    for (const url of [
+      'https://www.douyin.com/not-a-video',
+      'https://weixin.qq.com/invalid',
+      'https://www.xiaohongshu.com/invalid',
+      'https://www.kuaishou.com/invalid',
+      'https://b23.tv/',
+      'https://www.bilibili.com/video/BV1xx411c7mD?p=9999',
+    ]) {
+      const classified = classifyExtractUrl(url, { locale: 'en' });
+      expect(classified.ok).toBe(false);
+      if (!classified.ok) assertCleanEnglishLabel(classified.reason, `classifyExtractUrl:${url}`);
+    }
+    const rvErr = validateExtractedVideoForRemake(
+      {
+        id: 'rv_1',
+        url: 'https://www.tiktok.com/@a/video/1',
+        canonicalUrl: 'https://www.tiktok.com/@a/video/1',
+        platformKey: 'tiktok',
+        platform: 'TikTok',
+        title: 't',
+        codec: 'av1',
+        durationSec: 2,
+        coverAsset: 0,
+        selectedQuality: 'hd',
+        variants: [],
+        warnings: [],
+        savedToAlbum: false,
+        isMock: false,
+      },
+      'live',
+      Date.now(),
+      'en',
+    );
+    expect(rvErr.ok).toBe(false);
+    if (!rvErr.ok) assertCleanEnglishLabel(rvErr.reason, 'validateExtractedVideoForRemake:en');
   });
 });

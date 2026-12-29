@@ -97,6 +97,11 @@ let storeKitFetchEpoch = 0;
 let lastSyncedStoreKitKey: string | null = null;
 let inFlightStoreKitKey: string | null = null;
 let inFlightStoreKitPromise: Promise<void> | null = null;
+const pendingEarlyStoreKitTxs = new Map<
+  string,
+  { transactionId: string; jwsRepresentation: string }
+>();
+const inFlightStoreKitTxIds = new Set<string>();
 let sessionPreHydrateFn:
   | ((
       mode: DataMode,
@@ -207,6 +212,7 @@ interface AuthState {
   ) => Promise<void>;
   purchaseProduct: (product: AppBillingProduct) => Promise<boolean>;
   restorePurchases: () => Promise<boolean>;
+  drainUnfinishedStoreKitTransactions: () => Promise<void>;
   handleStoreKitTransactionUpdate: (
     jwsRepresentation: string,
     transactionId: string,
@@ -323,6 +329,7 @@ async function completeNativeAuthSession(
     verificationUrl: null,
   });
   void get().syncStoreKitPrices(billing.catalog);
+  void get().drainUnfinishedStoreKitTransactions();
   useToastStore
     .getState()
     .show(tActive('store.auth.signedIn'), 'success');
@@ -456,6 +463,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         bootstrapError: null,
       });
       void get().syncStoreKitPrices(billing.catalog);
+      void get().drainUnfinishedStoreKitTransactions();
     } catch (error) {
       if (epoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
@@ -831,6 +839,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         verificationUrl: null,
       });
       void get().syncStoreKitPrices(billing.catalog);
+      void get().drainUnfinishedStoreKitTransactions();
       useToastStore.getState().show(tActive('store.auth.signedIn'), 'success');
     } catch (err) {
       abortController.abort();
@@ -1410,6 +1419,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const signOutEpoch = ++authStateEpoch;
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
+    pendingEarlyStoreKitTxs.clear();
     if (mode === 'live' && currentToken) {
       void revokeMobileAuthToken(currentToken);
     }
@@ -1720,7 +1730,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     set({ billingBusy: true, billingError: null });
     try {
-      const appToken = state.billingMe?.app_account_token ?? '';
+      let appToken = state.billingMe?.app_account_token?.trim() ?? '';
+      if (!appToken) {
+        const freshMe = await gatewayApi.fetchBillingMe(state.token).catch(() => null);
+        if (freshMe) {
+          set({
+            billingMe: freshMe,
+            billingCatalog: syncBillingCatalogEligibility(get().billingCatalog, freshMe),
+          });
+          appToken = freshMe.app_account_token?.trim() ?? '';
+        }
+      }
       const tx = await StarmiroStoreKit.purchase(product.apple_product_id, appToken);
       if (tx.status === 'cancelled') {
         return false;
@@ -1758,6 +1778,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             }
           : {}),
       });
+      useToastStore
+        .getState()
+        .show(tActive('store.auth.iapPurchaseSuccess', { title: product.title }), 'success');
       if (shouldResume && resumeFn) {
         await resumeFn();
       }
@@ -1797,7 +1820,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       for (const txId of finishIds) {
         await StarmiroStoreKit.finishTransaction(txId).catch(() => undefined);
       }
-      const feedback = formatRestorePurchasesFeedback(res);
+      const feedback = formatRestorePurchasesFeedback(res, getActiveLocaleSnapshot());
       set({
         billingMe: res.billing,
         billingCatalog: syncBillingCatalogEligibility(get().billingCatalog, res.billing),
@@ -1817,20 +1840,63 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  async handleStoreKitTransactionUpdate(jwsRepresentation, transactionId) {
+  async drainUnfinishedStoreKitTransactions() {
     const { dataMode, token, isGuest } = get();
-    if (dataMode !== 'live' || !token || isGuest || !jwsRepresentation) return;
+    if (dataMode !== 'live' || !token || isGuest || !StarmiroStoreKit.isNativeAvailable()) {
+      return;
+    }
+    const queue = new Map<string, { transactionId: string; jwsRepresentation: string }>();
+    for (const [id, entry] of pendingEarlyStoreKitTxs.entries()) {
+      queue.set(id, entry);
+    }
+    pendingEarlyStoreKitTxs.clear();
     try {
+      const unfinished = await StarmiroStoreKit.getUnfinishedTransactions();
+      for (const tx of unfinished) {
+        if (tx.transactionId && tx.jwsRepresentation) {
+          queue.set(tx.transactionId, {
+            transactionId: tx.transactionId,
+            jwsRepresentation: tx.jwsRepresentation,
+          });
+        }
+      }
+    } catch {
+      // Best-effort drain; StoreKit keeps unfinished items for the next launch.
+    }
+    for (const item of queue.values()) {
+      await get().handleStoreKitTransactionUpdate(item.jwsRepresentation, item.transactionId);
+    }
+  },
+
+  async handleStoreKitTransactionUpdate(jwsRepresentation, transactionId) {
+    const { dataMode, initialized, token, isGuest } = get();
+    if (!jwsRepresentation || !transactionId) return;
+    if (dataMode === 'live' && (!initialized || !token || isGuest)) {
+      // Buffer early cold-start updates received before auth bootstrap completes.
+      pendingEarlyStoreKitTxs.set(transactionId, { transactionId, jwsRepresentation });
+      return;
+    }
+    if (dataMode !== 'live' || !token || isGuest) return;
+    if (inFlightStoreKitTxIds.has(transactionId)) return;
+    inFlightStoreKitTxIds.add(transactionId);
+    try {
+      const prevQuota = get().rawQuota;
       const verified = await gatewayApi.verifyAppleTransaction(token, jwsRepresentation);
       await StarmiroStoreKit.finishTransaction(transactionId);
+      const nextQuota = verified.billing.balances.total_available_quota;
       set({
         billingMe: verified.billing,
         billingCatalog: syncBillingCatalogEligibility(get().billingCatalog, verified.billing),
-        rawQuota: verified.billing.balances.total_available_quota,
+        rawQuota: nextQuota,
         credits: verified.billing.balances.total_available_credits,
       });
+      if (nextQuota > prevQuota) {
+        useToastStore.getState().show(tActive('store.auth.balanceUpdated'), 'success');
+      }
     } catch {
       // Leave transaction unfinished so StoreKit retries on next launch.
+    } finally {
+      inFlightStoreKitTxIds.delete(transactionId);
     }
   },
 

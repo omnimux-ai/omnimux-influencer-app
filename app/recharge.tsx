@@ -63,7 +63,9 @@ export default function RechargeScreen() {
   const billingCatalog = useAuthStore((s) => s.billingCatalog);
   const billingMe = useAuthStore((s) => s.billingMe);
   const billingBusy = useAuthStore((s) => s.billingBusy);
+  const billingError = useAuthStore((s) => s.billingError);
   const storeKitPrices = useAuthStore((s) => s.storeKitPrices);
+  const storeKitPricesStatus = useAuthStore((s) => s.storeKitPricesStatus);
   const openLoginGate = useAuthStore((s) => s.openLoginGate);
   const purchaseProduct = useAuthStore((s) => s.purchaseProduct);
   const restorePurchases = useAuthStore((s) => s.restorePurchases);
@@ -170,14 +172,19 @@ export default function RechargeScreen() {
   };
 
   const needsLogin = dataMode === 'live' && isGuest;
-  const primaryPriceLabel = activeProduct
-    ? resolveProductPrimaryButtonLabel(
-        activeProduct,
-        effectiveStorePrices,
-        locale,
-        fallbackCurrency,
-      )
-    : undefined;
+  const waitingForInitialPrices =
+    dataMode === 'live' &&
+    storeKitPricesStatus === 'loading' &&
+    Object.keys(storeKitPrices).length === 0;
+  const primaryPriceLabel =
+    activeProduct && !waitingForInitialPrices
+      ? resolveProductPrimaryButtonLabel(
+          activeProduct,
+          effectiveStorePrices,
+          locale,
+          fallbackCurrency,
+        )
+      : undefined;
 
   const permanentTotal = billingMe
     ? billingMe.balances.permanent_credits + billingMe.balances.gateway_wallet_credits
@@ -361,6 +368,16 @@ export default function RechargeScreen() {
           ) : null}
         </View>
 
+        {waitingForInitialPrices ? (
+          <Text style={styles.statusHint}>{t('billing.priceLoadingHint')}</Text>
+        ) : null}
+
+        {billingError ? (
+          <View style={styles.errorCard}>
+            <Text style={styles.errorText}>{billingError}</Text>
+          </View>
+        ) : null}
+
         <SubscriptionPaywallSheet
           tab={tab}
           onTabChange={handleTabChange}
@@ -404,7 +421,7 @@ export default function RechargeScreen() {
           }
           trailingLabel={!needsLogin ? primaryPriceLabel : undefined}
           loading={billingBusy}
-          disabled={!activeProduct || billingBusy}
+          disabled={!activeProduct || billingBusy || (!needsLogin && waitingForInitialPrices)}
           onPress={() => void handleConfirm()}
           style={{ flex: 1 }}
         />
@@ -534,6 +551,27 @@ const styles = StyleSheet.create({
   },
   emptyCatalogBtn: {
     minWidth: 120,
+  },
+  statusHint: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  errorCard: {
+    ...SQUIRCLE,
+    borderRadius: RADII.card,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginTop: 12,
+    backgroundColor: COLORS.errorBg,
+    borderWidth: 1,
+    borderColor: COLORS.errorBorder,
+  },
+  errorText: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: COLORS.errorText,
   },
   footer: {
     paddingHorizontal: SPACING.lg,

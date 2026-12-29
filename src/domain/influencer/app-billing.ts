@@ -746,6 +746,8 @@ export function shouldShowUnlimitedImageUpscaleBadge(
 export function formatWeeklyEquivalentCny(
   product: AppBillingProduct,
   storePrices?: StorePriceMap | null,
+  locale: AppLocale = 'zh-CN',
+  fallbackCurrency: AppCurrency = 'CNY',
 ): string {
   const weeks =
     product.billing_period === 'yearly'
@@ -757,7 +759,14 @@ export function formatWeeklyEquivalentCny(
           : 1;
   const storePrice = findLocalizedStorePrice(product, storePrices);
   const amount = storePrice ? storePrice.price : product.price_cents / 100;
-  return `折合 ${formatDerivedCurrencyAmount(amount / weeks, storePrice, 1)}/周`;
+  const formatted = formatDerivedCurrencyAmount(
+    amount / weeks,
+    storePrice,
+    1,
+    false,
+    fallbackCurrency,
+  );
+  return locale === 'en' ? `~${formatted}/wk` : `折合 ${formatted}/周`;
 }
 
 export function isNonRenewingSubscription(product: AppBillingProduct): boolean {
