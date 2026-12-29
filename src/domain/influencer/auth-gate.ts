@@ -1,4 +1,5 @@
 import { getEditionCapabilitiesFor, type AppEdition, type AppLocale } from './app-edition';
+import { isRequestTimeoutError } from './network-resilience';
 
 export type LoginGateReason = 'generate' | 'session_expired' | 'account';
 export type AuthIconProviderId = 'apple' | 'google' | 'wechat' | 'browser';
@@ -279,6 +280,13 @@ export const NATIVE_AUTH_ERROR_MAP_ZH: readonly (readonly [string, string])[] = 
   ['http_501', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
   ['invalid url', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
   ['request_timeout', '网络请求超时，请稍后重试'],
+  ['网络连接已中断', '网络波动导致连接中断，请再试一次'],
+  ['network connection was lost', '网络波动导致连接中断，请再试一次'],
+  ['fetch failed', '网络波动导致连接中断，请再试一次'],
+  ['network request failed', '网络连接异常，请检查网络后重试'],
+  ['load failed', '网络连接异常，请检查网络后重试'],
+  ['似乎已断开与互联网的连接', '当前网络不可用，请检查网络后重试'],
+  ['the internet connection appears to be offline', '当前网络不可用，请检查网络后重试'],
 ];
 
 const NATIVE_AUTH_ERROR_MAP_EN: readonly (readonly [string, string])[] = [
@@ -309,7 +317,83 @@ const NATIVE_AUTH_ERROR_MAP_EN: readonly (readonly [string, string])[] = [
   ['multiple accounts share this email', 'Multiple accounts share this email. Please sign in via browser.'],
   ['not allowed by the administrator', 'This email domain is not allowed. Try another email or sign-in method.'],
   ['request_timeout', 'Request timed out. Please try again.'],
+  ['network connection was lost', 'Network connection was interrupted. Please try again.'],
+  ['fetch failed', 'Network connection was interrupted. Please try again.'],
+  ['network request failed', 'Network connection error. Check your connection and try again.'],
+  ['load failed', 'Network connection error. Check your connection and try again.'],
+  ['the internet connection appears to be offline', 'You appear to be offline. Check your connection and try again.'],
 ];
+
+const TRANSIENT_AUTH_NETWORK_NEEDLES: readonly string[] = [
+  '网络连接已中断',
+  'network connection was lost',
+  'fetch failed',
+  'network request failed',
+  'load failed',
+  '似乎已断开与互联网的连接',
+  'the internet connection appears to be offline',
+  'socket is not connected',
+  'connection reset',
+  'nsurlerrordomain',
+];
+
+/**
+ * Matches pre-response transport disconnects (such as iOS dropping a backgrounded keep-alive socket)
+ * so OAuth code/token exchange can safely retry once without retrying HTTP responses, timeouts, or aborts.
+ */
+export function isTransientAuthNetworkError(err: unknown): boolean {
+  if (!err || isRequestTimeoutError(err)) {
+    return false;
+  }
+  if (
+    typeof err === 'object' &&
+    'status' in err &&
+    typeof (err as { status?: unknown }).status === 'number' &&
+    (err as { status: number }).status > 0
+  ) {
+    return false;
+  }
+  if (err instanceof Error && err.name === 'AbortError') {
+    return false;
+  }
+  const rawMessage =
+    typeof err === 'string'
+      ? err
+      : err instanceof Error
+        ? err.message
+        : typeof err === 'object' && 'message' in err
+          ? String((err as { message?: unknown }).message ?? '')
+          : '';
+  const lower = rawMessage.toLowerCase();
+  if (!lower) {
+    return false;
+  }
+  return TRANSIENT_AUTH_NETWORK_NEEDLES.some((needle) => lower.includes(needle));
+}
+
+/**
+ * Executes a single pre-response network call with at most one retry when a transient
+ * transport disconnect occurs (never retrying HTTP error responses, timeouts, or aborts).
+ */
+export async function runWithTransientAuthRetry<T>(
+  operation: () => Promise<T>,
+  opts?: { enabled?: boolean; delayMs?: number },
+): Promise<T> {
+  const maxAttempts = opts?.enabled ? 2 : 1;
+  const delayMs = opts?.delayMs ?? 350;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await operation();
+    } catch (err) {
+      if (attempt < maxAttempts && isTransientAuthNetworkError(err)) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error('request_timeout');
+}
 
 const NATIVE_AUTH_ERROR_OVERRIDES_ZH_NO_BROWSER: Readonly<Record<string, string>> = {
   'sms authentication is not enabled': '当前暂未开放手机验证码登录，请改用 Apple 或微信登录',

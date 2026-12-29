@@ -3,6 +3,7 @@ import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
 import { GatewayError } from '../../../services/api/gateway-client';
+import { RequestTimeoutError } from '../network-resilience';
 import {
   classifyDeviceBrowserResult,
   evaluateAuthConsentGate,
@@ -11,6 +12,8 @@ import {
   formatNativeAuthErrorMessage,
   isGenericWeChatFallbackName,
   isSessionExpiredError,
+  isTransientAuthNetworkError,
+  runWithTransientAuthRetry,
   isValidCnMobile,
   isValidEmailAddress,
   isValidSmsOtpCode,
@@ -644,5 +647,103 @@ describe('auth gate domain rules', () => {
       expect(EN_MESSAGES[key]).not.toMatch(/[\u4e00-\u9fff·✦]/);
     }
     expect(ZH_CN_MESSAGES['store.auth.appleUnavailableCn']).not.toMatch(/浏览器|网页/);
+  });
+
+  it('classifies and localizes transient auth transport disconnects cleanly', () => {
+    expect(isTransientAuthNetworkError(new TypeError('Fetch failed: 网络连接已中断。'))).toBe(true);
+    expect(isTransientAuthNetworkError(new Error('The network connection was lost.'))).toBe(true);
+    expect(isTransientAuthNetworkError(new TypeError('Network request failed'))).toBe(true);
+    expect(isTransientAuthNetworkError(new TypeError('Load failed'))).toBe(true);
+
+    expect(isTransientAuthNetworkError(new GatewayError('http_400', 'http_400', 400))).toBe(false);
+    expect(isTransientAuthNetworkError(new GatewayError('http_500', 'http_500', 500))).toBe(false);
+    expect(isTransientAuthNetworkError(new RequestTimeoutError(12_000))).toBe(false);
+    const abortErr = new Error('The operation was aborted.');
+    abortErr.name = 'AbortError';
+    expect(isTransientAuthNetworkError(abortErr)).toBe(false);
+    expect(isTransientAuthNetworkError(new Error('Invalid credentials'))).toBe(false);
+
+    const zhLost = formatNativeAuthErrorMessage(
+      new TypeError('Fetch failed: 网络连接已中断。'),
+      'zh-CN',
+      'cn',
+    );
+    expect(zhLost).toBe('网络波动导致连接中断，请再试一次');
+    expect(zhLost.toLowerCase()).not.toContain('fetch failed');
+    expect(zhLost).not.toContain('·');
+
+    expect(
+      formatNativeAuthErrorMessage(new TypeError('Network request failed'), 'zh-CN', 'cn'),
+    ).toBe('网络连接异常，请检查网络后重试');
+    expect(
+      formatNativeAuthErrorMessage(new TypeError('Fetch failed: 网络连接已中断。'), 'en', 'global'),
+    ).toBe('Network connection was interrupted. Please try again.');
+  });
+
+  it('retries once on pre-response transport disconnect and wires WeChat foreground settle', async () => {
+    let calls = 0;
+    const recovered = await runWithTransientAuthRetry(
+      async () => {
+        calls += 1;
+        if (calls === 1) {
+          throw new TypeError('Fetch failed: 网络连接已中断。');
+        }
+        return 'ok';
+      },
+      { enabled: true, delayMs: 0 },
+    );
+    expect(recovered).toBe('ok');
+    expect(calls).toBe(2);
+
+    calls = 0;
+    await expect(
+      runWithTransientAuthRetry(
+        async () => {
+          calls += 1;
+          throw new GatewayError('invalid code', 'http_400', 400);
+        },
+        { enabled: true, delayMs: 0 },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(calls).toBe(1);
+
+    calls = 0;
+    await expect(
+      runWithTransientAuthRetry(
+        async () => {
+          calls += 1;
+          throw new TypeError('Fetch failed: 网络连接已中断。');
+        },
+        { enabled: true, delayMs: 0 },
+      ),
+    ).rejects.toThrow('网络连接已中断');
+    expect(calls).toBe(2);
+
+    calls = 0;
+    await expect(
+      runWithTransientAuthRetry(
+        async () => {
+          calls += 1;
+          throw new TypeError('Fetch failed: 网络连接已中断。');
+        },
+        { enabled: false, delayMs: 0 },
+      ),
+    ).rejects.toThrow('网络连接已中断');
+    expect(calls).toBe(1);
+
+    const bunFile = (
+      globalThis as unknown as { Bun: { file: (u: URL) => { text: () => Promise<string> } } }
+    ).Bun.file;
+    const readRepoFile = (relPath: string) =>
+      bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
+    const [mobileAuthSrc, authStoreSrc] = await Promise.all([
+      readRepoFile('src/services/auth/mobile-native-auth.ts'),
+      readRepoFile('src/stores/auth-store.ts'),
+    ]);
+    expect(mobileAuthSrc).toContain('runWithTransientAuthRetry');
+    expect(mobileAuthSrc).toContain("'/api/user/auth/wechat-open/app'");
+    expect(mobileAuthSrc).toContain('retryTransientNetwork: true');
+    expect(authStoreSrc).toContain("AppState.currentState === 'background'");
+    expect(authStoreSrc).toContain("nextState === 'active'");
   });
 });

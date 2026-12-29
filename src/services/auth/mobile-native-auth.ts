@@ -3,6 +3,7 @@ import { getApiBaseUrl, getAppEdition } from '@/config/env';
 import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import {
   parseNativeAuthLoginResponse,
+  runWithTransientAuthRetry,
   type NativeAuthLoginOutcome,
 } from '@/domain/influencer/auth-gate';
 import {
@@ -31,7 +32,12 @@ interface AuthEnvelope<T> {
 async function postAuthJson<T>(
   path: string,
   body: Record<string, unknown>,
-  opts?: { token?: string; timeoutMs?: number },
+  opts?: {
+    token?: string;
+    timeoutMs?: number;
+    retryTransientNetwork?: boolean;
+    retryDelayMs?: number;
+  },
 ): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -42,14 +48,18 @@ async function postAuthJson<T>(
 
   let res: Response;
   try {
-    res = await fetchWithTimeout(
-      `${getApiBaseUrl()}${path}`,
-      {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-      },
-      opts?.timeoutMs ?? DEFAULT_MUTATION_TIMEOUT_MS,
+    res = await runWithTransientAuthRetry(
+      () =>
+        fetchWithTimeout(
+          `${getApiBaseUrl()}${path}`,
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+          },
+          opts?.timeoutMs ?? DEFAULT_MUTATION_TIMEOUT_MS,
+        ),
+      { enabled: opts?.retryTransientNetwork, delayMs: opts?.retryDelayMs },
     );
   } catch (err) {
     if (isRequestTimeoutError(err)) {
@@ -105,10 +115,17 @@ export async function verifySmsAuthLogin(params: {
   return parseNativeAuthLoginResponse(raw, getActiveLocaleSnapshot(), getAppEdition());
 }
 
-export async function signInWithWeChatOpenAppCode(code: string): Promise<NativeAuthLoginOutcome> {
-  const raw = await postAuthJson<unknown>('/api/user/auth/wechat-open/app', {
-    code: code.trim(),
-  });
+export async function signInWithWeChatOpenAppCode(
+  code: string,
+  opts?: { retryDelayMs?: number },
+): Promise<NativeAuthLoginOutcome> {
+  const raw = await postAuthJson<unknown>(
+    '/api/user/auth/wechat-open/app',
+    {
+      code: code.trim(),
+    },
+    { retryTransientNetwork: true, retryDelayMs: opts?.retryDelayMs },
+  );
   return parseNativeAuthLoginResponse(raw, getActiveLocaleSnapshot(), getAppEdition());
 }
 
@@ -166,7 +183,9 @@ export async function signInWithGoogleIdToken(params: {
   if (params.rawNonce?.trim()) {
     body.raw_nonce = params.rawNonce.trim();
   }
-  const raw = await postAuthJson<unknown>('/api/user/auth/google', body);
+  const raw = await postAuthJson<unknown>('/api/user/auth/google', body, {
+    retryTransientNetwork: true,
+  });
   return parseNativeAuthLoginResponse(raw, getActiveLocaleSnapshot(), getAppEdition());
 }
 
@@ -174,11 +193,15 @@ export async function signInWithAppleIdentityToken(params: {
   identityToken: string;
   rawNonce: string;
 }): Promise<NativeAuthLoginOutcome> {
-  const raw = await postAuthJson<unknown>('/api/user/auth/apple', {
-    identity_token: params.identityToken,
-    raw_nonce: params.rawNonce,
-    client_type: 'mobile_app',
-  });
+  const raw = await postAuthJson<unknown>(
+    '/api/user/auth/apple',
+    {
+      identity_token: params.identityToken,
+      raw_nonce: params.rawNonce,
+      client_type: 'mobile_app',
+    },
+    { retryTransientNetwork: true },
+  );
   return parseNativeAuthLoginResponse(raw, getActiveLocaleSnapshot(), getAppEdition());
 }
 

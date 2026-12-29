@@ -1,5 +1,5 @@
 import * as WebBrowser from 'expo-web-browser';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 import {
   getApiBaseUrl,
@@ -1389,6 +1389,36 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const validated = validateWeChatNativeAuthResult(result, state);
       if (!validated.ok) {
         return validated;
+      }
+      if (Platform.OS !== 'web') {
+        if (
+          (AppState.currentState === 'background' || AppState.currentState === 'inactive') &&
+          typeof AppState.addEventListener === 'function'
+        ) {
+          await new Promise<void>((resolve) => {
+            let settled = false;
+            let timer: ReturnType<typeof setTimeout> | null = null;
+            const sub = AppState.addEventListener('change', (nextState) => {
+              if (nextState === 'active' && !settled) {
+                settled = true;
+                if (timer) clearTimeout(timer);
+                sub.remove();
+                resolve();
+              }
+            });
+            timer = setTimeout(() => {
+              if (!settled) {
+                settled = true;
+                sub.remove();
+                resolve();
+              }
+            }, 1_500);
+          });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
+          return { ok: false, cancelled: true };
+        }
       }
       const outcome = await signInWithWeChatOpenAppCode(validated.code);
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {

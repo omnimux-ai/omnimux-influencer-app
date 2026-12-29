@@ -1,7 +1,7 @@
 import type { ExpoConfig } from 'expo/config';
 
 const APP_VERSION = '1.0.0';
-const CN_IOS_BUILD_NUMBER = '50';
+const CN_IOS_BUILD_NUMBER = '51';
 const GLOBAL_IOS_BUILD_NUMBER = '6';
 
 const isGlobal = process.env.EXPO_PUBLIC_APP_EDITION?.trim().toLowerCase() === 'global';
