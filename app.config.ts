@@ -208,6 +208,7 @@ const config: ExpoConfig = {
       },
     ],
     'expo-web-browser',
+    './scripts/expo/with-dark-splash.cjs',
     ['./scripts/expo/with-wechat-opensdk.cjs', { enabled: !isGlobal }],
   ],
   experiments: {

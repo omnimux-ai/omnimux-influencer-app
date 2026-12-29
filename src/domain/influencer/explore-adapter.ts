@@ -139,9 +139,13 @@ export interface ExploreAutoLoadState {
   exploreError: boolean;
   templateCount: number;
   categoryMismatch?: boolean;
+  hydrated?: boolean;
 }
 
 export function shouldAutoLoadExplore(state: ExploreAutoLoadState): boolean {
+  if (state.hydrated === false) {
+    return false;
+  }
   if (!state.focused || state.dataMode !== 'live' || state.loadingExplore || state.exploreError) {
     return false;
   }

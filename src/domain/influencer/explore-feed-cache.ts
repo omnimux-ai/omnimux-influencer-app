@@ -8,6 +8,8 @@ import { isValidTemplateFraming } from './recommendation-taxonomy';
 import type { MotionMode } from './types';
 
 export const EXPLORE_FEED_CACHE_TTL_MS = 15 * 60 * 1000;
+export const EXPLORE_FEED_CACHE_SOFT_STALE_MS = EXPLORE_FEED_CACHE_TTL_MS;
+export const EXPLORE_FEED_CACHE_HARD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const EXPLORE_FEED_CACHE_MAX_ITEMS = 20;
 
 export interface ExploreFeedCacheSnapshot {
@@ -18,6 +20,16 @@ export interface ExploreFeedCacheSnapshot {
   feedMode: ExploreFeedMode;
   categories: ExploreCategoryOption[];
   templates: ExploreCatalogTemplate[];
+  isStale?: boolean;
+}
+
+export function isExploreFeedCacheSoftStale(
+  savedAt: number,
+  nowMs: number = Date.now(),
+  softStaleMs: number = EXPLORE_FEED_CACHE_SOFT_STALE_MS,
+): boolean {
+  if (!Number.isFinite(savedAt)) return true;
+  return nowMs - savedAt > softStaleMs;
 }
 
 function isValidMotionMode(value: unknown): value is MotionMode {
@@ -67,6 +79,7 @@ export function parseExploreFeedCachePayload(
   raw: string | null | undefined,
   nowMs: number = Date.now(),
   expectedApiOrigin?: string,
+  opts?: { maxAgeMs?: number },
 ): ExploreFeedCacheSnapshot | null {
   if (!raw || typeof raw !== 'string') return null;
   try {
@@ -78,10 +91,14 @@ export function parseExploreFeedCachePayload(
     if (expectedNorm && cachedOrigin !== expectedNorm) {
       return null;
     }
+    const maxAgeMs =
+      typeof opts?.maxAgeMs === 'number' && Number.isFinite(opts.maxAgeMs) && opts.maxAgeMs > 0
+        ? opts.maxAgeMs
+        : EXPLORE_FEED_CACHE_TTL_MS;
     if (
       typeof parsed.savedAt !== 'number' ||
       !Number.isFinite(parsed.savedAt) ||
-      nowMs - parsed.savedAt > EXPLORE_FEED_CACHE_TTL_MS ||
+      nowMs - parsed.savedAt > maxAgeMs ||
       parsed.savedAt > nowMs + 60_000
     ) {
       return null;
@@ -120,6 +137,7 @@ export function parseExploreFeedCachePayload(
       feedMode,
       categories,
       templates,
+      isStale: isExploreFeedCacheSoftStale(parsed.savedAt, nowMs),
     };
   } catch {
     return null;

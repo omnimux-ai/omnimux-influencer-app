@@ -175,6 +175,8 @@ describe('explore catalog adapter', () => {
     };
 
     expect(shouldAutoLoadExplore(base)).toBe(true);
+    expect(shouldAutoLoadExplore({ ...base, hydrated: false })).toBe(false);
+    expect(shouldAutoLoadExplore({ ...base, hydrated: true })).toBe(true);
     expect(shouldAutoLoadExplore({ ...base, exploreError: true })).toBe(false);
     expect(shouldAutoLoadExplore({ ...base, loadingExplore: true })).toBe(false);
     expect(shouldAutoLoadExplore({ ...base, exploreLoaded: true })).toBe(false);

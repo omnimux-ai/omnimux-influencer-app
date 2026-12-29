@@ -97,7 +97,7 @@ describe('home recommendation feed and preview signals contract', () => {
     expect(storeSrc).toContain('liveExploreTemplates: [],');
     expect(storeSrc).toContain('exploreTemplatesCategory: targetCategory,');
     expect(storeSrc).toContain('exploreTemplatesCategory: EXPLORE_ALL_CATEGORIES_KEY,');
-    expect(storeSrc).toMatch(/loadingExplore:\s*true,\s*loadingMoreExplore:\s*false/);
+    expect(storeSrc).toMatch(/loadingExplore:\s*!cachedCategory,\s*loadingMoreExplore:\s*false/);
 
     const homeSrc = await readRepoText('app/index.tsx');
     expect(homeSrc).toContain('exploreTemplatesCategory');

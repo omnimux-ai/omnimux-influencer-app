@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import ts from 'typescript';
 import {
+  EXPLORE_FEED_CACHE_HARD_TTL_MS,
   EXPLORE_FEED_CACHE_MAX_ITEMS,
+  EXPLORE_FEED_CACHE_SOFT_STALE_MS,
   EXPLORE_FEED_CACHE_TTL_MS,
+  isExploreFeedCacheSoftStale,
   parseExploreFeedCachePayload,
 } from '../explore-feed-cache';
 import { getExploreFeedCacheFileName } from '../identity-scope';
@@ -453,5 +456,65 @@ describe('perf optimizations equivalence & safety', () => {
     expect(
       parseExploreFeedCachePayload(cappedAndMixed, now, 'https://api.shuangziyun.cn'),
     ).toBeNull();
+
+    // Soft-stale SWR: >15m but <=7d loads immediately flagged isStale=true; >7d hard-evicts.
+    const softStalePayload = JSON.stringify({
+      version: 1,
+      savedAt: now - EXPLORE_FEED_CACHE_SOFT_STALE_MS - 60_000,
+      apiOrigin: 'https://omnimux.ai',
+      category: 'recommended',
+      feedMode: 'personalized',
+      categories: [],
+      templates: [validItem(0)],
+    });
+    const swr = parseExploreFeedCachePayload(softStalePayload, now, 'https://omnimux.ai', {
+      maxAgeMs: EXPLORE_FEED_CACHE_HARD_TTL_MS,
+    });
+    expect(swr).not.toBeNull();
+    expect(swr?.isStale).toBe(true);
+    expect(isExploreFeedCacheSoftStale(now - 60_000, now)).toBe(false);
+    expect(isExploreFeedCacheSoftStale(now - EXPLORE_FEED_CACHE_SOFT_STALE_MS - 1, now)).toBe(true);
+
+    const hardExpiredPayload = JSON.stringify({
+      version: 1,
+      savedAt: now - EXPLORE_FEED_CACHE_HARD_TTL_MS - 1,
+      apiOrigin: 'https://omnimux.ai',
+      category: 'recommended',
+      feedMode: 'personalized',
+      categories: [],
+      templates: [validItem(0)],
+    });
+    expect(
+      parseExploreFeedCachePayload(hardExpiredPayload, now, 'https://omnimux.ai', {
+        maxAgeMs: EXPLORE_FEED_CACHE_HARD_TTL_MS,
+      }),
+    ).toBeNull();
+  });
+
+  it('guards cold-start auto-load, single-read session storage, and Live empty init', async () => {
+    const readRepoText = (relPath: string) =>
+      bunRuntime.file(new URL(`../../../../${relPath}`, import.meta.url)).text();
+    const [wbSrc, sessionSrc, authSrc, localeSrc, catalogSrc, indexSrc, splashPluginSrc] =
+      await Promise.all([
+        readRepoText('src/stores/workbench-store.ts'),
+        readRepoText('src/services/auth/secure-session.ts'),
+        readRepoText('src/stores/auth-store.ts'),
+        readRepoText('src/stores/locale-store.ts'),
+        readRepoText('src/services/api/starmiro-catalog.ts'),
+        readRepoText('app/index.tsx'),
+        readRepoText('scripts/expo/with-dark-splash.cjs'),
+      ]);
+    expect(wbSrc).toContain('const IS_INITIAL_LIVE = getInitialDataMode() === \'live\';');
+    expect(wbSrc).toContain("const DEMO_WORK_IDS = new Set(['w1', 'w2', 'w3', 'w4', 'w5']);");
+    expect(wbSrc).toContain('exploreCategoryCache.clear()');
+    expect(wbSrc).toContain('rememberExploreCategoryCache(');
+    expect(sessionSrc).toContain('export async function readStoredSession()');
+    expect(sessionSrc).toContain("const SESSION_KEY = 'xingjingpai_session_v1';");
+    expect(authSrc).toContain('await readStoredSession()');
+    expect(localeSrc).toContain("if (getAppEdition() === 'cn')");
+    expect(catalogSrc).toContain('get furniture():');
+    expect(indexSrc).toContain('hydrated: initialized && hydratedScope !== null');
+    expect(splashPluginSrc).toContain('appearance="dark"');
+    expect(splashPluginSrc).not.toContain('SplashScreenLogo');
   });
 });

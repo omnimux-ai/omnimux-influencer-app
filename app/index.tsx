@@ -264,6 +264,7 @@ export default function HomeScreen() {
   const showHomeUpdateDot = shouldShowHomeUpdateBadge(updateEvaluation, dismissedReleaseKey);
 
   const works = useWorkbenchStore((s) => s.works);
+  const hydratedScope = useWorkbenchStore((s) => s.hydratedScope);
   const syncingTasks = useWorkbenchStore((s) => s.syncingTasks);
   const tasksLoadedOnce = useWorkbenchStore((s) => s.tasksLoadedOnce);
   const tasksSyncError = useWorkbenchStore((s) => s.tasksSyncError);
@@ -675,12 +676,15 @@ export default function HomeScreen() {
         exploreError,
         templateCount: liveExploreTemplates.length,
         categoryMismatch: isCategoryStale,
+        hydrated: initialized && hydratedScope !== null,
       })
     ) {
       void useWorkbenchStore.getState().loadExploreFeed({ category: activeCategory, refresh: false });
     }
   }, [
     focused,
+    initialized,
+    hydratedScope,
     dataMode,
     exploreLoaded,
     loadingExplore,

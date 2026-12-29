@@ -1092,23 +1092,28 @@ export interface MockRetouchCloudAssetItem {
   isStudioGrey?: boolean;
 }
 
-const MOCK_FURNITURE_CLOUD_ASSETS: readonly MockRetouchCloudAssetItem[] = FEMALE_PROPS.flatMap(
-  (prop) => {
-    const asset = getFemalePropMediaAsset(prop.id);
-    if (typeof asset !== 'number') return [];
-    return [
-      {
-        id: `mock-prop-${prop.id}`,
-        slot: 'furniture' as const,
-        label: prop.titleZh,
-        asset,
-        propSubCategory: prop.category,
-        isContain: true,
-        isStudioGrey: true,
-      },
-    ];
-  },
-);
+let cachedMockFurnitureAssets: readonly MockRetouchCloudAssetItem[] | null = null;
+
+function getMockFurnitureCloudAssets(): readonly MockRetouchCloudAssetItem[] {
+  if (!cachedMockFurnitureAssets) {
+    cachedMockFurnitureAssets = FEMALE_PROPS.flatMap((prop) => {
+      const asset = getFemalePropMediaAsset(prop.id);
+      if (typeof asset !== 'number') return [];
+      return [
+        {
+          id: `mock-prop-${prop.id}`,
+          slot: 'furniture' as const,
+          label: prop.titleZh,
+          asset,
+          propSubCategory: prop.category,
+          isContain: true,
+          isStudioGrey: true,
+        },
+      ];
+    });
+  }
+  return cachedMockFurnitureAssets;
+}
 
 export const MOCK_RETOUCH_CLOUD_ASSETS: Record<StylingRefSlot, readonly MockRetouchCloudAssetItem[]> =
   {
@@ -1214,7 +1219,9 @@ export const MOCK_RETOUCH_CLOUD_ASSETS: Record<StylingRefSlot, readonly MockReto
         asset: MEDIA_ASSETS.starmiroWinterSnow as number,
       },
     ],
-    furniture: MOCK_FURNITURE_CLOUD_ASSETS,
+    get furniture(): readonly MockRetouchCloudAssetItem[] {
+      return getMockFurnitureCloudAssets();
+    },
     hair: [
       {
         id: 'mock-hair-wave',
