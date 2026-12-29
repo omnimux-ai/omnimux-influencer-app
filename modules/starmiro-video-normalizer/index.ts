@@ -26,6 +26,12 @@ export interface VideoNormalizationResult {
   reason: string;
 }
 
+export interface VideoNormalizationProgressEvent {
+  uri: string;
+  phase: 'inspect' | 'pass1' | 'pass2';
+  progress: number;
+}
+
 export interface NetworkCostStatus {
   isExpensive: boolean;
   isConstrained: boolean;
@@ -33,11 +39,20 @@ export interface NetworkCostStatus {
   isSatisfied: boolean;
 }
 
+interface NativeEventSubscription {
+  remove(): void;
+}
+
 interface NativeStarmiroVideoNormalizer {
   isAvailable(): boolean;
   getNetworkCostStatus?: () => NetworkCostStatus;
   inspectVideo(localUri: string): Promise<VideoContainerInspection>;
   normalizeVideo(localUri: string, force: boolean): Promise<VideoNormalizationResult>;
+  cancelNormalization?: (localUri: string | null) => Promise<boolean>;
+  addListener?: (
+    eventName: 'onNormalizationProgress',
+    listener: (event: VideoNormalizationProgressEvent) => void,
+  ) => NativeEventSubscription;
 }
 
 function getNativeModule(): NativeStarmiroVideoNormalizer | null {
@@ -94,5 +109,29 @@ export const StarmiroVideoNormalizer = {
       throw new Error('当前环境不支持原生视频归一化');
     }
     return mod.normalizeVideo(localUri, Boolean(opts?.force));
+  },
+
+  async cancelNormalization(localUri?: string): Promise<boolean> {
+    const mod = getNativeModule();
+    if (!mod || typeof mod.cancelNormalization !== 'function') return false;
+    try {
+      return Boolean(await mod.cancelNormalization(localUri ?? null));
+    } catch {
+      return false;
+    }
+  },
+
+  addNormalizationProgressListener(
+    listener: (event: VideoNormalizationProgressEvent) => void,
+  ): NativeEventSubscription {
+    const mod = getNativeModule();
+    if (!mod || typeof mod.addListener !== 'function') {
+      return { remove: () => undefined };
+    }
+    try {
+      return mod.addListener('onNormalizationProgress', listener);
+    } catch {
+      return { remove: () => undefined };
+    }
   },
 };
