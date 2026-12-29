@@ -370,6 +370,8 @@ import {
 import {
   detectTaskLifecycleTransitions,
   pruneRecentlyCompletedMap,
+  shouldCoalesceFreshTaskSync,
+  shouldSkipIdleTaskSync,
   type TaskCompletionNotice,
 } from '@/domain/influencer/task-lifecycle';
 import {
@@ -530,6 +532,8 @@ const optimisticSubmissionJobs = new Map<string, OptimisticSubmissionJob>();
 let syncLiveTasksInFlight: Promise<void> | null = null;
 let loadMoreTasksInFlight: Promise<void> | null = null;
 let syncLiveTasksEpoch = 0;
+let lastFreshTasksSyncAtMs = 0;
+let lastTasksSyncAtMs = 0;
 let hydrateSessionEpoch = 0;
 let activeHydrateKey: string | null = null;
 let activeHydratePromise: Promise<void> | null = null;
@@ -716,6 +720,8 @@ function bumpSyncTasksEpoch(): void {
   syncLiveTasksEpoch += 1;
   syncLiveTasksInFlight = null;
   loadMoreTasksInFlight = null;
+  lastFreshTasksSyncAtMs = 0;
+  lastTasksSyncAtMs = 0;
 }
 
 function getCurrentStorageScope(): IdentityStorageScope | null {
@@ -1173,7 +1179,7 @@ interface WorkbenchState {
   touchWorkMediaCache: (taskId: string) => void;
   releaseProtectedWorkCache: (taskId: string) => void;
   invalidateWorkMediaCache: (taskId: string, slot: WorkCacheSlot) => void;
-  syncLiveTasks: (opts?: { fresh?: boolean }) => Promise<void>;
+  syncLiveTasks: (opts?: { fresh?: boolean; showLoading?: boolean; staleTimeMs?: number }) => Promise<void>;
   loadMoreLiveTasks: () => Promise<void>;
   acknowledgeCompletedTask: (taskId: string) => void;
   dismissTaskCompletionNotice: () => void;
@@ -1255,6 +1261,187 @@ function computeTaskLifecyclePatch(
         }
       : {}),
   };
+}
+
+function reconcileLiveTaskPages(params: {
+  get: () => WorkbenchState;
+  set: (partial: Partial<WorkbenchState>) => void;
+  startScope: `user_${string}`;
+  activeToken: string;
+  prevActiveIds: Set<string>;
+  hadActiveBefore: boolean;
+  extraUpdates: Partial<WorkbenchState>;
+  triggerAutoMultiview: boolean;
+  alwaysPersistIfChanged?: boolean;
+}): void {
+  const {
+    get,
+    set,
+    startScope,
+    activeToken,
+    prevActiveIds,
+    hadActiveBefore,
+    extraUpdates,
+    triggerAutoMultiview,
+  } = params;
+  const metaMap = get().localVideoMetaByTaskId;
+  const mergedRawItems = flattenUniqueTaskPages(rawLiveTaskPages);
+  const rawNormalized = filterVisibleWorkTasks(mergedRawItems.map(normalizeGatewayTask));
+  const withMultiview = hydrateMultiviewTasks(rawNormalized);
+  const visibleTasks = filterHiddenTasks(withMultiview, get().hiddenWorkIds);
+  const normalized = attachCachedMediaToTasks(
+    mergeLocalVideoTaskMetadata(visibleTasks, metaMap),
+    get().workMediaCacheEntries,
+  );
+
+  const prevIdentities = get().identities;
+  const mergedIdentities = mergeGatewayCharactersIntoIdentities(
+    prevIdentities,
+    normalized,
+    metaMap,
+    { alreadyNormalized: true },
+  );
+  const autoDefaultResult = reconcileAutoDefaultIdentityTasks({
+    identities: mergedIdentities,
+    tasks: normalized,
+    pendingTaskIds: get().pendingAutoDefaultIdentityTaskIds,
+  });
+  const reconciledIdentities = autoDefaultResult.identities;
+  const nextDefaultId =
+    autoDefaultResult.promotedIdentityId ??
+    (get().defaultIdentityId &&
+    reconciledIdentities.some((x) => x.id === get().defaultIdentityId)
+      ? get().defaultIdentityId
+      : reconciledIdentities[0]?.id ?? '');
+  const orderedIdentities = pinDefaultIdentityFirst(reconciledIdentities, nextDefaultId);
+  const nextSelectedId =
+    autoDefaultResult.promotedIdentityId ??
+    resolveNextSelectedIdentityId(orderedIdentities, get().selectedIdentityId, nextDefaultId);
+
+  const prevPending = get().pendingMultiviewTaskIds;
+  const pendingMap = { ...prevPending };
+  const readyForMultiview: string[] = [];
+  for (const task of normalized) {
+    if (
+      triggerAutoMultiview &&
+      pendingMap[task.task_id] &&
+      task.status === 'succeeded' &&
+      task.multiview_status !== 'running' &&
+      task.multiview_status !== 'succeeded'
+    ) {
+      delete pendingMap[task.task_id];
+      readyForMultiview.push(task.task_id);
+    } else if (pendingMap[task.task_id] && task.status === 'failed') {
+      delete pendingMap[task.task_id];
+    }
+  }
+
+  const prevWorksNow = get().works;
+  const prevOptimistic = get().optimisticTasks;
+  const remainingOptimistic = reconcileRemainingOptimisticTasks(prevOptimistic, normalized);
+  const mergedWorks = mergeWorksWithOptimisticTasks(
+    remainingOptimistic,
+    get().localWorks,
+    normalized,
+  );
+  const lifecyclePatch = computeTaskLifecyclePatch(prevWorksNow, mergedWorks, {
+    prevOptimistic,
+    token: activeToken,
+    scope: startScope,
+    prevRecentlyCompleted: get().recentlyCompletedTaskIds,
+  });
+  const worksChanged = !areTaskListsEqual(prevWorksNow, mergedWorks);
+  const identitiesChanged =
+    orderedIdentities.length !== prevIdentities.length ||
+    orderedIdentities.some((item, idx) => {
+      const prevItem = prevIdentities[idx];
+      return (
+        !prevItem ||
+        item.id !== prevItem.id ||
+        item.previewAsset !== prevItem.previewAsset ||
+        item.multiviewAsset !== prevItem.multiviewAsset ||
+        item.has360 !== prevItem.has360 ||
+        item.name !== prevItem.name
+      );
+    }) ||
+    nextDefaultId !== get().defaultIdentityId;
+  const pendingChanged =
+    Object.keys(pendingMap).length !== Object.keys(prevPending).length ||
+    Object.keys(pendingMap).some((k) => pendingMap[k] !== prevPending[k]);
+
+  set({
+    ...(remainingOptimistic.length !== prevOptimistic.length
+      ? { optimisticTasks: remainingOptimistic }
+      : {}),
+    ...(worksChanged ? { works: mergedWorks } : {}),
+    ...(identitiesChanged
+      ? { identities: orderedIdentities, defaultIdentityId: nextDefaultId }
+      : {}),
+    ...(nextSelectedId !== get().selectedIdentityId
+      ? { selectedIdentityId: nextSelectedId }
+      : {}),
+    ...(pendingChanged ? { pendingMultiviewTaskIds: pendingMap } : {}),
+    ...(autoDefaultResult.pendingChanged
+      ? { pendingAutoDefaultIdentityTaskIds: autoDefaultResult.pendingTaskIds }
+      : {}),
+    ...(autoDefaultResult.promotedIdentityId
+      ? { onboardingReadyIdentityId: autoDefaultResult.promotedIdentityId }
+      : {}),
+    ...lifecyclePatch,
+    ...extraUpdates,
+  });
+
+  if (identitiesChanged) {
+    void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
+  }
+
+  if (worksChanged || params.alwaysPersistIfChanged || !lastPersistedSnapshotKey) {
+    const snapshotKey = buildSnapshotSignature(normalized);
+    if (snapshotKey !== lastPersistedSnapshotKey) {
+      lastPersistedSnapshotKey = snapshotKey;
+      void saveWorkMediaCacheManifest(startScope, {
+        version: 1,
+        entries: get().workMediaCacheEntries,
+        cachedTasks: normalized,
+      });
+    }
+  }
+
+  const newlyCompletedIds = triggerAutoMultiview
+    ? new Set(
+        normalized
+          .filter((t) => prevActiveIds.has(t.task_id) && t.status === 'succeeded')
+          .map((t) => t.task_id),
+      )
+    : null;
+  enqueueAutoCacheWorks(
+    startScope,
+    activeToken,
+    normalized,
+    newlyCompletedIds && newlyCompletedIds.size > 0
+      ? { priorityTaskIds: newlyCompletedIds }
+      : undefined,
+  );
+
+  const anyActiveFinished =
+    hadActiveBefore &&
+    (!hasActiveGatewayTasks(normalized) ||
+      normalized.some((t) => prevActiveIds.has(t.task_id) && !hasActiveGatewayTasks([t])));
+  if (anyActiveFinished) {
+    void useAuthStore.getState().refreshProfile();
+  }
+
+  if (triggerAutoMultiview) {
+    for (const charTaskId of readyForMultiview) {
+      void gatewayApi
+        .createMultiView(activeToken, charTaskId, createIdempotentRequestId('mv', makeHexToken()))
+        .then(() => {
+          useToastStore.getState().show(tActive('store.wb.mvAutoTriggered'), 'success');
+          return get().syncLiveTasks({ fresh: true });
+        })
+        .catch(() => undefined);
+    }
+  }
 }
 
 function buildSnapshotSignature(tasks: readonly InfluencerTask[]): string {
@@ -6752,54 +6939,74 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           const delayMs = computeNextExtractPollDelayMs(attempt, retryAfterSec);
           scheduleStyleExtractTimer(dim, delayMs, () => {
             if (!isRunActive('live')) return;
-            void gatewayApi
-              .getRequestStatus(token, requestId)
-              .then((polled) => {
-                if (!isRunActive('live')) return;
-                if (polled.status === 'succeeded') {
-                  finishSuccess(polled);
-                  return;
-                }
-                if (polled.status === 'failed' || polled.status === 'failed_credits') {
-                  finishFailure(
-                    polled.fail_reason ||
-                      (polled.status === 'failed_credits'
-                        ? tActive('store.wb.extractLowCredits')
-                        : tActive('store.wb.extractFailed')),
-                  );
-                  return;
-                }
-                const nextPct =
-                  typeof polled.progress === 'number' && polled.progress > 0
-                    ? Math.min(95, Math.max(32, polled.progress))
-                    : Math.min(92, 32 + attempt * 8);
-                patchRecord({ status: 'running', progress: nextPct });
-                pollNext(attempt + 1);
-              })
-              .catch((err) => {
-                if (!isRunActive('live')) return;
-                if (isSessionExpiredError(err)) {
-                  activeStyleExtractTokens.delete(dim);
-                  void useAuthStore.getState().handleSessionExpired();
-                  patchRecord({
-                    status: 'failed',
-                    progress: 0,
-                    errorMessage: tActive('store.wb.extractSessionExpired'),
-                  });
-                  return;
-                }
-                if (err instanceof GatewayError && err.status === 429) {
-                  pollNext(attempt + 1, err.retryAfterSec);
-                  return;
-                }
-                if (attempt <= 3) {
+            const runPollAttempt = () => {
+              if (!isRunActive('live')) return;
+              void gatewayApi
+                .getRequestStatus(token, requestId)
+                .then((polled) => {
+                  if (!isRunActive('live')) return;
+                  if (polled.status === 'succeeded') {
+                    finishSuccess(polled);
+                    return;
+                  }
+                  if (polled.status === 'failed' || polled.status === 'failed_credits') {
+                    finishFailure(
+                      polled.fail_reason ||
+                        (polled.status === 'failed_credits'
+                          ? tActive('store.wb.extractLowCredits')
+                          : tActive('store.wb.extractFailed')),
+                    );
+                    return;
+                  }
+                  const nextPct =
+                    typeof polled.progress === 'number' && polled.progress > 0
+                      ? Math.min(95, Math.max(32, polled.progress))
+                      : Math.min(92, 32 + attempt * 8);
+                  patchRecord({ status: 'running', progress: nextPct });
                   pollNext(attempt + 1);
-                  return;
+                })
+                .catch((err) => {
+                  if (!isRunActive('live')) return;
+                  if (isSessionExpiredError(err)) {
+                    activeStyleExtractTokens.delete(dim);
+                    void useAuthStore.getState().handleSessionExpired();
+                    patchRecord({
+                      status: 'failed',
+                      progress: 0,
+                      errorMessage: tActive('store.wb.extractSessionExpired'),
+                    });
+                    return;
+                  }
+                  if (err instanceof GatewayError && err.status === 429) {
+                    pollNext(attempt + 1, err.retryAfterSec);
+                    return;
+                  }
+                  if (attempt <= 3) {
+                    pollNext(attempt + 1);
+                    return;
+                  }
+                  finishFailure(
+                    err instanceof Error ? err.message : tActive('store.wb.extractPollFailed'),
+                  );
+                });
+            };
+            if (
+              AppState.currentState === 'background' ||
+              AppState.currentState === 'inactive'
+            ) {
+              const sub = AppState.addEventListener('change', (nextState) => {
+                if (nextState !== 'background' && nextState !== 'inactive') {
+                  sub.remove();
+                  if (isRunActive('live')) {
+                    runPollAttempt();
+                  }
+                } else if (!isRunActive('live')) {
+                  sub.remove();
                 }
-                finishFailure(
-                  err instanceof Error ? err.message : tActive('store.wb.extractPollFailed'),
-                );
               });
+              return;
+            }
+            runPollAttempt();
           });
         };
 
@@ -9418,9 +9625,43 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     const initialScope = getCurrentStorageScope();
     if (auth.dataMode !== 'live' || !auth.token || !isLiveAccountScope(initialScope)) return;
 
+    const nowMs = Date.now();
+    if (
+      opts?.staleTimeMs &&
+      shouldSkipIdleTaskSync({
+        tasksLoadedOnce: get().tasksLoadedOnce,
+        hasActiveTasks: hasActiveGatewayTasks(get().works),
+        lastSyncAtMs: lastTasksSyncAtMs,
+        nowMs,
+        staleTimeMs: opts.staleTimeMs,
+      })
+    ) {
+      return;
+    }
+
+    if (
+      opts?.fresh &&
+      shouldCoalesceFreshTaskSync({
+        lastFreshSyncAtMs: lastFreshTasksSyncAtMs,
+        nowMs,
+        showLoading: opts.showLoading,
+      })
+    ) {
+      return;
+    }
+
     if (syncLiveTasksInFlight) {
       await syncLiveTasksInFlight;
       if (!opts?.fresh) {
+        return;
+      }
+      if (
+        shouldCoalesceFreshTaskSync({
+          lastFreshSyncAtMs: lastFreshTasksSyncAtMs,
+          nowMs: Date.now(),
+          showLoading: opts.showLoading,
+        })
+      ) {
         return;
       }
       const latestAuth = useAuthStore.getState();
@@ -9441,167 +9682,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       return;
     }
 
-    const applyRawTaskPages = (
-      activeTok: string,
-      prevActiveIds: Set<string>,
-      hadActiveBefore: boolean,
-      extraUpdates: Partial<WorkbenchState>,
-    ) => {
-      const metaMap = get().localVideoMetaByTaskId;
-      const mergedRawItems = flattenUniqueTaskPages(rawLiveTaskPages);
-      const rawNormalized = filterVisibleWorkTasks(mergedRawItems.map(normalizeGatewayTask));
-      const withMultiview = hydrateMultiviewTasks(rawNormalized);
-      const visibleTasks = filterHiddenTasks(withMultiview, get().hiddenWorkIds);
-      const normalized = attachCachedMediaToTasks(
-        mergeLocalVideoTaskMetadata(visibleTasks, metaMap),
-        get().workMediaCacheEntries,
-      );
-
-      const prevIdentities = get().identities;
-      const mergedIdentities = mergeGatewayCharactersIntoIdentities(
-        prevIdentities,
-        normalized,
-        metaMap,
-      );
-      const autoDefaultResult = reconcileAutoDefaultIdentityTasks({
-        identities: mergedIdentities,
-        tasks: normalized,
-        pendingTaskIds: get().pendingAutoDefaultIdentityTaskIds,
-      });
-      const reconciledIdentities = autoDefaultResult.identities;
-      const nextDefaultId =
-        autoDefaultResult.promotedIdentityId ??
-        (get().defaultIdentityId &&
-        reconciledIdentities.some((x) => x.id === get().defaultIdentityId)
-          ? get().defaultIdentityId
-          : reconciledIdentities[0]?.id ?? '');
-      const orderedIdentities = pinDefaultIdentityFirst(reconciledIdentities, nextDefaultId);
-      const nextSelectedId =
-        autoDefaultResult.promotedIdentityId ??
-        resolveNextSelectedIdentityId(
-          orderedIdentities,
-          get().selectedIdentityId,
-          nextDefaultId,
-        );
-
-      const prevPending = get().pendingMultiviewTaskIds;
-      const pendingMap = { ...prevPending };
-      const readyForMultiview: string[] = [];
-      for (const task of normalized) {
-        if (
-          pendingMap[task.task_id] &&
-          task.status === 'succeeded' &&
-          task.multiview_status !== 'running' &&
-          task.multiview_status !== 'succeeded'
-        ) {
-          delete pendingMap[task.task_id];
-          readyForMultiview.push(task.task_id);
-        } else if (pendingMap[task.task_id] && task.status === 'failed') {
-          delete pendingMap[task.task_id];
-        }
-      }
-
-      const prevWorksNow = get().works;
-      const prevOptimistic = get().optimisticTasks;
-      const remainingOptimistic = reconcileRemainingOptimisticTasks(prevOptimistic, normalized);
-      const mergedWorks = mergeWorksWithOptimisticTasks(
-        remainingOptimistic,
-        get().localWorks,
-        normalized,
-      );
-      const lifecyclePatch = computeTaskLifecyclePatch(prevWorksNow, mergedWorks, {
-        prevOptimistic,
-        token: activeTok,
-        scope: startScope,
-        prevRecentlyCompleted: get().recentlyCompletedTaskIds,
-      });
-      const worksChanged = !areTaskListsEqual(prevWorksNow, mergedWorks);
-      const identitiesChanged =
-        orderedIdentities.length !== prevIdentities.length ||
-        orderedIdentities.some((item, idx) => {
-          const prevItem = prevIdentities[idx];
-          return (
-            !prevItem ||
-            item.id !== prevItem.id ||
-            item.previewAsset !== prevItem.previewAsset ||
-            item.multiviewAsset !== prevItem.multiviewAsset ||
-            item.has360 !== prevItem.has360 ||
-            item.name !== prevItem.name
-          );
-        }) ||
-        nextDefaultId !== get().defaultIdentityId;
-      const pendingChanged =
-        Object.keys(pendingMap).length !== Object.keys(prevPending).length ||
-        Object.keys(pendingMap).some((k) => pendingMap[k] !== prevPending[k]);
-
-      set({
-        ...(remainingOptimistic.length !== prevOptimistic.length
-          ? { optimisticTasks: remainingOptimistic }
-          : {}),
-        ...(worksChanged ? { works: mergedWorks } : {}),
-        ...(identitiesChanged
-          ? { identities: orderedIdentities, defaultIdentityId: nextDefaultId }
-          : {}),
-        ...(nextSelectedId !== get().selectedIdentityId
-          ? { selectedIdentityId: nextSelectedId }
-          : {}),
-        ...(pendingChanged ? { pendingMultiviewTaskIds: pendingMap } : {}),
-        ...(autoDefaultResult.pendingChanged
-          ? { pendingAutoDefaultIdentityTaskIds: autoDefaultResult.pendingTaskIds }
-          : {}),
-        ...(autoDefaultResult.promotedIdentityId
-          ? { onboardingReadyIdentityId: autoDefaultResult.promotedIdentityId }
-          : {}),
-        ...lifecyclePatch,
-        ...extraUpdates,
-      });
-
-      if (identitiesChanged) {
-        void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
-      }
-
-      const snapshotKey = buildSnapshotSignature(normalized);
-      if (snapshotKey !== lastPersistedSnapshotKey) {
-        lastPersistedSnapshotKey = snapshotKey;
-        void saveWorkMediaCacheManifest(startScope, {
-          version: 1,
-          entries: get().workMediaCacheEntries,
-          cachedTasks: normalized,
-        });
-      }
-
-      const newlyCompletedIds = new Set(
-        normalized
-          .filter((t) => prevActiveIds.has(t.task_id) && t.status === 'succeeded')
-          .map((t) => t.task_id),
-      );
-      enqueueAutoCacheWorks(startScope, activeTok, normalized, {
-        ...(newlyCompletedIds.size > 0 ? { priorityTaskIds: newlyCompletedIds } : {}),
-      });
-
-      const anyActiveFinished =
-        hadActiveBefore &&
-        (!hasActiveGatewayTasks(normalized) ||
-          normalized.some(
-            (t) => prevActiveIds.has(t.task_id) && !hasActiveGatewayTasks([t]),
-          ));
-      if (anyActiveFinished) {
-        void useAuthStore.getState().refreshProfile();
-      }
-
-      for (const charTaskId of readyForMultiview) {
-        void gatewayApi
-          .createMultiView(activeTok, charTaskId, createIdempotentRequestId('mv', makeHexToken()))
-          .then(() => {
-            useToastStore.getState().show(tActive('store.wb.mvAutoTriggered'), 'success');
-            return get().syncLiveTasks({ fresh: true });
-          })
-          .catch(() => undefined);
-      }
-    };
+    const shouldShowSyncing = !get().tasksLoadedOnce || Boolean(opts?.showLoading);
 
     const run = (async () => {
-      set({ syncingTasks: true });
+      if (shouldShowSyncing) {
+        set({ syncingTasks: true });
+      }
       try {
         const prevWorksAtStart = get().works;
         const prevActiveIds = new Set(
@@ -9647,15 +9733,30 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           });
         }
 
+        const finishedAt = Date.now();
+        lastTasksSyncAtMs = finishedAt;
+        if (opts?.fresh) {
+          lastFreshTasksSyncAtMs = finishedAt;
+        }
+
         const nextTotal = typeof res.total === 'number' ? res.total : null;
-        applyRawTaskPages(activeToken, prevActiveIds, hadActiveBefore, {
-          tasksPage: nextPage,
-          tasksTotal: nextTotal,
-          tasksHasMore: nextHasMore,
-          tasksConsecutiveSyncErrors: 0,
-          ...(resetPagination ? { tasksLoadMoreError: null, loadingMoreTasks: false } : {}),
-          ...(get().tasksSyncError !== null ? { tasksSyncError: null } : {}),
-          ...(!get().tasksLoadedOnce ? { tasksLoadedOnce: true } : {}),
+        reconcileLiveTaskPages({
+          get,
+          set,
+          startScope,
+          activeToken,
+          prevActiveIds,
+          hadActiveBefore,
+          extraUpdates: {
+            tasksPage: nextPage,
+            tasksTotal: nextTotal,
+            tasksHasMore: nextHasMore,
+            tasksConsecutiveSyncErrors: 0,
+            ...(resetPagination ? { tasksLoadMoreError: null, loadingMoreTasks: false } : {}),
+            ...(get().tasksSyncError !== null ? { tasksSyncError: null } : {}),
+            ...(!get().tasksLoadedOnce ? { tasksLoadedOnce: true } : {}),
+          },
+          triggerAutoMultiview: true,
         });
       } catch (err) {
         if (
@@ -9684,7 +9785,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       if (syncLiveTasksInFlight === run) {
         syncLiveTasksInFlight = null;
       }
-      if (epoch === syncLiveTasksEpoch) {
+      if (epoch === syncLiveTasksEpoch && get().syncingTasks) {
         set({ syncingTasks: false });
       }
     }
@@ -9749,129 +9850,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           rawLiveTaskPages = nextPages;
         }
 
-        const metaMap = get().localVideoMetaByTaskId;
-        const mergedRawItems = flattenUniqueTaskPages(rawLiveTaskPages);
-        const rawNormalized = filterVisibleWorkTasks(mergedRawItems.map(normalizeGatewayTask));
-        const withMultiview = hydrateMultiviewTasks(rawNormalized);
-        const visibleTasks = filterHiddenTasks(withMultiview, get().hiddenWorkIds);
-        const normalized = attachCachedMediaToTasks(
-          mergeLocalVideoTaskMetadata(visibleTasks, metaMap),
-          get().workMediaCacheEntries,
-        );
-
-        const prevIdentities = get().identities;
-        const mergedIdentities = mergeGatewayCharactersIntoIdentities(
-          prevIdentities,
-          normalized,
-          metaMap,
-        );
-        const autoDefaultResult = reconcileAutoDefaultIdentityTasks({
-          identities: mergedIdentities,
-          tasks: normalized,
-          pendingTaskIds: get().pendingAutoDefaultIdentityTaskIds,
+        reconcileLiveTaskPages({
+          get,
+          set,
+          startScope,
+          activeToken,
+          prevActiveIds,
+          hadActiveBefore,
+          extraUpdates: {
+            tasksPage: incomingItems.length > 0 ? nextPage : get().tasksPage,
+            tasksTotal: typeof res.total === 'number' ? res.total : get().tasksTotal,
+            tasksHasMore: nextHasMore,
+            tasksLoadMoreError: null,
+          },
+          triggerAutoMultiview: false,
+          alwaysPersistIfChanged: true,
         });
-        const reconciledIdentities = autoDefaultResult.identities;
-        const nextDefaultId =
-          autoDefaultResult.promotedIdentityId ??
-          (get().defaultIdentityId &&
-          reconciledIdentities.some((x) => x.id === get().defaultIdentityId)
-            ? get().defaultIdentityId
-            : reconciledIdentities[0]?.id ?? '');
-        const orderedIdentities = pinDefaultIdentityFirst(reconciledIdentities, nextDefaultId);
-        const nextSelectedId =
-          autoDefaultResult.promotedIdentityId ??
-          resolveNextSelectedIdentityId(
-            orderedIdentities,
-            get().selectedIdentityId,
-            nextDefaultId,
-          );
-
-        const prevPending = get().pendingMultiviewTaskIds;
-        const pendingMap = { ...prevPending };
-        for (const task of normalized) {
-          if (pendingMap[task.task_id] && task.status === 'failed') {
-            delete pendingMap[task.task_id];
-          }
-        }
-
-        const prevWorksNow = get().works;
-        const prevOptimistic = get().optimisticTasks;
-        const remainingOptimistic = reconcileRemainingOptimisticTasks(prevOptimistic, normalized);
-        const mergedWorks = mergeWorksWithOptimisticTasks(
-          remainingOptimistic,
-          get().localWorks,
-          normalized,
-        );
-        const lifecyclePatch = computeTaskLifecyclePatch(prevWorksNow, mergedWorks, {
-          prevOptimistic,
-          token: activeToken,
-          scope: startScope,
-          prevRecentlyCompleted: get().recentlyCompletedTaskIds,
-        });
-        const worksChanged = !areTaskListsEqual(prevWorksNow, mergedWorks);
-        const identitiesChanged =
-          orderedIdentities.length !== prevIdentities.length ||
-          orderedIdentities.some((item, idx) => {
-            const prevItem = prevIdentities[idx];
-            return (
-              !prevItem ||
-              item.id !== prevItem.id ||
-              item.previewAsset !== prevItem.previewAsset ||
-              item.multiviewAsset !== prevItem.multiviewAsset ||
-              item.has360 !== prevItem.has360 ||
-              item.name !== prevItem.name
-            );
-          }) ||
-          nextDefaultId !== get().defaultIdentityId;
-
-        set({
-          ...(remainingOptimistic.length !== prevOptimistic.length
-            ? { optimisticTasks: remainingOptimistic }
-            : {}),
-          ...(worksChanged ? { works: mergedWorks } : {}),
-          ...(identitiesChanged
-            ? { identities: orderedIdentities, defaultIdentityId: nextDefaultId }
-            : {}),
-          ...(nextSelectedId !== get().selectedIdentityId
-            ? { selectedIdentityId: nextSelectedId }
-            : {}),
-          ...(autoDefaultResult.pendingChanged
-            ? { pendingAutoDefaultIdentityTaskIds: autoDefaultResult.pendingTaskIds }
-            : {}),
-          ...(autoDefaultResult.promotedIdentityId
-            ? { onboardingReadyIdentityId: autoDefaultResult.promotedIdentityId }
-            : {}),
-          tasksPage: incomingItems.length > 0 ? nextPage : get().tasksPage,
-          tasksTotal: typeof res.total === 'number' ? res.total : get().tasksTotal,
-          tasksHasMore: nextHasMore,
-          tasksLoadMoreError: null,
-          ...lifecyclePatch,
-        });
-
-        if (identitiesChanged) {
-          void savePersistedIdentities(startScope, orderedIdentities, nextDefaultId || null);
-        }
-
-        const snapshotKey = buildSnapshotSignature(normalized);
-        if (snapshotKey !== lastPersistedSnapshotKey) {
-          lastPersistedSnapshotKey = snapshotKey;
-          void saveWorkMediaCacheManifest(startScope, {
-            version: 1,
-            entries: get().workMediaCacheEntries,
-            cachedTasks: normalized,
-          });
-        }
-        enqueueAutoCacheWorks(startScope, activeToken, normalized);
-
-        const anyActiveFinished =
-          hadActiveBefore &&
-          (!hasActiveGatewayTasks(normalized) ||
-            normalized.some(
-              (t) => prevActiveIds.has(t.task_id) && !hasActiveGatewayTasks([t]),
-            ));
-        if (anyActiveFinished) {
-          void useAuthStore.getState().refreshProfile();
-        }
       } catch (err) {
         if (
           epoch !== syncLiveTasksEpoch ||

@@ -107,12 +107,19 @@ export function resolveAssetAvailability(params: {
   remoteUrl?: string | null;
   remoteFileId?: string | null;
   remoteUrlExpiresAt?: number | null;
-  hasLocalFile: boolean;
+  hasLocalFile: boolean | (() => boolean);
   cloudProbe?: GatewayFileStatusEntry | null;
   isSyncing?: boolean;
   nowMs?: number;
   safetyMarginMs?: number;
 }): AssetAvailabilityState {
+  let cachedLocalFile: boolean | undefined;
+  const checkHasLocal = (): boolean => {
+    if (cachedLocalFile !== undefined) return cachedLocalFile;
+    cachedLocalFile =
+      typeof params.hasLocalFile === 'function' ? params.hasLocalFile() : params.hasLocalFile;
+    return cachedLocalFile;
+  };
   const nowMs = params.nowMs ?? Date.now();
   const marginMs = Math.max(0, params.safetyMarginMs ?? GATEWAY_TEMP_UPLOAD_SAFETY_MARGIN_MS);
   const trimmedRemote = typeof params.remoteUrl === 'string' ? params.remoteUrl.trim() : '';
@@ -140,11 +147,11 @@ export function resolveAssetAvailability(params: {
         params.cloudProbe.expiresAt > 0 &&
         nowMs >= params.cloudProbe.expiresAt - marginMs
       ) {
-        return params.hasLocalFile ? 'local_recoverable' : 'archived_missing';
+        return checkHasLocal() ? 'local_recoverable' : 'archived_missing';
       }
       return 'ready_cloud';
     }
-    return params.hasLocalFile ? 'local_recoverable' : 'archived_missing';
+    return checkHasLocal() ? 'local_recoverable' : 'archived_missing';
   }
 
   const hasKnownExpiry =
@@ -156,7 +163,7 @@ export function resolveAssetAvailability(params: {
     resolveReusableRemoteUrl({
       remoteUrl: trimmedRemote,
       expiresAt: params.remoteUrlExpiresAt,
-      hasLocalFallback: params.hasLocalFile,
+      hasLocalFallback: false,
       nowMs,
       safetyMarginMs: marginMs,
     })
@@ -164,7 +171,7 @@ export function resolveAssetAvailability(params: {
     return 'ready_cloud';
   }
 
-  if (params.hasLocalFile) {
+  if (checkHasLocal()) {
     return 'local_recoverable';
   }
 

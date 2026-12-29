@@ -249,32 +249,31 @@ export default function IdentitiesLibraryScreen() {
     ? (previewMeasuredRatio ?? 16 / 9)
     : previewResolvedRatio;
 
-  const galleryItems: FullscreenGalleryItem[] = useMemo(
-    () =>
-      orderedIdentities.map((item) => {
-        const isShowingMv =
-          showingMultiView && previewIdentityId === item.id && Boolean(item.multiviewAsset);
-        const source =
-          isShowingMv && item.multiviewAsset ? item.multiviewAsset : item.previewAsset;
-        const measured = getRatio(source);
-        const aspectRatio = isShowingMv
-          ? (measured ?? 16 / 9)
-          : resolveIdentityMediaAspectRatio(item, measured);
-        const useContainThumbnail = shouldContainIdentityImage(item, {
-          measuredRatio: getRatio(item.previewAsset),
-        });
-        return {
-          key: item.id,
-          source,
-          thumbnailSource: item.previewAsset,
-          aspectRatio,
-          title: localizeIdentityName(item.id, item.name, locale),
-          isMarked: item.id === defaultIdentityId,
-          useContainThumbnail,
-        };
-      }),
-    [defaultIdentityId, getRatio, locale, orderedIdentities, previewIdentityId, showingMultiView],
-  );
+  const galleryItems: FullscreenGalleryItem[] = useMemo(() => {
+    if (!previewIdentityId) return [];
+    return orderedIdentities.map((item) => {
+      const isShowingMv =
+        showingMultiView && previewIdentityId === item.id && Boolean(item.multiviewAsset);
+      const source =
+        isShowingMv && item.multiviewAsset ? item.multiviewAsset : item.previewAsset;
+      const measured = getRatio(source);
+      const aspectRatio = isShowingMv
+        ? (measured ?? 16 / 9)
+        : resolveIdentityMediaAspectRatio(item, measured);
+      const useContainThumbnail = shouldContainIdentityImage(item, {
+        measuredRatio: getRatio(item.previewAsset),
+      });
+      return {
+        key: item.id,
+        source,
+        thumbnailSource: item.previewAsset,
+        aspectRatio,
+        title: localizeIdentityName(item.id, item.name, locale),
+        isMarked: item.id === defaultIdentityId,
+        useContainThumbnail,
+      };
+    });
+  }, [defaultIdentityId, getRatio, locale, orderedIdentities, previewIdentityId, showingMultiView]);
 
   const handleSaveIdentity = () => {
     if (!previewIdentity || activePreviewSource === null) return;

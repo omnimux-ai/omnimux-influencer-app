@@ -116,7 +116,7 @@ export const unstable_settings = {
   anchor: 'index',
 };
 
-export default function RootLayout() {
+function RootSessionCoordinator() {
   const router = useRouter();
   const bootstrap = useAuthStore((s) => s.bootstrap);
   const initialized = useAuthStore((s) => s.initialized);
@@ -388,11 +388,16 @@ export default function RootLayout() {
     return () => sub.remove();
   }, [router]);
 
+  return null;
+}
+
+export default function RootLayout() {
   const appShell = (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: COLORS.bgApp }}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <StatusBar style="light" />
+          <RootSessionCoordinator />
           <Stack
             screenOptions={{
               headerShown: false,

@@ -358,7 +358,7 @@ export default function RemakeModalScreen() {
 
   const usage = PUBLIC_STYLE_USAGE[activeStyleDim];
   const publicCatalog = usePublicStyleCatalog(usage, {
-    enabled: focused && dataMode === 'live',
+    enabled: focused && styleDrawerOpen && dataMode === 'live',
     browseSeed: styleBrowseSeed,
   });
 
@@ -833,7 +833,7 @@ export default function RemakeModalScreen() {
           remoteUrl: eff.remoteUrl,
           remoteFileId: fid,
           remoteUrlExpiresAt: eff.remoteUrlExpiresAt,
-          hasLocalFile: checkLocalUriExists(eff.uri),
+          hasLocalFile: () => checkLocalUriExists(eff.uri),
           cloudProbe: fid ? cloudFileStatusMap[fid] : undefined,
         }) === 'archived_missing';
       return {
@@ -1047,7 +1047,7 @@ export default function RemakeModalScreen() {
           remoteUrl: eff.remoteUrl,
           remoteFileId: fid,
           remoteUrlExpiresAt: eff.remoteUrlExpiresAt,
-          hasLocalFile: checkLocalUriExists(eff.uri),
+          hasLocalFile: () => checkLocalUriExists(eff.uri),
           cloudProbe: fid ? cloudFileStatusMap[fid] : undefined,
         });
         if (avail === 'archived_missing') {
@@ -1067,7 +1067,7 @@ export default function RemakeModalScreen() {
         remoteUrl: img.remoteUrl,
         remoteFileId: fid,
         remoteUrlExpiresAt: img.remoteUrlExpiresAt,
-        hasLocalFile: checkLocalUriExists(img.uri),
+        hasLocalFile: () => checkLocalUriExists(img.uri),
         cloudProbe: fid ? cloudFileStatusMap[fid] : undefined,
       });
       if (avail === 'archived_missing') {
@@ -1098,7 +1098,7 @@ export default function RemakeModalScreen() {
         remoteUrl,
         remoteFileId,
         remoteUrlExpiresAt: activeIdentity.remoteShotExpiresAt?.[primarySlot],
-        hasLocalFile: checkLocalUriExists(localSrc),
+        hasLocalFile: () => checkLocalUriExists(localSrc),
         cloudProbe: remoteFileId ? cloudFileStatusMap[remoteFileId] : undefined,
       }) === 'archived_missing'
     );
@@ -1116,7 +1116,7 @@ export default function RemakeModalScreen() {
         remoteUrl: refVideo.uploadedGatewayUrl,
         remoteFileId,
         remoteUrlExpiresAt: refVideo.uploadedGatewayUrlExpiresAt,
-        hasLocalFile: checkLocalUriExists(refVideo.uri),
+        hasLocalFile: () => checkLocalUriExists(refVideo.uri),
         cloudProbe: remoteFileId ? cloudFileStatusMap[remoteFileId] : undefined,
       }) === 'archived_missing'
     );
@@ -1161,7 +1161,7 @@ export default function RemakeModalScreen() {
         remoteUrl,
         remoteFileId,
         remoteUrlExpiresAt,
-        hasLocalFile: checkLocalUriExists(uri),
+        hasLocalFile: () => checkLocalUriExists(uri),
         cloudProbe: remoteFileId ? cloudFileStatusMap[remoteFileId] : undefined,
       });
       if (avail === 'archived_missing') {

@@ -86,6 +86,7 @@ import {
   selectHomeRecentWorks,
 } from '@/domain/influencer/live-adapters';
 import {
+  IDLE_TASK_SYNC_STALE_MS,
   hasPendingWorkTasks,
   isTaskPendingCompletion,
   resolveTaskPollingIntervalMs,
@@ -145,6 +146,13 @@ const TEMPLATE_CARD_SCRIM_STOPS = [
   { offset: '55%', color: COLORS.mediaScrim, opacity: 0 },
   { offset: '100%', color: COLORS.mediaScrim, opacity: 0.82 },
 ] as const;
+
+const EMPTY_SESSION_SIGNALS = {
+  recentOpenedTemplateIds: [],
+  recentRemakedTemplateIds: [],
+  categoryCounts: {},
+  tagCounts: {},
+} as unknown as ReturnType<typeof useWorkbenchStore.getState>['sessionSignals'];
 
 const HomeTemplateCard = memo(function HomeTemplateCard({
   item,
@@ -287,7 +295,11 @@ export default function HomeScreen() {
   const exploreSessionId = useWorkbenchStore((s) => s.exploreSessionId);
   const dislikedTemplateIds = useWorkbenchStore((s) => s.dislikedTemplateIds);
   const favoriteTemplates = useWorkbenchStore((s) => s.favoriteTemplates);
-  const sessionSignals = useWorkbenchStore((s) => s.sessionSignals);
+  const sessionSignals = useWorkbenchStore((s) =>
+    dataMode === 'mock' || s.exploreFeedMode === 'fallback_popular'
+      ? s.sessionSignals
+      : EMPTY_SESSION_SIGNALS,
+  );
   const userPreferences = useWorkbenchStore((s) => s.userPreferences);
 
   const recentWorks = useMemo(() => selectHomeRecentWorks(works, 8), [works]);
@@ -369,7 +381,8 @@ export default function HomeScreen() {
   });
 
   const handleSyncLiveTasks = useCallback(
-    (opts?: { fresh?: boolean }) => useWorkbenchStore.getState().syncLiveTasks(opts),
+    (opts?: { fresh?: boolean; staleTimeMs?: number }) =>
+      useWorkbenchStore.getState().syncLiveTasks(opts),
     [],
   );
 
@@ -378,6 +391,7 @@ export default function HomeScreen() {
     hasActiveTasks,
     intervalMs: pollIntervalMs,
     onSync: handleSyncLiveTasks,
+    idleStaleTimeMs: IDLE_TASK_SYNC_STALE_MS,
   });
 
   useEffect(() => {
@@ -964,12 +978,17 @@ export default function HomeScreen() {
     [activeCategory],
   );
 
+  const filteredTemplatesRef = useRef<HeroTemplateItem[]>(filteredTemplates);
+  useEffect(() => {
+    filteredTemplatesRef.current = filteredTemplates;
+  }, [filteredTemplates]);
+
   const handleOpenTemplatePreview = useCallback(
     (tpl: HeroTemplateItem) => {
-      setPreviewSessionTemplates(filteredTemplates);
+      setPreviewSessionTemplates(filteredTemplatesRef.current);
       setPreviewTemplate(tpl);
     },
-    [filteredTemplates, setPreviewSessionTemplates, setPreviewTemplate],
+    [setPreviewSessionTemplates, setPreviewTemplate],
   );
 
   const handleCloseTemplatePreview = useCallback(() => {
@@ -1108,7 +1127,7 @@ export default function HomeScreen() {
         ref={isStickyBar ? stickyCategoryScrollRef : inlineCategoryScrollRef}
         horizontal
         showsHorizontalScrollIndicator={false}
-        scrollEventThrottle={16}
+        scrollEventThrottle={32}
         onScroll={isStickyBar ? handleStickyCategoryScroll : handleInlineCategoryScroll}
         contentOffset={isStickyBar ? { x: stickyInitialScrollX, y: 0 } : undefined}
         onLayout={isStickyBar ? handleStickyCategoryLayout : undefined}
@@ -1199,7 +1218,7 @@ export default function HomeScreen() {
         onLayout={handleListLayout}
         onContentSizeChange={handleListContentSizeChange}
         onScroll={handleFeedScroll}
-        scrollEventThrottle={16}
+        scrollEventThrottle={32}
         refreshControl={
           dataMode === 'live' ? (
             <RefreshControl

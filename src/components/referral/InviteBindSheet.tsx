@@ -12,6 +12,15 @@ import { COLORS, RADII, SPACING, SQUIRCLE, TYPOGRAPHY } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
 
 export function InviteBindSheet() {
+  const visible = useReferralStore((s) => s.promptVisible);
+  const pendingCode = useReferralStore((s) => s.pendingPromptCode);
+  if (!visible || !pendingCode) {
+    return null;
+  }
+  return <InviteBindSheetContent pendingCode={pendingCode} />;
+}
+
+function InviteBindSheetContent({ pendingCode }: { pendingCode: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const accent = useThemeAccent();
@@ -21,8 +30,6 @@ export function InviteBindSheet() {
   const isGuest = useAuthStore((s) => s.isGuest);
   const accountKey = useAuthStore((s) => s.accountKey);
 
-  const visible = useReferralStore((s) => s.promptVisible);
-  const pendingCode = useReferralStore((s) => s.pendingPromptCode);
   const summary = useReferralStore((s) => s.summary);
   const bindingSubmitting = useReferralStore((s) => s.bindingSubmitting);
   const bindError = useReferralStore((s) => s.bindError);
@@ -62,7 +69,7 @@ export function InviteBindSheet() {
 
   return (
     <BottomSheetModal
-      visible={visible && Boolean(pendingCode)}
+      visible
       title={t('invite.detectedTitle')}
       onClose={() => {
         if (bindingSubmitting) return;

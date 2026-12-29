@@ -274,7 +274,8 @@ describe('task lifecycle domain logic', () => {
     expect(hostSrc).toContain('resolveTaskCompletionFeedbackPlan');
     expect(hostSrc).toContain('syncOnMountWhenIdle: false');
 
-    expect(pollSrc).toContain("freshOnResume ? { fresh: true } : undefined");
+    expect(pollSrc).toContain('...(freshOnResume ? { fresh: true } : {})');
+    expect(pollSrc).toContain('staleTimeMs: idleStaleTimeMs');
     expect(thumbSvcSrc).toContain("addListener('sourceChange'");
     expect(thumbSvcSrc).toContain('THUMBNAIL_MAX_CONCURRENCY = 2');
     expect(thumbSvcSrc).toContain('THUMBNAIL_RETRY_TIMES_SEC');

@@ -40,6 +40,13 @@ interface AlbumImportDraft {
 }
 
 export function AlbumImportSheet(props: AlbumImportSheetProps) {
+  if (!props.visible) {
+    return null;
+  }
+  return <AlbumImportSheetContent {...props} />;
+}
+
+function AlbumImportSheetContent(props: AlbumImportSheetProps) {
   const accent = useThemeAccent();
   const t = useT();
   const locale = useLocale();

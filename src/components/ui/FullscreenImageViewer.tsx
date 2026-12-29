@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { Image, type ImageLoadEventData } from 'expo-image';
 import { ChevronLeft, MoreHorizontal } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -260,6 +260,17 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
   const isPinchingRef = useRef(false);
   const dragModeRef = useRef<'none' | 'dismiss' | 'pager'>('none');
   const isPagingAnimatingRef = useRef(false);
+  const pendingPagerResetRef = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    if (
+      pendingPagerResetRef.current !== null &&
+      safeActiveIndex === pendingPagerResetRef.current
+    ) {
+      pendingPagerResetRef.current = null;
+      pagerXAnim.setValue(0);
+    }
+  }, [safeActiveIndex, pagerXAnim]);
 
   const viewportRef = useRef({ width: viewportWidth, height: viewportHeight });
   const fitBoxRef = useRef<ImageViewerFitBox>(fitBox);
@@ -723,7 +734,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
         const stride = vw + GALLERY_PAGE_GAP;
         const targetOffset = decision === 'prev' ? stride : -stride;
         if (reduceMotionRef.current) {
-          pagerXAnim.setValue(0);
+          pendingPagerResetRef.current = nextIdx;
           void Haptics.selectionAsync().catch(() => undefined);
           onActiveIndexChangeRef.current?.(nextIdx);
           return;
@@ -740,7 +751,7 @@ function FullscreenImageViewerStage(props: FullscreenImageViewerStageProps) {
             pagerXAnim.setValue(0);
             return;
           }
-          pagerXAnim.setValue(0);
+          pendingPagerResetRef.current = nextIdx;
           void Haptics.selectionAsync().catch(() => undefined);
           onActiveIndexChangeRef.current?.(nextIdx);
         });

@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
-  AppState,
   Platform,
   Pressable,
   StyleSheet,
@@ -47,30 +46,14 @@ interface BannerDisplayState {
  * - Displays a floating completion pill (`allowLiquidGlass={false}` inside Animated opacity)
  *   only when the settled card is not already visible in place (`DESIGN.md §7.5`).
  */
-export function GlobalTaskLifecycleHost() {
-  const router = useRouter();
+function GlobalTaskPoller() {
   const pathname = usePathname();
-  const insets = useSafeAreaInsets();
-  const accent = useThemeAccent();
-  const t = useT();
-  const locale = useLocale();
-  const { reduceMotion } = useAccessibilityPrefs();
-
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
-  const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
-  const paywallOpen = useAuthStore((s) => s.paywallOpen);
-
   const works = useWorkbenchStore((s) => s.works);
-  const worksFilter = useWorkbenchStore((s) => s.worksFilter);
   const pendingMultiviewTaskIds = useWorkbenchStore((s) => s.pendingMultiviewTaskIds);
   const tasksConsecutiveSyncErrors = useWorkbenchStore((s) => s.tasksConsecutiveSyncErrors);
-  const latestTaskCompletionNotice = useWorkbenchStore((s) => s.latestTaskCompletionNotice);
   const syncLiveTasks = useWorkbenchStore((s) => s.syncLiveTasks);
-  const acknowledgeCompletedTask = useWorkbenchStore((s) => s.acknowledgeCompletedTask);
-  const dismissTaskCompletionNotice = useWorkbenchStore((s) => s.dismissTaskCompletionNotice);
-  const setWorksFilter = useWorkbenchStore((s) => s.setWorksFilter);
-  const requestWorkPreview = useWorkbenchStore((s) => s.requestWorkPreview);
 
   const hasActiveTasks = hasPendingWorkTasks(works, pendingMultiviewTaskIds);
   const pollIntervalMs =
@@ -90,26 +73,37 @@ export function GlobalTaskLifecycleHost() {
     freshOnResume: true,
   });
 
-  // Ensure foreground resume triggers a fresh sync even on routes without screen pollers.
-  const appStateRef = useRef<string>(AppState.currentState ?? 'active');
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (nextState) => {
-      const wasBg = appStateRef.current === 'background' || appStateRef.current === 'inactive';
-      appStateRef.current = nextState;
-      if (wasBg && nextState === 'active') {
-        const auth = useAuthStore.getState();
-        const wb = useWorkbenchStore.getState();
-        if (
-          auth.dataMode === 'live' &&
-          !auth.isGuest &&
-          hasPendingWorkTasks(wb.works, wb.pendingMultiviewTaskIds)
-        ) {
-          void wb.syncLiveTasks({ fresh: true });
-        }
-      }
-    });
-    return () => sub.remove();
-  }, []);
+  return null;
+}
+
+export function GlobalTaskLifecycleHost() {
+  const hasNotice = useWorkbenchStore((s) => Boolean(s.latestTaskCompletionNotice));
+  return (
+    <>
+      <GlobalTaskPoller />
+      {hasNotice ? <GlobalTaskCompletionBanner /> : null}
+    </>
+  );
+}
+
+function GlobalTaskCompletionBanner() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const insets = useSafeAreaInsets();
+  const accent = useThemeAccent();
+  const t = useT();
+  const locale = useLocale();
+  const { reduceMotion } = useAccessibilityPrefs();
+
+  const loginGateOpen = useAuthStore((s) => s.loginGateOpen);
+  const paywallOpen = useAuthStore((s) => s.paywallOpen);
+
+  const worksFilter = useWorkbenchStore((s) => s.worksFilter);
+  const latestTaskCompletionNotice = useWorkbenchStore((s) => s.latestTaskCompletionNotice);
+  const acknowledgeCompletedTask = useWorkbenchStore((s) => s.acknowledgeCompletedTask);
+  const dismissTaskCompletionNotice = useWorkbenchStore((s) => s.dismissTaskCompletionNotice);
+  const setWorksFilter = useWorkbenchStore((s) => s.setWorksFilter);
+  const requestWorkPreview = useWorkbenchStore((s) => s.requestWorkPreview);
 
   const handledNoticeIdRef = useRef<string | null>(null);
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
