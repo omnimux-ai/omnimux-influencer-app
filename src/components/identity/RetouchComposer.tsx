@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { ArrowUp, Gem, ImagePlus, SlidersHorizontal, X } from 'lucide-react-native';
-import { useEffect, useRef, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -28,6 +28,7 @@ import { useThemeAccent } from '@/theme/use-theme-accent';
 export interface RetouchComposerProps {
   prompt: string;
   onChangePrompt: (next: string) => void;
+  onSubmitPrompt?: (latestPrompt: string) => void;
   references: readonly StylingCustomUploadItem[];
   referenceSupported: boolean;
   maxReferences: number;
@@ -55,9 +56,20 @@ export function RetouchComposer(props: RetouchComposerProps) {
   const locale = useLocale();
   const refRowScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const prevRefCountRef = useRef(props.references.length);
-  const sendActive = props.canSubmit && !props.submitting;
+  const [draftPrompt, setDraftPrompt] = useState(props.prompt);
+  const [prevPropPrompt, setPrevPropPrompt] = useState(props.prompt);
+  if (prevPropPrompt !== props.prompt) {
+    setPrevPropPrompt(props.prompt);
+    setDraftPrompt(props.prompt);
+  }
+  const hasPromptText = draftPrompt.trim().length > 0;
   const overflowCount = Math.max(0, props.references.length - props.maxReferences);
   const canAddMore = props.references.length < props.maxReferences;
+  const effectiveCanSubmit =
+    !props.submitting &&
+    overflowCount === 0 &&
+    (hasPromptText || props.references.length > 0);
+  const sendActive = effectiveCanSubmit;
 
   useEffect(() => {
     if (props.references.length > prevRefCountRef.current) {
@@ -78,7 +90,7 @@ export function RetouchComposer(props: RetouchComposerProps) {
   const retouchOwnOverflowCount = Math.max(0, props.references.length - props.maxRetouchReferences);
 
   const renderSuggestionChip = (item: RetouchPromptSuggestion) => {
-    const active = isRetouchPromptSuggestionActive(props.prompt, item.id);
+    const active = isRetouchPromptSuggestionActive(draftPrompt, item.id);
     return (
       <Pressable
         key={item.id}
@@ -87,6 +99,7 @@ export function RetouchComposer(props: RetouchComposerProps) {
         hitSlop={{ top: 3, bottom: 3, left: 0, right: 0 }}
         onPress={() => {
           void Haptics.selectionAsync().catch(() => undefined);
+          props.onChangePrompt(draftPrompt);
           props.onSelectSuggestion(item.id);
         }}
         style={({ pressed }) => [
@@ -242,8 +255,13 @@ export function RetouchComposer(props: RetouchComposerProps) {
         ) : null}
 
         <TextInput
-          value={props.prompt}
-          onChangeText={props.onChangePrompt}
+          value={draftPrompt}
+          onChangeText={setDraftPrompt}
+          onBlur={() => {
+            if (draftPrompt !== props.prompt) {
+              props.onChangePrompt(draftPrompt);
+            }
+          }}
           placeholder={t('retouch.promptPlaceholder')}
           placeholderTextColor={COLORS.textMuted}
           multiline
@@ -280,11 +298,20 @@ export function RetouchComposer(props: RetouchComposerProps) {
             accessibilityRole="button"
             accessibilityLabel={t('retouch.submitA11y')}
             accessibilityState={{
-              disabled: !props.canSubmit || props.submitting,
+              disabled: !effectiveCanSubmit || props.submitting,
               busy: props.submitting,
             }}
-            disabled={!props.canSubmit || props.submitting}
-            onPress={props.onSubmit}
+            disabled={!effectiveCanSubmit || props.submitting}
+            onPress={() => {
+              if (draftPrompt !== props.prompt) {
+                props.onChangePrompt(draftPrompt);
+              }
+              if (props.onSubmitPrompt) {
+                props.onSubmitPrompt(draftPrompt);
+              } else {
+                props.onSubmit();
+              }
+            }}
             style={[
               styles.sendBtn,
               sendActive || props.submitting

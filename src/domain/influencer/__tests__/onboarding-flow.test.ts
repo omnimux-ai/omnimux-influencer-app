@@ -150,7 +150,7 @@ describe('M2 creator onboarding flow contracts', () => {
     expect(workbenchSrc).toContain("t('styling.uploadLiveShot')");
     expect(ZH_CN_MESSAGES['styling.uploadLiveShot']).toBe('上传直播截图');
     expect(EN_MESSAGES['styling.uploadLiveShot']).not.toMatch(/[\u4e00-\u9fff·✦]/);
-    expect(workbenchSrc).toContain('useState<Selection>({})');
+    expect(workbenchSrc).toContain('useState<Selection>(() => savedDraft?.selection ?? {})');
     expect(workbenchSrc).not.toContain('styleHint');
     expect(workbenchSrc).not.toContain('onboardingStyleHint');
     expect(workbenchSrc).not.toContain('resolveOnboardingStylePresetHint');

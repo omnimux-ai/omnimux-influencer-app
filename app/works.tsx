@@ -41,8 +41,8 @@ import {
   IDLE_TASK_SYNC_STALE_MS,
   isTaskPendingCompletion,
   resolveTaskPollingIntervalMs,
-  resolveTaskProgressRatio,
 } from '@/domain/influencer/task-lifecycle';
+import { computeAsymptoticTaskProgress } from '@/domain/influencer/task-wait-guidance';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import { isImageTaskKind, isVideoTaskKind } from '@/domain/influencer/upscale';
 import {
@@ -160,11 +160,25 @@ export default function WorksScreen() {
   const previewTask = effectivePreviewTaskId
     ? works.find((w) => w.task_id === effectivePreviewTaskId) ?? null
     : null;
-  const runningSheetTask = (() => {
-    if (!runningSheetTaskId) return null;
-    const found = works.find((w) => w.task_id === runningSheetTaskId) ?? null;
-    return found && isTaskPendingCompletion(found) ? found : null;
-  })();
+  const watchedRunningTask = runningSheetTaskId
+    ? works.find((w) => w.task_id === runningSheetTaskId) ?? null
+    : null;
+  if (runningSheetTaskId && watchedRunningTask && !isTaskPendingCompletion(watchedRunningTask)) {
+    setRunningSheetTaskId(null);
+    if (watchedRunningTask.status === 'succeeded') {
+      setPreviewTaskId(watchedRunningTask.task_id);
+    }
+  }
+  const runningSheetTask =
+    watchedRunningTask && isTaskPendingCompletion(watchedRunningTask)
+      ? watchedRunningTask
+      : null;
+
+  // Acknowledge unread highlight once the floating completion pill or running sheet hands off preview.
+  useEffect(() => {
+    if (!focused || !effectivePreviewTaskId) return;
+    useWorkbenchStore.getState().acknowledgeCompletedTask(effectivePreviewTaskId);
+  }, [focused, effectivePreviewTaskId]);
 
   // Acknowledge unread highlight once the floating completion pill hands off preview.
   useEffect(() => {
@@ -287,7 +301,14 @@ export default function WorksScreen() {
     if (isRunning) {
       const label = formatActiveTaskStatusLabel(item, { locale });
       const displayTitle = localizeTaskTitle(item.title, locale);
-      const progressRatio = resolveTaskProgressRatio(item);
+      const progressRatio = computeAsymptoticTaskProgress({
+        status: item.status,
+        rawProgress: item.progress,
+        createdAt: item.created_at,
+        kind: item.kind,
+        mode: item.mode,
+        submissionPhase: item.submission_phase,
+      });
       return (
         <SpringPressable
           key={item.task_id}

@@ -255,8 +255,10 @@ import {
   resolveStylingImageBudget,
   resolveStylingSupportedModes,
   resolveStylingTierSpec,
+  validateStylingReadiness,
   type StylingCloudArtStyle,
   type StylingCustomUploadItem,
+  type StylingCustomUploadMap,
   type StylingGenerationTierId,
   type StylingOutputViewMode,
 } from '@/domain/influencer/styling';
@@ -900,6 +902,32 @@ export type SharedTemplateResolution =
   | { status: 'not_found' }
   | { status: 'error'; message: string };
 
+export interface StylingDraftSubject {
+  id: string;
+  uri: string | number;
+  remoteUrl?: string;
+  meta?: { width?: number; height?: number; bytes?: number; mimeType?: string };
+}
+
+export interface StylingWorkbenchDraft {
+  subjects: StylingDraftSubject[];
+  activeSubjectIndex: number;
+  selection: Selection;
+  selectedPresetId: string | undefined;
+  baseRecipeId: string | undefined;
+  makeupIntensity: string;
+  cloudReferences: Partial<Record<StylingRefSlot, StylingReferenceInput>>;
+  cloudArtStyle: StylingCloudArtStyle | null;
+  customUploads: StylingCustomUploadMap;
+  locks: Record<string, boolean>;
+  outputViewMode: StylingOutputViewMode;
+  tierId: StylingGenerationTierId;
+  aspectRatio: IdentityAspectRatio;
+  prompt: string;
+  retouchPrompt: string;
+  retouchReferences: StylingCustomUploadItem[];
+}
+
 interface WorkbenchState {
   hydratedScope: IdentityStorageScope | null;
   identities: StreamerIdentity[];
@@ -908,6 +936,7 @@ interface WorkbenchState {
   studioEntryMode: StudioEntryMode;
   studioPrefillIdentityId: string | null;
   studioInitialSubject: StudioInitialSubjectDraft | null;
+  stylingDraft: { scope: string; data: StylingWorkbenchDraft } | null;
   stylingGeneration: StylingGenerationDraft | null;
   stylingHistory: StylingHistoryEntry[];
 
@@ -1046,6 +1075,8 @@ interface WorkbenchState {
     identityId?: string,
     initialSubject?: StudioInitialSubjectDraft | null,
   ) => void;
+  setStylingDraft: (scope: string, data: StylingWorkbenchDraft) => void;
+  clearStylingDraft: (scope?: string) => void;
   clearStylingGeneration: () => void;
   preuploadLocalImage: (
     source: string | number,
@@ -2077,6 +2108,7 @@ async function resolveAndUploadRefVideoToGateway(params: {
   token: string;
   refVideo: MediaVideoMeta;
   scope?: IdentityStorageScope | null;
+  onNormalizeProgress?: (pct: number) => void;
 }): Promise<{
   fileUrl: string;
   fileId?: string;
@@ -2157,6 +2189,12 @@ async function resolveAndUploadRefVideoToGateway(params: {
       fileName: effectiveFileName,
       mimeType: knownMime,
       bytes: knownBytes,
+      onProgress: params.onNormalizeProgress
+        ? (event) => {
+            const pct = Math.min(20, Math.max(5, Math.round(5 + event.progress * 15)));
+            params.onNormalizeProgress?.(pct);
+          }
+        : undefined,
     });
     localVideoUri = normalized.uri;
     effectiveFileName = normalized.fileName;
@@ -2721,6 +2759,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   studioEntryMode: 'fresh',
   studioPrefillIdentityId: null,
   studioInitialSubject: null,
+  stylingDraft: null,
   stylingGeneration: null,
   stylingHistory: [],
 
@@ -2959,6 +2998,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                 }),
             studioPrefillIdentityId: null,
             studioInitialSubject: null,
+            ...(scopeChanged ? { stylingDraft: null } : {}),
             stylingGeneration: null,
             stylingHistory: [],
             hiddenWorkIds: [],
@@ -4130,6 +4170,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     });
   },
 
+  setStylingDraft(scope, data) {
+    set({ stylingDraft: { scope, data } });
+  },
+
+  clearStylingDraft(scope) {
+    set((state) => {
+      if (!state.stylingDraft) return state;
+      if (scope && state.stylingDraft.scope !== scope) return state;
+      return { stylingDraft: null };
+    });
+  },
+
   clearStylingGeneration() {
     set({ stylingGeneration: null });
   },
@@ -4420,51 +4472,32 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       hasRetouchRefSlot: Boolean(retouchRefSlot),
     });
 
-    const recipePresetId = input.recipePresetId ?? input.presetId;
-    const preCheckPrompt = compileStylingRecipePrompt({
-      source: input.source,
-      outputViewMode: effectiveOutputViewMode,
-      presetId: recipePresetId,
-      selection: input.selection,
-      references: preCheckRefs,
-      cloudArtStyle: input.cloudArtStyle,
-      customUploadSlots: retouchUploads.length > 0 ? undefined : input.customUploadSlots,
-      makeupIntensity: input.makeupIntensity,
-      retouchReferenceCount: preCheckRetouchRefs.length,
-      userPrompt: input.prompt,
-      taxonomy: auth.dataMode === 'live' ? caps?.taxonomy : undefined,
-      preserveUnselectedOriginal: true,
-    });
-
-    const preCheck = compileStylingRequestPayload({
-      mediaBaseUrl: getMediaBaseUrl(),
-      mode: input.source === 'retouch' ? 'retouch' : undefined,
-      outputViewMode: effectiveOutputViewMode,
-      subjectImages: resolvedSubjects.map(
-        (_, idx) => `https://placeholder.invalid/subject-${idx}.jpg`,
-      ),
-      selection: input.selection,
-      references: preCheckRefs,
-      ...(preCheckRetouchRefs.length > 0 ? { retouchReferences: preCheckRetouchRefs } : {}),
-      maxSubjectImages: budget.maxSubjectImages,
-      maxRetouchReferences: budget.maxRetouchReferences,
-      maxTotalImages: budget.maxTotalImages,
-      retouchSupportsMultipleReferences: budget.retouchSupportsMultipleReferences,
-      presetId: input.presetId,
-      prompt: preCheckPrompt,
-      aspectRatio: effectiveAspectRatio,
-      ...(input.framing && !isStudioSheet ? { framing: input.framing } : {}),
-      modelId: tierSpec.modelId,
-      modelVersion: tierSpec.modelVersion,
-      resolution: tierSpec.resolution,
-      taxonomy: caps?.taxonomy,
-      models: caps?.models,
-      supportedReferenceSlots: auth.dataMode === 'live' ? caps?.referenceSlots : undefined,
-      supportedModes: resolveStylingSupportedModes(auth.dataMode, caps),
-      locale: getActiveLocaleSnapshot(),
-    });
+    const preCheck =
+      input.source === 'retouch' && budget.hasOverflow
+        ? {
+            ok: false as const,
+            reason:
+              !budget.retouchSupportsMultipleReferences && preCheckRetouchRefs.length > 1
+                ? tActive('styling.retouchSingleRefError')
+                : budget.retouchSupportsMultipleReferences &&
+                    preCheckRetouchRefs.length > budget.maxRetouchReferences
+                  ? tActive('styling.retouchMaxRefError', { max: budget.maxRetouchReferences })
+                  : tActive('styling.totalLimitToast', { max: budget.maxTotalImages }),
+          }
+        : validateStylingReadiness({
+            subjectCount: resolvedSubjects.length,
+            activeReferenceCount:
+              input.source === 'retouch'
+                ? preCheckRetouchRefs.length
+                : Object.keys(preCheckRefs).length,
+            maxSubjectImages: budget.maxSubjectImages,
+            maxTotalImages: budget.maxTotalImages,
+            aspectRatio: effectiveAspectRatio,
+            outputViewMode: effectiveOutputViewMode,
+            locale: getActiveLocaleSnapshot(),
+          });
     if (!preCheck.ok) {
-      useToastStore.getState().show(preCheck.reason, 'error');
+      useToastStore.getState().show(preCheck.reason ?? tActive('styling.uploadSubjectFirst'), 'error');
       return false;
     }
 
@@ -4561,7 +4594,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           aspect_ratio: effectiveAspectRatio,
           ...(input.framing && !isStudioSheet ? { framing: input.framing } : {}),
           ...(!isStudioSheet && input.presetId ? { preset_id: input.presetId } : {}),
-          ...(preCheckPrompt ? { prompt: preCheckPrompt } : {}),
+          ...(input.prompt?.trim() ? { prompt: input.prompt.trim() } : {}),
         },
         params: [
           input.source === 'retouch'
@@ -4728,7 +4761,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       aspectRatio: effectiveAspectRatio,
       ...(input.framing && !isStudioSheet ? { framing: input.framing } : {}),
       presetId: isStudioSheet ? undefined : input.presetId,
-      prompt: preCheckPrompt,
+      prompt: input.prompt?.trim() ?? '',
       initialPhase,
     });
 
@@ -7598,10 +7631,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             ),
           ]).then(([, entries]) => entries);
 
+          let lastNormalizePct = -1;
           const resolveVideoPromise = resolveAndUploadRefVideoToGateway({
             token,
             refVideo: snapshotRefVideo,
             scope,
+            onNormalizeProgress: (pct) => {
+              if (!isJobActive() || pct <= lastNormalizePct) return;
+              lastNormalizePct = pct;
+              applyOptimisticStatePatch(optimisticTask.task_id, {
+                taskPatch: {
+                  submission_phase: 'uploading',
+                  progress: pct,
+                },
+              });
+            },
           });
 
           let [resolvedEntries, resolvedVideo] = await Promise.all([

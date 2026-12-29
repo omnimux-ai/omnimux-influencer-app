@@ -132,7 +132,7 @@ describe('ui cleanliness contract', () => {
     const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).not.toContain('套组');
     expect(workbenchSrc).not.toContain('DEFAULT_STYLING_PRESET');
-    expect(workbenchSrc).toContain('useState<Selection>({})');
+    expect(workbenchSrc).toContain('useState<Selection>(() => savedDraft?.selection ?? {})');
     expect(workbenchSrc).toContain('useState<PreviewTargetState | null>(null)');
     expect(workbenchSrc).toContain('clearStylingCategoryDraft');
     expect(workbenchSrc).toContain('styles.clearCatBtn');
@@ -164,7 +164,7 @@ describe('ui cleanliness contract', () => {
     const totalCompileCalls = storeSrc.match(/compileStylingRecipePrompt\(\{/g) ?? [];
     const sourceForwardedCalls =
       storeSrc.match(/compileStylingRecipePrompt\(\{\s*source:\s*input\.source,/g) ?? [];
-    expect(totalCompileCalls.length).toBe(2);
+    expect(totalCompileCalls.length).toBe(1);
     expect(sourceForwardedCalls.length).toBe(totalCompileCalls.length);
 
     expect(composerSrc).not.toContain('·');
@@ -245,11 +245,10 @@ describe('ui cleanliness contract', () => {
     expect(pickerSrc).toContain('TOUCH_TARGET_MIN');
   });
 
-  it('previews outfits before applying them in Live and in Mock with an original photo', async () => {
+  it('toggles preset selection on first tap while updating the stage preview', async () => {
     const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
-    expect(workbenchSrc).toMatch(
-      /if \(dataMode === 'mock' && !subjectUri\) \{\s*applyPresetSelection\(preset\.id\);\s*\}\s*setPreviewTarget\(buildPresetPreviewTarget\(preset\.id, locale\)\);/,
-    );
+    expect(workbenchSrc).toContain('applyPresetSelection(preset.id);');
+    expect(workbenchSrc).toContain('setPreviewTarget(buildPresetPreviewTarget(preset.id, locale));');
   });
 
   it('wires StylingWorkbench to pinned public cloud catalog across all 8 visual slots while keeping remake catalog intact', async () => {
@@ -416,9 +415,9 @@ describe('ui cleanliness contract', () => {
     expect(compareSrc).not.toContain('MoveHorizontal');
 
     const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
-    expect(workbenchSrc).toContain('styles.stageBoxSplit');
+    expect(workbenchSrc).not.toContain('styles.stageBoxSplit');
     expect(workbenchSrc).not.toContain('variantScroll');
-    expect(workbenchSrc).toContain('onSelectMode={setCompareMode}');
+    expect(workbenchSrc).not.toContain('BeforeAfterCompare');
   });
 
   it('pins fullscreen preview modal actions to the bottom dock and centers preview media', async () => {

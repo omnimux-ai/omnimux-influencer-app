@@ -1,4 +1,4 @@
-import { FEMALE_HAIRSTYLES } from './hairstyles';
+import { getFemaleHairstyleByAssetId } from './hairstyles';
 import {
   countCapturedShots,
   SHOT_SLOT_ORDER,
@@ -113,7 +113,7 @@ export function buildRemakePresetPromptText(params: {
     }
 
     if (asset.id) {
-      const hairSpec = FEMALE_HAIRSTYLES.find((h) => h.assetId === asset.id);
+      const hairSpec = getFemaleHairstyleByAssetId(asset.id);
       const fragment = hairSpec?.stylingFragment?.trim();
       if (fragment) {
         return baseTitle ? `${baseTitle}（${fragment}）` : fragment;
@@ -398,6 +398,73 @@ export function isPublicStyleCatalogImageEligibleForMotion(
     return width >= MIN_REFERENCE_IMAGE_DIM && height >= MIN_REFERENCE_IMAGE_DIM;
   }
   return !FAIL_SAFE_TEXT_ONLY_WHEN_DIMS_UNKNOWN.has(dim);
+}
+
+/**
+ * Collects active remake style reference images for slot counting without building prompt text.
+ */
+export function collectRemakeStyleReferenceImages(params: {
+  mode: 'mock' | 'live';
+  overrides: StyleOverrides;
+  customImages: StyleCustomImages;
+  publicSelections?: Partial<Record<StyleDimensionId, PublicStyleSelection>>;
+  publicAssets?: Partial<Record<StyleDimensionId, PublicStyleAsset>>;
+  mockPresets?: Readonly<
+    Partial<
+      Record<
+        StyleDimensionId,
+        readonly { id: string; name: string; prompt?: string; asset?: number | string }[]
+      >
+    >
+  >;
+}): MotionStyleRefInput[] {
+  const styleRefs: MotionStyleRefInput[] = [];
+  for (const dim of STYLE_REFERENCE_ORDER) {
+    const selectedId = params.overrides[dim];
+    if (!selectedId || selectedId === FOLLOW_STYLE_OVERRIDE_ID) continue;
+
+    if (selectedId === CUSTOM_STYLE_OVERRIDE_ID) {
+      const item = params.customImages[dim];
+      if (item) {
+        styleRefs.push({
+          dim,
+          label: item.label,
+          localUri: item.uri,
+          remoteUrl: item.remoteUrl,
+          ...(item.remoteUrl && item.remoteUrlExpiresAt !== undefined
+            ? { remoteUrlExpiresAt: item.remoteUrlExpiresAt }
+            : {}),
+          bytes: item.bytes,
+          mimeType: item.mimeType,
+        });
+      }
+      continue;
+    }
+
+    if (params.mode === 'live') {
+      const selected = params.publicSelections?.[dim];
+      if (
+        selected?.market !== APP_PUBLIC_ASSET_MARKET ||
+        selected.ref.usage !== PUBLIC_STYLE_USAGE[dim] ||
+        selectedId !== publicStyleReferenceKey(selected.ref)
+      ) {
+        continue;
+      }
+      if (isPublicStyleCatalogImageEligibleForMotion(dim, selected, params.publicAssets?.[dim])) {
+        styleRefs.push({ dim, label: selected.title, catalogRef: selected.ref });
+      }
+      continue;
+    }
+
+    const item = params.mockPresets?.[dim]?.find((preset) => preset.id === selectedId);
+    if (
+      item &&
+      (typeof item.asset === 'number' || (typeof item.asset === 'string' && item.asset.length > 0))
+    ) {
+      styleRefs.push({ dim, label: item.name, asset: item.asset });
+    }
+  }
+  return styleRefs;
 }
 
 export function prepareRemakeStyleReferences(params: {

@@ -616,6 +616,10 @@ const HAIRSTYLE_BY_ID = new Map<string, FemaleHairstyleSpec>(
   FEMALE_HAIRSTYLES.map((item) => [item.id, item]),
 );
 
+const HAIRSTYLE_BY_ASSET_ID = new Map<string, FemaleHairstyleSpec>(
+  FEMALE_HAIRSTYLES.filter((item) => Boolean(item.assetId)).map((item) => [item.assetId, item]),
+);
+
 const CATEGORY_LABEL_BY_ID = new Map<FemaleHairstyleCategoryId, string>(
   FEMALE_HAIRSTYLE_CATEGORIES.map((cat) => [cat.id, cat.labelZh]),
 );
@@ -653,8 +657,7 @@ export function getFemaleHairstyleByAssetId(
   assetId: string | undefined,
 ): FemaleHairstyleSpec | undefined {
   if (!assetId) return undefined;
-  const target = assetId.trim();
-  return FEMALE_HAIRSTYLES.find((spec) => spec.assetId === target);
+  return HAIRSTYLE_BY_ASSET_ID.get(assetId.trim());
 }
 
 /** Merges built-in female hairstyles with Gateway hair options while deduplicating by ID. */

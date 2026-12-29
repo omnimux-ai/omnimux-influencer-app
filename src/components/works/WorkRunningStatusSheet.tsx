@@ -1,11 +1,16 @@
 import * as Haptics from 'expo-haptics';
 import { Check } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
 import { localizeTaskTitle } from '@/domain/influencer/mock-catalog-en';
 import { getRunningTaskStageIndex } from '@/domain/influencer/task-lifecycle';
+import {
+  computeTaskElapsedSec,
+  formatElapsedDuration,
+  getTaskExpectedDurationRange,
+} from '@/domain/influencer/task-wait-guidance';
 import type { InfluencerTask } from '@/domain/influencer/types';
 import { formatActiveTaskStatusLabel } from '@/domain/influencer/work-preview';
 import { useLocale, useT } from '@/i18n';
@@ -29,10 +34,22 @@ export function WorkRunningStatusSheet({
   const t = useT();
   const locale = useLocale();
   const [refreshing, setRefreshing] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const isOpen = Boolean(task);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isOpen, task?.task_id]);
 
   const stageMeta = task ? getRunningTaskStageIndex(task, locale) : null;
   const statusLabel = task ? formatActiveTaskStatusLabel(task, { locale }) : '';
   const localizedTitle = task ? localizeTaskTitle(task.title, locale) : '';
+  const elapsedSec = task ? computeTaskElapsedSec(task.created_at, nowMs) : null;
+  const expectedRange = task ? getTaskExpectedDurationRange(task, locale) : null;
 
   const handleRefresh = async () => {
     if (refreshing || !canRefresh) return;
@@ -54,7 +71,7 @@ export function WorkRunningStatusSheet({
       footer={
         <InkButton
           label={canRefresh ? t('workStatus.refreshProgress') : t('common.gotIt')}
-          variant={canRefresh ? 'primary' : 'secondary'}
+          variant="secondary"
           loading={refreshing}
           disabled={refreshing}
           onPress={() => {
@@ -77,7 +94,22 @@ export function WorkRunningStatusSheet({
               </Text>
               <ActivityIndicator size="small" color={accent.primary} />
             </View>
+            {expectedRange ? (
+              <View style={styles.timingRow}>
+                {elapsedSec !== null ? (
+                  <Text style={styles.timingText} numberOfLines={1}>
+                    {t('workStatus.elapsedLabel', {
+                      elapsed: formatElapsedDuration(elapsedSec, locale),
+                    })}
+                  </Text>
+                ) : null}
+                <Text style={styles.timingText} numberOfLines={1}>
+                  {t('workStatus.expectedRangeLabel', { range: expectedRange.label })}
+                </Text>
+              </View>
+            ) : null}
             <Text style={styles.hintText}>{stageMeta.hint}</Text>
+            <Text style={styles.autoHintText}>{t('workStatus.autoUpdatingHint')}</Text>
           </View>
 
           <View style={styles.stepsCard}>
@@ -159,6 +191,23 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: COLORS.textSecondary,
+  },
+  timingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  timingText: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  autoHintText: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: COLORS.textMuted,
   },
   stepsCard: {
     ...SQUIRCLE,

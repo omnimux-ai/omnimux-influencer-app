@@ -1376,7 +1376,7 @@ export function hasNonStudioSceneSelection(params: {
     }
   }
   if (params.presetId) {
-    const preset = STYLING_PRESETS.find((p) => p.id === params.presetId);
+    const preset = STYLING_PRESET_BY_ID.get(params.presetId);
     if (preset && preset.category !== 'studio_portrait') {
       return true;
     }
@@ -1394,7 +1394,7 @@ export function hasExplicitCostumeSelection(params: {
     return true;
   }
   if (params.presetId) {
-    const preset = STYLING_PRESETS.find((p) => p.id === params.presetId);
+    const preset = STYLING_PRESET_BY_ID.get(params.presetId);
     if (
       preset &&
       preset.promptSlots.costume.trim().length > 0 &&
@@ -2191,7 +2191,7 @@ export function resolveStylingPresetPreview(
   presetId: string | undefined,
 ): StylingPresetPreviewDescriptor | null {
   if (!presetId) return null;
-  const preset = STYLING_PRESETS.find((p) => p.id === presetId);
+  const preset = STYLING_PRESET_BY_ID.get(presetId);
   if (!preset) return null;
   return {
     catId: 'preset',
@@ -2356,14 +2356,14 @@ function getStylingPresetByIdMap(): Map<string, StylingPresetSpec> {
   return cachedStylingPresetById;
 }
 
-const STYLING_PRESET_BY_ID = {
+export const STYLING_PRESET_BY_ID = {
   get(id: string): StylingPresetSpec | undefined {
     return getStylingPresetByIdMap().get(id);
   },
 };
 
 let cachedStylingMenuById: Map<string, StylingMenuCategorySpec> | null = null;
-const STYLING_MENU_CATEGORY_BY_ID = {
+export const STYLING_MENU_CATEGORY_BY_ID = {
   get(id: string): StylingMenuCategorySpec | undefined {
     if (!cachedStylingMenuById) {
       cachedStylingMenuById = new Map(STYLING_MENU_CATEGORIES.map((c) => [c.id, c]));
@@ -2372,8 +2372,25 @@ const STYLING_MENU_CATEGORY_BY_ID = {
   },
 };
 
+let cachedStylingMenuBySlot: Map<StylingRefSlot, StylingMenuCategorySpec> | null = null;
+export const STYLING_MENU_CATEGORY_BY_SLOT = {
+  get(slot: StylingRefSlot): StylingMenuCategorySpec | undefined {
+    if (!cachedStylingMenuBySlot) {
+      cachedStylingMenuBySlot = new Map();
+      for (const cat of STYLING_MENU_CATEGORIES) {
+        if (cat.slot) cachedStylingMenuBySlot.set(cat.slot, cat);
+      }
+    }
+    return cachedStylingMenuBySlot.get(slot);
+  },
+};
+
 const taxonomyIndexCache = new WeakMap<StylingTaxonomyData, Map<string, IndexedStylingCategory>>();
 const mergedHairOptionsCache = new WeakMap<StylingTaxonomyCategory, StylingTaxonomyOption[]>();
+const mergedHairCategoryByBaseUrlCache = new WeakMap<
+  StylingTaxonomyCategory,
+  Map<string, StylingTaxonomyCategory>
+>();
 const mergedHairOptionMapCache = new WeakMap<
   StylingTaxonomyCategory,
   Map<string, StylingTaxonomyOption>
@@ -2432,23 +2449,35 @@ export function getMergedStylingCategory(
     };
   }
   if (categoryId === 'hair') {
+    const cacheKey = mediaBaseUrl?.trim() ?? '';
+    let byBaseUrl = mergedHairCategoryByBaseUrlCache.get(cat);
+    if (!byBaseUrl) {
+      byBaseUrl = new Map();
+      mergedHairCategoryByBaseUrlCache.set(cat, byBaseUrl);
+    }
+    const cachedCategory = byBaseUrl.get(cacheKey);
+    if (cachedCategory) {
+      return cachedCategory;
+    }
     let options = mergedHairOptionsCache.get(cat);
     if (!options) {
       options = mergeFemaleHairstyleOptions(cat.options);
       mergedHairOptionsCache.set(cat, options);
     }
-    const normalizedOptions = mediaBaseUrl
+    const normalizedOptions = cacheKey
       ? options.map((opt) =>
           opt.imageUrl
-            ? { ...opt, imageUrl: rewriteLegacyMediaUrl(opt.imageUrl, mediaBaseUrl) }
+            ? { ...opt, imageUrl: rewriteLegacyMediaUrl(opt.imageUrl, cacheKey) }
             : opt,
         )
       : options;
-    return {
+    const resolvedCategory: StylingTaxonomyCategory = {
       ...cat,
       template_slot: 'hair',
       options: normalizedOptions,
     };
+    byBaseUrl.set(cacheKey, resolvedCategory);
+    return resolvedCategory;
   }
   if (categoryId === 'furniture') {
     return {
@@ -3030,7 +3059,7 @@ export function getRetouchCloudPickCategories(
 ): StylingMenuCategorySpec[] {
   const result: StylingMenuCategorySpec[] = [];
   for (const slot of RETOUCH_CLOUD_PICK_CATEGORY_ORDER) {
-    const spec = STYLING_MENU_CATEGORIES.find((cat) => cat.slot === slot);
+    const spec = STYLING_MENU_CATEGORY_BY_SLOT.get(slot);
     if (!spec) continue;
     if (!isStylingSlotSupported(spec.slot, dataMode, capabilities)) continue;
     result.push(spec);
@@ -3705,4 +3734,49 @@ export function computeCompareSplitCardSize(params: {
     cardWidth: Math.floor(cardWidth),
     cardHeight: Math.floor(cardHeight),
   };
+}
+
+/**
+ * O(1) lightweight readiness check for StylingWorkbench keystrokes and tab switches.
+ * Avoids running full prompt/payload compilation before the user actually submits.
+ */
+export function validateStylingReadiness(params: {
+  subjectCount: number;
+  activeReferenceCount: number;
+  maxSubjectImages: number;
+  maxTotalImages: number;
+  aspectRatio?: IdentityAspectRatio;
+  outputViewMode?: StylingOutputViewMode;
+  locale?: AppLocale;
+}): { ok: boolean; reason?: string } {
+  const isEn = params.locale === 'en';
+  if (params.subjectCount <= 0) {
+    return {
+      ok: false,
+      reason: isEn ? 'Upload a subject photo first' : '请先上传人像主图',
+    };
+  }
+  if (params.subjectCount > params.maxSubjectImages) {
+    return {
+      ok: false,
+      reason: isEn
+        ? `Up to ${params.maxSubjectImages} subject photos allowed`
+        : `主图最多支持 ${params.maxSubjectImages} 张`,
+    };
+  }
+  if (params.subjectCount + params.activeReferenceCount > params.maxTotalImages) {
+    return {
+      ok: false,
+      reason: isEn
+        ? `Up to ${params.maxTotalImages} total images allowed`
+        : `参考图总数最多支持 ${params.maxTotalImages} 张`,
+    };
+  }
+  if (params.outputViewMode && !['single', 'three_view', 'six_view'].includes(params.outputViewMode)) {
+    return {
+      ok: false,
+      reason: isEn ? 'Unsupported view mode' : '当前视图模式不可用',
+    };
+  }
+  return { ok: true };
 }
