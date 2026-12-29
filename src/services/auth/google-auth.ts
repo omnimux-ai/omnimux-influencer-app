@@ -2,9 +2,7 @@ import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import {
-  getAppDeepLinkScheme,
   getGoogleIosClientId,
-  getGoogleWebClientId,
 } from '@/config/env';
 import {
   base64ToBase64Url,
@@ -70,30 +68,34 @@ async function exchangeGoogleAuthCodeForIdToken(params: {
   };
   const idToken = typeof parsed.id_token === 'string' ? parsed.id_token.trim() : '';
   if (!res.ok || !idToken) {
-    throw new Error('Invalid Google ID token');
+    const tokenError = typeof parsed.error === 'string' ? parsed.error.trim() : '';
+    throw new Error(
+      tokenError ? `Invalid Google ID token (${tokenError})` : 'Invalid Google ID token',
+    );
   }
   return idToken;
 }
 
 /**
  * Initiates Google OpenID Connect sign-in using Authorization Code + PKCE (S256).
- * Falls back cleanly to Gateway device-flow browser sign-in when mobile client IDs are not configured.
+ * Only native iOS public OAuth clients support secret-less PKCE custom-scheme callbacks;
+ * other platforms or unconfigured builds fall back to Gateway device-flow browser sign-in.
  */
 export async function authorizeWithGoogleOidc(): Promise<GoogleNativeAuthResult> {
-  if (Platform.OS === 'web') {
+  if (Platform.OS !== 'ios') {
     return { status: 'fallback_browser' };
   }
 
   const iosClientId = getGoogleIosClientId();
-  const webClientId = getGoogleWebClientId();
-  const clientId = Platform.OS === 'ios' ? iosClientId ?? webClientId : webClientId;
-  if (!clientId) {
+  if (!iosClientId) {
     return { status: 'fallback_browser' };
   }
 
-  const redirectScheme =
-    (Platform.OS === 'ios' && iosClientId ? buildReversedClientIdScheme(iosClientId) : null) ??
-    getAppDeepLinkScheme();
+  const redirectScheme = buildReversedClientIdScheme(iosClientId);
+  if (!redirectScheme) {
+    return { status: 'fallback_browser' };
+  }
+  const clientId = iosClientId;
   const redirectUri = `${redirectScheme}:/oauthredirect`;
 
   const state = await createRandomHex(16);

@@ -235,9 +235,6 @@ const NATIVE_AUTH_ERROR_MAP_ZH: readonly (readonly [string, string])[] = [
   ['invalid parameters', '手机号或验证码格式不正确'],
   ['failed to send verification code', '验证码发送失败，请稍后重试'],
   ['invalid credentials', '登录凭据无效或已过期，请重试'],
-  ['http_404', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
-  ['http_501', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
-  ['invalid url', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
   ['multiple accounts share this email', '该邮箱关联了多个账号，请使用浏览器授权登录'],
   ['not allowed by the administrator', '该邮箱域名暂不支持登录，请更换邮箱或使用其他方式'],
   ['wechat login and registration has not been enabled', '当前暂未开放微信登录，请改用手机号验证码或 Apple 登录'],
@@ -260,6 +257,9 @@ const NATIVE_AUTH_ERROR_MAP_ZH: readonly (readonly [string, string])[] = [
   ['wechat authorization failed', '微信授权失败，请稍后重试'],
   ['authorizationerror error 1000', '当前设备暂不可用 Apple 登录，请检查本机 Apple 账户设置或改用验证码登录'],
   ['authorizationerror error 1004', 'Apple 登录请求失败，请检查网络后重试'],
+  ['http_404', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
+  ['http_501', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
+  ['invalid url', '当前登录方式暂未开放，请使用 Apple 或浏览器授权登录'],
   ['request_timeout', '网络请求超时，请稍后重试'],
 ];
 

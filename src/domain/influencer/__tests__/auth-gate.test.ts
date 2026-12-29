@@ -195,6 +195,12 @@ describe('auth gate domain rules', () => {
       formatNativeAuthErrorMessage(new GatewayError('http_404', 'http_404', 404), 'zh-CN'),
     ).toBe('当前登录方式暂未开放，请使用 Apple 或浏览器授权登录');
     expect(
+      formatNativeAuthErrorMessage(
+        new GatewayError('Apple authentication is not enabled', 'http_404', 404),
+        'zh-CN',
+      ),
+    ).toBe('当前暂未开放 Apple 登录，请使用验证码或网页授权登录');
+    expect(
       formatNativeAuthErrorMessage(new GatewayError('http_501', 'http_501', 501), 'zh-CN'),
     ).toBe('当前登录方式暂未开放，请使用 Apple 或浏览器授权登录');
     expect(

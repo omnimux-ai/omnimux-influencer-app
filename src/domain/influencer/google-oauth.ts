@@ -66,13 +66,7 @@ export function buildGooglePkceAuthUrl(params: {
   return `https://accounts.google.com/o/oauth2/v2/auth?${authParams.toString()}`;
 }
 
-function readHashOrQueryParam(url: string, key: string): string | null {
-  const hashIndex = url.indexOf('#');
-  if (hashIndex !== -1) {
-    const hashParams = new URLSearchParams(url.slice(hashIndex + 1));
-    const val = hashParams.get(key);
-    if (val) return val;
-  }
+function readQueryParam(url: string, key: string): string | null {
   try {
     const parsed = new URL(url);
     return parsed.searchParams.get(key);
@@ -90,14 +84,14 @@ export function parseGoogleOAuthCallbackUrl(
   url: string,
   expectedState: string,
 ): GoogleOAuthCallbackResult {
-  const returnedState = readHashOrQueryParam(url, 'state');
+  const returnedState = readQueryParam(url, 'state');
   if (!returnedState || returnedState !== expectedState) {
     return {
       status: 'error',
       message: 'Google sign-in security check failed. Please try again.',
     };
   }
-  const errorParam = readHashOrQueryParam(url, 'error');
+  const errorParam = readQueryParam(url, 'error');
   if (errorParam === 'access_denied') {
     return { status: 'cancelled' };
   }
@@ -107,7 +101,7 @@ export function parseGoogleOAuthCallbackUrl(
       message: `Google sign-in failed (${errorParam}).`,
     };
   }
-  const code = readHashOrQueryParam(url, 'code')?.trim();
+  const code = readQueryParam(url, 'code')?.trim();
   if (!code) {
     return {
       status: 'error',

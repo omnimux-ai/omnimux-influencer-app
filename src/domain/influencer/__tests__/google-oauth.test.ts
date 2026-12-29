@@ -78,6 +78,14 @@ describe('google OAuth PKCE domain helpers', () => {
         'ok-state',
       ),
     ).toEqual({ status: 'error', message: 'Google sign-in failed (server_error).' });
+
+    // Reject mixed query/fragment parameter injection per RFC 6749 section 4.1.2.
+    expect(
+      parseGoogleOAuthCallbackUrl(
+        'com.googleusercontent.apps.123:/oauthredirect?state=wrong&code=auth-code-1#state=ok-state',
+        'ok-state',
+      ).status,
+    ).toBe('error');
   });
 
   it('keeps google-auth service on PKCE authorization code exchange via fetchWithTimeout', async () => {

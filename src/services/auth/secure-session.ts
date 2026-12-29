@@ -294,10 +294,10 @@ export async function checkDeviceLoginTokenOnce(deviceCode: string): Promise<Dev
     return { status: 'pending', slowDown: body.code === 'slow_down' };
   }
   if (body.code === 'access_denied' || body.code === 'expired_token') {
-    return { status: 'denied', message: body.message || '授权已取消或超时' };
+    return { status: 'denied', message: body.message || tActive('store.auth.deviceLoginDenied') };
   }
   if (res.status >= 500) {
-    throw new Error(`登录服务暂时不可用 (${res.status})`);
+    throw new Error(tActive('store.auth.deviceLoginUnavailable', { status: res.status }));
   }
   return { status: 'pending' };
 }
@@ -344,7 +344,7 @@ export async function pollDeviceLoginToken(
       }
       consecutiveNetworkErrors += 1;
       if (consecutiveNetworkErrors >= 5) {
-        throw new Error('网络波动，请检查连接后重试登录');
+        throw new Error(tActive('store.auth.deviceLoginNetwork'));
       }
       continue;
     }
@@ -358,5 +358,5 @@ export async function pollDeviceLoginToken(
       waitMs += 2000;
     }
   }
-  throw new Error('登录超时，请重新发起授权');
+  throw new Error(tActive('store.auth.deviceLoginPollTimeout'));
 }
