@@ -2,11 +2,12 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { VideoView, useVideoPlayer, type VideoPlayer } from 'expo-video';
 import { Volume2, VolumeX } from 'lucide-react-native';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Animated,
   Easing,
   PanResponder,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -44,6 +45,16 @@ function CarouselVideoOverlay({
   const player = useVideoPlayer(uri, (instance) => {
     instance.loop = true;
     instance.muted = muted;
+    if (Platform.OS !== 'web') {
+      try {
+        instance.bufferOptions = {
+          preferredForwardBufferDuration: 2,
+          maxBufferBytes: 6 * 1024 * 1024,
+        };
+      } catch {
+        // Ignore unsupported buffer options on older runtimes.
+      }
+    }
     if (active) {
       instance.play();
     }
@@ -89,7 +100,6 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
 
   const [scaleAnim] = useState(() => new Animated.Value(1));
   const [txAnim] = useState(() => new Animated.Value(0));
-  const elapsedRef = useRef(0);
 
   const count = props.items.length;
   const safeIndex = count > 0 ? ((index % count) + count) % count : 0;
@@ -100,7 +110,7 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
     current.remoteVideoUrl.startsWith('https://')
       ? current.remoteVideoUrl
       : null;
-  const hasVideoPreview = Boolean(props.active && remoteVideoUrl);
+  const hasVideoPreview = Boolean(remoteVideoUrl);
 
   useEffect(() => {
     if (!props.active || reduceMotion || hasVideoPreview) {
@@ -146,19 +156,11 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
 
   useEffect(() => {
     if (!props.active || hasVideoPreview || count <= 1) return;
-    const timer = setInterval(() => {
-      elapsedRef.current += 500;
-      if (elapsedRef.current >= SLIDE_INTERVAL_MS) {
-        elapsedRef.current = 0;
-        setIndex((prev) => (prev + 1) % count);
-      }
-    }, 500);
-    return () => clearInterval(timer);
-  }, [props.active, hasVideoPreview, count]);
-
-  useEffect(() => {
-    elapsedRef.current = 0;
-  }, [safeIndex]);
+    const timer = setTimeout(() => {
+      setIndex((prev) => (prev + 1) % count);
+    }, SLIDE_INTERVAL_MS);
+    return () => clearTimeout(timer);
+  }, [props.active, hasVideoPreview, count, safeIndex]);
 
   const t = useT();
   const locale = useLocale();
@@ -206,7 +208,7 @@ export function ReferenceTemplateCarousel(props: ReferenceTemplateCarouselProps)
               style={StyleSheet.absoluteFill}
               contentFit="cover"
               contentPosition="top"
-              cachePolicy="disk"
+              cachePolicy="memory-disk"
               enforceEarlyResizing
             />
           </Animated.View>

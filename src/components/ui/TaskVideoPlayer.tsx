@@ -49,6 +49,7 @@ interface TaskVideoPlayerProps {
   showAmbientBackdrop?: boolean;
   initialDurationSec?: number | null;
   suspended?: boolean;
+  suppressTimeUpdates?: boolean;
   onVideoSize?: (size: { width: number; height: number }) => void;
   onCacheInvalidated?: () => void;
   onPlaybackSnapshot?: (snapshot: TaskVideoPlaybackSnapshot) => void;
@@ -75,6 +76,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
     showAmbientBackdrop = true,
     initialDurationSec = null,
     suspended = false,
+    suppressTimeUpdates = false,
     onVideoSize,
     onCacheInvalidated,
     onPlaybackSnapshot,
@@ -96,6 +98,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
   const onPlaybackSnapshotRef = useRef(onPlaybackSnapshot);
   const onControlsReadyRef = useRef(onControlsReady);
   const suspendedRef = useRef(Boolean(suspended));
+  const suppressTimeUpdatesRef = useRef(Boolean(suppressTimeUpdates));
   const prevSuspendedRef = useRef(Boolean(suspended));
   const wasPlayingBeforeSuspendRef = useRef(false);
   const initialDurationRef = useRef(initialDurationSec);
@@ -113,7 +116,14 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
     onPlaybackSnapshotRef.current = onPlaybackSnapshot;
     onControlsReadyRef.current = onControlsReady;
     initialDurationRef.current = initialDurationSec;
-  }, [onCacheInvalidated, onPlaybackSnapshot, onControlsReady, initialDurationSec]);
+    suppressTimeUpdatesRef.current = Boolean(suppressTimeUpdates);
+  }, [
+    onCacheInvalidated,
+    onPlaybackSnapshot,
+    onControlsReady,
+    initialDurationSec,
+    suppressTimeUpdates,
+  ]);
 
   const emitSnapshot = useCallback((patch?: Partial<TaskVideoPlaybackSnapshot>) => {
     const next: TaskVideoPlaybackSnapshot = {
@@ -326,6 +336,7 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
 
     const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
       if (cancelled) return;
+      const nextTime = readFiniteNonNegative(currentTime, snapshotRef.current.currentTime);
       let resolvedDuration = snapshotRef.current.duration;
       try {
         resolvedDuration = resolveVideoDurationSeconds(
@@ -335,8 +346,15 @@ export function TaskVideoPlayer(props: TaskVideoPlayerProps) {
       } catch {
         // Ignore if native player released.
       }
+      if (suppressTimeUpdatesRef.current && resolvedDuration === snapshotRef.current.duration) {
+        snapshotRef.current = {
+          ...snapshotRef.current,
+          currentTime: nextTime,
+        };
+        return;
+      }
       emitSnapshot({
-        currentTime: readFiniteNonNegative(currentTime, snapshotRef.current.currentTime),
+        currentTime: nextTime,
         duration: resolvedDuration,
       });
     });

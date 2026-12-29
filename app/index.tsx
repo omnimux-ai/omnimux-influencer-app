@@ -54,6 +54,7 @@ import {
   resolveHomeStickyTopPadding,
   type HomeCategoryBarAnchor,
 } from '@/domain/influencer/home-scroll';
+import { collectImageSourcePrefetchUrls } from '@/domain/influencer/catalog-image-prefetch';
 import {
   buildTemplateRefVideo,
   chunkTemplateRows,
@@ -178,7 +179,7 @@ const HomeTemplateCard = memo(function HomeTemplateCard({
         style={StyleSheet.absoluteFill}
         contentFit="cover"
         contentPosition="top"
-        cachePolicy="disk"
+        cachePolicy="memory-disk"
         enforceEarlyResizing
         recyclingKey={item.id}
       />
@@ -327,6 +328,7 @@ export default function HomeScreen() {
   const [isCategoryBarSticky, setIsCategoryBarSticky] = useState(false);
   const [stickyInitialScrollX, setStickyInitialScrollX] = useState(0);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [backToTopMounted, setBackToTopMounted] = useState(false);
   const [isRecentWorksVisible, setIsRecentWorksVisible] = useState(true);
   const [autoplayReady, setAutoplayReady] = useState(false);
 
@@ -350,6 +352,7 @@ export default function HomeScreen() {
   const stickyThresholdRef = useRef<number | null>(null);
   const isStickyRef = useRef(false);
   const showBackToTopRef = useRef(false);
+  const prefetchedExploreUrlsRef = useRef<Set<string>>(new Set());
   const isRecentWorksVisibleRef = useRef(true);
   const stickyScrollSyncedRef = useRef(false);
 
@@ -494,6 +497,9 @@ export default function HomeScreen() {
       }
       if (next.showBackToTop !== showBackToTopRef.current) {
         showBackToTopRef.current = next.showBackToTop;
+        if (next.showBackToTop) {
+          setBackToTopMounted(true);
+        }
         setShowBackToTop(next.showBackToTop);
       }
       const nextRecentVisible = nextScrollY <= HOME_RECENT_WORKS_VISIBLE_MAX_Y;
@@ -563,7 +569,11 @@ export default function HomeScreen() {
         toValue: 0,
         duration: 120,
         useNativeDriver: true,
-      }).start();
+      }).start(({ finished }) => {
+        if (finished && !showBackToTopRef.current) {
+          setBackToTopMounted(false);
+        }
+      });
       return;
     }
     Animated.parallel([
@@ -585,7 +595,11 @@ export default function HomeScreen() {
         easing: Easing.out(Easing.ease),
         useNativeDriver: true,
       }),
-    ]).start();
+    ]).start(({ finished }) => {
+      if (finished && !showBackToTopRef.current) {
+        setBackToTopMounted(false);
+      }
+    });
   }, [showBackToTop, reduceMotion, backToTopOpacity, backToTopTranslateY, backToTopScale]);
 
   const handleBodyLayout = useCallback(
@@ -736,6 +750,18 @@ export default function HomeScreen() {
     [activeCategory, baseTemplates, favoriteCatalogTemplates],
   );
   const templateRows = useMemo(() => chunkTemplateRows(filteredTemplates, 2), [filteredTemplates]);
+
+  useEffect(() => {
+    if (!focused || filteredTemplates.length === 0) return;
+    const urls = collectImageSourcePrefetchUrls(
+      filteredTemplates.slice(0, 18).map((item) => item.coverAsset),
+      prefetchedExploreUrlsRef.current,
+      12,
+    );
+    if (urls.length > 0) {
+      void Image.prefetch(urls, 'memory-disk').catch(() => undefined);
+    }
+  }, [focused, filteredTemplates]);
 
   const rawSharedTemplateId = Array.isArray(sharedTemplateParam)
     ? sharedTemplateParam[0]
@@ -1655,36 +1681,38 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
-      <Animated.View
-        pointerEvents={showBackToTop ? 'box-none' : 'none'}
-        accessibilityElementsHidden={!showBackToTop}
-        importantForAccessibility={showBackToTop ? 'auto' : 'no-hide-descendants'}
-        style={[
-          styles.backToTopWrap,
-          {
-            bottom: Math.max(insets.bottom + 16, 24),
-            opacity: backToTopOpacity,
-            transform: [{ translateY: backToTopTranslateY }, { scale: backToTopScale }],
-          },
-        ]}
-      >
-        <SpringPressable
-          accessibilityRole="button"
-          accessibilityLabel={t('home.scrollToTopA11y')}
-          hitSlop={6}
-          haptic
-          disabled={!showBackToTop}
-          onPress={handleScrollToTop}
+      {showBackToTop || backToTopMounted ? (
+        <Animated.View
+          pointerEvents={showBackToTop ? 'box-none' : 'none'}
+          accessibilityElementsHidden={!showBackToTop}
+          importantForAccessibility={showBackToTop ? 'auto' : 'no-hide-descendants'}
+          style={[
+            styles.backToTopWrap,
+            {
+              bottom: Math.max(insets.bottom + 16, 24),
+              opacity: backToTopOpacity,
+              transform: [{ translateY: backToTopTranslateY }, { scale: backToTopScale }],
+            },
+          ]}
         >
-          <GlassSurface
-            variant="floating"
-            allowLiquidGlass={false}
-            style={styles.backToTopBtn}
+          <SpringPressable
+            accessibilityRole="button"
+            accessibilityLabel={t('home.scrollToTopA11y')}
+            hitSlop={6}
+            haptic
+            disabled={!showBackToTop}
+            onPress={handleScrollToTop}
           >
-            <ArrowUp size={20} color={COLORS.textPrimary} strokeWidth={2.2} />
-          </GlassSurface>
-        </SpringPressable>
-      </Animated.View>
+            <GlassSurface
+              variant="floating"
+              allowLiquidGlass={false}
+              style={styles.backToTopBtn}
+            >
+              <ArrowUp size={20} color={COLORS.textPrimary} strokeWidth={2.2} />
+            </GlassSurface>
+          </SpringPressable>
+        </Animated.View>
+      ) : null}
 
       {/* Work Preview Sheet */}
       <WorkPreviewModal

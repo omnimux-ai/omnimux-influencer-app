@@ -945,14 +945,29 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                 ]}
               >
                 <View style={styles.recipeMediaBox}>
-                  <MediaSlotPreview
-                    imageSource={
-                      variant
-                        ? (asset.variants.find((v) => v.key === variant)?.imageUrl ?? asset.imageUrl ?? asset.variants[0]?.imageUrl)
-                        : (asset.imageUrl ?? asset.variants.find((v) => v.key === asset.defaultVariant)?.imageUrl ?? asset.variants[0]?.imageUrl)
-                    }
-                    emptyKind="image"
-                  />
+                  {(() => {
+                    const liveImageUrl = variant
+                      ? (asset.variants.find((v) => v.key === variant)?.imageUrl ??
+                        asset.imageUrl ??
+                        asset.variants[0]?.imageUrl)
+                      : (asset.imageUrl ??
+                        asset.variants.find((v) => v.key === asset.defaultVariant)?.imageUrl ??
+                        asset.variants[0]?.imageUrl);
+                    return liveImageUrl ? (
+                      <Image
+                        source={{ uri: liveImageUrl }}
+                        accessibilityLabel=""
+                        style={styles.recipeImg}
+                        contentFit="cover"
+                        contentPosition="top"
+                        cachePolicy="memory-disk"
+                        enforceEarlyResizing
+                        recyclingKey={item.card.asset.id}
+                      />
+                    ) : (
+                      <MediaSlotPreview emptyKind="image" />
+                    );
+                  })()}
                 </View>
                 <View style={styles.recipeNameRow}>
                   {isDefault ? (
@@ -1057,7 +1072,7 @@ export function RemakeStyleDock(props: RemakeStyleDockProps) {
                   style={styles.recipeImg}
                   contentFit="cover"
                   contentPosition="top"
-                  cachePolicy="disk"
+                  cachePolicy="memory-disk"
                   enforceEarlyResizing
                   recyclingKey={preset.id}
                 />

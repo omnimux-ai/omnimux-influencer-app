@@ -37,9 +37,11 @@ import {
   resolveRemakeFromTaskPlan,
   resolveRemoteTaskVideoUri,
   resolveTaskMediaAspectRatio,
+  resolveVideoThumbnailCacheKey,
   shouldPreferVideoFirstFramePreview,
 } from '@/domain/influencer/work-preview';
 import { useLocale, useT } from '@/i18n';
+import { getCachedThumbnailResult } from '@/services/media/video-thumbnail-service';
 import { verifyCachedWorkFileExists } from '@/services/storage/work-media-cache-storage';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -139,7 +141,16 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
     typeof task?.cached_image_uri === 'string' && task.cached_image_uri.trim().startsWith('file://')
       ? task.cached_image_uri.trim()
       : null;
+  const thumbCacheKey = task ? resolveVideoThumbnailCacheKey(task) : null;
+  const cachedExtractedThumb =
+    preferFirstFrame && task
+      ? (getCachedThumbnailResult(thumbCacheKey ?? '')?.source ??
+        (playableVideoUri ? getCachedThumbnailResult(playableVideoUri)?.source : null) ??
+        (remoteVideoUri ? getCachedThumbnailResult(remoteVideoUri)?.source : null) ??
+        null)
+      : null;
   const posterSource = preferFirstFrame ? null : (cachedPosterSource ?? task?.image_uri ?? null);
+  const videoPosterSource = preferFirstFrame ? cachedExtractedThumb : posterSource;
   const cachedMultiviewSource =
     typeof task?.cached_multiview_uri === 'string' &&
     task.cached_multiview_uri.trim().startsWith('file://')
@@ -727,7 +738,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
             : null
         }
         authToken={token}
-        posterSource={posterSource}
+        posterSource={videoPosterSource}
         aspectRatio={effectiveRatio}
         durationSec={task?.duration_sec ?? null}
         title={localizedTitle}

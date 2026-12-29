@@ -10,9 +10,28 @@ import { useT } from '@/i18n';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';
-import { GlassSurface } from './GlassSurface';
 import { SpringPressable } from './SpringPressable';
 import { useSafeBack } from './useSafeBack';
+
+function OverlayHeaderCreditsPill({ onPress }: { onPress: () => void }) {
+  const accent = useThemeAccent();
+  const t = useT();
+  const isGuest = useAuthStore((s) => s.isGuest);
+  const credits = useAuthStore((s) => s.credits);
+
+  return (
+    <SpringPressable
+      accessibilityRole="button"
+      accessibilityLabel={t('currency.topUp')}
+      haptic
+      onPress={onPress}
+      style={styles.creditPill}
+    >
+      <Gem size={14} color={accent.primary} strokeWidth={2} />
+      <Text style={styles.creditText}>{isGuest ? 0 : credits}</Text>
+    </SpringPressable>
+  );
+}
 
 interface OverlayHeaderProps {
   title: string;
@@ -28,10 +47,7 @@ interface OverlayHeaderProps {
 
 export function OverlayHeader(props: OverlayHeaderProps) {
   const insets = useSafeAreaInsets();
-  const accent = useThemeAccent();
   const t = useT();
-  const isGuest = useAuthStore((s) => s.isGuest);
-  const credits = useAuthStore((s) => s.credits);
   const safeBack = useSafeBack(props.fallbackHref ?? '/');
   const lastLeftPressAtRef = useRef<number | null>(null);
 
@@ -49,8 +65,7 @@ export function OverlayHeader(props: OverlayHeaderProps) {
   };
 
   return (
-    <GlassSurface
-      variant="chrome"
+    <View
       onLayout={
         props.onHeaderLayout
           ? (event) => props.onHeaderLayout?.(event.nativeEvent.layout.height)
@@ -88,19 +103,10 @@ export function OverlayHeader(props: OverlayHeaderProps) {
         {props.rightAccessory ? (
           props.rightAccessory
         ) : props.showCredits && props.onCreditsPress ? (
-          <SpringPressable
-            accessibilityRole="button"
-            accessibilityLabel={t('currency.topUp')}
-            haptic
-            onPress={props.onCreditsPress}
-            style={styles.creditPill}
-          >
-            <Gem size={14} color={accent.primary} strokeWidth={2} />
-            <Text style={styles.creditText}>{isGuest ? 0 : credits}</Text>
-          </SpringPressable>
+          <OverlayHeaderCreditsPill onPress={props.onCreditsPress} />
         ) : null}
       </View>
-    </GlassSurface>
+    </View>
   );
 }
 
@@ -112,6 +118,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingBottom: 10,
+    backgroundColor: COLORS.bgApp,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: COLORS.borderLight,
   },

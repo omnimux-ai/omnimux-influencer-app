@@ -11,7 +11,6 @@ import {
   STYLE_FILMSTRIP_COUNT,
   buildFilmstripSampleTimes,
   clampFrameTimeSec,
-  detectImageFormatFromHeader,
 } from '@/domain/influencer/style-extract';
 
 export interface FilmstripFrame {
@@ -114,19 +113,21 @@ export async function captureNativeVideoFrameToFile(
     const srcUri = saved.uri.startsWith('file://') ? saved.uri : `file://${saved.uri}`;
     const srcFile = new File(srcUri);
     intermediateFile = srcFile;
-    const bytes = await srcFile.bytes();
-    if (!bytes || bytes.byteLength === 0) {
+    const srcInfo = srcFile.info();
+    const byteLength =
+      typeof srcInfo.size === 'number' && srcInfo.size > 0 ? srcInfo.size : srcFile.size;
+    if (!srcInfo.exists || byteLength <= 0) {
       throw new Error('截取画面为空，请更换时间点重试');
     }
-    const { ext, mimeType } = detectImageFormatFromHeader(bytes);
-    const destFile = new File(Paths.cache, `${cacheKey}.${ext}`);
+    const destFile = new File(Paths.cache, `${cacheKey}.jpg`);
     destUri = destFile.uri;
-    await destFile.write(bytes);
+    await srcFile.move(destFile, { overwrite: true });
+    intermediateFile = null;
     return {
       uri: destFile.uri,
       fileName: destFile.name,
-      mimeType,
-      bytes: bytes.byteLength,
+      mimeType: 'image/jpeg',
+      bytes: byteLength,
       timeSec: safeTime,
     };
   } finally {
@@ -274,14 +275,50 @@ async function renderWebVideoFrameCanvas(
   return canvas;
 }
 
+function resolveReusableWebVideo(
+  sourceUri: string,
+  sourceVideo?: HTMLVideoElement | null,
+): HTMLVideoElement | null {
+  if (
+    sourceVideo &&
+    sourceVideo.readyState >= 2 &&
+    sourceVideo.videoWidth > 0 &&
+    sourceVideo.videoHeight > 0
+  ) {
+    return sourceVideo;
+  }
+  if (typeof document === 'undefined') return null;
+  const candidates = document.querySelectorAll('video');
+  for (const candidate of candidates) {
+    const src = candidate.currentSrc || candidate.src || '';
+    if (
+      src === sourceUri &&
+      candidate.readyState >= 2 &&
+      candidate.videoWidth > 0 &&
+      candidate.videoHeight > 0
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 export async function generateWebFilmstrip(
   sourceUri: string,
   durationSec: number,
   count: number = STYLE_FILMSTRIP_COUNT,
+  sourceVideo?: HTMLVideoElement | null,
 ): Promise<FilmstripFrame[]> {
   const times = buildFilmstripSampleTimes(durationSec, count);
   if (times.length === 0) return [];
-  const { video, cleanup } = await loadWebVideoElement(sourceUri);
+  const reusable = resolveReusableWebVideo(sourceUri, sourceVideo);
+  const owned = reusable ? null : await loadWebVideoElement(sourceUri);
+  const video = reusable ?? owned!.video;
+  const prevTime = reusable ? video.currentTime : 0;
+  const wasPaused = reusable ? video.paused : true;
+  if (reusable && !wasPaused) {
+    video.pause();
+  }
   try {
     const resolvedDur =
       Number.isFinite(video.duration) && video.duration > 0 ? video.duration : durationSec;
@@ -296,7 +333,18 @@ export async function generateWebFilmstrip(
     }
     return frames;
   } finally {
-    cleanup();
+    if (owned) {
+      owned.cleanup();
+    } else if (reusable) {
+      try {
+        video.currentTime = prevTime;
+        if (!wasPaused) {
+          void video.play().catch(() => undefined);
+        }
+      } catch {
+        // Ignore restore errors on detached video nodes.
+      }
+    }
   }
 }
 
@@ -305,8 +353,16 @@ export async function captureWebVideoFrameToFile(
   timeSec: number,
   durationSec: number,
   maxWidth: number = 1080,
+  sourceVideo?: HTMLVideoElement | null,
 ): Promise<CapturedFrameFile> {
-  const { video, cleanup } = await loadWebVideoElement(sourceUri);
+  const reusable = resolveReusableWebVideo(sourceUri, sourceVideo);
+  const owned = reusable ? null : await loadWebVideoElement(sourceUri);
+  const video = reusable ?? owned!.video;
+  const prevTime = reusable ? video.currentTime : 0;
+  const wasPaused = reusable ? video.paused : true;
+  if (reusable && !wasPaused) {
+    video.pause();
+  }
   try {
     const resolvedDur =
       Number.isFinite(video.duration) && video.duration > 0 ? video.duration : durationSec;
@@ -338,6 +394,17 @@ export async function captureWebVideoFrameToFile(
       timeSec: safeTime,
     };
   } finally {
-    cleanup();
+    if (owned) {
+      owned.cleanup();
+    } else if (reusable) {
+      try {
+        video.currentTime = prevTime;
+        if (!wasPaused) {
+          void video.play().catch(() => undefined);
+        }
+      } catch {
+        // Ignore restore errors on detached video nodes.
+      }
+    }
   }
 }

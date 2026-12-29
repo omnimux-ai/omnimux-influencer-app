@@ -398,3 +398,24 @@ export function resolveAmbientMediaLoadingState(params: {
   }
   return { showPlaceholder: true, isLoading: true };
 }
+
+/**
+ * Keeps the sharp cover image visible for both `cover` and `contain` fullscreen
+ * video previews until the video reports its first decoded frame, avoiding a
+ * blurred backdrop/spinner flash during initial remote buffering.
+ */
+export function shouldShowTemplateSharpCover(params: {
+  shouldMountVideo: boolean;
+  videoFirstFrameReady: boolean;
+}): boolean {
+  return !(params.shouldMountVideo && params.videoFirstFrameReady);
+}
+
+/**
+ * Cover-fit `AmbientMediaImage` instances never depend on measured container or
+ * media aspect ratios, so skipping `onLayout`/`onLoad` dimension state updates
+ * eliminates two wasted React re-renders per feed card.
+ */
+export function shouldMeasureAmbientImageDimensions(fit: 'cover' | 'ambient-contain'): boolean {
+  return fit === 'ambient-contain';
+}

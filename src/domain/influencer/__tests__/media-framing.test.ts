@@ -15,6 +15,8 @@ import {
   resolveVerticalPagerIndex,
   resolveVideoTrackDimensions,
   resolveWorkPreviewMeasuredRatio,
+  shouldMeasureAmbientImageDimensions,
+  shouldShowTemplateSharpCover,
 } from '../media-framing';
 import { isGarmentOrDiagramStylingSlot } from '../styling';
 
@@ -557,11 +559,14 @@ describe('no-letterbox preview contract across App and H5', () => {
     const templateModalSrc = await readRepoText('src/components/ui/TemplateVideoPreviewModal.tsx');
     expect(templateModalSrc).toContain('resolveFullscreenMediaFit');
     expect(templateModalSrc).toContain('styles.ambientBackdrop');
-    expect(templateModalSrc).toContain("videoFit === 'contain'");
+    expect(templateModalSrc).toContain('shouldShowTemplateSharpCover');
     expect(templateModalSrc).toContain('useVideoNaturalSize');
     expect(templateModalSrc).toContain('setRenderedVideoUrl(null)');
     expect(templateModalSrc).toContain('resolveTemplateModalPlaybackState');
     expect(templateModalSrc).toContain('setPlaybackState(INITIAL_TEMPLATE_MODAL_PLAYBACK_STATE)');
+    expect(templateModalSrc).toContain('recyclingKey={`bg:${template.id}`}');
+    expect(templateModalSrc).toContain('recyclingKey={`fg:${template.id}`}');
+    expect(templateModalSrc).toContain('FullscreenVideoPrebuffer');
 
     const videoSizeHookSrc = await readRepoText('src/components/ui/useVideoNaturalSize.ts');
     expect(videoSizeHookSrc).toContain('resolveVideoTrackDimensions');
@@ -707,16 +712,40 @@ describe('AmbientMediaImage remote loading placeholder contracts', () => {
     ).toEqual({ showPlaceholder: false, isLoading: false });
   });
 
-  it('wires darkroom tokens, reduceMotion, error exit, and double-spinner prevention in AmbientMediaImage callers', async () => {
+  it('keeps sharp cover visible for contain previews until first video frame and skips cover layout measuring', () => {
+    expect(
+      shouldShowTemplateSharpCover({
+        shouldMountVideo: false,
+        videoFirstFrameReady: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowTemplateSharpCover({
+        shouldMountVideo: true,
+        videoFirstFrameReady: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowTemplateSharpCover({
+        shouldMountVideo: true,
+        videoFirstFrameReady: true,
+      }),
+    ).toBe(false);
+
+    expect(shouldMeasureAmbientImageDimensions('cover')).toBe(false);
+    expect(shouldMeasureAmbientImageDimensions('ambient-contain')).toBe(true);
+  });
+
+  it('wires darkroom tokens, static loading placeholder, memory-disk caching, error exit, and double-spinner prevention', async () => {
     const ambientSrc = await readRepoText('src/components/ui/AmbientMediaImage.tsx');
-    const a11yHookSrc = await readRepoText('src/components/ui/useAccessibilityPrefs.ts');
     expect(ambientSrc).toContain('isRemoteMediaSource');
     expect(ambientSrc).toContain('resolveAmbientMediaLoadingState');
+    expect(ambientSrc).toContain('shouldMeasureAmbientImageDimensions');
+    expect(ambientSrc).toContain("cachePolicy = 'memory-disk'");
     expect(ambientSrc).toContain('COLORS.surfaceControl');
     expect(ambientSrc).toContain('COLORS.surfaceTile');
-    expect(ambientSrc).toContain('useAccessibilityPrefs');
-    expect(a11yHookSrc).toContain('AccessibilityInfo.isReduceMotionEnabled');
-    expect(ambientSrc).toContain('useNativeDriver: true');
+    expect(ambientSrc).not.toContain('Animated.loop');
+    expect(ambientSrc).not.toContain('ActivityIndicator');
     expect(ambientSrc).toContain("status: 'loaded'");
     expect(ambientSrc).toContain("status: 'error'");
 
@@ -728,5 +757,31 @@ describe('AmbientMediaImage remote loading placeholder contracts', () => {
 
     const worksSrc = await readRepoText('app/works.tsx');
     expect(worksSrc).toMatch(/opacity=\{0\.35\}\s+loadingPlaceholder="none"/);
+  });
+
+  it('guards video viewer 10Hz isolation, scrubber duration upgrade, carousel pause, and opaque headers', async () => {
+    const [viewerSrc, playerSrc, scrubberSrc, carouselSrc, overlayHeaderSrc] = await Promise.all([
+      readRepoText('src/components/ui/FullscreenVideoViewer.tsx'),
+      readRepoText('src/components/ui/TaskVideoPlayer.tsx'),
+      readRepoText('src/components/ui/VideoFrameScrubber.tsx'),
+      readRepoText('src/components/ui/ReferenceTemplateCarousel.tsx'),
+      readRepoText('src/components/ui/OverlayHeader.tsx'),
+    ]);
+
+    expect(viewerSrc).toContain('FullscreenVideoTimeControls');
+    expect(viewerSrc).toContain('suppressTimeUpdates={!chromeVisible}');
+    expect(playerSrc).toContain('suppressTimeUpdatesRef');
+
+    expect(scrubberSrc).toContain('filmstripLoadStateRef');
+    expect(scrubberSrc).toContain('releaseFilmstripFrames(frames)');
+    expect(scrubberSrc).toContain('bufferOptions');
+    expect(scrubberSrc).toContain('translateX');
+
+    expect(carouselSrc).toContain('const hasVideoPreview = Boolean(remoteVideoUrl);');
+    expect(carouselSrc).not.toContain('setInterval(');
+    expect(carouselSrc).toContain('bufferOptions');
+
+    expect(overlayHeaderSrc).toContain('OverlayHeaderCreditsPill');
+    expect(overlayHeaderSrc).not.toContain('GlassSurface');
   });
 });

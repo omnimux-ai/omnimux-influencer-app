@@ -6,22 +6,15 @@ import {
   type ImageTransition,
 } from 'expo-image';
 import type { VideoThumbnail } from 'expo-video';
-import { memo, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Animated,
-  Easing,
-  StyleSheet,
-  View,
-  type LayoutChangeEvent,
-} from 'react-native';
-import { useAccessibilityPrefs } from '@/components/ui/useAccessibilityPrefs';
+import { memo, useState } from 'react';
+import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import {
   type AmbientMediaLoadingPlaceholderMode,
   isRemoteMediaSource,
   resolveAmbientContainForegroundFit,
   resolveAmbientMediaLoadingState,
   resolveAmbientOverscan,
+  shouldMeasureAmbientImageDimensions,
 } from '@/domain/influencer/media-framing';
 import { COLORS } from '@/theme/tokens';
 
@@ -106,7 +99,7 @@ export const AmbientMediaImage = memo(function AmbientMediaImage(props: AmbientM
     opacity,
     accessibilityLabel,
     recyclingKey,
-    cachePolicy = 'disk',
+    cachePolicy = 'memory-disk',
     enforceEarlyResizing = true,
     priority,
     transition,
@@ -115,6 +108,8 @@ export const AmbientMediaImage = memo(function AmbientMediaImage(props: AmbientM
     onError,
   } = props;
 
+  const isAmbient = fit === 'ambient-contain';
+  const measureDimensions = shouldMeasureAmbientImageDimensions(fit);
   const sourceKey = getSourceIdentityKey(source, recyclingKey);
   const [containerSize, setContainerSize] = useState<{ width: number; height: number } | null>(null);
   const [mediaSize, setMediaSize] = useState<{
@@ -127,8 +122,6 @@ export const AmbientMediaImage = memo(function AmbientMediaImage(props: AmbientM
     key: string;
     status: 'loaded' | 'error';
   } | null>(null);
-  const { reduceMotion } = useAccessibilityPrefs();
-  const pulseAnim = useRef(new Animated.Value(0.65)).current;
 
   const isRemote = isRemoteMediaSource(source);
   const settledStatus = settled && settled.key === sourceKey ? settled.status : 'idle';
@@ -145,32 +138,8 @@ export const AmbientMediaImage = memo(function AmbientMediaImage(props: AmbientM
         ? { duration: 150, effect: 'cross-dissolve' as const }
         : undefined;
 
-  useEffect(() => {
-    if (!showPlaceholder || reduceMotion) {
-      pulseAnim.setValue(0.65);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 0.92,
-          duration: 850,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 0.38,
-          duration: 850,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [showPlaceholder, reduceMotion, pulseAnim]);
-
   const handleLayout = (event: LayoutChangeEvent) => {
+    if (!measureDimensions) return;
     const { width, height } = event.nativeEvent.layout;
     if (width <= 0 || height <= 0) return;
     setContainerSize((prev) =>
@@ -179,8 +148,6 @@ export const AmbientMediaImage = memo(function AmbientMediaImage(props: AmbientM
         : { width, height },
     );
   };
-
-  const isAmbient = fit === 'ambient-contain';
   const activeMediaSize =
     mediaSize &&
     mediaSize.key === sourceKey &&
@@ -218,7 +185,7 @@ export const AmbientMediaImage = memo(function AmbientMediaImage(props: AmbientM
         hasStudioBackdrop && { backgroundColor: studioBackgroundColor },
         opacity !== undefined && { opacity },
       ]}
-      onLayout={handleLayout}
+      onLayout={measureDimensions ? handleLayout : undefined}
     >
       {showAmbientBackdrop ? (
         <Image
@@ -271,10 +238,12 @@ export const AmbientMediaImage = memo(function AmbientMediaImage(props: AmbientM
             markRemoteKeyLoaded(sourceKey);
           }
           setSettled({ key: sourceKey, status: 'loaded' });
-          const w = event.source?.width;
-          const h = event.source?.height;
-          if (w && h) {
-            setMediaSize({ source, key: sourceKey, width: w, height: h });
+          if (measureDimensions) {
+            const w = event.source?.width;
+            const h = event.source?.height;
+            if (w && h) {
+              setMediaSize({ source, key: sourceKey, width: w, height: h });
+            }
           }
           onLoad?.(event);
         }}
@@ -285,8 +254,7 @@ export const AmbientMediaImage = memo(function AmbientMediaImage(props: AmbientM
       />
       {showPlaceholder ? (
         <View key="loading-placeholder" pointerEvents="none" style={styles.loadingPlaceholder}>
-          <Animated.View style={[styles.loadingSheen, { opacity: pulseAnim }]} />
-          <ActivityIndicator size="small" color={COLORS.textMuted} />
+          <View style={styles.loadingSheen} />
         </View>
       ) : null}
     </View>
@@ -319,5 +287,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: COLORS.surfaceTile,
+    opacity: 0.45,
   },
 });
