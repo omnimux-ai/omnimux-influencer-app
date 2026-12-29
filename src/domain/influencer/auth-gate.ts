@@ -329,13 +329,14 @@ const TRANSIENT_AUTH_NETWORK_NEEDLES: readonly string[] = [
   'network connection was lost',
   'fetch failed',
   'network request failed',
-  'load failed',
   '似乎已断开与互联网的连接',
   'the internet connection appears to be offline',
   'socket is not connected',
   'connection reset',
-  'nsurlerrordomain',
 ];
+
+const LOAD_FAILED_RE = /\bload failed\b/i;
+const NSURL_TRANSIENT_DISCONNECT_RE = /nsurlerrordomain[^\n\d-]{0,16}(?:code\s*=?\s*|error\s+)?(-1005|-1009|-1004)\b/i;
 
 /**
  * Matches pre-response transport disconnects (such as iOS dropping a backgrounded keep-alive socket)
@@ -353,7 +354,11 @@ export function isTransientAuthNetworkError(err: unknown): boolean {
   ) {
     return false;
   }
-  if (err instanceof Error && err.name === 'AbortError') {
+  if (
+    typeof err === 'object' &&
+    'name' in err &&
+    (err as { name?: unknown }).name === 'AbortError'
+  ) {
     return false;
   }
   const rawMessage =
@@ -368,7 +373,11 @@ export function isTransientAuthNetworkError(err: unknown): boolean {
   if (!lower) {
     return false;
   }
-  return TRANSIENT_AUTH_NETWORK_NEEDLES.some((needle) => lower.includes(needle));
+  return (
+    TRANSIENT_AUTH_NETWORK_NEEDLES.some((needle) => lower.includes(needle)) ||
+    LOAD_FAILED_RE.test(lower) ||
+    NSURL_TRANSIENT_DISCONNECT_RE.test(lower)
+  );
 }
 
 /**

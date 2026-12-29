@@ -654,10 +654,18 @@ describe('auth gate domain rules', () => {
     expect(isTransientAuthNetworkError(new Error('The network connection was lost.'))).toBe(true);
     expect(isTransientAuthNetworkError(new TypeError('Network request failed'))).toBe(true);
     expect(isTransientAuthNetworkError(new TypeError('Load failed'))).toBe(true);
+    expect(isTransientAuthNetworkError(new Error('Error Domain=NSURLErrorDomain Code=-1005'))).toBe(true);
+    expect(isTransientAuthNetworkError(new Error('Error Domain=NSURLErrorDomain Code=-1009'))).toBe(true);
 
     expect(isTransientAuthNetworkError(new GatewayError('http_400', 'http_400', 400))).toBe(false);
     expect(isTransientAuthNetworkError(new GatewayError('http_500', 'http_500', 500))).toBe(false);
     expect(isTransientAuthNetworkError(new RequestTimeoutError(12_000))).toBe(false);
+    expect(isTransientAuthNetworkError(new Error('Error Domain=NSURLErrorDomain Code=-1001'))).toBe(false);
+    expect(isTransientAuthNetworkError(new Error('Error Domain=NSURLErrorDomain Code=-999'))).toBe(false);
+    expect(isTransientAuthNetworkError(new Error('Error Domain=NSURLErrorDomain Code=-1202'))).toBe(false);
+    expect(isTransientAuthNetworkError(new Error('upload failed'))).toBe(false);
+    expect(isTransientAuthNetworkError(new Error('payload failed'))).toBe(false);
+    expect(isTransientAuthNetworkError({ name: 'AbortError', message: 'Fetch failed' })).toBe(false);
     const abortErr = new Error('The operation was aborted.');
     abortErr.name = 'AbortError';
     expect(isTransientAuthNetworkError(abortErr)).toBe(false);
@@ -742,7 +750,7 @@ describe('auth gate domain rules', () => {
     ]);
     expect(mobileAuthSrc).toContain('runWithTransientAuthRetry');
     expect(mobileAuthSrc).toContain("'/api/user/auth/wechat-open/app'");
-    expect(mobileAuthSrc).toContain('retryTransientNetwork: true');
+    expect(mobileAuthSrc.match(/retryTransientNetwork:\s*true/g)?.length).toBe(3);
     expect(authStoreSrc).toContain("AppState.currentState === 'background'");
     expect(authStoreSrc).toContain("nextState === 'active'");
   });
