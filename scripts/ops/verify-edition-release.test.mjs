@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -289,9 +289,26 @@ test('checkGlobalLandingAasaPlaceholder rejects a committed real 10-char Team ID
 });
 
 test('CLI --check-env accepts matching edition env and blocks cross-edition mismatch', () => {
+  const globalManifest = JSON.parse(
+    readFileSync(join(WORKTREE_ROOT, 'public', 'version-global.json'), 'utf8'),
+  );
+  const expectedGlobalBuild = String(globalManifest.ios?.buildNumber ?? '');
+  assert.match(expectedGlobalBuild, /^\d+$/);
+
   const okGlobal = spawnSync(
     process.execPath,
-    [CLI, '--cwd', WORKTREE_ROOT, '--edition', 'global', '--check-env', '--bundle-id', 'com.starmiro.app', '--expected-build', '1'],
+    [
+      CLI,
+      '--cwd',
+      WORKTREE_ROOT,
+      '--edition',
+      'global',
+      '--check-env',
+      '--bundle-id',
+      'com.starmiro.app',
+      '--expected-build',
+      expectedGlobalBuild,
+    ],
     { env: { ...process.env, ...VALID_GLOBAL_ENV }, encoding: 'utf8' },
   );
   assert.equal(okGlobal.status, 0, `${okGlobal.stdout}\n${okGlobal.stderr}`);
