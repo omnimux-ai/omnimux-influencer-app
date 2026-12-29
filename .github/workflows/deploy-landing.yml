@@ -60,11 +60,16 @@ jobs:
       - name: Stage landing site and inject AASA Team ID
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          DEPLOY_IOS_UPDATE_URL: ${{ vars.GLOBAL_IOS_UPDATE_URL || secrets.GLOBAL_IOS_UPDATE_URL || '' }}
+          DEPLOY_ANDROID_UPDATE_URL: ${{ vars.GLOBAL_ANDROID_UPDATE_URL || secrets.GLOBAL_ANDROID_UPDATE_URL || '' }}
         run: |
           export STAGE_DIR="$(mktemp -d)"
           echo "STAGE_DIR=$STAGE_DIR" >> "$GITHUB_ENV"
           cp -R landing/. "$STAGE_DIR/"
           cp public/version-global.json "$STAGE_DIR/version-global.json"
+          node scripts/ops/inject-manifest-update-urls.mjs \
+            --manifest "$STAGE_DIR/version-global.json" \
+            --edition global
           node -e '
             const fs = require("node:fs");
             const path = require("node:path");
@@ -150,4 +155,14 @@ jobs:
             echo "::error::version-global.json missing Cache-Control: no-store"
             exit 1
           }
+          TMP_VER="$(mktemp)"
+          curl -fsS -L "${LANDING_ORIGIN}/version-global.json" -o "$TMP_VER"
+          node -e '
+            const fs = require("node:fs");
+            const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (manifest.schemaVersion !== 1 || !manifest.version) {
+              throw new Error("Live version-global.json validation failed");
+            }
+          ' "$TMP_VER"
+          rm -f "$TMP_VER"
           echo "Live version-global.json OK"
