@@ -155,7 +155,7 @@ export const ZH_CN_MESSAGES = {
   'me.deleteAccount': '注销账号',
   'me.deleteAccountBody': '永久注销账号后，您的云端形象、历史作品与剩余星钻将被清空且无法恢复。',
   'me.deleteAccountAppleHint': '如已开通 Apple 自动续费会员，请同时在 iPhone「设置」中取消对应订阅。',
-  'me.deleteAccountOpenWeb': '前往安全中心',
+  'me.deleteAccountOpenWeb': '前往注销页面',
   'me.devDebug': '开发者调试',
   'me.collapse': '收起',
   'me.collapseDevA11y': '收起开发者调试',
