@@ -437,27 +437,20 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
     }
 
     if (providerId === 'wechat') {
-      let fallbackToBrowser = false;
       try {
         const result = await signInWithWeChatNative();
         if (activeSession !== sheetSessionRef.current || !useAuthStore.getState().loginGateOpen) {
           return;
         }
-        if (!result.ok) {
-          if (result.fallbackToBrowser) {
-            fallbackToBrowser = true;
-          } else if (!result.cancelled && result.error) {
-            setAuthFeedback({ kind: 'error', text: result.error });
-          }
+        if (!result.ok && !result.cancelled && result.error) {
+          setAuthFeedback({ kind: 'error', text: result.error });
         }
       } finally {
-        if (!fallbackToBrowser && activeSession === sheetSessionRef.current) {
+        if (activeSession === sheetSessionRef.current) {
           setActiveProvider((prev) => (prev === 'wechat' ? null : prev));
         }
       }
-      if (!fallbackToBrowser || useAuthStore.getState().loginBusy) {
-        return;
-      }
+      return;
     }
 
     try {

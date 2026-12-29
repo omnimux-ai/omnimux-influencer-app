@@ -95,6 +95,8 @@ const OPTIONAL_URL_ENV_KEYS = Object.freeze([
 
 const REAL_APPLE_APP_ID_RE = /^[A-Z0-9]{10}\.com\.starmiro\.app$/;
 const AASA_PLACEHOLDER_APP_ID = 'REPLACE_WITH_APPLE_TEAM_ID.com.starmiro.app';
+const WECHAT_APP_ID_RE = /^wx[0-9a-fA-F]{16}$/;
+const WECHAT_SDK_PLUGIN_PATH = './scripts/expo/with-wechat-opensdk.cjs';
 
 function readJsonFile(fullPath, relPath, problems, rulePrefix) {
   if (!existsSync(fullPath)) {
@@ -306,6 +308,21 @@ export function validateReleaseEnv({
         observed: '(set)',
         constraint: `${key} must not be set for the ${edition} edition.`,
         fix: `Unset ${key} when building or validating the ${edition} target.`,
+      });
+    }
+  }
+
+  if (edition === 'cn') {
+    const rawWeChatAppId = typeof env.EXPO_PUBLIC_WECHAT_APP_ID === 'string'
+      ? env.EXPO_PUBLIC_WECHAT_APP_ID.trim()
+      : '';
+    if (!WECHAT_APP_ID_RE.test(rawWeChatAppId)) {
+      problems.push({
+        rule: 'edition-wechat-app-id-invalid',
+        target: `${sourceLabel}.EXPO_PUBLIC_WECHAT_APP_ID`,
+        observed: rawWeChatAppId || '(unset)',
+        constraint: 'CN release environment must set EXPO_PUBLIC_WECHAT_APP_ID matching /^wx[0-9a-fA-F]{16}$/.',
+        fix: 'Set EXPO_PUBLIC_WECHAT_APP_ID to the CN WeChat mobile App ID.',
       });
     }
   }
@@ -534,6 +551,55 @@ export function checkResolvedExpoConfig({
           fix: `Guard "${value}" strictly to the matching edition in app.config.ts.`,
         });
       }
+    }
+  }
+
+  if (edition === 'cn') {
+    const hasWeChatUrlScheme = urlTypes.some((entry) => {
+      const urlName = typeof entry?.CFBundleURLName === 'string' ? entry.CFBundleURLName : '';
+      const schemes = Array.isArray(entry?.CFBundleURLSchemes) ? entry.CFBundleURLSchemes : [];
+      return (
+        urlName.toLowerCase() === 'weixin' &&
+        schemes.some((scheme) => WECHAT_APP_ID_RE.test(String(scheme ?? '')))
+      );
+    });
+    if (!hasWeChatUrlScheme) {
+      problems.push({
+        rule: 'expo-config-missing-cn-wechat-url-scheme',
+        target: `${sourceLabel}.ios.infoPlist.CFBundleURLTypes`,
+        observed: JSON.stringify(urlTypes),
+        constraint: 'CN edition must register a CFBundleURLName="weixin" entry with a wx<16hex> URL scheme.',
+        fix: 'Set EXPO_PUBLIC_WECHAT_APP_ID in CN build config so app.config.ts emits the weixin URL type.',
+      });
+    }
+  }
+
+  if (Array.isArray(config.plugins)) {
+    const weChatSdkPlugin = config.plugins.find((entry) => {
+      if (typeof entry === 'string') return entry === WECHAT_SDK_PLUGIN_PATH;
+      return Array.isArray(entry) && entry[0] === WECHAT_SDK_PLUGIN_PATH;
+    });
+    const pluginEnabled = Array.isArray(weChatSdkPlugin)
+      ? weChatSdkPlugin[1]?.enabled !== false
+      : Boolean(weChatSdkPlugin);
+
+    if (edition === 'cn' && (!weChatSdkPlugin || !pluginEnabled)) {
+      problems.push({
+        rule: 'expo-config-missing-cn-wechat-sdk-plugin',
+        target: `${sourceLabel}.plugins`,
+        observed: weChatSdkPlugin ? JSON.stringify(weChatSdkPlugin) : '(missing)',
+        constraint: `CN edition must declare ["${WECHAT_SDK_PLUGIN_PATH}", { "enabled": true }].`,
+        fix: `Enable "${WECHAT_SDK_PLUGIN_PATH}" for !isGlobal in app.config.ts.`,
+      });
+    }
+    if (edition === 'global' && pluginEnabled) {
+      problems.push({
+        rule: 'expo-config-forbidden-global-wechat-sdk-plugin',
+        target: `${sourceLabel}.plugins`,
+        observed: JSON.stringify(weChatSdkPlugin),
+        constraint: `Global edition must disable "${WECHAT_SDK_PLUGIN_PATH}".`,
+        fix: `Pass { enabled: !isGlobal } to "${WECHAT_SDK_PLUGIN_PATH}" in app.config.ts.`,
+      });
     }
   }
 

@@ -204,6 +204,7 @@ const config: ExpoConfig = {
       },
     ],
     'expo-web-browser',
+    ['./scripts/expo/with-wechat-opensdk.cjs', { enabled: !isGlobal }],
   ],
   experiments: {
     typedRoutes: true,

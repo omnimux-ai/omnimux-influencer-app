@@ -25,6 +25,7 @@ const VALID_CN_ENV = {
   EXPO_PUBLIC_PRIVACY_URL: 'https://shuangziyun.cn/privacy',
   EXPO_PUBLIC_TERMS_URL: 'https://shuangziyun.cn/terms',
   EXPO_PUBLIC_ASSOCIATED_DOMAINS: 'applinks:shuangziyun.cn',
+  EXPO_PUBLIC_WECHAT_APP_ID: 'wxf6ba8a3087f98fb8',
   EXPO_PUBLIC_WECHAT_UNIVERSAL_LINK: 'https://shuangziyun.cn/wechat/',
 };
 
@@ -57,10 +58,12 @@ function makeCnConfig(overrides = {}) {
         LSApplicationQueriesSchemes: ['itms-beta', 'weixin', 'weixinULAPI'],
         CFBundleURLTypes: [
           { CFBundleURLName: 'app.xingjingpai', CFBundleURLSchemes: ['xingjingpai'] },
+          { CFBundleURLName: 'weixin', CFBundleURLSchemes: ['wxf6ba8a3087f98fb8'] },
         ],
       },
       ...overrides.ios,
     },
+    plugins: [['./scripts/expo/with-wechat-opensdk.cjs', { enabled: true }]],
     android: {
       package: 'app.xingjingpai',
       ...overrides.android,
@@ -88,6 +91,7 @@ function makeGlobalConfig(overrides = {}) {
       },
       ...overrides.ios,
     },
+    plugins: [['./scripts/expo/with-wechat-opensdk.cjs', { enabled: false }]],
     android: {
       package: 'com.starmiro.app',
       ...overrides.android,
@@ -163,6 +167,7 @@ test('validateReleaseEnv enforces strict CN and Global tuples and blocks cross-e
     env: {
       ...VALID_CN_ENV,
       EXPO_PUBLIC_API_BASE_URL: 'https://omnimux.ai',
+      EXPO_PUBLIC_WECHAT_APP_ID: 'invalid-wechat-id',
       EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: '12345.apps.googleusercontent.com',
       EXPO_PUBLIC_ASSOCIATED_DOMAINS: 'applinks:starmiro.omnimux.ai',
     },
@@ -170,8 +175,18 @@ test('validateReleaseEnv enforces strict CN and Global tuples and blocks cross-e
   assert.equal(badCn.ok, false);
   const cnRules = new Set(badCn.problems.map((p) => p.rule));
   assert.ok(cnRules.has('edition-api-origin-mismatch'));
+  assert.ok(cnRules.has('edition-wechat-app-id-invalid'));
   assert.ok(cnRules.has('edition-forbidden-env-key'));
   assert.ok(cnRules.has('edition-associated-domain-mismatch'));
+
+  const missingCnWeChat = validateReleaseEnv({
+    edition: 'cn',
+    env: Object.fromEntries(
+      Object.entries(VALID_CN_ENV).filter(([k]) => k !== 'EXPO_PUBLIC_WECHAT_APP_ID'),
+    ),
+  });
+  assert.equal(missingCnWeChat.ok, false);
+  assert.ok(missingCnWeChat.problems.some((p) => p.rule === 'edition-wechat-app-id-invalid'));
 });
 
 test('checkResolvedExpoConfig blocks cross-edition bundle IDs, schemes, domains, and missing declarations', () => {
@@ -187,6 +202,7 @@ test('checkResolvedExpoConfig blocks cross-edition bundle IDs, schemes, domains,
   const badGlobal = checkResolvedExpoConfig({
     edition: 'global',
     config: makeGlobalConfig({
+      plugins: [['./scripts/expo/with-wechat-opensdk.cjs', { enabled: true }]],
       ios: {
         bundleIdentifier: 'app.xingjingpai',
         buildNumber: '1',
@@ -212,10 +228,12 @@ test('checkResolvedExpoConfig blocks cross-edition bundle IDs, schemes, domains,
   assert.ok(gr.has('expo-config-forbidden-url-scheme'));
   assert.ok(gr.has('expo-config-forbidden-associated-domain'));
   assert.ok(gr.has('expo-config-missing-global-associated-domain'));
+  assert.ok(gr.has('expo-config-forbidden-global-wechat-sdk-plugin'));
 
   const badCn = checkResolvedExpoConfig({
     edition: 'cn',
     config: makeCnConfig({
+      plugins: [['./scripts/expo/with-wechat-opensdk.cjs', { enabled: false }]],
       ios: {
         bundleIdentifier: 'app.xingjingpai',
         buildNumber: '43',
@@ -236,6 +254,8 @@ test('checkResolvedExpoConfig blocks cross-edition bundle IDs, schemes, domains,
   assert.ok(cr.has('expo-config-forbidden-query-scheme'));
   assert.ok(cr.has('expo-config-forbidden-url-scheme'));
   assert.ok(cr.has('expo-config-forbidden-associated-domain'));
+  assert.ok(cr.has('expo-config-missing-cn-wechat-url-scheme'));
+  assert.ok(cr.has('expo-config-missing-cn-wechat-sdk-plugin'));
 });
 
 test('checkGlobalLandingAasaPlaceholder rejects a committed real 10-char Team ID', () => {

@@ -221,18 +221,21 @@ const NATIVE_AUTH_ERROR_MAP_ZH: readonly (readonly [string, string])[] = [
   ['invalid parameters', '手机号或验证码格式不正确'],
   ['failed to send verification code', '验证码发送失败，请稍后重试'],
   ['invalid credentials', '登录凭据无效或已过期，请重试'],
+  ['wechat login and registration has not been enabled', '当前暂未开放微信登录，请改用手机号验证码或 Apple 登录'],
   ['login and registration has not been enabled', '当前暂未开放该登录方式'],
   ['apple authentication is not enabled', '当前暂未开放 Apple 登录，请使用验证码或网页授权登录'],
   ['apple identity token', 'Apple 登录凭据验证失败，请重试'],
   ['google id token', 'Google 登录凭据验证失败，请重试'],
   ['invalid nonce', 'Apple 登录校验已过期，请重试'],
-  ['wechat authentication is not enabled', '当前暂未开放微信登录，请使用验证码或网页授权登录'],
+  ['wechat authentication is not enabled', '当前暂未开放微信登录，请改用手机号验证码或 Apple 登录'],
+  ['wechat app id is not configured', '当前安装包未配置微信登录参数，请改用手机号验证码或 Apple 登录'],
+  ['wechat native login is unsupported on this platform', '当前设备暂不支持拉起微信登录，请改用手机号验证码登录'],
   ['wechat authorization already in progress', '微信授权正在进行中，请稍候再试'],
-  ['failed to register wechat opensdk', '微信授权初始化失败，请使用验证码或网页授权登录'],
-  ['wechat app is not installed', '未检测到微信客户端，请使用验证码或网页授权登录'],
-  ['wechat opensdk is not linked', '当前版本暂未接入原生微信登录，请使用验证码或网页授权登录'],
-  ['wechat authorization timed out', '微信授权已超时，请重试'],
-  ['failed to open wechat authorization', '拉起微信授权失败，请重试'],
+  ['failed to register wechat opensdk', '微信登录初始化失败，请改用手机号验证码或 Apple 登录'],
+  ['wechat app is not installed', '未检测到微信客户端，请安装微信或改用手机号验证码登录'],
+  ['wechat opensdk is not linked', '当前安装包暂未集成微信登录，请改用手机号验证码或 Apple 登录'],
+  ['wechat authorization timed out', '微信授权已超时，请重试或改用手机号验证码登录'],
+  ['failed to open wechat authorization', '拉起微信失败，请确认已安装微信后重试，或改用手机号验证码登录'],
   ['missing wechat authorization code', '未获取到微信授权凭据，请重试'],
   ['missing wechat authorization state', '微信登录安全校验异常，请重试'],
   ['wechat authorization failed', '微信授权失败，请稍后重试'],
@@ -339,14 +342,52 @@ export function classifyDeviceBrowserResult(
   return 'closed';
 }
 
+const WECHAT_SCHEME_URL_RE = /^wx[0-9a-f]{16}:/i;
+
+export function isWeChatAuthCallbackUrl(
+  url: string | null | undefined,
+  opts?: { appId?: string | null; universalLink?: string | null },
+): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (WECHAT_SCHEME_URL_RE.test(trimmed)) {
+    return true;
+  }
+  const configuredAppId = opts?.appId?.trim().toLowerCase();
+  if (configuredAppId && trimmed.toLowerCase().startsWith(`${configuredAppId}:`)) {
+    return true;
+  }
+  if (/^\/wechat(?:\/|$|\?)/.test(trimmed)) {
+    return true;
+  }
+  const universalLink = opts?.universalLink?.trim();
+  if (universalLink) {
+    try {
+      const configured = new URL(universalLink);
+      const incoming = new URL(trimmed);
+      const basePath = `${configured.pathname.replace(/\/+$/, '')}/`;
+      if (
+        incoming.origin.toLowerCase() === configured.origin.toLowerCase() &&
+        incoming.pathname.startsWith(basePath)
+      ) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed URLs and let Expo Router handle them normally.
+    }
+  }
+  return false;
+}
+
 export function evaluateWeChatNativePrecheck(params: {
   loginBusy: boolean;
   dataMode: 'mock' | 'live';
   appId: string | null;
-}): 'busy' | 'mock' | 'fallback_browser' | 'proceed' {
+}): 'busy' | 'mock' | 'unconfigured' | 'proceed' {
   if (params.loginBusy) return 'busy';
   if (params.dataMode === 'mock') return 'mock';
-  if (!params.appId) return 'fallback_browser';
+  if (!params.appId) return 'unconfigured';
   return 'proceed';
 }
 

@@ -13,6 +13,10 @@ This application depends on third-party open-source packages declared in `packag
 - Zustand (`zustand`, MIT License) — https://github.com/pmndrs/zustand
 - TanStack Query (`@tanstack/react-query`, MIT License) — https://github.com/TanStack/query
 
+### Proprietary Vendor SDKs (Conditionally Linked)
+
+- WeChat OpenSDK for iOS (`WechatOpenSDK-XCFramework`, CocoaPods `~> 2.1.0`) — Owner: Tencent Holdings Limited, Source: https://mp.weixin.qq.com (conditionally linked in China mainland `cn` iOS builds only via `scripts/expo/with-wechat-opensdk.cjs` and `modules/starmiro-wechat-auth`; excluded from `global` builds). Subject to Tencent's WeChat OpenSDK license terms.
+
 ## Third-Party Brand Marks & Open-Source Icons
 
 - Apple Sign in with Apple Logo (`src/components/ui/AuthLoginSheet.tsx`) — Owner: Apple Inc., Source: https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js, Terms: Apple Human Interface Guidelines for Sign in with Apple (https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple). Used strictly to invoke Sign in with Apple without modification.
