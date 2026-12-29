@@ -1,13 +1,23 @@
 {
   "applinks": {
-    "apps": [],
     "details": [
       {
-        "appID": "REPLACE_WITH_APPLE_TEAM_ID.com.starmiro.app",
-        "paths": [
-          "/",
-          "/template/*",
-          "/share/*"
+        "appIDs": [
+          "REPLACE_WITH_APPLE_TEAM_ID.com.starmiro.app"
+        ],
+        "components": [
+          {
+            "/": "/",
+            "comment": "Open home route"
+          },
+          {
+            "/": "/template/*",
+            "comment": "Open shared template"
+          },
+          {
+            "/": "/share/*",
+            "comment": "Open shared link"
+          }
         ]
       }
     ]

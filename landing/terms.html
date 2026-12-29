@@ -5,14 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Terms of Use | Starmiro</title>
   <meta name="theme-color" content="#09090B" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Terms of Use | Starmiro" />
+  <meta property="og:description" content="Terms of Use for Starmiro iOS app and starmiro.omnimux.ai." />
+  <meta property="og:url" content="https://starmiro.omnimux.ai/terms" />
+  <meta name="twitter:card" content="summary" />
   <link rel="canonical" href="https://starmiro.omnimux.ai/terms" />
   <style>
     :root { --bg: #09090B; --border: rgba(255,255,255,0.08); --text: #FAFAFA; --muted: #A1A1AA; --accent: #F29BB5; }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; line-height: 1.65; }
-    .container { max-width: 760px; margin: 0 auto; padding: 32px 24px 64px; }
+    .container { max-width: 760px; margin: 0 auto; padding: max(32px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(64px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
     header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 24px; border-bottom: 1px solid var(--border); margin-bottom: 32px; }
     a { color: var(--accent); text-decoration: none; }
+    a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+    header a, footer a { display: inline-flex; align-items: center; min-height: 44px; }
     .back { color: var(--muted); font-size: 14px; }
     h1 { font-size: 32px; margin: 0 0 8px; letter-spacing: -0.02em; }
     .updated { color: var(--muted); font-size: 14px; margin-bottom: 28px; }
