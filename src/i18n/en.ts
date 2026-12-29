@@ -978,6 +978,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'store.auth.busy': 'Sign-in is already in progress',
   'store.auth.appleMissingCred': 'Missing Apple credential. Please retry.',
   'store.auth.appleUnavailable': 'Native Apple Sign-In is unavailable in this preview. Use Email or Web sign-in.',
+  'store.auth.appleUnavailableCn': 'Native Apple Sign-In is unavailable in this preview. Use SMS code or WeChat sign-in.',
+  'store.auth.browserUnsupported': 'Browser sign-in is not available in this edition. Please use another sign-in method.',
   'store.auth.signedOut': 'Signed out',
   'store.auth.billingSyncFailed': 'Could not sync membership status',
   'store.auth.starterOnce': 'Starter Weekly Pass is limited to first-time subscribers',

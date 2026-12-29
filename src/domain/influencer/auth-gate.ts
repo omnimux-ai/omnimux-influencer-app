@@ -1,4 +1,4 @@
-import type { AppEdition, AppLocale } from './app-edition';
+import { getEditionCapabilitiesFor, type AppEdition, type AppLocale } from './app-edition';
 
 export type LoginGateReason = 'generate' | 'session_expired' | 'account';
 export type AuthIconProviderId = 'apple' | 'google' | 'wechat' | 'browser';
@@ -42,16 +42,28 @@ export function resolveVisibleAuthIconProviders(params: {
   edition?: AppEdition;
 }): AuthIconProviderId[] {
   const edition = params.edition ?? 'cn';
+  const capabilities = getEditionCapabilitiesFor(edition);
+  const includeBrowser = capabilities.supportsBrowserLogin || params.dataMode === 'mock';
   if (edition === 'global') {
+    const list: AuthIconProviderId[] = [];
     if (params.platform === 'ios' || params.dataMode === 'mock') {
-      return ['apple', 'google', 'browser'];
+      list.push('apple');
     }
-    return ['google', 'browser'];
+    list.push('google');
+    if (includeBrowser) {
+      list.push('browser');
+    }
+    return list;
   }
+  const list: AuthIconProviderId[] = [];
   if (params.platform === 'ios' || params.dataMode === 'mock') {
-    return ['apple', 'wechat', 'browser'];
+    list.push('apple');
   }
-  return ['wechat', 'browser'];
+  list.push('wechat');
+  if (includeBrowser) {
+    list.push('browser');
+  }
+  return list;
 }
 
 export interface NativeAuthUserSummary {
@@ -147,6 +159,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 export function parseNativeAuthLoginResponse(
   raw: unknown,
   locale: AppLocale = 'zh-CN',
+  edition: AppEdition = 'cn',
 ): NativeAuthLoginOutcome {
   const root = asRecord(raw);
   const payload = asRecord(root?.data) ?? root;
@@ -204,12 +217,17 @@ export function parseNativeAuthLoginResponse(
       payload.session_token,
   );
   if (looksLikeMfaChallenge) {
+    const supportsBrowser = getEditionCapabilitiesFor(edition).supportsBrowserLogin;
     return {
       kind: 'mfa_required',
       message:
         locale === 'en'
-          ? 'Two-factor authentication is enabled. Please sign in via browser.'
-          : '当前账号已开启双重验证，请使用浏览器授权登录',
+          ? supportsBrowser
+            ? 'Two-factor authentication is enabled. Please sign in via browser.'
+            : 'Two-factor authentication is enabled. Please use another sign-in method or contact support.'
+          : supportsBrowser
+            ? '当前账号已开启双重验证，请使用浏览器授权登录'
+            : '当前账号已开启双重验证，请更换其他登录方式或联系客服',
     };
   }
 
@@ -220,7 +238,7 @@ export function parseNativeAuthLoginResponse(
   );
 }
 
-const NATIVE_AUTH_ERROR_MAP_ZH: readonly (readonly [string, string])[] = [
+export const NATIVE_AUTH_ERROR_MAP_ZH: readonly (readonly [string, string])[] = [
   ['sms authentication is not enabled', '当前暂未开放手机验证码登录，请使用浏览器授权登录'],
   ['email authentication is not enabled', '当前暂未开放邮箱验证码登录，请使用浏览器授权登录'],
   ['google authentication is not enabled', '当前暂未开放 Google 登录，请使用邮箱或浏览器授权登录'],
@@ -293,7 +311,24 @@ const NATIVE_AUTH_ERROR_MAP_EN: readonly (readonly [string, string])[] = [
   ['request_timeout', 'Request timed out. Please try again.'],
 ];
 
-export function formatNativeAuthErrorMessage(err: unknown, locale: AppLocale = 'zh-CN'): string {
+const NATIVE_AUTH_ERROR_OVERRIDES_ZH_NO_BROWSER: Readonly<Record<string, string>> = {
+  'sms authentication is not enabled': '当前暂未开放手机验证码登录，请改用 Apple 或微信登录',
+  'email authentication is not enabled': '当前暂未开放邮箱验证码登录，请改用手机号验证码、Apple 或微信登录',
+  'google authentication is not enabled': '当前暂未开放 Google 登录，请改用手机号验证码、Apple 或微信登录',
+  'two-factor authentication is required': '当前账号已开启双重验证，请更换其他登录方式或联系客服',
+  turnstile: '当前需完成安全校验，请稍后重试或更换其他登录方式',
+  'multiple accounts share this email': '该邮箱关联了多个账号，请更换其他登录方式或联系客服',
+  'apple authentication is not enabled': '当前暂未开放 Apple 登录，请改用手机号验证码或微信登录',
+  http_404: '当前登录方式暂未开放，请改用手机号验证码、Apple 或微信登录',
+  http_501: '当前登录方式暂未开放，请改用手机号验证码、Apple 或微信登录',
+  'invalid url': '当前登录方式暂未开放，请改用手机号验证码、Apple 或微信登录',
+};
+
+export function formatNativeAuthErrorMessage(
+  err: unknown,
+  locale: AppLocale = 'zh-CN',
+  edition: AppEdition = 'cn',
+): string {
   const rawMessage =
     typeof err === 'string'
       ? err
@@ -308,9 +343,17 @@ export function formatNativeAuthErrorMessage(err: unknown, locale: AppLocale = '
       : '';
 
   const haystack = `${rawMessage}\n${code}`.toLowerCase();
+  const supportsBrowser = getEditionCapabilitiesFor(edition).supportsBrowserLogin;
   const table = locale === 'en' ? NATIVE_AUTH_ERROR_MAP_EN : NATIVE_AUTH_ERROR_MAP_ZH;
   for (const [needle, localized] of table) {
     if (haystack.includes(needle)) {
+      if (
+        locale !== 'en' &&
+        !supportsBrowser &&
+        Object.prototype.hasOwnProperty.call(NATIVE_AUTH_ERROR_OVERRIDES_ZH_NO_BROWSER, needle)
+      ) {
+        return NATIVE_AUTH_ERROR_OVERRIDES_ZH_NO_BROWSER[needle];
+      }
       return localized;
     }
   }

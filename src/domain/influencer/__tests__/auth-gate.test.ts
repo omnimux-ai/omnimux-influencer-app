@@ -7,6 +7,7 @@ import {
   classifyDeviceBrowserResult,
   evaluateAuthConsentGate,
   evaluateWeChatNativePrecheck,
+  NATIVE_AUTH_ERROR_MAP_ZH,
   formatNativeAuthErrorMessage,
   isGenericWeChatFallbackName,
   isSessionExpiredError,
@@ -131,8 +132,10 @@ describe('auth gate domain rules', () => {
     expect(resolveVisibleAuthIconProviders({ platform: 'ios', dataMode: 'live' })).toEqual([
       'apple',
       'wechat',
-      'browser',
     ]);
+    expect(resolveVisibleAuthIconProviders({ platform: 'ios', dataMode: 'live' })).not.toContain(
+      'browser',
+    );
     expect(resolveVisibleAuthIconProviders({ platform: 'ios', dataMode: 'mock' })).toEqual([
       'apple',
       'wechat',
@@ -150,12 +153,16 @@ describe('auth gate domain rules', () => {
     ]);
     expect(resolveVisibleAuthIconProviders({ platform: 'android', dataMode: 'live' })).toEqual([
       'wechat',
-      'browser',
     ]);
+    expect(
+      resolveVisibleAuthIconProviders({ platform: 'android', dataMode: 'live' }),
+    ).not.toContain('browser');
     expect(resolveVisibleAuthIconProviders({ platform: 'web', dataMode: 'live' })).toEqual([
       'wechat',
-      'browser',
     ]);
+    expect(resolveVisibleAuthIconProviders({ platform: 'web', dataMode: 'live' })).not.toContain(
+      'browser',
+    );
     expect(
       resolveVisibleAuthIconProviders({ platform: 'ios', dataMode: 'live', edition: 'global' }),
     ).toEqual(['apple', 'google', 'browser']);
@@ -186,50 +193,91 @@ describe('auth gate domain rules', () => {
       formatNativeAuthErrorMessage(
         new GatewayError('Verification code is incorrect or has expired', 'otp_invalid', 400),
         'en',
+        'global',
       ),
     ).toBe('Verification code is invalid or expired. Request a new code.');
     expect(
-      formatNativeAuthErrorMessage(new GatewayError('http_404', 'http_404', 404), 'en'),
+      formatNativeAuthErrorMessage(new GatewayError('http_404', 'http_404', 404), 'en', 'global'),
     ).toBe('This sign-in method is not enabled yet. Please use Apple or browser sign-in.');
     expect(
-      formatNativeAuthErrorMessage(new GatewayError('http_404', 'http_404', 404), 'zh-CN'),
+      formatNativeAuthErrorMessage(new GatewayError('http_404', 'http_404', 404), 'zh-CN', 'global'),
     ).toBe('当前登录方式暂未开放，请使用 Apple 或浏览器授权登录');
+    expect(
+      formatNativeAuthErrorMessage(new GatewayError('http_404', 'http_404', 404), 'zh-CN', 'cn'),
+    ).toBe('当前登录方式暂未开放，请改用手机号验证码、Apple 或微信登录');
     expect(
       formatNativeAuthErrorMessage(
         new GatewayError('Apple authentication is not enabled', 'http_404', 404),
         'zh-CN',
+        'global',
       ),
     ).toBe('当前暂未开放 Apple 登录，请使用验证码或网页授权登录');
     expect(
-      formatNativeAuthErrorMessage(new GatewayError('http_501', 'http_501', 501), 'zh-CN'),
-    ).toBe('当前登录方式暂未开放，请使用 Apple 或浏览器授权登录');
+      formatNativeAuthErrorMessage(
+        new GatewayError('Apple authentication is not enabled', 'http_404', 404),
+        'zh-CN',
+        'cn',
+      ),
+    ).toBe('当前暂未开放 Apple 登录，请改用手机号验证码或微信登录');
+    expect(
+      formatNativeAuthErrorMessage(new GatewayError('http_501', 'http_501', 501), 'zh-CN', 'cn'),
+    ).toBe('当前登录方式暂未开放，请改用手机号验证码、Apple 或微信登录');
     expect(
       formatNativeAuthErrorMessage(
         new GatewayError('Invalid URL (POST /api/user/auth/email/send)', 'http_404', 404),
         'zh-CN',
+        'cn',
       ),
-    ).toBe('当前登录方式暂未开放，请使用 Apple 或浏览器授权登录');
+    ).toBe('当前登录方式暂未开放，请改用手机号验证码、Apple 或微信登录');
     expect(
       formatNativeAuthErrorMessage(
         new GatewayError('Multiple accounts share this email address', 'http_409', 409),
         'zh-CN',
+        'global',
       ),
     ).toBe('该邮箱关联了多个账号，请使用浏览器授权登录');
+    expect(
+      formatNativeAuthErrorMessage(
+        new GatewayError('Multiple accounts share this email address', 'http_409', 409),
+        'zh-CN',
+        'cn',
+      ),
+    ).toBe('该邮箱关联了多个账号，请更换其他登录方式或联系客服');
     expect(
       formatNativeAuthErrorMessage(
         new GatewayError('This email address is not allowed by the administrator\'s email policy.', 'http_400', 400),
         'zh-CN',
       ),
     ).toBe('该邮箱域名暂不支持登录，请更换邮箱或使用其他方式');
-    expect(formatNativeAuthErrorMessage(new Error('中文错误'), 'en')).toBe(
+    expect(formatNativeAuthErrorMessage(new Error('中文错误'), 'en', 'global')).toBe(
       'Sign-in failed. Please try again.',
     );
-    expect(() => parseNativeAuthLoginResponse(null, 'en')).toThrow(
+    expect(() => parseNativeAuthLoginResponse(null, 'en', 'global')).toThrow(
       'Unexpected sign-in response. Please try again.',
     );
-    expect(parseNativeAuthLoginResponse({ data: { require_verification: true } }, 'en')).toEqual({
+    expect(
+      parseNativeAuthLoginResponse({ data: { require_verification: true } }, 'en', 'global'),
+    ).toEqual({
       kind: 'mfa_required',
       message: 'Two-factor authentication is enabled. Please sign in via browser.',
+    });
+    expect(
+      parseNativeAuthLoginResponse({ data: { require_verification: true } }, 'zh-CN', 'global'),
+    ).toEqual({
+      kind: 'mfa_required',
+      message: '当前账号已开启双重验证，请使用浏览器授权登录',
+    });
+    expect(
+      parseNativeAuthLoginResponse({ data: { require_verification: true } }, 'zh-CN', 'cn'),
+    ).toEqual({
+      kind: 'mfa_required',
+      message: '当前账号已开启双重验证，请更换其他登录方式或联系客服',
+    });
+    expect(
+      parseNativeAuthLoginResponse({ data: { require_verification: true } }, 'en', 'cn'),
+    ).toEqual({
+      kind: 'mfa_required',
+      message: 'Two-factor authentication is enabled. Please use another sign-in method or contact support.',
     });
   });
 
@@ -300,16 +348,16 @@ describe('auth gate domain rules', () => {
 
   it('maps Gateway PR #380 English auth errors to concise Chinese copy without middle dots', () => {
     const cases: [string, string][] = [
-      ['SMS authentication is not enabled', '当前暂未开放手机验证码登录，请使用浏览器授权登录'],
+      ['SMS authentication is not enabled', '当前暂未开放手机验证码登录，请改用 Apple 或微信登录'],
       ['Too many requests, please try again later', '操作过于频繁，请稍后再试'],
       ['Verification code must be 6 digits', '请输入 6 位数字验证码'],
       ['Verification code is incorrect or has expired', '验证码错误或已过期，请重新获取'],
-      ['Two-factor authentication is required', '当前账号已开启双重验证，请使用浏览器授权登录'],
+      ['Two-factor authentication is required', '当前账号已开启双重验证，请更换其他登录方式或联系客服'],
       ['New user registration has been disabled by administrator', '当前暂未开放新用户注册'],
       ['User has been banned', '该账号已被停用，请联系客服'],
-      ['Turnstile token is empty', '当前需完成安全校验，请使用浏览器授权登录'],
-      ['Turnstile verification failed, please refresh and try again!', '当前需完成安全校验，请使用浏览器授权登录'],
-      ['Apple authentication is not enabled', '当前暂未开放 Apple 登录，请使用验证码或网页授权登录'],
+      ['Turnstile token is empty', '当前需完成安全校验，请稍后重试或更换其他登录方式'],
+      ['Turnstile verification failed, please refresh and try again!', '当前需完成安全校验，请稍后重试或更换其他登录方式'],
+      ['Apple authentication is not enabled', '当前暂未开放 Apple 登录，请改用手机号验证码或微信登录'],
       ['Invalid Apple identity token', 'Apple 登录凭据验证失败，请重试'],
       ['Invalid nonce', 'Apple 登录校验已过期，请重试'],
       ['WeChat authentication is not enabled', '当前暂未开放微信登录，请改用手机号验证码或 Apple 登录'],
@@ -340,6 +388,10 @@ describe('auth gate domain rules', () => {
       if (input.toLowerCase().includes('wechat')) {
         expect(result).not.toContain('网页授权');
       }
+    }
+    for (const [needle] of NATIVE_AUTH_ERROR_MAP_ZH) {
+      const cnResult = formatNativeAuthErrorMessage(new GatewayError(needle, 'auth_err', 400), 'zh-CN', 'cn');
+      expect(cnResult).not.toMatch(/浏览器|网页|[·✦]/);
     }
     expect(formatNativeAuthErrorMessage(new Error('unexpected failure'))).toBe(
       '登录失败，请稍后重试',
@@ -566,5 +618,31 @@ describe('auth gate domain rules', () => {
     expect(meSrc).toContain('isGenericWeChatFallbackName(username)');
     expect(bottomSheetSrc).toContain("pointerEvents={props.visible ? 'auto' : 'none'}");
     expect(bottomSheetSrc).toContain('accessibilityViewIsModal={props.visible}');
+  });
+
+  it('hides Globe browser icon in CN Live sheet, guards device flow, and keeps CN auth copy browser-free', async () => {
+    const bunFile = (
+      globalThis as unknown as { Bun: { file: (u: URL) => { text: () => Promise<string> } } }
+    ).Bun.file;
+    const readRepoFile = (relPath: string) =>
+      bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
+    const [authLoginSrc, authStoreSrc] = await Promise.all([
+      readRepoFile('src/components/ui/AuthLoginSheet.tsx'),
+      readRepoFile('src/stores/auth-store.ts'),
+    ]);
+
+    expect(authLoginSrc).not.toContain('Globe');
+    expect(authLoginSrc).toContain("if (providerId === 'browser' && dataMode !== 'mock')");
+    expect(authLoginSrc).toContain('{showBrowserButton ? (');
+    expect(authStoreSrc).toContain('if (!getEditionCapabilities().supportsBrowserLogin)');
+    expect(authStoreSrc).toContain("'store.auth.appleUnavailableCn'");
+
+    for (const key of ['store.auth.appleUnavailableCn', 'store.auth.browserUnsupported'] as const) {
+      expect(ZH_CN_MESSAGES[key].trim().length).toBeGreaterThan(0);
+      expect(EN_MESSAGES[key].trim().length).toBeGreaterThan(0);
+      expect(ZH_CN_MESSAGES[key]).not.toMatch(/[·✦]/);
+      expect(EN_MESSAGES[key]).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    }
+    expect(ZH_CN_MESSAGES['store.auth.appleUnavailableCn']).not.toMatch(/浏览器|网页/);
   });
 });

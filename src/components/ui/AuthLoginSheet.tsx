@@ -1,5 +1,5 @@
 import * as WebBrowser from 'expo-web-browser';
-import { Check, Globe, UserCheck } from 'lucide-react-native';
+import { Check, UserCheck } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -508,8 +508,12 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
   const anyInputFocused = phoneFocused || emailFocused || otpFocused;
   const showAppleButton = providers.includes('apple');
   const showGoogleButton = providers.includes('google');
+  const showBrowserButton = providers.includes('browser');
 
   const renderProviderButton = (providerId: AuthIconProviderId) => {
+    if (providerId === 'browser' && dataMode !== 'mock') {
+      return null;
+    }
     const busy = loginBusy && activeProvider === providerId;
     const dimmed = loginBusy && activeProvider !== providerId;
     const tone = AUTH_PROVIDER_TONES[providerId];
@@ -520,9 +524,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
           ? t('auth.continueGoogle')
           : providerId === 'wechat'
             ? '微信登录'
-            : dataMode === 'mock'
-              ? '一键登录测试账户'
-              : t('auth.browserSignIn');
+            : '一键登录测试账户';
 
     return (
       <SpringPressable
@@ -557,10 +559,8 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
             <Path d={WECHAT_LOGO_PATH_BACK} fill={tone.fg} />
             <Path d={WECHAT_LOGO_PATH_FRONT} fill={tone.fg} />
           </Svg>
-        ) : dataMode === 'mock' ? (
-          <UserCheck size={20} color={tone.fg} strokeWidth={1.9} />
         ) : (
-          <Globe size={20} color={tone.fg} strokeWidth={1.9} />
+          <UserCheck size={20} color={tone.fg} strokeWidth={1.9} />
         )}
       </SpringPressable>
     );
@@ -837,15 +837,17 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
             style={styles.loginPrimaryBtn}
           />
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('auth.browserSignIn')}
-            disabled={loginBusy}
-            onPress={() => void handleProviderPress('browser')}
-            style={({ pressed }) => [styles.browserFallbackBtn, pressed && styles.pressed]}
-          >
-            <Text style={styles.browserFallbackText}>{t('auth.browserSignIn')}</Text>
-          </Pressable>
+          {showBrowserButton ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('auth.browserSignIn')}
+              disabled={loginBusy}
+              onPress={() => void handleProviderPress('browser')}
+              style={({ pressed }) => [styles.browserFallbackBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.browserFallbackText}>{t('auth.browserSignIn')}</Text>
+            </Pressable>
+          ) : null}
 
           {renderConsentRow()}
         </View>
@@ -953,15 +955,19 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
             style={styles.loginPrimaryBtn}
           />
 
-          <View style={styles.dividerRow}>
-            <View style={styles.dividerLine} />
-            <Text style={styles.dividerLabel}>其他登录方式</Text>
-            <View style={styles.dividerLine} />
-          </View>
+          {providers.length > 0 ? (
+            <>
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerLabel}>其他登录方式</Text>
+                <View style={styles.dividerLine} />
+              </View>
 
-          <View style={styles.providerRow}>
-            {providers.map(renderProviderButton)}
-          </View>
+              <View style={styles.providerRow}>
+                {providers.map(renderProviderButton)}
+              </View>
+            </>
+          ) : null}
 
           {renderConsentRow()}
         </View>

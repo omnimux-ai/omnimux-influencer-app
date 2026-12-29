@@ -796,6 +796,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await get().signInDemo();
       return;
     }
+    if (!getEditionCapabilities().supportsBrowserLogin) {
+      useToastStore.getState().show(tActive('store.auth.browserUnsupported'), 'error');
+      return;
+    }
     const flowEpoch = ++authStateEpoch;
     activeDevicePollAbort?.abort();
     const abortController = new AbortController();
@@ -1110,7 +1114,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         cooldown: sent.cooldown,
       };
     } catch (err) {
-      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot()) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot(), getAppEdition()) };
     }
   },
 
@@ -1153,7 +1157,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
-      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot()) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot(), getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
@@ -1182,7 +1186,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         cooldown: sent.cooldown,
       };
     } catch (err) {
-      return { ok: false, error: formatNativeAuthErrorMessage(err, locale) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, locale, getAppEdition()) };
     }
   },
 
@@ -1235,7 +1239,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
-      return { ok: false, error: formatNativeAuthErrorMessage(err, locale) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, locale, getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
@@ -1290,7 +1294,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, cancelled: true };
       }
-      return { ok: false, error: formatNativeAuthErrorMessage(err, locale) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, locale, getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch || handoffToBrowser) {
         set({ loginBusy: false });
@@ -1322,7 +1326,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
-      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot()) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot(), getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
@@ -1360,6 +1364,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         error: formatNativeAuthErrorMessage(
           new Error('WeChat app ID is not configured'),
           getActiveLocaleSnapshot(),
+          getAppEdition(),
         ),
       };
     }
@@ -1394,7 +1399,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, cancelled: true };
       }
-      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot()) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot(), getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
@@ -1428,7 +1433,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, error: tActive('store.auth.cancelled') };
       }
-      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot()) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot(), getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
@@ -1446,7 +1451,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!StarmiroAppleAuth.isNativeAvailable()) {
       return {
         ok: false,
-        error: tActive('store.auth.appleUnavailable'),
+        error: tActive(
+          getEditionCapabilities().supportsBrowserLogin
+            ? 'store.auth.appleUnavailable'
+            : 'store.auth.appleUnavailableCn',
+        ),
       };
     }
     const flowEpoch = ++authStateEpoch;
@@ -1474,7 +1483,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (flowEpoch !== authStateEpoch) {
         return { ok: false, cancelled: true };
       }
-      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot()) };
+      return { ok: false, error: formatNativeAuthErrorMessage(err, getActiveLocaleSnapshot(), getAppEdition()) };
     } finally {
       if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
