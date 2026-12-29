@@ -1,4 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
+import { resetImagePrefetchState } from '@/services/media/image-prefetch-scheduler';
+import { resetInitialPublicStyleBrowseSeeds } from './public-style-browse-seed';
 
 export const appQueryClient = new QueryClient({
   defaultOptions: {
@@ -12,4 +14,6 @@ export const appQueryClient = new QueryClient({
 
 export function clearAppQueryCache(): void {
   appQueryClient.clear();
+  resetImagePrefetchState();
+  resetInitialPublicStyleBrowseSeeds();
 }

@@ -52,6 +52,7 @@ export const FULL_BLEED_VIDEO_STYLE = {
 
 export interface AmbientMediaImageProps {
   source: AmbientMediaSource;
+  placeholderSource?: AmbientMediaSource;
   fit: 'cover' | 'ambient-contain';
   contentPosition?: ImageContentPosition;
   allowSlightHorizontalCover?: boolean;
@@ -90,6 +91,7 @@ function getSourceIdentityKey(source: AmbientMediaSource, recyclingKey?: string)
 export const AmbientMediaImage = memo(function AmbientMediaImage(props: AmbientMediaImageProps) {
   const {
     source,
+    placeholderSource,
     fit,
     contentPosition,
     allowSlightHorizontalCover = false,
@@ -124,13 +126,15 @@ export const AmbientMediaImage = memo(function AmbientMediaImage(props: AmbientM
   } | null>(null);
 
   const isRemote = isRemoteMediaSource(source);
+  const hasPlaceholderSource = Boolean(placeholderSource) && isRemote;
   const settledStatus = settled && settled.key === sourceKey ? settled.status : 'idle';
-  const { showPlaceholder } = resolveAmbientMediaLoadingState({
+  const { showPlaceholder: baseShowPlaceholder } = resolveAmbientMediaLoadingState({
     isRemote,
     loadingPlaceholder,
     loadedInCache: loadedRemoteKeys.has(sourceKey),
     settledStatus,
   });
+  const showPlaceholder = hasPlaceholderSource ? false : baseShowPlaceholder;
   const effectiveTransition =
     transition !== undefined
       ? transition
@@ -224,6 +228,8 @@ export const AmbientMediaImage = memo(function AmbientMediaImage(props: AmbientM
       <Image
         key="foreground"
         source={source}
+        placeholder={hasPlaceholderSource ? placeholderSource : undefined}
+        placeholderContentFit={hasPlaceholderSource ? foregroundFit : undefined}
         recyclingKey={`fg:${sourceKey}`}
         accessibilityLabel={accessibilityLabel}
         style={StyleSheet.absoluteFill}

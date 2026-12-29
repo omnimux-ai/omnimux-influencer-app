@@ -1,4 +1,8 @@
 import { Platform } from 'react-native';
+import {
+  resolveNetworkPrefetchMode,
+  type NetworkPrefetchMode,
+} from '@/domain/influencer/image-prefetch-policy';
 import { StarmiroVideoNormalizer } from '../../../modules/starmiro-video-normalizer';
 
 /**
@@ -20,4 +24,17 @@ export function canAutoDownloadHeavyWorkVideo(): boolean {
     return false;
   }
   return !status.isExpensive && !status.isConstrained;
+}
+
+/**
+ * Returns the network tier for remote image prefetching across native and Web runtimes.
+ */
+export function getPrefetchNetworkMode(): NetworkPrefetchMode {
+  if (Platform.OS === 'web') {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return 'offline';
+    }
+    return 'unrestricted';
+  }
+  return resolveNetworkPrefetchMode(StarmiroVideoNormalizer.getNetworkCostStatus());
 }

@@ -32,7 +32,7 @@ import {
   mapExploreSnapshotToTemplates,
   type ExploreCatalogTemplate,
 } from '@/domain/influencer/explore-adapter';
-import { collectImageSourcePrefetchUrls } from '@/domain/influencer/catalog-image-prefetch';
+import { scheduleImagePrefetch } from '@/services/media/image-prefetch-scheduler';
 import { buildLinkImportTelemetryHeaders } from '@/domain/influencer/link-telemetry';
 import {
   localizeHotSearchKeyword,
@@ -240,18 +240,13 @@ export default function SearchScreen() {
     [effectiveHotSearchKeywords, locale],
   );
   const resultRows = useMemo(() => chunkTemplateRows(visibleResults, 2), [visibleResults]);
-  const prefetchedSearchUrlsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (visibleResults.length === 0) return;
-    const urls = collectImageSourcePrefetchUrls(
+    scheduleImagePrefetch(
       visibleResults.slice(0, 16).map((item) => item.coverAsset),
-      prefetchedSearchUrlsRef.current,
-      12,
+      { priority: 'immediate', limit: 12 },
     );
-    if (urls.length > 0) {
-      void Image.prefetch(urls, 'memory-disk').catch(() => undefined);
-    }
   }, [visibleResults]);
   const hotRows = useMemo(
     () => chunkTemplateRows(localizedHotSearchKeywords, 2),

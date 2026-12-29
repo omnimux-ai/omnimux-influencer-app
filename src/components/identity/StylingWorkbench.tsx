@@ -140,6 +140,7 @@ import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { optimizeLocalImageForUpload } from '@/services/media/image-upload-optimizer';
 import {
   createPublicStyleBrowseSeed,
+  getInitialPublicStyleBrowseSeed,
   usePublicStyleCatalog,
 } from '@/services/api/use-public-style-catalog';
 import { useAuthStore } from '@/stores/auth-store';
@@ -349,7 +350,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   >(() => {
     const initial: Partial<Record<StylingRefSlot, string>> = {};
     for (const slot of STYLING_REF_SLOTS) {
-      initial[slot] = createPublicStyleBrowseSeed();
+      initial[slot] = getInitialPublicStyleBrowseSeed(slot);
     }
     return initial;
   });
@@ -358,7 +359,7 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
   );
   const [artStyleSubcategoryFilter, setArtStyleSubcategoryFilter] = useState<string>('all');
   const [artStyleBrowseSeed, setArtStyleBrowseSeed] = useState<string>(() =>
-    createPublicStyleBrowseSeed(),
+    getInitialPublicStyleBrowseSeed('art_style'),
   );
   const [customUploads, setCustomUploads] = useState<StylingCustomUploadMap>(
     () => savedDraft?.customUploads ?? {},

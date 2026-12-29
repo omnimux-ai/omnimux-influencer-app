@@ -274,6 +274,7 @@ export function StylingStagePreview(p: StylingStagePreviewProps) {
             <View style={StyleSheet.absoluteFill}>
               <AmbientMediaImage
                 source={previewTarget.imageSource}
+                placeholderSource={previewTarget.placeholderSource}
                 accessibilityLabel={previewTarget.title}
                 recyclingKey={`${previewTarget.catId}:${previewTarget.itemId}`}
                 priority="high"

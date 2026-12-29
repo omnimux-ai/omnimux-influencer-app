@@ -55,7 +55,8 @@ import {
   resolveHomeStickyTopPadding,
   type HomeCategoryBarAnchor,
 } from '@/domain/influencer/home-scroll';
-import { collectImageSourcePrefetchUrls } from '@/domain/influencer/catalog-image-prefetch';
+import { useIdleCatalogWarmup } from '@/services/api/use-idle-catalog-warmup';
+import { scheduleImagePrefetch } from '@/services/media/image-prefetch-scheduler';
 import {
   buildTemplateRefVideo,
   chunkTemplateRows,
@@ -367,7 +368,6 @@ export default function HomeScreen() {
   const stickyThresholdRef = useRef<number | null>(null);
   const isStickyRef = useRef(false);
   const showBackToTopRef = useRef(false);
-  const prefetchedExploreUrlsRef = useRef<Set<string>>(new Set());
   const isRecentWorksVisibleRef = useRef(true);
   const stickyScrollSyncedRef = useRef(false);
 
@@ -768,16 +768,16 @@ export default function HomeScreen() {
   );
   const templateRows = useMemo(() => chunkTemplateRows(filteredTemplates, 2), [filteredTemplates]);
 
+  useIdleCatalogWarmup({
+    enabled: focused && initialized && dataMode === 'live',
+  });
+
   useEffect(() => {
     if (!focused || filteredTemplates.length === 0) return;
-    const urls = collectImageSourcePrefetchUrls(
+    scheduleImagePrefetch(
       filteredTemplates.slice(0, 18).map((item) => item.coverAsset),
-      prefetchedExploreUrlsRef.current,
-      12,
+      { priority: 'immediate', limit: 14 },
     );
-    if (urls.length > 0) {
-      void Image.prefetch(urls, 'memory-disk').catch(() => undefined);
-    }
   }, [focused, filteredTemplates]);
 
   const rawSharedTemplateId = Array.isArray(sharedTemplateParam)

@@ -841,6 +841,11 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                           keyExtractor={(card) => card.key}
                           showsHorizontalScrollIndicator={false}
                           contentContainerStyle={styles.cardsRail}
+                          getItemLayout={(_, index) => ({
+                            length: 76,
+                            offset: 12 + (76 + 8) * index,
+                            index,
+                          })}
                           onEndReached={() => {
                             if (artStyleCatalog.hasMore && !artStyleCatalog.loadingMore) {
                               void artStyleCatalog.loadMore();

@@ -41,7 +41,7 @@ import {
   shouldShowTemplateSharpCover,
   type TemplateModalPlaybackState,
 } from '@/domain/influencer/media-framing';
-import { collectImageSourcePrefetchUrls } from '@/domain/influencer/catalog-image-prefetch';
+import { scheduleImagePrefetch } from '@/services/media/image-prefetch-scheduler';
 import { classifyPreviewWatchOutcome } from '@/domain/influencer/recommendation-events';
 import type { TemplateShareTargetId } from '@/domain/influencer/template-share';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
@@ -630,7 +630,6 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
   const activeStartedAtRef = useRef<number | null>(null);
   const activeLoopCountRef = useRef<number>(0);
   const flushedTemplateKeyRef = useRef<string | null>(null);
-  const prefetchedCoverUrlsRef = useRef<Set<string>>(new Set());
   const onTemplateOpenRef = useRef(props.onTemplateOpen);
   const onPreviewOutcomeRef = useRef(props.onPreviewOutcome);
 
@@ -639,10 +638,7 @@ function TemplateVideoPreviewModalContent(props: TemplateVideoPreviewModalProps)
     const upcomingSources = feed.items
       .slice(effectiveActiveIndex + 1, effectiveActiveIndex + 3)
       .map((item) => item.coverAsset);
-    const urls = collectImageSourcePrefetchUrls(upcomingSources, prefetchedCoverUrlsRef.current, 4);
-    if (urls.length > 0) {
-      void Image.prefetch(urls, 'memory-disk').catch(() => undefined);
-    }
+    scheduleImagePrefetch(upcomingSources, { priority: 'adjacent', limit: 4 });
   }, [props.active, effectiveClosing, feed.items, effectiveActiveIndex]);
 
   useEffect(() => {

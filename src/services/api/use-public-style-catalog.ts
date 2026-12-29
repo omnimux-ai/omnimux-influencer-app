@@ -1,21 +1,22 @@
-import { Image } from 'expo-image';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { getApiBaseUrl, getPublicAssetMarket } from '@/config/env';
-import { collectCatalogThumbPrefetchUrls } from '@/domain/influencer/catalog-image-prefetch';
 import {
   buildPublicStyleCards,
   type PublicStyleUsage,
 } from '@/domain/influencer/public-style-assets';
 import { useLocale } from '@/i18n';
+import { scheduleImagePrefetch } from '@/services/media/image-prefetch-scheduler';
 import { gatewayApi, GatewayError } from './gateway-client';
+import {
+  createPublicStyleBrowseSeed,
+  getInitialPublicStyleBrowseSeed,
+} from './public-style-browse-seed';
+
+export { createPublicStyleBrowseSeed, getInitialPublicStyleBrowseSeed };
 
 const CATALOG_FRESHNESS_MS = 5 * 60_000;
 const CATALOG_GC_MS = 15 * 60_000;
-
-export function createPublicStyleBrowseSeed(): string {
-  return Math.random().toString(36).slice(2).padStart(12, '0');
-}
 
 export function usePublicStyleCatalog(
   usage: PublicStyleUsage | undefined,
@@ -148,17 +149,12 @@ export function usePublicStyleCatalog(
     [usage, items.data, query, featured.data, relevant, market],
   );
 
-  const prefetchedThumbUrlsRef = useRef<Set<string>>(new Set());
-  const lastPrefetchUsageRef = useRef<PublicStyleUsage | undefined>(usage);
   useEffect(() => {
-    if (lastPrefetchUsageRef.current !== usage) {
-      prefetchedThumbUrlsRef.current.clear();
-      lastPrefetchUsageRef.current = usage;
-    }
-    if (!active || cards.length === 0 || typeof Image?.prefetch !== 'function') return;
-    const urls = collectCatalogThumbPrefetchUrls(cards, prefetchedThumbUrlsRef.current, 24);
-    if (urls.length === 0) return;
-    void Image.prefetch(urls, 'memory-disk').catch(() => undefined);
+    if (!active || cards.length === 0) return;
+    scheduleImagePrefetch(
+      cards.map((card) => card.asset.imageUrl),
+      { priority: 'immediate', limit: 24 },
+    );
   }, [active, usage, cards]);
 
   const refresh = useCallback(() => {

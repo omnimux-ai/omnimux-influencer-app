@@ -63,6 +63,7 @@ export interface PreviewTargetState {
   itemId: string;
   title: string;
   imageSource: string | number;
+  placeholderSource?: string | number;
   isContain: boolean;
   isStudioGrey?: boolean;
   isCustomUpload?: boolean;
@@ -116,6 +117,9 @@ export function buildCloudPreviewTarget(
       itemId: publicStyleReferenceKey(selected.ref),
       title: selected.title,
       imageSource: selected.imageUrl,
+      ...(card.asset.imageUrl && card.asset.imageUrl !== selected.imageUrl
+        ? { placeholderSource: card.asset.imageUrl }
+        : {}),
       isContain: CLOUD_CONTAIN_SLOTS.has(slot),
       slot,
       cloudRef: ref,
@@ -143,6 +147,9 @@ export function buildArtStylePreviewTarget(card: PublicStyleCard): PreviewTarget
     itemId: cardKey,
     title: card.title,
     imageSource: imageUrl,
+    ...(card.asset.imageUrl && card.asset.imageUrl !== imageUrl
+      ? { placeholderSource: card.asset.imageUrl }
+      : {}),
     isContain: false,
     artStyle: {
       key: cardKey,
