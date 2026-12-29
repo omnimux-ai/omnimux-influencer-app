@@ -430,3 +430,7 @@ export function resolveLoginGateCopy(
     title: '登录星镜拍',
   };
 }
+
+export function isGenericWeChatFallbackName(name: string | null | undefined): boolean {
+  return typeof name === 'string' && name.trim().toLowerCase() === 'wechat user';
+}

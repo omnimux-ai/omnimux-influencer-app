@@ -128,10 +128,7 @@ export function getSupportUrl(): string {
 }
 
 export function getDataDeletionUrl(): string {
-  const fallback =
-    getAppEdition() === 'global'
-      ? `${getWebOrigin()}/delete-account`
-      : `${getApiBaseUrl()}/security`;
+  const fallback = `${getWebOrigin()}/delete-account`;
   return normalizeOriginUrl(process.env.EXPO_PUBLIC_DATA_DELETION_URL, fallback);
 }
 

@@ -130,6 +130,15 @@ function catalogMediaUrl(raw: unknown, apiBaseUrl: string): string | undefined {
   }
 }
 
+const TRAILING_INTERNAL_ASSET_CODE_RE = /\s+[A-Z]{2,5}-\d{3,6}$/;
+
+export function sanitizePublicStyleAssetTitle(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const cleaned = trimmed.replace(TRAILING_INTERNAL_ASSET_CODE_RE, '').trim();
+  return cleaned || trimmed;
+}
+
 function parseAsset(
   value: unknown,
   usage: PublicStyleUsage,
@@ -148,12 +157,14 @@ function parseAsset(
 
   const id = key(item.id);
   const revision = key(item.revision);
-  const title =
+  const rawTitle =
     locale === 'en'
       ? label(item.title) ?? label(item.title_key) ?? label(item.title_zh)
       : label(item.title_zh) ?? label(item.title) ?? label(item.title_key);
+  const title = rawTitle ? sanitizePublicStyleAssetTitle(rawTitle) : undefined;
   const rawTitleEn = label(item.title);
-  const titleEn = rawTitleEn && rawTitleEn !== title ? rawTitleEn : undefined;
+  const cleanTitleEn = rawTitleEn ? sanitizePublicStyleAssetTitle(rawTitleEn) : undefined;
+  const titleEn = cleanTitleEn && cleanTitleEn !== title ? cleanTitleEn : undefined;
   const description = label(item.description);
   const tags: string[] = [];
   const seenTags = new Set<string>();

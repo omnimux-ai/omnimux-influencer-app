@@ -127,6 +127,7 @@ export const ZH_CN_MESSAGES = {
   'me.title': '我的',
   'me.guest': '游客模式',
   'me.accountFallback': '{{brand}}账户',
+  'me.wechatUserFallback': '微信用户',
   'me.signIn': '登录',
   'me.signOut': '退出登录',
   'me.resetCredits': '重置额度',

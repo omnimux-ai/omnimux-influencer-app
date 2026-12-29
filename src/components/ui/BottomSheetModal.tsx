@@ -674,12 +674,13 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   if (presentation === 'overlay') {
     return (
       <View
+        pointerEvents={props.visible ? 'auto' : 'none'}
         style={[
           StyleSheet.absoluteFill,
           styles.overlayRoot,
           { zIndex: overlayZIndex, elevation: overlayZIndex >= 920 ? 24 : 20 },
         ]}
-        accessibilityViewIsModal
+        accessibilityViewIsModal={props.visible}
       >
         {sheetBody}
         {props.overlay}

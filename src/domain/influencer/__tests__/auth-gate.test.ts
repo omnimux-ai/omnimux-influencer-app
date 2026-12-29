@@ -8,6 +8,7 @@ import {
   evaluateAuthConsentGate,
   evaluateWeChatNativePrecheck,
   formatNativeAuthErrorMessage,
+  isGenericWeChatFallbackName,
   isSessionExpiredError,
   isValidCnMobile,
   isValidEmailAddress,
@@ -474,5 +475,57 @@ describe('auth gate domain rules', () => {
     }
     expect('auth.consentRequired' in ZH_CN_MESSAGES).toBe(false);
     expect('auth.consentRequired' in EN_MESSAGES).toBe(false);
+  });
+
+  it('localizes generic WeChat fallback name and routes CN deletion sheet through non-blocking overlay', async () => {
+    expect(isGenericWeChatFallbackName('WeChat User')).toBe(true);
+    expect(isGenericWeChatFallbackName('  wechat user  ')).toBe(true);
+    expect(isGenericWeChatFallbackName('钟老')).toBe(false);
+    expect(isGenericWeChatFallbackName('Alice')).toBe(false);
+    expect(isGenericWeChatFallbackName('')).toBe(false);
+    expect(isGenericWeChatFallbackName(null)).toBe(false);
+    expect(ZH_CN_MESSAGES['me.wechatUserFallback']).toBe('微信用户');
+    expect(EN_MESSAGES['me.wechatUserFallback']).toBe('WeChat User');
+
+    const envMod = await import('../../../config/env');
+    const prevEdition = process.env.EXPO_PUBLIC_APP_EDITION;
+    const prevWebOrigin = process.env.EXPO_PUBLIC_WEB_ORIGIN;
+    const prevDeletion = process.env.EXPO_PUBLIC_DATA_DELETION_URL;
+    try {
+      delete process.env.EXPO_PUBLIC_DATA_DELETION_URL;
+      process.env.EXPO_PUBLIC_APP_EDITION = 'cn';
+      process.env.EXPO_PUBLIC_WEB_ORIGIN = 'https://shuangziyun.cn';
+      expect(envMod.getDataDeletionUrl()).toBe('https://shuangziyun.cn/delete-account');
+
+      process.env.EXPO_PUBLIC_APP_EDITION = 'global';
+      process.env.EXPO_PUBLIC_WEB_ORIGIN = 'https://starmiro.omnimux.ai';
+      expect(envMod.getDataDeletionUrl()).toBe('https://starmiro.omnimux.ai/delete-account');
+
+      process.env.EXPO_PUBLIC_DATA_DELETION_URL = 'https://shuangziyun.cn/custom-delete';
+      expect(envMod.getDataDeletionUrl()).toBe('https://shuangziyun.cn/custom-delete');
+    } finally {
+      if (prevEdition === undefined) delete process.env.EXPO_PUBLIC_APP_EDITION;
+      else process.env.EXPO_PUBLIC_APP_EDITION = prevEdition;
+      if (prevWebOrigin === undefined) delete process.env.EXPO_PUBLIC_WEB_ORIGIN;
+      else process.env.EXPO_PUBLIC_WEB_ORIGIN = prevWebOrigin;
+      if (prevDeletion === undefined) delete process.env.EXPO_PUBLIC_DATA_DELETION_URL;
+      else process.env.EXPO_PUBLIC_DATA_DELETION_URL = prevDeletion;
+    }
+
+    const bunFile = (
+      globalThis as unknown as {
+        Bun: { file: (url: URL) => { text: () => Promise<string> } };
+      }
+    ).Bun.file;
+    const readRepoFile = (relPath: string) =>
+      bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
+    const [meSrc, bottomSheetSrc] = await Promise.all([
+      readRepoFile('app/me.tsx'),
+      readRepoFile('src/components/ui/BottomSheetModal.tsx'),
+    ]);
+    expect(meSrc).toMatch(/<BottomSheetModal\s+presentation="overlay"\s+visible=\{deleteSheetOpen\}/);
+    expect(meSrc).toContain('isGenericWeChatFallbackName(username)');
+    expect(bottomSheetSrc).toContain("pointerEvents={props.visible ? 'auto' : 'none'}");
+    expect(bottomSheetSrc).toContain('accessibilityViewIsModal={props.visible}');
   });
 });

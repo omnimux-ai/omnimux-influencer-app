@@ -129,6 +129,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'me.title': 'Me',
   'me.guest': 'Guest',
   'me.accountFallback': '{{brand}} Account',
+  'me.wechatUserFallback': 'WeChat User',
   'me.signIn': 'Sign In',
   'me.signOut': 'Sign Out',
   'me.resetCredits': 'Reset Gems',
