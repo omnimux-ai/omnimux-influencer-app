@@ -29,6 +29,7 @@ import { parseShareDeepLink } from '@/native/share-intake';
 import { feedEventQueue } from '@/services/analytics/feed-event-queue';
 import { gatewayApi } from '@/services/api/gateway-client';
 import { appQueryClient } from '@/services/api/query-client';
+import { cancelIdleImagePrefetch } from '@/services/media/image-prefetch-scheduler';
 import { StarmiroStoreKit } from '../modules/starmiro-storekit';
 import { useAppUpdateStore } from '@/stores/app-update-store';
 import { registerSessionPreHydrate, useAuthStore } from '@/stores/auth-store';
@@ -45,9 +46,9 @@ import {
 } from '@/stores/workbench-store';
 import { COLORS } from '@/theme/tokens';
 
-const IMAGE_MEMORY_CACHE_MAX_BYTES = 12 * 1024 * 1024;
-const IMAGE_MEMORY_CACHE_MAX_COUNT = 20;
-const IMAGE_DISK_CACHE_MAX_BYTES = 150 * 1024 * 1024;
+const IMAGE_MEMORY_CACHE_MAX_BYTES = 48 * 1024 * 1024;
+const IMAGE_MEMORY_CACHE_MAX_COUNT = 160;
+const IMAGE_DISK_CACHE_MAX_BYTES = 250 * 1024 * 1024;
 const STARTUP_UPDATE_CHECK_DELAY_MS = 1500;
 
 registerSessionPreHydrate((mode, token, opts) => {
@@ -156,14 +157,12 @@ function RootSessionCoordinator() {
       if (nextState === 'background' || nextState === 'inactive') {
         void feedEventQueue.flush();
         pauseWorkCacheForBackground();
+        cancelIdleImagePrefetch();
       }
       if (nextState === 'background') {
         void import('@/services/media/video-thumbnail-service')
           .then((mod) => mod.clearMemoryThumbnailCache())
           .catch(() => undefined);
-        if (Platform.OS !== 'web' && typeof Image.clearMemoryCache === 'function') {
-          void Image.clearMemoryCache().catch(() => undefined);
-        }
       }
       if (wasBg && nextState === 'active') {
         resumeWorkCacheFromBackground();

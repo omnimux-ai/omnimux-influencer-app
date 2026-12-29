@@ -9,6 +9,11 @@ import {
   X,
 } from 'lucide-react-native';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  getCharacterDesignOverviewAsset,
+  isCharacterDesignBundledSource,
+  resolveCharacterDesignMediaSource,
+} from '@/assets/character-design-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { GlassSurface } from '@/components/ui/GlassSurface';
@@ -19,7 +24,6 @@ import type { AppLocale } from '@/domain/influencer/app-edition';
 import {
   getCharacterCategoryLabel,
   getCharacterOptionLabel,
-  getCharacterDesignOverviewPreviewUrl,
   type CharacterDesignCategory,
   type CharacterDesignOption,
   type CharacterDesignTaxonomy,
@@ -79,7 +83,6 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     accent,
     t,
     locale,
-    apiBaseUrl,
     draft,
     firstCategoryId,
     selectedEntries,
@@ -179,23 +182,22 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     const countLabel =
       previewCategory.max > 1 ? `${pickedArr.length}/${previewCategory.max}` : '';
 
+    const previewSource = resolveCharacterDesignMediaSource(previewOption.imageUrl) ?? previewOption.imageUrl;
+    const previewBundled = isCharacterDesignBundledSource(previewSource);
+
     return (
       <View style={styles.stageArea}>
-        <AmbientMediaImage
-          source={previewOption.imageUrl}
-          fit="ambient-contain"
-          contentPosition="center"
-          blurRadius={20}
-          opacity={0.42}
-        />
         <View style={styles.previewStageWrap}>
           <View style={styles.previewMediaBox}>
             <AmbientMediaImage
-              source={previewOption.imageUrl}
+              source={previewSource}
               accessibilityLabel={getCharacterOptionLabel(previewOption, locale)}
               fit="ambient-contain"
               contentPosition="center"
               studioBackgroundColor={COLORS.surfaceInkHover}
+              loadingPlaceholder={previewBundled ? 'none' : 'shimmer'}
+              transition={previewBundled ? 0 : 120}
+              priority="high"
             />
           </View>
         </View>
@@ -270,7 +272,7 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
   const isCatTier = draft.tier === 'cats';
   const overviewSource = isCatTier
     ? (MEDIA_ASSETS.starmiroPetCat as number)
-    : getCharacterDesignOverviewPreviewUrl(apiBaseUrl);
+    : getCharacterDesignOverviewAsset();
   const visualPicks = selectedEntries
     .filter(
       (item) =>
@@ -310,27 +312,33 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
           </View>
           {visualPicks.length > 0 ? (
             <View style={styles.overviewPicksRow}>
-              {visualPicks.map((item) => (
-                <SpringPressable
-                  key={`${item.cat.id}:${item.opt.id}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('charDesign.editTraitA11y', {
-                    cat: getCharacterCategoryLabel(item.cat, locale),
-                    val: getCharacterOptionLabel(item.opt, locale),
-                  })}
-                  haptic
-                  onPress={() => onJumpCategory(item.cat.id)}
-                  style={styles.miniPickCard}
-                >
-                  <Image
-                    source={item.opt.imageUrl}
-                    style={StyleSheet.absoluteFill}
-                    contentFit="cover"
-                    contentPosition="top"
-                    cachePolicy="memory-disk"
-                  />
-                </SpringPressable>
-              ))}
+              {visualPicks.map((item) => {
+                const pickSource = resolveCharacterDesignMediaSource(item.opt.imageUrl) ?? item.opt.imageUrl;
+                const pickBundled = isCharacterDesignBundledSource(pickSource);
+                return (
+                  <SpringPressable
+                    key={`${item.cat.id}:${item.opt.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('charDesign.editTraitA11y', {
+                      cat: getCharacterCategoryLabel(item.cat, locale),
+                      val: getCharacterOptionLabel(item.opt, locale),
+                    })}
+                    haptic
+                    onPress={() => onJumpCategory(item.cat.id)}
+                    style={styles.miniPickCard}
+                  >
+                    <Image
+                      source={pickSource}
+                      style={StyleSheet.absoluteFill}
+                      contentFit="cover"
+                      contentPosition="top"
+                      cachePolicy="memory-disk"
+                      enforceEarlyResizing
+                      transition={pickBundled ? 0 : 120}
+                    />
+                  </SpringPressable>
+                );
+              })}
             </View>
           ) : null}
         </View>

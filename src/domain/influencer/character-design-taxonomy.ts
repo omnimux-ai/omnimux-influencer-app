@@ -2755,6 +2755,33 @@ export function getCharacterDesignOverviewPreviewUrl(apiBaseUrl?: string): strin
   return `${normalizeApiOrigin(apiBaseUrl)}${CHARACTER_OVERVIEW_PREVIEW_PATH}`;
 }
 
+const CHARACTER_OPTION_ASSET_RE = /\/influencer\/options\/([a-f0-9]+)\.webp$/i;
+const CHARACTER_CAT_TIER_RE = /\/influencer-character-types\/cat\.webp$/i;
+const CHARACTER_DOG_TIER_RE = /\/influencer-character-types\/dog\.webp$/i;
+const CHARACTER_OVERVIEW_RE = /\/images\/influencer\/character-design-preview\.webp$/i;
+
+/**
+ * Extracts the bundled local asset key for a known character-design image URL or relative path.
+ * Returns null for unrecognized URLs so future server-added options fall back cleanly to remote loading.
+ */
+export function extractCharacterDesignBundledKey(rawUrl?: string): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  let pathname = trimmed;
+  try {
+    pathname = new URL(trimmed, DEFAULT_CHARACTER_API_BASE_URL).pathname;
+  } catch {
+    pathname = trimmed.split(/[?#]/, 1)[0] ?? trimmed;
+  }
+  const optMatch = CHARACTER_OPTION_ASSET_RE.exec(pathname);
+  if (optMatch) return optMatch[1].toLowerCase();
+  if (CHARACTER_CAT_TIER_RE.test(pathname)) return 'tier_cat';
+  if (CHARACTER_DOG_TIER_RE.test(pathname)) return 'tier_dog';
+  if (CHARACTER_OVERVIEW_RE.test(pathname)) return 'overview_preview';
+  return null;
+}
+
 /** Returns a copy of a taxonomy with every tier and option thumbnail URL normalized. */
 export function normalizeCharacterTaxonomyUrls(
   taxonomy: CharacterDesignTaxonomy,

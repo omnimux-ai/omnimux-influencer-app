@@ -126,7 +126,7 @@ import {
   type HeroTemplateItem,
 } from '@/services/api/starmiro-catalog';
 import {
-  createPublicStyleBrowseSeed,
+  getInitialPublicStyleBrowseSeed,
   usePublicStyleCatalog,
 } from '@/services/api/use-public-style-catalog';
 import { useAuthStore } from '@/stores/auth-store';
@@ -281,7 +281,7 @@ export default function RemakeModalScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      setStyleBrowseSeed(createPublicStyleBrowseSeed());
+      setStyleBrowseSeed(getInitialPublicStyleBrowseSeed('remake_style'));
       if (dataMode === 'live' && !isGuest) {
         void useWorkbenchStore.getState().probeRemakeCloudFiles();
       }

@@ -1,7 +1,11 @@
 import { Image } from 'expo-image';
 import { Check, Lock, RotateCcw, Slash, Unlock } from 'lucide-react-native';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  isCharacterDesignBundledSource,
+  resolveCharacterDesignMediaSource,
+} from '@/assets/character-design-media';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { InkButton } from '@/components/ui/InkButton';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
@@ -30,6 +34,16 @@ import {
   renderCharacterCategoryIcon,
 } from './CharacterDesignHelpers';
 import { characterDesignStyles as styles } from './styles';
+
+const OPT_CARD_WIDTH = 76;
+const CARDS_RAIL_PAD = 12;
+const CARDS_RAIL_GAP = 8;
+
+const getOptionItemLayout = (_: unknown, index: number) => ({
+  length: OPT_CARD_WIDTH,
+  offset: CARDS_RAIL_PAD + (OPT_CARD_WIDTH + CARDS_RAIL_GAP) * index,
+  index,
+});
 
 export interface CharacterDesignDockProps {
   accent: ReturnType<typeof useThemeAccent>;
@@ -174,6 +188,8 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
             {taxonomy.tiers.map((tierOpt) => {
               const picked = draft.tier === tierOpt.id;
               const tierLabel = getCharacterTierLabel(tierOpt, locale);
+              const tierSource = resolveCharacterDesignMediaSource(tierOpt.imageUrl) ?? tierOpt.imageUrl;
+              const tierBundled = isCharacterDesignBundledSource(tierSource);
               return (
                 <SpringPressable
                   key={tierOpt.id}
@@ -192,10 +208,13 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                     ]}
                   >
                     <AmbientMediaImage
-                      source={tierOpt.imageUrl}
+                      source={tierSource}
                       fit="ambient-contain"
                       contentPosition="center"
                       studioBackgroundColor={COLORS.textPrimary}
+                      loadingPlaceholder={tierBundled ? 'none' : 'shimmer'}
+                      transition={tierBundled ? 0 : 120}
+                      priority="high"
                     />
                     {picked ? (
                       <View
@@ -407,12 +426,16 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                     keyExtractor={(opt) => opt.id}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.cardsRail}
+                    getItemLayout={getOptionItemLayout}
                     initialNumToRender={8}
                     maxToRenderPerBatch={8}
                     windowSize={5}
-                    renderItem={({ item: opt }) => {
+                    removeClippedSubviews={Platform.OS === 'android'}
+                    renderItem={({ item: opt, index }) => {
                       const picked = pickedVals.includes(opt.id);
                       const optLabel = getCharacterOptionLabel(opt, locale);
+                      const optSource = resolveCharacterDesignMediaSource(opt.imageUrl);
+                      const optBundled = isCharacterDesignBundledSource(optSource);
                       return (
                         <SpringPressable
                           accessibilityRole="button"
@@ -428,13 +451,16 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                               picked && { borderColor: accent.primary },
                             ]}
                           >
-                            {opt.imageUrl ? (
+                            {optSource ? (
                               <Image
-                                source={opt.imageUrl}
+                                source={optSource}
                                 style={StyleSheet.absoluteFill}
                                 contentFit="cover"
                                 contentPosition="top"
                                 cachePolicy="memory-disk"
+                                enforceEarlyResizing
+                                priority={index < 8 ? 'high' : 'normal'}
+                                transition={optBundled ? 0 : 120}
                                 recyclingKey={`${activeCategory.id}:${opt.id}`}
                               />
                             ) : (

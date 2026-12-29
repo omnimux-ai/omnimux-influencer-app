@@ -2,6 +2,10 @@ import { Image } from 'expo-image';
 import { Gem, Lock, Unlock, X } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  isCharacterDesignBundledSource,
+  resolveCharacterDesignMediaSource,
+} from '@/assets/character-design-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InkButton } from '@/components/ui/InkButton';
@@ -92,7 +96,11 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
     (cat) => (draft.selection[cat.id]?.length ?? 0) > 0,
   );
 
-  const confirmVisuals: { key: string; source: string | number; label: string }[] = [];
+  const confirmVisuals: {
+    key: string;
+    source: string | number;
+    label: string;
+  }[] = [];
   if (draft.refPhoto) {
     confirmVisuals.push({
       key: 'ref-photo',
@@ -102,9 +110,10 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
   }
   for (const item of selectedEntries) {
     if (item.opt.imageUrl) {
+      const resolved = resolveCharacterDesignMediaSource(item.opt.imageUrl) ?? item.opt.imageUrl;
       confirmVisuals.push({
         key: `${item.cat.id}:${item.opt.id}`,
-        source: item.opt.imageUrl,
+        source: resolved,
         label: getCharacterOptionLabel(item.opt, locale),
       });
     }
@@ -260,22 +269,27 @@ export function CharacterDesignSheets(props: CharacterDesignSheetsProps) {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.confirmStrip}
             >
-              {confirmVisuals.map((item) => (
-                <View key={item.key} style={styles.confirmItem}>
-                  <View style={styles.confirmThumb}>
-                    <Image
-                      source={item.source}
-                      style={StyleSheet.absoluteFill}
-                      contentFit="cover"
-                      contentPosition="top"
-                      cachePolicy="memory-disk"
-                    />
+              {confirmVisuals.map((item) => {
+                const bundled = isCharacterDesignBundledSource(item.source);
+                return (
+                  <View key={item.key} style={styles.confirmItem}>
+                    <View style={styles.confirmThumb}>
+                      <Image
+                        source={item.source}
+                        style={StyleSheet.absoluteFill}
+                        contentFit="cover"
+                        contentPosition="top"
+                        cachePolicy="memory-disk"
+                        enforceEarlyResizing
+                        transition={bundled ? 0 : 120}
+                      />
+                    </View>
+                    <Text style={styles.confirmLabel} numberOfLines={1}>
+                      {item.label}
+                    </Text>
                   </View>
-                  <Text style={styles.confirmLabel} numberOfLines={1}>
-                    {item.label}
-                  </Text>
-                </View>
-              ))}
+                );
+              })}
             </ScrollView>
           ) : null}
 

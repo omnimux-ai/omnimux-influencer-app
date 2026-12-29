@@ -28,7 +28,10 @@ import {
   toggleCharacterDesignOption,
   type CharacterDesignDraftState,
 } from '@/domain/influencer/character-design-state';
+import { BUNDLED_CHARACTER_DESIGN_ASSET_KEYS } from '@/assets/character-design-media';
+import { scheduleImagePrefetch } from '@/services/media/image-prefetch-scheduler';
 import {
+  extractCharacterDesignBundledKey,
   getCharacterCategoryLabel,
   getCharacterPresetName,
   getCharacterTierLabel,
@@ -188,6 +191,33 @@ export function CharacterDesignWorkbench({
     () => getOrderedCategoriesForCharacterTier(draft.tier, taxonomy),
     [draft.tier, taxonomy],
   );
+
+  const bundledAssetKeySet = useMemo(
+    () => new Set(BUNDLED_CHARACTER_DESIGN_ASSET_KEYS),
+    [],
+  );
+
+  useEffect(() => {
+    const activeIdx =
+      activeCatId && activeCatId !== CHARACTER_DESIGN_TIER_TAB_ID
+        ? orderedCategories.findIndex((c) => c.id === activeCatId)
+        : 0;
+    const startIdx = Math.max(0, activeIdx);
+    const windowCats = orderedCategories.slice(startIdx, startIdx + 3);
+    const remoteUrls: string[] = [];
+    for (const cat of windowCats) {
+      for (const opt of cat.options) {
+        if (!opt.imageUrl) continue;
+        const key = extractCharacterDesignBundledKey(opt.imageUrl);
+        if (!key || !bundledAssetKeySet.has(key)) {
+          remoteUrls.push(opt.imageUrl);
+        }
+      }
+    }
+    if (remoteUrls.length > 0) {
+      scheduleImagePrefetch(remoteUrls, { priority: 'adjacent', limit: 16 });
+    }
+  }, [activeCatId, bundledAssetKeySet, orderedCategories]);
 
   const selectedEntries = useMemo<SelectedTraitEntry[]>(() => {
     const entries: SelectedTraitEntry[] = [];
