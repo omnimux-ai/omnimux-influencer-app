@@ -19,6 +19,7 @@ import {
   writeWebStorage,
 } from '@/services/web/web-storage';
 
+const SESSION_KEY = 'xingjingpai_session_v1';
 const TOKEN_KEY = 'xingjingpai_bearer_token';
 const ACCOUNT_KEY = 'xingjingpai_account_key';
 const TOKEN_ORIGIN_KEY = 'xingjingpai_token_origin';
@@ -27,83 +28,138 @@ const SECURE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
 };
 
-export async function readStoredToken(): Promise<string | null> {
-  if (Platform.OS === 'web') {
-    return readWebStorage(TOKEN_KEY);
-  }
+export interface StoredSessionRecord {
+  token: string | null;
+  accountKey: AccountStorageScope | null;
+  tokenOrigin: string | null;
+}
+
+function parseStoredSessionJson(raw: string | null | undefined): StoredSessionRecord | null {
+  if (!raw || typeof raw !== 'string') return null;
   try {
-    return await SecureStore.getItemAsync(TOKEN_KEY, SECURE_OPTIONS);
+    const parsed = JSON.parse(raw) as {
+      token?: unknown;
+      accountKey?: unknown;
+      tokenOrigin?: unknown;
+    } | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const token =
+      typeof parsed.token === 'string' && parsed.token.trim().length > 0 ? parsed.token : null;
+    if (!token) return null;
+    return {
+      token,
+      accountKey:
+        typeof parsed.accountKey === 'string'
+          ? normalizeStoredAccountKey(parsed.accountKey)
+          : null,
+      tokenOrigin:
+        typeof parsed.tokenOrigin === 'string'
+          ? normalizeAccountOrigin(parsed.tokenOrigin)
+          : null,
+    };
   } catch {
     return null;
   }
 }
 
-export async function readStoredAccountKey(): Promise<AccountStorageScope | null> {
+async function readItemRaw(key: string): Promise<string | null> {
   if (Platform.OS === 'web') {
-    return normalizeStoredAccountKey(readWebStorage(ACCOUNT_KEY));
+    return readWebStorage(key);
   }
   try {
-    return normalizeStoredAccountKey(await SecureStore.getItemAsync(ACCOUNT_KEY, SECURE_OPTIONS));
+    return await SecureStore.getItemAsync(key, SECURE_OPTIONS);
   } catch {
     return null;
   }
+}
+
+async function writeItemRaw(key: string, value: string | null): Promise<void> {
+  if (value === null) {
+    if (Platform.OS === 'web') {
+      removeWebStorage(key);
+      return;
+    }
+    try {
+      await SecureStore.deleteItemAsync(key, SECURE_OPTIONS);
+    } catch {
+      // Ignore deletion misses on fresh devices.
+    }
+    return;
+  }
+  if (Platform.OS === 'web') {
+    writeWebStorage(key, value);
+    return;
+  }
+  await SecureStore.setItemAsync(key, value, SECURE_OPTIONS);
+}
+
+async function writeCombinedSession(record: StoredSessionRecord): Promise<void> {
+  if (!record.token) {
+    await writeItemRaw(SESSION_KEY, null);
+    return;
+  }
+  const payload = JSON.stringify({
+    token: record.token,
+    accountKey: record.accountKey,
+    tokenOrigin: record.tokenOrigin,
+  });
+  await writeItemRaw(SESSION_KEY, payload);
+}
+
+/** Reads token, accountKey, and tokenOrigin in a single Keychain lookup with legacy fallback. */
+export async function readStoredSession(): Promise<StoredSessionRecord> {
+  const combined = parseStoredSessionJson(await readItemRaw(SESSION_KEY));
+  if (combined) {
+    return combined;
+  }
+  const [token, rawAccountKey, rawTokenOrigin] = await Promise.all([
+    readItemRaw(TOKEN_KEY),
+    readItemRaw(ACCOUNT_KEY),
+    readItemRaw(TOKEN_ORIGIN_KEY),
+  ]);
+  const legacy: StoredSessionRecord = {
+    token: token && token.trim().length > 0 ? token : null,
+    accountKey: normalizeStoredAccountKey(rawAccountKey),
+    tokenOrigin: normalizeAccountOrigin(rawTokenOrigin),
+  };
+  if (legacy.token) {
+    void writeCombinedSession(legacy).catch(() => undefined);
+  }
+  return legacy;
+}
+
+export async function readStoredToken(): Promise<string | null> {
+  return (await readStoredSession()).token;
+}
+
+export async function readStoredAccountKey(): Promise<AccountStorageScope | null> {
+  return (await readStoredSession()).accountKey;
 }
 
 export async function writeStoredAccountKey(
   accountKey: string | null | undefined,
 ): Promise<void> {
   const normalized = normalizeStoredAccountKey(accountKey);
-  if (!normalized) {
-    if (Platform.OS === 'web') {
-      removeWebStorage(ACCOUNT_KEY);
-      return;
-    }
-    try {
-      await SecureStore.deleteItemAsync(ACCOUNT_KEY, SECURE_OPTIONS);
-    } catch {
-      // Ignore deletion misses on fresh devices.
-    }
-    return;
+  const current = await readStoredSession();
+  if (current.token) {
+    await writeCombinedSession({ ...current, accountKey: normalized });
   }
-  if (Platform.OS === 'web') {
-    writeWebStorage(ACCOUNT_KEY, normalized);
-    return;
-  }
-  await SecureStore.setItemAsync(ACCOUNT_KEY, normalized, SECURE_OPTIONS);
+  await writeItemRaw(ACCOUNT_KEY, normalized);
 }
 
 export async function readStoredTokenOrigin(): Promise<string | null> {
-  if (Platform.OS === 'web') {
-    return normalizeAccountOrigin(readWebStorage(TOKEN_ORIGIN_KEY));
-  }
-  try {
-    return normalizeAccountOrigin(await SecureStore.getItemAsync(TOKEN_ORIGIN_KEY, SECURE_OPTIONS));
-  } catch {
-    return null;
-  }
+  return (await readStoredSession()).tokenOrigin;
 }
 
 export async function writeStoredTokenOrigin(
   origin: string | null | undefined,
 ): Promise<void> {
   const normalized = normalizeAccountOrigin(origin);
-  if (!normalized) {
-    if (Platform.OS === 'web') {
-      removeWebStorage(TOKEN_ORIGIN_KEY);
-      return;
-    }
-    try {
-      await SecureStore.deleteItemAsync(TOKEN_ORIGIN_KEY, SECURE_OPTIONS);
-    } catch {
-      // Ignore deletion misses on fresh devices.
-    }
-    return;
+  const current = await readStoredSession();
+  if (current.token) {
+    await writeCombinedSession({ ...current, tokenOrigin: normalized });
   }
-  if (Platform.OS === 'web') {
-    writeWebStorage(TOKEN_ORIGIN_KEY, normalized);
-    return;
-  }
-  await SecureStore.setItemAsync(TOKEN_ORIGIN_KEY, normalized, SECURE_OPTIONS);
+  await writeItemRaw(TOKEN_ORIGIN_KEY, normalized);
 }
 
 export async function writeStoredToken(
@@ -111,37 +167,29 @@ export async function writeStoredToken(
   accountKey?: string | null,
   tokenOrigin?: string | null,
 ): Promise<void> {
-  if (Platform.OS === 'web') {
-    writeWebStorage(TOKEN_KEY, token);
-  } else {
-    await SecureStore.setItemAsync(TOKEN_KEY, token, SECURE_OPTIONS);
-  }
-  await writeStoredAccountKey(accountKey ?? null);
-  await writeStoredTokenOrigin(tokenOrigin === undefined ? getApiBaseUrl() : tokenOrigin);
+  const normalizedAccountKey = normalizeStoredAccountKey(accountKey ?? null);
+  const normalizedOrigin = normalizeAccountOrigin(
+    tokenOrigin === undefined ? getApiBaseUrl() : tokenOrigin,
+  );
+  await writeCombinedSession({
+    token,
+    accountKey: normalizedAccountKey,
+    tokenOrigin: normalizedOrigin,
+  });
+  await Promise.all([
+    writeItemRaw(TOKEN_KEY, null),
+    writeItemRaw(ACCOUNT_KEY, null),
+    writeItemRaw(TOKEN_ORIGIN_KEY, null),
+  ]);
 }
 
 export async function clearStoredToken(): Promise<void> {
-  if (Platform.OS === 'web') {
-    removeWebStorage(TOKEN_KEY);
-    removeWebStorage(ACCOUNT_KEY);
-    removeWebStorage(TOKEN_ORIGIN_KEY);
-    return;
-  }
-  try {
-    await SecureStore.deleteItemAsync(TOKEN_KEY, SECURE_OPTIONS);
-  } catch {
-    // Ignore deletion misses on fresh devices.
-  }
-  try {
-    await SecureStore.deleteItemAsync(ACCOUNT_KEY, SECURE_OPTIONS);
-  } catch {
-    // Ignore deletion misses on fresh devices.
-  }
-  try {
-    await SecureStore.deleteItemAsync(TOKEN_ORIGIN_KEY, SECURE_OPTIONS);
-  } catch {
-    // Ignore deletion misses on fresh devices.
-  }
+  await Promise.all([
+    writeItemRaw(SESSION_KEY, null),
+    writeItemRaw(TOKEN_KEY, null),
+    writeItemRaw(ACCOUNT_KEY, null),
+    writeItemRaw(TOKEN_ORIGIN_KEY, null),
+  ]);
 }
 
 export interface DeviceCodeStart {

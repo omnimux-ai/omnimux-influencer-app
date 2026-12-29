@@ -434,10 +434,17 @@ export function StylingWorkbench(props: StylingWorkbenchProps) {
 
   const clearStylingGeneration = useWorkbenchStore((s) => s.clearStylingGeneration);
   const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
+  const refreshLivePricing = useWorkbenchStore((s) => s.refreshLivePricing);
   const likenessConsent = useLikenessConsentGate();
   const generateStylingPreview = useWorkbenchStore((s) => s.generateStylingPreview);
   const commitStylingLook = useWorkbenchStore((s) => s.commitStylingLook);
   const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
+
+  useEffect(() => {
+    if (dataMode === 'live') {
+      void refreshLivePricing();
+    }
+  }, [dataMode, refreshLivePricing]);
 
   const taxonomy = useMemo(() => {
     const raw =

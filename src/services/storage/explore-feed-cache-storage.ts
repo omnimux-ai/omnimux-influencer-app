@@ -7,7 +7,9 @@ import type {
   ExploreFeedMode,
 } from '@/domain/influencer/explore-adapter';
 import {
+  EXPLORE_FEED_CACHE_HARD_TTL_MS,
   EXPLORE_FEED_CACHE_MAX_ITEMS,
+  EXPLORE_FEED_CACHE_SOFT_STALE_MS,
   EXPLORE_FEED_CACHE_TTL_MS,
   parseExploreFeedCachePayload,
   sanitizeCachedExploreTemplate,
@@ -22,7 +24,9 @@ import { readWebStorage, writeWebStorage } from '@/services/web/web-storage';
 import { writeAtomicJsonFile } from './atomic-json-file';
 
 export {
+  EXPLORE_FEED_CACHE_HARD_TTL_MS,
   EXPLORE_FEED_CACHE_MAX_ITEMS,
+  EXPLORE_FEED_CACHE_SOFT_STALE_MS,
   EXPLORE_FEED_CACHE_TTL_MS,
   parseExploreFeedCachePayload,
   type ExploreFeedCacheSnapshot,
@@ -38,12 +42,16 @@ export async function loadExploreFeedCache(
     const fileName = getExploreFeedCacheFileName(scope);
     const expectedApiOrigin = normalizeAccountOrigin(getApiBaseUrl()) ?? undefined;
     if (Platform.OS === 'web') {
-      return parseExploreFeedCachePayload(readWebStorage(fileName), Date.now(), expectedApiOrigin);
+      return parseExploreFeedCachePayload(readWebStorage(fileName), Date.now(), expectedApiOrigin, {
+        maxAgeMs: EXPLORE_FEED_CACHE_HARD_TTL_MS,
+      });
     }
     const file = new File(Paths.cache, fileName);
     if (!file.exists) return null;
     const raw = await file.text();
-    return parseExploreFeedCachePayload(raw, Date.now(), expectedApiOrigin);
+    return parseExploreFeedCachePayload(raw, Date.now(), expectedApiOrigin, {
+      maxAgeMs: EXPLORE_FEED_CACHE_HARD_TTL_MS,
+    });
   } catch {
     return null;
   }

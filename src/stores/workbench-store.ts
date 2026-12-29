@@ -4,7 +4,14 @@ import * as Crypto from 'expo-crypto';
 import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import { getApiBaseUrl, getAppEdition, getMediaBaseUrl, getPublicAssetMarket, type DataMode } from '@/config/env';
+import {
+  getApiBaseUrl,
+  getAppEdition,
+  getInitialDataMode,
+  getMediaBaseUrl,
+  getPublicAssetMarket,
+  type DataMode,
+} from '@/config/env';
 import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
 import { tActive } from '@/i18n/translate';
 import {
@@ -462,7 +469,28 @@ type UploadedRemoteFile = {
   retentionClass?: string;
 };
 
-const DEMO_WORK_IDS = new Set(INITIAL_STARMIR_WORKS.map((w) => w.task_id));
+const IS_INITIAL_LIVE = getInitialDataMode() === 'live';
+const DEMO_WORK_IDS = new Set(['w1', 'w2', 'w3', 'w4', 'w5']);
+const EXPLORE_CATEGORY_CACHE_MAX = 8;
+type ExploreCategoryCacheEntry = {
+  hero: HeroTemplateItem[];
+  templates: HeroTemplateItem[];
+  categories: ExploreCategoryOption[];
+  cursor: string | null;
+  hasMore: boolean;
+  feedMode: ExploreFeedMode;
+  savedAt: number;
+};
+const exploreCategoryCache = new Map<string, ExploreCategoryCacheEntry>();
+function rememberExploreCategoryCache(category: string, entry: ExploreCategoryCacheEntry): void {
+  exploreCategoryCache.delete(category);
+  exploreCategoryCache.set(category, entry);
+  while (exploreCategoryCache.size > EXPLORE_CATEGORY_CACHE_MAX) {
+    const oldest = exploreCategoryCache.keys().next().value;
+    if (oldest === undefined) break;
+    exploreCategoryCache.delete(oldest);
+  }
+}
 const uploadedBundledAssetUrls = new Map<number | string, UploadedRemoteFile>();
 const localImageUploadCache = createScopedUploadCache<UploadedRemoteFile>();
 const localVideoUploadCache = createScopedUploadCache<UploadedRemoteFile>({
@@ -2500,16 +2528,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
   return {
   hydratedScope: null,
-  identities: pinDefaultIdentityFirst(createInitialIdentities(), 'id_knit'),
-  defaultIdentityId: 'id_knit',
-  selectedIdentityId: 'id_knit',
+  identities: IS_INITIAL_LIVE ? [] : pinDefaultIdentityFirst(createInitialIdentities(), 'id_knit'),
+  defaultIdentityId: IS_INITIAL_LIVE ? '' : 'id_knit',
+  selectedIdentityId: IS_INITIAL_LIVE ? null : 'id_knit',
   studioEntryMode: 'fresh',
   studioPrefillIdentityId: null,
   studioInitialSubject: null,
   stylingGeneration: null,
   stylingHistory: [],
 
-  refVideo: getDefaultRefVideo(),
+  refVideo: IS_INITIAL_LIVE ? null : getDefaultRefVideo(),
   activeStyleDim: 'outfit',
   styleOverrides: { ...DEFAULT_STYLE_OVERRIDES },
   styleCustomImages: {},
@@ -2558,7 +2586,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   worksFilter: 'all',
   optimisticTasks: [],
   localWorks: [],
-  works: INITIAL_STARMIR_WORKS,
+  works: IS_INITIAL_LIVE ? [] : INITIAL_STARMIR_WORKS,
   hiddenWorkIds: [],
   workMediaCacheEntries: {},
   submitting: false,
@@ -2653,6 +2681,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     if (scopeChanged) {
       rawLiveTaskPages = [];
       resetWorkCacheRuntimeState(prevScope);
+      exploreCategoryCache.clear();
       optimisticSubmissionJobs.clear();
       generatingMultiViewTaskIds.clear();
       localImageUploadCache.clearAll();
@@ -2785,6 +2814,29 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         : {}),
     });
 
+    // Paint cached Explore feed immediately without blocking behind unrelated storage reads.
+    const exploreCachePromise =
+      mode === 'live' ? loadExploreFeedCache(targetScope) : Promise.resolve(null);
+    if (mode === 'live') {
+      void exploreCachePromise.then((earlyCachedExplore) => {
+        if (
+          reqEpoch !== hydrateSessionEpoch ||
+          !earlyCachedExplore ||
+          earlyCachedExplore.templates.length === 0 ||
+          get().liveExploreTemplates.length > 0
+        ) {
+          return;
+        }
+        set({
+          liveExploreTemplates: earlyCachedExplore.templates,
+          exploreCategories: earlyCachedExplore.categories,
+          exploreTemplatesCategory: 'recommended',
+          exploreFeedMode: earlyCachedExplore.feedMode,
+          exploreLoaded: true,
+        });
+      });
+    }
+
     const [
       persisted,
       persistedHiddenIds,
@@ -2804,9 +2856,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
         : Promise.resolve<WorkMediaCacheManifest | null>(null),
       loadStoredUserPreferences(targetScope),
       loadStoredTemplateFavorites(targetScope),
-      mode === 'live'
-        ? loadExploreFeedCache(targetScope)
-        : Promise.resolve(null),
+      exploreCachePromise,
     ]);
 
     const latestAuth = useAuthStore.getState();
@@ -3030,7 +3080,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
     const jobs: Promise<unknown>[] = [get().loadLiveExplore()];
     if (token) {
-      jobs.push(get().refreshLivePricing());
       if (isLiveAccountScope(targetScope)) {
         jobs.push(get().syncLiveTasks());
         jobs.push(
@@ -3413,21 +3462,35 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       }
       set({ loadingMoreExplore: true, exploreLoadMoreError: false });
     } else {
-      const shouldResetTemplates = shouldResetExploreTemplatesOnCategoryLoad(
-        state.exploreTemplatesCategory,
-        targetCategory,
-      );
+      const cachedCategory = !opts.refresh ? exploreCategoryCache.get(targetCategory) : undefined;
+      const shouldResetTemplates =
+        !cachedCategory &&
+        shouldResetExploreTemplatesOnCategoryLoad(state.exploreTemplatesCategory, targetCategory);
       set({
         exploreCategory: targetCategory,
-        ...(shouldResetTemplates
+        ...(cachedCategory
           ? {
-              liveExploreTemplates: [],
-              exploreTemplatesCategory: null,
-              exploreCursor: null,
-              exploreHasMore: false,
+              liveExploreHero: cachedCategory.hero,
+              liveExploreTemplates: cachedCategory.templates,
+              exploreTemplatesCategory: targetCategory,
+              exploreCategories:
+                cachedCategory.categories.length > 0
+                  ? cachedCategory.categories
+                  : state.exploreCategories,
+              exploreCursor: cachedCategory.cursor,
+              exploreHasMore: cachedCategory.hasMore,
+              exploreFeedMode: cachedCategory.feedMode,
+              exploreLoaded: true,
             }
-          : {}),
-        loadingExplore: true,
+          : shouldResetTemplates
+            ? {
+                liveExploreTemplates: [],
+                exploreTemplatesCategory: null,
+                exploreCursor: null,
+                exploreHasMore: false,
+              }
+            : {}),
+        loadingExplore: !cachedCategory,
         loadingMoreExplore: false,
         exploreError: false,
         exploreLoadMoreError: false,
@@ -3498,6 +3561,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           exploreLoaded: true,
           exploreError: false,
           exploreLoadMoreError: false,
+        });
+        rememberExploreCategoryCache(targetCategory, {
+          hero: visibleHero,
+          templates: visibleItems,
+          categories: nextCategories,
+          cursor: mapped.nextCursor,
+          hasMore: mapped.hasMore,
+          feedMode: mapped.feedMode,
+          savedAt: Date.now(),
         });
         if (targetCategory === 'recommended' && visibleItems.length > 0) {
           void saveExploreFeedCache(getCurrentStorageScope(), {

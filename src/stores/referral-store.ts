@@ -135,8 +135,10 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
       return;
     }
 
-    const prefs = await loadReferralPromptPrefs(scope);
-    const guestPending = await loadPendingGuestReferralCode('guest');
+    const [prefs, guestPending] = await Promise.all([
+      loadReferralPromptPrefs(scope),
+      loadPendingGuestReferralCode('guest'),
+    ]);
     if (epoch !== referralSessionEpoch) return;
 
     set({
@@ -178,6 +180,9 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
       return;
     }
 
+    if (prefs.clipboardChecked && !guestPending && !get().pendingPromptCode) {
+      return;
+    }
     await get().refreshReferral(session);
     if (epoch !== referralSessionEpoch) return;
     const latestMe = get().summary;

@@ -84,8 +84,7 @@ import {
   dismissDeviceLoginBrowser,
   openDeviceLoginBrowser,
   pollDeviceLoginToken,
-  readStoredAccountKey,
-  readStoredToken,
+  readStoredSession,
   readStoredTokenOrigin,
   startDeviceLogin,
   writeStoredAccountKey,
@@ -276,10 +275,20 @@ function createInitialMockBillingMe(permanentCredits = INITIAL_MOCK_CREDITS): Ap
   };
 }
 
-async function fetchOptionalAppBilling(token: string): Promise<{
+async function fetchOptionalAppBilling(
+  token: string,
+  opts?: { cachedCatalog?: AppBillingCatalog | null },
+): Promise<{
   catalog: AppBillingCatalog | null;
   me: AppBillingMe | null;
 }> {
+  if (opts?.cachedCatalog) {
+    const me = await gatewayApi.fetchBillingMe(token).catch(() => null);
+    return {
+      catalog: opts.cachedCatalog,
+      me,
+    };
+  }
   const [catRes, meRes] = await Promise.allSettled([
     gatewayApi.fetchBillingCatalog(token),
     gatewayApi.fetchBillingMe(token),
@@ -299,8 +308,10 @@ async function completeNativeAuthSession(
   if (outcome.kind === 'mfa_required') {
     return { ok: false, error: outcome.message };
   }
-  const me = await gatewayApi.fetchSelf(outcome.accessToken);
-  const billing = await fetchOptionalAppBilling(outcome.accessToken);
+  const [me, billing] = await Promise.all([
+    gatewayApi.fetchSelf(outcome.accessToken),
+    fetchOptionalAppBilling(outcome.accessToken),
+  ]);
   if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
     return { ok: false, error: tActive('store.referral.authChanged') };
   }
@@ -395,11 +406,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return;
     }
     const currentApiOrigin = getApiBaseUrl();
-    const [stored, storedAccountKey, storedTokenOrigin] = await Promise.all([
-      readStoredToken(),
-      readStoredAccountKey(),
-      readStoredTokenOrigin(),
-    ]);
+    const {
+      token: stored,
+      accountKey: storedAccountKey,
+      tokenOrigin: storedTokenOrigin,
+    } = await readStoredSession();
     if (epoch !== authStateEpoch || get().dataMode !== 'live') {
       return;
     }
@@ -502,7 +513,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         billingError: null,
         bootstrapError: null,
       });
-      void get().syncStoreKitPrices(billing.catalog);
       void get().drainUnfinishedStoreKitTransactions();
     } catch (error) {
       if (epoch !== authStateEpoch || get().dataMode !== 'live') {
@@ -841,8 +851,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
 
       abortController.abort();
-      const me = await gatewayApi.fetchSelf(resolvedToken);
-      const billing = await fetchOptionalAppBilling(resolvedToken);
+      const [me, billing] = await Promise.all([
+        gatewayApi.fetchSelf(resolvedToken),
+        fetchOptionalAppBilling(resolvedToken),
+      ]);
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return;
       }
@@ -1493,8 +1505,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (dataMode === 'mock') return get().rawQuota;
     if (!token) return null;
     try {
-      const me = await gatewayApi.fetchSelf(token);
-      const billing = await fetchOptionalAppBilling(token);
+      const [me, billing] = await Promise.all([
+        gatewayApi.fetchSelf(token),
+        fetchOptionalAppBilling(token, { cachedCatalog: get().billingCatalog }),
+      ]);
       if (get().dataMode !== 'live' || get().token !== token) {
         return null;
       }

@@ -77,6 +77,14 @@ export const useLocaleStore = create<LocaleState>((set) => ({
   hydrated: false,
 
   async hydrateLocale() {
+    if (getAppEdition() === 'cn') {
+      set({
+        preference: 'zh-CN',
+        locale: initialLocale,
+        hydrated: true,
+      });
+      return;
+    }
     const epoch = ++localeHydrationEpoch;
     const stored = await loadLocalePreference();
     if (epoch !== localeHydrationEpoch) return;
