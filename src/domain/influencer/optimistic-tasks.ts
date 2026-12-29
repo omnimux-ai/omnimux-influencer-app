@@ -258,6 +258,7 @@ export interface ScopedUploadCache<T = string> {
   peekResolved: (key: string) => T | undefined;
   getOrStart: (key: string, factory: () => Promise<T>) => Promise<T>;
   setResolved: (key: string, value: T) => void;
+  transferKey: (fromKey: string, toKey: string) => void;
   deleteKey: (key: string) => void;
   clearScope: (scope: string) => void;
   clearAll: () => void;
@@ -352,6 +353,46 @@ export function createScopedUploadCache<T = string>(opts?: {
       };
       entries.delete(key);
       entries.set(key, entry);
+      trimOldest();
+    },
+
+    transferKey(fromKey, toKey) {
+      if (!fromKey || !toKey || fromKey === toKey) return;
+      const existing = entries.get(fromKey);
+      if (!existing) return;
+      if (isExpired(existing)) {
+        entries.delete(fromKey);
+        return;
+      }
+      if (entries.has(toKey)) {
+        return;
+      }
+      const targetEntry: UploadCacheEntry<T> = {
+        promise: existing.promise,
+        ...(existing.resolvedValue !== undefined ? { resolvedValue: existing.resolvedValue } : {}),
+        ...(existing.settledAt !== undefined ? { settledAt: existing.settledAt } : {}),
+      };
+      if (existing.resolvedValue === undefined) {
+        targetEntry.promise = existing.promise.then(
+          (value) => {
+            if (entries.get(toKey) === targetEntry) {
+              targetEntry.resolvedValue = value;
+              targetEntry.settledAt = now();
+              touchLru(toKey, targetEntry);
+              trimOldest();
+            }
+            return value;
+          },
+          (err) => {
+            if (entries.get(toKey) === targetEntry) {
+              entries.delete(toKey);
+            }
+            throw err;
+          },
+        );
+      }
+      entries.delete(fromKey);
+      entries.set(toKey, targetEntry);
       trimOldest();
     },
 

@@ -5,6 +5,7 @@ import {
   type AlbumPhotoCandidate,
 } from '@/domain/influencer/identity-import';
 import { getActiveLocaleSnapshot } from '@/i18n/active-locale';
+import { optimizeLocalImageForUpload } from '@/services/media/image-upload-optimizer';
 import { resolveLocalFileMeta } from './media-probe';
 
 export type PickAlbumImagesResult =
@@ -48,12 +49,21 @@ export async function pickValidatedAlbumImages(opts?: {
           knownMime: asset.mimeType,
           fallbackMime: 'image/jpeg',
         });
-        return {
+        const optimized = await optimizeLocalImageForUpload({
           uri: asset.uri,
-          bytes: meta.bytes > 0 ? meta.bytes : (asset.fileSize ?? 0),
+          bytes: meta.bytes > 0 ? meta.bytes : (asset.fileSize ?? undefined),
           mimeType: meta.mimeType,
-          ...(asset.width > 0 ? { width: asset.width } : {}),
-          ...(asset.height > 0 ? { height: asset.height } : {}),
+          width: asset.width > 0 ? asset.width : undefined,
+          height: asset.height > 0 ? asset.height : undefined,
+        });
+        const effectiveWidth = optimized.width ?? (asset.width > 0 ? asset.width : undefined);
+        const effectiveHeight = optimized.height ?? (asset.height > 0 ? asset.height : undefined);
+        return {
+          uri: optimized.uri,
+          bytes: optimized.bytes ?? (meta.bytes > 0 ? meta.bytes : (asset.fileSize ?? 0)),
+          mimeType: optimized.mimeType,
+          ...(effectiveWidth ? { width: effectiveWidth } : {}),
+          ...(effectiveHeight ? { height: effectiveHeight } : {}),
         };
       }),
     );

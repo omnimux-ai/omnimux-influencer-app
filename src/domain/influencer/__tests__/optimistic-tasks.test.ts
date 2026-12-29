@@ -460,4 +460,24 @@ describe('optimistic submission tasks and scoped upload cache', () => {
       expect(EN_MESSAGES[key]).not.toMatch(/[\u4e00-\u9fff·✦]/);
     }
   });
+
+  it('transfers resolved and in-flight upload cache entries across URI rewrites without losing state', async () => {
+    const cache = createScopedUploadCache<string>({ maxEntries: 4 });
+    cache.setResolved('acct_1::file:///tmp/a.jpg', 'https://cdn.example/a.jpg');
+    cache.transferKey('acct_1::file:///tmp/a.jpg', 'acct_1::file:///doc/a.jpg');
+    expect(cache.peekResolved('acct_1::file:///tmp/a.jpg')).toBeUndefined();
+    expect(cache.peekResolved('acct_1::file:///doc/a.jpg')).toBe('https://cdn.example/a.jpg');
+
+    let resolveInFlight!: (url: string) => void;
+    const pending = cache.getOrStart(
+      'acct_1::file:///tmp/b.jpg',
+      () => new Promise<string>((r) => { resolveInFlight = r; }),
+    );
+    cache.transferKey('acct_1::file:///tmp/b.jpg', 'acct_1::file:///doc/b.jpg');
+    expect(cache.peekResolved('acct_1::file:///doc/b.jpg')).toBeUndefined();
+    resolveInFlight('https://cdn.example/b.jpg');
+    expect(await pending).toBe('https://cdn.example/b.jpg');
+    await Promise.resolve();
+    expect(cache.peekResolved('acct_1::file:///doc/b.jpg')).toBe('https://cdn.example/b.jpg');
+  });
 });

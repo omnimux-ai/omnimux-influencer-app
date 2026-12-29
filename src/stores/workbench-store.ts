@@ -308,6 +308,7 @@ import {
   shouldCheckLocalVideoForNormalization,
 } from '@/domain/influencer/video-container-check';
 import { cleanupCapturedFrameFile } from '@/services/media/video-frame-capture';
+import { optimizeLocalImageForUpload } from '@/services/media/image-upload-optimizer';
 import {
   inspectLocalVideoGatewayCompliance,
   isVideoNormalizerAvailable,
@@ -467,6 +468,7 @@ const localImageUploadCache = createScopedUploadCache<UploadedRemoteFile>();
 const localVideoUploadCache = createScopedUploadCache<UploadedRemoteFile>({
   maxEntries: LOCAL_VIDEO_UPLOAD_CACHE_MAX_ENTRIES,
 });
+let refVideoBgNormalizeSeq = 0;
 
 interface OptimisticJobContext {
   token: string;
@@ -1014,7 +1016,7 @@ interface WorkbenchState {
   preuploadLocalImage: (
     source: string | number,
     opts?: { tag?: string; knownMeta?: { bytes?: number; mimeType?: string } },
-  ) => void;
+  ) => Promise<void>;
   preuploadLocalVideo: (params: {
     uri: string;
     fileName: string;
@@ -1025,7 +1027,10 @@ interface WorkbenchState {
     sourcePlatform?: ExtractSourceKind;
     force?: boolean;
   }) => void;
-  preuploadRefVideo: (refVideo: MediaVideoMeta | null | undefined) => void;
+  preuploadRefVideo: (
+    refVideo: MediaVideoMeta | null | undefined,
+    opts?: { force?: boolean },
+  ) => void;
   preuploadUpscaleImage: (item: UpscaleImageItem, activeModel: ImageUpscaleModelOption) => void;
   generateStylingPreview: (
     input: StylingGenerationInput,
@@ -1580,20 +1585,27 @@ async function uploadLocalOrAssetImageToGateway(params: {
         knownMime: params.knownMeta?.mimeType,
         fallbackMime: 'image/jpeg',
       });
-      if (meta.bytes > 0) {
-        const check = validateImageCandidate(meta);
+      const optimized = await optimizeLocalImageForUpload({
+        uri: source,
+        bytes: meta.bytes > 0 ? meta.bytes : undefined,
+        mimeType: meta.mimeType,
+      });
+      const effectiveBytes = optimized.bytes ?? (meta.bytes > 0 ? meta.bytes : 0);
+      const effectiveMime = optimized.mimeType || meta.mimeType;
+      if (effectiveBytes > 0) {
+        const check = validateImageCandidate({ bytes: effectiveBytes, mimeType: effectiveMime });
         if (!check.ok) {
           throw new GatewayError(check.reason || tActive('store.wb.imageValidateFailed'));
         }
       }
       const ext =
-        meta.mimeType === 'image/png' ? 'png' : meta.mimeType === 'image/webp' ? 'webp' : 'jpg';
+        effectiveMime === 'image/png' ? 'png' : effectiveMime === 'image/webp' ? 'webp' : 'jpg';
       const uploaded = await uploadLocalMediaToGateway({
         token: params.token,
-        localUri: source,
+        localUri: optimized.uri,
         fileName: `${params.tag}-${Date.now()}.${ext}`,
-        mimeType: meta.mimeType,
-        fileSize: meta.bytes > 0 ? meta.bytes : undefined,
+        mimeType: effectiveMime,
+        fileSize: effectiveBytes > 0 ? effectiveBytes : undefined,
         purpose: 'influencer_reusable_image',
       });
       if (!uploaded.fileUrl) {
@@ -1873,7 +1885,7 @@ async function resolveAndUploadRefVideoToGateway(params: {
     hasLocalFallback,
   });
   if (reusableUploadedUrl) {
-    if (shouldCheckLocalVideoForNormalization(refVideo.uri)) {
+    if (!refVideo.normalizedVerified && shouldCheckLocalVideoForNormalization(refVideo.uri)) {
       const inspection = await inspectLocalVideoGatewayCompliance(refVideo.uri);
       if (inspection && !inspection.compliant) {
         bypassRemoteShortcut = true;
@@ -2401,6 +2413,20 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       persistedSourceUri !== oldSourceUri || persistedExtractedUri !== oldExtractedUri;
 
     if (didChangeUri) {
+      if (oldSourceUri && persistedSourceUri && oldSourceUri !== persistedSourceUri) {
+        const fromKey = buildScopedLocalUploadCacheKey(targetScope, oldSourceUri);
+        const toKey = buildScopedLocalUploadCacheKey(targetScope, persistedSourceUri);
+        if (fromKey && toKey) {
+          localImageUploadCache.transferKey(fromKey, toKey);
+        }
+      }
+      if (oldExtractedUri && persistedExtractedUri && oldExtractedUri !== persistedExtractedUri) {
+        const fromKey = buildScopedLocalUploadCacheKey(targetScope, oldExtractedUri);
+        const toKey = buildScopedLocalUploadCacheKey(targetScope, persistedExtractedUri);
+        if (fromKey && toKey) {
+          localImageUploadCache.transferKey(fromKey, toKey);
+        }
+      }
       set((curr) => {
         const nextHistory = patchStyleReferenceHistoryItem(
           curr.styleReferenceHistory,
@@ -3851,18 +3877,27 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
   preuploadLocalImage(source, opts) {
     const auth = useAuthStore.getState();
-    if (auth.dataMode !== 'live' || auth.isGuest || !auth.token) return;
+    if (auth.dataMode !== 'live' || auth.isGuest || !auth.token) {
+      return Promise.resolve();
+    }
     const scope = getCurrentStorageScope();
-    if (!isLiveAccountScope(scope)) return;
+    if (!isLiveAccountScope(scope)) {
+      return Promise.resolve();
+    }
     const cacheKey = buildScopedLocalUploadCacheKey(scope, source);
-    if (!cacheKey) return;
-    void uploadLocalOrAssetImageToGateway({
+    if (!cacheKey) {
+      return Promise.resolve();
+    }
+    return uploadLocalOrAssetImageToGateway({
       token: auth.token,
       source,
       tag: opts?.tag ?? 'styling-preupload',
       knownMeta: opts?.knownMeta,
       scope,
-    }).catch(() => undefined);
+    }).then(
+      () => undefined,
+      () => undefined,
+    );
   },
 
   preuploadLocalVideo(params) {
@@ -3915,9 +3950,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       .catch(() => undefined);
   },
 
-  preuploadRefVideo(refVideo) {
+  preuploadRefVideo(refVideo, opts) {
     const auth = useAuthStore.getState();
     if (!refVideo || auth.dataMode !== 'live' || auth.isGuest || !auth.token) return;
+    if (!opts?.force && !shouldEagerPreuploadLocalVideo(refVideo.bytes)) return;
     const scope = getCurrentStorageScope();
     if (!isLiveAccountScope(scope)) return;
     if (refVideo.uri.startsWith('mock://') || isRefVideoReadyWithoutUpload(refVideo, scope)) {
@@ -3950,6 +3986,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               ...(res.bytes > 0 ? { bytes: res.bytes } : {}),
               mimeType: res.mimeType,
               uploadedGatewayUrl: res.fileUrl,
+              normalizedVerified: true,
               ...(res.fileId ? { uploadedGatewayFileId: res.fileId } : {}),
               ...(res.expiresAt !== undefined
                 ? { uploadedGatewayUrlExpiresAt: res.expiresAt }
@@ -5045,6 +5082,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       if (getCurrentStorageScope() !== startScope) {
         return null;
       }
+      for (let i = 0; i < accepted.length; i += 1) {
+        const fromUri = accepted[i]?.uri;
+        const toUri = persistedPhotos[i]?.uri;
+        if (fromUri && toUri && fromUri !== toUri) {
+          const fromKey = buildScopedLocalUploadCacheKey(startScope, fromUri);
+          const toKey = buildScopedLocalUploadCacheKey(startScope, toUri);
+          if (fromKey && toKey) {
+            localImageUploadCache.transferKey(fromKey, toKey);
+          }
+        }
+      }
       const newIdentity = buildAlbumImportedIdentity({
         id: newId,
         name: input.name,
@@ -5100,6 +5148,36 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       remakeScrollTarget: opts.scrollToStyle ? 'style' : 'top',
       remakeAutoOpenPicker: opts.openVideoPicker ?? !opts.video,
     });
+    if (opts.video && !opts.video.normalizedVerified && shouldCheckLocalVideoForNormalization(opts.video.uri)) {
+      const targetVideo = opts.video;
+      const targetScope = getCurrentStorageScope();
+      const seq = ++refVideoBgNormalizeSeq;
+      void normalizeReferenceVideoForGateway({
+        localUri: targetVideo.uri,
+        fileName: targetVideo.fileName,
+        mimeType: targetVideo.mimeType,
+        bytes: targetVideo.bytes,
+      })
+        .then((normalized) => {
+          if (seq !== refVideoBgNormalizeSeq || getCurrentStorageScope() !== targetScope) {
+            return;
+          }
+          const curr = get().refVideo;
+          if (!curr || curr.uri !== targetVideo.uri) return;
+          set({
+            refVideo: {
+              ...curr,
+              uri: normalized.uri,
+              fileName: normalized.fileName,
+              container: normalized.container,
+              mimeType: normalized.mimeType,
+              ...(normalized.bytes && normalized.bytes > 0 ? { bytes: normalized.bytes } : {}),
+              normalizedVerified: true,
+            },
+          });
+        })
+        .catch(() => undefined);
+    }
   },
 
   clearRemakeScrollTarget() {
@@ -5112,6 +5190,35 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
   setRefVideo(refVideo) {
     set({ refVideo });
+    const seq = ++refVideoBgNormalizeSeq;
+    if (refVideo && !refVideo.normalizedVerified && shouldCheckLocalVideoForNormalization(refVideo.uri)) {
+      const targetScope = getCurrentStorageScope();
+      void normalizeReferenceVideoForGateway({
+        localUri: refVideo.uri,
+        fileName: refVideo.fileName,
+        mimeType: refVideo.mimeType,
+        bytes: refVideo.bytes,
+      })
+        .then((normalized) => {
+          if (seq !== refVideoBgNormalizeSeq || getCurrentStorageScope() !== targetScope) {
+            return;
+          }
+          const curr = get().refVideo;
+          if (!curr || curr.uri !== refVideo.uri) return;
+          set({
+            refVideo: {
+              ...curr,
+              uri: normalized.uri,
+              fileName: normalized.fileName,
+              container: normalized.container,
+              mimeType: normalized.mimeType,
+              ...(normalized.bytes && normalized.bytes > 0 ? { bytes: normalized.bytes } : {}),
+              normalizedVerified: true,
+            },
+          });
+        })
+        .catch(() => undefined);
+    }
   },
 
   commitPickedRefVideoFromSearch(video) {
@@ -7126,11 +7233,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           };
 
           const catalogRequests = motionCatalogRequests(snapshotRefPlan);
-          const resolveImagesPromise = (async () => {
-            const publicUrls = catalogRequests.length
-              ? await gatewayApi.resolvePublicStyleReferences(catalogRequests)
-              : new Map<string, string>();
-            return runWithConcurrencyLimit(
+          const publicUrlsPromise = catalogRequests.length
+            ? gatewayApi.resolvePublicStyleReferences(catalogRequests)
+            : Promise.resolve(new Map<string, string>());
+          const resolveImagesPromise = Promise.all([
+            publicUrlsPromise,
+            runWithConcurrencyLimit(
               snapshotRefPlan,
               DEFAULT_UPLOAD_CONCURRENCY,
               async (planItem): Promise<ResolvedPlanEntry> => {
@@ -7147,6 +7255,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
 
                 const catalogRef = planItem.catalogUses?.[0]?.ref;
                 if (catalogRef) {
+                  const publicUrls = await publicUrlsPromise;
                   resolvedUrl = publicUrls.get(publicStyleReferenceKey(catalogRef));
                   if (!resolvedUrl) {
                     throw new PublicStyleCatalogError();
@@ -7207,8 +7316,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
                   customRefCacheUpdate,
                 };
               },
-            );
-          })();
+            ),
+          ]).then(([, entries]) => entries);
 
           const resolveVideoPromise = resolveAndUploadRefVideoToGateway({
             token,

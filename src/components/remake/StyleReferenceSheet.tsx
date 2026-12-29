@@ -37,6 +37,7 @@ import {
   type VideoFrameScrubberHandle,
 } from '@/components/ui/VideoFrameScrubber';
 import { buildTemplateRefVideo } from '@/domain/influencer/explore-adapter';
+import { resolveIdentityStorageScope } from '@/domain/influencer/identity-scope';
 import { classifyMediaSaveError } from '@/domain/influencer/media-save';
 import {
   normalizePickedVideoDurationSec,
@@ -65,6 +66,7 @@ import type {
 import { resolveLocalFileMeta } from '@/services/api/media-probe';
 import { saveMediaToPhotoLibrary } from '@/services/api/media-save-service';
 import type { HeroTemplateItem } from '@/services/api/starmiro-catalog';
+import { optimizeLocalImageForUpload } from '@/services/media/image-upload-optimizer';
 import { cleanupCapturedFrameFile } from '@/services/media/video-frame-capture';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToastStore } from '@/stores/toast-store';
@@ -193,7 +195,15 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
   const showToast = useToastStore((s) => s.show);
   const clearToast = useToastStore((s) => s.clear);
   const dataMode = useAuthStore((s) => s.dataMode);
+  const isGuest = useAuthStore((s) => s.isGuest);
   const authToken = useAuthStore((s) => s.token);
+  const accountKey = useAuthStore((s) => s.accountKey);
+  const storageScope = resolveIdentityStorageScope({
+    dataMode,
+    isGuest,
+    token: authToken,
+    accountKey,
+  });
   const preuploadLocalImage = useWorkbenchStore((s) => s.preuploadLocalImage);
   const importStyleReferenceVideoFromLink = useWorkbenchStore(
     (s) => s.importStyleReferenceVideoFromLink,
@@ -312,6 +322,7 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         mediaTypes: ['images', 'videos'],
         allowsEditing: false,
         quality: 0.92,
+        videoExportPreset: ImagePicker.VideoExportPreset.Passthrough,
         preferredAssetRepresentationMode:
           ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
       });
@@ -360,19 +371,30 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
         knownMime: asset.mimeType,
         fallbackMime: 'image/jpeg',
       });
-      if (meta.bytes > 0) {
-        const check = validateImageCandidate(meta, locale);
+      const optimized = await optimizeLocalImageForUpload({
+        uri: asset.uri,
+        bytes: meta.bytes > 0 ? meta.bytes : asset.fileSize,
+        mimeType: meta.mimeType,
+        width: asset.width > 0 ? asset.width : undefined,
+        height: asset.height > 0 ? asset.height : undefined,
+      });
+      const effectiveBytes = optimized.bytes ?? (meta.bytes > 0 ? meta.bytes : asset.fileSize);
+      if (effectiveBytes && effectiveBytes > 0) {
+        const check = validateImageCandidate(
+          { bytes: effectiveBytes, mimeType: optimized.mimeType },
+          locale,
+        );
         if (!check.ok) {
           showToast(check.reason || t('onboarding.imageInvalid'), 'error');
           return;
         }
       }
       setDraftInput({
-        uri: asset.uri,
+        uri: optimized.uri,
         label: t('styleDock.customLabel', { dim: dimMeta.label }),
         sourceKind: 'album',
-        mimeType: meta.mimeType,
-        bytes: meta.bytes > 0 ? meta.bytes : asset.fileSize,
+        mimeType: optimized.mimeType,
+        bytes: effectiveBytes,
       });
       setDraftFromVideo(false);
       setPhase('ready');
@@ -716,6 +738,8 @@ function StyleReferenceSheetContent(props: Omit<StyleReferenceSheetProps, 'visib
                 <MediaSlotPreview
                   imageSource={props.refVideo.cover}
                   videoUri={props.refVideo.uri}
+                  authToken={authToken}
+                  scope={storageScope}
                   emptyKind="video"
                 />
               </View>

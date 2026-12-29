@@ -45,6 +45,7 @@ import {
   validateUpscaleVideoCandidate,
   type VideoUpscaleFormState,
 } from '@/domain/influencer/upscale';
+import { resolveIdentityStorageScope } from '@/domain/influencer/identity-scope';
 import {
   resolvePlayableTaskVideoUri,
   resolveVideoThumbnailCacheKey,
@@ -71,6 +72,13 @@ export default function UpscaleVideoScreen() {
   const dataMode = useAuthStore((s) => s.dataMode);
   const isGuest = useAuthStore((s) => s.isGuest);
   const token = useAuthStore((s) => s.token);
+  const accountKey = useAuthStore((s) => s.accountKey);
+  const storageScope = resolveIdentityStorageScope({
+    dataMode,
+    isGuest,
+    token,
+    accountKey,
+  });
   const showToast = useToastStore((s) => s.show);
 
   const works = useWorkbenchStore((s) => s.works);
@@ -273,6 +281,9 @@ export default function UpscaleVideoScreen() {
         mediaTypes: ['videos'],
         allowsEditing: false,
         quality: 1,
+        videoExportPreset: ImagePicker.VideoExportPreset.Passthrough,
+        preferredAssetRepresentationMode:
+          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
       });
       if (!result.canceled && result.assets[0]) {
         const asset = result.assets[0];
@@ -433,6 +444,7 @@ export default function UpscaleVideoScreen() {
                   }
                   cacheKey={selectedSourceCacheKey}
                   authToken={token}
+                  scope={storageScope}
                   emptyKind="video"
                 />
                 <Pressable
@@ -800,6 +812,7 @@ export default function UpscaleVideoScreen() {
                     videoUri={resolvePlayableTaskVideoUri(item)}
                     cacheKey={resolveVideoThumbnailCacheKey(item)}
                     authToken={token}
+                    scope={storageScope}
                     emptyKind="video"
                   />
                 </View>
