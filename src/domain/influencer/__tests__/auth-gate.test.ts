@@ -486,6 +486,8 @@ describe('auth gate domain rules', () => {
     expect(isGenericWeChatFallbackName(null)).toBe(false);
     expect(ZH_CN_MESSAGES['me.wechatUserFallback']).toBe('微信用户');
     expect(EN_MESSAGES['me.wechatUserFallback']).toBe('WeChat User');
+    expect(ZH_CN_MESSAGES['me.deleteAccountOpenWeb']).toBe('前往注销页面');
+    expect(EN_MESSAGES['me.deleteAccountOpenWeb']).toBe('Open Deletion Page');
 
     const envMod = await import('../../../config/env');
     const prevEdition = process.env.EXPO_PUBLIC_APP_EDITION;
