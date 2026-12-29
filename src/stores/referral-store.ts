@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import { create } from 'zustand';
-import { type DataMode } from '@/config/env';
+import { getAppEdition, getInviteLandingBaseUrl, type DataMode } from '@/config/env';
 import {
   DEFAULT_REFERRAL_BIND_WINDOW_HOURS,
   DEFAULT_REFERRAL_MAX_INVITES,
@@ -149,7 +149,13 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
 
     if (session.dataMode === 'mock') {
       const mockMe =
-        prevSummary && prevScope === 'mock' ? prevSummary : createInitialMockReferralMe();
+        prevSummary && prevScope === 'mock'
+          ? prevSummary
+          : createInitialMockReferralMe(undefined, {
+              edition: getAppEdition(),
+              locale: getActiveLocaleSnapshot(),
+              landingBaseUrl: getInviteLandingBaseUrl(),
+            });
       set({
         optionsCapability: {
           enabled: true,
@@ -186,7 +192,13 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
 
   async refreshReferral(session) {
     if (session.dataMode === 'mock') {
-      const next = get().summary ?? createInitialMockReferralMe();
+      const next =
+        get().summary ??
+        createInitialMockReferralMe(undefined, {
+          edition: getAppEdition(),
+          locale: getActiveLocaleSnapshot(),
+          landingBaseUrl: getInviteLandingBaseUrl(),
+        });
       set({ summary: next, loading: false, error: null });
       return next;
     }
@@ -249,7 +261,13 @@ export const useReferralStore = create<ReferralState>((set, get) => ({
     set({ bindingSubmitting: true, bindError: null });
 
     if (session.dataMode === 'mock') {
-      const current = get().summary ?? createInitialMockReferralMe();
+      const current =
+        get().summary ??
+        createInitialMockReferralMe(undefined, {
+          edition: getAppEdition(),
+          locale: getActiveLocaleSnapshot(),
+          landingBaseUrl: getInviteLandingBaseUrl(),
+        });
       if (current.my_code && normalized === current.my_code) {
         const msg = tActive('store.referral.selfBind');
         set({ bindingSubmitting: false, bindError: msg });

@@ -15,6 +15,7 @@ import {
   formatPlanCardTitle,
   formatRestorePurchasesFeedback,
   formatShortResetDate,
+  formatWeeklyEquivalent,
   formatWeeklyEquivalentCny,
   formatYearlyMonthlyAverage,
   indexStoreKitProducts,
@@ -1215,6 +1216,10 @@ describe('app-billing domain helpers', () => {
       },
     ]);
     expect(formatWeeklyEquivalentCny(weeklyMonthly, eurPrices)).toBe('折合 4.6 €/周');
+    expect(formatWeeklyEquivalent(weeklyMonthly, usdPrices, 'en', 'USD')).toBe('~$4.6/wk');
+    expect(formatWeeklyEquivalent({ ...weeklyMonthly, price_cents: 1999 }, null, 'en', 'USD')).toBe(
+      '~$4.6/wk',
+    );
   });
 
   it('wires StarmiroStoreKit.fetchProducts through auth-store, recharge, and paywall without hardcoded yen currency nodes', async () => {
@@ -1228,6 +1233,8 @@ describe('app-billing domain helpers', () => {
     expect(authSrc).toContain('StarmiroStoreKit.fetchProducts');
     expect(authSrc).toContain('syncStoreKitPrices');
     expect(authSrc).toContain('storeKitPrices');
+    expect(paywallSrc).toContain('formatWeeklyEquivalent(');
+    expect(paywallSrc).not.toContain('formatWeeklyEquivalentCny');
     expect(authSrc).toContain('lastSyncedStoreKitKey');
     const syncStart = authSrc.indexOf('async syncStoreKitPrices(');
     const syncSlice = authSrc.slice(syncStart, syncStart + 1800);

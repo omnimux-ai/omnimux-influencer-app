@@ -16,7 +16,7 @@ import { GlobalAppUpdateModal } from '@/components/ui/AppUpdateModal';
 import { GlobalTaskLifecycleHost } from '@/components/ui/GlobalTaskLifecycleHost';
 import { GlobalAuthAndPaywallModals } from '@/components/ui/PaywallModal';
 import { ToastHost } from '@/components/ui/ToastHost';
-import { getInviteLandingBaseUrl, getWebOrigin } from '@/config/env';
+import { getAppEdition, getInviteLandingBaseUrl, getWebOrigin } from '@/config/env';
 import {
   buildLinkImportTelemetryHeaders,
   extractReportableRejectedUrl,
@@ -289,6 +289,7 @@ export default function RootLayout() {
           url,
           getWebOrigin(),
           getInviteLandingBaseUrl(),
+          getAppEdition(),
         );
         if (!inviteCode) return false;
         const auth = useAuthStore.getState();

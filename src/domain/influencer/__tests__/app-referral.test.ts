@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { getInviteLandingBaseUrl } from '../../../config/env';
 import {
   DEFAULT_REFERRAL_MAX_INVITES,
   DEFAULT_REFERRAL_REWARD_CREDITS,
@@ -12,6 +13,7 @@ import {
   isValidReferralCode,
   normalizeReferralCode,
   parseReferralOptionsCapability,
+  resolveLocalizedInviteShare,
 } from '../app-referral';
 
 describe('app referral domain rules', () => {
@@ -130,5 +132,107 @@ describe('app referral domain rules', () => {
     expect(formatRemainingBindWindow(1000 + 3600 * 5, 1000)).toBe('剩余 5 小时可补绑');
     expect(formatRemainingBindWindow(1000 + 600, 1000)).toBe('剩余 10 分钟可补绑');
     expect(formatRemainingBindWindow(999, 1000)).toBeNull();
+  });
+
+  it('isolates global and CN invite landing URLs, deep links, and share copy', () => {
+    const prevEdition = process.env.EXPO_PUBLIC_APP_EDITION;
+    const prevWebOrigin = process.env.EXPO_PUBLIC_WEB_ORIGIN;
+    const prevLanding = process.env.EXPO_PUBLIC_INVITE_LANDING_URL;
+    try {
+      delete process.env.EXPO_PUBLIC_INVITE_LANDING_URL;
+      delete process.env.EXPO_PUBLIC_WEB_ORIGIN;
+      process.env.EXPO_PUBLIC_APP_EDITION = 'cn';
+      expect(getInviteLandingBaseUrl()).toBe('https://xingjingpai.pages.dev');
+
+      process.env.EXPO_PUBLIC_APP_EDITION = 'global';
+      expect(getInviteLandingBaseUrl()).toBe('https://starmiro.omnimux.ai');
+    } finally {
+      if (prevEdition === undefined) delete process.env.EXPO_PUBLIC_APP_EDITION;
+      else process.env.EXPO_PUBLIC_APP_EDITION = prevEdition;
+      if (prevWebOrigin === undefined) delete process.env.EXPO_PUBLIC_WEB_ORIGIN;
+      else process.env.EXPO_PUBLIC_WEB_ORIGIN = prevWebOrigin;
+      if (prevLanding === undefined) delete process.env.EXPO_PUBLIC_INVITE_LANDING_URL;
+      else process.env.EXPO_PUBLIC_INVITE_LANDING_URL = prevLanding;
+    }
+
+    expect(extractReferralCodeFromText('Starmiro invite code STAR2345. Earn 50 Gems.')).toBe(
+      'STAR2345',
+    );
+    expect(extractReferralCodeFromText('Starmiro 邀请码 ABCD2345 完成首张定妆双方各得 50 星钻')).toBe(
+      'ABCD2345',
+    );
+
+    expect(
+      extractReferralCodeFromUrl(
+        'starmiro://invite?code=star2345',
+        'https://starmiro.omnimux.ai',
+        'https://starmiro.omnimux.ai',
+        'global',
+      ),
+    ).toBe('STAR2345');
+    expect(
+      extractReferralCodeFromUrl(
+        'xingjingpai://invite?code=star2345',
+        'https://starmiro.omnimux.ai',
+        'https://starmiro.omnimux.ai',
+        'global',
+      ),
+    ).toBeNull();
+    expect(
+      extractReferralCodeFromUrl(
+        'https://xingjingpai.pages.dev/?ref=STAR2345',
+        'https://starmiro.omnimux.ai',
+        'https://starmiro.omnimux.ai',
+        'global',
+      ),
+    ).toBeNull();
+    expect(
+      extractReferralCodeFromUrl(
+        'starmiro://invite?code=star2345',
+        'https://shuangziyun.cn',
+        'https://xingjingpai.pages.dev',
+        'cn',
+      ),
+    ).toBeNull();
+
+    const globalEn = buildInviteShareContent('STAR2345', '', 50, 'en', 'global');
+    expect(globalEn.shareUrl).toBe('https://starmiro.omnimux.ai/?ref=STAR2345');
+    expect(globalEn.tokenText).toContain('Starmiro invite code STAR2345');
+    expect(globalEn.tokenText).not.toMatch(/[\u4e00-\u9fff]/);
+
+    const globalZh = buildInviteShareContent('STAR2345', '', 50, 'zh-CN', 'global');
+    expect(globalZh.shareUrl).toBe('https://starmiro.omnimux.ai/?ref=STAR2345');
+    expect(globalZh.tokenText).toContain('Starmiro 邀请码 STAR2345');
+    expect(globalZh.tokenText).not.toContain('星镜拍');
+    expect(globalZh.systemTitle).toBe('Starmiro 邀请好友得星钻');
+
+    expect(
+      resolveLocalizedInviteShare({
+        summary: {
+          share_url: 'https://xingjingpai.pages.dev/?ref=STAR2345',
+          share_token_text: '星镜拍邀请码 STAR2345 完成首张定妆双方各得 50 星钻',
+        },
+        fallback: globalEn,
+        locale: 'en',
+        edition: 'global',
+      }),
+    ).toEqual({
+      shareUrl: globalEn.shareUrl,
+      shareTokenText: globalEn.tokenText,
+    });
+    expect(
+      resolveLocalizedInviteShare({
+        summary: {
+          share_url: 'https://starmiro.omnimux.ai/?ref=STAR2345',
+          share_token_text: '星镜拍邀请码 STAR2345',
+        },
+        fallback: globalZh,
+        locale: 'zh-CN',
+        edition: 'global',
+      }),
+    ).toEqual({
+      shareUrl: 'https://starmiro.omnimux.ai/?ref=STAR2345',
+      shareTokenText: globalZh.tokenText,
+    });
   });
 });

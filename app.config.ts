@@ -110,10 +110,14 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   userInterfaceStyle: 'dark',
   backgroundColor: '#09090B',
-  locales: {
-    en: './locales/en.json',
-    'zh-Hans': './locales/zh-Hans.json',
-  },
+  locales: isGlobal
+    ? {
+        en: './locales/en.json',
+        'zh-Hans': './locales/global-zh-Hans.json',
+      }
+    : {
+        'zh-Hans': './locales/zh-Hans.json',
+      },
   ios: {
     supportsTablet: false,
     bundleIdentifier: iosBundleIdentifier,

@@ -3,6 +3,7 @@ import type {
   ExploreCategoryOption,
   ExploreFeedMode,
 } from './explore-adapter';
+import { normalizeAccountOrigin } from './identity-scope';
 import { isValidTemplateFraming } from './recommendation-taxonomy';
 import type { MotionMode } from './types';
 
@@ -12,6 +13,7 @@ export const EXPLORE_FEED_CACHE_MAX_ITEMS = 20;
 export interface ExploreFeedCacheSnapshot {
   version: 1;
   savedAt: number;
+  apiOrigin?: string;
   category: 'recommended';
   feedMode: ExploreFeedMode;
   categories: ExploreCategoryOption[];
@@ -64,12 +66,18 @@ export function sanitizeCachedExploreTemplate(raw: unknown): ExploreCatalogTempl
 export function parseExploreFeedCachePayload(
   raw: string | null | undefined,
   nowMs: number = Date.now(),
+  expectedApiOrigin?: string,
 ): ExploreFeedCacheSnapshot | null {
   if (!raw || typeof raw !== 'string') return null;
   try {
     const parsed = JSON.parse(raw) as Partial<ExploreFeedCacheSnapshot> | null;
     if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) return null;
     if (parsed.category !== 'recommended') return null;
+    const expectedNorm = normalizeAccountOrigin(expectedApiOrigin);
+    const cachedOrigin = normalizeAccountOrigin(parsed.apiOrigin);
+    if (expectedNorm && cachedOrigin !== expectedNorm) {
+      return null;
+    }
     if (
       typeof parsed.savedAt !== 'number' ||
       !Number.isFinite(parsed.savedAt) ||
@@ -107,6 +115,7 @@ export function parseExploreFeedCachePayload(
     return {
       version: 1,
       savedAt: parsed.savedAt,
+      ...(cachedOrigin ? { apiOrigin: cachedOrigin } : {}),
       category: 'recommended',
       feedMode,
       categories,

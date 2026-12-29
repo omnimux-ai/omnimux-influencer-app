@@ -145,13 +145,12 @@ export function getGoogleWebClientId(): string | null {
   return raw || null;
 }
 
-const DEFAULT_INVITE_LANDING_URL = 'https://xingjingpai.pages.dev';
+const DEFAULT_CN_INVITE_LANDING_URL = 'https://xingjingpai.pages.dev';
 
 export function getInviteLandingBaseUrl(): string {
-  return normalizeOriginUrl(
-    process.env.EXPO_PUBLIC_INVITE_LANDING_URL,
-    DEFAULT_INVITE_LANDING_URL,
-  );
+  const fallback =
+    getAppEdition() === 'global' ? getWebOrigin() : DEFAULT_CN_INVITE_LANDING_URL;
+  return normalizeOriginUrl(process.env.EXPO_PUBLIC_INVITE_LANDING_URL, fallback);
 }
 
 export function getWeChatAppId(): string | null {

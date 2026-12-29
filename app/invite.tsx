@@ -11,7 +11,7 @@ import { InkButton } from '@/components/ui/InkButton';
 import { ModalActionNotice } from '@/components/ui/ModalActionNotice';
 import { OverlayHeader } from '@/components/ui/OverlayHeader';
 import { SpringPressable } from '@/components/ui/SpringPressable';
-import { getInviteLandingBaseUrl } from '@/config/env';
+import { getAppEdition, getInviteLandingBaseUrl } from '@/config/env';
 import {
   DEFAULT_REFERRAL_BIND_WINDOW_HOURS,
   DEFAULT_REFERRAL_MAX_INVITES,
@@ -20,6 +20,7 @@ import {
   extractReferralCodeFromText,
   formatReferralStatusLabel,
   formatRemainingBindWindow,
+  resolveLocalizedInviteShare,
 } from '@/domain/influencer/app-referral';
 import {
   copyTextToClipboard,
@@ -82,11 +83,16 @@ export default function InviteScreen() {
   const records = summary?.records ?? [];
   const myCode = summary?.my_code ?? '';
 
+  const edition = getAppEdition();
   const shareContent = myCode
-    ? buildInviteShareContent(myCode, getInviteLandingBaseUrl(), inviteeCredits)
+    ? buildInviteShareContent(myCode, getInviteLandingBaseUrl(), inviteeCredits, locale, edition)
     : null;
-  const shareUrl = summary?.share_url || shareContent?.shareUrl || '';
-  const shareTokenText = summary?.share_token_text || shareContent?.tokenText || '';
+  const { shareUrl, shareTokenText } = resolveLocalizedInviteShare({
+    summary,
+    fallback: shareContent,
+    locale,
+    edition,
+  });
   const remainingBindHint = myBinding?.bind_deadline_at
     ? formatRemainingBindWindow(myBinding.bind_deadline_at, undefined, locale)
     : null;

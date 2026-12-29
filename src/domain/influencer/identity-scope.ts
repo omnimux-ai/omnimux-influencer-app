@@ -8,7 +8,74 @@ export const LEGACY_IDENTITY_STORAGE_KEY = 'starmiro-identities-v1.json';
 export const LEGACY_HIDDEN_WORKS_STORAGE_KEY = 'starmiro-hidden-works-v1.json';
 
 const VALID_ACCOUNT_KEY_RE = /^user_[a-zA-Z0-9_-]{1,64}$/;
+const HOST_SCOPED_ACCOUNT_KEY_RE = /^user_h_([0-9a-f]{8})_(?:[1-9]\d{0,18}|u_[0-9a-f]{16})$/;
+const LEGACY_ACCOUNT_KEY_RE = /^user_(?:[1-9]\d{0,18}|u_[0-9a-f]{16})$/;
 const POSITIVE_INT_STR_RE = /^[1-9]\d{0,18}$/;
+
+export function normalizeAccountOrigin(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    return parsed.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export function getAccountOriginTag(apiOrigin: string | null | undefined): string | null {
+  const normalized = normalizeAccountOrigin(apiOrigin);
+  if (!normalized) return null;
+  return hashString64Hex(normalized).slice(0, 8);
+}
+
+export function isHostScopedAccountKey(
+  key: string | null | undefined,
+  expectedApiOrigin?: string | null,
+): key is AccountStorageScope {
+  if (typeof key !== 'string') return false;
+  const match = HOST_SCOPED_ACCOUNT_KEY_RE.exec(key.trim());
+  if (!match) return false;
+  if (expectedApiOrigin === undefined || expectedApiOrigin === null || !expectedApiOrigin.trim()) {
+    return true;
+  }
+  const expectedTag = getAccountOriginTag(expectedApiOrigin);
+  return expectedTag !== null && match[1] === expectedTag;
+}
+
+export function isLegacyUnscopedAccountKey(
+  key: string | null | undefined,
+): key is AccountStorageScope {
+  if (typeof key !== 'string') return false;
+  return LEGACY_ACCOUNT_KEY_RE.test(key.trim());
+}
+
+export function shouldRejectCrossOriginStoredToken(
+  storedTokenOrigin: string | null | undefined,
+  currentApiOrigin: string | null | undefined,
+): boolean {
+  const storedNorm = normalizeAccountOrigin(storedTokenOrigin);
+  const currentNorm = normalizeAccountOrigin(currentApiOrigin);
+  if (!storedNorm || !currentNorm) {
+    return false;
+  }
+  return storedNorm !== currentNorm;
+}
+
+export function shouldOptimisticallyPreHydrate(
+  storedAccountKey: string | null | undefined,
+  storedTokenOrigin: string | null | undefined,
+  currentApiOrigin: string | null | undefined,
+): boolean {
+  if (shouldRejectCrossOriginStoredToken(storedTokenOrigin, currentApiOrigin)) {
+    return false;
+  }
+  return isHostScopedAccountKey(storedAccountKey, currentApiOrigin);
+}
 
 function hashString64Hex(input: string): string {
   let h1 = 0x811c9dc5;
@@ -34,7 +101,7 @@ export function normalizeStoredAccountKey(
   return trimmed as AccountStorageScope;
 }
 
-export function resolveAccountKeyFromSelf(
+export function resolveLegacyAccountKeyFromSelf(
   self: { id?: unknown; username?: unknown } | null | undefined,
 ): AccountStorageScope | null {
   if (!self || typeof self !== 'object') return null;
@@ -54,6 +121,42 @@ export function resolveAccountKeyFromSelf(
     }
   }
   return null;
+}
+
+export function resolveAccountKeyFromSelf(
+  self: { id?: unknown; username?: unknown } | null | undefined,
+  apiOrigin?: string | null,
+): AccountStorageScope | null {
+  const legacy = resolveLegacyAccountKeyFromSelf(self);
+  if (!legacy) return null;
+  const tag = getAccountOriginTag(apiOrigin);
+  if (!tag) {
+    return legacy;
+  }
+  return `user_h_${tag}_${legacy.slice('user_'.length)}` as AccountStorageScope;
+}
+
+export function evaluateBootstrapScopeMigration(params: {
+  storedAccountKey: string | null | undefined;
+  storedTokenOrigin: string | null | undefined;
+  currentApiOrigin: string | null | undefined;
+  self: { id?: unknown; username?: unknown } | null | undefined;
+}): {
+  targetKey: AccountStorageScope | null;
+  legacyKey: AccountStorageScope | null;
+  shouldMigrateLegacy: boolean;
+} {
+  const legacyKey = resolveLegacyAccountKeyFromSelf(params.self);
+  const targetKey = resolveAccountKeyFromSelf(params.self, params.currentApiOrigin);
+  const storedKey = normalizeStoredAccountKey(params.storedAccountKey);
+  const shouldMigrateLegacy = Boolean(
+    legacyKey &&
+      targetKey &&
+      legacyKey !== targetKey &&
+      storedKey === legacyKey &&
+      !shouldRejectCrossOriginStoredToken(params.storedTokenOrigin, params.currentApiOrigin),
+  );
+  return { targetKey, legacyKey, shouldMigrateLegacy };
 }
 
 export function isLiveAccountScope(
@@ -180,6 +283,87 @@ export function getLikenessConsentStorageFileName(scope: IdentityStorageScope): 
     throw new Error(`Invalid likeness consent storage scope: ${String(scope)}`);
   }
   return `starmiro-likeness-consent-v1-${scope}.json`;
+}
+
+export function getReferralPrefsStorageKey(scope: IdentityStorageScope): string {
+  if (scope !== 'mock' && scope !== 'guest' && !VALID_ACCOUNT_KEY_RE.test(scope)) {
+    throw new Error(`Invalid referral prefs storage scope: ${String(scope)}`);
+  }
+  return `starmiro-referral-prefs-v1-${scope}`;
+}
+
+export function getReferralPrefsStorageFileName(scope: IdentityStorageScope): string {
+  return `${getReferralPrefsStorageKey(scope)}.json`;
+}
+
+export interface AccountMigrationFileDescriptor {
+  id: string;
+  webKey: string;
+  nativeFileName: string;
+}
+
+/**
+ * Single source of truth for all document-scoped user storage files migrated
+ * when upgrading a same-host legacy `user_<id>` scope to `user_h_<originTag>_<id>`.
+ */
+export function getAccountMigrationFileDescriptors(
+  scope: AccountStorageScope,
+): AccountMigrationFileDescriptor[] {
+  if (!VALID_ACCOUNT_KEY_RE.test(scope)) {
+    throw new Error(`Invalid migration storage scope: ${String(scope)}`);
+  }
+  return [
+    {
+      id: 'identities',
+      webKey: getIdentityStorageFileName(scope),
+      nativeFileName: getIdentityStorageFileName(scope),
+    },
+    {
+      id: 'hiddenWorks',
+      webKey: getHiddenWorksStorageFileName(scope),
+      nativeFileName: getHiddenWorksStorageFileName(scope),
+    },
+    {
+      id: 'localWorks',
+      webKey: getLocalWorksStorageFileName(scope),
+      nativeFileName: getLocalWorksStorageFileName(scope),
+    },
+    {
+      id: 'userPreferences',
+      webKey: getUserPreferencesStorageFileName(scope),
+      nativeFileName: getUserPreferencesStorageFileName(scope),
+    },
+    {
+      id: 'favorites',
+      webKey: getTemplateFavoritesStorageFileName(scope),
+      nativeFileName: getTemplateFavoritesStorageFileName(scope),
+    },
+    {
+      id: 'searchHistory',
+      webKey: getTemplateSearchHistoryStorageFileName(scope),
+      nativeFileName: getTemplateSearchHistoryStorageFileName(scope),
+    },
+    {
+      id: 'styleRefHistory',
+      webKey: getStyleReferenceHistoryStorageFileName(scope),
+      nativeFileName: getStyleReferenceHistoryStorageFileName(scope),
+    },
+    {
+      id: 'styleDefaults',
+      webKey: getStyleDefaultsStorageFileName(scope),
+      nativeFileName: getStyleDefaultsStorageFileName(scope),
+    },
+    {
+      id: 'likenessConsent',
+      webKey: getLikenessConsentStorageFileName(scope),
+      nativeFileName: getLikenessConsentStorageFileName(scope),
+    },
+    {
+      id: 'referralPrefs',
+      webKey: getReferralPrefsStorageKey(scope),
+      nativeFileName: getReferralPrefsStorageFileName(scope),
+    },
+  ];
 }
 
 const PERSISTED_SHOT_SLOTS: readonly ShotSlotId[] = ['front', 'half', 'full', 'side_full'];

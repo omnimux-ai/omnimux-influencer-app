@@ -214,5 +214,19 @@ describe('template share domain rules and UI contracts', () => {
       templateId: 'vt_gala',
     });
     expect(formatShareAppUnavailableMessage('TikTok', 'en')).toContain('TikTok is not installed');
+
+    const globalZhPayload = buildTemplateSharePayload({
+      id: 'vt_gala',
+      title: '晚宴回眸',
+      webOrigin: 'https://starmiro.omnimux.ai',
+      deepLinkScheme: GLOBAL_SHARE_APP_DEEP_LINK_SCHEME,
+      locale: 'zh-CN',
+      edition: 'global',
+    });
+    expect(globalZhPayload?.clipboardText).toBe(
+      'Starmiro 爆款模板「晚宴回眸」 https://starmiro.omnimux.ai/?template=vt_gala',
+    );
+    expect(globalZhPayload?.clipboardText).not.toContain('星镜拍');
+    expect(globalZhPayload?.systemShareTitle).toBe('Starmiro 晚宴回眸');
   });
 });

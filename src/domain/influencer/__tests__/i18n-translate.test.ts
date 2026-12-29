@@ -36,7 +36,22 @@ describe('pure-TS i18n translate helpers', () => {
 
     setActiveLocaleSnapshot('zh-CN');
     expect(tActive('common.cancel')).toBe(ZH_CN_MESSAGES['common.cancel']);
-    expect(tActive('store.auth.accountFallback')).toBe('星镜拍账户');
+    expect(tActive('store.auth.accountFallback', undefined, 'cn')).toBe('星镜拍账户');
+    expect(tActive('store.auth.accountFallback', undefined, 'global')).toBe('Starmiro账户');
+    expect(translate('zh-CN', 'invite.posterBadge', undefined, 'global')).toBe('Starmiro');
+    expect(translate('zh-CN', 'invite.posterBadge', undefined, 'cn')).toBe('星镜拍');
+    expect(translate('en', 'update.forceHint', undefined, 'global')).toBe(
+      'Please update to the latest version of Starmiro to continue.',
+    );
+    expect(translate('zh-CN', 'update.forceHint', undefined, 'global')).toBe(
+      '当前版本已停止兼容，请升级至最新版Starmiro继续使用。',
+    );
+    expect(translate('en', 'update.storeHint', undefined, 'global')).toBe(
+      'Install the latest version from TestFlight or the App Store.',
+    );
+    expect(translate('zh-CN', 'invite.signInBtn', { brand: 'CustomBrand' }, 'global')).toBe(
+      '登录CustomBrand账号',
+    );
   });
 
   it('falls back to zh-CN catalog when given an unexpected runtime locale key', () => {

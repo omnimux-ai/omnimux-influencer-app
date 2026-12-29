@@ -560,3 +560,73 @@ export function serializeCachedTasksSnapshot(
 
   return result;
 }
+
+/**
+ * Rewrites `starmiro-work-cache/<fromScope>/` paths inside a persisted manifest
+ * JSON string when migrating a verified same-host legacy scope to a host-scoped key.
+ * Returns `raw` unchanged on malformed or non-v1 JSON.
+ */
+export function rewriteWorkCacheManifestScope(
+  raw: string,
+  fromScope: AccountStorageScope,
+  toScope: AccountStorageScope,
+): string {
+  if (!raw || fromScope === toScope) return raw;
+  const fromMarker = `/${WORK_MEDIA_CACHE_DIR_NAME}/${fromScope}/`;
+  const toMarker = `/${WORK_MEDIA_CACHE_DIR_NAME}/${toScope}/`;
+  const rewriteUri = (value: unknown): unknown =>
+    typeof value === 'string' && value.includes(fromMarker)
+      ? value.split(fromMarker).join(toMarker)
+      : value;
+
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return raw;
+    }
+    const manifest = parsed as Record<string, unknown>;
+    if (manifest.version !== 1) {
+      return raw;
+    }
+
+    if (manifest.entries && typeof manifest.entries === 'object' && !Array.isArray(manifest.entries)) {
+      const entries = manifest.entries as Record<string, unknown>;
+      for (const taskEntry of Object.values(entries)) {
+        if (!taskEntry || typeof taskEntry !== 'object' || Array.isArray(taskEntry)) continue;
+        const entryObj = taskEntry as Record<string, unknown>;
+        for (const slot of ['video', 'image', 'multiview'] as const) {
+          const rec = entryObj[slot];
+          if (rec && typeof rec === 'object' && !Array.isArray(rec)) {
+            const recObj = rec as Record<string, unknown>;
+            if (typeof recObj.localUri === 'string') {
+              recObj.localUri = rewriteUri(recObj.localUri);
+            }
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(manifest.cachedTasks)) {
+      for (const task of manifest.cachedTasks) {
+        if (!task || typeof task !== 'object' || Array.isArray(task)) continue;
+        const taskObj = task as Record<string, unknown>;
+        for (const field of [
+          'video_uri',
+          'image_uri',
+          'multiview_uri',
+          'cached_video_uri',
+          'cached_image_uri',
+          'cached_multiview_uri',
+        ] as const) {
+          if (typeof taskObj[field] === 'string') {
+            taskObj[field] = rewriteUri(taskObj[field]);
+          }
+        }
+      }
+    }
+
+    return JSON.stringify(manifest);
+  } catch {
+    return raw;
+  }
+}

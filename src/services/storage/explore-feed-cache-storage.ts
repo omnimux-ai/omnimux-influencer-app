@@ -1,5 +1,6 @@
 import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
+import { getApiBaseUrl } from '@/config/env';
 import type {
   ExploreCatalogTemplate,
   ExploreCategoryOption,
@@ -14,6 +15,7 @@ import {
 } from '@/domain/influencer/explore-feed-cache';
 import {
   getExploreFeedCacheFileName,
+  normalizeAccountOrigin,
   type IdentityStorageScope,
 } from '@/domain/influencer/identity-scope';
 import { readWebStorage, writeWebStorage } from '@/services/web/web-storage';
@@ -34,13 +36,14 @@ export async function loadExploreFeedCache(
   }
   try {
     const fileName = getExploreFeedCacheFileName(scope);
+    const expectedApiOrigin = normalizeAccountOrigin(getApiBaseUrl()) ?? undefined;
     if (Platform.OS === 'web') {
-      return parseExploreFeedCachePayload(readWebStorage(fileName));
+      return parseExploreFeedCachePayload(readWebStorage(fileName), Date.now(), expectedApiOrigin);
     }
     const file = new File(Paths.cache, fileName);
     if (!file.exists) return null;
     const raw = await file.text();
-    return parseExploreFeedCachePayload(raw);
+    return parseExploreFeedCachePayload(raw, Date.now(), expectedApiOrigin);
   } catch {
     return null;
   }
@@ -65,9 +68,11 @@ export async function saveExploreFeedCache(
   }
   if (templates.length === 0) return;
 
+  const apiOrigin = normalizeAccountOrigin(getApiBaseUrl()) ?? undefined;
   const payload = JSON.stringify({
     version: 1,
     savedAt: Date.now(),
+    ...(apiOrigin ? { apiOrigin } : {}),
     category: 'recommended',
     feedMode: input.feedMode,
     categories: input.categories.slice(0, 24),

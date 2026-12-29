@@ -3,6 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { getApiBaseUrl, getAppEdition } from '@/config/env';
 import {
+  normalizeAccountOrigin,
   normalizeStoredAccountKey,
   type AccountStorageScope,
 } from '@/domain/influencer/identity-scope';
@@ -20,6 +21,7 @@ import {
 
 const TOKEN_KEY = 'xingjingpai_bearer_token';
 const ACCOUNT_KEY = 'xingjingpai_account_key';
+const TOKEN_ORIGIN_KEY = 'xingjingpai_token_origin';
 
 const SECURE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
@@ -70,9 +72,44 @@ export async function writeStoredAccountKey(
   await SecureStore.setItemAsync(ACCOUNT_KEY, normalized, SECURE_OPTIONS);
 }
 
+export async function readStoredTokenOrigin(): Promise<string | null> {
+  if (Platform.OS === 'web') {
+    return normalizeAccountOrigin(readWebStorage(TOKEN_ORIGIN_KEY));
+  }
+  try {
+    return normalizeAccountOrigin(await SecureStore.getItemAsync(TOKEN_ORIGIN_KEY, SECURE_OPTIONS));
+  } catch {
+    return null;
+  }
+}
+
+export async function writeStoredTokenOrigin(
+  origin: string | null | undefined,
+): Promise<void> {
+  const normalized = normalizeAccountOrigin(origin);
+  if (!normalized) {
+    if (Platform.OS === 'web') {
+      removeWebStorage(TOKEN_ORIGIN_KEY);
+      return;
+    }
+    try {
+      await SecureStore.deleteItemAsync(TOKEN_ORIGIN_KEY, SECURE_OPTIONS);
+    } catch {
+      // Ignore deletion misses on fresh devices.
+    }
+    return;
+  }
+  if (Platform.OS === 'web') {
+    writeWebStorage(TOKEN_ORIGIN_KEY, normalized);
+    return;
+  }
+  await SecureStore.setItemAsync(TOKEN_ORIGIN_KEY, normalized, SECURE_OPTIONS);
+}
+
 export async function writeStoredToken(
   token: string,
   accountKey?: string | null,
+  tokenOrigin?: string | null,
 ): Promise<void> {
   if (Platform.OS === 'web') {
     writeWebStorage(TOKEN_KEY, token);
@@ -80,12 +117,14 @@ export async function writeStoredToken(
     await SecureStore.setItemAsync(TOKEN_KEY, token, SECURE_OPTIONS);
   }
   await writeStoredAccountKey(accountKey ?? null);
+  await writeStoredTokenOrigin(tokenOrigin === undefined ? getApiBaseUrl() : tokenOrigin);
 }
 
 export async function clearStoredToken(): Promise<void> {
   if (Platform.OS === 'web') {
     removeWebStorage(TOKEN_KEY);
     removeWebStorage(ACCOUNT_KEY);
+    removeWebStorage(TOKEN_ORIGIN_KEY);
     return;
   }
   try {
@@ -95,6 +134,11 @@ export async function clearStoredToken(): Promise<void> {
   }
   try {
     await SecureStore.deleteItemAsync(ACCOUNT_KEY, SECURE_OPTIONS);
+  } catch {
+    // Ignore deletion misses on fresh devices.
+  }
+  try {
+    await SecureStore.deleteItemAsync(TOKEN_ORIGIN_KEY, SECURE_OPTIONS);
   } catch {
     // Ignore deletion misses on fresh devices.
   }

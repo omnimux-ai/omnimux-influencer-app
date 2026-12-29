@@ -26,7 +26,7 @@ import {
   formatAppVersionLabel,
   type UpdateCheckEvaluation,
 } from '@/domain/influencer/app-update';
-import { useLocale, useT } from '@/i18n';
+import { useT } from '@/i18n';
 import { getInstalledAppVersion } from '@/services/app-update-service';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAppUpdateStore } from '@/stores/app-update-store';
@@ -43,7 +43,6 @@ export default function AboutScreen() {
   const insets = useSafeAreaInsets();
   const accent = useThemeAccent();
   const t = useT();
-  const locale = useLocale();
   const isGlobal = getAppEdition() === 'global';
   const brandName = isGlobal ? 'Starmiro' : APP_ABOUT_COPY.brandName;
   const brandDesc = isGlobal ? t('about.descGlobal') : APP_ABOUT_COPY.description;
@@ -224,7 +223,7 @@ export default function AboutScreen() {
               </View>
             ) : null}
             {updateState.isForced ? (
-              <Text style={styles.updateHint}>{APP_ABOUT_COPY.forceUpdateHint}</Text>
+              <Text style={styles.updateHint}>{t('update.forceHint')}</Text>
             ) : null}
             {updateState.canReloadWeb ? (
               <InkButton
@@ -240,11 +239,7 @@ export default function AboutScreen() {
                 onPress={() => void handleOpenUpdate()}
               />
             ) : (
-              <Text style={styles.updateHint}>
-                {locale === 'en'
-                  ? 'Please update from the App Store or TestFlight.'
-                  : APP_ABOUT_COPY.storeUpdateHint}
-              </Text>
+              <Text style={styles.updateHint}>{t('update.storeHint')}</Text>
             )}
           </View>
         ) : null}

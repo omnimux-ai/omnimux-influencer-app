@@ -670,6 +670,15 @@ describe('repo-wide design-system & boundary invariants', () => {
     };
     visitMockEn(mockSf);
     expect(enViolations).toEqual([]);
+
+    const cnBrandLeaks: string[] = [];
+    for (const [key, val] of Object.entries(ZH_CN_MESSAGES)) {
+      if (key === 'brand.name.cn') continue;
+      if (val.includes('星镜拍')) {
+        cnBrandLeaks.push(`src/i18n/zh-CN.ts:${key}: ${val.slice(0, 40)}`);
+      }
+    }
+    expect(cnBrandLeaks).toEqual([]);
   });
 });
 

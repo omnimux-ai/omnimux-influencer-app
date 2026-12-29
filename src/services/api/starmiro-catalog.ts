@@ -1,10 +1,11 @@
 import { getFemalePropMediaAsset } from '@/assets/female-prop-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
-import type { AppEdition } from '@/domain/influencer/app-edition';
+import type { AppEdition, AppLocale } from '@/domain/influencer/app-edition';
 import type { AppBillingCatalog, AppBillingProduct } from '@/domain/influencer/app-billing';
 import {
   DEFAULT_REFERRAL_MAX_INVITES,
   DEFAULT_REFERRAL_REWARD_CREDITS,
+  buildInviteShareContent,
   type AppReferralMe,
 } from '@/domain/influencer/app-referral';
 import { FEMALE_PROPS, type FemalePropCategoryId } from '@/domain/influencer/female-props';
@@ -877,12 +878,28 @@ export function getDefaultAppBillingCatalog(edition: AppEdition = 'cn'): AppBill
 
 export function createInitialMockReferralMe(
   nowSec = Math.floor(Date.now() / 1000),
+  opts?: {
+    edition?: AppEdition;
+    locale?: AppLocale;
+    landingBaseUrl?: string;
+  },
 ): AppReferralMe {
+  const edition: AppEdition = opts?.edition ?? 'cn';
+  const locale: AppLocale = opts?.locale ?? (edition === 'global' ? 'en' : 'zh-CN');
+  const isGlobal = edition === 'global';
+  const isEn = locale === 'en';
+  const share = buildInviteShareContent(
+    'STAR2345',
+    opts?.landingBaseUrl ?? (isGlobal ? 'https://starmiro.omnimux.ai' : 'https://xingjingpai.pages.dev'),
+    DEFAULT_REFERRAL_REWARD_CREDITS,
+    locale,
+    edition,
+  );
   return {
     enabled: true,
     campaign: {
       code: 'starmiro_launch_2026',
-      title: '邀请好友得星钻',
+      title: isEn ? 'Invite Friends for Gems' : '邀请好友得星钻',
       inviter_reward_credits: DEFAULT_REFERRAL_REWARD_CREDITS,
       invitee_reward_credits: DEFAULT_REFERRAL_REWARD_CREDITS,
       max_rewards_per_inviter: DEFAULT_REFERRAL_MAX_INVITES,
@@ -890,9 +907,9 @@ export function createInitialMockReferralMe(
       budget_exhausted: false,
       ends_at: nowSec + 30 * 24 * 3600,
     },
-    my_code: 'STAR2345',
-    share_url: 'https://xingjingpai.pages.dev/?ref=STAR2345',
-    share_token_text: '星镜拍邀请码 STAR2345 完成首张定妆双方各得 50 星钻',
+    my_code: share.code,
+    share_url: share.shareUrl,
+    share_token_text: share.tokenText,
     stats: {
       rewarded_count: 2,
       pending_count: 1,
@@ -907,7 +924,7 @@ export function createInitialMockReferralMe(
     records: [
       {
         id: 103,
-        invitee_label: '林**雅',
+        invitee_label: isEn ? 'So***a' : '林**雅',
         status: 'pending_activation',
         reward_credits: 0,
         bound_at: nowSec - 1800,
@@ -915,7 +932,7 @@ export function createInitialMockReferralMe(
       },
       {
         id: 102,
-        invitee_label: '陈*',
+        invitee_label: isEn ? 'Em***y' : '陈*',
         status: 'rewarded',
         reward_credits: DEFAULT_REFERRAL_REWARD_CREDITS,
         bound_at: nowSec - 2 * 24 * 3600,
@@ -923,7 +940,7 @@ export function createInitialMockReferralMe(
       },
       {
         id: 101,
-        invitee_label: '周**瑶',
+        invitee_label: isEn ? 'Cl***e' : '周**瑶',
         status: 'rewarded',
         reward_credits: DEFAULT_REFERRAL_REWARD_CREDITS,
         bound_at: nowSec - 4 * 24 * 3600,
