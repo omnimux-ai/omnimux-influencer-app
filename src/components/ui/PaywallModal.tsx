@@ -7,6 +7,7 @@ import {
   formatBillingRenewalDisclosure,
   formatWeeklyEquivalent,
   formatYearlyMonthlyAverage,
+  getDefaultAppBillingCatalog,
   isNonRenewingSubscription,
   resolveProductPrimaryButtonLabel,
   resolveProductPrimaryDisplayPrice,
@@ -14,7 +15,6 @@ import {
   selectQuickPaywallPlans,
 } from '@/domain/influencer/app-billing';
 import { useLocale, useT } from '@/i18n';
-import { getDefaultAppBillingCatalog } from '@/services/api/starmiro-catalog';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, SQUIRCLE, TOUCH_TARGET_MIN } from '@/theme/tokens';
 import { useThemeAccent } from '@/theme/use-theme-accent';

@@ -4,12 +4,11 @@ import { getAppEdition } from '@/config/env';
 import type { AppLocale } from '@/domain/influencer/app-edition';
 import type { LocalePreference } from '@/domain/influencer/locale';
 import { useLocaleStore } from '@/stores/locale-store';
-import { EN_MESSAGES } from './en';
 import { translate } from './translate';
-import { ZH_CN_MESSAGES, type MessageKey } from './zh-CN';
+import type { MessageKey } from './zh-CN';
 
 export type { MessageKey, LocalePreference, AppLocale };
-export { EN_MESSAGES, ZH_CN_MESSAGES, translate };
+export { translate };
 
 export function detectDeviceLocaleTag(): string | null {
   try {

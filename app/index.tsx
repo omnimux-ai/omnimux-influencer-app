@@ -327,10 +327,12 @@ export default function HomeScreen() {
   const { getRatio, recordDimensions, onImageLoad } = useMeasuredMediaRatios();
 
   const [previewWorkId, setPreviewWorkId] = useState<string | null>(null);
+  const [workPreviewOpened, setWorkPreviewOpened] = useState(false);
   const previewWork = previewWorkId
     ? works.find((w) => w.task_id === previewWorkId) ?? null
     : null;
   const [previewTemplate, setPreviewTemplate] = useState<HeroTemplateItem | null>(null);
+  const [templatePreviewOpened, setTemplatePreviewOpened] = useState(false);
   const [previewSessionTemplates, setPreviewSessionTemplates] = useState<HeroTemplateItem[] | null>(
     null,
   );
@@ -826,6 +828,7 @@ export default function HomeScreen() {
         setPreviewSessionTemplates(
           exists ? currentFeedSnapshot : [result.template, ...currentFeedSnapshot],
         );
+        setTemplatePreviewOpened(true);
         setPreviewTemplate(result.template);
       } else if (result.status === 'not_found') {
         showToast(t('home.shareUnavailable'), 'info');
@@ -986,6 +989,7 @@ export default function HomeScreen() {
   const handleOpenTemplatePreview = useCallback(
     (tpl: HeroTemplateItem) => {
       setPreviewSessionTemplates(filteredTemplatesRef.current);
+      setTemplatePreviewOpened(true);
       setPreviewTemplate(tpl);
     },
     [setPreviewSessionTemplates, setPreviewTemplate],
@@ -1448,6 +1452,7 @@ export default function HomeScreen() {
                               if (isJustCompleted) {
                                 useWorkbenchStore.getState().acknowledgeCompletedTask(item.task_id);
                               }
+                              setWorkPreviewOpened(true);
                               setPreviewWorkId(item.task_id);
                             }}
                             style={({ pressed }) => [
@@ -1734,25 +1739,29 @@ export default function HomeScreen() {
       ) : null}
 
       {/* Work Preview Sheet */}
-      <WorkPreviewModal
-        task={previewWork}
-        onClose={() => setPreviewWorkId(null)}
-        navigateToWorksOnSubmit
-      />
+      {workPreviewOpened || previewWork !== null ? (
+        <WorkPreviewModal
+          task={previewWork}
+          onClose={() => setPreviewWorkId(null)}
+          navigateToWorksOnSubmit
+        />
+      ) : null}
 
-      <TemplateVideoPreviewModal
-        template={previewTemplate}
-        templates={previewSessionTemplates ?? filteredTemplates}
-        active={focused}
-        onClose={handleCloseTemplatePreview}
-        onRemake={handleTemplateRemake}
-        onDismiss={flushPendingRemake}
-        onTemplateOpen={handleTemplateOpen}
-        onPreviewOutcome={handlePreviewOutcome}
-        onDislikeTemplate={handleDislikeTemplate}
-        favoriteTemplateIds={favoriteTemplateIds}
-        onToggleFavorite={handleToggleFavoriteTemplate}
-      />
+      {templatePreviewOpened || previewTemplate !== null ? (
+        <TemplateVideoPreviewModal
+          template={previewTemplate}
+          templates={previewSessionTemplates ?? filteredTemplates}
+          active={focused}
+          onClose={handleCloseTemplatePreview}
+          onRemake={handleTemplateRemake}
+          onDismiss={flushPendingRemake}
+          onTemplateOpen={handleTemplateOpen}
+          onPreviewOutcome={handlePreviewOutcome}
+          onDislikeTemplate={handleDislikeTemplate}
+          favoriteTemplateIds={favoriteTemplateIds}
+          onToggleFavorite={handleToggleFavoriteTemplate}
+        />
+      ) : null}
     </View>
   );
 }

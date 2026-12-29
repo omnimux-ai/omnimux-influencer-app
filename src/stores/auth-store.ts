@@ -17,6 +17,7 @@ import {
 import {
   collectCatalogAppleProductIds,
   formatRestorePurchasesFeedback,
+  getDefaultAppBillingCatalog,
   indexStoreKitProducts,
   isNonRenewingSubscription,
   resolveEffectiveCredits,
@@ -59,7 +60,6 @@ import {
   type PendingPaywallSubmission,
 } from '@/domain/influencer/wallet-recovery';
 import { gatewayApi } from '@/services/api/gateway-client';
-import { getDefaultAppBillingCatalog } from '@/services/api/starmiro-catalog';
 import { StarmiroAppleAuth } from '../../modules/starmiro-apple-auth';
 import { StarmiroStoreKit } from '../../modules/starmiro-storekit';
 import { StarmiroWeChatAuth } from '../../modules/starmiro-wechat-auth';
