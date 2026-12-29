@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { getFemaleHairstyleByAssetId } from '../hairstyles';
 import { collectRemakeStyleReferenceImages, prepareRemakeStyleReferences } from '../remake-recipe';
@@ -17,16 +18,6 @@ import {
   getTaskExpectedDurationRange,
   parseTaskCreatedAtMs,
 } from '../task-wait-guidance';
-
-interface BunFileReader {
-  file: (u: URL) => { text: () => Promise<string> };
-}
-
-function readRepoText(relPath: string): Promise<string> {
-  return (globalThis as unknown as { Bun: BunFileReader }).Bun.file(
-    new URL(`../../../../${relPath}`, import.meta.url),
-  ).text();
-}
 
 describe('styling workbench speed and UX contracts (#329)', () => {
   it('validates styling readiness in O(1) without prompt or payload compilation', async () => {
@@ -71,7 +62,7 @@ describe('styling workbench speed and UX contracts (#329)', () => {
       }),
     ).toEqual({ ok: true });
 
-    const wbSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    const wbSrc = await readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx');
     expect(wbSrc).not.toContain('compileStylingRecipePrompt');
     expect(wbSrc).not.toContain('compileStylingRequestPayload');
     expect(wbSrc).not.toContain('BeforeAfterCompare');
@@ -126,7 +117,7 @@ describe('styling workbench speed and UX contracts (#329)', () => {
   });
 
   it('isolates stylingDraft by account scope in store and removes dead preCheck prompt compile', async () => {
-    const storeSrc = await readRepoText('src/stores/workbench-store.ts');
+    const storeSrc = await readModuleOrSplitSource('src/stores/workbench-store.ts');
     expect(storeSrc).toContain('stylingDraft: { scope: string; data: StylingWorkbenchDraft } | null;');
     expect(storeSrc).toContain('...(scopeChanged ? { stylingDraft: null } : {}),');
     expect(storeSrc).toContain('onNormalizeProgress');

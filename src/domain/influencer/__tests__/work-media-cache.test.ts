@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -454,7 +455,7 @@ describe('work media cache domain contracts', () => {
       readRepoText('src/components/ui/TaskVideoPlayer.tsx'),
       readRepoText('src/components/ui/FullscreenVideoViewer.tsx'),
       readRepoText('src/components/ui/WorkPreviewModal.tsx'),
-      readRepoText('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
       readRepoText('src/services/storage/work-media-cache-storage.ts'),
     ]);
 

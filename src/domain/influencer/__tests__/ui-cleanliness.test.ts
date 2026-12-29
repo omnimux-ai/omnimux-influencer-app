@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -124,12 +125,12 @@ describe('ui cleanliness contract', () => {
   });
 
   it('uses 套装 instead of 套组, defaults styling options unselected, uses per-category 清除 button, and integrates bottom dock with square stage', async () => {
-    const stylingDomainSrc = await readRepoText('src/domain/influencer/styling.ts');
+    const stylingDomainSrc = await readModuleOrSplitSource('src/domain/influencer/styling.ts');
     expect(stylingDomainSrc).not.toContain('套组');
     expect(stylingDomainSrc).toContain("label: '套装'");
     expect(stylingDomainSrc).toContain("preset: '套装'");
 
-    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    const workbenchSrc = await readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).not.toContain('套组');
     expect(workbenchSrc).not.toContain('DEFAULT_STYLING_PRESET');
     expect(workbenchSrc).toContain('useState<Selection>(() => savedDraft?.selection ?? {})');
@@ -151,9 +152,9 @@ describe('ui cleanliness contract', () => {
     expect(STYLING_MENU_CATEGORIES[1]).toEqual({ id: 'preset', label: '套装' });
 
     const [workbenchSrc, composerSrc, storeSrc] = await Promise.all([
-      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('src/components/identity/RetouchComposer.tsx'),
-      readRepoText('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
     ]);
 
     expect(workbenchSrc).toContain('resolveInitialStylingActiveCategory(props.guideMode)');
@@ -188,7 +189,7 @@ describe('ui cleanliness contract', () => {
 
   it('removes framing options and preset ratio overrides while rendering iconized aspect ratios in StylingWorkbench', async () => {
     const [workbenchSrc, pickerSrc] = await Promise.all([
-      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('src/components/ui/AspectRatioPicker.tsx'),
     ]);
     expect(workbenchSrc).not.toContain('构图景别');
@@ -232,7 +233,7 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('subjectStripScroll');
     expect(workbenchSrc).toContain('pagingEnabled');
     const stripFnStart = workbenchSrc.indexOf('const renderBottomSubjectStrip = () =>');
-    const stripFnEnd = workbenchSrc.indexOf('const customUploadRailCard =', stripFnStart);
+    const stripFnEnd = workbenchSrc.indexOf('\n  return (\n      <View style={styles.stageArea}>', stripFnStart);
     expect(stripFnStart).toBeGreaterThan(-1);
     expect(stripFnEnd).toBeGreaterThan(stripFnStart);
     const stripFnBody = workbenchSrc.slice(stripFnStart, stripFnEnd);
@@ -246,14 +247,14 @@ describe('ui cleanliness contract', () => {
   });
 
   it('toggles preset selection on first tap while updating the stage preview', async () => {
-    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    const workbenchSrc = await readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).toContain('applyPresetSelection(preset.id);');
     expect(workbenchSrc).toContain('setPreviewTarget(buildPresetPreviewTarget(preset.id, locale));');
   });
 
   it('wires StylingWorkbench to pinned public cloud catalog across all 8 visual slots while keeping remake catalog intact', async () => {
     const [src, remakeSrc] = await Promise.all([
-      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('app/remake.tsx'),
     ]);
     expect(src).not.toContain('opt.imageUrl');
@@ -273,7 +274,7 @@ describe('ui cleanliness contract', () => {
   });
 
   it('renders FEMALE_HAIRSTYLE_CATEGORIES, FEMALE_PROP_CATEGORIES, uniform 44pt text chips, local body_type/prop previews, and structured confirm summary in StylingWorkbench', async () => {
-    const src = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    const src = await readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx');
     expect(src).toContain('FEMALE_HAIRSTYLE_CATEGORIES');
     expect(src).toContain('FEMALE_PROP_CATEGORIES');
     expect(src).toContain('setHairCategoryFilter');
@@ -296,12 +297,12 @@ describe('ui cleanliness contract', () => {
     expect(ZH_CN_MESSAGES['styling.tierStudio']).toBe('精修 2K');
     expect(EN_MESSAGES['styling.tierStudio']).not.toMatch(/[\u4e00-\u9fff·✦]/);
 
-    const stylingDomainSrc = await readRepoText('src/domain/influencer/styling.ts');
+    const stylingDomainSrc = await readModuleOrSplitSource('src/domain/influencer/styling.ts');
     expect(stylingDomainSrc).toContain('选用此道具');
   });
 
   it('frames the original photo PiP card full-bleed with GradientScrim and without opaque dark edge bars', async () => {
-    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    const workbenchSrc = await readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).toContain('GradientScrim');
     expect(workbenchSrc).toContain('styles.pipMediaFrame');
     expect(workbenchSrc).toContain('styles.pipInsetBorder');
@@ -311,7 +312,7 @@ describe('ui cleanliness contract', () => {
   });
 
   it('renders styling panel tool buttons icon-only without template gallery trigger', async () => {
-    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    const workbenchSrc = await readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).not.toContain('miniToolText');
     expect(workbenchSrc).not.toContain('>锁定<');
     expect(workbenchSrc).not.toContain('>已锁<');
@@ -328,7 +329,7 @@ describe('ui cleanliness contract', () => {
   });
 
   it('pins album-imported custom reference card leftmost in styling rail across Mock and Live modes', async () => {
-    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    const workbenchSrc = await readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).toContain('importedCustomUploads');
     expect(workbenchSrc).toContain('applyCustomUploadToDraft');
     expect(workbenchSrc).toContain('{customUploadRailCard}');
@@ -343,7 +344,7 @@ describe('ui cleanliness contract', () => {
   it('merges 形象建模 into 形象设计 with 单视图 / 三视图 / 六视图 mode selector and hides AspectRatioPicker in studio sheet modes', async () => {
     const [studioSrc, workbenchSrc, homeSrc, identitiesSrc, remakeSrc] = await Promise.all([
       readRepoText('app/identity-studio.tsx'),
-      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('app/index.tsx'),
       readRepoText('app/identities.tsx'),
       readRepoText('app/remake.tsx'),
@@ -414,7 +415,7 @@ describe('ui cleanliness contract', () => {
     expect(compareSrc).not.toContain('afterClip');
     expect(compareSrc).not.toContain('MoveHorizontal');
 
-    const workbenchSrc = await readRepoText('src/components/identity/StylingWorkbench.tsx');
+    const workbenchSrc = await readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx');
     expect(workbenchSrc).not.toContain('styles.stageBoxSplit');
     expect(workbenchSrc).not.toContain('variantScroll');
     expect(workbenchSrc).not.toContain('BeforeAfterCompare');
@@ -448,7 +449,7 @@ describe('ui cleanliness contract', () => {
     const [identitiesSrc, remakeSrc, storeSrc] = await Promise.all([
       readRepoText('app/identities.tsx'),
       readRepoText('app/remake.tsx'),
-      readRepoText('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
     ]);
 
     expect(identitiesSrc).toContain('pinDefaultIdentityFirst(');
@@ -495,7 +496,7 @@ describe('ui cleanliness contract', () => {
       readRepoText('src/domain/influencer/upscale.ts'),
       readRepoText('src/domain/influencer/live-adapters.ts'),
       readRepoText('src/components/ui/WorkPreviewModal.tsx'),
-      readRepoText('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
     ]);
 
     for (const term of ['细节精修', '标准高清', '快速高清', '日常随拍', 'AI 视频']) {
@@ -616,7 +617,7 @@ describe('ui cleanliness contract', () => {
     ] = await Promise.all([
       readRepoText('app/works.tsx'),
       readRepoText('app/index.tsx'),
-      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('app/remake.tsx'),
       readRepoText('app/upscale-video.tsx'),
       readRepoText('app/upscale-image.tsx'),
@@ -681,7 +682,7 @@ describe('ui cleanliness contract', () => {
       worksSrc,
       compareSrc,
     ] = await Promise.all([
-      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('app/upscale-video.tsx'),
       readRepoText('src/components/identity/AlbumImportSheet.tsx'),
       readRepoText('app/remake.tsx'),
@@ -745,7 +746,7 @@ describe('ui cleanliness contract', () => {
     expect(remakeSrc).not.toContain('detailVariantRow');
     expect(remakeSrc).not.toContain('detailVariantChip');
 
-    const storeSrc = await readRepoText('src/stores/workbench-store.ts');
+    const storeSrc = await readModuleOrSplitSource('src/stores/workbench-store.ts');
     expect(storeSrc).toContain('motionCatalogRequests');
     const remakeSubmitStart = storeSrc.indexOf('async submitRemakeGeneration(');
     const remakeSubmitEnd = storeSrc.indexOf('async extractVideoFromUrl(', remakeSubmitStart);
@@ -844,7 +845,7 @@ describe('ui cleanliness contract', () => {
       contributingDoc,
     ] = await Promise.all([
       readRepoText('src/services/api/starmiro-catalog.ts'),
-      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('src/assets/influencer-media.ts'),
       readRepoText('AGENTS.md'),
       readRepoText('DESIGN.md'),
@@ -860,7 +861,7 @@ describe('ui cleanliness contract', () => {
     const [identitiesSrc, albumSheetSrc, storeSrc] = await Promise.all([
       readRepoText('app/identities.tsx'),
       readRepoText('src/components/identity/AlbumImportSheet.tsx'),
-      readRepoText('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
     ]);
     for (const src of [
       catalogSrc,
@@ -1015,7 +1016,7 @@ describe('ui cleanliness contract', () => {
 
   it('wires AI retouch secondary source picker and toolbar cloud-asset multi-select components cleanly', async () => {
     const [workbenchSrc, pickBarSrc, catalogRailSrc, studioRouteSrc] = await Promise.all([
-      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('src/components/identity/RetouchCloudPickBar.tsx'),
       readRepoText('src/components/identity/RetouchCloudCatalogRail.tsx'),
       readRepoText('app/identity-studio.tsx'),

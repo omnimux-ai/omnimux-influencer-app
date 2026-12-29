@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -88,7 +89,7 @@ describe('auth gate domain rules', () => {
     const [authStoreSrc, workbenchSrc, rechargeSrc, workPreviewSrc, paywallSrc, authLoginSrc, nativeIntentSrc] =
       await Promise.all([
         readRepoFile('src/stores/auth-store.ts'),
-        readRepoFile('src/stores/workbench-store.ts'),
+        readModuleOrSplitSource('src/stores/workbench-store.ts'),
         readRepoFile('app/recharge.tsx'),
         readRepoFile('src/components/ui/WorkPreviewModal.tsx'),
         readRepoFile('src/components/ui/PaywallModal.tsx'),

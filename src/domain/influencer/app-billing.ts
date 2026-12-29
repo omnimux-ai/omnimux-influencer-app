@@ -1448,18 +1448,36 @@ export function formatPlanCardFooterLabel(
   return isEn ? `${perWeek}/wk` : `约 ${perWeek}/周`;
 }
 
-export const SUBSCRIPTION_PLANS: AppBillingProduct[] = [
+interface SharedSkuBase {
+  id: number;
+  sku_code: string;
+  product_type: AppBillingProductType;
+  billing_period: AppBillingPeriod;
+  grant_quota: number;
+  grant_credits: number;
+  allowance_reset_interval: 'weekly' | 'monthly' | 'none';
+  benefits: AppProductBenefits;
+  apple_product_suffix: string;
+  status: 'active' | 'inactive' | 'archived';
+  sort_order: number;
+  version: number;
+  eligible?: boolean;
+}
+
+interface EditionSkuOverlay {
+  title: string;
+  subtitle: string;
+  price_cents: number;
+  intro_price_cents?: number;
+  intro_period?: string;
+}
+
+const SHARED_SUBSCRIPTION_SKU_BASES: readonly SharedSkuBase[] = [
   {
     id: 1,
     sku_code: 'starmiro_new_user_weekly',
     product_type: 'subscription',
     billing_period: 'once',
-    title: '新人专享周卡',
-    subtitle: '7 天体验，含 100 星钻，不自动续费',
-    currency: 'CNY',
-    price_cents: 3800,
-    intro_price_cents: 0,
-    intro_period: '',
     grant_quota: 5_000_000,
     grant_credits: 100,
     allowance_reset_interval: 'none',
@@ -1475,7 +1493,7 @@ export const SUBSCRIPTION_PLANS: AppBillingProduct[] = [
       non_renewing: true,
       duration_days: 7,
     },
-    apple_product_id: 'app.xingjingpai.pass.weekly.newuser',
+    apple_product_suffix: 'pass.weekly.newuser',
     status: 'active',
     sort_order: 10,
     version: 1,
@@ -1486,12 +1504,6 @@ export const SUBSCRIPTION_PLANS: AppBillingProduct[] = [
     sku_code: 'starmiro_weekly_cadence_monthly',
     product_type: 'subscription',
     billing_period: 'monthly',
-    title: '周更版 包月',
-    subtitle: '每周 3 到 5 条，每月 300 星钻',
-    currency: 'CNY',
-    price_cents: 13800,
-    intro_price_cents: 0,
-    intro_period: '',
     grant_quota: 15_000_000,
     grant_credits: 300,
     allowance_reset_interval: 'none',
@@ -1504,7 +1516,7 @@ export const SUBSCRIPTION_PLANS: AppBillingProduct[] = [
       priority_queue: false,
       tier_code: 'weekly',
     },
-    apple_product_id: 'app.xingjingpai.sub.weekly_cadence.monthly',
+    apple_product_suffix: 'sub.weekly_cadence.monthly',
     status: 'active',
     sort_order: 20,
     version: 1,
@@ -1515,12 +1527,6 @@ export const SUBSCRIPTION_PLANS: AppBillingProduct[] = [
     sku_code: 'starmiro_weekly_cadence_yearly',
     product_type: 'subscription',
     billing_period: 'yearly',
-    title: '周更版 包年',
-    subtitle: '月均约 90.7 元，每月刷新 300 星钻，每季赠 1 次 2K 多视角',
-    currency: 'CNY',
-    price_cents: 108800,
-    intro_price_cents: 0,
-    intro_period: '',
     grant_quota: 15_000_000,
     grant_credits: 300,
     allowance_reset_interval: 'monthly',
@@ -1533,7 +1539,7 @@ export const SUBSCRIPTION_PLANS: AppBillingProduct[] = [
       priority_queue: false,
       tier_code: 'weekly',
     },
-    apple_product_id: 'app.xingjingpai.sub.weekly_cadence.yearly',
+    apple_product_suffix: 'sub.weekly_cadence.yearly',
     status: 'active',
     sort_order: 30,
     version: 1,
@@ -1544,12 +1550,6 @@ export const SUBSCRIPTION_PLANS: AppBillingProduct[] = [
     sku_code: 'starmiro_daily_cadence_monthly',
     product_type: 'subscription',
     billing_period: 'monthly',
-    title: '日更版 包月',
-    subtitle: '每天 1 条，每月 600 星钻，高峰优先通道',
-    currency: 'CNY',
-    price_cents: 24800,
-    intro_price_cents: 0,
-    intro_period: '',
     grant_quota: 30_000_000,
     grant_credits: 600,
     allowance_reset_interval: 'none',
@@ -1562,7 +1562,7 @@ export const SUBSCRIPTION_PLANS: AppBillingProduct[] = [
       priority_queue: true,
       tier_code: 'daily',
     },
-    apple_product_id: 'app.xingjingpai.sub.daily_cadence.monthly',
+    apple_product_suffix: 'sub.daily_cadence.monthly',
     status: 'active',
     sort_order: 40,
     version: 1,
@@ -1573,12 +1573,6 @@ export const SUBSCRIPTION_PLANS: AppBillingProduct[] = [
     sku_code: 'starmiro_daily_cadence_yearly',
     product_type: 'subscription',
     billing_period: 'yearly',
-    title: '日更版 包年',
-    subtitle: '月均约 165.7 元，每月刷新 600 星钻，每季赠 2 次 2K 多视角',
-    currency: 'CNY',
-    price_cents: 198800,
-    intro_price_cents: 0,
-    intro_period: '',
     grant_quota: 30_000_000,
     grant_credits: 600,
     allowance_reset_interval: 'monthly',
@@ -1591,7 +1585,7 @@ export const SUBSCRIPTION_PLANS: AppBillingProduct[] = [
       priority_queue: true,
       tier_code: 'daily',
     },
-    apple_product_id: 'app.xingjingpai.sub.daily_cadence.yearly',
+    apple_product_suffix: 'sub.daily_cadence.yearly',
     status: 'active',
     sort_order: 50,
     version: 1,
@@ -1599,30 +1593,26 @@ export const SUBSCRIPTION_PLANS: AppBillingProduct[] = [
   },
 ];
 
-export const ADDON_PACK_PRODUCTS: AppBillingProduct[] = [
+const ADDON_PACK_BENEFITS: AppProductBenefits = {
+  daily_free_styling_1k: 0,
+  unlimited_image_upscale: false,
+  image_upscale_daily_soft_cap: 0,
+  quarterly_free_multiview: 0,
+  max_identities: 0,
+  priority_queue: false,
+};
+
+const SHARED_ADDON_PACK_SKU_BASES: readonly SharedSkuBase[] = [
   {
     id: 101,
     sku_code: 'starmiro_pack_90',
     product_type: 'addon_pack',
     billing_period: 'once',
-    title: '90 星钻加油包',
-    subtitle: '永久有效，随时补充',
-    currency: 'CNY',
-    price_cents: 4800,
-    intro_price_cents: 0,
-    intro_period: '',
     grant_quota: 4_500_000,
     grant_credits: 90,
     allowance_reset_interval: 'none',
-    benefits: {
-      daily_free_styling_1k: 0,
-      unlimited_image_upscale: false,
-      image_upscale_daily_soft_cap: 0,
-      quarterly_free_multiview: 0,
-      max_identities: 0,
-      priority_queue: false,
-    },
-    apple_product_id: 'app.xingjingpai.pack.90',
+    benefits: ADDON_PACK_BENEFITS,
+    apple_product_suffix: 'pack.90',
     status: 'active',
     sort_order: 110,
     version: 1,
@@ -1632,24 +1622,11 @@ export const ADDON_PACK_PRODUCTS: AppBillingProduct[] = [
     sku_code: 'starmiro_pack_260',
     product_type: 'addon_pack',
     billing_period: 'once',
-    title: '260 星钻加油包',
-    subtitle: '永久有效，随时补充',
-    currency: 'CNY',
-    price_cents: 12800,
-    intro_price_cents: 0,
-    intro_period: '',
     grant_quota: 13_000_000,
     grant_credits: 260,
     allowance_reset_interval: 'none',
-    benefits: {
-      daily_free_styling_1k: 0,
-      unlimited_image_upscale: false,
-      image_upscale_daily_soft_cap: 0,
-      quarterly_free_multiview: 0,
-      max_identities: 0,
-      priority_queue: false,
-    },
-    apple_product_id: 'app.xingjingpai.pack.260',
+    benefits: ADDON_PACK_BENEFITS,
+    apple_product_suffix: 'pack.260',
     status: 'active',
     sort_order: 120,
     version: 1,
@@ -1659,29 +1636,154 @@ export const ADDON_PACK_PRODUCTS: AppBillingProduct[] = [
     sku_code: 'starmiro_pack_620',
     product_type: 'addon_pack',
     billing_period: 'once',
-    title: '620 星钻加油包',
-    subtitle: '永久有效，随时补充',
-    currency: 'CNY',
-    price_cents: 29800,
-    intro_price_cents: 0,
-    intro_period: '',
     grant_quota: 31_000_000,
     grant_credits: 620,
     allowance_reset_interval: 'none',
-    benefits: {
-      daily_free_styling_1k: 0,
-      unlimited_image_upscale: false,
-      image_upscale_daily_soft_cap: 0,
-      quarterly_free_multiview: 0,
-      max_identities: 0,
-      priority_queue: false,
-    },
-    apple_product_id: 'app.xingjingpai.pack.620',
+    benefits: ADDON_PACK_BENEFITS,
+    apple_product_suffix: 'pack.620',
     status: 'active',
     sort_order: 130,
     version: 1,
   },
 ];
+
+const CN_SKU_OVERLAYS: Readonly<Record<string, EditionSkuOverlay>> = {
+  starmiro_new_user_weekly: {
+    title: '新人专享周卡',
+    subtitle: '7 天体验，含 100 星钻，不自动续费',
+    price_cents: 3800,
+  },
+  starmiro_weekly_cadence_monthly: {
+    title: '周更版 包月',
+    subtitle: '每周 3 到 5 条，每月 300 星钻',
+    price_cents: 13800,
+  },
+  starmiro_weekly_cadence_yearly: {
+    title: '周更版 包年',
+    subtitle: '月均约 90.7 元，每月刷新 300 星钻，每季赠 1 次 2K 多视角',
+    price_cents: 108800,
+  },
+  starmiro_daily_cadence_monthly: {
+    title: '日更版 包月',
+    subtitle: '每天 1 条，每月 600 星钻，高峰优先通道',
+    price_cents: 24800,
+  },
+  starmiro_daily_cadence_yearly: {
+    title: '日更版 包年',
+    subtitle: '月均约 165.7 元，每月刷新 600 星钻，每季赠 2 次 2K 多视角',
+    price_cents: 198800,
+  },
+  starmiro_pack_90: {
+    title: '90 星钻加油包',
+    subtitle: '永久有效，随时补充',
+    price_cents: 4800,
+  },
+  starmiro_pack_260: {
+    title: '260 星钻加油包',
+    subtitle: '永久有效，随时补充',
+    price_cents: 12800,
+  },
+  starmiro_pack_620: {
+    title: '620 星钻加油包',
+    subtitle: '永久有效，随时补充',
+    price_cents: 29800,
+  },
+};
+
+const GLOBAL_SKU_OVERLAYS: Readonly<Record<string, EditionSkuOverlay>> = {
+  starmiro_new_user_weekly: {
+    title: 'Starter 7-Day Pass',
+    subtitle: '7-day access, 100 Gems, no auto-renewal',
+    price_cents: 499,
+  },
+  starmiro_weekly_cadence_monthly: {
+    title: 'Creator Monthly',
+    subtitle: '3 to 5 videos weekly, 300 Gems per month',
+    price_cents: 1999,
+  },
+  starmiro_weekly_cadence_yearly: {
+    title: 'Creator Yearly',
+    subtitle: '300 Gems refreshed monthly, 1 free 2K multi-view each quarter',
+    price_cents: 14999,
+  },
+  starmiro_daily_cadence_monthly: {
+    title: 'Studio Monthly',
+    subtitle: 'Daily video cadence, 600 Gems monthly, priority queue',
+    price_cents: 3499,
+  },
+  starmiro_daily_cadence_yearly: {
+    title: 'Studio Yearly',
+    subtitle: '600 Gems refreshed monthly, 2 free 2K multi-views each quarter',
+    price_cents: 27999,
+  },
+  starmiro_pack_90: {
+    title: '90 Gems Pack',
+    subtitle: 'Never expires, use anytime',
+    price_cents: 699,
+  },
+  starmiro_pack_260: {
+    title: '260 Gems Pack',
+    subtitle: 'Never expires, use anytime',
+    price_cents: 1899,
+  },
+  starmiro_pack_620: {
+    title: '620 Gems Pack',
+    subtitle: 'Never expires, use anytime',
+    price_cents: 4199,
+  },
+};
+
+function buildEditionBillingProducts(
+  bases: readonly SharedSkuBase[],
+  overlays: Readonly<Record<string, EditionSkuOverlay>>,
+  currency: AppCurrency,
+  appleProductPrefix: string,
+): AppBillingProduct[] {
+  return bases.map((base) => {
+    const overlay = overlays[base.sku_code];
+    if (!overlay) {
+      throw new Error(`Missing billing overlay for SKU ${base.sku_code}`);
+    }
+    const product: AppBillingProduct = {
+      id: base.id,
+      sku_code: base.sku_code,
+      product_type: base.product_type,
+      billing_period: base.billing_period,
+      title: overlay.title,
+      subtitle: overlay.subtitle,
+      currency,
+      price_cents: overlay.price_cents,
+      intro_price_cents: overlay.intro_price_cents ?? 0,
+      intro_period: overlay.intro_period ?? '',
+      grant_quota: base.grant_quota,
+      grant_credits: base.grant_credits,
+      allowance_reset_interval: base.allowance_reset_interval,
+      benefits: { ...base.benefits },
+      apple_product_id: `${appleProductPrefix}.${base.apple_product_suffix}`,
+      status: base.status,
+      sort_order: base.sort_order,
+      version: base.version,
+    };
+    if (base.eligible !== undefined) {
+      product.eligible = base.eligible;
+    }
+    return product;
+  });
+}
+
+export const SUBSCRIPTION_PLANS: AppBillingProduct[] = buildEditionBillingProducts(
+  SHARED_SUBSCRIPTION_SKU_BASES,
+  CN_SKU_OVERLAYS,
+  'CNY',
+  'app.xingjingpai',
+);
+
+export const ADDON_PACK_PRODUCTS: AppBillingProduct[] = buildEditionBillingProducts(
+  SHARED_ADDON_PACK_SKU_BASES,
+  CN_SKU_OVERLAYS,
+  'CNY',
+  'app.xingjingpai',
+);
 
 export const DEFAULT_APP_BILLING_CATALOG: AppBillingCatalog = {
   enabled: true,
@@ -1690,240 +1792,19 @@ export const DEFAULT_APP_BILLING_CATALOG: AppBillingCatalog = {
   addon_packs: ADDON_PACK_PRODUCTS,
 };
 
-export const GLOBAL_SUBSCRIPTION_PLANS: AppBillingProduct[] = [
-  {
-    id: 1,
-    sku_code: 'starmiro_new_user_weekly',
-    product_type: 'subscription',
-    billing_period: 'once',
-    title: 'Starter 7-Day Pass',
-    subtitle: '7-day access, 100 Gems, no auto-renewal',
-    currency: 'USD',
-    price_cents: 499,
-    intro_price_cents: 0,
-    intro_period: '',
-    grant_quota: 5_000_000,
-    grant_credits: 100,
-    allowance_reset_interval: 'none',
-    benefits: {
-      daily_free_styling_1k: 5,
-      unlimited_image_upscale: true,
-      image_upscale_daily_soft_cap: 50,
-      quarterly_free_multiview: 0,
-      max_identities: 3,
-      priority_queue: false,
-      tier_code: 'starter',
-      new_user_only: true,
-      non_renewing: true,
-      duration_days: 7,
-    },
-    apple_product_id: 'com.starmiro.app.pass.weekly.newuser',
-    status: 'active',
-    sort_order: 10,
-    version: 1,
-    eligible: true,
-  },
-  {
-    id: 2,
-    sku_code: 'starmiro_weekly_cadence_monthly',
-    product_type: 'subscription',
-    billing_period: 'monthly',
-    title: 'Creator Monthly',
-    subtitle: '3 to 5 videos weekly, 300 Gems per month',
-    currency: 'USD',
-    price_cents: 1999,
-    intro_price_cents: 0,
-    intro_period: '',
-    grant_quota: 15_000_000,
-    grant_credits: 300,
-    allowance_reset_interval: 'none',
-    benefits: {
-      daily_free_styling_1k: 5,
-      unlimited_image_upscale: true,
-      image_upscale_daily_soft_cap: 50,
-      quarterly_free_multiview: 0,
-      max_identities: 10,
-      priority_queue: false,
-      tier_code: 'weekly',
-    },
-    apple_product_id: 'com.starmiro.app.sub.weekly_cadence.monthly',
-    status: 'active',
-    sort_order: 20,
-    version: 1,
-    eligible: true,
-  },
-  {
-    id: 3,
-    sku_code: 'starmiro_weekly_cadence_yearly',
-    product_type: 'subscription',
-    billing_period: 'yearly',
-    title: 'Creator Yearly',
-    subtitle: '300 Gems refreshed monthly, 1 free 2K multi-view each quarter',
-    currency: 'USD',
-    price_cents: 14999,
-    intro_price_cents: 0,
-    intro_period: '',
-    grant_quota: 15_000_000,
-    grant_credits: 300,
-    allowance_reset_interval: 'monthly',
-    benefits: {
-      daily_free_styling_1k: 5,
-      unlimited_image_upscale: true,
-      image_upscale_daily_soft_cap: 50,
-      quarterly_free_multiview: 1,
-      max_identities: 10,
-      priority_queue: false,
-      tier_code: 'weekly',
-    },
-    apple_product_id: 'com.starmiro.app.sub.weekly_cadence.yearly',
-    status: 'active',
-    sort_order: 30,
-    version: 1,
-    eligible: true,
-  },
-  {
-    id: 4,
-    sku_code: 'starmiro_daily_cadence_monthly',
-    product_type: 'subscription',
-    billing_period: 'monthly',
-    title: 'Studio Monthly',
-    subtitle: 'Daily video cadence, 600 Gems monthly, priority queue',
-    currency: 'USD',
-    price_cents: 3499,
-    intro_price_cents: 0,
-    intro_period: '',
-    grant_quota: 30_000_000,
-    grant_credits: 600,
-    allowance_reset_interval: 'none',
-    benefits: {
-      daily_free_styling_1k: 10,
-      unlimited_image_upscale: true,
-      image_upscale_daily_soft_cap: 50,
-      quarterly_free_multiview: 0,
-      max_identities: 30,
-      priority_queue: true,
-      tier_code: 'daily',
-    },
-    apple_product_id: 'com.starmiro.app.sub.daily_cadence.monthly',
-    status: 'active',
-    sort_order: 40,
-    version: 1,
-    eligible: true,
-  },
-  {
-    id: 5,
-    sku_code: 'starmiro_daily_cadence_yearly',
-    product_type: 'subscription',
-    billing_period: 'yearly',
-    title: 'Studio Yearly',
-    subtitle: '600 Gems refreshed monthly, 2 free 2K multi-views each quarter',
-    currency: 'USD',
-    price_cents: 27999,
-    intro_price_cents: 0,
-    intro_period: '',
-    grant_quota: 30_000_000,
-    grant_credits: 600,
-    allowance_reset_interval: 'monthly',
-    benefits: {
-      daily_free_styling_1k: 10,
-      unlimited_image_upscale: true,
-      image_upscale_daily_soft_cap: 50,
-      quarterly_free_multiview: 2,
-      max_identities: 30,
-      priority_queue: true,
-      tier_code: 'daily',
-    },
-    apple_product_id: 'com.starmiro.app.sub.daily_cadence.yearly',
-    status: 'active',
-    sort_order: 50,
-    version: 1,
-    eligible: true,
-  },
-];
+export const GLOBAL_SUBSCRIPTION_PLANS: AppBillingProduct[] = buildEditionBillingProducts(
+  SHARED_SUBSCRIPTION_SKU_BASES,
+  GLOBAL_SKU_OVERLAYS,
+  'USD',
+  'com.starmiro.app',
+);
 
-export const GLOBAL_ADDON_PACK_PRODUCTS: AppBillingProduct[] = [
-  {
-    id: 101,
-    sku_code: 'starmiro_pack_90',
-    product_type: 'addon_pack',
-    billing_period: 'once',
-    title: '90 Gems Pack',
-    subtitle: 'Never expires, use anytime',
-    currency: 'USD',
-    price_cents: 699,
-    intro_price_cents: 0,
-    intro_period: '',
-    grant_quota: 4_500_000,
-    grant_credits: 90,
-    allowance_reset_interval: 'none',
-    benefits: {
-      daily_free_styling_1k: 0,
-      unlimited_image_upscale: false,
-      image_upscale_daily_soft_cap: 0,
-      quarterly_free_multiview: 0,
-      max_identities: 0,
-      priority_queue: false,
-    },
-    apple_product_id: 'com.starmiro.app.pack.90',
-    status: 'active',
-    sort_order: 110,
-    version: 1,
-  },
-  {
-    id: 102,
-    sku_code: 'starmiro_pack_260',
-    product_type: 'addon_pack',
-    billing_period: 'once',
-    title: '260 Gems Pack',
-    subtitle: 'Never expires, use anytime',
-    currency: 'USD',
-    price_cents: 1899,
-    intro_price_cents: 0,
-    intro_period: '',
-    grant_quota: 13_000_000,
-    grant_credits: 260,
-    allowance_reset_interval: 'none',
-    benefits: {
-      daily_free_styling_1k: 0,
-      unlimited_image_upscale: false,
-      image_upscale_daily_soft_cap: 0,
-      quarterly_free_multiview: 0,
-      max_identities: 0,
-      priority_queue: false,
-    },
-    apple_product_id: 'com.starmiro.app.pack.260',
-    status: 'active',
-    sort_order: 120,
-    version: 1,
-  },
-  {
-    id: 103,
-    sku_code: 'starmiro_pack_620',
-    product_type: 'addon_pack',
-    billing_period: 'once',
-    title: '620 Gems Pack',
-    subtitle: 'Never expires, use anytime',
-    currency: 'USD',
-    price_cents: 4199,
-    intro_price_cents: 0,
-    intro_period: '',
-    grant_quota: 31_000_000,
-    grant_credits: 620,
-    allowance_reset_interval: 'none',
-    benefits: {
-      daily_free_styling_1k: 0,
-      unlimited_image_upscale: false,
-      image_upscale_daily_soft_cap: 0,
-      quarterly_free_multiview: 0,
-      max_identities: 0,
-      priority_queue: false,
-    },
-    apple_product_id: 'com.starmiro.app.pack.620',
-    status: 'active',
-    sort_order: 130,
-    version: 1,
-  },
-];
+export const GLOBAL_ADDON_PACK_PRODUCTS: AppBillingProduct[] = buildEditionBillingProducts(
+  SHARED_ADDON_PACK_SKU_BASES,
+  GLOBAL_SKU_OVERLAYS,
+  'USD',
+  'com.starmiro.app',
+);
 
 export const GLOBAL_APP_BILLING_CATALOG: AppBillingCatalog = {
   enabled: true,

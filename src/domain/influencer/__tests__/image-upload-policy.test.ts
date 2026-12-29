@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import {
   IMAGE_UPLOAD_MAX_EDGE_PX,
@@ -113,7 +114,7 @@ describe('image upload optimization policy', () => {
       readRepoText('src/components/ui/MediaSlotPreview.tsx'),
       readRepoText('src/services/api/media-probe.ts'),
       readRepoText('src/services/api/media-upload.ts'),
-      readRepoText('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
     ]);
 
     expect(upscaleImgSrc).not.toContain('optimizeLocalImageForUpload');

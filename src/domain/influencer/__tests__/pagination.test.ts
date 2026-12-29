@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import {
   MAX_UNDERFILL_AUTO_LOADS,
@@ -146,7 +147,7 @@ describe('lazy-load UI & store contracts', () => {
       readRepoText('app/upscale-image.tsx'),
       readRepoText('app/index.tsx'),
       readRepoText('src/services/api/use-public-style-catalog.ts'),
-      readRepoText('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
     ]);
 
     expect(remakeDockSrc).toContain('<FlatList<StyleGridItem>');

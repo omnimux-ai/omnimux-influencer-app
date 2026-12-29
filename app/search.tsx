@@ -44,6 +44,7 @@ import {
   type ExploreSearchSource,
 } from '@/domain/influencer/template-search';
 import { GatewayError, gatewayApi } from '@/services/api/gateway-client';
+import { useHotSearchesQuery } from '@/services/api/queries';
 import { VIDEO_REF_TEMPLATES, type HeroTemplateItem } from '@/services/api/starmiro-catalog';
 import { localizeTemplateTitle } from '@/domain/influencer/mock-catalog-en';
 import { useLocale, useT } from '@/i18n';
@@ -170,6 +171,8 @@ export default function SearchScreen() {
   const favoriteTemplates = useWorkbenchStore((s) => s.favoriteTemplates);
   const recentSearches = useWorkbenchStore((s) => s.recentSearches);
   const hotSearchKeywords = useWorkbenchStore((s) => s.hotSearchKeywords);
+  const hotSearchesQuery = useHotSearchesQuery({ limit: 8 });
+  const effectiveHotSearchKeywords = hotSearchesQuery.data ?? hotSearchKeywords;
 
   const initialQuery = useMemo(
     () => (typeof initialQueryParam === 'string' ? normalizeTemplateSearchQuery(initialQueryParam) : ''),
@@ -229,12 +232,12 @@ export default function SearchScreen() {
 
   const localizedHotSearchKeywords = useMemo(
     () =>
-      hotSearchKeywords.map((item) =>
+      effectiveHotSearchKeywords.map((item) =>
         item.source === 'curated'
           ? { ...item, query: localizeHotSearchKeyword(item.query, locale) }
           : item,
       ),
-    [hotSearchKeywords, locale],
+    [effectiveHotSearchKeywords, locale],
   );
   const resultRows = useMemo(() => chunkTemplateRows(visibleResults, 2), [visibleResults]);
   const prefetchedSearchUrlsRef = useRef<Set<string>>(new Set());
@@ -262,7 +265,6 @@ export default function SearchScreen() {
   useEffect(() => {
     const store = useWorkbenchStore.getState();
     void store.ensureDeferredHydration();
-    void store.loadHotSearchKeywords();
   }, [dataMode]);
 
   useEffect(() => {

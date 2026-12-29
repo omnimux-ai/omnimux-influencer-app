@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -389,8 +390,8 @@ describe('optimistic submission tasks and scoped upload cache', () => {
       worksSrc,
       previewModalSrc,
     ] = await Promise.all([
-      readRepoText('src/stores/workbench-store.ts'),
-      readRepoText('src/components/identity/StylingWorkbench.tsx'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
       readRepoText('app/remake.tsx'),
       readRepoText('app/upscale-video.tsx'),
       readRepoText('app/upscale-image.tsx'),

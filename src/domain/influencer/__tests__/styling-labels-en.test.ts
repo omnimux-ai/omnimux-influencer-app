@@ -16,7 +16,12 @@ import {
   validateUpscaleVideoCandidate,
 } from '../upscale';
 import { classifyExtractUrl, validateExtractedVideoForRemake } from '../research-video';
-import { formatWeeklyEquivalentCny, type AppBillingProduct } from '../app-billing';
+import {
+  GLOBAL_ADDON_PACK_PRODUCTS,
+  GLOBAL_SUBSCRIPTION_PLANS,
+  formatWeeklyEquivalentCny,
+  type AppBillingProduct,
+} from '../app-billing';
 import {
   getStyleDimLabel,
   localizeIdentityName,
@@ -266,16 +271,17 @@ describe('styling-labels-en display label coverage', () => {
     expect(getStylingAspectRatioLabelLocalized('auto', '自动', 'zh-CN')).toBe('自动');
 
     // 3. Global billing pack copy uses Gems consistently and weekly pricing localizes cleanly.
-    const catalogSrc = await readRepoText('src/domain/influencer/app-billing.ts');
-    const globalAddonStart = catalogSrc.indexOf('export const GLOBAL_ADDON_PACK_PRODUCTS:');
-    const globalAddonEnd = catalogSrc.indexOf('];', globalAddonStart);
-    expect(globalAddonStart).toBeGreaterThan(-1);
-    const globalAddonBlock = catalogSrc.slice(globalAddonStart, globalAddonEnd);
-    const addonTitles = Array.from(globalAddonBlock.matchAll(/\btitle:\s*'([^']+)'/g), (m) => m[1]);
-    expect(addonTitles.length).toBeGreaterThanOrEqual(3);
-    for (const title of addonTitles) {
-      expect(title).toContain('Gems');
-      expect(title).not.toContain('Credits');
+    expect(GLOBAL_ADDON_PACK_PRODUCTS.length).toBeGreaterThanOrEqual(3);
+    for (const product of GLOBAL_ADDON_PACK_PRODUCTS) {
+      expect(product.title).toContain('Gems');
+      expect(product.title).not.toContain('Credits');
+      expect(product.currency).toBe('USD');
+    }
+    expect(GLOBAL_SUBSCRIPTION_PLANS.length).toBeGreaterThanOrEqual(4);
+    for (const plan of GLOBAL_SUBSCRIPTION_PLANS) {
+      expect(plan.currency).toBe('USD');
+      expect(plan.title).not.toContain('Credits');
+      expect(plan.subtitle).not.toContain('Credits');
     }
     const sampleSub: AppBillingProduct = {
       id: 1,

@@ -1,0 +1,15 @@
+import { QueryClient } from '@tanstack/react-query';
+
+export const appQueryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      gcTime: 2 * 60_000,
+      staleTime: 60_000,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+export function clearAppQueryCache(): void {
+  appQueryClient.clear();
+}

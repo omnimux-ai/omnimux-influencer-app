@@ -60,6 +60,7 @@ import {
   type PendingPaywallSubmission,
 } from '@/domain/influencer/wallet-recovery';
 import { gatewayApi } from '@/services/api/gateway-client';
+import { clearAppQueryCache } from '@/services/api/query-client';
 import { StarmiroAppleAuth } from '../../modules/starmiro-apple-auth';
 import { StarmiroStoreKit } from '../../modules/starmiro-storekit';
 import { StarmiroWeChatAuth } from '../../modules/starmiro-wechat-auth';
@@ -568,6 +569,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     inFlightStoreKitPromise = null;
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
+    clearAppQueryCache();
     if (mode === 'mock') {
       set({
         dataMode: 'mock',
@@ -672,6 +674,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
     await clearStoredToken();
+    clearAppQueryCache();
     set({
       isGuest: true,
       token: null,
@@ -1475,6 +1478,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (signOutEpoch !== authStateEpoch) {
       return;
     }
+    clearAppQueryCache();
     set({
       isGuest: true,
       token: null,

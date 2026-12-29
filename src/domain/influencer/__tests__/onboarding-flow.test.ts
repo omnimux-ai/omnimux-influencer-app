@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -127,8 +128,8 @@ describe('M2 creator onboarding flow contracts', () => {
   it('keeps identity-studio free of styleHint and wires preset prompt and auto-default identity persistence', async () => {
     const [studioSrc, workbenchSrc, storeSrc] = await Promise.all([
       readRepoFile('app/identity-studio.tsx'),
-      readRepoFile('src/components/identity/StylingWorkbench.tsx'),
-      readRepoFile('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/components/identity/StylingWorkbench.tsx'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
     ]);
 
     expect(studioSrc).toContain('initialOutputViewMode={initialOutputViewMode}');

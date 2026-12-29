@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { afterEach, describe, expect, it } from 'bun:test';
 import { EN_MESSAGES } from '../../../i18n/en';
 import { ZH_CN_MESSAGES } from '../../../i18n/zh-CN';
@@ -165,7 +166,7 @@ describe('Batch 1 store & service resilience contracts', () => {
       readRepoFile('src/services/api/research-media-service.ts'),
       readRepoFile('src/domain/influencer/media-validation.ts'),
       readRepoFile('src/stores/auth-store.ts'),
-      readRepoFile('src/stores/workbench-store.ts'),
+      readModuleOrSplitSource('src/stores/workbench-store.ts'),
     ]);
 
     for (const src of [gatewaySrc, uploadSrc, sessionSrc, probeSrc, saveSrc, researchSrc, mediaValSrc]) {

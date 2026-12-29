@@ -27,6 +27,7 @@ import {
 } from '@/domain/influencer/app-billing';
 import { requiresLoginForAction } from '@/domain/influencer/auth-gate';
 import { useLocale, useT } from '@/i18n';
+import { useBillingCatalogQuery } from '@/services/api/queries';
 import { openWebUrl } from '@/services/web/web-storage';
 import { useAuthStore } from '@/stores/auth-store';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
@@ -73,7 +74,10 @@ export default function RechargeScreen() {
   const syncStoreKitPrices = useAuthStore((s) => s.syncStoreKitPrices);
 
   const defaultCatalog = getDefaultAppBillingCatalog(getAppEdition());
-  const catalog = billingCatalog ?? defaultCatalog;
+  const billingCatalogQuery = useBillingCatalogQuery({
+    enabled: focused && dataMode === 'live' && !isGuest && !billingCatalog,
+  });
+  const catalog = billingCatalog ?? billingCatalogQuery.data ?? defaultCatalog;
   const effectiveStorePrices = dataMode === 'live' ? storeKitPrices : null;
   const subscriptions = catalog.subscriptions;
   const addonPacks = catalog.addon_packs;

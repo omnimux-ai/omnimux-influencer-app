@@ -1,3 +1,4 @@
+import { readModuleOrSplitSource } from './repo-source';
 import { describe, expect, it } from 'bun:test';
 import { resolveAssetAvailability } from '../asset-availability';
 import {
@@ -223,7 +224,7 @@ describe('PR C polling coalescing, age backoff, adapter indexing, and overlay ga
         readRepoText('src/components/onboarding/CreatorOnboardingSheet.tsx'),
         readRepoText('app/_layout.tsx'),
         readRepoText('app/remake.tsx'),
-        readRepoText('src/stores/workbench-store.ts'),
+        readModuleOrSplitSource('src/stores/workbench-store.ts'),
       ]);
 
     expect(hostSrc).not.toContain('AppState.addEventListener');
