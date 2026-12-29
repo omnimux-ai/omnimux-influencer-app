@@ -70,6 +70,9 @@ export const StarmiroWeChatAuth = {
     universalLink: string;
     state: string;
   }): Promise<WeChatAuthResult> {
+    if (Platform.OS !== 'ios') {
+      throw new Error('WeChat native login is unsupported on this platform');
+    }
     const mod = getNativeModule();
     if (!mod || !mod.isSdkLinked()) {
       throw new Error('WeChat OpenSDK is not linked in this build');

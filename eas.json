@@ -71,6 +71,7 @@
         "EXPO_PUBLIC_PRIVACY_URL": "https://shuangziyun.cn/privacy",
         "EXPO_PUBLIC_TERMS_URL": "https://shuangziyun.cn/terms",
         "EXPO_PUBLIC_ASSOCIATED_DOMAINS": "applinks:shuangziyun.cn",
+        "EXPO_PUBLIC_WECHAT_APP_ID": "wxf6ba8a3087f98fb8",
         "EXPO_PUBLIC_WECHAT_UNIVERSAL_LINK": "https://shuangziyun.cn/wechat/",
         "EXPO_PUBLIC_DATA_MODE": "live"
       }
@@ -85,6 +86,7 @@
         "EXPO_PUBLIC_PRIVACY_URL": "https://shuangziyun.cn/privacy",
         "EXPO_PUBLIC_TERMS_URL": "https://shuangziyun.cn/terms",
         "EXPO_PUBLIC_ASSOCIATED_DOMAINS": "applinks:shuangziyun.cn",
+        "EXPO_PUBLIC_WECHAT_APP_ID": "wxf6ba8a3087f98fb8",
         "EXPO_PUBLIC_WECHAT_UNIVERSAL_LINK": "https://shuangziyun.cn/wechat/",
         "EXPO_PUBLIC_DATA_MODE": "live"
       }

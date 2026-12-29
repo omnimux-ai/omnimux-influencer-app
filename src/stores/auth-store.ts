@@ -193,7 +193,7 @@ interface AuthState {
   >;
   signInWithWeChatOpenCode: (code: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   signInWithWeChatNative: () => Promise<
-    { ok: true } | { ok: false; cancelled?: boolean; fallbackToBrowser?: boolean; error?: string }
+    { ok: true } | { ok: false; cancelled?: boolean; error?: string }
   >;
   signInWithAppleToken: (params: {
     identityToken: string;
@@ -1282,24 +1282,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ loginBusy: false });
       }
     }
-    if (precheck === 'fallback_browser' || !appId) {
-      return { ok: false, fallbackToBrowser: true };
+    if (precheck === 'unconfigured' || !appId) {
+      return {
+        ok: false,
+        error: formatNativeAuthErrorMessage(new Error('WeChat app ID is not configured')),
+      };
     }
     const universalLink = getWeChatUniversalLink();
     const flowEpoch = ++authStateEpoch;
     activeDevicePollAbort?.abort();
     activeDevicePollAbort = null;
     set({ loginBusy: true });
-    let handoffToBrowser = false;
     try {
-      const available = await StarmiroWeChatAuth.isNativeAvailable(appId, universalLink);
-      if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
-        return { ok: false, cancelled: true };
-      }
-      if (!available) {
-        handoffToBrowser = true;
-        return { ok: false, fallbackToBrowser: true };
-      }
       const state = await createOAuthState();
       if (flowEpoch !== authStateEpoch || get().dataMode !== 'live') {
         return { ok: false, cancelled: true };
@@ -1327,7 +1321,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       return { ok: false, error: formatNativeAuthErrorMessage(err) };
     } finally {
-      if (flowEpoch === authStateEpoch || handoffToBrowser) {
+      if (flowEpoch === authStateEpoch) {
         set({ loginBusy: false });
       }
     }

@@ -11,6 +11,7 @@ import {
   isValidCnMobile,
   isValidEmailAddress,
   isValidSmsOtpCode,
+  isWeChatAuthCallbackUrl,
   maskCnMobileDisplay,
   maskEmailDisplay,
   normalizeCnMobileInput,
@@ -84,7 +85,7 @@ describe('auth gate domain rules', () => {
     ).Bun.file;
     const readRepoFile = (relPath: string) =>
       bunFile(new URL(`../../../../${relPath}`, import.meta.url)).text();
-    const [authStoreSrc, workbenchSrc, rechargeSrc, workPreviewSrc, paywallSrc, authLoginSrc] =
+    const [authStoreSrc, workbenchSrc, rechargeSrc, workPreviewSrc, paywallSrc, authLoginSrc, nativeIntentSrc] =
       await Promise.all([
         readRepoFile('src/stores/auth-store.ts'),
         readRepoFile('src/stores/workbench-store.ts'),
@@ -92,6 +93,7 @@ describe('auth gate domain rules', () => {
         readRepoFile('src/components/ui/WorkPreviewModal.tsx'),
         readRepoFile('src/components/ui/PaywallModal.tsx'),
         readRepoFile('src/components/ui/AuthLoginSheet.tsx'),
+        readRepoFile('app/+native-intent.tsx'),
       ]);
 
     expect(authStoreSrc).not.toContain('pendingAfterLogin');
@@ -107,6 +109,20 @@ describe('auth gate domain rules', () => {
     expect(authStoreSrc).toContain('signInWithWeChatNative');
     expect(authStoreSrc).toContain('validateWeChatNativeAuthResult');
     expect(authLoginSrc).toContain('fallbackToBrowser');
+    const weChatStoreSection = authStoreSrc.slice(
+      authStoreSrc.indexOf('async signInWithWeChatNative()'),
+      authStoreSrc.indexOf('async signInWithAppleToken('),
+    );
+    expect(weChatStoreSection.length).toBeGreaterThan(0);
+    expect(weChatStoreSection).not.toContain('fallbackToBrowser');
+    const weChatSheetSection = authLoginSrc.slice(
+      authLoginSrc.indexOf("if (providerId === 'wechat')"),
+      authLoginSrc.indexOf('try {\n      await signInWithDeviceFlow();'),
+    );
+    expect(weChatSheetSection.length).toBeGreaterThan(0);
+    expect(weChatSheetSection).not.toContain('fallbackToBrowser');
+    expect(weChatSheetSection.trimEnd().endsWith('return;\n    }')).toBe(true);
+    expect(nativeIntentSrc).toContain('isWeChatAuthCallbackUrl');
   });
 
   it('resolves visible circular auth icon providers per platform and mode', () => {
@@ -257,7 +273,16 @@ describe('auth gate domain rules', () => {
       ['Apple authentication is not enabled', '当前暂未开放 Apple 登录，请使用验证码或网页授权登录'],
       ['Invalid Apple identity token', 'Apple 登录凭据验证失败，请重试'],
       ['Invalid nonce', 'Apple 登录校验已过期，请重试'],
-      ['WeChat authentication is not enabled', '当前暂未开放微信登录，请使用验证码或网页授权登录'],
+      ['WeChat authentication is not enabled', '当前暂未开放微信登录，请改用手机号验证码或 Apple 登录'],
+      [
+        'WeChat login and registration has not been enabled by administrator',
+        '当前暂未开放微信登录，请改用手机号验证码或 Apple 登录',
+      ],
+      ['WeChat app ID is not configured', '当前安装包未配置微信登录参数，请改用手机号验证码或 Apple 登录'],
+      ['WeChat native login is unsupported on this platform', '当前设备暂不支持拉起微信登录，请改用手机号验证码登录'],
+      ['WeChat OpenSDK is not linked in this build', '当前安装包暂未集成微信登录，请改用手机号验证码或 Apple 登录'],
+      ['Failed to register WeChat OpenSDK', '微信登录初始化失败，请改用手机号验证码或 Apple 登录'],
+      ['Failed to open WeChat authorization', '拉起微信失败，请确认已安装微信后重试，或改用手机号验证码登录'],
       [
         'The operation couldn’t be completed. (com.apple.AuthenticationServices.AuthorizationError error 1000.)',
         '当前设备暂不可用 Apple 登录，请检查本机 Apple 账户设置或改用验证码登录',
@@ -272,6 +297,10 @@ describe('auth gate domain rules', () => {
       const result = formatNativeAuthErrorMessage(new GatewayError(input, 'auth_err', 400));
       expect(result).toBe(expected);
       expect(result).not.toContain('·');
+      expect(result).not.toContain('✦');
+      if (input.toLowerCase().includes('wechat')) {
+        expect(result).not.toContain('网页授权');
+      }
     }
     expect(formatNativeAuthErrorMessage(new Error('unexpected failure'))).toBe(
       '登录失败，请稍后重试',
@@ -281,17 +310,31 @@ describe('auth gate domain rules', () => {
       '微信授权正在进行中，请稍候再试',
     );
     expect(formatNativeAuthErrorMessage(new Error('WeChat app is not installed'))).toBe(
-      '未检测到微信客户端，请使用验证码或网页授权登录',
+      '未检测到微信客户端，请安装微信或改用手机号验证码登录',
     );
     expect(formatNativeAuthErrorMessage(new Error('WeChat authorization timed out'))).toBe(
-      '微信授权已超时，请重试',
+      '微信授权已超时，请重试或改用手机号验证码登录',
     );
+  });
+
+  it('recognizes WeChat SDK callback URLs without swallowing app deep links', () => {
+    const opts = {
+      appId: 'wxf6ba8a3087f98fb8',
+      universalLink: 'https://shuangziyun.cn/wechat/',
+    };
+    expect(isWeChatAuthCallbackUrl('wxf6ba8a3087f98fb8://oauth?code=123&state=abc', opts)).toBe(true);
+    expect(isWeChatAuthCallbackUrl('https://shuangziyun.cn/wechat/wxf6ba8a3087f98fb8/oauth?code=123', opts)).toBe(true);
+    expect(isWeChatAuthCallbackUrl('/wechat/wxf6ba8a3087f98fb8/oauth', opts)).toBe(true);
+    expect(isWeChatAuthCallbackUrl('xingjingpai://template?id=1', opts)).toBe(false);
+    expect(isWeChatAuthCallbackUrl('https://shuangziyun.cn/invite?ref=ABC', opts)).toBe(false);
+    expect(isWeChatAuthCallbackUrl('starmiro://extract?url=https://example.com', opts)).toBe(false);
+    expect(isWeChatAuthCallbackUrl(null, opts)).toBe(false);
   });
 
   it('handles native WeChat precheck, cancel, deny, missing code, and state mismatch safely', () => {
     expect(evaluateWeChatNativePrecheck({ loginBusy: true, dataMode: 'live', appId: 'wx0123456789abcdef' })).toBe('busy');
     expect(evaluateWeChatNativePrecheck({ loginBusy: false, dataMode: 'mock', appId: null })).toBe('mock');
-    expect(evaluateWeChatNativePrecheck({ loginBusy: false, dataMode: 'live', appId: null })).toBe('fallback_browser');
+    expect(evaluateWeChatNativePrecheck({ loginBusy: false, dataMode: 'live', appId: null })).toBe('unconfigured');
     expect(evaluateWeChatNativePrecheck({ loginBusy: false, dataMode: 'live', appId: 'wx0123456789abcdef' })).toBe('proceed');
 
     expect(validateWeChatNativeAuthResult({ status: 'cancelled' }, 'expected')).toEqual({
