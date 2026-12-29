@@ -383,7 +383,7 @@ export const ZH_CN_MESSAGES = {
   'invite.posterSaveError': '保存海报失败，请稍后重试或直接截屏分享',
   'invite.posterBadge': '{{brand}}',
   'invite.posterLine1': '定制出镜形象',
-  'invite.posterLine2': '复刻高定短片',
+  'invite.posterLine2': '复刻爆款视频',
   'invite.posterReward': '完成首张定妆 双方各得 {{credits}} 星钻',
   'invite.posterCodeLabel': '专属邀请码',
   'invite.posterCaption': '扫码进入{{brand}}安装引导页',
