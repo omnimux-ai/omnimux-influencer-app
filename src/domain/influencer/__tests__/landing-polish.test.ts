@@ -46,6 +46,17 @@ describe('global landing polish and security contracts (#333)', () => {
     expect(html).toMatch(/\.brand\s*\{[^}]*min-height:\s*44px/);
   });
 
+  it('links global landing CTA and availability notice to the public iOS TestFlight beta without CN leakage', async () => {
+    const html = await readRepoFile('landing/index.html').text();
+    expect(html).toContain('href="https://testflight.apple.com/join/fe4rxm45"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('Join iOS Beta on TestFlight');
+    expect(html).not.toContain('Coming soon on the App Store');
+    expect(html).not.toContain('shuangziyun.cn');
+    expect(html).not.toContain('xingjingpai');
+  });
+
   it('hardens Cloudflare Pages _headers and upgrades AASA to appIDs/components keeping Team ID placeholder', async () => {
     const [headers, aasaRaw] = await Promise.all([
       readRepoFile('landing/_headers').text(),
