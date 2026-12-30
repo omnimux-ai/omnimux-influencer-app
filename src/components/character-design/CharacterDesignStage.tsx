@@ -155,7 +155,7 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     if (resultView === 'multiview') {
       if (activeTask.multiview_uri) {
         return (
-          <View style={styles.stageArea}>
+          <View key="stage-result-multiview-ready" style={styles.stageArea}>
             <AmbientMediaImage
               source={activeTask.multiview_uri}
               fit="ambient-contain"
@@ -166,7 +166,7 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
         );
       }
       return (
-        <View style={styles.stageArea}>
+        <View key="stage-result-multiview-empty" style={styles.stageArea}>
           <View style={styles.multiviewEmptyWrap}>
             {multiviewRunning ? (
               <>
@@ -193,13 +193,13 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
       (draft.tier === 'cats' ? (MEDIA_ASSETS.starmiroPetCat as number) : (MEDIA_ASSETS.starmiroModelBase as number));
 
     return (
-      <View style={styles.stageArea}>
-        <Image
+      <View key="stage-result-single" style={styles.stageArea}>
+        <AmbientMediaImage
           source={portraitSource}
-          style={StyleSheet.absoluteFill}
-          contentFit="cover"
-          contentPosition="top"
-          cachePolicy="memory-disk"
+          fit="ambient-contain"
+          contentPosition="center"
+          blurRadius={16}
+          priority="high"
         />
         <View pointerEvents="box-none" style={styles.stageActionRail}>
           <SpringPressable
@@ -226,9 +226,9 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     const hasPlaceholder = Boolean(cloudRef.thumbUrl && cloudRef.thumbUrl !== cloudRef.imageUrl);
 
     return (
-      <View style={styles.stageArea}>
-        <View style={styles.previewStageWrap}>
-          <View style={styles.previewMediaBox}>
+      <View key="stage-preview-cloud" style={styles.stageArea}>
+        <View key="preview-cloud-wrap" style={styles.previewStageWrap}>
+          <View key="preview-cloud-media" style={styles.previewMediaBox}>
             <AmbientMediaImage
               source={cloudRef.imageUrl}
               {...(hasPlaceholder ? { placeholderSource: cloudRef.thumbUrl } : {})}
@@ -330,9 +330,9 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
         typeof previewSource === 'number' || isCharacterDesignBundledSource(previewSource);
 
       return (
-        <View style={styles.stageArea}>
-          <View style={styles.previewStageWrap}>
-            <View style={styles.previewMediaBox}>
+        <View key="stage-preview-option" style={styles.stageArea}>
+          <View key="preview-option-wrap" style={styles.previewStageWrap}>
+            <View key="preview-option-media" style={styles.previewMediaBox}>
               <AmbientMediaImage
                 source={previewSource}
                 accessibilityLabel={getCharacterOptionLabel(previewOption, locale)}
@@ -529,9 +529,10 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     ) : null;
 
   return (
-    <View style={styles.stageArea}>
+    <View key="stage-overview" style={styles.stageArea}>
       {draft.refPhoto ? (
         <Image
+          key="overview-ref-photo"
           source={draft.refPhoto.uri}
           accessibilityLabel={t('charDesign.refThumbLabel')}
           style={StyleSheet.absoluteFill}
@@ -540,8 +541,12 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
           cachePolicy="disk"
         />
       ) : isPortraitOverview ? (
-        <View style={styles.overviewCanvasPortrait}>
-          <View style={styles.overviewBoardSlot} onLayout={handleOverviewSlotLayout}>
+        <View key="overview-portrait" style={styles.overviewCanvasPortrait}>
+          <View
+            key="overview-board-slot-portrait"
+            style={styles.overviewBoardSlot}
+            onLayout={handleOverviewSlotLayout}
+          >
             <View style={styles.overviewBoardAnchor}>
               {hasMeasuredBoard ? (
                 <View style={[styles.overviewBoardPortrait, overviewBoardSize]}>
@@ -562,8 +567,12 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
           {picksRowNode}
         </View>
       ) : (
-        <View style={styles.overviewCanvas}>
-          <View style={styles.overviewBoardSlot} onLayout={handleOverviewSlotLayout}>
+        <View key="overview-landscape" style={styles.overviewCanvas}>
+          <View
+            key="overview-board-slot-landscape"
+            style={styles.overviewBoardSlot}
+            onLayout={handleOverviewSlotLayout}
+          >
             <View style={styles.overviewBoardAnchor}>
               {hasMeasuredBoard ? (
                 <View style={[styles.overviewBoard, overviewBoardSize]}>
