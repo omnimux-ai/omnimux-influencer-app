@@ -532,7 +532,7 @@ components:
 - **`segmented-pill`（`SegmentedTrack`）**：无双层描边的柔和轨道 `{colors.surface-tile}`（确保在深色玻璃 Dock 内仍具清晰边界）+ 单一物理弹簧滑动胶囊指示器（`{accents.active.container}` + `{accents.active.border}` + `hasDot` 动态色圆点）。
 - **`toast-glass`（`ToastHost`）**：采用不透明浮起表面 `{colors.surface-elevated}`（`#24242A`）配克制阴影（`shadowOpacity: 0.28, shadowRadius: 8`）保证全屏媒体上高对比可读性（沿用 PR #186 修复），叠加 `{motion.spring-toast}` 弹簧上浮进场，绝对定位不挤动布局。
 - **`card-tonal`**：无外框 `{colors.surface-card}` + `{rounded.card}` 连续曲率，同组多行以留白或左缩进 `hairline` 分隔。
-- **`card-media`**：`{colors.surface-media}` + `aspectRatio` + `{rounded.card}` 连续曲率 + `1px {colors.media-edge}` 纯中性边缘，无浮贴角标。
+- **`card-media`**：暗房中性底色（`{colors.surface-soft}` / `{colors.surface-control}` / `{colors.surface-media}`）+ `aspectRatio` + `{rounded.card}` 连续曲率，无浮贴角标。媒体容器本身不设 `borderWidth`（避免图片内缩露出 1–2px 白边或黑边），纯中性细边（`hairlineWidth` `{colors.media-edge}`）与选中高亮环统一作为 `pointerEvents="none"` 叠加层绘制在满铺图片上方。棚拍人物、体型、发型与妆容走 `cover`；需完整展示主体的穿搭与配饰走 `AmbientMediaImage` 模糊无缝补边，禁用亮白或写死不匹配的 `studioBackgroundColor`。
 - **`floating-icon-glass`**：`44×44` 圆形 `{materials.glass-clear}` 交互按钮，压在海报/全屏媒体上使用。
 
 ### 8.2 Full Interactive State Matrix
@@ -554,7 +554,7 @@ components:
 - `app/search.tsx`（模板搜索）：吸顶磨砂玻璃搜索栏、最近搜索（支持逐项删除与清空）、仿微信双列「大家在搜」、双列 `2:3` 模板结果流与空态推荐兜底。
 - `app/remake.tsx`（动作复刻）：双槽纯净人像/视频 + 底部磨砂造型 Dock 与两档弹簧抽屉 + 质量确认弹窗。
 - `app/identities.tsx` & `app/identity-studio.tsx`（我的形象 / 形象设计）：仿 iOS 相册的三列等格无遮罩女性形象网格（`3:4` 满幅贴边、横版 `3:2` 居中柔和底衬、底部悬浮玻璃操作栏与长按快捷操作，点开进入支持左右滑切图与连续胶片快拖条的全屏看图器并保留历史 `360°` 只读切换）、专注妆造与 `单视图` / `三视图` / `六视图`（`3:2` 三格或六格中灰棚拍母版）生成的暗房工作台与磨砂 AI 修图输入浮层。
-- `app/character-design.tsx`（角色设计）：对齐网关 Web 角色工作台的独立工具（经产品明确授权开放 `普通` / `大胆` / `极致` / `猫` / `狗` 5 档与全部 21 个特征维度，默认落位 `普通` + `女性`），包含居中暗房预览画板、可选参考图、浮动可点击已选特征速览条、5 格一排角色类型切换、维度锁定与随机搭配、灵感预设、确认弹窗、结果页 `定妆成片` / `多视图 360°` 切换及 `存入我的形象` / `去拍同款` / `形象设计` / `保存相册` 后链路；其余页面保持纯女性专属定位。
+- `app/character-design.tsx`（角色设计）：独立角色创建工作台，按双版本隔离能力渲染。国内版（`cn`）锁定 14 项纯女性维度：发型、妆容、穿搭与配饰复用 `/api/assets/v1/*` 国内公开素材库，体型复用内置亚洲女性棚拍示意图（`cover` 居中满铺），脸型/眼形/五官细节/身高/身材比例/年龄为中文标签，默认展示亚洲女性主图与 4 套国内灵感预设，输出规格为 `16:9` 双视图角色卡并隐藏类型/性别/胡须/动物档位。海外版（`global`）保留 5 档（`普通` / `大胆` / `极致` / `猫` / `狗`）与全部 21 个特征维度（默认 `普通` + `女性`）。两端共享浮动可点击已选特征速览条、维度锁定与随机搭配、确认弹窗、结果页 `定妆成片` / `多视图 360°` 切换及 `存入我的形象` / `去拍同款` / `形象设计` / `保存相册` 后链路；其余页面保持纯女性专属定位。
 - `app/upscale-video.tsx` & `app/upscale-image.tsx`（超清视频 / 超清图片）：直观前后对比工作台。
 - `app/works.tsx`（作品）：顶部标题下拉筛选（含进行中状态指示与轻量磨砂浮层菜单）、任务队列、自适应网格与全屏玻璃控制条预览。
 - `app/me.tsx`、`app/invite.tsx`、`app/about.tsx` & `app/recharge.tsx`（我的 / 邀请好友 / 关于 / 星钻会员）：Apple 式柔和分组列表（含能力门控的「邀请好友得星钻」入口，以及默认收起、点击后从底部弹出菜单切换的「主题色」与海外版「语言」选项）、暗房专属邀请码与矢量二维码海报、高亮 `display-kpi` 星钻余额与无硬框会员套餐卡。
@@ -648,6 +648,7 @@ components:
 - 禁止在人像或视频封面上覆盖重黑渐变遮罩（`> 20%` 高度）或浮贴非交互角标贴纸。
 - 禁止同屏信息回声、假选项（真实差异选项 `< 2`）、非交互说明胶囊、冗余副标题及 Emoji 充当 UI 图标。
 - 禁止在 `app/` 或 `src/components/` 中散写裸 hex/rgba 或绕过 `RADII` 的零散圆角数字。
+- 禁止给缩略图容器或 `AmbientMediaImage` 的 `studioBackgroundColor` 使用亮白/象牙白底色，禁止在媒体容器上写 `borderWidth` 配 `borderColor: 'transparent'` 或半透描边导致图片内侧出现白边或黑边（细边与选中高亮环一律作为 `pointerEvents="none"` 叠加层盖在满铺图片上方）。
 - 禁止引入男性人设/模板/选项/性别选择器或动物替身角色。
 
 ### 10.2 Responsive, Touch & Safe-Area Strategy
