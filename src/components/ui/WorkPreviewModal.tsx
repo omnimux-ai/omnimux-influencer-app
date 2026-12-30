@@ -464,21 +464,21 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
   const showCharacterMultiviewToggle = Boolean(
     task && isImagePreview && !isLocalTask && task.kind === 'character' && task.multiview_uri,
   );
-  const showStylingSaveIdentity = Boolean(
+  const showSaveAsIdentity = Boolean(
     task &&
       isImagePreview &&
       !isLocalTask &&
-      task.kind === 'styling' &&
+      (task.kind === 'styling' || task.kind === 'character') &&
       task.status === 'succeeded' &&
       task.image_uri,
   );
   const putUpscaleInMore = Boolean(
-    imageUpscaleSource && (showCharacterMultiviewToggle || showStylingSaveIdentity),
+    imageUpscaleSource && (showCharacterMultiviewToggle || showSaveAsIdentity),
   );
   const putUpscaleInCenter = Boolean(imageUpscaleSource && !putUpscaleInMore);
   const savedAlready = Boolean(
     task &&
-      showStylingSaveIdentity &&
+      showSaveAsIdentity &&
       identities.some((x) => x.gatewayTaskId === task.task_id || x.id === `gw_${task.task_id}`),
   );
 
@@ -508,7 +508,7 @@ function WorkPreviewModalContent(props: WorkPreviewModalProps) {
                 },
               ]
             : []),
-          ...(showStylingSaveIdentity
+          ...(showSaveAsIdentity
             ? [
                 {
                   key: 'save-identity',

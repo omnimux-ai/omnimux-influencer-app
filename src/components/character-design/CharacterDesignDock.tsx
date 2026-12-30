@@ -16,8 +16,6 @@ import {
   resolveCharacterDesignMediaSource,
 } from '@/assets/character-design-media';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
-import { InkButton } from '@/components/ui/InkButton';
-import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import type { AppLocale } from '@/domain/influencer/app-edition';
 import {
@@ -86,11 +84,6 @@ export interface CharacterDesignDockProps {
   cloudLoading: boolean;
   cloudError: boolean;
   cloudLoadingMore: boolean;
-  isResultMode: boolean;
-  resultView: 'single' | 'multiview';
-  savedToIdentities: boolean;
-  saveLabel: string;
-  saveBusy: boolean;
   onSelectCategoryTab: (catId: string) => void;
   onSelectCloudSubcategory: (slot: CnCharacterCloudSlot, subcategory: string) => void;
   onCloudRefresh: () => void;
@@ -100,11 +93,6 @@ export interface CharacterDesignDockProps {
   onToggleOption: (cat: CharacterDesignCategory, opt: CharacterDesignOption) => void;
   onClearCategory: (catId: string) => void;
   onToggleLock: (catId: string) => void;
-  onChangeResultView: (view: 'single' | 'multiview') => void;
-  onSaveToIdentities: () => void;
-  onGoRemake: () => void;
-  onGoStyling: () => void;
-  onSavePhoto: () => void;
 }
 
 export function CharacterDesignDock(props: CharacterDesignDockProps) {
@@ -124,11 +112,6 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
     cloudLoading,
     cloudError,
     cloudLoadingMore,
-    isResultMode,
-    resultView,
-    savedToIdentities,
-    saveLabel,
-    saveBusy,
     onSelectCategoryTab,
     onSelectCloudSubcategory,
     onCloudRefresh,
@@ -138,77 +121,7 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
     onToggleOption,
     onClearCategory,
     onToggleLock,
-    onChangeResultView,
-    onSaveToIdentities,
-    onGoRemake,
-    onGoStyling,
-    onSavePhoto,
   } = props;
-
-  if (isResultMode) {
-    return (
-      <View
-        style={[
-          styles.resultDock,
-          { paddingBottom: Math.max(insets.bottom + 10, 18) },
-        ]}
-      >
-        <SegmentedTrack<'single' | 'multiview'>
-          value={resultView}
-          onChange={onChangeResultView}
-          options={[
-            { value: 'single', label: t('charDesign.resultSingle') },
-            { value: 'multiview', label: t('charDesign.resultMultiview') },
-          ]}
-        />
-        <InkButton
-          label={
-            savedToIdentities
-              ? t('charDesign.savedToIdentities')
-              : t('charDesign.saveToIdentities')
-          }
-          variant={savedToIdentities ? 'secondary' : 'primary'}
-          onPress={onSaveToIdentities}
-        />
-        <View style={styles.resultSubRow}>
-          <SpringPressable
-            accessibilityRole="button"
-            haptic
-            onPress={onGoRemake}
-            containerStyle={styles.resultSubBtnWrap}
-            style={styles.resultSubBtn}
-          >
-            <Text style={styles.resultSubBtnText} numberOfLines={1}>
-              {t('charDesign.goRemake')}
-            </Text>
-          </SpringPressable>
-          <SpringPressable
-            accessibilityRole="button"
-            haptic
-            onPress={onGoStyling}
-            containerStyle={styles.resultSubBtnWrap}
-            style={styles.resultSubBtn}
-          >
-            <Text style={styles.resultSubBtnText} numberOfLines={1}>
-              {t('charDesign.goStyling')}
-            </Text>
-          </SpringPressable>
-          <SpringPressable
-            accessibilityRole="button"
-            disabled={saveBusy}
-            haptic
-            onPress={onSavePhoto}
-            containerStyle={styles.resultSubBtnWrap}
-            style={styles.resultSubBtn}
-          >
-            <Text style={styles.resultSubBtnText} numberOfLines={1}>
-              {saveLabel}
-            </Text>
-          </SpringPressable>
-        </View>
-      </View>
-    );
-  }
 
   const activeCategory =
     activeCatId && activeCatId !== CHARACTER_DESIGN_TIER_TAB_ID

@@ -539,4 +539,29 @@ describe('CN domestic character design payload & pricing compiler', () => {
     expect(mappedKeys.size).toBe(55);
     expect(totalBytes).toBeLessThanOrEqual(800 * 1024);
   });
+
+  it('converges selected traits into one scrollable thumbnail bar and routes submit directly to /works with save-as-identity parity', async () => {
+    const bunRuntime = (globalThis as unknown as {
+      Bun: { file: (u: URL) => { text: () => Promise<string> } };
+    }).Bun;
+    const read = (rel: string) =>
+      bunRuntime.file(new URL(`../../../../${rel}`, import.meta.url)).text();
+
+    const [workbenchSrc, stageSrc, dockSrc, previewModalSrc] = await Promise.all([
+      read('src/components/character-design/CharacterDesignWorkbench.tsx'),
+      read('src/components/character-design/CharacterDesignStage.tsx'),
+      read('src/components/character-design/CharacterDesignDock.tsx'),
+      read('src/components/ui/WorkPreviewModal.tsx'),
+    ]);
+
+    expect(workbenchSrc).toContain("router.dismissTo('/works')");
+    expect(workbenchSrc).toContain('onRetrySubmitted: navigateToWorks');
+    expect(workbenchSrc).not.toContain('isResultMode');
+    expect(workbenchSrc).not.toContain('setCharacterDesignActiveTaskId');
+    expect(dockSrc).not.toContain('isResultMode');
+    expect(stageSrc).not.toContain('overviewPicksRow');
+    expect(stageSrc).not.toContain('.slice(0, 5)');
+    expect(stageSrc).toContain('selectedBarItems.map');
+    expect(previewModalSrc).toContain("task.kind === 'styling' || task.kind === 'character'");
+  });
 });

@@ -13,8 +13,6 @@ import { BackHandler, Platform, View } from 'react-native';
 import { BUNDLED_CHARACTER_DESIGN_ASSET_KEYS } from '@/assets/character-design-media';
 import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { useLikenessConsentGate } from '@/components/ui/LikenessConsentSheet';
-import { useActiveTasksPolling } from '@/components/ui/useActiveTasksPolling';
-import { useMediaSaveAction } from '@/components/ui/useMediaSaveAction';
 import { getApiBaseUrl, getAppEdition, getPublicAssetMarket } from '@/config/env';
 import {
   CN_CHARACTER_CLOUD_SLOTS,
@@ -54,10 +52,8 @@ import {
 } from '@/domain/influencer/character-design-taxonomy';
 import { getFemaleHairstyleByAssetId } from '@/domain/influencer/hairstyles';
 import { resolveIdentityStorageScope } from '@/domain/influencer/identity-scope';
-import { resolveTaskSaveTarget } from '@/domain/influencer/media-save';
 import { validateImageCandidate } from '@/domain/influencer/media-validation';
 import { getMockRetouchAssetLabelLocalized } from '@/domain/influencer/styling-labels-en';
-import { isTaskPendingCompletion } from '@/domain/influencer/task-lifecycle';
 import type { CharacterTier } from '@/domain/influencer/types';
 import { useLocale, useT } from '@/i18n';
 import { pickValidatedAlbumImages } from '@/services/api/album-picker';
@@ -97,7 +93,6 @@ export interface CharacterDesignWorkbenchHandle {
 
 export interface CharacterDesignWorkbenchProps {
   workbenchRef?: Ref<CharacterDesignWorkbenchHandle>;
-  onResultModeChange?: (isResultMode: boolean) => void;
 }
 
 const DEFAULT_CN_SUBCATEGORIES: Record<CnCharacterCloudSlot, string> = {
@@ -109,7 +104,6 @@ const DEFAULT_CN_SUBCATEGORIES: Record<CnCharacterCloudSlot, string> = {
 
 export function CharacterDesignWorkbench({
   workbenchRef,
-  onResultModeChange,
 }: CharacterDesignWorkbenchProps) {
   const accent = useThemeAccent();
   const t = useT();
@@ -128,21 +122,12 @@ export function CharacterDesignWorkbench({
   const storageScope =
     resolveIdentityStorageScope({ dataMode, isGuest, token, accountKey }) ?? 'guest';
 
-  const works = useWorkbenchStore((s) => s.works);
   const pricingConfig = useWorkbenchStore((s) => s.pricingConfig);
   const imageModelPricesUsd = useWorkbenchStore((s) => s.imageModelPricesUsd);
   const imageModelVersionPricesUsd = useWorkbenchStore((s) => s.imageModelVersionPricesUsd);
   const gatewayCapabilities = useWorkbenchStore((s) => s.gatewayCapabilities);
-  const activeTaskId = useWorkbenchStore((s) => s.characterDesignActiveTaskId);
   const setCharacterDesignDraft = useWorkbenchStore((s) => s.setCharacterDesignDraft);
-  const setCharacterDesignActiveTaskId = useWorkbenchStore(
-    (s) => s.setCharacterDesignActiveTaskId,
-  );
   const submitCharacterDesign = useWorkbenchStore((s) => s.submitCharacterDesign);
-  const saveTaskAsIdentity = useWorkbenchStore((s) => s.saveTaskAsIdentity);
-  const generateMultiViewForTask = useWorkbenchStore((s) => s.generateMultiViewForTask);
-  const prepareRemake = useWorkbenchStore((s) => s.prepareRemake);
-  const prepareStudio = useWorkbenchStore((s) => s.prepareStudio);
   const refreshLivePricing = useWorkbenchStore((s) => s.refreshLivePricing);
 
   const { taxonomy: globalTaxonomy } = useCharacterTaxonomyQuery();
@@ -179,8 +164,6 @@ export function CharacterDesignWorkbench({
   );
   const [previewTarget, setPreviewTarget] = useState<CharacterDesignPreviewTarget | null>(null);
   const [activeSheet, setActiveSheet] = useState<CharacterDesignSheetKind>(null);
-  const [resultView, setResultView] = useState<'single' | 'multiview'>('single');
-  const [savedIdentityTaskId, setSavedIdentityTaskId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const activeCloudSlot: CnCharacterCloudSlot | null =
@@ -264,29 +247,6 @@ export function CharacterDesignWorkbench({
     }
   }, [activeCloudSlot, cloudItems, isCnDomestic]);
 
-  const activeTask = useMemo(
-    () => (activeTaskId ? works.find((w) => w.task_id === activeTaskId) ?? null : null),
-    [activeTaskId, works],
-  );
-  const isGenerating = Boolean(activeTask && isTaskPendingCompletion(activeTask));
-  const isFailed = Boolean(
-    activeTask &&
-      (activeTask.status === 'failed' || activeTask.status === 'failed_credits'),
-  );
-  const isResultMode = Boolean(activeTask && activeTask.status === 'succeeded');
-  const multiviewRunning = activeTask?.multiview_status === 'running';
-  const savedToIdentities = Boolean(
-    activeTask && savedIdentityTaskId === activeTask.task_id,
-  );
-
-  const saveAction = useMediaSaveAction({
-    targetKey: activeTask ? `${activeTask.task_id}:${resultView}` : null,
-  });
-
-  useEffect(() => {
-    onResultModeChange?.(isResultMode);
-  }, [isResultMode, onResultModeChange]);
-
   useEffect(() => {
     setCharacterDesignDraft(storageScope, draft);
   }, [draft, setCharacterDesignDraft, storageScope]);
@@ -296,19 +256,6 @@ export function CharacterDesignWorkbench({
       void refreshLivePricing();
     }
   }, [dataMode, refreshLivePricing]);
-
-  const handleSyncLiveTasks = useCallback(
-    (opts?: { fresh?: boolean; staleTimeMs?: number }) =>
-      useWorkbenchStore.getState().syncLiveTasks(opts),
-    [],
-  );
-
-  useActiveTasksPolling({
-    enabled: focused && dataMode === 'live' && !isGuest,
-    hasActiveTasks: isGenerating || multiviewRunning,
-    intervalMs: 2500,
-    onSync: handleSyncLiveTasks,
-  });
 
   const orderedCategories = useMemo(
     () => getOrderedCategoriesForCharacterTier(draft.tier, taxonomy),
@@ -666,51 +613,43 @@ export function CharacterDesignWorkbench({
       const title = isCnDomestic
         ? t('charDesign.title')
         : buildCharacterDesignTaskTitle(draft, taxonomy, locale);
-      const res = await submitCharacterDesign({
-        tier: draft.tier,
-        selection: draft.selection,
-        refPhoto: draft.refPhoto,
-        title,
-        cnDomestic: isCnDomestic,
-        cloudRefs: isCnDomestic ? draft.cloudRefs : undefined,
-        presetHint: isCnDomestic ? draft.presetHint : undefined,
-      });
-      if (res.ok) {
+      const navigateToWorks = () => {
         setActiveSheet(null);
         setPreviewTarget(null);
-        setResultView('single');
-        setSavedIdentityTaskId(null);
+        router.dismissTo('/works');
+      };
+      const res = await submitCharacterDesign(
+        {
+          tier: draft.tier,
+          selection: draft.selection,
+          refPhoto: draft.refPhoto,
+          title,
+          cnDomestic: isCnDomestic,
+          cloudRefs: isCnDomestic ? draft.cloudRefs : undefined,
+          presetHint: isCnDomestic ? draft.presetHint : undefined,
+        },
+        { onRetrySubmitted: navigateToWorks },
+      );
+      if (res.ok) {
+        navigateToWorks();
       }
     } finally {
       submitGuardRef.current = false;
       setSubmitting(false);
     }
-  }, [draft, isCnDomestic, locale, submitCharacterDesign, submitting, t, taxonomy]);
-
-  const handleBackToEdit = useCallback(() => {
-    setCharacterDesignActiveTaskId(null);
-    setResultView('single');
-  }, [setCharacterDesignActiveTaskId]);
+  }, [draft, isCnDomestic, locale, router, submitCharacterDesign, submitting, t, taxonomy]);
 
   const handleHeaderAction = useCallback(() => {
-    if (isResultMode) {
-      handleBackToEdit();
-      return;
-    }
     if (!canSubmitCharacterDesign(draft, taxonomy)) {
       showToast(t('charDesign.needTraitOrRef'), 'info');
       return;
     }
     setActiveSheet('confirm');
-  }, [draft, handleBackToEdit, isResultMode, showToast, t, taxonomy]);
+  }, [draft, showToast, t, taxonomy]);
 
   const handleBackPress = useCallback(() => {
     if (activeSheet) {
       setActiveSheet(null);
-      return true;
-    }
-    if (isResultMode) {
-      handleBackToEdit();
       return true;
     }
     if (previewTarget) {
@@ -718,7 +657,7 @@ export function CharacterDesignWorkbench({
       return true;
     }
     return false;
-  }, [activeSheet, handleBackToEdit, isResultMode, previewTarget]);
+  }, [activeSheet, previewTarget]);
 
   useImperativeHandle(
     workbenchRef,
@@ -735,59 +674,6 @@ export function CharacterDesignWorkbench({
     return () => sub.remove();
   }, [focused, handleBackPress]);
 
-  const ensureSavedIdentity = useCallback(() => {
-    if (!activeTask) return null;
-    const saved = saveTaskAsIdentity(activeTask.task_id);
-    if (saved) setSavedIdentityTaskId(activeTask.task_id);
-    return saved;
-  }, [activeTask, saveTaskAsIdentity]);
-
-  const handleGoRemake = useCallback(() => {
-    const saved = ensureSavedIdentity();
-    if (saved) {
-      prepareRemake({ identityId: saved.id });
-    } else {
-      prepareRemake();
-    }
-    router.push('/remake');
-  }, [ensureSavedIdentity, prepareRemake, router]);
-
-  const handleGoStyling = useCallback(() => {
-    const saved = ensureSavedIdentity();
-    if (saved) {
-      prepareStudio('prefill', saved.id);
-    } else if (activeTask?.image_uri) {
-      prepareStudio('fresh', undefined, { uri: activeTask.image_uri });
-    } else {
-      prepareStudio('fresh');
-    }
-    router.push('/identity-studio');
-  }, [activeTask, ensureSavedIdentity, prepareStudio, router]);
-
-  const handleSavePhoto = useCallback(() => {
-    if (!activeTask) return;
-    void saveAction.runSave(
-      () => resolveTaskSaveTarget(activeTask, resultView === 'multiview'),
-      token,
-    );
-  }, [activeTask, resultView, saveAction, token]);
-
-  const handleGenerateMultiview = useCallback(() => {
-    if (!activeTask) return;
-    if (dataMode === 'live' && gatewayCapabilities.multiviewAvailable === false) {
-      showToast(t('charDesign.multiviewUnavailable'), 'error');
-      return;
-    }
-    void generateMultiViewForTask(activeTask.task_id);
-  }, [
-    activeTask,
-    dataMode,
-    gatewayCapabilities.multiviewAvailable,
-    generateMultiViewForTask,
-    showToast,
-    t,
-  ]);
-
   return (
     <View style={styles.root}>
       <CharacterDesignStage
@@ -803,12 +689,6 @@ export function CharacterDesignWorkbench({
         previewTarget={previewTarget}
         previewCategory={previewCategory}
         previewOption={previewOption}
-        isResultMode={isResultMode}
-        resultView={resultView}
-        activeTask={activeTask}
-        isGenerating={isGenerating}
-        isFailed={isFailed}
-        multiviewRunning={multiviewRunning}
         onClosePreview={() => setPreviewTarget(null)}
         onTogglePreviewOption={handleTogglePreviewOption}
         onTogglePreviewCloudRef={handleTogglePreviewCloudRef}
@@ -822,9 +702,6 @@ export function CharacterDesignWorkbench({
           setActiveCatId(catId);
         }}
         onOpenSummary={() => setActiveSheet('summary')}
-        onRetryGenerate={() => void handleConfirmGenerate()}
-        onBackToEdit={handleBackToEdit}
-        onGenerateMultiview={handleGenerateMultiview}
       />
 
       <CharacterDesignDock
@@ -842,11 +719,6 @@ export function CharacterDesignWorkbench({
         cloudLoading={isCnDomestic && dataMode === 'live' && cloudCatalog.loading}
         cloudError={isCnDomestic && dataMode === 'live' && cloudCatalog.error}
         cloudLoadingMore={isCnDomestic && dataMode === 'live' && cloudCatalog.loadingMore}
-        isResultMode={isResultMode}
-        resultView={resultView}
-        savedToIdentities={savedToIdentities}
-        saveLabel={saveAction.label}
-        saveBusy={saveAction.busy}
         onSelectCategoryTab={(catId) => {
           setActiveCatId((curr) => (curr === catId ? null : catId));
           if (catId === CHARACTER_DESIGN_TIER_TAB_ID) setPreviewTarget(null);
@@ -865,11 +737,6 @@ export function CharacterDesignWorkbench({
         onToggleOption={handleToggleOption}
         onClearCategory={handleClearCategory}
         onToggleLock={handleToggleLock}
-        onChangeResultView={setResultView}
-        onSaveToIdentities={() => void ensureSavedIdentity()}
-        onGoRemake={handleGoRemake}
-        onGoStyling={handleGoStyling}
-        onSavePhoto={handleSavePhoto}
       />
 
       <CharacterDesignSheets

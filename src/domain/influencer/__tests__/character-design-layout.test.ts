@@ -13,9 +13,9 @@ import {
 
 describe('character design overview board layout', () => {
   it('keeps CN portrait board bounded inside slot across iPhone sizes and 5-pick generating view', () => {
-    // Clearances match top-left Upload pill (12 + 44 + 8) and bottom selectedBar (10 + 52 + 10).
+    // Clearances match top-left Upload pill (12 + 44 + 8) and bottom selectedBar (10 + 56 + 10).
     expect(CHARACTER_OVERVIEW_PORTRAIT_TOP_CLEARANCE).toBeGreaterThanOrEqual(64);
-    expect(CHARACTER_OVERVIEW_BOTTOM_CLEARANCE).toBeGreaterThanOrEqual(72);
+    expect(CHARACTER_OVERVIEW_BOTTOM_CLEARANCE).toBeGreaterThanOrEqual(76);
 
     // iPhone SE (375x667) tight stage height.
     const se = computeCharacterOverviewBoardSize({
@@ -98,9 +98,6 @@ describe('character design overview board layout', () => {
       .text();
 
     const expectedStageKeys = [
-      'stage-result-multiview-ready',
-      'stage-result-multiview-empty',
-      'stage-result-single',
       'stage-preview-cloud',
       'stage-preview-option',
       'stage-overview',
@@ -108,6 +105,16 @@ describe('character design overview board layout', () => {
     for (const key of expectedStageKeys) {
       const matches = stageSource.match(new RegExp(`key="${key}"`, 'g')) ?? [];
       expect(matches.length).toBe(1);
+    }
+
+    for (const removed of [
+      'stage-result-multiview-ready',
+      'stage-result-multiview-empty',
+      'stage-result-single',
+      'overviewPicksRow',
+      'generatingOverlay',
+    ]) {
+      expect(stageSource).not.toContain(removed);
     }
 
     for (const innerKey of [
@@ -126,11 +133,5 @@ describe('character design overview board layout', () => {
 
     const slotBlock = stylesSource.match(/overviewBoardSlot:\s*\{[\s\S]*?\}/)?.[0] ?? '';
     expect(slotBlock).toContain('flexBasis: 0');
-
-    const singleResultBlock =
-      stageSource.match(/key="stage-result-single"[\s\S]*?style=\{styles\.stageActionRail\}/)?.[0] ??
-      '';
-    expect(singleResultBlock).toContain('<AmbientMediaImage');
-    expect(singleResultBlock).toContain('fit="ambient-contain"');
   });
 });
