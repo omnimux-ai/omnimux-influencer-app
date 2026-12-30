@@ -451,6 +451,35 @@ describe('styling domain compiler and presets', () => {
     expect(missingPrimaryRes.ok).toBe(true);
     if (!missingPrimaryRes.ok) return;
     expect(missingPrimaryRes.payload.model).toBe('gpt-image-2.6');
+
+    const wire26Res = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: { makeup: ['fresh_daily'] },
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'om-image-2.6-cn',
+      modelVersion: 'flare',
+      resolution: '1K',
+    });
+    expect(wire26Res.ok).toBe(true);
+    if (!wire26Res.ok) return;
+    expect(wire26Res.payload.model).toBe('gpt-image-2.6');
+    expect(wire26Res.payload.model_version).toBe('flare');
+
+    const wireLiteRes = compileStylingRequestPayload({
+      subjectImages: ['https://omnimux.ai/api/influencer/v1/media/subj_1'],
+      selection: { makeup: ['fresh_daily'] },
+      aspectRatio: '3:4',
+      framing: 'half_body',
+      modelId: 'om-banana-2-lite-cn',
+      resolution: '2K',
+    });
+    expect(wireLiteRes.ok).toBe(true);
+    if (!wireLiteRes.ok) return;
+    expect(wireLiteRes.payload.model).toBe('nano-banana-2-lite');
+    expect(wireLiteRes.payload.resolution).toBe('1K');
+    expect(wireLiteRes.payload.model_version).toBeUndefined();
+
     expect(Array.from(liteRes.payload.preset_id ?? '').length).toBe(64);
   });
 

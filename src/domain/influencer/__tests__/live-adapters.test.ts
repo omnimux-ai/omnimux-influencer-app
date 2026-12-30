@@ -1545,4 +1545,110 @@ describe('live gateway domain adapters', () => {
     expect(versionPrices['gpt-image-2.6']?.flare).toEqual({ '1K': 0.02 });
     expect(versionPrices['gpt-image-2.6']?.sunburst).toEqual({ '2K': 0.04 });
   });
+
+  it('unifies flare/ext > unversioned > sunburst/official tier priority across live options and legacy pricing, and defaults omitted version to flare', () => {
+    const officialBeforeUnversioned = [
+      {
+        model_name: 'gpt-image-2.6',
+        model_price: 0,
+        billing_quote: {
+          kind: 'tiered',
+          unit: 'image',
+          tiers: [
+            { tier: 'official_2k', when: { route: 'official', resolution: '2K' }, base_usd: 0.25 },
+            { tier: 'default_2k', when: { resolution: '2K' }, base_usd: 0.09 },
+          ],
+        },
+      },
+    ];
+    expect(extractGatewayPricing(officialBeforeUnversioned, { default: { ratio: 1 } }).characterUnitPriceUsd).toBe(0.09);
+
+    const optionsSunburstAndOfficialFirst = {
+      character: {
+        models: [
+          {
+            id: 'gpt-image-2.6',
+            available: true,
+            versions: ['Sunburst', 'Flare', 'flare'],
+            supports_reference: true,
+            max_reference_images: 4,
+            resolutions: ['1K', '2K'],
+            default_resolution: '1K',
+            aspect_ratios: ['16:9'],
+            billing_quote: {
+              kind: 'tiered',
+              unit: 'image',
+              groups: {
+                default: {
+                  ratio: 1,
+                  tiers: [
+                    { tier: 'sunburst_1k', when: { version: 'sunburst', resolution: '1K' }, unit_usd: 0.4 },
+                    { tier: 'official_1k', when: { route: 'official', resolution: '1K' }, unit_usd: 0.2 },
+                    { tier: 'unversioned_1k', when: { resolution: '1K' }, unit_usd: 0.07 },
+                    { tier: 'sunburst_2k', when: { version: 'sunburst', resolution: '2K' }, unit_usd: 0.6 },
+                    { tier: 'ext_2k', when: { route: 'EXT', resolution: '2K' }, unit_usd: 0.05 },
+                    { tier: 'flare_1k', when: { version: 'Flare', resolution: '1K' }, unit_usd: 0.04 },
+                  ],
+                },
+              },
+            },
+          },
+          {
+            id: 'gpt-image-2.6-nores',
+            available: true,
+            versions: ['sunburst', 'flare'],
+            default_version: 'sunburst',
+            billing_quote: {
+              kind: 'tiered',
+              unit: 'image',
+              groups: {
+                default: {
+                  ratio: 1,
+                  tiers: [
+                    { tier: 'sunburst', when: { version: 'sunburst' }, unit_usd: 0.5 },
+                    { tier: 'flare', when: { version: 'flare' }, unit_usd: 0.06 },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      },
+    };
+
+    const caps = parseGatewayCapabilities(optionsSunburstAndOfficialFirst);
+    const gptModel = caps.identityModels?.find((m) => m.id === 'gpt-image-2.6');
+    expect(gptModel?.versions).toEqual(['sunburst', 'flare']);
+    expect(gptModel?.defaultVersion).toBe('flare');
+    const explicitSunburstModel = caps.identityModels?.find((m) => m.id === 'gpt-image-2.6-nores');
+    expect(explicitSunburstModel?.defaultVersion).toBe('sunburst');
+
+    const prices = extractGatewayImageModelPrices(null, optionsSunburstAndOfficialFirst, 1);
+    expect(prices['gpt-image-2.6']).toEqual({
+      defaultUsd: 0.04,
+      byResolution: { '1K': 0.04, '2K': 0.05 },
+    });
+    expect(prices['gpt-image-2.6-nores']).toEqual({ defaultUsd: 0.06 });
+
+    const optionsUnversionedOverSunburst = {
+      character: {
+        models: [
+          {
+            id: 'gpt-image-2.6',
+            available: true,
+            billing_quote: {
+              kind: 'tiered',
+              unit: 'image',
+              tiers: [
+                { tier: 'sunburst_2k', when: { version: 'sunburst', resolution: '2K' }, base_usd: 0.6 },
+                { tier: 'official_2k', when: { route: 'official', resolution: '2K' }, base_usd: 0.2 },
+                { tier: 'plain_2k', when: { resolution: '2K' }, base_usd: 0.08 },
+              ],
+            },
+          },
+        ],
+      },
+    };
+    expect(extractGatewayPricing(null, { default: { ratio: 1 } }, optionsUnversionedOverSunburst).characterUnitPriceUsd).toBe(0.08);
+  });
 });

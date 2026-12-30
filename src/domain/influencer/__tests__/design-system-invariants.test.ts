@@ -501,6 +501,50 @@ function findBrightThumbnailBgViolations(relPath: string, content: string): stri
   return violations;
 }
 
+const BILLING_PRICE_FORMATTER_NAMES = new Set([
+  'resolveProductPrimaryDisplayPrice',
+  'resolveProductRegularDisplayPrice',
+  'resolveProductIntroDisplayPrice',
+  'resolveProductPrimaryButtonLabel',
+  'formatPlanCardFooterLabel',
+  'formatBillingRenewalDisclosure',
+]);
+
+function findUnguardedBillingPriceViolations(relPath: string, content: string): string[] {
+  const sf = parseSource(relPath, content);
+  const formatterCallLines: number[] = [];
+  let hasConsistentResolver = false;
+  let hasUnpricedGuard = false;
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      if (BILLING_PRICE_FORMATTER_NAMES.has(node.expression.text)) {
+        formatterCallLines.push(lineOf(sf, node));
+      } else if (node.expression.text === 'resolveConsistentStorePrices') {
+        hasConsistentResolver = true;
+      }
+    } else if (ts.isIdentifier(node) && node.text === 'unpricedProductSkus') {
+      hasUnpricedGuard = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+  if (formatterCallLines.length === 0) return [];
+  const violations: string[] = [];
+  if (!hasConsistentResolver) {
+    violations.push(
+      `${relPath}:${formatterCallLines[0]}: calls billing price formatter without resolveConsistentStorePrices()`,
+    );
+  }
+  if (!hasUnpricedGuard) {
+    violations.push(
+      `${relPath}:${formatterCallLines[0]}: calls billing price formatter without gating on unpricedProductSkus`,
+    );
+  }
+  return violations;
+}
+
 /**
  * Generalized cross-file design-system and architectural invariant gate.
  * Keep per-component UI assertions out of here; add only repo-wide invariants
@@ -699,6 +743,28 @@ describe('repo-wide design-system & boundary invariants', () => {
     }
 
     expect(jsxFiles.length).toBeGreaterThan(0);
+    expect(violations).toEqual([]);
+  });
+
+  it('requires every UI file calling StoreKit/catalog price formatters to resolve consistent storefront currency and gate unpriced SKUs', async () => {
+    const files = [
+      ...scanRepoFiles('app/**/*.{ts,tsx}'),
+      ...scanRepoFiles('src/components/**/*.{ts,tsx}'),
+    ].sort();
+    const billingFiles: string[] = [];
+    const violations: string[] = [];
+
+    for (const relPath of files) {
+      const content = await readRepoText(relPath);
+      const hasFormatter = Array.from(BILLING_PRICE_FORMATTER_NAMES).some((name) =>
+        content.includes(name),
+      );
+      if (!hasFormatter) continue;
+      billingFiles.push(relPath);
+      violations.push(...findUnguardedBillingPriceViolations(relPath, content));
+    }
+
+    expect(billingFiles.length).toBeGreaterThanOrEqual(3);
     expect(violations).toEqual([]);
   });
 
@@ -967,5 +1033,29 @@ describe('design-system invariant helper self-tests', () => {
       'src/badThumb.tsx:7: miniPickCard.backgroundColor=COLORS.surfaceInk',
       'src/badThumb.tsx:8: previewMediaBox.backgroundColor=COLORS.surfaceInkHover',
     ]);
+  });
+
+  it('catches billing UI files calling price formatters without resolveConsistentStorePrices and unpricedProductSkus', () => {
+    const unguarded = `
+      export function BadPaywall({ plan, storePrices }: any) {
+        return <Text>{resolveProductPrimaryDisplayPrice(plan, storePrices, 'USD').displayPrice}</Text>;
+      }
+    `;
+    expect(findUnguardedBillingPriceViolations('src/badPaywall.tsx', unguarded)).toEqual([
+      'src/badPaywall.tsx:3: calls billing price formatter without resolveConsistentStorePrices()',
+      'src/badPaywall.tsx:3: calls billing price formatter without gating on unpricedProductSkus',
+    ]);
+
+    const guarded = `
+      export function GoodPaywall({ plans, storePrices }: any) {
+        const res = resolveConsistentStorePrices(plans, storePrices, 'USD');
+        return plans.map((plan: any) =>
+          res.unpricedProductSkus.has(plan.sku_code)
+            ? '--'
+            : resolveProductPrimaryDisplayPrice(plan, storePrices, 'USD').displayPrice,
+        );
+      }
+    `;
+    expect(findUnguardedBillingPriceViolations('src/goodPaywall.tsx', guarded)).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import { fromCnWireModelId } from './cn-model-compliance';
 import {
   getIdentityModelMeta,
   quoteIdentityGenerationCredits,
@@ -289,7 +290,7 @@ export function resolveSelectableIdentityModels(params: {
 }
 
 function isNanoBananaModelId(id: string): boolean {
-  return id.trim().toLowerCase().startsWith('nano-banana');
+  return fromCnWireModelId(id.trim()).toLowerCase().startsWith('nano-banana');
 }
 
 export function pickDefaultIdentityModel(
@@ -297,11 +298,15 @@ export function pickDefaultIdentityModel(
   currentModelId?: string,
 ): SelectableIdentityModel | null {
   if (currentModelId) {
-    const current = models.find((m) => m.id === currentModelId && m.eligible);
+    const targetCurrent = fromCnWireModelId(currentModelId.trim()).toLowerCase();
+    const current = models.find(
+      (m) => fromCnWireModelId(m.id.trim()).toLowerCase() === targetCurrent && m.eligible,
+    );
     if (current) return current;
   }
   const preferred = models.find(
-    (m) => m.id === DEFAULT_IDENTITY_MODEL_ID && m.eligible,
+    (m) =>
+      fromCnWireModelId(m.id.trim()).toLowerCase() === DEFAULT_IDENTITY_MODEL_ID && m.eligible,
   );
   if (preferred) return preferred;
   return models.find((m) => m.eligible && !isNanoBananaModelId(m.id)) ?? null;

@@ -631,4 +631,70 @@ describe('identity-design domain rules', () => {
       }),
     ).toBe(1);
   });
+
+  it('normalizes CN wire model IDs so nano-banana aliases cannot bypass anti-downgrade guards', () => {
+    const wireModelsOnlyNano = resolveSelectableIdentityModels({
+      gatewayModels: [
+        {
+          id: 'om-banana-3-cn' as unknown as (typeof DEFAULT_IDENTITY_MODELS)[number]['id'],
+          label: 'Om Banana 3',
+          tag: '旗舰均衡',
+          available: true,
+          supportsReference: true,
+          maxReferenceImages: 4,
+          resolutions: ['1K', '2K'],
+          defaultResolution: '1K',
+          aspectRatios: ['16:9', '3:4'],
+        },
+        {
+          id: 'om-banana-2-lite-cn' as unknown as (typeof DEFAULT_IDENTITY_MODELS)[number]['id'],
+          label: 'Om Banana 2 Lite',
+          tag: '轻量锁脸',
+          available: true,
+          supportsReference: true,
+          maxReferenceImages: 4,
+          resolutions: ['1K'],
+          defaultResolution: '1K',
+          aspectRatios: ['16:9', '3:4'],
+        },
+      ],
+      refCount: 1,
+      viewMode: 'dual_sheet',
+    });
+    expect(pickDefaultIdentityModel(wireModelsOnlyNano, DEFAULT_IDENTITY_MODEL_ID)).toBeNull();
+
+    const wireModelsWith26 = resolveSelectableIdentityModels({
+      gatewayModels: [
+        {
+          id: 'om-banana-3-cn' as unknown as (typeof DEFAULT_IDENTITY_MODELS)[number]['id'],
+          label: 'Om Banana 3',
+          tag: '旗舰均衡',
+          available: true,
+          supportsReference: true,
+          maxReferenceImages: 4,
+          resolutions: ['1K', '2K'],
+          defaultResolution: '1K',
+          aspectRatios: ['16:9', '3:4'],
+        },
+        {
+          id: 'om-image-2.6-cn' as unknown as (typeof DEFAULT_IDENTITY_MODELS)[number]['id'],
+          label: 'Om Image 2.6',
+          tag: '强排版',
+          available: true,
+          versions: ['flare', 'sunburst'],
+          defaultVersion: 'flare',
+          supportsReference: true,
+          maxReferenceImages: 4,
+          resolutions: ['1K', '2K'],
+          defaultResolution: '1K',
+          aspectRatios: ['16:9', '3:4'],
+        },
+      ],
+      refCount: 1,
+      viewMode: 'dual_sheet',
+    });
+    expect(pickDefaultIdentityModel(wireModelsWith26, DEFAULT_IDENTITY_MODEL_ID)?.id).toBe(
+      'om-image-2.6-cn',
+    );
+  });
 });

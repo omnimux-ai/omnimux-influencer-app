@@ -28,6 +28,7 @@ import {
   toggleCharacterDesignCloudRef,
 } from '../character-design-state';
 import { getOrderedCategoriesForCharacterTier } from '../character-design-taxonomy';
+import { parseGatewayCapabilities } from '../live-adapters';
 
 const CJK_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
 
@@ -373,6 +374,50 @@ describe('CN domestic character design payload & pricing compiler', () => {
       modelId: 'gpt-image-2.6',
       modelVersion: 'flare',
       resolution: '1K',
+    });
+  });
+
+  it('recognizes unnormalized CN wire ID om-image-2.6-cn and defaults omitted version to flare via parseGatewayCapabilities', () => {
+    const caps = parseGatewayCapabilities({
+      character: {
+        models: [
+          {
+            id: 'om-image-2.6-cn',
+            available: true,
+            versions: ['sunburst', 'flare'],
+            supports_reference: true,
+            max_reference_images: 4,
+            resolutions: ['1K', '2K'],
+            default_resolution: '2K',
+            aspect_ratios: ['16:9'],
+          },
+        ],
+      },
+    });
+    expect(resolveCnCharacterDesignModel(caps.identityModels)).toEqual({
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'flare',
+      resolution: '1K',
+    });
+    expect(
+      resolveCnCharacterDesignModel([
+        {
+          id: 'om-image-2.6-cn' as unknown as 'gpt-image-2.6',
+          label: 'Om Image 2.6',
+          tag: '',
+          available: true,
+          versions: ['sunburst', 'flare'],
+          supportsReference: true,
+          maxReferenceImages: 4,
+          resolutions: ['2K'],
+          defaultResolution: '2K',
+          aspectRatios: ['16:9'],
+        },
+      ]),
+    ).toEqual({
+      modelId: 'gpt-image-2.6',
+      modelVersion: 'flare',
+      resolution: '2K',
     });
   });
 

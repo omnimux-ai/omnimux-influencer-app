@@ -394,12 +394,23 @@ export function parseGatewayCapabilities(
     rawVers: unknown,
     rawDef: unknown,
   ): { versions?: IdentityModelVersion[]; defaultVersion?: IdentityModelVersion } => {
-    const versions = Array.isArray(rawVers)
-      ? rawVers.filter((v): v is IdentityModelVersion => v === 'flare' || v === 'sunburst')
-      : [];
+    const versions: IdentityModelVersion[] = [];
+    if (Array.isArray(rawVers)) {
+      for (const v of rawVers) {
+        const norm = typeof v === 'string' ? v.trim().toLowerCase() : '';
+        if ((norm === 'flare' || norm === 'sunburst') && !versions.includes(norm)) {
+          versions.push(norm);
+        }
+      }
+    }
     if (versions.length === 0) return {};
+    const normDef = typeof rawDef === 'string' ? rawDef.trim().toLowerCase() : '';
     const defaultVersion: IdentityModelVersion =
-      rawDef === 'flare' || rawDef === 'sunburst' ? rawDef : versions[0];
+      normDef === 'flare' || normDef === 'sunburst'
+        ? normDef
+        : versions.includes('flare')
+          ? 'flare'
+          : versions[0];
     return { versions, defaultVersion };
   };
 
@@ -1283,32 +1294,38 @@ function readVideoBillingQuoteUsdForResolution(
   return null;
 }
 
+function getImageTierRoutePriority(tierObj: Record<string, unknown>): 1 | 2 | 3 {
+  const w = (tierObj.when ?? {}) as Record<string, unknown>;
+  const ver = String(w.version ?? '').trim().toLowerCase();
+  const route = String(w.route ?? '').trim().toLowerCase();
+  if (ver === 'flare' || route === 'ext') return 3;
+  if (ver === '' && (route === '' || route === 'default')) return 2;
+  return 1;
+}
+
 function pickPreferredImageTierUsd(
   tiers: readonly Record<string, unknown>[],
   targetRes?: '2k' | '1k',
 ): number | null {
-  const matching = tiers.filter((t) => {
-    if (readPositiveNumber(t.unit_usd ?? t.base_usd) === null) return false;
-    if (!targetRes) return true;
-    const w = (t.when ?? {}) as Record<string, unknown>;
-    const tierName = String(t.tier ?? '').trim().toLowerCase();
-    const res = String(w.resolution ?? w.size ?? '').trim().toLowerCase();
-    return res === targetRes || tierName === targetRes;
-  });
-  if (matching.length === 0) return null;
-  const picked =
-    matching.find((t) => {
+  let bestPrice: number | null = null;
+  let bestPriority = 0;
+  for (const t of tiers) {
+    const price = readPositiveNumber(t.unit_usd ?? t.base_usd);
+    if (price === null) continue;
+    if (targetRes) {
       const w = (t.when ?? {}) as Record<string, unknown>;
-      const ver = String(w.version ?? '').trim().toLowerCase();
-      const route = String(w.route ?? '').trim().toLowerCase();
-      return ver === 'flare' || route === 'ext';
-    }) ??
-    matching.find((t) => {
-      const w = (t.when ?? {}) as Record<string, unknown>;
-      return String(w.version ?? '').trim() === '';
-    }) ??
-    matching[0];
-  return readPositiveNumber(picked.unit_usd ?? picked.base_usd);
+      const tierName = String(t.tier ?? '').trim().toLowerCase();
+      const res = String(w.resolution ?? w.size ?? '').trim().toLowerCase();
+      if (res !== targetRes && tierName !== targetRes) continue;
+    }
+    const priority = getImageTierRoutePriority(t);
+    if (priority > bestPriority) {
+      bestPrice = price;
+      bestPriority = priority;
+      if (bestPriority === 3) break;
+    }
+  }
+  return bestPrice;
 }
 
 /**
@@ -1485,23 +1502,25 @@ function parseImageQuoteFromBillingQuote(
     const preferScaled = groupTiers.length > 0;
 
     let firstUsd: number | null = null;
-    const lockedPreferred = new Set<IdentityResolution>();
+    let firstUsdPriority = 0;
+    const byResolutionPriority: Partial<Record<IdentityResolution, number>> = {};
     for (const tierObj of tiers) {
       const price = readTierListUnitUsd(tierObj, preferScaled, ratio);
       if (price === null) continue;
-      if (firstUsd === null) firstUsd = price;
+      const tierPriority = getImageTierRoutePriority(tierObj);
+      if (tierPriority > firstUsdPriority) {
+        firstUsd = price;
+        firstUsdPriority = tierPriority;
+      }
       const w = (tierObj.when ?? {}) as Record<string, unknown>;
       const resKey =
         normalizeImageResolutionKey(w.resolution ?? w.size) ??
         normalizeImageResolutionKey(tierObj.tier);
       if (!resKey) continue;
 
-      const preferred = w.version === 'flare' || w.route === 'ext';
-      if (preferred && !lockedPreferred.has(resKey)) {
+      if (tierPriority > (byResolutionPriority[resKey] ?? 0)) {
         byResolution[resKey] = price;
-        lockedPreferred.add(resKey);
-      } else if (byResolution[resKey] === undefined) {
-        byResolution[resKey] = price;
+        byResolutionPriority[resKey] = tierPriority;
       }
 
       const ver = typeof w.version === 'string' ? w.version.trim().toLowerCase() : '';
