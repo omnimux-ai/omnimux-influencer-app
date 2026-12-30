@@ -317,4 +317,34 @@ describe('CN domestic character design payload & pricing compiler', () => {
     });
     expect(liveCredits).toBeCloseTo(0.11, 2);
   });
+
+  it('keeps Character Design thumbnails free of studio backdrop bars and inner border halos', async () => {
+    const bunRuntime = (globalThis as unknown as {
+      Bun: { file: (u: URL) => { text: () => Promise<string> } };
+    }).Bun;
+    const read = (rel: string) =>
+      bunRuntime.file(new URL(`../../../../${rel}`, import.meta.url)).text();
+
+    const [dockSrc, stageSrc, sheetsSrc, stylesSrc] = await Promise.all([
+      read('src/components/character-design/CharacterDesignDock.tsx'),
+      read('src/components/character-design/CharacterDesignStage.tsx'),
+      read('src/components/character-design/CharacterDesignSheets.tsx'),
+      read('src/components/character-design/styles.ts'),
+    ]);
+
+    expect(dockSrc).not.toContain('studioBackgroundColor');
+    expect(stageSrc).not.toContain('studioBackgroundColor');
+    expect(sheetsSrc).not.toContain('studioBackgroundColor');
+    expect(dockSrc).not.toContain('useStudioContain');
+    expect(stageSrc).toContain("fit={localPreviewSource ? 'cover' : 'ambient-contain'}");
+    expect(stylesSrc).not.toContain('optThumbStudio');
+
+    for (const styleName of ['tierThumb', 'optThumb', 'miniPickCard', 'confirmThumb', 'previewMediaBox']) {
+      const blockMatch = new RegExp(`${styleName}:\\s*\\{([\\s\\S]*?)\\n\\s*\\},`).exec(stylesSrc);
+      expect(blockMatch).not.toBeNull();
+      const body = blockMatch?.[1] ?? '';
+      expect(body).not.toContain('borderWidth');
+      expect(body).not.toContain("borderColor: 'transparent'");
+    }
+  });
 });

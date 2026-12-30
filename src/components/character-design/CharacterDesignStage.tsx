@@ -208,11 +208,13 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
               accessibilityLabel={cloudRef.title}
               fit={isContain ? 'ambient-contain' : 'cover'}
               contentPosition={isContain ? 'center' : 'top'}
-              studioBackgroundColor={COLORS.surfaceInkHover}
+              allowSlightHorizontalCover={cloudRef.slot === 'costume'}
+              blurRadius={12}
               loadingPlaceholder={hasPlaceholder || typeof cloudRef.imageUrl === 'number' ? 'none' : 'shimmer'}
               transition={typeof cloudRef.imageUrl === 'number' ? 0 : 120}
               priority="high"
             />
+            <View pointerEvents="none" style={styles.previewMediaEdge} />
           </View>
         </View>
 
@@ -307,13 +309,14 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
               <AmbientMediaImage
                 source={previewSource}
                 accessibilityLabel={getCharacterOptionLabel(previewOption, locale)}
-                fit="ambient-contain"
+                fit={localPreviewSource ? 'cover' : 'ambient-contain'}
                 contentPosition="center"
-                studioBackgroundColor={COLORS.surfaceInkHover}
+                blurRadius={12}
                 loadingPlaceholder={previewBundled ? 'none' : 'shimmer'}
                 transition={previewBundled ? 0 : 120}
                 priority="high"
               />
+              <View pointerEvents="none" style={styles.previewMediaEdge} />
             </View>
           </View>
 
@@ -406,10 +409,12 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     a11yLabel: string;
     source: string | number;
     isContain: boolean;
+    contentPosition: 'top' | 'center';
   }[] = [];
 
   for (const entry of activeCloudEntries) {
     const cat = taxonomy.categories.find((c) => c.id === entry.slot);
+    const isContain = entry.slot === 'costume' || entry.slot === 'accessory';
     visualPicks.push({
       key: `cloud:${entry.slot}:${entry.ref.assetId}`,
       catId: entry.slot,
@@ -418,7 +423,8 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
         val: entry.ref.title,
       }),
       source: entry.ref.thumbUrl ?? entry.ref.imageUrl,
-      isContain: entry.slot === 'costume' || entry.slot === 'accessory',
+      isContain,
+      contentPosition: isContain ? 'center' : 'top',
     });
   }
   for (const item of selectedEntries) {
@@ -441,7 +447,8 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
         val: getCharacterOptionLabel(item.opt, locale),
       }),
       source: pickSource,
-      isContain: Boolean(localSrc),
+      isContain: false,
+      contentPosition: localSrc ? 'center' : 'top',
     });
   }
 
@@ -469,12 +476,14 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
               <AmbientMediaImage
                 source={item.source}
                 fit={item.isContain ? 'ambient-contain' : 'cover'}
-                contentPosition={item.isContain ? 'center' : 'top'}
-                studioBackgroundColor={COLORS.surfaceInkHover}
+                contentPosition={item.contentPosition}
+                allowSlightHorizontalCover={item.catId === 'costume'}
+                blurRadius={8}
                 loadingPlaceholder={pickBundled ? 'none' : 'shimmer'}
                 transition={pickBundled ? 0 : 120}
                 priority="high"
               />
+              <View pointerEvents="none" style={styles.miniPickEdge} />
             </SpringPressable>
           );
         })}
@@ -501,11 +510,11 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
                 accessibilityLabel={t('charDesign.title')}
                 fit="cover"
                 contentPosition="top"
-                studioBackgroundColor={COLORS.surfaceSoft}
                 loadingPlaceholder="none"
                 transition={0}
                 priority="high"
               />
+              <View pointerEvents="none" style={styles.overviewBoardEdge} />
             </View>
           </View>
           {picksRowNode}
@@ -518,11 +527,11 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
               accessibilityLabel={t('charDesign.title')}
               fit="cover"
               contentPosition="top"
-              studioBackgroundColor={COLORS.surfaceSoft}
               loadingPlaceholder="none"
               transition={0}
               priority="high"
             />
+            <View pointerEvents="none" style={styles.overviewBoardEdge} />
           </View>
           {picksRowNode}
         </View>
