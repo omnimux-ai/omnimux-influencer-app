@@ -125,7 +125,7 @@ async function requestJson<T>(
   path: string,
   token: string | null,
   init: RequestInit = {},
-  opts?: { timeoutMs?: number },
+  opts?: { timeoutMs?: number; onRawBody?: (rawBody: Record<string, unknown>) => void },
 ): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -180,6 +180,7 @@ async function requestJson<T>(
     });
   }
 
+  opts?.onRawBody?.(body as Record<string, unknown>);
   return (body.data !== undefined ? body.data : (body as unknown as T));
 }
 
@@ -612,13 +613,21 @@ export const gatewayApi = {
   async fetchPricing(token: string | null) {
     const isCn = getAppEdition() === 'cn';
     const headers = isCn ? { 'X-Omnimux-Wire-Alias': '1' } : undefined;
+    let rawEnvelope: Record<string, unknown> | undefined;
     const res = await requestJson<Record<string, unknown> | unknown[]>(
       '/api/pricing',
       token,
       headers ? { headers } : undefined,
+      isCn
+        ? {
+            onRawBody: (rawBody) => {
+              rawEnvelope = rawBody;
+            },
+          }
+        : undefined,
     );
     if (isCn) {
-      cnWireAliasesEnabled = detectCnWireAliasesSupport(res);
+      cnWireAliasesEnabled = detectCnWireAliasesSupport(rawEnvelope ?? res);
     } else {
       cnWireAliasesEnabled = false;
     }

@@ -374,7 +374,7 @@ export function parseGatewayCapabilities(
     styleExtract = {
       model:
         typeof styleExtractObj.model === 'string' && styleExtractObj.model.trim()
-          ? styleExtractObj.model.trim()
+          ? fromCnWireModelId(styleExtractObj.model.trim())
           : STYLE_EXTRACT_MODEL,
       modelVersion:
         typeof styleExtractObj.model_version === 'string' && styleExtractObj.model_version.trim()
@@ -1017,7 +1017,7 @@ export function buildIdentityFromCompletedTask(task: InfluencerTask): StreamerId
   }
 
   const newId = `gw_${task.task_id}`;
-  const modelId = task.input?.model || 'gpt-image-2.6';
+  const modelId = fromCnWireModelId(task.input?.model || 'gpt-image-2.6');
   const viewMode = task.input?.view_mode ?? 'portrait';
   const viewSpec = getViewModeSpec(viewMode);
   const multiviewAsset =

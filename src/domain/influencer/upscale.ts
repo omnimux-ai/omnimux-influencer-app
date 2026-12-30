@@ -676,7 +676,7 @@ export function parseUpscaleCapabilities(
     videoUpscale = {
       defaultModel:
         typeof rawVideo.default_model === 'string' && rawVideo.default_model
-          ? rawVideo.default_model
+          ? fromCnWireModelId(rawVideo.default_model)
           : DEFAULT_VIDEO_UPSCALE_OPTIONS.defaultModel,
       maxInputBytes: readNum(rawVideo.max_input_bytes) ?? DEFAULT_VIDEO_UPSCALE_OPTIONS.maxInputBytes,
       maxInputSeconds: readNum(rawVideo.max_input_seconds) ?? DEFAULT_VIDEO_UPSCALE_OPTIONS.maxInputSeconds,
@@ -727,7 +727,7 @@ export function parseUpscaleCapabilities(
     imageUpscale = {
       defaultModel:
         typeof rawImage.default_model === 'string' && rawImage.default_model
-          ? rawImage.default_model
+          ? fromCnWireModelId(rawImage.default_model)
           : DEFAULT_IMAGE_UPSCALE_OPTIONS.defaultModel,
       models: models.length > 0 ? models : DEFAULT_IMAGE_UPSCALE_OPTIONS.models.map((m) => ({ ...m, available: false })),
     };

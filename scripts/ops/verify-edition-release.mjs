@@ -141,10 +141,11 @@ function findForbiddenCnModelTerm(value) {
 }
 
 function parseObjectStringEntries(blockText) {
+  const cleaned = blockText.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
   const entries = [];
   const re = /(?:'([^']+)'|"([^"]+)"|([a-zA-Z0-9_$-]+))\s*:\s*(?:'([^']*)'|"([^"]*)")/g;
   let match;
-  while ((match = re.exec(blockText)) !== null) {
+  while ((match = re.exec(cleaned)) !== null) {
     entries.push([match[1] ?? match[2] ?? match[3], match[4] ?? match[5]]);
   }
   return entries;
@@ -239,12 +240,21 @@ export function checkCnModelNamingCompliance(repoRoot) {
     },
     {
       rel: 'src/domain/influencer/pricing.ts',
-      extract: (text) => text.match(/const MODEL_META_BY_ID[^=]*=\s*\{([\s\S]*?)\n\};\s*\nconst MODEL_META_EN_BY_ID/)?.[1] ?? '',
+      extract: (text) => text.match(/const MODEL_META_BY_ID[^=]*=\s*\{([\s\S]*?)\n\};[\s\S]*?const MODEL_META_EN_BY_ID/)?.[1] ?? '',
     },
   ];
   for (const spec of labelBlocks) {
     const full = join(root, spec.rel);
-    if (!existsSync(full)) continue;
+    if (!existsSync(full)) {
+      problems.push({
+        rule: 'cn-model-label-file-missing',
+        target: spec.rel,
+        observed: 'missing',
+        constraint: `Expected CN model label source file ${spec.rel} to exist.`,
+        fix: `Restore ${spec.rel} or update verify-edition-release.mjs if intentionally moved.`,
+      });
+      continue;
+    }
     const block = spec.extract(readFileSync(full, 'utf8'));
     if (!block) {
       problems.push({

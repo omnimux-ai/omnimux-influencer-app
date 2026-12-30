@@ -164,16 +164,18 @@ export function getIdentityModelMeta(
   tag: string;
   fallbackUsd: Partial<Record<IdentityResolution, number>> & { default: number };
 } {
-  const canonicalId = modelId ? fromCnWireModelId(modelId.trim()) : '';
-  if (canonicalId && canonicalId in MODEL_META_BY_ID) {
-    const id = canonicalId as IdentityImageModelId;
-    const base = MODEL_META_BY_ID[id];
+  const raw = modelId ? fromCnWireModelId(modelId.trim()) : '';
+  const atIdx = raw.lastIndexOf('@');
+  const base = atIdx > 0 && atIdx < raw.length - 1 ? raw.slice(0, atIdx).trim() : raw;
+  const lower = base.toLowerCase();
+  if (lower && Object.hasOwn(MODEL_META_BY_ID, lower)) {
+    const id = lower as IdentityImageModelId;
+    const baseMeta = MODEL_META_BY_ID[id];
     if (locale === 'en') {
-      return { ...base, ...MODEL_META_EN_BY_ID[id] };
+      return { ...baseMeta, ...MODEL_META_EN_BY_ID[id] };
     }
-    return base;
+    return baseMeta;
   }
-  const lower = canonicalId.toLowerCase();
   if (lower === 'gpt-image-2.5') {
     return {
       label: locale === 'en' ? 'Studio Image 2.5' : 'Om Image 2.5',
@@ -181,9 +183,12 @@ export function getIdentityModelMeta(
       fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
     };
   }
-  const mappedCnLabel = locale === 'en' ? undefined : CN_MODEL_DISPLAY_BY_ID[lower];
+  const mappedCnLabel =
+    locale !== 'en' && lower && Object.hasOwn(CN_MODEL_DISPLAY_BY_ID, lower)
+      ? CN_MODEL_DISPLAY_BY_ID[lower]
+      : undefined;
   return {
-    label: mappedCnLabel || canonicalId || (locale === 'en' ? 'Studio Image 2.6' : 'Om Image 2.6'),
+    label: mappedCnLabel || base || (locale === 'en' ? 'Studio Image 2.6' : 'Om Image 2.6'),
     tag: locale === 'en' ? 'Image Model' : '生图模型',
     fallbackUsd: { default: 0.04, '1K': 0.04, '2K': 0.08 },
   };

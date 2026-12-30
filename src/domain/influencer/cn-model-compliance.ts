@@ -90,18 +90,16 @@ export function isCnWireModelId(modelId?: string | null): boolean {
   if (typeof modelId !== 'string') return false;
   const { base } = splitModelGroupSuffix(modelId);
   if (!base) return false;
-  return Object.prototype.hasOwnProperty.call(
-    CN_WIRE_TO_CANONICAL_ID,
-    base.toLowerCase(),
-  );
+  return Object.hasOwn(CN_WIRE_TO_CANONICAL_ID, base.toLowerCase());
 }
 
 /** Encodes a canonical overseas model ID to its `om-*-cn` wire alias, preserving `@group`. */
 export function toCnWireModelId(modelId: string): string {
   const { base, suffix } = splitModelGroupSuffix(modelId);
   if (!base) return modelId;
-  const wire = CN_MODEL_WIRE_BY_ID[base.toLowerCase()];
-  if (!wire) return modelId;
+  const key = base.toLowerCase();
+  if (!Object.hasOwn(CN_MODEL_WIRE_BY_ID, key)) return modelId;
+  const wire = CN_MODEL_WIRE_BY_ID[key];
   return suffix ? `${wire}@${suffix}` : wire;
 }
 
@@ -109,8 +107,9 @@ export function toCnWireModelId(modelId: string): string {
 export function fromCnWireModelId(modelId: string): string {
   const { base, suffix } = splitModelGroupSuffix(modelId);
   if (!base) return modelId;
-  const canonical = CN_WIRE_TO_CANONICAL_ID[base.toLowerCase()];
-  if (!canonical) return modelId;
+  const key = base.toLowerCase();
+  if (!Object.hasOwn(CN_WIRE_TO_CANONICAL_ID, key)) return modelId;
+  const canonical = CN_WIRE_TO_CANONICAL_ID[key];
   return suffix ? `${canonical}@${suffix}` : canonical;
 }
 
@@ -138,7 +137,10 @@ export function detectCnWireAliasesSupport(pricingPayload: unknown): boolean {
   for (const row of rows) {
     if (!row || typeof row !== 'object') continue;
     const item = row as Record<string, unknown>;
-    if (typeof item.wire_model_name === 'string' && item.wire_model_name.trim().length > 0) {
+    if (
+      typeof item.wire_model_name === 'string' &&
+      isCnWireModelId(item.wire_model_name)
+    ) {
       return true;
     }
     const candidateId = String(item.model_name ?? item.id ?? item.name ?? '').trim();
@@ -157,12 +159,13 @@ export function resolveModelDisplayLabel(
   const locale = opts?.locale ?? 'zh-CN';
   const raw = modelId?.trim() ?? '';
   const canonical = raw ? fromCnWireModelId(raw) : '';
-  const key = canonical.toLowerCase();
+  const { base } = splitModelGroupSuffix(canonical);
+  const key = base.toLowerCase();
   if (locale === 'en' && opts?.globalLabel) {
     return opts.globalLabel;
   }
-  if (locale !== 'en' && key && CN_MODEL_DISPLAY_BY_ID[key]) {
+  if (locale !== 'en' && key && Object.hasOwn(CN_MODEL_DISPLAY_BY_ID, key)) {
     return CN_MODEL_DISPLAY_BY_ID[key];
   }
-  return canonical || (locale === 'en' ? (opts?.globalLabel ?? 'Studio Image 2.6') : 'Om Image 2.6');
+  return base || (locale === 'en' ? (opts?.globalLabel ?? 'Studio Image 2.6') : 'Om Image 2.6');
 }
