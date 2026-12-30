@@ -61,6 +61,7 @@ interface BottomSheetModalProps {
   sheetSize?: 'auto' | 'medium' | 'tall';
   /** Disable when an ancestor KeyboardAvoidingView already shrinks this overlay above the keyboard. */
   avoidKeyboard?: boolean;
+  keyboardShouldPersistTaps?: 'always' | 'never' | 'handled';
 }
 
 type FocusedInputHandle = ReturnType<typeof TextInput.State.currentlyFocusedInput>;
@@ -72,6 +73,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
   const scrollable = props.scrollable ?? true;
   const sheetSize = props.sheetSize ?? 'auto';
   const avoidKeyboard = props.avoidKeyboard ?? true;
+  const keyboardShouldPersistTaps = props.keyboardShouldPersistTaps ?? 'handled';
   const insets = useSafeAreaInsets();
   const { reduceMotion } = useAccessibilityPrefs();
   const registerModalToastHost = useToastStore((s) => s.registerModalToastHost);
@@ -552,7 +554,7 @@ export function BottomSheetModal(props: BottomSheetModalProps) {
           contentContainerStyle={
             props.fullscreen ? styles.bodyContentFull : styles.bodyContent
           }
-          keyboardShouldPersistTaps="handled"
+          keyboardShouldPersistTaps={keyboardShouldPersistTaps}
           keyboardDismissMode="on-drag"
           scrollEventThrottle={16}
           onScroll={handleScroll}

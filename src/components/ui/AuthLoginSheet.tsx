@@ -36,6 +36,7 @@ import { InkButton } from './InkButton';
 import { SpringPressable } from './SpringPressable';
 
 const PROVIDER_ICON_SIZE = 50;
+const CODE_BTN_HIT_SLOP = { top: 4, bottom: 4, left: 6, right: 8 } as const;
 
 // Official Apple Sign in with Apple medium vector mark (appleid.auth.js).
 const APPLE_LOGO_PATH =
@@ -313,6 +314,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
   };
 
   const executeOtpSubmit = async () => {
+    Keyboard.dismiss();
     if (isGlobal) {
       const activeSession = sheetSessionRef.current;
       setActiveProvider('email');
@@ -393,6 +395,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
   };
 
   const executeProviderLogin = async (providerId: AuthIconProviderId) => {
+    Keyboard.dismiss();
     const activeSession = sheetSessionRef.current;
     setAuthFeedback(null);
     setActiveProvider(providerId);
@@ -619,6 +622,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
       title={loginCopy.title}
       presentation="overlay"
       dismissible={!loginBusy && !sendingCode}
+      keyboardShouldPersistTaps="always"
       onClose={closeLoginGate}
       overlay={
         <AuthConsentSheet
@@ -802,6 +806,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
                 accessibilityLabel={cooldown > 0 ? `${cooldown}s` : t('auth.sendCode')}
                 accessibilityState={{ disabled: !canRequestCode, busy: sendingCode }}
                 disabled={!canRequestCode}
+                hitSlop={CODE_BTN_HIT_SLOP}
                 onPress={() => void handleSendCode()}
                 style={({ pressed }) => [styles.codeBtn, pressed && canRequestCode && styles.pressed]}
               >
@@ -920,6 +925,7 @@ function AuthLoginSheetContent({ loginGateOpen }: { loginGateOpen: boolean }) {
                 accessibilityLabel={cooldown > 0 ? `${cooldown}秒后重发` : '获取验证码'}
                 accessibilityState={{ disabled: !canRequestCode, busy: sendingCode }}
                 disabled={!canRequestCode}
+                hitSlop={CODE_BTN_HIT_SLOP}
                 onPress={() => void handleSendCode()}
                 style={({ pressed }) => [styles.codeBtn, pressed && canRequestCode && styles.pressed]}
               >
