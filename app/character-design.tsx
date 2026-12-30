@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
   CharacterDesignWorkbench,
@@ -16,11 +16,8 @@ export default function CharacterDesignScreen() {
   const t = useT();
   const goBack = useSafeBack('/');
   const workbenchRef = useRef<CharacterDesignWorkbenchHandle>(null);
-  const [resultMode, setResultMode] = useState(false);
 
-  const headerActionLabel = resultMode
-    ? t('studio.continueTweak')
-    : t('common.generate');
+  const headerActionLabel = t('common.generate');
 
   return (
     <View style={styles.root}>
@@ -38,29 +35,16 @@ export default function CharacterDesignScreen() {
             accessibilityLabel={headerActionLabel}
             haptic
             onPress={() => workbenchRef.current?.handleHeaderAction()}
-            style={
-              resultMode
-                ? styles.headerSoftPill
-                : [styles.headerPrimaryPill, { backgroundColor: accent.primary }]
-            }
+            style={[styles.headerPrimaryPill, { backgroundColor: accent.primary }]}
           >
-            <Text
-              style={
-                resultMode
-                  ? styles.headerSoftPillText
-                  : [styles.headerPrimaryPillText, { color: accent.onPrimary }]
-              }
-            >
+            <Text style={[styles.headerPrimaryPillText, { color: accent.onPrimary }]}>
               {headerActionLabel}
             </Text>
           </SpringPressable>
         }
       />
 
-      <CharacterDesignWorkbench
-        workbenchRef={workbenchRef}
-        onResultModeChange={setResultMode}
-      />
+      <CharacterDesignWorkbench workbenchRef={workbenchRef} />
     </View>
   );
 }
@@ -80,18 +64,5 @@ const styles = StyleSheet.create({
   headerPrimaryPillText: {
     fontSize: 14,
     fontWeight: '600',
-  },
-  headerSoftPill: {
-    minHeight: TOUCH_TARGET_MIN,
-    paddingHorizontal: 14,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceControl,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerSoftPillText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
   },
 });

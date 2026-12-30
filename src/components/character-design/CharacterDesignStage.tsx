@@ -10,7 +10,6 @@ import {
 } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import {
-  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
@@ -26,7 +25,6 @@ import { MEDIA_ASSETS } from '@/assets/influencer-media';
 import { AmbientMediaImage } from '@/components/ui/AmbientMediaImage';
 import { GlassSurface } from '@/components/ui/GlassSurface';
 import { GradientScrim } from '@/components/ui/GradientScrim';
-import { InkButton } from '@/components/ui/InkButton';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import type { AppLocale } from '@/domain/influencer/app-edition';
 import {
@@ -47,8 +45,6 @@ import {
   type CharacterOverviewSize,
 } from '@/domain/influencer/character-design-layout';
 import type { CharacterDesignDraftState } from '@/domain/influencer/character-design-state';
-import type { InfluencerTask } from '@/domain/influencer/types';
-import { formatActiveTaskStatusLabel } from '@/domain/influencer/work-preview';
 import type { useT } from '@/i18n';
 import { COLORS } from '@/theme/tokens';
 import type { useThemeAccent } from '@/theme/use-theme-accent';
@@ -83,12 +79,6 @@ export interface CharacterDesignStageProps {
   previewTarget: CharacterDesignPreviewTarget | null;
   previewCategory: CharacterDesignCategory | null;
   previewOption: CharacterDesignOption | null;
-  isResultMode: boolean;
-  resultView: 'single' | 'multiview';
-  activeTask: InfluencerTask | null;
-  isGenerating: boolean;
-  isFailed: boolean;
-  multiviewRunning: boolean;
   onClosePreview: () => void;
   onTogglePreviewOption: (catId: string, optId: string) => void;
   onTogglePreviewCloudRef: (ref: CharacterDesignCloudRef) => void;
@@ -99,9 +89,6 @@ export interface CharacterDesignStageProps {
   onResetAll: () => void;
   onJumpCategory: (catId: string) => void;
   onOpenSummary: () => void;
-  onRetryGenerate: () => void;
-  onBackToEdit: () => void;
-  onGenerateMultiview: () => void;
 }
 
 export function CharacterDesignStage(props: CharacterDesignStageProps) {
@@ -117,12 +104,6 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     previewTarget,
     previewCategory,
     previewOption,
-    isResultMode,
-    resultView,
-    activeTask,
-    isGenerating,
-    isFailed,
-    multiviewRunning,
     onClosePreview,
     onTogglePreviewOption,
     onTogglePreviewCloudRef,
@@ -133,9 +114,6 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     onResetAll,
     onJumpCategory,
     onOpenSummary,
-    onRetryGenerate,
-    onBackToEdit,
-    onGenerateMultiview,
   } = props;
 
   const [overviewSlotSize, setOverviewSlotSize] = useState<CharacterOverviewSize>({
@@ -151,73 +129,6 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
         : { width: nextWidth, height: nextHeight },
     );
   }, []);
-
-  if (isResultMode && activeTask) {
-    if (resultView === 'multiview') {
-      if (activeTask.multiview_uri) {
-        return (
-          <View key="stage-result-multiview-ready" style={styles.stageArea}>
-            <AmbientMediaImage
-              source={activeTask.multiview_uri}
-              fit="ambient-contain"
-              contentPosition="center"
-              blurRadius={16}
-            />
-          </View>
-        );
-      }
-      return (
-        <View key="stage-result-multiview-empty" style={styles.stageArea}>
-          <View style={styles.multiviewEmptyWrap}>
-            {multiviewRunning ? (
-              <>
-                <ActivityIndicator size="small" color={accent.primary} />
-                <Text style={styles.multiviewEmptyText}>{t('charDesign.multiviewRunning')}</Text>
-              </>
-            ) : (
-              <>
-                <Text style={styles.multiviewEmptyText}>{t('charDesign.multiviewEmpty')}</Text>
-                <InkButton
-                  label={t('charDesign.generateMultiview')}
-                  onPress={onGenerateMultiview}
-                />
-              </>
-            )}
-          </View>
-        </View>
-      );
-    }
-
-    const portraitSource =
-      activeTask.image_uri ??
-      draft.refPhoto?.uri ??
-      (draft.tier === 'cats' ? (MEDIA_ASSETS.starmiroPetCat as number) : (MEDIA_ASSETS.starmiroModelBase as number));
-
-    return (
-      <View key="stage-result-single" style={styles.stageArea}>
-        <AmbientMediaImage
-          source={portraitSource}
-          fit="ambient-contain"
-          contentPosition="center"
-          blurRadius={16}
-          priority="high"
-        />
-        <View pointerEvents="box-none" style={styles.stageActionRail}>
-          <SpringPressable
-            accessibilityRole="button"
-            accessibilityLabel={t('charDesign.backToEdit')}
-            haptic
-            onPress={onBackToEdit}
-            style={styles.railIconShell}
-          >
-            <GlassSurface variant="clear" interactive style={styles.railIconBtn}>
-              <RotateCcw size={18} color={COLORS.textPrimary} strokeWidth={1.9} />
-            </GlassSurface>
-          </SpringPressable>
-        </View>
-      </View>
-    );
-  }
 
   if (previewTarget?.kind === 'cloud') {
     const cloudRef = previewTarget.ref;
@@ -451,21 +362,33 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     }
   }
 
-  const visualPicks: {
-    key: string;
-    catId: string;
-    a11yLabel: string;
-    source: string | number;
-    isContain: boolean;
-    contentPosition: 'top' | 'center';
-    isSquare?: boolean;
-    swatch?: string;
-  }[] = [];
+  type SelectedBarItem =
+    | {
+        kind: 'thumb';
+        key: string;
+        catId: string;
+        a11yLabel: string;
+        source: string | number;
+        isContain: boolean;
+        contentPosition: 'top' | 'center';
+        isSquare: boolean;
+        swatch?: string;
+      }
+    | {
+        kind: 'chip';
+        key: string;
+        catId: string;
+        a11yLabel: string;
+        label: string;
+        swatch?: string;
+      };
 
+  const selectedBarItems: SelectedBarItem[] = [];
   for (const entry of activeCloudEntries) {
     const cat = taxonomy.categories.find((c) => c.id === entry.slot);
     const isContain = entry.slot === 'costume' || entry.slot === 'accessory';
-    visualPicks.push({
+    selectedBarItems.push({
+      kind: 'thumb',
       key: `cloud:${entry.slot}:${entry.ref.assetId}`,
       catId: entry.slot,
       a11yLabel: t('charDesign.editTraitA11y', {
@@ -475,11 +398,10 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
       source: entry.ref.thumbUrl ?? entry.ref.imageUrl,
       isContain,
       contentPosition: isContain ? 'center' : 'top',
+      isSquare: false,
     });
   }
   for (const item of selectedEntries) {
-    if (visualPicks.length >= 5) break;
-    if (item.cat.id === 'gender' || item.cat.id === 'ethnicity_origin_base') continue;
     const localSrc = isCnDomestic
       ? resolveCnLocalCharacterOptionImage(item.cat.id, item.opt.id)
       : undefined;
@@ -488,21 +410,34 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
       (item.opt.imageUrl
         ? resolveCharacterDesignMediaSource(item.opt.imageUrl) ?? item.opt.imageUrl
         : undefined);
-    if (!pickSource) continue;
-    visualPicks.push({
-      key: `${item.cat.id}:${item.opt.id}`,
-      catId: item.cat.id,
-      a11yLabel: t('charDesign.editTraitA11y', {
-        cat: getCharacterCategoryLabel(item.cat, locale),
-        val: getCharacterOptionLabel(item.opt, locale),
-      }),
-      source: pickSource,
-      isContain: false,
-      contentPosition: localSrc ? 'center' : 'top',
-      isSquare:
-        isCnDomestic && getCnCharacterCategoryThumbRatio(item.cat.id) === 'square',
-      ...(isCnDomestic && item.opt.swatch ? { swatch: item.opt.swatch } : {}),
+    const label = getCharacterOptionLabel(item.opt, locale);
+    const a11yLabel = t('charDesign.editTraitA11y', {
+      cat: getCharacterCategoryLabel(item.cat, locale),
+      val: label,
     });
+    if (pickSource) {
+      selectedBarItems.push({
+        kind: 'thumb',
+        key: `${item.cat.id}:${item.opt.id}`,
+        catId: item.cat.id,
+        a11yLabel,
+        source: pickSource,
+        isContain: false,
+        contentPosition: localSrc ? 'center' : 'top',
+        isSquare:
+          isCnDomestic && getCnCharacterCategoryThumbRatio(item.cat.id) === 'square',
+        ...(isCnDomestic && item.opt.swatch ? { swatch: item.opt.swatch } : {}),
+      });
+    } else {
+      selectedBarItems.push({
+        kind: 'chip',
+        key: `${item.cat.id}:${item.opt.id}`,
+        catId: item.cat.id,
+        a11yLabel,
+        label,
+        ...(item.opt.swatch ? { swatch: item.opt.swatch } : {}),
+      });
+    }
   }
 
   const totalSelectedCount = selectedEntries.length + activeCloudEntries.length;
@@ -510,11 +445,6 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     totalSelectedCount > 0 ||
     Boolean(draft.refPhoto) ||
     Object.keys(draft.locks).length > 0;
-  const progressValue = Math.max(0, Math.min(100, Math.round(activeTask?.progress ?? 0)));
-  const isReconciling = Boolean(activeTask && activeTask.status === 'reconciling');
-  const generatingTitle = activeTask
-    ? formatActiveTaskStatusLabel(activeTask, { locale })
-    : t('charDesign.generatingProgress', { progress: progressValue });
   const isPortraitOverview = isCnDomestic || isCatTier;
   const overviewBoardSize = computeCharacterOverviewBoardSize({
     slotWidth: overviewSlotSize.width,
@@ -522,44 +452,6 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
     orientation: isPortraitOverview ? 'portrait' : 'landscape',
   });
   const hasMeasuredBoard = overviewBoardSize.width > 0 && overviewBoardSize.height > 0;
-  const picksRowNode =
-    visualPicks.length > 0 ? (
-      <View style={styles.overviewPicksRow}>
-        {visualPicks.slice(0, 5).map((item) => {
-          const pickBundled =
-            typeof item.source === 'number' || isCharacterDesignBundledSource(item.source);
-          return (
-            <SpringPressable
-              key={item.key}
-              accessibilityRole="button"
-              accessibilityLabel={item.a11yLabel}
-              haptic
-              onPress={() => onJumpCategory(item.catId)}
-              style={item.isSquare ? styles.miniPickCardSquare : styles.miniPickCard}
-            >
-              <AmbientMediaImage
-                source={item.source}
-                fit={item.isContain ? 'ambient-contain' : 'cover'}
-                contentPosition={item.contentPosition}
-                allowSlightHorizontalCover={item.catId === 'costume'}
-                blurRadius={8}
-                loadingPlaceholder={pickBundled ? 'none' : 'shimmer'}
-                transition={pickBundled ? 0 : 120}
-                priority="high"
-              />
-              <View pointerEvents="none" style={styles.miniPickEdge} />
-              {item.swatch ? (
-                <View pointerEvents="none" style={styles.colorDotShellXs}>
-                  <View
-                    style={[styles.colorDotFill, { backgroundColor: item.swatch }]}
-                  />
-                </View>
-              ) : null}
-            </SpringPressable>
-          );
-        })}
-      </View>
-    ) : null;
 
   return (
     <View key="stage-overview" style={styles.stageArea}>
@@ -597,7 +489,6 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
               ) : null}
             </View>
           </View>
-          {picksRowNode}
         </View>
       ) : (
         <View key="overview-landscape" style={styles.overviewCanvas}>
@@ -623,7 +514,6 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
               ) : null}
             </View>
           </View>
-          {picksRowNode}
         </View>
       )}
 
@@ -714,54 +604,71 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
           style={styles.selectedBarScroll}
           contentContainerStyle={styles.selectedBarContent}
         >
-          {totalSelectedCount > 0 ? (
-            <>
-              {activeCloudEntries.map((entry) => {
-                const cat = taxonomy.categories.find((c) => c.id === entry.slot);
+          {selectedBarItems.length > 0 ? (
+            selectedBarItems.map((item) => {
+              if (item.kind === 'thumb') {
+                const pickBundled =
+                  typeof item.source === 'number' ||
+                  isCharacterDesignBundledSource(item.source);
                 return (
                   <SpringPressable
-                    key={`cloud:${entry.slot}:${entry.ref.assetId}`}
+                    key={item.key}
                     accessibilityRole="button"
-                    accessibilityLabel={t('charDesign.editTraitA11y', {
-                      cat: cat ? getCharacterCategoryLabel(cat, locale) : entry.slot,
-                      val: entry.ref.title,
-                    })}
+                    accessibilityLabel={item.a11yLabel}
+                    hitSlop={item.isSquare ? undefined : { left: 4, right: 4 }}
                     haptic
-                    onPress={() => onJumpCategory(entry.slot)}
-                    style={styles.traitChipBtn}
+                    onPress={() => onJumpCategory(item.catId)}
+                    style={
+                      item.isSquare ? styles.miniPickCardSquare : styles.miniPickCard
+                    }
                   >
-                    <Text style={styles.traitChipText} numberOfLines={1}>
-                      {entry.ref.title}
-                    </Text>
+                    <AmbientMediaImage
+                      source={item.source}
+                      fit={item.isContain ? 'ambient-contain' : 'cover'}
+                      contentPosition={item.contentPosition}
+                      allowSlightHorizontalCover={item.catId === 'costume'}
+                      blurRadius={8}
+                      loadingPlaceholder={pickBundled ? 'none' : 'shimmer'}
+                      transition={pickBundled ? 0 : 120}
+                      priority="high"
+                    />
+                    <View pointerEvents="none" style={styles.miniPickEdge} />
+                    {item.swatch ? (
+                      <View pointerEvents="none" style={styles.colorDotShellXs}>
+                        <View
+                          style={[
+                            styles.colorDotFill,
+                            { backgroundColor: item.swatch },
+                          ]}
+                        />
+                      </View>
+                    ) : null}
                   </SpringPressable>
                 );
-              })}
-              {selectedEntries.map((item) => (
+              }
+              return (
                 <SpringPressable
-                  key={`${item.cat.id}:${item.opt.id}`}
+                  key={item.key}
                   accessibilityRole="button"
-                  accessibilityLabel={t('charDesign.editTraitA11y', {
-                    cat: getCharacterCategoryLabel(item.cat, locale),
-                    val: getCharacterOptionLabel(item.opt, locale),
-                  })}
+                  accessibilityLabel={item.a11yLabel}
                   haptic
-                  onPress={() => onJumpCategory(item.cat.id)}
+                  onPress={() => onJumpCategory(item.catId)}
                   style={styles.traitChipBtn}
                 >
-                  {item.opt.swatch ? (
+                  {item.swatch ? (
                     <View
                       style={[
                         styles.inlineSwatch,
-                        { backgroundColor: item.opt.swatch },
+                        { backgroundColor: item.swatch },
                       ]}
                     />
                   ) : null}
                   <Text style={styles.traitChipText} numberOfLines={1}>
-                    {getCharacterOptionLabel(item.opt, locale)}
+                    {item.label}
                   </Text>
                 </SpringPressable>
-              ))}
-            </>
+              );
+            })
           ) : (
             <SpringPressable
               accessibilityRole="button"
@@ -787,63 +694,6 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
           <ChevronRight size={14} color={COLORS.textPrimary} strokeWidth={2.2} />
         </SpringPressable>
       </GlassSurface>
-
-      {isGenerating ? (
-        <View style={styles.generatingOverlay}>
-          <Text style={styles.generatingTitle}>{generatingTitle}</Text>
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${progressValue}%`, backgroundColor: accent.primary },
-              ]}
-            />
-          </View>
-          {isReconciling ? (
-            <>
-              <Text style={styles.reconcilingHint}>{t('charDesign.reconcilingHint')}</Text>
-              <View style={styles.errorBtnRow}>
-                <SpringPressable
-                  accessibilityRole="button"
-                  haptic
-                  onPress={onBackToEdit}
-                  style={styles.errorPillBtn}
-                >
-                  <Text style={styles.errorPillText}>{t('charDesign.backToEdit')}</Text>
-                </SpringPressable>
-              </View>
-            </>
-          ) : null}
-        </View>
-      ) : null}
-
-      {isFailed && activeTask ? (
-        <View style={styles.generatingOverlay}>
-          <Text style={styles.errorTitle}>
-            {activeTask.fail_reason || t('charDesign.generateFailed')}
-          </Text>
-          <View style={styles.errorBtnRow}>
-            <SpringPressable
-              accessibilityRole="button"
-              haptic
-              onPress={onBackToEdit}
-              style={styles.errorPillBtn}
-            >
-              <Text style={styles.errorPillText}>{t('charDesign.backToEdit')}</Text>
-            </SpringPressable>
-            <SpringPressable
-              accessibilityRole="button"
-              haptic
-              onPress={onRetryGenerate}
-              style={[styles.errorPillBtn, { backgroundColor: accent.primary }]}
-            >
-              <Text style={[styles.errorPillText, { color: accent.onPrimary }]}>
-                {t('common.retry')}
-              </Text>
-            </SpringPressable>
-          </View>
-        </View>
-      ) : null}
     </View>
   );
 }

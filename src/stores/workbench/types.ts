@@ -247,7 +247,6 @@ export interface WorkbenchState {
   stylingGeneration: StylingGenerationDraft | null;
   stylingHistory: StylingHistoryEntry[];
   characterDesignDraft: { scope: string; data: CharacterDesignDraftState } | null;
-  characterDesignActiveTaskId: string | null;
 
   refVideo: MediaVideoMeta | null;
   activeStyleDim: StyleDimensionId;
@@ -517,8 +516,10 @@ export interface WorkbenchState {
   ) => Promise<MultiViewSubmitResult>;
   setCharacterDesignDraft: (scope: string, data: CharacterDesignDraftState) => void;
   clearCharacterDesignDraft: (scope?: string) => void;
-  setCharacterDesignActiveTaskId: (taskId: string | null) => void;
-  submitCharacterDesign: (input: CharacterDesignSubmitInput) => Promise<CharacterDesignSubmitResult>;
+  submitCharacterDesign: (
+    input: CharacterDesignSubmitInput,
+    opts?: SubmitNavigationOptions,
+  ) => Promise<CharacterDesignSubmitResult>;
   deleteWork: (taskId: string) => void;
   touchWorkMediaCache: (taskId: string) => void;
   releaseProtectedWorkCache: (taskId: string) => void;
@@ -658,7 +659,6 @@ export type CharacterDesignSlice = Pick<
   WorkbenchState,
   | 'setCharacterDesignDraft'
   | 'clearCharacterDesignDraft'
-  | 'setCharacterDesignActiveTaskId'
   | 'submitCharacterDesign'
 >;
 

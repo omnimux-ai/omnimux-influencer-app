@@ -94,11 +94,7 @@ export function createCharacterDesignSlice(
       });
     },
 
-    setCharacterDesignActiveTaskId(taskId) {
-      set({ characterDesignActiveTaskId: taskId });
-    },
-
-    async submitCharacterDesign(input) {
+    async submitCharacterDesign(input, opts) {
       const auth = useAuthStore.getState();
       if (requiresLoginForAction(auth)) {
         auth.openLoginGate('generate');
@@ -124,7 +120,10 @@ export function createCharacterDesignSlice(
 
       if (auth.credits < quoted) {
         auth.openPaywall(quoted, async () => {
-          await get().submitCharacterDesign(input);
+          const retried = await get().submitCharacterDesign(input);
+          if (retried.ok) {
+            opts?.onRetrySubmitted?.();
+          }
         });
         return { ok: false, reason: 'paywall' };
       }
@@ -158,7 +157,6 @@ export function createCharacterDesignSlice(
         set((s) => ({
           works: prependTaskToWorks(s.works, newTask),
           worksFilter: 'all',
-          characterDesignActiveTaskId: taskId,
           localVideoMetaByTaskId: {
             ...s.localVideoMetaByTaskId,
             [taskId]: {
@@ -387,14 +385,10 @@ export function createCharacterDesignSlice(
                 title,
                 ...(input.refPhoto?.uri !== undefined ? { cover: input.refPhoto.uri } : {}),
               },
-              ...(created?.task_id
-                ? { extraSuccessState: { characterDesignActiveTaskId: created.task_id } }
-                : {}),
             };
           },
         },
         activeToken,
-        { characterDesignActiveTaskId: optimisticTask.task_id },
       );
 
       return { ok: true, taskId: optimisticTask.task_id };

@@ -26,8 +26,8 @@ export const CHARACTER_OVERVIEW_LANDSCAPE_MAX_HEIGHT = Math.round(
 export const CHARACTER_OVERVIEW_PORTRAIT_TOP_CLEARANCE = 64;
 // Clears 3-button right action rail (top 12 + 3*44 + 2*8 + 8pt gap).
 export const CHARACTER_OVERVIEW_LANDSCAPE_TOP_CLEARANCE = 168;
-// Clears bottom selectedBar (bottom 10 + minHeight 52 + 10pt gap).
-export const CHARACTER_OVERVIEW_BOTTOM_CLEARANCE = 72;
+// Clears bottom selectedBar (bottom 10 + minHeight 56 + 10pt gap).
+export const CHARACTER_OVERVIEW_BOTTOM_CLEARANCE = 76;
 
 /**
  * Computes an explicit overview preview card size strictly contained inside the

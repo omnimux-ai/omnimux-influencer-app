@@ -104,7 +104,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
   stylingGeneration: null,
   stylingHistory: [],
   characterDesignDraft: null,
-  characterDesignActiveTaskId: null,
 
   refVideo: IS_INITIAL_LIVE ? null : getDefaultRefVideo(),
   activeStyleDim: 'outfit',
@@ -311,7 +310,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
             styleReferenceHistory: createEmptyStyleReferenceHistory(),
             styleDefaults: {},
             characterDesignDraft: null,
-            characterDesignActiveTaskId: null,
           }
         : {}),
       remakeCustomImages: nextCustomImages,
