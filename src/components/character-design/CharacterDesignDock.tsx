@@ -20,9 +20,10 @@ import { InkButton } from '@/components/ui/InkButton';
 import { SegmentedTrack } from '@/components/ui/SegmentedTrack';
 import { SpringPressable } from '@/components/ui/SpringPressable';
 import type { AppLocale } from '@/domain/influencer/app-edition';
-import type {
-  CharacterDesignCloudRef,
-  CnCharacterCloudSlot,
+import {
+  getCnCharacterCategoryThumbRatio,
+  type CharacterDesignCloudRef,
+  type CnCharacterCloudSlot,
 } from '@/domain/influencer/character-design-cn';
 import {
   getCharacterCategoryLabel,
@@ -702,89 +703,112 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                     })}
                   </ScrollView>
                 ) : (
-                  <FlatList<CharacterDesignOption>
-                    horizontal
-                    data={activeCategory.options}
-                    keyExtractor={(opt) => opt.id}
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.cardsRail}
-                    getItemLayout={getOptionItemLayout}
-                    initialNumToRender={8}
-                    maxToRenderPerBatch={8}
-                    windowSize={5}
-                    removeClippedSubviews={Platform.OS === 'android'}
-                    renderItem={({ item: opt, index }) => {
-                      const picked = pickedVals.includes(opt.id);
-                      const optLabel = getCharacterOptionLabel(opt, locale);
-                      const localCnSource = isCnDomestic
-                        ? resolveCnLocalCharacterOptionImage(activeCategory.id, opt.id)
-                        : undefined;
-                      const optSource =
-                        localCnSource ?? resolveCharacterDesignMediaSource(opt.imageUrl);
-                      const optBundled =
-                        typeof optSource === 'number' ||
-                        isCharacterDesignBundledSource(optSource);
-                      return (
-                        <SpringPressable
-                          accessibilityRole="button"
-                          accessibilityLabel={optLabel}
-                          accessibilityState={{ selected: picked }}
-                          haptic
-                          onPress={() => onToggleOption(activeCategory, opt)}
-                          style={styles.optCard}
-                        >
-                          <View style={styles.optThumb}>
-                            {optSource ? (
-                              <Image
-                                source={optSource}
-                                style={StyleSheet.absoluteFill}
-                                contentFit="cover"
-                                contentPosition={localCnSource ? 'center' : 'top'}
-                                cachePolicy="memory-disk"
-                                enforceEarlyResizing
-                                priority={index < 8 ? 'high' : 'normal'}
-                                transition={optBundled ? 0 : 120}
-                                recyclingKey={`${activeCategory.id}:${opt.id}`}
-                              />
-                            ) : (
-                              <View style={styles.optFallback}>
-                                <Text style={styles.optFallbackText} numberOfLines={2}>
-                                  {optLabel}
-                                </Text>
-                              </View>
-                            )}
-                            <View
-                              pointerEvents="none"
-                              style={
-                                picked
-                                  ? [styles.thumbRingOverlay, { borderColor: accent.primary }]
-                                  : styles.thumbHairlineOverlay
-                              }
-                            />
-                            {picked ? (
+                  (() => {
+                    const isSquareThumb =
+                      isCnDomestic &&
+                      getCnCharacterCategoryThumbRatio(activeCategory.id) === 'square';
+                    return (
+                      <FlatList<CharacterDesignOption>
+                        horizontal
+                        data={activeCategory.options}
+                        keyExtractor={(opt) => opt.id}
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={
+                          isSquareThumb ? styles.cardsRailSquare : styles.cardsRail
+                        }
+                        getItemLayout={getOptionItemLayout}
+                        initialNumToRender={8}
+                        maxToRenderPerBatch={8}
+                        windowSize={5}
+                        removeClippedSubviews={Platform.OS === 'android'}
+                        renderItem={({ item: opt, index }) => {
+                          const picked = pickedVals.includes(opt.id);
+                          const optLabel = getCharacterOptionLabel(opt, locale);
+                          const localCnSource = isCnDomestic
+                            ? resolveCnLocalCharacterOptionImage(activeCategory.id, opt.id)
+                            : undefined;
+                          const optSource =
+                            localCnSource ?? resolveCharacterDesignMediaSource(opt.imageUrl);
+                          const optBundled =
+                            typeof optSource === 'number' ||
+                            isCharacterDesignBundledSource(optSource);
+                          return (
+                            <SpringPressable
+                              accessibilityRole="button"
+                              accessibilityLabel={optLabel}
+                              accessibilityState={{ selected: picked }}
+                              haptic
+                              onPress={() => onToggleOption(activeCategory, opt)}
+                              style={styles.optCard}
+                            >
                               <View
-                                style={[
-                                  styles.checkBadge,
-                                  { backgroundColor: accent.primary },
-                                ]}
+                                style={
+                                  isSquareThumb ? styles.optThumbSquare : styles.optThumb
+                                }
                               >
-                                <Check size={12} color={accent.onPrimary} strokeWidth={2.8} />
+                                {optSource ? (
+                                  <Image
+                                    source={optSource}
+                                    style={StyleSheet.absoluteFill}
+                                    contentFit="cover"
+                                    contentPosition={localCnSource ? 'center' : 'top'}
+                                    cachePolicy="memory-disk"
+                                    enforceEarlyResizing
+                                    priority={index < 8 ? 'high' : 'normal'}
+                                    transition={optBundled ? 0 : 120}
+                                    recyclingKey={`${activeCategory.id}:${opt.id}`}
+                                  />
+                                ) : (
+                                  <View style={styles.optFallback}>
+                                    <Text style={styles.optFallbackText} numberOfLines={2}>
+                                      {optLabel}
+                                    </Text>
+                                  </View>
+                                )}
+                                <View
+                                  pointerEvents="none"
+                                  style={
+                                    picked
+                                      ? [styles.thumbRingOverlay, { borderColor: accent.primary }]
+                                      : styles.thumbHairlineOverlay
+                                  }
+                                />
+                                {isCnDomestic && opt.swatch ? (
+                                  <View pointerEvents="none" style={styles.colorDotShell}>
+                                    <View
+                                      style={[
+                                        styles.colorDotFill,
+                                        { backgroundColor: opt.swatch },
+                                      ]}
+                                    />
+                                  </View>
+                                ) : null}
+                                {picked ? (
+                                  <View
+                                    style={[
+                                      styles.checkBadge,
+                                      { backgroundColor: accent.primary },
+                                    ]}
+                                  >
+                                    <Check size={12} color={accent.onPrimary} strokeWidth={2.8} />
+                                  </View>
+                                ) : null}
                               </View>
-                            ) : null}
-                          </View>
-                          <Text
-                            style={[
-                              styles.optLabel,
-                              picked && { color: accent.light, fontWeight: '600' },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {optLabel}
-                          </Text>
-                        </SpringPressable>
-                      );
-                    }}
-                  />
+                              <Text
+                                style={[
+                                  styles.optLabel,
+                                  picked && { color: accent.light, fontWeight: '600' },
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {optLabel}
+                              </Text>
+                            </SpringPressable>
+                          );
+                        }}
+                      />
+                    );
+                  })()
                 )}
               </>
             );

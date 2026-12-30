@@ -3,8 +3,11 @@ import {
   CN_CHARACTER_CLOUD_SLOTS,
   CN_CHARACTER_DESIGN_PRESETS,
   CN_CHARACTER_DESIGN_TAXONOMY,
+  CN_CHARACTER_SQUARE_CATEGORY_IDS,
   buildCnCharacterDesignPayload,
   compileCnCharacterDesignPrompt,
+  getCnCharacterCategoryThumbRatio,
+  getCnCharacterLocalOptionAssetKey,
   isCnCharacterCloudSlot,
   isCnCloudPlaceholderOptionId,
   isCnCloudRefVisualEligible,
@@ -394,12 +397,101 @@ describe('CN domestic character design payload & pricing compiler', () => {
     expect(stageSrc).toContain("fit={localPreviewSource ? 'cover' : 'ambient-contain'}");
     expect(stylesSrc).not.toContain('optThumbStudio');
 
-    for (const styleName of ['tierThumb', 'optThumb', 'miniPickCard', 'confirmThumb', 'previewMediaBox']) {
+    for (const styleName of [
+      'tierThumb',
+      'optThumb',
+      'optThumbSquare',
+      'miniPickCard',
+      'miniPickCardSquare',
+      'confirmThumb',
+      'confirmThumbSquare',
+      'previewMediaBox',
+      'previewMediaBoxSquare',
+    ]) {
       const blockMatch = new RegExp(`${styleName}:\\s*\\{([\\s\\S]*?)\\n\\s*\\},`).exec(stylesSrc);
       expect(blockMatch).not.toBeNull();
       const body = blockMatch?.[1] ?? '';
       expect(body).not.toContain('borderWidth');
       expect(body).not.toContain("borderColor: 'transparent'");
     }
+  });
+
+  it('backs all 14 CN categories with media thumbnails, square/portrait ratios, color swatches, and bounded bundled WebP files', async () => {
+    const bunRuntime = (globalThis as unknown as {
+      Bun: {
+        file: (u: URL) => {
+          readonly size: number;
+          exists: () => Promise<boolean>;
+          text: () => Promise<string>;
+        };
+      };
+    }).Bun;
+    const loaderSrc = await bunRuntime
+      .file(new URL('../../../../src/assets/character-design-cn-media.ts', import.meta.url))
+      .text();
+
+    const expectedSquare = new Set<string>([
+      'hair_colour',
+      'skin_tone',
+      'face_shape',
+      'eye_shape',
+      'eye_color',
+      'face_details',
+      'proportions',
+      'age',
+    ]);
+    const expectedPortrait = new Set<string>([
+      'hair',
+      'makeup',
+      'costume',
+      'accessory',
+      'body_type',
+      'height',
+    ]);
+    const colorCatIds = new Set<string>(['hair_colour', 'skin_tone', 'eye_color']);
+
+    expect(new Set<string>(CN_CHARACTER_SQUARE_CATEGORY_IDS)).toEqual(expectedSquare);
+
+    const mappedKeys = new Set<string>();
+    let colorSwatchCount = 0;
+    let totalBytes = 0;
+
+    for (const cat of CN_CHARACTER_DESIGN_TAXONOMY.categories) {
+      expect(cat.kind).toBe('media');
+      if (expectedSquare.has(cat.id)) {
+        expect(getCnCharacterCategoryThumbRatio(cat.id)).toBe('square');
+      } else {
+        expect(expectedPortrait.has(cat.id)).toBe(true);
+        expect(getCnCharacterCategoryThumbRatio(cat.id)).toBe('portrait');
+      }
+
+      if (isCnCharacterCloudSlot(cat.id) || cat.id === 'body_type') continue;
+
+      for (const opt of cat.options) {
+        if (colorCatIds.has(cat.id)) {
+          expect(opt.swatch).toMatch(/^#[0-9a-fA-F]{6}$/);
+          colorSwatchCount += 1;
+        }
+        const key = getCnCharacterLocalOptionAssetKey(cat.id, opt.id);
+        expect(key).toBeDefined();
+        expect(mappedKeys.has(key!)).toBe(false);
+        mappedKeys.add(key!);
+        expect(loaderSrc).toContain(
+          `require('../../assets/character-design-cn/${key}.webp')`,
+        );
+
+        const assetFile = bunRuntime.file(
+          new URL(`../../../../assets/character-design-cn/${key}.webp`, import.meta.url),
+        );
+        expect(await assetFile.exists()).toBe(true);
+        expect(assetFile.size).toBeGreaterThanOrEqual(100);
+        expect(assetFile.size).toBeLessThanOrEqual(50 * 1024);
+        totalBytes += assetFile.size;
+      }
+    }
+
+    expect(colorSwatchCount).toBe(25);
+    expect(mappedKeys.size).toBe(55);
+    expect(totalBytes).toBeLessThanOrEqual(800 * 1024);
   });
 });
