@@ -113,6 +113,8 @@ export {
 } from './styling-presets';
 export {
   IDENTITY_MULTIVIEW_REALISM_ANCHOR,
+  STUDIO_SHEET_HEADLESS_FULL_BODY_RULE,
+  buildHeadlessFullBodyRule,
   compileThreeViewStylingPrompt,
   compileSixViewStylingPrompt,
 } from './styling-studio-sheet-prompt';

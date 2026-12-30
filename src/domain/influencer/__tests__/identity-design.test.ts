@@ -445,6 +445,11 @@ describe('identity-design domain rules', () => {
       expect(compiledMulti).not.toContain(hkRetro.promptSlots.scene);
       expect(compiledMulti).toContain('干净纯色影棚中性背景');
       expect(compiledMulti).not.toContain(STYLING_BACKGROUND_FUSION_ANCHOR);
+      expect(compiledMulti).toContain('completely headless ghost mannequin');
+      expect(compiledMulti).toContain('never vertically stretch or enlarge the body to fill headroom');
+      for (const bad of ['无头', '无血迹', '无解剖细节', '切口', '·']) {
+        expect(compiledMulti).not.toContain(bad);
+      }
       expect(compiledMulti).toContain('补充耳饰细节');
     }
 

@@ -18,59 +18,52 @@ import type { StylingCustomUploadMap } from './styling-retouch';
 import { STYLING_PRESET_BY_ID } from './styling-presets';
 
 export const IDENTITY_MULTIVIEW_REALISM_ANCHOR =
-  '干净纯色中性影棚漫射自然光，所有视角严格保持同一位女性的五官骨相、发际线、脸颈手统一肤色与未磨皮真实皮肤肌理，保留细微毛孔与服装织物真实褶皱，摒弃塑料磨皮、假面精修与 HDR 锐化';
+  '干净纯色中性影棚漫射自然光，面部特写视角严格保持同一位女性的五官骨相与发际线，全部视角保持统一自然肤色、真实身材比例、未磨皮皮肤肌理与服装织物真实褶皱，摒弃塑料磨皮、假面精修与 HDR 锐化';
 
+export function buildHeadlessFullBodyRule(backdropZh: '纯灰' | '纯白'): string {
+  return `全身格隐形人台规范（completely headless ghost mannequin: no head, no face, no neck above collar, zero trailing hair on shoulders, chest, or back）：不出现头部、面部与垂落发丝；开放领口于颈根以平整水平肤色平面收束，立领高领保持中空领口（empty hollow collar）；按完整站姿自然人体比例居中，颈根上方留完整空头位${backdropZh}留白（generous empty backdrop headroom above neck base），鞋底下方留清晰边距，绝不纵向拉长或放大身体填满留白（natural unstretched body proportions, never vertically stretch or enlarge the body to fill headroom），肩线与鞋底等高对齐。`;
+}
+
+export const STUDIO_SHEET_HEADLESS_FULL_BODY_RULE = buildHeadlessFullBodyRule('纯灰');
 
 const THREE_VIEW_BARE_INTRO =
-  '基于所附参考图，生成一张横向三格人物设定参考图（three-panel character reference sheet），画面分为左、中、右三个并排的竖直分格，格与格之间为干净纤细的纯白竖直分隔线。严格保持参考图中人物的面部特征、自然神态、发型发色、身材比例与基础主体服装一致，三格为同一人物、同一套造型。自动移除参考图中原有的一切配饰、佩戴物品、手持物与背景杂物，最终三格画面中均不包含任何配饰或佩戴物品，人物外露皮肤区域干净素净，衣物与鞋履保持简洁无标志。';
+  '基于参考图生成横向三格人物设定图（左中右并排，纯白细竖线分隔）。严格保持同一人物面容、发型发色、身材比例与基础服装；自动移除全部配饰、手持物与杂物，外露皮肤素净，衣物鞋履无标志。';
 
 const THREE_VIEW_STYLED_INTRO =
-  '基于所附参考图，生成一张横向三格人物设定参考图（three-panel character reference sheet），画面分为左、中、右三个并排的竖直分格，格与格之间为干净纤细的纯白竖直分隔线。严格保持参考图中人物的面部骨相、五官比例与个人辨识度完全一致，三格为同一人物、同一套目标造型；仅按下方【目标妆造设定】应用妆容、发型、身形与主体服装（未提及的维度保持参考图原貌；姿势、场景、光影与背景仍严格服从下方三格中灰影棚规范）。注意：无论参考图还是下方造型描述中是否提及耳饰、项链、发饰、发簪、耳返、腰链、包袋或手持物，一律完全省略，仅保留妆容、发型轮廓与主体服装版型，最终三格画面中均不包含任何配饰、佩戴物品、包袋或手持物，外露皮肤区域干净素净，衣物与鞋履简洁无标志。';
+  '基于参考图生成横向三格人物设定图（左中右并排，纯白细竖线分隔）。严格保持同一人物面部骨相与辨识度；按下方【目标妆造设定】应用妆容、发型、身形与主体服装（未提及项沿用原貌，光影背景服从灰棚规范）。无论是否提及，耳饰、项链、发饰、耳返、腰链、包袋及手持物一律省略，衣物鞋履无标志。';
 
 const THREE_VIEW_LEFT_PANEL =
-  '左格 —— 正面全身服装与身形展示（采用服装电商隐形人台构图，肩颈以上留空，不出现头部与面部）。人物身体正对镜头，从颈根以下直到鞋底完整入镜，双臂自然垂放身侧，双手放松张开，重心均匀落在双脚。胸前与肩上不垂落头发；若为立领或高领服装则保持立体领口中空形态，若为开放领口则在喉部根部以干净平整的水平肤色平面利落收束，不模糊、不虚化、不渐隐、无残影，平面上方为完整空白背景。上方留出完整头顶空白空间、鞋底下方保留清晰灰底边距，使整体身高比例与脚底水平线与中格完全一致。';
+  '左格（BODY FRONT, HEADLESS）：正面全身，仅颈根至鞋底入镜，双臂自然垂放、双手放松张开、重心均匀，胸肩不留发丝。';
 
-const THREE_VIEW_MIDDLE_PANEL_BARE =
-  '中格 —— 背面全身，完整人物。同一人物从正后方拍摄，站姿笔直，头部与后颈完整自然（绝无任何水平切线或断层），头发从背后自然垂落，服装背面构造、下装版型与鞋履清晰可见，双臂自然垂放身侧，双手放松，重心均匀落在双脚，从头顶到鞋底完整入镜，上下均保留清晰灰底边距。';
-
-const THREE_VIEW_MIDDLE_PANEL_STYLED =
-  '中格 —— 背面全身，完整人物。同一人物从正后方拍摄，站姿笔直，头部与后颈完整自然（绝无任何水平切线或断层），头发从背后按目标发型自然呈现，服装背面构造、下装版型与鞋履清晰可见，双臂自然垂放身侧，双手放松，重心均匀落在双脚，从头顶到鞋底完整入镜，上下均保留清晰灰底边距。';
+const THREE_VIEW_MIDDLE_PANEL =
+  '中格（BODY BACK, HEADLESS）：背面全身，仅颈根至鞋底入镜，站姿笔直、双臂垂放、双手放松、双脚对齐，后背外侧无垂落发丝或发尾，背面构造与鞋跟完整，与左格等高对齐。';
 
 const THREE_VIEW_RIGHT_PANEL_BARE =
-  '右格 —— 齐胸近景大特写，身份锁定。同一人物从头顶略上方到锁骨下方、仅露出服装最上缘的紧凑构图，脸部占据画面主体。身体正对镜头，头部平视，眉眼、睫毛、唇部质感与个人面部辨识特征在近距离下清晰可辨；耳部、颈部与锁骨区域干净素净，不包含任何配饰或佩戴物品。';
+  '右格（PORTRAIT FRONT, WITH HEAD）：齐胸近景特写锁脸，头顶略上至锁骨下方仅露衣领上缘，居中平视，眉眼唇与发型轮廓清晰，耳颈无配饰。';
 
 const THREE_VIEW_RIGHT_PANEL_STYLED =
-  '右格 —— 齐胸近景大特写，身份锁定。同一人物从头顶略上方到锁骨下方、仅露出目标服装最上缘的紧凑构图，脸部占据画面主体。身体正对镜头，头部平视，眉眼、睫毛、唇部质感与个人面部辨识特征在近距离下清晰可辨；耳部、颈部与锁骨区域干净素净，不包含任何配饰或佩戴物品。';
-
-const THREE_VIEW_STUDIO_LIGHTING =
-  '三格统一背景与光照：平坦均匀的 18% 中灰无缝背景，单一色值，无渐变无衰减（flat 18% gray seamless）。无方向无阴影的正面均匀照明，四周补光一致，无主光侧、无阴影侧、无轮廓光与边缘光（shadowless frontal illumination），背景无任何投影，脚下无接触阴影（zero cast shadow），三格光照与肤色完全一致。画面中不包含任何文字、标签或水印。';
-
-const THREE_VIEW_REALISM_FOOTER =
-  '真实照片级质感（photorealistic），保留真实自然的肌肤微纹理与次表面散射，发丝根根分明，织物纹理清晰（fabric weave），轻微自然胶片颗粒。真实相机实拍质感，绝非塑料感、绝非 3D 渲染、绝非 CGI、无过度平滑或假面磨皮。';
+  '右格（PORTRAIT FRONT, WITH HEAD）：齐胸近景特写锁脸，头顶略上至锁骨下方仅露目标服装上缘，居中平视，眉眼唇与发型轮廓清晰，耳颈无配饰。';
 
 const SIX_VIEW_BARE_INTRO =
-  '基于所附参考图，生成一张横向 3:2 六格人物设定参考图（six-panel character reference sheet），采用上排 3 格、下排 3 格的 3x2 等分网格，格间为干净纤细的纯白直线分隔线。严格保持参考图中人物的面部骨相、五官比例、自然神态、发型发色、身材比例与基础主体服装一致，六格为同一人物、同一套造型。自动移除参考图中原有的一切配饰、佩戴物品、手持物与背景杂物，六格均不包含任何耳饰、项链、发饰、包袋或手持物，外露皮肤素净，衣物与鞋履简洁无标志（下装与鞋履未露出时自然补全协调的简洁纯色下装与平底鞋，且下排三格服装与鞋履完全一致）。';
+  '基于参考图生成横向 3:2 六格人物设定图（3x2 等分，纯白细线分隔）。严格保持同一人物骨相、发型发色、比例与基础服装；自动移除全部配饰、包袋与手持物，衣物鞋履无标志（未露下装鞋履时补全简洁纯色款且下排一致）。';
 
 const SIX_VIEW_STYLED_INTRO =
-  '基于所附参考图，生成一张横向 3:2 六格人物设定参考图（six-panel character reference sheet），采用上排 3 格、下排 3 格的 3x2 等分网格，格间为干净纤细的纯白直线分隔线。严格保持参考图中人物的面部骨相、五官比例与个人辨识度完全一致，六格为同一人物、同一套目标造型；仅按下方【目标妆造设定】应用妆容、发型、身形与主体服装（未提及的维度保持参考图原貌；姿势、场景、光影与背景仍严格服从下方六格中灰影棚规范）。注意：无论参考图还是下方造型描述中是否提及耳饰、项链、发饰、发簪、耳返、腰链、包袋或手持物，一律完全省略，仅保留妆容、发型轮廓与主体服装版型，最终六格画面中均不包含任何配饰、佩戴物品、包袋或手持物，外露皮肤素净，衣物与鞋履简洁无标志。';
+  '基于参考图生成横向 3:2 六格人物设定图（3x2 等分，纯白细线分隔）。严格保持同一人物骨相辨识度；按下方【目标妆造设定】应用妆容、发型、身形与主体服装（未提及项沿用原貌，光影背景服从灰棚规范）。无论是否提及，耳饰、项链、发饰、耳返、腰链、包袋及手持物一律省略，衣物鞋履无标志。';
 
 const SIX_VIEW_CORE_RULE =
-  '核心构图规则：上排三格展示完整头部齐胸近景；下左（BODY FRONT, HEADLESS）与下中（BODY RIGHT SIDE 90°, HEADLESS）必须是服装电商隐形人台全身（completely headless ghost mannequin: no head, no face, no hair above or behind collar, generous empty gray headroom above shoulders）；仅下右（BODY BACK, WITH HEAD）保留完整头部与背后长发，下排三格肩线与鞋底严格等高对齐。';
+  '构图：上排三格带头齐胸近景；下排三格（BODY FRONT, HEADLESS / BODY RIGHT SIDE 90°, HEADLESS / BODY BACK, HEADLESS）全为隐形人台全身。';
 
 const SIX_VIEW_TOP_ROW_BARE =
-  '上排三格（头部与齐胸近景特写）：\n- 上左 —— 正脸特写：头顶略上方到锁骨下方、仅露衣领最上缘，脸部居中占主体，头部端正平视镜头，眉眼唇部与面部辨识特征清晰，耳颈无配饰。\n- 上中 —— 纯 90° 右侧脸特写：面向画面右侧的纯 90 度正侧面齐胸特写，头部平视前方，清晰呈现额头、鼻梁、嘴唇、下颌线、完整耳朵、发际线与侧面发丝层次。\n- 上右 —— 正后脑勺特写：从正后方拍摄的头部与上肩齐胸特写，完整呈现后脑勺头型、后部发流层次与背面衣领。';
+  '上排三格：\n- 上左：正脸齐胸特写，头顶略上至锁骨下仅露衣领上缘，平视清晰无配饰。\n- 上中：纯 90° 右侧脸齐胸特写，面朝右平视，额鼻唇下颌、耳朵与侧面发丝清晰。\n- 上右：正后脑勺齐胸特写，后脑头型、发流层次与背面衣领完整。';
 
 const SIX_VIEW_TOP_ROW_STYLED =
-  '上排三格（头部与齐胸近景特写）：\n- 上左 —— 正脸特写：头顶略上方到锁骨下方、仅露目标服装最上缘，脸部居中占主体，头部端正平视镜头，眉眼唇部与面部辨识特征清晰，耳颈无配饰。\n- 上中 —— 纯 90° 右侧脸特写：面向画面右侧的纯 90 度正侧面齐胸特写，头部平视前方，清晰呈现额头、鼻梁、嘴唇、下颌线、完整耳朵、发际线与目标发型侧面层次。\n- 上右 —— 正后脑勺特写：从正后方拍摄的头部与上肩齐胸特写，完整呈现后脑勺头型、目标发型后部发流层次与背面衣领。';
+  '上排三格：\n- 上左：正脸齐胸特写，头顶略上至锁骨下仅露目标服装上缘，平视清晰无配饰。\n- 上中：纯 90° 右侧脸齐胸特写，面朝右平视，额鼻唇下颌、耳朵与目标发型侧面清晰。\n- 上右：正后脑勺齐胸特写，后脑头型、目标发型后部发流与背面衣领完整。';
 
-const SIX_VIEW_BOTTOM_ROW_BARE =
-  '下排三格（全身居中适度缩小，上下留足灰底边距，头顶与鞋底绝不贴边，肩线与脚底对齐）：\n- 下左（BODY FRONT, HEADLESS）：正面隐形人台全身，仅从颈根至鞋底入镜，双臂自然垂放、双手放松张开、重心均匀。胸肩背后不留发丝；开放领口在喉根以平整水平肤色平面收束，立领高领保持中空领口（empty hollow collar）；肩上方留与下右头部等高的纯灰空白（full headroom preserved）。\n- 下中（BODY RIGHT SIDE 90°, HEADLESS）：面向右侧纯 90 度隐形人台全身，站姿笔直、双臂垂放、双脚对齐。肩颈胸前及整个后背外侧完全清空，绝无垂落发丝或发尾（zero trailing hair on back or shoulders）；同以喉根水平肤色平面或中空领口收束，肩上方留与下左等高的纯灰空白（full headroom preserved）。\n- 下右（BODY BACK, WITH HEAD）：正后方完整人物全身像，头颈完整自然、头顶留清晰灰底边距，头发从背后自然垂落，服装背面、下装版型与鞋跟清晰完整，鞋底下方留足灰底边距。';
+const SIX_VIEW_BOTTOM_ROW =
+  '下排三格（肩线、颈根高度与鞋底等高对齐）：\n- 下左（BODY FRONT, HEADLESS）：正面全身，仅颈根至鞋底入镜，双臂垂放、双手放松、重心均匀，胸肩不留发丝。\n- 下中（BODY RIGHT SIDE 90°, HEADLESS）：纯 90° 右侧面全身，仅颈根至鞋底入镜，站姿笔直、双臂垂放、双脚对齐，胸前及后背外侧无垂落发丝或发尾。\n- 下右（BODY BACK, HEADLESS）：正后方全身，仅颈根至鞋底入镜，站姿笔直、双臂垂放、双手放松、双脚对齐，后背外侧无垂落发丝或发尾，背面构造与鞋跟完整。';
 
-const SIX_VIEW_BOTTOM_ROW_STYLED =
-  '下排三格（全身居中适度缩小，上下留足灰底边距，头顶与鞋底绝不贴边，肩线与脚底对齐）：\n- 下左（BODY FRONT, HEADLESS）：正面隐形人台全身，仅从颈根至鞋底入镜，双臂自然垂放、双手放松张开、重心均匀。胸肩背后不留发丝；开放领口在喉根以平整水平肤色平面收束，立领高领保持中空领口（empty hollow collar）；肩上方留与下右头部等高的纯灰空白（full headroom preserved）。\n- 下中（BODY RIGHT SIDE 90°, HEADLESS）：面向右侧纯 90 度隐形人台全身，站姿笔直、双臂垂放、双脚对齐。肩颈胸前及整个后背外侧完全清空，绝无垂落发丝或发尾（zero trailing hair on back or shoulders）；同以喉根水平肤色平面或中空领口收束，肩上方留与下左等高的纯灰空白（full headroom preserved）。\n- 下右（BODY BACK, WITH HEAD）：正后方完整人物全身像，头颈完整自然、头顶留清晰灰底边距，头发从背后按目标发型自然呈现，服装背面、下装版型与鞋跟清晰完整，鞋底下方留足灰底边距。';
-
-const SIX_VIEW_STUDIO_FOOTER =
-  '统一背景与质感：平坦均匀 18% 中灰无缝背景，无渐变无墙地线（flat 18% gray seamless）；无阴影正面均匀照明（shadowless frontal illumination），无背景投影与脚底阴影，六格肤色光照一致；画面严禁出现任何中英文文字、格标或水印（no on-image text or panel labels）。真实相机实拍质感（photorealistic），自然肌肤微纹理、发丝分明、织物清晰、轻微胶片颗粒，绝非塑料感、3D 渲染、CGI 或过度磨皮。';
+const STUDIO_SHEET_FOOTER =
+  '背景与质感：平坦 18% 中灰无缝背景（flat 18% gray seamless），无阴影正面均匀照明（shadowless frontal illumination），无投影与脚底阴影，各格肤色光照一致；严禁任何中英文文字、格标或水印（no on-image text or panel labels）。真实相机实拍质感（photorealistic），自然肌肤微纹理、发丝分明、织物清晰、轻微胶片颗粒，绝非塑料感、3D 或过度磨皮。';
 
 interface StudioSheetPromptParams {
   presetId?: string;
@@ -286,19 +279,19 @@ export function compileThreeViewStylingPrompt(params: StudioSheetPromptParams): 
   return assembleStudioSheetPrompt({
     bareSegments: [
       THREE_VIEW_BARE_INTRO,
+      STUDIO_SHEET_HEADLESS_FULL_BODY_RULE,
       THREE_VIEW_LEFT_PANEL,
-      THREE_VIEW_MIDDLE_PANEL_BARE,
+      THREE_VIEW_MIDDLE_PANEL,
       THREE_VIEW_RIGHT_PANEL_BARE,
-      THREE_VIEW_STUDIO_LIGHTING,
-      THREE_VIEW_REALISM_FOOTER,
+      STUDIO_SHEET_FOOTER,
     ],
     styledIntro: THREE_VIEW_STYLED_INTRO,
     styledTailSegments: [
+      STUDIO_SHEET_HEADLESS_FULL_BODY_RULE,
       THREE_VIEW_LEFT_PANEL,
-      THREE_VIEW_MIDDLE_PANEL_STYLED,
+      THREE_VIEW_MIDDLE_PANEL,
       THREE_VIEW_RIGHT_PANEL_STYLED,
-      THREE_VIEW_STUDIO_LIGHTING,
-      THREE_VIEW_REALISM_FOOTER,
+      STUDIO_SHEET_FOOTER,
     ],
     overrides: extractStudioSheetStylingOverrides(params),
     maxRunes: params.maxRunes ?? 2000,
@@ -307,9 +300,9 @@ export function compileThreeViewStylingPrompt(params: StudioSheetPromptParams): 
 
 /**
  * Compiles the horizontal 3:2 six-panel (3x2 grid) studio master prompt.
- * Top row captures front, 90° right profile, and back-of-head close-ups; bottom-left and
- * bottom-middle render as ghost-mannequin full-body views with empty headroom, while
- * bottom-right keeps the full rear head and hair. Only body_type, makeup, hair/hair_colour,
+ * Top row captures front, 90° right profile, and back-of-head close-ups; all three
+ * bottom-row full-body panels use the shared headless ghost-mannequin rule with empty
+ * headroom and natural unstretched proportions. Only body_type, makeup, hair/hair_colour,
  * costume, and userPrompt are allowed.
  */
 export function compileSixViewStylingPrompt(params: StudioSheetPromptParams): string {
@@ -317,16 +310,18 @@ export function compileSixViewStylingPrompt(params: StudioSheetPromptParams): st
     bareSegments: [
       SIX_VIEW_BARE_INTRO,
       SIX_VIEW_CORE_RULE,
+      STUDIO_SHEET_HEADLESS_FULL_BODY_RULE,
       SIX_VIEW_TOP_ROW_BARE,
-      SIX_VIEW_BOTTOM_ROW_BARE,
-      SIX_VIEW_STUDIO_FOOTER,
+      SIX_VIEW_BOTTOM_ROW,
+      STUDIO_SHEET_FOOTER,
     ],
     styledIntro: SIX_VIEW_STYLED_INTRO,
     styledTailSegments: [
       SIX_VIEW_CORE_RULE,
+      STUDIO_SHEET_HEADLESS_FULL_BODY_RULE,
       SIX_VIEW_TOP_ROW_STYLED,
-      SIX_VIEW_BOTTOM_ROW_STYLED,
-      SIX_VIEW_STUDIO_FOOTER,
+      SIX_VIEW_BOTTOM_ROW,
+      STUDIO_SHEET_FOOTER,
     ],
     overrides: extractStudioSheetStylingOverrides(params),
     maxRunes: params.maxRunes ?? 2000,
