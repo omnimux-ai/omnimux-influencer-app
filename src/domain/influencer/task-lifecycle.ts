@@ -333,11 +333,15 @@ export function getRunningTaskStageIndex(
     stageIndex = 1;
   }
 
+  const isReconciling = task.status === 'reconciling';
   return {
     stageIndex,
     steps: locale === 'en' ? RUNNING_TASK_STAGE_STEPS_EN : RUNNING_TASK_STAGE_STEPS,
-    hint:
-      locale === 'en'
+    hint: isReconciling
+      ? locale === 'en'
+        ? 'Verifying submission result. No duplicate charge or auto resend will happen; reserved Gems refund automatically if unconfirmed.'
+        : '正在核对提交结果，不会自动重发或重复扣费；超时未确认将自动退回预留星钻'
+      : locale === 'en'
         ? 'Generating in the background. It updates automatically when ready.'
         : '后台生成中，完成后会自动更新',
   };

@@ -1160,6 +1160,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'charDesign.serviceUnavailable': 'Character design is currently unavailable',
   'charDesign.refUnavailable': 'Reference images are currently unavailable',
   'charDesign.generatingProgress': 'Generating {{progress}}%',
+  'charDesign.reconcilingHint': 'Checking submission result with no duplicate charge or resend. You can go back and check Works later.',
   'charDesign.generateFailed': 'Character generation failed. Please try again.',
   'charDesign.backToEdit': 'Back to Edit',
   'charDesign.resultSingle': 'Portrait',

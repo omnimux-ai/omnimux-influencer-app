@@ -238,7 +238,16 @@ describe('task lifecycle domain logic', () => {
     expect(getRunningTaskStageIndex({ status: 'queued' }).stageIndex).toBe(0);
     expect(getRunningTaskStageIndex({ status: 'running' }).stageIndex).toBe(1);
     expect(getRunningTaskStageIndex({ status: 'running', stage: 'upscaling' }).stageIndex).toBe(2);
-    expect(getRunningTaskStageIndex({ status: 'reconciling' }).stageIndex).toBe(2);
+    const reconcilingZh = getRunningTaskStageIndex({ status: 'reconciling' }, 'zh-CN');
+    expect(reconcilingZh.stageIndex).toBe(2);
+    expect(reconcilingZh.hint).toContain('核对提交结果');
+    expect(reconcilingZh.hint).not.toContain('后台生成中');
+    expect(reconcilingZh.hint).not.toContain('·');
+
+    const reconcilingEn = getRunningTaskStageIndex({ status: 'reconciling' }, 'en');
+    expect(reconcilingEn.stageIndex).toBe(2);
+    expect(reconcilingEn.hint).toContain('Verifying submission result');
+    expect(reconcilingEn.hint).not.toContain('·');
 
     expect(resolveTaskProgressRatio({ status: 'running', progress: 0 })).toBe(0.06);
     expect(resolveTaskProgressRatio({ status: 'running', progress: 100 })).toBe(0.96);

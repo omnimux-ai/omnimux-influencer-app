@@ -1,4 +1,9 @@
 import { StyleSheet } from 'react-native';
+import {
+  CHARACTER_OVERVIEW_BOTTOM_CLEARANCE,
+  CHARACTER_OVERVIEW_LANDSCAPE_TOP_CLEARANCE,
+  CHARACTER_OVERVIEW_PORTRAIT_TOP_CLEARANCE,
+} from '@/domain/influencer/character-design-layout';
 import { COLORS, RADII, SPACING, SQUIRCLE, TOUCH_TARGET_MIN, TYPOGRAPHY } from '@/theme/tokens';
 
 export const characterDesignStyles = StyleSheet.create({
@@ -18,9 +23,9 @@ export const characterDesignStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: SPACING.lg,
-    paddingTop: 132,
-    paddingBottom: 76,
-    gap: 14,
+    paddingTop: CHARACTER_OVERVIEW_LANDSCAPE_TOP_CLEARANCE,
+    paddingBottom: CHARACTER_OVERVIEW_BOTTOM_CLEARANCE,
+    gap: 12,
     backgroundColor: COLORS.bgApp,
   },
   overviewCanvasPortrait: {
@@ -28,8 +33,8 @@ export const characterDesignStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: SPACING.lg,
-    paddingTop: 64,
-    paddingBottom: 72,
+    paddingTop: CHARACTER_OVERVIEW_PORTRAIT_TOP_CLEARANCE,
+    paddingBottom: CHARACTER_OVERVIEW_BOTTOM_CLEARANCE,
     gap: 12,
     backgroundColor: COLORS.bgApp,
   },
@@ -37,14 +42,20 @@ export const characterDesignStyles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     width: '100%',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  overviewBoardAnchor: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
   overviewBoard: {
     ...SQUIRCLE,
-    width: '100%',
-    maxWidth: 358,
-    aspectRatio: 304 / 130,
     borderRadius: RADII.media,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,
@@ -52,10 +63,6 @@ export const characterDesignStyles = StyleSheet.create({
   },
   overviewBoardPortrait: {
     ...SQUIRCLE,
-    height: '100%',
-    maxHeight: 260,
-    maxWidth: '64%',
-    aspectRatio: 3 / 4,
     borderRadius: RADII.media,
     overflow: 'hidden',
     backgroundColor: COLORS.surfaceSoft,
@@ -337,6 +344,13 @@ export const characterDesignStyles = StyleSheet.create({
   progressFill: {
     height: '100%',
     borderRadius: RADII.pill,
+  },
+  reconcilingHint: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    maxWidth: 280,
   },
   errorTitle: {
     fontSize: 14,
