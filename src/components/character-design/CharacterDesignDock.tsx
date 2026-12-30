@@ -226,17 +226,22 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                       label: catLabel,
                     })}
                     disabled={!hasPick}
+                    hitSlop={{ left: 4, right: 4 }}
                     onPress={() => onClearCategory(activeCloudSlot)}
-                    style={[
-                      styles.clearBtn,
-                      !hasPick && styles.clearBtnDisabled,
-                    ]}
+                    style={styles.dockIconBtn}
                   >
-                    <RotateCcw
-                      size={16}
-                      color={hasPick ? COLORS.textPrimary : COLORS.textSecondary}
-                      strokeWidth={2}
-                    />
+                    <View
+                      style={[
+                        styles.dockIconPill,
+                        !hasPick && styles.dockIconPillDisabled,
+                      ]}
+                    >
+                      <RotateCcw
+                        size={15}
+                        color={hasPick ? COLORS.textPrimary : COLORS.textSecondary}
+                        strokeWidth={2}
+                      />
+                    </View>
                   </Pressable>
 
                   {subcatFilters.length > 0 ? (
@@ -256,22 +261,26 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                             accessibilityState={{ selected: active }}
                             haptic
                             onPress={() => onSelectCloudSubcategory(activeCloudSlot, sub.id)}
-                            style={[
-                              styles.subcatChip,
-                              active && {
-                                backgroundColor: accent.container,
-                                borderColor: accent.border,
-                              },
-                            ]}
+                            style={styles.subcatChip}
                           >
-                            <Text
+                            <View
                               style={[
-                                styles.subcatChipText,
-                                active && { color: accent.onContainer, fontWeight: '600' },
+                                styles.subcatChipPill,
+                                active && {
+                                  backgroundColor: accent.container,
+                                  borderColor: accent.border,
+                                },
                               ]}
                             >
-                              {label}
-                            </Text>
+                              <Text
+                                style={[
+                                  styles.subcatChipText,
+                                  active && { color: accent.onContainer, fontWeight: '600' },
+                                ]}
+                              >
+                                {label}
+                              </Text>
+                            </View>
                           </SpringPressable>
                         );
                       })}
@@ -292,21 +301,26 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                         : t('charDesign.lockDimA11y', { label: catLabel })
                     }
                     accessibilityState={{ selected: isLocked }}
+                    hitSlop={{ left: 4, right: 4 }}
                     haptic
                     onPress={() => onToggleLock(activeCloudSlot)}
-                    style={[
-                      styles.lockBtn,
-                      isLocked && {
-                        backgroundColor: accent.container,
-                        borderColor: accent.border,
-                      },
-                    ]}
+                    style={styles.dockIconBtn}
                   >
-                    {isLocked ? (
-                      <Lock size={16} color={accent.primary} strokeWidth={2} />
-                    ) : (
-                      <Unlock size={16} color={COLORS.textSecondary} strokeWidth={2} />
-                    )}
+                    <View
+                      style={[
+                        styles.dockIconPill,
+                        isLocked && {
+                          backgroundColor: accent.container,
+                          borderColor: accent.border,
+                        },
+                      ]}
+                    >
+                      {isLocked ? (
+                        <Lock size={15} color={accent.primary} strokeWidth={2} />
+                      ) : (
+                        <Unlock size={15} color={COLORS.textSecondary} strokeWidth={2} />
+                      )}
+                    </View>
                   </SpringPressable>
                 </View>
 
@@ -453,21 +467,26 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                       label: catLabel,
                     })}
                     disabled={pickedVals.length === 0}
+                    hitSlop={{ left: 4, right: 4 }}
                     onPress={() => onClearCategory(activeCategory.id)}
-                    style={[
-                      styles.clearBtn,
-                      pickedVals.length === 0 && styles.clearBtnDisabled,
-                    ]}
+                    style={styles.dockIconBtn}
                   >
-                    <RotateCcw
-                      size={16}
-                      color={
-                        pickedVals.length === 0
-                          ? COLORS.textSecondary
-                          : COLORS.textPrimary
-                      }
-                      strokeWidth={2}
-                    />
+                    <View
+                      style={[
+                        styles.dockIconPill,
+                        pickedVals.length === 0 && styles.dockIconPillDisabled,
+                      ]}
+                    >
+                      <RotateCcw
+                        size={15}
+                        color={
+                          pickedVals.length === 0
+                            ? COLORS.textSecondary
+                            : COLORS.textPrimary
+                        }
+                        strokeWidth={2}
+                      />
+                    </View>
                   </Pressable>
                   <View style={styles.panelHeadLeft}>
                     <Text style={styles.panelCatTitle} numberOfLines={1}>
@@ -488,21 +507,26 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
                         : t('charDesign.lockDimA11y', { label: catLabel })
                     }
                     accessibilityState={{ selected: isLocked }}
+                    hitSlop={{ left: 4, right: 4 }}
                     haptic
                     onPress={() => onToggleLock(activeCategory.id)}
-                    style={[
-                      styles.lockBtn,
-                      isLocked && {
-                        backgroundColor: accent.container,
-                        borderColor: accent.border,
-                      },
-                    ]}
+                    style={styles.dockIconBtn}
                   >
-                    {isLocked ? (
-                      <Lock size={16} color={accent.primary} strokeWidth={2} />
-                    ) : (
-                      <Unlock size={16} color={COLORS.textSecondary} strokeWidth={2} />
-                    )}
+                    <View
+                      style={[
+                        styles.dockIconPill,
+                        isLocked && {
+                          backgroundColor: accent.container,
+                          borderColor: accent.border,
+                        },
+                      ]}
+                    >
+                      {isLocked ? (
+                        <Lock size={15} color={accent.primary} strokeWidth={2} />
+                      ) : (
+                        <Unlock size={15} color={COLORS.textSecondary} strokeWidth={2} />
+                      )}
+                    </View>
                   </SpringPressable>
                 </View>
 

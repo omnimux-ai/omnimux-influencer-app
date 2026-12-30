@@ -338,26 +338,25 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                       })}
                       accessibilityState={{ disabled: !canClearActiveCat }}
                       disabled={!canClearActiveCat}
-                      hitSlop={4}
+                      hitSlop={{ left: 4, right: 4 }}
                       onPress={handleClearActiveCategory}
                       style={({ pressed }) => [
                         styles.clearCatBtn,
-                        !canClearActiveCat && styles.clearCatBtnDisabled,
                         pressed && canClearActiveCat && styles.miniToolBtnPressed,
                       ]}
                     >
-                      <RotateCcw
-                        size={14}
-                        color={canClearActiveCat ? COLORS.textPrimary : COLORS.textSecondary}
-                      />
-                      <Text
+                      <View
                         style={[
-                          styles.clearCatBtnText,
-                          !canClearActiveCat && styles.clearCatBtnTextDisabled,
+                          styles.clearCatPill,
+                          !canClearActiveCat && styles.clearCatBtnDisabled,
                         ]}
                       >
-                        {t('styling.clearShort')}
-                      </Text>
+                        <RotateCcw
+                          size={15}
+                          color={canClearActiveCat ? COLORS.textPrimary : COLORS.textSecondary}
+                          strokeWidth={2}
+                        />
+                      </View>
                     </Pressable>
 
                     {activeMenuSpec.id === 'preset' && presetCategories.length >= 2 ? (
@@ -378,19 +377,23 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                                 void Haptics.selectionAsync().catch(() => undefined);
                                 setPresetCategoryFilter(cat.id);
                               }}
-                              style={[
-                                styles.subChip,
-                                picked && { backgroundColor: accent.container },
-                              ]}
+                              style={styles.subChip}
                             >
-                              <Text
+                              <View
                                 style={[
-                                  styles.subChipText,
-                                  picked && { color: accent.onContainer, fontWeight: '600' },
+                                  styles.subChipPill,
+                                  picked && { backgroundColor: accent.container },
                                 ]}
                               >
-                                {getStylingPresetCategoryLabelLocalized(cat.id, cat.label, locale)}
-                              </Text>
+                                <Text
+                                  style={[
+                                    styles.subChipText,
+                                    picked && { color: accent.onContainer, fontWeight: '600' },
+                                  ]}
+                                >
+                                  {getStylingPresetCategoryLabelLocalized(cat.id, cat.label, locale)}
+                                </Text>
+                              </View>
                             </Pressable>
                           );
                         })}
@@ -401,7 +404,7 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={t('styling.shuffleBatchA11y')}
-                            hitSlop={4}
+                            hitSlop={{ left: 4, right: 4 }}
                             onPress={() => {
                               void Haptics.selectionAsync().catch(() => undefined);
                               if (isLiveArtStyleCat) {
@@ -428,7 +431,9 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                               pressed && styles.miniToolBtnPressed,
                             ]}
                           >
-                            <RefreshCw size={16} color={COLORS.textSecondary} />
+                            <View style={styles.miniToolPill}>
+                              <RefreshCw size={15} color={COLORS.textSecondary} />
+                            </View>
                           </Pressable>
                         ) : null}
                         {activeMenuSpec.id !== 'preset' ? (
@@ -440,22 +445,28 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                                 : t('styling.lockItemA11y')
                             }
                             accessibilityState={{ selected: activeCatLocked }}
-                            hitSlop={4}
+                            hitSlop={{ left: 4, right: 4 }}
                             onPress={() => {
                               const targetCatId = activeMenuSpec.id;
                               setLocks((prev) => ({ ...prev, [targetCatId]: !prev[targetCatId] }));
                             }}
                             style={({ pressed }) => [
                               styles.miniToolBtn,
-                              activeCatLocked && { backgroundColor: accent.container },
                               pressed && styles.miniToolBtnPressed,
                             ]}
                           >
-                            {activeCatLocked ? (
-                              <Lock size={16} color={accent.primary} />
-                            ) : (
-                              <Unlock size={16} color={COLORS.textSecondary} />
-                            )}
+                            <View
+                              style={[
+                                styles.miniToolPill,
+                                activeCatLocked && { backgroundColor: accent.container },
+                              ]}
+                            >
+                              {activeCatLocked ? (
+                                <Lock size={15} color={accent.primary} />
+                              ) : (
+                                <Unlock size={15} color={COLORS.textSecondary} />
+                              )}
+                            </View>
                           </Pressable>
                         ) : null}
                         {activeSlot && activeSlotSupported ? (
@@ -467,18 +478,24 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                                 : t('styling.uploadRefA11y')
                             }
                             accessibilityState={{ selected: hasCustomSlotUpload }}
-                            hitSlop={4}
+                            hitSlop={{ left: 4, right: 4 }}
                             onPress={() => void handlePickCustomReference(activeSlot)}
                             style={({ pressed }) => [
                               styles.miniToolBtn,
-                              hasCustomSlotUpload && { backgroundColor: accent.container },
                               pressed && styles.miniToolBtnPressed,
                             ]}
                           >
-                            <Upload
-                              size={16}
-                              color={hasCustomSlotUpload ? accent.primary : COLORS.textSecondary}
-                            />
+                            <View
+                              style={[
+                                styles.miniToolPill,
+                                hasCustomSlotUpload && { backgroundColor: accent.container },
+                              ]}
+                            >
+                              <Upload
+                                size={15}
+                                color={hasCustomSlotUpload ? accent.primary : COLORS.textSecondary}
+                              />
+                            </View>
                           </Pressable>
                         ) : null}
                       </View>
@@ -520,19 +537,23 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                                 setPropCategoryFilter(cat.id as FemalePropCategoryId);
                               }
                             }}
-                            style={[
-                              styles.subChip,
-                              picked && { backgroundColor: accent.container },
-                            ]}
+                            style={styles.subChip}
                           >
-                            <Text
+                            <View
                               style={[
-                                styles.subChipText,
-                                picked && { color: accent.onContainer, fontWeight: '600' },
+                                styles.subChipPill,
+                                picked && { backgroundColor: accent.container },
                               ]}
                             >
-                              {getCloudSubcategoryLabelLocalized(cat.id, cat.labelZh, locale)}
-                            </Text>
+                              <Text
+                                style={[
+                                  styles.subChipText,
+                                  picked && { color: accent.onContainer, fontWeight: '600' },
+                                ]}
+                              >
+                                {getCloudSubcategoryLabelLocalized(cat.id, cat.labelZh, locale)}
+                              </Text>
+                            </View>
                           </Pressable>
                         );
                       })}
@@ -554,19 +575,23 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                               void Haptics.selectionAsync().catch(() => undefined);
                               setArtStyleSubcategoryFilter(cat.id);
                             }}
-                            style={[
-                              styles.subChip,
-                              picked && { backgroundColor: accent.container },
-                            ]}
+                            style={styles.subChip}
                           >
-                            <Text
+                            <View
                               style={[
-                                styles.subChipText,
-                                picked && { color: accent.onContainer, fontWeight: '600' },
+                                styles.subChipPill,
+                                picked && { backgroundColor: accent.container },
                               ]}
                             >
-                              {getArtStyleSubcategoryLabelLocalized(cat.id, cat.label, locale)}
-                            </Text>
+                              <Text
+                                style={[
+                                  styles.subChipText,
+                                  picked && { color: accent.onContainer, fontWeight: '600' },
+                                ]}
+                              >
+                                {getArtStyleSubcategoryLabelLocalized(cat.id, cat.label, locale)}
+                              </Text>
+                            </View>
                           </Pressable>
                         );
                       })}
@@ -594,19 +619,23 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                                 [activeSlot]: cat.id,
                               }));
                             }}
-                            style={[
-                              styles.subChip,
-                              picked && { backgroundColor: accent.container },
-                            ]}
+                            style={styles.subChip}
                           >
-                            <Text
+                            <View
                               style={[
-                                styles.subChipText,
-                                picked && { color: accent.onContainer, fontWeight: '600' },
+                                styles.subChipPill,
+                                picked && { backgroundColor: accent.container },
                               ]}
                             >
-                              {getCloudSubcategoryLabelLocalized(cat.id, cat.label, locale)}
-                            </Text>
+                              <Text
+                                style={[
+                                  styles.subChipText,
+                                  picked && { color: accent.onContainer, fontWeight: '600' },
+                                ]}
+                              >
+                                {getCloudSubcategoryLabelLocalized(cat.id, cat.label, locale)}
+                              </Text>
+                            </View>
                           </Pressable>
                         );
                       })}
@@ -660,19 +689,23 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                                 void Haptics.selectionAsync().catch(() => undefined);
                                 setMakeupIntensity(opt.id);
                               }}
-                              style={[
-                                styles.makeupIntensityChip,
-                                active && { backgroundColor: accent.container },
-                              ]}
+                              style={styles.makeupIntensityChip}
                             >
-                              <Text
+                              <View
                                 style={[
-                                  styles.makeupIntensityChipText,
-                                  active && { color: accent.onContainer, fontWeight: '600' },
+                                  styles.makeupIntensityPill,
+                                  active && { backgroundColor: accent.container },
                                 ]}
                               >
-                                {intensityLabel}
-                              </Text>
+                                <Text
+                                  style={[
+                                    styles.makeupIntensityChipText,
+                                    active && { color: accent.onContainer, fontWeight: '600' },
+                                  ]}
+                                >
+                                  {intensityLabel}
+                                </Text>
+                              </View>
                             </Pressable>
                           );
                         })}
@@ -693,26 +726,30 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                             key={opt.id}
                             accessibilityRole="button"
                             onPress={() => toggleTaxonomyOption(activeSubCategoryData.id, opt.id)}
-                            style={[
-                              styles.subChip,
-                              picked && { backgroundColor: accent.container },
-                            ]}
+                            style={styles.subChip}
                           >
-                            {opt.swatch ? (
-                              <View style={[styles.swatchDot, { backgroundColor: opt.swatch }]} />
-                            ) : null}
-                            <Text
+                            <View
                               style={[
-                                styles.subChipText,
-                                picked && { color: accent.onContainer, fontWeight: '600' },
+                                styles.subChipPill,
+                                picked && { backgroundColor: accent.container },
                               ]}
                             >
-                              {getStylingOptionLabelLocalized(
-                                opt.id,
-                                getStylingOptionLabel(opt.id, opt.label_en),
-                                locale,
-                              )}
-                            </Text>
+                              {opt.swatch ? (
+                                <View style={[styles.swatchDot, { backgroundColor: opt.swatch }]} />
+                              ) : null}
+                              <Text
+                                style={[
+                                  styles.subChipText,
+                                  picked && { color: accent.onContainer, fontWeight: '600' },
+                                ]}
+                              >
+                                {getStylingOptionLabelLocalized(
+                                  opt.id,
+                                  getStylingOptionLabel(opt.id, opt.label_en),
+                                  locale,
+                                )}
+                              </Text>
+                            </View>
                           </Pressable>
                         );
                       })}
@@ -743,20 +780,23 @@ export function StylingOptionRails(p: StylingOptionRailsProps) {
                             onPress={() =>
                               toggleTaxonomyOption(currentCatId, opt.id, activeMenuSpec.slot)
                             }
-                            style={[
-                              styles.subChip,
-                              styles.quickTextChip,
-                              picked && { backgroundColor: accent.container },
-                            ]}
+                            style={[styles.subChip, styles.quickTextChip]}
                           >
-                            <Text
+                            <View
                               style={[
-                                styles.subChipText,
-                                picked && { color: accent.onContainer, fontWeight: '600' },
+                                styles.subChipPill,
+                                picked && { backgroundColor: accent.container },
                               ]}
                             >
-                              {label}
-                            </Text>
+                              <Text
+                                style={[
+                                  styles.subChipText,
+                                  picked && { color: accent.onContainer, fontWeight: '600' },
+                                ]}
+                              >
+                                {label}
+                              </Text>
+                            </View>
                           </Pressable>
                         );
                       }

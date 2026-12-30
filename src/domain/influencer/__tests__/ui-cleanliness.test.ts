@@ -137,9 +137,8 @@ describe('ui cleanliness contract', () => {
     expect(workbenchSrc).toContain('useState<PreviewTargetState | null>(null)');
     expect(workbenchSrc).toContain('clearStylingCategoryDraft');
     expect(workbenchSrc).toContain('styles.clearCatBtn');
-    expect(workbenchSrc).toContain("t('styling.clearShort')");
-    expect(ZH_CN_MESSAGES['styling.clearShort']).toBe('清除');
-    expect(EN_MESSAGES['styling.clearShort']).not.toMatch(/[\u4e00-\u9fff·✦]/);
+    expect(workbenchSrc).toContain('styles.clearCatPill');
+    expect(workbenchSrc).toContain("t('styling.clearDimA11y'");
     expect(workbenchSrc).not.toContain('panelTitle');
     expect(workbenchSrc).toContain('styles.bottomDock');
     expect(workbenchSrc).toContain('styles.templateTray');

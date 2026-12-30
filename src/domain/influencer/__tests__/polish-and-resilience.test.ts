@@ -283,9 +283,8 @@ describe('Batch 4 bundle trim, pricing preservation, and polish contracts', () =
     expect(remakeSrc).not.toContain('·');
     expect(remakeSrc).not.toContain('✦');
 
-    expect(stylingSrc).toMatch(
-      /miniToolBtn:\s*\{[\s\S]*?width:\s*TOUCH_TARGET_MIN,\s*height:\s*TOUCH_TARGET_MIN/,
-    );
+    expect(stylingSrc).toMatch(/miniToolBtn:\s*\{[\s\S]*?height:\s*TOUCH_TARGET_MIN/);
+    expect(stylingSrc).toMatch(/miniToolPill:\s*\{[\s\S]*?width:\s*32,\s*height:\s*32/);
     expect(stylingSrc).toMatch(/subChip:\s*\{[\s\S]*?minHeight:\s*TOUCH_TARGET_MIN/);
 
     expect(meSrc).toContain('wb.refreshLivePricing()');

@@ -918,7 +918,6 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'styling.closeGuideA11y': 'Dismiss tip',
   'styling.cloudAssetsTitle': 'Cloud Assets',
   'styling.clearDimA11y': 'Clear {{label}}',
-  'styling.clearShort': 'Clear',
   'styling.shuffleBatchA11y': 'Refresh batch',
   'styling.unlockItemA11y': 'Unlock category',
   'styling.lockItemA11y': 'Lock category',
