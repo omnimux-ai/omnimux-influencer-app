@@ -683,14 +683,12 @@ export function CharacterDesignStage(props: CharacterDesignStageProps) {
 
         <SpringPressable
           accessibilityRole="button"
-          accessibilityLabel={t('charDesign.viewSelectedA11y')}
+          accessibilityLabel={`${t('charDesign.viewSelectedA11y')} ${t('charDesign.selectedCount', { count: totalSelectedCount })}`}
           haptic
           onPress={onOpenSummary}
           style={styles.selectedMoreBtn}
         >
-          <Text style={styles.selectedMoreText}>
-            {t('charDesign.selectedCount', { count: totalSelectedCount })}
-          </Text>
+          <Text style={styles.selectedMoreText}>{totalSelectedCount}</Text>
           <ChevronRight size={14} color={COLORS.textPrimary} strokeWidth={2.2} />
         </SpringPressable>
       </GlassSurface>
