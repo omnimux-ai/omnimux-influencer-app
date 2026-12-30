@@ -728,6 +728,7 @@ export function CharacterDesignDock(props: CharacterDesignDockProps) {
       <View
         style={[
           styles.catMenuBar,
+          !activeCatId && styles.catMenuBarCollapsed,
           { paddingBottom: Math.max(insets.bottom + 4, 12) },
         ]}
       >
