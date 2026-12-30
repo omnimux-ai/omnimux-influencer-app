@@ -18,12 +18,17 @@ import { fileURLToPath } from 'node:url';
 import {
   AUTH_PROFILE_KEYCHAIN_SERVICES,
   buildDevAuthDeepLink,
+  detectInstalledSimulatorApp,
   isAllowedDevAuthOrigin,
   isPidAlive,
   parsePlistWorkspacePath,
   pruneDerivedData,
+  resolveAppCandidateOrder,
+  resolveAuthScheme,
+  resolveTargetBundleId,
   shouldReapLease,
   startDevAuthBroker,
+  syncSimulatorAppJsLocation,
   validateSessionId,
 } from './sim-verify.mjs';
 
@@ -996,7 +1001,7 @@ if (args[0] === 'openurl') {
   child.unref();
   process.exit(0);
 }
-const fwd = spawnSync(${JSON.stringify(sb.simctlBin)}, args, { encoding: 'utf8', env: process.env });
+const fwd = spawnSync(${JSON.stringify(sb.env.OMNIMUX_SIMCTL_BIN)}, args, { encoding: 'utf8', env: process.env });
 process.stdout.write(fwd.stdout || '');
 process.stderr.write(fwd.stderr || '');
 process.exit(fwd.status ?? 0);
@@ -1202,6 +1207,377 @@ test('sim-verify seed-media and privacy invoke simctl with filtered assets and v
     const privacyCall = calls.find((c) => c[0] === 'privacy');
     assert.deepEqual(privacyCall, ['privacy', 'UDID-SHARED', 'grant', 'photos', 'host.exp.Exponent']);
   } finally {
+    rmSync(sb.root, { recursive: true, force: true });
+  }
+});
+
+test('resolveAppCandidateOrder orders CN and Global standalone bundles ahead of Expo Go', () => {
+  assert.deepEqual(
+    resolveAppCandidateOrder('cn').map((c) => c.bundleId),
+    ['app.xingjingpai', 'com.starmiro.app', 'host.exp.Exponent'],
+  );
+  assert.deepEqual(
+    resolveAppCandidateOrder('global').map((c) => c.bundleId),
+    ['com.starmiro.app', 'app.xingjingpai', 'host.exp.Exponent'],
+  );
+});
+
+test('standalone app detection, scheme/bundle resolution, and RCT_jsLocation sync handle shutdown and booted simulators', () => {
+  const sb = setupSandbox();
+  const dataContainer = join(sb.root, 'app-data');
+  const appBundlePath = join(sb.root, 'app.app');
+  mkdirSync(dataContainer, { recursive: true });
+  mkdirSync(appBundlePath, { recursive: true });
+  const infoPlistPath = join(appBundlePath, 'Info.plist');
+  writeFileSync(
+    infoPlistPath,
+    '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>RCTMetroPort</key><string>8090</string></dict></plist>',
+  );
+
+  const callsLog = join(sb.root, 'standalone-calls.json');
+  const plutilLog = join(sb.root, 'plutil-calls.json');
+  const mockSimctl = join(sb.root, 'mock-standalone-simctl.cjs');
+  const mockPlutil = join(sb.root, 'mock-plutil.cjs');
+  writeFileSync(callsLog, '[]');
+  writeFileSync(plutilLog, '[]');
+
+  writeFileSync(
+    mockSimctl,
+    `#!/usr/bin/env node
+const { readFileSync, writeFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+const calls = JSON.parse(readFileSync(${JSON.stringify(callsLog)}, 'utf8'));
+calls.push(args);
+writeFileSync(${JSON.stringify(callsLog)}, JSON.stringify(calls));
+const installed = process.env.MOCK_INSTALLED_BUNDLES ? process.env.MOCK_INSTALLED_BUNDLES.split(',') : [];
+if (args[0] === 'get_app_container' && installed.includes(args[2])) {
+  process.stdout.write(args[3] === 'data' ? ${JSON.stringify(dataContainer)} + '\\n' : ${JSON.stringify(appBundlePath)} + '\\n');
+  process.exit(0);
+}
+if (args[0] === 'get_app_container') {
+  process.stderr.write('No such file or directory\\n');
+  process.exit(2);
+}
+process.exit(0);
+`,
+  );
+  chmodSync(mockSimctl, 0o755);
+
+  writeFileSync(
+    mockPlutil,
+    `#!/usr/bin/env node
+const { readFileSync, writeFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+const calls = JSON.parse(readFileSync(${JSON.stringify(plutilLog)}, 'utf8'));
+calls.push(args);
+writeFileSync(${JSON.stringify(plutilLog)}, JSON.stringify(calls));
+process.exit(0);
+`,
+  );
+  chmodSync(mockPlutil, 0o755);
+
+  const prevSimctl = process.env.OMNIMUX_SIMCTL_BIN;
+  const prevPlutil = process.env.OMNIMUX_SIM_PLUTIL_BIN;
+  const prevInstalled = process.env.MOCK_INSTALLED_BUNDLES;
+  process.env.OMNIMUX_SIMCTL_BIN = mockSimctl;
+  process.env.OMNIMUX_SIM_PLUTIL_BIN = mockPlutil;
+
+  try {
+    process.env.MOCK_INSTALLED_BUNDLES = 'app.xingjingpai';
+    const cnApp = detectInstalledSimulatorApp('UDID-SHARED', { edition: 'cn' });
+    assert.deepEqual(cnApp, {
+      bundleId: 'app.xingjingpai',
+      scheme: 'xingjingpai',
+      edition: 'cn',
+      appPath: appBundlePath,
+      isStandalone: true,
+    });
+    assert.deepEqual(resolveAuthScheme({ udid: 'UDID-SHARED', edition: 'cn' }), {
+      scheme: 'xingjingpai',
+      source: 'detected',
+    });
+    assert.deepEqual(
+      resolveAuthScheme({ explicitScheme: 'exp', udid: 'UDID-SHARED', edition: 'cn' }),
+      { scheme: 'exp', source: 'flag' },
+    );
+    assert.equal(resolveTargetBundleId({ udid: 'UDID-SHARED', edition: 'cn' }), 'app.xingjingpai');
+    assert.equal(
+      resolveTargetBundleId({ explicitBundleId: 'com.custom.app', udid: 'UDID-SHARED' }),
+      'com.custom.app',
+    );
+
+    process.env.MOCK_INSTALLED_BUNDLES = 'com.starmiro.app';
+    assert.deepEqual(resolveAuthScheme({ udid: 'UDID-SHARED', edition: 'global' }), {
+      scheme: 'starmiro',
+      source: 'detected',
+    });
+    assert.equal(resolveTargetBundleId({ udid: 'UDID-SHARED', edition: 'global' }), 'com.starmiro.app');
+
+    process.env.MOCK_INSTALLED_BUNDLES = '';
+    assert.equal(detectInstalledSimulatorApp('UDID-SHARED'), null);
+    assert.deepEqual(resolveAuthScheme({ udid: 'UDID-SHARED' }), {
+      scheme: 'exp',
+      source: 'default',
+    });
+    assert.equal(resolveTargetBundleId({ udid: 'UDID-SHARED' }), 'host.exp.Exponent');
+
+    // First sync creates XML prefs plist and updates Info.plist RCTMetroPort via plutil without terminate/kickstart when shutdown
+    process.env.MOCK_INSTALLED_BUNDLES = 'app.xingjingpai';
+    writeFileSync(callsLog, '[]');
+    const created = syncSimulatorAppJsLocation({
+      udid: 'UDID-SHARED',
+      bundleId: 'app.xingjingpai',
+      appPath: appBundlePath,
+      port: 8093,
+      deviceBooted: false,
+    });
+    assert.equal(created.synced, true);
+    assert.equal(created.infoPlistSynced, true);
+    assert.equal(created.prefsSynced, true);
+    assert.equal(created.jsLocation, 'localhost:8093');
+    assert.equal(created.cfprefsdFlushed, false);
+    const createdXml = readFileSync(created.plistPath, 'utf8');
+    assert.match(createdXml, /<key>RCT_jsLocation<\/key>\s*<string>localhost:8093<\/string>/);
+    const shutdownCalls = JSON.parse(readFileSync(callsLog, 'utf8'));
+    assert.equal(shutdownCalls.some((c) => c[0] === 'terminate'), false);
+    assert.equal(shutdownCalls.some((c) => c[0] === 'spawn'), false);
+
+    // Second sync on booted device terminates app, updates both plists via plutil, and flushes cfprefsd
+    writeFileSync(callsLog, '[]');
+    writeFileSync(plutilLog, '[]');
+    const updated = syncSimulatorAppJsLocation({
+      udid: 'UDID-SHARED',
+      bundleId: 'app.xingjingpai',
+      appPath: appBundlePath,
+      port: 8094,
+      deviceBooted: true,
+    });
+    assert.equal(updated.synced, true);
+    assert.equal(updated.infoPlistSynced, true);
+    assert.equal(updated.prefsSynced, true);
+    assert.equal(updated.cfprefsdFlushed, true);
+    const plutilCalls = JSON.parse(readFileSync(plutilLog, 'utf8'));
+    assert.deepEqual(plutilCalls, [
+      ['-replace', 'RCTMetroPort', '-string', '8094', infoPlistPath],
+      ['-replace', 'RCT_jsLocation', '-string', 'localhost:8094', created.plistPath],
+    ]);
+    const bootedCalls = JSON.parse(readFileSync(callsLog, 'utf8'));
+    assert.ok(bootedCalls.some((c) => c[0] === 'terminate' && c[2] === 'app.xingjingpai'));
+    assert.ok(
+      bootedCalls.some(
+        (c) =>
+          c[0] === 'spawn' &&
+          c[1] === 'UDID-SHARED' &&
+          c[2] === 'launchctl' &&
+          c[3] === 'kickstart' &&
+          c[4] === '-k' &&
+          c[5] === 'system/com.apple.cfprefsd.xpc.daemon',
+      ),
+    );
+
+    // Pure-JS XML fallback (used on Linux CI without plutil) updates both plists cleanly
+    process.env.OMNIMUX_SIM_PLUTIL_BIN = join(sb.root, 'missing-plutil');
+    const fallbackRes = syncSimulatorAppJsLocation({
+      udid: 'UDID-SHARED',
+      bundleId: 'app.xingjingpai',
+      appPath: appBundlePath,
+      port: 8096,
+      deviceBooted: false,
+    });
+    assert.equal(fallbackRes.synced, true);
+    assert.equal(fallbackRes.infoPlistSynced, true);
+    assert.equal(fallbackRes.prefsSynced, true);
+    assert.match(readFileSync(infoPlistPath, 'utf8'), /<key>RCTMetroPort<\/key>\s*<string>8096<\/string>/);
+    assert.match(readFileSync(created.plistPath, 'utf8'), /<key>RCT_jsLocation<\/key>\s*<string>localhost:8096<\/string>/);
+  } finally {
+    if (prevSimctl === undefined) delete process.env.OMNIMUX_SIMCTL_BIN;
+    else process.env.OMNIMUX_SIMCTL_BIN = prevSimctl;
+    if (prevPlutil === undefined) delete process.env.OMNIMUX_SIM_PLUTIL_BIN;
+    else process.env.OMNIMUX_SIM_PLUTIL_BIN = prevPlutil;
+    if (prevInstalled === undefined) delete process.env.MOCK_INSTALLED_BUNDLES;
+    else process.env.MOCK_INSTALLED_BUNDLES = prevInstalled;
+    rmSync(sb.root, { recursive: true, force: true });
+  }
+});
+
+test('sim-verify end-to-end standalone flow syncs port after boot, inherits scheme/bundleId, and terminates on down', async () => {
+  const sb = setupSandbox();
+  const dataContainer = join(sb.root, 'cn-data');
+  const appBundlePath = join(sb.root, 'app.app');
+  mkdirSync(dataContainer, { recursive: true });
+  mkdirSync(appBundlePath, { recursive: true });
+  const infoPlistPath = join(appBundlePath, 'Info.plist');
+  writeFileSync(
+    infoPlistPath,
+    '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>RCTMetroPort</key><string>8090</string></dict></plist>',
+  );
+
+  const openUrlLog = join(sb.root, 'openurl-log.json');
+  writeFileSync(openUrlLog, '[]');
+  const simctlWrap = join(sb.root, 'mock-e2e-simctl.cjs');
+  writeFileSync(
+    simctlWrap,
+    `#!/usr/bin/env node
+const { spawn, spawnSync } = require('node:child_process');
+const { readFileSync, writeFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === 'get_app_container' && args[2] === 'app.xingjingpai') {
+  const log = JSON.parse(readFileSync(${JSON.stringify(sb.simLogPath)}, 'utf8'));
+  log.push(args);
+  writeFileSync(${JSON.stringify(sb.simLogPath)}, JSON.stringify(log));
+  process.stdout.write(args[3] === 'data' ? ${JSON.stringify(dataContainer)} + '\\n' : ${JSON.stringify(appBundlePath)} + '\\n');
+  process.exit(0);
+}
+if (args[0] === 'get_app_container') {
+  process.stderr.write('No such file or directory\\n');
+  process.exit(2);
+}
+if (args[0] === 'openurl') {
+  const urls = JSON.parse(readFileSync(${JSON.stringify(openUrlLog)}, 'utf8'));
+  urls.push(args[2]);
+  writeFileSync(${JSON.stringify(openUrlLog)}, JSON.stringify(urls));
+  const url = new URL(args[2]);
+  const port = url.searchParams.get('dev_auth_port');
+  const nonce = url.searchParams.get('dev_auth_nonce');
+  const script = \`setTimeout(() => { fetch('http://127.0.0.1:\${port}/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nonce: \${JSON.stringify(nonce)} }) }); }, 30);\`;
+  const child = spawn(process.execPath, ['-e', script], { detached: true, stdio: 'ignore' });
+  child.unref();
+  process.exit(0);
+}
+const fwd = spawnSync(${JSON.stringify(sb.env.OMNIMUX_SIMCTL_BIN)}, args, { encoding: 'utf8', env: process.env });
+process.stdout.write(fwd.stdout || '');
+process.stderr.write(fwd.stderr || '');
+process.exit(fwd.status ?? 0);
+`,
+  );
+  chmodSync(simctlWrap, 0o755);
+
+  const env = { ...sb.env, OMNIMUX_SIMCTL_BIN: simctlWrap, TEST_E2E_PAT: 'dummy_e2e_pat' };
+  const runAuthAsync = (args) =>
+    new Promise((resolveProc, rejectProc) => {
+      const child = spawn(process.execPath, [SIM_VERIFY_PATH, ...args], {
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (c) => {
+        stdout += String(c);
+      });
+      child.stderr.on('data', (c) => {
+        stderr += String(c);
+      });
+      child.once('error', rejectProc);
+      child.once('close', (code) => resolveProc({ status: code, stdout, stderr }));
+    });
+
+  const trackPids = [];
+  try {
+    const upRes = runSim(
+      [
+        'up',
+        '--worktree',
+        sb.worktree,
+        '--session',
+        'e2e-cn',
+        '--udid',
+        'UDID-SHARED',
+        '--port',
+        '8095',
+        '--launch',
+        '--json',
+      ],
+      env,
+    );
+    assert.equal(upRes.status, 0, upRes.stderr);
+    const up = JSON.parse(upRes.stdout);
+    trackPids.push(up.metroPid);
+    assert.equal(up.appBundleId, 'app.xingjingpai');
+    assert.equal(up.appScheme, 'xingjingpai');
+    assert.equal(up.jsLocation, 'localhost:8095');
+    assert.equal(up.jsLocationSynced, true);
+    assert.equal(up.infoPlistSynced, true);
+    assert.equal(up.cfprefsdFlushed, true);
+    assert.equal(up.launched, true);
+
+    const plistPath = join(dataContainer, 'Library', 'Preferences', 'app.xingjingpai.plist');
+    assert.match(readFileSync(plistPath, 'utf8'), /localhost:8095/);
+    assert.match(readFileSync(infoPlistPath, 'utf8'), /<key>RCTMetroPort<\/key>\s*<string>8095<\/string>/);
+
+    const callsAfterUp = JSON.parse(readFileSync(sb.simLogPath, 'utf8'));
+    const bootIdx = callsAfterUp.findIndex((c) => c[0] === 'boot' && c[1] === 'UDID-SHARED');
+    const dataIdx = callsAfterUp.findIndex(
+      (c) => c[0] === 'get_app_container' && c[2] === 'app.xingjingpai' && c[3] === 'data',
+    );
+    const kickstartIdx = callsAfterUp.findIndex(
+      (c) =>
+        c[0] === 'spawn' &&
+        c[1] === 'UDID-SHARED' &&
+        c[2] === 'launchctl' &&
+        c[3] === 'kickstart' &&
+        c[4] === '-k' &&
+        c[5] === 'system/com.apple.cfprefsd.xpc.daemon',
+    );
+    const launchIdx = callsAfterUp.findIndex(
+      (c) => c[0] === 'launch' && c[3] === 'app.xingjingpai',
+    );
+    assert.ok(bootIdx >= 0 && dataIdx > bootIdx, 'expected app detection and sync after simctl boot');
+    assert.ok(kickstartIdx > dataIdx && launchIdx > kickstartIdx, 'expected cfprefsd flush before launch');
+    assert.deepEqual(callsAfterUp[launchIdx], [
+      'launch',
+      '--terminate-running-process',
+      'UDID-SHARED',
+      'app.xingjingpai',
+      '-RCT_jsLocation',
+      'localhost:8095',
+    ]);
+
+    // sim:auth without --scheme must auto-inherit xingjingpai from lease
+    const authRes = await runAuthAsync([
+      'auth',
+      '--worktree',
+      sb.worktree,
+      '--token-env',
+      'TEST_E2E_PAT',
+      '--timeout',
+      '3',
+      '--json',
+    ]);
+    assert.equal(authRes.status, 0, authRes.stderr);
+    const authParsed = JSON.parse(authRes.stdout);
+    assert.equal(authParsed.claimed, true);
+    assert.equal(authParsed.scheme, 'xingjingpai');
+    assert.equal(authParsed.schemeSource, 'lease');
+    const openedUrls = JSON.parse(readFileSync(openUrlLog, 'utf8'));
+    assert.equal(openedUrls.length, 1);
+    assert.match(openedUrls[0], /^xingjingpai:\/\/\?dev_auth_port=/);
+
+    // sim:privacy without --bundle-id must auto-inherit app.xingjingpai from lease
+    const privRes = runSim(
+      ['privacy', '--worktree', sb.worktree, '--action', 'grant', '--service', 'photos', '--json'],
+      env,
+    );
+    assert.equal(privRes.status, 0, privRes.stderr);
+    assert.equal(JSON.parse(privRes.stdout).bundleId, 'app.xingjingpai');
+
+    const downRes = runSim(['down', 'e2e-cn', '--json'], env);
+    assert.equal(downRes.status, 0, downRes.stderr);
+    const callsAfterDown = JSON.parse(readFileSync(sb.simLogPath, 'utf8'));
+    assert.ok(
+      callsAfterDown.some(
+        (c) => c[0] === 'terminate' && c[1] === 'UDID-SHARED' && c[2] === 'app.xingjingpai',
+      ),
+    );
+  } finally {
+    for (const pid of trackPids) {
+      if (isPidAlive(pid)) {
+        try {
+          process.kill(-pid, 'SIGKILL');
+        } catch {
+          // ignore
+        }
+      }
+    }
     rmSync(sb.root, { recursive: true, force: true });
   }
 });
